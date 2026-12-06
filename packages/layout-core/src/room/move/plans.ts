@@ -1,7 +1,7 @@
 import { floorSpaceShapeRefusal } from '../floor-space';
 import { resolveIsolatedRoomGroupSubgraph } from '../isolation';
 import { certifyRoundRoom } from '../round-room';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { roomUnitMoveCandidate, rotateRoomUnitMoveCandidate } from './candidate';
 import type { RoomMovePlan } from './contracts';
@@ -22,7 +22,7 @@ export const ROOM_MOVE_SCOPE = { includePhysicalAttachments: true } as const;
  * canonical gates' reasons — never a bespoke Room-move rule set.
  */
 export function planWallFirstRoomMove(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	delta: LayoutVec2,
 ): RoomMovePlan {
@@ -119,7 +119,7 @@ export function planWallFirstRoomMove(
  * like a zero translation.
  */
 export function planWallFirstRoomRotation(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	pivot: LayoutVec2,
 	yaw: number,

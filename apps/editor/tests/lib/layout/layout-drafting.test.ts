@@ -23,7 +23,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planExactWallLength, planExactWallThickness, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planExactWallLength, planExactWallThickness, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 import {
 	formatDegrees,
@@ -32,7 +32,7 @@ import {
 } from '$lib/authoring/layout/layout-exact-input';
 import { resolvePlanHit } from '$lib/authoring/layout/plan-hit';
 
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -44,7 +44,7 @@ const p = (x: number, z: number): [number, number] => [x, z];
 const RECT = [p(0, 0), p(4, 0), p(4, 3), p(0, 3)] as const;
 
 function commitChain(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	points: [number, number][],
 	close = false,
 	/**
@@ -54,7 +54,7 @@ function commitChain(
 	 * the chain is independent placement and joins nothing.
 	 */
 	connection?: { junctions?: readonly string[]; hosts?: readonly string[] }
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const junctionSnaps = (connection?.junctions ?? []).map((junctionId, index) => ({
 		pointIndex: index,
 		junctionId

@@ -15,7 +15,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
 import { validateWallFirstTopology } from '@portfolio/layout-core/topology';
@@ -31,7 +31,7 @@ const SLAB_TOP = 3;
 const CLOSET_HEIGHT = 2.6;
 const MEZZANINE_HEIGHT = 1.1;
 
-function planRegion(baseline: LayoutDocumentWallFirst) {
+function planRegion(baseline: LayoutDocumentFields) {
 	const plan = planCreateRegion({
 		baseline,
 		capture: captureFor('ml11b-authored-slab'),
@@ -47,7 +47,7 @@ function planRegion(baseline: LayoutDocumentWallFirst) {
 }
 
 function planRing(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	name: string,
 	baseOffset: number,
 	height: number,
@@ -65,18 +65,18 @@ function planRing(
 	return plan;
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
 }
 
-function junctionPoint(document: LayoutDocumentWallFirst, junctionId: string): LayoutVec2 {
+function junctionPoint(document: LayoutDocumentFields, junctionId: string): LayoutVec2 {
 	return document.junctions.find((junction) => junction.id === junctionId)!.point;
 }
 
 function wallAt(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	baseOffset: number,
 	from: LayoutVec2,
 	to: LayoutVec2,

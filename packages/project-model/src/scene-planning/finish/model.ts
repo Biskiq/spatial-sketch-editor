@@ -29,7 +29,7 @@ import type { Finish, FinishOverrides, Mapping, Metric, Recipe } from '../../mat
 import { resolveSceneSurfaceFinish } from '../../scene-surface-reference';
 import type { SceneSurfaceFinish, SceneSurfaceRef } from '../../scene';
 import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { sameSceneValues } from '../record-scope';
 
 /** One Finish, as a payload names it. */
@@ -227,7 +227,7 @@ export function finishKeyOfSurface(scene: FinishScene, assignment: SceneSurfaceF
 export function usersOfFinish(
 	scene: FinishScene,
 	key: FinishKey,
-	layout?: LayoutDocumentWallFirst,
+	layout?: LayoutDocumentFields,
 ): FinishUser[] {
 	return [
 		...scene.entities

@@ -1,7 +1,7 @@
 import type { LayoutDocumentIssue } from '../issue';
 import type { OpeningSetIssue } from '../../wall/opening-set';
 import type { RoomCopyDroppedRelation } from '../../room/isolation';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutSurfaceLineage } from '../surface-reference';
 
@@ -51,7 +51,7 @@ export type DuplicatePlan =
 	| {
 			kind: 'success';
 			/** Exact committed document — allocated IDs included. */
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: DuplicateOperation;
 			createdObjectIds: readonly string[];
 			createdOpeningIds: readonly string[];

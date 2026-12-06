@@ -1,5 +1,5 @@
 import type { LayoutVec2 } from '../coordinates';
-import type { LayoutDocumentWallFirst, LayoutJunction, LayoutWall } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutJunction, LayoutWall } from '../../wall/types';
 import { orientXZ } from '../robust-orientation';
 import type { WallSamplingDerivation } from '../../wall/centerline';
 import { wallCenterlineSamples } from '../../wall/centerline';
@@ -22,7 +22,7 @@ import { hasSingleBaseClass, wallsByBaseClass } from '../../topology/base-class'
  * document until ML11b) takes the single-graph path unchanged (G0).
  */
 export function extractBoundaryCandidateFaces(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 ): FaceExtractionResult {
 	if (hasSingleBaseClass(document.walls)) return extractGraphFaces(document, sampling);
@@ -45,7 +45,7 @@ export function extractBoundaryCandidateFaces(
 }
 
 function extractGraphFaces(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 ): FaceExtractionResult {
 	const diagnostics: TopologyDiagnostic[] = [];

@@ -9,7 +9,7 @@ import { reconcileRooms } from '../floor-backed-reconciliation';
 import type { ComponentLineage } from '../reconciliation-types';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
 import { validateWallFirstTopology } from '../../topology/wall-first';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import type { RoomUnitMoveSubgraph } from './candidate';
 import type { RoomMovePlan, RoomMoveRejectionCode } from './contracts';
 import { guardedAllocator, isReconciliationFailure, reject, roomBoundaryCycleKey } from './shared';
@@ -26,14 +26,14 @@ import { guardedAllocator, isReconciliationFailure, reject, roomBoundaryCycleKey
  * rejection) comes back.
  */
 export function finalizeRoomUnitMotion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	/**
 	 * The resolved moving set. `roomIds` is required here (the isolation policy
 	 * always returns it) because the committed plan reports which Rooms travelled.
 	 */
 	subgraph: RoomUnitMoveSubgraph & { roomIds: readonly string[] },
-	candidateDocument: LayoutDocumentWallFirst,
+	candidateDocument: LayoutDocumentFields,
 	operation: 'room-move' | 'room-rotate',
 ): RoomMovePlan {
 	// Wall records carry no moved field, so every authored `height`
@@ -45,7 +45,7 @@ export function finalizeRoomUnitMotion(
 	// every predecessor Room — no overlap ground truth, so arbitrarily long moves
 	// resolve identically. That the key is DIRECTION-only is what makes it hold for
 	// a rotation too: a rotation is orientation-preserving, so no Wall flips.
-	const extraction = extractBoundaryCandidateFaces(candidateDocument as LayoutDocumentWallFirst);
+	const extraction = extractBoundaryCandidateFaces(candidateDocument as LayoutDocumentFields);
 	// An open Space has no candidate face to claim; it is carried through the
 	// move and asserted separately below.
 	const components: ComponentLineage[] = document.rooms
@@ -176,9 +176,9 @@ export function finalizeRoomUnitMotion(
  * allocating branch.
  */
 function assertRoomIdentityPreserved(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	reconciliation: {
-		document: LayoutDocumentWallFirst;
+		document: LayoutDocumentFields;
 		lineage: readonly {
 			faceKey: string;
 			roomId: string;

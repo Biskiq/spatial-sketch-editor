@@ -36,7 +36,7 @@ import {
 	LayoutIdCollisionError,
 	type LayoutIdCapture,
 } from '../plan/id-capture';
-import type { LayoutDocumentWallFirst, LayoutWallOpening } from './types';
+import type { LayoutDocumentFields, LayoutWallOpening } from './types';
 
 /** Creation defaults (legacy parity: door 0.9×2.1 sill 0, window 1.2×1.2 sill 1). */
 export const WALL_OPENING_DEFAULTS: Record<
@@ -71,7 +71,7 @@ export type WallOpeningRejection = {
 export type WallOpeningPlan =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: WallOpeningOperation;
 			changedOpeningIds: readonly string[];
 			changedWallIds: readonly string[];
@@ -121,7 +121,7 @@ export type WallFirstOpeningMetrics = {
 };
 
 export function wallFirstOpeningMetrics(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 ): WallFirstOpeningMetrics | undefined {
 	const opening = document.openings.find((entry) => entry.id === openingId);
@@ -168,7 +168,7 @@ export function wallFirstCenterOffset(
 
 /** Clearance helper for the two Wall ends of one authored Opening. */
 export function wallFirstOpeningClearances(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 ): { fromStart: number; fromEnd: number } | undefined {
 	const metrics = wallFirstOpeningMetrics(document, openingId);
@@ -186,7 +186,7 @@ export function wallFirstOpeningClearances(
  * rejects instead of being suffixed.
  */
 export function planCreateWallFirstOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstOpeningIntent,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -240,7 +240,7 @@ export function planCreateWallFirstOpening(
 	if (document.openings.some((candidate) => candidate.id === opening.id)) {
 		return reject('invalid_value', `Opening ID '${opening.id}' already exists`, [opening.id]);
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		openings: [...document.openings, opening],
 	};
@@ -263,7 +263,7 @@ export function planCreateWallFirstOpening(
  * compatibility) and are only cleared/rewritten explicitly.
  */
 export function planUpdateWallFirstOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 	patch: WallOpeningPatch,
 ): WallOpeningPlan {
@@ -341,7 +341,7 @@ export function planUpdateWallFirstOpening(
  * against the complete hosting-Wall opening set. Out-of-fit rejects.
  */
 export function planMoveWallFirstOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 	offset: number,
 ): WallOpeningPlan {
@@ -350,7 +350,7 @@ export function planMoveWallFirstOpening(
 
 /** Center one authored Opening on its hosting Wall (exact meter offset). */
 export function planCenterWallFirstOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 ): WallOpeningPlan {
 	const metrics = wallFirstOpeningMetrics(document, openingId);
@@ -372,14 +372,14 @@ export function planCenterWallFirstOpening(
  * never carry per-Room duplicates).
  */
 export function planDeleteWallFirstOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 ): WallOpeningPlan {
 	const opening = document.openings.find((candidate) => candidate.id === openingId);
 	if (!opening) {
 		return reject('unknown_opening', `Unknown Opening '${openingId}'`, [openingId]);
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		openings: document.openings.filter((entry) => entry.id !== openingId),
 	};
@@ -387,7 +387,7 @@ export function planDeleteWallFirstOpening(
 }
 
 function finalize(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	operation: WallOpeningOperation,
 	changedOpeningIds: readonly string[],
 	changedWallIds: readonly string[],

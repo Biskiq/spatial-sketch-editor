@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, createLayoutCompileSession, withLayoutCompileSession, indexedCompiledWall, indexedCompiledWallQueries, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { ensureLayoutWorldIndex, linkClonedCowCandidate } from '@portfolio/layout-core/world';
-import { planExactWallLength, planRigidWallMove, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planExactWallLength, planRigidWallMove, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { immutableF4Data } from '@portfolio/project-model/f4';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';
@@ -73,7 +73,7 @@ describe('persistent candidate → certification → compile → indexed consume
   const session = createLayoutCompileSession();
   let document = immutableF4Data(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
   ensureLayoutWorldIndex(document);
-  const roots: { document: LayoutDocumentWallFirst; geometry: CompiledLayoutGeometry; bytes: string }[] = [];
+  const roots: { document: LayoutDocumentFields; geometry: CompiledLayoutGeometry; bytes: string }[] = [];
   for (let step = 0; step < 8; step += 1) {
    const geometry = session.compile(document).geometry;
    roots.push({ document, geometry, bytes: exact(geometry) });

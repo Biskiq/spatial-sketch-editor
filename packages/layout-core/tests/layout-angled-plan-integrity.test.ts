@@ -25,7 +25,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	p,
@@ -42,7 +42,7 @@ import { freshCapture } from './__fixtures__/layout-id-capture';
 
 describe('P23.6e extra — angled neighbours stay distinct Rooms', () => {
 	/** Room split by an oblique Wall: the exact shape that used to fuse. */
-	function angledTwoRoomPlan(): LayoutDocumentWallFirst {
+	function angledTwoRoomPlan(): LayoutDocumentFields {
 		const room = planWallChain({
 			baseline: baseDocument(),
 			points: [p(0, -4), p(3.5, -4), p(3.5, 1.5), p(0, 1.5)],
@@ -118,7 +118,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 
 	it('does not move a reused baseline Junction while noding a near host', () => {
 		const canonicalPoint = p(2, 5e-10);
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...baseDocument(),
 			junctions: [
 				{ id: 'host-a', point: p(0, 0) },
@@ -167,7 +167,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 	});
 
 	it('does not connect an endpoint outside Junction-identity tolerance', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...baseDocument(),
 			junctions: [
 				{ id: 'host-a', point: p(0, 0) },
@@ -211,7 +211,7 @@ describe('P23.6e extra — noding never asks for a degenerate split', () => {
 	 * declaration is what the operation now says instead, and in-group noding then
 	 * behaves exactly as it did before.
 	 */
-	function crossedPlan(): LayoutDocumentWallFirst {
+	function crossedPlan(): LayoutDocumentFields {
 		let document = baseDocument();
 		document = commit(document, p(-0.5, 2.34), p(-3.5, 6));
 		document = commit(document, p(-0.5, 4.88), p(-4.5, 2.63), {
@@ -257,7 +257,7 @@ describe('P23.6e extra — noding never asks for a degenerate split', () => {
 
 describe('P23.6e extra — one Junction identity per physical node', () => {
 	it('reuses an existing Junction instead of minting a coincident one', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...baseDocument(),
 			junctions: [
 				{ id: 'junction-a', point: p(0, 0) },
@@ -325,7 +325,7 @@ describe('P23.6e extra — one Junction identity per physical node', () => {
 		// and the chain mints its own record at the same coordinate. Two records,
 		// no shared topology — permitted by the component-scoped coincidence rule
 		// (D-9) and rejected by nothing.
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...baseDocument(),
 			junctions: [
 				{ id: 'junction-a', point: p(0, 0) },

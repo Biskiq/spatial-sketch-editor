@@ -19,7 +19,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { eventually } from '../../../kit/index';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { admitSource } from '$lib/authoring/stage/source-admission';
@@ -40,7 +40,7 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
@@ -49,7 +49,7 @@ type Mounted = {
  * neighbour and the first Wall hosts an Opening, so identity, Opening and Room
  * preservation are exercised by the same fixture the precision slice used.
  */
-function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function fixtureDocument(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -83,7 +83,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 	return { document: opening.document, wallId, openingId: opening.changedOpeningIds[0]! };
 }
 async function mount(
-	fixture: { document: LayoutDocumentWallFirst; wallId: string; openingId: string } = fixtureDocument()
+	fixture: { document: LayoutDocumentFields; wallId: string; openingId: string } = fixtureDocument()
 ): Promise<Mounted> {
 	const { document, wallId, openingId } = fixture;
 	const project: ProjectEnvelope = await createUnitProject({
@@ -164,10 +164,10 @@ function stageCss(facade: StageFacade, point: readonly [number, number]): readon
 	if (projected.kind !== 'projected') throw new Error('the fixture point did not project');
 	return [projected.css[0] - RECT.left, projected.css[1] - RECT.top];
 }
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
-function wallPoints(document: LayoutDocumentWallFirst, wallId: string): {
+function wallPoints(document: LayoutDocumentFields, wallId: string): {
 	readonly start: readonly [number, number];
 	readonly end: readonly [number, number];
 	readonly length: number;

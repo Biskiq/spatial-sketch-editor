@@ -1,7 +1,7 @@
 import type { WallFirstOpPlan, WallFirstOpRejection } from './contracts';
 import { carryRegionWallIntents } from '../../room/region';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
@@ -69,7 +69,7 @@ import { wallTopIsLevel } from '../wall-top';
  * `none`); this planner owns document state only.
  */
 export function planWallRemovalSet(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: readonly string[],
 	capture: LayoutIdCapture,
 	options: {
@@ -87,7 +87,7 @@ export function planWallRemovalSet(
 	// --- candidate graph ------------------------------------------------------
 	// Hosted Openings are single-host records: they go away atomically with
 	// their Wall (never orphaned, never re-hosted).
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		walls: document.walls.filter((wall) => !removalSet.has(wall.id)),
 		regions: carryRegionWallIntents(document.regions, new Map(wallIds.map((id) => [id, []]))),
@@ -190,7 +190,7 @@ export function planWallRemovalSet(
 	const roundJunctionCorr: RoundOperationJunctionCorrespondence[] = [];
 	const roundOpeningCorr: RoundOperationOpeningCorrespondence[] = [];
 	const roundRoomOutsideWallIds = (
-		doc: LayoutDocumentWallFirst,
+		doc: LayoutDocumentFields,
 		room: LayoutWallFirstRoom,
 	): string[] => {
 		const ringWallIds = new Set(room.boundary.map((ref) => ref.wallId));
@@ -556,7 +556,7 @@ export function planWallRemovalSet(
  * one history entry at the caller.
  */
 export function planDeleteWall(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -598,7 +598,7 @@ export function planDeleteWall(
  * once, which the lifecycle refuses as `unsupported_component`.
  */
 export function planDeleteWalls(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: readonly string[],
 	capture: LayoutIdCapture,
 	levelId: string,

@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildCorrespondenceComponents, interiorWitness, roomBoundaryPolygon } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, extractBoundaryCandidateFaces, hasBlockingLayoutIssues, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planConvertWallToCurve, planMoveWallCurveKnot, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCenterlineSamples, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planConvertWallToCurve, planMoveWallCurveKnot, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCenterlineSamples, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 
 const LINE = { kind: 'line' } as const;
 
@@ -50,8 +50,8 @@ function documentOf(
 		end: string;
 		centerline?: LayoutWall['centerline'];
 	}>,
-	rooms: LayoutDocumentWallFirst['rooms'] = []
-): LayoutDocumentWallFirst {
+	rooms: LayoutDocumentFields['rooms'] = []
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = Object.entries(junctions).map(([id, point]) => ({
 		id,
@@ -72,7 +72,7 @@ function documentOf(
 }
 
 /** 6 × 4 rectangular Room whose bottom Wall `wall-a` may be curved. */
-function rectangularRoom(centerline: LayoutWall['centerline'] = LINE): LayoutDocumentWallFirst {
+function rectangularRoom(centerline: LayoutWall['centerline'] = LINE): LayoutDocumentFields {
 	return documentOf(
 		{ 'j-a': [0, 0], 'j-b': [6, 0], 'j-c': [6, 4], 'j-d': [0, 4] },
 		[
@@ -98,7 +98,7 @@ function rectangularRoom(centerline: LayoutWall['centerline'] = LINE): LayoutDoc
 }
 
 /** Room ↔ face correspondence of a document against its own faces. */
-function roomCorrespondence(document: LayoutDocumentWallFirst): string[] {
+function roomCorrespondence(document: LayoutDocumentFields): string[] {
 	const faces = extractBoundaryCandidateFaces(document).faces;
 	const polygons = new Map(
 		document.rooms.map((room) => [room.id, roomBoundaryPolygon(document, room.id)!])
@@ -228,7 +228,7 @@ describe('P23.11 slice 3 — curved Room face polygons', () => {
 
 		// The lens survives the canonical Save/Load boundary unchanged, including
 		// its Room identity and sampled polygon.
-		const reloaded = JSON.parse(JSON.stringify(bent.document)) as LayoutDocumentWallFirst;
+		const reloaded = JSON.parse(JSON.stringify(bent.document)) as LayoutDocumentFields;
 		expect(roomBoundaryPolygon(reloaded, 'room-lens')).toEqual(polygon);
 		expect(roomCorrespondence(reloaded)).toEqual(['1→1']);
 	});

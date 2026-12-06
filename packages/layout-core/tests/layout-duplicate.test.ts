@@ -4,7 +4,7 @@ import { extractBoundaryCandidateFaces } from '@portfolio/layout-core/geometry';
 import { LAYOUT_DUPLICATE_MAX_COPIES, isSupportedDuplicateLayoutObject, planDuplicateIsolatedRoom, planRepeatLayoutObject, planRepeatWallOpening } from '@portfolio/layout-core/plan';
 import { validateWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import { validateWallFirstTopology } from '@portfolio/layout-core/wall';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { capturedId, freshCapture } from './__fixtures__/layout-id-capture';
 
@@ -17,8 +17,8 @@ type WallSeed = {
 function shell(options: {
 	junctions: Array<[string, number, number]>;
 	walls: WallSeed[];
-	openings?: LayoutDocumentWallFirst['openings'];
-	objects?: LayoutDocumentWallFirst['objects'];
+	openings?: LayoutDocumentFields['openings'];
+	objects?: LayoutDocumentFields['objects'];
 }) {
 	return {
 		units: 'meters' as const,
@@ -61,7 +61,7 @@ function roomFromFace(
  * partition wall far to the right. room-1 owns every boundary wall and
  * junction exclusively — cloneable without detaching shared architecture.
  */
-function isolatedRoomDocument(): LayoutDocumentWallFirst {
+function isolatedRoomDocument(): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a', 0, 0],
@@ -110,9 +110,9 @@ function isolatedRoomDocument(): LayoutDocumentWallFirst {
  * Wall `wall-e` (bounds BOTH rooms — the shared-boundary rejection case).
  */
 function twoRoomDocument(
-	openings: LayoutDocumentWallFirst['openings'] = [],
-	objects: LayoutDocumentWallFirst['objects'] = []
-): LayoutDocumentWallFirst {
+	openings: LayoutDocumentFields['openings'] = [],
+	objects: LayoutDocumentFields['objects'] = []
+): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a', 0, 0],
@@ -215,7 +215,7 @@ describe('P23.4 layout object repeat', () => {
 
 	it('rejects an unknown object and read-only profile objects', () => {
 		expect(rejection(planRepeatLayoutObject(ISOLATED, { objectId: 'obj-none', count: 1, delta: [1, 0] }, freshCapture(), ISOLATED.levels[0]!.id))).toMatchObject({ code: 'unknown_object' });
-		const withProfile: LayoutDocumentWallFirst = {
+		const withProfile: LayoutDocumentFields = {
 			...ISOLATED,
 			objects: [
 				...ISOLATED.objects,
@@ -264,7 +264,7 @@ describe('P23.4 layout object repeat', () => {
 // Opening duplicate / linear repeat
 // ---------------------------------------------------------------------------
 
-function withDoor(document: LayoutDocumentWallFirst, offset = 1) {
+function withDoor(document: LayoutDocumentFields, offset = 1) {
 	return {
 		...document,
 		openings: [
@@ -504,7 +504,7 @@ describe('P23.4 isolated Room duplicate', () => {
 		// A codec-legal door relation on the isolated room's wall relates it
 		// to a DIFFERENT Room outside the cloned subgraph.
 		const farRoomDocument = isolatedRoomDocument();
-		const withExternal: LayoutDocumentWallFirst = {
+		const withExternal: LayoutDocumentFields = {
 			...farRoomDocument,
 			openings: [
 				{
@@ -622,7 +622,7 @@ describe('P23.4 isolated Room duplicate', () => {
 	});
 
 	it('rejects the whole Room batch when an associated object is read-only profile', () => {
-		const withProfileInRoom: LayoutDocumentWallFirst = {
+		const withProfileInRoom: LayoutDocumentFields = {
 			...ISOLATED,
 			objects: [
 				...ISOLATED.objects,

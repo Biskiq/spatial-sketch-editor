@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-model/scene';
 import type { SemanticReference } from '@portfolio/project-model/references';
-import { createEmptyWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	SCENE_UNIT_FORMAT_VERSION,
@@ -63,7 +63,7 @@ function model(id: string, instanceId?: string): SceneEntity {
 	} as unknown as SceneEntity;
 }
 
-function wallLayout(count: number): LayoutDocumentWallFirst {
+function wallLayout(count: number): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	const ids = Array.from({ length: count }, (_, index) => `wall-${index}`);
 	layout.junctions = ids.flatMap((id, index) => [
@@ -86,7 +86,7 @@ type SceneInput = {
 	readonly materials?: readonly SceneMaterialInstance[];
 	readonly surfaceFinishes?: CameraFreeSceneDocument['surfaceFinishes'];
 	readonly palette?: readonly ScenePaletteSlot[];
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 };
 
 function sceneDocument(input: SceneInput): CameraFreeSceneDocument {

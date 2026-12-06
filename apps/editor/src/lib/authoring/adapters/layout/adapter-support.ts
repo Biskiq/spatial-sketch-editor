@@ -11,7 +11,7 @@ import { stageLayout } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAcceptOutcome } from '$lib/authoring/stage/stage-adapter-host';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 
 import {
@@ -50,7 +50,7 @@ function port(services: StageAdapterServices): LayoutInstrumentOptions['port'] {
 	};
 }
 
-function documentOf(services: StageAdapterServices): LayoutDocumentWallFirst {
+function documentOf(services: StageAdapterServices): LayoutDocumentFields {
 	return stageLayout(services.stage.snapshot());
 }
 

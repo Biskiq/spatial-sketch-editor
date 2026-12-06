@@ -4,13 +4,13 @@
  * turn or reshape instead of clearing for want of correspondence.
  */
 import { spaceFollowingRegion } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { CorrespondenceEntry } from '@portfolio/project-model/f4';
 import type { SemanticReference } from '@portfolio/project-model/references';
 
 export function followingSpacePreserved(
-	before: LayoutDocumentWallFirst,
-	after: LayoutDocumentWallFirst,
+	before: LayoutDocumentFields,
+	after: LayoutDocumentFields,
 	subject: { readonly kind: string; readonly id: string },
 	roomReference: (roomId: string) => SemanticReference,
 ): CorrespondenceEntry[] {

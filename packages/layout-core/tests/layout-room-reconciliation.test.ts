@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { extractBoundaryCandidateFaces } from '@portfolio/layout-core/geometry';
 import { reconcileRooms, type ComponentLineage, type RoomIdAllocator } from '@portfolio/layout-core/room';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 type WallSeed = {
 	id: string;
@@ -14,7 +14,7 @@ type WallSeed = {
 function document(
 	junctions: Array<[string, number, number]>,
 	walls: WallSeed[]
-): Omit<LayoutDocumentWallFirst, 'rooms'> {
+): Omit<LayoutDocumentFields, 'rooms'> {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -54,7 +54,7 @@ const RECT = document(RECT_JUNCTIONS, RECT_WALLS);
 const RECT_FACE = extractBoundaryCandidateFaces({ ...RECT, rooms: [] }).faces[0]!;
 
 /** Two-room noded candidate: 6x4 rectangle split at x=3 by wall-e. */
-function twoRoomCandidate(): Omit<LayoutDocumentWallFirst, 'rooms'> {
+function twoRoomCandidate(): Omit<LayoutDocumentFields, 'rooms'> {
 	return document(
 		[
 			['j-a', 0, 0],
@@ -134,7 +134,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 	});
 
 	it('preserves identity and metadata on 1→1 correspondence', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [
 				room('room-main', 'Main', RECT_FACE.boundary.map((ref) => ({ ...ref })))
@@ -157,7 +157,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 	});
 
 	it('resolves a 1→2 split by overlap, then witness; identity stays on the winner', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [room('room-main', 'Main', RECT_FACE.boundary.map((ref) => ({ ...ref })))]
 		};
@@ -187,7 +187,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 	});
 
 	it('breaks split ties by canonical face key when no evidence separates them', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [room('room-main', 'Main', RECT_FACE.boundary.map((ref) => ({ ...ref })))]
 		};
@@ -215,7 +215,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 	});
 
 	it('merges two rooms into one candidate (2→1) with deterministic survivor and portal collapse', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...SPLIT_CANDIDATE,
 			rooms: [
 				room('room-left', 'Left', SPLIT_LEFT_FACE.boundary.map((ref) => ({ ...ref }))),
@@ -270,7 +270,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 	});
 
 	it('merges the enclosed pair using the survivor’s generated surfaces', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...SPLIT_CANDIDATE,
 			rooms: [
 				room('room-left', 'Left', SPLIT_LEFT_FACE.boundary.map((ref) => ({ ...ref }))),
@@ -314,7 +314,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 			...document(otherJunctions, otherWalls),
 			rooms: []
 		}).faces[0]!;
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			junctions: [...RECT.junctions, ...otherJunctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 }))],
 			walls: [...RECT.walls, ...otherWalls.map((wall) => ({
@@ -364,7 +364,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 			{ id: 'wall-r', start: 'j-r', end: 'j-s' },
 			{ id: 'wall-s', start: 'j-s', end: 'j-p' }
 		];
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			junctions: [...RECT.junctions, ...otherJunctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 }))],
 			walls: [...RECT.walls, ...otherWalls.map((wall) => ({
@@ -419,7 +419,7 @@ describe('Room reconciliation — safe components (P23.8 / H5)', () => {
 
 describe('Room reconciliation — rejection guards', () => {
 	it('rejects components claiming unknown faces or unknown predecessors', () => {
-		const baseline: LayoutDocumentWallFirst = { ...RECT, rooms: [] };
+		const baseline: LayoutDocumentFields = { ...RECT, rooms: [] };
 		expect(
 			reconcileRooms({
 				baseline,
@@ -447,7 +447,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('rejects a face claimed by two components as ambiguous correspondence', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [
 				room('room-one', 'One', RECT_FACE.boundary.map((ref) => ({ ...ref }))),
@@ -471,7 +471,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('rejects unsupported component shapes such as 2→2', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [
 				room('room-one', 'One', RECT_FACE.boundary.map((ref) => ({ ...ref }))),
@@ -503,7 +503,7 @@ describe('Room reconciliation — rejection guards', () => {
 	// the already-created finalRooms, so a birth during a multi-component
 	// operation could collide with a pre-existing baseline Room id/name.
 	it('seeds allocation with baseline Room ids and names (multi-component collision)', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [
 				room('room-new-1', 'Room 1', RECT_FACE.boundary.map((ref) => ({ ...ref })))
@@ -579,7 +579,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('rejects a predecessor claimed by two components', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...SPLIT_CANDIDATE,
 			rooms: [
 				room(
@@ -609,7 +609,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('rejects when a candidate face is claimed by no component', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...SPLIT_CANDIDATE,
 			rooms: [
 				room(
@@ -680,7 +680,7 @@ describe('Room reconciliation — rejection guards', () => {
 		const rightFace = faceByWall('wall-a2');
 		const annexFace = faceByWall('wall-f');
 
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [room('room-main', 'Main', RECT_FACE.boundary.map((ref) => ({ ...ref })))]
 		};
@@ -711,7 +711,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('subdivides end-to-end: split, portal preserved, association retains the survivor', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...RECT,
 			rooms: [room('room-main', 'Main', RECT_FACE.boundary.map((ref) => ({ ...ref })))],
 			openings: [
@@ -763,7 +763,7 @@ describe('Room reconciliation — rejection guards', () => {
 	});
 
 	it('rejects the whole command when one component is unsupported alongside valid ones', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...SPLIT_CANDIDATE,
 			rooms: [
 				room(
@@ -828,7 +828,7 @@ describe('Room reconciliation — rejection guards', () => {
 		const annexFace = extraction.faces.find((face) =>
 			face.boundary.some((ref) => ref.wallId === 'wall-annex-a')
 		)!;
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...candidate,
 			rooms: [
 				room('room-left', 'Left', RECT_FACE.boundary.map((ref) => ({ ...ref }))),
@@ -889,7 +889,7 @@ describe('Room reconciliation — rejection guards', () => {
  * (x∈[0,1.5]) and leftB (x∈[1.5,3]). Only `leftB` touches the portal wall
  * `wall-e`, so wall-side adjacency is the only correct successor signal.
  */
-function leftSplitCandidate(): Omit<LayoutDocumentWallFirst, 'rooms'> {
+function leftSplitCandidate(): Omit<LayoutDocumentFields, 'rooms'> {
 	return document(
 		[
 			['j-a', 0, 0],
@@ -940,7 +940,7 @@ const PORTAL_DOOR = {
 	connectsRoomIds: ['room-left', 'room-right'] as [string, string]
 };
 
-function twoRoomBaselineWithPortal(openings = [PORTAL_DOOR]): LayoutDocumentWallFirst {
+function twoRoomBaselineWithPortal(openings = [PORTAL_DOOR]): LayoutDocumentFields {
 	return {
 		...SPLIT_CANDIDATE,
 		rooms: [
@@ -1073,7 +1073,7 @@ describe('Room reconciliation — split-side portal remap (P23.3 step 0)', () =>
 			face.boundary.some((ref) => ref.wallId === 'wall-p')
 		)!;
 		const farB = faceByWall('wall-p2');
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...candidate,
 			rooms: [
 				room('room-left', 'Left', SPLIT_LEFT_FACE.boundary.map((ref) => ({ ...ref }))),

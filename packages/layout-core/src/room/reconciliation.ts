@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../wall/types';
 import { geometryId } from '../geometry/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import {
@@ -32,8 +32,8 @@ import type {
 } from './reconciliation-types';
 
 export function reconcileRoomsInBaseClass(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidateDocument: Omit<LayoutDocumentWallFirst, 'rooms'>;
+	baseline: LayoutDocumentFields;
+	candidateDocument: Omit<LayoutDocumentFields, 'rooms'>;
 	extraction: FaceExtractionResult;
 	/** Declared lineage components for this operation. */
 	components: readonly ComponentLineage[];
@@ -604,7 +604,7 @@ export function reconcileRoomsInBaseClass(options: {
 		document: {
 			...candidateDocument,
 			rooms: finalRooms,
-			objects: objects as LayoutDocumentWallFirst['objects'],
+			objects: objects as LayoutDocumentFields['objects'],
 			openings: portalResult.openings,
 		},
 		lineage,

@@ -37,7 +37,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	p,
 	baseDocument,
@@ -54,7 +54,7 @@ describe('P23.6e regression — projected Wall endpoints node oblique hosts', ()
 	const topStart = p(0, -3.3142857142857145);
 	const topEnd = p(7, -3.2);
 
-	function stackedObliqueRooms(): LayoutDocumentWallFirst {
+	function stackedObliqueRooms(): LayoutDocumentFields {
 		const enclosure = planWallChain({
 			baseline: baseDocument(),
 			points: [p(0, -4), p(7, -4), p(7, 2), p(0, 2)],

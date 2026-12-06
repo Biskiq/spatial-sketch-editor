@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import type {
 	LayoutDerivedWallRole,
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallOpening,
 } from '../../wall/types';
@@ -42,7 +42,7 @@ export function mergeBounds3Into(
 }
 
 export function compileSourceViews(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	indexes: Pick<
 		RetainedCompileWorld,
 		'junctionDocIndexById' | 'wallDocIndexById' | 'openingOrderById' | 'openingIndicesByHostWallId'
@@ -141,7 +141,7 @@ export function collectChunks<T, C>(
 
 /** Build a `RetainedCompileWorld` at the end of a full canonical pass. */
 export function buildRetainedCompileWorldFromPass(input: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomSlots: RoomSlot[];
 	readonly wallSlots: WallSlot[];
 	readonly sortedWalls: CompiledPhysicalWall[];

@@ -13,7 +13,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	layoutJunctionOwnership,
 	type LayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutLevel,
 	type LayoutObject,
 	type LayoutRegion,
@@ -39,10 +39,10 @@ function freezeNested(value: unknown): void {
 	Object.freeze(value);
 }
 
-type RoomRecord = LayoutDocumentWallFirst['rooms'][number];
+type RoomRecord = LayoutDocumentFields['rooms'][number];
 
 function openRectangle(levelId: string, prefix: string, x: number, z: number): {
-	junctions: LayoutDocumentWallFirst['junctions'];
+	junctions: LayoutDocumentFields['junctions'];
 	walls: LayoutWall[];
 	room: RoomRecord;
 } {

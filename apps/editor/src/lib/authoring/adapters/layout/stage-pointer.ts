@@ -6,7 +6,7 @@
  * Layout document, the compiled geometry and the live projection. They own no
  * state, mint no identity and write nothing.
  */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import {
@@ -126,7 +126,7 @@ export function junctionMarkDistance(
  * when it shares plan coordinates with the working base (ML11b).
  */
 export function projectedScene(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 	fallbackBaseY = adapterContext.snapshot.domain.datumMeters,
 ): {

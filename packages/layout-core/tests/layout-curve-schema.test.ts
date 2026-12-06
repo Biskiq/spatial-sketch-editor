@@ -14,14 +14,14 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, cloneWallCenterline, createEmptyWallFirstLayoutDocument, nextWallCurveKnotId, parseWallFirstLayoutDocumentJson, planConvertWallToCurve, planWallSplit, serializeWallFirstLayoutDocument, translateWallCenterline, validateWallFirstLayoutDocument, wallCenterlineSamples, wallCenterlineSegment, wallCubicChain, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, cloneWallCenterline, createEmptyWallFirstLayoutDocument, nextWallCurveKnotId, parseWallFirstLayoutDocumentJson, planConvertWallToCurve, planWallSplit, serializeWallFirstLayoutDocument, translateWallCenterline, validateWallFirstLayoutDocument, wallCenterlineSamples, wallCenterlineSegment, wallCubicChain, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { compileAutoBezierAnchors, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 // ---------------------------------------------------------------------------
 // fixtures
 // ---------------------------------------------------------------------------
 
-function straightWallDocument(): LayoutDocumentWallFirst {
+function straightWallDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
@@ -60,13 +60,13 @@ function curvedChain(): LayoutWallCenterline {
 	return wallCubicChain(knots, deriveChainSpans(points));
 }
 
-function curvedWallDocument(): LayoutDocumentWallFirst {
+function curvedWallDocument(): LayoutDocumentFields {
 	const document = straightWallDocument();
 	document.walls[0]!.centerline = curvedChain();
 	return document;
 }
 
-function roundTrip(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function roundTrip(document: LayoutDocumentFields): LayoutDocumentFields {
 	const json = serializeWallFirstLayoutDocument(document);
 	const result = parseWallFirstLayoutDocumentJson(json);
 	if (!result.success) {
@@ -98,7 +98,7 @@ function nodingAllocator(): NodingIdAllocator {
 	};
 }
 
-function wall(document: LayoutDocumentWallFirst, id = 'wall-a'): LayoutWall {
+function wall(document: LayoutDocumentFields, id = 'wall-a'): LayoutWall {
 	const found = document.walls.find((candidate) => candidate.id === id);
 	if (!found) throw new Error(`unknown wall ${id}`);
 	return found;

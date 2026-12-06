@@ -24,7 +24,7 @@
  */
 
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type {
 	AcceptedRevision,
 	ReferenceDomain,
@@ -157,7 +157,7 @@ export type DependencyLock = {
 };
 
 /** The Layout payload: the landed strict wall-first document, unchanged. */
-export type LayoutUnitPayload = LayoutDocumentWallFirst;
+export type LayoutUnitPayload = LayoutDocumentFields;
 
 /**
  * Camera-free Scene 8: the world-local records without the navigation

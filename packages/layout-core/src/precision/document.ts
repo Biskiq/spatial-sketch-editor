@@ -1,6 +1,6 @@
 import { layoutLength } from '../kernel/source-collections';
 import { countWork } from '../kernel/work-observer';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 import { cloneWallCenterline } from '../wall/centerline';
 import type { CurveSample } from '../geometry/curve';
@@ -10,7 +10,7 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import type { WallFirstArchitectureProposalIntent } from './types';
 import { distance } from '../vec2';
 
-function cloneDocument(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function cloneDocument(document: LayoutDocumentFields): LayoutDocumentFields {
 	return {
 		...document,
 		levels: document.levels.map((level) => ({ ...level })),
@@ -64,23 +64,23 @@ function cloneDocument(document: LayoutDocumentWallFirst): LayoutDocumentWallFir
 }
 
 export function currentJunctionPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 ): LayoutVec2 {
 	return document.junctions.find((junction) => junction.id === junctionId)!.point;
 }
 
 function _moveJunction(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 	point: LayoutVec2,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const candidate = cloneDocument(document);
 	candidate.junctions.find((junction) => junction.id === junctionId)!.point = [point[0], point[1]];
 	return candidate;
 }
 
-export function incidentWallIds(document: LayoutDocumentWallFirst, junctionId: string): string[] {
+export function incidentWallIds(document: LayoutDocumentFields, junctionId: string): string[] {
 	return document.walls
 		.filter((wall) => wall.startJunctionId === junctionId || wall.endJunctionId === junctionId)
 		.map((wall) => wall.id);
@@ -98,7 +98,7 @@ export function sharedJunctionIds(a: LayoutWall, b: LayoutWall): string[] {
  * it the historical linear Junction scan runs, so a one-off caller is unchanged.
  */
 export function wallEndpoints(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wall: LayoutWall,
 	points?: ReadonlyMap<string, LayoutVec2>,
 ): { start: LayoutVec2; end: LayoutVec2; length: number } | undefined {

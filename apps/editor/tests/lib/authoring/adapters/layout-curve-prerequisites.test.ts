@@ -9,7 +9,7 @@
  * retained planners rather than a hand-built centerline.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { curvedWallFrame, curvedWallPointAt } from '$lib/authoring/adapters/layout/precision-frames';
 import { createLayoutPlanners } from '$lib/authoring/adapters/layout/precision-planners';
@@ -17,7 +17,7 @@ import { LAYOUT_WALL_BEND_KIND } from '$lib/authoring/adapters/layout/precision'
 import { wallBendIntent } from '$lib/authoring/adapters/layout/precision-intents';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
-function straightWall(): { document: LayoutDocumentWallFirst; wallId: string } {
+function straightWall(): { document: LayoutDocumentFields; wallId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	const chained = planWallChain({
 		baseline: base,
@@ -33,7 +33,7 @@ function straightWall(): { document: LayoutDocumentWallFirst; wallId: string } {
 	return { document: chained.document, wallId: chained.document.walls[0]!.id };
 }
 
-function bentWall(): { document: LayoutDocumentWallFirst; wallId: string } {
+function bentWall(): { document: LayoutDocumentFields; wallId: string } {
 	const straight = straightWall();
 	const bent = planBendWallCurveKnot(
 		straight.document,

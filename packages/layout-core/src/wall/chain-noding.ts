@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutJunction, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutJunction, LayoutWall } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { cubicBezierPoint, projectPointToSampledSegment } from '../geometry/curve';
 import type { TopologySegment } from './topology';
@@ -57,7 +57,7 @@ import type { NodingFix } from './chain-repair';
  * touched. Deterministic: the first failing declaration in list order rejects.
  */
 export function validateEndpointHostSnaps(input: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	levelId: string;
 	base: number;
 	resolved: readonly { junctionId: string | null; point: LayoutVec2 }[];
@@ -219,7 +219,7 @@ export function validateEndpointHostSnaps(input: {
  * makes the Space, not the component labelling, the authored group.
  */
 function declarationsRecloseOneOpenSpace(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	declaredJunctionIds: readonly string[],
 	declaredHostWallIds: readonly string[],
 ): boolean {
@@ -254,7 +254,7 @@ function declarationsRecloseOneOpenSpace(
  * sampled projection — never a bespoke distance threshold.
  */
 function declarationMeetsHost(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	legs: readonly { start: LayoutVec2; end: LayoutVec2 }[],
 	point: LayoutVec2,
 	wallId: string,
@@ -315,7 +315,7 @@ function declarationMeetsHost(
 
 /** The canonical endpoint coordinates of `wall`, or `undefined` when unresolved. */
 function wallEndpointPoints(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	wall: LayoutWall,
 ): { start: LayoutVec2; end: LayoutVec2 } | undefined {
 	const start = baseline.junctions.find((junction) => junction.id === wall.startJunctionId);
@@ -377,7 +377,7 @@ function relates(classification: { kind: string }): boolean {
  * document order decides within each pass, so the choice stays deterministic.
  */
 export function adoptableJunctionAt(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	walls: readonly LayoutWall[],
 	point: LayoutVec2,
 	junctionComponentKeyById: ReadonlyMap<string, JunctionTopologyComponentKey>,
@@ -416,7 +416,7 @@ export function adoptableJunctionAt(
  * gesture never touched.
  */
 export function duplicateJunctionsAt(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	walls: readonly LayoutWall[],
 	point: LayoutVec2,
 	keepJunctionId: string,
@@ -463,7 +463,7 @@ export function teeThroughJunction(
 }
 
 export function wallById(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): LayoutWall | undefined {
 	return document.walls.find((wall) => wall.id === wallId);
@@ -473,7 +473,7 @@ export function wallById(
 /** Adapt the chain allocator to the noding allocator contract. */
 export function nodingAllocatorAdapter(
 	allocator: WallChainIdAllocator,
-	_document: LayoutDocumentWallFirst,
+	_document: LayoutDocumentFields,
 ): NodingIdAllocator {
 	return {
 		nextWallId(baseDocument, seed) {

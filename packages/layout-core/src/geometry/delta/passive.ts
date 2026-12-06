@@ -1,5 +1,5 @@
 import type { CompiledLayoutGeometry, LayoutGeometryIssue } from '../types';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import { verifiedFrozenSource } from './snapshots';
 
 type PassiveCompileRecord = {
@@ -13,10 +13,10 @@ type PassiveCompileRecord = {
 	readonly sealed: boolean;
 };
 
-export const PASSIVE_COMPILE_BY_DOC = new WeakMap<LayoutDocumentWallFirst, PassiveCompileRecord>();
+export const PASSIVE_COMPILE_BY_DOC = new WeakMap<LayoutDocumentFields, PassiveCompileRecord>();
 
 export function readPassiveCompiledGeometry(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): PassiveCompileRecord | undefined {
 	return PASSIVE_COMPILE_BY_DOC.get(document);
 }
@@ -26,7 +26,7 @@ export function readPassiveCompiledGeometry(
  * can restore a proven retained root in O(1), or build retained indexes in O(N)
  * when this is only a passive result. */
 export function recordPassiveCompiledGeometry(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	issues: readonly LayoutGeometryIssue[] = [],
 ): void {
@@ -42,7 +42,7 @@ export function recordPassiveCompiledGeometry(
 /** The session-less compile records every canonical result, issues
  * included; a record with issues is read back verbatim but never seeds. */
 export function recordSessionlessCompile(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	issues: readonly LayoutGeometryIssue[],
 ): void {

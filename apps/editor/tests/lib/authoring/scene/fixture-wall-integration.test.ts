@@ -31,7 +31,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { g1MultipleOpeningsDocument } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
@@ -66,7 +66,7 @@ import {
 const PROJECT_ID = 'project-p8-wall-integration';
 const WALL_ASSET_ID = 'fixture-hanging-industrial';
 
-function wallLayout(withOpening = false): LayoutDocumentWallFirst {
+function wallLayout(withOpening = false): LayoutDocumentFields {
 	if (withOpening) return g1MultipleOpeningsDocument();
 	const empty = createEmptyWallFirstLayoutDocument();
 	const chain = planWallChain({

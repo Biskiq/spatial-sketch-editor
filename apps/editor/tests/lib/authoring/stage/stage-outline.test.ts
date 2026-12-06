@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { BufferAttribute, BufferGeometry, EdgesGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallOpening,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall, type LayoutWallOpening,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import {
@@ -36,7 +36,7 @@ function bodyOf(points: Record<string, [number, number]>, walls: LayoutWall[], w
 		objects: [],
 		voids: [],
 		regions: []
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 	const compiled = compileWallFirstLayoutGeometry(document);
 	const joins = legJoinsByWall(compiled.geometry.junctions);
 	const wall = compiled.geometry.walls.find((candidate) => candidate.wallId === wallId)!;

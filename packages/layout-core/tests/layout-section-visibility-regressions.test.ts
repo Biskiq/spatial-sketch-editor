@@ -13,7 +13,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { evaluateLayoutSection } from '@portfolio/layout-core/world';
 import { createSectionFrame } from '../src/plan/section/frame';
@@ -114,7 +114,7 @@ function edge(sourceId: string, a: Vec3, b: Vec3): SectionEdge {
 	};
 }
 
-function fiveWallRoom(): LayoutDocumentWallFirst {
+function fiveWallRoom(): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j0', 0, -9.9],
 		['j1', 2, -9.9],

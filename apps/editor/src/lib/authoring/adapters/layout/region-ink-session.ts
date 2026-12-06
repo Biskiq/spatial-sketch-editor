@@ -25,7 +25,6 @@ import { candidatePreviewOf } from './candidate-preview';
 import { pointerWorkingPlanePoint } from './stage-pointer';
 import { previewCoordinates } from './manipulation-support';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
-import { selectCreatedSpace } from './floor-space-card-actions';
 import { signedMeters } from './precision-facts';
 import { floorSpaceIdFromCapture, terraceCreateIntent } from './floor-space-planners';
 import {
@@ -34,6 +33,7 @@ import {
 	regionIdFromCapture,
 	type RegionRole,
 } from './region-planners';
+import { selectCreatedSpace } from './select-created-space';
 
 /** A born region's physical thickness; the Card edits it afterwards. */
 export const REGION_BIRTH_THICKNESS_METERS = 0.1;

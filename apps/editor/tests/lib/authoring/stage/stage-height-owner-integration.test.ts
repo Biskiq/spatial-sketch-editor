@@ -7,7 +7,7 @@
  * Plan-cut consumer changes the actual Paper drawing set.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
@@ -28,7 +28,7 @@ const PROJECT_ID = 'project-height-owner-integration';
 const EMPTY_PROJECTION = { footprints: [] } as const;
 const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 
-function layoutFixture(): { document: LayoutDocumentWallFirst; lowWallId: string; tallWallId: string } {
+function layoutFixture(): { document: LayoutDocumentFields; lowWallId: string; tallWallId: string } {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const chained = planWallChain({
 		baseline,
@@ -51,7 +51,7 @@ function layoutFixture(): { document: LayoutDocumentWallFirst; lowWallId: string
 	);
 	if (withPlinth.kind !== 'success') throw new Error(`the plinth fixture was refused: ${withPlinth.rejection.message}`);
 
-	let document: LayoutDocumentWallFirst = {
+	let document: LayoutDocumentFields = {
 		...withPlinth.document,
 		walls: withPlinth.document.walls.map((wall) => ({
 			...wall,

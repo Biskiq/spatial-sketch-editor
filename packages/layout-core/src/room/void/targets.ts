@@ -3,7 +3,7 @@ import { convexRings, intersectRings, signedArea } from '../../geometry/surface-
 import type { CompiledLayoutGeometry } from '../../geometry/types';
 import { VOID_SPAN_MARGIN_METERS, layoutVoidRing } from '../../geometry/voids';
 import { floorDatumOf } from '../../geometry/subject-base';
-import type { LayoutDocumentWallFirst, LayoutVoidContour } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutVoidContour } from '../../wall/types';
 import type { VoidColumn, VoidColumnObstruction, VoidColumnTarget } from './contracts';
 import { regionLabel } from './shared';
 
@@ -65,7 +65,7 @@ type Candidate = {
  * Explicit targets only: this function proposes; `planCreateVoid` records.
  */
 export function discoverVoidColumn(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	input: ColumnInput,
 ): VoidColumn | null {
@@ -215,7 +215,7 @@ function compareIds(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function regionLabelOf(document: LayoutDocumentWallFirst, regionId: string): string {
+function regionLabelOf(document: LayoutDocumentFields, regionId: string): string {
 	const region = document.regions.find((candidate) => candidate.id === regionId);
 	return region === undefined ? regionId : regionLabel(region);
 }
@@ -240,7 +240,7 @@ function storeyFloor(candidate: Candidate, geometry: CompiledLayoutGeometry): bo
  * the opening may reach it, but its material is not authored Region material.
  */
 function roomObstructions(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	ring: readonly LayoutVec2[],
 	hostBottom: number,

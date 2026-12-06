@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../../wall/types';
 import { roundRoomSeamJunctionId } from './certify';
 
 // ---------------------------------------------------------------------------
@@ -21,7 +21,7 @@ export type RoundRoomMemberGuardHit = {
  * Junction (including neighbour edits that would drag a rim Junction).
  */
 export function guardRoundRoomMemberGeometryEdit(
-	document: Pick<LayoutDocumentWallFirst, 'walls' | 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'walls' | 'rooms'>,
 	target: {
 		readonly wallIds?: readonly string[];
 		readonly junctionIds?: readonly string[];
@@ -64,7 +64,7 @@ export function guardRoundRoomMemberGeometryEdit(
 
 /** Find a Round Room whose canonical seam Junction equals `junctionId`. */
 export function findRoundRoomSeamOwner(
-	document: Pick<LayoutDocumentWallFirst, 'walls' | 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'walls' | 'rooms'>,
 	junctionId: string,
 ): { readonly room: LayoutWallFirstRoom; readonly wallIds: readonly string[] } | null {
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall] as const));

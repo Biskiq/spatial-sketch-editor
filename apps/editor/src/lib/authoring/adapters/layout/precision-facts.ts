@@ -12,6 +12,7 @@ import {
 } from '@portfolio/layout-core/room';
 import {
 	faceArea,
+	overheadRegionsOverSpace,
 	ownedFloorArea,
 	regionsOverSpace,
 	type CompiledLayoutGeometry,
@@ -20,7 +21,7 @@ import {
 	deriveLayoutWallRole,
 	isClosedWall,
 	wallTopMaxRise,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import {
@@ -59,8 +60,8 @@ export function formatMeters(value: number): string {
  * are counted individually rather than reporting a false single run.
  */
 export function openSideRunCount(
-	document: LayoutDocumentWallFirst,
-	room: LayoutDocumentWallFirst['rooms'][number],
+	document: LayoutDocumentFields,
+	room: LayoutDocumentFields['rooms'][number],
 ): number {
 	const composed = composeSpaceBoundary(document, room);
 	if (composed.kind === 'failed') return room.virtualEdges.length;
@@ -82,7 +83,7 @@ export function openSideRunCount(
  * already names the subject.
  */
 export function wallBoundedRooms(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): readonly { readonly roomId: string; readonly name: string }[] {
 	const rooms = document.rooms.filter((room) => room.boundary.some((ref) => ref.wallId === wallId));
@@ -100,7 +101,7 @@ export function wallBoundedRooms(
  * are derived readings of one Space record.
  */
 export function layoutRoomFacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	roomId: string,
 ): readonly LayoutFact[] {
@@ -113,7 +114,7 @@ export function layoutRoomFacts(
 	// The Room’s `overhead` is the only thing that decides a lid. An authored overhead
 	// region never closes or opens a Space; it is named as a derived readout.
 	const overlying = regionsOverSpace(geometry, roomId);
-	const overheadRegion = overlying.find((region) => region.role === 'overhead');
+	const overheadRegion = overheadRegionsOverSpace(geometry, roomId)[0];
 	const overheadName =
 		overheadRegion === undefined
 			? null
@@ -195,16 +196,14 @@ export function signedMeters(value: number): string {
  * Region Card shows; Bounds reads "Follows a floor".
  */
 function floorSpaceFacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
-	room: LayoutDocumentWallFirst['rooms'][number],
+	room: LayoutDocumentFields['rooms'][number],
 ): readonly LayoutFact[] {
 	const region = document.regions.find((candidate) => candidate.id === room.floorRegionId);
 	const owned = ownedFloorArea(geometry, room.id);
 	const cuts = document.voids.filter((entry) => entry.cuts.includes(room.floorRegionId!)).length;
-	const overheadRegion = regionsOverSpace(geometry, room.id).find(
-		(entry) => entry.role === 'overhead',
-	);
+	const overheadRegion = overheadRegionsOverSpace(geometry, room.id)[0];
 	const overheadName =
 		overheadRegion === undefined
 			? null
@@ -241,7 +240,7 @@ function floorSpaceFacts(
 
 /** Every settled writable/read-only fact the Dimensions instrument shows. */
 export function layoutFacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subject: LayoutSubject,
 ): readonly LayoutFact[] {
 	if (subject.kind === 'wall') {
@@ -383,7 +382,7 @@ function wallTopWritableFacts(wall: LayoutWall): LayoutWritableFact[] {
 }
 
 export function layoutWritableFacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subject: LayoutSubject,
 ): readonly LayoutWritableFact[] {
 	if (subject.kind === 'wall') {
@@ -467,7 +466,7 @@ export function layoutWritableFacts(
  * subject with one of these `fieldId`s is shown by the writer and is not repeated.
  */
 export function layoutCardFieldIds(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subject: LayoutSubject,
 ): readonly string[] {
 	return layoutWritableFacts(document, subject)

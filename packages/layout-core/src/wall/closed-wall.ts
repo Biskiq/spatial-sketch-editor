@@ -28,7 +28,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallCenterline,
 	LayoutWallCubicSpan,
@@ -209,7 +209,7 @@ export function buildClosedWallCircleCenterline(options: {
 export type ClosedWallCircleDocumentResult =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			wall: LayoutWall;
 			seam: LayoutVec2;
 			radius: number;

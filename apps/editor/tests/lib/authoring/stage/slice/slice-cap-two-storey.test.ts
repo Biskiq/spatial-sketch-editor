@@ -16,19 +16,19 @@
  * balance check here.
  */
 import { describe, expect, it } from 'vitest';
-import { Group, Mesh } from 'three';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';
-import { renderIdentityOf } from '$lib/render/render-identity';
 import { createMaterialStore } from '$lib/render/resources/material-store';
+import { createScenePickSource } from '$lib/authoring/scene/scene-pick-source';
 import { assembleCutawayCaps } from '$lib/authoring/stage/cutaway/cutaway-caps';
 import { sectionMeshes, type SectionInput } from '$lib/authoring/stage/slice/mesh-plane-section';
+import { sectionForSlice } from '$lib/authoring/stage/slice/slice-section';
 
 type WallSeed = {
 	readonly id: string;
@@ -43,7 +43,7 @@ function twoStoreyRing(options: {
 	readonly storeyHeight: number;
 	readonly thick: number;
 	readonly withOpenings?: boolean;
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	const { width, depth, storeyHeight, thick, withOpenings = true } = options;
 	const corners: readonly [string, LayoutVec2][] = [
 		['c0', [0, 0]],
@@ -152,7 +152,7 @@ function twoStoreyRing(options: {
 }
 
 /** The drawn Wall meshes, exactly as the Stage's Slice and cutaway read them. */
-function drawnInputs(document: LayoutDocumentWallFirst): {
+function drawnInputs(document: LayoutDocumentFields, hiddenWallIds: readonly string[] = []): {
 	inputs: SectionInput[];
 	geometry: ReturnType<typeof compileWallFirstLayoutGeometry>['geometry'];
 } {
@@ -161,26 +161,11 @@ function drawnInputs(document: LayoutDocumentWallFirst): {
 	const materials = createMaterialStore();
 	const walls = createWallRepresentation(materials);
 	walls.update(compilation.geometry);
-	const root = new Group();
-	root.add(walls.object3d);
-	root.updateWorldMatrix(true, true);
-	const inputs: SectionInput[] = [];
-	root.traverse((node) => {
-		if (!(node instanceof Mesh)) return;
-		const identity = renderIdentityOf(node);
-		if (identity === null) return;
-		if (identity.kind === 'floor' || identity.kind === 'lid' || identity.kind === 'wall-failure')
-			return;
-		const position = node.geometry.getAttribute('position');
-		if (position === undefined || position.count < 3) return;
-		inputs.push({
-			identity: `${identity.kind}:${identity.id}`,
-			group: 'structure',
-			positions: position.array as ArrayLike<number>,
-			index: node.geometry.getIndex()?.array ?? null,
-			matrix: node.matrixWorld.elements
-		});
-	});
+	walls.setHidden(new Set(hiddenWallIds));
+	const scenePick = createScenePickSource();
+	const unregister = scenePick.registerLayout(walls.object3d);
+	const inputs = scenePick.sectionSources();
+	unregister();
 	walls.dispose();
 	materials.dispose();
 	return { inputs, geometry: compilation.geometry };
@@ -204,6 +189,50 @@ describe('two-storey Wall-chain Slice caps', () => {
 			expect(result.issues).toEqual([]);
 		});
 	}
+
+	it('caps the lower ring at a raised Wall base and takes ownership from the raised ring above it', () => {
+		const base = 2.6;
+		const document = twoStoreyRing({
+			width: 6, depth: 4, storeyHeight: base, thick: 0.2, withOpenings: false,
+		});
+		// Keep both rings on one Level. Their vertical bands meet at 2.6 m.
+		const { inputs } = drawnInputs({
+			...document,
+			levels: document.levels.slice(0, 1),
+			walls: document.walls.map((wall) =>
+				wall.levelId === 'gallery' ? { ...wall, levelId: 'ground', baseOffset: base } : wall,
+			),
+		});
+		for (const [cutY, owner] of [[base, 'g'], [base + 0.01, 'u']] as const) {
+			const { result } = sectionForSlice(inputs, { kind: 'level', cutY, lowerY: null });
+			expect(result.issues).toEqual([]);
+			const loops = result.groups.flatMap((group) => group.loops);
+			expect(loops.map((loop) => loop.role).sort()).toEqual(['hole', 'outer']);
+			expect(new Set(loops.flatMap((loop) => loop.edgeIdentities))).toEqual(
+				new Set([0, 1, 2, 3].map((index) => `wall:${owner}-${index}`)),
+			);
+			expect(loops.reduce((area, loop) => area + loop.signedArea, 0)).toBeCloseTo(4);
+		}
+	});
+
+	it('caps the visible near Wall without making seam paper for an Align-hidden Wall', () => {
+		const { inputs, geometry } = drawnInputs(
+			twoStoreyRing({ width: 6, depth: 4, storeyHeight: 3, thick: 0.2 }),
+			['g-0'],
+		);
+		const assembly = assembleCutawayCaps({
+			cut: new Set(['g-0', 'g-2']),
+			stubTopY: 1,
+			junctions: geometry.junctions ?? [],
+			walls: geometry.walls,
+			floors: geometry.floors,
+			sources: inputs,
+		});
+		expect(assembly.issues).toEqual([]);
+		expect(assembly.failedWallIds.size).toBe(0);
+		expect(assembly.components.map((component) => component.wallIds)).toEqual([['g-2']]);
+		expect(assembly.components[0]?.loops).toHaveLength(1);
+	});
 
 	it('caps the near-wall stub of the ground storey without an issue', () => {
 		const { inputs, geometry } = drawnInputs(

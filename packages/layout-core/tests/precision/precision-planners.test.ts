@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { planDeleteLayoutObject, planExactJunctionMove, planExactLayoutObjectTransform, planExactRectangleDimensions, planExactWallAngle, planExactWallLength, planExactWallThickness, planWallSubdivision, resolveRectangle, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { planDeleteLayoutObject, planExactJunctionMove, planExactLayoutObjectTransform, planExactRectangleDimensions, planExactWallAngle, planExactWallLength, planExactWallThickness, planWallSubdivision, resolveRectangle, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 
-function squareDocument(): LayoutDocumentWallFirst {
+function squareDocument(): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		// Canonical-current fixture: the `4` literal belongs only to historical

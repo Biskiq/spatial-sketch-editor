@@ -17,9 +17,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { LAYOUT_IDENTITY_CURSOR_BEHIND_REFERENCE, LAYOUT_IDENTITY_EXHAUSTED_CODE, LAYOUT_REFERENCE_ALPHABET, LAYOUT_REFERENCE_INVERSE_MULTIPLIER, LAYOUT_REFERENCE_MULTIPLIER, LAYOUT_REFERENCE_OFFSET, LAYOUT_REFERENCE_SPACE, LayoutIdentityExhaustedError, emptyLayoutIdentityLedger, formatLayoutReference, indexOfReference, isLayoutReference, layoutAuthoredCanonicalJson, layoutIdentityCursor, layoutIdentityCursorIssues, layoutIdentityIsComplete, parseLayoutReference, promoteLayoutIdentity, referenceFor, repairLayoutIdentityCursor, withLayoutIdentity } from '@portfolio/layout-core/plan';
-import { createEmptyWallFirstLayoutDocument, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
-function documentWithRooms(count: number): LayoutDocumentWallFirst {
+function documentWithRooms(count: number): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.rooms = Array.from({ length: count }, (_, index) => ({
 		id: `room-${index + 1}`,
@@ -31,7 +31,7 @@ function documentWithRooms(count: number): LayoutDocumentWallFirst {
 }
 
 /** A structurally valid document with `count` enclosed rectangular Rooms. */
-function validDocumentWithRooms(count: number): LayoutDocumentWallFirst {
+function validDocumentWithRooms(count: number): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	const rooms = [];
 	for (let index = 0; index < count; index += 1) {
@@ -187,7 +187,7 @@ describe('P23.12 allocation and ledger', () => {
 		const pruned = withLayoutIdentity(retired);
 		expect(referenceFor(pruned, 'rooms', 'room-1')).toBeUndefined();
 		// A recycled canonical ID is a *new* entity and must get a fresh reference.
-		const recycled: LayoutDocumentWallFirst = {
+		const recycled: LayoutDocumentFields = {
 			...pruned,
 			rooms: [
 				...pruned.rooms,
@@ -217,7 +217,7 @@ describe('P23.12 allocation and ledger', () => {
 		// Operation 2 with the latched base `max(document cursor, mark)`:
 		// create B (a different Room, reusing the recycled canonical ID).
 		const base = Math.max(layoutIdentityCursor(rewound), mark);
-		const withB: LayoutDocumentWallFirst = {
+		const withB: LayoutDocumentFields = {
 			...rewound,
 			rooms: [
 				{
@@ -263,7 +263,7 @@ describe('P23.12 allocation and ledger', () => {
 	});
 
 	it('fails closed with a named code when the space is exhausted', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...documentWithRooms(1),
 			identity: { ...emptyLayoutIdentityLedger(), cursor: LAYOUT_REFERENCE_SPACE }
 		};
@@ -282,7 +282,7 @@ describe('P23.12 cursor consistency', () => {
 		const minted = withLayoutIdentity(documentWithRooms(3));
 		expect(layoutIdentityCursorIssues(minted)).toEqual([]);
 
-		const stale: LayoutDocumentWallFirst = {
+		const stale: LayoutDocumentFields = {
 			...minted,
 			identity: { ...minted.identity!, cursor: 1 }
 		};
@@ -304,7 +304,7 @@ describe('P23.12 cursor consistency', () => {
 
 	it('flags malformed tokens and cross-family tokens', () => {
 		const minted = withLayoutIdentity(documentWithRooms(1));
-		const malformed: LayoutDocumentWallFirst = {
+		const malformed: LayoutDocumentFields = {
 			...minted,
 			identity: {
 				...minted.identity!,
@@ -318,13 +318,13 @@ describe('P23.12 cursor consistency', () => {
 describe('P23.12 authored fingerprint', () => {
 	it('ignores the cursor but not the ledger, the names or the geometry', () => {
 		const minted = withLayoutIdentity(documentWithRooms(2));
-		const cursorMoved: LayoutDocumentWallFirst = {
+		const cursorMoved: LayoutDocumentFields = {
 			...minted,
 			identity: { ...minted.identity!, cursor: 77 }
 		};
 		expect(layoutAuthoredCanonicalJson(cursorMoved)).toBe(layoutAuthoredCanonicalJson(minted));
 
-		const ledgerChanged: LayoutDocumentWallFirst = {
+		const ledgerChanged: LayoutDocumentFields = {
 			...minted,
 			identity: {
 				...minted.identity!,
@@ -391,13 +391,13 @@ describe('P23.12 codec round trip', () => {
 
 	it('rejects a blank name, a malformed token and a duplicate token', () => {
 		const document = withLayoutIdentity(documentWithRooms(2));
-		const blankName: LayoutDocumentWallFirst = {
+		const blankName: LayoutDocumentFields = {
 			...document,
 			rooms: [{ ...document.rooms[0]!, name: '   ' }, document.rooms[1]!]
 		};
 		expect(validateWallFirstLayoutDocument(blankName).success).toBe(false);
 
-		const malformed: LayoutDocumentWallFirst = {
+		const malformed: LayoutDocumentFields = {
 			...document,
 			identity: { ...document.identity!, rooms: { 'room-1': 'R-0000' } }
 		};
@@ -407,7 +407,7 @@ describe('P23.12 codec round trip', () => {
 			expect(malformedResult.issues[0]!.code).toBe('invalid_value');
 		}
 
-		const duplicate: LayoutDocumentWallFirst = {
+		const duplicate: LayoutDocumentFields = {
 			...document,
 			identity: {
 				...document.identity!,

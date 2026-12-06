@@ -23,7 +23,7 @@ import {
 import {
 	compiledWallTopAt,
 	planCreateWallFirstOpening,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom } from '@portfolio/layout-core/room';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
@@ -69,14 +69,14 @@ const CLOCKWISE = [
 	[4, 0],
 ] as const;
 
-function compiled(document: LayoutDocumentWallFirst) {
+function compiled(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues).toEqual([]);
 	return result.geometry;
 }
 
 function stripOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	options: { readonly startWallId?: string | null; readonly baseYOf?: (wallId: string) => number } = {},
 ): RoomUnrollStrip {
 	const built = buildRoomUnrollStrip({
@@ -95,14 +95,14 @@ function wallPanels(strip: RoomUnrollStrip): RoomUnrollWallPanel[] {
 }
 
 function withOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	input: {
 		readonly wallId: string;
 		readonly offset: number;
 		readonly width: number;
 		readonly profile?: 'rectangular' | 'rounded' | 'pointed';
 	},
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const placed = planCreateWallFirstOpening(
 		document,
 		{
@@ -122,7 +122,7 @@ function withOpening(
 }
 
 /** The rectangle with its third Wall erased into one stated open side. */
-function openSpace(): LayoutDocumentWallFirst {
+function openSpace(): LayoutDocumentFields {
 	const document = layoutEnclosure(RECTANGLE);
 	const room = document.rooms[0]!;
 	expect(room.boundary).toHaveLength(4);
@@ -144,7 +144,7 @@ function openSpace(): LayoutDocumentWallFirst {
 }
 
 /** The same rectangle with the Room's cycle walked the other way. */
-function reversedRectangle(): LayoutDocumentWallFirst {
+function reversedRectangle(): LayoutDocumentFields {
 	const document = layoutEnclosure(RECTANGLE);
 	const room = document.rooms[0]!;
 	return {
@@ -163,7 +163,7 @@ function reversedRectangle(): LayoutDocumentWallFirst {
 	};
 }
 
-function circle(): LayoutDocumentWallFirst {
+function circle(): LayoutDocumentFields {
 	const baseline = emptyLayout();
 	const plan = planCreateCircularRoom({
 		baseline,
@@ -279,7 +279,7 @@ describe('T1 R — Room Unroll strip', () => {
 		const wall = document.walls.find((candidate) => candidate.id === removed.wallId)!;
 		const start = removed.direction === 'forward' ? wall.startJunctionId : wall.endJunctionId;
 		const end = removed.direction === 'forward' ? wall.endJunctionId : wall.startJunctionId;
-		const opened: LayoutDocumentWallFirst = {
+		const opened: LayoutDocumentFields = {
 			...document,
 			walls: document.walls.filter((candidate) => candidate.id !== removed.wallId),
 			rooms: [
@@ -356,7 +356,7 @@ describe('T1 R — Room Unroll strip', () => {
 	it('is deterministic under shuffled input arrays', () => {
 		const document = layoutEnclosure(RECTANGLE);
 		const first = stripOf(document);
-		const shuffled: LayoutDocumentWallFirst = {
+		const shuffled: LayoutDocumentFields = {
 			...document,
 			walls: [...document.walls].reverse(),
 			junctions: [...document.junctions].reverse(),
@@ -404,7 +404,7 @@ describe('T1 R — Room Unroll strip', () => {
 	it('refuses a Space with no Walls and an unknown Space with words', () => {
 		const document = layoutEnclosure(RECTANGLE);
 		const room = document.rooms[0]!;
-		const wallLess: LayoutDocumentWallFirst = {
+		const wallLess: LayoutDocumentFields = {
 			...document,
 			rooms: [{ ...room, boundary: [], virtualEdges: [] }],
 		};
@@ -506,7 +506,7 @@ describe('Room Unroll reversed traversal', () => {
 	it('mirrors a station-dependent top profile with the reversed reference', () => {
 		const rectangle = layoutEnclosure(CLOCKWISE);
 		const wallId = rectangle.rooms[0]!.boundary[0]!.wallId;
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...rectangle,
 			walls: rectangle.walls.map((wall) =>
 				wall.id === wallId ? { ...wall, top: { kind: 'slope', startRise: 0, endRise: 2 } } : wall,

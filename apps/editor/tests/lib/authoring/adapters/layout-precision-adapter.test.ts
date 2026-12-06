@@ -18,7 +18,7 @@
  *    retired Dimensions task contributes nothing and opens nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, wallFirstWallLength, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId, surfaceKey } from '@portfolio/layout-core/plan';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
@@ -86,12 +86,12 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
 
-function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function fixtureDocument(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -126,7 +126,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 }
 
 /** The same enclosure with its south Wall already gabled; no Unroll is entered. */
-function gableFixture(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function gableFixture(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const fixture = fixtureDocument();
 	const length = wallFirstWallLength(fixture.document, fixture.wallId);
 	if (length === undefined) throw new Error('the gable fixture Wall has no length');

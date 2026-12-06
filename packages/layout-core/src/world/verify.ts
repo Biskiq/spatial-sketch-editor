@@ -6,7 +6,7 @@ import { OPENING_SET_EPSILON, validateWallFirstOpeningSubset } from '../wall/ope
 import type { PlanBox } from './plan-box-index';
 import { expandPlanBox, mergePlanBoxes } from './bvh';
 import type { WallSamplingDerivation } from '../wall/centerline';
-import type { LayoutDocumentWallFirst, LayoutJunction, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutJunction, LayoutWall } from '../wall/types';
 import type { SampledTopologyWall, TopologySegment } from '../wall/topology';
 import {
 	classifyWallIntersection,
@@ -53,8 +53,8 @@ import {
  * Returns `'delegate-cold'` on any potential failure or uncertified baseline.
  */
 export function verifySweptBoundsGeometryDelta(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
+	candidate: LayoutDocumentFields;
 	changedJunctionIds: readonly string[];
 	changedWallIds: readonly string[];
 	sampling: WallSamplingDerivation;
@@ -445,8 +445,8 @@ export function verifySweptBoundsGeometryDelta(options: {
  * clean baseline.
  */
 export function verifyScalarOrObjectDelta(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
+	candidate: LayoutDocumentFields;
 	operation:
 		| 'wall-thickness'
 		| 'wall-height'
@@ -520,8 +520,8 @@ export function verifyScalarOrObjectDelta(options: {
  * `sillHeight`) on a certified clean baseline without scanning unrelated Walls.
  */
 export function verifyOpeningUpdateDelta(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
+	candidate: LayoutDocumentFields;
 	openingId: string;
 	wallId: string;
 }): 'certified-valid' | 'delegate-cold' {

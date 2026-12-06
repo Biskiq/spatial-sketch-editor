@@ -8,7 +8,7 @@ import type {
 	RoomIdAllocator,
 } from '../reconciliation-types';
 import { wallCenterlineSamples } from '../../wall/centerline';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../../wall/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { RoomUnitMoveProposalWall } from './candidate';
 import type { RoomMovePlan, RoomMoveRejectionCode } from './contracts';
@@ -43,7 +43,7 @@ export function reject(
  * stays exact through a rigid move (SP-plan §6).
  */
 export function roomBoundaryCycleKey(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: Pick<LayoutWallFirstRoom, 'id' | 'boundary' | 'virtualEdges'>,
 ): string {
 	// The shared key is identical to `canonicalBoundaryCycleKey` for an enclosed
@@ -98,9 +98,9 @@ export function rotatePointAbout(point: LayoutVec2, pivot: LayoutVec2, yaw: numb
  * `translateWallCenterline`; flat `line` centerlines carry no absolute data.
  */
 export function transformWallCenterline(
-	centerline: LayoutDocumentWallFirst['walls'][number]['centerline'],
+	centerline: LayoutDocumentFields['walls'][number]['centerline'],
 	transform: (point: LayoutVec2) => LayoutVec2,
-): LayoutDocumentWallFirst['walls'][number]['centerline'] {
+): LayoutDocumentFields['walls'][number]['centerline'] {
 	if (centerline.kind === 'line') return { kind: 'line' };
 	return {
 		kind: 'cubic-chain',
@@ -114,7 +114,7 @@ export function transformWallCenterline(
 
 /** Sample every moved Wall of a candidate through the one canonical sampler. */
 export function sampleMovedWallProposals(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	wallIds: readonly string[],
 ): RoomUnitMoveProposalWall[] {
 	const pointById = new Map(candidate.junctions.map((junction) => [junction.id, junction.point]));

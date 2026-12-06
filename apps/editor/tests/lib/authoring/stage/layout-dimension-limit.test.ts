@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_LAYOUT_DIMENSION_METERS, LAYOUT_DIMENSION_LIMIT_MESSAGE, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planConvertWallToCurve, planCreateWallFirstOpening, planExactJunctionMove, planExactRectangleDimensions, planExactWallHeight, planExactWallLength, planExactWallThickness, planMoveWallCurveKnot, planUpdateWallFirstOpening, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planConvertWallToCurve, planCreateWallFirstOpening, planExactJunctionMove, planExactRectangleDimensions, planExactWallHeight, planExactWallLength, planExactWallThickness, planMoveWallCurveKnot, planUpdateWallFirstOpening, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { validateProjectEnvelope } from '@portfolio/project-model/units';
 import { admitSource } from '$lib/authoring/stage/source-admission';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
@@ -25,7 +25,7 @@ const LIMIT = MAX_LAYOUT_DIMENSION_METERS;
 const OVER_LIMIT = LIMIT + 0.001;
 
 /** An open two-Junction Wall, so a length edit has no Room to reconcile. */
-function standaloneWall(length = 6): { document: LayoutDocumentWallFirst; wallId: string } {
+function standaloneWall(length = 6): { document: LayoutDocumentFields; wallId: string } {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline,
@@ -39,7 +39,7 @@ function standaloneWall(length = 6): { document: LayoutDocumentWallFirst; wallId
 }
 
 /** The same two-Junction Wall closed into a four-Wall Room at `size`. */
-function enclosure(size: number): LayoutDocumentWallFirst {
+function enclosure(size: number): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline,
@@ -218,7 +218,7 @@ describe('the supported geometry envelope at import', () => {
 		// Scale every Junction by 2000/6: the Room stays connected and its long
 		// Wall now spans 2,000 m, outside the supported envelope.
 		const scale = 2000 / 6;
-		const oversized: LayoutDocumentWallFirst = {
+		const oversized: LayoutDocumentFields = {
 			...document,
 			junctions: document.junctions.map((junction) => ({
 				...junction,
@@ -243,7 +243,7 @@ describe('the supported geometry envelope at import', () => {
 		// The shape a source JSON open arrives in: the same envelope, with a Layout
 		// whose Junction coordinates were authored outside the supported envelope.
 		const scale = 2000 / 6;
-		const oversized: LayoutDocumentWallFirst = {
+		const oversized: LayoutDocumentFields = {
 			...document,
 			junctions: document.junctions.map((junction) => ({
 				...junction,
@@ -279,7 +279,7 @@ describe('the supported geometry envelope at import', () => {
 		);
 		if (openingPlan.kind === 'rejected') throw new Error(`the Opening fixture was refused: ${openingPlan.rejection.code}`);
 
-		const cases: readonly [string, LayoutDocumentWallFirst, LayoutDocumentWallFirst][] = [
+		const cases: readonly [string, LayoutDocumentFields, LayoutDocumentFields][] = [
 			['wall-height', baseline, {
 				...baseline,
 				walls: baseline.walls.map((wall, index) => index === 0 ? { ...wall, height: OVER_LIMIT } : wall)

@@ -1,6 +1,6 @@
 import { firstLevel } from '../level/projection';
 import type { LayoutVec2 } from './coordinates';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 import type {
 	CompiledJunction,
@@ -32,7 +32,7 @@ import { floorElevationOf } from './level-elevation';
  * the record carries that `baseOffset` and `bounds3` is world.
  */
 export function compileWallFirstJunctions(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	walls: readonly CompiledPhysicalWall[],
 	floorElevation: number,
 	issues: LayoutGeometryIssue[],
@@ -186,7 +186,7 @@ export function compileWallFirstJunctions(
 
 /** Keep cold compilation, delta compilation and passive cache seeding in agreement. */
 export function junctionInputs(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	point: LayoutVec2,
 	legs: readonly CompiledJunctionLeg[],
 	wallById: ReadonlyMap<string, LayoutWall>,

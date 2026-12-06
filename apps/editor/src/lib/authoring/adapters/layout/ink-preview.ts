@@ -6,7 +6,7 @@
  * mutable state; these functions never mutate it.
  */
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ChainDraft, ChainDraftPoint, ChainPlanPreview } from './chain';
 import { appendChainPoint, boxChainDraft, isDraftStart, planChainDraft } from './chain';
@@ -78,7 +78,7 @@ export function linePreviewDraft(
 
 /** One planner pass over a draft at the remembered thickness and height. */
 export function planInkDraft(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	target: ChainDraft,
 	capture: ReturnType<typeof mintLayoutIdCapture> | null,
 	levelId: string,
@@ -155,7 +155,7 @@ export function boxAnchor(draft: ChainDraft, press: InkPreviewPress): ChainDraft
 
 /** The closed four-Wall ring the anchor and the pointer name, or `null`. */
 export function boxPreviewDraft(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	draft: ChainDraft,
 	press: InkPreviewPress,
 	hover: InkPointerTarget | null,

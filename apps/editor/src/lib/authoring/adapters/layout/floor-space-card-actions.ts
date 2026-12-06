@@ -10,7 +10,7 @@
  */
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { floorRegionLabel, spaceFollowingRegion } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	stageLayout,
 	stageSubjectLevelId,
@@ -22,41 +22,7 @@ import {
 import { floorSpaceIdFromCapture, spaceMakeIntent } from './floor-space-planners';
 import { LAYOUT_SPACE_REMOVE_KIND, buildLayoutIntent, layoutSubjectReference } from './precision';
 import { regionDuplicateIntent, regionIdFromCapture } from './region-planners';
-
-/**
- * Select a Space a gesture just created and ready its name field, as SP2 does
- * for an open Space. The selection carries the Space's `room-floor`
- * representation, as a Plan pick does, so the Card's writer reads the Space at
- * once rather than after a reselect.
- */
-export function selectCreatedSpace(
-	services: StageAdapterServices,
-	roomId: string,
-	levelId: string,
-): void {
-	const snapshot = services.stage.snapshot();
-	const reference = layoutSubjectReference({
-		kind: 'room',
-		id: roomId,
-		contentRevision: stageUnitRevision(snapshot, 'layout'),
-		levelId,
-	});
-	const generationId = snapshot.compileGeneration;
-	const representation = {
-		sourceId: roomId,
-		sourceKind: 'room-floor',
-		generationId,
-		stream: 'projected',
-		subRef: null,
-	} as const;
-	services.stage.closeTask();
-	if (
-		services.stage.setSelection({ ordered: [{ reference, representation }], primary: reference })
-			.kind === 'selected'
-	) {
-		services.openSpaceCreated?.(reference);
-	}
-}
+import { selectCreatedSpace } from './select-created-space';
 
 function refusedOr(
 	outcome: { readonly kind: string; readonly message?: string },
@@ -75,7 +41,7 @@ function footprintWidth(points: readonly (readonly [number, number])[]): number 
 /** The actions of a floor-backed Space's Card; `lift` is the shared Room reading. */
 export function floorSpaceCardActions(input: {
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomId: string;
 	readonly lift: StageCardAction | null;
 }): readonly StageCardAction[] {
@@ -148,7 +114,7 @@ export function floorSpaceCardActions(input: {
 /** "Make a space" on a floor Region's Card, offered only while no Space follows it. */
 export function makeSpaceAction(
 	services: StageAdapterServices,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 ): StageCardAction | null {
 	const region = document.regions.find((entry) => entry.id === regionId);

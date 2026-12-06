@@ -4,7 +4,7 @@ import {
 	planSetWallTop,
 	planUpdateWallFirstOpening,
 	wallFirstWallLength,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
 import { stageSubjectLevelId, subjectPlanner } from '$lib/authoring/stage/stage-adapter-host';
@@ -79,7 +79,7 @@ export function createWallScalarSession({
 		metersPerCssPixel: number;
 		lease: Extract<GestureAcquisition, { kind: 'granted' }>;
 		value: number | null;
-		candidate: LayoutDocumentWallFirst | null;
+		candidate: LayoutDocumentFields | null;
 		/** The exact eave + top a `top` knob drag previews and commits. */
 		top: { readonly height: number; readonly top: LayoutWallTop } | null;
 		numeric: PlanNumericEntryState | null;

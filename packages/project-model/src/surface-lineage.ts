@@ -14,7 +14,7 @@ import {
 	type LayoutSurfaceLineageEntry,
 	type LayoutSurfaceRef,
 } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	isIdentityMetricAlignment,
 	sameAlignmentSampling,
@@ -257,8 +257,8 @@ export type SurfaceLineageResult =
  */
 export function applySurfaceLineage(input: {
 	readonly beforeScene: CameraFreeSceneDocument;
-	readonly beforeLayout: LayoutDocumentWallFirst;
-	readonly afterLayout: LayoutDocumentWallFirst;
+	readonly beforeLayout: LayoutDocumentFields;
+	readonly afterLayout: LayoutDocumentFields;
 	readonly lineage: LayoutSurfaceLineage;
 	/** The accepted project, for a project Finish's material recipes. */
 	readonly source?: ProjectEnvelope;
@@ -499,7 +499,7 @@ function materialRecipeMap(source: ProjectEnvelope): ReadonlyMap<string, Recipe>
 /** Identity set of assignments that are already retired in the given Layout. */
 export function retiredSurfaceReferenceKeys(
 	scene: Pick<CameraFreeSceneDocument, 'surfaceFinishes'>,
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 ): ReadonlySet<string> {
 	return new Set(
 		(scene.surfaceFinishes ?? [])
@@ -511,9 +511,9 @@ export function retiredSurfaceReferenceKeys(
 /** Find retired refs introduced by a candidate, by stable identity set. */
 export function newlyRetiredSurfaceReferenceKeys(input: {
 	readonly beforeScene: Pick<CameraFreeSceneDocument, 'surfaceFinishes'>;
-	readonly beforeLayout: LayoutDocumentWallFirst;
+	readonly beforeLayout: LayoutDocumentFields;
 	readonly afterScene: Pick<CameraFreeSceneDocument, 'surfaceFinishes'>;
-	readonly afterLayout: LayoutDocumentWallFirst;
+	readonly afterLayout: LayoutDocumentFields;
 }): readonly string[] {
 	const previous = retiredSurfaceReferenceKeys(input.beforeScene, input.beforeLayout);
 	return [...retiredSurfaceReferenceKeys(input.afterScene, input.afterLayout)]

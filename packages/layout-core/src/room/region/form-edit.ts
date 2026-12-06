@@ -10,7 +10,7 @@
  * one rule.
  */
 import type { LayoutVec2 } from '../../geometry/coordinates';
-import type { LayoutDocumentWallFirst, LayoutRegion, LayoutRegionForm } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRegion, LayoutRegionForm } from '../../wall/types';
 import type { RegionFormInput, RegionPlan } from './contracts';
 import { normalizeRegionAzimuth, regionFormProfile } from './form';
 import { finalizeRegionCandidate, findRegion, reject } from './shared';
@@ -26,7 +26,7 @@ const EDGE_TIE_RELATIVE_TOLERANCE = 1e-9;
 
 /** Write one Region's form kind and values in one history entry. */
 export function planSetRegionForm(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	input: RegionFormInput,
 ): RegionPlan {

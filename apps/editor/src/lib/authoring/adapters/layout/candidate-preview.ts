@@ -24,7 +24,7 @@ import {
 } from '@portfolio/layout-core/geometry';
 import { countWork } from '@portfolio/layout-core/kernel';
 import {
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallOpening,
 	wallCenterlineSamples,
 } from '@portfolio/layout-core/wall';
@@ -210,7 +210,7 @@ export function buildCompiledLayoutCandidatePaper(
  * thinned. Curved Walls are sampled through the one curve evaluator.
  */
 export function wallCenterlinePaper(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: ReadonlySet<string>,
 	datumMeters: number,
 ): CandidatePaperGeometry {
@@ -243,7 +243,7 @@ export function wallCenterlinePaper(
  * cannot show a height, so this is the ghost a height drag reads in 3D.
  */
 export function wallHeightGhostPaper(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	datumMeters: number,
 	heightMeters: number,
@@ -267,7 +267,7 @@ export function wallHeightGhostPaper(
 
 /** The opening ids hosted by any of the named Walls. */
 export function openingIdsOnWalls(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: ReadonlySet<string>,
 ): readonly string[] {
 	return document.openings

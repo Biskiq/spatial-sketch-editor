@@ -27,7 +27,7 @@ import {
 	JUNCTION_COINCIDENCE_EPSILON,
 	planWallChain,
 	wallCenterlineCarriesPoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type WallChainArc,
 	type WallChainPlan,
 	type WallEndpointHostSnap,
@@ -110,7 +110,7 @@ export function closeChainDraft(draft: ChainDraft): ChainDraft | ChainDraftRefus
  * point. A coordinate that merely comes close to neither adopts nothing.
  */
 export function classifyTypedChainPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	point: LayoutVec2,
 	baseOffset: number,
 	levelId: string,
@@ -141,7 +141,7 @@ export function classifyTypedChainPoint(
 
 /** Whether a Junction's class is the chain's base: same Level and offset. */
 function junctionOnBase(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 	baseOffset: number,
 	levelId: string,
@@ -170,7 +170,7 @@ function junctionOnBase(
  * it is refused in words here, before any preview or acceptance.
  */
 export function boxChainDraft(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	first: ChainDraftPoint,
 	opposite: ChainDraftPoint,
 	baseOffset: number,
@@ -230,7 +230,7 @@ export type ChainPlanPreview =
 	| {
 			readonly kind: 'planned';
 			/** The exact candidate document, for the ghost chain. */
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly authoredWallIds: readonly string[];
 			readonly createdWallIds: readonly string[];
 			readonly createdJunctionIds: readonly string[];
@@ -371,7 +371,7 @@ export function refusedChainPreview(input: {
  * mints an id from occupancy.
  */
 export function planChainDraft(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly draft: ChainDraft;
 	readonly capture: LayoutIdCapture;
 	readonly levelId: string;
@@ -433,7 +433,7 @@ export function planChainDraft(options: {
 	const absorbedSpaceNames = absorbedRoomIds.map(
 		(roomId) => options.document.rooms.find((room) => room.id === roomId)?.name ?? roomId,
 	);
-	const areaOf = (document: LayoutDocumentWallFirst, roomId: string): number | null => {
+	const areaOf = (document: LayoutDocumentFields, roomId: string): number | null => {
 		const polygon = roomBoundaryPolygon(document, roomId);
 		return polygon === null ? null : faceArea({ polygon });
 	};
@@ -466,7 +466,7 @@ export function planChainDraft(options: {
 
 /** The straight legs of a **planned** candidate, for the ghost chain's overlay. */
 export function plannedLegs(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: readonly string[],
 ): readonly { readonly id: string; readonly start: LayoutVec2; readonly end: LayoutVec2 }[] {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));

@@ -14,14 +14,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { LAYOUT_ARCHITECTURAL_PRESETS, layoutArchitecturalPreset, layoutPresetPlacement, planCommitLayoutObjectPreset, planDeleteLayoutObject, planExactLayoutObjectTransform, type LayoutArchitecturalPresetId, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_ARCHITECTURAL_PRESETS, layoutArchitecturalPreset, layoutPresetPlacement, planCommitLayoutObjectPreset, planDeleteLayoutObject, planExactLayoutObjectTransform, type LayoutArchitecturalPresetId, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId } from '@portfolio/layout-core/plan';
 import { parseWallFirstLayoutDocumentJson, serializeWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
-function emptyDocument(elevation = 0): LayoutDocumentWallFirst {
+function emptyDocument(elevation = 0): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -42,7 +42,7 @@ function emptyDocument(elevation = 0): LayoutDocumentWallFirst {
  * capture per operation is the contract (reusing one is the collision case).
  */
 function planPreset(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	presetId: LayoutArchitecturalPresetId,
 	point: LayoutVec2,
 	elevation = 0
@@ -61,7 +61,7 @@ function committedObject(
 	presetId: LayoutArchitecturalPresetId,
 	point: LayoutVec2,
 	elevation = 0
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const { plan } = planPreset(emptyDocument(elevation), presetId, point, elevation);
 	if (plan.kind !== 'success') throw new Error(`preset commit rejected: ${plan.rejection.message}`);
 	return plan.document;
@@ -196,7 +196,7 @@ describe('P23.5 small architectural preset set', () => {
 
 	it('compiles exactly like an equivalent manually created primitive', () => {
 		const presetDocument = committedObject('column', [5, 6]);
-		const manualDocument: LayoutDocumentWallFirst = {
+		const manualDocument: LayoutDocumentFields = {
 			...emptyDocument(),
 			objects: [
 				{

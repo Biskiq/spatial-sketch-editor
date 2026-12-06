@@ -17,7 +17,7 @@
  *    acceptance, deletes the Opening in the same undo step, and Undo restores both.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { ProjectEnvelope, CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
 
@@ -43,7 +43,7 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 	/** The enclosure's `(0, 4)` corner Junction — an authored anchor to draw from. */
@@ -56,8 +56,8 @@ type Mounted = {
  * topology and a deletion has real consequences to disclose.
  */
 function fixtureDocument(
-	extraObjects: LayoutDocumentWallFirst['objects'] = []
-): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+	extraObjects: LayoutDocumentFields['objects'] = []
+): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -86,8 +86,8 @@ function fixtureDocument(
 }
 
 async function mount(
-	extraObjects: LayoutDocumentWallFirst['objects'] = [],
-	sceneFor?: (document: LayoutDocumentWallFirst, wallId: string) => CameraFreeSceneDocument
+	extraObjects: LayoutDocumentFields['objects'] = [],
+	sceneFor?: (document: LayoutDocumentFields, wallId: string) => CameraFreeSceneDocument
 ): Promise<Mounted> {
 	const { document, wallId, openingId } = fixtureDocument(extraObjects);
 	const project: ProjectEnvelope = await createUnitProject({
@@ -145,7 +145,7 @@ async function eventually(check: () => boolean, attempts = 80): Promise<void> {
 	throw new Error('condition never became true');
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
@@ -600,7 +600,7 @@ describe('the shared drafting snap in Layout Ink', () => {
 	/** Every junction of the walls this drawing created, in world coordinates. */
 	function createdEndpoints(
 		mounted: Mounted,
-		layout: LayoutDocumentWallFirst,
+		layout: LayoutDocumentFields,
 		created: readonly { readonly startJunctionId: string; readonly endJunctionId: string }[]
 	): readonly (readonly [number, number])[] {
 		const ids = new Set(created.flatMap((wall) => [wall.startJunctionId, wall.endJunctionId]));

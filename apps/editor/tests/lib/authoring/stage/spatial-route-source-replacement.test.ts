@@ -196,7 +196,7 @@ vi.mock('$lib/authoring/stage/boot-state', async (importOriginal) => {
 import { mount, tick, unmount } from 'svelte';
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE } from '@portfolio/layout-core/geometry';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { createEmptyUnitSceneDocument, serializeProjectEnvelope, type ProjectEnvelope } from '@portfolio/project-model/units';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import type { ReloadOffer } from '$lib/authoring/save/save-state';
@@ -492,7 +492,7 @@ describe('spatial route source replacement', () => {
 	it('reports the canonical geometry refusal, not a format refusal, for oversized Open geometry', async () => {
 		await mountReady();
 		const originalCanvas = stageCanvas();
-		const layout: LayoutDocumentWallFirst = {
+		const layout: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],

@@ -2,7 +2,7 @@ import type { FloorAndAabbsUnit } from './delta';
 import { registerDeferredGeneratedField } from './delta';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
-import type { LayoutDocumentWallFirst, LayoutLevel } from '../wall/types';
+import type { LayoutDocumentFields, LayoutLevel } from '../wall/types';
 import type {
 	CompiledCurveSample,
 	CompiledFloor,
@@ -35,7 +35,7 @@ import { bounds2, polygonBounds2 } from './queries';
 export function emitPhysicalWallQueryRecords(
 	queryBuilder: QueryGeometryBuilder,
 	floor: CompilerFloorSource,
-	wall: LayoutDocumentWallFirst['walls'][number],
+	wall: LayoutDocumentFields['walls'][number],
 	sampled: SampledSegment,
 	openings: readonly CompiledOpening[],
 	solidSpans: readonly CompiledSolidSpan[],

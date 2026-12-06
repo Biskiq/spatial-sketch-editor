@@ -7,14 +7,14 @@
  */
 import { layoutSubjectLevelId, planOnLevel } from '$lib/authoring/stage/stage-adapter-host';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { stageEnvelope, type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import { planWallDeletion, type WallDeletionPreview } from './drawing-planners';
 import { layoutSurfaceLineageConsequence } from './precision';
 
 export function layoutDeletionPreview(input: {
 	readonly context: StageAdapterContext;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly levelId: string;
 	readonly deletionDisclosures: Map<string, WallDeletionPreview>;
 	readonly wallId: string;

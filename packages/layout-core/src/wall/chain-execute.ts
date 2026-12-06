@@ -1,5 +1,5 @@
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallOpening,
 	OrientedWallRef,
@@ -89,7 +89,7 @@ export function executeWallChainCandidate(
 	}));
 	const declaredHostByPointIndex = new Map(declaredHostByPointIndexInput);
 	// --- candidate construction ---------------------------------------------
-	const candidate: LayoutDocumentWallFirst = cloneWallFirstDocument(options.baseline);
+	const candidate: LayoutDocumentFields = cloneWallFirstDocument(options.baseline);
 	const createdJunctionIds: string[] = [];
 	const createdWallIds: string[] = [];
 	const splitWallIds = new Set<string>();
@@ -391,7 +391,7 @@ export function executeWallChainCandidate(
 			});
 		}
 		nodingSurfaceLineage.push(...plan.surfaceLineage);
-		const document = plan.document as LayoutDocumentWallFirst;
+		const document = plan.document as LayoutDocumentFields;
 		const before = new Set(candidate.walls.map((wall) => wall.id));
 		// Attribute new fragments by parent provenance: an authored parent's
 		// child inherits authored lineage; a host parent's child stays host.

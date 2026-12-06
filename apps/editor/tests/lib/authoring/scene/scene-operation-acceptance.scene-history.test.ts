@@ -20,7 +20,7 @@ import type { AuthoringIntent, DomainPlanner } from '@portfolio/project-model/f4
 import type { SceneDocument, SceneEntity, ScenePrimitiveEntity, Vec3 } from '@portfolio/project-model/scene';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import { serializeProjectEnvelope, validateProjectEnvelope, type ExperienceUnitPayload, type ProjectEnvelope } from '@portfolio/project-model/units';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId } from '@portfolio/layout-core/plan';
 import { nativePlacementDefinition } from '$lib/authoring/scene/object-definition-policy';
 import type { AcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
@@ -89,7 +89,7 @@ function sceneWith(
 		]
 	};
 }
-function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
+function enclosedLayout(elevation = 0): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline: { ...base, levels: [{ ...base.levels[0]!, elevation }] },
@@ -109,7 +109,7 @@ function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
 type LegacyConformanceProject = {
 	readonly id: string;
 	readonly name: string;
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly scene: SceneDocument;
 };
 /** A supported project plus one real Layout object for the mixed-domain history. */

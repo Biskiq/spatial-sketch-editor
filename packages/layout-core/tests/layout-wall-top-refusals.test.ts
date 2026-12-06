@@ -17,7 +17,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
 	validateWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallTop
 } from '@portfolio/layout-core/wall';
 import {
@@ -34,7 +34,7 @@ const GABLE: LayoutWallTop = { kind: 'gable', startRise: 0, endRise: 0, apexRise
 
 const RECT: LayoutVec2[] = [[0, 0], [10, 0], [10, 6], [0, 6]];
 
-function enclosure(): LayoutDocumentWallFirst {
+function enclosure(): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const plan = planWallChain({
 		baseline,
@@ -48,7 +48,7 @@ function enclosure(): LayoutDocumentWallFirst {
 	return plan.document;
 }
 
-function southWallId(document: LayoutDocumentWallFirst): string {
+function southWallId(document: LayoutDocumentFields): string {
 	const point = (id: string) => document.junctions.find((junction) => junction.id === id)!.point;
 	return document.walls.find((candidate) => {
 		const a = point(candidate.startJunctionId);
@@ -57,14 +57,14 @@ function southWallId(document: LayoutDocumentWallFirst): string {
 	})!.id;
 }
 
-function withTop(document: LayoutDocumentWallFirst, wallId: string, top: LayoutWallTop): LayoutDocumentWallFirst {
+function withTop(document: LayoutDocumentFields, wallId: string, top: LayoutWallTop): LayoutDocumentFields {
 	return {
 		...document,
 		walls: document.walls.map((entry) => (entry.id === wallId ? { ...entry, top } : entry))
 	};
 }
 
-function canopy(document: LayoutDocumentWallFirst, footprint: LayoutVec2[], elevation: number) {
+function canopy(document: LayoutDocumentFields, footprint: LayoutVec2[], elevation: number) {
 	const plan = planCreateRegion({
 		baseline: document,
 		capture: captureFor('region-a'),
@@ -74,7 +74,7 @@ function canopy(document: LayoutDocumentWallFirst, footprint: LayoutVec2[], elev
 	return plan;
 }
 
-function readingOf(document: LayoutDocumentWallFirst, regionId: string, wallId: string) {
+function readingOf(document: LayoutDocumentFields, regionId: string, wallId: string) {
 	const geometry = compileWallFirstLayoutGeometryFresh(document).geometry;
 	const result = regionWallRelations(geometry, document.regions.find((entry) => entry.id === regionId)!);
 	if (result.kind !== 'relations') throw new Error(result.message);

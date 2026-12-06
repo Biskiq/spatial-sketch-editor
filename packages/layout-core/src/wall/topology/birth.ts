@@ -1,5 +1,5 @@
 import type { WallFirstOpPlan, WallFirstOpRejection } from './contracts';
-import type { LayoutDocumentWallFirst } from '../types';
+import type { LayoutDocumentFields } from '../types';
 import { validateWallFirstLayoutDocument } from '../codec';
 import { compileWallFirstLayoutGeometry } from '../../geometry/compiler';
 import { hasBlockingLayoutIssues } from '../../geometry/validation';
@@ -51,7 +51,7 @@ export function createAuthoringRoomAllocator(
  * encloses because of its topology.
  */
 function runRoomBirthOperation(options: {
-	candidateDocument: LayoutDocumentWallFirst;
+	candidateDocument: LayoutDocumentFields;
 	allocator: RoomIdAllocator;
 	reject: (rejection: WallFirstOpRejection) => WallFirstOpPlan;
 }): WallFirstOpPlan {
@@ -127,9 +127,9 @@ function runRoomBirthOperation(options: {
  * own plan type. Shared authority — never copied per planner.
  */
 export function validateAndCompile<T>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reject: (rejection: WallFirstOpRejection) => T,
-	success: (document: LayoutDocumentWallFirst) => T,
+	success: (document: LayoutDocumentFields) => T,
 ): T {
 	const validated = validateWallFirstLayoutDocument(document);
 	if (!validated.success) {
@@ -170,7 +170,7 @@ export function planFirstEnclosureCreation(options: {
 	 * Complete post-operation candidate document. `rooms` must be empty —
 	 * first enclosure is a zero-predecessor birth operation.
 	 */
-	candidateDocument: LayoutDocumentWallFirst;
+	candidateDocument: LayoutDocumentFields;
 	/** The operation's captured identity; every born Room derives from it. */
 	capture: LayoutIdCapture;
 	/** Explicit working level; must name `candidateDocument.levels[0].id`. */

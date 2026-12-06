@@ -32,7 +32,7 @@
  * leg the drawn Wall never touches.
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
-import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutWall } from './types';
 import type { WallEndpointHostSnap, WallEndpointJunctionSnap } from './wall-chain';
 import {
 	CURVE_SELF_INTERSECTION_TOLERANCE,
@@ -72,7 +72,7 @@ export type WallChainPolicyRejection = {
 
 export type WallChainPolicyInput = {
 	/** The pre-operation document; never mutated. */
-	readonly baseline: LayoutDocumentWallFirst;
+	readonly baseline: LayoutDocumentFields;
 	/** Draft vertices in click order, the same array the planner is handed. */
 	readonly points: readonly LayoutVec2[];
 	/** Whether the chain closes back to its first vertex. */

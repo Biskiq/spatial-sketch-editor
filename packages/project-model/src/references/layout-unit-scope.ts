@@ -10,7 +10,7 @@
  * every reference that named them answers `missing`.
  */
 import { junctionLevel, layoutJunctionOwnership, roomLevelOf } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type {
 	ReferenceFailureCode,
 	ReferenceLocation,
@@ -40,7 +40,7 @@ export type UnitSubject = {
  * Junction or a spanning Room) stays addressable only by `project-root`.
  */
 export function layoutUnitSubjects(
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	layoutRevision: string,
 ): { readonly subjects: UnitSubject[]; readonly levelIds: readonly string[] } {
 	const levelIds = layout.levels.map((level) => level.id);

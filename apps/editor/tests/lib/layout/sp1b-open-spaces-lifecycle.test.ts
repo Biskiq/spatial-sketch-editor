@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 
 import { buildCorrespondenceComponents, interiorWitness, planWallFirstRoomMove, planWallFirstRoomRotation, reconcileRooms, roomBoundaryPolygon } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDeleteWalls, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planRemoveRoom, planRemoveSpace, planRoomMetadataUpdate, planWallChain, planWallSubdivision, validateWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDeleteWalls, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planRemoveRoom, planRemoveSpace, planRoomMetadataUpdate, planWallChain, planWallSubdivision, validateWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 import { AuthoringHistory, type HistoryState } from '$lib/authoring/f4/history';
 import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 import { twoRoomDocument } from './__fixtures__/two-room-fixture';
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -26,12 +26,12 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
 /** 4×3 open Space with three Walls and one virtual side D→A. */
-function threeWallOpenSpace(): LayoutDocumentWallFirst {
+function threeWallOpenSpace(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -58,7 +58,7 @@ function threeWallOpenSpace(): LayoutDocumentWallFirst {
 }
 
 /** One Wall open Space: all three other sides are virtual. */
-function oneWallOpenSpace(): LayoutDocumentWallFirst {
+function oneWallOpenSpace(): LayoutDocumentFields {
 	const document = threeWallOpenSpace();
 	document.walls = [document.walls[0]!];
 	document.rooms[0]!.boundary = [{ wallId: 'wall-a', direction: 'forward' }];
@@ -74,7 +74,7 @@ function oneWallOpenSpace(): LayoutDocumentWallFirst {
  * Two 2×3 Rooms sharing Wall `m`. The left Room is open (virtual D→A); the
  * right Room is enclosed by four Walls including `m` in reverse.
  */
-function sharedWallPair(): LayoutDocumentWallFirst {
+function sharedWallPair(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -122,7 +122,7 @@ function sharedWallPair(): LayoutDocumentWallFirst {
 }
 
 /** One 4×3 enclosed Room with four boundary Walls. */
-function enclosedRectangle(): LayoutDocumentWallFirst {
+function enclosedRectangle(): LayoutDocumentFields {
 	const document = threeWallOpenSpace();
 	document.walls.push(wall('wall-d', 'j-d', 'j-a'));
 	document.rooms[0]!.boundary.push({ wallId: 'wall-d', direction: 'forward' });
@@ -131,7 +131,7 @@ function enclosedRectangle(): LayoutDocumentWallFirst {
 }
 
 /** Both sides enclosed: deleting `m` yields one 12 m² face claimed by both. */
-function enclosedSharedWallPair(): LayoutDocumentWallFirst {
+function enclosedSharedWallPair(): LayoutDocumentFields {
 	const document = sharedWallPair();
 	document.walls.push(wall('left-left', 'j-d', 'j-a'));
 	document.rooms[0]!.boundary = [
@@ -149,9 +149,9 @@ function capture(name: string) {
 }
 
 function historyState(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	operationId: string
-): HistoryState<LayoutDocumentWallFirst> {
+): HistoryState<LayoutDocumentFields> {
 	return {
 		source: document,
 		canonicalJson: structuralBytes(document),
@@ -168,7 +168,7 @@ function historyState(
  * replaces it on erase crosses both notch Walls, so destructive erase and a
  * non-erase edit reach the same self-crossing predicate.
  */
-function curvedChasmRoom(): LayoutDocumentWallFirst {
+function curvedChasmRoom(): LayoutDocumentFields {
 	const points = {
 		'j-a': [0, 0],
 		'j-b': [8, 0],
@@ -230,7 +230,7 @@ function curvedChasmRoom(): LayoutDocumentWallFirst {
  * detour around the notch. Dragging X onto the A–B chord reproduces exactly
  * the outline the erase's straight chord would produce.
  */
-function curvedChasmOpenDetour(): LayoutDocumentWallFirst {
+function curvedChasmOpenDetour(): LayoutDocumentFields {
 	const document = curvedChasmRoom();
 	document.junctions.push(junction('j-x', [4, -2]));
 	document.walls = document.walls.filter((candidate) => candidate.id !== 'wall-curved');
@@ -245,7 +245,7 @@ function curvedChasmOpenDetour(): LayoutDocumentWallFirst {
 }
 
 /** A separate open Space plus a pre-existing unreferenced Junction. */
-function distantOpenSpaceAndStrayJunction(): LayoutDocumentWallFirst {
+function distantOpenSpaceAndStrayJunction(): LayoutDocumentFields {
 	const document = enclosedRectangle();
 	document.junctions.push(
 		junction('j-p', [20, 0]),
@@ -269,13 +269,13 @@ function distantOpenSpaceAndStrayJunction(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function structuralBytes(document: LayoutDocumentWallFirst): string {
+function structuralBytes(document: LayoutDocumentFields): string {
 	const result = validateWallFirstLayoutDocument(document);
 	if (!result.success) throw new Error(JSON.stringify(result.issues));
 	return result.canonicalJson;
 }
 
-function expectNoOrphanAnchors(document: LayoutDocumentWallFirst, allowed: readonly string[]): void {
+function expectNoOrphanAnchors(document: LayoutDocumentFields, allowed: readonly string[]): void {
 	const referenced = new Set<string>();
 	for (const candidate of document.walls) {
 		referenced.add(candidate.startJunctionId);
@@ -295,7 +295,7 @@ function expectNoOrphanAnchors(document: LayoutDocumentWallFirst, allowed: reado
 
 /** Three open-ish 2×3 rectangles in a row sharing m1 and m2. */
 /** Signed area of each compiled floor polygon, in compiled Room order. */
-function compiledFloorAreas(document: LayoutDocumentWallFirst): number[] {
+function compiledFloorAreas(document: LayoutDocumentFields): number[] {
 	const compiled = compileWallFirstLayoutGeometry(document);
 	return compiled.geometry.rooms.map(
 		(room) =>
@@ -312,7 +312,7 @@ function compiledFloorAreas(document: LayoutDocumentWallFirst): number[] {
  * `shared` Wall. Erasing that Wall must carry each Space on its own provenance
  * and never splice by endpoint coincidence.
  */
-function coincidentVirtualSidePair(): LayoutDocumentWallFirst {
+function coincidentVirtualSidePair(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -357,7 +357,7 @@ function coincidentVirtualSidePair(): LayoutDocumentWallFirst {
 	};
 }
 
-function threeRoomRow(): LayoutDocumentWallFirst {
+function threeRoomRow(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -551,7 +551,7 @@ describe('SP1b — Wall removal lifecycle', () => {
 
 	it('forced retirement outranks a face claim in a 2→1 component', () => {
 		const baseline = enclosedSharedWallPair();
-		const candidate: LayoutDocumentWallFirst = {
+		const candidate: LayoutDocumentFields = {
 			...baseline,
 			walls: baseline.walls.filter((candidateWall) => candidateWall.id !== 'm'),
 			rooms: []

@@ -4,7 +4,7 @@ import type { LayoutCandidatePresenter } from './candidate-presenter';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	planUpdateWallFirstOpening,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
@@ -78,7 +78,7 @@ type OpeningMarkGesture = {
 	readonly lease: GestureAcquisition | null;
 	readonly numericHost: PlanNumericHost;
 	readonly numericField: PlanNumericField;
-	readonly baseline: LayoutDocumentWallFirst;
+	readonly baseline: LayoutDocumentFields;
 	/** The last candidate this gesture owns, or `null` after a refusal. */
 	request:
 		| { readonly kind: 'slide'; readonly value: number }
@@ -87,7 +87,7 @@ type OpeningMarkGesture = {
 	/** The snap the pointer named, when one won. */
 	snap: LayoutSnapWinner | null;
 	/** The canonical candidate document the preview compiles. */
-	previewDocument: LayoutDocumentWallFirst | null;
+	previewDocument: LayoutDocumentFields | null;
 	numeric: PlanNumericEntryState | null;
 };
 

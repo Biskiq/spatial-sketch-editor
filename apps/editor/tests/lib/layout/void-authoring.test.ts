@@ -16,7 +16,7 @@ import {
 } from '@portfolio/layout-core/geometry';
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { buildPaperPlan, type PaperVoid } from '$lib/authoring/stage/paper-plan';
@@ -48,7 +48,7 @@ const box = (x0: number, z0: number, x1: number, z1: number): LayoutVec2[] => [
 
 const VOID_ID = 'V-2345';
 
-function document(overrides: Partial<LayoutDocumentWallFirst> = {}): LayoutDocumentWallFirst {
+function document(overrides: Partial<LayoutDocumentFields> = {}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -88,11 +88,11 @@ function document(overrides: Partial<LayoutDocumentWallFirst> = {}): LayoutDocum
 
 const EMPTY_PROJECTION = { footprints: [] } as const;
 
-function paperVoids(source: LayoutDocumentWallFirst): readonly PaperVoid[] {
+function paperVoids(source: LayoutDocumentFields): readonly PaperVoid[] {
 	return compiledLayoutVoids(source);
 }
 
-function geometryOf(source: LayoutDocumentWallFirst) {
+function geometryOf(source: LayoutDocumentFields) {
 	const { geometry, issues } = compileLayoutDocumentFreshly(source);
 	if (issues.length > 0) throw new Error(JSON.stringify(issues));
 	return geometry;
@@ -126,7 +126,7 @@ describe('ML10 Paper symbology', () => {
 
 	it('does not draw an opening entirely below the visible depth window', () => {
 		const base = document();
-		const source: LayoutDocumentWallFirst = {
+		const source: LayoutDocumentFields = {
 			...base,
 			voids: [{ ...base.voids[0]!, span: { bottom: -1, top: -0.9 } }],
 		};
@@ -204,7 +204,7 @@ describe('ML10 Opening Card readings', () => {
 			met: true,
 			reaches: false,
 		});
-		const cutArea = (doc: LayoutDocumentWallFirst) =>
+		const cutArea = (doc: LayoutDocumentFields) =>
 			geometryOf(doc)
 				.regions.find(({ regionId }) => regionId === 'slab')!
 				.material!.pieces.reduce((total, ring) => {
@@ -264,7 +264,7 @@ describe('ML10 Opening Card readings', () => {
 
 	it('lists each discovered target once when the authored span no longer reaches it', () => {
 		const base = document();
-		const source: LayoutDocumentWallFirst = {
+		const source: LayoutDocumentFields = {
 			...base,
 			regions: [
 				...base.regions,
@@ -385,7 +385,7 @@ describe('ML10 Ink carrier plane', () => {
 
 function proposalHarness() {
 	const base = document({ voids: [] });
-	const source: LayoutDocumentWallFirst = {
+	const source: LayoutDocumentFields = {
 		...base,
 		regions: [
 			...base.regions,

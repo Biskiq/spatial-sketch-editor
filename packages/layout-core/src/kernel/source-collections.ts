@@ -4,7 +4,7 @@
  * persistent roots instead. The adapter changes no F4 capture or source format.
  * Reading a complete array deliberately pays and counts its complete output.
  */
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { PersistentVector } from './persistent-store';
 
 export type LayoutCollectionKey =
@@ -14,26 +14,26 @@ export type LayoutCollectionKey =
 	| 'openings'
 	| 'objects'
 	| 'regions';
-type Item<K extends LayoutCollectionKey> = LayoutDocumentWallFirst[K][number];
+type Item<K extends LayoutCollectionKey> = LayoutDocumentFields[K][number];
 type Entry = { root: PersistentVector<unknown>; flat?: unknown[] };
 const COLLECTIONS = new WeakMap<
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	Partial<Record<LayoutCollectionKey, Entry>>
 >();
 const ARRAY_ROOTS = new WeakMap<readonly unknown[], PersistentVector<unknown>>();
 
 export function layoutCollectionRef<K extends LayoutCollectionKey>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	key: K,
 ): readonly Item<K>[] | PersistentVector<Item<K>> {
 	const entry = COLLECTIONS.get(document)?.[key];
 	return (entry ? entry.root : document[key]) as readonly Item<K>[] | PersistentVector<Item<K>>;
 }
-export function layoutLength(document: LayoutDocumentWallFirst, key: LayoutCollectionKey): number {
+export function layoutLength(document: LayoutDocumentFields, key: LayoutCollectionKey): number {
 	return layoutCollectionRef(document, key).length;
 }
 export function layoutItem<K extends LayoutCollectionKey>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	key: K,
 	index: number,
 ): Item<K> | undefined {
@@ -54,7 +54,7 @@ export function layoutItem<K extends LayoutCollectionKey>(
  *  current writer mutates a cached array.
  */
 export function layoutVector<K extends LayoutCollectionKey>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	key: K,
 ): PersistentVector<Item<K>> {
 	const ref = layoutCollectionRef(document, key);
@@ -67,14 +67,14 @@ export function layoutVector<K extends LayoutCollectionKey>(
 	return root as PersistentVector<Item<K>>;
 }
 /** Run during cold world-index construction, never deferred to the first edit. */
-export function seedLayoutVectors(document: LayoutDocumentWallFirst): void {
+export function seedLayoutVectors(document: LayoutDocumentFields): void {
 	for (const key of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const)
 		layoutVector(document, key);
 }
 export function withLayoutVectors(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	overrides: Partial<{ [K in LayoutCollectionKey]: PersistentVector<Item<K>> }>,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const result = {
 		units: baseline.units,
 		formatVersion: baseline.formatVersion,
@@ -82,7 +82,7 @@ export function withLayoutVectors(
 		// Voids and the identity ledger are plain document values, not vectorised
 		// collections; a Wall/Opening/Room edit carries them by reference.
 		voids: baseline.voids,
-	} as LayoutDocumentWallFirst;
+	} as LayoutDocumentFields;
 	const entries: Partial<Record<LayoutCollectionKey, Entry>> = {};
 	for (const key of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {
 		const inherited = COLLECTIONS.get(baseline)?.[key];
@@ -147,7 +147,7 @@ export function mappedReadonlyMap<K, V, R>(
 
 /** The existing F4 capture requires detached, plain data properties. This is
  * the explicit full-source boundary, never a one-entity read adapter. */
-export function materializeLayoutSourceForCapture(document: LayoutDocumentWallFirst): void {
+export function materializeLayoutSourceForCapture(document: LayoutDocumentFields): void {
 	const entries = COLLECTIONS.get(document);
 	if (!entries) return;
 	for (const key of ['junctions', 'walls', 'rooms', 'openings', 'objects', 'regions'] as const) {

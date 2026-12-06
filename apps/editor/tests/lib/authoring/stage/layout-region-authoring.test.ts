@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, pointInPolygon } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { planCreateRegion, planSetRegionForm, regionWallRelations } from '@portfolio/layout-core/room';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SceneEntity } from '@portfolio/project-model/scene';
@@ -82,7 +82,7 @@ function creatorModelEntry() {
 	return entry;
 }
 
-function fixtureDocument(): { document: LayoutDocumentWallFirst; terraceId: string; canopyId: string } {
+function fixtureDocument(): { document: LayoutDocumentFields; terraceId: string; canopyId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -214,7 +214,7 @@ async function mount(
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
 
-const acceptedLayout = (mounted: Mounted): LayoutDocumentWallFirst =>
+const acceptedLayout = (mounted: Mounted): LayoutDocumentFields =>
 	stageEnvelope(mounted.facade.snapshot()).units.layout.data;
 
 const regionOf = (mounted: Mounted, id: string) =>

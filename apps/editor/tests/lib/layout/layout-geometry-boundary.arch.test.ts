@@ -167,7 +167,7 @@ describe('[cap:layout.canonical-compiler core] G1 geometry boundary', () => {
 		// with the retired surface.
 		expect(retiredMentions("import type { LayoutDocumentIssue } from './layout-issue';")).toEqual([]);
 		expect(retiredMentions('compileWallFirstLayoutGeometry(document)')).toEqual([]);
-		expect(retiredMentions('LayoutDocumentWallFirst')).toEqual([]);
+		expect(retiredMentions('LayoutDocumentFields')).toEqual([]);
 		expect(retiredMentions('WallFirstLayoutValidationResult')).toEqual([]);
 		expect(retiredMentions('LayoutIssueRecord')).toEqual([]);
 	});

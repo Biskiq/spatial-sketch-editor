@@ -23,7 +23,7 @@
  */
 import { ensureLayoutWorldIndex } from '../world/lookups';
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE, exceedsLayoutDimension } from '../geometry/limits';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallTop } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallTop } from '../wall/types';
 import {
 	WALL_TOP_APEX_INVALID_CODE,
 	WALL_TOP_APEX_OUTSIDE_CODE,
@@ -105,7 +105,7 @@ function sameTop(first: LayoutWallTop, second: LayoutWallTop): boolean {
  * plan is returned.
  */
 export function planSetWallTop(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	top: LayoutWallTop,
 	/** The requested eave above the floor; absent keeps the Wall's current one. */
@@ -130,7 +130,7 @@ export function planSetWallTop(
 	}
 
 	const normalized = normalizeWallTop(height ?? wall.height, top);
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		walls: document.walls.map((candidateWall) =>
 			candidateWall.id === wallId

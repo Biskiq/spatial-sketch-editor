@@ -28,7 +28,7 @@ import {
 	planCreateWallFirstOpening,
 	planWallChain,
 	serializeWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst
+	type LayoutDocumentFields
 } from '@portfolio/layout-core/wall';
 import {
 	certifyRoundRoom,
@@ -73,7 +73,7 @@ const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 const PROJECT_ID = 'project-layout-c4-connected-curves';
 
 type Ring = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomId: string;
 	readonly seamJunctionId: string;
 	readonly memberWallIds: readonly string[];
@@ -236,7 +236,7 @@ type Mounted = {
 	readonly services: StageAdapterServices;
 };
 
-async function mount(document: LayoutDocumentWallFirst): Promise<Mounted> {
+async function mount(document: LayoutDocumentFields): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'C4 connected curves',
@@ -288,7 +288,7 @@ function settle(facade: StageFacade, clockSeconds = 2): void {
 	facade.tasks();
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

@@ -14,7 +14,7 @@ import {
 	planMakeFloorSpace,
 	planRemoveRegion,
 } from '@portfolio/layout-core/room';
-import { planRemoveSpace, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planRemoveSpace, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { applySurfaceLineage } from '@portfolio/project-model/scene-planning';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { SCENE_UNIT_FORMAT_VERSION } from '@portfolio/project-model/units';
@@ -31,7 +31,7 @@ const VELVET = { materialId: 'velvet-dark' } as const;
  * With a `base`, the slab stands at that height and the Walls are raised onto
  * it (ML11b), so the rooms are raised Rooms on the slab's top.
  */
-function gallery(base = 0): { layout: LayoutDocumentWallFirst; rooms: string[] } {
+function gallery(base = 0): { layout: LayoutDocumentFields; rooms: string[] } {
 	const ground = storey('ground', 0, 3, 4, true);
 	return {
 		layout: {
@@ -65,8 +65,8 @@ function floorOf(roomId: string): LayoutSurfaceRef {
 
 function applied(
 	beforeScene: CameraFreeSceneDocument,
-	beforeLayout: LayoutDocumentWallFirst,
-	afterLayout: LayoutDocumentWallFirst,
+	beforeLayout: LayoutDocumentFields,
+	afterLayout: LayoutDocumentFields,
 	lineage: Parameters<typeof applySurfaceLineage>[0]['lineage'],
 ) {
 	const result = applySurfaceLineage({ beforeScene, beforeLayout, afterLayout, lineage });
@@ -152,10 +152,10 @@ describe('SP3 W17 · nested walled Rooms keep their records and Finishes', () =>
 		const { rooms } = gallery(base);
 		const roomFinish = { surface: floorOf(rooms[0]!), finish: OAK };
 		const made = named(scene([{ surface: TOP, finish: STONE }, roomFinish]), base);
-		const walled = (layout: LayoutDocumentWallFirst) =>
+		const walled = (layout: LayoutDocumentFields) =>
 			JSON.stringify(layout.rooms.filter((room) => room.floorRegionId === undefined));
 		const original = walled(gallery(base).layout);
-		const expectNested = (layout: LayoutDocumentWallFirst, next: CameraFreeSceneDocument) => {
+		const expectNested = (layout: LayoutDocumentFields, next: CameraFreeSceneDocument) => {
 			expect(walled(layout)).toBe(original);
 			const after = finishes(next);
 			expect(after.get(surfaceKey(roomFinish.surface))).toEqual(roomFinish);

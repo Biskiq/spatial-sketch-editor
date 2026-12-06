@@ -9,7 +9,7 @@
  * intent carry, and Layout interior coverage.
  */
 import { describe, expect, it } from 'vitest';
-import { CLOSED_WALL_CIRCLE_ACCURACY, createEmptyWallFirstLayoutDocument, createWallFirstArchitectureVerdictScope, createWallSamplingDerivation, isClosedWall, orientedWallChainKnotsAndSpans, parseWallFirstLayoutDocumentJson, planBendWallCurveKnot, planConvertWallToLine, planCreateWallFirstOpening, planDeleteWall, planDeleteWallCurveKnot, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planExactWallAngle, planExactWallHeight, planExactWallLength, planExactWallThickness, planInsertWallCurveKnot, planMoveWallCurveKnot, planRemoveRoom, planRemoveSpace, planRigidWallMove, planSpaceOpenSideEndSlide, planSpaceOpenSideOffset, planWallChain, planWallMetadataUpdate, planWallSegment, planWallSplit, planWallSubdivision, preflightWallFirstArchitectureCandidate, proposeWallFirstArchitectureGeometry, proposeWallKnotRemoval, readWallFirstDragProposal, resolveProposedCurveChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCenterlineCubics, wallCubicChain, wallFirstWallLength, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { CLOSED_WALL_CIRCLE_ACCURACY, createEmptyWallFirstLayoutDocument, createWallFirstArchitectureVerdictScope, createWallSamplingDerivation, isClosedWall, orientedWallChainKnotsAndSpans, parseWallFirstLayoutDocumentJson, planBendWallCurveKnot, planConvertWallToLine, planCreateWallFirstOpening, planDeleteWall, planDeleteWallCurveKnot, planDissolveJunction, planExactJunctionMove, planExactRectangleDimensions, planExactWallAngle, planExactWallHeight, planExactWallLength, planExactWallThickness, planInsertWallCurveKnot, planMoveWallCurveKnot, planRemoveRoom, planRemoveSpace, planRigidWallMove, planSpaceOpenSideEndSlide, planSpaceOpenSideOffset, planWallChain, planWallMetadataUpdate, planWallSegment, planWallSplit, planWallSubdivision, preflightWallFirstArchitectureCandidate, proposeWallFirstArchitectureGeometry, proposeWallKnotRemoval, readWallFirstDragProposal, resolveProposedCurveChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCenterlineCubics, wallCubicChain, wallFirstWallLength, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { ROUND_ROOM_MEMBER_EDIT_MESSAGE, certifyRoundRoom, planCreateCircularRoom, planCreateRegion, planWallFirstRoomMove, roomUnitMoveCandidate, resolveIsolatedRoomGroupSubgraph, planReleaseRoundRoom, planResizeRoundRoomRadius, roundRoomSeamJunctionId } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, cubicBezierArcLength, cubicBezierPoint, hasBlockingLayoutIssues, resolveLayoutRoomInterior, type CubicBezierShape, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture, planDuplicateIsolatedRoom, planDuplicateRoom } from '@portfolio/layout-core/plan';
@@ -55,7 +55,7 @@ function createRotunda(options: {
 	};
 }
 
-function wallCubics(doc: LayoutDocumentWallFirst, wallId: string, dir: 'forward' | 'reverse' = 'forward') {
+function wallCubics(doc: LayoutDocumentFields, wallId: string, dir: 'forward' | 'reverse' = 'forward') {
 	const w = doc.walls.find((entry) => entry.id === wallId)!;
 	const s = doc.junctions.find((j) => j.id === w.startJunctionId)!.point;
 	const e = doc.junctions.find((j) => j.id === w.endJunctionId)!.point;
@@ -180,7 +180,7 @@ function createCoupledRoundFixture() {
 		})
 	);
 	const r1StubIds = new Set([r1Attach.authoredWallIds[0]!, r1Attach2.authoredWallIds[0]!]);
-	const r1RingDoc: LayoutDocumentWallFirst = {
+	const r1RingDoc: LayoutDocumentFields = {
 		...r1Attach2.document,
 		walls: r1Attach2.document.walls.filter((w) => !r1StubIds.has(w.id)),
 		junctions: r1Attach2.document.junctions.filter((j) =>
@@ -239,7 +239,7 @@ function createCoupledRoundFixture() {
 			j.id !== j2Bot.id &&
 			r2Walls.some((w) => w.startJunctionId === j.id || w.endJunctionId === j.id)
 	);
-	const coupledDoc: LayoutDocumentWallFirst = {
+	const coupledDoc: LayoutDocumentFields = {
 		...r1RingDoc,
 		junctions: [...r1RingDoc.junctions, ...r2Junctions],
 		walls: [...r1RingDoc.walls, ...r2Walls],
@@ -275,7 +275,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					}
 				})
 			).document;
-			let doc: LayoutDocumentWallFirst = {
+			let doc: LayoutDocumentFields = {
 				...withRegion,
 				regions: withRegion.regions.map((r) => ({ ...r, intendedGaps: [rot.wallId] }))
 			};
@@ -503,7 +503,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			);
 			const attachedRoom = singleAttach.document.rooms.find((r) => r.id === rot.roomId)!;
 			expect(attachedRoom.boundary[0]!.wallId).toBe(rot.wallId);
-			const allRekeyed: LayoutDocumentWallFirst = {
+			const allRekeyed: LayoutDocumentFields = {
 				...singleAttach.document,
 				walls: singleAttach.document.walls.map((w) =>
 					w.id === rot.wallId ? { ...w, id: 'rekeyed-wall-id' } : w
@@ -565,7 +565,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					}
 				})
 			).document;
-			const twoCircleDoc: LayoutDocumentWallFirst = {
+			const twoCircleDoc: LayoutDocumentFields = {
 				...withRegion,
 				regions: withRegion.regions.map((r) => ({ ...r, intendedGaps: [rot1.wallId, rot2WallId] }))
 			};
@@ -666,14 +666,14 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 				[oeqoPlan.document, [...ooPlan.authoredWallIds, ...oeqoPlan.authoredWallIds]]
 			] as const) {
 				const originalJson = serializeWallFirstLayoutDocument(baseline);
-				const reload = (document: LayoutDocumentWallFirst) => {
+				const reload = (document: LayoutDocumentFields) => {
 					const json = serializeWallFirstLayoutDocument(document);
 					const parsed = parseWallFirstLayoutDocumentJson(json);
 					if (!parsed.success) throw new Error(JSON.stringify(parsed.issues));
 					expect(parsed.canonicalJson).toBe(json);
 					return parsed.document;
 				};
-				const checkMove = (before: LayoutDocumentWallFirst, delta: LayoutVec2) => {
+				const checkMove = (before: LayoutDocumentFields, delta: LayoutVec2) => {
 					const move = expectSuccess(planWallFirstRoomMove(before, rot1.roomId, delta));
 					expect(new Set(move.movedRoomIds)).toEqual(new Set(before.rooms.map((room) => room.id)));
 					expect(new Set(move.changedJunctionIds)).toEqual(new Set(before.junctions.map((junction) => junction.id)));
@@ -1131,7 +1131,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			}
 
 			// Reject perturbed control outside binary64 bounds at shifted origin without mutating source.
-			const perturbed: LayoutDocumentWallFirst = {
+			const perturbed: LayoutDocumentFields = {
 				...docS,
 				walls: docS.walls.map((w) =>
 					w.id === shiftedArcId && w.centerline.kind === 'cubic-chain'
@@ -1282,11 +1282,11 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			const memberLength = wallFirstWallLength(ring.document, memberId)!;
 			const apexOffset = memberLength / 2;
 			const profiledTop: LayoutWall['top'] = { kind: 'gable', startRise: 0, endRise: 0, apexRise: 1, apexOffset };
-			const withTop = (document: LayoutDocumentWallFirst, top: LayoutWall['top']): LayoutDocumentWallFirst => ({
+			const withTop = (document: LayoutDocumentFields, top: LayoutWall['top']): LayoutDocumentFields => ({
 				...document,
 				walls: document.walls.map((wall) => (wall.id === memberId ? { ...wall, top } : wall))
 			});
-			const detachAll = (document: LayoutDocumentWallFirst) => {
+			const detachAll = (document: LayoutDocumentFields) => {
 				const first = expectSuccess(planDeleteWall(document, ring.outsideWallIds[0]!, cap('top-del-1'), document.levels[0]!.id));
 				return planDeleteWall(first.document, ring.outsideWallIds[1]!, cap('top-del-2'), first.document.levels[0]!.id);
 			};
@@ -1539,7 +1539,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					}
 				})
 			).document;
-			const docWithGaps: LayoutDocumentWallFirst = {
+			const docWithGaps: LayoutDocumentFields = {
 				...withRegion,
 				regions: withRegion.regions.map((r) => ({ ...r, intendedGaps: [rot.wallId] }))
 			};
@@ -1773,7 +1773,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			const shared = ring.document.walls.find((w) => w.id === sharedId)!;
 			if (shared.centerline.kind !== 'cubic-chain') throw new Error('expected cubic-chain');
 			const rev = orientedWallChainKnotsAndSpans(shared.centerline, 'reverse');
-			const reversedDoc: LayoutDocumentWallFirst = {
+			const reversedDoc: LayoutDocumentFields = {
 				...ring.document,
 				walls: ring.document.walls.map((w) =>
 					w.id === sharedId
@@ -1950,7 +1950,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 			const secondWall = ring.document.walls.find((w) => w.id === secondArcId)!;
 			if (secondWall.centerline.kind !== 'cubic-chain') throw new Error('expected cubic-chain');
 			const rev = orientedWallChainKnotsAndSpans(secondWall.centerline, 'reverse');
-			const revDoc: LayoutDocumentWallFirst = {
+			const revDoc: LayoutDocumentFields = {
 				...ring.document,
 				walls: ring.document.walls.map((w) =>
 					w.id === secondArcId
@@ -2001,7 +2001,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					}
 				})
 			).document;
-			const docWithRegion: LayoutDocumentWallFirst = {
+			const docWithRegion: LayoutDocumentFields = {
 				...withRegion,
 				regions: withRegion.regions.map((r) => ({
 					...r,
@@ -2092,7 +2092,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 					rot.document.levels[0]!.id
 				)
 			).document;
-			const refByVirtual: LayoutDocumentWallFirst = {
+			const refByVirtual: LayoutDocumentFields = {
 				...withSeamDoor,
 				rooms: [
 					...withSeamDoor.rooms,
@@ -2182,7 +2182,7 @@ describe('T1 Wave 4 · C2 Topology and Radius Core', () => {
 describe('C3 · coupled Round translation', () => {
 	it('rebuilds shared Junctions deterministically and refuses uncertifiable high-to-low moves', () => {
 		const fixture = createCoupledRoundFixture();
-		const proposal = (document: LayoutDocumentWallFirst, delta: LayoutVec2) => {
+		const proposal = (document: LayoutDocumentFields, delta: LayoutVec2) => {
 			const scope = resolveIsolatedRoomGroupSubgraph(document, fixture.roomIds[0], { includePhysicalAttachments: true });
 			if (scope.kind !== 'success') throw new Error(JSON.stringify(scope));
 			return roomUnitMoveCandidate(document, scope.subgraph, delta);
@@ -2267,7 +2267,7 @@ describe('C3 · Round move and enclosure copy', () => {
 			endpointJunctionSnaps: [{ pointIndex: 0, junctionId: withDoor.junctions.find((j) => j.point[0] === 10 && j.point[1] === 10)!.id }],
 			capture: cap('c3-branch'), levelId: withDoor.levels[0]!.id
 		}));
-		const doc: LayoutDocumentWallFirst = {
+		const doc: LayoutDocumentFields = {
 			...branch.document,
 			objects: [{ levelId: 'floor',  id: 'c3-move-object', kind: 'box', position: [0, 0.5, 0], rotation: [0, 0, 0], dimensions: [1, 1, 1], roomId: gal.rotundaId }]
 		};
@@ -2303,7 +2303,7 @@ describe('C3 · Round move and enclosure copy', () => {
 		const withWindow = expectSuccess(planCreateWallFirstOpening(door, {
 			wallId: otherWallId, kind: 'window', offset: 1, width: 0.5, profile: 'rounded'
 		}, cap('c3-copy-window'), door.levels[0]!.id)).document;
-		const doc: LayoutDocumentWallFirst = {
+		const doc: LayoutDocumentFields = {
 			...withWindow,
 			walls: withWindow.walls.map((wall, i) => source.boundary.some((ref) => ref.wallId === wall.id)
 				? { ...wall, name: `Arc ${i}`, height: 3 + i * 0.1, thickness: 0.2 + i * 0.01 } : wall),

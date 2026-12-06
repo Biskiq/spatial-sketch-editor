@@ -7,7 +7,7 @@ import {
 	type LayoutIdCapture,
 } from '../../plan/id-capture';
 import { layoutIds } from '../region/shared';
-import type { LayoutDocumentWallFirst, LayoutVoid } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutVoid } from '../../wall/types';
 import type { VoidContourInput, VoidCreateIntent, VoidPlan } from './contracts';
 import {
 	canonicalContour,
@@ -29,7 +29,7 @@ import {
  * never adds a target on its own.
  */
 export function planCreateVoid(input: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	capture: LayoutIdCapture;
 	intent: VoidCreateIntent;
 }): VoidPlan {
@@ -80,7 +80,7 @@ export function planCreateVoid(input: {
 
 /** Replace a contour after validating it as a whole; `changed` is the caller's test. */
 function withContour(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidRecord: LayoutVoid,
 	contour: VoidContourInput,
 	operation: LayoutVoidOperationName,
@@ -100,7 +100,7 @@ type LayoutVoidOperationName = 'void-move' | 'void-contour' | 'void-rotate';
 
 /** Translate the contour in world X/Z; its span and targets do not move. */
 export function planMoveVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	delta: LayoutVec2,
 ): VoidPlan {
@@ -122,7 +122,7 @@ export function planMoveVoid(
 
 /** Resize the rectangle about its own centre. */
 export function planSetVoidSize(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	size: { readonly width: number; readonly depth: number },
 ): VoidPlan {
@@ -136,7 +136,7 @@ export function planSetVoidSize(
 
 /** Turn the rectangle about its own centre; edge ids rotate with it. */
 export function planRotateVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	rotation: number,
 ): VoidPlan {
@@ -158,7 +158,7 @@ export function planRotateVoid(
 
 /** Set the floor-local absent-material band. */
 export function planSetVoidSpan(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	span: { readonly bottom: number; readonly top: number },
 ): VoidPlan {
@@ -181,7 +181,7 @@ export function planSetVoidSpan(
 
 /** Replace the explicit target list. A target that stops meeting the contour stays listed. */
 export function planSetVoidCuts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	cuts: readonly string[],
 ): VoidPlan {
@@ -207,7 +207,7 @@ export function planSetVoidCuts(
 
 /** Set, change or clear an opening's optional name. `null` clears it. */
 export function planRenameVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	patch: { readonly name?: string | null },
 ): VoidPlan {
@@ -237,7 +237,7 @@ export function planRenameVoid(
 }
 
 /** Remove one opening. Every carrier it cut returns to its exact uncut material. */
-export function planRemoveVoid(document: LayoutDocumentWallFirst, voidId: string): VoidPlan {
+export function planRemoveVoid(document: LayoutDocumentFields, voidId: string): VoidPlan {
 	if (!document.voids.some((voidRecord) => voidRecord.id === voidId)) {
 		return voidReject('unknown_void', `Unknown opening '${voidId}'`, [voidId]);
 	}

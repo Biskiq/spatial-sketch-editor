@@ -1,5 +1,5 @@
 /** ML11b Room ceiling derivation from the Room's one class base. */
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall } from '../wall/types';
 import { wallBase } from '../wall/base';
 
 /**
@@ -8,7 +8,7 @@ import { wallBase } from '../wall/base';
  * blocking `room_ceiling_undefined` issue, never a manufactured ceiling.
  */
 export function deriveRoomCeilingElevations(
-	rooms: LayoutDocumentWallFirst['rooms'],
+	rooms: LayoutDocumentFields['rooms'],
 	wallById: ReadonlyMap<string, LayoutWall>,
 	datum: number,
 ): Map<string, number> {

@@ -1,6 +1,6 @@
 import { wallCenterlineSamples, wallCenterlineSegment } from '../wall/centerline';
 import type { LayoutVec2 } from './coordinates';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 import type { LayoutWallFirstRoom } from '../wall/types';
 import { roomCeilingHeight } from '../wall/heights';
@@ -65,7 +65,7 @@ import { derivedRoomCeiling, roomClassBaseOffset, roomVerticalFrame } from './ro
  * floor polygon while excluding them from `walls`, Wall bounds and Openings.
  */
 export function buildWallFirstRoomSource(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	room: LayoutWallFirstRoom,
 	maps: WallFirstRoomSourceMaps,
 ): { source: CompilerRoomSource } | { issue: LayoutGeometryIssue } {
@@ -219,7 +219,7 @@ function closedRoomBoundaryChains(
  * must be positive, simple, and free of I7 conflicts. A failing Room compiles
  * nothing, so an invalid Space never acquires a floor or a lid.
  */
-export function spacePreflight(document: LayoutDocumentWallFirst): {
+export function spacePreflight(document: LayoutDocumentFields): {
 	issues: LayoutGeometryIssue[];
 	invalidRoomIds: Set<string>;
 } {

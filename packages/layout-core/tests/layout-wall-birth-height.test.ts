@@ -25,7 +25,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, planWallChain as planWallChainRaw, planWallSegment as planWallSegmentRaw, resolveWallBirthHeight, uniqueIncidentWallHeight, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst, type WallChainPlanOptions } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, planWallChain as planWallChainRaw, planWallSegment as planWallSegmentRaw, resolveWallBirthHeight, uniqueIncidentWallHeight, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentFields, type WallChainPlanOptions } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom as planDuplicateIsolatedRoomRaw } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './__fixtures__/layout-id-capture';
@@ -66,7 +66,7 @@ type WallSpec = { id: string; start: string; end: string; height: number };
 function documentWith(
 	points: Record<string, LayoutVec2>,
 	walls: WallSpec[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -91,7 +91,7 @@ function documentWith(
 }
 
 /** One closed 4×3 m Room with four boundary Walls at a per-Wall height. */
-function roomDocument(wallHeights: [number, number, number, number]): LayoutDocumentWallFirst {
+function roomDocument(wallHeights: [number, number, number, number]): LayoutDocumentFields {
 	const document = documentWith(
 		{ j1: [0, 0], j2: [4, 0], j3: [4, 3], j4: [0, 3] },
 		[
@@ -120,7 +120,7 @@ function roomDocument(wallHeights: [number, number, number, number]): LayoutDocu
 }
 
 /** The height a plan actually committed for its authored segment. */
-function authoredHeight(document: LayoutDocumentWallFirst, authoredWallIds: string[]): number {
+function authoredHeight(document: LayoutDocumentFields, authoredWallIds: string[]): number {
 	const authoredId = authoredWallIds[0]!;
 	const wall = document.walls.find((candidate) => candidate.id === authoredId);
 	if (!wall) throw new Error(`missing authored wall ${authoredId}`);

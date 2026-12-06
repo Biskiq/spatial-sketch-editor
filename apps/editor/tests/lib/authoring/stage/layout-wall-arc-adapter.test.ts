@@ -12,7 +12,7 @@
  * 6. an Arc that closes an open shell reconciles an ordinary Room.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { captureUnitSave, readUnitEnvelopeForSave } from '@portfolio/project-model/units';
 
@@ -37,17 +37,17 @@ const ELEVATION = 0.5;
 type Mounted = {
 	readonly facade: StageFacade;
 	readonly host: StageAcceptanceHost;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 };
 
-function emptyDocument(): LayoutDocumentWallFirst {
+function emptyDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.levels[0]!.elevation = ELEVATION;
 	return document;
 }
 
 /** The open shell the closing Arc completes: three Walls, gap from (0,4) to (0,0). */
-function openShellDocument(): LayoutDocumentWallFirst {
+function openShellDocument(): LayoutDocumentFields {
 	const document = emptyDocument();
 	const shell = planWallChain({
 		baseline: document,
@@ -65,7 +65,7 @@ function openShellDocument(): LayoutDocumentWallFirst {
 	return shell.document;
 }
 
-async function mount(document: LayoutDocumentWallFirst): Promise<Mounted> {
+async function mount(document: LayoutDocumentFields): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'A3 Arc',
@@ -106,7 +106,7 @@ function armInk(facade: StageFacade): InkController {
 	return surface.controller;
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
@@ -141,7 +141,7 @@ async function eventually(check: () => boolean): Promise<void> {
 	throw new Error('the A3 condition never became true');
 }
 
-function createdWall(mounted: Mounted): LayoutDocumentWallFirst['walls'][number] {
+function createdWall(mounted: Mounted): LayoutDocumentFields['walls'][number] {
 	const layout = acceptedLayout(mounted.facade);
 	const created = layout.walls.find(
 		(wall) => !mounted.document.walls.some((known) => known.id === wall.id)

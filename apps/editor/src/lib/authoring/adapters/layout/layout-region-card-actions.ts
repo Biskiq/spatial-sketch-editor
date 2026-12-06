@@ -7,7 +7,7 @@
  */
 import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import type {
 	StageAdapterContext,
@@ -26,7 +26,7 @@ import type { RegionEdgePick } from './session-ports';
 export function layoutRegionCardActions(input: {
 	readonly services: StageAdapterServices;
 	readonly context: StageAdapterContext;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly levelId: string;
 	readonly regionEdgePick: RegionEdgePick;
 	readonly regionId: string;

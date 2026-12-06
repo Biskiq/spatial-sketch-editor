@@ -20,7 +20,7 @@
  */
 import type { LayoutGeometryIssue } from '../geometry/types';
 import { JUNCTION_BAND_EPSILON } from '../wall/junction/geometry';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import { wallBase } from '../wall/base';
 import { wallTopMaxRise } from '../wall/wall-top';
 import { layoutItem, layoutLength } from '../kernel/source-collections';
@@ -65,7 +65,7 @@ export function hasSingleBaseClass(walls: readonly Pick<LayoutWall, 'baseOffset'
  * materialize a persistent source on every incremental edit, so walk the
  * indexed collection instead.
  */
-export function hasSingleBaseClassDocument(document: LayoutDocumentWallFirst): boolean {
+export function hasSingleBaseClassDocument(document: LayoutDocumentFields): boolean {
 	const length = layoutLength(document, 'walls');
 	if (length === 0) return true;
 	const first = wallBase(layoutItem(document, 'walls', 0)!);
@@ -123,7 +123,7 @@ export type BaseClassScope = { readonly wallIds: ReadonlySet<string> };
  * numeric and never samples geometry.
  */
 export function validateBaseClasses(
-	document: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>,
+	document: Pick<LayoutDocumentFields, 'walls' | 'junctions'>,
 	scope?: BaseClassScope,
 ): LayoutGeometryIssue | undefined {
 	if (!scope) return validateWholeDocumentBaseClasses(document);
@@ -186,7 +186,7 @@ export function validateBaseClasses(
 }
 
 function validateWholeDocumentBaseClasses(
-	document: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>,
+	document: Pick<LayoutDocumentFields, 'walls' | 'junctions'>,
 ): LayoutGeometryIssue | undefined {
 	if (hasSingleBaseClass(document.walls)) {
 		const wall = document.walls[0];

@@ -7,7 +7,7 @@
  * the template that leaves this module carries no project id. Nothing is
  * mutated, minted or written.
  */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { sceneFormContactMinY } from '../form';
 import type { SceneEntity, Vec3 } from '../scene';
 import type { CameraFreeSceneDocument as SceneDocument } from '../units/types';
@@ -51,7 +51,7 @@ export type GroupTemplateExtraction =
  */
 export function groupTemplateFromCluster(input: {
 	readonly scene: SceneDocument;
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly sourceContentId: string;
 	readonly clusterId: string;
 	readonly definitions?: readonly NormalizedPlacementDefinition[];

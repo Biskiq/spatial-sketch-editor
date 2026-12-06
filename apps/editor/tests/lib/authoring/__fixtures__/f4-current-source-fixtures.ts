@@ -35,7 +35,7 @@ import {
 } from '@portfolio/project-model/units';
 import { createUnitProject } from './unit-envelope-fixtures';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planExactLayoutObjectTransform, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planExactLayoutObjectTransform, wallCubicChain, type LayoutDocumentFields, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { nextLayoutPresetObjectId } from '@portfolio/layout-core/plan';
 
@@ -61,7 +61,7 @@ export const HOST_SCENE_OPTIONS: SceneValidationOptions = {
 };
 
 export type ProofLayoutSeed = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly objectId: string;
 };
 
@@ -240,7 +240,7 @@ const THICK = 8;
  * there is no authored role to restore. Mirrors `thickWallDocument` from
  * `tests/lib/layout/layout-render-safe-validation.test.ts`.
  */
-export function foldedPartitionDocument(anchor: LayoutVec2 = [3, 2]): LayoutDocumentWallFirst {
+export function foldedPartitionDocument(anchor: LayoutVec2 = [3, 2]): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-p1', point: [0, 0] },

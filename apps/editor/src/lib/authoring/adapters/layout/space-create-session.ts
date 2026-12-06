@@ -27,7 +27,6 @@ import {
 	type StagePointerIntent,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { candidatePreviewOf } from './candidate-preview';
-import { layoutSubjectReference } from './drawing-planners';
 import {
 	closestOnPolyline,
 	INK_JUNCTION_HIT_CSS_PX,
@@ -37,6 +36,7 @@ import {
 	type RoomInkSnapshot,
 } from './ink';
 import { openWallFrame, wallStationAtPoint } from './precision-frames';
+import { selectCreatedSpace } from './select-created-space';
 import { stageWorkingLevelId, type SpaceCreatePorts } from './session-ports';
 import { resolveJunctionPointSnap } from './snap';
 import { spaceCreateIntent } from './space-create-planners';
@@ -498,19 +498,7 @@ export function createSpaceCreateSession(
 			const current = services.stage.selectionState().primary;
 			if (current && (!before || !sameSubject(before, current))) return;
 			if (before && !current && !result.install.clearedSelection) return;
-			const reference = layoutSubjectReference({
-				kind: 'room',
-				id: candidate.roomId,
-				contentRevision: stageUnitRevision(fresh, 'layout'),
-				levelId,
-			});
-			services.stage.closeTask();
-			if (
-				services.stage.setSelection({ ordered: [{ reference }], primary: reference }).kind ===
-				'selected'
-			) {
-				services.openSpaceCreated?.(reference);
-			}
+			selectCreatedSpace(services, candidate.roomId, levelId);
 		} finally {
 			busy = false;
 			publish();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectWallCurveTopologyCrossings, sampledWallExtentsOverlap, sampledWallSelfIntersects, sampledWallsCross, validateWallFirstTopology, wallCenterlineSamples, type LayoutDocumentWallFirst, type SampledTopologyWall, type TopologySegment, type WallCurveTopologyCrossing } from '@portfolio/layout-core/wall';
+import { detectWallCurveTopologyCrossings, sampledWallExtentsOverlap, sampledWallSelfIntersects, sampledWallsCross, validateWallFirstTopology, wallCenterlineSamples, type LayoutDocumentFields, type SampledTopologyWall, type TopologySegment, type WallCurveTopologyCrossing } from '@portfolio/layout-core/wall';
 import { topologyComponentKeyByWallId } from '@portfolio/layout-core/room';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
@@ -23,12 +23,12 @@ import {
  * boxes. Every verdict is compared against the FULL validator, never a scoped variant.
  */
 
-function points(document: LayoutDocumentWallFirst): Map<string, LayoutVec2> {
+function points(document: LayoutDocumentFields): Map<string, LayoutVec2> {
 	return new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 }
 
 /** Independent wallSegments build (junction lookup + zero-length guard, no prune). */
-function segmentsOf(document: LayoutDocumentWallFirst): Map<string, TopologySegment> {
+function segmentsOf(document: LayoutDocumentFields): Map<string, TopologySegment> {
 	const lookup = points(document);
 	const segments = new Map<string, TopologySegment>();
 	for (const wall of document.walls) {
@@ -58,7 +58,7 @@ function chordSamples(segment: TopologySegment): SampledTopologyWall['samples'] 
  * (component skip, straight/straight skip, shared-junction rule, first-wins order)
  * through the same exported narrow-phase predicate — minus only the extent gate.
  */
-function unprunedCrossing(document: LayoutDocumentWallFirst): WallCurveTopologyCrossing | undefined {
+function unprunedCrossing(document: LayoutDocumentFields): WallCurveTopologyCrossing | undefined {
 	const lookup = points(document);
 	const segments = segmentsOf(document);
 	const sampled = new Map<string, SampledTopologyWall>();
@@ -114,8 +114,8 @@ function unprunedCrossing(document: LayoutDocumentWallFirst): WallCurveTopologyC
 	return undefined;
 }
 
-function s7Fixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }> {
-	const entries: Array<{ id: string; document: LayoutDocumentWallFirst }> = [];
+function s7Fixtures(): Array<{ id: string; document: LayoutDocumentFields }> {
+	const entries: Array<{ id: string; document: LayoutDocumentFields }> = [];
 	for (const spec of P23B_MATRIX_SPECS) entries.push({ id: spec.id, document: buildP23BMatrixFixture(spec) });
 	for (const spec of P23B_CORRECTNESS_SPECS) {
 		if (spec.id === 'class4-zero-length-wall-v1') continue; // zero-length never reaches the sampled gate

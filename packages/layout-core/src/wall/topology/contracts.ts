@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst } from '../types';
+import type { LayoutDocumentFields } from '../types';
 import type { TopologyDiagnostic } from '../../geometry/face-extraction';
 import type { SpaceRetirement } from '../../room/reconciliation-types';
 import type { LayoutDocumentIssue } from '../../plan/issue';
@@ -51,7 +51,7 @@ export type WallFirstOpPlan =
 	| {
 			kind: 'success';
 			/** Exact committed document — allocated IDs included. */
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			/** `created` lineage records from the reconciliation. */
 			lineage: ReadonlyArray<{
 				faceKey: string;

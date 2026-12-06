@@ -29,7 +29,7 @@ import {
 	planSetVoidSpan,
 	type VoidPlan,
 } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst, LayoutVoid } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutVoid } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	AuthoringIntent,
@@ -137,7 +137,7 @@ function readName(value: unknown): string | null | undefined {
 }
 
 /** The void's owning Level, or the message that names the stale id. */
-function levelOfVoid(document: LayoutDocumentWallFirst, voidId: string): string | null {
+function levelOfVoid(document: LayoutDocumentFields, voidId: string): string | null {
 	return document.voids.find((voidRecord) => voidRecord.id === voidId)?.levelId ?? null;
 }
 
@@ -183,7 +183,7 @@ function capturedIdentity(
 	return { capture, levelId };
 }
 
-function documentIds(document: LayoutDocumentWallFirst): Set<string> {
+function documentIds(document: LayoutDocumentFields): Set<string> {
 	const ids = new Set<string>(document.levels.map((level) => level.id));
 	for (const collection of [
 		document.junctions,
@@ -201,7 +201,7 @@ function documentIds(document: LayoutDocumentWallFirst): Set<string> {
 
 /** The id one birth capture derives; the same answer the planner allocates. */
 export function voidIdFromCapture(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	capture: LayoutIdCapture,
 ): string {
 	return allocateCapturedId(documentIds(document), 'void', capture);
@@ -624,7 +624,7 @@ export function layoutVoidNameTarget(
 
 /** The accepted document's opening, or `undefined` for a stale selection. */
 export function acceptedVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 ): LayoutVoid | undefined {
 	return document.voids.find(({ id }) => id === voidId);

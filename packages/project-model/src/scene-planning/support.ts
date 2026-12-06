@@ -46,7 +46,7 @@ import {
 	type CompiledLayoutGeometry,
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 /** The compile/support generation of one accepted snapshot. */
 export function sceneSupportGenerationId(sourceContentId: string): string {
@@ -219,7 +219,7 @@ export type SceneSupportResolution =
  * qualification and the selection rule.
  */
 export function resolveSceneSupport(input: {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly sourceContentId: string;
 	readonly point: LayoutVec2;
 	readonly requiredElevation: number | null;
@@ -289,7 +289,7 @@ export function resolveSceneSupportOnGeometry(input: {
  * one destination rule for single and group Move/Duplicate.
  */
 export function resolveSceneSupportAtOrBelow(input: {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly sourceContentId: string;
 	readonly point: LayoutVec2;
 	readonly ceiling: number;
@@ -412,7 +412,7 @@ export type SceneOverheadSupportResolution =
 	  };
 
 export function resolveSceneOverheadSupport(input: {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly sourceContentId: string;
 	readonly point: LayoutVec2;
 	readonly aboveElevation: number;

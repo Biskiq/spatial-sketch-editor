@@ -15,9 +15,10 @@ import {
 	type LayoutWallSide,
 	type LayoutWallSideSurfaceRef,
 } from '../plan/surface-reference';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { polygonsShareInteriorArea } from './face-extraction';
 import { pointInPolygon } from './objects';
+import { overheadRegionRisesAbove } from './overhead-region';
 
 export type { CompiledQueryPoint, CompiledQuerySpan, CompiledQueryPolygon, CompiledQueryAabb };
 
@@ -212,9 +213,10 @@ export function overheadSourcesOf(
 					: 0,
 	);
 	const regions = (
-		scope.kind === 'space' ? regionsOverSpace(compiled, scope.roomId) : compiled.regions
+		scope.kind === 'space'
+			? overheadRegionsOverSpace(compiled, scope.roomId)
+			: compiled.regions.filter((region) => region.role === 'overhead')
 	)
-		.filter((region) => region.role === 'overhead')
 		.filter(regionFootprintUsable)
 		.sort((left, right) =>
 			left.regionId < right.regionId ? -1 : left.regionId > right.regionId ? 1 : 0,
@@ -261,6 +263,18 @@ export function regionsOverSpace(
 		.sort((left, right) =>
 			left.regionId < right.regionId ? -1 : left.regionId > right.regionId ? 1 : 0,
 		);
+}
+
+/** An authored roof covers a Space where its underside has positive area above the floor. */
+export function overheadRegionsOverSpace(
+	compiled: CompiledLayoutGeometry,
+	roomId: string,
+): readonly CompiledRegion[] {
+	const room = compiled.rooms.find((candidate) => candidate.roomId === roomId);
+	if (room === undefined) return [];
+	return regionsOverSpace(compiled, roomId).filter((region) =>
+		overheadRegionRisesAbove(region, room.floorPolygon, room.floorElevation),
+	);
 }
 
 /** One compiled Room's generated lid, or `null` when it has no overhead to lift. */
@@ -331,7 +345,7 @@ export type LayoutRoomInteriorResolution =
  * oriented boundary. Excludes virtual edges and outside Walls.
  */
 export function resolveLayoutRoomInterior(
-	document: Pick<LayoutDocumentWallFirst, 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'rooms'>,
 	compiled: CompiledLayoutGeometry,
 	reference: LayoutRoomInteriorRef,
 ): LayoutRoomInteriorResolution {

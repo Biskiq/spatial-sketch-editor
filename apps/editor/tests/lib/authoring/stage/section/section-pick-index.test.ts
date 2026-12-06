@@ -30,7 +30,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	evaluateLayoutSection,
@@ -78,7 +78,7 @@ const GEN = { generationId: 'gen-sl3c-pick-index' };
 /** The fine-pointer tolerance; coarse is the pick's own 44 CSS px. */
 const FINE_CSS_PX = 8;
 
-function rectangleDocument(): LayoutDocumentWallFirst {
+function rectangleDocument(): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],

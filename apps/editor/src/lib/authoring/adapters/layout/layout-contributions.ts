@@ -15,7 +15,7 @@ import {
 	wallSideAt,
 	type LayoutSurfaceRef,
 } from '@portfolio/layout-core/plan';
-import { isClosedWall, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { isClosedWall, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import {
 	type StageAdapterBinding,
@@ -63,7 +63,7 @@ function _roomDuplicateCount(count: number, noun: string): string {
 type ContributionPorts = {
 	readonly services: StageAdapterServices;
 	readonly context: StageAdapterContext;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly levelId: string;
 	readonly deletionDisclosures: Map<string, WallDeletionPreview>;
 	readonly selectLayoutSubject: LayoutSessionPorts['select'];

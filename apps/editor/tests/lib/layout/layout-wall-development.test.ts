@@ -16,7 +16,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildDevelopedWallMesh, createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, developmentOpeningFragments, developmentOverlap, developmentPointAtStationFromBuffers, developmentSheetCoordinate, developmentSheetToStation, developmentStationDistanceFromAnchor, evaluateWallDevelopment, LAYOUT_WALL_FIRST_FORMAT_VERSION, mapAttributedVertices, planCreateWallFirstOpening, prepareWallDevelopment, validateDevelopedMesh, validateWallDevelopment, wallCenterlineCubics, wallCenterlineSamples, wallCubicChain, wallDevelopmentFaceLengths, createWallDevelopmentBuffers, createWallDevelopmentSheetBuffers, evaluateWallDevelopmentSheet, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type WallDevelopment, type WallDevelopmentSourceSpan } from '@portfolio/layout-core/wall';
+import { buildDevelopedWallMesh, createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, developmentOpeningFragments, developmentOverlap, developmentPointAtStationFromBuffers, developmentSheetCoordinate, developmentSheetToStation, developmentStationDistanceFromAnchor, evaluateWallDevelopment, LAYOUT_WALL_FIRST_FORMAT_VERSION, mapAttributedVertices, planCreateWallFirstOpening, prepareWallDevelopment, validateDevelopedMesh, validateWallDevelopment, wallCenterlineCubics, wallCenterlineSamples, wallCubicChain, wallDevelopmentFaceLengths, createWallDevelopmentBuffers, createWallDevelopmentSheetBuffers, evaluateWallDevelopmentSheet, type LayoutDocumentFields, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type WallDevelopment, type WallDevelopmentSourceSpan } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, cubicBezierArcLength, deriveChainSpans, pointAtDistance, type CurveSample, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
@@ -24,7 +24,7 @@ import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 
 type Fixture = {
   label: string;
-  document: LayoutDocumentWallFirst;
+  document: LayoutDocumentFields;
   wallId: string;
   closed: boolean;
   thickness: number;
@@ -50,7 +50,7 @@ function chainOf(
   return wallCubicChain(knotsOf(...interior), spans ?? deriveChainSpans([start, ...interior, end]));
 }
 
-function documentOf(centerline: LayoutWall['centerline'], start: LayoutVec2, end: LayoutVec2): LayoutDocumentWallFirst {
+function documentOf(centerline: LayoutWall['centerline'], start: LayoutVec2, end: LayoutVec2): LayoutDocumentFields {
   const document = createEmptyWallFirstLayoutDocument();
   document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
   document.junctions = [
@@ -169,16 +169,16 @@ function allFixtures(): Fixture[] {
   return [straightFixture(), multiFixture(), sCurveFixture(), inflectionFixture(), circleFixture()];
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
   return document.walls.find((wall) => wall.id === wallId)!;
 }
 
-function junctionPoint(document: LayoutDocumentWallFirst, junctionId: string): LayoutVec2 {
+function junctionPoint(document: LayoutDocumentFields, junctionId: string): LayoutVec2 {
   return document.junctions.find((junction) => junction.id === junctionId)!.point;
 }
 
 function spansOf(
-  document: LayoutDocumentWallFirst,
+  document: LayoutDocumentFields,
   wall: LayoutWall,
   development: WallDevelopment
 ): WallDevelopmentSourceSpan[] {
@@ -828,11 +828,11 @@ describe('C3 checkpoint 4 — one signed-arc development at intermediate amounts
 
 describe('C3 checkpoint 4 — Opening stations in the developed frame', () => {
   function withOpening(
-    document: LayoutDocumentWallFirst,
+    document: LayoutDocumentFields,
     wallId: string,
     offset: number,
     width: number
-  ): LayoutDocumentWallFirst {
+  ): LayoutDocumentFields {
     const placed = planCreateWallFirstOpening(
       document,
       { wallId, kind: 'window', offset, width, height: 1.2, sillHeight: 1 },

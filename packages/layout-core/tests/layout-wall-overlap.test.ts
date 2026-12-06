@@ -9,13 +9,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { independentWallOverlaps, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallOverlapObservation } from '@portfolio/layout-core/wall';
+import { independentWallOverlaps, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWall, type LayoutWallOverlapObservation } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 function documentWith(
 	junctions: Record<string, LayoutVec2>,
 	walls: LayoutWall[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -44,7 +44,7 @@ function wall(id: string, startJunctionId: string, endJunctionId: string): Layou
 }
 
 /** A diagonal row of detached 4×4 squares: X overlaps neighbours, Z never does. */
-function detachedSquareRow(components: number): LayoutDocumentWallFirst {
+function detachedSquareRow(components: number): LayoutDocumentFields {
 	const junctions: Record<string, LayoutVec2> = {};
 	const walls: LayoutWall[] = [];
 	for (let index = 0; index < components; index += 1) {
@@ -66,7 +66,7 @@ function detachedSquareRow(components: number): LayoutDocumentWallFirst {
 }
 
 /** Two 4×4 squares side by side, joining only at coordinate `(4, 0)`/`(4, 4)`. */
-function abuttingSquares(shift: LayoutVec2 = [0, 0]): LayoutDocumentWallFirst {
+function abuttingSquares(shift: LayoutVec2 = [0, 0]): LayoutDocumentFields {
 	const x = (value: number) => value + shift[0];
 	const z = (value: number) => value + shift[1];
 	return documentWith(
@@ -120,7 +120,7 @@ describe('T1 A5 — independent Wall overlap (derived cue)', () => {
 
 	it('does not report Walls stacked on different Levels (ML8: a floor above stands over, not on)', () => {
 		const stacked = abuttingSquares();
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...stacked,
 			levels: [...stacked.levels, { id: 'upper', name: 'Floor 2', elevation: 3.25 }],
 			walls: stacked.walls.map((entry) =>
@@ -149,7 +149,7 @@ describe('T1 A5 — independent Wall overlap (derived cue)', () => {
 		expect(independentWallOverlaps(crossing)).toEqual([]);
 		// Moving one square clear removes the shared line entirely.
 		const detached = abuttingSquares();
-		const shifted: LayoutDocumentWallFirst = {
+		const shifted: LayoutDocumentFields = {
 			...detached,
 			junctions: detached.junctions.map((junction) =>
 				junction.id.startsWith('b-')
@@ -162,7 +162,7 @@ describe('T1 A5 — independent Wall overlap (derived cue)', () => {
 
 	it('samples a collinear cubic span and reports it against a straight Wall', () => {
 		const base = abuttingSquares();
-		const curved: LayoutDocumentWallFirst = {
+		const curved: LayoutDocumentFields = {
 			...base,
 			walls: base.walls.map((candidate) =>
 				candidate.id === 'b-left'

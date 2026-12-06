@@ -32,7 +32,7 @@ import {
 	type Material
 } from 'three';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type CompiledRoom, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
 import { createRoomRepresentation } from '$lib/render/layout-room-representation';
@@ -43,7 +43,7 @@ import { renderIdentityOf } from '$lib/render/render-identity';
 import { startStageCounting } from '../../helpers/stage-counts';
 import { getMaterial } from '$lib/content/materials';
 
-function compiled(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compiled(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	return compileWallFirstLayoutGeometry(document).geometry;
 }
 
@@ -153,8 +153,8 @@ function hitsAlong(group: Group, origin: Vector3, direction: Vector3): string[] 
 	return raycaster.intersectObject(group, true).map((hit) => hit.object.name);
 }
 
-function moved(document: LayoutDocumentWallFirst, wallIndex = 0): LayoutDocumentWallFirst {
-	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+function moved(document: LayoutDocumentFields, wallIndex = 0): LayoutDocumentFields {
+	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 	const wall = next.walls[wallIndex]!;
 	const junction = next.junctions.find((candidate) => candidate.id === wall.startJunctionId)!;
 	junction.point = [junction.point[0] + 0.35, junction.point[1] + 0.2] as LayoutVec2;

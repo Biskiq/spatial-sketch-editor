@@ -6,7 +6,7 @@ import type { LayoutDocumentIssue } from '../../plan/issue';
 import { REGION_WALL_RELATION_EPSILON } from '../region-relations';
 import { MAX_LAYOUT_REGION_POINTS } from '../region-validation';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
-import type { LayoutDocumentWallFirst, LayoutRegion } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRegion } from '../../wall/types';
 import type { RegionPlan, RegionPlannerOperation, RegionPlannerRejectionCode } from './contracts';
 
 export function reject(
@@ -26,7 +26,7 @@ export function reject(
 	};
 }
 
-export function layoutIds(document: LayoutDocumentWallFirst): Set<string> {
+export function layoutIds(document: LayoutDocumentFields): Set<string> {
 	const ids = new Set<string>(document.levels.map((level) => level.id));
 	for (const collection of [
 		document.junctions,
@@ -43,14 +43,14 @@ export function layoutIds(document: LayoutDocumentWallFirst): Set<string> {
 }
 
 export function findRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 ): LayoutRegion | undefined {
 	return document.regions.find((region) => region.id === regionId);
 }
 
 export function finalizeRegionCandidate(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	operation: RegionPlannerOperation,
 	regionId: string,
 	extra: Pick<

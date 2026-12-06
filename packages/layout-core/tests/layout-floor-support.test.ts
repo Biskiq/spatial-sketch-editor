@@ -23,7 +23,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLOOR_SUPPORT_TOLERANCES, FLOOR_SUPPORT_UP_NORMAL, chooseFloorSupport, floorSupportSnapshotOf, polygonContainsWithTolerance, queryFloorSupports, type FloorSupportCandidate, type FloorSupportQueryPolygon, type FloorSupportSnapshot, type FloorSupportWitness } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { baseDocument, p } from './__fixtures__/angled-plan-fixtures';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
@@ -32,7 +32,7 @@ const RECT = [p(0, -4), p(7, -4), p(7, 2), p(0, 2)];
 const INTERIOR = p(3, -1);
 const OUTSIDE = p(100, 100);
 
-function enclosure(floorElevation = 0): LayoutDocumentWallFirst {
+function enclosure(floorElevation = 0): LayoutDocumentFields {
 	const baseline = baseDocument();
 	if (floorElevation === 0) return closeChain(baseline);
 	return closeChain({
@@ -41,7 +41,7 @@ function enclosure(floorElevation = 0): LayoutDocumentWallFirst {
 	});
 }
 
-function closeChain(baseline: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function closeChain(baseline: LayoutDocumentFields): LayoutDocumentFields {
 	const plan = planWallChain({ baseline, points: RECT, close: true, capture: freshCapture(), levelId: baseline.levels[0]!.id });
 	if (plan.kind !== 'success') throw new Error(`enclosure failed: ${JSON.stringify(plan)}`);
 	return plan.document;

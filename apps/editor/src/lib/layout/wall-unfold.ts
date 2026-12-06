@@ -21,7 +21,7 @@ import {
 	evaluateWallDevelopmentSheet,
 	prepareWallDevelopment,
 	wallCenterlineCubics,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type WallDevelopment,
 	type WallDevelopmentRefusal,
 	type WallDevelopmentSourceSpan,
@@ -663,7 +663,7 @@ export function prepareWallUnfoldDevelopment(
  * never changes the centerline, the development map or the display mesh.
  */
 export function wallUnfoldSourceSpans(
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	wallId: string,
 	length: number,
 ): WallDevelopmentSourceSpan[] {

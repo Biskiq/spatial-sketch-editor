@@ -9,7 +9,7 @@
  * seam.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { createWallSamplingDerivation, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createWallSamplingDerivation, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, compileWallFirstLayoutGeometryFresh, createLayoutCompileSession, readPassiveCompiledGeometry } from '@portfolio/layout-core/geometry';
 
 import { addOpenings, buildGrid, sequentialCaptures } from '../../../perf/lib/workloads/grid';
@@ -21,7 +21,7 @@ afterEach(() => {
 	counting = null;
 });
 
-function grid(prefix: string): LayoutDocumentWallFirst {
+function grid(prefix: string): LayoutDocumentFields {
 	const captures = sequentialCaptures(prefix);
 	return addOpenings(buildGrid(2, captures), captures);
 }
@@ -35,10 +35,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** A document with an issue: one Opening placed beyond its Wall. */
-function issueBearing(prefix: string): LayoutDocumentWallFirst {
+function issueBearing(prefix: string): LayoutDocumentFields {
 	const document = structuredClone(grid(prefix)) as { openings: { offset: number }[] };
 	document.openings[0]!.offset = 1000;
-	return document as unknown as LayoutDocumentWallFirst;
+	return document as unknown as LayoutDocumentFields;
 }
 
 describe('E4/I2 — canonical session-less read', () => {

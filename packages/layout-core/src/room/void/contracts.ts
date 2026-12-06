@@ -1,7 +1,7 @@
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import type { LayoutGeometryIssue } from '../../geometry/types';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 
 /** The one operation name a void planner reports. */
 export type VoidPlannerOperation =
@@ -37,7 +37,7 @@ export type VoidPlannerRejection = {
 export type VoidPlan =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: VoidPlannerOperation;
 			/** The void this planner addressed (the new id for create). */
 			voidId: string;

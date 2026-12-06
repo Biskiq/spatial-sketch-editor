@@ -1,7 +1,7 @@
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import type { LayoutGeometryIssue } from '../../geometry/types';
 import type { OpeningSetIssue } from '../../wall/opening-set';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 
 /** Why a wall-first Room move rejected; stable machine codes. */
 export type RoomMoveRejectionCode =
@@ -35,7 +35,7 @@ export type RoomMovePlan =
 	| {
 			kind: 'success';
 			/** Exact committed document — same IDs, moved Junction points. */
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			/**
 			 * Which rigid motion produced it. A rotation is the same operation with a
 			 * different candidate: identical correspondence, identity and gate rules.

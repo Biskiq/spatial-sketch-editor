@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { connectedRoomIds, junctionsShareTopologyComponent, roomIdsConnectedByTopology, topologyComponentKeyByJunctionId, topologyComponentKeyByRoomId, topologyComponentKeyByWallId, UNATTACHED_JUNCTION_COMPONENT, wallIdsConnectedTo, wallJunctionComponents, wallsShareTopologyComponent } from '@portfolio/layout-core/room';
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const LINE: LayoutWallCenterline = { kind: 'line' };
@@ -42,7 +42,7 @@ function wall(id: string, start: string, end: string) {
 function documentOf(
 	junctions: Array<[string, number, number]>,
 	walls: LayoutWall[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	base.junctions = junctions.map(([id, x, z]) => ({ id, point: [x, z] as LayoutVec2 }));
@@ -51,7 +51,7 @@ function documentOf(
 }
 
 /** Two enclosures DELIBERATELY sharing the interior Wall at x = 3 (j-m → j-n). */
-function sharedWallDocument(): LayoutDocumentWallFirst {
+function sharedWallDocument(): LayoutDocumentFields {
 	const base = documentOf(
 		[
 			['j-a', 0, 0],
@@ -149,7 +149,7 @@ describe('P23B.3a S2 — general Wall/Junction connectivity', () => {
 	it('covers Walls that no Room boundary references (GAP 1)', () => {
 		const base = sharedWallDocument();
 		// A standalone partition stub reaching one of the group's own Junctions.
-		const withStub: LayoutDocumentWallFirst = {
+		const withStub: LayoutDocumentFields = {
 			...base,
 			junctions: [...base.junctions, { id: 'j-stub', point: [3, 6] as LayoutVec2 }],
 			walls: [...base.walls, wall('wall-stub', 'j-n', 'j-stub')]
@@ -217,7 +217,7 @@ describe('P23B.3a S2 — general Wall/Junction connectivity', () => {
 				[28, 0]
 			] as LayoutVec2[])
 		);
-		const withCurve: LayoutDocumentWallFirst = {
+		const withCurve: LayoutDocumentFields = {
 			...base,
 			junctions: [
 				...base.junctions,
@@ -241,7 +241,7 @@ describe('P23B.3a S2 — general Wall/Junction connectivity', () => {
 
 	it('answers for a Junction that NO Wall references, so a scoped coincidence rule cannot drop it', () => {
 		const base = sharedWallDocument();
-		const withOrphans: LayoutDocumentWallFirst = {
+		const withOrphans: LayoutDocumentFields = {
 			...base,
 			junctions: [
 				...base.junctions,

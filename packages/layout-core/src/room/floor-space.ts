@@ -6,11 +6,11 @@
  * relation naming it is cleared. Nothing else is touched: walled Rooms on, in or
  * over the floor keep their records and every reference to them.
  */
-import type { LayoutDocumentWallFirst, LayoutRegion, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutRegion, LayoutWallFirstRoom } from '../wall/types';
 
 /** The Space following `regionId`, if any (FB3 admits at most one). */
 export function spaceFollowingRegion(
-	document: Pick<LayoutDocumentWallFirst, 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'rooms'>,
 	regionId: string,
 ): LayoutWallFirstRoom | undefined {
 	return document.rooms.find((room) => room.floorRegionId === regionId);
@@ -36,7 +36,7 @@ export type FloorSpaceRefusal = {
  * floor's, and the floor's own planners edit it.
  */
 export function floorSpaceShapeRefusal(
-	document: Pick<LayoutDocumentWallFirst, 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'rooms'>,
 	roomId: string,
 	message: (name: string) => string = (name) =>
 		`${name} follows its floor. Move or resize the floor instead.`,
@@ -51,9 +51,9 @@ export function floorSpaceShapeRefusal(
  * cleared. A portal relation is a pair, so clearing one endpoint removes it.
  */
 export function withoutSpace(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		...document,
 		rooms: document.rooms.filter((room) => room.id !== roomId),
@@ -76,7 +76,7 @@ export function withoutSpace(
  * The next unused name with this base: "Terrace", then "Terrace 2" onward. A
  * name only identifies a Space to the creator, so it never refuses.
  */
-export function nextSpaceName(document: Pick<LayoutDocumentWallFirst, 'rooms'>, base: string) {
+export function nextSpaceName(document: Pick<LayoutDocumentFields, 'rooms'>, base: string) {
 	const taken = new Set(document.rooms.map((room) => room.name));
 	if (!taken.has(base)) return base;
 	let index = 2;

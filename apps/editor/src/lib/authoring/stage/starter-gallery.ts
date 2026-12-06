@@ -23,7 +23,7 @@
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -97,7 +97,7 @@ export type StarterTemplate = {
  * Exported so the gallery test can prove the template compiles with no blocking
  * issue against the one canonical compiler rather than trusting a fixture.
  */
-export function buildStarterEnclosureLayout(): LayoutDocumentWallFirst {
+export function buildStarterEnclosureLayout(): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const plan = planWallChain({
 		baseline,

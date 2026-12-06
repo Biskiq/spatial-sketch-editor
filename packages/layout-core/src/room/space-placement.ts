@@ -18,7 +18,7 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import { createPlanBoxIndex, type PlanBox } from '../world/plan-box-index';
 import { roomBoundaryPolygon } from './reconciliation-boundary';
 import { spacePairIssue } from './space-outline';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../wall/types';
 import { roomBaseClass } from '../topology/base-class';
 
 export {
@@ -40,7 +40,7 @@ export type SpacePlacementIssue = {
  * that cannot resolve is skipped here: the codec and the compiler report that
  * boundary failure with its own code, never as a placement conflict.
  */
-export function spacePlacementIssues(document: LayoutDocumentWallFirst): SpacePlacementIssue[] {
+export function spacePlacementIssues(document: LayoutDocumentFields): SpacePlacementIssue[] {
 	const openRooms = document.rooms.filter((room) => room.virtualEdges.length > 0);
 	if (openRooms.length === 0) return [];
 	// ML11b — placement is per base class: an open Space above a Room on another

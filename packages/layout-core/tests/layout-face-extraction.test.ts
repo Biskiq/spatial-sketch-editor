@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { extractBoundaryCandidateFaces, faceArea, polygonIntersectionArea, type DerivedCandidateFace } from '@portfolio/layout-core/geometry';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 type WallSeed = {
 	id: string;
@@ -12,7 +12,7 @@ type WallSeed = {
 	function document(
 		junctions: Array<[string, number, number]>,
 		walls: WallSeed[]
-	): LayoutDocumentWallFirst {
+	): LayoutDocumentFields {
 		return {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -52,7 +52,7 @@ const RECT = document(
 );
 
 /** 6x4 rectangle noded at x=3 with an interior boundary wall → two rooms. */
-function nodedTwoRoomDocument(): LayoutDocumentWallFirst {
+function nodedTwoRoomDocument(): LayoutDocumentFields {
 	return document(
 		[
 			['j-a', 0, 0],
@@ -85,7 +85,7 @@ function refString(face: DerivedCandidateFace): string {
  * the first Room, merging the two Rooms; departure-tangent ordering keeps it
  * outside. J0 is where the walk decides between `wall-a` and `wall-d`.
  */
-function curvedDepartureDocument(): LayoutDocumentWallFirst {
+function curvedDepartureDocument(): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,

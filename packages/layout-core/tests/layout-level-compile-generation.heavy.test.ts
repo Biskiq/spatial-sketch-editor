@@ -27,7 +27,7 @@ import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import {
 	createEmptyWallFirstLayoutDocument,
 	type LayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutLevel,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
@@ -38,7 +38,7 @@ const SQUARE_SIDE = 4;
 const SQUARE_SPACING = 6;
 
 type LevelSpec = { readonly id: string; readonly name: string; readonly elevation: number };
-type RoomRecord = LayoutDocumentWallFirst['rooms'][number];
+type RoomRecord = LayoutDocumentFields['rooms'][number];
 
 const FOUR_LEVELS: readonly LevelSpec[] = [
 	{ id: 'level-0', name: 'Ground', elevation: 0 },
@@ -81,7 +81,7 @@ function enclosure(levelId: string, prefix: string, x: number, z: number) {
 function storeys(specs: readonly LevelSpec[], count: number): LayoutDocument {
 	const base = createEmptyWallFirstLayoutDocument();
 	const levels: LayoutLevel[] = specs.map((spec) => ({ ...spec }));
-	const junctions: LayoutDocumentWallFirst['junctions'] = [];
+	const junctions: LayoutDocumentFields['junctions'] = [];
 	const walls: LayoutWall[] = [];
 	const rooms: RoomRecord[] = [];
 	for (const spec of specs) {
@@ -329,7 +329,7 @@ describe('ML2 review · the bound document store is not ambient', () => {
 		};
 		const warm = observe(() =>
 			withLayoutDocumentCompileSession(capabilities, () =>
-				compileWallFirstLayoutGeometry(edited as unknown as LayoutDocumentWallFirst),
+				compileWallFirstLayoutGeometry(edited as unknown as LayoutDocumentFields),
 			),
 		);
 		expect(warm.counts.get('compile:walls')).toBe(1);

@@ -14,7 +14,7 @@ import { validateClosedWallContacts } from '../topology/wall-first';
  * metres and stay unchanged (D3b); a result whose widths no longer fit is
  * refused, never clamped.
  */
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall } from '../wall/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { createClosedWallCircleDocument, isClosedWall } from '../wall/closed-wall';
 import { resolveWallBirthHeightAtHorizon } from '../wall/heights';
@@ -71,7 +71,7 @@ export type CircularRoomRejection = {
 export type CircularRoomPlan =
 	| {
 			readonly kind: 'success';
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly wallId: string;
 			readonly junctionId: string;
 			readonly createdRoomIds: readonly string[];
@@ -93,7 +93,7 @@ export type ClosedWallCircleFacts = {
  * Wall control points.
  */
 export function readClosedWallCircle(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): ClosedWallCircleFacts | null {
 	const wall = document.walls.find((candidate) => candidate.id === wallId);
@@ -126,7 +126,7 @@ function reject(code: CircularRoomRejectionCode, message: string): Refused {
  * as every other Wall; a radius that folds the chain or an Opening that no
  * longer fits refuses rather than installing a repaired candidate.
  */
-function validateCandidate(document: LayoutDocumentWallFirst): CircularRoomPlan {
+function validateCandidate(document: LayoutDocumentFields): CircularRoomPlan {
 	const validated = validateWallFirstLayoutDocument(document);
 	if (!validated.success) {
 		return reject(
@@ -156,7 +156,7 @@ function validateCandidate(document: LayoutDocumentWallFirst): CircularRoomPlan 
 }
 
 type CircularRoomCreateOptions = {
-	readonly baseline: LayoutDocumentWallFirst;
+	readonly baseline: LayoutDocumentFields;
 	readonly center: LayoutVec2;
 	readonly rim: LayoutVec2;
 	readonly capture: LayoutIdCapture;
@@ -172,7 +172,7 @@ type CircularRoomCreateOptions = {
 
 type CircularWallCandidate = {
 	kind: 'proposed';
-	candidate: LayoutDocumentWallFirst;
+	candidate: LayoutDocumentFields;
 	wallId: string;
 	junctionId: string;
 	radius: number;
@@ -225,7 +225,7 @@ function circularWallCandidate(
 			);
 		}
 
-		const candidate: LayoutDocumentWallFirst = {
+		const candidate: LayoutDocumentFields = {
 			...baseline,
 			junctions: [...baseline.junctions, ...created.document.junctions],
 			walls: [...baseline.walls, ...created.document.walls],
@@ -315,7 +315,7 @@ export function planCreateCircularRoom(options: CircularRoomCreateOptions): Circ
 		if ('rejection' in result) {
 			return reject('invalid_candidate_document', result.rejection.message);
 		}
-		const withRound: LayoutDocumentWallFirst = {
+		const withRound: LayoutDocumentFields = {
 			...result.document,
 			rooms: result.document.rooms.map((room) =>
 				room.boundary.length === 1 && room.boundary[0]!.wallId === wallId
@@ -351,7 +351,7 @@ export function planCreateCircularRoom(options: CircularRoomCreateOptions): Circ
 
 type ClosedCircleEdit = {
 	kind: 'prepared';
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	wall: LayoutWall;
 	roomId: string;
 	certified: CertifiedRoundRoom;
@@ -360,7 +360,7 @@ type ClosedCircleEdit = {
 };
 
 function prepareCircleEdit(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): ClosedCircleEdit | Refused {
 	const wall = document.walls.find((candidate) => candidate.id === wallId);
@@ -387,7 +387,7 @@ function prepareCircleEdit(
 }
 
 /** Capture Round certification once, before the first live gesture move. */
-export function prepareClosedCircleProposal(document: LayoutDocumentWallFirst, wallId: string) {
+export function prepareClosedCircleProposal(document: LayoutDocumentFields, wallId: string) {
 	const edit = prepareCircleEdit(document, wallId);
 	if (edit.kind === 'rejected') return edit;
 	return {
@@ -398,7 +398,7 @@ export function prepareClosedCircleProposal(document: LayoutDocumentWallFirst, w
 }
 
 function circleProposal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	junctionId: string,
 ): CircularRoomPlan {
@@ -416,7 +416,7 @@ function finishCircleEdit(proposal: CircularRoomPlan): CircularRoomPlan {
 
 /** Resize to the stated radius, preserving Opening angular stations and widths. */
 export function planResizeClosedWallRadius(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly radius: number;
 }): CircularRoomPlan {
@@ -454,7 +454,7 @@ function resizeCircle(edit: ClosedCircleEdit, radius: number): CircularRoomPlan 
 		...wall,
 		centerline: nextCenterline,
 	};
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		junctions: document.junctions.map((junction) =>
 			junction.id === wall.startJunctionId ? { ...junction, point: newJunctionPoint } : junction,
@@ -498,7 +498,7 @@ function resizeCircle(edit: ClosedCircleEdit, radius: number): CircularRoomPlan 
  * A zero or non-finite drag refuses instead of writing a no-op document.
  */
 export function planTranslateClosedWall(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly delta: LayoutVec2;
 }): CircularRoomPlan {
@@ -528,7 +528,7 @@ function translateCircle(edit: ClosedCircleEdit, delta: LayoutVec2): CircularRoo
 	if (!nextCenterline || !nextSeam) {
 		return reject('invalid_candidate_document', `Wall '${wallId}' has no resolvable seam Junction`);
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		junctions: document.junctions.map((junction) =>
 			junction.id === wall.startJunctionId ? { ...junction, point: nextSeam } : junction,
@@ -544,13 +544,13 @@ function translateCircle(edit: ClosedCircleEdit, delta: LayoutVec2): CircularRoo
 }
 
 /** The current radius of one closed Wall, for Card facts and gesture previews. */
-export function closedWallRadius(document: LayoutDocumentWallFirst, wallId: string): number | null {
+export function closedWallRadius(document: LayoutDocumentFields, wallId: string): number | null {
 	return readClosedWallCircle(document, wallId)?.radius ?? null;
 }
 
 /** The indexed length helper, re-exported for callers that already hold wall indexes. */
 export function closedWallLength(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	index?: WallFirstWallIndex,
 ): number | undefined {

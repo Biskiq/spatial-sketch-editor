@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity } from '@portfolio/project-model/scene';
@@ -63,7 +63,7 @@ function payloadOf(name: string, color: string): MaterialLibraryPayload {
 const summary = summaryOf('item-1', 'Lobby oak');
 
 /** One 4 × 3 m Room, enough for a floor-surface target to be present. */
-function roomLayout(): LayoutDocumentWallFirst {
+function roomLayout(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },

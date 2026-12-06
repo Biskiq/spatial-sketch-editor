@@ -497,15 +497,6 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Unbranded current-format document fields shared by codecs and planners.
- *
- * This alias is not evidence that a value is a **stored** document:
- * `LayoutLevelProjection` is structurally compatible with it. Identity functions
- * take the branded `LayoutDocument` below, so a projection is a type error (R1).
- */
-export type LayoutDocumentWallFirst = LayoutDocumentFields;
-
-/**
  * A stored Layout document: the shape identity promotion accepts. The brand is
  * `projectionOf?: never`, so `LayoutLevelProjection` cannot be passed as one.
  */

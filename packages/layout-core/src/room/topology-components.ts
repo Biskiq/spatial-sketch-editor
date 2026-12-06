@@ -19,7 +19,7 @@
  * No schema, persisted field or identifier is introduced: components are a pure
  * function of the document.
  */
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 
 /** One connected component of the authored Wall graph. */
 export type LayoutTopologyComponent = {
@@ -41,7 +41,7 @@ export type LayoutTopologyComponent = {
  * references form a component of exactly themselves.
  */
 export function topologyComponentKeyByWallId(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 ): Map<string, string> {
 	const parent = new Map<string, string>();
 	const find = (value: string): string => {
@@ -91,7 +91,7 @@ export function topologyComponentKeyByWallId(
 
 /** All components of the document's Wall graph, in first-member document order. */
 export function wallJunctionComponents(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): LayoutTopologyComponent[] {
 	const keyByWallId = topologyComponentKeyByWallId(document);
 	const wallIdsByKey = new Map<string, string[]>();
@@ -143,7 +143,7 @@ export function wallJunctionComponents(
  * this helper does not silently repair it.
  */
 export function topologyComponentKeyByRoomId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	keyByWallId: Map<string, string> = topologyComponentKeyByWallId(document),
 ): Map<string, string> {
 	const keyByRoomId = new Map<string, string>();
@@ -196,7 +196,7 @@ export type JunctionTopologyComponentKey = string | typeof UNATTACHED_JUNCTION_C
  * takes {@link UNATTACHED_JUNCTION_COMPONENT}.
  */
 export function topologyComponentKeyByJunctionId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	keyByWallId: Map<string, string> = topologyComponentKeyByWallId(document),
 ): Map<string, JunctionTopologyComponentKey> {
 	const keyByJunctionId = new Map<string, JunctionTopologyComponentKey>();
@@ -217,7 +217,7 @@ export function topologyComponentKeyByJunctionId(
 
 /** Do these two Junctions belong to the same connected component (or are both unattached)? */
 export function junctionsShareTopologyComponent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	firstJunctionId: string,
 	secondJunctionId: string,
 ): boolean {
@@ -229,7 +229,7 @@ export function junctionsShareTopologyComponent(
 
 /** Do these two Walls belong to the same connected component? */
 export function wallsShareTopologyComponent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	firstWallId: string,
 	secondWallId: string,
 ): boolean {
@@ -241,7 +241,7 @@ export function wallsShareTopologyComponent(
 
 /** Every Wall id in the same component as `wallId` (the Wall itself included). */
 export function wallIdsConnectedTo(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): readonly string[] {
 	const keyByWallId = topologyComponentKeyByWallId(document);
@@ -258,7 +258,7 @@ export function wallIdsConnectedTo(
  * Walls that no Room boundary references.
  */
 export function roomIdsConnectedByTopology(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 ): readonly string[] {
 	const keyByRoomId = topologyComponentKeyByRoomId(document);

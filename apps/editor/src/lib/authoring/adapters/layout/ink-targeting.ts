@@ -5,7 +5,7 @@
  * The state object reads the session's live mode, draft and anchor, and routes
  * the named snap winner back to the session; it owns no state itself.
  */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import type { ChainDraft } from './chain';
 import {
@@ -21,7 +21,7 @@ import { pointerDatumPoint, projectedScene } from './stage-pointer';
 export type InkTargetState = {
 	readonly memory: { readonly wallMode: string };
 	readonly draft: () => ChainDraft;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	/**
 	 * ML11b: the world elevation of the working Wall base. A target on another
 	 * base is never offered as a connection, even when plan projection overlaps.

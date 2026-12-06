@@ -30,7 +30,7 @@ import { mintLayoutIdCapture, nextLayoutPresetObjectId } from '@portfolio/layout
 import {
 	wallFirstWallLength,
 	type FixedWallEndpoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
@@ -93,7 +93,7 @@ export type LayoutGesturePort = {
 
 export type LayoutInstrumentOptions = {
 	readonly subject: LayoutSubject;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly projectId: string;
 	readonly contentRevision: string;
 	readonly port: LayoutWritePort;

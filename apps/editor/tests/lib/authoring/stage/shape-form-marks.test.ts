@@ -10,7 +10,7 @@
 import { SCENE_OBJECT_MARK } from '$lib/authoring/adapters/scene/object-marks';
 import { describe, expect, it } from 'vitest';
 import { sceneEntityReference } from '$lib/authoring/adapters/scene/placement';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 
@@ -56,7 +56,7 @@ type Mounted = {
 };
 
 /** A closed 7 × 6 enclosure on the datum, with no Scene entities. */
-function fixtureDocument(): LayoutDocumentWallFirst {
+function fixtureDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = 0;
 	const chained = planWallChain({

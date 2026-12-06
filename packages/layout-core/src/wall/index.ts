@@ -338,7 +338,6 @@ export type {
 	LayoutDerivedWallRole,
 	LayoutDocument,
 	LayoutDocumentFields,
-	LayoutDocumentWallFirst,
 	LayoutFormatVersion,
 	LayoutLevel,
 	LayoutLevelProjection,

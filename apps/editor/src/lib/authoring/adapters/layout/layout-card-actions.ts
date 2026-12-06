@@ -9,12 +9,12 @@ import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { layoutLevelActions } from './level-actions';
 import { layoutRegionCardActions } from './layout-region-card-actions';
 import { floorSpaceCardActions } from './floor-space-card-actions';
-import { regionsOverSpace } from '@portfolio/layout-core/geometry';
+import { overheadRegionsOverSpace } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	isClosedWall,
 	planDeleteWallFirstOpening,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { resolveRoomCopyEnclosure } from '@portfolio/layout-core/room';
 import type {
@@ -69,7 +69,7 @@ export function layoutCardActions(
 		readonly levelId: string;
 		readonly selectLayoutSubject: LayoutSessionPorts['select'];
 		readonly readActiveKnot: () => ActiveKnot | null;
-		readonly document: LayoutDocumentWallFirst;
+		readonly document: LayoutDocumentFields;
 		readonly deletionPreview: (wallId: string) => WallDeletionPreview;
 		readonly requestRoomDuplicate: (roomId: string) => StageCardActionOutcome;
 		readonly removeSelectedKnot: (
@@ -121,9 +121,7 @@ export function layoutCardActions(
 		}
 		// SP3 §11: a Space that follows a floor offers only what keeps the floor.
 		if (room.floorRegionId !== undefined) {
-			const covered = regionsOverSpace(context.snapshot.domain.geometry, roomId).some(
-				(region) => region.role === 'overhead',
-			);
+			const covered = overheadRegionsOverSpace(context.snapshot.domain.geometry, roomId).length > 0;
 			return floorSpaceCardActions({
 				services,
 				document,

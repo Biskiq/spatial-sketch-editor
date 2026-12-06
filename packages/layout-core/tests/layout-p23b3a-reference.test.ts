@@ -77,7 +77,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { classifyWallIntersection, LAYOUT_WALL_FIRST_FORMAT_VERSION, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import { classifyWallIntersection, LAYOUT_WALL_FIRST_FORMAT_VERSION, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import { connectedRoomIds, planWallFirstRoomMove, resolveIsolatedRoomGroupSubgraph, wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 import { deriveChainSpans, extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
@@ -109,9 +109,9 @@ function documentOf(options: {
 	junctions: Array<[string, number, number]>;
 	walls: SeededWall[];
 	rooms?: LayoutWallFirstRoom[];
-	openings?: LayoutDocumentWallFirst['openings'];
-	objects?: LayoutDocumentWallFirst['objects'];
-}): LayoutDocumentWallFirst {
+	openings?: LayoutDocumentFields['openings'];
+	objects?: LayoutDocumentFields['objects'];
+}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -160,7 +160,7 @@ function roomFromFace(
 }
 
 function faceOwningWall(
-	base: LayoutDocumentWallFirst,
+	base: LayoutDocumentFields,
 	wallId: string
 ): ReturnType<typeof extractBoundaryCandidateFaces>['faces'][number] {
 	const face = extractBoundaryCandidateFaces(base).faces.find((candidate) =>
@@ -171,7 +171,7 @@ function faceOwningWall(
 }
 
 /** Straight isolated enclosure `room-1` (x 0…6, z 0…4) plus a roomless partition. */
-function isolatedRoomDocument(): LayoutDocumentWallFirst {
+function isolatedRoomDocument(): LayoutDocumentFields {
 	const base = documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -193,7 +193,7 @@ function isolatedRoomDocument(): LayoutDocumentWallFirst {
 }
 
 /** Two GRAPH-INDEPENDENT enclosures: `room-1` (x 0…6) and `room-2` (x 12…18). */
-function twoIndependentRoomsDocument(): LayoutDocumentWallFirst {
+function twoIndependentRoomsDocument(): LayoutDocumentFields {
 	const base = documentOf({
 		junctions: [
 			['j1-a', 0, 0],
@@ -226,7 +226,7 @@ function twoIndependentRoomsDocument(): LayoutDocumentWallFirst {
 }
 
 /** Two enclosures DELIBERATELY sharing the interior boundary Wall `wall-e` at x = 3. */
-function sharedWallRoomsDocument(): LayoutDocumentWallFirst {
+function sharedWallRoomsDocument(): LayoutDocumentFields {
 	const base = documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -260,7 +260,7 @@ function sharedWallRoomsDocument(): LayoutDocumentWallFirst {
  * (z = 0 and z = 6) while the bows cross in the middle: `wall-up` bows to
  * z = 3.6 and `wall-down` bows to z = 2.6, both at x = 5.
  */
-function twoCrossingCurvedWallsDocument(): LayoutDocumentWallFirst {
+function twoCrossingCurvedWallsDocument(): LayoutDocumentFields {
 	return documentOf({
 		junctions: [
 			['j-up-a', 0, 0],
@@ -286,7 +286,7 @@ function twoCrossingCurvedWallsDocument(): LayoutDocumentWallFirst {
 }
 
 /** Two INDEPENDENT straight Walls whose spans overlap collinearly between x = 3…6. */
-function collinearIndependentWallsDocument(): LayoutDocumentWallFirst {
+function collinearIndependentWallsDocument(): LayoutDocumentFields {
 	return documentOf({
 		junctions: [
 			['j-l-a', 0, 0],
@@ -310,7 +310,7 @@ function collinearIndependentWallsDocument(): LayoutDocumentWallFirst {
  * `wall-short` is named as the partner, and reversing the array reports
  * `wall-long` instead.
  */
-function sameComponentOverlapDocument(): LayoutDocumentWallFirst {
+function sameComponentOverlapDocument(): LayoutDocumentFields {
 	return documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -332,7 +332,7 @@ function sameComponentOverlapDocument(): LayoutDocumentWallFirst {
  * `none` — only the sampled authority can see this, and it must keep seeing it
  * now that its subject is the component.
  */
-function sameComponentCurveCrossingDocument(): LayoutDocumentWallFirst {
+function sameComponentCurveCrossingDocument(): LayoutDocumentFields {
 	return documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -357,7 +357,7 @@ function sameComponentCurveCrossingDocument(): LayoutDocumentWallFirst {
  * through (14, 2.5). Duplicating `room-1` by +10 lands its walls inside the
  * bow's excursion while every endpoint chord stays disjoint.
  */
-function curvedBowAndRoomDocument(): LayoutDocumentWallFirst {
+function curvedBowAndRoomDocument(): LayoutDocumentFields {
 	const base = documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -392,7 +392,7 @@ function curvedBowAndRoomDocument(): LayoutDocumentWallFirst {
  * the duplicate path runs: a chord-exact pair scan cannot see the crossing and
  * admits, while the canonical gate refuses.
  */
-function isolatedRoomWithCurveCrossingDocument(): LayoutDocumentWallFirst {
+function isolatedRoomWithCurveCrossingDocument(): LayoutDocumentFields {
 	const base = documentOf({
 		junctions: [
 			['j-a', 0, 0],
@@ -425,7 +425,7 @@ function isolatedRoomWithCurveCrossingDocument(): LayoutDocumentWallFirst {
  * own Junctions (j-c). Same component, so the refusal it causes is intrinsic and
  * survives any subject-scoping change.
  */
-function stubAttachedRoomDocument(): LayoutDocumentWallFirst {
+function stubAttachedRoomDocument(): LayoutDocumentFields {
 	const base = isolatedRoomDocument();
 	return {
 		...base,
@@ -474,7 +474,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		// is the connected component: a clone introduces a NEW Junction id at each
 		// coincident coordinate, so the two structures are independent and the
 		// overlap is permitted placement (F1/F5, D-9).
-		const sourceDocument: LayoutDocumentWallFirst = {
+		const sourceDocument: LayoutDocumentFields = {
 			...ISOLATED_ROOM,
 			openings: [
 				{
@@ -555,7 +555,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 			openings: new Set(plan.createdOpeningIds),
 			objects: new Set(plan.createdObjectIds)
 		};
-		const groupRecords = (document: LayoutDocumentWallFirst, ids: typeof sourceGroupIds) => ({
+		const groupRecords = (document: LayoutDocumentFields, ids: typeof sourceGroupIds) => ({
 			junctions: document.junctions.filter((junction) => ids.junctions.has(junction.id)),
 			walls: document.walls.filter((wall) => ids.walls.has(wall.id)),
 			rooms: document.rooms.filter((room) => ids.rooms.has(room.id)),
@@ -698,7 +698,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 		// `serializeWallFirstLayoutDocument` is the gate-aware entry point and
 		// refuses this document because topology is a separate authority.
 		expect(
-			validateWallFirstLayoutDocument(JSON.parse(codec.canonicalJson) as LayoutDocumentWallFirst).success
+			validateWallFirstLayoutDocument(JSON.parse(codec.canonicalJson) as LayoutDocumentFields).success
 		).toBe(true);
 		// Same document, same moment: the topology authority refuses it, and it is the
 		// ONLY authority that does.
@@ -709,7 +709,7 @@ describe('P23B.3a S7 — the FLIPPED verdict (F1), asserted where the S1 row was
 });
 
 describe('P23B.3a S6 — the FLIPPED verdict (F3), asserted where the S1 row was retired', () => {
-	function twoIndependentWalls(): LayoutDocumentWallFirst {
+	function twoIndependentWalls(): LayoutDocumentFields {
 		return documentOf({
 			junctions: [
 				['j-1', 0, 0],
@@ -1137,7 +1137,7 @@ describe('P23B.3a S1 — reference verdicts the policy must NOT move (T6–T8, T
 		// Post-policy it stays permissive for the SAME document (F6), so this is not a
 		// transition: the codec is untouched by S7 and the ingress verdict does not move.
 		expect(
-			validateWallFirstLayoutDocument(JSON.parse(serialized) as LayoutDocumentWallFirst).success
+			validateWallFirstLayoutDocument(JSON.parse(serialized) as LayoutDocumentFields).success
 		).toBe(true);
 	});
 

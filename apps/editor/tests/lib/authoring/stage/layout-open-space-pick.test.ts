@@ -9,7 +9,7 @@
  * actually runs.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { findSpaceCreationOutline, planCreateOpenSpace } from '@portfolio/layout-core/room';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
@@ -25,7 +25,7 @@ const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 const PROJECT_ID = 'project-sp1c-open-space-pick';
 const ELEVATION = 0.5;
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -38,7 +38,7 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
@@ -48,7 +48,7 @@ type Mounted = {
 };
 
 async function mount(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	hostTools?: readonly ('erase' | 'measure')[]
 ): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
@@ -81,7 +81,7 @@ async function mount(
 }
 
 /** A 40×40 Hall containing a 10×10 Booth: two nested closed Rooms. */
-function hallAndBooth(): LayoutDocumentWallFirst {
+function hallAndBooth(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		junction('hall-a', [0, 0]),
@@ -134,7 +134,7 @@ function hallAndBooth(): LayoutDocumentWallFirst {
 }
 
 /** A 4×3 Space with one Wall left and three virtual sides. */
-function lastWallOpenSpace(): LayoutDocumentWallFirst {
+function lastWallOpenSpace(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		junction('j-a', [0, 0]),

@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 
 /** Why reconciliation rejected; stable machine codes. */
 export type ReconciliationRejection = {
@@ -22,7 +22,7 @@ export type RoomLineageRecord = {
 };
 
 export type RoomReconciliation = {
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	lineage: readonly RoomLineageRecord[];
 	retiredRoomIds: readonly string[];
 	/** Predecessors preserved verbatim: open Spaces by the carry rule, in baseline order, then floor-backed Spaces (SP3). */
@@ -87,7 +87,7 @@ export type ComponentLineage = {
 
 /** Deterministic allocator for new Room IDs/names against the complete candidate document. */
 export type RoomIdAllocator = {
-	nextRoomId(baseDocument: LayoutDocumentWallFirst, faceKey: string): string;
+	nextRoomId(baseDocument: LayoutDocumentFields, faceKey: string): string;
 	/** Deterministic default room name; `existingNames` holds all taken names. */
 	nextRoomName(existingNames: readonly string[]): string;
 };

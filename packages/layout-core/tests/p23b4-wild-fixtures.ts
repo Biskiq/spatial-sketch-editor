@@ -9,7 +9,7 @@
  * REAL Openings on curved Walls, admitted by the shipped validator with clean
  * compile and successful planner runs.
  */
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 function curve(start: LayoutVec2, end: LayoutVec2, knot: LayoutVec2, knotId: string): LayoutWallCenterline {
@@ -27,7 +27,7 @@ function multiKnot(start: LayoutVec2, mid1: LayoutVec2, mid2: LayoutVec2, end: L
 	);
 }
 
-export function buildWildRoomFixture(): LayoutDocumentWallFirst {
+export function buildWildRoomFixture(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -63,10 +63,10 @@ export function buildWildRoomFixture(): LayoutDocumentWallFirst {
 			{ id: 'op-south', wallId: 'w-south', kind: 'door', offset: 2, width: 1.2, height: 2.1, sillHeight: 0, profile: 'rectangular' },
 			{ id: 'op-east', wallId: 'w-east', kind: 'door', offset: 3, width: 1.0, height: 2.1, sillHeight: 0, profile: 'rectangular' }
 		]
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 }
 
-export function buildWildSharedFixture(): LayoutDocumentWallFirst {
+export function buildWildSharedFixture(): LayoutDocumentFields {
 	const base = buildWildRoomFixture();
 	return {
 		...base,
@@ -102,5 +102,5 @@ export function buildWildSharedFixture(): LayoutDocumentWallFirst {
 			...(base.openings as unknown[]),
 			{ id: 'op-shared', wallId: 'w-east', kind: 'door', offset: 1, width: 0.9, height: 2.1, sillHeight: 0, profile: 'rectangular' }
 		]
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 }

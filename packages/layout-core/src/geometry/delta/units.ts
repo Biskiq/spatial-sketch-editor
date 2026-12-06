@@ -18,7 +18,7 @@ import type {
 import type { LayoutCompileReuse, RetainedQueryRecords } from '../reuse';
 import type {
 	LayoutDerivedWallRole,
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutLevel,
 	LayoutObject,
@@ -78,14 +78,14 @@ export type FloorAndAabbsUnit = {
 
 export type CanonicalDeltaBuilders = {
 	junctionInputs(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		point: LayoutVec2,
 		legs: readonly CompiledJunctionLeg[],
 		wallById: ReadonlyMap<string, LayoutWall>,
 		pointById: ReadonlyMap<string, LayoutVec2>,
 	): { authored: readonly unknown[] };
 	evaluateRoom(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		roomIndex: number,
 		pointById: ReadonlyMap<string, LayoutVec2>,
 		junctionById: ReadonlyMap<string, LayoutJunction>,
@@ -95,14 +95,14 @@ export type CanonicalDeltaBuilders = {
 		defaultWallThickness: number,
 	): EvaluatedRoomUnit;
 	evaluateWallBase(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		wall: LayoutWall,
 		pointById: ReadonlyMap<string, LayoutVec2>,
 		hostedOpenings: readonly LayoutWallOpening[],
 		derivedRole: LayoutDerivedWallRole,
 	): EvaluatedWallBaseUnit | null;
 	resolveJunction(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		junctionId: string,
 		point: LayoutVec2,
 		sortedLegs: CompiledJunctionLeg[],
@@ -164,7 +164,7 @@ export type WallSlot = {
 };
 
 export type RetainedCompileWorld = {
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	readonly floorId: string;
 	readonly floorElevation: number;
 	readonly defaultWallThickness: number;

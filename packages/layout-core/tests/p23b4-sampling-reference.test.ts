@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { deriveLayoutWallRole, validateWallFirstOpeningSet, validateWallFirstTopology, wallCenterlineSamples, wallCenterlineSegment, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, validateWallFirstOpeningSet, validateWallFirstTopology, wallCenterlineSamples, wallCenterlineSegment, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, extractBoundaryCandidateFaces, sampleSegment, type CompiledLegJoin } from '@portfolio/layout-core/geometry';
 import {
 	buildP23BCorrectnessFixture,
@@ -66,7 +66,7 @@ function encSample(sample: {
 	return JSON.stringify({ p: sample.point, d: sample.distance, tan: sample.tangent, nor: sample.normal, u: sample.t });
 }
 
-type FixtureEntry = { id: string; document: LayoutDocumentWallFirst };
+type FixtureEntry = { id: string; document: LayoutDocumentFields };
 
 function s1Fixtures(): FixtureEntry[] {
 	const entries: FixtureEntry[] = [];
@@ -80,19 +80,19 @@ function s1Fixtures(): FixtureEntry[] {
 	return entries;
 }
 
-function junctionMaps(document: LayoutDocumentWallFirst) {
+function junctionMaps(document: LayoutDocumentFields) {
 	return {
 		points: new Map(document.junctions.map((junction) => [junction.id, junction.point])),
 		walls: new Map(document.walls.map((wall) => [wall.id, wall]))
 	};
 }
 
-function sortedWalls(document: LayoutDocumentWallFirst): LayoutWall[] {
+function sortedWalls(document: LayoutDocumentFields): LayoutWall[] {
 	return [...document.walls].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 /** Seam table: wallCenterlineSamples per wall with canonical endpoints, exact full samples. */
-function seamTable(document: LayoutDocumentWallFirst, filter: (wall: LayoutWall) => boolean, traversal: Traversal): string {
+function seamTable(document: LayoutDocumentFields, filter: (wall: LayoutWall) => boolean, traversal: Traversal): string {
 	const { points } = junctionMaps(document);
 	const parts: string[] = [];
 	let count = 0;
@@ -116,7 +116,7 @@ function seamTable(document: LayoutDocumentWallFirst, filter: (wall: LayoutWall)
 }
 
 /** Compile-physical path (:367): segment + kernel directly, exact full samples. */
-function compilePhysicalTable(document: LayoutDocumentWallFirst): string {
+function compilePhysicalTable(document: LayoutDocumentFields): string {
 	const { points } = junctionMaps(document);
 	const parts: string[] = [];
 	let count = 0;
@@ -139,7 +139,7 @@ function compilePhysicalTable(document: LayoutDocumentWallFirst): string {
 }
 
 /** Compile-validation path: per Room boundary ref under its own traversal authority. */
-function compileValidationTable(document: LayoutDocumentWallFirst): string {
+function compileValidationTable(document: LayoutDocumentFields): string {
 	const { points, walls } = junctionMaps(document);
 	const parts: string[] = [];
 	for (const room of document.rooms) {
@@ -165,7 +165,7 @@ function compileValidationTable(document: LayoutDocumentWallFirst): string {
 }
 
 /** Opening-set consumer: per-Wall spans through the consumer's own function, exact lengths. */
-function openingSpanTable(document: LayoutDocumentWallFirst): string {
+function openingSpanTable(document: LayoutDocumentFields): string {
 	const parts: string[] = [];
 	for (const wall of sortedWalls(document)) {
 		const span = wallFirstWallSpan(document, wall);
@@ -174,7 +174,7 @@ function openingSpanTable(document: LayoutDocumentWallFirst): string {
 	return `walls=${parts.length} checksum=${sha(parts.join('~'))}`;
 }
 
-function faceTable(document: LayoutDocumentWallFirst): string {
+function faceTable(document: LayoutDocumentFields): string {
 	const result = extractBoundaryCandidateFaces(document);
 	const sorted = [...result.faces].sort((a, b) => (a.key < b.key ? -1 : 1));
 	const parts = sorted.map(
@@ -212,7 +212,7 @@ function withoutExposedEnds<R extends { joins: readonly CompiledLegJoin[] }>(res
 	return { ...resolution, joins };
 }
 
-function compiledDigest(document: LayoutDocumentWallFirst): string {
+function compiledDigest(document: LayoutDocumentFields): string {
 	const { geometry } = compileWallFirstLayoutGeometry(document);
 	const payload = {
 		walls: geometry.walls.map(({ role: _role, cacheKey: _cacheKey, ...rest }) => rest),
@@ -241,7 +241,7 @@ function compiledDigest(document: LayoutDocumentWallFirst): string {
 	return sha(JSON.stringify(payload));
 }
 
-function verdictLine(document: LayoutDocumentWallFirst): string {
+function verdictLine(document: LayoutDocumentFields): string {
 	const topology = validateWallFirstTopology(document);
 	const openings = validateWallFirstOpeningSet(document);
 	const compiled = compileWallFirstLayoutGeometry(document);
@@ -250,7 +250,7 @@ function verdictLine(document: LayoutDocumentWallFirst): string {
 
 const isCurved = (wall: LayoutWall): boolean => wall.centerline.kind !== 'line';
 const isCurvedBoundary =
-	(document: LayoutDocumentWallFirst, wall: LayoutWall): boolean =>
+	(document: LayoutDocumentFields, wall: LayoutWall): boolean =>
 		wall.centerline.kind !== 'line' && deriveLayoutWallRole(document, wall.id) !== 'free-standing';
 const allWalls = (): boolean => true;
 

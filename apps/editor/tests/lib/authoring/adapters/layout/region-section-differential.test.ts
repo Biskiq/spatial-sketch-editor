@@ -19,7 +19,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { evaluateLayoutSection } from '@portfolio/layout-core/world';
 
@@ -28,7 +28,7 @@ import { captureFor } from '../../../../../../../packages/layout-core/tests/__fi
 
 const CAPTURE = captureFor('sl3b-n8-differential');
 
-function gableDocument(): { document: LayoutDocumentWallFirst; regionId: string } {
+function gableDocument(): { document: LayoutDocumentFields; regionId: string } {
 	const chain = planWallChain({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		points: [

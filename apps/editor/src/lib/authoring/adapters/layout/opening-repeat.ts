@@ -32,7 +32,7 @@ import { recordPreparedCowCandidate } from '@portfolio/layout-core/world';
 import { materializeLayoutSourceForCapture } from '@portfolio/layout-core/kernel';
 import {
 	wallFirstWallLength,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallOpening,
 } from '@portfolio/layout-core/wall';
 import type {
@@ -116,7 +116,7 @@ function kindWords(kind: LayoutWallOpening['kind']): string {
  * names it.
  */
 export function openingRepeatRefusalWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rejection: DuplicateRejection,
 	attempt: OpeningRepeatRefusalAttempt,
 ): string {
@@ -182,7 +182,7 @@ export type OpeningRepeatPreview =
 	| {
 			readonly kind: 'planned';
 			/** The planner's complete candidate document, generated ids included. */
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly wallId: string;
 			readonly sourceOpening: LayoutWallOpening;
 			readonly createdOpeningIds: readonly string[];
@@ -195,7 +195,7 @@ export type OpeningRepeatPreview =
  * reused from a preview by a commit, and neither path mutates the baseline.
  */
 export function previewOpeningRepeat(input: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly openingId: string;
 	readonly count: number;
 	readonly spacing: number;

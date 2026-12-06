@@ -15,7 +15,7 @@
  *  - the canonical selection keeps its identity unless the gesture is a creation.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
@@ -95,7 +95,7 @@ function nativeForm(): SceneEntity {
 	};
 }
 
-function enclosedLayout(): LayoutDocumentWallFirst {
+function enclosedLayout(): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline,
@@ -108,7 +108,7 @@ function enclosedLayout(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function terraceLayout(): LayoutDocumentWallFirst {
+function terraceLayout(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: enclosedLayout(),
 		capture: freshCapture(),
@@ -130,7 +130,7 @@ function terraceLayout(): LayoutDocumentWallFirst {
 
 async function project(
 	entities: readonly SceneEntity[],
-	layout: LayoutDocumentWallFirst = enclosedLayout()
+	layout: LayoutDocumentFields = enclosedLayout()
 ): Promise<ProjectEnvelope> {
 	return createUnitProject({
 		id: PROJECT_ID,
@@ -148,7 +148,7 @@ async function project(
 }
 
 type MountOptions = {
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 	readonly recordAccept?: (intent: AuthoringIntent) => void;
 };
 

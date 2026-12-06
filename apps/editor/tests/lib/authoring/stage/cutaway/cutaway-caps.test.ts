@@ -23,7 +23,7 @@
 import {
 	describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCurveKnot,
+import { legJoinsByWall, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCurveKnot,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -240,7 +240,7 @@ type WallSeed = {
 	readonly centerline?: LayoutWall['centerline'];
 };
 
-function scene(walls: WallSeed[], elevation = 0): LayoutDocumentWallFirst {
+function scene(walls: WallSeed[], elevation = 0): LayoutDocumentFields {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);
@@ -281,7 +281,7 @@ function curve(wallId: string, start: LayoutVec2, end: LayoutVec2, ...interior: 
 	return wallCubicChain(knots, deriveChainSpans(points));
 }
 
-type Fixture = { readonly name: string; readonly document: LayoutDocumentWallFirst };
+type Fixture = { readonly name: string; readonly document: LayoutDocumentFields };
 
 const fixtures: Fixture[] = [
 	{

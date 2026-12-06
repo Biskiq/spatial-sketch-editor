@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { planWallCrossing, planWallSplit, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 
 /** Deterministic allocator: seed-derived IDs with collision avoidance. */
@@ -28,7 +28,7 @@ function nodingAllocator(): NodingIdAllocator {
 }
 
 /** One rectangular room, walls 6 x 4, single door on wall-top at offset 2. */
-function singleRoomDocument(): LayoutDocumentWallFirst {
+function singleRoomDocument(): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,

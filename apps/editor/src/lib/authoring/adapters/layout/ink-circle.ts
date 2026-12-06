@@ -6,14 +6,14 @@
  */
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { planCreateCircularRoom, proposeCreateCircularWall } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { ChainDraftPoint, ChainPlanPreview } from './chain';
 type InkCirclePresenter = {
 	readonly proposal: (key: readonly unknown[], build: () => ChainPlanPreview) => ChainPlanPreview;
 };
 
 export type InkCirclePlanInput = {
-	readonly document: () => LayoutDocumentWallFirst;
+	readonly document: () => LayoutDocumentFields;
 	readonly capture: () => ReturnType<typeof mintLayoutIdCapture> | null;
 	readonly memory: { readonly thickness: number | null; readonly height: number | null };
 	readonly presenter: InkCirclePresenter;

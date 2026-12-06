@@ -3,7 +3,7 @@ import { compileLayoutGeometrySource, compileWallFirstLayoutGeometry } from '@po
 import { geometryId } from '@portfolio/layout-core/geometry';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
 import type { CompilerRoomSource, CompilerSource, LayoutVec2 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	g1AutoBezierDocument,
 	g1DocumentWithRooms,
@@ -245,7 +245,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 	// shared by two Rooms has one physical/query representation, not one per
 	// incident Room. Rooms keep floor polygons + floor/ceiling semantics only.
 	it('emits each wall-first Wall once with no per-Room wall duplication', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
@@ -319,7 +319,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 	});
 
 	it('roomless physical Walls expand floor bounds and floor/document query AABBs', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
@@ -371,7 +371,7 @@ describe('compileWallFirstLayoutGeometry', () => {
 	// `room_ceiling_undefined` issue instead of compiling a fake zero-height
 	// Room at the floor elevation.
 	it('skips a wall-first Room with no resolvable boundary instead of inventing a zero-height ceiling', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],

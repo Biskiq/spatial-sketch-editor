@@ -14,7 +14,7 @@ import {
 
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { LAYOUT_WALL_FIRST_FORMAT_VERSION } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst, LayoutWall } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutWall } from '@portfolio/layout-core/wall';
 
 function wall(
 	id: string,
@@ -37,8 +37,8 @@ function wall(
 function document(
 	junctions: Array<{ id: string; point: LayoutVec2 }>,
 	walls: LayoutWall[],
-	openings: LayoutDocumentWallFirst['openings'] = []
-): LayoutDocumentWallFirst {
+	openings: LayoutDocumentFields['openings'] = []
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,

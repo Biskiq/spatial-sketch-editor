@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planConvertWallToCurve, planConvertWallToLine, planDeleteWallCurveKnot, planExactWallAngle, planExactWallLength, planInsertWallCurveKnot, planMoveWallCurveKnot, planRigidWallMove, planWallCrossing, planWallSplit, planWallSubdivision, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planConvertWallToCurve, planConvertWallToLine, planDeleteWallCurveKnot, planExactWallAngle, planExactWallLength, planInsertWallCurveKnot, planMoveWallCurveKnot, planRigidWallMove, planWallCrossing, planWallSplit, planWallSubdivision, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const LINE = { kind: 'line' } as const;
@@ -46,7 +46,7 @@ function documentOf(
 		withRoom?: boolean;
 		openings?: ReadonlyArray<{ id: string; offset: number; width: number }>;
 	} = {}
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
@@ -109,7 +109,7 @@ function documentOf(
 }
 
 /** A 12 m Wall bowed to z = 2 then back through z = −1: two bend points. */
-function curvedDocument(options: Parameters<typeof documentOf>[1] = {}): LayoutDocumentWallFirst {
+function curvedDocument(options: Parameters<typeof documentOf>[1] = {}): LayoutDocumentFields {
 	return documentOf(chainOf([0, 0], [CHORD, 0], [3, 2], [8, -1]), options);
 }
 
@@ -118,7 +118,7 @@ function curvedDocument(options: Parameters<typeof documentOf>[1] = {}): LayoutD
  * knots away from the grab exact (with only two knots every span touches the
  * moved knot's own tangent).
  */
-function fourKnotDocument(): LayoutDocumentWallFirst {
+function fourKnotDocument(): LayoutDocumentFields {
 	return documentOf(chainOf([0, 0], [CHORD, 0], [2.5, 1.5], [5, -1], [8, 1.5]));
 }
 
@@ -145,12 +145,12 @@ function allocator(): NodingIdAllocator {
 	};
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
 function endpointsOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wall: LayoutWall
 ): { start: LayoutVec2; end: LayoutVec2 } {
 	return {
@@ -166,7 +166,7 @@ type ChainView = {
 	spans: readonly LayoutWallCubicSpan[];
 };
 
-function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainView {
+function chainViewOf(document: LayoutDocumentFields, wallId: string): ChainView {
 	const wall = wallOf(document, wallId);
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error(`Wall '${wallId}' is not a chain`);
 	const { start, end } = endpointsOf(document, wall);
@@ -174,7 +174,7 @@ function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainVi
 }
 
 /** Arc distance of one knot, read through the canonical chain authority. */
-function knotDistanceOf(document: LayoutDocumentWallFirst, knotId: string): number {
+function knotDistanceOf(document: LayoutDocumentFields, knotId: string): number {
 	const distance = wallCurveKnotArcDistance(chainViewOf(document, 'wall-a'), knotId);
 	if (distance === undefined) throw new Error(`no knot '${knotId}'`);
 	return distance;
@@ -182,7 +182,7 @@ function knotDistanceOf(document: LayoutDocumentWallFirst, knotId: string): numb
 
 /** A Wall's canonical centerline as a sourceable segment (line or chain). */
 function segmentOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string
 ):
 	| { id: string; kind: 'line'; start: LayoutVec2; end: LayoutVec2 }
@@ -210,7 +210,7 @@ function segmentOf(
 	};
 }
 
-function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): LayoutVec2[] {
+function samplePointsOf(document: LayoutDocumentFields, wallId: string): LayoutVec2[] {
 	return sampleSegment(segmentOf(document, wallId)).samples.map((sample) => [...sample.point] as LayoutVec2);
 }
 
@@ -235,7 +235,7 @@ function worstDeviation(points: readonly LayoutVec2[], polyline: readonly Layout
 	return Math.max(...points.map((point) => deviationFrom(point, polyline)));
 }
 
-function wallLengthOf(document: LayoutDocumentWallFirst, wallId: string): number {
+function wallLengthOf(document: LayoutDocumentFields, wallId: string): number {
 	return wallFirstWallSpan(document, wallOf(document, wallId))!.length;
 }
 

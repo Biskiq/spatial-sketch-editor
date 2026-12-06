@@ -8,9 +8,11 @@
  * retires; the Index reads "Open space" and "Floor of *Space*".
  */
 import { describe, expect, it } from 'vitest';
+import { overheadSourcesOf } from '@portfolio/layout-core/geometry';
+import { projectLevel, spliceLevel } from '@portfolio/layout-core/level';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { planCreateRegion, planMakeFloorSpace } from '@portfolio/layout-core/room';
@@ -27,6 +29,7 @@ import { attachUnitStageSource, stageEnvelope } from '$lib/authoring/stage/unit-
 import { stageCardActions, stageCardFacts } from '$lib/authoring/stage/stage-contributions';
 import { createStageSelectionView } from '$lib/authoring/stage/route/stage-selection-view';
 import { createAdapter } from '$lib/authoring/adapters/layout.adapter';
+import { voidColumnLabels } from '$lib/authoring/adapters/layout/layout-void-card-actions';
 import {
 	floorSpaceIdFromCapture,
 	terraceCreateIntent,
@@ -45,7 +48,7 @@ const SCENE = {
 	connections: [],
 };
 
-function slabDocument(): { document: LayoutDocumentWallFirst; slabId: string } {
+function slabDocument(): { document: LayoutDocumentFields; slabId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	const slab = planCreateRegion({
 		baseline: base,
@@ -72,7 +75,7 @@ async function eventually(check: () => boolean): Promise<void> {
 	expect(check()).toBe(true);
 }
 
-async function mount(document: LayoutDocumentWallFirst) {
+async function mount(document: LayoutDocumentFields) {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'SP3 floor spaces',
@@ -160,6 +163,70 @@ async function mount(document: LayoutDocumentWallFirst) {
 }
 
 describe('SP3 · Make a space and the floor-backed Space Card', () => {
+	it('offers scoped Lift only for an authored roof above the Space', async () => {
+		const { slabId, document } = slabDocument();
+		const named = planMakeFloorSpace(document, slabId, captureFor('sp3-roof-vertical-space'));
+		if (named.kind !== 'success') throw new Error(named.rejection.message);
+		const spaceId = named.createdRoomId!;
+		const lowerLevel = { id: 'lower', name: 'Ground', elevation: -4 };
+		const upperLevel = named.document.levels[0]!;
+		const footprint = named.document.regions[0]!.footprint.points;
+		const base = { ...named.document, levels: [lowerLevel, upperLevel] };
+		const roof = planCreateRegion({
+			baseline: projectLevel(base, lowerLevel.id),
+			capture: captureFor('sp3-roof-below'),
+			intent: {
+				role: 'overhead',
+				name: 'Lower roof',
+				footprint,
+				elevation: 2.4,
+				thickness: 0.2,
+			},
+		});
+		if (roof.kind !== 'success') throw new Error(roof.rejection.message);
+		const withLowerRoof = spliceLevel(base, lowerLevel.id, {
+			...roof.document,
+			projectionOf: lowerLevel.id,
+		});
+		const canopy = planCreateRegion({
+			baseline: projectLevel(withLowerRoof, upperLevel.id),
+			capture: captureFor('sp3-roof-above'),
+			intent: {
+				role: 'overhead',
+				name: 'Gallery canopy',
+				footprint,
+				elevation: 2.4,
+				thickness: 0.2,
+			},
+		});
+		if (canopy.kind !== 'success') throw new Error(canopy.rejection.message);
+		const withCanopy = spliceLevel(withLowerRoof, upperLevel.id, {
+			...canopy.document,
+			projectionOf: upperLevel.id,
+		});
+
+		for (const [source, expectedText, expectedLiftIds] of [
+			[withLowerRoof, 'Open to sky', []],
+			[withCanopy, 'Open to sky · under Gallery canopy', [canopy.regionId]],
+		] as const) {
+			const mounted = await mount(source);
+			mounted.select('room-floor', spaceId);
+			const facts = stageCardFacts(mounted.facade, {
+				sourceKind: 'room-floor',
+				sourceId: spaceId,
+			} as never);
+			expect(facts.find((fact) => fact.label === 'Overhead')?.value).toBe(expectedText);
+			expect(mounted.actionIds('room-floor', spaceId).includes('layout-room-lift')).toBe(
+				expectedLiftIds.length > 0,
+			);
+			const geometry = mounted.facade.snapshot().domain.geometry;
+			expect(overheadSourcesOf(geometry, { kind: 'space', roomId: spaceId }).map((source) => source.subject.id))
+				.toEqual(expectedLiftIds);
+			expect(overheadSourcesOf(geometry, { kind: 'all' }).map((source) => source.subject.id))
+				.toContain(roof.regionId);
+		}
+	});
+
 	it('names the floor in one entry, selects the Space and swaps the Cards', async () => {
 		const { slabId, document } = slabDocument();
 		const mounted = await mount(document);
@@ -337,5 +404,6 @@ describe('SP3 · the Index reads a floor-backed Space and its floor', () => {
 			name: 'Open Space 1 floor',
 			relation: 'Floor of Open Space 1',
 		});
+		expect(voidColumnLabels(named.document).region(slabId)).toBe('Open Space 1 floor');
 	});
 });

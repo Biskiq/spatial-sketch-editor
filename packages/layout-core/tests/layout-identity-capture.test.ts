@@ -16,7 +16,7 @@
  * already holds its derived ids refuses instead of suffixing.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planCreateWallFirstOpening, planDeleteWall, planDeleteWallFirstOpening, planDissolveJunction, planFirstEnclosureCreation, planRemoveRoom, planWallChain, planWallSegment, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planCreateWallFirstOpening, planDeleteWall, planDeleteWallFirstOpening, planDissolveJunction, planFirstEnclosureCreation, planRemoveRoom, planWallChain, planWallSegment, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { layoutCapturedId, nextLayoutPresetObjectId, planCommitLayoutObjectPresetWithId, planDuplicateIsolatedRoom, planRepeatLayoutObject, planRepeatWallOpening, type LayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { captureFor, capturedId, freshCapture } from './__fixtures__/layout-id-capture';
@@ -41,7 +41,7 @@ function enclosure(capture: LayoutIdCapture) {
 }
 
 /** The two surviving endpoints of the deleted Wall, in canonical order. */
-function gap(document: LayoutDocumentWallFirst, startId: string, endId: string) {
+function gap(document: LayoutDocumentFields, startId: string, endId: string) {
 	const start = document.junctions.find((junction) => junction.id === startId);
 	const end = document.junctions.find((junction) => junction.id === endId);
 	if (!start || !end) throw new Error('the deleted Wall endpoints did not survive');
@@ -196,7 +196,7 @@ describe('T1.P02.S01 §1 — captured identity guards', () => {
 		]);
 
 		// Save/load is a JSON round-trip; nothing about capture lives in the file.
-		const reloaded = JSON.parse(JSON.stringify(saved.document)) as LayoutDocumentWallFirst;
+		const reloaded = JSON.parse(JSON.stringify(saved.document)) as LayoutDocumentFields;
 		const editCapture = freshCapture();
 		const addition = planWallChain({
 			baseline: reloaded,
@@ -263,7 +263,7 @@ type PlanOutcome = {
  * One chain cannot hold two collinear legs (`collinear_overlap`), so the second
  * leg is a continuation that declares the first leg's end Junction.
  */
-function openChain(): LayoutDocumentWallFirst {
+function openChain(): LayoutDocumentFields {
 	const levelId = createEmptyWallFirstLayoutDocument().levels[0]!.id;
 	const first = planWallSegment({
 		baseline: createEmptyWallFirstLayoutDocument(),

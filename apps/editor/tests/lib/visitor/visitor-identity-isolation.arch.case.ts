@@ -22,14 +22,14 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { validateWallFirstLayoutDocument, serializeWallFirstLayoutDocument, type LayoutDocumentWallFirst,
+import { validateWallFirstLayoutDocument, serializeWallFirstLayoutDocument, type LayoutDocumentFields,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 
 const LINE = { kind: 'line' } as const;
 
-function squareDocument(withMetadata: boolean): LayoutDocumentWallFirst {
-	const base: LayoutDocumentWallFirst = {
+function squareDocument(withMetadata: boolean): LayoutDocumentFields {
+	const base: LayoutDocumentFields = {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 		levels: [{ id: 'floor', name: 'Floor', elevation: 0 }],

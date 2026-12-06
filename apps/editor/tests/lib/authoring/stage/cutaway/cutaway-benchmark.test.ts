@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, legJoinsByWall, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 import { classifyNearWalls } from '$lib/authoring/stage/cutaway/near-wall-classify';
 import { assembleCutawayCaps } from '$lib/authoring/stage/cutaway/cutaway-caps';
@@ -22,7 +22,7 @@ const ROOMS = 11;
 const PITCH = 10;
 
 /** An L-shaped 6-Wall Room, repeated along X with no shared Junctions. */
-function document(): LayoutDocumentWallFirst {
+function document(): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	for (let room = 0; room < ROOMS; room += 1) {
 		const x = room * PITCH;

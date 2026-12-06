@@ -14,7 +14,7 @@ import {
 	describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallTop,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall, type LayoutWallTop,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { assertWindingAgreesWithNormals } from '$lib/layout/wall-mesh-emit';
@@ -38,7 +38,7 @@ type WallSeed = {
 		opening?: { id: string; offset: number; width: number; height: number };
 };
 
-function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
+function scene(walls: WallSeed[]): LayoutDocumentFields {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);
@@ -64,7 +64,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 		rooms: [],
 		openings: (walls.flatMap((wall) =>
 			wall.opening ? [{ ...wall.opening, wallId: wall.id, kind: 'door' as const, sillHeight: 0, profile: 'rectangular' as const }] : []
-		) as LayoutDocumentWallFirst['openings']),
+		) as LayoutDocumentFields['openings']),
 		objects: [],
 		voids: [],
 		regions: []
@@ -72,7 +72,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 }
 
 /** Compile, then mesh every Wall through both copies, asserting one path. */
-function buildUnion(documentValue: LayoutDocumentWallFirst) {
+function buildUnion(documentValue: LayoutDocumentFields) {
 	const compilation = compileWallFirstLayoutGeometry(documentValue);
 	const blocking = compilation.issues.filter((issue) => issue.severity !== 'warning');
 	expect(blocking).toEqual([]);
@@ -98,7 +98,7 @@ function buildUnion(documentValue: LayoutDocumentWallFirst) {
 	return { compilation, union, museumUnion: museumMeshes.map((entry) => entry.mesh!) };
 }
 
-function boxesOf(documentValue: LayoutDocumentWallFirst): StraightWallBox[] {
+function boxesOf(documentValue: LayoutDocumentFields): StraightWallBox[] {
 	return documentValue.walls.map((wall) => {
 		const start = documentValue.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
 		const end = documentValue.junctions.find((junction) => junction.id === wall.endJunctionId)!.point;
@@ -113,7 +113,7 @@ function boxesOf(documentValue: LayoutDocumentWallFirst): StraightWallBox[] {
 }
 
 function assertCoverage(
-	documentValue: LayoutDocumentWallFirst,
+	documentValue: LayoutDocumentFields,
 	union: NonNullable<ReturnType<typeof buildEditorWallMesh>['mesh']>[],
 	center: LayoutVec2,
 	heights: number[]

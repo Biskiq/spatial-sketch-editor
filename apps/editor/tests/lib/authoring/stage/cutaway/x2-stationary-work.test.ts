@@ -23,7 +23,7 @@ import {
 import { flushSync, mount, unmount } from 'svelte';
 import type { Mesh } from 'three';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
@@ -55,7 +55,7 @@ type WallSeed = {
 	readonly end: readonly [string, LayoutVec2];
 };
 
-function scene(walls: readonly WallSeed[]): LayoutDocumentWallFirst {
+function scene(walls: readonly WallSeed[]): LayoutDocumentFields {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);

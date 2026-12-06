@@ -18,7 +18,7 @@
  * Ground-hosted Artwork, so the witness fails without the host read.
  */
 import { describe, expect, it } from 'vitest';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometryFresh } from '@portfolio/layout-core/geometry';
 import type { SceneArtworkEntity } from '@portfolio/project-model/scene';
 import type { SceneRenderedHit } from '$lib/authoring/scene/scene-pick-source';
@@ -88,7 +88,7 @@ const GALLERY_ARTWORK: SceneArtworkEntity = {
  * Level at 4. The Ground copy sits 10 m away, exactly as the ML6b witness does,
  * so the two Levels never share a Junction or a Room.
  */
-function tallGroundTwoLevelLayout(): LayoutDocumentWallFirst {
+function tallGroundTwoLevelLayout(): LayoutDocumentFields {
 	const gallery = raisedDatumLayout(GALLERY_DATUM);
 	const ground = raisedDatumLayout(GROUND_DATUM);
 	const g = (id: string) => `g-${id}`;
@@ -138,7 +138,7 @@ type Mounted = {
 	readonly services: StageAdapterServices;
 };
 
-async function mount(document: LayoutDocumentWallFirst): Promise<Mounted> {
+async function mount(document: LayoutDocumentFields): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'ML7 artwork captured base',

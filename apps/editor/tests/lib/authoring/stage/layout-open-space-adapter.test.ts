@@ -8,7 +8,7 @@
  * exact Undo/Redo through the accepted source.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, serializeWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, serializeWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { findSpaceCreationOutline } from '@portfolio/layout-core/room';
 import { mintLayoutIdCapture, layoutWorkingLevelInput, surfaceKey } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -25,6 +25,10 @@ import { createStageAcceptanceHost, type StageAcceptanceHost } from '$lib/author
 import { createStageAdapterServices, mountStageAdapter, type StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import { stageEnvelope, stageUnitRevision } from '$lib/authoring/stage/unit-stage-source';
 import { stageCardActions, stageCardFacts } from '$lib/authoring/stage/stage-contributions';
+import {
+	createStageSelectionView,
+	stageWorldCardView,
+} from '$lib/authoring/stage/route/stage-selection-view';
 import { layoutSubjectReference, wallChainCommitIntent } from '$lib/authoring/adapters/layout/drawing-planners';
 import { inkSurface, LAYOUT_INK_TASK } from '$lib/authoring/adapters/layout/ink';
 import { spaceCreateIntent } from '$lib/authoring/adapters/layout/space-create-planners';
@@ -40,10 +44,10 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 };
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -56,13 +60,13 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
 /** 4×3 Space named Gallery; `open` leaves its D→A side virtual. */
-function gallery(open: boolean): LayoutDocumentWallFirst {
-	const document: LayoutDocumentWallFirst = {
+function gallery(open: boolean): LayoutDocumentFields {
+	const document: LayoutDocumentFields = {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
 			junction('j-a', [0, 0]),
@@ -94,7 +98,7 @@ function gallery(open: boolean): LayoutDocumentWallFirst {
 }
 
 /** Two enclosed Rooms share one divider; Erase merges them into `room-a`. */
-function sharedRoomPair(): LayoutDocumentWallFirst {
+function sharedRoomPair(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.levels[0]!.elevation = ELEVATION;
 	document.junctions = [
@@ -126,7 +130,7 @@ function sharedRoomPair(): LayoutDocumentWallFirst {
 }
 
 async function mount(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openSpaceCreated?: StageAdapterServices['openSpaceCreated'],
 	scene?: CameraFreeSceneDocument
 ): Promise<Mounted> {
@@ -175,7 +179,7 @@ function settle(facade: StageFacade, clockSeconds = 2): void {
 	facade.tasks();
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
@@ -343,8 +347,33 @@ describe('Room Ink and accepted Open Space creation', () => {
 		expect(facade.selectionState().primary?.subject).toEqual({ kind: 'room', id: room.id });
 		expect(facade.session.task()).toBeNull();
 		settle(facade);
-		const writer = facade.cardNameWriter({ sourceId: room.id, sourceKind: 'room', ref: null })!;
-		expect((await writer.commit('  Booth  ')).kind).toBe('accepted');
+		const snapshot = facade.snapshot();
+		const view = createStageSelectionView().read({
+			snapshot,
+			envelope: stageEnvelope(snapshot),
+			sceneRooms: new Map(),
+			selection: facade.selectionState().ordered[0]!,
+			planView: null,
+			subjects: [],
+			scope: 'project',
+		});
+		expect(view.cardSubject).toMatchObject({
+			sourceId: room.id,
+			ref: { sourceKind: 'room-floor', sourceId: room.id },
+		});
+		const card = stageWorldCardView({
+			facade,
+			subject: view.cardSubject,
+			datumMeters: ELEVATION,
+			revision: 0,
+			look: { facts: [], actions: [], writer: null },
+		});
+		expect(card.facts).toContainEqual({
+			label: 'Kind',
+			value: 'Open space',
+			fieldId: 'kind',
+		});
+		expect((await card.nameWriter!.commit('  Booth  ')).kind).toBe('accepted');
 		const named = acceptedLayout(facade);
 		expect(named.rooms[0]!.name).toBe('Booth');
 		expect(parseWallFirstLayoutDocumentJson(serializeWallFirstLayoutDocument(named)))

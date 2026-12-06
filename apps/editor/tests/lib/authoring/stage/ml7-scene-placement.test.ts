@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	compileWallFirstLayoutGeometry,
@@ -72,7 +72,7 @@ let projectSerial = 0;
 let projectId = '';
 
 /** A single-Level hall with a mezzanine floor Region at 2.4 m. */
-function mezzanineHall(): LayoutDocumentWallFirst {
+function mezzanineHall(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = 0;
 	const chained = planWallChain({
@@ -96,7 +96,7 @@ function mezzanineHall(): LayoutDocumentWallFirst {
 	};
 }
 
-async function mountStage(layout: LayoutDocumentWallFirst) {
+async function mountStage(layout: LayoutDocumentFields) {
 	projectSerial += 1;
 	projectId = `project-ml7-${projectSerial}`;
 	const project: ProjectEnvelope = await createUnitProject({
@@ -138,7 +138,7 @@ function cssAt(facade: StageFacade, x: number, y: number, z: number): readonly [
 }
 
 /** Ground at 0, Upper at 3.5, and a mezzanine on Upper whose top is 5.9. */
-function twoLevelMezzanine(): LayoutDocumentWallFirst {
+function twoLevelMezzanine(): LayoutDocumentFields {
 	const lower = storey('ground', 0, 3, 8);
 	const upper = storey('upper', 3.5, 3, 8);
 	const stacked = stackStoreys(lower, upper);

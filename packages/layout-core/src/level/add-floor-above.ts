@@ -1,5 +1,6 @@
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
+import { overheadRegionRisesAbove } from '../geometry/overhead-region';
 import { ringOverlapArea } from '../geometry/surface-stage/contact-area';
 import type { CompiledLayoutGeometry, CompiledPhysicalWall, CompiledRoom } from '../geometry/types';
 import type { LayoutIdCapture } from '../plan/id-capture';
@@ -129,7 +130,7 @@ function boundaryWallIdsOf(document: LayoutDocument, roomId: string): string[] {
  * The overhead Regions over a Room on its Level, each with its default (§6.9):
  * `lift` when its footprint lies inside the Room's outer envelope, else `leave`.
  * A Region is over the Room only when its footprint shares positive area with
- * the envelope; touching edges or overlapping bounding boxes are not enough.
+ * the envelope and its underside rises above the Room's floor there.
  */
 export function overheadRegionsOverRoom(
 	document: LayoutDocument,
@@ -142,9 +143,14 @@ export function overheadRegionsOverRoom(
 	const room = geometry.rooms.find((candidate) => candidate.roomId === roomId);
 	if (room === undefined) return [];
 	const envelope = roomOuterEnvelope(room, geometry.walls, boundaryWallIdsOf(document, roomId));
+	const compiledRegions = new Map(geometry.regions.map((region) => [region.regionId, region]));
 	return document.regions
 		.filter((region) => region.levelId === room.floorId && region.role === 'overhead')
 		.filter((region) => ringOverlapArea(envelope, region.footprint.points) > POSITIVE_AREA)
+		.filter(({ id }) => {
+			const region = compiledRegions.get(id);
+			return region !== undefined && overheadRegionRisesAbove(region, envelope, room.floorElevation);
+		})
 		.map((region) => ({
 			regionId: region.id,
 			choice: polygonContainsPolygon(envelope, region.footprint.points) ? 'lift' : 'leave',
@@ -161,8 +167,8 @@ export function overheadRegionsOverRoom(
  * - The slab is a floor Region on that Level at elevation 0, with the Room's outer
  *   envelope as its footprint, so the Room's Walls meet its underside and the
  *   underside claims the Room's lid (ML4). Thickness 0 means no slab.
- * - The enclosure is copied onto the new Level without Openings or Objects; its
- *   Wall sides, floor and lid carry their Finishes by lineage.
+ * - The enclosure is copied at the destination datum without Openings or
+ *   Objects. Its Wall sides, floor and lid carry their Finishes by lineage.
  * - An overhead Region over the Room is lifted onto the new Level (its
  *   floor-relative elevation unchanged) or left, per `overhead` or its default.
  */

@@ -21,7 +21,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { eventually } from '../../../kit/index';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometryFresh } from '@portfolio/layout-core/geometry';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
@@ -67,11 +67,11 @@ type Witness = {
 	readonly name: string;
 	/** The working datum the Stage admits. */
 	readonly workingDatum: number;
-	readonly document: () => LayoutDocumentWallFirst;
+	readonly document: () => LayoutDocumentFields;
 };
 
 /** The witness storey's door becomes a window so it has a sill to drag. */
-function withWindow(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function withWindow(document: LayoutDocumentFields): LayoutDocumentFields {
 	const [door, ...rest] = document.openings;
 	return {
 		...document,
@@ -84,7 +84,7 @@ function withWindow(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst 
  * Ground is the working Level and carries its own enclosure 10 m away, so the
  * subject ids (`w1`, `j3`, the window) are the Upper Level's.
  */
-function twoLevelLayout(): LayoutDocumentWallFirst {
+function twoLevelLayout(): LayoutDocumentFields {
 	const upper = withWindow(raisedDatumLayout(SUBJECT_BASE));
 	const ground = raisedDatumLayout(0);
 	const g = (id: string) => `g-${id}`;
@@ -140,7 +140,7 @@ type Mounted = {
 	readonly host: StageAcceptanceHost;
 };
 
-async function mount(document: LayoutDocumentWallFirst): Promise<Mounted> {
+async function mount(document: LayoutDocumentFields): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'ML6b subject base',
@@ -188,7 +188,7 @@ function settle(facade: StageFacade, clockSeconds: number): void {
 	facade.tasks();
 }
 
-function accepted(facade: StageFacade): LayoutDocumentWallFirst {
+function accepted(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

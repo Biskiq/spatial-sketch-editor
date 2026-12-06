@@ -18,16 +18,17 @@ import {
 	compileWallFirstLayoutGeometry,
 	faceArea,
 	ownedFloorArea,
+	pointInPolygon,
 	type CompiledLayoutGeometry,
 	type LayoutVec2,
 } from '@portfolio/layout-core/geometry';
-import { planCreateTerrace } from '@portfolio/layout-core/room';
+import { planCreateTerrace, planCreateVoid } from '@portfolio/layout-core/room';
 import { planWallChain } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
 import { drawnRegionHit } from '$lib/authoring/layout/plan-surface-ref';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
-import { roomLabelFacts } from '$lib/authoring/stage/room-labels';
+import { projectRoomLabels, roomLabelFacts } from '$lib/authoring/stage/room-labels';
 import {
 	box,
 	storey,
@@ -232,4 +233,43 @@ describe('SP3 × ML11b · Plan picks on a terrace with a raised pavilion', () =>
 		expect(labels.get(pavilionId)).toBe(faceArea({ polygon: pavilion.floorPolygon }));
 		expect(owned + labels.get(pavilionId)!).toBeCloseTo(72, 6);
 	});
+
+	it('anchors the terrace label on its own floor and leaves the nested pavilion label visible', () => {
+		const facts = roomLabelFacts(geometry, rooms);
+		const { world } = facts.find(({ id }) => id === terraceId)!;
+		const point: LayoutVec2 = [world[0], world[2]];
+		const pavilion = geometry.rooms.find(({ roomId }) => roomId === pavilionId)!;
+		expect(pointInPolygon(point, pavilion.floorPolygon)).toBe(false);
+		const terrace = geometry.rooms.find(({ roomId }) => roomId === terraceId)!;
+		expect(terrace.floorRings!.some((ring) => pointInPolygon(point, ring))).toBe(true);
+		const labels = projectRoomLabels(facts, ([x, , z]) => [x * 100, z * 100], 0.01);
+		expect(labels.map(({ id }) => id)).toEqual(expect.arrayContaining([terraceId, pavilionId]));
+	});
+});
+
+it('places a gallery Space label outside a central opening without counting the opening area', () => {
+	const gallery = planCreateTerrace({
+		baseline: storey('gallery', 4, 3, 8),
+		capture: captureFor('terrace-gallery-label'),
+		intent: { footprint: box(14, 0, 24, 8), elevation: 0, thickness: 0.3 },
+	});
+	if (gallery.kind !== 'success') throw new Error(JSON.stringify(gallery));
+	const plan = planCreateVoid({
+		baseline: gallery.document,
+		capture: captureFor('opening-gallery-label'),
+		intent: {
+			levelId: 'gallery',
+			contour: { center: [19, 4], width: 4, depth: 4 },
+			cuts: [gallery.regionId],
+			span: { bottom: -0.4, top: 0.05 },
+		},
+	});
+	if (plan.kind !== 'success') throw new Error(JSON.stringify(plan));
+	const { geometry } = compileWallFirstLayoutGeometry(plan.document);
+	const label = roomLabelFacts(geometry, plan.document.rooms).find(
+		({ id }) => id === gallery.createdRoomId,
+	)!;
+	expect(label.area).toBeCloseTo(64, 9);
+	expect(label.span).toBeCloseTo(10, 9);
+	expect(pointInPolygon([label.world[0], label.world[2]], box(17, 2, 21, 6))).toBe(false);
 });

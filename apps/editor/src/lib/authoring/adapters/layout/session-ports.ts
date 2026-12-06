@@ -9,7 +9,7 @@
  * the controllers themselves and ends with their binding. Nothing here is
  * serialized.
  */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 export { stageSubjectLevelId, stageWorkingLevelId } from '$lib/authoring/stage/stage-adapter-host';
@@ -92,7 +92,7 @@ export type SpaceCreatePorts = Pick<
 export type LayoutSessionPorts = {
 	readonly services: StageAdapterServices;
 	/** The accepted Layout document this binding was built from. */
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	/** The working Level this binding draws on. */
 	readonly levelId: string;
 	/** ML8: the working Level's datum; creation's pointer plane and candidates stand on it. */
@@ -108,14 +108,14 @@ export type LayoutSessionPorts = {
 	readonly select: (sourceKind: 'wall' | 'opening' | 'region' | 'void', sourceId: string) => void;
 	/** The filtered Paper drawing for one planner candidate document. */
 	readonly candidatePaper: (
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		datumMeters: number,
 		subjectIds: ReadonlySet<string>,
 		affectedIds: ReadonlySet<string>,
 	) => { readonly paper: LayoutCandidatePaper } | null;
 	/** The 3D reading's Opening outline, or `null` while the Plan does not evaluate. */
 	readonly openingFace: (
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		openingIds: ReadonlySet<string>,
 		datumMeters: number,
 	) => CandidatePaperGeometry | null;

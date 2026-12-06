@@ -6,7 +6,7 @@
  * accepted value. Shape grips are contextual on the selected subject, never a
  * permanent handle constellation.
  */
-import type { FixedWallEndpoint, LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { FixedWallEndpoint, LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import type {
 	StageAdapterContext,
@@ -81,7 +81,7 @@ export type LayoutMarkState = {
 		readonly markId: string;
 		readonly numeric: PlanNumericEntryState | null;
 		readonly numericField: PlanNumericField;
-		readonly previewDocument: LayoutDocumentWallFirst | null;
+		readonly previewDocument: LayoutDocumentFields | null;
 	} | null;
 	readonly junctionActive: boolean;
 	readonly refusal: string | null;
@@ -89,7 +89,7 @@ export type LayoutMarkState = {
 
 export function layoutMarkDescriptors(input: {
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly adapterContext: StageAdapterContext;
 	readonly state: LayoutMarkState;
 	readonly taskOpen: boolean;

@@ -1,5 +1,5 @@
 import type { WallFirstOpPlan, WallFirstOpRejection } from './contracts';
-import type { LayoutDocumentWallFirst } from '../types';
+import type { LayoutDocumentFields } from '../types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutIdCapture } from '../../plan/id-capture';
 import { LayoutIdCollisionError, layoutWorkingLevelIssue } from '../../plan/id-capture';
@@ -16,7 +16,7 @@ import { planWallRemovalSet } from './removal';
  * same predicate to report removal eligibility (never a second rule).
  */
 export function roomExclusiveBoundaryWallIds(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 ): string[] {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
@@ -63,7 +63,7 @@ export function roomExclusiveBoundaryWallIds(
  * input-pure.
  */
 export function planRemoveRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -152,7 +152,7 @@ export function planRemoveRoom(
  * unless the top has its own assignment, which wins (the top is listed first).
  */
 export function planRemoveSpace(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	levelId: string,
 ): WallFirstOpPlan {
@@ -228,7 +228,7 @@ export function closedChainWalls(options: {
 	height: number;
 	/** The fixture's Level id; defaults to the starter Level. */
 	levelId?: string;
-}): Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'> {
+}): Pick<LayoutDocumentFields, 'junctions' | 'walls'> {
 	const thickness = options.thickness ?? 0.2;
 	const height = options.height;
 	const levelId = options.levelId ?? 'floor';

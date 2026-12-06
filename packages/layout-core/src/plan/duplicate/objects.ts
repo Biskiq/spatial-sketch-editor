@@ -9,7 +9,7 @@ import type { LayoutIdCapture } from '../id-capture';
 import { layoutWorkingLevelIssue } from '../id-capture';
 import type { RoomCopyDroppedRelation } from '../../room/isolation';
 import { isSupportedLayoutObject } from '../../room/isolation';
-import type { LayoutDocumentWallFirst, LayoutObject } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutObject } from '../../wall/types';
 import type { LayoutSurfaceLineage } from '../surface-reference';
 import type {
 	DuplicateOperation,
@@ -49,7 +49,7 @@ import { allocateId, guardedDuplicatePlan, isValidCopyCount, reject } from './sh
  *  business — F-C6 is a scope, not a licence to make the codec semantic.
  */
 export function finalizeCandidate(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	operation: DuplicateOperation,
 	created: {
 		createdObjectIds?: readonly string[];
@@ -165,7 +165,7 @@ export const isSupportedDuplicateLayoutObject = isSupportedLayoutObject;
  * operation). Profile/read-only objects reject explicitly.
  */
 export function planRepeatLayoutObject(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: LayoutObjectRepeatIntent,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -176,7 +176,7 @@ export function planRepeatLayoutObject(
 }
 
 function planRepeatLayoutObjectInternal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: LayoutObjectRepeatIntent,
 	capture: LayoutIdCapture,
 ): DuplicatePlan {
@@ -223,7 +223,7 @@ function planRepeatLayoutObjectInternal(
 			],
 		});
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		objects: [...document.objects, ...copies],
 	};

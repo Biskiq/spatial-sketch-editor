@@ -15,7 +15,7 @@
 import {
 	describe, expect, it } from 'vitest';
 
-import { planWallSegment, type LayoutDocumentWallFirst,
+import { planWallSegment, type LayoutDocumentFields,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { polygonsShareInteriorArea, type LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -142,10 +142,10 @@ describe('P23.6e review — unchanged concave Room keeps its ID end-to-end', () 
 			],
 			voids: [],
 			regions: []
-		} satisfies Omit<LayoutDocumentWallFirst, 'rooms'>;
+		} satisfies Omit<LayoutDocumentFields, 'rooms'>;
 
 		const polygon = narrowLRoomPolygon();
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...shell,
 			rooms: [
 				{

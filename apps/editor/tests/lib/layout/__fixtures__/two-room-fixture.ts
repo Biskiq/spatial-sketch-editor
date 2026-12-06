@@ -6,7 +6,7 @@
  * rectangle, so a point inside one is a point a person could stand at.
  */
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { captureFor } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
@@ -23,7 +23,7 @@ const SECOND: readonly LayoutVec2[] = [
 	[8, 4]
 ];
 
-export function twoRoomDocument(): LayoutDocumentWallFirst {
+export function twoRoomDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const first = planWallChain({
 		baseline: base,

@@ -21,7 +21,7 @@ import type {
 	RoomIdAllocator,
 } from '../room/reconciliation-types';
 import { reconcileRooms } from '../room/floor-backed-reconciliation';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { createWallSamplingDerivation } from '../wall/centerline';
 import type { PrecisionOperation, PrecisionPlan, PrecisionRejection } from './types';
 import { validateWallFirstTopology } from '../topology/wall-first';
@@ -52,7 +52,7 @@ function blockingCompileRejection(issues: readonly LayoutGeometryIssue[]): Preci
 }
 
 export function finalizeCandidate(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	operation: PrecisionOperation,
 	changedJunctionIds: readonly string[],
 	changedWallIds: readonly string[],
@@ -184,8 +184,8 @@ export function finalizeCandidate(
  * onto an operation that cannot change topology.
  */
 export function finalizeWallGeometryCandidate(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
+	candidate: LayoutDocumentFields;
 	operation: PrecisionOperation;
 	changedJunctionIds: readonly string[];
 	changedWallIds: readonly string[];
@@ -448,10 +448,10 @@ function guardedRoomAllocator(attempted: { value: boolean }): RoomIdAllocator {
  * never reached an allocating branch.
  */
 function assertWallGeometryRoomIdentityPreserved(
-	baseline: LayoutDocumentWallFirst,
-	candidate: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
+	candidate: LayoutDocumentFields,
 	reconciliation: {
-		document: LayoutDocumentWallFirst;
+		document: LayoutDocumentFields;
 		lineage: readonly {
 			faceKey: string;
 			roomId: string;

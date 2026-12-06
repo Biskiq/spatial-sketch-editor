@@ -11,7 +11,7 @@ import {
 	g1RoomPolygon
 } from '../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
 import type { CompiledRoom, CompiledWall } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 /**
  * Compile a wall-first fixture into its single Room **with its boundary Walls**,
@@ -26,7 +26,7 @@ import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
  * ordered by the Room's authored boundary traversal so corner welding sees the
  * real adjacency. Nothing here derives geometry.
  */
-export function compileRoom(document: LayoutDocumentWallFirst): CompiledRoom {
+export function compileRoom(document: LayoutDocumentFields): CompiledRoom {
 	const geometry = compileWallFirstLayoutGeometry(document).geometry;
 	const room = geometry.rooms[0];
 	if (!room) throw new Error('fixture compiled to no room');
@@ -444,7 +444,7 @@ export function assertFinite(mesh: IndexedWallMesh): void {
 	for (const value of mesh.uvs) expect(Number.isFinite(value)).toBe(true);
 }
 
-export function rhombusDocument(): LayoutDocumentWallFirst {
+export function rhombusDocument(): LayoutDocumentFields {
 	return g1DocumentWithRooms([
 		g1RoomPolygon('room-rhombus', [
 			[0, 0],
@@ -455,7 +455,7 @@ export function rhombusDocument(): LayoutDocumentWallFirst {
 	]);
 }
 
-export function notchDocument(): LayoutDocumentWallFirst {
+export function notchDocument(): LayoutDocumentFields {
 	return g1DocumentWithRooms([
 		g1RoomPolygon('room-notch', [
 			[0, 0],

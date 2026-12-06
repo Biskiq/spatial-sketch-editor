@@ -27,7 +27,7 @@ import {
 import {
 	isClosedWall,
 	planWallSplitAtPoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type NodingIdAllocator,
 } from '@portfolio/layout-core/wall';
 import { materializeLayoutSourceForCapture } from '@portfolio/layout-core/kernel';
@@ -97,10 +97,10 @@ function readSplitPayload(payload: unknown): WallSplitPayload | { readonly messa
  */
 function capturedNodingAllocator(capture: LayoutIdCapture): NodingIdAllocator {
 	return {
-		nextWallId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextWallId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(new Set(baseDocument.walls.map((wall) => wall.id)), seed, capture);
 		},
-		nextJunctionId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextJunctionId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(
 				new Set(baseDocument.junctions.map((junction) => junction.id)),
 				seed,

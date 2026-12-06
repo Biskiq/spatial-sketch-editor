@@ -1,5 +1,5 @@
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutSpaceVirtualEdge,
 	LayoutWall,
 	LayoutWallFirstRoom,
@@ -40,7 +40,7 @@ export type CarriedSpaceEdge =
  * Junction (SP-plan §5, and R0's regression is refused).
  */
 export function carriedBoundaryEdges(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: Pick<LayoutWallFirstRoom, 'id' | 'boundary' | 'virtualEdges'>,
 	removedWallIds: ReadonlySet<string>,
 ): { kind: 'ok'; edges: CarriedSpaceEdge[] } | { kind: 'failed'; message: string } {
@@ -159,7 +159,7 @@ export function spliceCarriedEdges(
 
 /** Composed outline of an assembled carried boundary; `null` when it cannot compose. */
 export function carriedCyclePolygon(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	roomId: string,
 	edges: readonly CarriedSpaceEdge[],
 ): readonly LayoutVec2[] | null {
@@ -170,7 +170,7 @@ export function carriedCyclePolygon(
 
 /** Composed outline of a Room record, for the provisional placement gate. */
 export function roomOutlinePolygon(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: Pick<LayoutWallFirstRoom, 'id' | 'boundary' | 'virtualEdges'>,
 ): readonly LayoutVec2[] | null {
 	const composed = composeSpaceBoundary(document, room);

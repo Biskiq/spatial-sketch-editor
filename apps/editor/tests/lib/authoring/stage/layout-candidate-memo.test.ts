@@ -22,7 +22,7 @@ import {
 	compileWallFirstLayoutGeometryFresh,
 	readPassiveCompiledGeometry
 } from '@portfolio/layout-core/geometry';
-import { createWallSamplingDerivation, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createWallSamplingDerivation, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 import { admitSource } from '$lib/authoring/stage/source-admission';
@@ -52,7 +52,7 @@ const PROJECT_ID = 'project-e4-candidate-memo';
 const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 const TICKS = 60;
 
-let document: LayoutDocumentWallFirst;
+let document: LayoutDocumentFields;
 let project: ProjectEnvelope;
 let counting: StageCounting | null = null;
 
@@ -475,7 +475,7 @@ describe('memo release', () => {
 });
 
 describe('compile context handover', () => {
-	const clone = (): LayoutDocumentWallFirst => structuredClone(document) as LayoutDocumentWallFirst;
+	const clone = (): LayoutDocumentFields => structuredClone(document) as LayoutDocumentFields;
 
 	it('serves a planner step’s own compile to the presenter once, for that exact document', () => {
 		const context = createLayoutCompileContext();
@@ -613,7 +613,7 @@ describe('project compile context lifetime', () => {
 		// A late planner step reaches the compiler through the same session seam the
 		// real planners use, on a fresh clone with no record of its own. With no
 		// session bound it cannot compile, so it cannot refill the released store.
-		const late = structuredClone(document) as LayoutDocumentWallFirst;
+		const late = structuredClone(document) as LayoutDocumentFields;
 		const lateWalls = context.plan(
 			late,
 			() => activeLayoutCompileSession()?.compile(late).geometry.walls!.length ?? -1
@@ -691,7 +691,7 @@ describe('accepted host custom sampling', () => {
 				...base,
 				samples: (...args: Parameters<typeof base.samples>) => base.samples(...args)
 			};
-			const candidate = structuredClone(document) as LayoutDocumentWallFirst;
+			const candidate = structuredClone(document) as LayoutDocumentFields;
 			const result = context.plan(document, () =>
 				compileWallFirstLayoutGeometry(candidate, custom)
 			);

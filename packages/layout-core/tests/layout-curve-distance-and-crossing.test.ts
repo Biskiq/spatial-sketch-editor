@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest';
 
 import { freshCapture } from './__fixtures__/layout-id-capture';
 import { compileWallFirstLayoutGeometry, CURVE_FLATNESS_TOLERANCE, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planBendWallCurveKnot, planWallChain, planWallSegment, planWallSplit, validateWallFirstTopology, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planBendWallCurveKnot, planWallChain, planWallSegment, planWallSplit, validateWallFirstTopology, wallCubicChain, wallCurveChainLength, wallCurveKnotArcDistance, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 
 const LINE = { kind: 'line' } as const;
@@ -63,7 +63,7 @@ function allocator(): NodingIdAllocator {
 	};
 }
 
-function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
+function documentOf(centerline: LayoutWallCenterline): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -85,7 +85,7 @@ function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
 	return document;
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
@@ -96,7 +96,7 @@ type ChainView = {
 	spans: readonly LayoutWallCubicSpan[];
 };
 
-function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainView {
+function chainViewOf(document: LayoutDocumentFields, wallId: string): ChainView {
 	const wall = wallOf(document, wallId);
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error(`Wall '${wallId}' is not a chain`);
 	const start = document.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
@@ -104,7 +104,7 @@ function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainVi
 	return { startPoint: start, endPoint: end, knots: wall.centerline.knots, spans: wall.centerline.spans };
 }
 
-function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
+function segmentOf(document: LayoutDocumentFields, wallId: string) {
 	const view = chainViewOf(document, wallId);
 	const points: LayoutVec2[] = [view.startPoint, ...view.knots.map((knot) => knot.point), view.endPoint];
 	return {
@@ -119,7 +119,7 @@ function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
 	};
 }
 
-function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): LayoutVec2[] {
+function samplePointsOf(document: LayoutDocumentFields, wallId: string): LayoutVec2[] {
 	return sampleSegment(segmentOf(document, wallId)).samples.map((sample) => [...sample.point] as LayoutVec2);
 }
 
@@ -207,7 +207,7 @@ describe('P23.11 fix 2 — one authored Wall-distance metric', () => {
 		const span = wallFirstWallSpan(document, wallOf(document, 'wall-a'))!;
 		const start = span.length * 0.3;
 		const width = 1.2;
-		const opened: LayoutDocumentWallFirst = {
+		const opened: LayoutDocumentFields = {
 			...document,
 			openings: [
 				{
@@ -255,7 +255,7 @@ function requireArcDistance(view: ChainView, knotId: string): number {
 // Fix 3 — Wall authoring rejects crossings against curved Walls
 // ===========================================================================
 
-function curvedWallDocument(): LayoutDocumentWallFirst {
+function curvedWallDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -279,7 +279,7 @@ function curvedWallDocument(): LayoutDocumentWallFirst {
 
 function curvedBoundaryHostDocument(
 	openings: ReadonlyArray<{ id: string; offset: number; width: number }> = []
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = curvedWallDocument();
 	document.junctions.push(
 		{ id: 'c-c', point: [6, 4] },
@@ -320,7 +320,7 @@ function curvedBoundaryHostDocument(
 }
 
 function compiledWallSample(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	fraction: number
 ): { point: LayoutVec2; distance: number } {
@@ -333,7 +333,7 @@ function compiledWallSample(
 	};
 }
 
-function compiledOpeningCenter(document: LayoutDocumentWallFirst, openingId: string): LayoutVec2 {
+function compiledOpeningCenter(document: LayoutDocumentFields, openingId: string): LayoutVec2 {
 	const opening = compileWallFirstLayoutGeometry(document).geometry.walls
 		.flatMap((wall) => wall.openings)
 		.find((candidate) => candidate.openingId === openingId);

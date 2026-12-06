@@ -26,7 +26,7 @@ import {
 	type OverheadOverRoomChoice,
 } from '@portfolio/layout-core/level';
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst, LayoutLevel } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutLevel } from '@portfolio/layout-core/wall';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	levelDatumMovement,
@@ -69,7 +69,7 @@ export function layoutLevelSubjectOf(subject: {
 }
 
 export function layoutLevelOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	levelId: string,
 ): LayoutLevel | null {
 	return document.levels.find((level) => level.id === levelId) ?? null;
@@ -88,7 +88,7 @@ function countWord(count: number, noun: string): string {
  * Level owns, including its authored voids.
  */
 export function layoutLevelFacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	levelId: string,
 ): LayoutFact[] {
@@ -336,7 +336,7 @@ export type LevelDatumPreview =
 			readonly kind: 'planned';
 			readonly movement: ArchitecturalMovementPlan;
 			/** The gated Layout candidate: the moved Level's architecture. */
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			/** World metres the Level moves by. */
 			readonly delta: number;
 			/**
@@ -354,7 +354,7 @@ export type LevelDatumPreview =
  * is named.
  */
 export function levelDatumOpeningWarnings(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	levelId: string,
 ): readonly string[] {
 	const level = document.levels.find((candidate) => candidate.id === levelId);
@@ -396,7 +396,7 @@ export function levelDatumOpeningWarnings(
  */
 export function previewLevelDatum(input: {
 	readonly envelope: ProjectEnvelope;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly geometry: CompiledLayoutGeometry;
 	readonly levelId: string;
 	readonly elevation: number;
@@ -408,7 +408,7 @@ export function previewLevelDatum(input: {
 	const delta = input.elevation - level.elevation;
 	return {
 		kind: 'planned',
-		document: plan.document as LayoutDocumentWallFirst,
+		document: plan.document as LayoutDocumentFields,
 		delta,
 		movement: planArchitecturalMovement({
 			geometry: input.geometry,
@@ -417,7 +417,7 @@ export function previewLevelDatum(input: {
 			host: architecturalMovementHost(input.envelope, input.geometry),
 		}),
 		openingWarnings: levelDatumOpeningWarnings(
-			plan.document as unknown as LayoutDocumentWallFirst,
+			plan.document as unknown as LayoutDocumentFields,
 			input.levelId,
 		),
 	};

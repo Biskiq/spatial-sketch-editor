@@ -14,14 +14,14 @@ import {
 	parseWallFirstLayoutDocumentJson,
 	serializeWallFirstLayoutDocument,
 	validateWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutLevel,
 	type LayoutObject,
 	type LayoutRegion,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 
-type RoomRecord = LayoutDocumentWallFirst['rooms'][number];
+type RoomRecord = LayoutDocumentFields['rooms'][number];
 
 const GROUND: LayoutLevel = { id: 'ground', name: 'Ground', elevation: 0 };
 const UPPER: LayoutLevel = { id: 'upper', name: 'Upper', elevation: 3 };
@@ -31,7 +31,7 @@ function rectangle(
 	prefix: string,
 	x: number,
 	z: number,
-): { junctions: LayoutDocumentWallFirst['junctions']; walls: LayoutWall[]; room: RoomRecord } {
+): { junctions: LayoutDocumentFields['junctions']; walls: LayoutWall[]; room: RoomRecord } {
 	const points: Array<[number, number]> = [
 		[x, z],
 		[x + 4, z],
@@ -62,7 +62,7 @@ function rectangle(
 	};
 }
 
-function oneLevelDocument(): LayoutDocumentWallFirst {
+function oneLevelDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const rectangleA = rectangle('floor', 'room-a', 0, 0);
 	return {
@@ -73,7 +73,7 @@ function oneLevelDocument(): LayoutDocumentWallFirst {
 	};
 }
 
-function twoLevelDocument(): LayoutDocumentWallFirst {
+function twoLevelDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const ground = rectangle(GROUND.id, 'ground', 0, 0);
 	const upper = rectangle(UPPER.id, 'upper', 10, 0);
@@ -346,7 +346,7 @@ describe('ML1 · format 16 document gate', () => {
 });
 
 describe('ML1 · document-scoped identity (R1)', () => {
-	function duplicateAcrossLevels(): LayoutDocumentWallFirst {
+	function duplicateAcrossLevels(): LayoutDocumentFields {
 		const document = twoLevelDocument();
 		document.walls = document.walls.map((wall) =>
 			wall.id === 'upper-w0' ? { ...wall, id: 'ground-w0' } : wall,
@@ -471,7 +471,7 @@ describe('ML1 · physical G5 across Levels (R2)', () => {
 describe('ML1 · floor-local Objects (R3)', () => {
 	it('lifts position[1] by the Object Level datum at compile', () => {
 		const base = createEmptyWallFirstLayoutDocument();
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...base,
 			levels: [{ id: 'floor', name: 'Raised', elevation: 3.5 }],
 			objects: [objectOn('floor', 'object-a')],
@@ -523,7 +523,7 @@ describe('ML1 · incremental splice equals the full gate', () => {
 		expect(added.rooms.filter((room) => room.id === 'upper-room')).toEqual(upperBefore.rooms);
 		expect(validateLayoutDocument(added).success).toBe(true);
 
-		const direct: LayoutDocumentWallFirst = {
+		const direct: LayoutDocumentFields = {
 			...base,
 			objects: [...base.objects, objectOn(GROUND.id, 'object-a')],
 		};

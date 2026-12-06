@@ -27,7 +27,7 @@
  * the SAME record for both cells, which is what makes the Rooms adjacent rather
  * than coincident.
  */
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 /** Harness/test identity of the generated connected case. Never recorded. */
@@ -70,7 +70,7 @@ function curvedCenterline(start: LayoutVec2, end: LayoutVec2, knotId: string, bo
  * Rooms sharing Walls" means, and it is exactly why this document is one
  * connected component where the P23B fixtures are ten.
  */
-export function buildP23B11ConnectedCase(): LayoutDocumentWallFirst {
+export function buildP23B11ConnectedCase(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	for (let row = 0; row < ROWS.length; row += 1) {
 		for (let column = 0; column < COLUMNS.length; column += 1) {

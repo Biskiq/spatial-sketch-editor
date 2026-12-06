@@ -17,7 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { eventually } from '../../../kit/index';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planSetWallTop, planWallChain, wallFirstWallLength, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planSetWallTop, planWallChain, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom } from '@portfolio/layout-core/room';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -42,7 +42,7 @@ const PROJECT_ID = 'project-layout-a1-split';
 const ELEVATION = 0.5;
 
 type Fixture = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 	readonly roomId: string;
@@ -280,12 +280,12 @@ function stageCss(facade: StageFacade, point: readonly [number, number]): readon
 	return [projected.css[0] - RECT.left, projected.css[1] - RECT.top];
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
 /** An Opening's start point on its host Wall's canonical centerline. */
-function openingStart(document: LayoutDocumentWallFirst, openingId: string): LayoutVec2 {
+function openingStart(document: LayoutDocumentFields, openingId: string): LayoutVec2 {
 	const opening = document.openings.find((candidate) => candidate.id === openingId);
 	if (opening === undefined) throw new Error('the fixture Opening is gone');
 	const at = wallStationFrame(document, opening.wallId)?.pointAt(opening.offset);

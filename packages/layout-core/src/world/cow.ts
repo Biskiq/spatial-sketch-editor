@@ -1,7 +1,7 @@
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { cloneWallCenterline, translateWallCenterline } from '../wall/centerline';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutObject,
 	LayoutWall,
 	LayoutWallCenterline,
@@ -14,7 +14,7 @@ import type { DocumentWorldIndex } from './index-types';
 import { peekLayoutWorldIndex } from './lookups';
 
 export type CowDocumentDelta = {
-	readonly baseline: LayoutDocumentWallFirst;
+	readonly baseline: LayoutDocumentFields;
 	readonly changedJunctionIds: readonly string[];
 	readonly changedWallIds: readonly string[];
 	readonly changedOpeningIds: readonly string[];
@@ -28,21 +28,21 @@ export type IndexedOpeningEntry = {
 };
 
 type WeakCowDelta = Omit<CowDocumentDelta, 'baseline'> & {
-	readonly parent: WeakRef<LayoutDocumentWallFirst>;
+	readonly parent: WeakRef<LayoutDocumentFields>;
 };
 
-const COW_DELTA_BY_DOC = new WeakMap<LayoutDocumentWallFirst, WeakCowDelta>();
+const COW_DELTA_BY_DOC = new WeakMap<LayoutDocumentFields, WeakCowDelta>();
 
 export const WORLD_INDEX_BY_DOC = new WeakMap<
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	DocumentWorldIndex | 'invalid'
 >();
 
-const EQUIVALENT_ROOT_BY_DOC = new WeakMap<LayoutDocumentWallFirst, object>();
+const EQUIVALENT_ROOT_BY_DOC = new WeakMap<LayoutDocumentFields, object>();
 
 type PreparedCow = {
 	operationId: string;
-	candidate: LayoutDocumentWallFirst;
+	candidate: LayoutDocumentFields;
 	baselineToken: object;
 	proofKey?: string;
 };
@@ -53,7 +53,7 @@ let preparedCowSequence = 0;
 
 const MAX_PREPARED_COW_OPS = 16;
 
-function canonicalCloneRoot(document: LayoutDocumentWallFirst): object {
+function canonicalCloneRoot(document: LayoutDocumentFields): object {
 	let token = EQUIVALENT_ROOT_BY_DOC.get(document);
 	if (!token) {
 		token = {};
@@ -63,14 +63,14 @@ function canonicalCloneRoot(document: LayoutDocumentWallFirst): object {
 }
 
 export function areEquivalentLayoutClones(
-	left: LayoutDocumentWallFirst,
-	right: LayoutDocumentWallFirst,
+	left: LayoutDocumentFields,
+	right: LayoutDocumentFields,
 ): boolean {
 	return left === right || canonicalCloneRoot(left) === canonicalCloneRoot(right);
 }
 
 export function getCowDocumentDelta(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): CowDocumentDelta | undefined {
 	const stored = COW_DELTA_BY_DOC.get(document);
 	const baseline = stored?.parent.deref();
@@ -80,7 +80,7 @@ export function getCowDocumentDelta(
 }
 
 export function registerCowDocumentDelta(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	delta: CowDocumentDelta,
 ): void {
 	const { baseline, ...ids } = delta;
@@ -92,8 +92,8 @@ export function registerCowDocumentDelta(
  * candidate onto an immutable `structuredClone` or validated parse copy.
  */
 export function linkClonedCowCandidate(
-	originalCandidate: LayoutDocumentWallFirst,
-	clonedCandidate: LayoutDocumentWallFirst,
+	originalCandidate: LayoutDocumentFields,
+	clonedCandidate: LayoutDocumentFields,
 ): void {
 	if (originalCandidate === clonedCandidate) return;
 	const root = canonicalCloneRoot(originalCandidate);
@@ -125,7 +125,7 @@ export function linkClonedCowCandidate(
  */
 export function recordPreparedCowCandidate(
 	operationId: string,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	proofKey?: string,
 ): void {
 	const delta = getCowDocumentDelta(document);
@@ -157,8 +157,8 @@ export function recordPreparedCowCandidate(
  * Baseline-only consumption is for terminal cleanup, never a reuse proof. */
 export function consumePreparedCowCandidate(
 	operationId: string,
-	proof?: { readonly baseline: LayoutDocumentWallFirst; readonly key?: string },
-): LayoutDocumentWallFirst | undefined {
+	proof?: { readonly baseline: LayoutDocumentFields; readonly key?: string },
+): LayoutDocumentFields | undefined {
 	const token = proof ? canonicalCloneRoot(proof.baseline) : undefined;
 	for (const [key, entry] of PREPARED_COW_CANDIDATES) {
 		countWork('session:prepared-cache-test');
@@ -175,7 +175,7 @@ export function consumePreparedCowCandidate(
 }
 
 export function matchesArrayRefs(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	index: DocumentWorldIndex,
 ): boolean {
 	return (
@@ -192,11 +192,11 @@ export function matchesArrayRefs(
 // =====================================================================
 
 export function cowMoveJunctions(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	targetPoints: ReadonlyMap<string, LayoutVec2>,
 	changedWallIds: readonly string[],
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextJunctions = layoutVector(baseline, 'junctions');
 	if (worldIndex) {
 		for (const [id, pt] of targetPoints) {
@@ -248,13 +248,13 @@ export function cowMoveJunctions(
 }
 
 export function cowMoveRigidWall(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	wallId: string,
 	delta: LayoutVec2,
 	changedJunctionIds: readonly string[],
 	changedWallIds: readonly string[],
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextJunctions = layoutVector(baseline, 'junctions');
 	if (worldIndex) {
 		for (const jId of changedJunctionIds) {
@@ -323,11 +323,11 @@ export function cowMoveRigidWall(
 }
 
 export function cowSetWallCenterline(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	wallId: string,
 	centerline: LayoutWallCenterline,
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextWalls = layoutVector(baseline, 'walls');
 	const clonedCenterline = cloneWallCenterline(centerline);
 	if (worldIndex) {
@@ -356,11 +356,11 @@ export function cowSetWallCenterline(
 }
 
 export function cowSetWallScalar(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	wallId: string,
 	patch: { thickness?: number; height?: number },
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextWalls = layoutVector(baseline, 'walls');
 	const updateAt = (idx: number): void => {
 		const w = nextWalls.get(idx)!;
@@ -394,9 +394,9 @@ export function cowSetWallScalar(
 }
 
 export function cowCreateObject(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	object: LayoutObject,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const freshObject = cloneObjectRecord(object);
 	const candidate = buildCowWrapper(baseline, {
 		objects: [...baseline.objects, freshObject],
@@ -413,11 +413,11 @@ export function cowCreateObject(
 }
 
 export function cowUpdateObject(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	objectId: string,
 	updater: (existing: LayoutObject) => LayoutObject,
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextObjects = layoutVector(baseline, 'objects');
 	if (worldIndex) {
 		const idx = worldIndex.objectIndexById.get(objectId);
@@ -445,9 +445,9 @@ export function cowUpdateObject(
 }
 
 export function cowDeleteObject(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	objectId: string,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const candidate = buildCowWrapper(baseline, {
 		objects: baseline.objects.filter((entry) => entry.id !== objectId),
 	});
@@ -463,11 +463,11 @@ export function cowDeleteObject(
 }
 
 export function cowUpdateOpening(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	openingId: string,
 	nextOpening: LayoutWallOpening,
 	worldIndex?: DocumentWorldIndex,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let nextOpenings = layoutVector(baseline, 'openings');
 	const freshOpening: LayoutWallOpening = {
 		id: nextOpening.id,
@@ -508,11 +508,11 @@ export function cowUpdateOpening(
 }
 
 function buildCowWrapper(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	overrides: Partial<
-		Pick<LayoutDocumentWallFirst, 'junctions' | 'walls' | 'rooms' | 'openings' | 'objects'>
+		Pick<LayoutDocumentFields, 'junctions' | 'walls' | 'rooms' | 'openings' | 'objects'>
 	>,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		units: baseline.units,
 		formatVersion: baseline.formatVersion,

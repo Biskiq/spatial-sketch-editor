@@ -11,7 +11,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
 	serializeWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegionForm
 } from '@portfolio/layout-core/wall';
 import {
@@ -34,7 +34,7 @@ const THICKNESS = 0.2;
 
 let nonce = 0;
 
-function enclosure(height: number): LayoutDocumentWallFirst {
+function enclosure(height: number): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const plan = planWallChain({
 		baseline,
@@ -49,7 +49,7 @@ function enclosure(height: number): LayoutDocumentWallFirst {
 }
 
 function withRoof(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	form: LayoutRegionForm,
 	elevation: number,
 	footprint: LayoutVec2[] = COVER
@@ -60,18 +60,18 @@ function withRoof(
 		intent: { role: 'overhead', footprint, elevation, thickness: THICKNESS }
 	});
 	if (plan.kind !== 'success') throw new Error(plan.rejection.message);
-	const next = structuredClone(plan.document) as LayoutDocumentWallFirst;
+	const next = structuredClone(plan.document) as LayoutDocumentFields;
 	next.regions.find((region) => region.id === plan.regionId)!.form = form;
 	return { document: next, regionId: plan.regionId };
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
 }
 
-function relationsOf(document: LayoutDocumentWallFirst, regionId: string) {
+function relationsOf(document: LayoutDocumentFields, regionId: string) {
 	const result = regionWallRelations(
 		compile(document),
 		document.regions.find((region) => region.id === regionId)!

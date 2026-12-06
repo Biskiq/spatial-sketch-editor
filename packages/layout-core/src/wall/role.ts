@@ -10,7 +10,7 @@
  * Nothing here is persisted and nothing allocates: the derivation is a pure
  * read over the current document.
  */
-import type { LayoutDerivedWallRole, LayoutDocumentWallFirst } from './types';
+import type { LayoutDerivedWallRole, LayoutDocumentFields } from './types';
 import { deriveIndexedWallRole } from '../world/lookups';
 
 /**
@@ -18,7 +18,7 @@ import { deriveIndexedWallRole } from '../world/lookups';
  * *same* Room is still one Room membership, so the count is per Room.
  */
 export function layoutWallRoomMemberships(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): ReadonlyMap<string, readonly string[]> {
 	const roomsByWall = new Map<string, string[]>();
 	for (const room of document.rooms) {
@@ -40,7 +40,7 @@ export function layoutWallRoomMemberships(
  * `free-standing` = none.
  */
 export function deriveLayoutWallRole(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): LayoutDerivedWallRole | undefined {
 	const indexed = deriveIndexedWallRole(document, wallId);
@@ -55,7 +55,7 @@ export function deriveLayoutWallRole(
 
 /** Every Wall's derived role, keyed by Wall id, in document order. */
 export function deriveLayoutWallRoles(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): ReadonlyMap<string, LayoutDerivedWallRole> {
 	const memberships = layoutWallRoomMemberships(document);
 	const roles = new Map<string, LayoutDerivedWallRole>();

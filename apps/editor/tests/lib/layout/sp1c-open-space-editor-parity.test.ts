@@ -11,7 +11,7 @@ import { nestedHall } from '../../../../../packages/layout-core/tests/__fixtures
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, faceArea, type CompiledLayoutQueryGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planDeleteWall, planRemoveSpace, serializeWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planDeleteWall, planRemoveSpace, serializeWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { planChainDraft } from '$lib/authoring/adapters/layout/chain';
 import { planWallDeletion } from '$lib/authoring/adapters/layout/drawing-planners';
@@ -23,7 +23,7 @@ import { captureFor } from '../../../../../packages/layout-core/tests/__fixtures
 import { buildP23B11ConnectedCase } from '../../../../../packages/layout-core/tests/__fixtures__/p23b11-connected-case';
 import { buildP23BMatrixFixture, P23B_MATRIX_SPECS } from '../../../../../packages/layout-core/tests/__fixtures__/p23b-fixtures';
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -36,12 +36,12 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
 /** 4×3 open Space with three Walls and one virtual side D→A. */
-function threeWallOpenSpace(): LayoutDocumentWallFirst {
+function threeWallOpenSpace(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -67,7 +67,7 @@ function threeWallOpenSpace(): LayoutDocumentWallFirst {
 	};
 }
 
-function oneWallOpenSpace(): LayoutDocumentWallFirst {
+function oneWallOpenSpace(): LayoutDocumentFields {
 	const document = threeWallOpenSpace();
 	document.walls = [document.walls[0]!];
 	document.rooms[0]!.boundary = [{ wallId: 'wall-a', direction: 'forward' }];
@@ -79,7 +79,7 @@ function oneWallOpenSpace(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function enclosedRectangle(): LayoutDocumentWallFirst {
+function enclosedRectangle(): LayoutDocumentFields {
 	const document = threeWallOpenSpace();
 	document.walls.push(wall('wall-d', 'j-d', 'j-a'));
 	document.rooms[0]!.boundary.push({ wallId: 'wall-d', direction: 'forward' });

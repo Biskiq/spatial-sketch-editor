@@ -19,7 +19,7 @@ import {
 	createAuthoringRoomAllocator,
 	createClosedWallCircleDocument,
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutJunction,
 	type LayoutWall,
 	type LayoutWallFirstRoom,
@@ -87,7 +87,7 @@ function documentOf(parts: {
 	junctions?: LayoutJunction[];
 	walls?: LayoutWall[];
 	rooms?: LayoutWallFirstRoom[];
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: parts.junctions ?? [],
@@ -107,7 +107,7 @@ function line(id: string, from: LayoutVec2, to: LayoutVec2, spec: WallSpec = {})
 function withLines(
 	base: { junctions: LayoutJunction[]; walls: LayoutWall[]; rooms?: LayoutWallFirstRoom[] },
 	...lines: ReturnType<typeof line>[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return documentOf({
 		junctions: [...base.junctions, ...lines.flatMap((entry) => entry.junctions)],
 		walls: [...base.walls, ...lines.map((entry) => entry.wall)],
@@ -131,7 +131,7 @@ function counting<T>(run: () => T): { result: T; counts: Map<string, number> } {
 }
 
 /** Every planner's identity lineage: each Room claims its own cycle, new faces are born. */
-function reconcileIdentity(baseline: LayoutDocumentWallFirst, candidate: LayoutDocumentWallFirst) {
+function reconcileIdentity(baseline: LayoutDocumentFields, candidate: LayoutDocumentFields) {
 	const extraction = extractBoundaryCandidateFaces(candidate);
 	const claimed = new Set<string>();
 	const components: ComponentLineage[] = [];

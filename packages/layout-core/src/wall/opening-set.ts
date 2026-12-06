@@ -26,7 +26,7 @@
  */
 import { buildArchProfile, LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import { wallCenterlineSamples, type WallSamplingDerivation } from './centerline';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallOpening } from './types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallOpening } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { countWork } from '../kernel/work-observer';
 import { isClosedWall } from './closed-wall';
@@ -73,7 +73,7 @@ export type WallFirstWallIndex = {
 };
 
 /** Build the identity indexes for one document. */
-export function wallFirstWallIndex(document: LayoutDocumentWallFirst): WallFirstWallIndex {
+export function wallFirstWallIndex(document: LayoutDocumentFields): WallFirstWallIndex {
 	return {
 		wallById: new Map(document.walls.map((wall) => [wall.id, wall] as const)),
 		pointById: new Map(
@@ -91,7 +91,7 @@ export function wallFirstWallIndex(document: LayoutDocumentWallFirst): WallFirst
  * `start`/`end` remain the resolved endpoint Junction coordinates.
  */
 export function wallFirstWallSpan(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wall: LayoutWall,
 	sampling?: WallSamplingDerivation,
 	index?: WallFirstWallIndex,
@@ -120,7 +120,7 @@ export function wallFirstWallSpan(
 
 /** Canonical Wall length in meters, or `undefined` when the span is unresolved. */
 export function wallFirstWallLength(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	index?: WallFirstWallIndex,
 ): number | undefined {
@@ -137,7 +137,7 @@ export function wallFirstWallLength(
  * per-opening fit, then Wall groups in first-appearance order for overlap).
  */
 export function validateWallFirstOpeningSet(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 ): OpeningSetIssue[] {
 	if (document.openings.length === 0) return [];
@@ -155,7 +155,7 @@ export function validateWallFirstOpeningSet(
  * checks. Shared with the canonical validator so no rule is implemented twice.
  */
 export function validateWallFirstOpeningSubset(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	entries: ReadonlyArray<{ readonly opening: LayoutWallOpening; readonly index: number }>,
 	walls: WallFirstWallIndex,
 	sampling?: WallSamplingDerivation,
@@ -165,7 +165,7 @@ export function validateWallFirstOpeningSubset(
 }
 
 function validateIndexedOpeningRecords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	entries: ReadonlyArray<{ readonly opening: LayoutWallOpening; readonly index: number }>,
 	walls: WallFirstWallIndex,
 	sampling?: WallSamplingDerivation,
@@ -343,6 +343,6 @@ function validateIndexedOpeningRecords(
 }
 
 /** Convenience predicate: does the hosting-Wall opening set validate cleanly? */
-export function wallFirstOpeningSetIsValid(document: LayoutDocumentWallFirst): boolean {
+export function wallFirstOpeningSetIsValid(document: LayoutDocumentFields): boolean {
 	return validateWallFirstOpeningSet(document).length === 0;
 }

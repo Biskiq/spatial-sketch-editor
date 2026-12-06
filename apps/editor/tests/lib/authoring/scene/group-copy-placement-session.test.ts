@@ -60,7 +60,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
@@ -109,7 +109,7 @@ const ASSET_ID = 'paris-salon-chair';
 const REVISION: AcceptedRevision = { projectId: PROJECT_ID, revisionId: 'revision-1' };
 const SESSION = 'session-d8p';
 
-function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
+function supportedLayout(elevation = 0): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	const baseline = { ...empty, levels: [{ ...empty.levels[0]!, elevation }] };
 	const planned = planWallChain({
@@ -129,7 +129,7 @@ function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 }
 
 /** A floor with no enclosure: nothing overhead, and the floor carries support. */
-function openFloorLayout(): LayoutDocumentWallFirst {
+function openFloorLayout(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		capture: freshCapture(),
@@ -149,7 +149,7 @@ function openFloorLayout(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function overheadLayout(name = 'Soffit'): LayoutDocumentWallFirst {
+function overheadLayout(name = 'Soffit'): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: supportedLayout(),
 		capture: freshCapture(),
@@ -297,7 +297,7 @@ type Harness = {
 };
 
 async function boot(input: {
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 	readonly scene?: CameraFreeSceneDocument;
 	readonly chair?: boolean;
 	readonly fixtureId?: string;
@@ -828,7 +828,7 @@ describe('group-copy placement session — overhead origin', () => {
 		const baseline = createEmptyWallFirstLayoutDocument();
 		const levelId = baseline.levels[0]!.id;
 		const footprint = footprintBox(2, 2, 5, 5);
-		const layout: LayoutDocumentWallFirst = {
+		const layout: LayoutDocumentFields = {
 			...baseline,
 			regions: [
 				slab('a-lower', levelId, 'floor', 0.25, footprint, 0.1),
@@ -859,7 +859,7 @@ describe('group-copy placement session — overhead origin', () => {
 	it('keeps a picked underside ambiguous when two floor contexts share the highest support', () => {
 		const baseline = createEmptyWallFirstLayoutDocument();
 		const levelId = baseline.levels[0]!.id;
-		const layout: LayoutDocumentWallFirst = {
+		const layout: LayoutDocumentFields = {
 			...baseline,
 			levels: [...baseline.levels, { id: 'upper', name: 'Upper', elevation: 0.75 }],
 			regions: [
@@ -912,7 +912,7 @@ describe('group-copy placement session — overhead origin', () => {
 	it('refuses a qualified ceiling fixture on a gabled underside', async () => {
 		const fixture = CURATED_FIXTURES[0]!;
 		const flat = overheadLayout('Canopy');
-		const layout: LayoutDocumentWallFirst = {
+		const layout: LayoutDocumentFields = {
 			...flat,
 			regions: flat.regions.map((region) =>
 				region.role === 'overhead'

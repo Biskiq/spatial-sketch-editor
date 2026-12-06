@@ -18,7 +18,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { captureFor } from './__fixtures__/layout-id-capture';
 
@@ -31,7 +31,7 @@ const FOOTPRINT: LayoutVec2[] = [
 	[0, 3],
 ];
 
-function build(mixed: boolean): LayoutDocumentWallFirst {
+function build(mixed: boolean): LayoutDocumentFields {
 	let document = createEmptyWallFirstLayoutDocument();
 	const levelId = document.levels[0]!.id;
 	for (let row = 0; row < CELLS_Z; row += 1) {
@@ -55,8 +55,8 @@ function build(mixed: boolean): LayoutDocumentWallFirst {
 	return document;
 }
 
-function editOneWall(document: LayoutDocumentWallFirst): {
-	document: LayoutDocumentWallFirst;
+function editOneWall(document: LayoutDocumentFields): {
+	document: LayoutDocumentFields;
 	wallId: string;
 } {
 	const wallId = document.walls[0]!.id;

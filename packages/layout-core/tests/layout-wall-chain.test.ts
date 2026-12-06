@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveChainSpans, compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, planWallChain as planWallChainRaw, wallCubicChain, planWallSegment as planWallSegmentRaw, validateWallFirstTopology, type LayoutDocumentWallFirst, type WallChainPlanOptions } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, planWallChain as planWallChainRaw, wallCubicChain, planWallSegment as planWallSegmentRaw, validateWallFirstTopology, type LayoutDocumentFields, type WallChainPlanOptions } from '@portfolio/layout-core/wall';
 import { wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 import type { LayoutIdCapture } from '@portfolio/layout-core/plan';
 import { captureFor, freshCapture } from './__fixtures__/layout-id-capture';
@@ -37,7 +37,7 @@ function planWallSegment(
 }
 
 /** Empty wall-first document with a real floor record. */
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -72,7 +72,7 @@ function expectRejected(plan: ReturnType<typeof planWallChain>, code: string) {
  * The Wall of `document` whose two endpoints both sit on `z` — the host a
  * divider T-nodes into.
  */
-function horizontalWallAt(document: LayoutDocumentWallFirst, z: number): string {
+function horizontalWallAt(document: LayoutDocumentFields, z: number): string {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	const wall = document.walls.find((candidate) => {
 		const start = junctionById.get(candidate.startJunctionId)!;
@@ -84,7 +84,7 @@ function horizontalWallAt(document: LayoutDocumentWallFirst, z: number): string 
 }
 
 /** The Wall of `document` whose centerline runs vertically at x. */
-function verticalWallAt(document: LayoutDocumentWallFirst, x: number): string {
+function verticalWallAt(document: LayoutDocumentFields, x: number): string {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	const wall = document.walls.find((candidate) => {
 		const start = junctionById.get(candidate.startJunctionId)!;
@@ -96,7 +96,7 @@ function verticalWallAt(document: LayoutDocumentWallFirst, x: number): string {
 }
 
 /** The authored Junction of `document` whose point is exactly (x, z). */
-function junctionIdAt(document: LayoutDocumentWallFirst, x: number, z: number): string {
+function junctionIdAt(document: LayoutDocumentFields, x: number, z: number): string {
 	const junction = document.junctions.find(
 		(candidate) => candidate.point[0] === x && candidate.point[1] === z
 	);
@@ -495,7 +495,7 @@ describe('P23.9 closed boundary chains and Rooms', () => {
 	});
 });describe('P23.9 multi-component atomicity', () => {
 	/** Two disjoint rooms: left (0,0)-(4,3), right (6,0)-(10,3). */
-	function twoRoomBaseline(): LayoutDocumentWallFirst {
+	function twoRoomBaseline(): LayoutDocumentFields {
 		const empty = baseDocument();
 		const left = expectSuccess(
 			planWallChain({ baseline: empty, points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)], close: true })
@@ -646,7 +646,7 @@ describe('P23.9 convenience-tool equivalence', () => {
 });
 
 describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
-	function junctionPoint(document: LayoutDocumentWallFirst, junctionId: string): [number, number] {
+	function junctionPoint(document: LayoutDocumentFields, junctionId: string): [number, number] {
 		const junction = document.junctions.find((candidate) => candidate.id === junctionId);
 		if (!junction) throw new Error(`missing junction ${junctionId}`);
 		return [...junction.point] as [number, number];
@@ -827,7 +827,7 @@ describe('P23.9 segment-first boundary (ratified 2026-09-11)', () => {
 		const empty = baseDocument();
 		const enclosure = planWallChain({ baseline: empty, points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)], close: true });
 		if (enclosure.kind !== 'success') throw new Error('enclosure failed');
-		const withMeta: LayoutDocumentWallFirst = {
+		const withMeta: LayoutDocumentFields = {
 			...enclosure.document,
 			rooms: enclosure.document.rooms.map((room) => ({
 				...room,
@@ -996,7 +996,7 @@ describe('P23B.3a S6 (review correction) — a declared host is validated and au
 	 * as PERMITTED independent geometry — the S4/S5 baseline the cascade test then
 	 * draws against. Nothing here declares anything, so A and B stay two components.
 	 */
-	function threeComponentBaseline(): LayoutDocumentWallFirst {
+	function threeComponentBaseline(): LayoutDocumentFields {
 		const a = expectSuccess(
 			planWallChain({
 				baseline: baseDocument(),
@@ -1206,7 +1206,7 @@ describe('P23B.3a S6 (review correction) — a declared host is validated and au
 
 describe('T1.P02.S01 captured identity — one operation splitting the same Wall twice', () => {
 	/** Host Wall (0,0)→(10,0), born under its own capture (a separate operation). */
-	function hostBaseline(): { baseline: LayoutDocumentWallFirst; hostId: string } {
+	function hostBaseline(): { baseline: LayoutDocumentFields; hostId: string } {
 		const plan = expectSuccess(
 			planWallChain({
 				baseline: baseDocument(),
@@ -1218,7 +1218,7 @@ describe('T1.P02.S01 captured identity — one operation splitting the same Wall
 		return { baseline: plan.document, hostId: plan.createdWallIds[0]! };
 	}
 
-	function expectUniqueIds(document: LayoutDocumentWallFirst) {
+	function expectUniqueIds(document: LayoutDocumentFields) {
 		const wallIds = document.walls.map((wall) => wall.id);
 		const junctionIds = document.junctions.map((junction) => junction.id);
 		expect(new Set(wallIds).size).toBe(wallIds.length);

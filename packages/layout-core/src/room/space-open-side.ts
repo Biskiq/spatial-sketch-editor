@@ -20,7 +20,7 @@
  */
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { composeSpaceBoundary, type SpaceBoundaryEdge } from './reconciliation-boundary';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 
 /** One boundary Wall at an open side's end, in this Space's traversal. */
 export type SpaceOpenSideEndWall = {
@@ -79,7 +79,7 @@ function samePair(
  * unresolvable outline would be an affordance that lies.
  */
 export function spaceOpenSideFrames(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 ): readonly SpaceOpenSideFrame[] {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
@@ -122,7 +122,7 @@ export function spaceOpenSideFrames(
 
 /** One open side addressed by its own Junction pair, or `null`. */
 export function spaceOpenSideFrame(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	startJunctionId: string,
 	endJunctionId: string,
@@ -143,10 +143,10 @@ export function spaceOpenSideFrame(
  * still goes through the retained planner and its canonical gates.
  */
 export function proposeSpaceOpenSideOffset(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	frame: SpaceOpenSideFrame,
 	offset: number,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	if (!Number.isFinite(offset) || offset === 0) return document;
 	const dx = frame.normal[0] * offset;
 	const dz = frame.normal[1] * offset;

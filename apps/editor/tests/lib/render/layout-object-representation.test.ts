@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BufferGeometry, Mesh } from 'three';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
 import { createObjectRepresentation } from '$lib/render/layout-object-representation';
@@ -18,12 +18,12 @@ import { createGeometryStore } from '$lib/render/resources/geometry-store';
 import { renderIdentityOf } from '$lib/render/render-identity';
 import { startStageCounting } from '../../helpers/stage-counts';
 
-function compiled(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compiled(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	return compileWallFirstLayoutGeometry(document).geometry;
 }
 
-function moveOneObject(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
-	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+function moveOneObject(document: LayoutDocumentFields): LayoutDocumentFields {
+	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 	const object = next.objects[0]!;
 	object.position = [object.position[0] + 0.4, object.position[1], object.position[2] + 0.2] as typeof object.position;
 	return next;

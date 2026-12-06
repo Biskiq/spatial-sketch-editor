@@ -39,7 +39,7 @@ import type {
 	LayoutBounds3,
 	LayoutGeometryIssue,
 } from './types';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { areEquivalentLayoutClones, getCowDocumentDelta } from '../world/cow';
 
 /**
@@ -241,7 +241,7 @@ export type LayoutCompileReuse = {
 	objects: Map<string, RetainedObject>;
 	regions: Map<string, RetainedRegion>;
 	/** Per-session historical roots; reset discards the entire weak directory. */
-	readonly snapshots: WeakMap<LayoutDocumentWallFirst, unknown>;
+	readonly snapshots: WeakMap<LayoutDocumentFields, unknown>;
 	retainedFloor: RetainedCompiledFloor | null;
 	retainedDocAabb: RetainedDocumentAabb | null;
 	/** Persistent compile roots; local updates copy O(k log N) nodes plus affected output. */
@@ -363,18 +363,18 @@ function sameArchitectureIdMembership(
 	next: PrunableLayoutCollections,
 ): { arch: boolean; objects: boolean } {
 	const countsMatch =
-		layoutLength(prev as LayoutDocumentWallFirst, 'walls') ===
-			layoutLength(next as LayoutDocumentWallFirst, 'walls') &&
-		layoutLength(prev as LayoutDocumentWallFirst, 'junctions') ===
-			layoutLength(next as LayoutDocumentWallFirst, 'junctions') &&
-		layoutLength(prev as LayoutDocumentWallFirst, 'rooms') ===
-			layoutLength(next as LayoutDocumentWallFirst, 'rooms');
+		layoutLength(prev as LayoutDocumentFields, 'walls') ===
+			layoutLength(next as LayoutDocumentFields, 'walls') &&
+		layoutLength(prev as LayoutDocumentFields, 'junctions') ===
+			layoutLength(next as LayoutDocumentFields, 'junctions') &&
+		layoutLength(prev as LayoutDocumentFields, 'rooms') ===
+			layoutLength(next as LayoutDocumentFields, 'rooms');
 	if (!countsMatch) return { arch: false, objects: false };
 	const objCountsMatch =
-		layoutLength(prev as LayoutDocumentWallFirst, 'objects') ===
-		layoutLength(next as LayoutDocumentWallFirst, 'objects');
-	const prevDoc = prev as LayoutDocumentWallFirst;
-	const nextDoc = next as LayoutDocumentWallFirst;
+		layoutLength(prev as LayoutDocumentFields, 'objects') ===
+		layoutLength(next as LayoutDocumentFields, 'objects');
+	const prevDoc = prev as LayoutDocumentFields;
+	const nextDoc = next as LayoutDocumentFields;
 	if (areEquivalentLayoutClones(prevDoc, nextDoc)) {
 		return { arch: true, objects: objCountsMatch };
 	}

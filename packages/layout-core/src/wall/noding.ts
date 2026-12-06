@@ -24,7 +24,7 @@
  */
 import { carryRegionWallIntents } from '../room/region';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallOpening,
 	LayoutWallFirstRoom,
@@ -83,7 +83,7 @@ export type NodingRejection = {
 
 export type NodingPlanSuccess = {
 	kind: 'success';
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	/** The junction at the split/crossing point (existing or newly planned). */
 	junctionId: string;
 	/** Wall fragments created by the plan (the new-ID fragments). */
@@ -111,9 +111,9 @@ export type WallSplitOptions = {
 /** Deterministic allocator contract supplied by the caller. */
 export type NodingIdAllocator = {
 	/** Next collision-free deterministic ID for a new wall fragment. */
-	nextWallId(baseDocument: LayoutDocumentWallFirst, seed: string): string;
+	nextWallId(baseDocument: LayoutDocumentFields, seed: string): string;
 	/** Next collision-free deterministic ID for a new junction. */
-	nextJunctionId(baseDocument: LayoutDocumentWallFirst, seed: string): string;
+	nextJunctionId(baseDocument: LayoutDocumentFields, seed: string): string;
 };
 
 /**
@@ -125,7 +125,7 @@ export type NodingIdAllocator = {
  * new junction is allocated). When omitted, one is allocated deterministically.
  */
 export function planWallSplit(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	splitDistance: number,
 	allocator: NodingIdAllocator,
@@ -164,7 +164,7 @@ function splitWallTops(wall: LayoutWall, resolvedDistance: number, wallLength: n
  * projection). Both splits pass the same crossing point.
  */
 function planWallSplitWithPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	splitDistance: number,
 	point: LayoutVec2,
@@ -175,7 +175,7 @@ function planWallSplitWithPoint(
 }
 
 function planWallSplitInternal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	splitDistance: number,
 	allocator: NodingIdAllocator,
@@ -382,7 +382,7 @@ function planWallSplitInternal(
  * `junction_point_mismatch` guard).
  */
 export function planWallSplitAtPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	splitDistance: number,
 	point: LayoutVec2,
@@ -397,7 +397,7 @@ export function planWallSplitAtPoint(
  * against it, processed in stable wall-ID order.
  */
 export function planWallCrossing(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: [string, string],
 	crossingPoint: LayoutVec2,
 	allocator: NodingIdAllocator,
@@ -466,7 +466,7 @@ export function planWallCrossing(
 	};
 }
 
-function distanceTo(document: LayoutDocumentWallFirst, wallId: string, point: LayoutVec2): number {
+function distanceTo(document: LayoutDocumentFields, wallId: string, point: LayoutVec2): number {
 	const wall = document.walls.find((candidate) => candidate.id === wallId)!;
 	const start = document.junctions.find((junction) => junction.id === wall.startJunctionId)!;
 	return Math.hypot(point[0] - start.point[0], point[1] - start.point[1]);

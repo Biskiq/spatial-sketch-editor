@@ -10,7 +10,7 @@ import {
 import { duplicateRegionSurfaceLineage } from '../../plan/surface-reference';
 import { nextSpaceName, spaceFollowingRegion, withoutSpace } from '../floor-space';
 import { regionWallRelations } from '../region-relations';
-import type { LayoutDocumentWallFirst, LayoutRegion } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRegion } from '../../wall/types';
 import type { RegionCreateIntent, RegionFormInput, RegionPlan } from './contracts';
 import { normalizeRegionAzimuth } from './form';
 import { regionFormInputIssue, resolveRegionForm } from './form-edit';
@@ -33,7 +33,7 @@ import {
  * occupancy or geometry, so Redo replays the same identity.
  */
 export function planCreateRegion(input: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	capture: LayoutIdCapture;
 	intent: RegionCreateIntent;
 }): RegionPlan {
@@ -118,7 +118,7 @@ export function planCreateRegion(input: {
 
 /** Translate every footprint point by one X/Z delta. */
 export function planMoveRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	delta: LayoutVec2,
 ): RegionPlan {
@@ -156,7 +156,7 @@ function rotatedForm(form: LayoutRegion['form'], angle: number): LayoutRegion['f
 }
 
 export function planRotateRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	angle: number,
 ): RegionPlan {
@@ -193,7 +193,7 @@ export function planRotateRegion(
  * all arrive here; G1 and G5 are the only gates.
  */
 export function planSetRegionFootprint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	points: readonly LayoutVec2[],
 ): RegionPlan {
@@ -220,7 +220,7 @@ export function planSetRegionFootprint(
 
 /** Set the Floor-relative datum face of one region. */
 export function planSetRegionElevation(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	elevation: number,
 ): RegionPlan {
@@ -253,7 +253,7 @@ export function planSetRegionElevation(
 
 /** Set one region's vertical thickness. */
 export function planSetRegionThickness(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	thickness: number,
 ): RegionPlan {
@@ -287,7 +287,7 @@ export function planSetRegionThickness(
  * allowed so a stale mark can be removed after the geometry moved.
  */
 export function planSetRegionIntendedGap(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	compiled: CompiledLayoutGeometry,
 	regionId: string,
 	wallId: string,
@@ -343,7 +343,7 @@ export function planSetRegionIntendedGap(
  * changes nothing; a blank string is never a name.
  */
 export function planRenameRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	patch: { readonly name?: string | null },
 ): RegionPlan {
@@ -396,7 +396,7 @@ export function planRenameRegion(
  * candidate, its Object and door references cleared; its Finish prunes when the
  * caller applies the (empty) lineage. Undo restores both from the snapshot.
  */
-export function planRemoveRegion(document: LayoutDocumentWallFirst, regionId: string): RegionPlan {
+export function planRemoveRegion(document: LayoutDocumentFields, regionId: string): RegionPlan {
 	if (!document.regions.some((region) => region.id === regionId)) {
 		return reject('unknown_region', `Unknown region '${regionId}'`, [regionId]);
 	}
@@ -429,7 +429,7 @@ export function planRemoveRegion(document: LayoutDocumentWallFirst, regionId: st
  * same Finish: the Region rows plus the Space's `room-floor` row (§10).
  */
 export function planDuplicateRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: { readonly regionId: string; readonly delta: LayoutVec2 },
 	capture: LayoutIdCapture,
 ): RegionPlan {

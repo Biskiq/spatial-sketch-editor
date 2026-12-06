@@ -1,7 +1,7 @@
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE, exceedsLayoutDimension } from '../geometry/limits';
 import { cowMoveJunctions, cowMoveRigidWall, cowSetWallScalar } from '../world/cow';
 import { ensureLayoutWorldIndex } from '../world/lookups';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { RoundRoomMemberGuardHit } from '../room/round-room';
 import { guardRoundRoomMemberGeometryEdit } from '../room/round-room';
 import type { NodingIdAllocator, NodingPlan } from '../wall/noding';
@@ -29,7 +29,7 @@ import {
 } from './rejections';
 
 export function guardRoundRoomIntent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 ): RoundRoomMemberGuardHit | null {
 	if (intent.kind === 'junction-move') {
@@ -48,7 +48,7 @@ export function guardRoundRoomIntent(
 
 /** Move one canonical Junction exactly in document X/Z space. */
 export function planExactJunctionMove(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 	point: LayoutVec2,
 ): PrecisionPlan {
@@ -95,7 +95,7 @@ export function planExactJunctionMove(
  * compiler rejects atomically.
  */
 export function planRigidWallMove(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallOrIntent: string | WallMoveIntent,
 	deltaArgument?: LayoutVec2,
 ): PrecisionPlan {
@@ -166,7 +166,7 @@ export function planRigidWallMove(
 
 /** Set a straight Wall's exact physical length while keeping one endpoint fixed. */
 export function planExactWallLength(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallOrIntent: string | WallLengthIntent,
 	lengthArgument?: number,
 	fixedArgument: FixedWallEndpoint = 'start',
@@ -251,7 +251,7 @@ export function planExactWallLength(
 
 /** Set a supported straight Wall's exact X/Z angle in radians. */
 export function planExactWallAngle(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallOrIntent: string | WallAngleIntent,
 	angleArgument?: number,
 	fixedArgument: FixedWallEndpoint = 'start',
@@ -333,7 +333,7 @@ export function planExactWallAngle(
 
 /** Set a Wall-owned physical thickness, preserving Wall and Opening identity. */
 export function planExactWallThickness(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	thickness: number,
 ): PrecisionPlan {
@@ -367,7 +367,7 @@ export function planExactWallThickness(
  * clamped.
  */
 export function planExactWallHeight(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	height: number,
 ): PrecisionPlan {
@@ -394,7 +394,7 @@ export function planExactWallHeight(
  * candidate gates around that result.
  */
 export function planWallSubdivision(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	splitDistance: number,
 	allocator: NodingIdAllocator,

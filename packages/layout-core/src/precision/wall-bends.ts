@@ -1,5 +1,5 @@
 import { p2311Measure } from '../kernel/work-observer';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWallCurveKnot } from '../wall/types';
 import { wallCubicChain } from '../wall/centerline';
 import { isClosedWall } from '../wall/closed-wall';
@@ -40,7 +40,7 @@ import { finitePoint, reject, rejectRoundMember } from './rejections';
  * atomically and a valid one is one Undo entry.
  */
 export function prepareWallBend(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	distance: number,
 	capturedKnotId: string,
@@ -131,7 +131,7 @@ export function prepareWallBend(
 }
 
 export function planBendWallCurveKnot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	intent: WallBendIntent,
 	options: { readonly knotId: string },
@@ -149,7 +149,7 @@ export function planBendWallCurveKnot(
 }
 
 export function proposeWallKnotRemoval(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	knotId: string,
 ) {

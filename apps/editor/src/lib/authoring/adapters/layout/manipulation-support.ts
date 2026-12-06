@@ -3,7 +3,7 @@ import {
 	createWallSamplingDerivation,
 	readWallFirstDragProposal,
 	type WallFirstArchitectureProposalWall,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
@@ -49,7 +49,7 @@ export function wallAxisSnapDistance(
 	];
 	return (from, to) => datumSnapDistance(ctx, at(from), at(to), baseY);
 }
-export function createWallDragReader(baseline: LayoutDocumentWallFirst) {
+export function createWallDragReader(baseline: LayoutDocumentFields) {
 	const sampling = createWallSamplingDerivation();
 	const scope = createWallFirstArchitectureVerdictScope(baseline);
 	const sampleLimit = baseline.walls.length * 2 + 256;
@@ -76,7 +76,7 @@ export function wallProposalPaper(
 /** The first real crossing or contact between an attempted network and untouched Walls. */
 export function attemptedConflictPoint(
 	attempt: readonly WallFirstArchitectureProposalWall[],
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 ): LayoutVec2 | null {
 	const attemptedIds = new Set(attempt.map((wall) => wall.wallId));
 	const attemptedSegments = attempt.flatMap((wall) =>
@@ -181,7 +181,7 @@ export type NumericGestureTarget = {
 
 export type LayoutManipulationPorts = {
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly levelId: string;
 	readonly contentRevision: string;
 	readonly publishRefusal: (text: string | null) => void;

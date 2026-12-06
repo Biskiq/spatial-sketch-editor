@@ -17,7 +17,7 @@
  * samples, bounds) are committed under the T1.P02.S05 slice's `observations/`
  * directory at the trusted base so the re-fixturing is reviewable.
  */
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type LayoutObject, type LayoutWallOpening } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type LayoutObject, type LayoutWallOpening } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type DraftPath, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 export type ScaleFixtureTier = 'small' | 'medium' | 'large';
@@ -101,7 +101,7 @@ function pickWeighted(random: () => number, weights: Record<string, number>, val
 	return values.at(-1)!;
 }
 
-export function buildScaleFixture(spec: ScaleFixtureSpec): LayoutDocumentWallFirst {
+export function buildScaleFixture(spec: ScaleFixtureSpec): LayoutDocumentFields {
 	const random = mulberry32(spec.seed);
 	const columns = Math.ceil(Math.sqrt(spec.roomCount));
 	const document = createEmptyWallFirstLayoutDocument();
@@ -128,7 +128,7 @@ export function buildScaleFixture(spec: ScaleFixtureSpec): LayoutDocumentWallFir
 }
 
 function appendRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	index: number,
 	originX: number,
@@ -201,7 +201,7 @@ function appendRoom(
 
 /** Straight walls available for openings: every edge except a curved top edge. */
 function appendOpenings(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	corners: readonly LayoutVec2[],
 	wallIds: readonly string[],

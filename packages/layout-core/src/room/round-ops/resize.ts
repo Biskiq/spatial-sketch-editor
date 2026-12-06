@@ -20,7 +20,7 @@ import { wallCurveChainLength } from '../../wall/curve-algebra';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
 import { validateWallFirstTopology } from '../../topology/wall-first';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutWall,
 	LayoutWallOpening,
@@ -64,7 +64,7 @@ export type RoundRoomRadiusRejection = {
 export type RoundRoomRadiusPlan =
 	| {
 			readonly kind: 'success';
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly roomId: string;
 			readonly changedJunctionIds: readonly string[];
 			readonly changedWallIds: readonly string[];
@@ -102,7 +102,7 @@ function guardedRadiusAllocator(attempted: { value: boolean }): RoomIdAllocator 
  * multi-arc rings) atomically around its authored `round.center`.
  */
 export function planResizeRoundRoomRadius(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomId: string;
 	readonly radius: number;
 }): RoundRoomRadiusPlan {
@@ -318,7 +318,7 @@ export function planResizeRoundRoomRadius(options: {
 		}
 	}
 
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		junctions: nextJunctions,
 		walls: nextWalls,

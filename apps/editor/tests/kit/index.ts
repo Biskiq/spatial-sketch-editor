@@ -5,7 +5,7 @@
  * Format versions come from the codecs, never from literals, so a version bump
  * updates the kit with its document contract.
  */
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
 	SCENE_WORLD_LOCAL_FORMAT_VERSION,
@@ -27,7 +27,7 @@ export { eventually, mountComponent, mountWithProps, settle, type Mounted } from
 // Layout builders
 
 /** One empty current-format Layout document. */
-export function emptyLayout(): LayoutDocumentWallFirst {
+export function emptyLayout(): LayoutDocumentFields {
 	return createEmptyWallFirstLayoutDocument();
 }
 
@@ -37,8 +37,8 @@ export function emptyLayout(): LayoutDocumentWallFirst {
  */
 export function layoutEnclosure(
 	points: readonly (readonly [number, number])[],
-	options: { readonly close?: boolean; readonly levelId?: string; readonly baseline?: LayoutDocumentWallFirst } = {}
-): LayoutDocumentWallFirst {
+	options: { readonly close?: boolean; readonly levelId?: string; readonly baseline?: LayoutDocumentFields } = {}
+): LayoutDocumentFields {
 	const baseline = options.baseline ?? emptyLayout();
 	const planned = planWallChain({
 		baseline,
@@ -90,7 +90,7 @@ export type BootedProject = {
 export async function bootProject(input: {
 	readonly id: string;
 	readonly name?: string;
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 	readonly scene?: CameraFreeSceneDocument;
 	readonly revisionId?: string;
 	readonly sessionEpoch?: string;

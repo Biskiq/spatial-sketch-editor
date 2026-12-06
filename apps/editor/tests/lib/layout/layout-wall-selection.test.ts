@@ -18,12 +18,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { resolvePlanHit } from '$lib/authoring/layout/plan-hit';
 import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
 /** Empty wall-first document with a real floor record (P23.9 precedent). */
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -34,16 +34,16 @@ function baseDocument(): LayoutDocumentWallFirst {
 const p = (x: number, z: number): [number, number] => [x, z];
 
 function commitChain(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	points: [number, number][]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const plan = planWallChain({ baseline, points, close: false, capture: freshCapture(), levelId: baseline.levels[0]!.id });
 	if (plan.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(plan)}`);
 	return plan.document;
 }
 
 /** Two open Walls that close no ring, so both are free-standing (no Rooms). */
-function twoWallDocument(): LayoutDocumentWallFirst {
+function twoWallDocument(): LayoutDocumentFields {
 	const first = commitChain(baseDocument(), [p(0, 0), p(4, 0)]);
 	return commitChain(first, [p(0, 2), p(4, 2)]);
 }
@@ -86,7 +86,7 @@ describe('P23.6 single-Wall chain role derivation', () => {
 });
 
 describe('P23.6 wall-first Room selection', () => {
-	function roomed(): LayoutDocumentWallFirst {
+	function roomed(): LayoutDocumentFields {
 		const plan = planWallChain({
 			baseline: baseDocument(),
 			points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)],

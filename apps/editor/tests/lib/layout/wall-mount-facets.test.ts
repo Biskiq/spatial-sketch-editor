@@ -16,7 +16,7 @@ import {
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	legJoinsByWall,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import {
@@ -70,7 +70,7 @@ function wallFacts(): ArmedFixtureMount {
 	};
 }
 
-function forSide(documentValue: LayoutDocumentWallFirst, side: WallMountSide): WallMountHost {
+function forSide(documentValue: LayoutDocumentFields, side: WallMountSide): WallMountHost {
 	const room = compileRoom(documentValue);
 	const wall = room.walls[0]!;
 	const built = buildRoomWallMesh(room);
@@ -99,7 +99,7 @@ function refusedCode(evidence: ReturnType<typeof wallFixtureMountWitness>): stri
 	return evidence.kind === 'refused' ? evidence.code : '';
 }
 
-function roomMesh(documentValue: LayoutDocumentWallFirst): {
+function roomMesh(documentValue: LayoutDocumentFields): {
 	readonly mesh: IndexedWallMesh;
 	readonly wallId: string;
 	readonly roomId: string;
@@ -200,7 +200,7 @@ describe('wall mount facets — emitted Room mesh', () => {
 });
 
 describe('wall mount facets — standalone Wall with a suppressed Junction end', () => {
-	function junctionDocument(): LayoutDocumentWallFirst {
+	function junctionDocument(): LayoutDocumentFields {
 		const junctionById = new Map<string, LayoutVec2>([
 			['ja', [-4, 0]],
 			['j', [0, 0]],

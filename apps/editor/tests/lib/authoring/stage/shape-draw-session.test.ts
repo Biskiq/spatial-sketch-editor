@@ -6,7 +6,7 @@
  * a Room floor and on the Stage datum alike.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { SceneFormEntity } from '@portfolio/project-model/scene';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
@@ -25,7 +25,7 @@ const RECT = { left: 96, top: 48, width: 1280, height: 720, devicePixelRatio: 1 
 let projectSerial = 0;
 let projectId = '';
 
-function roomDocument(elevation = 0): LayoutDocumentWallFirst {
+function roomDocument(elevation = 0): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = elevation;
 	const chained = planWallChain({
@@ -39,7 +39,7 @@ function roomDocument(elevation = 0): LayoutDocumentWallFirst {
 	return chained.document;
 }
 
-async function mount(layout: LayoutDocumentWallFirst) {
+async function mount(layout: LayoutDocumentFields) {
 	projectSerial += 1;
 	projectId = `project-draw-${projectSerial}`;
 	const project: ProjectEnvelope = await createUnitProject({

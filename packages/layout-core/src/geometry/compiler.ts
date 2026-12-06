@@ -12,7 +12,7 @@ import {
 } from './delta';
 import { layoutItem, layoutLength } from '../kernel/source-collections';
 import type { Vec3 } from '../kernel/types';
-import type { LayoutDocument, LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocument, LayoutDocumentFields } from '../wall/types';
 import type {
 	CompiledFloor,
 	CompiledLayoutGeometry,
@@ -56,7 +56,7 @@ import {
 } from './level-compile';
 
 function compileSessionlessOnce(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 ): CompiledLayoutGeometryResult {
 	countWork('compile:walls', layoutLength(document, 'walls'));
@@ -72,7 +72,7 @@ function compileSessionlessOnce(
  * compile with that session's own record.
  */
 export function compileWallFirstLayoutGeometryFresh(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 ): CompiledLayoutGeometryResult {
 	countWork('compile');
@@ -101,7 +101,7 @@ export function compileWallFirstLayoutGeometryFresh(
  * the `wallId`; Room-derived semantic records retain `roomId`.
  */
 export function compileWallFirstLayoutGeometry(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult {
@@ -117,7 +117,7 @@ export function compileWallFirstLayoutGeometry(
 }
 
 export function compileLocalWallFirst(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult {
@@ -224,7 +224,7 @@ export function compileLocalWallFirst(
 }
 
 function compileWallFirstLayoutGeometryOnce(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult {

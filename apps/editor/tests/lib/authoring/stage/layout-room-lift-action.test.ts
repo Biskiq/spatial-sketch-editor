@@ -10,7 +10,7 @@
  * running it while Lift is on with Everything narrows to this Space.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { resolveLayoutSurface } from '@portfolio/layout-core/plan';
 import {
 	SCENE_UNIT_FORMAT_VERSION,
@@ -35,7 +35,7 @@ const RECT = { left: 0, top: 0, width: 1280, height: 720, devicePixelRatio: 1 };
 const PROJECT_ID = 'project-t1-x1-lift-action';
 const ELEVATION = 0.5;
 
-function isolatedRoom(): LayoutDocumentWallFirst {
+function isolatedRoom(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({

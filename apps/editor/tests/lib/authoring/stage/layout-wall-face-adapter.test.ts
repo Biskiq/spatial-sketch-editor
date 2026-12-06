@@ -16,7 +16,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type CompiledPhysicalWall, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
 import { SCENE_UNIT_FORMAT_VERSION, type CameraFreeSceneDocument, type ProjectEnvelope } from '@portfolio/project-model/units';
@@ -65,7 +65,7 @@ function knotsOf(...points: LayoutVec2[]): { id: string; point: LayoutVec2 }[] {
 	return points.map((point, index) => ({ id: `wall-a:knot:${index + 1}`, point: [point[0], point[1]] }));
 }
 
-function straightDocument(): LayoutDocumentWallFirst {
+function straightDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.levels[0]!.elevation = FLOOR_Y;
@@ -88,7 +88,7 @@ function straightDocument(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function curvedDocument(): LayoutDocumentWallFirst {
+function curvedDocument(): LayoutDocumentFields {
 	const points: LayoutVec2[] = [[0, 0], [2, 2], [4, 2], [6, 0]];
 	const document = straightDocument();
 	document.walls = [
@@ -130,7 +130,7 @@ function emptyScene(): CameraFreeSceneDocument {
 }
 
 async function mount(
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	sceneDocument: CameraFreeSceneDocument = scene()
 ): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({

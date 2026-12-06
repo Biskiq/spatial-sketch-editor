@@ -10,7 +10,7 @@
 import {
 	describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { assertWindingAgreesWithNormals } from '$lib/layout/wall-mesh-emit';
@@ -30,7 +30,7 @@ function layout(
 	points: Record<string, LayoutVec2>,
 	walls: LayoutWall[],
 	openings: unknown[] = []
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -42,10 +42,10 @@ function layout(
 		objects: [],
 		voids: [],
 		regions: []
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 }
 
-function meshes(document: LayoutDocumentWallFirst): IndexedWallMesh[] {
+function meshes(document: LayoutDocumentFields): IndexedWallMesh[] {
 	const compiled = compileWallFirstLayoutGeometry(document);
 	expect(compiled.issues ?? []).toEqual([]);
 	const joins = legJoinsByWall(compiled.geometry.junctions);
@@ -150,7 +150,7 @@ function signedVolume(tris: readonly V3[][]): number {
 const square = { a: [0, 0], b: [5, 0], c: [5, 4], d: [0, 4] } satisfies Record<string, LayoutVec2>;
 const rectangle = (bc: Partial<LayoutWall> = {}) => [wall('w1', 'a', 'b'), wall('w2', 'b', 'c', bc), wall('w3', 'c', 'd'), wall('w4', 'd', 'a')];
 
-const CLOSED: Array<[string, LayoutDocumentWallFirst]> = [
+const CLOSED: Array<[string, LayoutDocumentFields]> = [
 	['single Wall', layout({ a: [0, 0], b: [5, 0] }, [wall('w1', 'a', 'b')])],
 	['single Wall at an angle', layout({ a: [1, 2], b: [4, 6] }, [wall('w1', 'a', 'b')])],
 	['L corner', layout({ a: [0, 0], b: [5, 0], c: [5, 4] }, [wall('w1', 'a', 'b'), wall('w2', 'b', 'c')])],
@@ -246,7 +246,7 @@ describe('physical Wall solids', () => {
 		const gable = (apexRise = 2) => ({ kind: 'gable' as const, startRise: 0, endRise: 0, apexRise, apexOffset: 2.5 });
 		const door = { id: 'o1', wallId: 'w1', kind: 'door', offset: 0, width: 1, height: 2, sillHeight: 0, profile: 'rectangular' };
 
-		const CASES: Array<[string, LayoutDocumentWallFirst]> = [
+		const CASES: Array<[string, LayoutDocumentFields]> = [
 			[
 				'L corner, slope meets level',
 				layout({ a: [0, 0], b: [5, 0], c: [5, 4] }, [
@@ -373,7 +373,7 @@ describe('physical Wall solids', () => {
 				sillHeight,
 				profile: 'rectangular'
 			});
-			const closedVolume = (document: LayoutDocumentWallFirst, expected: number, digits = 6): void => {
+			const closedVolume = (document: LayoutDocumentFields, expected: number, digits = 6): void => {
 				const tris = triangles(meshes(document));
 				expect(openEdges(tris)).toEqual([]);
 				expect(vectorArea(tris)).toBeLessThan(1e-6);
@@ -489,11 +489,11 @@ describe('physical Wall solids', () => {
 	 * a change to them is seen; they are not the behaviour a fix should preserve.
 	 */
 	describe('known limits', () => {
-		const corner = (degrees: number): LayoutDocumentWallFirst => {
+		const corner = (degrees: number): LayoutDocumentFields => {
 			const r = (degrees * Math.PI) / 180;
 			return layout({ a: [0, 0], b: [5, 0], c: [5 - 4 * Math.cos(r), 4 * Math.sin(r)] }, [wall('w1', 'a', 'b'), wall('w2', 'b', 'c')]);
 		};
-		const built = (document: LayoutDocumentWallFirst): IndexedWallMesh[] => {
+		const built = (document: LayoutDocumentFields): IndexedWallMesh[] => {
 			const compiled = compileWallFirstLayoutGeometry(document);
 			const joins = legJoinsByWall(compiled.geometry.junctions);
 			return compiled.geometry.walls.map((compiledWall) => buildStandaloneWallMesh(compiledWall, 0, joins.get(compiledWall.wallId) ?? null).mesh!);

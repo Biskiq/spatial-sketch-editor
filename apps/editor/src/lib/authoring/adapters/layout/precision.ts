@@ -32,7 +32,7 @@
 import { materializeLayoutSourceForCapture } from '@portfolio/layout-core/kernel';
 import {
 	type FixedWallEndpoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
 import {
@@ -413,7 +413,7 @@ export function preparedLayoutCandidate(
 	request: PlannerRequest<ProjectEnvelope>,
 	operationKind: string,
 	subject: LayoutReferenceSubject,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	fields: readonly string[],
 	options: {
 		readonly surfaceLineage: LayoutSurfaceLineage;

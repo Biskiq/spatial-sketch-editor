@@ -17,7 +17,7 @@
  */
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { evaluateLayoutPlan, type PlanEvaluation } from '@portfolio/layout-core/world';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	SCENE_UNIT_FORMAT_VERSION,
 	type CameraFreeSceneDocument,
@@ -55,7 +55,7 @@ const ARTWORK_ASSET_ID = '00000000-0000-4000-8000-000000000001';
 
 export type CountingSceneFixture = {
 	readonly project: ProjectEnvelope;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly compiled: CompiledLayoutGeometry;
 	readonly plan: PlanEvaluation;
 	readonly footprints: PlanSceneProjection;
@@ -82,7 +82,7 @@ function roomPoint(index: number, roomSize = CELL_METERS): [number, number] {
 }
 
 /** The count `addOpenings` promises: one per Wall of at least 3 m. */
-function eligibleOpeningWalls(document: LayoutDocumentWallFirst): number {
+function eligibleOpeningWalls(document: LayoutDocumentFields): number {
 	const points = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	return document.walls.filter((wall) => {
 		const a = points.get(wall.startJunctionId);

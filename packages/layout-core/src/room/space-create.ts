@@ -29,7 +29,7 @@ import { createWallSamplingDerivation, type WallSamplingDerivation } from '../wa
 import { resolveWallCurveSplit } from '../wall/curve-algebra';
 import { validateWallFirstLayoutDocument } from '../wall/codec';
 import { validateWallFirstTopology } from '../topology/wall-first';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import { planWallSplit } from '../wall/noding';
 import { classifyWallIntersection } from '../wall/topology';
 import { createAuthoringRoomAllocator } from '../wall/topology-ops';
@@ -148,7 +148,7 @@ export function spaceCreationContains(evidence: SpaceCreationEvidence, point: La
 }
 
 function wallPaths(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	lookup: ReturnType<typeof createRoomBoundaryLookup>,
 	sampling: WallSamplingDerivation,
 ) {
@@ -162,7 +162,7 @@ function wallPaths(
 	});
 }
 
-function screening(document: LayoutDocumentWallFirst) {
+function screening(document: LayoutDocumentFields) {
 	const lookup = createRoomBoundaryLookup(document);
 	const sampling = createWallSamplingDerivation();
 	const paths = wallPaths(document, lookup, sampling);
@@ -190,7 +190,7 @@ function screening(document: LayoutDocumentWallFirst) {
 type Screening = ReturnType<typeof screening>;
 
 function inspectCycle(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	room: LayoutWallFirstRoom,
 	read: Screening,
 ): { evidence: SpaceCreationEvidence; area: number } | SpaceCreationRefusal {
@@ -347,7 +347,7 @@ function roomFromSpans(
 }
 
 export function spaceCreationAnchorPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	anchor: SpaceCreationAnchor,
 ): LayoutVec2 | null {
 	if (anchor.kind === 'corner') return anchor.point;
@@ -374,7 +374,7 @@ export function spaceCreationAnchorPoint(
 }
 
 function stageCycle(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	capture: LayoutIdCapture,
 	cycle: SpaceCreationCycle,
 ) {
@@ -510,7 +510,7 @@ function stageCycle(
 }
 
 export function planCreateOpenSpace(input: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	levelId: string;
 	capture: LayoutIdCapture;
 	cycle: SpaceCreationCycle;
@@ -603,7 +603,7 @@ export function isSpaceCreationCycle(value: unknown): value is SpaceCreationCycl
 type WallSpan = Extract<SpaceCreationSpan, { kind: 'wall' }>;
 type Graph = Map<string, WallSpan[]>;
 function wallGraph(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	anchors: readonly SpaceCreationAnchor[] = [],
 ): Graph {
 	const graph: Graph = new Map();
@@ -708,7 +708,7 @@ function capForRun(run: WallSpan[], read: Screening): SpaceCreationCycle {
 	];
 }
 
-function screenAuto(baseline: LayoutDocumentWallFirst, run: WallSpan[], source: Screening) {
+function screenAuto(baseline: LayoutDocumentFields, run: WallSpan[], source: Screening) {
 	let cycle = capForRun(run, source);
 	const corner = cycle.find((span) => span.from.kind === 'corner')?.from;
 	let cornerId = 'room-tool.cap-corner';
@@ -779,7 +779,7 @@ function* componentWalk(
 	}
 }
 
-function createOutlineQuery(baseline: LayoutDocumentWallFirst) {
+function createOutlineQuery(baseline: LayoutDocumentFields) {
 	const graph = wallGraph(baseline);
 	const read = screening(baseline);
 	const wallBounds = new Map(read.paths.map(({ wall, box }) => [wall.id, box]));
@@ -856,7 +856,7 @@ function createOutlineQuery(baseline: LayoutDocumentWallFirst) {
 
 /** One binding's lazy reading of one accepted source. Cached work counts on every lookup. */
 export function createSpaceCreationOutlineQuery(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	levelId: string,
 ) {
 	let query: ReturnType<typeof createOutlineQuery> | undefined;
@@ -869,7 +869,7 @@ export function createSpaceCreationOutlineQuery(
 }
 
 export function findSpaceCreationOutline(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	levelId: string,
 	point: LayoutVec2,
 ): SpaceCreationOutline {
@@ -877,7 +877,7 @@ export function findSpaceCreationOutline(
 }
 
 export function spaceCreationWallChoices(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	from: SpaceCreationAnchor,
 	draft: SpaceCreationCycle,
 	start: SpaceCreationAnchor,
@@ -893,7 +893,7 @@ export function spaceCreationWallChoices(
 
 /** Try completing the stated draft with a physical return path. */
 export function findSpaceCreationReturn(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	capture: LayoutIdCapture,
 	draft: SpaceCreationCycle,
 ): (ScreenedSpace & { plan: PlannedSpaceCreation }) | Exclude<SpaceCreationOutline, ScreenedSpace> {

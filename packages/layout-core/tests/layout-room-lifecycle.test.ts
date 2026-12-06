@@ -31,17 +31,17 @@ import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry'
 import { validateWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { planDeleteWall as planDeleteWallWithCapture, planRemoveRoom as planRemoveRoomWithCapture, planRoomMetadataUpdate, roomExclusiveBoundaryWallIds, type WallFirstOpPlan } from '@portfolio/layout-core/wall';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured Room removal: every call is a new edit with a new nonce. */
-const removeRoom = (document: LayoutDocumentWallFirst, roomId: string): WallFirstOpPlan =>
+const removeRoom = (document: LayoutDocumentFields, roomId: string): WallFirstOpPlan =>
 	planRemoveRoomWithCapture(document, roomId, freshCapture(), document.levels[0]!.id);
 
 /** One captured single-Wall delete: every call is a new edit with a new nonce. */
-const deleteWall = (document: LayoutDocumentWallFirst, wallId: string): WallFirstOpPlan =>
+const deleteWall = (document: LayoutDocumentFields, wallId: string): WallFirstOpPlan =>
 	planDeleteWallWithCapture(document, wallId, freshCapture(), document.levels[0]!.id);
 
 type WallSeed = {
@@ -58,7 +58,7 @@ type WallSeed = {
  * `wall-c2`, `wall-d` are exclusive to `room-left`; `wall-a2`, `wall-b`,
  * `wall-c1` are exclusive to `room-right`.
  */
-function twoRoomDocument(): LayoutDocumentWallFirst {
+function twoRoomDocument(): LayoutDocumentFields {
 	const junctions: Array<[string, number, number]> = [
 		['j-a', 0, 0],
 		['j-m', 3, 0],
@@ -94,8 +94,8 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 			top: { kind: 'level' } as const,
 			centerline: { kind: 'line' } as const,
 		})),
-		openings: [] as LayoutDocumentWallFirst['openings'],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		openings: [] as LayoutDocumentFields['openings'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};
@@ -142,7 +142,7 @@ const BASE = twoRoomDocument();
  * the Room this operation actually dismantled — is the one that retires.
  * The overlap tie-break no longer decides anyone's identity.
  */
-function nestedOuterInnerDocument(): LayoutDocumentWallFirst {
+function nestedOuterInnerDocument(): LayoutDocumentFields {
 	const junctions: Array<[string, number, number]> = [
 		['j-oo1', 0, 0],
 		['j-oo2', 10, 0],
@@ -178,8 +178,8 @@ function nestedOuterInnerDocument(): LayoutDocumentWallFirst {
 			top: { kind: 'level' } as const,
 			centerline: { kind: 'line' } as const,
 		})),
-		openings: [] as LayoutDocumentWallFirst['openings'],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		openings: [] as LayoutDocumentFields['openings'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};
@@ -354,7 +354,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 		// disappears with the Room.
 		const ownedWallIds = new Set(['wall-a1', 'wall-e', 'wall-c2', 'wall-d']);
 		const ownedJunctionIds = new Set(['j-a', 'j-m', 'j-n', 'j-d']);
-		const single: LayoutDocumentWallFirst = {
+		const single: LayoutDocumentFields = {
 			...BASE,
 			walls: BASE.walls.filter((wall) => ownedWallIds.has(wall.id)),
 			junctions: BASE.junctions.filter((junction) => ownedJunctionIds.has(junction.id)),
@@ -384,7 +384,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 		// also referenced by room-left, so room-right owns nothing alone. The
 		// planner must refuse rather than demolish a neighbour's Walls.
 		const rightBoundary = BASE.rooms.find((room) => room.id === 'room-right')!.boundary;
-		const allShared: LayoutDocumentWallFirst = {
+		const allShared: LayoutDocumentFields = {
 			...BASE,
 			rooms: BASE.rooms.map((room) =>
 				room.id === 'room-left' ? { ...room, boundary: [...room.boundary, ...rightBoundary] } : room
@@ -396,7 +396,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 
 	it('rejects an unknown Room and a boundary referencing a missing Wall', () => {
 		expect(rejection(removeRoom(BASE, 'room-missing')).code).toBe('unknown_room');
-		const missingWall: LayoutDocumentWallFirst = {
+		const missingWall: LayoutDocumentFields = {
 			...BASE,
 			walls: BASE.walls.filter((wall) => wall.id !== 'wall-b')
 		};
@@ -406,7 +406,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 	});
 
 	it('removes the removed Walls hosted Openings atomically', () => {
-		const hosted: LayoutDocumentWallFirst = {
+		const hosted: LayoutDocumentFields = {
 			...BASE,
 			openings: [
 				{
@@ -436,7 +436,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 	});
 
 	it('clears document-level object associations on retirement (no survivor)', () => {
-		const withObjects: LayoutDocumentWallFirst = {
+		const withObjects: LayoutDocumentFields = {
 			...BASE,
 			objects: [
 				{
@@ -469,7 +469,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 		// The door lives on the surviving shared Wall and names the retiring
 		// Room: one endpoint resolves, the other disappeared → the P23.8
 		// contract rejects rather than guessing.
-		const related: LayoutDocumentWallFirst = {
+		const related: LayoutDocumentFields = {
 			...BASE,
 			openings: [
 				{
@@ -495,7 +495,7 @@ describe('P23.6d planRemoveRoom — Room removal over the Wall pipeline', () => 
 	});
 
 	it('prunes only the removed Walls endpoints; unrelated orphan Junctions survive', () => {
-		const withOrphan: LayoutDocumentWallFirst = {
+		const withOrphan: LayoutDocumentFields = {
 			...BASE,
 			junctions: [...BASE.junctions, { id: 'j-orphan', point: [20, 20] }]
 		};

@@ -28,7 +28,7 @@
  */
 import { carryRegionWallIntents } from '../room/region';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallCenterline,
 	LayoutWallCurveKnot,
@@ -119,7 +119,7 @@ export type DissolvePlan =
 	| {
 			kind: 'success';
 			/** Exact committed document — survivor rewritten, other Wall and Junction retired. */
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			/** The incident Wall that kept its ID (deterministic survivor policy). */
 			survivorWallId: string;
 			/** The incident Wall whose record was dropped. */
@@ -145,7 +145,7 @@ export type DissolvePlan =
  * assert, then the shared Opening-set/portal/codec/compile gates.
  */
 export function planDissolveJunction(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -464,7 +464,7 @@ export function planDissolveJunction(
 		centerline: joinedCenterline,
 		...(joinedName !== undefined ? { name: joinedName } : {}),
 	};
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		junctions: document.junctions.filter((entry) => entry.id !== junctionId),
 		walls: document.walls.flatMap((wall) => {
@@ -633,7 +633,7 @@ export function planDissolveJunction(
 }
 
 /** True arc length of one Wall (chord for straight, chain sum for curved). */
-function wallArcLength(document: LayoutDocumentWallFirst, wall: LayoutWall): number | undefined {
+function wallArcLength(document: LayoutDocumentFields, wall: LayoutWall): number | undefined {
 	const start = document.junctions.find((entry) => entry.id === wall.startJunctionId);
 	const end = document.junctions.find((entry) => entry.id === wall.endJunctionId);
 	if (!start || !end) return undefined;

@@ -10,7 +10,7 @@ import {
 } from '../room/topology-components';
 import { validateWallFirstLayoutDocument } from '../wall/codec';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutObject,
 	LayoutWall,
@@ -60,7 +60,7 @@ import {
 // =====================================================================
 
 export function buildCertifiedWorldIndex(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): DocumentWorldIndex | undefined {
 	// 1. Complete structural validation (with lazy canonicalJson getter — zero stringify).
 	const structural = validateWallFirstLayoutDocument(document);
@@ -353,7 +353,7 @@ function forkPersistent<K extends string | number, V>(
 }
 
 export function installCertifiedPatch(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	patch: CertifiedWorldPatch,
 ): void {
 	const parent = ensureLayoutWorldIndex(patch.parentDoc);
@@ -362,7 +362,7 @@ export function installCertifiedPatch(
 }
 
 export function sourceRecordViews(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	indexes: Pick<
 		DocumentWorldIndex,
 		'junctionIndexById' | 'wallIndexById' | 'objectIndexById' | 'openingIndicesByWallId'
@@ -391,7 +391,7 @@ export function sourceRecordViews(
 
 function materializePatchedWorldIndex(
 	prev: DocumentWorldIndex,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	patch: CertifiedWorldPatch,
 ): DocumentWorldIndex | undefined {
 	const sampledWallById = forkPersistent(prev.sampledWallById);

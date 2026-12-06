@@ -1,7 +1,7 @@
 /** The shared Finish edit plan: colour, sheen and metal updates. */
 
 import { surfaceKey } from '@portfolio/layout-core/plan';
-import { type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { MATERIAL_NEUTRAL_BASE_ID, type Recipe } from '../../materials/types';
 import { type MaterialId, type SceneEntity, type SceneMaterialInstance } from '../../scene';
 import { collectPristine } from './assignment';
@@ -39,7 +39,7 @@ export type EditPlan =
 export function planEdit(
 	base: SceneDocument,
 	input: {
-		readonly layout: LayoutDocumentWallFirst;
+		readonly layout: LayoutDocumentFields;
 		readonly entityId: string;
 		readonly from: FinishKey;
 		readonly reach: number;
