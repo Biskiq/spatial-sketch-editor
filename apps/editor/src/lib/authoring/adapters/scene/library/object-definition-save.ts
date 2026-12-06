@@ -73,8 +73,7 @@ export async function saveObjectDefinitionCopyToMyObjects(
 		return { kind: 'refused', message: 'This object’s exact definition is unavailable.' };
 	}
 	const client =
-		options.client ??
-		createObjectDefinitionLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
+		options.client ?? createObjectDefinitionLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
 	try {
 		const summary: ObjectDefinitionLibraryItemSummary = await client.save(
 			objectDefinitionLibraryPayloadFromDefinition(definition, root.name),

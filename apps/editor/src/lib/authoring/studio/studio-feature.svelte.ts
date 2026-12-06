@@ -25,12 +25,12 @@ export function createStudioFeature(deps: {
 	readonly armObjects: () => void;
 	readonly dockReady: () => boolean;
 	readonly intent: string;
-			readonly entry: {
-			readonly studio: boolean;
-			readonly objectId: string | null;
-			readonly copyId: string | null;
-			readonly copyKind: 'form' | 'object-definition';
-		};
+	readonly entry: {
+		readonly studio: boolean;
+		readonly objectId: string | null;
+		readonly copyId: string | null;
+		readonly copyKind: 'form' | 'object-definition';
+	};
 	readonly placeCopyItem: string | null;
 	readonly projectId: string;
 	readonly renderRootsRevision: () => number;

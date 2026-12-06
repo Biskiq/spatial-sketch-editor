@@ -259,10 +259,12 @@ misread.
   `Open editable copy` and `Insert copy` both allocate a new root, definition, definition revision
   and every part identity, remap the parts from an explicit captured `from`/`to` list, and admit the
   exact definition lock in one destination F4 result. Neither names nor order supply the remap, and
-  repeated inserts never share a mutable definition. A copy holds no resource, lock entry or other
-  link to the item, so deleting the item cannot break it. Insertion uses Scene's
-  `place-object-definition-copy`; shared instances and offered library updates are a later Scene
-  capability.
+  repeated inserts never share a mutable definition. `Open editable copy` inserts at the new
+  project's datum; `Insert copy` arms the ordinary Place session, so the pointer previews the
+  assembly on its resolved destination support and Escape or Cancel disarms it without writing. A
+  copy holds no resource, lock entry or other link to the item, so deleting the item cannot break
+  it. Insertion uses Scene's `place-object-definition-copy`; shared instances and offered library
+  updates are a later Scene capability.
 
 ## Shipped model identity and grants
 

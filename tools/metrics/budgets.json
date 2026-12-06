@@ -57,7 +57,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-session.ts",
-			"lines": 1048,
+			"lines": 1029,
 			"reason": "One Scene gesture state machine: mode, lease, candidate and accepted install share one cancel/commit path; reads and accept intents live in separate sub-owners."
 		},
 		{
@@ -187,7 +187,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
-			"lines": 749,
+			"lines": 722,
 			"reason": "The Scene placement binding: controller, preview and commit share one adapter binding lifetime."
 		},
 		{
@@ -667,8 +667,8 @@
 		{
 			"file": "apps/editor/src/lib/authoring/adapters/scene/placement-binding.ts",
 			"name": "createPlacementBinding",
-			"line": 115,
-			"lines": 618,
+			"line": 136,
+			"lines": 587,
 			"reason": "One adapter-binding lifetime over the shared Scene placement controller."
 		},
 		{

@@ -147,11 +147,7 @@ function planCopy(request: PlannerRequest<ProjectEnvelope>) {
 	if (source.units.resources.data.resources.some((entry) => entry.id === definitionId)) {
 		return refuse('duplicate-definition-id', `Definition id "${definitionId}" is already in use.`);
 	}
-	if (
-		source.units.resources.data.resources.some(
-			(entry) => entry.contentRevision === revision,
-		)
-	) {
+	if (source.units.resources.data.resources.some((entry) => entry.contentRevision === revision)) {
 		return refuse('duplicate-revision', 'Capture a fresh definition revision.');
 	}
 

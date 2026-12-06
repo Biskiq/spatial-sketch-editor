@@ -129,9 +129,7 @@ export function canonicalObjectDefinitionLibraryPayload(
 export function canonicalObjectDefinitionLibraryBytes(
 	payload: ObjectDefinitionLibraryPayload,
 ): Uint8Array {
-	return new TextEncoder().encode(
-		JSON.stringify(canonicalObjectDefinitionLibraryPayload(payload)),
-	);
+	return new TextEncoder().encode(JSON.stringify(canonicalObjectDefinitionLibraryPayload(payload)));
 }
 
 /** The content identity of one canonical payload. */
@@ -177,9 +175,7 @@ export function readObjectDefinitionLibraryPayload(
 	if (!isRecord(input)) {
 		return {
 			success: false,
-			issues: [
-				issue('$', 'invalid_type', 'Expected an object-definition library item object'),
-			],
+			issues: [issue('$', 'invalid_type', 'Expected an object-definition library item object')],
 		};
 	}
 	if (input.formatVersion !== OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION) {

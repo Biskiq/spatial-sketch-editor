@@ -7,11 +7,15 @@
 	import { choosePrimitive, clearArmedModel, rememberArmedModel, peekArmedModel } from './import/definitions';
 	import { clearArmedGroupCopy, groupCopyArmGeneration } from './group-copy-arm';
 	import { catalogueArmStillCurrent } from './placement-source';
-	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
-	import {
-		describeCopyIntakeFailure,
-		openObjectDefinitionCopyIntake,
-	} from './library/object-definition-intake';
+import { peekFormCopyIntake } from './library/intake';
+import { consumeCopyIntake } from './library/copy-intake';
+import {
+	armAssemblyCopy as armAssemblyCopyAt,
+	armFormCopy as armFormCopyAt,
+	clearAssemblyCopy as clearAssemblyCopyAt,
+	clearFormCopy as clearFormCopyAt,
+	type CopyArmHost,
+} from './copy-arm-actions';
 	import {
 		armTile,
 		armedTile,
@@ -33,6 +37,7 @@
 		sceneModelContactMinY,
 		sceneSessionFromServices,
 		sceneSurfaceFor,
+		type ArmedAssemblyCopy,
 		type ArmedFormCopy,
 		type SceneCandidate,
 		type ScenePlacementSession,
@@ -41,6 +46,7 @@
 	} from './placement';
 	import { visibleCatalogueModels } from './catalogue-models';
 	import SceneTransformBody from './SceneTransformBody.svelte';
+import { applySceneOutcome } from './scene-outcome-message';
 
 	let { services }: { services: StageAdapterServices } = $props();
 
@@ -86,6 +92,7 @@
 	function chooseTile(tile: ObjectTile): void {
 		objectDrawSession()?.cancel();
 		catalogueArmRequest += 1;
+		bumpArmEpoch();
 		armTile(projectIdNow(), tile);
 		activeTile = tile;
 		placementChoice = `native:${tile === 'sphere' ? 'sphere' : 'box'}`;
@@ -93,6 +100,7 @@
 		choosePrimitive(projectIdNow(), session, primitive);
 		services.stage.notifySurfaceChange();
 		armedFormCopy = session?.armedFormCopy() ?? null;
+		armedAssemblyCopy = session?.armedAssemblyCopy() ?? null;
 		armedModelPresent = false;
 		readyMessage = null;
 		message = '';
@@ -167,8 +175,17 @@
 	 * differ from the raw arm on every frame and rewrite the mirror forever.
 	 */
 	let armedFormCopy = $state.raw<ArmedFormCopy | null>(null);
-	/** The ready words written for `armedFormCopy`; replaced, never left stale. */
+	let armedAssemblyCopy = $state.raw<ArmedAssemblyCopy | null>(null);
+	/** Qualifies an async My Objects read against the live task and destination. */
+	let armEpoch = 0;
+	/** The instrument no longer owns a destination after destroy. */
+	let destroyed = false;
+	/** The ready words written for an armed copy; replaced, never left stale. */
 	let readyMessage: string | null = null;
+
+	function bumpArmEpoch(): void {
+		armEpoch += 1;
+	}
 
 	function selectionEntityId(): string | null {
 		const primary = services.stage.selectionState().primary;
@@ -235,6 +252,7 @@
 			// must not leave the panel saying it is ready when the next click would
 			// place a native primitive instead.
 			const previousCopy = previous?.armedFormCopy() ?? null;
+			const previousAssemblyCopy = previous?.armedAssemblyCopy() ?? null;
 			// A reading change replaces the session without rebuilding the adapter
 			// binding, so the persistent-Place listener the adapter installed is carried
 			// to whichever session carries the creator's next typed commit.
@@ -299,6 +317,10 @@
 				// arm the creator still believes is live.
 				armedFormCopy = null;
 				message = 'The saved copy is no longer armed; choose Insert again.';
+			} else if (previousAssemblyCopy !== null && session?.armedAssemblyCopy() === null) {
+				armedAssemblyCopy = null;
+				bumpArmEpoch();
+				message = 'The saved object is no longer armed; choose Insert again.';
 			}
 		}
 		// A redraw reaches here too, and a redraw is where a host that ended the
@@ -316,50 +338,23 @@
 		if (outcome.kind !== 'committed') applyOutcome(outcome);
 	}
 
+	const outcomeHost = {
+		setCandidate(next: SceneCandidate | null) {
+			candidate = next;
+		},
+		setProposalRefused(refused: boolean) {
+			proposalRefused = refused;
+		},
+		setMessage(next: string) {
+			message = next;
+		},
+		notify() {
+			services.stage.notifySurfaceChange();
+		},
+	};
+
 	function applyOutcome(outcome: SceneSessionOutcome): void {
-		switch (outcome.kind) {
-			case 'candidate':
-				candidate = outcome.candidate;
-				proposalRefused = false;
-				if (outcome.candidate.kind === 'resize') {
-					// Scale is the proposal; the shown Y is the planner's contact result, so
-					// the creator sees exactly the re-seat commit will install.
-					message = `Candidate scale ${outcome.candidate.scale} · Y ${outcome.candidate.position[1].toFixed(3)} m.`;
-					services.stage.notifySurfaceChange();
-				}
-				break;
-			case 'committed':
-				candidate = null;
-				proposalRefused = false;
-				message = 'Committed.';
-				services.stage.notifySurfaceChange();
-				break;
-			case 'refused':
-				// A refused proposal is not a candidate: Commit must not carry a pose the
-				// planner rejected. The form stays open because a refused *entry* keeps
-				// the lease and the creator can correct the value; a refusal that did end
-				// the lease closes it on the next frame, keeping this reason.
-				candidate = null;
-				proposalRefused = true;
-				message = `${outcome.code}: ${outcome.message}`;
-				services.stage.notifySurfaceChange();
-				break;
-			case 'failed':
-				// The transport failed, not the proposal's domain validity; the session
-				// withdraws the lease, so Commit must not stay armed. The form closes on
-				// the next frame and keeps this reason.
-				candidate = null;
-				proposalRefused = true;
-				message = `Acceptance failed: ${outcome.message}`;
-				services.stage.notifySurfaceChange();
-				break;
-			case 'invalid':
-				candidate = null;
-				message = `Not accepted: ${outcome.message}`;
-				break;
-			case 'idle':
-				break;
-		}
+		applySceneOutcome(outcomeHost, outcome);
 	}
 
 	function cancel(): void {
@@ -517,24 +512,34 @@
 		}
 		const drafting = services.stage.drafting();
 		const appliedSnap = draftingSnapIncrementMeters(drafting);
-		if (armedFormCopy === null && !armedModelPresent && (activeTile === 'box' || activeTile === 'round')) {
+		if (
+			armedFormCopy === null &&
+			armedAssemblyCopy === null &&
+			!armedModelPresent &&
+			(activeTile === 'box' || activeTile === 'round')
+		) {
 			const created = await objectDrawSession()?.placeAt(Number(x), Number(z));
 			if (created != null) message = `Placed one ${activeTile}.`;
 			return;
 		}
 		current.setSnapStep(appliedSnap);
-		const copyArmed = current.armedFormCopy();
-		const modelArmed = copyArmed === null && current.armedModel() !== null;
+		const assemblyArmed = current.armedAssemblyCopy();
+		const copyArmed = assemblyArmed === null ? current.armedFormCopy() : null;
+		const modelArmed = assemblyArmed === null && copyArmed === null && current.armedModel() !== null;
 		const outcome = await current.place(primitive, Number(x), Number(z));
 		if (outcome.kind === 'committed') {
 			candidate = null;
+			bumpArmEpoch();
+			if (assemblyArmed !== null) armedAssemblyCopy = null;
 			if (copyArmed !== null) armedFormCopy = null;
 			// Snap is never silent: a Place that applied a step says so. The adapter's
 			// completion selects the new entity and keeps the tool armed; the instrument
 			// does not select through its task-scoped services, which the accepted
 			// install has already retired.
 			const snapNote = appliedSnap === null ? '' : ` · snap ${appliedSnap} m applied`;
-			if (copyArmed !== null) {
+			if (assemblyArmed !== null) {
+				message = `Placed an editable copy of “${assemblyArmed.item.name}”${snapNote}.`;
+			} else if (copyArmed !== null) {
 				message = `Placed an editable copy of “${copyArmed.item.name}”${snapNote}.`;
 			} else if (modelArmed) {
 				armedModelPresent = false;
@@ -569,95 +574,75 @@
 		// The arm survives a session replacement until Place commits or a primitive replaces it.
 		rememberArmedModel(projectId, model);
 		current.setArmedModel(model);
+		bumpArmEpoch();
 		armedFormCopy = null;
+		armedAssemblyCopy = null;
 		readyMessage = null;
 		armedModelPresent = true;
 		candidate = null;
 		message = `${definition.creationDefaults.name} is ready: click where it goes, or enter an exact position.`;
 	}
 
-	/**
-	 * Arm one saved My Objects copy for this Place session.
-	 *
-	 * The copy is a session arm like an approved model: the adapter's pointer claim
-	 * previews it and the typed Place commits it. Its captured contact comes from
-	 * the item's own evaluated source; the planner re-validates it at accept.
-	 */
-	function armFormCopy(copy: ArmedFormCopy): boolean {
-		const current = ensureSession();
-		if (current === null) return false;
-		catalogueArmRequest += 1;
-		placementChoice = `native:${primitive}`;
-		clearArmedGroupCopy(services.stage.snapshot().acceptedRevision.projectId);
-		services.stage.notifySurfaceChange();
-		clearArmedModel(services.stage.snapshot().acceptedRevision.projectId);
-		objectDrawSession()?.cancel();
-		armTile(projectIdNow(), null);
-		setCompact(true);
-		current.setArmedFormCopy(copy);
-		armedFormCopy = copy;
-		armedModelPresent = false;
-		candidate = null;
-		readyMessage = `${copy.item.name} is ready: click where it goes, or enter an exact position.`;
-		message = readyMessage;
-		return true;
-	}
+	const copyArmHost: CopyArmHost = {
+		epoch: () => armEpoch,
+		ensureSession,
+		taskKind: () => services.stage.session?.task?.()?.kind,
+		projectId: projectIdNow,
+		get activeTile() {
+			return activeTile;
+		},
+		prepareForSavedCopy() {
+			catalogueArmRequest += 1;
+			placementChoice = `native:${primitive}`;
+			clearArmedGroupCopy(projectIdNow());
+			services.stage.notifySurfaceChange();
+			clearArmedModel(projectIdNow());
+			objectDrawSession()?.cancel();
+			armTile(projectIdNow(), null);
+			setCompact(true);
+		},
+		restoreActiveTile: () => armTile(projectIdNow(), activeTile),
+		setSessionFormCopy: (copy) => session?.setArmedFormCopy(copy),
+		setSessionAssemblyCopy: (copy) => session?.setArmedAssemblyCopy(copy),
+		bumpEpoch: bumpArmEpoch,
+		setArmedFormCopy: (copy) => void (armedFormCopy = copy),
+		setArmedAssemblyCopy: (copy) => void (armedAssemblyCopy = copy),
+		setArmedModelPresent: (present) => void (armedModelPresent = present),
+		setCandidate: (next) => void (candidate = next),
+		setReadyMessage: (next) => void (readyMessage = next),
+		setMessage: (next) => void (message = next),
+	};
 
-	/** Disarm the copy without closing Place or the panel. */
-	function clearFormCopy(): void {
-		session?.setArmedFormCopy(null);
-		armedFormCopy = null;
-		armTile(projectIdNow(), activeTile);
-		readyMessage = null;
-		message = 'The saved copy is no longer armed.';
+	function armFormCopy(copy: ArmedFormCopy): boolean { return armFormCopyAt(copyArmHost, copy); }
+	function clearFormCopy(): void { clearFormCopyAt(copyArmHost); }
+	function armAssemblyCopy(copy: ArmedAssemblyCopy, epoch: number): boolean {
+		return armAssemblyCopyAt(copyArmHost, copy, epoch);
 	}
+	function clearAssemblyCopy(): void { clearAssemblyCopyAt(copyArmHost); }
 
-	/**
-	 * A saved copy handed in by a journey: an assembly inserts through its one
-	 * planner; a form arms Place. A failure is said here and the item stays saved.
-	 */
+	/** Consume a journey-authored insert against this live task and reading. */
 	async function consumeIntake(projectId: string): Promise<void> {
-		const intake = takeFormCopyIntake(projectId);
-		if (intake === null) return;
-		if (intake.kind === 'object-definition')
-			return void (message = await openObjectDefinitionCopyIntake(services, intake.itemId, () => projectIdNow() === projectId));
-		try {
-			const [{ createFormLibraryClient }, { projectApiOrigin }, { evaluateFormMesh }] = await Promise.all([
-				import('./library/client'),
-				import('$lib/platform/api-origin'),
-				import('$lib/content/form-evaluation')
-			]);
-			const client = createFormLibraryClient({ apiOrigin: projectApiOrigin() ?? '' });
-			const listed = (await client.list()).find((item) => item.id === intake.itemId);
-			if (listed === undefined) {
-				message = 'That saved object is no longer in My Objects.';
-				return;
-			}
-			const { payload } = await client.read(listed);
-			const contact = evaluateFormMesh(payload.form)?.contactMinY;
-			if (contact === undefined) {
-				message = 'That saved object cannot be evaluated, so it cannot be placed.';
-				return;
-			}
-			const armed: ArmedFormCopy = {
-				itemId: listed.id,
-				item: payload,
-				contactMinY: contact,
-				...(intake.entityId === undefined ? {} : { entityId: intake.entityId })
-			};
-			if (projectIdNow() !== projectId || !armFormCopy(armed)) {
-				message = 'The Stage changed before the copy could be armed. Choose it again from My Objects.';
-				return;
-			}
-			if (intake.mode === 'datum') {
+		const epoch = armEpoch;
+		await consumeCopyIntake({
+			services,
+			projectId,
+			isCurrent: () =>
+				epoch === armEpoch &&
+				!destroyed &&
+				projectIdNow() === projectId &&
+				services.stage.session?.task?.()?.kind === 'place-object',
+			armFormCopy,
+			setMessage: (next) => {
+				message = next;
+			},
+			placeAtDatum: async () => {
 				x = '0';
 				z = '0';
 				await place();
-			}
-		} catch (cause) {
-			message = describeCopyIntakeFailure(cause);
-		}
+			},
+		});
 	}
+
 	$effect(() => {
 		void services;
 		if (!placeTask) return;
@@ -730,6 +715,15 @@
 				}
 				armedFormCopy = liveCopy;
 			}
+			const liveAssembly = session?.armedAssemblyCopy() ?? null;
+			if (liveAssembly !== armedAssemblyCopy) {
+				if (liveAssembly === null && armedAssemblyCopy !== null && message === readyMessage) {
+					message = 'The saved object is no longer armed; choose Insert again.';
+					readyMessage = null;
+				}
+				if (liveAssembly === null && armedAssemblyCopy !== null) bumpArmEpoch();
+				armedAssemblyCopy = liveAssembly;
+			}
 		};
 		frame = requestAnimationFrame(watch);
 		return () => cancelAnimationFrame(frame);
@@ -741,6 +735,8 @@
 	// cannot delete a replacement published for a newer reading.
 	onDestroy(() => {
 		catalogueArmRequest += 1;
+		destroyed = true;
+		bumpArmEpoch();
 		session?.setPointerOutcomeListener?.(null);
 		session?.cancel();
 		if (surface !== null && surfaceSnapshot !== null) {
@@ -782,6 +778,10 @@
 	{armedFormCopy}
 	{armFormCopy}
 	{clearFormCopy}
+	{armedAssemblyCopy}
+	{armAssemblyCopy}
+	{clearAssemblyCopy}
+	armEpoch={() => armEpoch}
 	{openImport}
 	{precisionOpen}
 	bind:x

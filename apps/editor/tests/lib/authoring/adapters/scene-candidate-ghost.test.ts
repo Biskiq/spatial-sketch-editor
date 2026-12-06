@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneEntity } from '@portfolio/project-model/scene';
-import { candidateGhost } from '$lib/authoring/adapters/scene/candidate-ghost';
+import { candidateGhost, candidateGhosts } from '$lib/authoring/adapters/scene/candidate-ghost';
 import type { SceneCandidate } from '$lib/authoring/adapters/scene/placement';
 
 const MODEL: SceneEntity = {
@@ -30,6 +30,79 @@ function candidate(overrides: Partial<SceneCandidate> = {}): SceneCandidate {
 }
 
 describe('Scene candidate ghosts', () => {
+	it('draws every saved assembly part at its authored local pose', () => {
+		const ghosts = candidateGhosts(
+			null,
+			candidate({
+				kind: 'place',
+				entityId: null,
+				position: [2, 0.5, 3],
+				components: [
+					{
+						id: 'part-top',
+						name: 'Top',
+						position: [0, 0.2, 0],
+						rotation: [0, Math.PI / 2, 0],
+						leaf: {
+							kind: 'form',
+							form: {
+								generator: {
+									kind: 'extrude',
+									plane: 'plan',
+									outline: [
+										{ key: 1, u: 0, v: 0, smooth: false },
+										{ key: 2, u: 1, v: 0, smooth: false },
+										{ key: 3, u: 1, v: 1, smooth: false },
+										{ key: 4, u: 0, v: 1, smooth: false },
+									],
+									extent: 0.2,
+								},
+								scale: [1, 1, 1],
+								nextKey: 5,
+							},
+							materialId: 'wood-walnut',
+							castShadow: true,
+							receiveShadow: true,
+						},
+					},
+					{
+						id: 'part-foot',
+						name: 'Foot',
+						position: [0, 0.4, 0.5],
+						rotation: [0, 0, 0],
+						leaf: {
+							kind: 'form',
+							form: {
+								generator: {
+									kind: 'extrude',
+									plane: 'plan',
+									outline: [
+										{ key: 1, u: 0, v: 0, smooth: false },
+										{ key: 2, u: 0.2, v: 0, smooth: false },
+										{ key: 3, u: 0.2, v: 0.2, smooth: false },
+									],
+									extent: 0.1,
+								},
+								scale: [1, 1, 1],
+								nextKey: 4,
+							},
+							materialId: 'wood-walnut',
+							castShadow: true,
+							receiveShadow: true,
+						},
+					},
+				],
+			}),
+		);
+		expect(ghosts).toHaveLength(2);
+		expect(ghosts.map((ghost) => ghost.center)).toEqual([
+			[2, 0.7, 3],
+			[2, 0.9, 3.5],
+		]);
+		expect(ghosts[0]).toMatchObject({ yaw: Math.PI / 2, shape: { kind: 'form' } });
+		expect(ghosts[1]).toMatchObject({ yaw: 0, shape: { kind: 'form' } });
+	});
+
 	it.each(['move', 'yaw'] as const)('keeps an already-sized primitive at its accepted extent during %s', (kind) => {
 		const primitive: SceneEntity = {
 			kind: 'primitive', primitive: 'box', id: 'scaled-box', name: 'Scaled box',

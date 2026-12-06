@@ -9,23 +9,32 @@
 	import { tick, type Component } from 'svelte';
 	import { myObjectsReveal } from '$lib/authoring/library/my-objects-reveal.svelte';
 
-	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+	import type { ArmedAssemblyCopy } from '../placement';
 	import type { ObjectDefinitionLibraryClient } from './object-definition-client';
 
-	type ObjectDefinitionObjectsComponent = Component<{
-		services: StageAdapterServices;
-		client?: ObjectDefinitionLibraryClient;
-		startOpen?: boolean;
-		showToggle?: boolean;
-	}>;
+type ObjectDefinitionObjectsComponent = Component<{
+	client?: ObjectDefinitionLibraryClient;
+	armedCopy?: ArmedAssemblyCopy | null;
+	startOpen?: boolean;
+	showToggle?: boolean;
+	onArm: (copy: ArmedAssemblyCopy, epoch: number) => boolean;
+	onClear: () => void;
+	armEpoch: () => number;
+}>;
 
 	let {
-		services,
 		client,
+		armedCopy = null,
+		onArm,
+		onClear,
+		armEpoch,
 	}: {
-		services: StageAdapterServices;
 		/** Injectable for the wrapper test; production reads the API origin. */
 		client?: ObjectDefinitionLibraryClient;
+		armedCopy?: ArmedAssemblyCopy | null;
+		onArm: (copy: ArmedAssemblyCopy, epoch: number) => boolean;
+		onClear: () => void;
+		armEpoch: () => number;
 	} = $props();
 
 	let open = $state(false);
@@ -83,7 +92,15 @@
 	{#if open}
 		<div id="my-objects-objects-lazy-panel">
 			{#if Section}
-				<Section {services} {client} startOpen showToggle={false} />
+				<Section
+					{client}
+					{armedCopy}
+					onArm={onArm}
+					onClear={onClear}
+					{armEpoch}
+					startOpen
+					showToggle={false}
+				/>
 			{:else if loadError}
 				<p class="loading" role="alert">{loadError}</p>
 				<button type="button" class="toggle" onclick={load}>Try again</button>

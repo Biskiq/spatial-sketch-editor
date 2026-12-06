@@ -76,9 +76,12 @@ yaw, the captured union contact and an explicit `componentRemap` of old-to-new p
 planner re-reads the item through the shared codec, re-evaluates its contact and refuses a
 disagreement, proves each destination root/definition/revision/part ID is fresh, re-resolves
 support from the accepted Layout and writes the root, definition resource and exact lock in one
-accepted result. The root stays upright with yaw and a support-owned Y, matching the landed
-placement family. A copy holds no reference to the library item, so deleting the item cannot
-break it, and repeated inserts re-identify every part rather than sharing a mutable definition.
+accepted result. `Insert copy` arms this planner on the ordinary Place session, so the ghost is
+every authored part at the destination's resolved support and Escape, Cancel or a reading change
+disarms without writing; `Open editable copy` inserts at a new project's datum. The root stays
+upright with yaw and a support-owned Y, matching the landed placement family. A copy holds no
+reference to the library item, so deleting the item cannot break it, and repeated inserts
+re-identify every part rather than sharing a mutable definition.
 
 ## Entity kinds
 

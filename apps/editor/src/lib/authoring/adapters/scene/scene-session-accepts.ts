@@ -16,12 +16,14 @@ import {
 	type NativePlacementPrimitive,
 } from '../../scene/object-definition-policy';
 import type {
+	ArmedAssemblyCopy,
 	ArmedFormCopy,
 	ArmedModelPlacement,
 	SceneEditingSnapshot,
 	SceneSessionOutcome,
 	SceneWritePort,
 } from './placement';
+import { objectDefinitionCopyIntent } from './object-definition-copy-intent';
 import { FRAME, PROJECT_WORLD } from './scene-placement-support';
 
 export type SceneAcceptContext = {
@@ -174,6 +176,59 @@ export async function acceptModelPlacement(
 	}
 	if (outcome.kind === 'refused') return outcome;
 	ctx.placed(allocatedId);
+	return { kind: 'committed' };
+}
+
+/**
+ * The one saved-assembly insertion intent.
+ *
+ * The item's parts are the source; every root, definition, revision and part
+ * identity is minted here from the explicit remap. Acceptance writes the root,
+ * definition and exact lock as one compound result, so a refusal leaves the
+ * project unchanged and no copy shares identity with the item or another copy.
+ */
+export async function acceptAssemblyCopyPlacement(
+	ctx: SceneAcceptContext,
+	copy: ArmedAssemblyCopy,
+	worldXZ: readonly [number, number],
+	choice?: SceneSupportChoice,
+): Promise<SceneSessionOutcome> {
+	const entityId = `entity-${ctx.mint()}`;
+	const definitionId = `object-definition-${ctx.mint()}`;
+	const revisionId = `object-definition-revision-${ctx.mint()}`;
+	const componentRemap = copy.item.components.map((component) => ({
+		from: component.id,
+		to: `object-component-${ctx.mint()}`,
+	}));
+	const intentToAccept = objectDefinitionCopyIntent({
+		expectedRevision: {
+			projectId: ctx.snapshot.projectId,
+			revisionId: ctx.port.acceptedRevision().revisionId,
+		},
+		item: copy.item,
+		name: copy.item.name,
+		worldXZ,
+		yaw: 0,
+		contactMinY: copy.contactMinY,
+		componentRemap,
+		...(choice === undefined ? {} : { supportChoice: choice }),
+		entityId,
+		definitionId,
+		revisionId,
+		operationId: ctx.mint(),
+	});
+	let outcome: Awaited<ReturnType<SceneWritePort['accept']>>;
+	try {
+		outcome = await ctx.port.accept(intentToAccept);
+	} catch (error) {
+		return {
+			kind: 'failed',
+			code: 'accept-failed',
+			message: error instanceof Error ? error.message : 'The accepted install failed.',
+		};
+	}
+	if (outcome.kind === 'refused') return outcome;
+	ctx.placed(entityId);
 	return { kind: 'committed' };
 }
 

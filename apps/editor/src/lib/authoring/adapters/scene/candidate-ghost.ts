@@ -9,6 +9,7 @@
  */
 
 import type { SceneEntity } from '@portfolio/project-model/scene';
+import { componentForm, type SceneAssemblyEntity } from '@portfolio/project-model/scene-planning';
 import type { StageGhostMesh } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	NATIVE_PLACEMENT_DIMENSIONS,
@@ -38,6 +39,45 @@ function primitiveShape(primitive: NativePlacementPrimitive): StageGhostMesh['sh
 		case 'sphere':
 			return { kind: 'sphere', radius: NATIVE_PLACEMENT_DIMENSIONS.sphere.radius };
 	}
+}
+
+/**
+ * Every body one candidate would install.
+ *
+ * A saved assembly is a set of authored parts, not one stand-in primitive, so
+ * its preview draws each part at the exact world pose the compound planner will
+ * install. Every other candidate remains the single ghost `candidateGhost` owns.
+ */
+export function candidateGhosts(
+	entity: SceneEntity | null,
+	candidate: SceneCandidate,
+	options: CandidateGhostOptions = {},
+): readonly StageGhostMesh[] {
+	if (candidate.kind === 'place' && candidate.components !== undefined) {
+		const root: SceneAssemblyEntity = {
+			kind: 'assembly',
+			id: 'scene-candidate-assembly',
+			name: 'Candidate assembly',
+			position: [...candidate.position],
+			rotation: [...candidate.rotation],
+			definitionId: 'scene-candidate-definition',
+			definitionRevision: 'scene-candidate-revision',
+		};
+		const treatment = options.treatment ?? 'subject';
+		return candidate.components.map((component, index) => {
+			const form = componentForm(root, component);
+			return {
+				id: `scene-candidate-part:${index}`,
+				center: [...form.position],
+				yaw: form.rotation[1],
+				rotation: [...form.rotation],
+				treatment,
+				shape: { kind: 'form', form: form.form },
+			};
+		});
+	}
+	const ghost = candidateGhost(entity, candidate, options);
+	return ghost === null ? [] : [ghost];
 }
 
 export function candidateGhost(

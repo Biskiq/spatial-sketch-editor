@@ -28,7 +28,7 @@ export async function openObjectDefinitionCopyIntake(
 		if (!isCurrent()) {
 			return 'The Stage changed before the saved object could be inserted. Choose it again from My Objects.';
 		}
-		const outcome = await insertObjectDefinitionCopy(services, payload);
+		const outcome = await insertObjectDefinitionCopy(services, payload, { isCurrent });
 		return outcome.kind === 'refused'
 			? (outcome.message ?? 'The saved object was refused.')
 			: `Opened an editable copy of “${payload.name}” at the datum.`;

@@ -21,9 +21,10 @@ import type {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
+import { componentForm } from '@portfolio/project-model/scene-planning';
 import { NATIVE_PLACEMENT_DIMENSIONS } from '$lib/authoring/scene/object-definition-policy';
 import { buildPlanSceneFootprintProjection } from '$lib/authoring/scene/plan-scene-footprint';
-import { candidateGhost } from './candidate-ghost';
+import { candidateGhosts } from './candidate-ghost';
 import { admittedModelFootprint } from './object-readings';
 import type { SceneCandidate } from './placement';
 import type { DrawPreview } from './shape/draw-session';
@@ -267,6 +268,34 @@ export function presentPlacementPreview(
 	if (entity === null && candidate === null) {
 		candidate = view.sessionCandidate();
 	}
+	if (candidate?.components !== undefined) {
+		// A saved assembly is shown by every authored part at the pose the
+		// compound planner would install, not by one stand-in silhouette.
+		const forms = candidate.components.map((component) =>
+			componentForm(
+				{
+					kind: 'assembly',
+					id: 'scene-candidate-assembly',
+					name: 'Candidate assembly',
+					position: [...candidate.position],
+					rotation: [...candidate.rotation],
+					definitionId: 'scene-candidate-definition',
+					definitionRevision: 'scene-candidate-revision',
+				},
+				component,
+			),
+		);
+		return forms.flatMap((form, index): readonly StageCandidatePreview[] => {
+			const preview = sceneCandidatePaperPreview(
+				form,
+				adapterContext.snapshot.domain.datumMeters,
+				undefined,
+				role,
+				index === 0 ? label : undefined,
+			);
+			return preview === null ? [] : [{ ...preview, id: `scene-candidate-part:${index}` }];
+		});
+	}
 	if (entity === null && candidate !== null) {
 		entity = sceneEntityAtCandidate(candidate, runtimeScene.entities);
 	}
@@ -372,7 +401,7 @@ export function presentGhosts(
 			: (adapterContext.snapshot.domain.scene.entities.find(
 					(entry) => entry.id === shown.entityId,
 				) ?? null);
-	const ghost = candidateGhost(entity, shown, {
+	const ghosts = candidateGhosts(entity, shown, {
 		modelFootprint:
 			entity?.kind === 'model'
 				? (adapterContext.snapshot.domain.scene.modelFootprints?.get(entity.assetId) ??
@@ -382,5 +411,5 @@ export function presentGhosts(
 			shown.modelContactMinY ?? (entity?.kind === 'model' ? view.contact(entity) : null),
 		treatment: candidate !== null ? 'subject' : 'refused',
 	});
-	return ghost === null ? marks : [...marks, ghost];
+	return [...marks, ...ghosts];
 }

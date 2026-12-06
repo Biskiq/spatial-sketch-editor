@@ -2,18 +2,17 @@
 	/**
 	 * Saved objects in My Objects (T5 assembly reuse).
 	 *
-	 * One tile per immutable object-definition item. Inserting reads the item's
-	 * bytes, verifies the content id through the shared strict codec and submits
-	 * one `place-object-definition-copy`: a new root, definition, definition
-	 * revision and every part identity are captured before planning, and the
-	 * root, resource and exact lock install as one accepted result. A refusal
-	 * writes nothing.
+	 * One tile per immutable object-definition item. Insert reads the item's bytes,
+	 * verifies the content id through the shared strict codec and arms it on the
+	 * existing Place session. The ordinary pointer preview resolves the
+	 * destination's support and shows every part; release submits one
+	 * `place-object-definition-copy`. The session captures a new root, definition,
+	 * revision and every part identity, and the compound result installs them
+	 * together. Escape or Cancel disarms without writing.
 	 *
-	 * The item is captured at the datum (X/Z 0, yaw 0) with the union's evaluated
-	 * contact seated on support. The copy is ordinary Scene source: it holds no
-	 * link to the item, and edits to either side never reach the other. An item
-	 * from another development format stays listed and removable but can never be
-	 * inserted.
+	 * The copy is ordinary Scene source: it holds no link to the item, and edits
+	 * to either side never reach the other. An item from another development
+	 * format stays listed and removable but can never be inserted.
 	 */
 	import { onMount, untrack } from 'svelte';
 	import { projectApiOrigin } from '$lib/platform/api-origin';
@@ -21,9 +20,9 @@
 		OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		type ObjectDefinitionLibraryItemSummary,
 	} from '@portfolio/project-model/library';
+	import { objectDefinitionBounds } from '@portfolio/project-model/scene-planning';
 
-	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import { insertObjectDefinitionCopy } from '../assembly-commands';
+	import type { ArmedAssemblyCopy } from '../placement';
 	import {
 		ObjectDefinitionLibraryClientError,
 		createObjectDefinitionLibraryClient,
@@ -31,16 +30,22 @@
 	} from './object-definition-client';
 
 	let {
-		services,
 		client = createObjectDefinitionLibraryClient({ apiOrigin: projectApiOrigin() ?? '' }),
+		armedCopy = null,
 		startOpen = false,
 		showToggle = true,
+		onArm,
+		onClear,
+		armEpoch,
 	}: {
-		services: StageAdapterServices;
 		/** Injectable for tests; production reads the public API origin. */
 		client?: ObjectDefinitionLibraryClient;
+		armedCopy?: ArmedAssemblyCopy | null;
 		startOpen?: boolean;
 		showToggle?: boolean;
+		onArm: (copy: ArmedAssemblyCopy, epoch: number) => boolean;
+		onClear: () => void;
+		armEpoch: () => number;
 	} = $props();
 
 	let open = $state(untrack(() => startOpen));
@@ -51,6 +56,8 @@
 	let counts = $state<Record<string, number>>({});
 	let error = $state<string | null>(null);
 	let message = $state<string | null>(null);
+	/** The item the current ready message was written for, never a live guess. */
+	let readyItemId = $state<string | null>(null);
 	let confirmingRemove = $state<string | null>(null);
 	let listing = 0;
 	let destroyed = false;
@@ -66,6 +73,7 @@
 		loading = true;
 		error = null;
 		message = null;
+		readyItemId = null;
 		try {
 			const next = await client.list();
 			if (listingAt !== listing) return;
@@ -98,20 +106,26 @@
 	async function insert(item: ObjectDefinitionLibraryItemSummary): Promise<void> {
 		if (busyId !== null) return;
 		const request = listing;
+		const epoch = armEpoch();
 		busyId = item.id;
 		error = null;
 		message = null;
+		readyItemId = null;
 		try {
 			const { payload } = await client.read(item);
-			if (destroyed || request !== listing) return;
-			counts = { ...counts, [item.id]: payload.components.length };
-			const outcome = await insertObjectDefinitionCopy(services, payload);
-			if (destroyed) return;
-			if (outcome.kind === 'refused') {
-				error = outcome.message;
+			if (destroyed || request !== listing || epoch !== armEpoch()) return;
+			const contactMinY = objectDefinitionBounds({ components: payload.components }).min[1];
+			if (!Number.isFinite(contactMinY)) {
+				error = 'That saved object cannot be evaluated, so it cannot be placed.';
 				return;
 			}
-			message = `Inserted “${payload.name}” at X 0, Z 0. It is selected; Undo removes it.`;
+			counts = { ...counts, [item.id]: payload.components.length };
+			if (!onArm({ itemId: item.id, item: payload, contactMinY }, epoch)) {
+				error = 'The Stage changed before the saved object could be armed. Choose Insert again.';
+				return;
+			}
+			readyItemId = item.id;
+			message = `${payload.name} is ready: click where it goes to place an editable copy.`;
 		} catch (cause) {
 			if (destroyed) return;
 			error = wordsOf(cause);
@@ -134,6 +148,7 @@
 		try {
 			await client.remove(item.id);
 			items = items.filter((candidate) => candidate.id !== item.id);
+			if (armedCopy?.itemId === item.id) onClear();
 			message = `Removed ${item.name}. Copies already inserted are unaffected.`;
 		} catch (cause) {
 			error = wordsOf(cause);
@@ -146,6 +161,9 @@
 		items.filter((item) => item.formatVersion === OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION),
 	);
 	const older = $derived(items.length - usable.length);
+	/** A ready line is shown only while the parent still holds that exact arm. */
+	const readyVisible = $derived(readyItemId !== null && armedCopy?.itemId === readyItemId);
+	const messageVisible = $derived(message !== null && (readyItemId === null || readyVisible));
 </script>
 
 <section class="objects" aria-label="Saved objects" data-my-objects-objects>
@@ -174,8 +192,8 @@
 	{#if open}
 		<div id="my-objects-objects-panel">
 			<p class="intro">
-				Insert a detached copy of a saved assembly at the datum. Every part gets a fresh identity;
-				edits to the copy and to the saved item never reach each other.
+				Insert arms a detached copy for the ordinary Place preview. Every part gets a fresh
+				identity; the copy and the saved item never reach each other.
 			</p>
 
 			{#if loading && !loaded}
@@ -190,11 +208,13 @@
 						{@const olderFormat =
 							item.formatVersion !== OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION}
 						{@const count = counts[item.id]}
-						<li data-my-objects-object={item.id}>
+						{@const armed = armedCopy?.itemId === item.id}
+						<li class:armed data-my-objects-object={item.id}>
 							<div class="tile-main">
 								<span class="mark" aria-hidden="true" data-object-mark>◫</span>
 								<span class="tile-text">
 									<strong>{item.name}</strong>
+									{#if armed}<span class="badge">Ready to place</span>{/if}
 									<span class="line">
 										{olderFormat
 											? 'Made with a format this build cannot insert'
@@ -216,6 +236,15 @@
 									>
 										Insert copy
 									</button>
+									{#if armed}
+										<button
+											type="button"
+											class="quiet"
+											onclick={onClear}
+										>
+											Cancel
+										</button>
+									{/if}
 								{/if}
 								<button
 									type="button"
@@ -243,7 +272,7 @@
 				{/if}
 			{/if}
 
-			{#if message}<p class="notice" role="status">{message}</p>{/if}
+			{#if messageVisible}<p class="notice" role="status">{message}</p>{/if}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 		</div>
 	{/if}
@@ -329,6 +358,21 @@
 		align-items: center;
 		gap: 0.3rem;
 		flex-wrap: wrap;
+	}
+	li {
+		border: 1px solid transparent;
+		border-radius: 0.35rem;
+		padding: 0.35rem;
+	}
+	li.armed {
+		border-color: #c9a9ff;
+	}
+	.badge {
+		border: 1px solid #6f5c8f;
+		border-radius: 999px;
+		padding: 0 0.35rem;
+		color: #c9a9ff;
+		font-size: 0.64rem;
 	}
 	button {
 		font: inherit;

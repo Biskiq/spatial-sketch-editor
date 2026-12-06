@@ -35,8 +35,9 @@ import {
 	sceneModelContactMinY,
 	sceneReadingKey,
 	sceneSurfaceFor,
-	type ArmedFormCopy,
-	type ArmedModelPlacement,
+			type ArmedAssemblyCopy,
+		type ArmedFormCopy,
+		type ArmedModelPlacement,
 	type ScenePlacementSession,
 	type SceneWritePort
 } from '$lib/authoring/adapters/scene/placement';
@@ -50,7 +51,10 @@ import { catalogueModelDefinition } from '$lib/authoring/scene/object-definition
 import { draftingSnapIncrementMeters, snapDraftingPlacement } from '$lib/authoring/stage/stage-drafting';
 import { armTile } from '$lib/authoring/adapters/scene/shape/armed-tile';
 import { captureUnitSave } from '@portfolio/project-model/units';
-import { canonicalFormLibraryPayload } from '@portfolio/project-model/library';
+import {
+	canonicalFormLibraryPayload,
+	canonicalObjectDefinitionLibraryPayload,
+} from '@portfolio/project-model/library';
 import { creatorModelDefinition, creatorModelResourceEntry } from '@portfolio/project-model/scene-planning';
 import { createStageAdapterServices, mountStageAdapter } from '$lib/authoring/stage/stage-adapter-host';
 import { createStageFacade } from '$lib/authoring/stage/stage-facade';
@@ -693,6 +697,129 @@ describe('Scene placement session', () => {
 		// The copy is consumed by its insertion; a second insertion needs a new click.
 		expect(session.armedFormCopy()).toBeNull();
 		expect(session.placedEntityId()).toBe(intent.allocatedIds[0]!.id);
+	});
+
+	it('previews and commits a saved assembly through the same Place session', async () => {
+		const { session, port } = await sessionFor([boxEntity()]);
+		const item = canonicalObjectDefinitionLibraryPayload({
+			formatVersion: 1,
+			kind: 'object-definition',
+			name: 'Saved table',
+			components: [
+				{
+					id: 'part-top',
+					name: 'Top',
+					position: [0, 0, 0],
+					rotation: [0, 0, 0],
+					leaf: {
+						kind: 'form',
+						form: {
+							generator: {
+								kind: 'extrude',
+								plane: 'plan',
+								outline: [
+									{ key: 1, u: 0, v: 0, smooth: false },
+									{ key: 2, u: 1, v: 0, smooth: false },
+									{ key: 3, u: 1, v: 1, smooth: false },
+									{ key: 4, u: 0, v: 1, smooth: false },
+								],
+								extent: 0.8,
+							},
+							scale: [1, 1, 1],
+							nextKey: 5,
+						},
+						materialId: 'wood-walnut',
+						castShadow: true,
+						receiveShadow: true,
+					},
+				},
+			],
+		});
+		const copy: ArmedAssemblyCopy = { itemId: 'library-assembly-1', item, contactMinY: 0 };
+
+		expect(session.beginPlace('box')).toEqual({ kind: 'idle' });
+		session.setArmedAssemblyCopy(copy);
+		expect(session.armedAssemblyCopy()).toBe(copy);
+		const support = {
+			kind: 'elevation' as const,
+			elevation: 0,
+			generationId: 'scene-support@source-1',
+		};
+		const preview = session.previewPlaceAssemblyCopy(copy, 2.5, 3.5, 0, support);
+		expect(preview.kind).toBe('candidate');
+		if (preview.kind !== 'candidate') return;
+		expect(preview.candidate.primitive).toBeNull();
+		expect(preview.candidate.components).toEqual(item.components);
+		expect(preview.candidate.position).toEqual([2.5, 0, 3.5]);
+
+		expect(await session.commitPlace()).toEqual({ kind: 'committed' });
+		expect(port.intents).toHaveLength(1);
+		const intent = port.intents[0]!;
+		expect(intent.kind).toBe('place-object-definition-copy');
+		expect(intent.allocatedIds.map((entry) => entry.kind)).toEqual([
+			'scene-entity',
+			'object-definition',
+			'object-definition-revision',
+		]);
+		expect(intent.payload).toMatchObject({
+			item,
+			worldXZ: [2.5, 3.5],
+			yaw: 0,
+			contactMinY: 0,
+			supportChoice: support,
+		});
+		const payload = intent.payload as {
+			readonly componentRemap: readonly { readonly from: string; readonly to: string }[];
+		};
+		expect(payload.componentRemap).toHaveLength(1);
+		expect(payload.componentRemap[0]!.from).toBe('part-top');
+		expect(payload.componentRemap[0]!.to).not.toBe('part-top');
+		// The arm is consumed by its insertion, and the copy is selected through
+		// the same completion listener every Place result uses.
+		expect(session.armedAssemblyCopy()).toBeNull();
+		expect(session.placedEntityId()).toBe(intent.allocatedIds[0]!.id);
+	});
+
+	it('cancels an armed saved assembly without writing or leaving a candidate', async () => {
+		const { session, port } = await sessionFor([boxEntity()]);
+		const item = canonicalObjectDefinitionLibraryPayload({
+			formatVersion: 1,
+			kind: 'object-definition',
+			name: 'Cancelled table',
+			components: [
+				{
+					id: 'part-top',
+					name: 'Top',
+					position: [0, 0, 0],
+					rotation: [0, 0, 0],
+					leaf: {
+						kind: 'form',
+						form: {
+							generator: {
+								kind: 'extrude',
+								plane: 'plan',
+								outline: [
+									{ key: 1, u: 0, v: 0, smooth: false },
+									{ key: 2, u: 1, v: 0, smooth: false },
+									{ key: 3, u: 1, v: 1, smooth: false },
+								],
+								extent: 0.5,
+							},
+							scale: [1, 1, 1],
+							nextKey: 4,
+						},
+						materialId: 'wood-walnut',
+						castShadow: true,
+						receiveShadow: true,
+					},
+				},
+			],
+		});
+		session.setArmedAssemblyCopy({ itemId: 'library-assembly-cancel', item, contactMinY: 0 });
+		session.cancel();
+		expect(session.armedAssemblyCopy()).toBeNull();
+		expect(session.candidate()).toBeNull();
+		expect(port.intents).toHaveLength(0);
 	});
 
 	it('allocates a cross-project transfer copy under the exact id the transfer minted', async () => {

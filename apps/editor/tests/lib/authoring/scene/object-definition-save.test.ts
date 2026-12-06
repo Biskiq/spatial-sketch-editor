@@ -7,7 +7,10 @@
  * match is ineligible rather than saved approximately.
  */
 import { describe, expect, it, vi } from 'vitest';
-import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
+import {
+	canonicalObjectDefinitionLibraryPayload,
+	type ObjectDefinitionLibraryPayload,
+} from '@portfolio/project-model/library';
 import {
 	CAMERA_UNIT_FORMAT_VERSION,
 	RESOURCE_UNIT_FORMAT_VERSION,
@@ -22,6 +25,7 @@ import {
 	type SceneAssemblyEntity,
 } from '@portfolio/project-model/scene-planning';
 
+import { insertObjectDefinitionCopy } from '$lib/authoring/adapters/scene/assembly-commands';
 import {
 	objectDefinitionSaveEligibility,
 	saveObjectDefinitionCopyToMyObjects,
@@ -178,6 +182,25 @@ describe('Save to My Objects', () => {
 		});
 		const result = await saveObjectDefinitionCopyToMyObjects(host, 'missing', { client: client() });
 		expect(result).toMatchObject({ kind: 'refused' });
+	});
+
+	it('does not install a saved object whose destination was cancelled', async () => {
+		const host = await services();
+		const accept = vi.fn(async () => ({ kind: 'installed' as const }));
+		const withAccept = {
+			...host,
+			authoring: { accept },
+		} as unknown as StageAdapterServices;
+		const payload = canonicalObjectDefinitionLibraryPayload({
+			formatVersion: 1,
+			kind: 'object-definition',
+			name: 'Cancelled',
+			components: [COMPONENT],
+		});
+		await expect(
+			insertObjectDefinitionCopy(withAccept, payload, { isCurrent: () => false }),
+		).resolves.toMatchObject({ kind: 'refused', code: 'cancelled' });
+		expect(accept).not.toHaveBeenCalled();
 	});
 
 	it('reports a refused save without claiming it was stored', async () => {

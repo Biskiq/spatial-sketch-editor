@@ -2,7 +2,6 @@ import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
 import {
 	EDIT_OBJECT_DEFINITION,
-	PLACE_OBJECT_DEFINITION_COPY,
 	objectDefinitionBounds,
 	objectDefinitionOf,
 	componentForm,
@@ -14,6 +13,7 @@ import type {
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import { sceneEntityReference } from './placement';
+import { objectDefinitionCopyIntent } from './object-definition-copy-intent';
 import { standardOutline } from './shape/outline';
 
 export function assemblyOf(snapshot: StageReadSnapshot, rootId: string) {
@@ -150,7 +150,12 @@ export async function addAssemblyPart(
 export async function insertObjectDefinitionCopy(
 	services: StageAdapterServices,
 	item: ObjectDefinitionLibraryPayload,
-	options: { readonly worldXZ?: readonly [number, number]; readonly yaw?: number } = {},
+	options: {
+		readonly worldXZ?: readonly [number, number];
+		readonly yaw?: number;
+		/** The destination still owns this request; a retired task writes nothing. */
+		readonly isCurrent?: () => boolean;
+	} = {},
 ) {
 	const snapshot = services.stage.snapshot();
 	const definition = { components: item.components };
@@ -163,26 +168,32 @@ export async function insertObjectDefinitionCopy(
 		to: crypto.randomUUID(),
 	}));
 	const worldXZ = options.worldXZ ?? [0, 0];
-	const intent: AuthoringIntent = {
-		version: 1,
-		kind: PLACE_OBJECT_DEFINITION_COPY,
-		operationId: crypto.randomUUID(),
+	const intent = objectDefinitionCopyIntent({
 		expectedRevision: snapshot.acceptedRevision,
-		targets: [],
-		payload: {
-			kind: PLACE_OBJECT_DEFINITION_COPY,
-			item,
-			name: item.name,
-			worldXZ: [worldXZ[0], worldXZ[1]],
-			yaw: options.yaw ?? 0,
-			contactMinY,
-			componentRemap,
-		},
-		capturedInputs: [],
-		allocatedIds: [entity, definitionId, revision],
-	};
+		item,
+		name: item.name,
+		worldXZ,
+		yaw: options.yaw ?? 0,
+		contactMinY,
+		componentRemap,
+		entityId: entity.id,
+		definitionId: definitionId.id,
+		revisionId: revision.id,
+		operationId: crypto.randomUUID(),
+	});
+	// The read that produced this item awaited the network. Check the destination
+	// immediately before acceptance, so a cancelled task or replaced project
+	// cannot install the source it was still reading.
+	if (options.isCurrent !== undefined && !options.isCurrent()) {
+		return {
+			kind: 'refused' as const,
+			code: 'cancelled',
+			message: 'The Stage changed before the saved object could be inserted.',
+		};
+	}
 	const outcome = await services.authoring.accept(intent);
-	if (outcome.kind === 'installed') selectObjectPart(services, entity.id, null);
+	if (outcome.kind === 'installed' && options.isCurrent?.() !== false)
+		selectObjectPart(services, entity.id, null);
 	return outcome;
 }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ShellIcon } from '$lib/authoring/stage/stage-adapter-host';
 	import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
-	import type { ArmedFormCopy } from './placement';
+	import type { ArmedAssemblyCopy, ArmedFormCopy } from './placement';
 	import MyObjectsSectionLazy from './library/MyObjectsSectionLazy.svelte';
 	import GroupObjectsSectionLazy from './library/GroupObjectsSectionLazy.svelte';
 	import AssemblyObjectsSectionLazy from './library/AssemblyObjectsSectionLazy.svelte';
@@ -45,6 +45,10 @@
 		armedFormCopy,
 		armFormCopy,
 		clearFormCopy,
+		armedAssemblyCopy,
+		armAssemblyCopy,
+		clearAssemblyCopy,
+		armEpoch: armEpochNow,
 		openImport,
 		precisionOpen,
 		x = $bindable(),
@@ -86,6 +90,10 @@
 		armedFormCopy: ArmedFormCopy | null;
 		armFormCopy: (copy: ArmedFormCopy) => boolean;
 		clearFormCopy: () => void;
+		armedAssemblyCopy: ArmedAssemblyCopy | null;
+		armAssemblyCopy: (copy: ArmedAssemblyCopy, epoch: number) => boolean;
+		clearAssemblyCopy: () => void;
+		armEpoch: () => number;
 		openImport: () => void;
 		precisionOpen: boolean;
 		x: string;
@@ -95,6 +103,7 @@
 	} = $props();
 
 	const armedName = $derived.by(() => {
+		if (armedAssemblyCopy !== null) return armedAssemblyCopy.item.name;
 		if (armedFormCopy !== null) return armedFormCopy.item.name;
 		if (!armedModelPresent) return null;
 		const assetId = placementChoice.startsWith('catalogue:') ? placementChoice.slice('catalogue:'.length) : null;
@@ -193,7 +202,12 @@
 					onClear={clearFormCopy}
 				/>
 				<GroupObjectsSectionLazy {services} />
-				<AssemblyObjectsSectionLazy {services} />
+				<AssemblyObjectsSectionLazy
+					armedCopy={armedAssemblyCopy}
+					onArm={armAssemblyCopy}
+					onClear={clearAssemblyCopy}
+					armEpoch={armEpochNow}
+				/>
 				<button type="button" onclick={openImport}>Import model…</button>
 			{/if}
 			{#if precisionOpen}

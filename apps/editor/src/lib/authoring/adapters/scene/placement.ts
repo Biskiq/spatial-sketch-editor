@@ -31,11 +31,15 @@
 import {
 	type CreatorModelResourceEntry,
 	type NormalizedPlacementDefinition,
+	type ObjectComponent,
 	type SceneSupportChoice,
 } from '@portfolio/project-model/scene-planning';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SceneEntity, SceneFormSource, Vec3 } from '@portfolio/project-model/scene';
-import type { FormLibraryPayload } from '@portfolio/project-model/library';
+import type {
+	FormLibraryPayload,
+	ObjectDefinitionLibraryPayload,
+} from '@portfolio/project-model/library';
 import type { CameraFreeSceneDocument, LayoutUnitPayload } from '@portfolio/project-model/units';
 import type { GestureAcquisition } from '$lib/authoring/stage/stage-adapter-host';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
@@ -154,6 +158,8 @@ export type SceneCandidate = {
 	readonly modelAssetId?: string;
 	/** A My Objects copy's authored source, so the ghost is its own body. */
 	readonly form?: SceneFormSource;
+	/** A saved assembly's parts, so its preview shows every authored body. */
+	readonly components?: readonly ObjectComponent[];
 };
 
 /**
@@ -186,6 +192,22 @@ export type ArmedFormCopy = {
 	 * normal My Objects copy leaves it absent and the planner allocates one.
 	 */
 	readonly entityId?: string;
+};
+
+/**
+ * One saved assembly armed for the ordinary Place session.
+ *
+ * `contactMinY` is the evaluated floor contact of the item's own parts. The
+ * planner re-evaluates it at acceptance, so the preview can never install a
+ * different elevation. The payload stays the source; every insert mints fresh
+ * root, definition, revision and part identities. There is no cross-project
+ * transfer id: an assembly copy is always a new assembly.
+ */
+export type ArmedAssemblyCopy = {
+	/** The listed item's logical id, for this panel's armed marker only. */
+	readonly itemId: string;
+	readonly item: ObjectDefinitionLibraryPayload;
+	readonly contactMinY: number;
 };
 
 export type SceneSessionOutcome =
@@ -222,6 +244,20 @@ export type ScenePlacementSession = {
 	/** Arm one My Objects copy for insertion, or clear it. */
 	setArmedFormCopy(copy: ArmedFormCopy | null): void;
 	armedFormCopy(): ArmedFormCopy | null;
+	/** Arm one saved assembly for the same pointer/typed Place session. */
+	setArmedAssemblyCopy(copy: ArmedAssemblyCopy | null): void;
+	armedAssemblyCopy(): ArmedAssemblyCopy | null;
+	/** Begin one pointer insertion of an armed saved assembly. */
+	beginPlaceAssemblyCopy(copy: ArmedAssemblyCopy): SceneSessionOutcome;
+	/** Preview one saved-assembly insertion at a resolved floor elevation. */
+	previewPlaceAssemblyCopy(
+		copy: ArmedAssemblyCopy,
+		x: number,
+		z: number,
+		supportElevation: number,
+		choice?: SceneSupportChoice,
+		snappedStep?: number | null,
+	): SceneSessionOutcome;
 	/** Begin one pointer insertion of an armed My Objects copy. */
 	beginPlaceFormCopy(copy: ArmedFormCopy): SceneSessionOutcome;
 	/** Preview one My Objects insertion at a resolved floor elevation. */

@@ -64,13 +64,15 @@ async function setup({
 	layout = createEmptyWallFirstLayoutDocument(),
 	entities = [initial],
 	clusters,
+	projectId = 'table-project',
 }: Partial<Pick<SceneDocument, 'entities' | 'clusters'>> & {
 	layout?: ReturnType<typeof createEmptyWallFirstLayoutDocument>;
+	projectId?: string;
 } = {}) {
 	const source = await createProjectEnvelope({
-		id: 'table-project',
+		id: projectId,
 		name: 'Assembly witness',
-		acceptedRevision: { projectId: 'table-project', revisionId: 'opening' },
+		acceptedRevision: { projectId, revisionId: 'opening' },
 		dependencyLock: { formatVersion: 1, entries: [] },
 		layout: { unitId: 'layout', data: layout },
 		scene: {
@@ -478,15 +480,16 @@ describe('saved object definition copies', () => {
 		host: Awaited<ReturnType<typeof setup>>,
 		prefix: string,
 		overrides: Record<string, unknown> = {},
+		saved = item(host),
 	) {
-		const { definition: saved } = definition(host.current());
+		const { definition: definitionNow } = definition(host.current());
 		return {
 			kind: PLACE_OBJECT_DEFINITION_COPY,
-			item: item(host),
+			item: saved,
 			name: 'Table copy',
 			worldXZ: [0, 0],
 			yaw: 0,
-			contactMinY: objectDefinitionBounds(saved).min[1],
+			contactMinY: objectDefinitionBounds(definitionNow).min[1],
 			componentRemap: remap(host, prefix),
 			...overrides,
 		};
@@ -603,14 +606,18 @@ describe('saved object definition copies', () => {
 		expect(host.current()).toBe(before);
 	});
 
-	it('makes two independent copies in two projects, never sharing part identities', async () => {
-		const first = await setup();
-		const second = await setup();
+	it('makes two independent copies in two projects from one saved payload', async () => {
+		const first = await setup({ projectId: 'first-project' });
+		const second = await setup({ projectId: 'second-project' });
 		await first.apply({ action: 'promote' }, promotion);
 		await second.apply({ action: 'promote' }, promotion);
+		const saved = item(first);
+		expect(item(second)).toEqual(saved);
+		expect(first.current().acceptedRevision.projectId).toBe('first-project');
+		expect(second.current().acceptedRevision.projectId).toBe('second-project');
 		expect(
 			await first.apply(
-				copyPayload(first, 'first'),
+				copyPayload(first, 'first', {}, saved),
 				copyIds('first'),
 				null,
 				PLACE_OBJECT_DEFINITION_COPY,
@@ -619,7 +626,7 @@ describe('saved object definition copies', () => {
 		).toMatchObject({ kind: 'admitted' });
 		expect(
 			await second.apply(
-				copyPayload(second, 'second'),
+				copyPayload(second, 'second', {}, saved),
 				copyIds('second'),
 				null,
 				PLACE_OBJECT_DEFINITION_COPY,
@@ -642,6 +649,52 @@ describe('saved object definition copies', () => {
 			'second-definition',
 			'table-definition',
 		]);
+		// The same saved bytes are two independent project resources: neither
+		// project shares the other's definition id, revision or lock.
+		const firstDefinition = first
+			.current()
+			.units.resources.data.resources.find((resource) => resource.id === 'first-definition');
+		const secondDefinition = second
+			.current()
+			.units.resources.data.resources.find((resource) => resource.id === 'second-definition');
+		expect(firstDefinition?.contentRevision).toBe('first-revision');
+		expect(secondDefinition?.contentRevision).toBe('second-revision');
+		const expectedFirst = {
+			components: saved.components.map((component, index) => ({
+				...component,
+				id: `first-${index}`,
+			})),
+		};
+		const expectedSecond = {
+			components: saved.components.map((component, index) => ({
+				...component,
+				id: `second-${index}`,
+			})),
+		};
+		expect(firstDefinition?.objectDefinition).toEqual(expectedFirst);
+		expect(secondDefinition?.objectDefinition).toEqual(expectedSecond);
+
+		// Revising the first project's copy persists there only; the second stays
+		// byte-for-byte what its own acceptance installed.
+		const secondBefore = structuredClone(secondDefinition?.objectDefinition);
+		const revisedPart = { ...saved.components[0]!, id: 'first-0', name: 'Revised elsewhere' };
+		expect(
+			await first.apply(
+				{ action: 'revise', component: revisedPart },
+				[],
+				revisedPart.id,
+				EDIT_OBJECT_DEFINITION,
+				null,
+				'first',
+			),
+		).toMatchObject({ kind: 'admitted' });
+		expect(
+			second
+				.current()
+				.units.resources.data.resources.find(
+					(resource) => resource.id === 'second-definition',
+				)?.objectDefinition,
+		).toEqual(secondBefore);
 	});
 
 	it('refuses an incomplete remap and a reused part identity', async () => {

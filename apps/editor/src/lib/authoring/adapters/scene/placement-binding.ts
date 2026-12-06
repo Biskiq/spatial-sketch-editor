@@ -34,7 +34,7 @@ import {
 	evaluationIdOf,
 	stageEnvelope,
 } from '$lib/authoring/stage/stage-adapter-host';
-import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
+import type { SceneEntity } from '@portfolio/project-model/scene';
 import {
 	creatorModelDefinition,
 	approvedModelResources,
@@ -59,6 +59,7 @@ import type {
 	PlacementReleaseRefusal,
 } from './candidate-presenter';
 import { liveProjectId, objectContact } from './object-readings';
+import { placementRefusalCandidate } from './placement-pointer-candidate';
 import {
 	moveSupportRefusal,
 	placementSupportAt,
@@ -121,9 +122,12 @@ function previewPlacementAt(
 	snapStep: number | null,
 ): void {
 	const { x, z, elevation, choice } = support;
-	const copy = session.armedFormCopy();
-	const armed = copy === null ? session.armedModel() : null;
-	if (copy !== null) session.previewPlaceFormCopy(copy, x, z, elevation, choice, snapStep);
+	const assemblyCopy = session.armedAssemblyCopy();
+	const copy = assemblyCopy === null ? session.armedFormCopy() : null;
+	const armed = assemblyCopy === null && copy === null ? session.armedModel() : null;
+	if (assemblyCopy !== null)
+		session.previewPlaceAssemblyCopy(assemblyCopy, x, z, elevation, choice, snapStep);
+	else if (copy !== null) session.previewPlaceFormCopy(copy, x, z, elevation, choice, snapStep);
 	else if (armed === null)
 		session.previewPlace(session.placePrimitive(), x, z, elevation, snapStep, choice);
 	else session.previewPlaceModel(armed, x, z, elevation, snapStep, choice);
@@ -179,61 +183,6 @@ export function createPlacementBinding(
 		return placementReleaseRefusal;
 	}
 
-	function placementRefusalCandidate(
-		session: ScenePlacementSession,
-		world: Vec3,
-	): SceneCandidate | null {
-		const worldXZ: readonly [number, number] = [world[0], world[2]];
-		const copy = session.armedFormCopy();
-		if (copy !== null) {
-			return {
-				kind: 'place',
-				entityId: null,
-				primitive: null,
-				position: [world[0], world[1] - copy.contactMinY, world[2]],
-				rotation: [0, 0, 0],
-				worldXZ,
-				yaw: 0,
-				scale: 1,
-				snappedStep: null,
-				form: copy.item.form,
-			};
-		}
-		const model = session.armedModel();
-		if (model !== null && model.definition.creationDefaults.kind === 'model') {
-			const xs = model.definition.footprintMeters.map(([x]) => x);
-			const zs = model.definition.footprintMeters.map(([, z]) => z);
-			return {
-				kind: 'place',
-				entityId: null,
-				primitive: null,
-				position: [world[0], world[1] - model.definition.contactMinY, world[2]],
-				rotation: [0, 0, 0],
-				worldXZ,
-				yaw: 0,
-				scale: 1,
-				snappedStep: null,
-				modelContactMinY: model.definition.contactMinY,
-				footprint: {
-					width: Math.max(...xs) - Math.min(...xs),
-					depth: Math.max(...zs) - Math.min(...zs),
-				},
-				modelAssetId: model.definition.creationDefaults.assetId,
-			};
-		}
-		return {
-			kind: 'place',
-			entityId: null,
-			primitive: session.placePrimitive(),
-			position: [world[0], world[1] + 0.5, world[2]],
-			rotation: [0, 0, 0],
-			worldXZ,
-			yaw: 0,
-			scale: 1,
-			snappedStep: null,
-		};
-	}
-
 	function refusePlaceAtPointer(
 		session: ScenePlacementSession,
 		adapterContext: StageAdapterContext,
@@ -255,7 +204,12 @@ export function createPlacementBinding(
 	function drawnTile(): ShapeKind | null {
 		if (openTaskKind !== SCENE_PLACE_KIND) return null;
 		const session = taskSurface?.session ?? ownedSurface?.surface.session ?? null;
-		if (session?.armedFormCopy() != null || session?.armedModel() != null) return null;
+		if (
+			session?.armedAssemblyCopy() != null ||
+			session?.armedFormCopy() != null ||
+			session?.armedModel() != null
+		)
+			return null;
 		if (peekArmedModel(liveProjectId(services)) !== null) return null;
 		const tile = armedTile(liveProjectId(services));
 		return tile === null || tile === 'sphere' ? null : tile;
@@ -558,18 +512,21 @@ export function createPlacementBinding(
 			if (intent.phase === 'down') {
 				if (openTaskKind === SCENE_PLACE_KIND) {
 					placementPointerRefusal = null;
-					// A My Objects copy or an approved model armed here places exactly
-					// like a native primitive: press, preview on the compiled floor,
+					// A saved assembly, My Objects copy or approved model armed here places
+					// exactly like a native primitive: press, preview on the compiled floor,
 					// release to commit. The copy is the saved source verbatim.
-					const copy = session.armedFormCopy();
-					const armed = copy === null ? session.armedModel() : null;
+					const assemblyCopy = session.armedAssemblyCopy();
+					const copy = assemblyCopy === null ? session.armedFormCopy() : null;
+					const armed = assemblyCopy === null && copy === null ? session.armedModel() : null;
 					const primitive = session.placePrimitive();
 					const begun =
-						copy !== null
-							? session.beginPlaceFormCopy(copy)
-							: armed === null
-								? session.beginPlace(primitive)
-								: session.beginPlaceModel(armed);
+						assemblyCopy !== null
+							? session.beginPlaceAssemblyCopy(assemblyCopy)
+							: copy !== null
+								? session.beginPlaceFormCopy(copy)
+								: armed === null
+									? session.beginPlace(primitive)
+									: session.beginPlaceModel(armed);
 					if (begun.kind === 'refused') {
 						gestureSurface = null;
 						return false;
@@ -662,6 +619,22 @@ export function createPlacementBinding(
 		},
 
 		key(intent) {
+			if (intent.kind === 'cancel' && openTaskKind === SCENE_PLACE_KIND) {
+				const session = taskSurface?.session ?? ownedSurface?.surface.session ?? null;
+				const holdsSavedSource =
+					session !== null &&
+					(session.armedAssemblyCopy() !== null || session.armedFormCopy() !== null);
+				if (holdsSavedSource) {
+					// Escape is the one cancel path: the armed source and the shown pose
+					// leave without writing, and the Place task stays open.
+					session.cancel();
+					placementCommit = null;
+					placementPointerRefusal = null;
+					placementReleaseRefusal = null;
+					services.stage.notifySurfaceChange();
+					return true;
+				}
+			}
 			return drawnTile() !== null && objectDraw.key(intent);
 		},
 

@@ -76,9 +76,10 @@ export function studioEntryFromSearch(search: URLSearchParams): StudioEntryReque
 	const studio = search.get(STUDIO_ENTRY_PARAM) === STUDIO_ENTRY_VALUE;
 	const object = search.get(STUDIO_OBJECT_PARAM);
 	const copy = search.get(STUDIO_COPY_PARAM);
-	const copyKind = search.get(STUDIO_COPY_KIND_PARAM) === 'object-definition'
-		? ('object-definition' as const)
-		: ('form' as const);
+	const copyKind =
+		search.get(STUDIO_COPY_KIND_PARAM) === 'object-definition'
+			? ('object-definition' as const)
+			: ('form' as const);
 	return {
 		studio,
 		objectId: studio && object !== null && object !== '' ? object : null,

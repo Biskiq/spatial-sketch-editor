@@ -43,6 +43,7 @@ export function retireCompetingArms(services: StageAdapterServices, projectId: s
 	const surface =
 		evaluation === null ? null : sceneSurfaceFor(services.stage.snapshot(), evaluation);
 	surface?.session.setArmedFormCopy(null);
+	surface?.session.setArmedAssemblyCopy(null);
 	surface?.session.setArmedModel(null);
 	clearArmedModel(projectId);
 	armTile(projectId, null);
