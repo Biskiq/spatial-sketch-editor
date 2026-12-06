@@ -90,8 +90,9 @@ function form(
 				kind: 'extrude',
 				plane: options.plane ?? 'plan',
 				extent: options.extent ?? 0.25,
-				outline: outline.map(([u, v], index) => ({ key: index + 1, u, v, smooth: false }))
-			},
+				outline: outline.map(([u, v], index) => ({ key: index + 1, u, v, smooth: false })),
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: outline.length + 1
 		}
@@ -233,7 +234,7 @@ export async function buildS17MixedProject(projectId = PROJECT_ID): Promise<{
 		)
 	];
 	const resources: ResourceUnitPayload = {
-		formatVersion: 5,
+		formatVersion: 6,
 		resources: [...catalogueEntries.map((entry) => entry.resource), creatorEntry.resource]
 	};
 	const project = await createUnitProject({

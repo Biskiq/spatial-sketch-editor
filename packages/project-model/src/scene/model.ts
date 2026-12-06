@@ -231,6 +231,15 @@ export function cloneFormSource(source: SceneFormSource): SceneFormSource {
 				smooth: anchor.smooth,
 			})),
 			extent: source.generator.extent,
+			holes: source.generator.holes.map((hole) => ({
+				key: hole.key,
+				outline: hole.outline.map((anchor) => ({
+					key: anchor.key,
+					u: anchor.u,
+					v: anchor.v,
+					smooth: anchor.smooth,
+				})),
+			})),
 		},
 		scale: [...source.scale],
 		nextKey: source.nextKey,

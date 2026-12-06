@@ -54,7 +54,8 @@ const COMPONENT = {
 					{ key: 4, u: -0.6, v: 0.4, smooth: false },
 				],
 				extent: 0.05,
-			},
+				holes: []
+				},
 			scale: [1, 1, 1] as [number, number, number],
 			nextKey: 5,
 		},
@@ -192,7 +193,7 @@ describe('Save to My Objects', () => {
 			authoring: { accept },
 		} as unknown as StageAdapterServices;
 		const payload = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 1,
+			formatVersion: 2,
 			kind: 'object-definition',
 			name: 'Cancelled',
 			components: [COMPONENT],

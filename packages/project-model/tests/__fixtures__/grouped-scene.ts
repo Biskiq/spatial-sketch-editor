@@ -118,6 +118,7 @@ function plinth(): SceneFormEntity {
 					{ key: 4, u: -0.5, v: 0.5, smooth: false },
 				],
 				extent: 1,
+			holes: [],
 			},
 			scale: [1, 1, 1],
 			nextKey: 5,

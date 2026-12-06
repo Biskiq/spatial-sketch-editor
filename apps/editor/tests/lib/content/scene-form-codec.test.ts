@@ -21,7 +21,9 @@ function formEntity(overrides: Record<string, unknown> = {}) {
     position: [1, 0, 2],
     rotation: [0, 0.5, 0],
     form: {
-      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8 },
+      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8,
+      holes: []
+      },
       scale: [1, 1, 1],
       nextKey: 5
     },
@@ -79,11 +81,45 @@ describe('native form Scene codec', () => {
       'receiveShadow'
     ]);
     expect(entity.form).toEqual({
-      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8 },
+      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8,
+      holes: []
+      },
       scale: [1, 1, 1],
       nextKey: 5
     });
     expect(JSON.parse(result.canonicalJson)).toEqual(result.document);
+  });
+
+  it('round-trips authored hole loops through the canonical Scene codec', () => {
+    const holes = [
+      {
+        key: 5,
+        outline: [
+          { key: 6, u: 0.5, v: 0.2, smooth: false },
+          { key: 7, u: 1.5, v: 0.2, smooth: false },
+          { key: 8, u: 1.5, v: 0.8, smooth: false },
+          { key: 9, u: 0.5, v: 0.8, smooth: false }
+        ]
+      }
+    ];
+    const result = validateSceneDocument(
+      document(
+        formEntity({
+          form: {
+            generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8, holes },
+            scale: [1, 1, 1],
+            nextKey: 10
+          }
+        })
+      )
+    );
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    const parsed = JSON.parse(result.canonicalJson) as {
+      entities: Array<{ form: { generator: { holes: unknown }; nextKey: number } }>;
+    };
+    expect(parsed.entities[0]?.form.generator.holes).toEqual(holes);
+    expect(parsed.entities[0]?.form.nextKey).toBe(10);
   });
 
   it('admits the form in the current Scene unit', () => {
@@ -106,8 +142,9 @@ describe('native form Scene codec', () => {
             plane: 'plan',
             outline: ANCHORS,
             extent: 0.8,
-            ...overrides
-          },
+            ...overrides,
+            holes: []
+            },
           scale: [1, 1, 1],
           nextKey: 5
         }
@@ -124,7 +161,9 @@ describe('native form Scene codec', () => {
         document(
           formEntity({
             form: {
-              generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8 },
+              generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8,
+              holes: []
+              },
               scale: [1, 1, 1],
               nextKey: 5,
               extra: true
@@ -138,7 +177,9 @@ describe('native form Scene codec', () => {
   it('refuses extent, scale and key-allocator limits', () => {
     const withForm = (form: Record<string, unknown>) => formEntity({ form });
     const base = {
-      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8 },
+      generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8,
+      holes: []
+      },
       scale: [1, 1, 1],
       nextKey: 5
     };
@@ -162,7 +203,9 @@ describe('native form Scene codec', () => {
     const withOutline = (outline: unknown) =>
       formEntity({
         form: {
-          generator: { kind: 'extrude', plane: 'plan', outline, extent: 0.8 },
+          generator: { kind: 'extrude', plane: 'plan', outline, extent: 0.8,
+          holes: []
+          },
           scale: [1, 1, 1],
           nextKey: 5
         }
@@ -204,7 +247,9 @@ describe('native form Scene codec', () => {
       document(
         formEntity({
           form: {
-            generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8 },
+            generator: { kind: 'extrude', plane: 'plan', outline: ANCHORS, extent: 0.8,
+            holes: []
+            },
             scale: [100, 1, 1],
             nextKey: 5
           }
@@ -228,7 +273,9 @@ describe('native form Scene codec', () => {
       document({
         ...formEntity(),
         form: {
-          generator: { kind: 'extrude', plane: 'plan', outline, extent: 0.8 },
+          generator: { kind: 'extrude', plane: 'plan', outline, extent: 0.8,
+          holes: []
+          },
           scale: [1, 1, 1],
           nextKey: largeKey + 4
         }

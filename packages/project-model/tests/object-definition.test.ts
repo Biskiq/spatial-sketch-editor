@@ -48,6 +48,7 @@ const initial: SceneFormEntity = {
 			kind: 'extrude',
 			plane: 'plan',
 			extent: 0.05,
+			holes: [],
 			outline: [
 				{ key: 1, u: -0.6, v: -0.4, smooth: false },
 				{ key: 2, u: 0.6, v: -0.4, smooth: false },

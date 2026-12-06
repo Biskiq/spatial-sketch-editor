@@ -3,20 +3,31 @@
  *
  * The Scene planner never stores generated geometry. Support, contact and the
  * extent checks all read one canonical evaluation of the authored source, so a
- * form's floor behaviour and its rendered body cannot disagree.
+ * form's floor behaviour and its rendered body cannot disagree. Authored holes
+ * are part of that source; the outer outline and every inner loop are evaluated
+ * by the one geometry-core contract.
  */
 import {
+	evaluatePiercedProfile,
 	evaluateProfile,
 	extrudeProfile,
+	type EvaluatedProfile,
 	type FormMesh,
-	type ProfileAnchor,
 } from '@portfolio/geometry-core';
 import type { SceneFormSource } from './scene';
+
+/** Evaluate one form source's profile, including its authored holes. */
+export function evaluateSceneFormProfile(source: SceneFormSource): EvaluatedProfile {
+	return evaluatePiercedProfile({
+		outer: source.generator.outline,
+		holes: source.generator.holes,
+	});
+}
 
 /** Evaluate one form source at its stored extent and per-axis scale. */
 export function evaluateSceneForm(source: SceneFormSource): FormMesh {
 	return extrudeProfile({
-		profile: evaluateProfile(source.generator.outline as readonly ProfileAnchor[]),
+		profile: evaluateSceneFormProfile(source),
 		extent: source.generator.extent,
 		scale: source.scale,
 		plane: source.generator.plane,

@@ -50,6 +50,7 @@ export function planCreateFormIntent(
 			entityId: allocation.entityId,
 			plane: payload.plane,
 			outline: payload.outline,
+			...(payload.holes === undefined ? {} : { holes: payload.holes }),
 			extent: payload.extent,
 			position: payload.position,
 			yaw: payload.yaw,

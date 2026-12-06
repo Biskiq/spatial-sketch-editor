@@ -348,6 +348,7 @@ export {
 	finalizePlacedEntity,
 	floorTransformSupport,
 	FORM_GENERATOR_SCOPE_FIELD,
+	FORM_NEXT_KEY_SCOPE_FIELD,
 	FORM_SCALE_SCOPE_FIELD,
 	planCreateForm,
 	planDeleteOne,

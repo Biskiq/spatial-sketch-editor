@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 121,
+		"filesOver600": 120,
 		"filesOver1000": 12,
 		"filesOver1500": 0,
-		"functionsOver200": 94,
+		"functionsOver200": 93,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -62,7 +62,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/stage/paper-plan.ts",
-			"lines": 1039,
+			"lines": 1024,
 			"reason": "The Paper drawing set: tones, ticks and one Plan evaluation share the same drawing vocabulary."
 		},
 		{
@@ -286,11 +286,6 @@
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
-			"path": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
-			"lines": 710,
-			"reason": "One pending outline revision: generator candidate, preview and acceptance share one selected object."
-		},
-		{
 			"path": "apps/editor/src/lib/authoring/experience/ExperienceMarks.svelte",
 			"lines": 763,
 			"reason": "The View-mark overlay: projected marks, ghosts and advanced handles share one evaluation and one selection."
@@ -357,7 +352,7 @@
 		},
 		{
 			"path": "packages/geometry-core/src/profile.ts",
-			"lines": 720,
+			"lines": 697,
 			"reason": "One profile evaluator: its limits, anchors, bounds and issue vocabulary are a single geometry contract."
 		},
 		{
@@ -889,13 +884,6 @@
 			"line": 74,
 			"lines": 413,
 			"reason": "The facade's binding registry over one adapter lifetime map."
-		},
-		{
-			"file": "apps/editor/src/lib/authoring/adapters/scene/profile-revision.ts",
-			"name": "createProfileRevisionSession",
-			"line": 365,
-			"lines": 394,
-			"reason": "One pending outline revision over the selected object and generator candidate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/experience/experience-view-edit-session.svelte.ts",

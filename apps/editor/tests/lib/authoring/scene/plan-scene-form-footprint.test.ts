@@ -28,8 +28,9 @@ function squareForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 					{ key: 3, u: 1, v: 1, smooth: false },
 					{ key: 4, u: 0, v: 1, smooth: false }
 				],
-				extent: 0.75
-			},
+				extent: 0.75,
+				holes: []
+				},
 			scale: [1, 1, 1],
 			nextKey: 5
 		},
@@ -37,6 +38,31 @@ function squareForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 		castShadow: true,
 		receiveShadow: true,
 		...overrides
+	};
+}
+
+function piercedForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
+	const base = squareForm(overrides);
+	return {
+		...base,
+		form: {
+			...base.form,
+			generator: {
+				...base.form.generator,
+				holes: [
+					{
+						key: 5,
+						outline: [
+							{ key: 6, u: 0.25, v: 0.25, smooth: false },
+							{ key: 7, u: 0.75, v: 0.25, smooth: false },
+							{ key: 8, u: 0.75, v: 0.75, smooth: false },
+							{ key: 9, u: 0.25, v: 0.75, smooth: false }
+						]
+					}
+				]
+			},
+			nextKey: 10
+		}
 	};
 }
 
@@ -79,6 +105,48 @@ describe('Plan projection of native forms', () => {
 		]);
 		const zs = points.map(([, z]) => z);
 		expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(2, 6);
+	});
+
+	it('carries the plan hole ring and excludes its interior from hitting', () => {
+		const projection = projectionOf([piercedForm()]);
+		const footprint = projection.footprints[0]!;
+		expect(footprint.holes).toHaveLength(1);
+		expect(footprint.holes?.[0]?.map(([x, z]) => [Number(x.toFixed(6)), Number(z.toFixed(6))])).toEqual([
+			[2.25, 3.25],
+			[2.75, 3.25],
+			[2.75, 3.75],
+			[2.25, 3.75]
+		]);
+		// The centre of the opening is empty material, not a hole-filled proxy.
+		expect(resolvePlanSceneHit(projection.footprints, [2.5, 3.5])).toBeNull();
+		expect(resolvePlanSceneHit(projection.footprints, [2.1, 3.5])?.reason).toBe('containment');
+		// The hole edge remains a halo target, so the opening can be selected.
+		expect(resolvePlanSceneHit(projection.footprints, [2.26, 3.5], 0.02)?.reason).toBe('edge-halo');
+	});
+
+	it('moves the plan hole through yaw with the body', () => {
+		const projection = projectionOf([piercedForm({ rotation: [0, Math.PI / 2, 0] })]);
+		const footprint = projection.footprints[0]!;
+		expect(footprint.holes).toHaveLength(1);
+		const centre = [2.5, 2.5];
+		expect(resolvePlanSceneHit(projection.footprints, centre as [number, number])).toBeNull();
+		expect(resolvePlanSceneHit(projection.footprints, [2.1, 2.5])?.reason).toBe('containment');
+	});
+
+	it('keeps an elevation extrusion solid in Plan: a hole through the face is not a plan hole', () => {
+		const elevation = piercedForm();
+		const projection = projectionOf([
+			{
+				...elevation,
+				form: {
+					...elevation.form,
+					generator: { ...elevation.form.generator, plane: 'elevation' }
+				}
+			}
+		]);
+		const footprint = projection.footprints[0]!;
+		expect(footprint.holes).toBeUndefined();
+		expect(resolvePlanSceneHit(projection.footprints, [2.5, 3.5])?.reason).toBe('containment');
 	});
 
 	it('hits the drawn body, not a scaled-up rectangle', () => {
