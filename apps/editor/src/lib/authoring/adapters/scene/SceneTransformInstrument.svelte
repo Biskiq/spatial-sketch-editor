@@ -9,6 +9,10 @@
 	import { catalogueArmStillCurrent } from './placement-source';
 	import { peekFormCopyIntake, takeFormCopyIntake } from './library/intake';
 	import {
+		describeCopyIntakeFailure,
+		openObjectDefinitionCopyIntake,
+	} from './library/object-definition-intake';
+	import {
 		armTile,
 		armedTile,
 		objectsPanelCompact,
@@ -609,17 +613,14 @@
 	}
 
 	/**
-	 * A saved copy handed in by a journey (Open editable copy, Place copy in World).
-	 *
-	 * It is taken exactly once, read through the same verified client as the My Objects
-	 * section, and armed on this Place session; `datum` then places it at X/Z 0 through
-	 * the ordinary typed Place, so the one planner, acceptance and history path decide.
-	 * A failure is said here, and the saved item stays in My Objects to try again.
+	 * A saved copy handed in by a journey: an assembly inserts through its one
+	 * planner; a form arms Place. A failure is said here and the item stays saved.
 	 */
 	async function consumeIntake(projectId: string): Promise<void> {
 		const intake = takeFormCopyIntake(projectId);
 		if (intake === null) return;
-		message = 'Reading your saved object…';
+		if (intake.kind === 'object-definition')
+			return void (message = await openObjectDefinitionCopyIntake(services, intake.itemId, () => projectIdNow() === projectId));
 		try {
 			const [{ createFormLibraryClient }, { projectApiOrigin }, { evaluateFormMesh }] = await Promise.all([
 				import('./library/client'),
@@ -654,9 +655,7 @@
 				await place();
 			}
 		} catch (cause) {
-			message = cause instanceof Error && cause.message !== ''
-				? `The saved object could not be opened: ${cause.message}`
-				: 'The saved object could not be opened. Check your connection and try again from My Objects.';
+			message = describeCopyIntakeFailure(cause);
 		}
 	}
 	$effect(() => {

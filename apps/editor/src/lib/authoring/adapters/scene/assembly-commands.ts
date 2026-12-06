@@ -1,6 +1,8 @@
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import type { ObjectDefinitionLibraryPayload } from '@portfolio/project-model/library';
 import {
 	EDIT_OBJECT_DEFINITION,
+	PLACE_OBJECT_DEFINITION_COPY,
 	objectDefinitionBounds,
 	objectDefinitionOf,
 	componentForm,
@@ -133,6 +135,54 @@ export async function addAssemblyPart(
 		assemblyIntent(snapshot, rootId, null, 'add', [id], component),
 	);
 	if (outcome.kind === 'installed') selectObjectPart(services, rootId, id.id);
+	return outcome;
+}
+
+/**
+ * Insert one detached saved assembly at a support-resolved world X/Z.
+ *
+ * The item is the source: the new root, definition and definition revision are
+ * captured before planning, and every part gets an explicit fresh identity in
+ * `componentRemap`. The one `place-object-definition-copy` intent installs the
+ * root, definition resource and exact lock as one accepted result, so a refusal
+ * leaves the project unchanged. The copy holds no link to the library item.
+ */
+export async function insertObjectDefinitionCopy(
+	services: StageAdapterServices,
+	item: ObjectDefinitionLibraryPayload,
+	options: { readonly worldXZ?: readonly [number, number]; readonly yaw?: number } = {},
+) {
+	const snapshot = services.stage.snapshot();
+	const definition = { components: item.components };
+	const contactMinY = objectDefinitionBounds(definition).min[1];
+	const entity = allocate('scene-entity');
+	const definitionId = allocate('object-definition');
+	const revision = allocate('object-definition-revision');
+	const componentRemap = item.components.map((component) => ({
+		from: component.id,
+		to: crypto.randomUUID(),
+	}));
+	const worldXZ = options.worldXZ ?? [0, 0];
+	const intent: AuthoringIntent = {
+		version: 1,
+		kind: PLACE_OBJECT_DEFINITION_COPY,
+		operationId: crypto.randomUUID(),
+		expectedRevision: snapshot.acceptedRevision,
+		targets: [],
+		payload: {
+			kind: PLACE_OBJECT_DEFINITION_COPY,
+			item,
+			name: item.name,
+			worldXZ: [worldXZ[0], worldXZ[1]],
+			yaw: options.yaw ?? 0,
+			contactMinY,
+			componentRemap,
+		},
+		capturedInputs: [],
+		allocatedIds: [entity, definitionId, revision],
+	};
+	const outcome = await services.authoring.accept(intent);
+	if (outcome.kind === 'installed') selectObjectPart(services, entity.id, null);
 	return outcome;
 }
 

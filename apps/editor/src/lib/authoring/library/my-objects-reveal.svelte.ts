@@ -7,13 +7,17 @@
  * mounts or is already shown, opens itself and comes into view. Nothing is
  * stored or written.
  */
-export type MyObjectsRevealSection = 'forms' | 'groups';
+export type MyObjectsRevealSection = 'forms' | 'groups' | 'objects';
 
-let pending = $state<Record<MyObjectsRevealSection, boolean>>({ forms: false, groups: false });
+let pending = $state<Record<MyObjectsRevealSection, boolean>>({
+	forms: false,
+	groups: false,
+	objects: false,
+});
 
 export const myObjectsReveal = {
 	request(): void {
-		pending = { forms: true, groups: true };
+		pending = { forms: true, groups: true, objects: true };
 	},
 	/** Whether `section` has an unconsumed request; reading it is reactive. */
 	pending(section: MyObjectsRevealSection): boolean {

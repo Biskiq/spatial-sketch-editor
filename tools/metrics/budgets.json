@@ -197,7 +197,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/SceneTransformInstrument.svelte",
-			"lines": 792,
+			"lines": 791,
 			"reason": "The Scene instrument: place, compose and import tasks share one selected object, draft and accepted write path."
 		},
 		{
@@ -1095,7 +1095,7 @@
 			"file": "apps/api/src/routes/library.ts",
 			"name": "registerLibraryRoutes",
 			"line": 37,
-			"lines": 255,
+			"lines": 254,
 			"reason": "Registration wrapper for the seven independent library handlers, not a single algorithm; splitting it would scatter one route family."
 		},
 		{

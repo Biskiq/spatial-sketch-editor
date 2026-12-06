@@ -2,6 +2,7 @@ import {
 	type FormLibraryItemSummary,
 	type GroupLibraryItemSummary,
 	type MaterialLibraryItemSummary,
+	type ObjectDefinitionLibraryItemSummary,
 } from '@portfolio/project-model/library';
 import { sha256Bytes } from '@portfolio/project-model/package';
 import { canonicalUnitJson } from '@portfolio/project-model/units';
@@ -17,13 +18,14 @@ export const STAGING_TTL_MS = 24 * 60 * 60 * 1000;
 export const READY_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type ReadyImageMime = (typeof READY_IMAGE_MIMES)[number];
 
-export type LibraryKind = 'form' | 'material' | 'group';
+export type LibraryKind = 'form' | 'material' | 'group' | 'object-definition';
 export type LibraryListKind = LibraryKind | 'all';
 
 export type LibraryItemSummary =
 	| FormLibraryItemSummary
 	| MaterialLibraryItemSummary
-	| GroupLibraryItemSummary;
+	| GroupLibraryItemSummary
+	| ObjectDefinitionLibraryItemSummary;
 
 export class FormLibraryInputError extends Error {
 	readonly statusCode: 400 | 409 | 410 | 413 | 415 | 422 | 503;
@@ -116,7 +118,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function readKind(value: unknown): LibraryKind {
-	if (value !== 'form' && value !== 'material' && value !== 'group')
+	if (
+		value !== 'form' &&
+		value !== 'material' &&
+		value !== 'group' &&
+		value !== 'object-definition'
+	)
 		throw new Error('Library row contained an invalid kind');
 	return value;
 }
@@ -157,6 +164,9 @@ export function summaryOf(row: LibraryRow): LibraryItemSummary {
 	// recipe hash, image rows or thumbnail derivative, so the base summary is
 	// the whole summary and the client derives member counts after GET.
 	if (kind === 'group') return { ...base, kind: 'group' };
+	// An object-definition item carries its whole dependency set in canonical
+	// bytes: no recipe hash, image rows or thumbnail derivative.
+	if (kind === 'object-definition') return { ...base, kind: 'object-definition' };
 	return {
 		...base,
 		kind: 'material',

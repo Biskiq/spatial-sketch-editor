@@ -12,7 +12,7 @@ import {
 import type { SceneEntity } from '../scene';
 import { ShapeReader } from '../strict-shape';
 import { replaceUnitData } from '../units/envelope';
-import { compareLockEntries, reference, refuse } from '../units/planning/shared';
+import { capturedId, compareLockEntries, reference, refuse } from '../units/planning/shared';
 import { prepared } from '../units/planning/experience/update';
 import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../units/source';
 import type { ProjectEnvelope, TypedResource } from '../units/types';
@@ -22,7 +22,7 @@ import { sameSceneValues } from './record-scope';
 
 export const EDIT_OBJECT_DEFINITION = 'edit-object-definition';
 
-function writeDefinition(
+export function writeDefinition(
 	source: ProjectEnvelope,
 	id: string,
 	revision: string,

@@ -27,10 +27,18 @@ import {
 	readMaterialLibraryBytes,
 	readMaterialLibraryPayload,
 } from './material-library';
+import {
+	type ObjectDefinitionLibraryIssue,
+	type ObjectDefinitionLibraryItemSummary,
+	type ObjectDefinitionLibraryPayload,
+	readObjectDefinitionLibraryBytes,
+	readObjectDefinitionLibraryPayload,
+} from './object-definition-library';
 
 export {
 	canonicalFormLibraryBytes,
 	canonicalFormLibraryPayload,
+	canonicalFormSource,
 	FORM_LIBRARY_MAX_CANONICAL_BYTES,
 	FORM_LIBRARY_MAX_ITEMS,
 	FORM_LIBRARY_NAME_MAX_LENGTH,
@@ -110,6 +118,29 @@ export type {
 } from './material-edit';
 
 export {
+	canonicalObjectDefinitionLibraryBytes,
+	canonicalObjectDefinitionLibraryPayload,
+	OBJECT_DEFINITION_LIBRARY_MAX_CANONICAL_BYTES,
+	OBJECT_DEFINITION_LIBRARY_MAX_ITEMS,
+	OBJECT_DEFINITION_LIBRARY_NAME_MAX_LENGTH,
+	OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
+	objectDefinitionLibraryContentId,
+	objectDefinitionLibraryDefinition,
+	objectDefinitionLibraryPayloadFromDefinition,
+	readObjectDefinitionLibraryBytes,
+	readObjectDefinitionLibraryPayload,
+} from './object-definition-library';
+
+export type {
+	ObjectDefinitionLibraryBytesResult,
+	ObjectDefinitionLibraryIssue,
+	ObjectDefinitionLibraryItemSummary,
+	ObjectDefinitionLibraryKind,
+	ObjectDefinitionLibraryPayload,
+	ObjectDefinitionLibraryReadResult,
+} from './object-definition-library';
+
+export {
 	canonicalGroupLibraryBytes,
 	canonicalGroupLibraryJson,
 	canonicalGroupLibraryPayload,
@@ -142,18 +173,27 @@ export const LIBRARY_MAX_CANONICAL_BYTES = 256 * 1024;
 export const LIBRARY_MAX_ITEMS = 1000;
 
 /** The admitted kinds, so a caller never repeats the list. */
-export const LIBRARY_ITEM_KINDS = ['form', 'material', 'group'] as const;
+export const LIBRARY_ITEM_KINDS = ['form', 'material', 'group', 'object-definition'] as const;
 
 export type LibraryItemKind = (typeof LIBRARY_ITEM_KINDS)[number];
 
-export type LibraryItemPayload = FormLibraryPayload | MaterialLibraryPayload | GroupLibraryPayload;
+export type LibraryItemPayload =
+	| FormLibraryPayload
+	| MaterialLibraryPayload
+	| GroupLibraryPayload
+	| ObjectDefinitionLibraryPayload;
 
 export type LibraryItemSummary =
 	| FormLibraryItemSummary
 	| MaterialLibraryItemSummary
-	| GroupLibraryItemSummary;
+	| GroupLibraryItemSummary
+	| ObjectDefinitionLibraryItemSummary;
 
-export type LibraryItemIssue = FormLibraryIssue | MaterialLibraryIssue | GroupLibraryIssue;
+export type LibraryItemIssue =
+	| FormLibraryIssue
+	| MaterialLibraryIssue
+	| GroupLibraryIssue
+	| ObjectDefinitionLibraryIssue;
 
 export type LibraryItemReadResult =
 	| {
@@ -222,6 +262,17 @@ export function readLibraryItemPayload(input: unknown): LibraryItemReadResult {
 				? {
 						success: true,
 						kind: 'group',
+						payload: parsed.payload,
+						canonicalJson: parsed.canonicalJson,
+					}
+				: parsed;
+		}
+		case 'object-definition': {
+			const parsed = readObjectDefinitionLibraryPayload(input);
+			return parsed.success
+				? {
+						success: true,
+						kind: 'object-definition',
 						payload: parsed.payload,
 						canonicalJson: parsed.canonicalJson,
 					}
@@ -304,6 +355,18 @@ export async function readLibraryItemBytes(
 				? {
 						success: true,
 						kind: 'group',
+						payload: read.payload,
+						canonicalJson: read.canonicalJson,
+						contentId: read.contentId,
+					}
+				: read;
+		}
+		case 'object-definition': {
+			const read = await readObjectDefinitionLibraryBytes(bytes, options);
+			return read.success
+				? {
+						success: true,
+						kind: 'object-definition',
 						payload: read.payload,
 						canonicalJson: read.canonicalJson,
 						contentId: read.contentId,

@@ -75,32 +75,42 @@ export type FormLibraryReadResult =
 	| { readonly success: false; readonly issues: readonly FormLibraryIssue[] };
 
 /**
+ * The one canonical form source.
+ *
+ * The source is cloned without renumbering keys or re-evaluating anything: the
+ * authored controls, keys, scale and next key are stored verbatim. One spelling
+ * serves both a single-form library item and an assembly part, so the two
+ * cannot drift apart.
+ */
+export function canonicalFormSource(form: SceneFormSource): SceneFormSource {
+	return {
+		generator: {
+			kind: form.generator.kind,
+			plane: form.generator.plane,
+			outline: form.generator.outline.map((anchor) => ({
+				key: anchor.key,
+				u: anchor.u,
+				v: anchor.v,
+				smooth: anchor.smooth,
+			})),
+			extent: form.generator.extent,
+		},
+		scale: [form.scale[0], form.scale[1], form.scale[2]],
+		nextKey: form.nextKey,
+	};
+}
+
+/**
  * The one canonical payload object.
  *
  * Key order is fixed here so the bytes are stable across editor, API and test.
- * The form source is cloned without renumbering keys or re-evaluating anything:
- * the authored controls, keys, scale and next key are stored verbatim.
  */
 export function canonicalFormLibraryPayload(payload: FormLibraryPayload): FormLibraryPayload {
 	return {
 		formatVersion: FORM_LIBRARY_PAYLOAD_FORMAT_VERSION,
 		kind: 'form',
 		name: payload.name.trim(),
-		form: {
-			generator: {
-				kind: payload.form.generator.kind,
-				plane: payload.form.generator.plane,
-				outline: payload.form.generator.outline.map((anchor) => ({
-					key: anchor.key,
-					u: anchor.u,
-					v: anchor.v,
-					smooth: anchor.smooth,
-				})),
-				extent: payload.form.generator.extent,
-			},
-			scale: [payload.form.scale[0], payload.form.scale[1], payload.form.scale[2]],
-			nextKey: payload.form.nextKey,
-		},
+		form: canonicalFormSource(payload.form),
 		materialId: payload.materialId,
 		castShadow: payload.castShadow,
 		receiveShadow: payload.receiveShadow,

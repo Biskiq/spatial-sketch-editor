@@ -250,6 +250,19 @@ misread.
   other. Project Finish instances are dropped with a disclosure, while catalogue `materialId` values
   and model materials remain. A shipped model member adds or reuses its immutable project asset
   grant as described below.
+- **Object-definition item.** Payload `{formatVersion: 1, kind:'object-definition', name,
+  components}` carries one assembly definition: 1–128 ordered parts with opaque IDs, names, local
+  poses and tagged native forms with catalogue Finishes. Save captures the accepted definition
+  revision only. It has no image dependency, receipt, staging, transfer route or thumbnail: an
+  imported model, a nested definition, a component-level lock, a project Finish instance or any
+  other private dependency refuses through the shared reader instead of being copied incompletely.
+  `Open editable copy` and `Insert copy` both allocate a new root, definition, definition revision
+  and every part identity, remap the parts from an explicit captured `from`/`to` list, and admit the
+  exact definition lock in one destination F4 result. Neither names nor order supply the remap, and
+  repeated inserts never share a mutable definition. A copy holds no resource, lock entry or other
+  link to the item, so deleting the item cannot break it. Insertion uses Scene's
+  `place-object-definition-copy`; shared instances and offered library updates are a later Scene
+  capability.
 
 ## Shipped model identity and grants
 

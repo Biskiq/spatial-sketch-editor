@@ -49,7 +49,16 @@ export async function listLibraryItems(
 						 ORDER BY created_at DESC, id DESC`,
 							[ownerId],
 						)
-					: await queryRows<LibraryRow>(
+					: kind === 'object-definition'
+						? await queryRows<LibraryRow>(
+								pool,
+								`SELECT ${SUMMARY_COLUMNS}
+							 FROM form_library_items
+							 WHERE owner_id = $1 AND kind = 'object-definition'
+							 ORDER BY created_at DESC, id DESC`,
+								[ownerId],
+							)
+						: await queryRows<LibraryRow>(
 							pool,
 							`SELECT id, name, kind, format_version AS "formatVersion", content_id AS "contentId",
 						 created_at AS "createdAt", recipe_hash AS "recipeHash",

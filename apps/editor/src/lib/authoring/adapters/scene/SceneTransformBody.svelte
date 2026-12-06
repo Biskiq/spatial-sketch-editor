@@ -4,6 +4,7 @@
 	import type { ArmedFormCopy } from './placement';
 	import MyObjectsSectionLazy from './library/MyObjectsSectionLazy.svelte';
 	import GroupObjectsSectionLazy from './library/GroupObjectsSectionLazy.svelte';
+	import AssemblyObjectsSectionLazy from './library/AssemblyObjectsSectionLazy.svelte';
 	import { SHAPE_KINDS } from './shape/outline';
 	import type { ObjectTile } from './shape/armed-tile';
 
@@ -192,6 +193,7 @@
 					onClear={clearFormCopy}
 				/>
 				<GroupObjectsSectionLazy {services} />
+				<AssemblyObjectsSectionLazy {services} />
 				<button type="button" onclick={openImport}>Import model…</button>
 			{/if}
 			{#if precisionOpen}

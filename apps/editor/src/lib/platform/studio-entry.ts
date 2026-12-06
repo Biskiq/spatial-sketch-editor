@@ -15,6 +15,11 @@ export const STUDIO_ENTRY_VALUE = 'studio';
 export const STUDIO_OBJECT_PARAM = 'object';
 /** A My Objects item to place at the datum of a new Studio project (Open editable copy). */
 export const STUDIO_COPY_PARAM = 'copy';
+/** The library kind of the item named by `copy`; absent means a single form. */
+export const STUDIO_COPY_KIND_PARAM = 'copy-kind';
+
+export type StudioCopyKind = 'form' | 'object-definition';
+
 /** A My Objects item to arm in an existing project's World (Place copy in World). */
 export const PLACE_COPY_PARAM = 'place-copy';
 
@@ -27,6 +32,8 @@ export type StudioProjectFlags = {
 	readonly object?: string | null;
 	/** One My Objects item inserted at the datum of a new project (Open editable copy). */
 	readonly copy?: string | null;
+	/** The item's library kind; absent preserves the single-form entry. */
+	readonly copyKind?: StudioCopyKind | null;
 };
 
 /** The spatial route in the Studio posture. */
@@ -37,6 +44,9 @@ export function studioProjectUrl(projectId: string, flags: StudioProjectFlags = 
 		`${STUDIO_ENTRY_PARAM}=${STUDIO_ENTRY_VALUE}`,
 		flags.object ? `${STUDIO_OBJECT_PARAM}=${encodeURIComponent(flags.object)}` : '',
 		flags.copy ? `${STUDIO_COPY_PARAM}=${encodeURIComponent(flags.copy)}` : '',
+		flags.copy && flags.copyKind === 'object-definition'
+			? `${STUDIO_COPY_KIND_PARAM}=${flags.copyKind}`
+			: '',
 	].filter((part) => part !== '');
 	return `/project/${encodeURIComponent(projectId)}/spatial?${query.join('&')}`;
 }
@@ -58,16 +68,22 @@ export type StudioEntryRequest = {
 	readonly objectId: string | null;
 	/** The My Objects item to place at the datum on arrival, when named. */
 	readonly copyId: string | null;
+	/** The named item's library kind, defaulting to the single form. */
+	readonly copyKind: StudioCopyKind;
 };
 
 export function studioEntryFromSearch(search: URLSearchParams): StudioEntryRequest {
 	const studio = search.get(STUDIO_ENTRY_PARAM) === STUDIO_ENTRY_VALUE;
 	const object = search.get(STUDIO_OBJECT_PARAM);
 	const copy = search.get(STUDIO_COPY_PARAM);
+	const copyKind = search.get(STUDIO_COPY_KIND_PARAM) === 'object-definition'
+		? ('object-definition' as const)
+		: ('form' as const);
 	return {
 		studio,
 		objectId: studio && object !== null && object !== '' ? object : null,
 		copyId: studio && copy !== null && copy !== '' ? copy : null,
+		copyKind,
 	};
 }
 

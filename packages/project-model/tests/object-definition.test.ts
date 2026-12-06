@@ -4,16 +4,19 @@ import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model
 import { createUnitPlannerRegistry } from '@portfolio/project-model/f4/unit-acceptance';
 import { resolveReference } from '@portfolio/project-model/references';
 import {
+	createObjectDefinitionCopyPlanner,
 	createObjectDefinitionPlanner,
 	createScenePlanners,
 	EDIT_OBJECT_DEFINITION,
 	objectDefinitionOf,
 	objectDefinitionBounds,
+	PLACE_OBJECT_DEFINITION_COPY,
 	planGroupDuplicate,
 	planGroupTransform,
 	type ObjectComponent,
 } from '@portfolio/project-model/scene-planning';
 import type { SceneDocument, SceneFormEntity } from '@portfolio/project-model/scene';
+import { objectDefinitionLibraryPayloadFromDefinition } from '@portfolio/project-model/library';
 import {
 	CAMERA_UNIT_FORMAT_VERSION,
 	EXPERIENCE_UNIT_FORMAT_VERSION,
@@ -95,7 +98,11 @@ async function setup({
 	});
 	const acceptance = createUnitAcceptanceAdapter({ compound: true, resourceStaging: true });
 	const registry = createUnitPlannerRegistry<ProjectEnvelope>({ resourceStaging: true });
-	for (const planner of [...createScenePlanners(), createObjectDefinitionPlanner()]) {
+	for (const planner of [
+		...createScenePlanners(),
+		createObjectDefinitionPlanner(),
+		createObjectDefinitionCopyPlanner(),
+	]) {
 		expect(registry.register(planner)).toMatchObject({ kind: 'registered' });
 	}
 	const preparation = createUnitAcceptancePreparation({ registry });
@@ -107,6 +114,8 @@ async function setup({
 		ids: AuthoringIntent['allocatedIds'] = [],
 		componentId: string | null = null,
 		kind = EDIT_OBJECT_DEFINITION,
+		targets: AuthoringIntent['targets'] | null = null,
+		targetEntityId = initial.id,
 	) {
 		sequence += 1;
 		const acceptedRevision = { projectId: source.id, revisionId: `rev-${sequence}` };
@@ -120,7 +129,7 @@ async function setup({
 		const target = reference(
 			'scene',
 			'entity',
-			initial.id,
+			targetEntityId,
 			[],
 			current.units.scene.header.contentRevision,
 		);
@@ -129,7 +138,7 @@ async function setup({
 			kind,
 			operationId: `operation-${sequence}`,
 			expectedRevision: acceptedRevision,
-			targets: [{ ...target, componentId }],
+			targets: targets ?? [{ ...target, componentId }],
 			payload,
 			capturedInputs: [],
 			allocatedIds:
@@ -451,4 +460,247 @@ describe('local object definitions', () => {
 			'copy-definition',
 		]);
 	});
+
+describe('saved object definition copies', () => {
+	function item(host: Awaited<ReturnType<typeof setup>>) {
+		const { definition: saved } = definition(host.current());
+		return objectDefinitionLibraryPayloadFromDefinition(saved, 'Saved table');
+	}
+
+	function remap(host: Awaited<ReturnType<typeof setup>>, prefix: string) {
+		return definition(host.current()).definition.components.map((component, index) => ({
+			from: component.id,
+			to: `${prefix}-${index}`,
+		}));
+	}
+
+	function copyPayload(
+		host: Awaited<ReturnType<typeof setup>>,
+		prefix: string,
+		overrides: Record<string, unknown> = {},
+	) {
+		const { definition: saved } = definition(host.current());
+		return {
+			kind: PLACE_OBJECT_DEFINITION_COPY,
+			item: item(host),
+			name: 'Table copy',
+			worldXZ: [0, 0],
+			yaw: 0,
+			contactMinY: objectDefinitionBounds(saved).min[1],
+			componentRemap: remap(host, prefix),
+			...overrides,
+		};
+	}
+
+	function copyIds(prefix: string) {
+		return [
+			id('scene-entity', prefix),
+			id('object-definition', `${prefix}-definition`),
+			id('object-definition-revision', `${prefix}-revision`),
+		];
+	}
+
+	it('installs a detached root, definition and exact lock in one result', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		const before = definition(host.current()).definition;
+		expect(
+			await host.apply(copyPayload(host, 'copy-a'), copyIds('copy-a'), null, PLACE_OBJECT_DEFINITION_COPY, []),
+		).toMatchObject({ kind: 'admitted' });
+		const current = host.current();
+		const roots = current.units.scene.data.entities.filter((entity) => entity.kind === 'assembly');
+		expect(roots).toHaveLength(2);
+		const copy = roots.find((root) => root.id === 'copy-a');
+		expect(copy).toMatchObject({
+			kind: 'assembly',
+			name: 'Table copy',
+			position: [0, 0, 0],
+			rotation: [0, 0, 0],
+			definitionId: 'copy-a-definition',
+			definitionRevision: 'copy-a-revision',
+		});
+		const definitions = current.units.resources.data.resources.filter(
+			(resource) => resource.kind === 'object-definition',
+		);
+		expect(definitions).toHaveLength(2);
+		const copied = definitions.find((resource) => resource.id === 'copy-a-definition');
+		expect(copied?.contentRevision).toBe('copy-a-revision');
+		expect(copied?.objectDefinition?.components.map((component) => component.id)).toEqual(
+			before.components.map((_, index) => `copy-a-${index}`),
+		);
+		// Same source body, independently identified: names and poses survive.
+		expect(copied?.objectDefinition?.components.map(({ name, position, rotation }) => ({ name, position, rotation }))).toEqual(
+			before.components.map(({ name, position, rotation }) => ({ name, position, rotation })),
+		);
+		expect(current.dependencyLock.entries).toHaveLength(2);
+		expect(current.dependencyLock.entries.map((entry) => entry.subjectId).sort()).toEqual([
+			'copy-a-definition',
+			'table-definition',
+		]);
+	});
+
+	it('re-identifies every part on each insert, so two copies share no mutable definition', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		await host.apply(copyPayload(host, 'a'), copyIds('a'), null, PLACE_OBJECT_DEFINITION_COPY, []);
+		await host.apply(copyPayload(host, 'b'), copyIds('b'), null, PLACE_OBJECT_DEFINITION_COPY, []);
+		const definitions = host
+			.current()
+			.units.resources.data.resources.filter((resource) => resource.kind === 'object-definition');
+		expect(definitions.map((resource) => resource.id)).toEqual([
+			'table-definition',
+			'a-definition',
+			'b-definition',
+		]);
+		const ids = definitions.flatMap(
+			(resource) => resource.objectDefinition?.components.map((component) => component.id) ?? [],
+		);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(host.current().dependencyLock.entries).toHaveLength(3);
+
+		// Revising one copy is a new revision of that definition only; the other
+		// copy's source bytes and lock revision stay untouched.
+		const bBefore = structuredClone(
+			definitions.find((resource) => resource.id === 'b-definition')?.objectDefinition,
+		);
+		const aPart = definition(host.current()).definition.components[0]!;
+		const revised = {
+			...aPart,
+			id: 'a-0',
+			name: 'Revised top',
+		};
+		expect(
+			await host.apply({ action: 'revise', component: revised }, [], revised.id, EDIT_OBJECT_DEFINITION, null, 'a'),
+		).toMatchObject({ kind: 'admitted' });
+		const after = host
+			.current()
+			.units.resources.data.resources.filter((resource) => resource.kind === 'object-definition');
+		expect(
+			after.find((resource) => resource.id === 'a-definition')?.objectDefinition?.components[0]
+				?.name,
+		).toBe('Revised top');
+		expect(after.find((resource) => resource.id === 'b-definition')?.objectDefinition).toEqual(
+			bBefore,
+		);
+		expect(after.find((resource) => resource.id === 'b-definition')?.contentRevision).toBe(
+			'b-revision',
+		);
+	});
+
+	it('refuses a captured contact that no longer matches, writing nothing', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		const before = host.current();
+		expect(
+			await host.apply(
+				copyPayload(host, 'copy', { contactMinY: 0.5 }),
+				copyIds('copy'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'refused', code: 'planner-rejected', reason: 'contact-mismatch' });
+		expect(host.current()).toBe(before);
+	});
+
+	it('makes two independent copies in two projects, never sharing part identities', async () => {
+		const first = await setup();
+		const second = await setup();
+		await first.apply({ action: 'promote' }, promotion);
+		await second.apply({ action: 'promote' }, promotion);
+		expect(
+			await first.apply(
+				copyPayload(first, 'first'),
+				copyIds('first'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'admitted' });
+		expect(
+			await second.apply(
+				copyPayload(second, 'second'),
+				copyIds('second'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'admitted' });
+		const idsOf = (host: Awaited<ReturnType<typeof setup>>, prefix: string) =>
+			host
+				.current()
+				.units.resources.data.resources.find((resource) => resource.id === `${prefix}-definition`)
+				?.objectDefinition?.components.map((component) => component.id);
+		expect(idsOf(first, 'first')).toEqual(['first-0']);
+		expect(idsOf(second, 'second')).toEqual(['second-0']);
+		// Each project keeps its own exact lock and one definition revision.
+		expect(first.current().dependencyLock.entries.map((entry) => entry.subjectId).sort()).toEqual([
+			'first-definition',
+			'table-definition',
+		]);
+		expect(second.current().dependencyLock.entries.map((entry) => entry.subjectId).sort()).toEqual([
+			'second-definition',
+			'table-definition',
+		]);
+	});
+
+	it('refuses an incomplete remap and a reused part identity', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		const before = host.current();
+		expect(
+			await host.apply(
+				copyPayload(host, 'copy', { componentRemap: remap(host, 'copy').slice(0, -1) }),
+				copyIds('copy'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'refused', reason: 'invalid-remap' });
+		expect(host.current()).toBe(before);
+		const reused = remap(host, 'copy');
+		reused[0]!.to = reused[0]!.from;
+		expect(
+			await host.apply(
+				copyPayload(host, 'copy', { componentRemap: reused }),
+				copyIds('copy'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'refused' });
+		expect(host.current()).toBe(before);
+	});
+
+	it('addresses no existing subject and requires one captured root, definition and revision', async () => {
+		const host = await setup();
+		await host.apply({ action: 'promote' }, promotion);
+		expect(
+			await host.apply(
+				copyPayload(host, 'copy'),
+				copyIds('copy'),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[
+					reference(
+						'scene',
+						'entity',
+						initial.id,
+						[],
+						host.current().units.scene.header.contentRevision,
+					),
+				],
+			),
+		).toMatchObject({ kind: 'refused', reason: 'invalid-target' });
+		expect(
+			await host.apply(
+				copyPayload(host, 'copy'),
+				copyIds('copy').slice(0, 2),
+				null,
+				PLACE_OBJECT_DEFINITION_COPY,
+				[],
+			),
+		).toMatchObject({ kind: 'refused', reason: 'invalid-allocation' });
+	});
+});
 });

@@ -503,5 +503,21 @@ export type {
 } from './types';
 
 export { createObjectDefinitionPlanner, EDIT_OBJECT_DEFINITION } from './object-definition-planner';
-export { componentForm, objectDefinitionBounds, objectDefinitionOf } from '../object-definition';
-export type { ObjectComponent, ObjectDefinition, SceneAssemblyEntity } from '../object-definition';
+export {
+	createObjectDefinitionCopyPlanner,
+	PLACE_OBJECT_DEFINITION_COPY,
+} from './object-definition-copy-planner';
+export {
+	componentForm,
+	OBJECT_DEFINITION_CAPABILITY,
+	OBJECT_DEFINITION_KIND,
+	objectDefinitionBounds,
+	objectDefinitionOf,
+	remapObjectDefinitionComponents,
+} from '../object-definition';
+export type {
+	ObjectComponent,
+	ObjectComponentRemap,
+	ObjectDefinition,
+	SceneAssemblyEntity,
+} from '../object-definition';

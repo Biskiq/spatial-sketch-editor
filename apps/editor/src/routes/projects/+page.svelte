@@ -44,7 +44,12 @@
 		await goto(studioProjectUrl(back.sourceProjectId, { load: true, object: back.objectId }));
 		endFormCopyTransfer();
 	}
-	type SavedObject = { readonly id: string; readonly name: string; readonly usable: boolean };
+	type SavedObject = {
+		readonly id: string;
+		readonly name: string;
+		readonly usable: boolean;
+		readonly kind: 'form' | 'object-definition';
+	};
 	let objects = $state<readonly SavedObject[] | null>(null);
 	let objectsStatus = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
 	let objectsNotice = $state('');
@@ -54,13 +59,34 @@
 		if (!apiOrigin || objectsStatus === 'loading') return;
 		objectsStatus = 'loading';
 		objectsNotice = '';
-		try {
-			const [{ createFormLibraryClient }, { FORM_LIBRARY_PAYLOAD_FORMAT_VERSION }] = await Promise.all([
+					try {
+			const [
+				{ createFormLibraryClient },
+				{ createObjectDefinitionLibraryClient },
+				{ FORM_LIBRARY_PAYLOAD_FORMAT_VERSION, OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION }
+			] = await Promise.all([
 				import('$lib/authoring/adapters/scene/library/client'),
+				import('$lib/authoring/adapters/scene/library/object-definition-client'),
 				import('@portfolio/project-model/library')
 			]);
-			const listed = await createFormLibraryClient({ apiOrigin }).list();
-			objects = listed.map((item) => ({ id: item.id, name: item.name, usable: item.formatVersion === FORM_LIBRARY_PAYLOAD_FORMAT_VERSION }));
+			const [forms, assemblies] = await Promise.all([
+				createFormLibraryClient({ apiOrigin }).list(),
+				createObjectDefinitionLibraryClient({ apiOrigin }).list()
+			]);
+			objects = [
+				...forms.map((item) => ({
+					id: item.id,
+					name: item.name,
+					usable: item.formatVersion === FORM_LIBRARY_PAYLOAD_FORMAT_VERSION,
+					kind: 'form' as const
+				})),
+				...assemblies.map((item) => ({
+					id: item.id,
+					name: item.name,
+					usable: item.formatVersion === OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
+					kind: 'object-definition' as const
+				}))
+			];
 			objectsStatus = 'ready';
 		} catch (error) {
 			objectsStatus = 'error';
@@ -70,7 +96,13 @@
 
 	/** Open editable copy: a new project in Object Studio with the saved object placed at the datum. */
 	async function openEditableCopy(item: SavedObject): Promise<void> {
-		await goto(studioProjectUrl(createProjectId(), { create: true, copy: item.id }));
+		await goto(
+			studioProjectUrl(createProjectId(), {
+				create: true,
+				copy: item.id,
+				copyKind: item.kind
+			})
+		);
 	}
 
 	/**
@@ -370,10 +402,12 @@
 				<ul data-my-objects-list>
 					{#each objects as item (item.id)}
 						<li>
-							<span><strong>{item.name}</strong><small>{item.usable ? 'Saved object' : 'Saved in an older format'}</small></span>
+							<span><strong>{item.name}</strong><small>{item.usable ? (item.kind === 'object-definition' ? 'Saved assembly' : 'Saved object') : 'Saved in an older format'}</small></span>
 							<div class="row-actions">
 								<button type="button" disabled={!item.usable} data-open-editable-copy onclick={() => void openEditableCopy(item)}>Open editable copy</button>
-								<button type="button" disabled={!item.usable} data-place-in-project onclick={() => void goto(`/projects?${PLACE_COPY_PARAM}=${encodeURIComponent(item.id)}`)}>Place in a project</button>
+								{#if item.kind === 'form'}
+									<button type="button" disabled={!item.usable} data-place-in-project onclick={() => void goto(`/projects?${PLACE_COPY_PARAM}=${encodeURIComponent(item.id)}`)}>Place in a project</button>
+								{/if}
 							</div>
 						</li>
 					{/each}
