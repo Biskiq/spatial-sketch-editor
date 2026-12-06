@@ -89,7 +89,11 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 		'remove-repeat',
 	] as const);
 	if (action === null || reader.issues.length > 0) {
-		return refuse('invalid-payload', 'Choose a supported parametric assembly operation.', reader.issues);
+		return refuse(
+			'invalid-payload',
+			'Choose a supported parametric assembly operation.',
+			reader.issues,
+		);
 	}
 
 	const captured = [...request.intent.allocatedIds];
@@ -106,7 +110,9 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 	}
 
 	const rootRef = reference('scene', 'entity', root.id, [], sceneRevision);
-	const correspondence: CorrespondenceEntry[] = [{ relation: 'preserved', before: rootRef, after: rootRef }];
+	const correspondence: CorrespondenceEntry[] = [
+		{ relation: 'preserved', before: rootRef, after: rootRef },
+	];
 	const ctx: ParametricOpContext = {
 		previous,
 		existingMemberIds: new Set(allObjectDefinitionMemberIds(previous)),
@@ -169,7 +175,11 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 		request,
 		candidate,
 		[
-			{ kind: `scene.object-definition.${action}`, subjectIds: [nextRoot.id], fields: ['entities'] },
+			{
+				kind: `scene.object-definition.${action}`,
+				subjectIds: [nextRoot.id],
+				fields: ['entities'],
+			},
 			{
 				kind: 'resource.object-definition.revised',
 				subjectIds: [nextRoot.definitionId],

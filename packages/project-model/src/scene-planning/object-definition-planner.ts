@@ -238,7 +238,10 @@ function editLiteralComponent(
 			(evaluatedAfter.kind === 'invalid' && evaluatedAfter.code === 'no-active-components') ||
 			(components.length === 1 && (previous.repeats?.length ?? 0) === 0)
 		) {
-			return refuse('last-component', 'The object needs one active part. Use Delete object to remove it.');
+			return refuse(
+				'last-component',
+				'The object needs one active part. Use Delete object to remove it.',
+			);
 		}
 		components = components.filter((entry) => entry.id !== component!.id);
 		bindings = bindings.filter(

@@ -22,6 +22,10 @@
 	let view = $state<ParametricSessionState | null>(session?.state() ?? null);
 	let busy = $state(false);
 	let message = $state('');
+	let pendingNav = $state<{
+		repeatId: string;
+		port: 'origin-x' | 'origin-y' | 'origin-z' | 'spacing' | 'count';
+	} | null>(null);
 
 	function refresh() {
 		view = session?.state() ?? null;
@@ -35,11 +39,48 @@
 		return view.bindings.some((b) => bindingTargetKey(b.target) === key);
 	}
 
-	function openBindingEditor(repeatId: string, port: 'origin-x' | 'origin-y' | 'origin-z' | 'spacing' | 'count') {
+	function navigateToParameters(
+		repeatId: string,
+		port: 'origin-x' | 'origin-y' | 'origin-z' | 'spacing' | 'count',
+	) {
 		requestParametricFocus({ kind: 'parameters', target: { scope: 'repeat', repeatId, port } });
 		session?.discard();
 		services.stage.closeTask();
 		services.stage.openContributedTask(SCENE_PARAMETERS_TASK, 'scene');
+	}
+
+	function openBindingEditor(repeatId: string, port: 'origin-x' | 'origin-y' | 'origin-z' | 'spacing' | 'count') {
+		if (view?.dirty) {
+			pendingNav = { repeatId, port };
+			return;
+		}
+		navigateToParameters(repeatId, port);
+	}
+
+	async function onApplyAndNavigate() {
+		if (session === null || busy || pendingNav === null) return;
+		const target = pendingNav;
+		busy = true;
+		message = '';
+		try {
+			const outcome = await session.apply();
+			if (outcome.kind === 'refused') {
+				message = outcome.message;
+				pendingNav = null;
+			} else {
+				pendingNav = null;
+				navigateToParameters(target.repeatId, target.port);
+			}
+		} finally {
+			busy = false;
+		}
+	}
+
+	function onDiscardAndNavigate() {
+		if (pendingNav === null || busy) return;
+		const target = pendingNav;
+		pendingNav = null;
+		navigateToParameters(target.repeatId, target.port);
 	}
 
 	async function runMemberAction(action: () => Promise<{ kind: string; message?: string }>) {
@@ -108,8 +149,8 @@
 				{:else}
 					<input type="number" step="any" value={draft.spacing}
 						oninput={(e) => {
-							const v = Number(e.currentTarget.value);
-							if (Number.isFinite(v)) session?.updateRepeatDraft({ spacing: v });
+							const raw = e.currentTarget.value.trim();
+							session?.updateRepeatDraft({ spacing: raw === '' ? Number.NaN : Number(raw) });
 						}} />
 				{/if}
 			</label>
@@ -119,8 +160,8 @@
 				{:else}
 					<input type="number" step="1" min="1" max="128" value={draft.count}
 						oninput={(e) => {
-							const v = Number(e.currentTarget.value);
-							if (Number.isSafeInteger(v)) session?.updateRepeatDraft({ count: v });
+							const raw = e.currentTarget.value.trim();
+							session?.updateRepeatDraft({ count: raw === '' ? Number.NaN : Number(raw) });
 						}} />
 				{/if}
 			</label>
@@ -159,6 +200,17 @@
 			<p class="refusal" role="alert">{view.refusal ?? message}</p>
 		{/if}
 
+		{#if pendingNav}
+			<div class="pending-exit" role="region" aria-label="Pending repeat changes">
+				<p>Apply or discard pending repeat changes before opening Parameters.</p>
+				<div class="btn-row">
+					<button type="button" disabled={busy || view.refusal !== null} onclick={onApplyAndNavigate}>Apply and open Parameters</button>
+					<button type="button" disabled={busy} onclick={onDiscardAndNavigate}>Discard and open Parameters</button>
+					<button type="button" disabled={busy} onclick={() => { pendingNav = null; }}>Continue editing</button>
+				</div>
+			</div>
+		{/if}
+
 		<footer class="actions">
 			<button type="button" disabled={busy || !view.dirty || view.refusal !== null} onclick={onApply}>Apply</button>
 			<button type="button" disabled={busy} onclick={onDiscard}>Discard</button>
@@ -177,6 +229,8 @@
 	.members ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; max-height: 200px; overflow: auto; }
 	.members li { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 	.btn-row, .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+	.pending-exit { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--shell-hairline); border-radius: 6px; background: var(--shell-field); }
+	.pending-exit p { margin: 0; font-size: 11px; color: var(--shell-ink-2); }
 	.refusal { color: var(--shell-refuse); margin: 0; }
 	input, select, button { min-height: 30px; border: 1px solid var(--shell-field-line); border-radius: 6px; background: var(--shell-field); color: var(--shell-ink); padding: 2px 6px; font: inherit; }
 	button { cursor: pointer; padding: 4px 10px; }

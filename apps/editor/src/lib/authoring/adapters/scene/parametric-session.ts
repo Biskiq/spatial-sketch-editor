@@ -1,9 +1,6 @@
-import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import {
 	MAX_OBJECT_BINDINGS,
-	MAX_OBJECT_COMPONENTS,
 	MAX_OBJECT_PARAMETERS,
-	allObjectDefinitionMemberIds,
 	bindingTargetKey,
 	componentForm,
 	evaluateObjectDefinition,
@@ -16,15 +13,12 @@ import {
 	type ObjectParameter,
 	type SceneAssemblyEntity,
 } from '@portfolio/project-model/scene-planning';
-import type {
-	StageAdapterServices,
-	StageGhostMesh,
-} from '$lib/authoring/stage/stage-adapter-host';
+import type { StageAdapterServices, StageGhostMesh } from '$lib/authoring/stage/stage-adapter-host';
 import { assemblyOf } from './assembly-commands';
-import { parametricIntent } from './assembly-parametric-commands';
 import {
 	buildInitialRepeatDraft,
-	buildParametricCandidate,
+	buildParametricIntent,
+	prepareParametricPreview,
 	type ParametricTaskFocus,
 	type RepeatDraft,
 } from './parametric-session-draft';
@@ -75,8 +69,9 @@ export class ParametricSessionController {
 	private focusedTarget: ObjectBindingTarget | null = null;
 	private evaluated: EvaluatedObjectDefinition | null = null;
 	private refusal: string | null = null;
-	private proposal: ReturnType<StageAdapterServices['stage']['session']['registerProposal']> | null =
-		null;
+	private proposal: ReturnType<
+		StageAdapterServices['stage']['session']['registerProposal']
+	> | null = null;
 	private readonly listeners = new Set<() => void>();
 
 	constructor(private readonly services: StageAdapterServices) {}
@@ -174,39 +169,35 @@ export class ParametricSessionController {
 	}
 
 	private replan(): void {
-		if (this.baseDefinition === null) {
+		if (this.root === null || this.baseDefinition === null) {
 			this.evaluated = null;
 			this.refusal = 'No active object.';
 			this.notify();
 			return;
 		}
-		const { definition, refusal } = buildParametricCandidate(
-			this.mode,
-			this.baseDefinition,
-			this.parameters,
-			this.bindings,
-			this.repeatDraft,
-		);
-		if (refusal !== null || definition === null) {
-			this.evaluated = null;
-			this.refusal = refusal;
+		if (!this.dirty()) {
+			const baseline = evaluateObjectDefinition(this.baseDefinition);
+			if (baseline.kind === 'invalid') {
+				this.evaluated = null;
+				this.refusal = baseline.message;
+			} else {
+				this.evaluated = baseline;
+				this.refusal = null;
+			}
 			this.notify();
 			return;
 		}
-		if (allObjectDefinitionMemberIds(definition).length > MAX_OBJECT_COMPONENTS) {
-			this.evaluated = null;
-			this.refusal = `An object can contain at most ${MAX_OBJECT_COMPONENTS} total parts and repeat members.`;
-			this.notify();
-			return;
-		}
-		const result = evaluateObjectDefinition(definition);
-		if (result.kind === 'invalid') {
-			this.evaluated = null;
-			this.refusal = result.message;
-		} else {
-			this.evaluated = result;
-			this.refusal = null;
-		}
+		const preview = prepareParametricPreview({
+			snapshot: this.services.stage.snapshot(),
+			rootId: this.root.id,
+			mode: this.mode,
+			baseDefinition: this.baseDefinition,
+			parameters: this.parameters,
+			bindings: this.bindings,
+			repeatDraft: this.repeatDraft,
+		});
+		this.evaluated = preview.evaluated;
+		this.refusal = preview.refusal;
 		this.notify();
 	}
 
@@ -311,85 +302,17 @@ export class ParametricSessionController {
 			};
 		}
 
-		let intent: AuthoringIntent;
-		if (this.mode === 'parameters') {
-			const prevParamIds = new Set((this.baseDefinition.parameters ?? []).map((p) => p.id));
-			const prevBindingIds = new Set((this.baseDefinition.bindings ?? []).map((b) => b.id));
-			const allocations: AuthoringIntent['allocatedIds'][number][] = [];
-			for (const p of this.parameters) {
-				if (!prevParamIds.has(p.id)) allocations.push({ kind: 'object-parameter', id: p.id });
-			}
-			for (const b of this.bindings) {
-				if (!prevBindingIds.has(b.id)) allocations.push({ kind: 'object-binding', id: b.id });
-			}
-			for (const repeat of this.baseDefinition.repeats ?? []) {
-				const countBinding = this.bindings.find(
-					(b) =>
-						b.target.scope === 'repeat' &&
-						b.target.repeatId === repeat.id &&
-						b.target.port === 'count',
-				);
-				const countExpr = countBinding?.expression;
-				if (countExpr?.kind === 'integer-parameter') {
-					const param = this.parameters.find((p) => p.id === countExpr.parameterId);
-					if (param?.type === 'integer' && param.value > repeat.members.length) {
-						for (let i = repeat.members.length; i < param.value; i += 1) {
-							allocations.push({ kind: 'object-component', id: crypto.randomUUID() });
-						}
-					}
-				}
-			}
-			intent = parametricIntent(
-				snapshot,
-				this.root.id,
-				{ action: 'update-parametric', parameters: this.parameters, bindings: this.bindings },
-				allocations,
-			);
-		} else {
-			const draft = this.repeatDraft!;
-			if (draft.mode === 'create') {
-				const allocations = [
-					{ kind: 'object-repeat', id: draft.repeatId },
-					...Array.from({ length: Math.max(0, draft.count - 1) }, () => ({
-						kind: 'object-component',
-						id: crypto.randomUUID(),
-					})),
-				];
-				intent = parametricIntent(
-					snapshot,
-					this.root.id,
-					{
-						action: 'create-repeat',
-						componentId: draft.sourceComponentId ?? '',
-						name: draft.name.trim(),
-						axis: draft.axis,
-						spacing: draft.spacing,
-						count: draft.count,
-					},
-					allocations,
-				);
-			} else {
-				const allocations = Array.from(
-					{ length: Math.max(0, draft.count - draft.members.length) },
-					() => ({ kind: 'object-component', id: crypto.randomUUID() }),
-				);
-				intent = parametricIntent(
-					snapshot,
-					this.root.id,
-					{
-						action: 'update-repeat',
-						repeatId: draft.repeatId,
-						name: draft.name.trim(),
-						origin: draft.origin,
-						axis: draft.axis,
-						spacing: draft.spacing,
-						count: draft.count,
-						template: draft.template,
-					},
-					allocations,
-				);
-			}
-		}
+		const intent = buildParametricIntent({
+			snapshot,
+			rootId: this.root.id,
+			mode: this.mode,
+			baseDefinition: this.baseDefinition,
+			parameters: this.parameters,
+			bindings: this.bindings,
+			repeatDraft: this.repeatDraft,
+			nextId: () => crypto.randomUUID(),
+		});
+		if (intent === null) return { kind: 'refused', message: 'No repeat selected.' };
 
 		const outcome = await this.services.authoring.accept(intent);
 		if (outcome.kind === 'refused') return { kind: 'refused', message: outcome.message };

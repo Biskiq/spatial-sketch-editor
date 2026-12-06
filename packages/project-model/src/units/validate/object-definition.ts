@@ -50,7 +50,11 @@ export function readObjectDefinition(
 	if (data === null) return null;
 	const source = data.components;
 	if (!Array.isArray(source) || source.length > MAX_OBJECT_COMPONENTS) {
-		reader.problem(`${path}.components`, 'component-count', 'An object must have 0–128 literal parts');
+		reader.problem(
+			`${path}.components`,
+			'component-count',
+			'An object must have 0–128 literal parts',
+		);
 		return null;
 	}
 	const components: ObjectComponent[] = [];

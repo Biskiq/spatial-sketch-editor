@@ -367,7 +367,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
-			"lines": 799,
+			"lines": 776,
 			"reason": "The Scene adapter's read-only projections: subjects, marks and card facts share one snapshot reader."
 		},
 		{
@@ -791,7 +791,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/scene-contributions.ts",
 			"name": "createSceneContributions",
 			"line": 274,
-			"lines": 500,
+			"lines": 474,
 			"reason": "The Scene adapter's read-only projections over one snapshot reader."
 		},
 		{

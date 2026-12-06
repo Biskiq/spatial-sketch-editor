@@ -39,7 +39,13 @@ export const SCENE_REPEAT_KIND = 'edit-assembly-repeat';
 
 export function sceneParametricTaskEntries<T>(targetRef: T) {
 	return [
-		{ id: SCENE_PARAMETERS_TASK, taskKind: SCENE_PARAMETERS_KIND, label: 'Parameters', targetRef, order: 7 },
+		{
+			id: SCENE_PARAMETERS_TASK,
+			taskKind: SCENE_PARAMETERS_KIND,
+			label: 'Parameters',
+			targetRef,
+			order: 7,
+		},
 		{ id: SCENE_REPEAT_TASK, taskKind: SCENE_REPEAT_KIND, label: 'Repeat', targetRef, order: 8 },
 	];
 }

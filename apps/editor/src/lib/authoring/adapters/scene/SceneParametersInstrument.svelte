@@ -141,16 +141,34 @@
 				</div>
 			</div>
 			{#each view.parameters as param (param.id)}
-				<div class="param-row">
-					<input type="text" aria-label="Parameter name" value={param.name}
-						onchange={(e) => session?.updateParameter(param.id, { name: e.currentTarget.value })} />
-					<span class="unit">{param.type === 'length' ? 'm' : 'int'}</span>
-					<input type="number" step={param.type === 'length' ? 'any' : '1'} aria-label={`${param.name} value`} value={param.value}
-						onchange={(e) => {
-							const v = Number(e.currentTarget.value);
-							if (Number.isFinite(v)) session?.updateParameter(param.id, { value: v });
-						}} />
-					<button type="button" aria-label={`Remove ${param.name}`} onclick={() => session?.removeParameter(param.id)}>Remove</button>
+				<div class="param-card">
+					<div class="param-row">
+						<input type="text" aria-label="Parameter name" value={param.name}
+							onchange={(e) => session?.updateParameter(param.id, { name: e.currentTarget.value })} />
+						<span class="unit">{param.type === 'length' ? 'm' : 'int'}</span>
+						<input type="number" step={param.type === 'length' ? 'any' : '1'} aria-label={`${param.name} value`} value={param.value}
+							onchange={(e) => {
+								const raw = e.currentTarget.value.trim();
+								session?.updateParameter(param.id, { value: raw === '' ? Number.NaN : Number(raw) });
+							}} />
+						<button type="button" aria-label={`Remove ${param.name}`} onclick={() => session?.removeParameter(param.id)}>Remove</button>
+					</div>
+					<div class="bounds-row">
+						<label>Min ({param.type === 'length' ? 'm' : 'int'})
+							<input type="number" step={param.type === 'length' ? 'any' : '1'} aria-label={`${param.name} min`} value={param.min}
+								onchange={(e) => {
+									const raw = e.currentTarget.value.trim();
+									session?.updateParameter(param.id, { min: raw === '' ? Number.NaN : Number(raw) });
+								}} />
+						</label>
+						<label>Max ({param.type === 'length' ? 'm' : 'int'})
+							<input type="number" step={param.type === 'length' ? 'any' : '1'} aria-label={`${param.name} max`} value={param.max}
+								onchange={(e) => {
+									const raw = e.currentTarget.value.trim();
+									session?.updateParameter(param.id, { max: raw === '' ? Number.NaN : Number(raw) });
+								}} />
+						</label>
+					</div>
 				</div>
 			{:else}
 				<p class="empty">No parameters yet.</p>
@@ -249,7 +267,10 @@
 	.reach, .unit, .empty { color: var(--shell-ink-2); font-size: 11px; margin: 0; }
 	.group { display: grid; gap: 6px; border-top: 1px solid var(--shell-hairline); padding-top: 8px; }
 	.group h3 { margin: 0; font-size: 12px; }
+	.param-card { display: grid; gap: 4px; padding: 6px; border: 1px solid var(--shell-hairline); border-radius: 6px; }
 	.param-row, .term-row, .bind-add { display: flex; gap: 6px; align-items: center; }
+	.bounds-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+	.bounds-row label { display: grid; gap: 2px; font-size: 11px; color: var(--shell-ink-2); }
 	.param-row input[type='text'] { flex: 1; min-width: 0; }
 	.param-row input[type='number'], .term-row input[type='number'] { width: 72px; }
 	.binding-card { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--shell-hairline); border-radius: 6px; }

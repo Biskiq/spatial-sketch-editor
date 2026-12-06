@@ -37,6 +37,7 @@ export function assemblyActiveComponents(snapshot: StageReadSnapshot, rootId: st
 export function assemblyPartOf(snapshot: StageReadSnapshot, rootId: string, componentId: string) {
 	const assembly = assemblyOf(snapshot, rootId);
 	if (assembly === null) return null;
+	const literal = assembly.definition.components.find((entry) => entry.id === componentId) ?? null;
 	const evaluated = evaluateObjectDefinition(assembly.definition);
 	if (evaluated.kind === 'evaluated') {
 		const entry = evaluated.parts.find((p) => p.id === componentId);
@@ -44,19 +45,20 @@ export function assemblyPartOf(snapshot: StageReadSnapshot, rootId: string, comp
 		return {
 			kind: entry.kind,
 			part: entry.component,
+			source: entry.kind === 'literal' ? literal : null,
 			form: componentForm(assembly.root, entry.component),
 			suppressed: entry.suppressed,
 			...(entry.repeatId === undefined ? {} : { repeatId: entry.repeatId }),
 			...(entry.ordinal === undefined ? {} : { ordinal: entry.ordinal }),
 		};
 	}
-	const part = assembly.definition.components.find((entry) => entry.id === componentId);
-	return part === undefined
+	return literal === null
 		? null
 		: {
 				kind: 'literal' as const,
-				part,
-				form: componentForm(assembly.root, part),
+				part: literal,
+				source: literal,
+				form: componentForm(assembly.root, literal),
 				suppressed: false,
 			};
 }
@@ -267,4 +269,29 @@ export async function changeAssemblyPart(
 	if (outcome.kind === 'installed' && action !== 'revise')
 		selectObjectPart(services, rootId, copy?.id ?? null);
 	return outcome;
+}
+
+export function assemblyPartCardName(
+	services: StageAdapterServices,
+	rootId: string,
+	componentId: string,
+) {
+	const partInfo = assemblyPartOf(services.stage.snapshot(), rootId, componentId);
+	if (partInfo === null || partInfo.kind !== 'literal') return null;
+	return {
+		value: partInfo.part.name,
+		async commit(name: string) {
+			const opening = services.stage.snapshot();
+			const current = assemblyPartOf(opening, rootId, componentId)?.source ?? null;
+			if (current === null)
+				return { kind: 'refused' as const, code: 'refused', message: 'The part is unavailable.' };
+			const result = await changeAssemblyPart(services, opening, rootId, componentId, 'revise', {
+				...current,
+				name: name.trim(),
+			});
+			return result.kind === 'refused'
+				? { kind: 'refused' as const, code: 'refused', message: result.message }
+				: { kind: 'accepted' as const };
+		},
+	};
 }

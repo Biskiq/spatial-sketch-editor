@@ -1,6 +1,6 @@
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import { describe, expect, it } from 'vitest';
-import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model/f4';
+import type { AcceptedSnapshot, AuthoringIntent, F4JsonValue } from '@portfolio/project-model/f4';
 import { createUnitPlannerRegistry } from '@portfolio/project-model/f4/unit-acceptance';
 import {
 	OBJECT_DEFINITION_LIBRARY_PAYLOAD_FORMAT_VERSION,
@@ -180,7 +180,7 @@ async function setupAssembly(projectId = 'parametric-project') {
 			operationId: mint('op'),
 			expectedRevision: current.acceptedRevision,
 			targets,
-			payload,
+			payload: payload as F4JsonValue,
 			capturedInputs: [],
 			allocatedIds,
 		};
@@ -783,5 +783,166 @@ describe('studio.parametric-assembly', () => {
 		expect(MAX_OBJECT_BINDINGS).toBe(128);
 		expect(MAX_OBJECT_REPEATS).toBe(16);
 		expect(MAX_REPEAT_COUNT).toBe(128);
+	});
+
+	it('resolves persisted references across envelope save/reopen for retirement, suppression/restore, and detachment', async () => {
+		const h = await setupAssembly('persisted-ref-project');
+		await h.accept(
+			h.intent(
+				EDIT_OBJECT_DEFINITION,
+				{ action: 'promote' },
+				[
+					{ kind: 'object-definition-revision', id: 'rev-1' },
+					{ kind: 'object-definition', id: 'def-1' },
+					{ kind: 'object-component', id: 'slat-0' },
+				],
+				[h.rootTarget()],
+			),
+		);
+		const extraIds = Array.from({ length: 11 }, (_, i) => `slat-${i + 1}`);
+		const created = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{ action: 'create-repeat', componentId: 'slat-0', name: 'Slat', axis: 'x', spacing: 0.1, count: 12 },
+				[
+					{ kind: 'object-definition-revision', id: h.mint('rev') },
+					{ kind: 'object-repeat', id: 'rep-1' },
+					...extraIds.map((id) => ({ kind: 'object-component', id })),
+				],
+				[h.rootTarget()],
+			),
+		);
+		expect(created.kind).toBe('installed');
+
+		const reopenEnvelope = () => {
+			const parsed = validateProjectEnvelope(JSON.parse(serializeProjectEnvelope(h.envelope())));
+			expect(parsed.success).toBe(true);
+			if (!parsed.success) throw new Error('Invalid serialized envelope');
+			return parsed.envelope;
+		};
+		const resolvePersisted = (rawRefJson: string) => {
+			const reopened = reopenEnvelope();
+			const persistedRef = JSON.parse(rawRefJson);
+			return resolveReference(
+				persistedRef,
+				createUnitReadContext({
+					envelope: reopened,
+					sourceContentId: h.snapshot().sourceContentId,
+					sessionEpoch: 'reopen-epoch',
+				}),
+			);
+		};
+
+		// Persist references to slot 10 (to be retired), slot 4 (to be suppressed/restored), and slot 2 (to be detached)
+		const persistedSlot10Json = JSON.stringify({ ...h.rootTarget(), componentId: 'slat-10' });
+		const persistedSlot4Json = JSON.stringify({ ...h.rootTarget(), componentId: 'slat-4' });
+		const persistedSlot2Json = JSON.stringify({ ...h.rootTarget(), componentId: 'slat-2' });
+
+		expect(resolvePersisted(persistedSlot10Json)).toMatchObject({ kind: 'resolved' });
+
+		// 1. Retirement: 12 -> 8 -> 12
+		const shrink = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{
+					action: 'update-repeat',
+					repeatId: 'rep-1',
+					name: 'Slat',
+					origin: [0, 0, 0],
+					axis: 'x',
+					spacing: 0.1,
+					count: 8,
+					template: h.definition().repeats![0]!.template,
+				},
+				[{ kind: 'object-definition-revision', id: h.mint('rev') }],
+				[h.rootTarget()],
+			),
+		);
+		expect(shrink.kind).toBe('installed');
+		if (shrink.kind === 'installed') {
+			expect(shrink.correspondence).toContainEqual(
+				expect.objectContaining({
+					relation: 'retired',
+					before: expect.objectContaining({ componentId: 'slat-10' }),
+				}),
+			);
+		}
+		expect(resolvePersisted(persistedSlot10Json)).toMatchObject({ kind: 'failed', code: 'missing' });
+
+		const regrow = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{
+					action: 'update-repeat',
+					repeatId: 'rep-1',
+					name: 'Slat',
+					origin: [0, 0, 0],
+					axis: 'x',
+					spacing: 0.1,
+					count: 12,
+					template: h.definition().repeats![0]!.template,
+				},
+				[
+					{ kind: 'object-definition-revision', id: h.mint('rev') },
+					{ kind: 'object-component', id: 'slat-fresh-8' },
+					{ kind: 'object-component', id: 'slat-fresh-9' },
+					{ kind: 'object-component', id: 'slat-fresh-10' },
+					{ kind: 'object-component', id: 'slat-fresh-11' },
+				],
+				[h.rootTarget()],
+			),
+		);
+		expect(regrow.kind).toBe('installed');
+		expect(resolvePersisted(persistedSlot10Json)).toMatchObject({ kind: 'failed', code: 'missing' });
+		expect(resolvePersisted(JSON.stringify({ ...h.rootTarget(), componentId: 'slat-fresh-10' }))).toMatchObject({
+			kind: 'resolved',
+		});
+
+		// 2. Suppression and restore
+		const suppress = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{ action: 'set-repeat-member-suppressed', repeatId: 'rep-1', memberId: 'slat-4', suppressed: true },
+				[{ kind: 'object-definition-revision', id: h.mint('rev') }],
+				[h.rootTarget()],
+			),
+		);
+		expect(suppress.kind).toBe('installed');
+		expect(resolvePersisted(persistedSlot4Json)).toMatchObject({ kind: 'failed', code: 'repair-required' });
+
+		const restore = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{ action: 'set-repeat-member-suppressed', repeatId: 'rep-1', memberId: 'slat-4', suppressed: false },
+				[{ kind: 'object-definition-revision', id: h.mint('rev') }],
+				[h.rootTarget()],
+			),
+		);
+		expect(restore.kind).toBe('installed');
+		expect(resolvePersisted(persistedSlot4Json)).toMatchObject({ kind: 'resolved' });
+
+		// 3. Detachment (make-repeat-member-independent)
+		const detach = await h.accept(
+			h.intent(
+				EDIT_OBJECT_PARAMETRIC,
+				{ action: 'make-repeat-member-independent', repeatId: 'rep-1', memberId: 'slat-2' },
+				[
+					{ kind: 'object-definition-revision', id: h.mint('rev') },
+					{ kind: 'object-component', id: 'detached-slat-2' },
+				],
+				[h.rootTarget()],
+			),
+		);
+		expect(detach.kind).toBe('installed');
+		expect(detach.kind === 'installed' && detach.correspondence).toContainEqual(
+			expect.objectContaining({
+				relation: 'replaced',
+				before: expect.objectContaining({ componentId: 'slat-2' }),
+				after: expect.objectContaining({ componentId: 'detached-slat-2' }),
+			}),
+		);
+		expect(resolvePersisted(persistedSlot2Json)).toMatchObject({ kind: 'failed', code: 'repair-required' });
+		const persistedDetachedJson = JSON.stringify({ ...h.rootTarget(), componentId: 'detached-slat-2' });
+		expect(resolvePersisted(persistedDetachedJson)).toMatchObject({ kind: 'resolved' });
 	});
 });

@@ -104,7 +104,13 @@ function assemblyPartCardActions(
 			destructive: true,
 			async run() {
 				return reportOutcome(
-					await changeAssemblyPart(services, services.stage.snapshot(), entityId, part.part.id, 'remove'),
+					await changeAssemblyPart(
+						services,
+						services.stage.snapshot(),
+						entityId,
+						part.part.id,
+						'remove',
+					),
 				);
 			},
 		},

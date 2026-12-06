@@ -4,10 +4,7 @@ import type {
 	StageGhostMesh,
 	StageInstrumentContent,
 } from '$lib/authoring/stage/stage-adapter-host';
-import {
-	ParametricSessionController,
-	publishParametricSession,
-} from './parametric-session';
+import { ParametricSessionController, publishParametricSession } from './parametric-session';
 import SceneParametersInstrument from './SceneParametersInstrument.svelte';
 import SceneRepeatInstrument from './SceneRepeatInstrument.svelte';
 
@@ -38,8 +35,7 @@ export function createParametricBinding(services: StageAdapterServices): Paramet
 				return {
 					summary: mode === 'parameters' ? 'Parameters' : 'Repeat',
 					view: {
-						component:
-							mode === 'parameters' ? SceneParametersInstrument : SceneRepeatInstrument,
+						component: mode === 'parameters' ? SceneParametersInstrument : SceneRepeatInstrument,
 						services,
 					},
 				};
@@ -54,8 +50,7 @@ export function createParametricBinding(services: StageAdapterServices): Paramet
 			return {
 				summary: mode === 'parameters' ? 'Parameters' : 'Repeat',
 				view: {
-					component:
-						mode === 'parameters' ? SceneParametersInstrument : SceneRepeatInstrument,
+					component: mode === 'parameters' ? SceneParametersInstrument : SceneRepeatInstrument,
 					services,
 				},
 			};

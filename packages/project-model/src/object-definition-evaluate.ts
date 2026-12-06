@@ -390,9 +390,7 @@ function evaluateRepeats(
  * A bound port is the sole writer for its value and never falls back to a literal
  * default when evaluation fails.
  */
-export function evaluateObjectDefinition(
-	definition: ObjectDefinition,
-): ObjectDefinitionEvaluation {
+export function evaluateObjectDefinition(definition: ObjectDefinition): ObjectDefinitionEvaluation {
 	const parameters = [...(definition.parameters ?? [])].sort((a, b) => compareIds(a.id, b.id));
 	const parametersById = new Map<string, ObjectParameter>();
 	for (const parameter of parameters) {
@@ -421,8 +419,7 @@ export function evaluateObjectDefinition(
 
 	const repeats = definition.repeats ?? [];
 	const totalMembers =
-		definition.components.length +
-		repeats.reduce((sum, repeat) => sum + repeat.members.length, 0);
+		definition.components.length + repeats.reduce((sum, repeat) => sum + repeat.members.length, 0);
 	if (totalMembers < 1 || totalMembers > MAX_REPEAT_COUNT) {
 		return fail(
 			'component-count',

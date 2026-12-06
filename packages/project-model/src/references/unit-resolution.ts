@@ -241,9 +241,14 @@ function resolver(
 				const root = envelope.units.scene.data.entities.find(
 					(entity) => entity.id === reference.subject.id,
 				);
-				const def = root?.kind === 'assembly' ? objectDefinitionOf(envelope, root)?.objectDefinition : undefined;
+				const def =
+					root?.kind === 'assembly'
+						? objectDefinitionOf(envelope, root)?.objectDefinition
+						: undefined;
 				if (def !== undefined) {
-					const isLiteral = def.components.some((component) => component.id === reference.componentId);
+					const isLiteral = def.components.some(
+						(component) => component.id === reference.componentId,
+					);
 					if (isLiteral) {
 						return scoped(subjects, { ...reference, componentId: null }, request.contentRevision);
 					}

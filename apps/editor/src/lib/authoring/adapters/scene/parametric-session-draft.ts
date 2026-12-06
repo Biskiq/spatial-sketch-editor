@@ -1,8 +1,11 @@
+import type { AuthoringIntent, F4JsonValue } from '@portfolio/project-model/f4';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import {
 	MAX_REPEAT_COUNT,
-	MIN_REPEAT_SPACING_METERS,
-	normalizeObjectDefinition,
+	createObjectDefinitionParametricPlanner,
+	evaluateObjectDefinition,
+	objectDefinitionOf,
+	type EvaluatedObjectDefinition,
 	type ObjectBinding,
 	type ObjectBindingTarget,
 	type ObjectDefinition,
@@ -10,6 +13,8 @@ import {
 	type ObjectParameter,
 	type ObjectRepeatAxis,
 } from '@portfolio/project-model/scene-planning';
+import { stageEnvelope, type StageReadSnapshot } from '$lib/authoring/stage/stage-adapter-host';
+import { parametricIntent } from './assembly-parametric-commands';
 
 export type ParametricTaskFocus =
 	| { readonly kind: 'parameters'; readonly target?: ObjectBindingTarget }
@@ -78,30 +83,28 @@ export function buildInitialRepeatDraft(
 	};
 }
 
-export function buildParametricCandidate(
-	mode: 'parameters' | 'repeat',
-	baseDefinition: ObjectDefinition,
-	parameters: readonly ObjectParameter[],
-	bindings: readonly ObjectBinding[],
-	repeatDraft: RepeatDraft | null,
-): { readonly definition: ObjectDefinition | null; readonly refusal: string | null } {
+export function buildParametricIntent(input: {
+	readonly snapshot: StageReadSnapshot;
+	readonly rootId: string;
+	readonly mode: 'parameters' | 'repeat';
+	readonly baseDefinition: ObjectDefinition;
+	readonly parameters: readonly ObjectParameter[];
+	readonly bindings: readonly ObjectBinding[];
+	readonly repeatDraft: RepeatDraft | null;
+	readonly nextId: () => string;
+}): AuthoringIntent | null {
+	const { snapshot, rootId, mode, baseDefinition, parameters, bindings, repeatDraft, nextId } =
+		input;
 	if (mode === 'parameters') {
-		const paramIds = new Set(parameters.map((p) => p.id));
-		for (const prev of baseDefinition.parameters ?? []) {
-			if (paramIds.has(prev.id)) continue;
-			const used = bindings.filter((b) =>
-				b.expression.kind === 'integer-parameter'
-					? b.expression.parameterId === prev.id
-					: b.expression.terms.some((t) => t.parameterId === prev.id),
-			);
-			if (used.length > 0) {
-				return {
-					definition: null,
-					refusal: `Parameter "${prev.name}" is still used by ${used.length} binding(s); remove or update them before Apply.`,
-				};
-			}
+		const prevParamIds = new Set((baseDefinition.parameters ?? []).map((p) => p.id));
+		const prevBindingIds = new Set((baseDefinition.bindings ?? []).map((b) => b.id));
+		const allocations: AuthoringIntent['allocatedIds'][number][] = [];
+		for (const p of parameters) {
+			if (!prevParamIds.has(p.id)) allocations.push({ kind: 'object-parameter', id: p.id });
 		}
-		const nextRepeats: ObjectLinearRepeat[] = [];
+		for (const b of bindings) {
+			if (!prevBindingIds.has(b.id)) allocations.push({ kind: 'object-binding', id: b.id });
+		}
 		for (const repeat of baseDefinition.repeats ?? []) {
 			const countBinding = bindings.find(
 				(b) =>
@@ -111,121 +114,138 @@ export function buildParametricCandidate(
 			);
 			const countExpr = countBinding?.expression;
 			if (countExpr?.kind === 'integer-parameter') {
-				const p = parameters.find((param) => param.id === countExpr.parameterId);
-				if (p?.type === 'integer') {
-					if (!Number.isSafeInteger(p.value) || p.value < 1 || p.value > MAX_REPEAT_COUNT) {
-						return {
-							definition: null,
-							refusal: `Repeat count must be an integer in [1, ${MAX_REPEAT_COUNT}].`,
-						};
+				const param = parameters.find((p) => p.id === countExpr.parameterId);
+				if (
+					param?.type === 'integer' &&
+					Number.isSafeInteger(param.value) &&
+					param.value > repeat.members.length &&
+					param.value <= MAX_REPEAT_COUNT
+				) {
+					for (let i = repeat.members.length; i < param.value; i += 1) {
+						allocations.push({ kind: 'object-component', id: nextId() });
 					}
-					const members =
-						p.value <= repeat.members.length
-							? repeat.members.slice(0, p.value)
-							: [
-									...repeat.members,
-									...Array.from({ length: p.value - repeat.members.length }, (_, idx) => ({
-										id: `preview-${repeat.id}-${repeat.members.length + idx}`,
-										suppressed: false,
-									})),
-								];
-					nextRepeats.push({ ...repeat, members });
-					continue;
 				}
 			}
-			nextRepeats.push(repeat);
 		}
-		return {
-			definition: normalizeObjectDefinition({
-				components: baseDefinition.components,
-				parameters,
-				bindings,
-				repeats: nextRepeats,
-			}),
-			refusal: null,
-		};
+		return parametricIntent(
+			snapshot,
+			rootId,
+			{ action: 'update-parametric', parameters, bindings } as unknown as F4JsonValue,
+			allocations,
+		);
 	}
 
-	if (repeatDraft === null) return { definition: null, refusal: 'No repeat selected.' };
-	if (!repeatDraft.name.trim()) return { definition: null, refusal: 'Name the repeat.' };
-	if (!Number.isFinite(repeatDraft.spacing) || repeatDraft.spacing < MIN_REPEAT_SPACING_METERS) {
-		return {
-			definition: null,
-			refusal: `Spacing must be at least ${MIN_REPEAT_SPACING_METERS} m.`,
-		};
-	}
-	if (
-		!Number.isSafeInteger(repeatDraft.count) ||
-		repeatDraft.count < 1 ||
-		repeatDraft.count > MAX_REPEAT_COUNT
-	) {
-		return {
-			definition: null,
-			refusal: `Count must be an integer in [1, ${MAX_REPEAT_COUNT}].`,
-		};
-	}
+	if (repeatDraft === null) return null;
 	if (repeatDraft.mode === 'create') {
-		const hasBindings = (baseDefinition.bindings ?? []).some(
-			(b) =>
-				b.target.scope === 'component' && b.target.componentId === repeatDraft.sourceComponentId,
+		const safeCount = Number.isSafeInteger(repeatDraft.count)
+			? Math.min(MAX_REPEAT_COUNT, Math.max(1, repeatDraft.count))
+			: 1;
+		const allocations = [
+			{ kind: 'object-repeat', id: repeatDraft.repeatId },
+			...Array.from({ length: Math.max(0, safeCount - 1) }, () => ({
+				kind: 'object-component',
+				id: nextId(),
+			})),
+		];
+		return parametricIntent(
+			snapshot,
+			rootId,
+			{
+				action: 'create-repeat',
+				componentId: repeatDraft.sourceComponentId ?? '',
+				name: repeatDraft.name.trim(),
+				axis: repeatDraft.axis,
+				spacing: repeatDraft.spacing,
+				count: repeatDraft.count,
+			} as unknown as F4JsonValue,
+			allocations,
 		);
-		if (hasBindings) {
-			return {
-				definition: null,
-				refusal: 'Make this part’s bound ports independent before creating a repeat.',
-			};
-		}
-		const members = Array.from({ length: repeatDraft.count }, (_, index) => ({
-			id: index === 0 ? repeatDraft.sourceComponentId! : `preview-${repeatDraft.repeatId}-${index}`,
-			suppressed: false,
-		}));
-		const repeat: ObjectLinearRepeat = {
-			id: repeatDraft.repeatId,
+	}
+
+	const safeCount = Number.isSafeInteger(repeatDraft.count)
+		? Math.min(MAX_REPEAT_COUNT, Math.max(1, repeatDraft.count))
+		: repeatDraft.members.length;
+	const allocations = Array.from(
+		{ length: Math.max(0, safeCount - repeatDraft.members.length) },
+		() => ({ kind: 'object-component', id: nextId() }),
+	);
+	return parametricIntent(
+		snapshot,
+		rootId,
+		{
+			action: 'update-repeat',
+			repeatId: repeatDraft.repeatId,
 			name: repeatDraft.name.trim(),
-			template: repeatDraft.template,
 			origin: repeatDraft.origin,
 			axis: repeatDraft.axis,
 			spacing: repeatDraft.spacing,
-			members,
-		};
-		return {
-			definition: normalizeObjectDefinition({
-				...baseDefinition,
-				components: baseDefinition.components.filter(
-					(c) => c.id !== repeatDraft.sourceComponentId,
-				),
-				repeats: [...(baseDefinition.repeats ?? []), repeat],
-			}),
-			refusal: null,
-		};
-	}
+			count: repeatDraft.count,
+			template: repeatDraft.template,
+		} as unknown as F4JsonValue,
+		allocations,
+	);
+}
 
-	const members =
-		repeatDraft.count <= repeatDraft.members.length
-			? repeatDraft.members.slice(0, repeatDraft.count)
-			: [
-					...repeatDraft.members,
-					...Array.from({ length: repeatDraft.count - repeatDraft.members.length }, (_, idx) => ({
-						id: `preview-${repeatDraft.repeatId}-${repeatDraft.members.length + idx}`,
-						suppressed: false,
-					})),
-				];
-	const updatedRepeat: ObjectLinearRepeat = {
-		id: repeatDraft.repeatId,
-		name: repeatDraft.name.trim(),
-		template: repeatDraft.template,
-		origin: repeatDraft.origin,
-		axis: repeatDraft.axis,
-		spacing: repeatDraft.spacing,
-		members,
+export function prepareParametricPreview(input: {
+	readonly snapshot: StageReadSnapshot;
+	readonly rootId: string;
+	readonly mode: 'parameters' | 'repeat';
+	readonly baseDefinition: ObjectDefinition;
+	readonly parameters: readonly ObjectParameter[];
+	readonly bindings: readonly ObjectBinding[];
+	readonly repeatDraft: RepeatDraft | null;
+}): { readonly evaluated: EvaluatedObjectDefinition | null; readonly refusal: string | null } {
+	let seq = 0;
+	const previewId = () => `preview-${seq++}-${crypto.randomUUID()}`;
+	const rawIntent = buildParametricIntent({ ...input, nextId: previewId });
+	if (rawIntent === null) return { evaluated: null, refusal: 'No repeat selected.' };
+	const intent: AuthoringIntent = {
+		...rawIntent,
+		allocatedIds: rawIntent.allocatedIds.map((entry, idx) =>
+			idx === 0 && entry.kind === 'object-definition-revision'
+				? { kind: 'object-definition-revision', id: previewId() }
+				: entry,
+		),
 	};
-	return {
-		definition: normalizeObjectDefinition({
-			...baseDefinition,
-			repeats: (baseDefinition.repeats ?? []).map((r) =>
-				r.id === repeatDraft.repeatId ? updatedRepeat : r,
-			),
-		}),
-		refusal: null,
-	};
+	const outcome = createObjectDefinitionParametricPlanner().prepare({
+		snapshot: {
+			acceptedRevision: input.snapshot.acceptedRevision,
+			sourceContentId: input.snapshot.sourceContentId,
+			sourceKind: input.snapshot.sourceKind,
+			sourceVersion: input.snapshot.sourceVersion,
+			domain: {
+				identity: {
+					acceptedRevision: input.snapshot.acceptedRevision,
+					sourceContentId: input.snapshot.sourceContentId,
+				},
+				source: stageEnvelope(input.snapshot),
+			},
+		},
+		intent,
+		capturedInputs: intent.capturedInputs,
+		allocatedIds: intent.allocatedIds,
+	});
+	if (outcome.kind === 'rejected') {
+		if (outcome.code === 'no_op') {
+			const baseline = evaluateObjectDefinition(input.baseDefinition);
+			return baseline.kind === 'evaluated'
+				? { evaluated: baseline, refusal: null }
+				: { evaluated: null, refusal: baseline.message };
+		}
+		return { evaluated: null, refusal: outcome.message };
+	}
+	const nextRoot = outcome.candidate.source.units.scene.data.entities.find(
+		(entity) => entity.id === input.rootId,
+	);
+	const nextDef =
+		nextRoot?.kind === 'assembly'
+			? objectDefinitionOf(outcome.candidate.source, nextRoot)?.objectDefinition
+			: undefined;
+	if (nextDef === undefined) {
+		return { evaluated: null, refusal: 'Check the parametric object definition.' };
+	}
+	const evaluated = evaluateObjectDefinition(nextDef);
+	return evaluated.kind === 'evaluated'
+		? { evaluated, refusal: null }
+		: { evaluated: null, refusal: evaluated.message };
 }

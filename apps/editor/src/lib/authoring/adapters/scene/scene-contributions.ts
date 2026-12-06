@@ -42,8 +42,7 @@ import { pickPlanSceneSubject, planSceneReading } from '$lib/authoring/scene/pla
 import SceneAssemblyCard from './SceneAssemblyCard.svelte';
 import {
 	assemblyActiveComponents,
-	assemblyPartOf,
-	changeAssemblyPart,
+	assemblyPartCardName,
 	objectPartReference,
 } from './assembly-commands';
 import SceneObjectCardFields from './SceneObjectCardFields.svelte';
@@ -271,7 +270,11 @@ function formScreenHeight(
 	};
 }
 
-const artworkTrimTask = { id: 'artwork-trim', taskKind: 'artwork-trim', label: 'Crop and Straighten' };
+const artworkTrimTask = {
+	id: 'artwork-trim',
+	taskKind: 'artwork-trim',
+	label: 'Crop and Straighten',
+};
 
 function objectMarkLive(marks: ObjectMarkReading, entity: SceneEntity): SceneObjectMarkLive | null {
 	const current = marks.gesture();
@@ -727,33 +730,7 @@ export function createSceneContributions(
 			if (entity === undefined || entity.kind === 'light') return null;
 			const componentId = subject.reference.componentId;
 			if (entity.kind === 'assembly' && componentId !== null) {
-				const partInfo = assemblyPartOf(services.stage.snapshot(), entity.id, componentId);
-				if (partInfo === null || partInfo.kind !== 'literal') return null;
-				const part = partInfo.part;
-				return {
-					value: part.name,
-					async commit(name: string) {
-						const opening = services.stage.snapshot();
-						const current = assemblyPartOf(opening, entity.id, componentId)?.part;
-						if (current === undefined)
-							return {
-								kind: 'refused' as const,
-								code: 'refused',
-								message: 'The part is unavailable.',
-							};
-						const result = await changeAssemblyPart(
-							services,
-							opening,
-							entity.id,
-							componentId,
-							'revise',
-							{ ...current, name: name.trim() },
-						);
-						return result.kind === 'refused'
-							? { kind: 'refused' as const, code: 'refused', message: result.message }
-							: { kind: 'accepted' as const };
-					},
-				};
+				return assemblyPartCardName(services, entity.id, componentId);
 			}
 			return {
 				value: entity.name,

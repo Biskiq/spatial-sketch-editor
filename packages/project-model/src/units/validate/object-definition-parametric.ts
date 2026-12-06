@@ -196,22 +196,17 @@ export function readObjectRepeats(
 		if (data === null) return null;
 		const id = reader.opaqueId(data.id, `${entryPath}.id`);
 		const name = reader.string(data.name, `${entryPath}.name`);
-		const templateData = reader.object(data.template, `${entryPath}.template`, ['rotation', 'leaf']);
+		const templateData = reader.object(data.template, `${entryPath}.template`, [
+			'rotation',
+			'leaf',
+		]);
 		if (templateData === null) return null;
 		const rotation = reader.vector3(templateData.rotation, `${entryPath}.template.rotation`);
 		const leaf = readObjectLeaf(reader, templateData.leaf, `${entryPath}.template.leaf`);
 		const origin = reader.vector3(data.origin, `${entryPath}.origin`);
 		const axis = reader.tag(data.axis, `${entryPath}.axis`, REPEAT_AXES);
 		const spacing = reader.number(data.spacing, `${entryPath}.spacing`);
-		if (
-			!id ||
-			!name?.trim() ||
-			!rotation ||
-			!leaf ||
-			!origin ||
-			!axis ||
-			spacing === null
-		) {
+		if (!id || !name?.trim() || !rotation || !leaf || !origin || !axis || spacing === null) {
 			if (!name?.trim()) reader.problem(`${entryPath}.name`, 'invalid-name', 'Name the repeat');
 			return null;
 		}
@@ -231,7 +226,11 @@ export function readObjectRepeats(
 			);
 			return null;
 		}
-		if (!Array.isArray(data.members) || data.members.length < 1 || data.members.length > MAX_REPEAT_COUNT) {
+		if (
+			!Array.isArray(data.members) ||
+			data.members.length < 1 ||
+			data.members.length > MAX_REPEAT_COUNT
+		) {
 			reader.problem(
 				`${entryPath}.members`,
 				'repeat-member-count',
@@ -313,13 +312,7 @@ export function readObjectBindings(
 		}
 		bindingIds.add(id);
 
-		const target = readTarget(
-			reader,
-			data.target,
-			`${entryPath}.target`,
-			componentIds,
-			repeatIds,
-		);
+		const target = readTarget(reader, data.target, `${entryPath}.target`, componentIds, repeatIds);
 		if (target === null) return null;
 		const targetKey = bindingTargetKey(target);
 		if (targetKeys.has(targetKey)) {
@@ -440,7 +433,11 @@ function readExpression(
 		if (!parameterId) return null;
 		const param = paramMap.get(parameterId);
 		if (param === undefined) {
-			reader.problem(`${path}.parameterId`, 'missing-parameter', 'Binding references an unknown parameter');
+			reader.problem(
+				`${path}.parameterId`,
+				'missing-parameter',
+				'Binding references an unknown parameter',
+			);
 			return null;
 		}
 		if (param.type !== 'integer') {
@@ -472,7 +469,11 @@ function readExpression(
 		if (!parameterId || coefficient === null) return null;
 		const param = paramMap.get(parameterId);
 		if (param === undefined) {
-			reader.problem(`${tPath}.parameterId`, 'missing-parameter', 'Binding references an unknown parameter');
+			reader.problem(
+				`${tPath}.parameterId`,
+				'missing-parameter',
+				'Binding references an unknown parameter',
+			);
 			return null;
 		}
 		if (param.type !== 'length') {

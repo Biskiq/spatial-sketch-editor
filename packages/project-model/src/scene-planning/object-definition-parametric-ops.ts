@@ -29,7 +29,9 @@ export type ParametricOpContext = {
 	readonly capturedRemaining: () => number;
 };
 
-type OpResult = { readonly kind: 'ok'; readonly definition: ObjectDefinition } | ReturnType<typeof refuse>;
+type OpResult =
+	| { readonly kind: 'ok'; readonly definition: ObjectDefinition }
+	| ReturnType<typeof refuse>;
 
 function reconcileRepeatMembers(
 	repeat: ObjectLinearRepeat,
@@ -38,9 +40,14 @@ function reconcileRepeatMembers(
 	take: (kind: string) => string | null,
 	rootRef: ReturnType<typeof reference>,
 	correspondence: CorrespondenceEntry[],
-): { readonly kind: 'ok'; readonly members: readonly ObjectRepeatMember[] } | ReturnType<typeof refuse> {
+):
+	| { readonly kind: 'ok'; readonly members: readonly ObjectRepeatMember[] }
+	| ReturnType<typeof refuse> {
 	if (!Number.isSafeInteger(nextCount) || nextCount < 1 || nextCount > MAX_REPEAT_COUNT) {
-		return refuse('repeat-member-count', `Repeat count must be an integer in [1, ${MAX_REPEAT_COUNT}].`);
+		return refuse(
+			'repeat-member-count',
+			`Repeat count must be an integer in [1, ${MAX_REPEAT_COUNT}].`,
+		);
 	}
 	if (nextCount === repeat.members.length) {
 		return { kind: 'ok', members: repeat.members };
@@ -61,7 +68,10 @@ function reconcileRepeatMembers(
 	for (let i = repeat.members.length; i < nextCount; i += 1) {
 		const id = take('object-component');
 		if (!id || usedMemberIds.has(id)) {
-			return refuse('invalid-allocation', 'Capture a fresh, unused member ID when increasing repeat count.');
+			return refuse(
+				'invalid-allocation',
+				'Capture a fresh, unused member ID when increasing repeat count.',
+			);
 		}
 		usedMemberIds.add(id);
 		members.push({ id, suppressed: false });
@@ -106,7 +116,10 @@ export function applyUpdateParametric(
 				e.kind === 'affine-length' &&
 				Array.isArray(e.terms) &&
 				e.terms.some(
-					(t) => typeof t === 'object' && t !== null && (t as Record<string, unknown>).parameterId === prevParam.id,
+					(t) =>
+						typeof t === 'object' &&
+						t !== null &&
+						(t as Record<string, unknown>).parameterId === prevParam.id,
 				)
 			);
 		});
@@ -138,17 +151,23 @@ export function applyUpdateParametric(
 	const nextRepeats: ObjectLinearRepeat[] = [];
 	for (const repeat of previous.repeats ?? []) {
 		const countBinding = bindings.find(
-			(b) => b.target.scope === 'repeat' && b.target.repeatId === repeat.id && b.target.port === 'count',
+			(b) =>
+				b.target.scope === 'repeat' && b.target.repeatId === repeat.id && b.target.port === 'count',
 		);
 		if (countBinding === undefined) {
 			nextRepeats.push(repeat);
 			continue;
 		}
 		const paramId =
-			countBinding.expression.kind === 'integer-parameter' ? countBinding.expression.parameterId : '';
+			countBinding.expression.kind === 'integer-parameter'
+				? countBinding.expression.parameterId
+				: '';
 		const param = parameters.find((p) => p.id === paramId);
 		if (param?.type !== 'integer') {
-			return refuse('invalid-binding-unit', 'Repeat count binding must reference an integer parameter.');
+			return refuse(
+				'invalid-binding-unit',
+				'Repeat count binding must reference an integer parameter.',
+			);
 		}
 		const reconciled = reconcileRepeatMembers(
 			repeat,
@@ -186,7 +205,8 @@ export function applyMakeBindingIndependent(
 	const evaluated = evaluateObjectDefinition(previous);
 	if (evaluated.kind === 'invalid') return refuse(evaluated.code, evaluated.message);
 	const resolvedValue = evaluated.resolvedPorts.get(bindingTargetKey(binding.target));
-	if (resolvedValue === undefined) return refuse('missing-binding', 'The bound port value is unavailable.');
+	if (resolvedValue === undefined)
+		return refuse('missing-binding', 'The bound port value is unavailable.');
 
 	let components = [...previous.components];
 	let repeats = [...(previous.repeats ?? [])];
@@ -194,12 +214,16 @@ export function applyMakeBindingIndependent(
 		const targetId = binding.target.componentId;
 		const port = binding.target.port;
 		const evaluatedPart = evaluated.parts.find((p) => p.id === targetId)?.component;
-		if (evaluatedPart === undefined) return refuse('missing-component', 'The target part is missing.');
+		if (evaluatedPart === undefined)
+			return refuse('missing-component', 'The target part is missing.');
 		components = components.map((c) => {
 			if (c.id !== targetId) return c;
-			if (port === 'position-x') return { ...c, position: [resolvedValue, c.position[1], c.position[2]] };
-			if (port === 'position-y') return { ...c, position: [c.position[0], resolvedValue, c.position[2]] };
-			if (port === 'position-z') return { ...c, position: [c.position[0], c.position[1], resolvedValue] };
+			if (port === 'position-x')
+				return { ...c, position: [resolvedValue, c.position[1], c.position[2]] };
+			if (port === 'position-y')
+				return { ...c, position: [c.position[0], resolvedValue, c.position[2]] };
+			if (port === 'position-z')
+				return { ...c, position: [c.position[0], c.position[1], resolvedValue] };
 			const axis = port === 'size-x' ? 0 : port === 'size-y' ? 1 : 2;
 			const nextScale: [number, number, number] = [...c.leaf.form.scale];
 			nextScale[axis] = evaluatedPart.leaf.form.scale[axis];
@@ -209,7 +233,8 @@ export function applyMakeBindingIndependent(
 		const repeatId = binding.target.repeatId;
 		const port = binding.target.port;
 		const evaluatedPart = evaluated.parts.find((p) => p.repeatId === repeatId)?.component;
-		if (evaluatedPart === undefined) return refuse('missing-repeat', 'The target repeat is missing.');
+		if (evaluatedPart === undefined)
+			return refuse('missing-repeat', 'The target repeat is missing.');
 		const axis = port === 'size-x' ? 0 : port === 'size-y' ? 1 : 2;
 		repeats = repeats.map((r) => {
 			if (r.id !== repeatId) return r;
@@ -261,13 +286,17 @@ export function applyCreateRepeat(
 		return refuse('invalid-payload', 'Check the repeat settings.', reader.issues);
 	}
 	const sourcePart = previous.components.find((c) => c.id === componentId);
-	if (sourcePart === undefined) return refuse('missing-component', 'Choose an existing part to repeat.');
+	if (sourcePart === undefined)
+		return refuse('missing-component', 'Choose an existing part to repeat.');
 	if (
 		(previous.bindings ?? []).some(
 			(b) => b.target.scope === 'component' && b.target.componentId === componentId,
 		)
 	) {
-		return refuse('part-has-bindings', 'Make this part’s bound ports independent before creating a repeat.');
+		return refuse(
+			'part-has-bindings',
+			'Make this part’s bound ports independent before creating a repeat.',
+		);
 	}
 	if (existingMemberIds.size - 1 + count > MAX_OBJECT_COMPONENTS) {
 		return refuse('component-count', `An object can contain up to ${MAX_OBJECT_COMPONENTS} parts.`);
@@ -344,7 +373,8 @@ export function applyUpdateRepeat(
 		return refuse('invalid-payload', 'Check the repeat template.', reader.issues);
 	}
 	const previousRepeat = (previous.repeats ?? []).find((r) => r.id === repeatId);
-	if (previousRepeat === undefined) return refuse('missing-repeat', 'That repeat no longer exists.');
+	if (previousRepeat === undefined)
+		return refuse('missing-repeat', 'That repeat no longer exists.');
 	for (const binding of previous.bindings ?? []) {
 		if (binding.target.scope === 'repeat' && binding.target.repeatId === repeatId) {
 			const port = binding.target.port;
@@ -422,7 +452,8 @@ export function applySetRepeatMemberSuppressed(
 	if (repeat === undefined || member === undefined) {
 		return refuse('missing-component', 'That repeat member no longer exists.');
 	}
-	if (member.suppressed === suppressed) return refuse('no_op', 'Member suppression state is unchanged.');
+	if (member.suppressed === suppressed)
+		return refuse('no_op', 'Member suppression state is unchanged.');
 	const definition = normalizeObjectDefinition({
 		...previous,
 		repeats: (previous.repeats ?? []).map((r) =>
@@ -436,7 +467,10 @@ export function applySetRepeatMemberSuppressed(
 	});
 	const evaluated = evaluateObjectDefinition(definition);
 	if (evaluated.kind === 'invalid' && evaluated.code === 'no-active-components') {
-		return refuse('last-component', 'The object needs one active part. Use Delete object to remove it.');
+		return refuse(
+			'last-component',
+			'The object needs one active part. Use Delete object to remove it.',
+		);
 	}
 	correspondence.push(
 		suppressed
@@ -473,7 +507,8 @@ export function applyMakeRepeatMemberIndependent(
 	const evaluated = evaluateObjectDefinition(previous);
 	if (evaluated.kind === 'invalid') return refuse(evaluated.code, evaluated.message);
 	const part = evaluated.parts.find((p) => p.id === memberId);
-	if (part === undefined) return refuse('missing-component', 'The evaluated member is unavailable.');
+	if (part === undefined)
+		return refuse('missing-component', 'The evaluated member is unavailable.');
 	const independentPart: ObjectComponent = {
 		...part.component,
 		id: newId,
@@ -522,7 +557,10 @@ export function applyRemoveRepeat(
 	});
 	const evaluated = evaluateObjectDefinition(definition);
 	if (evaluated.kind === 'invalid' && evaluated.code === 'no-active-components') {
-		return refuse('last-component', 'The object needs one active part. Use Delete object to remove it.');
+		return refuse(
+			'last-component',
+			'The object needs one active part. Use Delete object to remove it.',
+		);
 	}
 	for (const member of repeat.members) {
 		if (!member.suppressed) {

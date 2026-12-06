@@ -66,9 +66,9 @@
 
 	function partEdit(patch: (part: ObjectComponent) => ObjectComponent) {
 		const current = view;
-		if (current?.part === null || current === null || current.part.kind !== 'literal') return;
-		const part = current.part.part;
-		void run(() => changeAssemblyPart(services, current.snapshot, current.root.id, part.id, 'revise', patch(part)));
+		const source = current?.part?.source ?? null;
+		if (current === null || source === null) return;
+		void run(() => changeAssemblyPart(services, current.snapshot, current.root.id, source.id, 'revise', patch(source)));
 	}
 
 	function withAxis(vector: Vec3, axis: number, value: number): Vec3 {

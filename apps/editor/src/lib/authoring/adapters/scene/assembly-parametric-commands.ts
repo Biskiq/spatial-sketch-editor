@@ -55,7 +55,8 @@ export async function updateAssemblyParametric(
 	}
 	for (const repeat of assembly.definition.repeats ?? []) {
 		const countBinding = bindings.find(
-			(b) => b.target.scope === 'repeat' && b.target.repeatId === repeat.id && b.target.port === 'count',
+			(b) =>
+				b.target.scope === 'repeat' && b.target.repeatId === repeat.id && b.target.port === 'count',
 		);
 		const expr = countBinding?.expression;
 		if (expr?.kind === 'integer-parameter') {
@@ -68,7 +69,12 @@ export async function updateAssemblyParametric(
 		}
 	}
 	return services.authoring.accept(
-		parametricIntent(snapshot, rootId, { action: 'update-parametric', parameters, bindings }, allocations),
+		parametricIntent(
+			snapshot,
+			rootId,
+			{ action: 'update-parametric', parameters, bindings },
+			allocations,
+		),
 	);
 }
 
@@ -100,12 +106,10 @@ export async function createAssemblyRepeat(
 		allocate('object-component'),
 	);
 	return services.authoring.accept(
-		parametricIntent(
-			snapshot,
-			rootId,
-			{ action: 'create-repeat', ...input },
-			[repeatId, ...newMembers],
-		),
+		parametricIntent(snapshot, rootId, { action: 'create-repeat', ...input }, [
+			repeatId,
+			...newMembers,
+		]),
 	);
 }
 
