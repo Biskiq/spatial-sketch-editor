@@ -23,6 +23,7 @@ import {
 	type LayoutDocument,
 	type LayoutObject,
 	type LayoutWallFirstRoom,
+	validateWallFirstPortalRelations,
 } from '@portfolio/layout-core/wall';
 import { box, slab, stackStoreys, storey } from './__fixtures__/physical-surface-layout';
 
@@ -261,6 +262,32 @@ describe('SP3 W4 · references to a floor-backed Space stay on its Level', () =>
 			],
 		};
 		expect(codes(crossing)).toContain('cross_level_reference');
+	});
+
+	it('keeps a same-Level door relation to the Space Save-blocked: no Wall adjoins it', () => {
+		const document = terraceDocument();
+		const wall = document.walls[0]!;
+		const hall = document.rooms.find((room) => room.boundary.length > 0)!;
+		const related: LayoutDocument = {
+			...document,
+			openings: [
+				{
+					id: 'door',
+					wallId: wall.id,
+					kind: 'door',
+					offset: 1,
+					width: 0.9,
+					height: 2.1,
+					sillHeight: 0,
+					profile: 'rectangular',
+					connectsRoomIds: [hall.id, 'terrace'],
+				},
+			],
+		};
+		expect(codes(related)).not.toContain('cross_level_reference');
+		expect(validateWallFirstPortalRelations(related)).toEqual([
+			expect.objectContaining({ openingId: 'door', code: 'nonadjacent_portal_relation' }),
+		]);
 	});
 });
 

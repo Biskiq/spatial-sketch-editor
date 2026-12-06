@@ -238,9 +238,11 @@ no other Space fact lives on the Region. "Floor-backed" is a derived reading, as
 reads the Region's Level, so projection, splice, the codec derivation and `levelContents` (Delete
 level counts) agree; `spliceLevel` refuses a floor-backed Space installed away from its Region's
 Level. The incremental gate re-checks a following Space through `roomsByRegion`. The compiler
-builds the Space from the Region source: floor and ceiling polygons are the footprint,
-`floorElevation` = `ceilingElevation` = datum + Region `elevation`, `baseOffset` is the Region
-`elevation`, and `CompiledRoom.floorRegionId` is echoed.
+builds the Space from the Region source: floor and ceiling polygons are the footprint, the source
+states the Region `elevation` as its `baseOffset`, so the one vertical rule a raised Room uses
+(`floorElevation = datum + baseOffset`) lifts it, `ceilingElevation` equals `floorElevation`, and
+`CompiledRoom.floorRegionId` is echoed. As for any Room, `CompiledRoom.baseOffset` is omitted at
+zero.
 
 **Three areas, never conflated.** *Outline area* is the footprint polygon. *Physical material
 area* is the carrier's evaluated top after every cutting void, shown on the Region Card. *Owned
@@ -255,7 +257,9 @@ only the floor-backed Space claims, it owns the piece. Different elevations neve
 floor-backed Spaces cannot share a surface because G5 refuses their carriers. I7 stays the
 open-Space placement gate between Wall-composed Spaces; a floor-backed Space may overlap any Space.
 A closed ring of raised Walls on the floor births an ordinary Room by reconciliation; nothing is
-converted or merged.
+converted or merged. Reconciliation carries every floor-backed Space verbatim at its Room-list
+index. Door portal adjacency is Wall-boundary membership, so a door relation naming a floor-backed
+Space is a `nonadjacent_portal_relation` that blocks Save; no surface authors one.
 
 **Lifecycle.** Terrace creates a floor Region and its Space from one capture; **Make a space** names
 an existing floor (default name: the Region's, else "Open Space n"). Floor edits (move, turn,

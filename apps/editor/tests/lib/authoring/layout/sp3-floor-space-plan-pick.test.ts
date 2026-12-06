@@ -18,6 +18,7 @@ import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layo
 import { planCreateTerrace } from '@portfolio/layout-core/room';
 import { evaluateLayoutPlan } from '@portfolio/layout-core/world';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
+import { drawnRegionHit } from '$lib/authoring/layout/plan-surface-ref';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	box,
@@ -118,5 +119,43 @@ describe('SP3 W12 · Plan picks a Space floor through the physical tier', () => 
 
 	it('keeps the hall beside the mezzanine from either horizon', () => {
 		expect(selectAt([9, 4], 0)).toMatchObject({ sourceKind: 'room-floor', sourceId: hallId });
+	});
+});
+
+describe('SP3 §11 · a 3D click on the drawn floor selects the Space', () => {
+	const { geometry, mezzanineId } = hallWithMezzanine();
+	const regionId = geometry.rooms.find((room) => room.roomId === mezzanineId)!.floorRegionId!;
+	// The rendered top's piece is the Space's published claim on its floor.
+	const claim = geometry.surfaces!.find(
+		(surface) => surface.ref.kind === 'room-floor' && surface.ref.roomId === mezzanineId,
+	)!.ref;
+	const drawn = {
+		region: { kind: 'region-face' as const, regionId, face: 'top' as const },
+		surfaceRef: claim,
+		worldPoint: [3, MEZZANINE, 4] as [number, number, number],
+	};
+
+	it('names the Space for a selection, with the floor as its carrier', () => {
+		expect(drawnRegionHit(drawn, geometry, 'g', true)).toMatchObject({
+			sourceKind: 'room-floor',
+			sourceId: mezzanineId,
+			subRef: null,
+			carrierId: regionId,
+		});
+	});
+
+	it('keeps the Region for a tool (Erase)', () => {
+		expect(drawnRegionHit(drawn, geometry, 'g', false)).toMatchObject({
+			sourceKind: 'region',
+			sourceId: regionId,
+			subRef: { kind: 'component', componentId: 'top' },
+		});
+	});
+
+	it('keeps the Region for a selection of its underside', () => {
+		const underside = { ...drawn, region: { ...drawn.region, face: 'underside' as const } };
+		expect(
+			drawnRegionHit({ ...underside, surfaceRef: undefined }, geometry, 'g', true),
+		).toMatchObject({ sourceKind: 'region', sourceId: regionId });
 	});
 });

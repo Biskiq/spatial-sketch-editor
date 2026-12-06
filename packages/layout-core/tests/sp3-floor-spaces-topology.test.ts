@@ -101,4 +101,32 @@ describe('SP3 W6 · Wall planners carry a floor-backed Space verbatim', () => {
 		expect(moved.kind, JSON.stringify(moved)).toBe('success');
 		if (moved.kind === 'success') expectCarried(moved.document);
 	});
+
+	it('keeps the Space at its Room-list index through Wall edits', () => {
+		const ground = terraceDocument();
+		const baseline: LayoutDocument = {
+			...ground,
+			rooms: [TERRACE, ...ground.rooms.filter((room) => room.id !== 'terrace')],
+		};
+		const moved = planRigidWallMove(baseline, baseline.walls[0]!.id, [0, -0.5]);
+		expect(moved.kind, JSON.stringify(moved)).toBe('success');
+		if (moved.kind === 'success') {
+			expect(moved.document.rooms.map((room) => room.id)).toEqual(
+				baseline.rooms.map((room) => room.id),
+			);
+		}
+		const divided = planWallChain({
+			baseline,
+			levelId: 'ground',
+			points: [
+				[6, 0],
+				[6, 4],
+			],
+			height: 3,
+			close: false,
+			capture: captureFor('dividerorder'),
+		});
+		expect(divided.kind).toBe('success');
+		if (divided.kind === 'success') expect(divided.document.rooms[0]).toEqual(TERRACE);
+	});
 });
