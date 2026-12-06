@@ -1,7 +1,7 @@
 import type { Vec3 } from '../kernel/types';
 import { firstLevel, projectLevel } from '../level/projection';
 import { isCanonicalWallSampling, type WallSamplingDerivation } from '../wall/centerline';
-import type { LayoutDocument, LayoutDocumentWallFirst, LayoutLevelProjection } from '../wall/types';
+import type { LayoutDocument, LayoutDocumentFields, LayoutLevelProjection } from '../wall/types';
 import { verifiedFrozenSource } from './delta/snapshots';
 import {
 	emptyDocumentStats,
@@ -113,7 +113,7 @@ export type LayoutDocumentCompileSession = {
 	 * id: lending it the project's store would replace the units the project is
 	 * holding. `undefined` keeps that compile on the cold authority.
 	 */
-	sessionForLevelDocument(document: LayoutDocumentWallFirst): LayoutCompileSession | undefined;
+	sessionForLevelDocument(document: LayoutDocumentFields): LayoutCompileSession | undefined;
 	/** Counters from the most recent compile. */
 	stats(): LayoutDocumentCompileStats;
 	/** Seed every Level from a passive compile record of `document`, when one exists. */
@@ -545,7 +545,7 @@ export function compileLayoutDocumentFreshly(
  * `compileLayoutDocument` names for it.
  */
 export function layoutDocumentGenerationOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 ): string {
 	const levelId = firstLevel(document).id;
@@ -569,7 +569,7 @@ export function layoutDocumentResultOf(
  * Level's units. `null` means the one-Level entry owns the compile.
  */
 export function compileLevelThroughBoundSession(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling: WallSamplingDerivation | undefined,
 	reuse: LayoutCompileReuse | undefined,
 ): CompiledLayoutGeometryResult | null {

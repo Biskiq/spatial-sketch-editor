@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, createWallSamplingDerivation, validateWallFirstOpeningSet, validateWallFirstTopology, wallCenterlineSamples, wallFirstWallSpan, type LayoutDocumentWallFirst, wallCubicChain } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, createWallSamplingDerivation, validateWallFirstOpeningSet, validateWallFirstTopology, wallCenterlineSamples, wallFirstWallSpan, type LayoutDocumentFields, wallCubicChain } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	buildP23BCorrectnessFixture,
@@ -20,8 +20,8 @@ import { p2311Fixture, P2311_FIXTURES } from './__fixtures__/p2311-bend-fixtures
  * are independently derived, never reverse-on-read; recorded by the assertions below.
  */
 
-function s2Fixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }> {
-	const entries: Array<{ id: string; document: LayoutDocumentWallFirst }> = [];
+function s2Fixtures(): Array<{ id: string; document: LayoutDocumentFields }> {
+	const entries: Array<{ id: string; document: LayoutDocumentFields }> = [];
 	for (const spec of P23B_MATRIX_SPECS) entries.push({ id: spec.id, document: buildP23BMatrixFixture(spec) });
 	for (const spec of P2311_FIXTURES.filter((candidate) => candidate.openings > 0)) {
 		entries.push({ id: spec.id, document: p2311Fixture(spec) });
@@ -32,7 +32,7 @@ function s2Fixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }> 
 	return entries;
 }
 
-function curvedBoundaryWalls(document: LayoutDocumentWallFirst): number {
+function curvedBoundaryWalls(document: LayoutDocumentFields): number {
 	return document.walls.filter((wall) => deriveLayoutWallRole(document, wall.id) !== 'free-standing' && wall.centerline.kind !== 'line').length;
 }
 
@@ -195,7 +195,7 @@ describe('P23B.4 S6 — chain-wide coverage (one context per release)', () => {
 		// all-curved-40: 40 pre-fwd + 40 face-rev + 40 post-fwd = 120.
 		// straight-40: topology/faces short-circuit lines; compile derives 40.
 		// bend-3-room-openings: 10 wall spans + compile physical/validation share.
-		const cases: Array<{ id: string; document: LayoutDocumentWallFirst; derivations: number }> = [
+		const cases: Array<{ id: string; document: LayoutDocumentFields; derivations: number }> = [
 			{
 				id: 'p23b-40-wall-all-curved-v1',
 				document: buildP23BMatrixFixture(P23B_MATRIX_SPECS.find((spec) => spec.id === 'p23b-40-wall-all-curved-v1')!),
@@ -208,7 +208,7 @@ describe('P23B.4 S6 — chain-wide coverage (one context per release)', () => {
 			}
 		];
 		for (const { id, document, derivations } of cases) {
-			const postDoc = JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+			const postDoc = JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 			const sampling = createWallSamplingDerivation();
 			validateWallFirstTopology(document, { openingSet: 'defer', sampling });
 			extractBoundaryCandidateFaces(document, sampling);
@@ -242,7 +242,7 @@ describe('P23B.4 OR-8 — differential case families for the shared derivation',
 		const single: LayoutVec2[] = [[0, 0], [6, -0.35], [12, 0]];
 		const multi: LayoutVec2[] = [[0, 4], [3, 6], [6, 2], [9, 6], [12, 4]];
 		const deep: LayoutVec2[] = [[0, 8], [6, 0.5], [12, 8]];
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions,
 			walls: [

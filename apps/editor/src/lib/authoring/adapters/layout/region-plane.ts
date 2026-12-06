@@ -8,7 +8,7 @@
  * its base here. Both readers are total: a Region the accepted document no
  * longer carries stands where it would be created, on the working datum.
  */
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { levelBaseY, type StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 
@@ -26,7 +26,7 @@ export function regionBaseY(
 /** The world base of the Region with `regionId`, or the working datum once it is gone. */
 export function regionBaseOf(
 	ctx: StageAdapterContext,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 ): number {
 	const region = document.regions.find((candidate) => candidate.id === regionId);

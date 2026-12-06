@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planConvertWallToCurve, planDeleteWallCurveKnot, planInsertWallCurveKnot, planMoveWallCurveKnot, proposeWallFirstArchitectureGeometry, proposeWallCurveShape, wallCubicChain, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planConvertWallToCurve, planDeleteWallCurveKnot, planInsertWallCurveKnot, planMoveWallCurveKnot, proposeWallFirstArchitectureGeometry, proposeWallCurveShape, wallCubicChain, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const LINE = { kind: 'line' } as const;
@@ -35,7 +35,7 @@ function chainOf(start: LayoutVec2, end: LayoutVec2, ...interior: LayoutVec2[]):
 	return wallCubicChain(knotsOf(...interior), deriveChainSpans([start, ...interior, end]));
 }
 
-function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
+function documentOf(centerline: LayoutWallCenterline): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -57,7 +57,7 @@ function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
 	return document;
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
@@ -68,7 +68,7 @@ type ChainView = {
 	spans: readonly LayoutWallCubicSpan[];
 };
 
-function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainView {
+function chainViewOf(document: LayoutDocumentFields, wallId: string): ChainView {
 	const wall = wallOf(document, wallId);
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error(`Wall '${wallId}' is not a chain`);
 	const start = document.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
@@ -76,7 +76,7 @@ function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainVi
 	return { startPoint: start, endPoint: end, knots: wall.centerline.knots, spans: wall.centerline.spans };
 }
 
-function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
+function segmentOf(document: LayoutDocumentFields, wallId: string) {
 	const view = chainViewOf(document, wallId);
 	const points: LayoutVec2[] = [view.startPoint, ...view.knots.map((knot) => knot.point), view.endPoint];
 	return {
@@ -91,7 +91,7 @@ function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
 	};
 }
 
-function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): LayoutVec2[] {
+function samplePointsOf(document: LayoutDocumentFields, wallId: string): LayoutVec2[] {
 	return sampleSegment(segmentOf(document, wallId)).samples.map((sample) => [...sample.point] as LayoutVec2);
 }
 
@@ -100,7 +100,7 @@ function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): Layo
  * distance/crossing suite rather than shared: two callers is below the point
  * where an indirection is clearer than the fixture itself.
  */
-function curvedWallDocument(): LayoutDocumentWallFirst {
+function curvedWallDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -122,7 +122,7 @@ function curvedWallDocument(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function curvedBoundaryHostDocument(): LayoutDocumentWallFirst {
+function curvedBoundaryHostDocument(): LayoutDocumentFields {
 	const document = curvedWallDocument();
 	document.junctions.push(
 		{ id: 'c-c', point: [6, 4] },

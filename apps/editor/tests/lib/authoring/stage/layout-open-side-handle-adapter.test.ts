@@ -10,7 +10,7 @@
  * editor state in both Plan and 3D.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { spaceOpenSideFrames } from '@portfolio/layout-core/room';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
@@ -34,10 +34,10 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 };
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -50,13 +50,13 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
 /** A 4×3 open Space; `neighbour` adds the enclosed Booth used for refusals. */
-function gallery(neighbour = false): LayoutDocumentWallFirst {
-	const document: LayoutDocumentWallFirst = {
+function gallery(neighbour = false): LayoutDocumentFields {
+	const document: LayoutDocumentFields = {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
 			junction('j-a', [0, 0]),
@@ -119,7 +119,7 @@ function gallery(neighbour = false): LayoutDocumentWallFirst {
 	return document;
 }
 
-async function mount(document: LayoutDocumentWallFirst): Promise<Mounted> {
+async function mount(document: LayoutDocumentFields): Promise<Mounted> {
 	const project: ProjectEnvelope = await createUnitProject({
 		id: PROJECT_ID,
 		name: 'SP1d open-side handles',
@@ -178,7 +178,7 @@ function armInk(facade: StageFacade): void {
 	if (inkSurface() === null) throw new Error('Ink published no surface');
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageLayout(facade.snapshot());
 }
 

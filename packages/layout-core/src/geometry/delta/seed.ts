@@ -6,7 +6,7 @@ import type { LayoutVec2 } from '../coordinates';
 import type { CompiledJunctionLeg, CompiledLegJoin, CompiledQueryAabb } from '../types';
 import type { LayoutCompileReuse, RetainedQueryRecords } from '../reuse';
 import { sameAuthored } from '../reuse';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallOpening } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallOpening } from '../../wall/types';
 import { deriveLayoutWallRoles } from '../../wall/role';
 import { areEquivalentLayoutClones, getCowDocumentDelta } from '../../world/cow';
 import type { Vec3 } from '../../kernel/types';
@@ -27,7 +27,7 @@ import { buildRetainedCompileWorldFromPass, mergeBounds3Into } from './world';
  * in O(N) pointer partitioning with zero geometry re-evaluation or cacheKey builds.
  */
 export function seedReuseFromPassiveCompile(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reuse: LayoutCompileReuse,
 	builders: CanonicalDeltaBuilders,
 	preserveExistingUnits = false,
@@ -380,8 +380,8 @@ function mergeDirtySupersets(a: DirtyIdSuperset, b: DirtyIdSuperset): DirtyIdSup
 }
 
 export function resolveCowDirtyIds(
-	prevDoc: LayoutDocumentWallFirst,
-	nextDoc: LayoutDocumentWallFirst,
+	prevDoc: LayoutDocumentFields,
+	nextDoc: LayoutDocumentFields,
 ): DirtyIdSuperset | null {
 	if (areEquivalentLayoutClones(prevDoc, nextDoc)) {
 		return {

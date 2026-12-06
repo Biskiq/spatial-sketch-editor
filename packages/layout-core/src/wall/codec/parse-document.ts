@@ -1,5 +1,5 @@
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutLevel,
 	LayoutObject,
@@ -59,7 +59,7 @@ export function parseDocument(
 	path: string,
 	issues: LayoutDocumentIssue[],
 	options: { readonly physical?: boolean } = {},
-): ParsedValue<LayoutDocumentWallFirst> {
+): ParsedValue<LayoutDocumentFields> {
 	const record = readRecord(input, path, issues);
 	if (!record) return undefined;
 

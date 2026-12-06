@@ -1,6 +1,6 @@
 import type { LayoutIdCapture } from '../id-capture';
 import { layoutWorkingLevelIssue } from '../id-capture';
-import type { LayoutDocumentWallFirst, LayoutWallOpening } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWallOpening } from '../../wall/types';
 import type { DuplicatePlan, WallOpeningRepeatIntent } from './contracts';
 import { LAYOUT_DUPLICATE_MAX_COPIES } from './contracts';
 import { finalizeCandidate } from './objects';
@@ -13,7 +13,7 @@ import { allocateId, guardedDuplicatePlan, isValidCopyCount, reject } from './sh
  * the complete final opening set on the Wall validates as one batch.
  */
 export function planRepeatWallOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallOpeningRepeatIntent,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -24,7 +24,7 @@ export function planRepeatWallOpening(
 }
 
 function planRepeatWallOpeningInternal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallOpeningRepeatIntent,
 	capture: LayoutIdCapture,
 ): DuplicatePlan {
@@ -69,7 +69,7 @@ function planRepeatWallOpeningInternal(
 				: {}),
 		});
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		openings: [...document.openings, ...copies],
 	};

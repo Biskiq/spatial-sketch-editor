@@ -16,7 +16,7 @@
  * 5. a reading switch cannot hide a live Wall chain.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	captureUnitSave,
 	readUnitEnvelopeForSave,
@@ -53,13 +53,13 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	/** The enclosure's bottom `(0,0)→(6,0)` Wall. */
 	readonly wallId: string;
 };
 
 /** A closed 6 × 4 enclosure: four Walls, one Room, no Opening. */
-function fixtureDocument(): LayoutDocumentWallFirst {
+function fixtureDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -78,7 +78,7 @@ function fixtureDocument(): LayoutDocumentWallFirst {
 	return chained.document;
 }
 
-function bottomWallId(document: LayoutDocumentWallFirst): string {
+function bottomWallId(document: LayoutDocumentFields): string {
 	const pointOf = (junctionId: string) =>
 		document.junctions.find((junction) => junction.id === junctionId)!.point;
 	const wall = document.walls.find((candidate) => {
@@ -153,7 +153,7 @@ async function eventually(check: () => boolean, attempts = 200): Promise<void> {
 	throw new Error('condition never became true');
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

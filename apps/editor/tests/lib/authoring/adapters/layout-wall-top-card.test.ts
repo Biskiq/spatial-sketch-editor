@@ -18,7 +18,7 @@ import {
 	planCreateWallFirstOpening,
 	planExactWallHeight,
 	planSetWallTop,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 	type LayoutWallTop
 } from '@portfolio/layout-core/wall';
@@ -66,7 +66,7 @@ function wall(overrides: Partial<LayoutWall> = {}): LayoutWall {
 	};
 }
 
-function documentWith(entry: LayoutWall = wall()): LayoutDocumentWallFirst {
+function documentWith(entry: LayoutWall = wall()): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.junctions = [
 		{ id: 'j1', point: [0, 0] },
@@ -76,7 +76,7 @@ function documentWith(entry: LayoutWall = wall()): LayoutDocumentWallFirst {
 	return base;
 }
 
-function compiledOf(document: LayoutDocumentWallFirst) {
+function compiledOf(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues ?? []).toEqual([]);
 	return result.geometry.walls[0]!;
@@ -94,7 +94,7 @@ function fakePort(): LayoutWritePort & { readonly intents: AuthoringIntent[] } {
 	};
 }
 
-function instrumentOn(document: LayoutDocumentWallFirst, port: LayoutWritePort) {
+function instrumentOn(document: LayoutDocumentFields, port: LayoutWritePort) {
 	return createLayoutInstrument({
 		subject: { kind: 'wall', id: 'w1' },
 		document,
@@ -314,7 +314,7 @@ describe('V2c · the top refusal names the Opening it cuts into', () => {
 			base.levels[0]!.id
 		);
 		if (opening.kind === 'rejected') throw new Error(opening.rejection.message);
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...opening.document,
 			openings: opening.document.openings.map((entry) => ({ ...entry, name: 'High window' }))
 		};
@@ -344,7 +344,7 @@ describe('V2c · the top refusal names the Opening it cuts into', () => {
 			base.levels[0]!.id
 		);
 		if (opening.kind === 'rejected') throw new Error(opening.rejection.message);
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...opening.document,
 			openings: opening.document.openings.map((entry) => ({ ...entry, name: 'High window' }))
 		};

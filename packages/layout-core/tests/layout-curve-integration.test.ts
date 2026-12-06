@@ -22,7 +22,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planWallSplit, serializeWallFirstLayoutDocument, wallCubicChain, wallCurveChainLength, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallCubicSpan, type NodingIdAllocator, type NodingPlan } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planWallSplit, serializeWallFirstLayoutDocument, wallCubicChain, wallCurveChainLength, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallCubicSpan, type NodingIdAllocator, type NodingPlan } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 // ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ function chainOf(start: LayoutVec2, end: LayoutVec2, ...interior: LayoutVec2[]):
  */
 function curvedRoomDocument(
 	openings: ReadonlyArray<{ id: string; offset: number; width: number }> = []
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
@@ -129,7 +129,7 @@ function expectSuccess(plan: NodingPlan): Extract<NodingPlan, { kind: 'success' 
 	return plan;
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
@@ -140,7 +140,7 @@ type ChainView = {
 	spans: readonly LayoutWallCubicSpan[];
 };
 
-function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainView {
+function chainViewOf(document: LayoutDocumentFields, wallId: string): ChainView {
 	const wall = wallOf(document, wallId);
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error(`Wall '${wallId}' is not a chain`);
 	const junctionPoint = (junctionId: string): LayoutVec2 =>
@@ -153,7 +153,7 @@ function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainVi
 	};
 }
 
-function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): LayoutVec2[] {
+function samplePointsOf(document: LayoutDocumentFields, wallId: string): LayoutVec2[] {
 	const view = chainViewOf(document, wallId);
 	const points: LayoutVec2[] = [view.startPoint, ...view.knots.map((knot) => knot.point), view.endPoint];
 	return sampleSegment({
@@ -168,7 +168,7 @@ function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): Layo
 	}).samples.map((sample) => [...sample.point] as LayoutVec2);
 }
 
-function wallLengthOf(document: LayoutDocumentWallFirst, wallId: string): number {
+function wallLengthOf(document: LayoutDocumentFields, wallId: string): number {
 	return wallFirstWallSpan(document, wallOf(document, wallId))!.length;
 }
 

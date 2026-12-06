@@ -15,7 +15,7 @@ import {
 	isWallDevelopmentRefusal,
 	prepareWallDevelopment,
 	wallTopBreakpoints,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
 import {
@@ -38,7 +38,7 @@ export type WallTopKnobSpot = {
 
 type StationContext = {
 	readonly wall: CompiledPhysicalWall;
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	/** The Wall's own subject base in world metres (ML6b), never the working datum. */
 	readonly baseY: number;
 	readonly eye: readonly [number, number, number];

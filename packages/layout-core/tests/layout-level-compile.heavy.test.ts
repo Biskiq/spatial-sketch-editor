@@ -48,7 +48,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	createWallSamplingDerivation,
 	type LayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutLevel,
 	type LayoutRegion,
 	type LayoutWall,
@@ -61,10 +61,10 @@ const SQUARE_SPACING = 6;
 
 type LevelSpec = { readonly id: string; readonly name: string; readonly elevation: number };
 
-type RoomRecord = LayoutDocumentWallFirst['rooms'][number];
+type RoomRecord = LayoutDocumentFields['rooms'][number];
 
 type Enclosure = {
-	readonly junctions: LayoutDocumentWallFirst['junctions'];
+	readonly junctions: LayoutDocumentFields['junctions'];
 	readonly walls: LayoutWall[];
 	readonly room: RoomRecord;
 };
@@ -105,7 +105,7 @@ function enclosure(levelId: string, prefix: string, x: number, z: number): Enclo
 function storeys(specs: readonly LevelSpec[], count: number): LayoutDocument {
 	const base = createEmptyWallFirstLayoutDocument();
 	const levels: LayoutLevel[] = specs.map((spec) => ({ ...spec }));
-	const junctions: LayoutDocumentWallFirst['junctions'] = [];
+	const junctions: LayoutDocumentFields['junctions'] = [];
 	const walls: LayoutWall[] = [];
 	const rooms: RoomRecord[] = [];
 	for (const spec of specs) {

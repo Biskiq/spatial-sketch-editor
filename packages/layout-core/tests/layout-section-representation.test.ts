@@ -23,7 +23,7 @@ import {
 	wallCubicChain,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	WALL_AUTHORING_DEFAULT_HEIGHT,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	planCreateCircularRoom,
@@ -68,7 +68,7 @@ const GEN = { generationId: 'gen-sl3b' };
 
 function rectangleDocument(
 	options: { elevation?: number; wallHeight?: number; overhead?: 'closed' | 'open-to-sky' } = {},
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],
@@ -119,9 +119,9 @@ function rectangleDocument(
 }
 
 function withOpenings(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId = 'w1',
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		...document,
 		openings: [
@@ -149,7 +149,7 @@ function withOpenings(
 	};
 }
 
-function withArcade(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function withArcade(document: LayoutDocumentFields): LayoutDocumentFields {
 	return {
 		...document,
 		openings: [
@@ -188,7 +188,7 @@ function documentWithWalls(walls: Array<{ id: string; from: LayoutVec2; to: Layo
 	};
 }
 
-function compile(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compile(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
@@ -539,7 +539,7 @@ describe('SL3b F14/F15/F16/N7 — Regions', () => {
 	}
 
 	function addRegion(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		intent: {
 			role: 'floor' | 'overhead';
 			footprint: LayoutVec2[];
@@ -556,7 +556,7 @@ describe('SL3b F14/F15/F16/N7 — Regions', () => {
 		return { document: plan.document, regionId: plan.regionId };
 	}
 
-	function form(document: LayoutDocumentWallFirst, regionId: string, input: RegionFormInput) {
+	function form(document: LayoutDocumentFields, regionId: string, input: RegionFormInput) {
 		const plan = planSetRegionForm(document, regionId, input);
 		if (plan.kind !== 'success') throw new Error(JSON.stringify(plan.rejection));
 		return plan.document;
@@ -1358,7 +1358,7 @@ describe('SL3b F4/F22 — faces and refusals', () => {
 describe('SL3b F8/F33 — profile and corner', () => {
 	it('F8: a top dipping below the Opening head leaves no lintel band', () => {
 		const base = documentWithWalls([{ id: 'w', from: [0, 0], to: [4, 0] }]);
-		const withDoor: LayoutDocumentWallFirst = {
+		const withDoor: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -1809,7 +1809,7 @@ describe('SL3b C.5 — signed ray–plane depth', () => {
 	});
 
 	it('a compiled curved back face uses its own chord plane', () => {
-		const base: LayoutDocumentWallFirst = documentWithWalls([
+		const base: LayoutDocumentFields = documentWithWalls([
 			{ id: 'bow', from: [0, 0], to: [8, 0] },
 		]);
 		base.walls[0] = {
@@ -2106,7 +2106,7 @@ describe('SL3b N9/F8 — exact bands and top material', () => {
 
 	it('an admitted flush-head Opening emits no Wall top over the void', () => {
 		const base = documentWithWalls([{ id: 'flush', from: [0, 0], to: [4, 0] }]);
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{ id: 'window', wallId: 'flush', kind: 'window', offset: 1, width: 1, height: 2, sillHeight: 1, profile: 'rectangular' },
@@ -2134,7 +2134,7 @@ describe('SL3b N9/F8 — exact bands and top material', () => {
 
 describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => {
 	const bowedBase = () => {
-		const base: LayoutDocumentWallFirst = documentWithWalls([
+		const base: LayoutDocumentFields = documentWithWalls([
 			{ id: 'bow', from: [0, 0], to: [8, 0] },
 		]);
 		base.walls[0] = {
@@ -2154,7 +2154,7 @@ describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => 
 	it('a bowed Wall Opening is admitted where its compiled strip crosses the slab', () => {
 		const base = bowedBase();
 		const initial = compile(base).walls[0]!;
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -2184,7 +2184,7 @@ describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => 
 	it('a compiled rounded head is planar, the far jamb uses its own plane, and a window has a sill', () => {
 		const base = bowedBase();
 		const initial = compile(base).walls[0]!;
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -2242,7 +2242,7 @@ describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => 
 
 	it('a straight window owns its sill and head strokes', () => {
 		const base = documentWithWalls([{ id: 'w', from: [0, 0], to: [4, 0] }]);
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{ id: 'window', wallId: 'w', kind: 'window', offset: 1, width: 1, height: 1.2, sillHeight: 1, profile: 'rectangular' },
@@ -2292,7 +2292,7 @@ describe('SL3b C.4/F19 — Opening strip, reveal surfaces and ownership', () => 
 					profile: 'rectangular' as const,
 				},
 			],
-		} as LayoutDocumentWallFirst;
+		} as LayoutDocumentFields;
 		const compiled = compile(document);
 		const wall = compiled.walls[0]!;
 		const opening = wall.openings.find((entry) => entry.openingId === 'wrap')!;
@@ -2334,7 +2334,7 @@ describe('SL3b C.6/B.10 — mixed depth and crop', () => {
 
 describe('SL3b N3/N4 — curved crop stations', () => {
 	it('a crop vertex inside a curved sloping cell is exact', () => {
-		const base: LayoutDocumentWallFirst = documentWithWalls([
+		const base: LayoutDocumentFields = documentWithWalls([
 			{ id: 'bow', from: [0, 0], to: [8, 0] },
 		]);
 		base.walls[0] = {

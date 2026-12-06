@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, extractBoundaryCandidateFaces } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, deriveLayoutWallRoles, layoutWallRoomMemberships, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, deriveLayoutWallRoles, layoutWallRoomMemberships, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 
 const p = (x: number, z: number): [number, number] => [x, z];
 
@@ -14,7 +14,7 @@ function wall(id: string, start: string, end: string): LayoutWall {
  * Two Rooms sharing `v-1`, one free-standing stub — format 6's three derived
  * roles in one document. No authored `role` exists to disagree with.
  */
-function twoRoomDocument(): LayoutDocumentWallFirst {
+function twoRoomDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-0-0', point: p(0, 0) },

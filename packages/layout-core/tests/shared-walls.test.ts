@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from './__fixtures__/layout-scale-fixtures';
 import { sampleSegment } from '@portfolio/layout-core/geometry';
 import { wallCenterlineSegment } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2, SampleableSegment } from '@portfolio/layout-core/geometry';
 
 /**
@@ -88,7 +88,7 @@ function segmentChords(segment: SampleableSegment): WallChord[] {
 }
 
 /** Collect every authored Wall, sampled through the canonical centerline adapter. */
-function wallSegments(document: LayoutDocumentWallFirst): WallSegment[] {
+function wallSegments(document: LayoutDocumentFields): WallSegment[] {
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	const segments: WallSegment[] = [];
 	for (const wall of document.walls) {

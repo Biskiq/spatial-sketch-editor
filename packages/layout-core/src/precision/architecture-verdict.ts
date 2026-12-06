@@ -1,6 +1,6 @@
 import { p2311Measure } from '../kernel/work-observer';
 import type { LayoutGeometryIssue } from '../geometry/types';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { createWallSamplingDerivation } from '../wall/centerline';
 import {
@@ -26,7 +26,7 @@ import { architectureIntentTargetIdentity } from './document';
 import { guardRoundRoomIntent } from './scalar-edits';
 
 export function wallFirstArchitectureAffectedExtent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 ): WallFirstArchitectureAffectedExtent | undefined {
 	return architectureCandidateExtent(document, intent)?.extent;
@@ -38,7 +38,7 @@ export function wallFirstArchitectureAffectedExtent(
  * extent); deriving them apart would re-run the mapping for no reason.
  */
 function architectureCandidateExtent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 ): { patch: ArchitectureCandidatePatch; extent: WallFirstArchitectureAffectedExtent } | undefined {
 	if (guardRoundRoomIntent(document, intent)) return undefined;
@@ -119,7 +119,7 @@ function candidatePairsInGateOrder<Key>(
  * that finds nothing is `pending`, never `accepted`.
  */
 function validateWallFirstArchitectureAffectedCandidate(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	extent: WallFirstArchitectureAffectedExtent,
 	sampling: WallSamplingDerivation | undefined,
 	disableExtentPruneForTest: boolean | undefined,
@@ -146,7 +146,7 @@ function validateWallFirstArchitectureAffectedCandidate(
 }
 
 export function createWallFirstArchitectureVerdictScope(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	options: { disableExtentPruneForTest?: boolean } = {},
 ): WallFirstArchitectureVerdictScope {
 	let baseline = document;
@@ -154,7 +154,7 @@ export function createWallFirstArchitectureVerdictScope(
 	// ML11b — one Level Wall class index per frozen baseline. The first scoped
 	// pass builds it; later pointermoves sample only their affected Walls and
 	// query this index. A new baseline drops it.
-	let classIndexBaseline: LayoutDocumentWallFirst | null = null;
+	let classIndexBaseline: LayoutDocumentFields | null = null;
 	let classIndex: WallClassIndex | undefined;
 	const stats: WallFirstArchitectureVerdictScopeStats = {
 		initializations: 0,
@@ -247,7 +247,7 @@ export function createWallFirstArchitectureVerdictScope(
  * caller's own "underivable" state, not a verdict here).
  */
 export function preflightWallFirstArchitectureCandidate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 	/**
 	 * An optional bounded, caller-owned sample scope.

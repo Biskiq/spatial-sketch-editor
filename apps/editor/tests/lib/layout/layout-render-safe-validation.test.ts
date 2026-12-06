@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planMoveWallCurveKnot, wallCenterlineSegment, wallCubicChain, wallCurveKnotArcDistance, wallOffsetClearanceFailure, legJoinsByWall, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planBendWallCurveKnot, planMoveWallCurveKnot, wallCenterlineSegment, wallCubicChain, wallCurveKnotArcDistance, wallOffsetClearanceFailure, legJoinsByWall, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 
 const CHORD = 6;
@@ -50,7 +50,7 @@ function endsFor(compilation: ReturnType<typeof compileWallFirstLayoutGeometry>,
  * would have compiled, so these fixtures keep their meaning across the
  * representation change.
  */
-function thickWallDocument(anchor: LayoutVec2, thickness = THICK): LayoutDocumentWallFirst {
+function thickWallDocument(anchor: LayoutVec2, thickness = THICK): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -73,13 +73,13 @@ function thickWallDocument(anchor: LayoutVec2, thickness = THICK): LayoutDocumen
 	return document;
 }
 
-function blockingCodes(document: LayoutDocumentWallFirst): string[] {
+function blockingCodes(document: LayoutDocumentFields): string[] {
 	return compileWallFirstLayoutGeometry(document)
 		.issues.filter((issue) => issue.severity !== 'warning')
 		.map((issue) => issue.code);
 }
 
-function clearanceOf(document: LayoutDocumentWallFirst, thickness = THICK) {
+function clearanceOf(document: LayoutDocumentFields, thickness = THICK) {
 	const wall = document.walls[0]!;
 	const sampled = sampleSegment(wallCenterlineSegment(wall, [0, 0], [CHORD, 0], 'forward'));
 	return wallOffsetClearanceFailure(sampled.samples, thickness);

@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, cubicBezierArcLength, deriveChainSpans, pointAtDistance, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, developmentOpeningIdentity, developmentPointAtStationFromBuffers, createWallDevelopmentBuffers, createWallDevelopmentSheetBuffers, evaluateWallDevelopment, evaluateWallDevelopmentSheet, isClosedWall, LAYOUT_WALL_FIRST_FORMAT_VERSION, parseWallFirstLayoutDocumentJson, planCreateWallFirstOpening, planMoveWallFirstOpening, planUpdateWallFirstOpening, serializeWallFirstLayoutDocument, spanForStation, wallCenterlineCubics, wallCenterlineSamples, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type WallDevelopment, type WallDevelopmentSourceSpan } from '@portfolio/layout-core/wall';
+import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, developmentOpeningIdentity, developmentPointAtStationFromBuffers, createWallDevelopmentBuffers, createWallDevelopmentSheetBuffers, evaluateWallDevelopment, evaluateWallDevelopmentSheet, isClosedWall, LAYOUT_WALL_FIRST_FORMAT_VERSION, parseWallFirstLayoutDocumentJson, planCreateWallFirstOpening, planMoveWallFirstOpening, planUpdateWallFirstOpening, serializeWallFirstLayoutDocument, spanForStation, wallCenterlineCubics, wallCenterlineSamples, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type WallDevelopment, type WallDevelopmentSourceSpan } from '@portfolio/layout-core/wall';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { InspectionPose } from '@portfolio/camera-core/viewport';
 
@@ -65,7 +65,7 @@ import {
 
 type Fixture = {
 	readonly label: string;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly closed: boolean;
 	readonly thickness: number;
@@ -98,7 +98,7 @@ function chainOf(
 	return wallCubicChain(knotsOf(...interior), spans ?? deriveChainSpans([start, ...interior, end]));
 }
 
-function documentOf(centerline: LayoutWall['centerline'], start: LayoutVec2, end: LayoutVec2): LayoutDocumentWallFirst {
+function documentOf(centerline: LayoutWall['centerline'], start: LayoutVec2, end: LayoutVec2): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -288,13 +288,13 @@ function topRayAt(fixture: Fixture, state: ReturnType<typeof createWallUnfoldSta
 }
 
 function withOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	offset: number,
 	width: number,
 	id: string,
 	profile: 'rectangular' | 'rounded' | 'pointed' = 'rectangular'
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const placed = planCreateWallFirstOpening(
 		document,
 		{ wallId, kind: 'window', offset, width, height: 1.2, sillHeight: 1, profile },

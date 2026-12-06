@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
 	createWorldIndexModel,
@@ -8,7 +8,7 @@ import {
 } from '$lib/authoring/stage/shell/world-index-model';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 
-function twoRooms(): LayoutDocumentWallFirst {
+function twoRooms(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const outer = planWallChain({
 		baseline: base,

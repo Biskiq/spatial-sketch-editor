@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, createLayoutCompileSession, withLayoutCompileSession, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createDynamicBvh, createPlanBoxIndex, type DynamicBvh, type PlanBox } from '@portfolio/layout-core/world';
-import { planExactJunctionMove, planExactLayoutObjectTransform, planExactWallAngle, planExactWallHeight, planExactWallLength, planExactWallThickness, planRigidWallMove, planUpdateWallFirstOpening, planWallSplit, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planExactJunctionMove, planExactLayoutObjectTransform, planExactWallAngle, planExactWallHeight, planExactWallLength, planExactWallThickness, planRigidWallMove, planUpdateWallFirstOpening, planWallSplit, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from './__fixtures__/layout-scale-fixtures';
 
@@ -40,7 +40,7 @@ function withWorkCounts<T>(fn: () => T): { result: T; counts: Map<string, number
 	}
 }
 
-function entitySetsMatch(docA: LayoutDocumentWallFirst, docB: LayoutDocumentWallFirst): boolean {
+function entitySetsMatch(docA: LayoutDocumentFields, docB: LayoutDocumentFields): boolean {
 	const a = compileWallFirstLayoutGeometryFresh(docA).geometry;
 	const b = compileWallFirstLayoutGeometryFresh(docB).geometry;
 	const sortById = <T extends Record<string, unknown>>(arr: readonly T[] | undefined, key: keyof T): T[] =>
@@ -273,14 +273,14 @@ describe('T1.P02.S06 Metamorphic Invariants', () => {
 		const fixture = buildScaleFixture(SCALE_FIXTURE_SEEDS['small']);
 
 		// Reverse walls order
-		const permutedWalls: LayoutDocumentWallFirst = {
+		const permutedWalls: LayoutDocumentFields = {
 			...fixture,
 			walls: [...fixture.walls].reverse()
 		};
 		expect(entitySetsMatch(permutedWalls, fixture)).toBe(true);
 
 		// Reverse junctions order
-		const permutedJunctions: LayoutDocumentWallFirst = {
+		const permutedJunctions: LayoutDocumentFields = {
 			...fixture,
 			junctions: [...fixture.junctions].reverse()
 		};

@@ -47,7 +47,7 @@ dual-backend journey was run.
 
 - **Plan label area.** A floor-backed Space's label now reads its owned area, the same value its
   Card shows (`sp3-floor-space-plan-pick.test.ts`). A walled Room's label keeps its floor-polygon area.
-- **Carried to ML12** (`multilevel-foundation.md` § ML12): the remaining W16 creator interactions,
+- **Carried to ML12** ([Grand Hall acceptance](../../README.md)): the remaining W16 creator interactions,
   overlapping label placement, and SP1's empty Card after creating an open Space.
 - **Door portal.** A same-Level door naming a floor-backed Space is refused. This intentionally
   preserves the existing adjacency contract (`layout.md` § Floor-backed Spaces).

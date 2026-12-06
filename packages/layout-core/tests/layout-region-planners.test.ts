@@ -8,13 +8,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planExactWallHeight, planExactWallThickness, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planExactWallHeight, planExactWallThickness, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom, planCreateRegion, planDuplicateRegion, planFitRegionEdgeToWall, planFitRegionToSpace, planFitRegionToWalls, planFitWallsToRegion, planMoveRegion, planRemoveRegion, planRenameRegion, planRotateRegion, planSetRegionElevation, planSetRegionFootprint, planSetRegionForm, planSetRegionIntendedGap, planSetRegionThickness, regionWallPlanClass, regionWallRelations, type RegionPlan } from '@portfolio/layout-core/room';
 import { captureFor, freshCapture } from './__fixtures__/layout-id-capture';
 
 const RECT: LayoutVec2[] = [[0, 0], [8, 0], [8, 6], [0, 6]];
 
-function enclosure(height = 3): LayoutDocumentWallFirst {
+function enclosure(height = 3): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const plan = planWallChain({
 		baseline,
@@ -28,13 +28,13 @@ function enclosure(height = 3): LayoutDocumentWallFirst {
 	return plan.document;
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
 }
 
-function junctionPoint(document: LayoutDocumentWallFirst, id: string): LayoutVec2 {
+function junctionPoint(document: LayoutDocumentFields, id: string): LayoutVec2 {
 	const junction = document.junctions.find((candidate) => candidate.id === id);
 	if (junction === undefined) throw new Error(`unknown junction ${id}`);
 	return junction.point;
@@ -44,7 +44,7 @@ function closeTo(left: LayoutVec2, right: LayoutVec2): boolean {
 	return Math.hypot(left[0] - right[0], left[1] - right[1]) <= 1e-9;
 }
 
-function wallBetween(document: LayoutDocumentWallFirst, a: LayoutVec2, b: LayoutVec2): LayoutWall {
+function wallBetween(document: LayoutDocumentFields, a: LayoutVec2, b: LayoutVec2): LayoutWall {
 	const wall = document.walls.find((candidate) => {
 		const start = junctionPoint(document, candidate.startJunctionId);
 		const end = junctionPoint(document, candidate.endJunctionId);
@@ -55,7 +55,7 @@ function wallBetween(document: LayoutDocumentWallFirst, a: LayoutVec2, b: Layout
 }
 
 function added(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: {
 		role: 'floor' | 'overhead';
 		footprint: readonly LayoutVec2[];
@@ -64,7 +64,7 @@ function added(
 		name?: string;
 	},
 	nonce = 'region-a'
-): { document: LayoutDocumentWallFirst; regionId: string; region: ReturnType<typeof regionOf> } {
+): { document: LayoutDocumentFields; regionId: string; region: ReturnType<typeof regionOf> } {
 	const plan = planCreateRegion({
 		baseline: document,
 		capture: captureFor(nonce),
@@ -78,7 +78,7 @@ function added(
 	};
 }
 
-function regionOf(document: LayoutDocumentWallFirst, regionId: string) {
+function regionOf(document: LayoutDocumentFields, regionId: string) {
 	const region = document.regions.find((candidate) => candidate.id === regionId);
 	if (region === undefined) throw new Error(`unknown region ${regionId}`);
 	return region;
@@ -92,7 +92,7 @@ function expectRejected(plan: RegionPlan, code: string): void {
 
 function relationFor(
 	geometry: ReturnType<typeof compile>,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	wallId: string
 ) {
@@ -622,7 +622,7 @@ describe('T-V6 — G5 is checked by every planner that edits a region', () => {
 	});
 
 	it.each([
-		['create', (document: LayoutDocumentWallFirst) => planCreateRegion({
+		['create', (document: LayoutDocumentFields) => planCreateRegion({
 			baseline: document,
 			capture: captureFor('region-overlap'),
 			intent: {
@@ -632,11 +632,11 @@ describe('T-V6 — G5 is checked by every planner that edits a region', () => {
 				thickness: 0.2
 			}
 		})],
-		['move', (document: LayoutDocumentWallFirst, ids: { side: string }) => planMoveRegion(document, ids.side, [-3, 0])],
-		['rotate', (document: LayoutDocumentWallFirst, ids: { side: string }) => planRotateRegion(document, ids.side, Math.PI / 4)],
-		['footprint', (document: LayoutDocumentWallFirst, ids: { side: string }) => planSetRegionFootprint(document, ids.side, [[1, 1], [4, 1], [4, 4], [1, 4]])],
-		['elevation', (document: LayoutDocumentWallFirst, ids: { upper: string }) => planSetRegionElevation(document, ids.upper, 0.1)],
-		['thickness', (document: LayoutDocumentWallFirst, ids: { upper: string }) => planSetRegionThickness(document, ids.upper, 0.5)]
+		['move', (document: LayoutDocumentFields, ids: { side: string }) => planMoveRegion(document, ids.side, [-3, 0])],
+		['rotate', (document: LayoutDocumentFields, ids: { side: string }) => planRotateRegion(document, ids.side, Math.PI / 4)],
+		['footprint', (document: LayoutDocumentFields, ids: { side: string }) => planSetRegionFootprint(document, ids.side, [[1, 1], [4, 1], [4, 4], [1, 4]])],
+		['elevation', (document: LayoutDocumentFields, ids: { upper: string }) => planSetRegionElevation(document, ids.upper, 0.1)],
+		['thickness', (document: LayoutDocumentFields, ids: { upper: string }) => planSetRegionThickness(document, ids.upper, 0.5)]
 	] as const)('refuses %s into interior volume and writes nothing', (_name, run) => {
 		const { upper, ids } = twoSlabs();
 		const before = JSON.stringify(upper.document);

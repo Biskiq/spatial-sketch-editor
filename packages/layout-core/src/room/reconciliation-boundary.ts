@@ -1,5 +1,5 @@
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutWall,
 	LayoutWallFirstRoom,
@@ -24,7 +24,7 @@ export type RoomBoundaryLookup = {
 	readonly wallById: ReadonlyMap<string, LayoutWall>;
 };
 
-export function createRoomBoundaryLookup(document: LayoutDocumentWallFirst): RoomBoundaryLookup {
+export function createRoomBoundaryLookup(document: LayoutDocumentFields): RoomBoundaryLookup {
 	return {
 		roomById: new Map(document.rooms.map((room) => [room.id, room])),
 		junctionById: new Map(document.junctions.map((junction) => [junction.id, junction])),
@@ -90,7 +90,7 @@ export type SpaceBoundaryResult =
  * there is no greedy partial parse.
  */
 export function composeSpaceBoundary(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: Pick<LayoutWallFirstRoom, 'id' | 'boundary' | 'virtualEdges'>,
 	lookup?: Pick<RoomBoundaryLookup, 'junctionById' | 'wallById'>,
 ): SpaceBoundaryResult {
@@ -222,7 +222,7 @@ export function composeSpaceBoundary(
  * Returns `null` for a boundary that cannot compose.
  */
 export function spaceBoundaryCycleKey(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: Pick<LayoutWallFirstRoom, 'id' | 'boundary' | 'virtualEdges'>,
 	lookup?: Pick<RoomBoundaryLookup, 'junctionById' | 'wallById'>,
 ): string | null {
@@ -248,7 +248,7 @@ export function spaceBoundaryCycleKey(
  */
 export function spaceBoundaryPolygonFromEdges(
 	edges: readonly SpaceBoundaryEdge[],
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	lookup?: Pick<RoomBoundaryLookup, 'junctionById' | 'wallById'>,
 	sampling?: WallSamplingDerivation,
 ): readonly LayoutVec2[] | null {
@@ -313,7 +313,7 @@ export function spaceOpenSideCount(edges: readonly SpaceBoundaryEdge[]): number 
  * caller that uses it as reconciliation evidence reads the true outline.
  */
 export function roomBoundaryPolygon(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	lookup?: RoomBoundaryLookup,
 	sampling?: WallSamplingDerivation,

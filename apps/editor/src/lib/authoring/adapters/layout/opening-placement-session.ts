@@ -23,10 +23,7 @@
  * settled placement never reuses it.
  */
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import {
-	planCreateWallFirstOpening,
-	type LayoutDocumentWallFirst,
-} from '@portfolio/layout-core/wall';
+import { planCreateWallFirstOpening, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import {
@@ -76,14 +73,14 @@ export type OpeningPreview =
 			readonly kind: 'planned';
 			readonly openingId: string;
 			/** The planner candidate preview compiles; release submits the same request. */
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly changedWallIds: readonly string[];
 	  }
 	| { readonly kind: 'refused'; readonly message: string };
 
 /** The Wall a selected subject should prefer as host, or `null`. */
 function preferredHostOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sourceKind: string,
 	sourceId: string,
 ): string | null {

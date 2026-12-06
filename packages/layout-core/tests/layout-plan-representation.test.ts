@@ -23,14 +23,14 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, createLayoutCompileSession, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createPlanRetainer, eligiblePlanFragments, evaluateLayoutPlan, planDependsOnTarget, planFragmentOf, planMembershipOf, planTargetsLiveView, type PlanEvaluation, type PlanParameters, type PlanSourceContext } from '@portfolio/layout-core/world';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 /**
  * One closed rectangular Room (4×3 m) with four boundary Walls — the same
  * canonical wall-first shape the kernel suites use, so this suite never invents a
  * second way to build a valid document.
  */
-function rectangleDocument(options: { elevation?: number; wallHeight?: number } = {}): LayoutDocumentWallFirst {
+function rectangleDocument(options: { elevation?: number; wallHeight?: number } = {}): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],
@@ -80,7 +80,7 @@ function rectangleDocument(options: { elevation?: number; wallHeight?: number } 
 }
 
 /** The same document with one 0.9 m door in `w1`, hosting a real Opening interval. */
-function withDoor(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
+function withDoor(document: LayoutDocumentFields): LayoutDocumentFields {
 	return {
 		...document,
 		openings: [
@@ -473,7 +473,7 @@ describe('Plan fragment lookup', () => {
  * Gallery datum's full height, so their tops touch the boundary rather than
  * leaving the 0.3 m air gap a shorter fixture would hide a tiering defect in.
  */
-function twoLevelDocument(): LayoutDocumentWallFirst {
+function twoLevelDocument(): LayoutDocumentFields {
 	const ground = rectangleDocument();
 	const galleryCorners: Array<[string, number, number]> = [
 		['gj1', 10, 0],
@@ -556,7 +556,7 @@ function twoLevelDocument(): LayoutDocumentWallFirst {
 }
 
 /** Ground, Gallery and a Basement, with a shed whose underside crosses the Ground cut. */
-function threeLevelDocument(): LayoutDocumentWallFirst {
+function threeLevelDocument(): LayoutDocumentFields {
 	const document = withStorey(twoLevelDocument(), { id: 'basement', elevation: -3, x: 30 });
 	return {
 		...document,
@@ -595,9 +595,9 @@ function threeLevelDocument(): LayoutDocumentWallFirst {
 
 /** Add an isolated storey to the two-Level fixture, for tier and depth witnesses. */
 function withStorey(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	input: { id: string; elevation: number; x: number },
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		[`${input.id}-j1`, input.x, 0],
 		[`${input.id}-j2`, input.x + 4, 0],
@@ -876,7 +876,7 @@ describe('multi-Level Plan tiers (ML3)', () => {
 
 		// Neither edit adds or removes a source, so the compiler's root difference
 		// proves a delta; both records must keep their compiled Level through it.
-		const edited: LayoutDocumentWallFirst = {
+		const edited: LayoutDocumentFields = {
 			...document,
 			openings: document.openings.map((opening) =>
 				opening.id === 'ground-clerestory' ? { ...opening, width: 1.2 } : opening,
@@ -910,7 +910,7 @@ describe('multi-Level Plan tiers (ML3)', () => {
 	});
 
 	it('keeps only a datum floor carrier at the multi-Level depth boundary', () => {
-		const boundary: LayoutDocumentWallFirst = {
+		const boundary: LayoutDocumentFields = {
 			...document,
 			openings: [
 				...document.openings,

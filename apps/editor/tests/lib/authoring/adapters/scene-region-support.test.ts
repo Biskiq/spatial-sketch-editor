@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import type { SceneEntity, Vec3 } from '@portfolio/project-model/scene';
 import { FLOOR_SUPPORT_TOLERANCES, floorSupportSnapshotOf, overheadSupportSnapshotOf, planCreateRegion, planMoveRegion, planRemoveRegion, planSetRegionElevation, queryFloorSupports, queryOverheadSupports } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planRoomMetadataUpdate, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planRoomMetadataUpdate, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { resolveLayoutSurfaceReference } from '@portfolio/layout-core/plan';
 import {
 	preparePlaceObjectCandidate,
@@ -43,7 +43,7 @@ import { freshCapture } from '../../../../../../packages/layout-core/tests/__fix
 const GENERATION = 'generation-v1d';
 const FRAME: LocalInputFrame = { origin: [0, 0, 0], yaw: 0 };
 
-function enclosure(): LayoutDocumentWallFirst {
+function enclosure(): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	const walls = planWallChain({
 		baseline: empty,
@@ -62,14 +62,14 @@ function enclosure(): LayoutDocumentWallFirst {
 }
 
 function addRegion(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	input: {
 		footprint: [number, number][];
 		elevation: number;
 		thickness?: number;
 		role?: 'floor' | 'overhead';
 	}
-): { document: LayoutDocumentWallFirst; regionId: string } {
+): { document: LayoutDocumentFields; regionId: string } {
 	const plan = planCreateRegion({
 		baseline,
 		capture: freshCapture(),
@@ -85,7 +85,7 @@ function addRegion(
 }
 
 function terraceLayout(): {
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	geometry: CompiledLayoutGeometry;
 	regionId: string;
 } {

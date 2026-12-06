@@ -17,7 +17,7 @@
  * readable from its id. Junctions are `${roomId}:j${n}` and are deduplicated by
  * coordinate **within a Room**, because Junction identity *is* connectivity.
  */
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type LayoutObject, type LayoutWallCenterline, type LayoutWallOpening } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type LayoutObject, type LayoutWallCenterline, type LayoutWallOpening } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type DraftPath, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 /** One authored Wall edge of a fixture Room, in boundary-traversal order. */
@@ -59,7 +59,7 @@ export function g1DocumentWithRooms(
 	rooms: readonly G1RoomSpec[],
 	objects: readonly LayoutObject[] = [],
 	options: G1DocumentOptions = {}
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.levels[0]!.id = 'floor-ground';
 	document.levels[0]!.name = 'Ground Floor';
@@ -74,7 +74,7 @@ export function g1DocumentWithRooms(
 }
 
 function appendRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomSpec: G1RoomSpec,
 	options: G1DocumentOptions
 ): void {
@@ -184,11 +184,11 @@ export function g1RectangleRoom(
 	);
 }
 
-export function g1LineRectangleDocument(): LayoutDocumentWallFirst {
+export function g1LineRectangleDocument(): LayoutDocumentFields {
 	return g1DocumentWithRooms([g1RectangleRoom('room-rectangle', 0, 0, 6, 4)]);
 }
 
-export function g1LShapedDocument(): LayoutDocumentWallFirst {
+export function g1LShapedDocument(): LayoutDocumentFields {
 	return g1DocumentWithRooms([
 		g1RoomPolygon(
 			'room-l',
@@ -205,7 +205,7 @@ export function g1LShapedDocument(): LayoutDocumentWallFirst {
 	]);
 }
 
-export function g1AutoBezierDocument(): LayoutDocumentWallFirst {
+export function g1AutoBezierDocument(): LayoutDocumentFields {
 	const room = g1RectangleRoom('room-rectangle', 0, 0, 6, 4);
 	const [first, ...rest] = room.edges;
 	return g1DocumentWithRooms([{ ...room, edges: [{ ...first!, knot: [3, -1] }, ...rest] }]);
@@ -228,7 +228,7 @@ export function g1Opening(
 	return { id, kind, offset, width, height, sillHeight, profile, wallIndex };
 }
 
-export function g1MultipleOpeningsDocument(): LayoutDocumentWallFirst {
+export function g1MultipleOpeningsDocument(): LayoutDocumentFields {
 	const room = g1RectangleRoom('room-openings', 0, 0, 10, 4, [
 		g1Opening('door-1', 'room-openings:wall:0', 'door', 1, 0.9, 2.1, 0),
 		g1Opening('window-1', 'room-openings:wall:0', 'window', 4, 1.2, 1.2, 1),
@@ -237,7 +237,7 @@ export function g1MultipleOpeningsDocument(): LayoutDocumentWallFirst {
 	return g1DocumentWithRooms([room]);
 }
 
-export function g1ProfileMatrixDocument(): LayoutDocumentWallFirst {
+export function g1ProfileMatrixDocument(): LayoutDocumentFields {
 	const room = g1RectangleRoom('room-profiles', 0, 0, 12, 4, [
 		g1Opening('rect', 'room-profiles:wall:0', 'door', 0.5, 1.4, 2.4, 0, 'rectangular'),
 		g1Opening('rounded', 'room-profiles:wall:0', 'window', 4, 1.4, 1.8, 1, 'rounded'),
@@ -246,7 +246,7 @@ export function g1ProfileMatrixDocument(): LayoutDocumentWallFirst {
 	return g1DocumentWithRooms([room]);
 }
 
-export function g1ElevatedFloorDocument(): LayoutDocumentWallFirst {
+export function g1ElevatedFloorDocument(): LayoutDocumentFields {
 	return g1DocumentWithRooms(
 		[
 			{
@@ -284,7 +284,7 @@ function g1ProfilePath(id: string, points: readonly LayoutVec2[]): DraftPath {
 	};
 }
 
-export function g1ObjectMatrixDocument(): LayoutDocumentWallFirst {
+export function g1ObjectMatrixDocument(): LayoutDocumentFields {
 	const room = g1RectangleRoom('room-objects', 0, 0, 10, 8);
 	const objects: LayoutObject[] = [
 		g1Object('box', 'obj-box', { position: [1, 0.5, 1] }),
@@ -304,7 +304,7 @@ export function g1ObjectMatrixDocument(): LayoutDocumentWallFirst {
 	return g1DocumentWithRooms([room], objects);
 }
 
-export function g1InvalidGeometryDocument(): LayoutDocumentWallFirst {
+export function g1InvalidGeometryDocument(): LayoutDocumentFields {
 	const good = g1RectangleRoom('room-good', 0, 0, 6, 4);
 	// A boundary whose edges never share a Junction: the chain cannot close.
 	const disconnected = g1RoomEdges('room-disconnected', [

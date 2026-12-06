@@ -20,7 +20,7 @@
  *   survive a rebind; the captured chain, press and candidate do not.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
@@ -47,7 +47,7 @@ type Mounted = {
 	readonly facade: StageFacade;
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	/** Every intent the adapter submitted, in order, before the host answered. */
 	readonly intents: AuthoringIntent[];
 	/** Hold the next acceptances until `release()`. */
@@ -59,7 +59,7 @@ type Mounted = {
 };
 
 /** A closed 6 × 4 enclosure: four Walls, one Room, no Opening. */
-function fixtureDocument(): LayoutDocumentWallFirst {
+function fixtureDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -78,7 +78,7 @@ function fixtureDocument(): LayoutDocumentWallFirst {
 	return chained.document;
 }
 
-function wallBetween(document: LayoutDocumentWallFirst, a: readonly [number, number], b: readonly [number, number]): string {
+function wallBetween(document: LayoutDocumentFields, a: readonly [number, number], b: readonly [number, number]): string {
 	const pointOf = (junctionId: string) => document.junctions.find((junction) => junction.id === junctionId)!.point;
 	const wall = document.walls.find((candidate) => {
 		const start = pointOf(candidate.startJunctionId);
@@ -172,7 +172,7 @@ async function eventually(check: () => boolean, attempts = 200): Promise<void> {
 	throw new Error('condition never became true');
 }
 
-const acceptedLayout = (facade: StageFacade): LayoutDocumentWallFirst => stageEnvelope(facade.snapshot()).units.layout.data;
+const acceptedLayout = (facade: StageFacade): LayoutDocumentFields => stageEnvelope(facade.snapshot()).units.layout.data;
 
 function stageCss(facade: StageFacade, point: readonly [number, number]): readonly [number, number] {
 	const evaluationId = facade.evaluationId();

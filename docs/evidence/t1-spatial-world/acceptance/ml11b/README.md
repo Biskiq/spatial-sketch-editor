@@ -183,7 +183,7 @@ files and functions, and the compiler entry was removed because it is now below 
 - The cutaway base-plane cap diagnostic above remains an observed limitation. It did not affect the
   authored source, the compiled Room, Save or reload. **ML12 integration acceptance carries the
   obligation** to resolve it or record a product acceptance for the open cap group when the Height
-  Sheet's cut plane equals a raised Wall base (recorded in `multilevel-foundation.md` under ML12).
+  Sheet's cut plane equals a raised Wall base (see [Grand Hall acceptance](../../README.md)).
 - Format 15 is not merged. This branch is based on merged ML11a `5e6a8dfc0` (`origin/main`); the
   preferred merge order is ML11b then SP3, so SP3 follows with format 16.
 - The plan's `ML11b` status stays “remaining” until this branch merges.

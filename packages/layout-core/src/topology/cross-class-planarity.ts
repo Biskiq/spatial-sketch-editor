@@ -51,7 +51,7 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import { countWork } from '../kernel/work-observer';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineSamples } from '../wall/centerline';
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall } from '../wall/types';
 import type { PlanBox } from '../world/plan-box-index';
 import { createPlanBoxIndex } from '../world/plan-box-index';
 import { bandsOverlap, hasSingleBaseClass, wallBand, wallBase, type WallBand } from './base-class';
@@ -78,7 +78,7 @@ export type WallClassIndex = {
  * the stage is the identity there and pays nothing.
  */
 export function createWallClassIndex(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
 	sampling?: WallSamplingDerivation,
 ): WallClassIndex | undefined {
@@ -124,7 +124,7 @@ function wallClassEntries(
  * index.
  */
 export function validateCrossClassPlanarity(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
 	sampling?: WallSamplingDerivation,
 	affectedWallIds?: ReadonlySet<string>,
@@ -157,7 +157,7 @@ export function validateCrossClassPlanarity(
 
 /** The AFFECTED-ONLY pass over the maintained index. */
 function scopedFailure(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	maintained: WallClassIndex,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
 	sampling: WallSamplingDerivation | undefined,

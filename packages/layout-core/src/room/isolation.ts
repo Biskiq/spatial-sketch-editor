@@ -41,11 +41,7 @@
  * Pure and read-only: no allocation, no document mutation, no persistence.
  */
 import type { LayoutObject } from '../wall/types';
-import type {
-	LayoutDocumentWallFirst,
-	LayoutWallFirstRoom,
-	LayoutWallOpening,
-} from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom, LayoutWallOpening } from '../wall/types';
 
 export type RoomIsolationRejectionCode =
 	| 'unknown_room'
@@ -164,7 +160,7 @@ type BoundaryGraph = {
  * moved or cloned by any scope.
  */
 function collectBoundaryGraph(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rooms: readonly LayoutWallFirstRoom[],
 ):
 	| { kind: 'success'; graph: BoundaryGraph }
@@ -238,7 +234,7 @@ function collectBoundaryGraph(
  * duplicated one-sided) by the operation, so this is the core isolation rule.
  */
 function outsideIncidentWallIds(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	graph: Pick<BoundaryGraph, 'wallIdSet' | 'junctionIdSet'>,
 ): string[] {
 	return document.walls
@@ -281,7 +277,7 @@ function readOnlyProfileObjectIds(objects: readonly LayoutObject[]): string[] {
  *
  * Deterministic: the anchor first, then members in document order.
  */
-export function connectedRoomIds(document: LayoutDocumentWallFirst, roomId: string): string[] {
+export function connectedRoomIds(document: LayoutDocumentFields, roomId: string): string[] {
 	const junctionToRooms = new Map<string, string[]>();
 	const wallById = new Map(document.walls.map((wall) => [wall.id, wall]));
 	for (const room of document.rooms) {
@@ -351,7 +347,7 @@ export function connectedRoomIds(document: LayoutDocumentWallFirst, roomId: stri
  * 6. no explicitly associated object is a read-only `profile`.
  */
 export function resolveIsolatedRoomSubgraph(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 ): IsolatedRoomSubgraphResult {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
@@ -446,7 +442,7 @@ export function resolveIsolatedRoomSubgraph(
  * surface can name it before the copy is committed.
  */
 export function resolveRoomCopyEnclosure(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	policy: { readonly objects?: boolean } = {},
 ): RoomCopyEnclosureResult {
@@ -507,7 +503,7 @@ export function resolveRoomCopyEnclosure(
  * object associated with any member (`profile_object_read_only`).
  */
 export function resolveIsolatedRoomGroupSubgraph(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	options: { includePhysicalAttachments?: boolean } = {},
 ): IsolatedRoomGroupSubgraphResult {

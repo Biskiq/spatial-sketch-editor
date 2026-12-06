@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, hasBlockingLayoutIssues, spaceAtPoint, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planDeleteWall, planSpaceOpenSideOffset, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDeleteWall, planSpaceOpenSideOffset, planWallChain, validateWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { createSpaceCreationOutlineQuery, findSpaceCreationOutline, findSpaceCreationReturn, planCreateOpenSpace, roomBoundaryPolygon, spaceCreationWallChoices, spaceOutlineSelfIntersects, spaceOutlineSignedArea, type SpaceCreationAnchor, type SpaceCreationCycle } from '@portfolio/layout-core/room';
 import { ensureLayoutWorldIndex } from '@portfolio/layout-core/world';
 
@@ -13,7 +13,7 @@ const station = (wallId: string, station: number): SpaceCreationAnchor => ({ kin
 const w = (wallId: string, from: SpaceCreationAnchor, to: SpaceCreationAnchor) => ({ kind: 'wall' as const, wallId, from, to });
 const v = (from: SpaceCreationAnchor, to: SpaceCreationAnchor) => ({ kind: 'virtual' as const, from, to });
 
-function run(prefix: string, points: LayoutVec2[], closed = false): LayoutDocumentWallFirst {
+function run(prefix: string, points: LayoutVec2[], closed = false): LayoutDocumentFields {
 	const junctions = points.map((point, index) => ({ id: `${prefix}j${index}`, point }));
 	const walls = junctions.slice(closed ? 0 : 1).map((end) => {
 		const i = junctions.indexOf(end);
@@ -26,7 +26,7 @@ function run(prefix: string, points: LayoutVec2[], closed = false): LayoutDocume
 	return { ...createEmptyWallFirstLayoutDocument(), junctions, walls };
 }
 
-function withRuns(...documents: LayoutDocumentWallFirst[]): LayoutDocumentWallFirst {
+function withRuns(...documents: LayoutDocumentFields[]): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: documents.flatMap(({ junctions }) => junctions),
@@ -35,13 +35,13 @@ function withRuns(...documents: LayoutDocumentWallFirst[]): LayoutDocumentWallFi
 	};
 }
 
-function hover(baseline: LayoutDocumentWallFirst, point: LayoutVec2) {
+function hover(baseline: LayoutDocumentFields, point: LayoutVec2) {
 	return findSpaceCreationOutline(baseline, baseline.levels[0]!.id, point);
 }
-function create(baseline: LayoutDocumentWallFirst, cycle: SpaceCreationCycle, nonce = capture) {
+function create(baseline: LayoutDocumentFields, cycle: SpaceCreationCycle, nonce = capture) {
 	return planCreateOpenSpace({ baseline, levelId: baseline.levels[0]!.id, capture: nonce, cycle });
 }
-function at(baseline: LayoutDocumentWallFirst, point: LayoutVec2, nonce = capture) {
+function at(baseline: LayoutDocumentFields, point: LayoutVec2, nonce = capture) {
 	const outline = hover(baseline, point);
 	if (outline.kind !== 'outline') throw new Error(JSON.stringify(outline));
 	const plan = create(baseline, outline.cycle, nonce);
@@ -256,7 +256,7 @@ describe('Room tool outlines and Open Space creation', () => {
 		expect(create(baseline, cycle)).toMatchObject({ kind: 'refused', code: 'self-intersection' });
 		const junctions = corners.map((point, i) => ({ id: `c${i}`, point }));
 		const keys = [baseline.junctions[1]!.id, ...junctions.map(({ id }) => id), baseline.junctions[0]!.id];
-		const forged: LayoutDocumentWallFirst = {
+		const forged: LayoutDocumentFields = {
 			...baseline, junctions: [...baseline.junctions, ...junctions],
 			rooms: [{
 				id: 'pinched', name: 'Pinched', overhead: 'open-to-sky',  				boundary: [{ wallId: 'wallw1', direction: 'forward' }],

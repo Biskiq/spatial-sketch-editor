@@ -156,8 +156,10 @@ Opening/Object dependencies are resolved by record ID rather than by an earlier 
 **Base classes (ML11a) on any surface (ML11b).** The topology gate, face extraction and Room
 reconciliation read each Wall's base through one reader, `wallBase` (`wall/base.ts`). The format-15
 `baseOffset` is optional; absent and explicit zero are the same base 0, where every Level is one
-class and every rule below is the identity (G0, frozen in `ml11a-g0-differential.test.ts`). With
-several bases:
+class. The single-base contract compares validator verdicts, extracted faces and Room lineage at
+implicit zero, explicit zero and a common raised base. Wall Chain and Delete also preserve their
+accepted or refused results at either zero spelling, with no cross-class work
+(`ml11a-single-base.test.ts`). With several bases:
 
 - every Junction joins Walls of one exact base (`junction_mixed_base`), and two distinct bases on a
   Level are at least 1 mm apart (`near_coincident_bases`);
@@ -182,9 +184,9 @@ and its derived ceiling is that floor plus the boundary Walls' highest height, s
 mezzanine and the mezzanine above it remain separate surfaces on one Level. Ink takes the working
 horizon as the base: an explicit height wins, else the start Junction's unique height on that base,
 else `min(3 m, headroom to the next Level)`. The compiled `CompiledPhysicalWall.baseOffset`,
-`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, which keeps the
-compiled G0 behavioural output byte-identical in every field but the schema version (the shared
-oracle projects that one field). An authored explicit `baseOffset: 0` stays explicit in the document.
+`CompiledRoom.baseOffset` and `CompiledJunction.baseOffset` are omitted at zero, so an absent and an
+explicit zero base compile to identical output (`ml11b-walls-any-surface.test.ts`). An authored
+explicit `baseOffset: 0` stays explicit in the document.
 Ink projects every Junction and Wall on its own base and offers only working-base subjects as
 Junction or host connection targets. A declared host or Junction anchor on another base is refused
 (`junction_mixed_base`), and chain noding ignores a different-base pair, so a plan overlap remains
@@ -587,9 +589,10 @@ Selected Region gaps are measured dimensions on Stage; an unselected Region draw
 consumes typed overhead sources, so a Flat Roof is lifted with Room lids, retains identity and is
 addressed through its own outline in Plan and 3D. A lifted Region stays on `LIFTED_RENDER_LAYER`, and
 every point, spot and sun shadow camera includes that layer. Put back ends the reading; Preview and
-Look-through render as built. The Index groups Regions; a Space's Card lists Regions over it and
-reads **Open to sky · under *name*** where a Flat Roof applies. Height Sheet ticks expose Region tops
-and undersides.
+Look-through render as built. The Index groups Regions, and a Space's Card lists their plan
+associations. The **Open to sky · under *name*** reading and scoped Lift qualify a roof when its
+underside rises above the Space floor over a positive area of overlap. Height Sheet ticks expose
+Region tops and undersides.
 
 **Surface references.** `resolveLayoutSurfaceReference` is the Layout-local geometry resolver. The
 canonical tagged `LayoutSurfaceRef` names authored identities and fixed roles:
@@ -756,8 +759,8 @@ still makes the Stage choppy.
 
 ## Accepted future requirements
 
-These preserve approved spatial depth. They are not claims that multi-level authoring,
-arbitrary top profiles or Section are implemented; encodings remain proposals.
+The foundation supports named Levels, flat slab Regions, explicit through-voids, raised
+Walls, floor-backed Spaces and the Layout Section. The following extensions are deferred.
 
 - **Vertical architecture.** One canonical compiler owns structure-local named datums, placed
   structures and independently identified roof, canopy, ceiling, slab and void elements. World-local
@@ -778,9 +781,21 @@ arbitrary top profiles or Section are implemented; encodings remain proposals.
   still-available suffix, invalidated by any new edit, Undo/Redo, replacement or history truncation.
   Exact return is guaranteed for still-valid references; invalidation unwinds to the nearest valid
   parent and is explained — never approximated or resolved by choosing a nearby entity.
-- **Regions and deliberate gaps.** The Horizontal Region format records the slab's world elevation
-  and explicit Wall lineage for intentional gaps. Fit and relation authoring follow the
-  [T1 verticality plan](../plans/t1-spatial-world/v-plan-verticality.md).
+- **Borrowed boundaries and multiband junctions.** Upper Spaces that close against a Wall
+  owned by another Level need authored Wall-span references and reconciliation of dependent
+  faces in the same transaction. An atrium bounded only by borrowed spans should remain open.
+  Joining different-base or different-Level legs needs explicit band presence and qualified
+  pairs. Current Level ownership and separate base classes stay authoritative.
+- **Region and void profiles.** Region and void contour arcs need persistent segment IDs
+  independent of sampling. Partial-depth voids require explicit depth and material strata.
+  Paintable edges, reveals and soffits need persistent surface reference kinds that follow
+  the physical surface stage's carrier and edge provenance.
+- **Native connectors.** Stairs, ramps and bridges need endpoints qualified on **uncut**
+  carriers and explicit broken/rebuild behavior when an endpoint changes. Reading uncut
+  support avoids a dependency cycle when the connector emits a void in its carrier. An
+  imported stair remains a Scene model. The Section sheet reads Layout exclusively.
+- **Multi-Level roof fit.** A Region can span a footprint today. An operation fitting one
+  roof to multiple Levels needs its own compound admission and reference rules.
 - **Open presentation seams.** D5: any remaining presentation or recovery rule for an intermediate
   self-overlapping sheet is display-only and cannot change canonical periodic or seam identity.
   D6: exit-summary copy for the unavailable case and adaptive-teaching/instant/reduced-motion

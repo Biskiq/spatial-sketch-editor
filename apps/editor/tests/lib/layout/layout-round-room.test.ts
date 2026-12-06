@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { CLOSED_WALL_CIRCLE_SPAN_COUNT, LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planCreateWallFirstOpening, planWallChain, planWallSplit, resolveJunctionGeometry, serializeWallFirstLayoutDocument, subdivideWallCubicSpan, validateWallFirstLayoutDocument, wallCenterlineCubics, wallCubicChain, wallFirstWallLength, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { CLOSED_WALL_CIRCLE_SPAN_COUNT, LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planCreateWallFirstOpening, planWallChain, planWallSplit, resolveJunctionGeometry, serializeWallFirstLayoutDocument, subdivideWallCubicSpan, validateWallFirstLayoutDocument, wallCenterlineCubics, wallCubicChain, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { certifyRoundRoom, planCreateCircularRoom, planResizeClosedWallRadius, planResizeRoundRoomRadius, planTranslateClosedWall, planWallFirstRoomMove, planWallFirstRoomRotation, readClosedWallCircle, resolveIsolatedRoomGroupSubgraph, roomUnitMoveCandidate, rotateBoundaryToSeam, roundRoomSeamJunctionId } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, hasBlockingLayoutIssues, type CompiledJunctionLeg, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture, planDuplicateIsolatedRoom, planDuplicateRoom } from '@portfolio/layout-core/plan';
@@ -17,7 +17,7 @@ import { createUnitProject } from '../authoring/__fixtures__/unit-envelope-fixtu
 
 const BIG_SHIFT: LayoutVec2 = [2 ** 32, -(2 ** 32)];
 
-function codecCanonical(document: LayoutDocumentWallFirst): string {
+function codecCanonical(document: LayoutDocumentFields): string {
 	const result = validateWallFirstLayoutDocument(document);
 	if (!result.success) throw new Error(JSON.stringify(result.issues));
 	return result.canonicalJson;
@@ -29,7 +29,7 @@ function createCircle(options: {
 	seed?: string;
 	thickness?: number;
 	height?: number;
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	const plan = planCreateCircularRoom({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		center: options.center,
@@ -45,7 +45,7 @@ function createCircle(options: {
 }
 
 /** Build a valid 2-Wall open cubic ring by splitting an isolated circle at template span 8 t=0.35. */
-function createTwoWallRoundRing(center: LayoutVec2, rim: LayoutVec2, reverseSecond = false): LayoutDocumentWallFirst {
+function createTwoWallRoundRing(center: LayoutVec2, rim: LayoutVec2, reverseSecond = false): LayoutDocumentFields {
 	const base = createCircle({ center, rim, seed: 'c1-ring-fixture' });
 	const wall = base.walls[0]!;
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error('expected cubic-chain');
@@ -159,7 +159,7 @@ describe('C1 · Source, codec and seam contract', () => {
 			}
 			// Identical released ring without `round` is an ordinary Room.
 			const { round: _cleared, ...ordinaryRoom } = ring.rooms[0]!;
-			const ordinaryDoc: LayoutDocumentWallFirst = { ...ring, rooms: [ordinaryRoom] };
+			const ordinaryDoc: LayoutDocumentFields = { ...ring, rooms: [ordinaryRoom] };
 			expect(validateWallFirstLayoutDocument(ordinaryDoc).success).toBe(true);
 			expect(ordinaryDoc.rooms[0]!.round).toBeUndefined();
 		}
@@ -453,7 +453,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 			pts[cutSpan + 1]!,
 			1e-9
 		);
-		const collapsedRing: LayoutDocumentWallFirst = {
+		const collapsedRing: LayoutDocumentFields = {
 			...base,
 			junctions: [
 				...base.junctions,
@@ -529,7 +529,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 			pts[cutSpan + 1]!,
 			1e-5
 		);
-		const collapsedRing: LayoutDocumentWallFirst = {
+		const collapsedRing: LayoutDocumentFields = {
 			...base,
 			junctions: [
 				...base.junctions,
@@ -596,7 +596,7 @@ describe('C1 · Translation and numerical consistency falsifiers', () => {
 	});
 
 	it('preserves resolvable corner classification under translation and never misclassifies corners as straight continuations at extreme coordinates', () => {
-		const buildCornerDoc = (origin: readonly [number, number], interiorDegrees: number): LayoutDocumentWallFirst => {
+		const buildCornerDoc = (origin: readonly [number, number], interiorDegrees: number): LayoutDocumentFields => {
 			const rad = (interiorDegrees * Math.PI) / 180;
 			const len = 5;
 			const base = createEmptyWallFirstLayoutDocument();
@@ -713,7 +713,7 @@ describe('C3 · non-axis ring translation and copy', () => {
 		const opening = planCreateWallFirstOpening(current, { wallId: wallIds[0]!, kind: 'window', offset: 1, width: 0.5 }, mintLayoutIdCapture(() => 'c3-phase-window'), current.levels[0]!.id);
 		if (opening.kind !== 'success') throw new Error(JSON.stringify(opening));
 		current = opening.document;
-		const reload = (doc: LayoutDocumentWallFirst) => {
+		const reload = (doc: LayoutDocumentFields) => {
 			const json = serializeWallFirstLayoutDocument(doc);
 			const parsed = parseWallFirstLayoutDocumentJson(json);
 			if (!parsed.success) throw new Error(JSON.stringify(parsed.issues));
@@ -746,7 +746,7 @@ describe('C3 · non-axis ring translation and copy', () => {
 			// The production certifier independently checks propagated bounds.
 			const bound = 4 * 2 ** -20;
 			for (const wallId of wallIds) {
-				const cubics = (doc: LayoutDocumentWallFirst) => {
+				const cubics = (doc: LayoutDocumentFields) => {
 					const wall = doc.walls.find((entry) => entry.id === wallId)!;
 					return wallCenterlineCubics(wall.centerline,
 						doc.junctions.find((junction) => junction.id === wall.startJunctionId)!.point,

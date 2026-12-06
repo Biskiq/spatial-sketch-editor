@@ -28,7 +28,7 @@ import { WALL_HEIGHT_EPSILON } from '../../wall/heights';
 import { legJoinsByWall } from '../../wall/junction/joins';
 import { validateWallFirstOpeningSet } from '../../wall/opening-set';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutRegion,
 	LayoutWall,
 	LayoutWallTop,
@@ -93,7 +93,7 @@ export function slopedRoofElevation(
  * uniform sealing allowance, and admit the whole set or none of it.
  */
 export function planSlopedFitWalls(input: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly compiled: CompiledLayoutGeometry;
 	readonly region: LayoutRegion;
 	readonly compiledRegion: CompiledRegion;
@@ -136,7 +136,7 @@ export function planSlopedFitWalls(input: {
 	if (changes.length === 0) {
 		return reject('no_op', `Chosen Walls already meet region '${region.id}'`, [region.id]);
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		walls: document.walls.map((wall) => {
 			const slice = fitted.get(wall.id);
@@ -150,7 +150,7 @@ export function planSlopedFitWalls(input: {
 
 /** P1–P7, compile, and the final certification over the compiled candidate. */
 function admitFittedWalls(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	input: {
 		readonly region: LayoutRegion;
 		readonly skippedWallIds: readonly string[];

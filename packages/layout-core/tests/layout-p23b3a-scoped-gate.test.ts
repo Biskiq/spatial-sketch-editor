@@ -52,7 +52,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { detectWallCurveTopologyCrossings, planExactJunctionMove, planWallChain, LAYOUT_WALL_FIRST_FORMAT_VERSION, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom, type TopologySegment } from '@portfolio/layout-core/wall';
+import { detectWallCurveTopologyCrossings, planExactJunctionMove, planWallChain, LAYOUT_WALL_FIRST_FORMAT_VERSION, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom, type TopologySegment } from '@portfolio/layout-core/wall';
 import { junctionsShareTopologyComponent, topologyComponentKeyByJunctionId, UNATTACHED_JUNCTION_COMPONENT, wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
@@ -69,8 +69,8 @@ function documentOf(options: {
 	junctions: Array<[string, number, number]>;
 	walls: SeededWall[];
 	rooms?: LayoutWallFirstRoom[];
-	openings?: LayoutDocumentWallFirst['openings'];
-}): LayoutDocumentWallFirst {
+	openings?: LayoutDocumentFields['openings'];
+}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -134,9 +134,9 @@ function enclosure(prefix: string, x: number, z: number, width: number, depth: n
  * a same-component verdict against only the pair that exposed the variant.
  */
 function isolateComponent(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: readonly string[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const seedWallId = wallIds[0];
 	if (!seedWallId || !document.walls.some((wall) => wall.id === seedWallId)) {
 		throw new Error('isolateComponent requires at least one existing seed Wall');
@@ -172,7 +172,7 @@ function isolateComponent(
 	};
 }
 
-function segmentsOf(document: LayoutDocumentWallFirst): Map<string, TopologySegment> {
+function segmentsOf(document: LayoutDocumentFields): Map<string, TopologySegment> {
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	const segments = new Map<string, TopologySegment>();
 	for (const wall of document.walls) {
@@ -457,7 +457,7 @@ const INDEPENDENT_CURVE_CROSSING = documentOf({
  * of its Junctions and the crossing is between independent structures (OR-D12-5's
  * standalone-stub case).
  */
-function stubAcrossRoomBoundary(attached: boolean): LayoutDocumentWallFirst {
+function stubAcrossRoomBoundary(attached: boolean): LayoutDocumentFields {
 	const { junctions, walls, room } = enclosure('r', 0, 0, 6, 4);
 	return documentOf({
 		junctions: [
@@ -593,7 +593,7 @@ describe('P23B.3a S4 / OR-3a — for a same-component pair the scoped verdict IS
 describe('P23B.3a S8 / OR-3a — deferred same-component variants', () => {
 	const invalidVariants: ReadonlyArray<{
 		label: string;
-		document: LayoutDocumentWallFirst;
+		document: LayoutDocumentFields;
 		wallIds: readonly [string, string];
 	}> = [
 		{
@@ -615,7 +615,7 @@ describe('P23B.3a S8 / OR-3a — deferred same-component variants', () => {
 
 	const validVariants: ReadonlyArray<{
 		label: string;
-		document: LayoutDocumentWallFirst;
+		document: LayoutDocumentFields;
 		wallIds: readonly [string, string];
 		expectedRoomIds?: readonly string[];
 	}> = [
@@ -677,7 +677,7 @@ describe('P23B.3a S8 / OR-3a — deferred same-component variants', () => {
 });
 
 describe('P23B.3a S4 / OR-3b — permitted overlap BETWEEN groups, preserved failure WITHIN one', () => {
-	const PERMITTED: ReadonlyArray<{ label: string; document: LayoutDocumentWallFirst }> = [
+	const PERMITTED: ReadonlyArray<{ label: string; document: LayoutDocumentFields }> = [
 		{ label: 'straight/straight proper crossing', document: INDEPENDENT_STRAIGHT_CROSSING },
 		{ label: 'collinear overlap', document: INDEPENDENT_COLLINEAR_OVERLAP },
 		{ label: 'endpoint-on-interior tee', document: INDEPENDENT_TEE },

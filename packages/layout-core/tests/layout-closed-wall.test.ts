@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { CLOSED_WALL_CIRCLE_ACCURACY, CLOSED_WALL_CIRCLE_KNOT_COUNT, CLOSED_WALL_CIRCLE_SPAN_COUNT, LAYOUT_WALL_FIRST_FORMAT_VERSION, buildClosedWallCircleCenterline, createClosedWallCircleDocument, parseWallFirstLayoutDocumentJson, planDissolveJunction, planWallSplit, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCurveChainLength, type LayoutDocumentWallFirst, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { CLOSED_WALL_CIRCLE_ACCURACY, CLOSED_WALL_CIRCLE_KNOT_COUNT, CLOSED_WALL_CIRCLE_SPAN_COUNT, LAYOUT_WALL_FIRST_FORMAT_VERSION, buildClosedWallCircleCenterline, createClosedWallCircleDocument, parseWallFirstLayoutDocumentJson, planDissolveJunction, planWallSplit, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstTopology, wallCurveChainLength, type LayoutDocumentFields, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, extractBoundaryCandidateFaces, hasBlockingLayoutIssues, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { planCreateCircularRoom, roomBoundaryPolygon } from '@portfolio/layout-core/room';
@@ -86,7 +86,7 @@ function allocator(): NodingIdAllocator {
 	};
 }
 
-function roomDocument(): LayoutDocumentWallFirst {
+function roomDocument(): LayoutDocumentFields {
 	const base = circleDocument().document;
 	const plan = planCreateCircularRoom({
 		baseline: {

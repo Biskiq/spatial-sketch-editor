@@ -11,7 +11,7 @@ import {
 
 import { compileWallFirstLayoutGeometry, hasBlockingLayoutIssues } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import { parseWallFirstLayoutDocumentJson, planBendWallCurveKnot, planCreateWallFirstOpening, planUpdateWallFirstOpening, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstOpeningSet, wallFirstWallLength, type LayoutDocumentWallFirst,
+import { parseWallFirstLayoutDocumentJson, planBendWallCurveKnot, planCreateWallFirstOpening, planUpdateWallFirstOpening, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstOpeningSet, wallFirstWallLength, type LayoutDocumentFields,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom, planResizeClosedWallRadius, planTranslateClosedWall, planWallFirstRoomMove, readClosedWallCircle } from '@portfolio/layout-core/room';
@@ -19,7 +19,7 @@ import { planCreateCircularRoom, planResizeClosedWallRadius, planTranslateClosed
 const CENTER = [0, 0] as const;
 const RIM = [5, 0] as const;
 
-function circleDocument(): LayoutDocumentWallFirst {
+function circleDocument(): LayoutDocumentFields {
 	const plan = planCreateCircularRoom({
 		baseline: {
 			...(awaitEmptyDocument()),
@@ -35,7 +35,7 @@ function circleDocument(): LayoutDocumentWallFirst {
 	return plan.document;
 }
 
-function awaitEmptyDocument(): LayoutDocumentWallFirst {
+function awaitEmptyDocument(): LayoutDocumentFields {
 	// A zero-Wall current-format document: the same shape the editor boots.
 	return {
 		units: 'meters',
@@ -60,7 +60,7 @@ function awaitEmptyDocument(): LayoutDocumentWallFirst {
 	};
 }
 
-function withOpening(document: LayoutDocumentWallFirst, offset: number, width = 1.2): LayoutDocumentWallFirst {
+function withOpening(document: LayoutDocumentFields, offset: number, width = 1.2): LayoutDocumentFields {
 	const wallId = document.walls[0]!.id;
 	const plan = planCreateWallFirstOpening(
 		document,

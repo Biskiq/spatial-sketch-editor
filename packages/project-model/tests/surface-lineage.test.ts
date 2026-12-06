@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planDissolveJunction, planWallChain, type LayoutDocumentWallFirst, type LayoutRegion } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDissolveJunction, planWallChain, type LayoutDocumentFields, type LayoutRegion } from '@portfolio/layout-core/wall';
 import { duplicateRegionSurfaceLineage, duplicateRoomSurfaceLineage, joinWallSurfaceLineage, normalizeLayoutSurfaceLineage, planDuplicateIsolatedRoom, roomSurfaceLineage, splitWallSurfaceLineage, spaceOfSurface, surfaceKey, surfacesOfSpace, wallSideAt, resolveLayoutSurface, type LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	applySurfaceLineage,
@@ -13,7 +13,7 @@ import { NEUTRAL_RECIPE } from '@portfolio/project-model/materials';
 import { g1DocumentWithRooms, g1RoomPolygon } from '../../layout-core/tests/__fixtures__/layout-g1-fixtures';
 import { freshCapture } from '../../layout-core/tests/__fixtures__/layout-id-capture';
 
-function wallLayout(ids: readonly string[]): LayoutDocumentWallFirst {
+function wallLayout(ids: readonly string[]): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.walls = ids.map((id, index) => ({
 		id,
@@ -28,7 +28,7 @@ function wallLayout(ids: readonly string[]): LayoutDocumentWallFirst {
 	return layout;
 }
 
-function joinablePairLayout(): LayoutDocumentWallFirst {
+function joinablePairLayout(): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	const levelId = layout.levels[0]!.id;
 	layout.junctions = [
@@ -1036,7 +1036,7 @@ describe('Layout surface identity and lineage', () => {
 	it('duplicates a painted Region top and underside by shared Finish identity', () => {
 		const beforeLayout = g1DocumentWithRooms([g1RoomPolygon('room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 		beforeLayout.regions.push(slab('canopy', 'overhead', [[1, 1], [5, 1], [5, 3], [1, 3]]));
-		const afterLayout: LayoutDocumentWallFirst = {
+		const afterLayout: LayoutDocumentFields = {
 			...beforeLayout,
 			regions: [...beforeLayout.regions, slab('canopy-copy', 'overhead', [[2, 1], [6, 1], [6, 3], [2, 3]])]
 		};
@@ -1085,7 +1085,7 @@ describe('Layout surface identity and lineage', () => {
 			expect(removed.report.dropped).toEqual([top]);
 		}
 
-		const openToSky: LayoutDocumentWallFirst = {
+		const openToSky: LayoutDocumentFields = {
 			...beforeLayout,
 			rooms: beforeLayout.rooms.map((room) => ({ ...room, overhead: 'open-to-sky' }))
 		};
@@ -1112,7 +1112,7 @@ describe('Layout surface identity and lineage', () => {
 	it('keeps a Region face assignment across an edit that preserves the id', () => {
 		const beforeLayout = g1DocumentWithRooms([g1RoomPolygon('room', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 		beforeLayout.regions.push(slab('terrace', 'floor', [[1, 1], [5, 1], [5, 3], [1, 3]]));
-		const afterLayout: LayoutDocumentWallFirst = {
+		const afterLayout: LayoutDocumentFields = {
 			...beforeLayout,
 			regions: beforeLayout.regions.map((region) => ({
 				...region,

@@ -19,7 +19,7 @@ import {
 	describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, type CompiledPhysicalWall, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -42,7 +42,7 @@ function wall(
 	} as LayoutWall;
 }
 
-function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: LayoutWall[]): LayoutDocumentWallFirst {
+function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: LayoutWall[]): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -74,7 +74,7 @@ function cornerDocument(degrees: number, options: { firstThickness?: number; sec
 	);
 }
 
-function build(documentValue: LayoutDocumentWallFirst, wallId: string) {
+function build(documentValue: LayoutDocumentFields, wallId: string) {
 	const compilation = compileWallFirstLayoutGeometry(documentValue);
 	const compiled = compilation.geometry.walls.find((candidate) => candidate.wallId === wallId)!;
 	const ends = legJoinsByWall(compilation.geometry.junctions).get(wallId) ?? { start: null, end: null };

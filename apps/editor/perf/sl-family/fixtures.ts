@@ -15,13 +15,13 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { SectionParameters } from '@portfolio/layout-core/world';
 
 export type SlFixture = {
 	readonly name: string;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly cut: SectionParameters;
 	/** Human-readable description of the workload. */
 	readonly note: string;
@@ -64,7 +64,7 @@ function bentCenterline(
 	end: LayoutVec2,
 	bulge: number,
 	knotId: string,
-): LayoutDocumentWallFirst['walls'][number]['centerline'] {
+): LayoutDocumentFields['walls'][number]['centerline'] {
 	const dx = end[0] - start[0];
 	const dz = end[1] - start[1];
 	const length = Math.hypot(dx, dz);
@@ -94,7 +94,7 @@ function bentCenterline(
 	};
 }
 
-function gridDocument(options: GridOptions): LayoutDocumentWallFirst {
+function gridDocument(options: GridOptions): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const {
 		columns,
@@ -113,15 +113,15 @@ function gridDocument(options: GridOptions): LayoutDocumentWallFirst {
 	const at = (column: number, row: number): LayoutVec2 =>
 		rotate([column * cell, row * cell], centre, rotateRadians);
 
-	const junctions: LayoutDocumentWallFirst['junctions'] = [];
+	const junctions: LayoutDocumentFields['junctions'] = [];
 	for (let row = 0; row <= rows; row += 1) {
 		for (let column = 0; column <= columns; column += 1) {
 			junctions.push({ id: `j-${row}-${column}`, point: at(column, row) });
 		}
 	}
 
-	const walls: LayoutDocumentWallFirst['walls'] = [];
-	const openings: LayoutDocumentWallFirst['openings'] = [];
+	const walls: LayoutDocumentFields['walls'] = [];
+	const openings: LayoutDocumentFields['openings'] = [];
 	let wallIndex = 0;
 	const addWall = (id: string, start: string, end: string): void => {
 		const startPoint = junctions.find((junction) => junction.id === start)!.point;
@@ -180,7 +180,7 @@ function gridDocument(options: GridOptions): LayoutDocumentWallFirst {
 		}
 	}
 
-	const rooms: LayoutDocumentWallFirst['rooms'] = [];
+	const rooms: LayoutDocumentFields['rooms'] = [];
 	for (let row = 0; row < rows; row += 1) {
 		for (let column = 0; column < columns; column += 1) {
 			rooms.push({
@@ -198,7 +198,7 @@ function gridDocument(options: GridOptions): LayoutDocumentWallFirst {
 		}
 	}
 
-	const regions: LayoutDocumentWallFirst['regions'] = [];
+	const regions: LayoutDocumentFields['regions'] = [];
 	const inset = 0.55;
 	for (let row = 0; row < rows; row += 1) {
 		for (let column = 0; column < columns; column += 1) {

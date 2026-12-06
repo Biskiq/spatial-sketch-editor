@@ -34,13 +34,13 @@ import { validateWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { planDeleteWall as planDeleteWallWithCapture, type WallFirstOpPlan } from '@portfolio/layout-core/wall';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured Wall delete: every call is a new edit with a new nonce. */
-const deleteWall = (document: LayoutDocumentWallFirst, wallId: string): WallFirstOpPlan =>
+const deleteWall = (document: LayoutDocumentFields, wallId: string): WallFirstOpPlan =>
 	planDeleteWallWithCapture(document, wallId, freshCapture(), document.levels[0]!.id);
 
 type WallSeed = {
@@ -55,7 +55,7 @@ type WallSeed = {
  * disconnected roomless partition Wall `wall-rl`. Rooms come from real face
  * extraction so boundaries are genuine reconciled cycles.
  */
-function twoRoomDocument(): LayoutDocumentWallFirst {
+function twoRoomDocument(): LayoutDocumentFields {
 	const junctions: Array<[string, number, number]> = [
 		['j-a', 0, 0],
 		['j-m', 3, 0],
@@ -91,8 +91,8 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 			top: { kind: 'level' } as const,
 			centerline: { kind: 'line' } as const,
 		})),
-		openings: [] as LayoutDocumentWallFirst['openings'],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		openings: [] as LayoutDocumentFields['openings'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};
@@ -199,7 +199,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 	});
 
 	it('removes hosted Openings atomically in every successful case', () => {
-		const hosted: LayoutDocumentWallFirst = {
+		const hosted: LayoutDocumentFields = {
 			...BASE,
 			openings: [
 				{
@@ -259,7 +259,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 		// so deleting ANY Wall must leave it alone — cleanup is scoped to the
 		// deleted Wall's own startJunctionId/endJunctionId, never a
 		// document-wide unreferenced-Junction sweep.
-		const withUnrelatedOrphan: LayoutDocumentWallFirst = {
+		const withUnrelatedOrphan: LayoutDocumentFields = {
 			...BASE,
 			junctions: [...BASE.junctions, { id: 'j-orphan', point: [20, 20] }]
 		};
@@ -287,7 +287,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 	});
 
 	it('remaps a surviving-wall portal relation through the 2→1 merge', () => {
-		const related: LayoutDocumentWallFirst = {
+		const related: LayoutDocumentFields = {
 			...BASE,
 			openings: [
 				{
@@ -318,7 +318,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 	});
 
 	it('deletes the deleted Wall hosted Opening (and its relation) wholesale', () => {
-		const related: LayoutDocumentWallFirst = {
+		const related: LayoutDocumentFields = {
 			...BASE,
 			openings: [
 				{
@@ -339,7 +339,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 	});
 
 	it('remaps document-level object associations through the reconciliation', () => {
-		const withObjects: LayoutDocumentWallFirst = {
+		const withObjects: LayoutDocumentFields = {
 			...BASE,
 			objects: [
 				{
@@ -384,7 +384,7 @@ describe('P23.6c planDeleteWall — planner contract', () => {
 	});
 
 	it('demolishes every Wall one deletion at a time to an empty document', () => {
-		let document: LayoutDocumentWallFirst = BASE;
+		let document: LayoutDocumentFields = BASE;
 		for (const wallId of ['wall-e', 'wall-b', 'wall-d', 'wall-a1', 'wall-a2', 'wall-c1', 'wall-c2', 'wall-rl']) {
 			document = success(deleteWall(document, wallId)).document;
 			expect(validateWallFirstLayoutDocument(document).success).toBe(true);

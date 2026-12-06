@@ -20,7 +20,7 @@
  *    contract this slice does not change (see the A2 plan's Stage dependency).
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planDissolveJunction, planWallChain, planWallSplit, wallFirstWallLength, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planDissolveJunction, planWallChain, planWallSplit, wallFirstWallLength, type LayoutDocumentFields, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { CameraFreeSceneDocument } from '@portfolio/project-model/units';
@@ -57,7 +57,7 @@ const allocator: NodingIdAllocator = {
 	nextJunctionId: (_document, seed) => `${seed}-j`
 };
 
-function emptyDocument(): LayoutDocumentWallFirst {
+function emptyDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	return base;
@@ -73,14 +73,14 @@ type WallSpec = {
 	readonly end: string;
 	readonly height?: number;
 	readonly thickness?: number;
-	readonly centerline?: LayoutDocumentWallFirst['walls'][number]['centerline'];
+	readonly centerline?: LayoutDocumentFields['walls'][number]['centerline'];
 };
 
 /** One hand-authored document; straight Walls are the canonical `line` form. */
 function documentOf(
 	junctions: Array<[string, LayoutVec2]>,
 	walls: readonly WallSpec[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const base = emptyDocument();
 	base.junctions = junctions.map(([id, at]) => ({ id, point: [at[0], at[1]] as LayoutVec2 }));
 	base.walls = walls.map((wall) => ({
@@ -97,7 +97,7 @@ function documentOf(
 }
 
 /** A collinear pair: wa ends at the Joint, wb starts there. */
-function collinearPair(overrides: { readonly wa?: Partial<WallSpec>; readonly wb?: Partial<WallSpec> } = {}): LayoutDocumentWallFirst {
+function collinearPair(overrides: { readonly wa?: Partial<WallSpec>; readonly wb?: Partial<WallSpec> } = {}): LayoutDocumentFields {
 	return documentOf(
 		[
 			['e1', point(0, 0)],
@@ -113,7 +113,7 @@ function collinearPair(overrides: { readonly wa?: Partial<WallSpec>; readonly wb
 
 /** Smaller-id survivor begins at the Joint, so a correct Join reverses it. */
 function reversedSurvivorPair(): {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly survivorWallId: string;
 	readonly retiredWallId: string;
 } {
@@ -136,7 +136,7 @@ function reversedSurvivorPair(): {
  * Opening at a rebased station.
  */
 function splitEnclosureFixture(): {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly survivorWallId: string;
 	readonly retiredWallId: string;
 	readonly junctionId: string;
@@ -179,7 +179,7 @@ function splitEnclosureFixture(): {
 }
 
 /** The A1 enclosure: four Walls, four degree-2 corners and one Room. */
-function enclosureDocument(): LayoutDocumentWallFirst {
+function enclosureDocument(): LayoutDocumentFields {
 	const base = emptyDocument();
 	const chained = planWallChain({
 		baseline: base,
@@ -198,7 +198,7 @@ function enclosureDocument(): LayoutDocumentWallFirst {
 }
 
 /** The same enclosure with a third Wall standing on its bottom-right corner. */
-function threeWallJointFixture(): LayoutDocumentWallFirst {
+function threeWallJointFixture(): LayoutDocumentFields {
 	return documentOf(
 		[
 			['e1', point(0, 0)],
@@ -215,7 +215,7 @@ function threeWallJointFixture(): LayoutDocumentWallFirst {
 }
 
 async function mount(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	name = 'A2 join walls',
 	scene?: CameraFreeSceneDocument
 ): Promise<Mounted> {
@@ -284,12 +284,12 @@ function stageCss(facade: StageFacade, at: readonly [number, number]): readonly 
 	return [projected.css[0] - RECT.left, projected.css[1] - RECT.top];
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
 /** An Opening's start point on its host Wall's canonical centerline. */
-function openingStart(document: LayoutDocumentWallFirst, openingId: string): LayoutVec2 {
+function openingStart(document: LayoutDocumentFields, openingId: string): LayoutVec2 {
 	const opening = document.openings.find((candidate) => candidate.id === openingId);
 	if (opening === undefined) throw new Error('the fixture Opening is gone');
 	const at = wallStationFrame(document, opening.wallId)?.pointAt(opening.offset);
@@ -501,7 +501,7 @@ describe('Join walls', () => {
 		second.top = { kind: 'slope', startRise: 0.5, endRise: 0 };
 		const cases: Array<{
 			readonly label: string;
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly joint: readonly [number, number];
 			readonly to: readonly [number, number];
 			readonly words: string;

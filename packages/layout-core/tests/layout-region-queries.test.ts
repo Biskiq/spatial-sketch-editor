@@ -5,8 +5,8 @@
  * `layout-region-planners.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { compileWallFirstLayoutGeometryFresh, overheadSourcesOf, regionsOverSpace, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planRoomMetadataUpdate, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { compileWallFirstLayoutGeometryFresh, overheadRegionsOverSpace, overheadSourcesOf, regionsOverSpace, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import { createEmptyWallFirstLayoutDocument, planRoomMetadataUpdate, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { floorSupportSnapshotOf, overheadSupportSnapshotOf, planCreateRegion, planMoveRegion, planRemoveRegion, planSetRegionElevation, queryFloorSupports, queryOverheadSupports } from '@portfolio/layout-core/room';
 import { captureFor, freshCapture } from './__fixtures__/layout-id-capture';
 
@@ -14,7 +14,7 @@ const RECT: LayoutVec2[] = [[0, 0], [7, 0], [7, 6], [0, 6]];
 const POINT: LayoutVec2 = [3, 3];
 const CANOPY: LayoutVec2[] = [[2, 2], [5, 2], [5, 4], [2, 4]];
 
-function enclosure(height = 3): LayoutDocumentWallFirst {
+function enclosure(height = 3): LayoutDocumentFields {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const plan = planWallChain({
 		baseline,
@@ -28,14 +28,14 @@ function enclosure(height = 3): LayoutDocumentWallFirst {
 	return plan.document;
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
 }
 
 function addRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: {
 		role: 'floor' | 'overhead';
 		footprint: readonly LayoutVec2[];
@@ -149,6 +149,43 @@ describe('T-V7 / T-V10 — overheads, lift sources and open-to-sky', () => {
 		]);
 		expect('roomId' in document.regions[0]!).toBe(false);
 		expect(regionsOverSpace(geometry, 'no-such-room')).toEqual([]);
+	});
+
+	it('qualifies a sloped roof by the underside over the Space rather than the roof-wide extent', () => {
+		const baseline = createEmptyWallFirstLayoutDocument();
+		const levelId = baseline.levels[0]!.id;
+		const makeRoom = (document: LayoutDocumentFields, x: number, capture: string) => {
+			const result = planWallChain({
+				baseline: document,
+				capture: captureFor(capture),
+				levelId,
+				baseOffset: 2.4,
+				close: true,
+				points: [[x, 1], [x + 0.6, 1], [x + 0.6, 3], [x, 3]],
+			});
+			if (result.kind !== 'success') throw new Error(result.rejection.message);
+			return result.document;
+		};
+		const left = makeRoom(baseline, 0.2, 'under-shed-low');
+		const right = makeRoom(left, 3.2, 'under-shed-high');
+		const roof = planCreateRegion({
+			baseline: right,
+			capture: captureFor('under-shed-roof'),
+			intent: {
+				role: 'overhead',
+				footprint: [[0, 0], [4, 0], [4, 4], [0, 4]],
+				elevation: 1,
+				thickness: 0.2,
+				form: { kind: 'shed', azimuth: 0, rise: 2 },
+			}
+		});
+		if (roof.kind !== 'success') throw new Error(roof.rejection.message);
+		const geometry = compile(roof.document);
+		const leftId = left.rooms[0]!.id;
+		const rightId = right.rooms.find(({ id }) => id !== leftId)!.id;
+		expect(regionsOverSpace(geometry, leftId).map(({ regionId }) => regionId)).toEqual([roof.regionId]);
+		expect(overheadRegionsOverSpace(geometry, leftId)).toEqual([]);
+		expect(overheadRegionsOverSpace(geometry, rightId).map(({ regionId }) => regionId)).toEqual([roof.regionId]);
 	});
 
 	it('keeps the region overhead when the Room opens to the sky, and the lid removal changes only the lid', () => {

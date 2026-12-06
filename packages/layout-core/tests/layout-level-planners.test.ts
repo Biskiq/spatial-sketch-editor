@@ -23,6 +23,15 @@ function planned(plan: LevelPlan) {
 const ground = () => storey('ground', 0, 3);
 const compile = (document: LayoutDocument) => compileLayoutDocumentFreshly(document).geometry;
 
+function mezzanineRoom(): LayoutDocument {
+	const doc = ground();
+	return {
+		...doc,
+		walls: doc.walls.map((wall) => ({ ...wall, baseOffset: 2.4 })),
+		regions: [slab('mezzanine', 'ground', 'floor', 2.4, box(-1, -1, 13, 5), 0.2)],
+	};
+}
+
 describe('ML5 · Level CRUD', () => {
 	it('adds a level above and below by the storey height, and takes the midpoint at a neighbour', () => {
 		const doc = ground();
@@ -151,6 +160,45 @@ describe('ML5 · Level CRUD', () => {
 });
 
 describe('ML5 · Add a floor above', () => {
+	it('seats the enclosure copied from a raised Room on its new slab', () => {
+		const document = mezzanineRoom();
+		const roomId = document.rooms[0]!.id;
+		expect(validateLayoutDocument(document).success).toBe(true);
+		const plan = planned(
+			planAddFloorAbove(document, compile(document), { roomId }, captureFor('above-mezzanine')),
+		);
+		const geometry = compile(plan.document);
+		const created = plan.floorAbove!;
+		const slab = geometry.regions.find(({ regionId }) => regionId === created.slabRegionId)!;
+		const walls = geometry.walls.filter(({ wallId }) => created.createdWallIds.includes(wallId));
+		expect(walls).toHaveLength(4);
+		expect(walls.map(({ bounds3 }) => bounds3.min[1])).toEqual(Array(4).fill(slab.topY));
+		expect(
+			geometry.surfaces!
+				.filter(({ ref }) => ref.kind === 'room-floor' && ref.roomId === created.roomId)
+				.map(({ owner }) => owner.id),
+		).toEqual([created.slabRegionId]);
+		expect(plan.document.walls.filter(({ levelId }) => levelId === 'ground')).toEqual(document.walls);
+	});
+
+	it('keeps a roof below a raised Room on its original Level', () => {
+		const base = mezzanineRoom();
+		const below = slab('roof-below', 'ground', 'overhead', 1.4, box(1, 1, 5, 3), 0.2);
+		const above = slab('roof-above', 'ground', 'overhead', 5.4, box(1, 1, 5, 3), 0.2);
+		const document = { ...base, regions: [...base.regions, below, above] };
+		expect(validateLayoutDocument(document).success).toBe(true);
+		const geometry = compile(document);
+		const roomId = document.rooms[0]!.id;
+		expect(overheadRegionsOverRoom(document, geometry, roomId)).toEqual([
+			{ regionId: above.id, choice: 'lift' },
+		]);
+		const plan = planned(
+			planAddFloorAbove(document, geometry, { roomId }, captureFor('above-lower-roof')),
+		);
+		expect(plan.floorAbove!.liftedRegionIds).toEqual([above.id]);
+		expect(plan.document.regions.find(({ id }) => id === below.id)).toEqual(below);
+	});
+
 	it('inserts a slab whose underside claims the lower lid and meets the lower Walls', () => {
 		const doc = ground();
 		const roomId = doc.rooms[0]!.id;

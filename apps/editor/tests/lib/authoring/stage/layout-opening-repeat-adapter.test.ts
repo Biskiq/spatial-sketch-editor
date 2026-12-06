@@ -19,7 +19,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { eventually } from '../../../kit/index';
 import { mount, tick, unmount } from 'svelte';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, validateWallFirstLayoutDocument, wallFirstWallLength, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, validateWallFirstLayoutDocument, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { layoutCapturedId, mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { type LayoutVec2, compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
@@ -52,7 +52,7 @@ const PROJECT_ID = 'project-layout-a8-repeat';
 const ELEVATION = 0.5;
 
 type Fixture = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
@@ -265,7 +265,7 @@ function settle(facade: StageFacade, clockSeconds = 2): void {
 	facade.tasks();
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

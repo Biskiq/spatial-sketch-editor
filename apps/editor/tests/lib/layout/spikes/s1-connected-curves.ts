@@ -1,5 +1,5 @@
 /** S1 fixture operations. The Round fact and operation staging live only here. */
-import { buildClosedWallCircleCenterline, createAuthoringRoomAllocator, createEmptyWallFirstLayoutDocument, planDeleteWall, planWallChain, planWallSplit, resolveWallCurveSplit, validateWallFirstLayoutDocument, validateWallFirstOpeningSet, validateWallFirstPortalRelations, validateWallFirstTopology, wallCenterlineCubics, wallCubicChain, type LayoutDocumentWallFirst as Layout, type LayoutWall, type OrientedWallRef } from '@portfolio/layout-core/wall';
+import { buildClosedWallCircleCenterline, createAuthoringRoomAllocator, createEmptyWallFirstLayoutDocument, planDeleteWall, planWallChain, planWallSplit, resolveWallCurveSplit, validateWallFirstLayoutDocument, validateWallFirstOpeningSet, validateWallFirstPortalRelations, validateWallFirstTopology, wallCenterlineCubics, wallCubicChain, type LayoutDocumentFields as Layout, type LayoutWall, type OrientedWallRef } from '@portfolio/layout-core/wall';
 import { buildCorrespondenceComponents, interiorWitness, planCreateCircularRoom, reconcileRooms, roomBoundaryPolygon } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry, extractBoundaryCandidateFaces, hasBlockingLayoutIssues, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';

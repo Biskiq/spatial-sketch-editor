@@ -1,11 +1,11 @@
 /** ML11b Room base, floor and ceiling frame. */
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall } from '../wall/types';
 import { wallBase } from '../wall/base';
 import type { CompilerFloorSource, CompilerRoomSource } from './types';
 
 /** The first resolvable boundary Wall names a Room's one class base. */
 export function roomClassBaseOffset(
-	boundary: LayoutDocumentWallFirst['rooms'][number]['boundary'],
+	boundary: LayoutDocumentFields['rooms'][number]['boundary'],
 	wallById: ReadonlyMap<string, LayoutWall>,
 ): number {
 	for (const ref of boundary) {

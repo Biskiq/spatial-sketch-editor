@@ -5,7 +5,7 @@
  * identity resolver plus its authored queries. This module imports only types
  * from that file; it owns the value-level reads and the shrink/normalize pass.
  */
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type {
 	LayoutSurfaceLineage,
 	LayoutSurfaceLineageEntry,
@@ -19,7 +19,7 @@ export type LayoutSurfaceLineageNormalization =
 
 /** Read the identity lifecycle from authored Layout data only. */
 export function resolveLayoutSurface(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reference: LayoutSurfaceRef,
 ): LayoutSurfaceLifecycle {
 	switch (reference.kind) {
@@ -64,8 +64,8 @@ export function surfaceKey(reference: LayoutSurfaceRef): string {
  * operation-local ids while preserving ordered precedence across composed edits.
  */
 export function normalizeLayoutSurfaceLineage(input: {
-	readonly beforeLayout: LayoutDocumentWallFirst;
-	readonly afterLayout: LayoutDocumentWallFirst;
+	readonly beforeLayout: LayoutDocumentFields;
+	readonly afterLayout: LayoutDocumentFields;
 	readonly lineage: LayoutSurfaceLineage;
 }): LayoutSurfaceLineageNormalization {
 	const byTarget = new Map<string, LayoutSurfaceLineageEntry>();

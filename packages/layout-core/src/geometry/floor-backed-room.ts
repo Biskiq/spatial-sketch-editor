@@ -9,7 +9,7 @@
  * emits no Walls, Openings or Wall bounds; the Space states no open sides, so
  * the open-side reading is removed.
  */
-import type { LayoutDocumentWallFirst, LayoutRegion, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutRegion, LayoutWallFirstRoom } from '../wall/types';
 import type { SampleableSegment, SampledSegment } from './curve';
 import type { QueryGeometryBuilder } from './queries';
 import type { WallFirstRoomSourceMaps } from './room-objects';
@@ -27,7 +27,7 @@ export function floorBackedSegmentId(roomId: string, index: number): string {
 }
 
 function floorRegionOf(
-	document: Pick<LayoutDocumentWallFirst, 'regions'>,
+	document: Pick<LayoutDocumentFields, 'regions'>,
 	room: LayoutWallFirstRoom,
 ): LayoutRegion | undefined {
 	if (room.floorRegionId === undefined) return undefined;
@@ -40,7 +40,7 @@ function floorRegionOf(
  * recompiles exactly that Space. `undefined` for a walled Space.
  */
 export function floorBackedRetentionInput(
-	document: Pick<LayoutDocumentWallFirst, 'regions'>,
+	document: Pick<LayoutDocumentFields, 'regions'>,
 	room: LayoutWallFirstRoom,
 ): LayoutRegion | null | undefined {
 	if (room.floorRegionId === undefined) return undefined;
@@ -52,7 +52,7 @@ export function floorBackedRetentionInput(
  * Wall composer unchanged; a floor-backed Space is built from its Region.
  */
 export function buildRoomSource(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	room: LayoutWallFirstRoom,
 	maps: WallFirstRoomSourceMaps,
 ): { source: CompilerRoomSource } | { issue: LayoutGeometryIssue } {

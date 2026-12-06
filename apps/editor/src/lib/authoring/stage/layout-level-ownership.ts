@@ -19,7 +19,7 @@ import {
 	layoutJunctionOwnership,
 	roomLevelOf,
 	type LayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutLevelProjection,
 } from '@portfolio/layout-core/wall';
 import type { StageReadSnapshot } from './accepted-read';
@@ -36,7 +36,7 @@ export type LayoutOwnedKind =
 
 /** The authored Level a Layout subject lives on, or `undefined` when it spans or is absent. */
 export function layoutOwnerLevel(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	kind: LayoutOwnedKind,
 	id: string,
 ): string | undefined {
@@ -72,7 +72,7 @@ export function layoutOwnerLevel(
 
 /** The owner Level of an existing subject, falling back to `fallback` (never invented). */
 export function layoutSubjectLevelId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	kind: LayoutOwnedKind,
 	id: string,
 	fallback: string,
@@ -85,7 +85,7 @@ export function layoutSubjectLevelId(
  * the admitted source authors it, else `fallback` (the admitted Layout level).
  */
 export function layoutWorkingLevelId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	horizonLevelId: string | null | undefined,
 	fallback: string,
 ): string {
@@ -98,25 +98,25 @@ export function layoutWorkingLevelId(
 
 /** One Level's records as the single-Level working set its planners read. */
 export function layoutLevelWorkingSet(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	levelId: string,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	if (document.levels.length < 2) return document;
-	return projectLevel(document as LayoutDocument, levelId) as LayoutDocumentWallFirst;
+	return projectLevel(document as LayoutDocument, levelId) as LayoutDocumentFields;
 }
 
 /** A planned working set spliced back into the stored document. */
 export function spliceLayoutWorkingSet(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	levelId: string,
-	planned: LayoutDocumentWallFirst,
-): LayoutDocumentWallFirst {
+	planned: LayoutDocumentFields,
+): LayoutDocumentFields {
 	if (document.levels.length < 2) return planned;
 	return spliceLevel(
 		document as LayoutDocument,
 		levelId,
 		planned as unknown as LayoutLevelProjection,
-	) as LayoutDocumentWallFirst;
+	) as LayoutDocumentFields;
 }
 
 /**
@@ -124,10 +124,10 @@ export function spliceLayoutWorkingSet(
  * a placement creates on the working Level when one is given.
  */
 export function layoutInstrumentLevels(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly subject: { readonly kind: LayoutOwnedKind; readonly id: string };
 	readonly workingLevelId?: string;
-}): { readonly levelId: string; readonly placement: LayoutDocumentWallFirst['levels'][number] } {
+}): { readonly levelId: string; readonly placement: LayoutDocumentFields['levels'][number] } {
 	const { document, subject } = options;
 	const levelId = layoutSubjectLevelId(document, subject.kind, subject.id, document.levels[0]!.id);
 	const placementId = options.workingLevelId ?? levelId;
@@ -146,12 +146,12 @@ export function layoutInstrumentLevels(options: {
  * argument is the subject id, so a preview reads exactly like its planner call.
  */
 export function subjectPlanner(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	kind: LayoutOwnedKind,
 	fallback = document.levels[0]?.id ?? '',
 ) {
 	return <A extends unknown[], R extends object>(
-		plan: (baseline: LayoutDocumentWallFirst, id: string, ...rest: A) => R,
+		plan: (baseline: LayoutDocumentFields, id: string, ...rest: A) => R,
 		id: string,
 		...rest: A
 	): R =>
@@ -161,9 +161,9 @@ export function subjectPlanner(
 }
 
 export function planOnLevel<R extends object>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	levelId: string,
-	plan: (baseline: LayoutDocumentWallFirst) => R,
+	plan: (baseline: LayoutDocumentFields) => R,
 ): R {
 	if (document.levels.length < 2) return plan(document);
 	const result = plan(layoutLevelWorkingSet(document, levelId));
@@ -171,7 +171,7 @@ export function planOnLevel<R extends object>(
 	if (planned === undefined || planned === null || typeof planned !== 'object') return result;
 	return {
 		...result,
-		document: spliceLayoutWorkingSet(document, levelId, planned as LayoutDocumentWallFirst),
+		document: spliceLayoutWorkingSet(document, levelId, planned as LayoutDocumentFields),
 	};
 }
 
@@ -210,7 +210,7 @@ export function stageWorkingSet(
 	horizonLevelId: string | null | undefined,
 ): {
 	readonly levelId: string;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly datumMeters: number;
 } {
 	const levelId = stageWorkingLevelId(snapshot, horizonLevelId);

@@ -2,7 +2,7 @@ import {
 	proposeWallFirstArchitectureGeometry,
 	type WallFirstArchitectureProposalWall,
 	type FixedWallEndpoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
@@ -70,7 +70,7 @@ import { createWallScalarSession } from './wall-scalar-session';
  * describe the intent, the selected Wall's endpoint attempt is the narrow fallback.
  */
 function attemptedWallNetwork(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	frame: WallFrame,
 	request: WallManipulationRequest,
 	fixed: FixedWallEndpoint,

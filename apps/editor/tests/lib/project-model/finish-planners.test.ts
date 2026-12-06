@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import type { SemanticReference } from '@portfolio/project-model/references';
 import type { SceneEntity, SceneMaterialInstance } from '@portfolio/project-model/scene';
-import { createEmptyWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { surfaceKey, surfacesOfSpace, type LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import {
 	RESOURCE_UNIT_FORMAT_VERSION,
@@ -58,7 +58,7 @@ const LABELS: Record<string, string> = {
 
 type SceneInput = {
 	readonly entities: readonly SceneEntity[];
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 	readonly materials?: readonly SceneMaterialInstance[];
 	readonly surfaceFinishes?: CameraFreeSceneDocument['surfaceFinishes'];
 	readonly palette?: readonly ScenePaletteSlot[];
@@ -109,7 +109,7 @@ function light(id: string): SceneEntity {
 	} as SceneEntity;
 }
 
-function wallLayout(ids: readonly string[] = ['wall-a']): LayoutDocumentWallFirst {
+function wallLayout(ids: readonly string[] = ['wall-a']): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.junctions = ids.flatMap((id, index) => [
 		{ id: `${id}:start`, point: [index * 5, 0] as [number, number] },
@@ -153,7 +153,7 @@ function surfaceTarget(
 	};
 }
 
-function twoLevelWallLayout(): LayoutDocumentWallFirst {
+function twoLevelWallLayout(): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.levels.push({ id: 'gallery', name: 'Gallery', elevation: 3 });
 	layout.junctions = [
@@ -187,7 +187,7 @@ function twoLevelWallLayout(): LayoutDocumentWallFirst {
 	return layout;
 }
 
-function regionLayout(): LayoutDocumentWallFirst {
+function regionLayout(): LayoutDocumentFields {
 	const layout = g1DocumentWithRooms([g1RoomPolygon('paint-space', [[0, 0], [6, 0], [6, 4], [0, 4]])]);
 	layout.regions.push({
 		id: 'terrace',

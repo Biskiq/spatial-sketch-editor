@@ -3,7 +3,7 @@ import { LAYOUT_GEOMETRY_EPSILON } from '../geometry/openings';
 import type { PlanBox } from './plan-box-index';
 import type { DynamicBvh } from './bvh';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutObject,
 	LayoutWall,
@@ -58,7 +58,7 @@ export type DocumentWorldIndex = {
 };
 
 export type CertifiedWorldPatch = {
-	readonly parentDoc: LayoutDocumentWallFirst;
+	readonly parentDoc: LayoutDocumentFields;
 	readonly changedJunctionIds: readonly string[];
 	readonly affectedWallIds: readonly string[];
 	readonly changedObjectIds: readonly string[];

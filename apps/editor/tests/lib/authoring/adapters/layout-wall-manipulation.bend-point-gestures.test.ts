@@ -19,7 +19,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { eventually } from '../../../kit/index';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, wallFirstWallLength, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, wallFirstWallLength, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { planCreateCircularRoom } from '@portfolio/layout-core/room';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
@@ -45,7 +45,7 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
@@ -54,7 +54,7 @@ type Mounted = {
  * neighbour and the first Wall hosts an Opening, so identity, Opening and Room
  * preservation are exercised by the same fixture the precision slice used.
  */
-function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function fixtureDocument(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -88,7 +88,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 	return { document: opening.document, wallId, openingId: opening.changedOpeningIds[0]! };
 }
 async function mount(
-	fixture: { document: LayoutDocumentWallFirst; wallId: string; openingId: string } = fixtureDocument()
+	fixture: { document: LayoutDocumentFields; wallId: string; openingId: string } = fixtureDocument()
 ): Promise<Mounted> {
 	const { document, wallId, openingId } = fixture;
 	const project: ProjectEnvelope = await createUnitProject({
@@ -206,7 +206,7 @@ async function activateFirstBendPoint(mounted: Mounted): Promise<void> {
 		mounted.facade.marks().some((candidate) => candidate.id === `layout-wall-knot:${knot.id}` && candidate.label === 'Active bend point')
 	);
 }
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

@@ -23,7 +23,7 @@ import {
 	describe, expect, it } from 'vitest';
 import { deriveChainSpans } from '@portfolio/layout-core/geometry';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -49,7 +49,7 @@ type WallSeed = {
 	readonly height?: number;
 };
 
-function scene(walls: readonly WallSeed[], extra: Partial<LayoutDocumentWallFirst> = {}): LayoutDocumentWallFirst {
+function scene(walls: readonly WallSeed[], extra: Partial<LayoutDocumentFields> = {}): LayoutDocumentFields {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);
@@ -87,7 +87,7 @@ function oneWall(options: {
 	thickness?: number;
 	height?: number;
 	angleDegrees?: number;
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	const radians = ((options.angleDegrees ?? 0) * Math.PI) / 180;
 	const end: LayoutVec2 = [Math.cos(radians) * options.length, Math.sin(radians) * options.length];
 	return scene([
@@ -102,7 +102,7 @@ function oneWall(options: {
 }
 
 /** A closed rectangle Room: four Walls sharing four Junctions. */
-function ring(width = 6, depth = 4, thickness = 0.2): LayoutDocumentWallFirst {
+function ring(width = 6, depth = 4, thickness = 0.2): LayoutDocumentFields {
 	const corners: readonly [string, LayoutVec2][] = [
 		['c0', [0, 0]],
 		['c1', [width, 0]],
@@ -121,7 +121,7 @@ function ring(width = 6, depth = 4, thickness = 0.2): LayoutDocumentWallFirst {
 
 /** The Wall inputs of a document, grouped exactly as the Stage groups them. */
 function wallInputs(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	options: WallMeshOptions = {},
 	group = 'structure'
 ): SectionInput[] {
@@ -368,7 +368,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 		// the tessellation's own loop, not a chord or a second derivation.
 		// A curve is a cubic chain: one knot above the chord is enough to prove the
 		// section follows the tessellation rather than the ends' chord.
-		const curved: LayoutDocumentWallFirst = {
+		const curved: LayoutDocumentFields = {
 			...document,
 			walls: document.walls.map((wall) => ({
 				...wall,
@@ -392,7 +392,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 		const door = scene([
 			{ id: 'a', start: ['j0', [0, 0]], end: ['j1', [6, 0]] }
 		]);
-		const withDoor: LayoutDocumentWallFirst = {
+		const withDoor: LayoutDocumentFields = {
 			...door,
 			openings: [
 				{
@@ -405,7 +405,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 					sillHeight: 0,
 					profile: 'rectangular'
 				}
-			] as LayoutDocumentWallFirst['openings']
+			] as LayoutDocumentFields['openings']
 		};
 		const result = cut(wallInputs(withDoor));
 		expectCatalogue(result, 6 * 0.2 - 0.9 * 0.2);
@@ -413,7 +413,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 
 	it('covers a Door beside a Junction and an Arch cut through its head', () => {
 		const base = ring();
-		const atCorner: LayoutDocumentWallFirst = {
+		const atCorner: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -426,14 +426,14 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 					sillHeight: 0,
 					profile: 'rectangular'
 				}
-			] as LayoutDocumentWallFirst['openings']
+			] as LayoutDocumentFields['openings']
 		};
 		const corner = cut(wallInputs(atCorner));
 		expect(corner.issues).toEqual([]);
 		expectSimpleLoops(groupOf(corner));
 
 		const archBase = scene([{ id: 'a', start: ['j0', [0, 0]], end: ['j1', [6, 0]] }]);
-		const arch: LayoutDocumentWallFirst = {
+		const arch: LayoutDocumentFields = {
 			...archBase,
 			openings: [
 				{
@@ -446,7 +446,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 					sillHeight: 0,
 					profile: 'pointed'
 				}
-			] as LayoutDocumentWallFirst['openings']
+			] as LayoutDocumentFields['openings']
 		};
 		const throughHead = cut(wallInputs(arch), 2.2);
 		const group = groupOf(throughHead);
@@ -457,7 +457,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 
 	it('cuts exactly at a sill, a head and a Wall top (the offset rule)', () => {
 		const base = scene([{ id: 'a', start: ['j0', [0, 0]], end: ['j1', [6, 0]] }]);
-		const windowed: LayoutDocumentWallFirst = {
+		const windowed: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -470,7 +470,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 					sillHeight: 0.9,
 					profile: 'rectangular'
 				}
-			] as LayoutDocumentWallFirst['openings']
+			] as LayoutDocumentFields['openings']
 		};
 		const inputs = wallInputs(windowed);
 		// The section runs 0.1 mm below the plane, so a cut named at a face is a
@@ -544,7 +544,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 		// diagonal). The face set is then not watertight, so the cap cannot be closed.
 		// SL1 draws what is there as edges, names the group, and never throws.
 		const base = ring();
-		const coincident: LayoutDocumentWallFirst = {
+		const coincident: LayoutDocumentFields = {
 			...base,
 			openings: [
 				{
@@ -557,7 +557,7 @@ describe('sectionMeshes — the SL1 cap catalogue', () => {
 					sillHeight: 0,
 					profile: 'rectangular'
 				}
-			] as LayoutDocumentWallFirst['openings']
+			] as LayoutDocumentFields['openings']
 		};
 		const result = cut(wallInputs(coincident));
 		expect(result.issues).toHaveLength(1);

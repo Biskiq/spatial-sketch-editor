@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, proposeWallFirstArchitectureGeometry, wallCubicChain, wallFirstArchitectureAffectedExtent, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom, type WallFirstArchitectureProposalIntent } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, proposeWallFirstArchitectureGeometry, wallCubicChain, wallFirstArchitectureAffectedExtent, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot, type LayoutWallFirstRoom, type WallFirstArchitectureProposalIntent } from '@portfolio/layout-core/wall';
 import { wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 
 const LINE: LayoutWallCenterline = { kind: 'line' };
@@ -32,7 +32,7 @@ function documentOf(input: {
 	junctions: Array<[string, number, number]>;
 	walls: SeededWall[];
 	rooms?: LayoutWallFirstRoom[];
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -72,7 +72,7 @@ function curved(start: LayoutVec2, end: LayoutVec2, through: readonly LayoutVec2
  * component A is a 6x4 enclosure whose north Wall (`a2`) is curved; component B is a
  * 4x4 enclosure 20 m away. Wall order: a1 a2 a3 a4 | b1 b2 b3 b4.
  */
-function twoComponentDocument(): LayoutDocumentWallFirst {
+function twoComponentDocument(): LayoutDocumentFields {
 	const enclosureA: LayoutWallFirstRoom = {
 		id: 'room-a',
 		name: 'Room A',
@@ -121,7 +121,7 @@ function twoComponentDocument(): LayoutDocumentWallFirst {
 	});
 }
 
-function extentOf(document: LayoutDocumentWallFirst, intent: WallFirstArchitectureProposalIntent) {
+function extentOf(document: LayoutDocumentFields, intent: WallFirstArchitectureProposalIntent) {
 	const extent = wallFirstArchitectureAffectedExtent(document, intent);
 	if (!extent) throw new Error(`no affected extent for ${intent.kind}`);
 	return extent;

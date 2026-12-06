@@ -97,7 +97,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/space-create.ts",
-			"lines": 939,
+			"lines": 936,
 			"reason": "One space-creation outline: cycle screening, evidence and refusal share one anchor/span walk. ML1 reads the one working Level from `levels[0]` at the open-space guard, the outline query and the return search; the formatter's resulting wrap brings it to +7."
 		},
 		{
@@ -217,7 +217,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/space-create-session.ts",
-			"lines": 786,
+			"lines": 774,
 			"reason": "Baseline exception: the owning split removes this entry."
 		},
 		{
@@ -242,7 +242,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/opening-placement-session.ts",
-			"lines": 781,
+			"lines": 778,
 			"reason": "One Opening placement controller: preference, candidate and commit share one captured pointer or typed intent."
 		},
 		{
@@ -352,7 +352,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/opening-gesture-session.ts",
-			"lines": 719,
+			"lines": 716,
 			"reason": "One claimed Opening mark: slide and width share the captured Opening and one planner."
 		},
 		{
@@ -377,7 +377,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/round-ops/release.ts",
-			"lines": 708,
+			"lines": 706,
 			"reason": "One release planner: split inference, seam reconciliation and refusal ordering share one candidate graph. Format 11 adds the required authored Wall top. ML1 requires both split replacements to carry their host Wall's Level (+2)."
 		},
 		{
@@ -452,7 +452,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/room/isolation.ts",
-			"lines": 678,
+			"lines": 674,
 			"reason": "One room isolation search: the subgraph, group and rejection rules are decided against the same room graph."
 		},
 		{
@@ -482,7 +482,7 @@
 		},
 		{
 			"path": "packages/layout-core/src/wall/chain-execute.ts",
-			"lines": 665,
+			"lines": 660,
 			"reason": "Baseline exception: the owning split removes this entry. Format 11 requires `top` on every Wall the chain writes. V2b passes through the degenerate Wall-top refusal and reports other split failures as `noding_rejected`. ML1 requires the fragment and new chain Walls to carry their source Level (+2)."
 		},
 		{

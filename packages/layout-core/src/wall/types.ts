@@ -497,11 +497,9 @@ export type LayoutDocumentFields = {
 };
 
 /**
- * Unbranded current-format document fields shared by codecs and planners.
- *
- * This alias is not evidence that a value is a **stored** document:
- * `LayoutLevelProjection` is structurally compatible with it. Identity functions
- * take the branded `LayoutDocument` below, so a projection is a type error (R1).
+ * Compatibility name kept only for the verifier helpers (`apps/editor/tests/kit`,
+ * `tests/helpers`), which CI overlays from the base. Product code uses
+ * `LayoutDocumentFields`; retire this with those helpers in a verifier change.
  */
 export type LayoutDocumentWallFirst = LayoutDocumentFields;
 

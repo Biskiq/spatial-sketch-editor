@@ -18,7 +18,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { eventually } from '../../../kit/index';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planExactJunctionMove, planWallChain, wallFirstWallLength, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planExactJunctionMove, planWallChain, wallFirstWallLength, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { LAYOUT_DIMENSION_LIMIT_MESSAGE, MAX_LAYOUT_DIMENSION_METERS } from '@portfolio/layout-core/geometry';
 import { planCreateCircularRoom } from '@portfolio/layout-core/room';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
@@ -64,7 +64,7 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
@@ -74,7 +74,7 @@ type Mounted = {
  * neighbour and the first Wall hosts an Opening, so identity, Opening and Room
  * preservation are exercised by the same fixture the precision slice used.
  */
-function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function fixtureDocument(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	base.levels[0]!.elevation = ELEVATION;
 	const chained = planWallChain({
@@ -109,7 +109,7 @@ function fixtureDocument(): { document: LayoutDocumentWallFirst; wallId: string;
 }
 
 async function mount(
-	fixture: { document: LayoutDocumentWallFirst; wallId: string; openingId: string } = fixtureDocument()
+	fixture: { document: LayoutDocumentFields; wallId: string; openingId: string } = fixtureDocument()
 ): Promise<Mounted> {
 	const { document, wallId, openingId } = fixture;
 	const project: ProjectEnvelope = await createUnitProject({
@@ -302,11 +302,11 @@ function typedInstrument(mounted: Mounted): LayoutInstrument {
 	return instrument;
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
-function wallPoints(document: LayoutDocumentWallFirst, wallId: string): {
+function wallPoints(document: LayoutDocumentFields, wallId: string): {
 	readonly start: readonly [number, number];
 	readonly end: readonly [number, number];
 	readonly length: number;
@@ -318,7 +318,7 @@ function wallPoints(document: LayoutDocumentWallFirst, wallId: string): {
 
 describe('Card fixed-end choice on Wall length', () => {
 	/** A Junction's accepted point, read from the canonical document. */
-	function junctionPoint(document: LayoutDocumentWallFirst, junctionId: string): readonly [number, number] {
+	function junctionPoint(document: LayoutDocumentFields, junctionId: string): readonly [number, number] {
 		const junction = document.junctions.find((candidate) => candidate.id === junctionId);
 		if (junction === undefined) throw new Error(`the fixture has no Junction ${junctionId}`);
 		return junction.point;
@@ -326,7 +326,7 @@ describe('Card fixed-end choice on Wall length', () => {
 
 	/** Every other Wall incident to one Junction, with the far endpoint it keeps. */
 	function incidentWalls(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		wallId: string,
 		junctionId: string
 	): readonly { readonly id: string; readonly farJunctionId: string }[] {

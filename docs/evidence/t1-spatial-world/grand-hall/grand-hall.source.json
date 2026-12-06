@@ -1,0 +1,1372 @@
+{
+  "formatVersion": 1,
+  "id": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e",
+  "name": "Grand Hall",
+  "acceptedRevision": {
+    "projectId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e",
+    "revisionId": "2bdf1bb3-3665-4128-bd1f-154442be7495"
+  },
+  "dependencyLock": {
+    "formatVersion": 1,
+    "entries": [
+      {
+        "domain": "resource:model",
+        "subjectKind": "resource",
+        "subjectId": "model-8c3da0b2-f62c-4830-b39d-f35435845789",
+        "instancePath": [],
+        "contentRevision": "sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4",
+        "requiredCapabilities": [],
+        "pin": {
+          "hash": "sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4",
+          "mime": "model/gltf-binary",
+          "size": 3980,
+          "locator": "/projects/project%3Ae4e31bbd-3023-4c70-8183-396ccfa55d8e/models/content/sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4"
+        }
+      },
+      {
+        "domain": "resource:asset",
+        "subjectKind": "resource",
+        "subjectId": "fixture-modern-ceiling-lamp-01",
+        "instancePath": [],
+        "contentRevision": "sha256-38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d",
+        "requiredCapabilities": [],
+        "pin": null
+      },
+      {
+        "domain": "resource:asset",
+        "subjectKind": "resource",
+        "subjectId": "paris-salon-chair",
+        "instancePath": [],
+        "contentRevision": "sha256-480698dafa0c4d17960db4d218e7db462a327ea86a8e7d22a8f49fb25ab6ff9e",
+        "requiredCapabilities": [],
+        "pin": null
+      }
+    ]
+  },
+  "units": {
+    "layout": {
+      "header": {
+        "domain": "layout",
+        "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:layout",
+        "formatVersion": 16,
+        "contentRevision": "sha256-3a123226ce0b2f2ac9e645ca00082cc2ae4d90dc497e08ed3262c37847c7a9a9"
+      },
+      "data": {
+        "units": "meters",
+        "formatVersion": 16,
+        "levels": [
+          {
+            "id": "floor",
+            "name": "Floor",
+            "elevation": 0
+          },
+          {
+            "id": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "name": "Gallery",
+            "elevation": 4
+          },
+          {
+            "id": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "name": "Level 1",
+            "elevation": 6.65
+          }
+        ],
+        "junctions": [
+          {
+            "id": "junction-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "point": [
+              -5,
+              -6
+            ]
+          },
+          {
+            "id": "junction-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "point": [
+              6.259468500660947,
+              -6
+            ]
+          },
+          {
+            "id": "junction-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "point": [
+              6.259468500660947,
+              3.100888455474703
+            ]
+          },
+          {
+            "id": "junction-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "point": [
+              -5,
+              3.100888455474703
+            ]
+          },
+          {
+            "id": "junction-chain-1.d7f87619-524c-42f1-8488-69ee73fc25bc",
+            "point": [
+              -4,
+              -1
+            ]
+          },
+          {
+            "id": "junction-chain-2.d7f87619-524c-42f1-8488-69ee73fc25bc",
+            "point": [
+              -4,
+              2
+            ]
+          },
+          {
+            "id": "junction-chain-1.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "point": [
+              3,
+              -0.5
+            ]
+          },
+          {
+            "id": "junction-chain-2.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "point": [
+              5.5,
+              -0.5
+            ]
+          },
+          {
+            "id": "junction-chain-3.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "point": [
+              5.5,
+              2
+            ]
+          },
+          {
+            "id": "junction-chain-4.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "point": [
+              3,
+              2
+            ]
+          },
+          {
+            "id": "junction-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "point": [
+              -4,
+              -5
+            ]
+          },
+          {
+            "id": "junction-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "point": [
+              -1,
+              -5
+            ]
+          },
+          {
+            "id": "junction-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "point": [
+              -1,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "point": [
+              -4,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "point": [
+              2.6799283794361495,
+              -5.228829287361061
+            ]
+          },
+          {
+            "id": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "point": [
+              5.5,
+              -5.228829287361061
+            ]
+          },
+          {
+            "id": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "point": [
+              5.5,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "point": [
+              2.6799283794361495,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "point": [
+              1.6799283794361495,
+              -5.228829287361061
+            ]
+          },
+          {
+            "id": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "point": [
+              4.5,
+              -5.228829287361061
+            ]
+          },
+          {
+            "id": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "point": [
+              4.5,
+              -2.5
+            ]
+          },
+          {
+            "id": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "point": [
+              1.6799283794361495,
+              -2.5
+            ]
+          }
+        ],
+        "walls": [
+          {
+            "id": "wall-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "endJunctionId": "junction-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "thickness": 0.2,
+            "height": 8,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "endJunctionId": "junction-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "thickness": 0.2,
+            "height": 8,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "endJunctionId": "junction-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "thickness": 0.2,
+            "height": 8,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "endJunctionId": "junction-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "thickness": 0.2,
+            "height": 8,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.d7f87619-524c-42f1-8488-69ee73fc25bc",
+            "levelId": "floor",
+            "baseOffset": 2.4,
+            "startJunctionId": "junction-chain-1.d7f87619-524c-42f1-8488-69ee73fc25bc",
+            "endJunctionId": "junction-chain-2.d7f87619-524c-42f1-8488-69ee73fc25bc",
+            "thickness": 0.2,
+            "height": 1.1,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "cubic-chain",
+              "knots": [],
+              "spans": [
+                {
+                  "handleOut": [
+                    -3.1954008074987263,
+                    -0.1618449651434256
+                  ],
+                  "handleIn": [
+                    -3.1954008074987263,
+                    1.1618449651434255
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "wall-chain-1.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-1.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "endJunctionId": "junction-chain-2.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-2.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "endJunctionId": "junction-chain-3.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "levelId": "floor",
+            "startJunctionId": "junction-chain-3.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "endJunctionId": "junction-chain-4.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "endJunctionId": "junction-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "endJunctionId": "junction-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "endJunctionId": "junction-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "endJunctionId": "junction-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "endJunctionId": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "endJunctionId": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "endJunctionId": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "startJunctionId": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "endJunctionId": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "startJunctionId": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "endJunctionId": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "startJunctionId": "junction-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "endJunctionId": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "startJunctionId": "junction-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "endJunctionId": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          },
+          {
+            "id": "wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "startJunctionId": "junction-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "endJunctionId": "junction-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "thickness": 0.2,
+            "height": 2.4,
+            "top": {
+              "kind": "level"
+            },
+            "centerline": {
+              "kind": "line"
+            }
+          }
+        ],
+        "rooms": [
+          {
+            "id": "room.5:4:face51:wall-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a-F51:wall-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a-F51:wall-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a-F51:wall-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a-F.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+            "name": "Atrium",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.be6873da-1d91-4d25-8a21-00ffe9a95b7a",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.floor.32b68041-7389-4132-97e5-2afebde2ff35",
+            "name": "Mezzanine",
+            "boundary": [],
+            "virtualEdges": [],
+            "overhead": "open-to-sky",
+            "floorRegionId": "region.32b68041-7389-4132-97e5-2afebde2ff35"
+          },
+          {
+            "id": "room.open-space.22169efc-6b0a-49bb-a0c2-9ee959876606",
+            "name": "Reading Alcove",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [
+              {
+                "startJunctionId": "junction-chain-4.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198",
+                "endJunctionId": "junction-chain-1.2e65dd12-d5b4-4ccf-9a38-2410b0ec9198"
+              }
+            ],
+            "overhead": "open-to-sky"
+          },
+          {
+            "id": "room.floor.440086f4-4223-48bf-8f22-043f51928c80",
+            "name": "Gallery Walk",
+            "boundary": [],
+            "virtualEdges": [],
+            "overhead": "open-to-sky",
+            "floorRegionId": "region.440086f4-4223-48bf-8f22-043f51928c80"
+          },
+          {
+            "id": "room.5:4:face51:wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-F.703b886a-9273-41a1-835d-2cdb4b119c39",
+            "name": "East Gallery",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.5:4:face51:wall-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3-F.b6e9907d-c886-42bb-95b9-4effce4988e3",
+            "name": "West Gallery",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.floor.cb6d1bb1-bdd1-4ddd-a0a6-b8aa9ade8bd9",
+            "name": "Atrium Crossing",
+            "boundary": [],
+            "virtualEdges": [],
+            "overhead": "open-to-sky",
+            "floorRegionId": "region.cb6d1bb1-bdd1-4ddd-a0a6-b8aa9ade8bd9"
+          },
+          {
+            "id": "room.5:4:face51:wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-F.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "name": "Upper Exhibition",
+            "boundary": [
+              {
+                "wallId": "wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+                "direction": "forward"
+              },
+              {
+                "wallId": "wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+                "direction": "forward"
+              }
+            ],
+            "virtualEdges": [],
+            "overhead": "closed"
+          },
+          {
+            "id": "room.floor.90be12d9-c956-4628-8c07-594c76f8028d",
+            "name": "Curved Balcony",
+            "boundary": [],
+            "virtualEdges": [],
+            "overhead": "open-to-sky",
+            "floorRegionId": "region.90be12d9-c956-4628-8c07-594c76f8028d"
+          }
+        ],
+        "openings": [],
+        "objects": [],
+        "regions": [
+          {
+            "id": "region.440086f4-4223-48bf-8f22-043f51928c80",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  -4.807616316712331,
+                  -5.698150834987662
+                ],
+                [
+                  6.042383683287668,
+                  -5.698150834987662
+                ],
+                [
+                  6.042383683287668,
+                  2.6508324859487025
+                ],
+                [
+                  -4.807616316712331,
+                  2.6508324859487025
+                ]
+              ]
+            },
+            "elevation": 0,
+            "thickness": 0.45,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": []
+          },
+          {
+            "id": "region.cb6d1bb1-bdd1-4ddd-a0a6-b8aa9ade8bd9",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  -0.9264371970629912,
+                  -2.8575204151424494
+                ],
+                [
+                  2.729330647607371,
+                  -2.8575204151424494
+                ],
+                [
+                  2.729330647607371,
+                  -2.363497733430238
+                ],
+                [
+                  -0.9264371970629912,
+                  -2.363497733430238
+                ]
+              ]
+            },
+            "elevation": 0.5,
+            "thickness": 0.1,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": []
+          },
+          {
+            "id": "region.32b68041-7389-4132-97e5-2afebde2ff35",
+            "levelId": "floor",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  -4.261090298620415,
+                  -1.3754523700058172
+                ],
+                [
+                  -1.0005405993198226,
+                  -1.3754523700058172
+                ],
+                [
+                  -1.0005405993198226,
+                  2.305016608750154
+                ],
+                [
+                  -4.261090298620415,
+                  2.305016608750154
+                ]
+              ]
+            },
+            "elevation": 2.4,
+            "thickness": 0.1,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": []
+          },
+          {
+            "id": "room.5:4:face51:wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-F.703b886a-9273-41a1-835d-2cdb4b119c39-slab.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  2.579928379,
+                  -5.328829287
+                ],
+                [
+                  5.6,
+                  -5.328829287
+                ],
+                [
+                  5.6,
+                  -2.4
+                ],
+                [
+                  2.579928379,
+                  -2.4
+                ]
+              ]
+            },
+            "elevation": 0,
+            "thickness": 0.25,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": [],
+            "name": "East Gallery floor"
+          },
+          {
+            "id": "region.90be12d9-c956-4628-8c07-594c76f8028d",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "role": "floor",
+            "footprint": {
+              "kind": "polygon",
+              "points": [
+                [
+                  1.5495159546421553,
+                  -2.518436477034393
+                ],
+                [
+                  0.9211222204416887,
+                  -2.695172214778274
+                ],
+                [
+                  0.46946422398510407,
+                  -3.166467515428623
+                ],
+                [
+                  -0.10001759763406738,
+                  -3.7948612496290877
+                ],
+                [
+                  0.46946422398510407,
+                  -4.4428922880233195
+                ],
+                [
+                  0.9211222204416887,
+                  -4.894550284479903
+                ],
+                [
+                  1.5495159546421553,
+                  -5.071286022223784
+                ]
+              ]
+            },
+            "elevation": 0,
+            "thickness": 0.1,
+            "form": {
+              "kind": "flat"
+            },
+            "intendedGaps": []
+          }
+        ],
+        "voids": [
+          {
+            "id": "void.57bc289e-74dd-4171-8043-acbcb654a13b",
+            "levelId": "level.79affb13-0ec7-4788-9478-c7876771b85a",
+            "contour": {
+              "kind": "rectangle",
+              "center": [
+                0.9508489934434097,
+                -1.1901938643637375
+              ],
+              "width": 2.6183202130747163,
+              "depth": 3.5816644424135275,
+              "rotation": 0
+            },
+            "cuts": [
+              "region.440086f4-4223-48bf-8f22-043f51928c80"
+            ],
+            "span": {
+              "bottom": -3.99,
+              "top": 0.01
+            }
+          },
+          {
+            "id": "void.526b042a-714e-4627-bc01-8595bd2035c5",
+            "levelId": "level.06e0e782-49a0-478e-bd5b-7dcc6c194b61",
+            "contour": {
+              "kind": "rectangle",
+              "center": [
+                0.8131170473759841,
+                -4.560716113185906
+              ],
+              "width": 0.41238338806905406,
+              "depth": 0.39274608387529053,
+              "rotation": 0
+            },
+            "cuts": [
+              "region.90be12d9-c956-4628-8c07-594c76f8028d"
+            ],
+            "span": {
+              "bottom": -2.6400000000000006,
+              "top": 0.01
+            }
+          }
+        ],
+        "identity": {
+          "cursor": 0,
+          "rooms": {},
+          "junctions": {},
+          "walls": {},
+          "openings": {},
+          "regions": {},
+          "voids": {}
+        }
+      }
+    },
+    "scene": {
+      "header": {
+        "domain": "scene",
+        "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:scene",
+        "formatVersion": 17,
+        "contentRevision": "sha256-ab5fcadfcc2e3bd68c33dd38cb917b14986b86c07f3c5e6dfd009c60b61b0ef9"
+      },
+      "data": {
+        "formatVersion": 17,
+        "textures": [],
+        "materials": [
+          {
+            "id": "346496b8-2e95-420d-b4ae-10a824d7e00f",
+            "name": "Warm Plaster · Clay",
+            "base": {
+              "catalogue": "plaster-warm"
+            },
+            "overrides": {
+              "color": {
+                "slot": "clay"
+              },
+              "maps": {
+                "color": null
+              }
+            }
+          },
+          {
+            "id": "3f8f1429-a565-4190-b0d3-22584fbc9de5",
+            "name": "Warm Plaster · Sage",
+            "base": {
+              "catalogue": "plaster-warm"
+            },
+            "overrides": {
+              "color": {
+                "slot": "sage"
+              },
+              "maps": {
+                "color": null
+              }
+            }
+          }
+        ],
+        "entities": [
+          {
+            "kind": "form",
+            "id": "e6b4dc54-43a9-4362-87c5-339d984d0499",
+            "name": "Gallery Plinth",
+            "position": [
+              -3,
+              4,
+              -0.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "form": {
+              "generator": {
+                "kind": "extrude",
+                "plane": "plan",
+                "outline": [
+                  {
+                    "key": 1,
+                    "u": -0.5,
+                    "v": -0.5,
+                    "smooth": false
+                  },
+                  {
+                    "key": 2,
+                    "u": 0.5,
+                    "v": -0.5,
+                    "smooth": false
+                  },
+                  {
+                    "key": 3,
+                    "u": 0.5,
+                    "v": 0.5,
+                    "smooth": false
+                  },
+                  {
+                    "key": 4,
+                    "u": -0.5,
+                    "v": 0.5,
+                    "smooth": false
+                  }
+                ],
+                "extent": 1
+              },
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "nextKey": 5
+            },
+            "materialId": "plaster-painted",
+            "castShadow": true,
+            "receiveShadow": true
+          },
+          {
+            "kind": "model",
+            "id": "entity-f8f75f27-be00-4932-bb1b-a09c884a8fc5",
+            "name": "Grand Stair",
+            "assetId": "model-8c3da0b2-f62c-4830-b39d-f35435845789",
+            "fallback": "generic",
+            "position": [
+              1,
+              0,
+              -2.5
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": 1.85
+          },
+          {
+            "kind": "artwork",
+            "id": "02fe8fa2-2bdb-4ede-ac75-5d5d7e010604",
+            "name": "Atrium Study",
+            "position": [
+              -2.820074672053429,
+              1.5,
+              -5.89800009536743
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "source": {
+              "kind": "image",
+              "assetId": "ce24c32e-67a5-424c-900d-7fc51f524659",
+              "pixelWidth": 192,
+              "pixelHeight": 128
+            },
+            "widthMeters": 1
+          },
+          {
+            "kind": "model",
+            "id": "entity-2b91d8cb-8c2e-4cf3-9e40-80e7d8eac16a",
+            "name": "Modern Ceiling Lamp 01",
+            "assetId": "fixture-modern-ceiling-lamp-01",
+            "fallback": "lamp",
+            "position": [
+              3.840881681459845,
+              3.55,
+              -0.3874070065813957
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "fixtureGlow": {
+              "emitterId": "entity-15972e46-26d2-4313-8dde-b1a31635e8b1"
+            }
+          },
+          {
+            "kind": "light",
+            "id": "entity-15972e46-26d2-4313-8dde-b1a31635e8b1",
+            "name": "Modern Ceiling Lamp 01 Emitter",
+            "light": "point",
+            "color": "#ffd6a5",
+            "intensity": 3.141592653589793,
+            "castShadow": false,
+            "position": [
+              3.840881681459845,
+              2.7973563385009763,
+              -0.3854070065813957
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "range": 6
+          },
+          {
+            "kind": "model",
+            "id": "entity-3bdae611-c1a2-4c28-8a29-53e856f13827",
+            "name": "Upholstered Paris Salon Chair",
+            "assetId": "paris-salon-chair",
+            "fallback": "chair",
+            "position": [
+              4.5,
+              4.00000000000525,
+              -1
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": 1
+          },
+          {
+            "kind": "light",
+            "id": "light-3849b5a8-123c-4391-8738-afaabab5ced1",
+            "name": "Picture spot",
+            "light": "spot",
+            "color": "#ffffff",
+            "intensity": 3.141592653589793,
+            "angle": 0.41684544466660034,
+            "castShadow": false,
+            "position": [
+              -2.820074672053429,
+              2.308290376865476,
+              -4.498000095367431
+            ],
+            "rotation": [
+              -0.523598775598299,
+              0,
+              0
+            ],
+            "range": 2.3743811500567578
+          },
+          {
+            "kind": "model",
+            "id": "entity-9fe92fdd-83ae-4f8e-aecd-6eb752fb2daa",
+            "name": "Upholstered Paris Salon Chair",
+            "assetId": "paris-salon-chair",
+            "fallback": "chair",
+            "position": [
+              1.013627249,
+              6.65000000000525,
+              -3.720517888
+            ],
+            "rotation": [
+              0,
+              0,
+              0
+            ],
+            "scale": 1
+          }
+        ],
+        "surfaceFinishes": [
+          {
+            "surface": {
+              "kind": "room-floor",
+              "roomId": "room.5:4:face51:wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-F.703b886a-9273-41a1-835d-2cdb4b119c39"
+            },
+            "finish": {
+              "materialInstanceId": "3f8f1429-a565-4190-b0d3-22584fbc9de5"
+            }
+          },
+          {
+            "surface": {
+              "kind": "room-floor",
+              "roomId": "room.5:4:face51:wall-chain-1.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-2.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-3.703b886a-9273-41a1-835d-2cdb4b119c39-F51:wall-chain-4.703b886a-9273-41a1-835d-2cdb4b119c39-F.703b886a-9273-41a1-835d-2cdb4b119c39-copy.06e0e782-49a0-478e-bd5b-7dcc6c194b61"
+            },
+            "finish": {
+              "materialInstanceId": "3f8f1429-a565-4190-b0d3-22584fbc9de5"
+            }
+          },
+          {
+            "surface": {
+              "kind": "room-floor",
+              "roomId": "room.5:4:face51:wall-chain-1.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-2.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-3.b6e9907d-c886-42bb-95b9-4effce4988e3-F51:wall-chain-4.b6e9907d-c886-42bb-95b9-4effce4988e3-F.b6e9907d-c886-42bb-95b9-4effce4988e3"
+            },
+            "finish": {
+              "materialInstanceId": "346496b8-2e95-420d-b4ae-10a824d7e00f"
+            }
+          }
+        ],
+        "artworkLibrary": [
+          {
+            "assetId": "ce24c32e-67a5-424c-900d-7fc51f524659",
+            "pixelWidth": 192,
+            "pixelHeight": 128,
+            "name": "exif-orientation-6.jpg"
+          }
+        ],
+        "palette": [
+          {
+            "id": "chalk",
+            "name": "Chalk",
+            "color": "#ece7dc"
+          },
+          {
+            "id": "sage",
+            "name": "Sage",
+            "color": "#9aa58c"
+          },
+          {
+            "id": "clay",
+            "name": "Clay",
+            "color": "#b9775a"
+          },
+          {
+            "id": "ink",
+            "name": "Ink",
+            "color": "#2f3a44"
+          }
+        ],
+        "clusters": [
+          {
+            "id": "cluster-81ceb586-1679-400e-a499-3c2210b843e3",
+            "name": "Modern Ceiling Lamp 01",
+            "memberIds": [
+              "entity-2b91d8cb-8c2e-4cf3-9e40-80e7d8eac16a",
+              "entity-15972e46-26d2-4313-8dde-b1a31635e8b1"
+            ]
+          }
+        ]
+      }
+    },
+    "camera": {
+      "header": {
+        "domain": "camera",
+        "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:camera",
+        "formatVersion": 1,
+        "contentRevision": "sha256-f2f07010995c1a4c9199213e94cd62c6dea1c294cd51f2342a179a69c20cee6b"
+      },
+      "data": {
+        "formatVersion": 1,
+        "views": [
+          {
+            "id": "e1fa0850-1668-4351-8b23-2bc21203f09b",
+            "label": "View 1",
+            "eye": [
+              0.6297342503304737,
+              24.3856589472072,
+              14.936103174944556
+            ],
+            "target": [
+              0.6297342503304737,
+              8,
+              -1.4495557722626482
+            ],
+            "fov": 54,
+            "connectedViewIds": []
+          }
+        ],
+        "connections": []
+      }
+    },
+    "experience": {
+      "header": {
+        "domain": "experience",
+        "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:experience",
+        "formatVersion": 4,
+        "contentRevision": "sha256-e0dd6fa85c262484d908f02f70605809ec3bd5a8e038fd707debbee45f34ce84"
+      },
+      "data": {
+        "formatVersion": 4,
+        "experiences": [
+          {
+            "id": "531bdea6-a35c-49fb-b820-8c088b7a96ee",
+            "label": "Untitled experience",
+            "entryGuideId": "2bc83226-5274-461e-af45-068c57b295ae",
+            "welcome": null,
+            "presentations": [
+              {
+                "id": "053d7a16-dc9e-41b8-8ae6-2be145c6cc9b",
+                "label": "Gallery overlook",
+                "views": [
+                  {
+                    "viewId": "e1fa0850-1668-4351-8b23-2bc21203f09b"
+                  }
+                ],
+                "subject": null,
+                "text": null,
+                "explorable": true
+              }
+            ],
+            "stops": [
+              {
+                "id": "ec60614a-d603-4353-9b4a-f71f848869ab",
+                "presentationId": "053d7a16-dc9e-41b8-8ae6-2be145c6cc9b",
+                "entryViewId": null,
+                "staySeconds": 5,
+                "invitation": null,
+                "transition": "cut"
+              }
+            ],
+            "guides": [
+              {
+                "id": "2bc83226-5274-461e-af45-068c57b295ae",
+                "label": "Tour",
+                "stopIds": [
+                  "ec60614a-d603-4353-9b4a-f71f848869ab"
+                ],
+                "pacing": "automatic"
+              }
+            ],
+            "detours": []
+          }
+        ]
+      }
+    },
+    "resources": {
+      "header": {
+        "domain": "resources",
+        "unitId": "project:e4e31bbd-3023-4c70-8183-396ccfa55d8e:resources",
+        "formatVersion": 5,
+        "contentRevision": "sha256-a24a298abb68d747e5361b6cccd19852da4565e6b97eaa80b8e6a93164a759c7"
+      },
+      "data": {
+        "formatVersion": 5,
+        "resources": [
+          {
+            "kind": "model",
+            "id": "model-8c3da0b2-f62c-4830-b39d-f35435845789",
+            "contentRevision": "sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4",
+            "pin": {
+              "hash": "sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4",
+              "mime": "model/gltf-binary",
+              "size": 3980,
+              "locator": "/projects/project%3Ae4e31bbd-3023-4c70-8183-396ccfa55d8e/models/content/sha256-fe16f61ac2abc96f9ba1a08038ecee6378f529408a4d248b336456aff5d5ceb4"
+            },
+            "unresolved": null,
+            "model": {
+              "source": {
+                "manifestHash": "sha256-0962cb2d9ccafd2e903245938d553aa5bdf8d73ba74384b4adf60bc366c66b2a",
+                "size": 9892,
+                "fileCount": 1
+              },
+              "recipe": {
+                "id": "creator-import@1",
+                "version": 1
+              },
+              "reportDigest": "sha256-927c2df55b42cb93196bd94d9ff3290efc745a9412f002d3f9539030e45fdf98",
+              "placement": {
+                "metresPerSourceUnit": 1,
+                "pivot": [
+                  0,
+                  0,
+                  0
+                ],
+                "footprint": {
+                  "width": 1.100000023841858,
+                  "depth": 3.359999895095825
+                },
+                "contactMinY": 0,
+                "placement": "floor"
+              }
+            }
+          },
+          {
+            "kind": "asset",
+            "id": "fixture-modern-ceiling-lamp-01",
+            "contentRevision": "sha256-38f2fd32718a541e727a002b69099e9d26fc665c7000ae52ff7c67005c1bef9d",
+            "pin": null,
+            "unresolved": null
+          },
+          {
+            "kind": "asset",
+            "id": "paris-salon-chair",
+            "contentRevision": "sha256-480698dafa0c4d17960db4d218e7db462a327ea86a8e7d22a8f49fb25ab6ff9e",
+            "pin": null,
+            "unresolved": null
+          }
+        ]
+      }
+    }
+  }
+}

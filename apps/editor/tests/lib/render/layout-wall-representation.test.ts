@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BufferGeometry } from 'three';
 import { compileWallFirstLayoutGeometry, createLayoutCompileSession, withLayoutCompileSession, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { ensureLayoutWorldIndex } from '@portfolio/layout-core/world';
-import { planRigidWallMove, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { planRigidWallMove, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { immutableF4Data } from '@portfolio/project-model/f4';
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
@@ -32,12 +32,12 @@ import type { RuntimeScene } from '@portfolio/project-model/scene';
 import { renderIdentityOf } from '$lib/render/render-identity';
 import { startStageCounting } from '../../helpers/stage-counts';
 
-function compiled(document: LayoutDocumentWallFirst) {
+function compiled(document: LayoutDocumentFields) {
 	return compileWallFirstLayoutGeometry(document).geometry;
 }
 
-function moved(document: LayoutDocumentWallFirst, wallIndex = 0): LayoutDocumentWallFirst {
-	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+function moved(document: LayoutDocumentFields, wallIndex = 0): LayoutDocumentFields {
+	const next = JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 	const wall = next.walls[wallIndex]!;
 	const junction = next.junctions.find((candidate) => candidate.id === wall.startJunctionId)!;
 	junction.point = [junction.point[0] + 0.35, junction.point[1] + 0.2] as LayoutVec2;

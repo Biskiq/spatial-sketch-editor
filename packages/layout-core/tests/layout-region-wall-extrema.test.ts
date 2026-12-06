@@ -17,7 +17,7 @@ import {
 } from '@portfolio/layout-core/geometry';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegionForm,
 	type LayoutWall,
 	type LayoutWallTop
@@ -54,14 +54,14 @@ function wall(id: string, start: string, end: string, overrides: Partial<LayoutW
 	};
 }
 
-function documentOf(points: Record<string, LayoutVec2>, walls: readonly LayoutWall[]): LayoutDocumentWallFirst {
+function documentOf(points: Record<string, LayoutVec2>, walls: readonly LayoutWall[]): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	for (const [id, point] of Object.entries(points)) document.junctions.push({ id, point });
 	document.walls.push(...walls);
 	return document;
 }
 
-function compile(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compile(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
@@ -156,7 +156,7 @@ function vertexOnly(roof: RegionFormFacts, pieces: readonly WallStripPiece[]) {
 }
 
 /** A sloped arc: a cubic chain bulging toward +Z with a 0.8 m end-to-end top rise. */
-function curvedSlopeDocument(): LayoutDocumentWallFirst {
+function curvedSlopeDocument(): LayoutDocumentFields {
 	return documentOf({ a: [0, 0], b: [10, 0] }, [
 		wall('w', 'a', 'b', {
 			top: { kind: 'slope', startRise: 0, endRise: 0.8 },
@@ -210,7 +210,7 @@ describe('T-R9 — a crossing only the certified extrema see', () => {
 			intent: { role: 'overhead', footprint, elevation: eave, thickness: 0.3 }
 		});
 		if (created.kind !== 'success') throw new Error(created.rejection.message);
-		const document = structuredClone(created.document) as LayoutDocumentWallFirst;
+		const document = structuredClone(created.document) as LayoutDocumentFields;
 		document.regions[0]!.form = shed;
 		return { document, regionId: created.regionId };
 	}
@@ -368,7 +368,7 @@ describe('T1 V3b — an unequal-height bevel reads its real Junction solid', () 
 			intent: { role: 'overhead', footprint, elevation: 3.5, thickness: 0.3 }
 		});
 		if (created.kind !== 'success') throw new Error(created.rejection.message);
-		const document = structuredClone(created.document) as LayoutDocumentWallFirst;
+		const document = structuredClone(created.document) as LayoutDocumentFields;
 		document.regions[0]!.form = shed;
 		return { document, regionId: created.regionId };
 	}

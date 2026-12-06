@@ -37,15 +37,15 @@ import {
 	type LayoutCompileSession,
 	type LayoutDocumentCompileSession,
 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { DomainPlanner } from '@portfolio/project-model/f4';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 
 export type LayoutCompileContext = {
 	/** Run one planner step with this project's session bound (seeded from `accepted`). */
-	plan<T>(accepted: LayoutDocumentWallFirst, body: () => T): T;
+	plan<T>(accepted: LayoutDocumentFields, body: () => T): T;
 	/** The canonical session-less read of `document`. */
-	compiled(document: LayoutDocumentWallFirst): CompiledLayoutGeometryResult;
+	compiled(document: LayoutDocumentFields): CompiledLayoutGeometryResult;
 	/** Release the one cached candidate compile (task end, binding dispose). */
 	releaseCandidate(): void;
 	/** Whether a candidate compile is still held, for release proofs. */
@@ -70,7 +70,7 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 	 * same frame (Opening Repeat) reads the planner's own compile of that exact
 	 * object instead of compiling it a second time.
 	 */
-	let handover: { document: LayoutDocumentWallFirst; result: CompiledLayoutGeometryResult } | null =
+	let handover: { document: LayoutDocumentFields; result: CompiledLayoutGeometryResult } | null =
 		null;
 	/**
 	 * The last document this context compiled, and that compile.
@@ -88,7 +88,7 @@ export function createLayoutCompileContext(): LayoutCompileContext {
 	 * and accepted documents, both replaced rather than edited.
 	 */
 	let lastCompiled: {
-		document: LayoutDocumentWallFirst;
+		document: LayoutDocumentFields;
 		result: CompiledLayoutGeometryResult;
 	} | null = null;
 	const bound: LayoutDocumentCompileSession = {
@@ -182,9 +182,7 @@ export function createLayoutCompileContext(): LayoutCompileContext {
  * The compile itself stays in this seam so no planner module reaches a compiler
  * (E4); callers receive only compiled geometry.
  */
-export function compileLayoutGeometryNow(
-	document: LayoutDocumentWallFirst,
-): CompiledLayoutGeometry {
+export function compileLayoutGeometryNow(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	return compileWallFirstLayoutGeometryFresh(document).geometry;
 }
 

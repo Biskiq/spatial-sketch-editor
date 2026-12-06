@@ -13,7 +13,7 @@ import {
 	planExactJunctionMove,
 	planWallChain,
 	serializeWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegionForm,
 	type LayoutWall
 } from '@portfolio/layout-core/wall';
@@ -39,14 +39,14 @@ const EPSILON = 1e-9;
 const TAN30 = Math.tan(Math.PI / 6);
 let nonce = 0;
 
-function chain(baseline: LayoutDocumentWallFirst, points: LayoutVec2[], close: boolean, height: number) {
+function chain(baseline: LayoutDocumentFields, points: LayoutVec2[], close: boolean, height: number) {
 	const plan = planWallChain({ baseline, points, close, capture: freshCapture(), levelId: baseline.levels[0]!.id, height });
 	if (plan.kind !== 'success') throw new Error(plan.rejection.message);
 	return plan.document;
 }
 
 function roof(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	footprint: LayoutVec2[],
 	elevation: number,
 	thickness: number,
@@ -63,13 +63,13 @@ function roof(
 	return { document: formed.document, regionId: created.regionId };
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
 }
 
-function relations(document: LayoutDocumentWallFirst, regionId: string) {
+function relations(document: LayoutDocumentFields, regionId: string) {
 	const result = regionWallRelations(compile(document), document.regions.find((entry) => entry.id === regionId)!);
 	if (result.kind !== 'relations') throw new Error(JSON.stringify(result));
 	return new Map(result.relations.map((relation) => [relation.wallId, relation]));
@@ -80,7 +80,7 @@ function success<T extends { kind: string }>(plan: T): Extract<T, { kind: 'succe
 	return plan as Extract<T, { kind: 'success' }>;
 }
 
-function wallAt(document: LayoutDocumentWallFirst, a: LayoutVec2, b: LayoutVec2): LayoutWall {
+function wallAt(document: LayoutDocumentFields, a: LayoutVec2, b: LayoutVec2): LayoutWall {
 	const point = (id: string) => document.junctions.find((junction) => junction.id === id)!.point;
 	const same = (p: LayoutVec2, q: LayoutVec2) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-9;
 	return document.walls.find(
@@ -101,7 +101,7 @@ function expectForm(actual: LayoutRegionForm, expected: LayoutRegionForm) {
 }
 
 function expectRefusedAtomically(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	plan: { kind: string; rejection?: { code: string } },
 	code: string
 ) {

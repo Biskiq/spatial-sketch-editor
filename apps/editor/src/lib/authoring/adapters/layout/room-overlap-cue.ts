@@ -11,7 +11,7 @@
  * is adopted. It clears with the next accepted binding, because the binding is
  * rebuilt from the document that no longer overlaps.
  */
-import { independentWallOverlaps, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { independentWallOverlaps, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { StageGuideContribution } from '$lib/authoring/stage/stage-adapter-host';
 
 /** The cue's one sentence, shared by the guide label and the tests. */
@@ -33,7 +33,7 @@ function atDatum(point: readonly [number, number], y: number): Point3 {
  * document order, so the contribution is deterministic.
  */
 export function independentWallOverlapGuides(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	datumMeters: number,
 ): readonly StageGuideContribution[] {
 	// Just above the floor so the dashed stretch is not hidden by the Plan fill.

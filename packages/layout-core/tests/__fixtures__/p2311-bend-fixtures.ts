@@ -1,4 +1,4 @@
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 export type BendFixtureSpec = {
@@ -24,7 +24,7 @@ export const P2311_FIXTURES: BendFixtureSpec[] = [
 	{ id: 'bend-10-room', walls: 40, rooms: 10, knots: 0, openings: 0, kind: 'bend' }
 ];
 
-export function p2311Fixture(spec: BendFixtureSpec): LayoutDocumentWallFirst {
+export function p2311Fixture(spec: BendFixtureSpec): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	const makeWall = (index: number, a: LayoutVec2, b: LayoutVec2) => {
 		const startJunctionId = `j${index}a`;

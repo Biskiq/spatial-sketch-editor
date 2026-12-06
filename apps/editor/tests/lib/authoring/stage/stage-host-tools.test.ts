@@ -20,7 +20,7 @@ import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { getAssetById } from '$lib/content/assets';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId } from '@portfolio/layout-core/plan';
 import { creatorModelResourceEntry } from '@portfolio/project-model/scene-planning';
 import type { SceneEntity } from '@portfolio/project-model/scene';
@@ -71,13 +71,13 @@ const FORM: SceneEntity = {
 type Mounted = {
 	readonly facade: StageFacade;
 	readonly host: StageAcceptanceHost;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 	readonly plinthId: string;
 };
 
-function layoutDocument(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string; plinthId: string } {
+function layoutDocument(): { document: LayoutDocumentFields; wallId: string; openingId: string; plinthId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	const chained = planWallChain({
 		baseline: base,

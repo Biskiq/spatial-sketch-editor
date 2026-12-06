@@ -1,10 +1,6 @@
 import { translateWallCenterline } from '../../wall/centerline';
 import { buildRoundRoomGeometryFromCertified, certifyRoundRoom } from '../round-room';
-import type {
-	LayoutDocumentWallFirst,
-	LayoutRoomRound,
-	LayoutWallCenterline,
-} from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRoomRound, LayoutWallCenterline } from '../../wall/types';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import { rotatePointAbout, sampleMovedWallProposals, transformWallCenterline } from './shared';
 
@@ -35,10 +31,10 @@ export type RoomUnitMoveProposalWall = {
  * is written back: the caller keeps the canonical baseline installed.
  */
 export function roomUnitMoveCandidate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subgraph: RoomUnitMoveSubgraph,
 	delta: LayoutVec2,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const [dx, dz] = delta;
 	const movedJunctionIds = new Set(subgraph.junctionIds);
 	const movedWallIds = new Set(subgraph.wallIds);
@@ -132,7 +128,7 @@ export function roomUnitMoveCandidate(
  * draw", never a rejection.
  */
 export function proposeWallFirstRoomUnitGeometry(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subgraph: RoomUnitMoveSubgraph,
 	delta: LayoutVec2,
 ): RoomUnitMoveProposalWall[] {
@@ -162,11 +158,11 @@ export function proposeWallFirstRoomUnitGeometry(
  * from the baseline's. It is a redraw difference, never a geometry difference.
  */
 export function rotateRoomUnitMoveCandidate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subgraph: RoomUnitMoveSubgraph,
 	pivot: LayoutVec2,
 	yaw: number,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const rotate = (point: LayoutVec2): LayoutVec2 => rotatePointAbout(point, pivot, yaw);
 	const cos = Math.cos(yaw);
 	const sin = Math.sin(yaw);
@@ -241,7 +237,7 @@ export function rotateRoomUnitMoveCandidate(
 
 /** The overlay attempt for a rigid Room-unit **rotation**. See the candidate above. */
 export function proposeWallFirstRoomUnitRotation(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	subgraph: RoomUnitMoveSubgraph,
 	pivot: LayoutVec2,
 	yaw: number,

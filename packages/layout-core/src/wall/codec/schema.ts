@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst } from '../types';
+import type { LayoutDocumentFields } from '../types';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 
 /**
@@ -11,7 +11,7 @@ import type { LayoutDocumentIssue } from '../../plan/issue';
 export type WallFirstLayoutValidationResult =
 	| {
 			success: true;
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			canonicalJson: string;
 	  }
 	| {

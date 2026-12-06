@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planWallChain, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compileWallFirstLayoutGeometry, findPolygonContaining, hasBlockingLayoutIssues, spaceAtPoint, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { composeSpaceBoundary, findSpaceCreationOutline, isOpenSpace, planCreateCircularRoom, planCreateOpenSpace, polygonContainsPolygon, roomBoundaryPolygon, spaceBoundaryCycleKey, spaceBoundaryPolygonFromEdges, spaceOpenSideCount, spaceOutlineSelfIntersects, spaceOutlineSignedArea, spacePlacementIssues } from '@portfolio/layout-core/room';
 import { cowMoveJunctions, ensureLayoutWorldIndex } from '@portfolio/layout-core/world';
@@ -32,7 +32,7 @@ const POINTS = [
 	[0, 4]
 ] as const;
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -46,8 +46,8 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 }
 
 function rectangleParts(): {
-	junctions: LayoutDocumentWallFirst['junctions'];
-	walls: LayoutDocumentWallFirst['walls'];
+	junctions: LayoutDocumentFields['junctions'];
+	walls: LayoutDocumentFields['walls'];
 } {
 	return {
 		junctions: ['j-a', 'j-b', 'j-c', 'j-d'].map((id, index) => ({
@@ -65,7 +65,7 @@ function rectangleParts(): {
 
 type OpenShape = 'one-wall' | 'three-wall' | 'two-adjacent';
 
-function openDocument(shape: OpenShape, overhead: 'closed' | 'open-to-sky' = 'closed'): LayoutDocumentWallFirst {
+function openDocument(shape: OpenShape, overhead: 'closed' | 'open-to-sky' = 'closed'): LayoutDocumentFields {
 	const parts = rectangleParts();
 	const boundaryIds =
 		shape === 'one-wall' ? ['wall-a'] : shape === 'three-wall' ? ['wall-a', 'wall-b', 'wall-c'] : ['wall-a', 'wall-b'];
@@ -98,7 +98,7 @@ function openDocument(shape: OpenShape, overhead: 'closed' | 'open-to-sky' = 'cl
 	};
 }
 
-function openRectangleAt(prefix: string, x: number, z: number): LayoutDocumentWallFirst {
+function openRectangleAt(prefix: string, x: number, z: number): LayoutDocumentFields {
 	const ids = ['a', 'b', 'c', 'd'].map((suffix) => `${prefix}-j-${suffix}`);
 	const points: LayoutVec2[] = [
 		[x, z],
@@ -128,7 +128,7 @@ function openRectangleAt(prefix: string, x: number, z: number): LayoutDocumentWa
 	};
 }
 
-function enclosedRectangleAt(prefix: string, x: number, z: number, width: number, depth: number): LayoutDocumentWallFirst {
+function enclosedRectangleAt(prefix: string, x: number, z: number, width: number, depth: number): LayoutDocumentFields {
 	const ids = ['a', 'b', 'c', 'd'].map((suffix) => `${prefix}-j-${suffix}`);
 	const points: LayoutVec2[] = [
 		[x, z],
@@ -162,7 +162,7 @@ function enclosedRectangleAt(prefix: string, x: number, z: number, width: number
 	};
 }
 
-function merge(...documents: LayoutDocumentWallFirst[]): LayoutDocumentWallFirst {
+function merge(...documents: LayoutDocumentFields[]): LayoutDocumentFields {
 	const result = createEmptyWallFirstLayoutDocument();
 	for (const document of documents) {
 		result.junctions.push(...document.junctions);
@@ -187,7 +187,7 @@ function polygonArea(polygon: readonly LayoutVec2[]): number {
 	return area / 2;
 }
 
-function compiledRoom(document: LayoutDocumentWallFirst) {
+function compiledRoom(document: LayoutDocumentFields) {
 	const compiled = compileWallFirstLayoutGeometry(document);
 	const room = compiled.geometry.rooms[0];
 	if (!room) throw new Error(JSON.stringify(compiled.issues));

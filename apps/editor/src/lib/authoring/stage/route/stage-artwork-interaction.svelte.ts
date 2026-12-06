@@ -119,6 +119,21 @@ function readAcceptedArtworkBaseY(input: StageArtworkInteractionInput, entity: S
 	);
 }
 
+/**
+ * The transform a finished drag accepts: exactly the pose the ghost showed. A
+ * move re-hangs on whichever Wall face is under the pointer, so it carries that
+ * face's yaw with its position; position alone left the Artwork facing its old
+ * Wall while the Stage had shown it turned to the new one.
+ */
+export function artworkDragTransform(
+	mode: ArtworkCorner | 'move' | 'turn',
+	candidate: SceneArtworkEntity,
+): Partial<Pick<SceneArtworkEntity, 'position' | 'rotation' | 'widthMeters'>> {
+	if (mode === 'turn') return { rotation: candidate.rotation };
+	if (mode === 'move') return { position: candidate.position, rotation: candidate.rotation };
+	return { position: candidate.position, widthMeters: candidate.widthMeters };
+}
+
 export function createStageArtworkInteraction(input: StageArtworkInteractionInput) {
 	const wallHit = (ray: PointerRay, except?: string) => pickArtworkWall(input, ray, except);
 	const acceptedBaseY = (entity: SceneArtworkEntity) => readAcceptedArtworkBaseY(input, entity);
@@ -349,11 +364,7 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 		const result = await artworkCommand(
 			services,
 			ARTWORK_TRANSFORM,
-			drag.mode === 'turn'
-				? { rotation: candidate.rotation }
-				: drag.mode === 'move'
-					? { position: candidate.position }
-					: { position: candidate.position, widthMeters: candidate.widthMeters },
+			artworkDragTransform(drag.mode, candidate),
 			{ target: candidate.id, expectedRevision: drag.lease.acceptedRevision },
 		);
 		if (input.services() === services && result.kind === 'refused') input.onNotice(result.message);
@@ -372,10 +383,14 @@ export function createStageArtworkInteraction(input: StageArtworkInteractionInpu
 			.sub(new Vector3(...reading.eye))
 			.normalize()
 			.toArray();
+		// A free pose stands at eye line on the working Level, not the lowest one:
+		// on a Gallery horizon it belongs on the Gallery, not under its slab.
+		const sheet = stage.heightSheet();
+		const working = sheet.levels().find((level) => level.id === sheet.levelId());
 		const pose = artworkPlacement(
 			ray.ray,
 			hit,
-			snapshot.domain.levels[0]?.elevationMeters ?? 0,
+			working?.elevationMeters ?? snapshot.domain.levels[0]?.elevationMeters ?? 0,
 			reading.eye,
 			forward,
 			snapshot.domain.geometry,

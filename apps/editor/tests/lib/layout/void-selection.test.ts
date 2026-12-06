@@ -17,7 +17,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	serializeWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan, type PlanEvaluationResult } from '@portfolio/layout-core/world';
 import { createPlanPickProvider } from '$lib/authoring/layout/plan-pick-provider';
@@ -51,7 +51,7 @@ const box = (x0: number, z0: number, x1: number, z1: number): LayoutVec2[] => [
 	[x0, z1],
 ];
 
-function voidDocument(): LayoutDocumentWallFirst {
+function voidDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	return {
 		...base,
@@ -81,7 +81,7 @@ function voidDocument(): LayoutDocumentWallFirst {
 	};
 }
 
-function planOf(document: LayoutDocumentWallFirst) {
+function planOf(document: LayoutDocumentFields) {
 	const geometry = compileLayoutDocumentFreshly(document).geometry;
 	const result = evaluateLayoutPlan(
 		geometry,
@@ -180,7 +180,7 @@ describe('ML10 · Plan picks an opening by its contour', () => {
 });
 
 	describe('ML10 · Ink creation, the opening Card, handles and deletion', () => {
-	function slabDocument(): LayoutDocumentWallFirst {
+	function slabDocument(): LayoutDocumentFields {
 		const base = createEmptyWallFirstLayoutDocument();
 		return {
 			...base,
@@ -204,7 +204,7 @@ describe('ML10 · Plan picks an opening by its contour', () => {
 	}
 
 	async function mount(
-		document: LayoutDocumentWallFirst = voidDocument(),
+		document: LayoutDocumentFields = voidDocument(),
 		id: string = PROJECT_ID,
 	) {
 		const project = await createUnitProject({
@@ -261,7 +261,7 @@ describe('ML10 · Plan picks an opening by its contour', () => {
 		mounted.facade.tasks();
 	}
 
-	function acceptedLayout(mounted: Mounted): LayoutDocumentWallFirst {
+	function acceptedLayout(mounted: Mounted): LayoutDocumentFields {
 		return stageEnvelope(mounted.facade.snapshot()).units.layout.data;
 	}
 

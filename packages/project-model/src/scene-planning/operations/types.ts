@@ -111,7 +111,7 @@ export type SceneOperationResult = SceneOperationCandidate | SceneOperationRefus
  * never writes it, which is why it is a payload rather than a source object.
  */
 export type SceneOperationContext = {
-	readonly layout: import('@portfolio/layout-core/wall').LayoutDocumentWallFirst;
+	readonly layout: import('@portfolio/layout-core/wall').LayoutDocumentFields;
 	readonly scene: SceneDocument;
 	readonly sourceContentId: string;
 };

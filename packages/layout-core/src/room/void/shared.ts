@@ -3,7 +3,7 @@ import { normalizeVoidRotation } from '../../geometry/voids';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
-import type { LayoutDocumentWallFirst, LayoutRegion, LayoutVoid } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRegion, LayoutVoid } from '../../wall/types';
 import type {
 	VoidContourInput,
 	VoidPlan,
@@ -28,10 +28,7 @@ export function voidReject(
 	};
 }
 
-export function findVoid(
-	document: LayoutDocumentWallFirst,
-	voidId: string,
-): LayoutVoid | undefined {
+export function findVoid(document: LayoutDocumentFields, voidId: string): LayoutVoid | undefined {
 	return document.voids.find((voidRecord) => voidRecord.id === voidId);
 }
 
@@ -83,7 +80,7 @@ export function spanIssue(span: { readonly bottom: number; readonly top: number 
  * first-delivery refusal. Ordinal order and uniqueness are canonical (§6.14).
  */
 export function cutsIssue(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	cuts: readonly string[],
 ): { code: VoidPlannerRejectionCode; message: string; issues?: LayoutDocumentIssue[] } | null {
 	const issues: LayoutDocumentIssue[] = [];
@@ -116,7 +113,7 @@ export function cutsIssue(
 
 /** Run the one document gate and return its canonical document. */
 export function finalizeVoidCandidate(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	operation: VoidPlannerOperation,
 	voidId: string,
 	extra: Pick<Extract<VoidPlan, { kind: 'success' }>, 'createdVoidId'> = {},
@@ -131,10 +128,10 @@ export function finalizeVoidCandidate(
 
 /** Replace one void record by identity, preserving array order. */
 export function withVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	voidId: string,
 	next: LayoutVoid,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		...document,
 		voids: document.voids.map((voidRecord) => (voidRecord.id === voidId ? next : voidRecord)),

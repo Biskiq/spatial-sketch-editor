@@ -1,5 +1,5 @@
 import type { SettledLayoutRefusal } from './layout/manipulation-support';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { compiledLayoutVoids } from '@portfolio/layout-core/geometry';
 
 import { createPlanPickProvider as planPickProvider } from '$lib/authoring/layout/plan-pick-provider';
@@ -580,7 +580,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			return binding;
 			/** The filtered Paper drawing for one planner candidate document. */
 			function candidatePaper(
-				document: LayoutDocumentWallFirst,
+				document: LayoutDocumentFields,
 				datumMeters: number,
 				subjectIds: ReadonlySet<string>,
 				affectedIds: ReadonlySet<string>,
@@ -598,7 +598,7 @@ export const createAdapter: StageAdapterFactory = (services) => {
 			 * builds the Plan Paper it would discard.
 			 */
 			function openingFace(
-				document: LayoutDocumentWallFirst,
+				document: LayoutDocumentFields,
 				openingIds: ReadonlySet<string>,
 				datumMeters: number,
 			): CandidatePaperGeometry | null {

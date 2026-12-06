@@ -214,6 +214,10 @@ export function assembleCutawayCaps(input: {
 		const wallId = wallIdOfIdentity(source.identity);
 		if (wallId !== null) sourceByWall.set(wallId, source);
 	}
+	// Align and development sheets can hide a requested cut Wall. Its section
+	// source is absent by design, so adding its seams would assemble open paper
+	// on its own and incorrectly report that the Wall must be restored whole.
+	const drawnCut = new Set([...input.cut].filter((wallId) => sourceByWall.has(wallId)));
 
 	const components: CutawayComponent[] = [];
 	const issues: CapAssemblyIssue[] = [];
@@ -265,7 +269,7 @@ export function assembleCutawayCaps(input: {
 		return { result, groupResult: result.groups[0], seams };
 	}
 
-	for (const [root, wallIds] of componentsOf(input.junctions, input.cut)) {
+	for (const [root, wallIds] of componentsOf(input.junctions, drawnCut)) {
 		const group = `cutaway:${root}`;
 		let active = new Set(wallIds);
 		let attempt = buildComponent(group, active);

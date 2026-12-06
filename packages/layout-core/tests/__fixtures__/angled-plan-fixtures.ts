@@ -11,7 +11,7 @@
 
 import { expect } from 'vitest';
 import { buildCorrespondenceComponents, interiorWitness, roomBoundaryPolygon } from '@portfolio/layout-core/room';
-import { createEmptyWallFirstLayoutDocument, JUNCTION_COINCIDENCE_EPSILON, planWallChain, planWallSegment, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, JUNCTION_COINCIDENCE_EPSILON, planWallChain, planWallSegment, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './layout-id-capture';
 
@@ -40,7 +40,7 @@ export type FixtureConnection = {
 
 export const p = (x: number, z: number): LayoutVec2 => [x, z];
 
-export function baseDocument(): LayoutDocumentWallFirst {
+export function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -53,7 +53,7 @@ export function baseDocument(): LayoutDocumentWallFirst {
  * host a wall-span snap resolves to. Exported because several suites declare the
  * same product behaviour for their own fixtures.
  */
-export function hostWallAtSpan(document: LayoutDocumentWallFirst, point: LayoutVec2): string | undefined {
+export function hostWallAtSpan(document: LayoutDocumentFields, point: LayoutVec2): string | undefined {
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	for (const wall of document.walls) {
 		if (wall.centerline.kind !== 'line') continue;
@@ -74,7 +74,7 @@ export function hostWallAtSpan(document: LayoutDocumentWallFirst, point: LayoutV
 
 /** The snap semantics an author's clicks express: a host per span-endpoint. */
 function snappedHosts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	start: LayoutVec2,
 	end: LayoutVec2
 ): Array<{ pointIndex: number; wallId: string }> {
@@ -87,7 +87,7 @@ function snappedHosts(
 }
 
 export function plan(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	start: LayoutVec2,
 	end: LayoutVec2,
 	connection?: FixtureConnection
@@ -111,11 +111,11 @@ export function plan(
 }
 
 export function commit(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	start: LayoutVec2,
 	end: LayoutVec2,
 	connection?: FixtureConnection
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const result = plan(baseline, start, end, connection);
 	if (result.kind !== 'success') throw new Error(`expected success: ${JSON.stringify(result)}`);
 	return result.document;
@@ -135,7 +135,7 @@ export const bottomStart = p(0, -0.9142857142857137);
 export const bottomEnd = p(7, -0.9333333333333336);
 
 /** Two Rooms divided by that oblique Wall — the shape the 2→3 regression needs. */
-export function twoRoomsWithOneObliqueDivider(): LayoutDocumentWallFirst {
+export function twoRoomsWithOneObliqueDivider(): LayoutDocumentFields {
 	const enclosure = planWallChain({
 		baseline: baseDocument(),
 		points: [p(0, -4), p(7, -4), p(7, 2), p(0, 2)],
@@ -150,7 +150,7 @@ export function twoRoomsWithOneObliqueDivider(): LayoutDocumentWallFirst {
 }
 
 /** Room ↔ face correspondence of a document against its own faces. */
-export function selfComponents(document: LayoutDocumentWallFirst): string[] {
+export function selfComponents(document: LayoutDocumentFields): string[] {
 	const faces = extractBoundaryCandidateFaces(document).faces;
 	const polygons = new Map(
 		document.rooms.map((room) => [room.id, roomBoundaryPolygon(document, room.id)!])

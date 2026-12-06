@@ -20,26 +20,26 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, createLayoutCompileSession, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { cowCreateObject, cowDeleteObject, cowMoveJunctions, cowMoveRigidWall, cowSetWallScalar, cowUpdateObject, cowUpdateOpening, ensureLayoutWorldIndex, linkClonedCowCandidate } from '@portfolio/layout-core/world';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { immutableF4Data } from '@portfolio/project-model/f4';
 
 import { buildScaleFixture, SCALE_FIXTURE_SEEDS } from '../../../../../packages/layout-core/tests/__fixtures__/layout-scale-fixtures';
 
 /** Whole compiled result, keys included: this is the retention proof's own claim. */
-function exactCompiled(document: LayoutDocumentWallFirst): string {
+function exactCompiled(document: LayoutDocumentFields): string {
 	return JSON.stringify(compileWallFirstLayoutGeometryFresh(document).geometry);
 }
 
-function issuesOf(document: LayoutDocumentWallFirst): string {
+function issuesOf(document: LayoutDocumentFields): string {
 	return JSON.stringify(compileWallFirstLayoutGeometryFresh(document).issues);
 }
 
 /** A deep copy through JSON, so an edit never mutates a retained document. */
-function clone(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
-	return JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+function clone(document: LayoutDocumentFields): LayoutDocumentFields {
+	return JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 }
 
-function moveJunction(document: LayoutDocumentWallFirst, junctionId: string, point: LayoutVec2): LayoutDocumentWallFirst {
+function moveJunction(document: LayoutDocumentFields, junctionId: string, point: LayoutVec2): LayoutDocumentFields {
 	const next = clone(document);
 	const junction = next.junctions.find((candidate) => candidate.id === junctionId);
 	if (!junction) throw new Error(`no junction ${junctionId}`);
@@ -47,7 +47,7 @@ function moveJunction(document: LayoutDocumentWallFirst, junctionId: string, poi
 	return next;
 }
 
-function setWallHeight(document: LayoutDocumentWallFirst, wallId: string, height: number): LayoutDocumentWallFirst {
+function setWallHeight(document: LayoutDocumentFields, wallId: string, height: number): LayoutDocumentFields {
 	const next = clone(document);
 	const wall = next.walls.find((candidate) => candidate.id === wallId);
 	if (!wall) throw new Error(`no wall ${wallId}`);
@@ -55,7 +55,7 @@ function setWallHeight(document: LayoutDocumentWallFirst, wallId: string, height
 	return next;
 }
 
-function setWallThickness(document: LayoutDocumentWallFirst, wallId: string, thickness: number): LayoutDocumentWallFirst {
+function setWallThickness(document: LayoutDocumentFields, wallId: string, thickness: number): LayoutDocumentFields {
 	const next = clone(document);
 	const wall = next.walls.find((candidate) => candidate.id === wallId);
 	if (!wall) throw new Error(`no wall ${wallId}`);
@@ -63,13 +63,13 @@ function setWallThickness(document: LayoutDocumentWallFirst, wallId: string, thi
 	return next;
 }
 
-function setFloorElevation(document: LayoutDocumentWallFirst, elevation: number): LayoutDocumentWallFirst {
+function setFloorElevation(document: LayoutDocumentFields, elevation: number): LayoutDocumentFields {
 	const next = clone(document);
 	next.levels[0]!.elevation = elevation;
 	return next;
 }
 
-function renameFloor(document: LayoutDocumentWallFirst, floorId: string): LayoutDocumentWallFirst {
+function renameFloor(document: LayoutDocumentFields, floorId: string): LayoutDocumentFields {
 	const next = clone(document);
 	const previousId = next.levels[0]!.id;
 	next.levels[0]!.id = floorId;
@@ -79,7 +79,7 @@ function renameFloor(document: LayoutDocumentWallFirst, floorId: string): Layout
 	return next;
 }
 
-function moveOpening(document: LayoutDocumentWallFirst, openingId: string, offset: number): LayoutDocumentWallFirst {
+function moveOpening(document: LayoutDocumentFields, openingId: string, offset: number): LayoutDocumentFields {
 	const next = clone(document);
 	const opening = next.openings.find((candidate) => candidate.id === openingId);
 	if (!opening) throw new Error(`no opening ${openingId}`);
@@ -151,7 +151,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		const wall = base.walls[2]!;
 		const opening = base.openings[0]!;
 
-		const edits: Array<{ name: string; next: LayoutDocumentWallFirst; expectChange: boolean }> = [
+		const edits: Array<{ name: string; next: LayoutDocumentFields; expectChange: boolean }> = [
 			{ name: 'junction move', next: moveJunction(base, junction.id, [junction.point[0] + 0.4, junction.point[1]]), expectChange: true },
 			{
 				name: 'junction move back',
@@ -188,7 +188,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		// ids, Junction vertical extent), the Floor elevation (bounds), and the
 		// document's first Wall thickness (the Room source's fallback thickness,
 		// which reaches the compiled Room even when that Wall bounds no Room).
-		const cases: Array<{ name: string; next: LayoutDocumentWallFirst }> = [
+		const cases: Array<{ name: string; next: LayoutDocumentFields }> = [
 			{ name: 'floor elevation', next: setFloorElevation(base, base.levels[0]!.elevation + 0.4) },
 			{ name: 'floor id', next: renameFloor(base, 'floor-renamed') },
 			{ name: 'first wall thickness', next: setWallThickness(base, base.walls[0]!.id, base.walls[0]!.thickness + 0.03) }
@@ -223,7 +223,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		const small = buildScaleFixture(SCALE_FIXTURE_SEEDS.small);
 		const medium = buildScaleFixture(SCALE_FIXTURE_SEEDS.medium);
 
-		function editOneWall(document: LayoutDocumentWallFirst): {
+		function editOneWall(document: LayoutDocumentFields): {
 			evaluated: number;
 			walls: number;
 			junctions: number;
@@ -286,7 +286,7 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		// Room sources alone would call its second compile cold while its objects
 		// were in fact reused.
 		const base = buildScaleFixture(SCALE_FIXTURE_SEEDS.small);
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...clone(base),
 			walls: [],
 			junctions: [],
@@ -325,14 +325,14 @@ describe('T1.P02.S06 H1 — incremental canonical compile', () => {
 		const base = immutableF4Data(buildScaleFixture(SCALE_FIXTURE_SEEDS.small));
 		ensureLayoutWorldIndex(base);
 		const session = createLayoutCompileSession();
-		let document: LayoutDocumentWallFirst = base;
+		let document: LayoutDocumentFields = base;
 		session.compile(document);
-		const history: LayoutDocumentWallFirst[] = [document];
+		const history: LayoutDocumentFields[] = [document];
 
 		for (let step = 0; step < 24; step += 1) {
 			const world = ensureLayoutWorldIndex(document);
 			const roll = random();
-			let candidate: LayoutDocumentWallFirst;
+			let candidate: LayoutDocumentFields;
 			if (roll < 0.3) {
 				const junction = pick(document.junctions);
 				const incident = document.walls.filter((wall) => wall.startJunctionId === junction.id || wall.endJunctionId === junction.id);

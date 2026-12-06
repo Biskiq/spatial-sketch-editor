@@ -43,7 +43,7 @@ import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { planWallFirstRoomMove, planWallFirstRoomRotation, proposeWallFirstRoomUnitGeometry, proposeWallFirstRoomUnitRotation, resolveIsolatedRoomGroupSubgraph, rotateRoomUnitMoveCandidate, type RoomUnitMoveProposalWall, type RoomUnitMoveSubgraph } from '@portfolio/layout-core/room';
-import { validateWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { validateWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { P23B_MATRIX_SPECS, buildP23BMatrixFixture } from './__fixtures__/p23b-fixtures';
 
@@ -65,14 +65,14 @@ const ROOMS_PER_ARM = 4;
 
 type Arm = {
 	label: string;
-	document: LayoutDocumentWallFirst;
+	document: LayoutDocumentFields;
 	baseline: CompiledLayoutGeometry;
 };
 
 /** The active 40-wall matrix cells. */
 function fixtureArms(): Arm[] {
 	const arms: Arm[] = [];
-	const documents: LayoutDocumentWallFirst[] = [];
+	const documents: LayoutDocumentFields[] = [];
 	for (const spec of P23B_MATRIX_SPECS) {
 		if (spec.size !== '40-wall') continue;
 		documents.push(buildP23BMatrixFixture(spec));

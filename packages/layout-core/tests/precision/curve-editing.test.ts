@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, moveWallCurveKnot, planBendWallCurveKnot, planInsertWallCurveKnot, projectPointToWallCenterline, planMoveWallCurveKnot, planWallSplit, wallCubicChain, wallCurveChainLength, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, moveWallCurveKnot, planBendWallCurveKnot, planInsertWallCurveKnot, projectPointToWallCenterline, planMoveWallCurveKnot, planWallSplit, wallCubicChain, wallCurveChainLength, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCubicSpan, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, sampleSegment, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const CHORD = 12;
@@ -51,7 +51,7 @@ function allocator(): NodingIdAllocator {
 	};
 }
 
-function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
+function documentOf(centerline: LayoutWallCenterline): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -73,7 +73,7 @@ function documentOf(centerline: LayoutWallCenterline): LayoutDocumentWallFirst {
 	return document;
 }
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
@@ -84,7 +84,7 @@ type ChainView = {
 	spans: readonly LayoutWallCubicSpan[];
 };
 
-function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainView {
+function chainViewOf(document: LayoutDocumentFields, wallId: string): ChainView {
 	const wall = wallOf(document, wallId);
 	if (wall.centerline.kind !== 'cubic-chain') throw new Error(`Wall '${wallId}' is not a chain`);
 	const start = document.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
@@ -92,7 +92,7 @@ function chainViewOf(document: LayoutDocumentWallFirst, wallId: string): ChainVi
 	return { startPoint: start, endPoint: end, knots: wall.centerline.knots, spans: wall.centerline.spans };
 }
 
-function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
+function segmentOf(document: LayoutDocumentFields, wallId: string) {
 	const view = chainViewOf(document, wallId);
 	const points: LayoutVec2[] = [view.startPoint, ...view.knots.map((knot) => knot.point), view.endPoint];
 	return {
@@ -107,7 +107,7 @@ function segmentOf(document: LayoutDocumentWallFirst, wallId: string) {
 	};
 }
 
-function samplePointsOf(document: LayoutDocumentWallFirst, wallId: string): LayoutVec2[] {
+function samplePointsOf(document: LayoutDocumentFields, wallId: string): LayoutVec2[] {
 	return sampleSegment(segmentOf(document, wallId)).samples.map((sample) => [...sample.point] as LayoutVec2);
 }
 
@@ -160,7 +160,7 @@ function deviationFrom(point: LayoutVec2, polyline: readonly LayoutVec2[]): numb
 }
 
 /** 3 bend points, so a local move can leave a span two knots away untouched. */
-function fourKnotDocument(): LayoutDocumentWallFirst {
+function fourKnotDocument(): LayoutDocumentFields {
 	return documentOf(chainOf([0, 0], [CHORD, 0], [2.5, 1.5], [5, -1], [8, 1.5]));
 }
 

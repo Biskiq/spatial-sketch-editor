@@ -21,11 +21,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cubicBezierPoint, deriveChainSpans, type CubicBezierShape, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { planConvertWallToCurve, planDissolveJunction as planDissolveJunctionWithCapture, planWallSplit, orientedWallChainKnotsAndSpans, wallCubicChain, wallCenterlineCubics, wallCurveChainLength, wallCurveKnotArcDistance, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWallCenterline, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { planConvertWallToCurve, planDissolveJunction as planDissolveJunctionWithCapture, planWallSplit, orientedWallChainKnotsAndSpans, wallCubicChain, wallCenterlineCubics, wallCurveChainLength, wallCurveKnotArcDistance, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWallCenterline, type LayoutWallCurveKnot, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { captureFor, capturedId, freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
-const dissolve = (document: LayoutDocumentWallFirst, junctionId: string) =>
+const dissolve = (document: LayoutDocumentFields, junctionId: string) =>
 	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 const allocator: NodingIdAllocator = {
@@ -43,7 +43,7 @@ function curvedWall(
 	start: string,
 	end: string,
 	knotSeeds: Array<[string, LayoutVec2]>
-): LayoutDocumentWallFirst['walls'][number] {
+): LayoutDocumentFields['walls'][number] {
 	const knots: LayoutWallCurveKnot[] = knotSeeds.map(([knotId, knotPoint]) => ({
 		id: knotId,
 		point: [knotPoint[0], knotPoint[1]]
@@ -81,8 +81,8 @@ function junctionPoint(id: string): LayoutVec2 {
 
 function roomlessDocument(
 	junctions: Record<string, LayoutVec2>,
-	walls: LayoutDocumentWallFirst['walls']
-): LayoutDocumentWallFirst {
+	walls: LayoutDocumentFields['walls']
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -94,7 +94,7 @@ function roomlessDocument(
 		walls,
 		rooms: [],
 		openings: [],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};
@@ -112,9 +112,9 @@ function tangentPair(
 	leftKnots: Array<[string, LayoutVec2]>,
 	rightKnots: Array<[string, LayoutVec2]>
 ): {
-	readonly document: LayoutDocumentWallFirst;
-	readonly wallA: LayoutDocumentWallFirst['walls'][number];
-	readonly wallB: LayoutDocumentWallFirst['walls'][number];
+	readonly document: LayoutDocumentFields;
+	readonly wallA: LayoutDocumentFields['walls'][number];
+	readonly wallB: LayoutDocumentFields['walls'][number];
 } {
 	const leftPoints = [
 		junctionPoint('E1'),
@@ -136,7 +136,7 @@ function tangentPair(
 		spans: spans.slice(0, leftPoints.length - 1)
 	};
 	const storedLeft = orientedWallChainKnotsAndSpans(forwardLeft, 'reverse');
-	const wallA: LayoutDocumentWallFirst['walls'][number] = {
+	const wallA: LayoutDocumentFields['walls'][number] = {
 		id: 'wa',
 		levelId: 'floor',
 		startJunctionId: 'J',
@@ -146,7 +146,7 @@ function tangentPair(
 		top: { kind: 'level' },
 		centerline: wallCubicChain(storedLeft.knots, storedLeft.spans)
 	};
-	const wallB: LayoutDocumentWallFirst['walls'][number] = {
+	const wallB: LayoutDocumentFields['walls'][number] = {
 		id: 'wb',
 		levelId: 'floor',
 		startJunctionId: 'J',
@@ -313,7 +313,7 @@ describe('curve dissolve', () => {
 		const { document } = tangentPair([['ka', point(-1, 0.8)]], [['kb', point(1, -0.8)]]);
 		// The survivor's own knot already carries the id this capture derives:
 		// occupancy is a refusal, never a reason to allocate a different id.
-		const renamed: LayoutDocumentWallFirst = {
+		const renamed: LayoutDocumentFields = {
 			...document,
 			walls: document.walls.map((wall) => {
 				if (wall.id !== 'wa' || wall.centerline.kind !== 'cubic-chain') return wall;
@@ -391,7 +391,7 @@ describe('curve dissolve', () => {
 	});
 
 	it('round-trips a curved wall through a real room with its opening', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor', name: 'Floor 1', elevation: 0 }],
@@ -427,7 +427,7 @@ describe('curve dissolve', () => {
 			openings: [
 				{ id: 'door', wallId: 'w1', kind: 'door', offset: 2.6, width: 0.9, height: 2, sillHeight: 0, profile: 'rectangular' }
 			],
-			objects: [] as LayoutDocumentWallFirst['objects'],
+			objects: [] as LayoutDocumentFields['objects'],
 			voids: [],
 			regions: []
 		};

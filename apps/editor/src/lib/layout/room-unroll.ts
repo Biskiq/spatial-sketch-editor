@@ -43,7 +43,7 @@ import {
 	developmentOpeningFragments,
 	isWallDevelopmentRefusal,
 	prepareWallDevelopment,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type WallDevelopment,
 	type WallDevelopmentMesh,
 	type WallDevelopmentOpeningBand,
@@ -143,7 +143,7 @@ export type RoomUnrollRefusal = {
 export type RoomUnrollBuild = RoomUnrollStrip | RoomUnrollRefusal;
 
 export type RoomUnrollBuildInput = {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly geometry: CompiledLayoutGeometry;
 	readonly roomId: string;
 	/** The selected Wall, or `null` for the first Wall of the boundary. */
@@ -269,7 +269,7 @@ function reverseSpan(
 
 /** One developed Wall panel, or `null` when its development refuses. */
 function buildWallPanel(input: {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly wall: CompiledPhysicalWall;
 	readonly direction: 'forward' | 'reverse';
 	readonly startJunctionId: string;

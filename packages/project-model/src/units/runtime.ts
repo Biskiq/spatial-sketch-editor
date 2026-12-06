@@ -19,7 +19,7 @@ import {
 	type CompiledLayoutGeometry,
 	type LayoutGeometryIssue,
 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { countWork, p2311Measure } from '@portfolio/layout-core/kernel';
 import {
 	createNavigationGraph,
@@ -57,7 +57,7 @@ import { materialRuntimeIndexOf } from './material-index';
  * how a session keeps its stores.
  */
 export type UnitRuntimeCompileStore = {
-	compile(document: LayoutDocumentWallFirst): {
+	compile(document: LayoutDocumentFields): {
 		readonly geometry: CompiledLayoutGeometry;
 		readonly issues: readonly LayoutGeometryIssue[];
 		readonly generationId?: string;

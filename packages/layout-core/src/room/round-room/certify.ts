@@ -4,7 +4,7 @@ import { TEMPLATE_STEP } from '../round-template';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutWall,
 	LayoutWallFirstRoom,
@@ -195,7 +195,7 @@ export function rotateBoundaryToSeam(
 
 /** Find the enclosing Room (if any) whose boundary references `wallId`. */
 export function findEnclosingRoundRoomForWall(
-	document: Pick<LayoutDocumentWallFirst, 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'rooms'>,
 	wallId: string,
 ): LayoutWallFirstRoom | undefined {
 	return document.rooms.find(
@@ -228,7 +228,7 @@ type OrientedCubicEntry = {
  * seam-anchored boundary using centre-local binary64 uncertainty bounds.
  */
 export function certifyRoundRoom(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>,
 	room: LayoutWallFirstRoom,
 	roomPath = `$.rooms.${room.id}`,
 	maps?: {

@@ -11,7 +11,7 @@ import {
 	allocateCapturedId,
 	isLayoutIdCapture,
 } from '../../plan/id-capture';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../../wall/types';
 import { floorRegionLabel, nextSpaceName, spaceFollowingRegion } from '../floor-space';
 import type { RegionCreateIntent, RegionPlan } from './contracts';
 import { planCreateRegion } from './edits';
@@ -30,7 +30,7 @@ function floorSpaceRecord(id: string, name: string, floorRegionId: string): Layo
  * operation carries no lineage.
  */
 export function planCreateTerrace(input: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	capture: LayoutIdCapture;
 	intent: Omit<RegionCreateIntent, 'role' | 'form' | 'name'>;
 }): RegionPlan {
@@ -70,7 +70,7 @@ export function planCreateTerrace(input: {
  * Finish is copied to the new Space's floor and the top keeps its own (§10).
  */
 export function planMakeFloorSpace(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	regionId: string,
 	capture: LayoutIdCapture,
 ): RegionPlan {
@@ -115,7 +115,7 @@ export function planMakeFloorSpace(
 }
 
 /** "Open Space n", the SP1 open-Space default, continuing its numbering. */
-function nextOpenSpaceName(document: Pick<LayoutDocumentWallFirst, 'rooms'>): string {
+function nextOpenSpaceName(document: Pick<LayoutDocumentFields, 'rooms'>): string {
 	const taken = new Set(document.rooms.map((room) => room.name));
 	let index = 1;
 	while (taken.has(`Open Space ${index}`)) index += 1;

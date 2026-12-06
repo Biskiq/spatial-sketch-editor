@@ -6,7 +6,7 @@ import {
 	seedReuseFromPassiveCompile,
 } from './delta';
 import { layoutLength } from '../kernel/source-collections';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { CompiledLayoutGeometryResult } from './types';
 import type { LayoutCompileStats } from './reuse';
 import {
@@ -46,14 +46,14 @@ import { DELTA_BUILDERS } from './delta-builders';
 export type LayoutCompileSession = {
 	/** Compile `document`, reusing every entity whose authored inputs are unchanged. */
 	compile(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		sampling?: WallSamplingDerivation,
 	): CompiledLayoutGeometryResult;
 	/**
 	 * Prime this session from a clean passive compile result already recorded for
 	 * `document` (zero geometry sampling or cache-key construction).
 	 */
-	seedFromCompiled(document: LayoutDocumentWallFirst): boolean;
+	seedFromCompiled(document: LayoutDocumentFields): boolean;
 	/** Work counts from the most recent compile. */
 	stats(): LayoutCompileStats;
 	/** Units released because their entity left the document, on the last compile. */

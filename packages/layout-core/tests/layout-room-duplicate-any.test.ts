@@ -18,7 +18,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom, planDuplicateRoom } from '@portfolio/layout-core/plan';
 
 import { capturedId, freshCapture } from './__fixtures__/layout-id-capture';
@@ -40,8 +40,8 @@ function roomFromFace(
  * Two 3×4 Rooms sharing the party Wall `wall-e`. The optional door sits on the
  * party Wall and joins the two Rooms.
  */
-function sharedWallDocument(withDoor = false): LayoutDocumentWallFirst {
-	const base: LayoutDocumentWallFirst = {
+function sharedWallDocument(withDoor = false): LayoutDocumentFields {
+	const base: LayoutDocumentFields = {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 		levels: [{ id: 'floor', name: 'Floor 1', elevation: 0.5 }],
@@ -181,7 +181,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 
 	it('leaves a stationary Wall at a boundary Junction behind instead of refusing', () => {
 		const base = sharedWallDocument();
-		const withStub: LayoutDocumentWallFirst = {
+		const withStub: LayoutDocumentFields = {
 			...base,
 			junctions: [...base.junctions, { id: 'j-t', point: [3, -3] as LayoutVec2 }],
 			walls: [
@@ -213,7 +213,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 
 	it('still refuses a read-only profile object and an unresolved boundary', () => {
 		const source = sharedWallDocument();
-		const withProfile: LayoutDocumentWallFirst = {
+		const withProfile: LayoutDocumentFields = {
 			...source,
 			objects: [
 				{
@@ -231,7 +231,7 @@ describe('T1 A5 — Duplicate any Room as a free island', () => {
 			'profile_object_read_only'
 		);
 
-		const missing: LayoutDocumentWallFirst = {
+		const missing: LayoutDocumentFields = {
 			...source,
 			walls: source.walls.filter((wall) => wall.id !== 'wall-d')
 		};

@@ -19,7 +19,7 @@ import {
 	type Material,
 } from 'three';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	g1DocumentWithRooms,
 	g1RoomPolygon,
@@ -45,7 +45,7 @@ import { getMaterial } from '$lib/content/materials';
 import { CLAY_COLOR } from '$lib/render/materials/treatment';
 import { DEFAULT_FLOOR_COLOR } from '$lib/visitor/room-presentation';
 
-function regionDocument(): LayoutDocumentWallFirst {
+function regionDocument(): LayoutDocumentFields {
 	const document = g1DocumentWithRooms([
 		g1RoomPolygon('room', [
 			[0, 0],
@@ -76,7 +76,7 @@ function regionDocument(): LayoutDocumentWallFirst {
 }
 
 /** A floor slab, a datum-aligned floor slab and an overhead slab in one Room. */
-function slabsDocument(): LayoutDocumentWallFirst {
+function slabsDocument(): LayoutDocumentFields {
 	const document = regionDocument();
 	document.regions.push(
 		{

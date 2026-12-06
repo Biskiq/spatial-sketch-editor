@@ -2,7 +2,7 @@ import type { LayoutVec2 } from '../geometry/coordinates';
 import { exceedsLayoutDimension, layoutWallSpanMeters } from '../geometry/limits';
 import type {
 	LayoutDerivedWallRole,
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutObject,
 	LayoutWall,
@@ -15,7 +15,7 @@ import type { DocumentWorldIndex } from './index-types';
 
 /** Peek an already-materialized clean world index without triggering a build. */
 export function peekLayoutWorldIndex(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): DocumentWorldIndex | undefined {
 	const existing = WORLD_INDEX_BY_DOC.get(document);
 	if (!existing || existing === 'invalid') return undefined;
@@ -23,7 +23,7 @@ export function peekLayoutWorldIndex(
 	return existing;
 }
 
-function peekOrParentWorldIndex(document: LayoutDocumentWallFirst): DocumentWorldIndex | undefined {
+function peekOrParentWorldIndex(document: LayoutDocumentFields): DocumentWorldIndex | undefined {
 	const direct = peekLayoutWorldIndex(document);
 	if (direct) return direct;
 	const cow = getCowDocumentDelta(document);
@@ -47,7 +47,7 @@ function peekOrParentWorldIndex(document: LayoutDocumentWallFirst): DocumentWorl
  * proxy is copied by `PersistentVector.from` (it is never frozen), not indexed.
  */
 export function ensureLayoutWorldIndex(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): DocumentWorldIndex | undefined {
 	const cached = WORLD_INDEX_BY_DOC.get(document);
 	if (cached === 'invalid') return undefined;
@@ -62,7 +62,7 @@ export function ensureLayoutWorldIndex(
 
 /** Wall lookup through the ID directory and persistent source root: O(log N), with a linear unindexed fallback. */
 export function lookupIndexedWall(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): LayoutWall | undefined {
 	const idx = peekOrParentWorldIndex(document);
@@ -77,7 +77,7 @@ export function lookupIndexedWall(
 
 /** Junction lookup through the ID directory and persistent source root: O(log N), with a linear unindexed fallback. */
 export function lookupIndexedJunction(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 ): LayoutJunction | undefined {
 	const idx = peekOrParentWorldIndex(document);
@@ -92,7 +92,7 @@ export function lookupIndexedJunction(
 
 /** Opening lookup through the ID directory and persistent source root: O(log N), with a linear unindexed fallback. */
 export function lookupIndexedOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 ): LayoutWallOpening | undefined {
 	const idx = peekOrParentWorldIndex(document);
@@ -107,7 +107,7 @@ export function lookupIndexedOpening(
 
 /** Object lookup through the ID directory and persistent source root: O(log N), with a linear unindexed fallback. */
 export function lookupIndexedObject(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	objectId: string,
 ): LayoutObject | undefined {
 	const idx = peekOrParentWorldIndex(document);
@@ -126,7 +126,7 @@ export function lookupIndexedObject(
  * callers can fall back to scanning `layoutCollectionRef(document, 'walls')`.
  */
 export function lookupIncidentWallsOrdered(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionIds: readonly string[],
 ): readonly LayoutWall[] | undefined {
 	const idx = peekOrParentWorldIndex(document);
@@ -153,7 +153,7 @@ export function lookupIncidentWallsOrdered(
  * unindexed so callers can run the cold scan.
  */
 export function deriveIndexedWallRole(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): LayoutDerivedWallRole | 'missing-wall' | undefined {
 	let idx = peekLayoutWorldIndex(document);
@@ -182,7 +182,7 @@ export function deriveIndexedWallRole(
  * just to check one changed Wall.
  */
 export function exceedsLayoutWallSpan(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallIds: readonly string[],
 ): boolean {
 	for (const wallId of wallIds) {
@@ -207,7 +207,7 @@ export function exceedsLayoutWallSpan(
  * an uncommitted Card edit never materializes a collection.
  */
 export function exceedsLayoutWallSpanAfterJunctionMove(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 	point: LayoutVec2,
 ): boolean {

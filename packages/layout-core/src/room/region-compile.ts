@@ -13,7 +13,7 @@ import {
 import { regionGeometryIssues, regionVerticalBand } from './region-validation';
 import { compileRegionFormFaces } from './region/form-geometry';
 import { evaluateCarrierMaterial } from '../geometry/surface-stage/material';
-import type { LayoutDocumentWallFirst, LayoutLevel, LayoutRegion } from '../wall/types';
+import type { LayoutDocumentFields, LayoutLevel, LayoutRegion } from '../wall/types';
 
 export type RetainedRegion = {
 	authored: readonly unknown[];
@@ -128,7 +128,7 @@ function compileRegion(
 }
 
 export function compileRegions(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reuse?: LayoutCompileReuse,
 ): CompiledRegionUnit {
 	const regions: CompiledRegion[] = [];

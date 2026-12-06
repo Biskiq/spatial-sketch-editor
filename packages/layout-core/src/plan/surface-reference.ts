@@ -9,7 +9,7 @@
  */
 import { carrierPlanRings } from '../geometry/surface-stage/material';
 import { flatFace } from '../geometry/surface-stage/evaluate';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { CompiledLayoutGeometry, CompiledRegion, CompiledRoom } from '../geometry/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { pointStrictlyInsidePolygon, polygonIntersectionArea } from '../geometry/face-extraction';
@@ -409,7 +409,7 @@ function materialSpaceRelation(
 
 /** The same expansion over one accepted compiled reading. */
 function surfacesOfSpaceFrom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	compiled: CompiledLayoutGeometry,
 ): SurfacesOfSpace {
@@ -445,10 +445,7 @@ function surfacesOfSpaceFrom(
 }
 
 /** Expand the Wall sides and face identities owned by one authored Space. */
-export function surfacesOfSpace(
-	document: LayoutDocumentWallFirst,
-	roomId: string,
-): SurfacesOfSpace {
+export function surfacesOfSpace(document: LayoutDocumentFields, roomId: string): SurfacesOfSpace {
 	if (!document.rooms.some((candidate) => candidate.id === roomId))
 		return { surfaces: [], excluded: [] };
 	return surfacesOfSpaceFrom(document, roomId, compileWallFirstLayoutGeometry(document).geometry);
@@ -469,7 +466,7 @@ export type SpaceOfSurface =
  * share it; only a Region face ever asks for it.
  */
 function membershipOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reference: LayoutSurfaceRef,
 	compiled: () => CompiledLayoutGeometry,
 ): SpaceOfSurface {
@@ -506,7 +503,7 @@ function membershipOf(
 
 /** One pick from one authored surface; compiles only when a Region face asks. */
 export function spaceOfSurface(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reference: LayoutSurfaceRef,
 ): SpaceOfSurface {
 	let reading: CompiledLayoutGeometry | null = null;
@@ -525,7 +522,7 @@ export function spaceOfSurface(
  * compile per hover, not one per query.
  */
 export function spacePaintReading(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reference: LayoutSurfaceRef,
 ): { readonly membership: SpaceOfSurface; readonly scope: SurfacesOfSpace } {
 	let reading: CompiledLayoutGeometry | null = null;

@@ -15,7 +15,7 @@
  * Spaces it retires, and it never retires one of these.
  */
 import { countWork } from '../kernel/work-observer';
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../wall/types';
 import { reconcileRooms as reconcileWalledRooms } from './base-class-reconciliation';
 import type { ReconciliationResult, RoomIdAllocator } from './reconciliation-types';
 
@@ -98,7 +98,7 @@ function seeingFloorBacked(
 ): RoomIdAllocator {
 	if (floorBacked.length === 0) return allocator;
 	return {
-		nextRoomId: (baseDocument: LayoutDocumentWallFirst, faceKey: string) =>
+		nextRoomId: (baseDocument: LayoutDocumentFields, faceKey: string) =>
 			allocator.nextRoomId(
 				{ ...baseDocument, rooms: [...baseDocument.rooms, ...floorBacked] },
 				faceKey,

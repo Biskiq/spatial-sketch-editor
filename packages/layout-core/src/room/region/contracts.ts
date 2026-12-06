@@ -2,7 +2,7 @@ import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutGeometryIssue } from '../../geometry/types';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import type { LayoutSurfaceLineage } from '../../plan/surface-reference';
-import type { LayoutDocumentWallFirst, LayoutRegion } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutRegion } from '../../wall/types';
 
 export type RegionPlannerOperation =
 	| 'region-create'
@@ -55,7 +55,7 @@ export type RegionPlannerRejection = {
 export type RegionPlan =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: RegionPlannerOperation;
 			/** The region this planner addressed (the new id for create/duplicate). */
 			regionId: string;

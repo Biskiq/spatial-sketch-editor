@@ -1,7 +1,7 @@
 import { layoutItem, layoutLength } from '../kernel/source-collections';
 import { countWork } from '../kernel/work-observer';
 import type { LayoutGeometryIssue } from '../geometry/types';
-import type { LayoutDocumentWallFirst, LayoutWall } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall } from '../wall/types';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineSamples } from '../wall/centerline';
 import type { CurveSample } from '../geometry/curve';
@@ -75,7 +75,7 @@ export type WallCurveTopologyCrossingSubject = {
 };
 
 export function detectWallCurveTopologyCrossings(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallSegments: ReadonlyMap<string, TopologySegment>,
 	sampling?: WallSamplingDerivation,
 	disableExtentPruneForTest?: boolean,

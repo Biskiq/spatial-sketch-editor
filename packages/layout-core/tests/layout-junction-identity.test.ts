@@ -37,7 +37,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { freshCapture } from './__fixtures__/layout-id-capture';
-import { coincidesAsJunction, createEmptyWallFirstLayoutDocument, JUNCTION_COINCIDENCE_EPSILON, planWallChain, planWallSegment, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { coincidesAsJunction, createEmptyWallFirstLayoutDocument, JUNCTION_COINCIDENCE_EPSILON, planWallChain, planWallSegment, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 const p = (x: number, z: number): LayoutVec2 => [x, z];
@@ -47,7 +47,7 @@ const COINCIDENCE = JUNCTION_COINCIDENCE_EPSILON;
 /** The smallest near-miss the closure rule reads as "a different node". */
 const NEAR_MISS = 1e-7;
 
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -56,7 +56,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 }
 
 function commit(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	start: LayoutVec2,
 	end: LayoutVec2,
 	/**
@@ -68,7 +68,7 @@ function commit(
 	 * the end of this file for the undeclared differential).
 	 */
 	startJunctionId?: string
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const declaredJunctions = startJunctionId ? [{ pointIndex: 0, junctionId: startJunctionId }] : [];
 	const result = planWallSegmentCaptured({
 		baseline,
@@ -83,7 +83,7 @@ function commit(
 	return result.document;
 }
 
-function enclosure(): LayoutDocumentWallFirst {
+function enclosure(): LayoutDocumentFields {
 	const result = planWallChainCaptured({
 		baseline: baseDocument(),
 		points: [p(0, 0), p(4, 0), p(4, 3), p(0, 3)],
@@ -95,7 +95,7 @@ function enclosure(): LayoutDocumentWallFirst {
 }
 
 /** The enclosure plus a diagonal divider: 4 corners + 2 divider ends. */
-function enclosureWithDivider(): LayoutDocumentWallFirst {
+function enclosureWithDivider(): LayoutDocumentFields {
 	const divider = planWallSegmentCaptured({
 		baseline: enclosure(),
 		start: p(0, 1),
@@ -106,11 +106,11 @@ function enclosureWithDivider(): LayoutDocumentWallFirst {
 	return divider.document;
 }
 
-function junctionById(document: LayoutDocumentWallFirst, id: string) {
+function junctionById(document: LayoutDocumentFields, id: string) {
 	return document.junctions.find((junction) => junction.id === id)!;
 }
 
-function wallLength(document: LayoutDocumentWallFirst, wallId: string): number {
+function wallLength(document: LayoutDocumentFields, wallId: string): number {
 	const wall = document.walls.find((candidate) => candidate.id === wallId)!;
 	const start = junctionById(document, wall.startJunctionId).point;
 	const end = junctionById(document, wall.endJunctionId).point;
@@ -125,7 +125,7 @@ function expectReturnedJunctionIdsLive(plan: Extract<ReturnType<typeof planWallS
 }
 
 /** Junction records that describe one physical node to within the tolerance. */
-function coincidentPairs(document: LayoutDocumentWallFirst): string[] {
+function coincidentPairs(document: LayoutDocumentFields): string[] {
 	const pairs: string[] = [];
 	for (const a of document.junctions) {
 		for (const b of document.junctions) {

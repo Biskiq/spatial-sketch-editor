@@ -7,7 +7,7 @@ import { planExactWallLength, planWallSubdivision } from '@portfolio/layout-core
 import { planWallSplit } from '@portfolio/layout-core/wall';
 import { validateWallFirstPortalRelations, wallFirstAdjacentRooms } from '@portfolio/layout-core/wall';
 import { resolveOpeningDragEdgeSnap, resolveOpeningDragRawValidity, resolveOpeningDragSnap, resolveOpeningDragSnapUseMode } from '@portfolio/layout-core/plan';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import { planCenterWallFirstOpening, planCreateWallFirstOpening, planDeleteWallFirstOpening, planMoveWallFirstOpening, planUpdateWallFirstOpening, validateWallFirstOpeningSet, wallFirstOffsetFromEndDistance, wallFirstOffsetFromStartDistance, wallFirstOpeningClearances, wallFirstOpeningMetrics, wallFirstWallLength } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { captureFor, capturedId, freshCapture } from './__fixtures__/layout-id-capture';
@@ -24,7 +24,7 @@ type WallSeed = {
  * disconnected roomless Wall `wall-rl`. Rooms come from real face extraction
  * so boundaries are genuine reconciled cycles.
  */
-function twoRoomDocument(): LayoutDocumentWallFirst {
+function twoRoomDocument(): LayoutDocumentFields {
 	const junctions: Array<[string, number, number]> = [
 		['j-a', 0, 0],
 		['j-m', 3, 0],
@@ -427,7 +427,7 @@ describe('P23.3 portal relations on authored Openings', () => {
 			)
 		);
 		expect(exterior.document.openings[0]!.connectsRoomIds).toBeUndefined();
-		const partitionDoc: LayoutDocumentWallFirst = {
+		const partitionDoc: LayoutDocumentFields = {
 			...BASE,
 			walls: BASE.walls.map((wall) =>
 				wall.id === 'wall-rl' ? { ...wall } : wall
@@ -528,7 +528,7 @@ describe('P23.3 shared canonical opening-set validator (P23.1 shrink)', () => {
 const HOST_SPAN = { segmentId: 'wall-e', start: [3, 0] as LayoutVec2, end: [3, 4] as LayoutVec2 };
 const SNAP_CONTEXT = { pixelsPerMeter: 50, snapRadiusCssPx: 8, gridStep: 0.25 };
 
-function compiledWallFirst(document: LayoutDocumentWallFirst) {
+function compiledWallFirst(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometry(document);
 	return result;
 }

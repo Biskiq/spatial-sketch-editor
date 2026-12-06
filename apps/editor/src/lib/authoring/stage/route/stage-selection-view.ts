@@ -33,6 +33,7 @@ import { stageCardActions, stageCardFacts, stageCardWriter } from '../stage-cont
 import {
 	indexLabels,
 	layoutKindWord,
+	layoutRegionDisplayName,
 	membershipKey,
 	membershipLabel,
 	sceneKindWord,
@@ -61,14 +62,6 @@ export type StageIndexEntry = {
 };
 
 type LayoutPayload = ReturnType<typeof stageLayout>;
-
-/** A Region's name; an unnamed floor that carries a Space reads "*Space* floor" (SP3). */
-function floorRegionName(layout: LayoutPayload, regionId: string): string | null {
-	const name = layout.regions.find((region) => region.id === regionId)?.name;
-	if (name !== undefined) return name;
-	const space = layout.rooms.find((room) => room.floorRegionId === regionId);
-	return space === undefined ? null : `${space.name} floor`;
-}
 
 /** The Index relation of a floor that carries a Space: "Floor of *Space*" (SP3 §11). */
 function floorRelation(
@@ -301,7 +294,7 @@ export function createStageSelectionView() {
 			if (sourceKind === 'room-floor' || sourceKind === 'room') {
 				return layoutPayload.rooms.find((room) => room.id === sourceId)?.name ?? null;
 			}
-			if (sourceKind === 'region') return floorRegionName(layoutPayload, sourceId);
+			if (sourceKind === 'region') return layoutRegionDisplayName(layoutPayload, sourceId);
 			return null;
 		};
 

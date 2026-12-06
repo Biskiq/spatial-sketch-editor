@@ -15,7 +15,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	evaluateLayoutSection,
@@ -73,7 +73,7 @@ const RECT: ViewportRect = { left: 0, top: 0, width: 900, height: 600, devicePix
 const GEN = { generationId: 'gen-sl3c' };
 const TAU = Math.PI * 2;
 
-function rectangleDocument(): LayoutDocumentWallFirst {
+function rectangleDocument(): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],
@@ -144,7 +144,7 @@ function rectangleDocument(): LayoutDocumentWallFirst {
 	};
 }
 
-function compiledFrom(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compiledFrom(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
@@ -656,8 +656,8 @@ describe('SL3c pick and occluder', () => {
 
 describe('SL3c dimensions', () => {
 	function regionDocument(
-		region: LayoutDocumentWallFirst['regions'][number],
-	): LayoutDocumentWallFirst {
+		region: LayoutDocumentFields['regions'][number],
+	): LayoutDocumentFields {
 		return { ...createEmptyWallFirstLayoutDocument(), regions: [region] };
 	}
 
@@ -980,7 +980,7 @@ describe('SL3c dimensions', () => {
 		// A bowed cubic Wall is crossed twice by one straight cut. The two cut
 		// polygons are separated by empty vellum: a width over their union bounds
 		// would label that empty space as Wall.
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'c1', point: [0, 0] as LayoutVec2 },
@@ -1045,7 +1045,7 @@ describe('SL3c dimensions', () => {
 	});
 
 	it('measures a Wall beyond the cut at each u extreme, not its gable apex', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'a1', point: [0, 0] as LayoutVec2 },

@@ -13,7 +13,7 @@ import { deriveLayoutWallRole } from '@portfolio/layout-core/wall';
 import { connectedRoomIds, resolveIsolatedRoomGroupSubgraph, resolveIsolatedRoomSubgraph } from '@portfolio/layout-core/room';
 import { planWallFirstRoomMove, planWallFirstRoomRotation, roomBoundaryCycleKey } from '@portfolio/layout-core/room';
 import { validateWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWallFirstRoom, type LayoutWallOpening } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWallFirstRoom, type LayoutWallOpening } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { junctionsShareTopologyComponent, wallsShareTopologyComponent } from '@portfolio/layout-core/room';
 
@@ -29,9 +29,9 @@ function shell(options: {
 	junctions: Array<[string, number, number]>;
 	walls: WallSeed[];
 	openings?: LayoutWallOpening[];
-	objects?: LayoutDocumentWallFirst['objects'];
+	objects?: LayoutDocumentFields['objects'];
 	rooms?: LayoutWallFirstRoom[];
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -74,7 +74,7 @@ function roomFromFace(
  * one unassociated object inside the face, plus a roomless partition Wall far
  * to the right. `room-1` owns every boundary Wall and Junction exclusively.
  */
-function isolatedRoomDocument(): LayoutDocumentWallFirst {
+function isolatedRoomDocument(): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a', 0, 0],
@@ -134,9 +134,9 @@ function isolatedRoomDocument(): LayoutDocumentWallFirst {
  * Junctions) — the connected group amendment A exists for.
  */
 function twoRoomDocument(extra?: {
-	openings?: LayoutDocumentWallFirst['openings'];
+	openings?: LayoutDocumentFields['openings'];
 	thirdRoom?: boolean;
-}): LayoutDocumentWallFirst {
+}): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a', 0, 0],
@@ -203,7 +203,7 @@ function twoRoomDocument(extra?: {
 }
 
 /** Two Rooms meeting at exactly one shared Junction (corner contact). */
-function cornerConnectedRoomsDocument(): LayoutDocumentWallFirst {
+function cornerConnectedRoomsDocument(): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a', 0, 0],
@@ -237,7 +237,7 @@ function cornerConnectedRoomsDocument(): LayoutDocumentWallFirst {
 }
 
 /** Two independent enclosures with no shared Junction or Wall. */
-function twoDisjointRoomsDocument(): LayoutDocumentWallFirst {
+function twoDisjointRoomsDocument(): LayoutDocumentFields {
 	const base = shell({
 		junctions: [
 			['j-a1', 0, 0],
@@ -283,7 +283,7 @@ function rejection(plan: ReturnType<typeof planWallFirstRoomMove>) {
 	return plan.rejection;
 }
 
-function junctionPoints(document: LayoutDocumentWallFirst, ids: readonly string[]) {
+function junctionPoints(document: LayoutDocumentFields, ids: readonly string[]) {
 	return ids.map((id) => document.junctions.find((junction) => junction.id === id)!.point);
 }
 
@@ -291,7 +291,7 @@ describe('P23.6a S2 — canonical boundary-cycle key', () => {
 	it('is invariant under a pure translation of the same boundary cycle', () => {
 		const document = isolatedRoomDocument();
 		const roomId = 'room-1';
-		const translated: LayoutDocumentWallFirst = {
+		const translated: LayoutDocumentFields = {
 			...document,
 			junctions: document.junctions.map((junction) => ({
 				...junction,
@@ -585,7 +585,7 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 
 	it('rejects a boundary Junction carrying an external Wall (including corner-only)', () => {
 		const document = isolatedRoomDocument();
-		const withStub: LayoutDocumentWallFirst = {
+		const withStub: LayoutDocumentFields = {
 			...document,
 			junctions: [...document.junctions, { id: 'j-t', point: [0, -3] }],
 			walls: [
@@ -609,7 +609,7 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 
 	it('rejects a hosted Opening that carries an external portal relation', () => {
 		const document = isolatedRoomDocument();
-		const withRelation: LayoutDocumentWallFirst = {
+		const withRelation: LayoutDocumentFields = {
 			...document,
 			// Only door openings may carry a portal relation (codec rule).
 			openings: [
@@ -666,7 +666,7 @@ describe('P23.6a — isolation policy (shared with P23.4 duplicate)', () => {
 
 	it('rejects an explicitly associated read-only profile object', () => {
 		const document = isolatedRoomDocument();
-		const withProfile: LayoutDocumentWallFirst = {
+		const withProfile: LayoutDocumentFields = {
 			...document,
 			objects: [
 				...document.objects,
@@ -745,7 +745,7 @@ describe('P23.6a — destination topology is the existing canonical gate', () =>
 		expect(plan.movedRoomIds).toEqual(['room-1']);
 		expect(plan.changedJunctionIds).toEqual(['j-a', 'j-b', 'j-c', 'j-d']);
 		// The coincidence is real, and it is NOT connectivity.
-		const pointOf = (candidate: LayoutDocumentWallFirst, junctionId: string) =>
+		const pointOf = (candidate: LayoutDocumentFields, junctionId: string) =>
 			candidate.junctions.find((junction) => junction.id === junctionId)?.point;
 		expect(pointOf(plan.document, 'j-a')).toEqual([20, 0]);
 		expect(pointOf(plan.document, 'j-x')).toEqual([20, 0]);
@@ -793,7 +793,7 @@ describe('P23.6a — destination topology is the existing canonical gate', () =>
 		expect(plan.document.junctions.map((junction) => junction.id)).toEqual(
 			document.junctions.map((junction) => junction.id)
 		);
-		const unrelated = (candidate: LayoutDocumentWallFirst) =>
+		const unrelated = (candidate: LayoutDocumentFields) =>
 			candidate.junctions.filter(
 				(junction) => junction.id === 'j-x' || junction.id === 'j-y'
 			);
@@ -832,7 +832,7 @@ describe('P23.6a — destination topology is the existing canonical gate', () =>
 
 /** Room owning the given candidate face boundary, through face-key equality. */
 function roomOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	boundary: readonly { wallId: string; direction: 'forward' | 'reverse' }[]
 ): string {
 	const key = canonicalBoundaryCycleKey(boundary);
@@ -867,7 +867,7 @@ describe('planWallFirstRoomRotation — the same motion, rigidly rotated', () =>
 	}
 
 	const rounded = (value: number): number => Math.round(value * 1e9) / 1e9;
-	const pointOf = (document: LayoutDocumentWallFirst, id: string): LayoutVec2 => {
+	const pointOf = (document: LayoutDocumentFields, id: string): LayoutVec2 => {
 		const junction = document.junctions.find((candidate) => candidate.id === id);
 		if (!junction) throw new Error(`missing junction ${id}`);
 		return junction.point;
@@ -923,7 +923,7 @@ describe('planWallFirstRoomRotation — the same motion, rigidly rotated', () =>
 		}
 		// A quarter turn of a 6×4 enclosure about its own centre lands it back on
 		// the same lattice: every Wall keeps its length exactly.
-		const length = (document: LayoutDocumentWallFirst, wallId: string): number => {
+		const length = (document: LayoutDocumentFields, wallId: string): number => {
 			const wall = document.walls.find((candidate) => candidate.id === wallId)!;
 			const start = pointOf(document, wall.startJunctionId);
 			const end = pointOf(document, wall.endJunctionId);

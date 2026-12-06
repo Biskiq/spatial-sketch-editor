@@ -17,14 +17,14 @@
  * a second, stricter rule of its own.
  */
 import { describe, expect, it } from 'vitest';
-import { classifyWallIntersection, createEmptyWallFirstLayoutDocument, detectUnsupportedChainConnections, planInsertWallCurveKnot, planMoveWallCurveKnot, planWallChain, wallCenterlineSamples, type LayoutDocumentWallFirst, type WallEndpointJunctionSnap } from '@portfolio/layout-core/wall';
+import { classifyWallIntersection, createEmptyWallFirstLayoutDocument, detectUnsupportedChainConnections, planInsertWallCurveKnot, planMoveWallCurveKnot, planWallChain, wallCenterlineSamples, type LayoutDocumentFields, type WallEndpointJunctionSnap } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 const p = (x: number, z: number): LayoutVec2 => [x, z];
 
 /** Empty wall-first document with a real floor record. */
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return { ...document, levels: [{ ...document.levels[0]!, id: 'floor', name: 'Floor 1', elevation: 0 }] };
 }
@@ -39,11 +39,11 @@ function baseDocument(): LayoutDocumentWallFirst {
  * components and this suite's component assertions meaningless.
  */
 function chain(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	points: readonly LayoutVec2[],
 	close = false,
 	endpointJunctionSnaps?: readonly WallEndpointJunctionSnap[]
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const plan = planWallChain({
 		baseline,
 		points,
@@ -59,7 +59,7 @@ function chain(
 }
 
 /** The authored Wall joining two points, by its endpoints' coordinates. */
-function wallBetween(document: LayoutDocumentWallFirst, first: LayoutVec2, second: LayoutVec2): string {
+function wallBetween(document: LayoutDocumentFields, first: LayoutVec2, second: LayoutVec2): string {
 	const pointOf = (junctionId: string) =>
 		document.junctions.find((junction) => junction.id === junctionId)?.point;
 	const same = (a: LayoutVec2 | undefined, b: LayoutVec2) => a !== undefined && a[0] === b[0] && a[1] === b[1];
@@ -210,7 +210,7 @@ describe('T1.P02.S02 — drawing policy refusals', () => {
  * to answer — a leg the arc crosses and the chord does not, and a leg the chord
  * crosses and the arc does not.
  */
-function curvedBaseline(): { baseline: LayoutDocumentWallFirst; wallId: string } {
+function curvedBaseline(): { baseline: LayoutDocumentFields; wallId: string } {
 	const straight = chain(baseDocument(), [p(0, 0), p(6, 0)]);
 	const wallId = wallBetween(straight, p(0, 0), p(6, 0));
 	const inserted = planInsertWallCurveKnot(straight, wallId, 3, { knotId: 'bend-1' });
@@ -221,7 +221,7 @@ function curvedBaseline(): { baseline: LayoutDocumentWallFirst; wallId: string }
 }
 
 /** The host Wall's canonical sampled centerline, as the kernel reads it. */
-function hostSamples(baseline: LayoutDocumentWallFirst, wallId: string) {
+function hostSamples(baseline: LayoutDocumentFields, wallId: string) {
 	const wall = baseline.walls.find((candidate) => candidate.id === wallId)!;
 	const start = baseline.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
 	const end = baseline.junctions.find((junction) => junction.id === wall.endJunctionId)!.point;

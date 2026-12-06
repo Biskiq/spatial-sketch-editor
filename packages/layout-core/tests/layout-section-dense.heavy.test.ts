@@ -12,7 +12,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	evaluateLayoutSection,
@@ -23,12 +23,12 @@ import type { WorkObserver } from '../src/kernel/work-observer';
 const SIZE = 9;
 const GEN = { generationId: 'gen-dense-section' };
 
-function denseDocument(): LayoutDocumentWallFirst {
+function denseDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
-	const junctions: LayoutDocumentWallFirst['junctions'] = [];
-	const walls: LayoutDocumentWallFirst['walls'] = [];
-	const openings: LayoutDocumentWallFirst['openings'] = [];
-	const regions: LayoutDocumentWallFirst['regions'] = [];
+	const junctions: LayoutDocumentFields['junctions'] = [];
+	const walls: LayoutDocumentFields['walls'] = [];
+	const openings: LayoutDocumentFields['openings'] = [];
+	const regions: LayoutDocumentFields['regions'] = [];
 	for (let row = 0; row < SIZE; row += 1) {
 		for (let column = 0; column < SIZE; column += 1) {
 			junctions.push({ id: `j-${row}-${column}`, point: [column * 4, row * 4] as LayoutVec2 });

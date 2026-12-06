@@ -25,7 +25,7 @@
  */
 import { topologyComponentKeyByWallId } from '../room/topology-components';
 import { wallCenterlineSamples } from './centerline';
-import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutWall } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 
 /** Display tolerance for coincidence, in meters. Never a topology tolerance. */
@@ -77,7 +77,7 @@ type WallPolyline = {
  * unresolved or unsampleable Wall yields `null` and contributes no cue.
  */
 function wallPolyline(
-	_document: LayoutDocumentWallFirst,
+	_document: LayoutDocumentFields,
 	wall: LayoutWall,
 	componentKey: string,
 	junctionPointById: ReadonlyMap<string, LayoutVec2>,
@@ -319,7 +319,7 @@ function broadPhasePairs(polylines: readonly WallPolyline[]): {
  * changes the returned overlaps.
  */
 export function independentWallOverlaps(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	observe?: (observation: LayoutWallOverlapObservation) => void,
 ): readonly LayoutIndependentWallOverlap[] {
 	const keyByWallId = topologyComponentKeyByWallId(document);

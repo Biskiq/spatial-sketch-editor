@@ -22,7 +22,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { createPlanRetainer, eligiblePlanFragments, evaluateLayoutPlan, planFragmentOf, type PlanEvaluation, type PlanEvaluationResult, type PlanFragment, type PlanParameters, type PlanSourceContext } from '@portfolio/layout-core/world';
-import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { LAYOUT_WALL_FIRST_FORMAT_VERSION, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 /* ------------------------------------------------------------------ fixtures */
 
@@ -35,14 +35,14 @@ function document(
 		extraWall?: boolean;
 		room?: boolean;
 	} = {}
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],
 		['j3', 4, 3],
 		['j4', 0, 3]
 	];
-	const junctions: LayoutDocumentWallFirst['junctions'] = corners.map(([id, x, z]) => ({
+	const junctions: LayoutDocumentFields['junctions'] = corners.map(([id, x, z]) => ({
 		id,
 		point: [x, z] as LayoutVec2
 	}));
@@ -50,7 +50,7 @@ function document(
 		junctions.push({ id: 'j5', point: [0, 5] as LayoutVec2 });
 		junctions.push({ id: 'j6', point: [2.5, 5] as LayoutVec2 });
 	}
-	const walls: LayoutDocumentWallFirst['walls'] = (
+	const walls: LayoutDocumentFields['walls'] = (
 		[
 			['w1', 'j1', 'j2'],
 			['w2', 'j2', 'j3'],
@@ -111,7 +111,7 @@ function document(
 	};
 }
 
-function compiledOf(source: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compiledOf(source: LayoutDocumentFields): CompiledLayoutGeometry {
 	return compileWallFirstLayoutGeometry(source).geometry;
 }
 

@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutWall } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { p2311Measure } from '../kernel/work-observer';
 import { resolveChainBase, resolveChainHeight } from './chain-horizon';
@@ -32,8 +32,8 @@ import { WALL_CHAIN_DEFAULTS } from './chain-types';
  * data, so a JSON round-trip is lossless apart from `undefined`-valued
  * optional keys, which the codec also omits.
  */
-export function cloneWallFirstDocument(document: LayoutDocumentWallFirst): LayoutDocumentWallFirst {
-	return JSON.parse(JSON.stringify(document)) as LayoutDocumentWallFirst;
+export function cloneWallFirstDocument(document: LayoutDocumentFields): LayoutDocumentFields {
+	return JSON.parse(JSON.stringify(document)) as LayoutDocumentFields;
 }
 
 /**

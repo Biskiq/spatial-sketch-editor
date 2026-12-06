@@ -17,7 +17,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, deriveChainSpans, type CompiledPhysicalWall, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCubicSpan } from '@portfolio/layout-core/wall';
+import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, wallCubicChain, type LayoutDocumentFields, type LayoutWall, type LayoutWallCubicSpan } from '@portfolio/layout-core/wall';
 import { createViewportCameraState, evaluateViewport, facePoseFromBounds, projectWorld, type InspectionPose, type ViewportCameraState, type ViewportRect } from '@portfolio/camera-core/viewport';
 
 import { wallFaceFrame, wallFaceSide, wallSheetFaceFrame, type WallFaceFrame } from '$lib/layout/wall-face';
@@ -45,7 +45,7 @@ function documentOf(
 	start: LayoutVec2,
 	end: LayoutVec2,
 	height = 3
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.levels[0]!.elevation = FLOOR_Y;
@@ -68,7 +68,7 @@ function documentOf(
 	return document;
 }
 
-function compile(document: LayoutDocumentWallFirst, wallId: string): CompiledPhysicalWall {
+function compile(document: LayoutDocumentFields, wallId: string): CompiledPhysicalWall {
 	const geometry = compileWallFirstLayoutGeometry(document).geometry;
 	const wall = geometry.walls.find((candidate) => candidate.wallId === wallId);
 	if (wall === undefined) throw new Error('the fixture Wall did not compile');

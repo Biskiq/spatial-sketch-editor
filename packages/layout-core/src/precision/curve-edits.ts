@@ -1,6 +1,6 @@
 import { cowSetWallCenterline } from '../world/cow';
 import { ensureLayoutWorldIndex, peekLayoutWorldIndex } from '../world/lookups';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 import type { LayoutWallCenterline } from '../wall/types';
 import type { LayoutWallCurveKnot } from '../wall/types';
@@ -51,7 +51,7 @@ export function rejectCurvedWall(operation: string, wallId: string): PrecisionPl
  * straight Wall without a separate "convert first" step.
  */
 export function resolveCurveTarget(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	options: { allowStraight?: boolean } = {},
 ):
@@ -151,8 +151,8 @@ function chainFromKnots(
 
 /** Commit a candidate that only reshaped one Wall's own centerline. */
 export function finalizeCurveCandidate(
-	baseline: LayoutDocumentWallFirst,
-	candidate: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
+	candidate: LayoutDocumentFields,
 	operation: PrecisionOperation,
 	wallId: string,
 ): PrecisionPlan {
@@ -167,10 +167,10 @@ export function finalizeCurveCandidate(
 
 /** Write one Wall's centerline into a fresh candidate document. */
 export function withWallCenterline(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	centerline: LayoutWall['centerline'],
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const worldIndex = ensureLayoutWorldIndex(document);
 	return cowSetWallCenterline(document, wallId, centerline, worldIndex);
 }
@@ -184,7 +184,7 @@ export function withWallCenterline(
  * a control is actually dragged. Committing one history entry.
  */
 export function planConvertWallToCurve(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): PrecisionPlan {
 	const worldIndex = peekLayoutWorldIndex(document);
@@ -230,7 +230,7 @@ export function planConvertWallToCurve(
  * straight form cannot host them.
  */
 export function planConvertWallToLine(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): PrecisionPlan {
 	const worldIndex = peekLayoutWorldIndex(document);
@@ -265,7 +265,7 @@ export function planConvertWallToLine(
  * "Add bend point here" action therefore share one insertion authority.
  */
 export function planInsertWallCurveKnot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	distance: number,
 	options: { knotId?: string } = {},
@@ -312,7 +312,7 @@ export function planInsertWallCurveKnot(
  * split/insertion geometry.
  */
 export function planMoveWallCurveKnot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	knotId: string,
 	point: LayoutVec2,
@@ -357,7 +357,7 @@ export function planMoveWallCurveKnot(
  * deliberate `planConvertWallToLine`.
  */
 export function planDeleteWallCurveKnot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	knotId: string,
 ): PrecisionPlan {

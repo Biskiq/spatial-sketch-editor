@@ -21,7 +21,7 @@ import {
 	type Recipe,
 } from '@portfolio/project-model/materials';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import {
 	metricSurfaceBasis,
 	type MetricSurfaceBasisRefusal,
@@ -212,7 +212,7 @@ export function createFinishAlign() {
 	function enter(input: {
 		readonly target: FinishCardTarget;
 		readonly place: string;
-		readonly layout: LayoutDocumentWallFirst;
+		readonly layout: LayoutDocumentFields;
 		readonly geometry: CompiledLayoutGeometry;
 		readonly alignment?: MetricAlignment | null;
 		readonly source: FinishSource;

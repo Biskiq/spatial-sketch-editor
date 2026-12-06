@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, wallCubicChain, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 import { openingAttemptSymbolSource, openingPlanSymbol } from '@portfolio/layout-core/world';
 
 import { openingAttemptPlanPaper } from '$lib/authoring/adapters/layout/candidate-preview';
@@ -18,7 +18,7 @@ import { sequentialCaptures } from '../../../perf/lib/workloads/grid';
 
 const CHORD = 6;
 
-function singleWall(centerline: LayoutWall['centerline']): LayoutDocumentWallFirst {
+function singleWall(centerline: LayoutWall['centerline']): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },

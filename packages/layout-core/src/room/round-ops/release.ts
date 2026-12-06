@@ -30,7 +30,7 @@ import { wallCenterlineCubics, wallCubicChain } from '../../wall/centerline';
 import { resolveWallCurveSplit, wallCurveChainLength } from '../../wall/curve-algebra';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
 import { validateWallFirstTopology } from '../../topology/wall-first';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallOpening } from '../../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallOpening } from '../../wall/types';
 import { validateWallFirstPortalRelations } from '../../wall/portals';
 
 // ---------------------------------------------------------------------------
@@ -59,7 +59,7 @@ export type ReleaseRoundRoomRejection = {
 export type ReleaseRoundRoomPlan =
 	| {
 			readonly kind: 'success';
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly roomId: string;
 			readonly mode: 'cleared-ring' | 'split-closed-circle';
 			readonly createdWallIds: readonly string[];
@@ -127,7 +127,7 @@ function pointAtWallDistance(
  *  explicitly when a periodic Opening spans the seam.
  */
 export function planReleaseRoundRoom(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomId: string;
 	readonly capture: LayoutIdCapture;
 	readonly levelId: string;
@@ -164,7 +164,7 @@ export function planReleaseRoundRoom(options: {
 
 	// Multi-Wall open-arc ring: clear the Room field only.
 	if (room.boundary.length > 1 || !isClosedWall(wallById.get(room.boundary[0]!.wallId)!)) {
-		const candidate: LayoutDocumentWallFirst = {
+		const candidate: LayoutDocumentFields = {
 			...document,
 			rooms: document.rooms.map((entry) => {
 				if (entry.id !== roomId) return entry;
@@ -262,9 +262,7 @@ export function planReleaseRoundRoom(options: {
 	const normalizeLineage = releaseLineageFor(document, closedWall.id, secondWallId);
 
 	// Helper to validate a candidate document through all canonical gates.
-	const tryValidateCandidate = (
-		candidate: LayoutDocumentWallFirst,
-	): LayoutDocumentWallFirst | null => {
+	const tryValidateCandidate = (candidate: LayoutDocumentFields): LayoutDocumentFields | null => {
 		if (validateWallFirstOpeningSet(candidate).length > 0) return null;
 		if (validateWallFirstPortalRelations(candidate).length > 0) return null;
 		if (validateWallFirstTopology(candidate, { openingSet: 'defer' }) !== undefined) return null;
@@ -360,7 +358,7 @@ export function planReleaseRoundRoom(options: {
 				centerline: wallCubicChain(segB.knots, segB.spans),
 				...(closedWall.name !== undefined ? { name: closedWall.name } : {}),
 			};
-			const candidate: LayoutDocumentWallFirst = {
+			const candidate: LayoutDocumentFields = {
 				...document,
 				junctions: [
 					...document.junctions,
@@ -623,7 +621,7 @@ export function planReleaseRoundRoom(options: {
 			}
 			if (openingFailed) continue;
 
-			const candidate: LayoutDocumentWallFirst = {
+			const candidate: LayoutDocumentFields = {
 				...document,
 				junctions: [
 					...document.junctions.filter((entry) => entry.id !== seamJunctionId),

@@ -26,7 +26,7 @@
  */
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { PlanEvaluation } from '@portfolio/layout-core/world';
 
 import type { LayoutCompileContext } from './compile-context';
@@ -65,7 +65,7 @@ export type LayoutCandidatePresenter = {
 	endFrame(): void;
 	/** The filtered Paper for one candidate document under the live Plan evaluation. */
 	paper(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		plan: PlanEvaluation,
 		datumMeters: number,
 		subjectIds: ReadonlySet<string>,
@@ -73,14 +73,14 @@ export type LayoutCandidatePresenter = {
 	): LayoutCandidatePaper;
 	/** The candidate Openings' compiled profile outlines on both Wall faces. */
 	face(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		openingIds: ReadonlySet<string>,
 		datumMeters: number,
 	): CandidatePaperGeometry;
 	/** A refused Opening attempt at its raw values, in the Plan or the 3D reading. */
 	attempt(
 		reading: 'plan' | 'face',
-		accepted: LayoutDocumentWallFirst,
+		accepted: LayoutDocumentFields,
 		wallId: string,
 		values: OpeningGhostValues,
 		datumMeters: number,
@@ -99,7 +99,7 @@ export function createLayoutCandidatePresenter(
 	let presentation: Slot | null = null;
 	let proposal: Slot | null = null;
 
-	const compiled = (document: LayoutDocumentWallFirst): CompiledLayoutGeometry =>
+	const compiled = (document: LayoutDocumentFields): CompiledLayoutGeometry =>
 		context.compiled(document).geometry;
 
 	function present<T>(key: Key, build: () => T): T {

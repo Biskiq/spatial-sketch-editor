@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planExactJunctionMove, planExactRectangleDimensions, planExactWallAngle, planExactWallLength, planRigidWallMove, planWallSubdivision, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { planExactJunctionMove, planExactRectangleDimensions, planExactWallAngle, planExactWallLength, planRigidWallMove, planWallSubdivision, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 
 const allocator: NodingIdAllocator = {
 	nextWallId: (_document, seed) => `${seed}-new`,
@@ -7,7 +7,7 @@ const allocator: NodingIdAllocator = {
 };
 
 /** One rectangular Room with a door on `w1`, plus one free-standing object. */
-function squareDocument(): LayoutDocumentWallFirst {
+function squareDocument(): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -53,7 +53,7 @@ function squareDocument(): LayoutDocumentWallFirst {
  * runs into the Room's interior. `E` carries three Walls (two boundary
  * fragments + one partition).
  */
-function degreeThreeDocument(): LayoutDocumentWallFirst {
+function degreeThreeDocument(): LayoutDocumentFields {
 	const document = squareDocument();
 	document.junctions.push({ id: 'E', point: [2, 0] }, { id: 'F', point: [2, 2] });
 	document.walls = document.walls.map((wall): LayoutWall =>
@@ -88,7 +88,7 @@ function degreeThreeDocument(): LayoutDocumentWallFirst {
  * Two Rooms sharing `w2`: `room` on the left, `room-2` on the right. The shared
  * Wall is the only two-Room adjacency in the document.
  */
-function twoRoomDocument(): LayoutDocumentWallFirst {
+function twoRoomDocument(): LayoutDocumentFields {
 	const document = squareDocument();
 	document.junctions.push({ id: 'E', point: [8, 0] }, { id: 'F', point: [8, 3] });
 	document.walls.push(
@@ -116,7 +116,7 @@ function twoRoomDocument(): LayoutDocumentWallFirst {
 }
 
 /** Square plus an INDEPENDENT partition far to the right, for crossing cases. */
-function partitionCrossingDocument(): LayoutDocumentWallFirst {
+function partitionCrossingDocument(): LayoutDocumentFields {
 	const document = squareDocument();
 	document.junctions.push({ id: 'P', point: [10, 0] }, { id: 'Q', point: [10, 3] });
 	document.walls.push({
@@ -138,7 +138,7 @@ function partitionCrossingDocument(): LayoutDocumentWallFirst {
  * case the component scope leaves refused — while `partitionCrossingDocument`'s partition
  * is graph-independent of the square and its crossings are permitted geometry.
  */
-function attachedPartitionCrossingDocument(): LayoutDocumentWallFirst {
+function attachedPartitionCrossingDocument(): LayoutDocumentFields {
 	const document = squareDocument();
 	document.junctions.push({ id: 'P', point: [10, 3] });
 	document.walls.push({
@@ -344,7 +344,7 @@ describe('rigid straight-Wall translation', () => {
 		top: { kind: 'level' }, centerline: { kind: 'line' } as const});
 		// Rigid: length and direction are byte-identical.
 		const baselineWall = baseline.walls.find((candidate) => candidate.id === 'w1')!;
-		const length = (document: LayoutDocumentWallFirst) => {
+		const length = (document: LayoutDocumentFields) => {
 			const start = document.junctions.find((junction) => junction.id === document.walls.find((w) => w.id === 'w1')!.startJunctionId)!.point;
 			const end = document.junctions.find((junction) => junction.id === document.walls.find((w) => w.id === 'w1')!.endJunctionId)!.point;
 			return Math.hypot(end[0] - start[0], end[1] - start[1]);
@@ -430,7 +430,7 @@ describe('reshape parity across the numeric and direct paths', () => {
 });
 
 /** Identity helper so the parity assertion cannot accidentally compare closures. */
-function viaLengthDocument(plan: { document: LayoutDocumentWallFirst }): LayoutDocumentWallFirst {
+function viaLengthDocument(plan: { document: LayoutDocumentFields }): LayoutDocumentFields {
 	return plan.document;
 }
 
@@ -563,7 +563,7 @@ describe('rectangle and subdivision reach the complete geometry seam', () => {
 		// `room-3` is physically disjoint, so the rectangle operation cannot stop
 		// at its own shared-boundary ambiguity gate first and has to reach the
 		// reconciled seam like the rest.
-		const portalInvalid = (): LayoutDocumentWallFirst => {
+		const portalInvalid = (): LayoutDocumentFields => {
 			const document = twoRoomDocument();
 			document.junctions.push(
 				{ id: 'P', point: [20, 0] },

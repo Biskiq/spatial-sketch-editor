@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst } from './types';
+import type { LayoutDocumentFields } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import type { LayoutSurfaceLineage } from '../plan/surface-reference';
 import type { WallFirstAcceptanceCompile } from '../precision/types';
@@ -103,7 +103,7 @@ export type WallChainPlan =
 	| {
 			kind: 'success';
 			/** Exact committed document — allocated IDs and noded topology included. */
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			/** Wall IDs created by the chain (retained split fragments keep their IDs). */
 			createdWallIds: string[];
 			/**
@@ -219,7 +219,7 @@ export type WallChainPlanOptions = {
 	/** Naming policy for newly allocated Rooms only; existing authored names are retained. */
 	roomNamePrefix?: string;
 	/** Pre-operation document; never mutated. */
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	points: readonly LayoutVec2[];
 	close: boolean;
 	thickness?: number;

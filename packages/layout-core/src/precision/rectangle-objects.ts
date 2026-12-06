@@ -1,7 +1,7 @@
 import { cowCreateObject, cowDeleteObject, cowMoveJunctions, cowUpdateObject } from '../world/cow';
 import { ensureLayoutWorldIndex } from '../world/lookups';
 import { layoutWorkingLevelIssue } from '../plan/id-capture';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutJunction } from '../wall/types';
 import type { LayoutObject } from '../wall/types';
 import {
@@ -42,7 +42,7 @@ import {
 
 /** Resize a four-edge straight Room boundary into an exact rectangle. */
 export function planExactRectangleDimensions(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	width: number,
 	depth: number,
@@ -195,7 +195,7 @@ export function layoutPresetPlacement(
  * status/message path needs no new surface.
  */
 export function planCommitLayoutObjectPreset(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	presetId: LayoutArchitecturalPresetId,
 	point: LayoutVec2,
 	floorElevation: number,
@@ -252,7 +252,7 @@ export function planCommitLayoutObjectPreset(
 
 /** Set exact document-level LayoutObject transform fields in a wall-first document. */
 export function planExactLayoutObjectTransform(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	objectId: string,
 	patch: LayoutObjectTransformPatch,
 ): PrecisionPlan {
@@ -325,7 +325,7 @@ export function planExactLayoutObjectTransform(
 
 /** Delete one editable document-level LayoutObject through the same candidate gates. */
 export function planDeleteLayoutObject(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	objectId: string,
 ): PrecisionPlan {
 	const worldIndex = ensureLayoutWorldIndex(document);
@@ -342,7 +342,7 @@ export function planDeleteLayoutObject(
 
 /** Resolve the canonical rectangle anchor, incident width edge, and endpoints. */
 export function resolveRectangle(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	options: RectangleResizeOptions = {},
 ): RectangleResolution {
@@ -462,7 +462,7 @@ export function resolveRectangle(
 }
 
 function hasAmbiguousSharedBoundary(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	roomWallIds: readonly string[],
 	cornerIds: readonly string[],

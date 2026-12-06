@@ -28,12 +28,12 @@ import type {
 } from '@portfolio/project-model/scene';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegion,
 } from '@portfolio/layout-core/wall';
 
 export type GroupedSceneFixture = {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly scene: CameraFreeSceneDocument;
 	readonly stillLifeClusterId: string;
 	readonly orderClusterId: string;
@@ -192,7 +192,7 @@ function scene(entities: readonly SceneEntity[], clusters: readonly SceneObjectC
 }
 
 export function groupedSceneFixture(): GroupedSceneFixture {
-	const layout: LayoutDocumentWallFirst = {
+	const layout: LayoutDocumentFields = {
 		...createEmptyWallFirstLayoutDocument(),
 		regions: [PLATFORM, MEZZANINE],
 	};
@@ -245,7 +245,7 @@ export function groupedSceneFixture(): GroupedSceneFixture {
 }
 
 export type ShowcaseRigFixture = {
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly scene: CameraFreeSceneDocument;
 	readonly clusterId: string;
 	readonly lightIds: readonly string[];

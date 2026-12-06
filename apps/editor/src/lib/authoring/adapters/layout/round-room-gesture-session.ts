@@ -21,7 +21,7 @@ import {
 	stageSubjectLevelId,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { planResizeRoundRoomRadius } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { stageLayout, stageUnitRevision } from '$lib/authoring/stage/stage-adapter-host';
 import type {
 	StageAdapterContext,
@@ -51,7 +51,7 @@ type RoundRoomRadiusGesture = {
 	readonly center: LayoutVec2;
 	readonly direction: LayoutVec2;
 	readonly lease: Extract<GestureAcquisition, { kind: 'granted' }>;
-	preview: LayoutDocumentWallFirst | null;
+	preview: LayoutDocumentFields | null;
 	changedWallIds: ReadonlySet<string>;
 	radius: number | null;
 	refusal: string | null;

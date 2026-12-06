@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyWallIntersection, createEmptyWallFirstLayoutDocument, detectWallCurveTopologyCrossings, sampledWallExtentsOverlap, sampledWallSelfIntersects, sampledWallsCross, validateWallFirstTopology, wallCenterlineSamples, wallCubicChain, type LayoutDocumentWallFirst, type SampledTopologyWall, type TopologySegment, type WallCurveTopologyCrossing, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { classifyWallIntersection, createEmptyWallFirstLayoutDocument, detectWallCurveTopologyCrossings, sampledWallExtentsOverlap, sampledWallSelfIntersects, sampledWallsCross, validateWallFirstTopology, wallCenterlineSamples, wallCubicChain, type LayoutDocumentFields, type SampledTopologyWall, type TopologySegment, type WallCurveTopologyCrossing, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { topologyComponentKeyByWallId } from '@portfolio/layout-core/room';
 import {
@@ -28,11 +28,11 @@ import { buildWildRoomFixture, buildWildSharedFixture } from './p23b4-wild-fixtu
  * (negative control).
  */
 
-function pointsOf(document: LayoutDocumentWallFirst): Map<string, LayoutVec2> {
+function pointsOf(document: LayoutDocumentFields): Map<string, LayoutVec2> {
 	return new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 }
 
-function segmentsOf(document: LayoutDocumentWallFirst): Map<string, TopologySegment> {
+function segmentsOf(document: LayoutDocumentFields): Map<string, TopologySegment> {
 	const lookup = pointsOf(document);
 	const segments = new Map<string, TopologySegment>();
 	for (const wall of document.walls) {
@@ -57,7 +57,7 @@ function chordSamples(segment: TopologySegment): SampledTopologyWall['samples'] 
 }
 
 /** Sampled walls exactly as the production gate builds them (same seam, no prune). */
-function sampledWallsOf(document: LayoutDocumentWallFirst): Map<string, SampledTopologyWall> {
+function sampledWallsOf(document: LayoutDocumentFields): Map<string, SampledTopologyWall> {
 	const lookup = pointsOf(document);
 	const segments = segmentsOf(document);
 	const sampled = new Map<string, SampledTopologyWall>();
@@ -91,8 +91,8 @@ function curve(start: LayoutVec2, end: LayoutVec2, knot: LayoutVec2, knotId: str
 	return wallCubicChain([{ id: knotId, point: knot }], deriveChainSpans([start, knot, end]));
 }
 
-function baseFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }> {
-	const entries: Array<{ id: string; document: LayoutDocumentWallFirst }> = [];
+function baseFixtures(): Array<{ id: string; document: LayoutDocumentFields }> {
+	const entries: Array<{ id: string; document: LayoutDocumentFields }> = [];
 	for (const spec of P23B_MATRIX_SPECS) entries.push({ id: spec.id, document: buildP23BMatrixFixture(spec) });
 	for (const spec of P23B_CORRECTNESS_SPECS) {
 		if (spec.id === 'class4-zero-length-wall-v1') continue;
@@ -103,11 +103,11 @@ function baseFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	return entries;
 }
 
-function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }> {
-	const fixtures: Array<{ id: string; document: LayoutDocumentWallFirst }> = [];
+function edgeFixtures(): Array<{ id: string; document: LayoutDocumentFields }> {
+	const fixtures: Array<{ id: string; document: LayoutDocumentFields }> = [];
 	// Two N-2i-shaped crossings in document order (multi-crossing order check).
 	{
-		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentWallFirst;
+		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentFields;
 		doc.junctions.push(
 			{ id: 'a-j-a', point: [0, 0] },
 			{ id: 'a-j-m', point: [6, 0] },
@@ -134,7 +134,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	// tolerance) is rejected through the same evaluated path.
 	{
 		const near = (gap: number, suffix: string) => {
-			const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentWallFirst;
+			const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentFields;
 			doc.junctions.push(
 				{ id: `${suffix}-j-0`, point: [0, 0] },
 				{ id: `${suffix}-j-1`, point: [8, 0] },
@@ -156,7 +156,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	}
 	// Degenerate tiny wall in one component (degenerate box handling).
 	{
-		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentWallFirst;
+		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentFields;
 		doc.junctions.push(
 			{ id: 'j-a', point: [0, 0] },
 			{ id: 'j-b', point: [8, 0] },
@@ -173,7 +173,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	// Edited-into-crossing: N-2 admitted shape JOINed into one component (connectivity change).
 	{
 		const admitted = buildP23BCorrectnessFixture(P23B_CORRECTNESS_SPECS.find((spec) => spec.id === 'N-2')!);
-		const joined = JSON.parse(JSON.stringify(admitted)) as LayoutDocumentWallFirst;
+		const joined = JSON.parse(JSON.stringify(admitted)) as LayoutDocumentFields;
 		const curved = joined.walls.find((wall) => wall.id === 'wall-curved')!;
 		curved.startJunctionId = 'j-b';
 		joined.junctions = joined.junctions.filter((junction) => junction.id !== 'j-c');
@@ -181,7 +181,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	}
 	// Touching endpoints, same component via a third wall (no shared junction id at the touch).
 	{
-		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentWallFirst;
+		const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentFields;
 		doc.junctions.push(
 			{ id: 'j-0', point: [0, 0] },
 			{ id: 'j-1', point: [8, 0] },
@@ -208,7 +208,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 	// control, and the crossed state built directly as an already-invalid baseline.
 	{
 		const crossRoom = (eastKnot: LayoutVec2 | null) => {
-			const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentWallFirst;
+			const doc = createEmptyWallFirstLayoutDocument() as LayoutDocumentFields;
 			doc.junctions.push(
 				{ id: 'a0', point: [0, 0] },
 				{ id: 'a1', point: [8, 0] },
@@ -267,7 +267,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 		const gentle = crossRoom([12, 4]);
 		fixtures.push({ id: 'edge-crossroom-admitted', document: gentle });
 		// Edited form: the SAME admitted document with the knot moved into the crossing.
-		const edited = JSON.parse(JSON.stringify(gentle)) as LayoutDocumentWallFirst;
+		const edited = JSON.parse(JSON.stringify(gentle)) as LayoutDocumentFields;
 		const editedWall = edited.walls.find((wall) => wall.id === 'r1-east')!;
 		if (editedWall.centerline.kind === 'cubic-chain') {
 			editedWall.centerline.knots[0]!.point = [12, 9];
@@ -280,7 +280,7 @@ function edgeFixtures(): Array<{ id: string; document: LayoutDocumentWallFirst }
 }
 
 /** Exhaustive rejecting pairs via the SHIPPED narrow-phase predicate (no extent gate). */
-function exhaustiveRejectingPairs(document: LayoutDocumentWallFirst): Array<{ a: string; b: string } | { self: string }> {
+function exhaustiveRejectingPairs(document: LayoutDocumentFields): Array<{ a: string; b: string } | { self: string }> {
 	const sampled = sampledWallsOf(document);
 	const rejecting: Array<{ a: string; b: string } | { self: string }> = [];
 	for (const wall of document.walls) {
@@ -309,7 +309,7 @@ function exhaustiveRejectingPairs(document: LayoutDocumentWallFirst): Array<{ a:
 
 /** The OR-9 containment oracle: throws naming the first rejecting pair the candidate gate drops. */
 function assertRejectingPairsSurvive(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	isKept: (aId: string, bId: string, a: SampledTopologyWall, b: SampledTopologyWall) => boolean,
 	label: string
 ): void {
@@ -415,7 +415,7 @@ describe('P23B.4 F2 — full-validator pruning differential', () => {
 		const edited = edges.find((fixture) => fixture.id === 'edge-crossroom-edited')!;
 		const invalid = edges.find((fixture) => fixture.id === 'edge-crossroom-invalid')!;
 		// Preconditions: different-Room ownership, one connected component.
-		const roomOf = (document: LayoutDocumentWallFirst, wallId: string): string | undefined =>
+		const roomOf = (document: LayoutDocumentFields, wallId: string): string | undefined =>
 			document.rooms.find((room) => room.boundary.some((ref) => ref.wallId === wallId))?.id;
 		expect(roomOf(edited.document, 'r1-east'), 'edited r1-east room').toBe('room-1');
 		expect(roomOf(edited.document, 'r2-south'), 'edited r2-south room').toBe('room-2');

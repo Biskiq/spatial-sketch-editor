@@ -32,7 +32,7 @@
  */
 import type { LayoutVec2 } from './coordinates';
 import type { LayoutDocumentIssue } from '../plan/issue';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 
 /** The largest supported authored dimension or Wall span, in meters. */
@@ -99,9 +99,7 @@ export function layoutWallSpanMeters(
  * deterministic document order. Used by the canonical read validator, so an
  * imported source is refused before the compiler or the Stage samples it.
  */
-export function layoutDimensionLimitIssues(
-	document: LayoutDocumentWallFirst,
-): LayoutDocumentIssue[] {
+export function layoutDimensionLimitIssues(document: LayoutDocumentFields): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
 	const pointById = new Map(document.junctions.map((junction) => [junction.id, junction.point]));
 	document.walls.forEach((wall, index) => {

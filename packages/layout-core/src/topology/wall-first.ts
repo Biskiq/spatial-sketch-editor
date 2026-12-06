@@ -3,7 +3,7 @@ import { countWork } from '../kernel/work-observer';
 import type { LayoutGeometryIssue } from '../geometry/types';
 import { validateWallFirstOpeningSet } from '../wall/opening-set';
 import { composeSpaceBoundary, roomBoundaryPolygon } from '../room/reconciliation-boundary';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineCarriesPoint, wallCenterlineSamples } from '../wall/centerline';
 import { isClosedWall } from '../wall/closed-wall';
@@ -117,13 +117,13 @@ type TopologyPassSubject = {
 };
 
 /** FB6 — a floor-backed Space has no Wall cycle to prove; its floor Region is admitted on its own. */
-function walledSpaces(document: LayoutDocumentWallFirst) {
+function walledSpaces(document: LayoutDocumentFields) {
 	return document.rooms.filter((room) => room.floorRegionId === undefined);
 }
 
 /** Closed-Wall contacts use the same predicates for whole-document and edit validation. */
 export function validateClosedWallContacts(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	affectedWallIds?: ReadonlySet<string>,
 	sampling?: WallSamplingDerivation,
 	junctionPointById = new Map(document.junctions.map((junction) => [junction.id, junction.point])),
@@ -235,14 +235,14 @@ export function validateClosedWallContacts(
 }
 
 export function validateWallFirstTopology(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	options: WallFirstTopologyOptions = {},
 ): LayoutGeometryIssue | undefined {
 	return validateWallFirstTopologyPass(document, options);
 }
 
 export function validateWallFirstTopologyPass(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	options: WallFirstTopologyOptions,
 	subject?: TopologyPassSubject,
 ): LayoutGeometryIssue | undefined {
@@ -505,7 +505,7 @@ export function validateWallFirstTopologyPass(
 
 /** One Room's or Space's own topology: its class, closure and boundary references. */
 function roomTopologyIssue(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	room: LayoutWallFirstRoom,
 	wallById: ReadonlyMap<string, LayoutWall>,
 	singleClass: boolean,

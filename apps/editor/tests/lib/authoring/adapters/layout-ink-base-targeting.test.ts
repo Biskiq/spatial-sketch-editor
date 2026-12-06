@@ -14,7 +14,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 import {
@@ -35,7 +35,7 @@ const FOOTPRINT: LayoutVec2[] = [
 	[0, 3],
 ];
 
-function chain(baseline: LayoutDocumentWallFirst, name: string, baseOffset: number) {
+function chain(baseline: LayoutDocumentFields, name: string, baseOffset: number) {
 	const plan = planWallChain({
 		baseline,
 		points: FOOTPRINT,
@@ -49,18 +49,18 @@ function chain(baseline: LayoutDocumentWallFirst, name: string, baseOffset: numb
 	return plan.document;
 }
 
-function documentWithTwoBases(): LayoutDocumentWallFirst {
+function documentWithTwoBases(): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	return chain(chain(empty, 'ground', GROUND_BASE), 'mezzanine', MEZZANINE_BASE);
 }
 
-function geometryOf(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function geometryOf(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	const compiled = compileWallFirstLayoutGeometryFresh(document);
 	expect(compiled.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return compiled.geometry;
 }
 
-function junctionOnBase(document: LayoutDocumentWallFirst, baseOffset: number, point: LayoutVec2) {
+function junctionOnBase(document: LayoutDocumentFields, baseOffset: number, point: LayoutVec2) {
 	const ids = new Set(
 		document.walls
 			.filter((wall) => (wall.baseOffset ?? 0) === baseOffset)
@@ -74,7 +74,7 @@ function junctionOnBase(document: LayoutDocumentWallFirst, baseOffset: number, p
 }
 
 function wallOnBase(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	baseOffset: number,
 	from: LayoutVec2,
 	to: LayoutVec2,
@@ -144,7 +144,7 @@ function perspectiveContext(geometry: CompiledLayoutGeometry): StageAdapterConte
 }
 
 function targetState(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	workingBaseMeters: number,
 ): { state: InkTargetState; snaps: unknown[] } {
 	const snaps: unknown[] = [];

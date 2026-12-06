@@ -1,4 +1,4 @@
-import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentWallFirst, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, wallCubicChain, type LayoutDocumentFields, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 export type P23BSemanticClass = 2 | 3 | 4 | 5;
@@ -74,7 +74,7 @@ function curve(start: LayoutVec2, end: LayoutVec2, knot: LayoutVec2, knotId: str
 }
 
 function appendRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomIndex: number,
 	options: { curved: 'none' | 'first' | 'all' }
 ): void {
@@ -116,7 +116,7 @@ function appendRoom(
 	});
 }
 
-export function buildP23BMatrixFixture(spec: P23BMatrixSpec): LayoutDocumentWallFirst {
+export function buildP23BMatrixFixture(spec: P23BMatrixSpec): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	for (let roomIndex = 0; roomIndex < spec.rooms; roomIndex += 1) {
 		appendRoom(document, roomIndex, {
@@ -127,7 +127,7 @@ export function buildP23BMatrixFixture(spec: P23BMatrixSpec): LayoutDocumentWall
 }
 
 function appendRectangle(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	prefix: string,
 	x: number,
 	z: number,
@@ -160,7 +160,7 @@ function appendRectangle(
 	});
 }
 
-function buildD12Fixture(kind: 'exact' | 'partial' | 'containment'): LayoutDocumentWallFirst {
+function buildD12Fixture(kind: 'exact' | 'partial' | 'containment'): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	appendRectangle(document, 'k', 0, 0, 6, 4);
 	appendRectangle(
@@ -181,7 +181,7 @@ function buildD12Fixture(kind: 'exact' | 'partial' | 'containment'): LayoutDocum
 	return document;
 }
 
-function buildN2Fixture(sameComponent: boolean): LayoutDocumentWallFirst {
+function buildN2Fixture(sameComponent: boolean): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	if (sameComponent) {
 		document.junctions.push(
@@ -212,7 +212,7 @@ function buildN2Fixture(sameComponent: boolean): LayoutDocumentWallFirst {
 	return document;
 }
 
-function buildSelfIntersectionFixture(): LayoutDocumentWallFirst {
+function buildSelfIntersectionFixture(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push({ id: 'j-a', point: [0, 0] }, { id: 'j-b', point: [1, 0] });
 	document.walls.push({
@@ -223,7 +223,7 @@ function buildSelfIntersectionFixture(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function buildZeroLengthFixture(): LayoutDocumentWallFirst {
+function buildZeroLengthFixture(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push({ id: 'j-a', point: [0, 0] }, { id: 'j-b', point: [0, 0] });
 	document.walls.push({
@@ -234,7 +234,7 @@ function buildZeroLengthFixture(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function buildOpenRoomBoundaryFixture(): LayoutDocumentWallFirst {
+function buildOpenRoomBoundaryFixture(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	const points: LayoutVec2[] = [[0, 0], [6, 0], [6, 4], [0, 4]];
 	for (let index = 0; index < points.length; index += 1) document.junctions.push({ id: `j-${index}`, point: points[index]! });
@@ -253,7 +253,7 @@ function buildOpenRoomBoundaryFixture(): LayoutDocumentWallFirst {
 	return document;
 }
 
-function buildComponentDuplicateJunctionFixture(): LayoutDocumentWallFirst {
+function buildComponentDuplicateJunctionFixture(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push(
 		{ id: 'p-a', point: [0, 0] }, { id: 'p-b', point: [6, 0] },
@@ -280,7 +280,7 @@ function buildComponentDuplicateJunctionFixture(): LayoutDocumentWallFirst {
 	return document;
 }
 
-export function buildP23BCorrectnessFixture(spec: P23BCorrectnessSpec): LayoutDocumentWallFirst {
+export function buildP23BCorrectnessFixture(spec: P23BCorrectnessSpec): LayoutDocumentFields {
 	switch (spec.id) {
 		case 'd12-exact-coincidence-v1': return buildD12Fixture('exact');
 		case 'd12-partial-overlap-v1': return buildD12Fixture('partial');

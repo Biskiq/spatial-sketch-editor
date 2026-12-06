@@ -32,7 +32,7 @@ import {
 } from 'three';
 import { LineSegments2 } from 'three/addons/lines/webgpu/LineSegments2.js';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { evaluateLayoutPlan, type PlanEvaluation, type PlanParameters } from '@portfolio/layout-core/world';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { SceneDocument, SceneEntity } from '@portfolio/project-model/scene';
@@ -45,7 +45,7 @@ import { STARTER_ENCLOSURE_POINTS } from '$lib/authoring/stage/starter-gallery';
 import { DEFAULT_APP_PREFERENCES } from '$lib/platform/app-preferences';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 import { openingSelection } from '../fixtures/selection-entry';
-type Fixture = { readonly compiled: CompiledLayoutGeometry; readonly document: LayoutDocumentWallFirst };
+type Fixture = { readonly compiled: CompiledLayoutGeometry; readonly document: LayoutDocumentFields };
 function enclosure(points: readonly LayoutVec2[]): Fixture {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({

@@ -44,7 +44,7 @@ import {
 	wallTopRiseAt,
 	WALL_HEIGHT_EPSILON,
 	WALL_TOP_STATION_EPSILON,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 	type LayoutWallTop,
 	type NodingIdAllocator
@@ -78,8 +78,8 @@ function wall(id: string, start: string, end: string, overrides: Partial<LayoutW
 function documentOf(
 	points: Record<string, LayoutVec2>,
 	walls: readonly LayoutWall[],
-	rooms: LayoutDocumentWallFirst['rooms'] = []
-): LayoutDocumentWallFirst {
+	rooms: LayoutDocumentFields['rooms'] = []
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	for (const [id, point] of Object.entries(points)) document.junctions.push({ id, point });
 	document.walls.push(...walls);
@@ -87,7 +87,7 @@ function documentOf(
 	return document;
 }
 
-function enclosedRoom(document: LayoutDocumentWallFirst, wallIds: readonly string[]): LayoutDocumentWallFirst {
+function enclosedRoom(document: LayoutDocumentFields, wallIds: readonly string[]): LayoutDocumentFields {
 	document.rooms.push({
 		id: 'room',
 		name: 'Room',
@@ -98,7 +98,7 @@ function enclosedRoom(document: LayoutDocumentWallFirst, wallIds: readonly strin
 	return document;
 }
 
-function rectangleRoom(top: LayoutWallTop): LayoutDocumentWallFirst {
+function rectangleRoom(top: LayoutWallTop): LayoutDocumentFields {
 	return enclosedRoom(
 		documentOf({ a: [0, 0], b: [10, 0], c: [10, 6], d: [0, 6] }, [
 			wall('w1', 'a', 'b', { top }),
@@ -110,13 +110,13 @@ function rectangleRoom(top: LayoutWallTop): LayoutDocumentWallFirst {
 	);
 }
 
-function wallById(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallById(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	const found = document.walls.find((candidate) => candidate.id === wallId);
 	if (!found) throw new Error(`missing wall '${wallId}'`);
 	return found;
 }
 
-function unchanged(document: LayoutDocumentWallFirst, run: () => unknown): void {
+function unchanged(document: LayoutDocumentFields, run: () => unknown): void {
 	const before = JSON.stringify(document);
 	run();
 	expect(JSON.stringify(document)).toBe(before);
@@ -824,7 +824,7 @@ function topDeviation(
 	return worst;
 }
 
-function roundTrip(document: LayoutDocumentWallFirst, cut: number): LayoutDocumentWallFirst {
+function roundTrip(document: LayoutDocumentFields, cut: number): LayoutDocumentFields {
 	const split = planWallSplit(document, 'w1', cut, allocator);
 	if (split.kind !== 'success') throw new Error(split.rejection.message);
 	const joined = planDissolveJunction(split.document, split.junctionId, freshCapture(), document.levels[0]!.id);
@@ -832,7 +832,7 @@ function roundTrip(document: LayoutDocumentWallFirst, cut: number): LayoutDocume
 	return joined.document;
 }
 
-function ceilingOf(document: LayoutDocumentWallFirst, roomId = 'room'): number | undefined {
+function ceilingOf(document: LayoutDocumentFields, roomId = 'room'): number | undefined {
 	const room = document.rooms.find((candidate) => candidate.id === roomId);
 	if (!room) throw new Error(`missing room '${roomId}'`);
 	return roomCeilingHeight(room.boundary, new Map(document.walls.map((entry) => [entry.id, entry])));

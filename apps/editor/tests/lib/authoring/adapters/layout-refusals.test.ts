@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createEmptyWallFirstLayoutDocument, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import {
 	refusalSubjects,
@@ -59,7 +59,7 @@ describe('Wall bend refusals', () => {
 	});
 });
 
-function namedDocument(): LayoutDocumentWallFirst {
+function namedDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.openings.push(
 		{

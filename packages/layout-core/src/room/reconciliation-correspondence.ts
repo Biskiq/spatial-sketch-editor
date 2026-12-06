@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWallFirstRoom } from '../wall/types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { countWork } from '../kernel/work-observer';
 import { topologyComponentKeyByWallId } from './topology-components';
@@ -54,7 +54,7 @@ export type CorrespondenceAuthorization = {
  */
 export function correspondenceAuthorization(options: {
 	baselineRooms: readonly LayoutWallFirstRoom[];
-	candidateDocument: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>;
+	candidateDocument: Pick<LayoutDocumentFields, 'walls' | 'junctions'>;
 	faces: readonly DerivedCandidateFace[];
 }): CorrespondenceAuthorization {
 	const keyByWallId = topologyComponentKeyByWallId(options.candidateDocument);
@@ -236,7 +236,7 @@ export function buildCorrespondenceComponents(options: {
 	 * correspondence from geometry alone, because spatial overlap must never be
 	 * able to union two graph-independent structures on its own.
 	 */
-	candidateDocument: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>;
+	candidateDocument: Pick<LayoutDocumentFields, 'walls' | 'junctions'>;
 	/** Predecessor Rooms whose surviving boundary Walls anchor their identity. */
 	baselineRooms: readonly LayoutWallFirstRoom[];
 	/** Optional per-pass report; production callers omit it. */

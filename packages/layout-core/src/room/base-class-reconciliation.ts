@@ -21,7 +21,7 @@
 import type { DerivedCandidateFace } from '../geometry/face-extraction';
 import { countWork } from '../kernel/work-observer';
 import { roomBaseClass, wallBase, wallsByBaseClass } from '../topology/base-class';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallFirstRoom } from '../wall/types';
 import { reconcileRoomsInBaseClass } from './reconciliation';
 import { failure } from './reconciliation-survivors';
 import type {
@@ -194,7 +194,7 @@ export const reconcileRoomsWithGeometry = reconcileRooms;
 /** Births stay unique across classes: every class sees every Room and earlier birth. */
 function classScopedAllocator(
 	allocator: RoomIdAllocator,
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	born: LayoutWallFirstRoom[],
 ): RoomIdAllocator {
 	return {
@@ -212,7 +212,7 @@ function classScopedAllocator(
 /** The class's Walls, their Junctions and its Rooms are the same records on both sides. */
 function classUntouched(
 	base: number,
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	candidate: ReconcileRoomsOptions['candidateDocument'],
 	baselineRooms: readonly LayoutWallFirstRoom[],
 	candidateRooms: readonly LayoutWallFirstRoom[] | undefined,

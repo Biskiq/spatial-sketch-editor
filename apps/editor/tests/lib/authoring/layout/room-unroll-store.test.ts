@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import {
 	applyRoomUnrollRebuild,
@@ -120,7 +120,7 @@ describe('Room Unroll rebuild decision', () => {
 		const room = document.rooms[0]!;
 		// The Space still exists, but its boundary was emptied: a real production
 		// refusal, not a different Room id.
-		const wallLess: LayoutDocumentWallFirst = {
+		const wallLess: LayoutDocumentFields = {
 			...document,
 			rooms: [{ ...room, boundary: [], virtualEdges: [] }],
 		};

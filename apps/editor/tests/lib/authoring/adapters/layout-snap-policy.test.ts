@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 
 import { layoutSnapName, resolveOpeningSlideSnap } from '$lib/authoring/adapters/layout/snap';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -17,7 +17,7 @@ import { freshCapture } from '../../../../../../packages/layout-core/tests/__fix
 const DRAFTING = { grid: true, snap: true, snapSuspended: false } as const;
 const PIXELS_PER_METER = 100;
 
-function fixture(): { document: LayoutDocumentWallFirst; wallId: string } {
+function fixture(): { document: LayoutDocumentFields; wallId: string } {
 	const base = createEmptyWallFirstLayoutDocument();
 	const chained = planWallChain({
 		baseline: base,
@@ -45,7 +45,7 @@ function fixture(): { document: LayoutDocumentWallFirst; wallId: string } {
 
 /** The authored start/end the adapter hands the resolver. */
 function authoredSpan(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string
 ): { readonly segmentId: string; readonly start: LayoutVec2; readonly end: LayoutVec2 } {
 	const wall = document.walls.find((entry) => entry.id === wallId);

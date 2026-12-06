@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst } from './types';
+import type { LayoutDocumentFields } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import type { LayoutIdCapture } from '../plan/id-capture';
 import { resolveWallBirthHeightAtHorizon } from './heights';
@@ -33,7 +33,7 @@ import type { WallChainPlan, WallEndpointHostSnap, WallEndpointJunctionSnap } fr
  * and passes it as `height`, which the explicit branch above honours.
  */
 export function planWallSegment(options: {
-	baseline: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
 	start: LayoutVec2;
 	end: LayoutVec2;
 	thickness?: number;

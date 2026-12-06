@@ -21,7 +21,7 @@ import {
 } from '@portfolio/layout-core/world';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 	type LayoutWallOpening,
 	type LayoutWallTop
@@ -41,7 +41,7 @@ function wall(id: string, start: string, end: string, overrides: Partial<LayoutW
 	};
 }
 
-function documentOf(top: LayoutWallTop, openings: readonly LayoutWallOpening[] = []): LayoutDocumentWallFirst {
+function documentOf(top: LayoutWallTop, openings: readonly LayoutWallOpening[] = []): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	const points: Record<string, LayoutVec2> = { a: [0, 0], b: [10, 0], c: [10, 6], d: [0, 6] };
 	for (const [id, point] of Object.entries(points)) document.junctions.push({ id, point });
@@ -57,7 +57,7 @@ function documentOf(top: LayoutWallTop, openings: readonly LayoutWallOpening[] =
 const SLOPE: LayoutWallTop = { kind: 'slope', startRise: 0, endRise: 2 };
 const GABLE: LayoutWallTop = { kind: 'gable', startRise: 0, endRise: 0, apexRise: 2, apexOffset: 5 };
 
-function expectParity(session: ReturnType<typeof createLayoutCompileSession>, candidate: LayoutDocumentWallFirst) {
+function expectParity(session: ReturnType<typeof createLayoutCompileSession>, candidate: LayoutDocumentFields) {
 	const compiled = session.compile(candidate);
 	// The delta path ran: not a cold compile, and untouched Walls were reused.
 	expect(session.stats().cold).toBe(false);
@@ -74,7 +74,7 @@ describe.each([
 	['slope', SLOPE],
 	['gable', GABLE]
 ] as const)('V2a · the delta path reads a %s Wall top like the cold path', (_name, top) => {
-	const fresh = (document: LayoutDocumentWallFirst) => {
+	const fresh = (document: LayoutDocumentFields) => {
 		const session = createLayoutCompileSession();
 		session.compile(document);
 		ensureLayoutWorldIndex(document);

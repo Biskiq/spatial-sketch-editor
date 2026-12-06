@@ -17,7 +17,7 @@ import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	WALL_AUTHORING_DEFAULT_HEIGHT,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 
 /** The Level datum the raised-datum witnesses use, in world metres. */
@@ -40,7 +40,7 @@ export const RAISED_DATUM_ROOM_ID = 'room-a';
  */
 export function raisedDatumLayout(
 	elevation: number = RAISED_DATUM_METERS,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
 		['j2', 4, 0],

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometryFresh, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegionForm
 } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
@@ -31,7 +31,7 @@ const SHED_Z: LayoutRegionForm = { kind: 'shed', rise: 2, azimuth: Math.PI / 2 }
 
 let nonce = 0;
 
-function roof(footprint: LayoutVec2[], form: LayoutRegionForm): LayoutDocumentWallFirst {
+function roof(footprint: LayoutVec2[], form: LayoutRegionForm): LayoutDocumentFields {
 	const plan = planCreateRegion({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		capture: captureFor(`v3a-plan-partition-${nonce++}`),
@@ -42,7 +42,7 @@ function roof(footprint: LayoutVec2[], form: LayoutRegionForm): LayoutDocumentWa
 	return plan.document;
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
@@ -60,7 +60,7 @@ function parameters(cut: number): PlanParameters {
 
 const CONTEXT = { generationId: 'v3a-partition', target: [4, 3] as LayoutVec2, datumMeters: 0 };
 
-function regionFragments(document: LayoutDocumentWallFirst, cut: number): PlanFragment[] {
+function regionFragments(document: LayoutDocumentFields, cut: number): PlanFragment[] {
 	const result = evaluateLayoutPlan(compile(document), parameters(cut), CONTEXT);
 	if (result.kind !== 'evaluated') throw new Error(JSON.stringify(result));
 	return result.plan.fragments.filter((fragment) => fragment.ref.sourceKind === 'region');

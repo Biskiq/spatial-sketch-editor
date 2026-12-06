@@ -1,7 +1,7 @@
 import type { LayoutDocumentIssue } from '../plan/issue';
 import type { CompiledLayoutGeometryResult, LayoutGeometryIssue } from '../geometry/types';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutObject,
 	LayoutWallCenterline,
@@ -220,7 +220,7 @@ export type WallFirstAcceptanceCompile = {
 export type PrecisionPlan =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: PrecisionOperation;
 			changedJunctionIds: readonly string[];
 			changedWallIds: readonly string[];
@@ -242,7 +242,7 @@ export type PrecisionPlan =
 export type SpaceOpenSideSlidePlan =
 	| {
 			kind: 'success';
-			document: LayoutDocumentWallFirst;
+			document: LayoutDocumentFields;
 			operation: 'open-side-end-slide';
 			changedJunctionIds: readonly string[];
 			changedWallIds: readonly string[];
@@ -398,7 +398,7 @@ export type WallFirstArchitectureVerdictScope = {
 	 * that cannot be derived at all.
 	 */
 	verdict(
-		document: LayoutDocumentWallFirst,
+		document: LayoutDocumentFields,
 		intent: WallFirstArchitectureProposalIntent,
 		sampling?: WallSamplingDerivation,
 	): WallFirstArchitecturePreflightFailure | undefined;

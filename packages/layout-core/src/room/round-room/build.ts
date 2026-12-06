@@ -2,7 +2,7 @@ import { UNIT_TEMPLATE_SCALARS, unitToWorldPoint } from '../round-template';
 import type { LayoutVec2 } from '../../geometry/coordinates';
 import type { LayoutDocumentIssue } from '../../plan/issue';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutRoomRound,
 	LayoutWallCenterline,
 	LayoutWallCubicSpan,
@@ -18,7 +18,7 @@ import { TEMPLATE_SPAN_COUNT, templateSubspanUnitScalar } from './interval';
  * - certifies every Room carrying `round` (isolated closed Wall or open cubic ring).
  */
 export function validateRoundRooms(
-	document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls' | 'rooms'>,
+	document: Pick<LayoutDocumentFields, 'junctions' | 'walls' | 'rooms'>,
 	path = '$',
 ): LayoutDocumentIssue[] {
 	const issues: LayoutDocumentIssue[] = [];
@@ -54,7 +54,7 @@ export function validateRoundRooms(
  * one shared Junction coordinate per shared Junction.
  */
 export function buildRoundRoomGeometryFromCertified(options: {
-	readonly document: Pick<LayoutDocumentWallFirst, 'junctions' | 'walls'>;
+	readonly document: Pick<LayoutDocumentFields, 'junctions' | 'walls'>;
 	readonly certified: CertifiedRoundRoom;
 	readonly center: LayoutVec2;
 	readonly radius: number;

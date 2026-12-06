@@ -2,7 +2,7 @@ import { firstLevel } from '../../level/projection';
 import { hasImmutableJsonProof, rememberImmutableJsonNode } from '../../kernel/immutable-json';
 import type { CompiledLayoutGeometry, CompiledLayoutGeometryResult } from '../types';
 import type { LayoutCompileReuse } from '../reuse';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import { getCowDocumentDelta } from '../../world/cow';
 import { countWork } from '../../kernel/work-observer';
 import { recordPassiveCompiledGeometry } from './passive';
@@ -11,7 +11,7 @@ import type { LazySealState } from './world';
 import { LAZY_GEOMETRY_SEAL, collectChunks, lazyArray, mergeBounds3Into } from './world';
 
 export function compileSnapshot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	world: RetainedCompileWorld,
 	reuse: LayoutCompileReuse,
 	builders: CanonicalDeltaBuilders,
@@ -183,7 +183,7 @@ export function verifiedFrozenSource(value: unknown): boolean {
 }
 
 export function registerCompileSnapshot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	world: RetainedCompileWorld,
 	result: CompiledLayoutGeometryResult,
 	reuse: LayoutCompileReuse,
@@ -200,7 +200,7 @@ export function registerCompileSnapshot(
 
 /** Only proven immutable sources may restore a cached root without inspection. */
 export function restoreImmutableCompileSnapshot(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reuse: LayoutCompileReuse,
 ): CompiledLayoutGeometryResult | null {
 	if (!Object.isFrozen(document)) return null;
@@ -227,7 +227,7 @@ export function restoreImmutableCompileSnapshot(
 }
 
 export function restoreImmutableCompileBaseline(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	reuse: LayoutCompileReuse,
 ): void {
 	const delta = getCowDocumentDelta(document);

@@ -28,7 +28,7 @@
  * plan and authorized by the PR's `owner-approved-guard-change` label.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields, type LayoutWallFirstRoom } from '@portfolio/layout-core/wall';
 import { extractBoundaryCandidateFaces, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { planCreateCircularRoom, planWallFirstRoomMove } from '@portfolio/layout-core/room';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
@@ -56,7 +56,7 @@ const PROJECT_ID = 'project-layout-a4-room-duplicate';
 const ELEVATION = 0.5;
 
 type Fixture = {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly roomId: string;
 	readonly wallId: string;
 	readonly openingId: string;
@@ -89,7 +89,7 @@ function isolatedFixture(): Fixture {
 	});
 	if (chained.kind !== 'success') throw new Error(`A4 enclosure refused: ${chained.rejection.message}`);
 	const wallId = chained.document.walls[0]!.id;
-	const namedDocument: LayoutDocumentWallFirst = {
+	const namedDocument: LayoutDocumentFields = {
 		...chained.document,
 		walls: chained.document.walls.map((wall) =>
 			wall.id === wallId ? { ...wall, name: 'Gallery wall' } : wall
@@ -112,7 +112,7 @@ function isolatedFixture(): Fixture {
 	if (openingPlan.kind === 'rejected') throw new Error(`A4 Opening refused: ${openingPlan.rejection.message}`);
 	const roomId = namedDocument.rooms[0]!.id;
 	const openingId = openingPlan.changedOpeningIds[0]!;
-	const document: LayoutDocumentWallFirst = {
+	const document: LayoutDocumentFields = {
 		...openingPlan.document,
 		openings: openingPlan.document.openings.map((opening) =>
 			opening.id === openingId ? { ...opening, name: 'Bay window' } : opening
@@ -183,7 +183,7 @@ function sharedWallFixture(): Fixture {
 	];
 	// A5 — the A4 fixture gains the shared party Wall's Door, so the copy has a
 	// real outside relation to drop.
-	const document: LayoutDocumentWallFirst = {
+	const document: LayoutDocumentFields = {
 		...base,
 		openings: [
 			{
@@ -269,7 +269,7 @@ function stageCss(facade: StageFacade, point: readonly [number, number]): readon
 	return [projected.css[0] - RECT.left, projected.css[1] - RECT.top];
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 
@@ -330,7 +330,7 @@ function click(mounted: Mounted, point: readonly [number, number]): void {
 	mounted.facade.pointerIntent({ phase: 'up', css, evaluationId });
 }
 
-function boundaryJunctions(document: LayoutDocumentWallFirst, roomId: string) {
+function boundaryJunctions(document: LayoutDocumentFields, roomId: string) {
 	const room = document.rooms.find((entry) => entry.id === roomId);
 	if (room === undefined) throw new Error('the fixture Room is gone');
 	const ids = new Set<string>();

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { legJoinsByWall, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 import {
 	g1LShapedDocument,
@@ -56,7 +56,7 @@ const baseline = JSON.parse(
 	)
 ) as Record<string, FixtureBaseline>;
 
-const FIXTURES: Record<string, () => LayoutDocumentWallFirst> = {
+const FIXTURES: Record<string, () => LayoutDocumentFields> = {
 	'g1-rectangle': g1LineRectangleDocument,
 	'g1-l-shaped': g1LShapedDocument,
 	'g1-multiple-openings': g1MultipleOpeningsDocument,

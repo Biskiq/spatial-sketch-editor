@@ -75,7 +75,7 @@
  */
 import { createHash } from 'node:crypto';
 import { buildCorrespondenceComponents, correspondenceAuthorization, interiorWitness, reconcileRooms, roomBoundaryPolygon, type ComponentLineage, type CorrespondencePassOptions, type ReconciliationResult } from '@portfolio/layout-core/room';
-import { createAuthoringRoomAllocator, createEmptyWallFirstLayoutDocument, planDeleteWall, planDissolveJunction, planExactJunctionMove, planRemoveRoom, planWallChain, planWallSegment, wallCenterlineSamples, type LayoutDocumentWallFirst, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
+import { createAuthoringRoomAllocator, createEmptyWallFirstLayoutDocument, planDeleteWall, planDissolveJunction, planExactJunctionMove, planRemoveRoom, planWallChain, planWallSegment, wallCenterlineSamples, type LayoutDocumentFields, type LayoutWallCenterline } from '@portfolio/layout-core/wall';
 import { extractBoundaryCandidateFaces, type DerivedCandidateFace, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type { LayoutIdCapture } from '@portfolio/layout-core/plan';
 import {
@@ -108,26 +108,26 @@ export type P23B11CorrespondenceCase = {
 	covers: string;
 	kind: P23B11CaseKind;
 	/** The pre-operation document; a fresh one per call, never shared mutable state. */
-	baseline: () => LayoutDocumentWallFirst;
+	baseline: () => LayoutDocumentFields;
 	/**
 	 * The real planner operation, for 'planned'/'operation-only' rows. The capture
 	 * is the case's own deterministic nonce, so the rebuilt pass below reconciles
 	 * with exactly the identity the planner minted.
 	 */
-	plan?: (baseline: LayoutDocumentWallFirst, capture: LayoutIdCapture) => P23B11Plan;
+	plan?: (baseline: LayoutDocumentFields, capture: LayoutIdCapture) => P23B11Plan;
 	/** The candidate document as the caller hands it to the pass, for 'direct' rows. */
-	candidate?: (baseline: LayoutDocumentWallFirst) => LayoutDocumentWallFirst;
+	candidate?: (baseline: LayoutDocumentFields) => LayoutDocumentFields;
 	/** Why a row looks unusual, when it does. */
 	note?: string;
 };
 
-function fixtureDocument(id: string): LayoutDocumentWallFirst {
+function fixtureDocument(id: string): LayoutDocumentFields {
 	const spec = P23B_MATRIX_SPECS.find((candidate) => candidate.id === id);
 	if (!spec) throw new Error(`Unknown P23B matrix fixture '${id}'`);
 	return buildP23BMatrixFixture(spec);
 }
 
-function correctnessDocument(id: string): LayoutDocumentWallFirst {
+function correctnessDocument(id: string): LayoutDocumentFields {
 	const spec = P23B_CORRECTNESS_SPECS.find((candidate) => candidate.id === id);
 	if (!spec) throw new Error(`Unknown P23B correctness fixture '${id}'`);
 	return buildP23BCorrectnessFixture(spec);
@@ -160,7 +160,7 @@ const CONNECTED_AUTHORING: readonly [LayoutVec2, LayoutVec2] = [
 
 /** A point ON a Wall's sampled centerline — what a host-declared sketch endpoint lands on. */
 function centerlineSamplePoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	fraction: number,
 	direction: 'forward' | 'reverse' = 'forward'
@@ -188,7 +188,7 @@ function centerlineSamplePoint(
 
 /** The two-point host-declared sketch that divides a Room between two of its own Walls. */
 function divisionSketch(
-	baseline: LayoutDocumentWallFirst,
+	baseline: LayoutDocumentFields,
 	leftWallId: string,
 	rightWallId: string,
 	capture: LayoutIdCapture
@@ -209,7 +209,7 @@ function divisionSketch(
 const LINE: LayoutWallCenterline = { kind: 'line' };
 
 /** A faces-only document: one enclosure with NO Room records (OR-1(g)'s second control). */
-function facesOnlyDocument(): LayoutDocumentWallFirst {
+function facesOnlyDocument(): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions.push(
 		{ id: 'f-a', point: [0, 0] },
@@ -551,13 +551,13 @@ export type P23B11PassAnalysis = {
 	 * analysis rule). `null` when no pass ran: a refusal or an operation-only row.
 	 */
 	passInputs: {
-		baseline: LayoutDocumentWallFirst;
-		candidate: LayoutDocumentWallFirst;
+		baseline: LayoutDocumentFields;
+		candidate: LayoutDocumentFields;
 	} | null;
 };
 
 /** Canonical JSON of the fields the pass owns (never the whole document envelope). */
-export function reconciliationJson(document: LayoutDocumentWallFirst): string {
+export function reconciliationJson(document: LayoutDocumentFields): string {
 	return JSON.stringify({
 		rooms: document.rooms,
 		objects: document.objects,
@@ -574,8 +574,8 @@ export function planOutcome(plan: P23B11Plan):
 
 /** Classify every face × predecessor-Room pair using the shipped D-12 authority. */
 export function classifyPairs(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'>;
+	baseline: LayoutDocumentFields;
+	candidate: Pick<LayoutDocumentFields, 'walls' | 'junctions'>;
 	faces: readonly DerivedCandidateFace[];
 }): Array<{ faceKey: string; roomId: string; class: P23B11PairClass }> {
 	const authorization = correspondenceAuthorization({
@@ -629,7 +629,7 @@ export function analyzeCorrespondenceCase(
 		verdict: 'not-run',
 		reason: entry.kind === 'direct' ? 'direct pass row: no planner operation' : 'no planner wired'
 	};
-	let plannedDocument: LayoutDocumentWallFirst | null = null;
+	let plannedDocument: LayoutDocumentFields | null = null;
 	if (entry.kind !== 'direct') {
 		if (!entry.plan) throw new Error(`${entry.id}: a planned row needs a plan()`);
 		const plan = entry.plan(baseline, capture);
@@ -672,7 +672,7 @@ export function analyzeCorrespondenceCase(
 			passInputs: null
 		};
 	}
-	const candidate: LayoutDocumentWallFirst =
+	const candidate: LayoutDocumentFields =
 		entry.kind === 'direct'
 			? entry.candidate!(baseline)
 			: { ...baseline, junctions: plannedDocument!.junctions, walls: plannedDocument!.walls };

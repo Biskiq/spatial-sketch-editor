@@ -48,7 +48,7 @@ import {
 	createUnitProject
 } from '../authoring/__fixtures__/unit-envelope-fixtures';
 import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
-import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { floorSupportSnapshotOf, queryFloorSupports, planCreateRegion, type FloorSupportCandidate } from '@portfolio/layout-core/room';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 
@@ -178,7 +178,7 @@ function projectWith(
 
 function projectWithLayout(
 	scene: CameraFreeSceneDocument,
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	experience?: ExperienceUnitPayload
 ): Promise<ProjectEnvelope> {
 	return createUnitProject({

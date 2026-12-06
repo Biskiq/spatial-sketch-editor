@@ -3,7 +3,7 @@ import { ensureLayoutWorldIndex } from '../world/lookups';
 import { wallFirstWallLength } from '../wall/opening-set';
 import { spacePlacementIssues } from '../room/space-placement';
 import { spaceOpenSideFrame } from '../room/space-open-side';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { guardRoundRoomMemberGeometryEdit } from '../room/round-room';
 import type { NodingIdAllocator } from '../wall/noding';
 import { planWallSplitAtPoint } from '../wall/noding';
@@ -34,7 +34,7 @@ import { reject, rejectRoundMember } from './rejections';
  * **Stops at *name*** without re-deriving the verdict.
  */
 export function planSpaceOpenSideOffset(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	startJunctionId: string,
 	endJunctionId: string,
@@ -111,7 +111,7 @@ export function planSpaceOpenSideOffset(
  * document and Undo/Redo replays them.
  */
 export function planSpaceOpenSideEndSlide(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	startJunctionId: string,
 	endJunctionId: string,
@@ -318,7 +318,7 @@ export function planSpaceOpenSideEndSlide(
 			},
 		};
 	}
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...split.document,
 		rooms: split.document.rooms.map((room) =>
 			room.id !== roomId
@@ -372,8 +372,8 @@ export function planSpaceOpenSideEndSlide(
  * *name***. The gate itself is unchanged and runs in `finalizeWallGeometryCandidate`.
  */
 function finalizeOpenSideCandidate(options: {
-	baseline: LayoutDocumentWallFirst;
-	candidate: LayoutDocumentWallFirst;
+	baseline: LayoutDocumentFields;
+	candidate: LayoutDocumentFields;
 	operation: PrecisionOperation;
 	changedJunctionIds: readonly string[];
 	changedWallIds: readonly string[];
@@ -400,7 +400,7 @@ function finalizeOpenSideCandidate(options: {
 /** Reclassify the compiler's placement issue with the pair of Space ids it names. */
 function classifySpacePlacementRejection(
 	rejection: PrecisionRejection,
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	roomId: string,
 ): PrecisionRejection {
 	// The acceptance compiler reports a placement conflict as

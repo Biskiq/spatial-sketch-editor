@@ -38,7 +38,7 @@ import {
 	wallTopBreakpoints,
 	wallTopRange,
 	wallTopShapeIssues,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 	type LayoutWallOpening,
 	type LayoutWallTop
@@ -64,7 +64,7 @@ function documentOf(
 	points: Record<string, LayoutVec2>,
 	walls: readonly LayoutWall[],
 	openings: readonly LayoutWallOpening[] = []
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	for (const [id, point] of Object.entries(points)) document.junctions.push({ id, point });
 	document.walls.push(...walls);
@@ -72,12 +72,12 @@ function documentOf(
 	return document;
 }
 
-function issueCodes(document: LayoutDocumentWallFirst): string[] {
+function issueCodes(document: LayoutDocumentFields): string[] {
 	const result = validateWallFirstLayoutDocument(document);
 	return result.success ? [] : result.issues.map((issue) => issue.code);
 }
 
-function issuePaths(document: LayoutDocumentWallFirst): string[] {
+function issuePaths(document: LayoutDocumentFields): string[] {
 	const result = validateWallFirstLayoutDocument(document);
 	return result.success ? [] : result.issues.map((issue) => issue.path);
 }
@@ -479,7 +479,7 @@ describe('V2a · a Room-bound Opening fits under the lowest top over its interva
 	const roomDocument = (
 		wallOpening: LayoutWallOpening,
 		direction: 'forward' | 'reverse' = 'forward'
-	): LayoutDocumentWallFirst => {
+	): LayoutDocumentFields => {
 		const document = documentOf(
 			{ a: [0, 0], b: [10, 0], c: [10, 6], d: [0, 6] },
 			[
@@ -514,7 +514,7 @@ describe('V2a · a Room-bound Opening fits under the lowest top over its interva
 	};
 	const window = (id: string, offset: number) =>
 		opening({ id, wallId: 'w1', kind: 'window', offset, width: 1, sillHeight: 3, height: 0.5 });
-	const overHeightIssues = (document: LayoutDocumentWallFirst) =>
+	const overHeightIssues = (document: LayoutDocumentFields) =>
 		compileWallFirstLayoutGeometry(document).issues.filter((issue) => issue.code === 'opening_over_height');
 
 	it('accepts an Opening above the eave under the high end and refuses it under the low end', () => {

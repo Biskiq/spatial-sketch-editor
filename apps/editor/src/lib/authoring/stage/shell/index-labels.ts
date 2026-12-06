@@ -15,6 +15,19 @@
  * from the admitted source and passes them in.
  */
 
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
+
+/** The display name shared by the Index, Card and opening target review. */
+export function layoutRegionDisplayName(
+	layout: Pick<LayoutDocumentFields, 'regions' | 'rooms'>,
+	regionId: string,
+): string | null {
+	const name = layout.regions.find((region) => region.id === regionId)?.name;
+	if (name !== undefined) return name;
+	const space = layout.rooms.find((room) => room.floorRegionId === regionId);
+	return space === undefined ? null : `${space.name} floor`;
+}
+
 export type IndexLabelInput = {
 	/** The canonical identity: the sort key that makes a generated number stable. */
 	readonly identity: string;

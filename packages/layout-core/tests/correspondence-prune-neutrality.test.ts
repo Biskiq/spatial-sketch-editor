@@ -45,7 +45,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildCorrespondenceComponents, type ComponentLineage, type CorrespondenceObservation } from '@portfolio/layout-core/room';
 import type { DerivedCandidateFace, LayoutVec2 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallFirstRoom, OrientedWallRef } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallFirstRoom, OrientedWallRef } from '@portfolio/layout-core/wall';
 
 /** Component membership only — the pair decisions, independent of ordering. */
 function componentKeyset(components: readonly ComponentLineage[]): string[] {
@@ -479,7 +479,7 @@ function runSynthetic(
 			virtualEdges: [], overhead: 'closed',
 		}
 	];
-	const candidateDocument: Pick<LayoutDocumentWallFirst, 'walls' | 'junctions'> = {
+	const candidateDocument: Pick<LayoutDocumentFields, 'walls' | 'junctions'> = {
 		walls,
 		junctions: []
 	};

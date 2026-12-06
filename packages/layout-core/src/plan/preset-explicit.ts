@@ -21,7 +21,7 @@ import {
 	type LayoutArchitecturalPresetId,
 	type PrecisionPlan,
 } from '../precision/index.js';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { layoutCapturedId, layoutWorkingLevelIssue, type LayoutIdCapture } from './id-capture.js';
 
 /**
@@ -30,7 +30,7 @@ import { layoutCapturedId, layoutWorkingLevelIssue, type LayoutIdCapture } from 
  * intent; the planner re-derives it and refuses any disagreement.
  */
 export function nextLayoutPresetObjectId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	capture: LayoutIdCapture,
 ): string {
 	return layoutCapturedId(capture, `layout-object-${document.objects.length + 1}`);
@@ -45,7 +45,7 @@ export function nextLayoutPresetObjectId(
  * with both ids named, and no object is created.
  */
 export function planCommitLayoutObjectPresetWithId(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	presetId: LayoutArchitecturalPresetId,
 	point: LayoutVec2,
 	floorElevation: number,

@@ -1,4 +1,4 @@
-import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutWall } from './types';
 import type { LayoutVec2 } from '../geometry/coordinates';
 import { projectPointToSampledSegment } from '../geometry/curve';
 import type { TopologySegment } from './topology';
@@ -41,7 +41,7 @@ export type NodingFix =
  * overlap never becomes a join. Returns `null` when no such relationship remains.
  */
 export function nextNodingFix(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	chainDerivedWallIds: readonly string[],
 	operationOwnedJunctionIds: ReadonlySet<string>,
 	endpointHostWallIds: ReadonlyMap<string, ReadonlySet<string>>,
@@ -387,9 +387,7 @@ function projectedAuthoredEndpointTee(
  * component through a third Wall, and two Walls whose endpoints merely coincide are
  * in different components. Labelling is the S2 general Wall/Junction test.
  */
-export function validateChainTopology(
-	document: LayoutDocumentWallFirst,
-): WallChainRejection | null {
+export function validateChainTopology(document: LayoutDocumentFields): WallChainRejection | null {
 	const junctionById = new Map(document.junctions.map((junction) => [junction.id, junction]));
 	const entries: Array<{ wall: LayoutWall; segment: TopologySegment }> = [];
 	for (const wall of document.walls) {

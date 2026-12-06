@@ -15,16 +15,16 @@ import {
 import { createEmptyWallFirstLayoutDocument, planDissolveJunction as planDissolveJunctionWithCapture, validateWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
-const dissolve = (document: LayoutDocumentWallFirst, junctionId: string) =>
+const dissolve = (document: LayoutDocumentFields, junctionId: string) =>
 	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 /** 4×3 Room with a pre-split south edge (M) and a door on the survivor side. */
-function seed(): LayoutDocumentWallFirst {
+function seed(): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -65,7 +65,7 @@ function seed(): LayoutDocumentWallFirst {
 		openings: [
 			{ id: 'door', wallId: 'w1a', kind: 'door', offset: 0.5, width: 0.9, height: 2, sillHeight: 0, profile: 'rectangular' }
 		],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};

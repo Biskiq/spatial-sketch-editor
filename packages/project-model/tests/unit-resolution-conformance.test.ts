@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	createEmptyWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { resolveReference, type SemanticReference } from '@portfolio/project-model/references';
 import {
@@ -168,7 +168,7 @@ describe('the F.2 lock reader', () => {
  * two-Level project at `createProjectEnvelope`, and ML3 must read one anyway.
  * The resolver reads the Layout unit's data and header, both of which this keeps.
  */
-async function belowAdmission(layout: LayoutDocumentWallFirst): Promise<ProjectEnvelope> {
+async function belowAdmission(layout: LayoutDocumentFields): Promise<ProjectEnvelope> {
 	const envelope = await build();
 	return {
 		...envelope,
@@ -180,7 +180,7 @@ async function belowAdmission(layout: LayoutDocumentWallFirst): Promise<ProjectE
 }
 
 /** Two Levels, one Wall each, at the same plan position; only the Level differs. */
-function twoLevelLayout(): LayoutDocumentWallFirst {
+function twoLevelLayout(): LayoutDocumentFields {
 	const layout = createEmptyWallFirstLayoutDocument();
 	layout.levels = [
 		{ id: 'ground', name: 'Ground', elevation: 0 },
@@ -360,7 +360,7 @@ describe('Camera, Experience and resource subjects', () => {
 
 	it('goes missing when the subject’s Level is deleted (E4-r1)', async () => {
 		const layout = twoLevelLayout();
-		const deleted: LayoutDocumentWallFirst = {
+		const deleted: LayoutDocumentFields = {
 			...layout,
 			levels: layout.levels.filter((level) => level.id !== 'gallery'),
 			walls: layout.walls.filter((wall) => wall.levelId !== 'gallery'),

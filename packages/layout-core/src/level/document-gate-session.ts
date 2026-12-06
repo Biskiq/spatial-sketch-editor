@@ -2,7 +2,7 @@ import { countWork } from '../kernel/work-observer';
 import { validateWallFirstLayoutStructure } from '../wall/codec/document';
 import type {
 	LayoutDocument,
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutLevelProjection,
 	LayoutRegion,
 } from '../wall/types';
@@ -166,7 +166,7 @@ function sameProjection(left: ProjectionSnapshot, right: ProjectionSnapshot): bo
 	);
 }
 
-function levelElevations(document: LayoutDocumentWallFirst): Map<string, number> {
+function levelElevations(document: LayoutDocumentFields): Map<string, number> {
 	return new Map(document.levels.map((level) => [level.id, level.elevation] as const));
 }
 
@@ -176,7 +176,7 @@ function levelElevations(document: LayoutDocumentWallFirst): Map<string, number>
  * that Level's Regions against the neighbours they can now reach.
  */
 function incrementalRegionIssues(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	previous: SessionState | null,
 ): {
 	issues: LayoutDocumentIssue[];

@@ -3,7 +3,7 @@ import { curvedWallPointAt } from './precision-frames';
 import { readClosedWallCircle, roundRoomSeamJunctionId } from '@portfolio/layout-core/room';
 import {
 	isClosedWall,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegion,
 	type LayoutVoid,
 } from '@portfolio/layout-core/wall';
@@ -37,7 +37,7 @@ export type OpeningMarkSubject = {
 
 /** The selected open Wall's sampled frame, straight or curved. */
 export function selectedOpenWall(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 ): { wallId: string; frame: OpenWallFrame } | null {
 	const primary = adapterContext.selectionState().primary;
@@ -74,7 +74,7 @@ export function selectedClosedWall(adapterContext: StageAdapterContext): {
  * the phase the Room stores.
  */
 export function selectedRoundRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 ): {
 	roomId: string;
@@ -101,7 +101,7 @@ export function selectedRoundRoom(
 
 /** The selected **curved** open Wall, or `null` for a straight one. */
 export function selectedCurvedWall(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 ): { wallId: string; frame: OpenWallFrame } | null {
 	const selected = selectedOpenWall(document, adapterContext);
@@ -122,7 +122,7 @@ export function selectedWall(
 }
 /** The selected Opening and its host Wall's resolved frame, or `null`. */
 export function selectedOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 ): OpeningMarkSubject | null {
 	const primary = adapterContext.selectionState().primary;
@@ -152,7 +152,7 @@ export function selectedOpening(
  * the opening's actual top.
  */
 export function selectedVoid(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 	planCutElevation: number | null = null,
 ): {
@@ -179,7 +179,7 @@ export function selectedVoid(
 
 /** The selected authored region, with its compiled facts, or `null`. */
 export function selectedRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	adapterContext: StageAdapterContext,
 ): { readonly region: LayoutRegion; readonly compiled: CompiledRegion } | null {
 	const primary = adapterContext.selectionState().primary;
@@ -291,7 +291,7 @@ export function bodyFrameForOpenWall(frame: OpenWallFrame): WallFrame {
 
 /** The host Wall's frame and resolved length, when it has one. */
 export function openingSpanOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): { frame: WallFrame; length: number; station: WallStationFrame } | null {
 	// Surface 3: one station frame per host. An Opening mark, ghost or

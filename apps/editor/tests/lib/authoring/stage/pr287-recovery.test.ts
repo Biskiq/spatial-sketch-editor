@@ -6,7 +6,7 @@
  * creator sees a derived Room instead of an internal admission error.
  */
 import { describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, planWallChain, wallCubicChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planWallChain, wallCubicChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { deriveChainSpans } from '@portfolio/layout-core/geometry';
 
 import { admitSource } from '$lib/authoring/stage/source-admission';
@@ -16,12 +16,12 @@ import { freshCapture } from '../../../../../../packages/layout-core/tests/__fix
 
 const PROJECT_ID = 'project-pr287-d-room';
 
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	return { ...base, levels: [{ ...base.levels[0]!, id: 'floor-1', name: 'Floor 1', elevation: 0 }] };
 }
 
-function curvedBaseline(): LayoutDocumentWallFirst {
+function curvedBaseline(): LayoutDocumentFields {
 	const baseline = baseDocument();
 	baseline.junctions = [
 		{ id: 'j-a', point: [0, 0] },

@@ -4,7 +4,7 @@ import { isCanonicalWallSampling } from '../../wall/centerline';
 import type { CompiledJunctionLeg, CompiledLayoutGeometryResult } from '../types';
 import type { LayoutCompileReuse } from '../reuse';
 import { sameAuthored } from '../reuse';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import { layoutItem, layoutLength } from '../../kernel/source-collections';
 import { collectJoinsForWall, resolveCowDirtyIds } from './seed';
 import { compileSnapshot } from './snapshots';
@@ -32,7 +32,7 @@ function reusedOpeningsOf(world: RetainedCompileWorld, dirtyWallIds: ReadonlySet
 }
 
 export function tryCompileWallFirstLayoutGeometryDelta(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sampling: WallSamplingDerivation | undefined,
 	reuse: LayoutCompileReuse,
 	builders: CanonicalDeltaBuilders,

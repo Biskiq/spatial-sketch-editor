@@ -3,19 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyWallFirstLayoutDocument } from '@portfolio/layout-core/wall';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { deriveLayoutWallRole, LAYOUT_WALL_FIRST_FORMAT_VERSION, planExactWallHeight, planWallChain, planWallSegment, planWallSubdivision, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstWallHeights, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { deriveLayoutWallRole, LAYOUT_WALL_FIRST_FORMAT_VERSION, planExactWallHeight, planWallChain, planWallSegment, planWallSubdivision, serializeWallFirstLayoutDocument, validateWallFirstLayoutDocument, validateWallFirstWallHeights, WALL_AUTHORING_DEFAULT_HEIGHT, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { planDuplicateIsolatedRoom } from '@portfolio/layout-core/plan';
 
 /** Deterministic noding allocator (test-local; mirrors the editor's shape). */
 const testAllocator = {
-	nextWallId(base: LayoutDocumentWallFirst, seed: string): string {
+	nextWallId(base: LayoutDocumentFields, seed: string): string {
 		const taken = new Set(base.walls.map((wall) => wall.id));
 		if (!taken.has(seed)) return seed;
 		let index = 2;
 		while (taken.has(`${seed}.${index}`)) index += 1;
 		return `${seed}.${index}`;
 	},
-	nextJunctionId(base: LayoutDocumentWallFirst, seed: string): string {
+	nextJunctionId(base: LayoutDocumentFields, seed: string): string {
 		const taken = new Set(base.junctions.map((junction) => junction.id));
 		if (!taken.has(seed)) return seed;
 		let index = 2;
@@ -34,7 +34,7 @@ function rectangleDocument(options: {
 	wallHeight?: number;
 	/** Per-Wall override, in document Wall order (w1…w4). */
 	wallHeights?: [number, number, number, number];
-} = {}): LayoutDocumentWallFirst {
+} = {}): LayoutDocumentFields {
 	const wallHeight = options.wallHeight ?? WALL_AUTHORING_DEFAULT_HEIGHT;
 	const corners: Array<[string, number, number]> = [
 		['j1', 0, 0],
@@ -83,9 +83,9 @@ function rectangleDocument(options: {
 }
 
 function withOpening(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	opening: { id: string; wallId: string; sillHeight: number; height: number; width?: number; offset?: number }
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		...document,
 		openings: [
@@ -103,7 +103,7 @@ function withOpening(
 	};
 }
 
-function wallById(document: LayoutDocumentWallFirst, wallId: string) {
+function wallById(document: LayoutDocumentFields, wallId: string) {
 	const wall = document.walls.find((candidate) => candidate.id === wallId);
 	if (!wall) throw new Error(`missing wall ${wallId}`);
 	return wall;
@@ -120,7 +120,7 @@ function planWallSegmentCaptured(options: SegmentOptions) {
 
 describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-derived height', () => {
 	it('gives every chain Wall the named authoring default, with no Floor involvement', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...rectangleDocument(),
 			junctions: [],
 			walls: [],
@@ -148,7 +148,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 	});
 
 	it('gives an isolated single Wall segment the same named default', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...rectangleDocument({ elevation: 2 }),
 			junctions: [],
 			walls: [],
@@ -168,7 +168,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 	});
 
 	it('still honors an explicit height override', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...rectangleDocument(),
 			junctions: [],
 			walls: [],
@@ -187,7 +187,7 @@ describe('P23.6H/P23.6I creation rule — a new Wall is never born at a Floor-de
 	});
 
 	it('has no Floor-birth rejection left (the Floor cannot supply a birth height any more)', () => {
-		const baseline: LayoutDocumentWallFirst = {
+		const baseline: LayoutDocumentFields = {
 			...rectangleDocument({ elevation: -2 }),
 			junctions: [],
 			walls: [],
@@ -312,7 +312,7 @@ describe('Wall height range and validation — positive and finite, with the sha
  * replace the former cap pins.
  */
 describe('P23.6I standalone (non-room-bounding) Walls have the same geometry envelope', () => {
-	function standalonePartitionDocument(wallHeight: number, elevation = 0): LayoutDocumentWallFirst {
+	function standalonePartitionDocument(wallHeight: number, elevation = 0): LayoutDocumentFields {
 		const document = rectangleDocument({ elevation });
 		return {
 			...document,
@@ -415,7 +415,7 @@ describe('P23.6H compiler — compiled Wall vertical extent follows wall.height'
 	});
 
 	it('leaves roomless physical Walls contributing to the aggregate bounds', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...rectangleDocument({ wallHeight: 1.2 }),
 			rooms: [],
 			objects: []
@@ -580,11 +580,11 @@ describe('P23.6H topology purity — height is not topology', () => {
 });
 
 /** Snapshot helper: planners must never mutate their input document. */
-function snapshot(document: LayoutDocumentWallFirst): string {
+function snapshot(document: LayoutDocumentFields): string {
 	return JSON.stringify(document);
 }
 
 /** Frozen input guard: the input document must be byte-identical afterwards. */
-function expectUnchanged(document: LayoutDocumentWallFirst, before: string): void {
+function expectUnchanged(document: LayoutDocumentFields, before: string): void {
 	expect(snapshot(document)).toBe(before);
 }

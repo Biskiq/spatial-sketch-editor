@@ -24,7 +24,7 @@ import { Mesh } from 'three';
 import { LineSegments2 } from 'three/addons/lines/webgpu/LineSegments2.js';
 import { Line2NodeMaterial } from 'three/webgpu';
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { eligiblePlanFragments, evaluateLayoutPlan, type PlanEvaluation, type PlanFragment, type PlanParameters } from '@portfolio/layout-core/world';
 import { setWorkObserver } from '@portfolio/layout-core/kernel';
 import type { SceneDocument, SceneEntity } from '@portfolio/project-model/scene';
@@ -39,7 +39,7 @@ import { createPaperMarkScene } from '$lib/authoring/stage/paper-marks';
 import { buildPaperPlan, fragmentLayer, fragmentTreatment, PAPER_LAYER, PAPER_LINE_STYLE, unionOutline } from '$lib/authoring/stage/paper-plan';
 import { STARTER_ENCLOSURE_POINTS } from '$lib/authoring/stage/starter-gallery';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
-type Fixture = { readonly compiled: CompiledLayoutGeometry; readonly document: LayoutDocumentWallFirst };
+type Fixture = { readonly compiled: CompiledLayoutGeometry; readonly document: LayoutDocumentFields };
 function enclosure(points: readonly LayoutVec2[]): Fixture {
 	const baseline = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
@@ -95,7 +95,7 @@ function withWindow(fixture: Fixture): Fixture {
 	return { compiled: compileWallFirstLayoutGeometry(window.document).geometry, document: window.document };
 }
 function withLowWalls(fixture: Fixture, height: number): Fixture {
-	const document: LayoutDocumentWallFirst = {
+	const document: LayoutDocumentFields = {
 		...fixture.document,
 		walls: fixture.document.walls.map((wall) => ({ ...wall, height }))
 	};

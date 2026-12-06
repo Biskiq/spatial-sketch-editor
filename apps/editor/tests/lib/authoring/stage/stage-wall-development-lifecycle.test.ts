@@ -20,13 +20,13 @@ import type { Object3D } from 'three';
 import type { Mesh } from 'three';
 
 import { compileWallFirstLayoutGeometry, type CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentWallFirst, type LayoutWall } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, type LayoutDocumentFields, type LayoutWall } from '@portfolio/layout-core/wall';
 
 import StageWallDevelopment from '$lib/authoring/stage/shell/StageWallDevelopment.svelte';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
 import { reactiveCell } from '../__fixtures__/reactive-cell.svelte';
 
-function wallDocument(height: number): LayoutDocumentWallFirst {
+function wallDocument(height: number): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [

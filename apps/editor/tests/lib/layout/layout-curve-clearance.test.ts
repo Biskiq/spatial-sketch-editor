@@ -18,17 +18,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, CURVE_SELF_INTERSECTION_TOLERANCE, deriveChainSpans, LAYOUT_GEOMETRY_EPSILON, sampleSegment, type CurveSample, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, legJoinsByWall, wallCenterlineSegment, wallCubicChain, wallOffsetClearanceFailure, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, legJoinsByWall, wallCenterlineSegment, wallCubicChain, wallOffsetClearanceFailure, type LayoutDocumentFields, type LayoutWall, type LayoutWallCubicSpan, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
 
 const LINE = { kind: 'line' } as const;
 
-function wallOf(document: LayoutDocumentWallFirst, wallId: string): LayoutWall {
+function wallOf(document: LayoutDocumentFields, wallId: string): LayoutWall {
 	return document.walls.find((wall) => wall.id === wallId)!;
 }
 
 describe('P23.11 fix 6 — clearance predicate audit', () => {
-	function wallDocument(anchor: LayoutVec2, thickness: number): LayoutDocumentWallFirst {
+	function wallDocument(anchor: LayoutVec2, thickness: number): LayoutDocumentFields {
 		const document = createEmptyWallFirstLayoutDocument();
 		document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 		document.junctions = [
@@ -51,19 +51,19 @@ describe('P23.11 fix 6 — clearance predicate audit', () => {
 		return document;
 	}
 
-	function blockingCodes(document: LayoutDocumentWallFirst): string[] {
+	function blockingCodes(document: LayoutDocumentFields): string[] {
 		return compileWallFirstLayoutGeometry(document)
 			.issues.filter((issue) => issue.severity !== 'warning')
 			.map((issue) => issue.code);
 	}
 
-	function clearanceOf(document: LayoutDocumentWallFirst) {
+	function clearanceOf(document: LayoutDocumentFields) {
 		const wall = document.walls[0]!;
 		const sampled = sampleSegment(wallCenterlineSegment(wall, [0, 0], [6, 0], 'forward'));
 		return wallOffsetClearanceFailure(sampled.samples, wall.thickness);
 	}
 
-	function unevenHandleDocument(thickness: number): LayoutDocumentWallFirst {
+	function unevenHandleDocument(thickness: number): LayoutDocumentFields {
 		const document = createEmptyWallFirstLayoutDocument();
 		document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 		document.junctions = [

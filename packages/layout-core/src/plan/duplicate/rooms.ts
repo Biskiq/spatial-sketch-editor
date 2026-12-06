@@ -6,7 +6,7 @@ import type { RoomCopyDroppedRelation } from '../../room/isolation';
 import { floorSpaceShapeRefusal } from '../../room/floor-space';
 import { resolveIsolatedRoomSubgraph, resolveRoomCopyEnclosure } from '../../room/isolation';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutObject,
 	LayoutWall,
@@ -29,12 +29,12 @@ export type RoomEnclosureCopyPolicy = {
 	readonly openings?: boolean;
 	/** Copy explicitly associated Layout objects (default `true`). */
 	readonly objects?: boolean;
-	/** The Level every copied Wall belongs to (default: the source Wall's). */
+	/** Seat the copied enclosure at this Level's datum (default: preserve the source base on its Level). */
 	readonly levelId?: string;
 };
 
 export type ClonedRoomEnclosure = {
-	readonly candidate: LayoutDocumentWallFirst;
+	readonly candidate: LayoutDocumentFields;
 	readonly createdObjectIds: readonly string[];
 	readonly createdOpeningIds: readonly string[];
 	readonly createdJunctionIds: readonly string[];
@@ -66,7 +66,7 @@ export type ClonedRoomEnclosure = {
  * isolated A4 path and the general A5 path cannot drift in what they copy.
  */
 export function cloneRoomEnclosure(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	source: LayoutWallFirstRoom,
 	boundaryWallIds: readonly string[],
 	delta: LayoutVec2,
@@ -128,10 +128,11 @@ export function cloneRoomEnclosure(
 		wallTaken.add(newId);
 		wallIdMap.set(wallId, newId);
 		const rebuiltCenterline = roundRebuild?.wallCenterlines.get(wallId);
+		const baseOffset = policy.levelId === undefined ? wall.baseOffset : undefined;
 		clonedWalls.push({
 			id: newId,
 			levelId: policy.levelId ?? wall.levelId,
-			...(wall.baseOffset !== undefined ? { baseOffset: wall.baseOffset } : {}),
+			...(baseOffset !== undefined ? { baseOffset } : {}),
 			startJunctionId: junctionIdMap.get(wall.startJunctionId)!,
 			endJunctionId: junctionIdMap.get(wall.endJunctionId)!,
 			thickness: wall.thickness,
@@ -292,7 +293,7 @@ export function cloneRoomEnclosure(
  * joining it.
  */
 export function planDuplicateIsolatedRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: RoomDuplicateIntent,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -306,7 +307,7 @@ export function planDuplicateIsolatedRoom(
 }
 
 function planDuplicateIsolatedRoomInternal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: RoomDuplicateIntent,
 	capture: LayoutIdCapture,
 ): DuplicatePlan {
@@ -365,7 +366,7 @@ function planDuplicateIsolatedRoomInternal(
  * and is reported by the derived overlap cue, never refused here.
  */
 export function planDuplicateRoom(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: RoomDuplicateIntent,
 	capture: LayoutIdCapture,
 	levelId: string,
@@ -379,7 +380,7 @@ export function planDuplicateRoom(
 }
 
 function planDuplicateRoomInternal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: RoomDuplicateIntent,
 	capture: LayoutIdCapture,
 ): DuplicatePlan {

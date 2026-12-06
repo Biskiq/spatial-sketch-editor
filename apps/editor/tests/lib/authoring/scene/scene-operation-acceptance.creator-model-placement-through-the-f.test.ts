@@ -44,7 +44,7 @@ import {
 	formLibraryPayloadFromEntity,
 	readFormLibraryBytes
 } from '@portfolio/project-model/library';
-import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planCommitLayoutObjectPreset, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { nextLayoutPresetObjectId } from '@portfolio/layout-core/plan';
 import { nativePlacementDefinition } from '$lib/authoring/scene/object-definition-policy';
 import type { AcceptanceCoordinator } from '$lib/authoring/f4/acceptance-coordinator';
@@ -124,7 +124,7 @@ function sceneWith(
 	};
 }
 
-function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
+function enclosedLayout(elevation = 0): LayoutDocumentFields {
 	const base = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline: { ...base, levels: [{ ...base.levels[0]!, elevation }] },
@@ -145,7 +145,7 @@ function enclosedLayout(elevation = 0): LayoutDocumentWallFirst {
 type LegacyConformanceProject = {
 	readonly id: string;
 	readonly name: string;
-	readonly layout: LayoutDocumentWallFirst;
+	readonly layout: LayoutDocumentFields;
 	readonly scene: SceneDocument;
 };
 

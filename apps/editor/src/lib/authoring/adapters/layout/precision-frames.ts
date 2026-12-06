@@ -14,7 +14,7 @@ import {
 	projectPointToWallCenterline,
 	wallCenterlineSamples,
 	type FixedWallEndpoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
@@ -39,7 +39,7 @@ export type WallFrame = {
 	readonly angleRadians: number;
 };
 
-export function wallFrame(document: LayoutDocumentWallFirst, wallId: string): WallFrame | null {
+export function wallFrame(document: LayoutDocumentFields, wallId: string): WallFrame | null {
 	const wall = lookupIndexedWall(document, wallId);
 	if (wall === undefined || wall.centerline.kind !== 'line') return null;
 	const start = lookupIndexedJunction(document, wall.startJunctionId)?.point;
@@ -93,7 +93,7 @@ export type OpenWallFrame = CurvedWallFrame;
  * sampled length of a `line` centerline is its chord.
  */
 export function openWallFrame(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): OpenWallFrame | null {
 	const wall = lookupIndexedWall(document, wallId);
@@ -125,7 +125,7 @@ export function openWallFrame(
 }
 
 export function curvedWallFrame(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): CurvedWallFrame | null {
 	const wall = lookupIndexedWall(document, wallId);
@@ -259,7 +259,7 @@ export type WallStationFrame = {
 };
 
 export function wallStationFrame(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): WallStationFrame | null {
 	const curved = curvedWallFrame(document, wallId);
@@ -306,7 +306,7 @@ export function wallStationFrame(
  * `null` when the Wall is unresolved or its centerline cannot be sampled.
  */
 export function wallStationAtPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	point: readonly [number, number],
 ): number | null {
@@ -334,7 +334,7 @@ export function wallStationAtPoint(
  * Wall's body and returns `null`.
  */
 export function wallStationNearPoint(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	point: readonly [number, number],
 	maxDistanceToPath: number,
@@ -356,9 +356,9 @@ export function wallStationNearPoint(
 
 /** ML8: a Card preview plans on its Wall's own Level, exactly as its commit does. */
 function onWallLevel<R extends object>(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
-	plan: (level: LayoutDocumentWallFirst) => R,
+	plan: (level: LayoutDocumentFields) => R,
 ): R {
 	const levelId = layoutSubjectLevelId(document, 'wall', wallId, document.levels[0]!.id);
 	return planOnLevel(document, levelId, plan);
@@ -370,11 +370,11 @@ function onWallLevel<R extends object>(
  * write and the accepted edit is the same planner's document.
  */
 export function previewWallKnotDelete(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	knotId: string,
 ):
-	| { readonly kind: 'planned'; readonly document: LayoutDocumentWallFirst }
+	| { readonly kind: 'planned'; readonly document: LayoutDocumentFields }
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string } {
 	const plan = onWallLevel(document, wallId, (level) =>
 		planDeleteWallCurveKnot(level, wallId, knotId),
@@ -386,10 +386,10 @@ export function previewWallKnotDelete(
 
 /** The exact Straighten candidate, or its refusal. */
 export function previewWallStraighten(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ):
-	| { readonly kind: 'planned'; readonly document: LayoutDocumentWallFirst }
+	| { readonly kind: 'planned'; readonly document: LayoutDocumentFields }
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string } {
 	const plan = onWallLevel(document, wallId, (level) => planConvertWallToLine(level, wallId));
 	return plan.kind === 'rejected'

@@ -28,7 +28,7 @@ import {
 import {
 	planSpaceOpenSideEndSlide,
 	planSpaceOpenSideOffset,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type NodingIdAllocator,
 } from '@portfolio/layout-core/wall';
 import {
@@ -91,7 +91,7 @@ type OffsetGesture = {
 	snap: LayoutSnapWinner | null;
 	refusal: string | null;
 	/** The attempted document used for the live candidate. */
-	preview: LayoutDocumentWallFirst | null;
+	preview: LayoutDocumentFields | null;
 };
 
 type SlideGesture = {
@@ -117,7 +117,7 @@ type SlideGesture = {
 	snap: LayoutSnapWinner | null;
 	refusal: string | null;
 	/** The validated attempted document, or null while refused. */
-	preview: LayoutDocumentWallFirst | null;
+	preview: LayoutDocumentFields | null;
 };
 
 type OpenSideGesture = OffsetGesture | SlideGesture;
@@ -136,7 +136,7 @@ function stationLabel(station: number): string {
 
 /** The nearest authored Space named by a placement rejection. */
 function otherSpaceName(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	targetIds: readonly string[],
 ): string | null {
@@ -151,7 +151,7 @@ function otherSpaceName(
  * A self-crossing or inverted outline is not a placement conflict, so it gets
  * the session's own words rather than a second geometry verdict.
  */
-function attemptedRefusal(attempted: LayoutDocumentWallFirst, roomId: string): string | null {
+function attemptedRefusal(attempted: LayoutDocumentFields, roomId: string): string | null {
 	const polygon = roomBoundaryPolygon(attempted, roomId);
 	if (
 		polygon === null ||
@@ -169,7 +169,7 @@ function attemptedRefusal(attempted: LayoutDocumentWallFirst, roomId: string): s
 
 /** The other Space a placement message names, for the release refusal. */
 function otherSpaceNameInMessage(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	message: string,
 ): string | null {
@@ -191,7 +191,7 @@ function constrainedSnap(
 }
 
 function refusalForSlideRejection(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	code: string,
 	message: string,
@@ -201,7 +201,7 @@ function refusalForSlideRejection(
 }
 
 function previewPolygon(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	y: number,
 ): readonly Vec3[] {
@@ -245,10 +245,10 @@ function stationAtPoint(frame: WallStationFrame, point: LayoutVec2): number | nu
 /** The captured noder allocation shared by the slide's preview and release. */
 function capturedNodingAllocator(capture: LayoutIdCapture): NodingIdAllocator {
 	return {
-		nextWallId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextWallId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(new Set(baseDocument.walls.map((wall) => wall.id)), seed, capture);
 		},
-		nextJunctionId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextJunctionId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(
 				new Set(baseDocument.junctions.map((junction) => junction.id)),
 				seed,

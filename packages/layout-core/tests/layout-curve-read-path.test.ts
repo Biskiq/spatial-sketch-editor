@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, deriveChainSpans, pointAlongSamples, sampleSegment, type LayoutVec2, type SampleableSegment } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, validateWallFirstOpeningSet, wallCenterlineSamples, wallCenterlineSegment, wallCubicChain, wallFirstWallSpan, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, validateWallFirstOpeningSet, wallCenterlineSamples, wallCenterlineSegment, wallCubicChain, wallFirstWallSpan, type LayoutDocumentFields, type LayoutWall, type LayoutWallCenterline, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 
 const CHORD = 6;
 const EPSILON = 1e-9;
@@ -30,7 +30,7 @@ const EPSILON = 1e-9;
 // ---------------------------------------------------------------------------
 
 /** One 6 m Wall from `j-a` to `j-b`; `centerline` decides straight vs curved. */
-function singleWallDocument(centerline: LayoutWall['centerline']): LayoutDocumentWallFirst {
+function singleWallDocument(centerline: LayoutWall['centerline']): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
@@ -51,7 +51,7 @@ function singleWallDocument(centerline: LayoutWall['centerline']): LayoutDocumen
 	return document;
 }
 
-function straightWallDocument(): LayoutDocumentWallFirst {
+function straightWallDocument(): LayoutDocumentFields {
 	return singleWallDocument({ kind: 'line' });
 }
 
@@ -86,7 +86,7 @@ function multiKnotChain(): LayoutWallCenterline {
 	]);
 }
 
-function curvedWallDocument(): LayoutDocumentWallFirst {
+function curvedWallDocument(): LayoutDocumentFields {
 	return singleWallDocument(curvedChain());
 }
 
@@ -100,7 +100,7 @@ function enclosureDocument(
 	direction: 'forward' | 'reverse',
 	openingOffset: number,
 	openingWidth: number
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.junctions = [
 		{ id: 'j-a', point: [0, 0] },
@@ -187,13 +187,13 @@ function enclosureDocument(
 	return document;
 }
 
-function compiledWall(document: LayoutDocumentWallFirst, wallId: string) {
+function compiledWall(document: LayoutDocumentFields, wallId: string) {
 	const { geometry, issues } = compileWallFirstLayoutGeometry(document);
 	return { wall: geometry.walls.find((candidate) => candidate.wallId === wallId)!, issues };
 }
 
 function endpointsOf(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wall: LayoutWall
 ): { start: LayoutVec2; end: LayoutVec2 } {
 	return {
@@ -203,7 +203,7 @@ function endpointsOf(
 }
 
 /** Reference arc length straight from the one canonical adapter. */
-function adapterLength(document: LayoutDocumentWallFirst, wall: LayoutWall): number {
+function adapterLength(document: LayoutDocumentFields, wall: LayoutWall): number {
 	const { start, end } = endpointsOf(document, wall);
 	return sampleSegment(wallCenterlineSegment(wall, start, end, 'forward')).length;
 }

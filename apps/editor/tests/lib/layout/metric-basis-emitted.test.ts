@@ -12,7 +12,7 @@ import { metricSurfaceBasis, worldToBasis } from '@portfolio/layout-core/plan';
 import {
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	legJoinsByWall,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -29,7 +29,7 @@ function wall(id: string, a: string, b: string): LayoutWall {
 	} as LayoutWall;
 }
 
-function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): LayoutDocumentWallFirst {
+function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -41,7 +41,7 @@ function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): Layout
 		objects: [],
 		voids: [],
 		regions: [],
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 }
 
 describe('P4 metric chart against emitted Wall vertices', () => {

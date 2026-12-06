@@ -14,7 +14,7 @@ import {
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import { planCreateRegion } from '@portfolio/layout-core/room';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
@@ -29,7 +29,7 @@ import type {
 } from '$lib/authoring/adapters/scene/group-copy-contract';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
 
-function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
+function supportedLayout(elevation = 0): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	const planned = planWallChain({
 		baseline: { ...empty, levels: [{ ...empty.levels[0]!, elevation }] },
@@ -47,7 +47,7 @@ function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function withOverhead(): LayoutDocumentWallFirst {
+function withOverhead(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: supportedLayout(),
 		capture: freshCapture(),
@@ -67,7 +67,7 @@ function withOverhead(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function withRotatedOverhead(): LayoutDocumentWallFirst {
+function withRotatedOverhead(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: supportedLayout(),
 		capture: freshCapture(),
@@ -87,7 +87,7 @@ function withRotatedOverhead(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function withRaisedFloor(): LayoutDocumentWallFirst {
+function withRaisedFloor(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: withOverhead(),
 		capture: freshCapture(),
@@ -107,7 +107,7 @@ function withRaisedFloor(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function gabledLayout(): LayoutDocumentWallFirst {
+function gabledLayout(): LayoutDocumentFields {
 	const flat = withOverhead();
 	return {
 		...flat,
@@ -138,7 +138,7 @@ function ceilingFacts(): ArmedFixtureMount {
 	};
 }
 
-function snapshot(layout: LayoutDocumentWallFirst): {
+function snapshot(layout: LayoutDocumentFields): {
 	readonly geometry: CompiledLayoutGeometry;
 	readonly sourceContentId: string;
 	readonly revisionId: string;
@@ -176,7 +176,7 @@ function patchFacts(): ArmedFixtureMount {
 }
 
 function ceilingEvidence(
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	point: readonly [number, number, number],
 	facts: ArmedFixtureMount = ceilingFacts(),
 ) {

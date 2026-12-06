@@ -5,7 +5,7 @@ import {
 	validateWallFirstOpeningSubset,
 	type LayoutWallCenterline,
 	wallCenterlineSamples,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
@@ -116,7 +116,7 @@ export function createCurveGestureSession({
 		readonly wallId: string;
 		readonly proposeRadius: PreparedCircleProposal['resize'];
 		readonly center: LayoutVec2;
-		preview: LayoutDocumentWallFirst | null;
+		preview: LayoutDocumentFields | null;
 		radius: number | null;
 		refusal: string | null;
 	};
@@ -133,7 +133,7 @@ export function createCurveGestureSession({
 		readonly wallId: string;
 		readonly proposeTranslation: PreparedCircleProposal['translate'];
 		readonly pressPoint: LayoutVec2;
-		preview: LayoutDocumentWallFirst | null;
+		preview: LayoutDocumentFields | null;
 		delta: LayoutVec2 | null;
 		refusal: string | null;
 	};

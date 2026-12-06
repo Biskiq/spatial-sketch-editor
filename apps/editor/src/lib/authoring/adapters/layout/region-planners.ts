@@ -39,7 +39,7 @@ import {
 	type RegionFormInput,
 	type RegionPlan,
 } from '@portfolio/layout-core/room';
-import type { LayoutDocumentWallFirst, LayoutRegion } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutRegion } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import type {
 	AuthoringIntent,
@@ -249,7 +249,7 @@ function capturedIdentity(
 	return { capture, levelId };
 }
 
-function documentIds(document: LayoutDocumentWallFirst): Set<string> {
+function documentIds(document: LayoutDocumentFields): Set<string> {
 	const ids = new Set<string>([document.levels[0]!.id]);
 	for (const collection of [
 		document.junctions,
@@ -270,7 +270,7 @@ function documentIds(document: LayoutDocumentWallFirst): Set<string> {
  * it must be the planner's answer rather than a second allocation rule.
  */
 export function regionIdFromCapture(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	capture: LayoutIdCapture,
 ): string {
 	return allocateCapturedId(documentIds(document), 'region', capture);

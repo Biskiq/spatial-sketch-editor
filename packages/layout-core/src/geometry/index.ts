@@ -170,6 +170,7 @@ export {
 	compiledQueryGeometry,
 	createQueryGeometryBuilder,
 	findPolygonContaining,
+	overheadRegionsOverSpace,
 	overheadSourcesOf,
 	polygonBounds2,
 	projectPointToSpans,

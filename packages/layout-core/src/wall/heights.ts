@@ -30,7 +30,7 @@
  * Wall X/Z geometry + `role` only, so a height change never creates, retires,
  * splits or merges Rooms.
  */
-import type { LayoutDocumentWallFirst, LayoutWall } from './types';
+import type { LayoutDocumentFields, LayoutWall } from './types';
 import { wallBase } from './base';
 
 /**
@@ -89,7 +89,7 @@ export function validateWallHeight(
  * `document.walls` order, one issue per Wall.
  */
 export function validateWallFirstWallHeights(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 ): WallHeightIssue[] {
 	const issues: WallHeightIssue[] = [];
 	document.walls.forEach((wall, index) => {
@@ -108,7 +108,7 @@ export function validateWallFirstWallHeights(
  * the answer.
  */
 export function uniqueIncidentWallHeight(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	junctionId: string,
 ): number | undefined {
 	const heights = new Set<number>();
@@ -127,7 +127,7 @@ export function uniqueIncidentWallHeight(
  * below-codec candidate or a chain about to be refused.
  */
 export function uniqueIncidentWallHeightAtBase(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	junctionId: string,
 	baseOffset: number,
 ): number | undefined {
@@ -165,7 +165,7 @@ export function uniqueIncidentWallHeightAtBase(
  * carries that explicitly as run state and passes it as `explicitHeight`.
  */
 export function resolveWallBirthHeight(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	startJunctionId: string | null,
 	explicitHeight?: number,
 ): number {
@@ -189,7 +189,7 @@ export function resolveWallBirthHeight(
  * or less means there is no headroom and the caller refuses the chain.
  */
 export function resolveWallBirthHeightAtHorizon(
-	document: Pick<LayoutDocumentWallFirst, 'walls'>,
+	document: Pick<LayoutDocumentFields, 'walls'>,
 	startJunctionId: string | null,
 	baseOffset: number,
 	explicitHeight?: number,
@@ -250,8 +250,8 @@ export type RoomCeilingChange = {
  * no compile, one pass over the boundary refs.
  */
 export function findRoomCeilingChange(
-	baseline: Pick<LayoutDocumentWallFirst, 'walls' | 'rooms'>,
-	candidate: Pick<LayoutDocumentWallFirst, 'walls' | 'rooms'>,
+	baseline: Pick<LayoutDocumentFields, 'walls' | 'rooms'>,
+	candidate: Pick<LayoutDocumentFields, 'walls' | 'rooms'>,
 ): RoomCeilingChange | null {
 	const baselineWalls = new Map(baseline.walls.map((wall) => [wall.id, wall]));
 	const candidateWalls = new Map(candidate.walls.map((wall) => [wall.id, wall]));

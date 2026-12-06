@@ -12,7 +12,7 @@ import { LAYOUT_DIMENSION_LIMIT_MESSAGE } from '@portfolio/layout-core/geometry'
 import {
 	wallFirstWallLength,
 	type DissolveRejection,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallOpening,
 	type WallOpeningRejection,
 } from '@portfolio/layout-core/wall';
@@ -33,7 +33,7 @@ export type RefusalSubjects = {
 
 /** The first Opening and the first Room among a rejection's ids, by their creator-facing names. */
 export function refusalSubjects(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	ids: readonly string[] | undefined,
 	message = '',
 ): RefusalSubjects {
@@ -67,7 +67,7 @@ function quoted(name: string | undefined, fallback: string): string {
 }
 
 export function dissolveRefusalWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rejection: DissolveRejection,
 ): string {
 	return wallJoinRefusalWords(
@@ -233,7 +233,7 @@ export function wallRefusalWords(
  * Opening in both places.
  */
 export function wallEditRejectionWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rejection: {
 		readonly code: string;
 		readonly message: string;
@@ -350,7 +350,7 @@ function meters(value: number): string {
  * creator reads before the gesture are the words acceptance would return.
  */
 export function openingRefusalWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rejection: WallOpeningRejection,
 	attempt: OpeningRefusalAttempt = {},
 ): string {
@@ -445,7 +445,7 @@ export type RoomDuplicateRejection = {
  * Room instead of a relation id.
  */
 export function droppedRoomRelationWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	sourceRoomId: string,
 	relations: readonly RoomCopyDroppedRelation[],
 ): string | null {
@@ -468,7 +468,7 @@ export function droppedRoomRelationWords(
 }
 
 export function roomDuplicateRefusalWords(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	rejection: RoomDuplicateRejection,
 ): string {
 	if (rejection.message?.includes('(closed_wall_isolated)')) return CLOSED_WALL_CONTACT_WORDS;
@@ -478,7 +478,7 @@ export function roomDuplicateRefusalWords(
 		case 'room_not_isolated': {
 			const walls = (rejection.targetIds ?? [])
 				.map((id) => document.walls.find((wall) => wall.id === id))
-				.filter((wall): wall is LayoutDocumentWallFirst['walls'][number] => wall !== undefined)
+				.filter((wall): wall is LayoutDocumentFields['walls'][number] => wall !== undefined)
 				.map((wall) => wall.name ?? wall.id);
 			if (walls.length > 0) {
 				const named = walls.map((wall) => `"${wall}"`).join(', ');

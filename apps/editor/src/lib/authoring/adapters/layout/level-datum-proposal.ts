@@ -15,7 +15,7 @@
  *   commit is the ordinary `layout-level-elevation` intent, which re-plans.
  */
 import type { CompiledLayoutGeometry, LayoutVec2 } from '@portfolio/layout-core/geometry';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { formatLevelElevation } from '@portfolio/layout-core/level';
 import {
 	rootContactOf,
@@ -330,7 +330,7 @@ export function levelDatumHost(snapshot: StageReadSnapshot): ArchitecturalMoveme
 /** The candidate document a planned proposal draws, or `null`. */
 export function levelDatumCandidateDocument(
 	proposal: LevelDatumProposal,
-): LayoutDocumentWallFirst | null {
+): LayoutDocumentFields | null {
 	return proposal.preview.kind === 'planned' ? proposal.preview.document : null;
 }
 

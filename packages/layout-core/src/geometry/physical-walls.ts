@@ -3,7 +3,7 @@ import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineSegment } from '../wall/centerline';
 import type { Vec3 } from '../kernel/types';
 import type { LayoutVec2 } from './coordinates';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type {
 	CompiledFloor,
 	CompiledJunctionLeg,
@@ -72,7 +72,7 @@ import { buildSolidSpans, compileOpening, openingsGroupedByWallId } from './room
  * the historical defaults for any absent optional field.
  */
 export function compileWallFirstWithPhysicalWalls(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	source: CompilerSource,
 	sampling?: WallSamplingDerivation,
 	reuse?: LayoutCompileReuse,

@@ -10,9 +10,8 @@ import type { PlanBodyReading } from '@portfolio/layout-core/world';
  * Presentation over the compiler's usable floor. No Room is inferred from a draft.
  * ML8: with a multi-Level Plan `reading`, only Rooms whose floor lies in the
  * working storey (its datum up to the next Level) are labelled.
- * SP3: a floor-backed Space's label reads the owned-area authority its Card
- * reads, so a walled Room nested on its floor is not counted twice. A walled
- * Room keeps its usable floor polygon area.
+ * A floor-backed Space's label uses its owned floor for area and placement.
+ * A walled Room keeps its usable floor polygon.
  */
 export function roomLabelFacts(
 	geometry: CompiledLayoutGeometry,
@@ -25,31 +24,12 @@ export function roomLabelFacts(
 	);
 	return geometry.rooms.flatMap((room) => {
 		if (!floorInReading(room.floorElevation, reading)) return [];
-		const polygon = room.floorPolygon;
-		const area = floorBacked.has(room.roomId)
+		const followsFloor = floorBacked.has(room.roomId);
+		const area = followsFloor
 			? (ownedFloorArea(geometry, room.roomId) ?? 0)
-			: faceArea({ polygon });
-		if (!Number.isFinite(area) || area <= 0 || polygon.length < 3) return [];
-		// A midpoint of an interior scan interval is inside even for a concave floor.
-		// Sample between vertex heights, avoiding ambiguous vertex intersections.
-		const heights = [...new Set(polygon.map((point) => point[1]))].sort((a, b) => a - b);
-		let best: { point: LayoutVec2; span: number } | null = null;
-		for (let i = 1; i < heights.length; i++) {
-			const y = (heights[i - 1]! + heights[i]!) / 2;
-			const intersections: number[] = [];
-			for (let j = 0; j < polygon.length; j++) {
-				const a = polygon[j]!;
-				const b = polygon[(j + 1) % polygon.length]!;
-				if (a[1] > y !== b[1] > y)
-					intersections.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
-			}
-			intersections.sort((a, b) => a - b);
-			for (let j = 1; j < intersections.length; j += 2) {
-				const span = intersections[j]! - intersections[j - 1]!;
-				if (span > 0 && (best === null || span > best.span))
-					best = { point: [(intersections[j]! + intersections[j - 1]!) / 2, y], span };
-			}
-		}
+			: faceArea({ polygon: room.floorPolygon });
+		if (!Number.isFinite(area) || area <= 0) return [];
+		const best = widestFloorSpan(followsFloor ? (room.floorRings ?? []) : [room.floorPolygon]);
 		if (!best) return [];
 		return [
 			{
@@ -61,6 +41,47 @@ export function roomLabelFacts(
 			},
 		];
 	});
+}
+
+type ScanSpan = [left: number, right: number];
+
+function scanSpans(ring: readonly LayoutVec2[], z: number): ScanSpan[] {
+	const intersections: number[] = [];
+	for (let i = 0; i < ring.length; i++) {
+		const a = ring[i]!;
+		const b = ring[(i + 1) % ring.length]!;
+		if (a[1] > z !== b[1] > z)
+			intersections.push(a[0] + ((z - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+	}
+	intersections.sort((a, b) => a - b);
+	const spans: ScanSpan[] = [];
+	for (let i = 1; i < intersections.length; i += 2)
+		spans.push([intersections[i - 1]!, intersections[i]!]);
+	return spans;
+}
+
+function widestFloorSpan(rings: readonly (readonly LayoutVec2[])[]) {
+	// Scan between vertices to avoid boundary ambiguity. Join adjacent intervals
+	// across surface piece seams so partitioning does not narrow the label space.
+	const heights = [...new Set(rings.flatMap((ring) => ring.map((point) => point[1])))].sort(
+		(a, b) => a - b,
+	);
+	let best: { point: LayoutVec2; span: number } | null = null;
+	for (let i = 1; i < heights.length; i++) {
+		const z = (heights[i - 1]! + heights[i]!) / 2;
+		const spans = rings.flatMap((ring) => scanSpans(ring, z)).sort((a, b) => a[0] - b[0]);
+		const merged: ScanSpan[] = [];
+		for (const span of spans) {
+			const previous = merged.at(-1);
+			if (previous && span[0] <= previous[1]) previous[1] = Math.max(previous[1], span[1]);
+			else merged.push(span);
+		}
+		for (const [left, right] of merged) {
+			const span = right - left;
+			if (span > (best?.span ?? 0)) best = { point: [(left + right) / 2, z], span };
+		}
+	}
+	return best;
 }
 
 function floorInReading(elevation: number, reading: PlanBodyReading | null): boolean {

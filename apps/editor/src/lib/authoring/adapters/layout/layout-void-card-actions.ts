@@ -17,11 +17,7 @@ import {
 } from '@portfolio/layout-core/room';
 import { layoutVoidWorldSpan } from '@portfolio/layout-core/geometry';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import type {
-	LayoutDocumentWallFirst,
-	LayoutRegion,
-	LayoutVoid,
-} from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields, LayoutRegion, LayoutVoid } from '@portfolio/layout-core/wall';
 import type {
 	StageAdapterServices,
 	StageCardAction,
@@ -29,6 +25,7 @@ import type {
 } from '$lib/authoring/stage/stage-adapter-host';
 import {
 	indexLabels,
+	layoutRegionDisplayName,
 	stageLayout,
 	stageUnitRevision,
 } from '$lib/authoring/stage/stage-adapter-host';
@@ -77,7 +74,7 @@ export type VoidCardModel = {
  * (else `Room n`), so the proposal and the Card never show a raw id. A compiled
  * Room membrane with no authored Room keeps the discovery's Level-room name.
  */
-export function voidColumnLabels(document: LayoutDocumentWallFirst): {
+export function voidColumnLabels(document: LayoutDocumentFields): {
 	readonly region: (regionId: string) => string;
 	readonly obstruction: (obstruction: VoidColumnObstruction) => string;
 } {
@@ -85,7 +82,7 @@ export function voidColumnLabels(document: LayoutDocumentWallFirst): {
 		document.regions.map((region) => ({
 			identity: region.id,
 			kind: 'Region',
-			name: region.name ?? null,
+			name: layoutRegionDisplayName(document, region.id),
 		})),
 	);
 	const rooms = indexLabels(
@@ -104,7 +101,7 @@ export function voidColumnLabels(document: LayoutDocumentWallFirst): {
 }
 
 /** The column with every target and obstruction named for the creator. */
-export function labelVoidColumn(document: LayoutDocumentWallFirst, column: VoidColumn): VoidColumn {
+export function labelVoidColumn(document: LayoutDocumentFields, column: VoidColumn): VoidColumn {
 	const labels = voidColumnLabels(document);
 	return {
 		...column,
@@ -117,7 +114,7 @@ export function labelVoidColumn(document: LayoutDocumentWallFirst, column: VoidC
 }
 
 export function voidCardModel(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	geometry: CompiledLayoutGeometry,
 	voidRecord: LayoutVoid,
 ): VoidCardModel {
@@ -218,7 +215,7 @@ export async function commitVoidEdit(input: {
 }
 
 /** The Card's edit helpers, so the component owns only its field drafts. */
-export function voidEdits(services: StageAdapterServices, document: LayoutDocumentWallFirst) {
+export function voidEdits(services: StageAdapterServices, document: LayoutDocumentFields) {
 	const levelOf = (voidId: string) =>
 		document.voids.find(({ id }) => id === voidId)?.levelId ?? null;
 	return {

@@ -6,7 +6,7 @@
  * is the only shape mark a closed Wall publishes; no bend point is offered.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { createEmptyWallFirstLayoutDocument, isClosedWall, planCreateWallFirstOpening, wallFirstWallLength, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, isClosedWall, planCreateWallFirstOpening, wallFirstWallLength, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
 import { planCreateCircularRoom, readClosedWallCircle } from '@portfolio/layout-core/room';
 import type { PlanSourceRef } from '@portfolio/layout-core/world';
@@ -34,12 +34,12 @@ type Mounted = {
 	readonly session: StageSession;
 	readonly host: StageAcceptanceHost;
 	readonly services: StageAdapterServices;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly openingId: string;
 };
 
-function circleFixture(): { document: LayoutDocumentWallFirst; wallId: string; openingId: string } {
+function circleFixture(): { document: LayoutDocumentFields; wallId: string; openingId: string } {
 	const created = planCreateCircularRoom({
 		baseline: createEmptyWallFirstLayoutDocument(),
 		center: [0, 0],
@@ -126,7 +126,7 @@ async function eventually(check: () => boolean, attempts = 80): Promise<void> {
 	throw new Error('condition never became true');
 }
 
-function acceptedLayout(facade: StageFacade): LayoutDocumentWallFirst {
+function acceptedLayout(facade: StageFacade): LayoutDocumentFields {
 	return stageEnvelope(facade.snapshot()).units.layout.data;
 }
 

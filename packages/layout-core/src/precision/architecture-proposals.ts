@@ -1,7 +1,7 @@
 import { p2311Measure } from '../kernel/work-observer';
 import { ensureLayoutWorldIndex, exceedsLayoutWallSpan } from '../world/lookups';
 import { validateWallFirstOpeningSet, validateWallFirstOpeningSubset } from '../wall/opening-set';
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import type { LayoutWall } from '../wall/types';
 import type { LayoutWallCenterline } from '../wall/types';
 import type { LayoutWallCurveKnot } from '../wall/types';
@@ -43,7 +43,7 @@ import { guardRoundRoomIntent } from './scalar-edits';
  * attempt and any preflight can never describe different geometry.
  */
 export function resolveProposedCurveChain(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	intent: WallCurveProposeIntent,
 ): { start: LayoutVec2; end: LayoutVec2; centerline: LayoutWallCenterline } | undefined {
@@ -93,7 +93,7 @@ export function resolveProposedCurveChain(
  * geometry.
  */
 export function proposeWallCurveShape(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	intent: WallCurveProposeIntent,
 ): LayoutVec2[] | undefined {
@@ -112,7 +112,7 @@ export function proposeWallCurveShape(
  * controls and Bend reuse the existing curve proposal authority. The result is
  * overlay truth only: callers must keep the canonical baseline installed.
  */ export function proposeWallFirstArchitectureGeometry(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 ): WallFirstArchitectureProposalWall[] | undefined {
 	if (guardRoundRoomIntent(document, intent)) return undefined;
@@ -123,7 +123,7 @@ export function proposeWallCurveShape(
 }
 
 function sampleArchitectureProposal(
-	candidate: LayoutDocumentWallFirst,
+	candidate: LayoutDocumentFields,
 	wallIds: readonly string[],
 	sampling?: WallSamplingDerivation,
 ): WallFirstArchitectureProposalWall[] {
@@ -147,7 +147,7 @@ function sampleArchitectureProposal(
 
 /** A live Wall drag checks local geometry and Opening fit without reconciling or compiling. */
 export function readWallFirstDragProposal(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: Extract<
 		WallFirstArchitectureProposalIntent,
 		{ kind: 'junction-move' | 'wall-move' | 'curve-control-move' | 'wall-bend' }
@@ -207,7 +207,7 @@ export function readWallFirstDragProposal(
 }
 
 export function architectureCandidatePatch(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	intent: WallFirstArchitectureProposalIntent,
 ): ArchitectureCandidatePatch | undefined {
 	if (guardRoundRoomIntent(document, intent)) return undefined;
@@ -294,9 +294,9 @@ export function architectureCandidatePatch(
  * reads only those records can change its verdict.
  */
 export function spliceWallFirstArchitectureCandidate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	patch: ArchitectureCandidatePatch,
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		...document,
 		junctions: document.junctions.map((junction) => {

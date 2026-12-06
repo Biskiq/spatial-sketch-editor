@@ -40,7 +40,7 @@ import {
 	planWallSegment,
 	planWallSplit,
 	resolveWallBirthHeightAtHorizon,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutJunction,
 	type LayoutWall,
 	type LayoutWallFirstRoom,
@@ -113,7 +113,7 @@ function documentOf(
 		rooms?: LayoutWallFirstRoom[];
 		openings?: LayoutWallOpening[];
 	} = {},
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	return {
 		...document,
@@ -125,7 +125,7 @@ function documentOf(
 	};
 }
 
-function compile(document: LayoutDocumentWallFirst) {
+function compile(document: LayoutDocumentFields) {
 	const result = compileWallFirstLayoutGeometry(document);
 	const errors = result.issues.filter((issue) => issue.severity !== 'warning');
 	expect(errors, JSON.stringify(errors)).toEqual([]);
@@ -519,7 +519,7 @@ describe('ML11b G0 and locality', () => {
 			junctions: [junction('a', [0, 0]), junction('b', [4, 0])],
 			walls: [wall('w', 'a', 'b', { base: 3, height: 2.6 })]
 		});
-		const edits: Array<[string, LayoutDocumentWallFirst]> = [
+		const edits: Array<[string, LayoutDocumentFields]> = [
 			['junction', cowMoveJunctions(base, new Map<string, LayoutVec2>([['a', [0, 0.5]]]), ['w'])],
 			['rigid', cowMoveRigidWall(base, 'w', [1, 0], ['a', 'b'], ['w'])],
 			[

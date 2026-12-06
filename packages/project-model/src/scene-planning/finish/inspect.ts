@@ -12,7 +12,7 @@
  * treated reading beside the untreated one. This module never imports it.
  */
 import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { SceneEntity, SceneMaterialInstance, SceneSurfaceRef } from '../../scene';
 import { qualifyAcrossTargets } from '../../materials/bind';
 import { catalogueRecipe } from '../../materials/catalogue';
@@ -117,7 +117,7 @@ type FinishScene = ProjectEnvelope['units']['scene']['data'];
 export function finishUsersWithLifecycle(
 	scene: FinishScene,
 	key: FinishKey,
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 ): { readonly users: InspectedFinishUser[]; readonly storedReferences: InspectedFinishUser[] } {
 	const users: InspectedFinishUser[] = [];
 	const storedReferences: InspectedFinishUser[] = [];

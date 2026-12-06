@@ -1,6 +1,6 @@
 import type { WallFirstOpPlan, WallFirstOpRejection } from './contracts';
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutWall,
 	LayoutWallFirstRoom,
 	LayoutWallOpening,
@@ -30,7 +30,7 @@ export type RoomMetadataPatch = {
 };
 
 export function planRoomMetadataUpdate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	roomId: string,
 	patch: RoomMetadataPatch,
 ): WallFirstOpPlan {
@@ -103,7 +103,7 @@ export function planRoomMetadataUpdate(
 		});
 	}
 
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		rooms: document.rooms.map((entry) => (entry.id === roomId ? nextRoom : entry)),
 	};
@@ -180,7 +180,7 @@ function applyOptionalNamePatch(
  * exact patch semantics.
  */
 export function planWallMetadataUpdate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 	patch: OptionalNamePatch,
 ): WallFirstOpPlan {
@@ -226,7 +226,7 @@ export function planWallMetadataUpdate(
 		});
 	}
 
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		walls: document.walls.map((entry) => (entry.id === wallId ? nextWall : entry)),
 	};
@@ -246,7 +246,7 @@ export function planWallMetadataUpdate(
  * {@link OptionalNamePatch} for the exact patch semantics.
  */
 export function planOpeningMetadataUpdate(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	openingId: string,
 	patch: OptionalNamePatch,
 ): WallFirstOpPlan {
@@ -288,7 +288,7 @@ export function planOpeningMetadataUpdate(
 		});
 	}
 
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		openings: document.openings.map((entry) => (entry.id === openingId ? nextOpening : entry)),
 	};

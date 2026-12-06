@@ -23,7 +23,7 @@
 import {
 	describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -43,7 +43,7 @@ type WallSeed = {
 };
 
 /** `rooms` closed, isolated Rooms side by side, with four mitered corners each. */
-function roomDocument(rooms: number): LayoutDocumentWallFirst {
+function roomDocument(rooms: number): LayoutDocumentFields {
 	const walls: WallSeed[] = [];
 	for (let room = 0; room < rooms; room += 1) {
 		const x = room * (WIDTH + 4);

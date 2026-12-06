@@ -9,7 +9,7 @@
  */
 import { stageSubjectLevelId } from '$lib/authoring/stage/stage-adapter-host';
 import { mintLayoutIdCapture } from '@portfolio/layout-core/plan';
-import { isClosedWall, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { isClosedWall, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type {
 	StageAdapterServices,
 	StageCardAction,
@@ -65,7 +65,7 @@ function roomReleaseRoundAction(
 /** Release round, only while the Room still states the Round fact. */
 export function roundRoomActions(
 	services: StageAdapterServices,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	room: RoomFact,
 ): StageCardAction[] {
 	if (room.round === undefined) return [];
@@ -86,7 +86,7 @@ export function roundRoomActions(
 /** One selection step from a Wall to each Room it bounds. */
 export function wallBoundingRoomActions(
 	services: StageAdapterServices,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): StageCardAction[] {
 	return wallBoundedRooms(document, wallId).map((room) => ({

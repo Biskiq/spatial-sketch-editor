@@ -5,7 +5,7 @@ import { OPENING_SET_EPSILON, validateWallFirstOpeningSet } from '../wall/openin
 import { orientXZ } from '../geometry/robust-orientation';
 import type { WallSamplingDerivation } from '../wall/centerline';
 import { wallCenterlineSamples } from '../wall/centerline';
-import type { LayoutDocumentWallFirst, LayoutWall, LayoutWallOpening } from '../wall/types';
+import type { LayoutDocumentFields, LayoutWall, LayoutWallOpening } from '../wall/types';
 import { isOpenSpace } from '../room/space-placement';
 import type { TopologySegment } from '../wall/topology';
 import { layoutItem, layoutLength } from '../kernel/source-collections';
@@ -39,7 +39,7 @@ export type HalfEdgeWalkLink = {
 export const WALK_AREA_GUARD_EPSILON = 1e-5;
 
 export function buildPlanarCombinatorialMap(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	pointById: ReadonlyMap<string, LayoutVec2>,
 	wallById: ReadonlyMap<string, LayoutWall>,
 ):
@@ -331,7 +331,7 @@ export function sampleSegmentQuietly(
 }
 
 export function certifyOpeningsQuietly(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallById: ReadonlyMap<string, LayoutWall>,
 	pointById: ReadonlyMap<string, LayoutVec2>,
 ): boolean {
@@ -368,7 +368,7 @@ export function certifyOpeningsQuietly(
 		if (opening.sillHeight + opening.height > wall.height + OPENING_SET_EPSILON) return false;
 		if (opening.profile !== undefined) {
 			// Rare arched profile — delegate to canonical validator on just this opening.
-			const miniDoc: LayoutDocumentWallFirst = {
+			const miniDoc: LayoutDocumentFields = {
 				...document,
 				walls: [wall],
 				junctions: [

@@ -25,7 +25,7 @@ import {
 	detectUnsupportedChainConnections,
 	planDeleteWall,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type WallChainArc,
 	type WallFirstOpPlan,
 } from '@portfolio/layout-core/wall';
@@ -385,7 +385,7 @@ export type WallDeletionSummary = {
 export type WallDeletionPreview =
 	| ({
 			readonly kind: 'planned';
-			readonly document: LayoutDocumentWallFirst;
+			readonly document: LayoutDocumentFields;
 			readonly surfaceLineage: LayoutSurfaceLineage;
 	  } & WallDeletionSummary)
 	| { readonly kind: 'refused'; readonly code: string; readonly message: string };
@@ -398,7 +398,7 @@ export type WallDeletionPreview =
  * come from one planner call — one immutable input, never a second opinion.
  */
 export function planWallDeletion(options: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 	readonly capture: LayoutIdCapture;
 	readonly levelId: string;
@@ -464,7 +464,7 @@ export function planWallDeletion(options: {
 				: {}),
 		};
 	});
-	const areaOf = (document: LayoutDocumentWallFirst, roomId: string): number | null => {
+	const areaOf = (document: LayoutDocumentFields, roomId: string): number | null => {
 		const polygon = roomBoundaryPolygon(document, roomId);
 		return polygon === null ? null : faceArea({ polygon });
 	};

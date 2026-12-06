@@ -11,7 +11,7 @@
  * contract's historical representative workloads. The spot check generates M and L.
  */
 
-import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, planCreateWallFirstOpening, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, deriveLayoutWallRole, planCreateWallFirstOpening, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { mintLayoutIdCapture, type LayoutIdCapture } from '@portfolio/layout-core/plan';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
@@ -28,14 +28,14 @@ const randomCaptures: CaptureSource = () => mintLayoutIdCapture();
 
 export const CELL_METERS = 6;
 
-function point(document: LayoutDocumentWallFirst, id: string): LayoutVec2 {
+function point(document: LayoutDocumentFields, id: string): LayoutVec2 {
 	const junction = document.junctions.find((candidate) => candidate.id === id);
 	if (junction === undefined) throw new Error(`missing junction ${id}`);
 	return junction.point;
 }
 
 /** The Wall whose straight span strictly contains `p` (a declared T host). */
-function hostWallAt(document: LayoutDocumentWallFirst, p: LayoutVec2): string {
+function hostWallAt(document: LayoutDocumentFields, p: LayoutVec2): string {
 	for (const wall of document.walls) {
 		const a = point(document, wall.startJunctionId);
 		const b = point(document, wall.endJunctionId);
@@ -52,10 +52,10 @@ function hostWallAt(document: LayoutDocumentWallFirst, p: LayoutVec2): string {
 }
 
 function chain(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	points: LayoutVec2[],
 	options: { close: boolean; hostSnapEnds?: boolean; captures: CaptureSource }
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const plan = planWallChain({
 		baseline: document,
 		points,
@@ -78,7 +78,7 @@ function chain(
 }
 
 /** A k×k gallery grid of CELL_METERS rooms; walls = 2k²+2k, rooms = k². */
-export function buildGrid(k: number, captures: CaptureSource = randomCaptures): LayoutDocumentWallFirst {
+export function buildGrid(k: number, captures: CaptureSource = randomCaptures): LayoutDocumentFields {
 	const width = k * CELL_METERS;
 	let document = chain(
 		createEmptyWallFirstLayoutDocument(),
@@ -103,9 +103,9 @@ export function buildGrid(k: number, captures: CaptureSource = randomCaptures): 
 
 /** One Opening per Wall of length ≥ 3 m: interior Walls get a door, others a window. */
 export function addOpenings(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	captures: CaptureSource = randomCaptures
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	let current = document;
 	for (const wall of document.walls) {
 		const a = point(current, wall.startJunctionId);

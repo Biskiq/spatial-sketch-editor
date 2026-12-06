@@ -10,7 +10,7 @@ import {
 	proposeWallFirstArchitectureGeometry,
 	type WallFirstArchitectureProposalWall,
 	type FixedWallEndpoint,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	wallCenterlinePoints,
 } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
@@ -90,7 +90,7 @@ type JunctionHoverGesture = {
 	leftRemovalZone: boolean;
 	/** The dissolve candidate while removal is armed; `null` when refused. */
 	joinPreview: {
-		readonly document: LayoutDocumentWallFirst;
+		readonly document: LayoutDocumentFields;
 		readonly survivorWallId: string;
 		readonly surfaceLineage: LayoutSurfaceLineage;
 	} | null;
@@ -109,14 +109,14 @@ const JOINT_REMOVE_ENTER_METERS = 0.12;
 const JOINT_REMOVE_LEAVE_METERS = 0.3;
 /** The two Walls a degree-2 Joint joins, with each one's far endpoint. */
 function degreeTwoPair(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	junctionId: string,
 ): { readonly firstFar: LayoutVec2; readonly secondFar: LayoutVec2 } | null {
 	const incident = document.walls.filter(
 		(wall) => wall.startJunctionId === junctionId || wall.endJunctionId === junctionId,
 	);
 	if (incident.length !== 2) return null;
-	const farOf = (wall: LayoutDocumentWallFirst['walls'][number]): LayoutVec2 | null => {
+	const farOf = (wall: LayoutDocumentFields['walls'][number]): LayoutVec2 | null => {
 		// A closed Wall is one canonical loop; its seam is not a pair at all.
 		if (wall.startJunctionId === wall.endJunctionId) return null;
 		const farId = wall.startJunctionId === junctionId ? wall.endJunctionId : wall.startJunctionId;
@@ -141,7 +141,7 @@ function degreeTwoPair(
  */
 function jointRemovalArmed(
 	gesture: JunctionHoverGesture,
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	point: LayoutVec2,
 ): boolean {
 	const pair = degreeTwoPair(document, gesture.junctionId);
@@ -157,7 +157,7 @@ function jointRemovalArmed(
  * reader. Nothing here re-derives curve geometry or reorders spans by hand.
  */
 function joinedPreview(plan: {
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly survivorWallId: string;
 }): WallFirstArchitectureProposalWall[] {
 	const joined = plan.document.walls.find((wall) => wall.id === plan.survivorWallId);

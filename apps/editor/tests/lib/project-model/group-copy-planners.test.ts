@@ -65,7 +65,7 @@ import { freshCapture } from '../../../../../packages/layout-core/tests/__fixtur
 import {
 	createEmptyWallFirstLayoutDocument,
 	planWallChain,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 } from '@portfolio/layout-core/wall';
 import {
 	overheadSupportSnapshotOf,
@@ -78,7 +78,7 @@ const PROJECT_ID = 'project-d8b-group-copy';
 const REVISION = { projectId: PROJECT_ID, revisionId: 'revision-1' };
 const ASSET_ID = 'paris-salon-chair';
 
-function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
+function supportedLayout(elevation = 0): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	const baseline = { ...empty, levels: [{ ...empty.levels[0]!, elevation }] };
 	const planned = planWallChain({
@@ -97,7 +97,7 @@ function supportedLayout(elevation = 0): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function raisedTerrace(): LayoutDocumentWallFirst {
+function raisedTerrace(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: supportedLayout(),
 		capture: freshCapture(),
@@ -117,11 +117,11 @@ function raisedTerrace(): LayoutDocumentWallFirst {
 	return planned.document;
 }
 
-function lidLayout(): LayoutDocumentWallFirst {
+function lidLayout(): LayoutDocumentFields {
 	return supportedLayout();
 }
 
-function overheadRegionLayout(): LayoutDocumentWallFirst {
+function overheadRegionLayout(): LayoutDocumentFields {
 	const planned = planCreateRegion({
 		baseline: supportedLayout(),
 		capture: freshCapture(),
@@ -260,7 +260,7 @@ async function definitions(): Promise<readonly NormalizedPlacementDefinition[]> 
 
 async function boot(input: {
 	readonly scene?: CameraFreeSceneDocument;
-	readonly layout?: LayoutDocumentWallFirst;
+	readonly layout?: LayoutDocumentFields;
 	readonly dependencyLock?: ProjectEnvelope['dependencyLock'];
 }) {
 	const project = await createUnitProject({

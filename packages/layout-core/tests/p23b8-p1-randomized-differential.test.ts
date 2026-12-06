@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { canonicalBoundaryCycleKey, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDissolveJunction, planWallChain, type LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, planDeleteWall, planDissolveJunction, planWallChain, type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 const GENERATOR_VERSION = 'mulberry32@1';
@@ -32,7 +32,7 @@ function mulberry32(seed: number): () => number {
 	};
 }
 
-function baseDocument(): LayoutDocumentWallFirst {
+function baseDocument(): LayoutDocumentFields {
 	const empty = createEmptyWallFirstLayoutDocument();
 	return {
 		...empty,
@@ -41,7 +41,7 @@ function baseDocument(): LayoutDocumentWallFirst {
 }
 
 /** One rect room on an empty baseline — the deterministic starting document. */
-function rectBaseline(): LayoutDocumentWallFirst {
+function rectBaseline(): LayoutDocumentFields {
 	const baseline = baseDocument();
 	const plan = planWallChain({
 		baseline,
@@ -68,8 +68,8 @@ type Flag = { roomId: string; key: string; reason: 'junction-moved' | 'curve-res
  * Wall centerline changed shape.
  */
 function flagSurvivingKeyWithChangedGeometry(
-	baseline: LayoutDocumentWallFirst,
-	candidate: LayoutDocumentWallFirst
+	baseline: LayoutDocumentFields,
+	candidate: LayoutDocumentFields
 ): Flag[] {
 	const baselineJunctionById = new Map(baseline.junctions.map((junction) => [junction.id, junction.point]));
 	const candidateJunctionById = new Map(
@@ -231,7 +231,7 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 		const baseline = rectBaseline();
 		expect(baseline.rooms.length).toBeGreaterThan(0);
 		// Moved Junction, same Wall ids/directions ⇒ key survives, flag fires.
-		const moved = structuredClone(baseline) as LayoutDocumentWallFirst;
+		const moved = structuredClone(baseline) as LayoutDocumentFields;
 		moved.junctions[0]!.point = [
 			moved.junctions[0]!.point[0] + 1,
 			moved.junctions[0]!.point[1] + 1
@@ -240,7 +240,7 @@ describe('p23b.8 S1 — P1 seeded differential over the three M-3 callers', () =
 		expect(movedFlags.length).toBeGreaterThan(0);
 		expect(movedFlags[0]!.reason).toBe('junction-moved');
 		// Reshaped curve, same endpoints ⇒ key survives, flag fires.
-		const reshaped = structuredClone(baseline) as LayoutDocumentWallFirst;
+		const reshaped = structuredClone(baseline) as LayoutDocumentFields;
 		const target = reshaped.walls.find((wall) => wall.centerline.kind === 'line');
 		if (target) {
 			target.centerline = {

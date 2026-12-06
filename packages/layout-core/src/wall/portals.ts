@@ -3,7 +3,7 @@
  *
  * Everything here reads only the canonical wall-first document.
  */
-import type { LayoutDocumentWallFirst, LayoutWallOpening } from './types';
+import type { LayoutDocumentFields, LayoutWallOpening } from './types';
 
 export type WallFirstPortalIssueCode = 'nonadjacent_portal_relation';
 
@@ -21,7 +21,7 @@ export type WallFirstPortalIssue = {
  * adjacency by itself — this set derives purely from Room boundaries.
  */
 export function wallFirstAdjacentRooms(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	wallId: string,
 ): readonly string[] {
 	const adjacent: string[] = [];
@@ -47,7 +47,7 @@ export function wallFirstAdjacentRooms(
  * resolved or removed.
  */
 export function validateWallFirstPortalRelations(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 ): WallFirstPortalIssue[] {
 	const issues: WallFirstPortalIssue[] = [];
 	if (document.openings.length === 0) return issues;

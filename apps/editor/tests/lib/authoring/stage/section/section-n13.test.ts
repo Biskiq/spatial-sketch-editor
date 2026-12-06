@@ -28,7 +28,7 @@ import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 	legJoinsByWall,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWallTop,
 } from '@portfolio/layout-core/wall';
 import {
@@ -78,7 +78,7 @@ function wallDocument(
 		readonly window?: boolean;
 		readonly arch?: boolean;
 	} = {},
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -173,7 +173,7 @@ function analytic(
 	return result.section;
 }
 
-function compile(document: LayoutDocumentWallFirst): CompiledLayoutGeometry {
+function compile(document: LayoutDocumentFields): CompiledLayoutGeometry {
 	const result = compileWallFirstLayoutGeometry(document);
 	expect(result.issues.filter((issue) => issue.severity !== 'warning')).toEqual([]);
 	return result.geometry;
@@ -433,7 +433,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 	});
 
 	it('an L mitre cut through its apex matches each Wall’s caps', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'j1', point: [0, 0] as LayoutVec2 },
@@ -479,7 +479,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			['southwest', [-2.598076211353316, -1.5]],
 			['southeast', [2.598076211353316, -1.5]],
 		];
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'center', point: [0, 0] as LayoutVec2 },
@@ -550,7 +550,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			id: `g${index}`,
 			point: [3 * Math.cos(angle), 3 * Math.sin(angle)] as LayoutVec2,
 		}));
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [{ id: 'center', point: [0, 0] as LayoutVec2 }, ...legs],
 			walls: legs.map((leg, index) => ({
@@ -600,7 +600,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			['southwest', [-2.598076211353316, -1.5]],
 			['southeast', [2.598076211353316, -1.5]],
 		];
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'center', point: [0, 0] as LayoutVec2 },
@@ -643,7 +643,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 	});
 
 	it('flat floor Region: its cut rectangle matches the Region mesh', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			regions: [
 				{
@@ -685,7 +685,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 	});
 
 	it('sloped overhead Region: a shed cut across its rise matches the Region mesh', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			regions: [
 				{
@@ -727,7 +727,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 	});
 
 	it('gable Region: the ridge split matches the Region mesh on both slopes', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			regions: [
 				{
@@ -770,7 +770,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 	});
 
 	it('concave Region: a cut through both arms matches the Region mesh piece for piece', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			regions: [
 				{
@@ -825,7 +825,7 @@ describe('SL3c N13: analytic Section against SL2 caps', () => {
 			offset[0] + x * cosine - z * sine,
 			offset[1] + x * sine + z * cosine,
 		];
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'j1', point: at(0, 0) },
@@ -980,7 +980,7 @@ function distanceToTriangle(
 describe('SL3c N13: curved Wall point-to-surface', () => {
 	it('holds within the cell turn’s sagitta plus 2τ', () => {
 		// One cubic span with no interior knot: the compiled samples are the body.
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'j1', point: [0, 0] as LayoutVec2 },
@@ -1061,7 +1061,7 @@ describe('SL3c N13: curved Wall point-to-surface', () => {
 
 describe('SL3c N13: curved Wall hosting an Opening', () => {
 	it('a cut across the bow and the void matches the compiled mesh, not a chord', () => {
-		const document: LayoutDocumentWallFirst = {
+		const document: LayoutDocumentFields = {
 			...createEmptyWallFirstLayoutDocument(),
 			junctions: [
 				{ id: 'j1', point: [0, 0] as LayoutVec2 },

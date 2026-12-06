@@ -228,6 +228,9 @@ graph from shared `uniform()` nodes; a material carries a pass-through `maskShad
 still render from the unclipped world. Editing a cut writes uniforms only — no program rebuild, no
 GLSL and no `onBeforeCompile`.
 
+Near-wall cutaway assembles caps and seam paper only for requested Walls with a drawn mesh.
+At a raised Wall's base, a horizontal cut keeping the region below has zero Wall volume to cap.
+
 No other component creates clipping planes. The Stage's ink joins that owner: selection contours and
 the Lift outline hold the Canvas's array by reference, so a gold contour or dashed lid is cut with
 the body it stands for. The one exemption is a selected subject the cut hides wholly — it is drawn as

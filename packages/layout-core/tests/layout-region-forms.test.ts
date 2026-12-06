@@ -19,7 +19,7 @@ import {
 	parseWallFirstLayoutDocumentJson,
 	serializeWallFirstLayoutDocument,
 	validateWallFirstLayoutDocument,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutRegionForm
 } from '@portfolio/layout-core/wall';
 import {
@@ -59,7 +59,7 @@ function roofDocument(
 	footprint: readonly LayoutVec2[],
 	form: LayoutRegionForm,
 	options: { elevation?: number; thickness?: number; role?: 'floor' | 'overhead' } = {}
-): { document: LayoutDocumentWallFirst; regionId: string } {
+): { document: LayoutDocumentFields; regionId: string } {
 	const role = options.role ?? 'overhead';
 	const plan = planCreateRegion({
 		baseline: createEmptyWallFirstLayoutDocument(),
@@ -77,7 +77,7 @@ function roofDocument(
 	return { document: plan.document, regionId: plan.regionId };
 }
 
-function compile(document: LayoutDocumentWallFirst): Geometry {
+function compile(document: LayoutDocumentFields): Geometry {
 	const result = compileWallFirstLayoutGeometryFresh(document);
 	expect(result.issues).toEqual([]);
 	return result.geometry;

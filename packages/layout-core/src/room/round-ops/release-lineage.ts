@@ -3,15 +3,15 @@ import {
 	splitWallSurfaceLineage,
 } from '../../plan/surface-reference';
 import type { LayoutSurfaceLineage } from '../../plan/surface-reference';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 
 /**
  * Normalize the split lineage for a released round Room. Path B moves the
  * survivor's chainage origin to split2, so its chart shift is explicit.
  */
 export function normalizeReleaseLineage(
-	beforeLayout: LayoutDocumentWallFirst,
-	afterLayout: LayoutDocumentWallFirst,
+	beforeLayout: LayoutDocumentFields,
+	afterLayout: LayoutDocumentFields,
 	wallId: string,
 	secondWallId: string,
 	splitDistanceMeters: number,
@@ -30,11 +30,11 @@ export function normalizeReleaseLineage(
 
 /** Bind the released Wall and its split partner once; pass each candidate after. */
 export function releaseLineageFor(
-	beforeLayout: LayoutDocumentWallFirst,
+	beforeLayout: LayoutDocumentFields,
 	wallId: string,
 	secondWallId: string,
 ) {
-	return (afterLayout: LayoutDocumentWallFirst, splitDistance: number, survivorShift?: number) =>
+	return (afterLayout: LayoutDocumentFields, splitDistance: number, survivorShift?: number) =>
 		normalizeReleaseLineage(
 			beforeLayout,
 			afterLayout,

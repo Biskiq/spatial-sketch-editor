@@ -9,13 +9,13 @@
 import { describe, expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { surfaceKey, surfacesOfSpace } from '@portfolio/layout-core/plan';
-import type { LayoutDocumentWallFirst } from '@portfolio/layout-core/wall';
+import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import type { StageSourceHit } from '$lib/authoring/stage/stage-facade';
 import { createLayoutContributions } from '$lib/authoring/adapters/layout/layout-contributions';
 import { g1DocumentWithRooms, g1RoomPolygon } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-g1-fixtures';
 import { startStageCounting } from '../../../helpers/stage-counts';
 
-function document(): LayoutDocumentWallFirst {
+function document(): LayoutDocumentFields {
 	const layout = g1DocumentWithRooms([
 		g1RoomPolygon('paint-room', [[0, 0], [8, 0], [8, 6], [0, 6]]),
 		g1RoomPolygon('neighbour', [[8, 0], [12, 0], [12, 6], [8, 6]])
@@ -44,7 +44,7 @@ function document(): LayoutDocumentWallFirst {
 	return layout;
 }
 
-function contributionsFor(layout: LayoutDocumentWallFirst) {
+function contributionsFor(layout: LayoutDocumentFields) {
 	const geometry = compileWallFirstLayoutGeometry(layout).geometry;
 	return createLayoutContributions({
 		document: layout,

@@ -43,7 +43,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createWallSamplingDerivation, preflightWallFirstArchitectureCandidate, serializeWallFirstLayoutDocument, wallCenterlineSamples, type LayoutDocumentWallFirst, type WallFirstArchitectureProposalIntent, type WallSamplingDerivation } from '@portfolio/layout-core/wall';
+import { createWallSamplingDerivation, preflightWallFirstArchitectureCandidate, serializeWallFirstLayoutDocument, wallCenterlineSamples, type LayoutDocumentFields, type WallFirstArchitectureProposalIntent, type WallSamplingDerivation } from '@portfolio/layout-core/wall';
 import type { LayoutVec2, SampledSegment } from '@portfolio/layout-core/geometry';
 import {
 	buildP23BCorrectnessFixture,
@@ -52,11 +52,11 @@ import {
 	P23B_MATRIX_SPECS
 } from './__fixtures__/p23b-fixtures';
 
-function matrixFixture(id: string): LayoutDocumentWallFirst {
+function matrixFixture(id: string): LayoutDocumentFields {
 	return buildP23BMatrixFixture(P23B_MATRIX_SPECS.find((spec) => spec.id === id)!);
 }
 
-function curvatureFixture(id: string): LayoutDocumentWallFirst {
+function curvatureFixture(id: string): LayoutDocumentFields {
 	return buildP23BCorrectnessFixture(P23B_CORRECTNESS_SPECS.find((spec) => spec.id === id)!);
 }
 
@@ -136,18 +136,18 @@ function keyOf(call: RecordedCall): string {
 	return `${call.wallId}|${call.traversal}|${JSON.stringify(call.start)}|${JSON.stringify(call.end)}`;
 }
 
-function junctionPoint(doc: LayoutDocumentWallFirst, junctionId: string): LayoutVec2 {
+function junctionPoint(doc: LayoutDocumentFields, junctionId: string): LayoutVec2 {
 	return doc.junctions.find((junction) => junction.id === junctionId)!.point;
 }
 
-function junctionMoveIntent(doc: LayoutDocumentWallFirst, dx: number): WallFirstArchitectureProposalIntent {
+function junctionMoveIntent(doc: LayoutDocumentFields, dx: number): WallFirstArchitectureProposalIntent {
 	const junctionId = doc.junctions[0]!.id;
 	const point = junctionPoint(doc, junctionId);
 	return { kind: 'junction-move', junctionId, point: [point[0] + dx, point[1]] as LayoutVec2 };
 }
 
 /** Collapsing an incident Wall onto its other endpoint is a zero-length refusal. */
-function refusedIntent(doc: LayoutDocumentWallFirst): WallFirstArchitectureProposalIntent {
+function refusedIntent(doc: LayoutDocumentFields): WallFirstArchitectureProposalIntent {
 	const junctionId = doc.junctions[0]!.id;
 	const incident = doc.walls.find(
 		(wall) => wall.startJunctionId === junctionId || wall.endJunctionId === junctionId
@@ -158,7 +158,7 @@ function refusedIntent(doc: LayoutDocumentWallFirst): WallFirstArchitecturePropo
 	return { kind: 'junction-move', junctionId, point: [otherEnd[0], otherEnd[1]] as LayoutVec2 };
 }
 
-function preflightCases(): Array<{ id: string; document: LayoutDocumentWallFirst }> {
+function preflightCases(): Array<{ id: string; document: LayoutDocumentFields }> {
 	return [
 		{ id: 'p23b-40-wall-all-curved-v1', document: matrixFixture('p23b-40-wall-all-curved-v1') },
 		{ id: 'p23b-40-wall-straight-v1', document: matrixFixture('p23b-40-wall-straight-v1') },

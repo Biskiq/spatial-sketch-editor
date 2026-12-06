@@ -22,7 +22,7 @@ import {
 import {
 	legJoinsByWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type LayoutWall
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -31,7 +31,7 @@ function wall(id: string, a: string, b: string, height: number, top: LayoutWall[
 	return { id, startJunctionId: a, endJunctionId: b, thickness: 0.2, height, top, centerline: { kind: 'line' } } as LayoutWall;
 }
 
-function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): LayoutDocumentWallFirst {
+function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -43,7 +43,7 @@ function layout(points: Record<string, LayoutVec2>, walls: LayoutWall[]): Layout
 		objects: [],
 		voids: [],
 		regions: []
-	} as unknown as LayoutDocumentWallFirst;
+	} as unknown as LayoutDocumentFields;
 }
 
 /** min/max of D over the upward-facing triangles of one Wall's rendered mesh. */

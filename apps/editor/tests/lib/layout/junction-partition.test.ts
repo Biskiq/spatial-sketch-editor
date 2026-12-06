@@ -18,7 +18,7 @@ import {
 	describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, deriveChainSpans, type CompiledJunctionSurface, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { legJoinsByWall, type LayoutDocumentWallFirst, type LayoutWall,
+import { legJoinsByWall, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh as buildEditorWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -42,7 +42,7 @@ type WallSeed = {
 	opening?: { id: string; offset: number; width: number; height: number };
 };
 
-function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
+function scene(walls: WallSeed[]): LayoutDocumentFields {
 	const junctionById = new Map<string, LayoutVec2>();
 	for (const wall of walls) {
 		junctionById.set(wall.start[0], wall.start[1]);
@@ -87,7 +87,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 						}
 					]
 				: []
-		) as LayoutDocumentWallFirst['openings']),
+		) as LayoutDocumentFields['openings']),
 		objects: [],
 		voids: [],
 		regions: []
@@ -95,7 +95,7 @@ function scene(walls: WallSeed[]): LayoutDocumentWallFirst {
 }
 
 /** Compile, then mesh every Wall through both copies, asserting one path. */
-function buildUnion(documentValue: LayoutDocumentWallFirst) {
+function buildUnion(documentValue: LayoutDocumentFields) {
 	const compilation = compileWallFirstLayoutGeometry(documentValue);
 	const blocking = compilation.issues.filter((issue) => issue.severity !== 'warning');
 	expect(blocking).toEqual([]);
@@ -117,7 +117,7 @@ function buildUnion(documentValue: LayoutDocumentWallFirst) {
 	return { compilation, meshes, union };
 }
 
-function boxesOf(documentValue: LayoutDocumentWallFirst): StraightWallBox[] {
+function boxesOf(documentValue: LayoutDocumentFields): StraightWallBox[] {
 	return documentValue.walls.map((wall) => {
 		const start = documentValue.junctions.find((junction) => junction.id === wall.startJunctionId)!.point;
 		const end = documentValue.junctions.find((junction) => junction.id === wall.endJunctionId)!.point;
@@ -163,7 +163,7 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 			['j', chain[2]!],
 			['jb', chain[4]!]
 		]);
-		const documentValue: LayoutDocumentWallFirst = {
+		const documentValue: LayoutDocumentFields = {
 			units: 'meters',
 			formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
 			levels: [{ id: 'floor-1', name: 'Floor 1', elevation: 0 }],
@@ -203,7 +203,7 @@ describe('P23.15 correction — Junction partition and curved Junctions', () => 
 			objects: [],
 			voids: [],
 			regions: []
-		} as LayoutDocumentWallFirst;
+		} as LayoutDocumentFields;
 		const { compilation, union } = buildUnion(documentValue);
 		const junction = junctionOf(compilation, 'j');
 		expect(junction.legs).toHaveLength(2);

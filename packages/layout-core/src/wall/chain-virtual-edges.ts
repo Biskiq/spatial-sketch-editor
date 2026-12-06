@@ -1,5 +1,5 @@
 import type {
-	LayoutDocumentWallFirst,
+	LayoutDocumentFields,
 	LayoutJunction,
 	LayoutWall,
 	LayoutWallFirstRoom,
@@ -31,7 +31,7 @@ type PartialVirtualEdgeMatch = {
  * direction, so the Space keeps its id, name, overhead and all other edges.
  */
 export function absorbPartialVirtualEdgeWalls(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	authoredWallIds: ReadonlySet<string>,
 ): string[] {
 	const absorbed = new Set<string>();

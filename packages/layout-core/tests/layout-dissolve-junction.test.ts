@@ -19,12 +19,12 @@
  * planner owns no history.
  */
 import { describe, expect, it } from 'vitest';
-import { planDissolveJunction as planDissolveJunctionWithCapture, planWallSplit, validateWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, type DissolvePlan, type LayoutDocumentWallFirst, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { planDissolveJunction as planDissolveJunctionWithCapture, planWallSplit, validateWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, type DissolvePlan, type LayoutDocumentFields, type LayoutWall, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { freshCapture } from './__fixtures__/layout-id-capture';
 
 /** One captured dissolve operation: every call is a new edit with a new nonce. */
-const dissolve = (document: LayoutDocumentWallFirst, junctionId: string): DissolvePlan =>
+const dissolve = (document: LayoutDocumentFields, junctionId: string): DissolvePlan =>
 	planDissolveJunctionWithCapture(document, junctionId, freshCapture(), document.levels[0]!.id);
 
 const allocator: NodingIdAllocator = {
@@ -44,9 +44,9 @@ type WallSeed = {
 function buildDocument(options: {
 	junctions: Array<[string, number, number]>;
 	walls: WallSeed[];
-	rooms?: LayoutDocumentWallFirst['rooms'];
-	openings?: LayoutDocumentWallFirst['openings'];
-}): LayoutDocumentWallFirst {
+	rooms?: LayoutDocumentFields['rooms'];
+	openings?: LayoutDocumentFields['openings'];
+}): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -67,7 +67,7 @@ function buildDocument(options: {
 		),
 		rooms: options.rooms ?? [],
 		openings: options.openings ?? [],
-		objects: [] as LayoutDocumentWallFirst['objects'],
+		objects: [] as LayoutDocumentFields['objects'],
 		voids: [],
 		regions: []
 	};
@@ -78,7 +78,7 @@ function buildDocument(options: {
  * w1a (A→M) + w1b (M→B), with a door on w1a. M is the dissolve target:
  * through-configuration, survivor w1a.
  */
-function splitRectDocument(): LayoutDocumentWallFirst {
+function splitRectDocument(): LayoutDocumentFields {
 	return buildDocument({
 		junctions: [
 			['A', 0, 0],
@@ -604,7 +604,7 @@ describe('straight dissolve', () => {
 });
 
 describe('dissolve round trips', () => {
-	function squareDocument(): LayoutDocumentWallFirst {
+	function squareDocument(): LayoutDocumentFields {
 		return buildDocument({
 			junctions: [
 				['A', 0, 0],
@@ -670,7 +670,7 @@ describe('dissolve round trips', () => {
 
 	it('every rejection leaves the input document unchanged', () => {
 		const angled = splitRectDocument();
-		const cases: Array<[LayoutDocumentWallFirst, string]> = [
+		const cases: Array<[LayoutDocumentFields, string]> = [
 			[splitRectDocument(), 'nope'],
 			[splitRectDocument(), 'B'],
 			[angled, 'M']

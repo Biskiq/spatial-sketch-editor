@@ -66,7 +66,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { captureUnitSave, type CameraFreeSceneDocument } from '@portfolio/project-model/units';
 import { createUnitProject } from '../__fixtures__/unit-envelope-fixtures';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
-import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planCreateWallFirstOpening, wallCubicChain, wallFirstWallLength, type LayoutDocumentWallFirst, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
+import { createClosedWallCircleDocument, createEmptyWallFirstLayoutDocument, LAYOUT_WALL_FIRST_FORMAT_VERSION, planCreateWallFirstOpening, wallCubicChain, wallFirstWallLength, type LayoutDocumentFields, type LayoutWall, type LayoutWallCurveKnot } from '@portfolio/layout-core/wall';
 import { deriveChainSpans, type LayoutVec2 } from '@portfolio/layout-core/geometry';
 import { layoutCapturedId } from '@portfolio/layout-core/plan';
 import { wallUnfold } from '$lib/authoring/layout/wall-unfold-store.svelte';
@@ -359,7 +359,7 @@ afterEach(() => {
  * ------------------------------------------------------------------------- */
 type UnfoldFixture = {
 	readonly label: string;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly wallId: string;
 };
 
@@ -371,7 +371,7 @@ function unfoldDocument(
 	centerline: LayoutWall['centerline'],
 	start: LayoutVec2,
 	end: LayoutVec2
-): LayoutDocumentWallFirst {
+): LayoutDocumentFields {
 	const document = createEmptyWallFirstLayoutDocument();
 	document.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 	document.junctions = [
@@ -393,7 +393,7 @@ function unfoldDocument(
 	return document;
 }
 
-function unfoldChain(points: LayoutVec2[]): LayoutDocumentWallFirst {
+function unfoldChain(points: LayoutVec2[]): LayoutDocumentFields {
 	return unfoldDocument(
 		wallCubicChain(unfoldKnots(...points.slice(1, -1)), deriveChainSpans(points)),
 		points[0]!,
@@ -441,7 +441,7 @@ function openingOn(fixture: UnfoldFixture, offset: number, width: number) {
 	return { document: plan.document, openingId: plan.changedOpeningIds[0]! };
 }
 
-async function remountWith(layout: LayoutDocumentWallFirst): Promise<void> {
+async function remountWith(layout: LayoutDocumentFields): Promise<void> {
 	unmount(component);
 	target.remove();
 	await mountRoute(layout);

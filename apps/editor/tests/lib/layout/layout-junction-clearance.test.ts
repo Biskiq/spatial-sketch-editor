@@ -18,7 +18,7 @@ import {
 	describe, expect, it } from 'vitest';
 
 import { compileWallFirstLayoutGeometry, type CompiledJunctionSurface, type CompiledJunctionLeg, type CompiledJunctionResolution, type CompiledLegJoin, type LayoutVec2 } from '@portfolio/layout-core/geometry';
-import { joinSeamFailure, junctionSeamFailureOf, legJoinsByWall, resolveJunctionGeometry, wallEndsSeamFailure, type LayoutDocumentWallFirst, type LayoutWall,
+import { joinSeamFailure, junctionSeamFailureOf, legJoinsByWall, resolveJunctionGeometry, wallEndsSeamFailure, type LayoutDocumentFields, type LayoutWall,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
 } from '@portfolio/layout-core/wall';
 import { buildStandaloneWallMesh as buildEditorWallMesh } from '$lib/layout/wall-mesh-standalone';
@@ -36,7 +36,7 @@ function wall(id: string, startJunctionId: string, endJunctionId: string): Layou
 	} as LayoutWall;
 }
 
-function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: LayoutWall[]): LayoutDocumentWallFirst {
+function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: LayoutWall[]): LayoutDocumentFields {
 	return {
 		units: 'meters',
 		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -52,7 +52,7 @@ function document(junctions: Array<{ id: string; point: LayoutVec2 }>, walls: La
 }
 
 /** One straight Wall, both ends degree 1 — a legal, unremarkable Junction set. */
-function straightDocument(): LayoutDocumentWallFirst {
+function straightDocument(): LayoutDocumentFields {
 	return document(
 		[
 			{ id: 'j1', point: [0, 0] },
@@ -63,7 +63,7 @@ function straightDocument(): LayoutDocumentWallFirst {
 }
 
 /** A degree-2 fold: both Walls leave one Junction in exactly the same direction. */
-function foldDocument(): LayoutDocumentWallFirst {
+function foldDocument(): LayoutDocumentFields {
 	return document(
 		[
 			{ id: 'jam', point: [0, 0] },

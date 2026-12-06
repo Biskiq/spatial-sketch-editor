@@ -6,12 +6,12 @@
  * a Region names its own. This is the reader a qualification check uses, so a
  * surface target can never be accepted on another Level's location.
  */
-import type { LayoutDocumentWallFirst } from '../wall/types';
+import type { LayoutDocumentFields } from '../wall/types';
 import { roomLevelOf } from '../wall/junction-ownership';
 import type { LayoutSurfaceRef } from './surface-reference';
 
 export function surfaceLevelId(
-	layout: LayoutDocumentWallFirst,
+	layout: LayoutDocumentFields,
 	surface: LayoutSurfaceRef,
 ): string | null {
 	switch (surface.kind) {

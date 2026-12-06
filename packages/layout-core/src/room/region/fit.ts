@@ -14,7 +14,7 @@ import {
 } from '../region-relations';
 import { MAX_LAYOUT_REGION_POINTS } from '../region-validation';
 import { validateWallFirstLayoutDocument } from '../../wall/codec';
-import type { LayoutDocumentWallFirst } from '../../wall/types';
+import type { LayoutDocumentFields } from '../../wall/types';
 import type { RegionPlan } from './contracts';
 import { planSlopedFitWalls, slopedRoofElevation } from './fit-sloped';
 import {
@@ -34,7 +34,7 @@ import {
  * governs how many vertices a region can store.
  */
 export function planFitRegionToSpace(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	compiled: CompiledLayoutGeometry,
 	regionId: string,
 	roomId: string,
@@ -80,7 +80,7 @@ export function planFitRegionToSpace(
  * a curved Wall, or a gap that is not horizontal is refused with words.
  */
 export function planFitRegionEdgeToWall(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	compiled: CompiledLayoutGeometry,
 	regionId: string,
 	wallId: string,
@@ -248,7 +248,7 @@ function nearestFootprintEdge(
  * part; the rest are reported as skipped.
  */
 export function planFitRegionToWalls(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	compiled: CompiledLayoutGeometry,
 	regionId: string,
 	wallIds: readonly string[],
@@ -360,7 +360,7 @@ export function planFitRegionToWalls(
  * bounds and Opening gates are validated together before one acceptance.
  */
 export function planFitWallsToRegion(
-	document: LayoutDocumentWallFirst,
+	document: LayoutDocumentFields,
 	compiled: CompiledLayoutGeometry,
 	regionId: string,
 	wallIds: readonly string[],
@@ -458,7 +458,7 @@ export function planFitWallsToRegion(
 		return reject('no_op', `Chosen Walls already meet region '${regionId}'`, [regionId]);
 	}
 	const heights = new Map(changes.map((wall) => [wall.wallId, targetHeight]));
-	const candidate: LayoutDocumentWallFirst = {
+	const candidate: LayoutDocumentFields = {
 		...document,
 		walls: document.walls.map((wall) =>
 			heights.has(wall.id) ? { ...wall, height: targetHeight, top: { kind: 'level' } } : wall,

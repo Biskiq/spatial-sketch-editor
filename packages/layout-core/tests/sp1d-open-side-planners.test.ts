@@ -11,13 +11,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { allocateCapturedId, type LayoutIdCapture } from '@portfolio/layout-core/plan';
-import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planSpaceOpenSideEndSlide, planSpaceOpenSideOffset, planWallSegment, serializeWallFirstLayoutDocument, type LayoutDocumentWallFirst, type NodingIdAllocator } from '@portfolio/layout-core/wall';
+import { createEmptyWallFirstLayoutDocument, parseWallFirstLayoutDocumentJson, planSpaceOpenSideEndSlide, planSpaceOpenSideOffset, planWallSegment, serializeWallFirstLayoutDocument, type LayoutDocumentFields, type NodingIdAllocator } from '@portfolio/layout-core/wall';
 import { roomBoundaryPolygon, spaceOpenSideFrame, spaceOpenSideFrames, spaceOutlineSignedArea } from '@portfolio/layout-core/room';
 import type { LayoutVec2 } from '@portfolio/layout-core/geometry';
 
 import { captureFor } from './__fixtures__/layout-id-capture';
 
-function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['walls'][number] {
+function wall(id: string, start: string, end: string): LayoutDocumentFields['walls'][number] {
 	return {
 		id,
 		levelId: 'floor',
@@ -30,7 +30,7 @@ function wall(id: string, start: string, end: string): LayoutDocumentWallFirst['
 	};
 }
 
-function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junctions'][number] {
+function junction(id: string, point: LayoutVec2): LayoutDocumentFields['junctions'][number] {
 	return { id, point };
 }
 
@@ -38,7 +38,7 @@ function junction(id: string, point: LayoutVec2): LayoutDocumentWallFirst['junct
  * A 4×3 open Space whose open side is D(0,3)→A(0,0) (normal +X), plus a small
  * enclosed free-standing Room at (-2..-1, 1..2) outside it.
  */
-function openSpaceWithOutsideRoom(): LayoutDocumentWallFirst {
+function openSpaceWithOutsideRoom(): LayoutDocumentFields {
 	return {
 		...createEmptyWallFirstLayoutDocument(),
 		junctions: [
@@ -99,7 +99,7 @@ function capturedAllocator(capture: LayoutIdCapture): NodingIdAllocator {
 	};
 }
 
-function area(document: LayoutDocumentWallFirst, roomId: string): number {
+function area(document: LayoutDocumentFields, roomId: string): number {
 	const polygon = roomBoundaryPolygon(document, roomId);
 	if (polygon === null) throw new Error(`no composed polygon for ${roomId}`);
 	return spaceOutlineSignedArea(polygon);

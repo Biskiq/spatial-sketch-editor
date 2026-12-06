@@ -30,7 +30,7 @@ import { materializeLayoutSourceForCapture } from '@portfolio/layout-core/kernel
 import {
 	planSpaceOpenSideEndSlide,
 	planSpaceOpenSideOffset,
-	type LayoutDocumentWallFirst,
+	type LayoutDocumentFields,
 	type NodingIdAllocator,
 } from '@portfolio/layout-core/wall';
 import { recordPreparedCowCandidate } from '@portfolio/layout-core/world';
@@ -143,10 +143,10 @@ function readSlidePayload(payload: unknown): OpenSideSlidePayload | { readonly m
 /** The noder's two allocations, captured so preview and commit share them. */
 function capturedNodingAllocator(capture: LayoutIdCapture): NodingIdAllocator {
 	return {
-		nextWallId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextWallId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(new Set(baseDocument.walls.map((wall) => wall.id)), seed, capture);
 		},
-		nextJunctionId(baseDocument: LayoutDocumentWallFirst, seed: string): string {
+		nextJunctionId(baseDocument: LayoutDocumentFields, seed: string): string {
 			return allocateCapturedId(
 				new Set(baseDocument.junctions.map((junction) => junction.id)),
 				seed,
@@ -180,7 +180,7 @@ function preparedOpenSideCandidate(input: {
 	readonly request: PlannerRequest<ProjectEnvelope>;
 	readonly kind: string;
 	readonly roomId: string;
-	readonly document: LayoutDocumentWallFirst;
+	readonly document: LayoutDocumentFields;
 	readonly changedWallIds: readonly string[];
 	readonly changedJunctionIds?: readonly string[];
 	/** Every Room whose boundary names a changed Wall, including the target. */
