@@ -21,8 +21,11 @@
  * canvas, the attempt and the optional test clock.
  */
 import type { WebGPURenderer } from 'three/webgpu';
+import type { Camera, Scene } from 'three';
+import { createFramePresenter, type FramePresenter } from './presentation/frame-presenter';
 import {
 	createProductRenderer,
+	rawRenderOf,
 	disposeProductRenderer,
 	initProductRenderer,
 	observeRendererDeviceLoss,
@@ -49,6 +52,8 @@ export type RendererGeneration = {
 	readonly renderer: WebGPURenderer;
 	/** The object Threlte receives; it forwards to the real renderer once ready. */
 	readonly facade: WebGPURenderer;
+	/** The generation's one presentation owner: display response and frame routing. */
+	readonly presenter: FramePresenter;
 	readonly retirement: Promise<void>;
 	/** Actual draws forwarded to the real renderer. */
 	readonly forwardedDraws: number;
@@ -79,6 +84,7 @@ function createFacade(
 	isReady: () => boolean,
 	retire: () => void,
 	counts: { forwarded: number; blocked: number; empty: number },
+	presenter: FramePresenter,
 ): WebGPURenderer {
 	const facade = new Proxy(renderer, {
 		get(target, property, receiver) {
@@ -99,8 +105,17 @@ function createFacade(
 						return undefined;
 					}
 					counts.forwarded += 1;
-					const render = (target as { render?: (...callArgs: unknown[]) => unknown }).render;
-					return render?.apply(target, args);
+					// Resolved at call time so the counting and shadow observers stay in
+					// the path; the presenter calls this exactly once per surface draw.
+					const forward = (): unknown =>
+						(target as { render?: (...callArgs: unknown[]) => unknown }).render?.apply(
+							target,
+							args,
+						);
+					const [scene, camera] = args as [Scene, Camera];
+					if (scene === undefined || camera === undefined) return forward();
+					presenter.draw(scene, camera, () => void forward());
+					return undefined;
 				};
 			}
 			// Threlte calls dispose inside a synchronous try/catch and never awaits
@@ -153,11 +168,13 @@ export function createRendererGeneration(options: {
 		options.onChange?.(snapshot());
 	}
 
+	const presenter = createFramePresenter({ renderer, rawRender: rawRenderOf(renderer) });
 	const facade = createFacade(
 		renderer,
 		() => state === 'ready' && !retiring,
 		() => void retire(),
 		counts,
+		presenter,
 	);
 
 	async function disposeOnce(): Promise<void> {
@@ -189,6 +206,7 @@ export function createRendererGeneration(options: {
 			} catch {
 				// Consumed here and in the init chain below.
 			}
+			presenter.dispose();
 			await disposeOnce();
 			state = 'disposed';
 			emit();
@@ -215,6 +233,7 @@ export function createRendererGeneration(options: {
 		generation: options.generation,
 		renderer,
 		facade,
+		presenter,
 		retirement,
 		get forwardedDraws() {
 			return counts.forwarded;

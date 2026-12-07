@@ -35,6 +35,8 @@
 	import type { SnapshotRequest } from '../stage-snapshots';
 	import { realizeEvaluatedCamera } from '$lib/render/camera-realization';
 	import type { RendererBackend } from '$lib/render/renderer-backend';
+	import { CALIBRATED_RESPONSE, displayGain, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
+	import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
 
 	export const SNAPSHOT_WIDTH = 640;
 
@@ -50,6 +52,8 @@
 		readonly height: number;
 		/** The target's linear readback, **top-down**, normalized for this writer. */
 		readonly pixels: Uint8Array;
+		/** `linear8`: calibrated linear bytes for the shared encode; `srgb8`: already display-encoded (Spatial). */
+		readonly encoding: 'linear8' | 'srgb8';
 		readonly target: RenderTarget;
 	};
 
@@ -62,9 +66,9 @@
 	}
 
 	/** Reverse the rows of a tightly packed RGBA buffer. */
-	function flipRows(pixels: Uint8Array, width: number, height: number): Uint8Array {
+	function flipRows<T extends Uint8Array | Uint16Array>(pixels: T, width: number, height: number): T {
 		const rowBytes = width * 4;
-		const flipped = new Uint8Array(pixels.length);
+		const flipped = new (pixels.constructor as new (length: number) => T)(pixels.length);
 		for (let y = 0; y < height; y += 1) {
 			flipped.set(pixels.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes), y * rowBytes);
 		}
@@ -94,7 +98,13 @@
 		 * seam parks every plane for the duration of the draw and puts the live reading
 		 * back afterwards, so a thumbnail taken during a Slice is the world, not the cut.
 		 */
-		asBuilt: (<T>(render: () => T) => T) | null = null
+		asBuilt: (<T>(render: () => T) => T) | null = null,
+		/**
+		 * The Stage's display response. Spatial draws the World scene-linear into a
+		 * half-float target (no hardware tone mapping, so highlights above 1 survive)
+		 * and shoulders on readback; Calibrated keeps the 8-bit linear target.
+		 */
+		response: DisplayResponse = CALIBRATED_RESPONSE
 	): Promise<StageSnapshotFrame | null> {
 		const pose = inspectionPoseFromView({
 			eye: [request.pose.eye[0], request.pose.eye[1], request.pose.eye[2]],
@@ -137,8 +147,14 @@
 		camera.layers.set(STAGE_WORLD_LAYER);
 		camera.layers.enable(STAGE_LIFTED_LAYER);
 
+		const spatial = response.kind === 'spatial-v1';
 		let target = reuse;
-		if (target === null || target.width !== SNAPSHOT_WIDTH || target.height !== height) {
+		if (
+			target === null ||
+			target.width !== SNAPSHOT_WIDTH ||
+			target.height !== height ||
+			target.texture.type !== UnsignedByteType
+		) {
 			target?.dispose();
 			target = new RenderTarget(SNAPSHOT_WIDTH, height, {
 				type: UnsignedByteType,
@@ -147,6 +163,10 @@
 			});
 		}
 		const previousTarget = renderer.getRenderTarget();
+		// Output-target state is touched only for Spatial; Calibrated stays as it was.
+		const previousOutput = spatial ? renderer.getOutputRenderTarget() : null;
+		const previousMapping = renderer.toneMapping;
+		const previousExposure = renderer.toneMappingExposure;
 		const previousColor = renderer.getClearColor(new Color());
 		const previousAlpha = renderer.getClearAlpha();
 		const previousAutoClear = renderer.autoClear;
@@ -158,11 +178,20 @@
 			target.viewport.set(0, 0, SNAPSHOT_WIDTH, height);
 			target.scissor.set(0, 0, SNAPSHOT_WIDTH, height);
 			target.scissorTest = false;
-			renderer.setRenderTarget(target);
 			// Snapshots read as the Stage: Paper behind the World, never the mat.
 			renderer.setClearColor(PAPER_GROUND_INK, 1);
 			renderer.autoClear = true;
-			renderer.clear();
+			if (spatial) {
+				// Three's own output pass: the shoulder and the sRGB transfer land in the
+				// 8-bit target, so the bytes are already display-encoded.
+				renderer.toneMapping = SPATIAL_TONE_MAPPING;
+				renderer.toneMappingExposure = displayGain(response);
+				renderer.setRenderTarget(null);
+				renderer.setOutputRenderTarget(target);
+			} else {
+				renderer.setRenderTarget(target);
+				renderer.clear();
+			}
 			if (asBuilt === null) renderer.render(scene, camera);
 			else asBuilt(() => renderer.render(scene, camera));
 			// Start the packed copy while the target is still current, then restore all
@@ -172,7 +201,10 @@
 		} catch {
 			return null;
 		} finally {
+			if (spatial) renderer.setOutputRenderTarget(previousOutput);
 			renderer.setRenderTarget(previousTarget);
+			if (spatial) renderer.toneMapping = previousMapping;
+			renderer.toneMappingExposure = previousExposure;
 			renderer.setScissorTest(previousScissorTest);
 			renderer.setViewport(previousViewport);
 			renderer.setScissor(previousScissor);
@@ -187,7 +219,7 @@
 				? read
 				: read.subarray(0, SNAPSHOT_WIDTH * height * 4);
 			const pixels = backend === 'webgpu' ? rows.slice() : flipRows(rows, SNAPSHOT_WIDTH, height);
-			return { camera, width: SNAPSHOT_WIDTH, height, pixels, target };
+			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: spatial ? 'srgb8' : 'linear8', target };
 		} catch {
 			return null;
 		}
@@ -221,12 +253,15 @@
 	let {
 		revision = 0,
 		bounds = null,
-		environment = 'paper'
+		environment = 'paper',
+		response = CALIBRATED_RESPONSE
 	}: {
 		revision?: number;
 		/** The Sky the Stage shows, by content (an edited Sky differs from its preset); a change owes every snapshot a new image. */
 		environment?: string;
 		bounds?: StageSnapshotBounds | null;
+		/** The Stage's display response; a change owes every snapshot a new image. */
+		response?: DisplayResponse;
 	} = $props();
 
 	const { scene, renderer } = useThrelte();
@@ -253,13 +288,14 @@
 				bounds,
 				target,
 				rendererState.backend ?? 'webgl2',
-				stageClip === null ? null : (draw) => stageClip.asBuilt(draw)
+				stageClip === null ? null : (draw) => stageClip.asBuilt(draw),
+				response
 			);
 			if (frame === null || disposed) return null;
 			target = frame.target;
 			// The target renders linear bytes; the shared writer is the one sRGB encode.
 			// Its input is already normalized to top-down by the backend-aware read.
-			return snapshotDataUrl(frame.pixels, frame.width, frame.height);
+			return snapshotDataUrl(frame.pixels, frame.width, frame.height, frame.encoding === 'srgb8');
 		} finally {
 			inFlight = false;
 		}
@@ -279,7 +315,7 @@
 	let pendingFrame = 0;
 	onMount(() => () => cancelAnimationFrame(pendingFrame));
 	$effect(() => {
-		const next = `${revision}:${environment}:${reflections?.revision ?? 0}`;
+		const next = `${revision}:${environment}:${displayResponseIdentity(response)}:${reflections?.revision ?? 0}`;
 		untrack(() => {
 			if (lastRevision === null) {
 				lastRevision = next;

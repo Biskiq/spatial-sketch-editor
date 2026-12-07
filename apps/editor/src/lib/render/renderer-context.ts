@@ -10,6 +10,7 @@
 import { getContext, setContext } from 'svelte';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { RendererBackend } from './renderer-backend';
+import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
 
 export type CanvasRendererState = {
@@ -31,6 +32,8 @@ export type CanvasRendererState = {
 	 * record is set on readiness and cleared when the generation retires.
 	 */
 	renderer: WebGPURenderer | null;
+	/** The ready generation's presentation owner; cleared with the generation. */
+	presenter: FramePresenter | null;
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
@@ -42,6 +45,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		generation: 0,
 		viewGeneration: { owner: 'global', generation: 0 },
 		renderer: null,
+		presenter: null,
 	};
 	setContext(KEY, state);
 	return state;

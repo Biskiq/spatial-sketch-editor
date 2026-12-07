@@ -1,5 +1,10 @@
 import { type DomainPlanner, type PlannerRequest } from '../f4/types';
-import { type SceneEnvironment, type SceneSky, type SceneTreatment } from '../scene';
+import {
+	type SceneEnvironment,
+	type SceneReproduction,
+	type SceneSky,
+	type SceneTreatment,
+} from '../scene';
 import { ShapeReader } from '../strict-shape';
 import { prepared } from '../units/planning/experience/update';
 import { refuse, envelopeOf } from '../units/planning/shared';
@@ -94,19 +99,15 @@ export function createSkyPlanner(
 			if (sameSky(previous, result.value))
 				return refuse('no-change', 'The World already uses this Sky');
 
-			const treatment = environment?.treatment;
 			const sky = sameSky(result.value, SCENE_SKY_DEFAULT) ? undefined : result.value;
-			const data = {
-				...scene,
-				...(sky === undefined && treatment === undefined
-					? {}
-					: {
-							environment: {
-								...(sky === undefined ? {} : { sky }),
-								...(treatment === undefined ? {} : { treatment }),
-							},
-						}),
-			};
+			// Treatment and the display response are siblings of the Sky: a Sky edit
+			// replaces only the Sky member.
+			const data = sceneWithEnvironment(
+				scene,
+				sky ?? null,
+				environment?.treatment,
+				environment?.reproduction,
+			);
 			const candidate: ProjectEnvelope = {
 				...envelope,
 				units: { ...envelope.units, scene: { header: { ...sceneUnit.header }, data } },
@@ -129,14 +130,21 @@ export function createSkyPlanner(
 
 export type SceneData = ProjectEnvelope['units']['scene']['data'];
 
+/**
+ * Rebuild the environment object from its members. Every writer passes the
+ * members it does not own through, so no edit replaces the whole object; an
+ * empty environment compacts away.
+ */
 export function buildEnvironment(
 	sky: SceneSky | null,
 	treatment: SceneTreatment | undefined,
+	reproduction?: SceneReproduction,
 ): SceneEnvironment | undefined {
-	if (sky === null && treatment === undefined) return undefined;
+	if (sky === null && treatment === undefined && reproduction === undefined) return undefined;
 	return {
 		...(sky === null ? {} : { sky }),
 		...(treatment === undefined ? {} : { treatment }),
+		...(reproduction === undefined ? {} : { reproduction }),
 	};
 }
 
@@ -144,10 +152,11 @@ export function sceneWithEnvironment(
 	scene: SceneData,
 	sky: SceneSky | null,
 	treatment: SceneTreatment | undefined,
+	reproduction?: SceneReproduction,
 ): SceneData {
 	const data: SceneData = { ...scene };
 	delete (data as { environment?: unknown }).environment;
-	const environment = buildEnvironment(sky, treatment);
+	const environment = buildEnvironment(sky, treatment, reproduction);
 	return environment === undefined ? data : { ...data, environment };
 }
 
@@ -157,8 +166,17 @@ export function sameEnvironment(
 ): boolean {
 	if (a === undefined || b === undefined) return a === b;
 	if (a.treatment !== b.treatment) return false;
+	if (!sameReproduction(a.reproduction, b.reproduction)) return false;
 	if (a.sky === undefined || b.sky === undefined) return a.sky === b.sky;
 	return sameSky(a.sky, b.sky);
+}
+
+export function sameReproduction(
+	a: SceneReproduction | undefined,
+	b: SceneReproduction | undefined,
+): boolean {
+	if (a === undefined || b === undefined) return a === b;
+	return a.kind === b.kind && a.exposureEV === b.exposureEV;
 }
 
 export function unitSceneCandidate(

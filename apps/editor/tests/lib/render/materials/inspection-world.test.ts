@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CALIBRATED_RESPONSE } from '$lib/render/presentation/reproduction';
 import {
 	worldLightSampleFor,
 	worldLightSampleKey,
@@ -15,6 +16,7 @@ function sample(overrides: Partial<WorldLightSample> = {}): WorldLightSample {
 		frame: {} as never,
 		lights: [],
 		treatment: undefined,
+		display: CALIBRATED_RESPONSE,
 		...overrides,
 	};
 }
@@ -25,6 +27,13 @@ describe('the World light sample key', () => {
 		const right = sample({ targetKey: 'entity:b' });
 		expect(worldLightSampleKey(left)).not.toBe(worldLightSampleKey(right));
 		expect(worldLightSampleKey(left)).toBe(worldLightSampleKey(sample({ targetKey: 'entity:a' })));
+	});
+
+	it('separates the same World reading under two display responses', () => {
+		const spatial = (exposureEV: number) => sample({ display: { kind: 'spatial-v1', exposureEV } });
+		expect(worldLightSampleKey(spatial(0))).not.toBe(worldLightSampleKey(sample()));
+		expect(worldLightSampleKey(spatial(0))).not.toBe(worldLightSampleKey(spatial(1)));
+		expect(worldLightSampleKey(spatial(1))).toBe(worldLightSampleKey(spatial(1)));
 	});
 
 	it('keeps the existing key when a sample carries no target', () => {

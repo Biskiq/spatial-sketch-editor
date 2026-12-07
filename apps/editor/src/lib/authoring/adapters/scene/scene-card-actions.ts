@@ -13,7 +13,109 @@ import {
 import { groupCardActions } from './group-card';
 import { deleteSceneObject, duplicateSceneObject } from './object-card';
 import { isSceneObjectEntity } from './object-marks';
-import { SCENE_PROFILE_REVISION_ACTION, SCENE_PROFILE_REVISION_TASK } from './scene-task-ids';
+import {
+	SCENE_PARAMETERS_TASK,
+	SCENE_PROFILE_REVISION_ACTION,
+	SCENE_PROFILE_REVISION_TASK,
+	SCENE_REPEAT_TASK,
+} from './scene-task-ids';
+import { requestParametricFocus } from './parametric-session';
+
+function reportOutcome(result: { kind: string; message?: string }) {
+	return result.kind === 'refused'
+		? { kind: 'refused' as const, message: result.message ?? 'The edit was refused.' }
+		: { kind: 'accepted' as const };
+}
+
+function assemblyPartCardActions(
+	services: StageAdapterServices,
+	entityId: string,
+	part: NonNullable<ReturnType<typeof assemblyPartOf>>,
+) {
+	if (part.kind !== 'literal') {
+		return [
+			{
+				id: 'scene-repeat-edit',
+				label: 'Edit repeat',
+				group: 'primary' as const,
+				inline: true,
+				async run() {
+					requestParametricFocus({
+						kind: 'repeat',
+						...(part.repeatId === undefined ? {} : { repeatId: part.repeatId }),
+						componentId: part.part.id,
+					});
+					const result = services.stage.openContributedTask(SCENE_REPEAT_TASK, 'scene');
+					return result.kind === 'opened'
+						? { kind: 'accepted' as const }
+						: { kind: 'refused' as const, message: result.message };
+				},
+			},
+		];
+	}
+	return [
+		{
+			id: SCENE_PROFILE_REVISION_ACTION,
+			label: 'Edit outline',
+			group: 'primary' as const,
+			inline: true,
+			async run() {
+				const result = services.stage.openContributedTask(SCENE_PROFILE_REVISION_TASK, 'scene');
+				return result.kind === 'opened'
+					? { kind: 'accepted' as const }
+					: { kind: 'refused' as const, message: result.message };
+			},
+		},
+		...(services.stage.postureScoped()
+			? [
+					{
+						id: 'scene-part-repeat',
+						label: 'Repeat part',
+						group: 'secondary' as const,
+						async run() {
+							requestParametricFocus({ kind: 'repeat', componentId: part.part.id });
+							const result = services.stage.openContributedTask(SCENE_REPEAT_TASK, 'scene');
+							return result.kind === 'opened'
+								? { kind: 'accepted' as const }
+								: { kind: 'refused' as const, message: result.message };
+						},
+					},
+				]
+			: []),
+		{
+			id: 'scene-part-duplicate',
+			label: 'Duplicate part',
+			group: 'secondary' as const,
+			async run() {
+				return reportOutcome(
+					await changeAssemblyPart(
+						services,
+						services.stage.snapshot(),
+						entityId,
+						part.part.id,
+						'duplicate-part',
+					),
+				);
+			},
+		},
+		{
+			id: 'scene-part-remove',
+			label: 'Remove part',
+			destructive: true,
+			async run() {
+				return reportOutcome(
+					await changeAssemblyPart(
+						services,
+						services.stage.snapshot(),
+						entityId,
+						part.part.id,
+						'remove',
+					),
+				);
+			},
+		},
+	];
+}
 
 export function sceneCardActions(
 	services: StageAdapterServices,
@@ -36,57 +138,8 @@ export function sceneCardActions(
 		entity.kind === 'assembly' && componentId !== null
 			? assemblyPartOf(snapshot, entity.id, componentId)
 			: null;
-	const report = (result: { kind: string; message?: string }) =>
-		result.kind === 'refused'
-			? { kind: 'refused' as const, message: result.message ?? 'The edit was refused.' }
-			: { kind: 'accepted' as const };
-	if (part !== null)
-		return [
-			{
-				id: SCENE_PROFILE_REVISION_ACTION,
-				label: 'Edit outline',
-				group: 'primary' as const,
-				inline: true,
-				async run() {
-					const result = services.stage.openContributedTask(SCENE_PROFILE_REVISION_TASK, 'scene');
-					return result.kind === 'opened'
-						? { kind: 'accepted' as const }
-						: { kind: 'refused' as const, message: result.message };
-				},
-			},
-			{
-				id: 'scene-part-duplicate',
-				label: 'Duplicate part',
-				group: 'secondary' as const,
-				async run() {
-					return report(
-						await changeAssemblyPart(
-							services,
-							services.stage.snapshot(),
-							entity.id,
-							part.part.id,
-							'duplicate-part',
-						),
-					);
-				},
-			},
-			{
-				id: 'scene-part-remove',
-				label: 'Remove part',
-				destructive: true,
-				async run() {
-					return report(
-						await changeAssemblyPart(
-							services,
-							services.stage.snapshot(),
-							entity.id,
-							part.part.id,
-							'remove',
-						),
-					);
-				},
-			},
-		];
+	if (part !== null) return assemblyPartCardActions(services, entity.id, part);
+	const report = reportOutcome;
 	// Immediate commands sit beside the object writer’s exact fields.
 	const studio = services.objectStudio;
 	return [
@@ -147,6 +200,24 @@ export function sceneCardActions(
 						detail: 'Keep this object in place and make its form the first part.',
 						async run() {
 							return report(await promoteObject(services, entity.id));
+						},
+					},
+				]
+			: []),
+		...(entity.kind === 'assembly' && services.stage.postureScoped()
+			? [
+					{
+						id: 'scene-object-parameters',
+						label: 'Parameters',
+						group: 'primary' as const,
+						inline: true,
+						detail: 'Define typed parameters and affine bindings for this assembly.',
+						async run() {
+							requestParametricFocus({ kind: 'parameters' });
+							const opened = services.stage.openContributedTask(SCENE_PARAMETERS_TASK, 'scene');
+							return opened.kind === 'opened'
+								? { kind: 'accepted' as const }
+								: { kind: 'refused' as const, message: opened.message };
 						},
 					},
 				]

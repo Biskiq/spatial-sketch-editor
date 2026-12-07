@@ -33,6 +33,8 @@ import {
 } from 'three';
 import { SRGBColorSpace } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import { displayGain, type DisplayResponse } from '$lib/render/presentation/reproduction';
+import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
 import {
 	createViewportCameraState,
 	evaluateViewport,
@@ -266,10 +268,17 @@ export async function renderInspectionFrame(input: {
 	readonly background?: string;
 	readonly exposure?: number;
 	readonly signal?: AbortSignal;
+	/**
+	 * A World inspection's display response. Spatial sets the output target and lets
+	 * Three's output pass apply the shoulder and the sRGB transfer; absent or
+	 * Calibrated is the unchanged sRGB-tagged 8-bit frame.
+	 */
+	readonly response?: DisplayResponse;
 }): Promise<InspectionFrame | null> {
 	if (input.signal?.aborted) return null;
 	const width = Math.max(1, Math.round(input.width ?? input.size));
 	const height = Math.max(1, Math.round(input.height ?? input.size));
+	const spatial = input.response?.kind === 'spatial-v1' ? input.response : null;
 	const target = new RenderTarget(width, height, {
 		type: UnsignedByteType,
 		samples: 0,
@@ -285,16 +294,27 @@ export async function renderInspectionFrame(input: {
 	const previousAlpha = renderer.getClearAlpha();
 	const previousAutoClear = renderer.autoClear;
 	const previousExposure = renderer.toneMappingExposure;
+	// Output-target state is touched only for Spatial; Calibrated stays as it was.
+	const previousOutput = spatial !== null ? renderer.getOutputRenderTarget() : null;
+	const previousMapping = renderer.toneMapping;
 	let copy: Promise<ArrayLike<number>> | null = null;
 	try {
 		target.viewport.set(0, 0, width, height);
 		target.scissor.set(0, 0, width, height);
 		target.scissorTest = false;
-		renderer.setRenderTarget(target);
 		if (input.exposure !== undefined) renderer.toneMappingExposure = input.exposure;
 		renderer.setClearColor(input.background ?? INSPECTION_THUMBNAIL_BACKGROUND, 1);
 		renderer.autoClear = true;
-		renderer.clear();
+		if (spatial !== null) {
+			// Three's output pass writes the shoulder and the sRGB transfer into the 8-bit target.
+			renderer.toneMapping = SPATIAL_TONE_MAPPING;
+			renderer.toneMappingExposure = displayGain(spatial);
+			renderer.setRenderTarget(null);
+			renderer.setOutputRenderTarget(target);
+		} else {
+			renderer.setRenderTarget(target);
+			renderer.clear();
+		}
 		renderer.render(input.scene, input.camera);
 		copy = renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height) as Promise<
 			ArrayLike<number>
@@ -303,7 +323,9 @@ export async function renderInspectionFrame(input: {
 		target.dispose();
 		return null;
 	} finally {
+		if (spatial !== null) renderer.setOutputRenderTarget(previousOutput);
 		renderer.setRenderTarget(previousTarget);
+		if (spatial !== null) renderer.toneMapping = previousMapping;
 		renderer.setClearColor(previousColor, previousAlpha);
 		renderer.autoClear = previousAutoClear;
 		renderer.toneMappingExposure = previousExposure;

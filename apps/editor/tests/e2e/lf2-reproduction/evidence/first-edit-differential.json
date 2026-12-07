@@ -1,0 +1,17 @@
+{
+  "question": "Does the first accepted Scene edit of a session cost one extra shadow rebuild on the base head too?",
+  "base": "3a7b1f83f (merge-base of PR #555)",
+  "head": "PR #555 head with LF2",
+  "probe": "first-edit-differential.mjs: three Sky Haze keyboard steps, forced WebGL2, seeded Light & Form Study, perf-gated shadow counters",
+  "base_rows": [
+    { "edit": 1, "passes": 1, "maps": 1, "invalidations": 1, "shadowUpdate": 1 },
+    { "edit": 2, "passes": 0, "maps": 0, "invalidations": 0, "shadowUpdate": 0 },
+    { "edit": 3, "passes": 0, "maps": 0, "invalidations": 0, "shadowUpdate": 0 }
+  ],
+  "head_rows": [
+    { "edit": 1, "passes": 1, "maps": 1, "invalidations": 1, "shadowUpdate": 1 },
+    { "edit": 2, "passes": 0, "maps": 0, "invalidations": 0, "shadowUpdate": 0 },
+    { "edit": 3, "passes": 0, "maps": 0, "invalidations": 0, "shadowUpdate": 0 }
+  ],
+  "conclusion": "Identical on base and head. Haze is not a shadow input, so the single pass on edit 1 is the first accepted Scene edit's recompilation, inherited from the base, not an LF2 effect."
+}

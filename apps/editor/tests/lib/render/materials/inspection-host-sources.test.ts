@@ -177,7 +177,8 @@ describe('channel truth', () => {
 			sky: null,
 			frame: {},
 			lights: [],
-			treatment: 'clay'
+			treatment: 'clay',
+			display: { kind: 'calibrated' }
 		} as never;
 		const state = await watch(draft({ roughness: scalar(1) }), { lighting: { world } }).settled();
 		expect(state.status).toBe('ready');
