@@ -237,8 +237,9 @@ export function createRegionRepresentation(
 			return changed || !!reflectionChanged;
 		},
 		/** A layer write only for the ids whose state actually changed. */
-		refreshReflection() {
+		refreshReflection(): boolean {
 			refreshSurfaceMaterials();
+			return true;
 		},
 
 		setLifted(ids: ReadonlySet<string>): boolean {

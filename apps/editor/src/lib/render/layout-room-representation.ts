@@ -60,7 +60,7 @@ export type RoomRepresentation = {
 	readonly object3d: Group;
 	update(geometry: CompiledLayoutGeometry): RoomRepresentationStats;
 	/** Re-resolve every Room surface after the producer's selection changed. */
-	refreshReflection(): void;
+	refreshReflection(): boolean;
 	/** The retained floor mesh drawing this Room, or null. Reads the owned index. */
 	objectOf(roomId: string): Object3D | null;
 	/** Hide exactly these Rooms; work is proportional to the ids that changed state. */
@@ -413,9 +413,10 @@ export function createRoomRepresentation(
 			return true;
 		},
 
-		refreshReflection() {
-			if (disposed) return;
+		refreshReflection(): boolean {
+			if (disposed) return false;
 			refreshSurfaceMaterials();
+			return true;
 		},
 
 		setLifted(roomIds) {

@@ -94,7 +94,7 @@ export type WallRepresentation = {
 	readonly object3d: Group;
 	update(geometry: CompiledLayoutGeometry): WallRepresentationStats;
 	/** Re-resolve every Wall surface after the producer's selection changed. */
-	refreshReflection(): void;
+	refreshReflection(): boolean;
 	/**
 	 * The retained object drawing this Wall (its failure surface when the builder
 	 * refused it), or null when no Wall by that id is held. Reads the representation's
@@ -478,9 +478,10 @@ export function createWallRepresentation(
 			return update(geometry);
 		},
 
-		refreshReflection() {
-			if (disposed) return;
+		refreshReflection(): boolean {
+			if (disposed) return false;
 			refreshMaterials();
+			return true;
 		},
 
 		setTreatment(next) {

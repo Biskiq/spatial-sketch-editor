@@ -10,6 +10,8 @@ import {
 	type SceneEntityRepresentationStats,
 } from './scene-entity-representation-stats';
 export type { SceneEntityRepresentationStats } from './scene-entity-representation-stats';
+import { releaseEntityItem } from './scene-entity-release';
+import { refreshEntityReflections } from './scene-entity-reflection';
 import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
 import { itemBounds } from './scene-item-bounds';
 import { Group, Mesh, type Object3D } from 'three';
@@ -128,7 +130,7 @@ type VariantLease = {
 	readonly scope: TextureLoadScope | null;
 };
 
-type RetainedItem = {
+export type RetainedItem = {
 	reflection?: ReflectionBinding | null;
 	materialInputs: Parameters<MaterialStore['acquire']>;
 	readonly key: string;
@@ -252,30 +254,6 @@ export function createSceneEntityRepresentation(
 	const pending = new Set<Promise<void>>();
 	let disposed = false;
 	let previous: SceneRenderDescription | null = null;
-
-	function releaseItem(entry: RetainedItem): void {
-		entry.generation += 1;
-		entry.controller?.abort();
-		entry.controller = null;
-		entry.unregister?.();
-		entry.unregister = null;
-		entry.group.removeFromParent();
-		entry.material.release();
-		entry.views?.release();
-		entry.views = null;
-		if (entry.variant !== null) {
-			releaseEffectiveVariant(
-				entry.variant.seed,
-				entry.variant.rx,
-				entry.variant.ry,
-				entry.variant.rotation,
-				entry.variant.scope,
-				entry.variant.offset,
-			);
-			entry.variant = null;
-		}
-		entry.geometry.release();
-	}
 
 	function loadTextures(entry: RetainedItem, item: SceneRenderItem): void {
 		const textures = item.textures;
@@ -515,7 +493,7 @@ export function createSceneEntityRepresentation(
 					continue;
 				}
 				if (existing !== undefined) {
-					releaseItem(existing);
+					releaseEntityItem(existing);
 					retained.delete(retainedId);
 				}
 				const entry = build(item, reflection);
@@ -528,7 +506,7 @@ export function createSceneEntityRepresentation(
 			let released = 0;
 			for (const [id, entry] of retained) {
 				if (present.has(id)) continue;
-				releaseItem(entry);
+				releaseEntityItem(entry);
 				retained.delete(id);
 				released += 1;
 			}
@@ -558,23 +536,13 @@ export function createSceneEntityRepresentation(
 
 		refreshReflection() {
 			if (disposed) return 0;
-			const layout = options.reflectionLayout?.();
-			let changed = 0;
-			for (const entry of retained.values()) {
-				const reflection = reflectionFor(entry.item, options.reflectionAt, layout);
-				if (entry.reflection === reflection) continue;
-				setMaterial(options.store, entry, entry.materialInputs, reflection);
-				options.onItemDrawn?.(entry.item.id);
-				changed += 1;
-			}
-			changed += models.refreshReflection({
-				reflectionLayout: layout,
-				reflectionAt: options.reflectionAt,
-				support: options.modelSupport?.() ?? null,
-				urls: options.modelUrls?.() ?? null,
-				scope: options.scope?.() ?? null,
+			return refreshEntityReflections({
+				retained,
+				options,
+				models,
+				reflectionFor,
+				apply: (entry, reflection) => setMaterial(options.store, entry, entry.materialInputs, reflection),
 			});
-			return changed;
 		},
 
 		objectOf(id) {
@@ -600,7 +568,7 @@ export function createSceneEntityRepresentation(
 			if (disposed) return;
 			disposed = true;
 			previous = null;
-			for (const entry of retained.values()) releaseItem(entry);
+			for (const entry of retained.values()) releaseEntityItem(entry);
 			retained.clear();
 			artworks.dispose();
 			artworks.object3d.removeFromParent();

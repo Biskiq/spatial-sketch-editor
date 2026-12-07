@@ -262,14 +262,23 @@
 
 	// The producer can choose the local Room after these surfaces were built.
 	// A selection change re-resolves their materials; a capture install does not
-	// (the binding updates its texture in place).
+	// (the binding updates its texture in place). The first run is the build
+	// itself, not a selection change, so it must not schedule a second frame.
+	let seenSelection: number | null | undefined;
 	$effect(() => {
-		void reflections?.selectionRevision;
+		const revision = reflections?.selectionRevision ?? null;
+		if (seenSelection === undefined) {
+			seenSelection = revision;
+			return;
+		}
+		if (seenSelection === revision) return;
+		seenSelection = revision;
 		untrack(() => {
-			walls.refreshReflection();
-			rooms.refreshReflection();
-			regions.refreshReflection();
-			invalidate();
+			const changed =
+				walls.refreshReflection?.() === true ||
+				rooms.refreshReflection?.() === true ||
+				regions.refreshReflection?.() === true;
+			if (changed) invalidate();
 		});
 	});
 

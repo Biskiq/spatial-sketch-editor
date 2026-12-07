@@ -2,6 +2,8 @@ import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { ReflectionBinding } from './resources/reflection-store';
 import type { EntityReflection } from './reflection-bindings';
 import { modelReflection } from './scene-item-bounds';
+import { applyLoadedReflection, refreshModelReflections } from './scene-model-reflection';
+import { releaseModelEntry, releaseModelSource } from './scene-model-release';
 /**
  * Retain model roots, fallback geometry and approved templates by their own
  * identity. Arrival tokens stop superseded work from mounting; the material
@@ -230,10 +232,7 @@ type Presentation = {
 
 type Entry = {
 	reflection?: ReflectionBinding | null;
-	/** The measured template bounds, once those bytes arrived. */
 	loadedBounds: Box3 | null;
-	/** The latest accepted context, for a loaded-bounds re-admission. */
-	context: SceneModelContext;
 	readonly id: string;
 	/** This entity's caster name on the channel. */
 	readonly caster: string;
@@ -270,6 +269,8 @@ type Entry = {
 	unregister: (() => void) | null;
 };
 
+export type SceneModelEntry = Entry;
+
 function drawnFlags(item: SceneModelItem): string {
 	return `${item.visible}|${item.castShadow}|${item.receiveShadow}`;
 }
@@ -292,6 +293,7 @@ export function createSceneModelRepresentation(
 	let loader: ModelTemplateLoader | null = null;
 	let disposed = false;
 	let previous: { items: readonly SceneModelItem[]; context: SceneModelContext } | null = null;
+	let latestContext: SceneModelContext;
 
 	function track(job: Promise<void>): void {
 		pending.add(job);
@@ -317,32 +319,6 @@ export function createSceneModelRepresentation(
 	}
 
 	/**
-	 * Give back the drawn instance and its template lease, and reject every load and
-	 * texture completion still in flight for this entity.
-	 */
-	function releaseSource(entry: Entry): void {
-		entry.gate.close();
-		entry.arrival = null;
-		entry.loadedBounds = null;
-		entry.generation += 1;
-		entry.controller?.abort();
-		entry.controller = null;
-		entry.lease?.release();
-		entry.lease = null;
-		if (entry.realization !== null) {
-			options.casters.publish({ kind: 'released', entity: entry.caster });
-			entry.realization.root.removeFromParent();
-			entry.realization.release();
-			entry.realization = null;
-		}
-		// The views go back after the realization that samples them.
-		entry.views?.release();
-		entry.views = null;
-		entry.shown = null;
-		entry.textured = false;
-	}
-
-	/**
 	 * Show a presentation on the arrived template. The first show mounts the instance
 	 * and retires the fallback; later shows restyle it. A gate-closed arrival never shows.
 	 */
@@ -357,13 +333,11 @@ export function createSceneModelRepresentation(
 			views?.release();
 			return;
 		}
-		// The loaded template's own measured extent is the drawn extent. Recompute
-		// admission here, after the bytes exist and before the instance is built,
-		// so a model that leaves the Room cannot keep a local binding by its
-		// authored envelope alone.
-		const inspection = current.support.inspect(current.template, current.animationNames);
-		entry.loadedBounds = inspection.bounds;
-		const reflection = modelReflection(entry.context, entry.item, inspection.bounds);
+		const reflection = applyLoadedReflection(
+			entry,
+			latestContext,
+			current.support.inspect(current.template, current.animationNames).bounds,
+		);
 		entry.reflection = reflection;
 		const style: ModelStyle = {
 			reflection,
@@ -402,6 +376,7 @@ export function createSceneModelRepresentation(
 				...style,
 			});
 			entry.realization = next;
+			const inspection = current.support.inspect(next.root, current.animationNames);
 			entry.views?.release();
 			entry.views = views;
 			entry.shown = key;
@@ -599,7 +574,6 @@ export function createSceneModelRepresentation(
 		const entry: Entry = {
 			reflection,
 			loadedBounds: null,
-			context,
 			id: item.id,
 			caster: `model-host:${nextModelEntityId()}`,
 			root,
@@ -635,26 +609,12 @@ export function createSceneModelRepresentation(
 		return entry;
 	}
 
-	function release(entry: Entry): void {
-		releaseSource(entry);
-		releaseFallbackEntry(entry);
-		entry.unregister?.();
-		entry.unregister = null;
-		entry.root.removeFromParent();
-	}
-
 	function refreshReflection(context: SceneModelContext): number {
-		let changed = 0;
-		for (const entry of entries.values()) {
-			entry.context = context;
-			const reflection = modelReflection(context, entry.item, entry.loadedBounds);
-			if (entry.reflection === reflection) continue;
-			entry.reflection = reflection;
+		latestContext = context;
+		return refreshModelReflections(entries.values(), context, (entry, reflection) => {
 			entry.style = styleOf(entry.item, context, reflection);
 			present(entry);
-			changed += 1;
-		}
-		return changed;
+		});
 	}
 
 	return {
@@ -663,6 +623,7 @@ export function createSceneModelRepresentation(
 		refreshReflection,
 
 		update(items, context) {
+			latestContext = context;
 			if (disposed) throw new Error('the scene model representation has been disposed');
 			if (
 				previous !== null &&
@@ -718,7 +679,7 @@ export function createSceneModelRepresentation(
 					touched = true;
 				}
 				if (entry.source !== source.key) {
-					releaseSource(entry);
+					releaseModelSource(entry, options.casters);
 					entry.source = source.key;
 					entry.url = source.url;
 					entry.presentation.rotation.set(...item.presentation.rotation);
@@ -752,7 +713,7 @@ export function createSceneModelRepresentation(
 			let released = 0;
 			for (const [id, entry] of entries) {
 				if (present_.has(id)) continue;
-				release(entry);
+				releaseModelEntry(entry, options.casters);
 				entries.delete(id);
 				released += 1;
 			}
@@ -801,7 +762,7 @@ export function createSceneModelRepresentation(
 			if (disposed) return;
 			disposed = true;
 			previous = null;
-			for (const entry of entries.values()) release(entry);
+			for (const entry of entries.values()) releaseModelEntry(entry, options.casters);
 			entries.clear();
 			// After every instance is released: the templates are no longer drawn.
 			loader?.dispose();

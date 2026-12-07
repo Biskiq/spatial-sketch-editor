@@ -61,6 +61,15 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
 	'lib/authoring/stage/shell/StageWallPin.svelte': { count: 1, owner: 'pin gizmo' },
 };
 
+/**
+ * Renderer-internal passes, not world surfaces: one full-screen quad that
+ * transfers a captured face into PMREM's cube convention. It draws no authored
+ * material and never reaches a Scene item lease.
+ */
+const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
+	'lib/render/resources/local-reflection-product.ts': { count: 1, owner: 'LF3 X-face PMREM transfer' },
+};
+
 const STORE = 'lib/render/resources/material-store.ts';
 /** The one sampled material builder; the store delegates the node constructor to it. */
 const FINISH = 'lib/render/resources/finish-sampling.ts';
@@ -156,7 +165,7 @@ function constructionSites(): Record<string, number> {
 
 describe('material-factory-boundary: one factory for world materials', () => {
 	it('constructs a world material only in the store', () => {
-		const allowlist = new Set([STORE, FINISH, ...Object.keys(RR7_REMAINDER), ...Object.keys(EDITOR_INK)]);
+		const allowlist = new Set([STORE, FINISH, ...Object.keys(RR7_REMAINDER), ...Object.keys(CAPTURE_PASS), ...Object.keys(EDITOR_INK)]);
 		const offenders = Object.keys(constructionSites()).filter((file) => !allowlist.has(file)).sort();
 		expect(offenders).toEqual([]);
 	});
@@ -166,7 +175,7 @@ describe('material-factory-boundary: one factory for world materials', () => {
 		// Standard, basic, Lambert, shadow and the imported clone: the artwork alpha
 		// exception is a shadow-pass node on its surface, not a depth/distance pair.
 		const expected: Record<string, number> = { [STORE]: 4, [FINISH]: 2 };
-		for (const [file, entry] of Object.entries({ ...RR7_REMAINDER, ...EDITOR_INK })) expected[file] = entry.count;
+		for (const [file, entry] of Object.entries({ ...RR7_REMAINDER, ...CAPTURE_PASS, ...EDITOR_INK })) expected[file] = entry.count;
 		expect(actual).toEqual(expected);
 	});
 
