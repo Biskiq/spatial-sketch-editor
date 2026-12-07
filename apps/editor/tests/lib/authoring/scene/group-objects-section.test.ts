@@ -45,7 +45,7 @@ const OLDER_ID = '22222222-2222-4222-8222-222222222222';
 
 function payload(name = 'Saved arrangement'): GroupLibraryPayload {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'group',
 		name,
 		members: [
@@ -85,7 +85,7 @@ const summaries: GroupLibraryItemSummary[] = [
 		id: USABLE_ID,
 		name: 'Saved arrangement',
 		kind: 'group',
-		formatVersion: 2,
+		formatVersion: 3,
 		contentId: `sha256-${'a'.repeat(64)}`,
 		createdAt: '2026-11-28T12:00:00.000Z',
 	},

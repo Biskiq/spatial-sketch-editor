@@ -56,7 +56,7 @@ const FORM: SceneFormSource = {
 
 function payload(overrides: Partial<FormLibraryPayload> = {}): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: FORM,
@@ -149,19 +149,22 @@ describe('form library payload', () => {
 				]
 			}
 		];
+		const extrudeGen = FORM.generator.kind === 'extrude' ? FORM.generator : null;
+		if (!extrudeGen) throw new Error('Expected extrude');
 		const item = payload({
 			form: {
 				...FORM,
-				generator: { ...FORM.generator, holes: [...holes] },
+				generator: { ...extrudeGen, holes: [...holes] },
 				nextKey: 18
 			}
 		});
 		const read = readFormLibraryPayload(JSON.parse(JSON.stringify(item)));
 		expect(read.success).toBe(true);
 		if (!read.success) return;
-		expect(read.payload.form.generator.holes).toEqual(holes);
+		expect(read.payload.form.generator.kind === 'extrude' && read.payload.form.generator.holes).toEqual(holes);
 		expect(read.payload.form.nextKey).toBe(18);
-		expect(canonicalFormLibraryPayload(read.payload).form.generator.holes).toEqual(holes);
+		const canonGen = canonicalFormLibraryPayload(read.payload).form.generator;
+		expect(canonGen.kind === 'extrude' && canonGen.holes).toEqual(holes);
 	});
 
 	it('copies an accepted form entity source exactly, including smooth anchors and scale', () => {
@@ -178,7 +181,7 @@ describe('form library payload', () => {
 		expect(unknown.success).toBe(false);
 		if (!unknown.success) expect(unknown.issues.map((issue) => issue.code)).toContain('unknown_property');
 
-		const other = readFormLibraryPayload({ ...payload(), formatVersion: 3 });
+		const other = readFormLibraryPayload({ ...payload(), formatVersion: 2 });
 		expect(other.success).toBe(false);
 		if (!other.success) expect(other.issues.map((issue) => issue.code)).toContain('unsupported_format_version');
 
@@ -353,10 +356,12 @@ describe('place-form-copy', () => {
 			expect(used.diagnostics.some((entry) => entry.message === 'duplicate-entity-id')).toBe(true);
 		}
 
+		const extrudeGen = FORM.generator.kind === 'extrude' ? FORM.generator : null;
+		if (!extrudeGen) throw new Error('Expected extrude');
 		const malformed = planPlaceFormCopy({
 			context: context(),
 			entityId: 'copy-2',
-			item: { ...payload(), form: { ...FORM, generator: { ...FORM.generator, extent: 0 } } },
+			item: { ...payload(), form: { ...FORM, generator: { ...extrudeGen, extent: 0 } } },
 			worldXZ: [2.5, 3.5],
 			yaw: 0,
 			contactMinY: 0

@@ -43,6 +43,7 @@ function squareForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 
 function piercedForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 	const base = squareForm(overrides);
+	if (base.form.generator.kind !== 'extrude') throw new Error('Expected extrude');
 	return {
 		...base,
 		form: {
@@ -148,6 +149,7 @@ describe('Plan projection of native forms', () => {
 
 	it('keeps an elevation extrusion solid in Plan: a hole through the face is not a plan hole', () => {
 		const elevation = piercedForm();
+		if (elevation.form.generator.kind !== 'extrude') throw new Error('Expected extrude');
 		const projection = projectionOf([
 			{
 				...elevation,
@@ -168,5 +170,41 @@ describe('Plan projection of native forms', () => {
 		expect(inside?.entityId).toBe('entity-form-1');
 		const outside = resolvePlanSceneHit(projection.footprints, [3.5, 3.5]);
 		expect(outside).toBeNull();
+	});
+
+	it('projects a horizontal revolved cone truthfully and misses its empty bounding corner', () => {
+		const cone: SceneFormEntity = {
+			kind: 'form',
+			id: 'entity-revolve-cone',
+			name: 'Horizontal cone',
+			position: [0, 0.5, 0],
+			rotation: [0, 0, 0],
+			form: {
+				generator: {
+					kind: 'revolve',
+					axis: 'x',
+					seam: 0,
+					outline: [
+						{ key: 1, u: 0, v: 0, smooth: false },
+						{ key: 2, u: 0.5, v: 0, smooth: false },
+						{ key: 3, u: 0, v: 1, smooth: false }
+					]
+				},
+				scale: [1, 1, 1],
+				nextKey: 4
+			},
+			materialId: 'paper-aged',
+			castShadow: true,
+			receiveShadow: true
+		};
+		const projection = projectionOf([cone]);
+		expect(projection.footprints).toHaveLength(1);
+		expect(projection.footprints[0]!.points).toHaveLength(3);
+		// Inside the cone body near the base: hits.
+		expect(resolvePlanSceneHit(projection.footprints, [0.2, 0.1])?.entityId).toBe(
+			'entity-revolve-cone'
+		);
+		// Empty corner of the bounding rectangle near the cone tip: misses.
+		expect(resolvePlanSceneHit(projection.footprints, [0.85, 0.4])).toBeNull();
 	});
 });

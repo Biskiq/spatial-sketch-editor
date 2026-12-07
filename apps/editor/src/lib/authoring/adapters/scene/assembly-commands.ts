@@ -19,7 +19,7 @@ import type {
 import { stageEnvelope, stageScene } from '$lib/authoring/stage/stage-adapter-host';
 import { sceneEntityReference } from './placement';
 import { objectDefinitionCopyIntent } from './object-definition-copy-intent';
-import { standardOutline } from './shape/outline';
+import { DEFAULT_REVOLVE_MERIDIAN, standardOutline } from './shape/outline';
 
 export function assemblyOf(snapshot: StageReadSnapshot, rootId: string) {
 	const root = stageScene(snapshot).entities.find((entity) => entity.id === rootId);
@@ -139,33 +139,51 @@ export async function duplicateAssembly(services: StageAdapterServices, rootId: 
 export async function addAssemblyPart(
 	services: StageAdapterServices,
 	rootId: string,
-	shape: 'box' | 'round',
+	shape: 'box' | 'round' | 'revolve',
 ) {
 	const snapshot = services.stage.snapshot();
 	const assembly = assemblyOf(snapshot, rootId);
 	if (assembly === null) return { kind: 'refused' as const, message: 'The object is unavailable.' };
-	const outline = standardOutline(shape, { u: 0, v: 0 });
-	if (outline.kind !== 'outline')
-		return { kind: 'refused' as const, message: 'The part outline is unavailable.' };
 	const id = allocate('object-component');
+	let form: ObjectComponent['leaf']['form'];
+	let name: string;
+	if (shape === 'revolve') {
+		name = 'Turned';
+		form = {
+			generator: {
+				kind: 'revolve',
+				axis: 'y',
+				seam: 0,
+				outline: DEFAULT_REVOLVE_MERIDIAN.map((point, index) => ({ ...point, key: index + 1 })),
+			},
+			scale: [1, 1, 1],
+			nextKey: DEFAULT_REVOLVE_MERIDIAN.length + 1,
+		};
+	} else {
+		const outline = standardOutline(shape, { u: 0, v: 0 });
+		if (outline.kind !== 'outline')
+			return { kind: 'refused' as const, message: 'The part outline is unavailable.' };
+		name = shape === 'box' ? 'Box' : 'Round';
+		form = {
+			generator: {
+				kind: 'extrude',
+				plane: 'plan',
+				outline: outline.outline.map((point, index) => ({ ...point, key: index + 1 })),
+				extent: 0.2,
+				holes: [],
+			},
+			scale: [1, 1, 1],
+			nextKey: outline.outline.length + 1,
+		};
+	}
 	const component: ObjectComponent = {
 		id: id.id,
-		name: shape === 'box' ? 'Box' : 'Round',
+		name,
 		position: [0, objectDefinitionBounds(assembly.definition).max[1], 0],
 		rotation: [0, 0, 0],
 		leaf: {
 			kind: 'form',
-			form: {
-				generator: {
-					kind: 'extrude',
-					plane: 'plan',
-					outline: outline.outline.map((point, index) => ({ ...point, key: index + 1 })),
-					extent: 0.2,
-					holes: [],
-				},
-				scale: [1, 1, 1],
-				nextKey: outline.outline.length + 1,
-			},
+			form,
 			materialId: assembly.definition.components[0]!.leaf.materialId,
 			castShadow: true,
 			receiveShadow: true,

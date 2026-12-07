@@ -378,6 +378,8 @@ export type ScenePrimitiveEntity =
 
 export type SceneFormPlane = 'plan' | 'elevation';
 
+export type SceneRevolveAxis = 'x' | 'y' | 'z';
+
 /** One keyed outline anchor, in the form's local profile plane. */
 export type SceneFormAnchor = {
 	key: number;
@@ -397,21 +399,28 @@ export type SceneFormHole = {
 	outline: SceneFormAnchor[];
 };
 
+export type SceneExtrudeGenerator = {
+	kind: 'extrude';
+	plane: SceneFormPlane;
+	outline: SceneFormAnchor[];
+	extent: number;
+	holes: SceneFormHole[];
+};
+
+export type SceneRevolveGenerator = {
+	kind: 'revolve';
+	axis: SceneRevolveAxis;
+	seam: number;
+	outline: SceneFormAnchor[];
+};
+
 /**
- * The authored source of one native form. The generator is the only admitted
- * kind; `scale` is per-axis source scale about the local origin, `nextKey` is
- * the monotonic key allocator for the outer outline, every hole loop and every
- * hole anchor, and `holes` is empty for an unmodified form. No generated
- * geometry is stored.
+ * The authored source of one native form. `scale` is per-axis source scale
+ * about the local origin, `nextKey` is the monotonic key allocator for the
+ * outer outline (and any extrude hole loops). No generated geometry is stored.
  */
 export type SceneFormSource = {
-	generator: {
-		kind: 'extrude';
-		plane: SceneFormPlane;
-		outline: SceneFormAnchor[];
-		extent: number;
-		holes: SceneFormHole[];
-	};
+	generator: SceneExtrudeGenerator | SceneRevolveGenerator;
 	scale: Vec3;
 	nextKey: number;
 };

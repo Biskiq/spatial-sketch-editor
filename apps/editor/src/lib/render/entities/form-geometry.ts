@@ -38,7 +38,10 @@ import type { FormMesh } from '@portfolio/geometry-core';
  */
 type SceneFormPlane = 'plan' | 'elevation';
 
-export function buildFormGeometry(mesh: FormMesh, plane: SceneFormPlane): BufferGeometry {
+export function buildFormGeometry(mesh: FormMesh, plane: SceneFormPlane = 'plan'): BufferGeometry {
+	if (mesh.revolve !== undefined) {
+		return buildRevolveFormGeometry(mesh, mesh.revolve);
+	}
 	const source = mesh.positions;
 	const vertexCount = source.length / 3;
 	const profilePoints = mesh.profilePointCount;
@@ -72,6 +75,75 @@ export function buildFormGeometry(mesh: FormMesh, plane: SceneFormPlane): Buffer
 	geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
 	geometry.setIndex(new BufferAttribute(new Uint32Array(mesh.indices), 1));
 	geometry.computeVertexNormals();
+	geometry.computeBoundingBox();
+	geometry.computeBoundingSphere();
+	geometry.userData.formRegions = mesh.regions;
+	return geometry;
+}
+
+function buildRevolveFormGeometry(
+	mesh: FormMesh,
+	revolve: NonNullable<FormMesh['revolve']>,
+): BufferGeometry {
+	const source = mesh.positions;
+	const baseVertexCount = source.length / 3;
+	const { angularSteps, vertexStep, vertexCircumferentialArclength, vertexRingPerimeter } = revolve;
+
+	// Compute smooth/creased normals on the welded geometric manifold first so
+	// the 0 / 2π seam has zero normal discontinuity.
+	const weldedPositions = new Float32Array(source.length);
+	for (let i = 0; i < source.length; i += 1) weldedPositions[i] = source[i]!;
+	const welded = new BufferGeometry();
+	welded.setAttribute('position', new Float32BufferAttribute(weldedPositions, 3));
+	welded.setIndex(new BufferAttribute(new Uint32Array(mesh.indices), 1));
+	welded.computeVertexNormals();
+	const weldedNormals = welded.getAttribute('normal').array as Float32Array;
+	welded.dispose();
+
+	const positions: number[] = Array.from(weldedPositions);
+	const normals: number[] = Array.from(weldedNormals);
+	const uvs: number[] = new Array(baseVertexCount * 2);
+	for (let v = 0; v < baseVertexCount; v += 1) {
+		uvs[v * 2] = vertexCircumferentialArclength[v]!;
+		uvs[v * 2 + 1] = mesh.vertexArclength[v]!;
+	}
+
+	const indices = new Uint32Array(mesh.indices);
+	const seamDupes = new Map<number, number>();
+	const lastStep = angularSteps - 1;
+
+	for (let t = 0; t < indices.length; t += 3) {
+		const i0 = indices[t]!;
+		const i1 = indices[t + 1]!;
+		const i2 = indices[t + 2]!;
+		const touchesLast =
+			vertexStep[i0] === lastStep || vertexStep[i1] === lastStep || vertexStep[i2] === lastStep;
+		if (!touchesLast) continue;
+
+		for (let corner = 0; corner < 3; corner += 1) {
+			const v = indices[t + corner]!;
+			if (vertexStep[v] !== 0) continue;
+			let dupe = seamDupes.get(v);
+			if (dupe === undefined) {
+				dupe = positions.length / 3;
+				positions.push(
+					weldedPositions[v * 3]!,
+					weldedPositions[v * 3 + 1]!,
+					weldedPositions[v * 3 + 2]!,
+				);
+				normals.push(weldedNormals[v * 3]!, weldedNormals[v * 3 + 1]!, weldedNormals[v * 3 + 2]!);
+				uvs.push(vertexRingPerimeter[v]!, mesh.vertexArclength[v]!);
+				seamDupes.set(v, dupe);
+			}
+			indices[t + corner] = dupe;
+		}
+	}
+
+	const geometry = new BufferGeometry();
+	geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+	geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+	geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+	geometry.setIndex(new BufferAttribute(indices, 1));
 	geometry.computeBoundingBox();
 	geometry.computeBoundingSphere();
 	geometry.userData.formRegions = mesh.regions;

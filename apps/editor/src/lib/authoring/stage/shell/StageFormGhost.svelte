@@ -37,7 +37,13 @@
 		const mesh = evaluateFormMesh(form);
 		leased = mesh === null
 			? null
-			: { key, geometry: buildFormGeometry(mesh, form.generator.plane) };
+			: {
+					key,
+					geometry: buildFormGeometry(
+						mesh,
+						form.generator.kind === 'revolve' ? 'plan' : form.generator.plane
+					)
+				};
 		return leased?.geometry ?? null;
 	});
 	const edges = $derived(geometry === null ? null : new EdgesGeometry(geometry, 30));

@@ -8,6 +8,7 @@ export const SCENE_OPERATION_KINDS = [
 	'place-form-copy',
 	'set-form-size',
 	'set-form-profile',
+	'set-form-revolve',
 	'move-horizontal',
 	'set-yaw',
 	'place-on-floor',

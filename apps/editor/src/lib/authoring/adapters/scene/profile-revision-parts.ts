@@ -104,10 +104,18 @@ function worldToLocal(entity: SceneFormEntity, world: Vec3): Vec3 {
 		.toArray() as Vec3;
 }
 
+function extrudeOf(entity: SceneFormEntity) {
+	if (entity.form.generator.kind !== 'extrude') {
+		throw new Error(`Expected extruded form for "${entity.id}".`);
+	}
+	return entity.form.generator;
+}
+
 /** The generator's own plane in world space; Camera intersects it, never invents it. */
 function generatorPlane(entity: SceneFormEntity): WorkingPlane {
+	const extrude = extrudeOf(entity);
 	const origin = localToWorld(entity, [0, 0, 0]);
-	const localNormal: Vec3 = entity.form.generator.plane === 'plan' ? [0, 1, 0] : [0, 0, 1];
+	const localNormal: Vec3 = extrude.plane === 'plan' ? [0, 1, 0] : [0, 0, 1];
 	const tip = localToWorld(entity, localNormal);
 	const length = Math.hypot(tip[0] - origin[0], tip[1] - origin[1], tip[2] - origin[2]);
 	const normal: Vec3 =
@@ -121,7 +129,7 @@ function generatorPlane(entity: SceneFormEntity): WorkingPlane {
 	return {
 		originMeters: origin,
 		normal,
-		yawRadians: entity.rotation[1] + (entity.form.generator.plane === 'plan' ? 0 : Math.PI / 2),
+		yawRadians: entity.rotation[1] + (extrude.plane === 'plan' ? 0 : Math.PI / 2),
 		datumMeters: null,
 		supportedLocalExtent: null,
 	};
@@ -134,7 +142,7 @@ function generatorPlane(entity: SceneFormEntity): WorkingPlane {
  */
 function sourceWorld(entity: SceneFormEntity, u: number, v: number): Vec3 {
 	const [scaleX, scaleY, scaleZ] = entity.form.scale;
-	return entity.form.generator.plane === 'plan'
+	return extrudeOf(entity).plane === 'plan'
 		? localToWorld(entity, [u * scaleX, 0, v * scaleZ])
 		: localToWorld(entity, [u * scaleX, v * scaleY, 0]);
 }
@@ -145,7 +153,7 @@ function anchorWorld(entity: SceneFormEntity, anchor: ProfileRevisionAnchor): Ve
 
 /** The extent axis: a plan form extrudes along local Y, an elevation form along Z. */
 export function extentAxis(entity: SceneFormEntity): 1 | 2 {
-	return entity.form.generator.plane === 'plan' ? 1 : 2;
+	return extrudeOf(entity).plane === 'plan' ? 1 : 2;
 }
 
 /** Intersect the pointer ray with the generator's own plane in source U/V. */
@@ -162,7 +170,7 @@ export function sourcePoint(
 	const hit = adapterContext.intersect(ray, generatorPlane(entity));
 	if (hit.kind !== 'intersected') return null;
 	const [scaleX, scaleY, scaleZ] = entity.form.scale;
-	const plan = entity.form.generator.plane === 'plan';
+	const plan = extrudeOf(entity).plane === 'plan';
 	const scaleV = plan ? scaleZ : scaleY;
 	if (!(scaleX > 0) || !(scaleV > 0)) return null;
 	const local = worldToLocal(entity, hit.worldPoint as Vec3);
@@ -197,7 +205,7 @@ export function sameHole(left: ProfileRevisionHole, right: ProfileRevisionHole):
 }
 
 export function cloneHolesFromSource(entity: SceneFormEntity): ProfileRevisionHole[] {
-	return entity.form.generator.holes.map((hole) => ({
+	return extrudeOf(entity).holes.map((hole) => ({
 		key: hole.key,
 		anchors: hole.outline.map((anchor) => ({
 			key: anchor.key,
@@ -403,7 +411,7 @@ export function profileState(
 	return {
 		entityId: base.id,
 		name: base.name,
-		plane: base.form.generator.plane,
+		plane: extrudeOf(base).plane,
 		extentLabel: axis === 1 ? 'Height' : 'Depth',
 		anchors,
 		holes,
@@ -425,11 +433,12 @@ export function profileState(
  */
 export function sameCapturedSource(left: SceneFormEntity, right: SceneFormEntity): boolean {
 	if (
+		left.form.generator.kind !== 'extrude' ||
+		right.form.generator.kind !== 'extrude' ||
 		left.id !== right.id ||
 		left.position.some((value, axis) => value !== right.position[axis]) ||
 		left.rotation.some((value, axis) => value !== right.rotation[axis]) ||
 		left.form.generator.plane !== right.form.generator.plane ||
-		left.form.generator.kind !== right.form.generator.kind ||
 		left.form.generator.extent !== right.form.generator.extent ||
 		left.form.nextKey !== right.form.nextKey ||
 		left.form.scale.some((value, axis) => value !== right.form.scale[axis])
@@ -513,17 +522,19 @@ export function partProfileCandidate(
 				'A profile revision keeps every existing outline key in its existing ring order; keys are never added, removed or reordered.',
 		};
 	}
+	const extrude = extrudeOf(entity);
 	const revision = planFormHoleRevision({
-		existing: entity.form.generator.holes,
+		existing: extrude.holes,
 		incoming: holesForPayload(holes),
 		outlineKeys: new Set(anchors.map((anchor) => anchor.key)),
 		nextKey: entity.form.nextKey,
 	});
 	if ('message' in revision) return { candidate: null, refusal: revision.message };
-	const form = {
+	const form: SceneFormEntity['form'] = {
 		...entity.form,
 		generator: {
-			...entity.form.generator,
+			kind: 'extrude',
+			plane: extrude.plane,
 			outline: anchors.map((anchor) => ({ ...anchor })),
 			holes: revision.holes,
 			extent,

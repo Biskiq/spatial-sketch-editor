@@ -269,6 +269,7 @@ describe('scene history', () => {
 				'create-form',
 				'set-form-size',
 				'set-form-profile',
+				'set-form-revolve',
 				'move-horizontal',
 				'set-yaw',
 				'place-on-floor',

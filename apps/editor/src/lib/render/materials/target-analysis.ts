@@ -157,7 +157,7 @@ function formFacts(entity: SceneFormEntity, subject: string, revision: string): 
 			kind: 'form',
 			evaluationKey: formEvaluationKey(entity.form),
 			mesh,
-			plane: entity.form.generator.plane,
+			plane: entity.form.generator.kind === 'revolve' ? 'plan' : entity.form.generator.plane,
 		},
 		// Form UVs are metres, so one native unit is one metre.
 		{ uvMeters: [1, 1], surfaceMeters: [1, 1] },

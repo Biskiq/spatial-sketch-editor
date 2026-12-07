@@ -352,7 +352,7 @@
 		},
 		{
 			"path": "packages/geometry-core/src/profile.ts",
-			"lines": 697,
+			"lines": 674,
 			"reason": "One profile evaluator: its limits, anchors, bounds and issue vocabulary are a single geometry contract."
 		},
 		{
@@ -854,7 +854,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/shape/draw-session.ts",
 			"name": "createObjectDrawSession",
 			"line": 126,
-			"lines": 417,
+			"lines": 411,
 			"reason": "One drawn-object gesture over the captured pointer, draft and planner."
 		},
 		{
@@ -1120,7 +1120,7 @@
 			"file": "apps/editor/src/lib/authoring/adapters/scene/object-card.ts",
 			"name": "sceneObjectCardController",
 			"line": 95,
-			"lines": 250,
+			"lines": 248,
 			"reason": "The Scene object Card controller over one selected entity and one writer."
 		},
 		{

@@ -42,7 +42,7 @@ const projects = new Set();
 
 function payload(overrides = {}) {
 	return canonicalFormLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: {
@@ -156,7 +156,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	trackItem(summary.id);
 	assert.equal(summary.name, 'Saved plinth');
 	assert.equal(summary.kind, 'form');
-	assert.equal(summary.formatVersion, 2);
+	assert.equal(summary.formatVersion, 3);
 	assert.equal(summary.contentId, await formLibraryContentId(item));
 
 	const listed = await listItems(owner.cookie);
@@ -181,7 +181,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers['content-type'], 'application/json; charset=utf-8');
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], '3');
 	// Remove must be immediate and a later session must re-authorize; owner bytes
 	// are never served from a long-lived or shared cache.
 	assert.equal(read.headers['cache-control'], 'private, no-store');
@@ -192,7 +192,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	);
 	assert.equal(Buffer.compare(stored.rows[0].canonical_bytes, expected), 0);
 	assert.equal(stored.rows[0].content_id, summary.contentId);
-	assert.equal(stored.rows[0].format_version, 2);
+	assert.equal(stored.rows[0].format_version, 3);
 
 	const removed = await app.inject({
 		method: 'DELETE',
@@ -268,7 +268,7 @@ test('malformed, wrong-format and content-id-mismatched payloads store nothing',
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 

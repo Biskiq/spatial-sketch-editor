@@ -96,6 +96,20 @@ export function shapeOutline(
 }
 
 /** The standard outline one click creates, centred on the point. */
+export const DEFAULT_REVOLVE_MERIDIAN: readonly {
+	readonly u: number;
+	readonly v: number;
+	readonly smooth: boolean;
+}[] = [
+	{ u: 0, v: 0, smooth: false },
+	{ u: 0.24, v: 0, smooth: false },
+	{ u: 0.24, v: 0.06, smooth: false },
+	{ u: 0.17, v: 0.11, smooth: true },
+	{ u: 0.21, v: 0.18, smooth: true },
+	{ u: 0.15, v: 0.24, smooth: false },
+	{ u: 0, v: 0.24, smooth: false },
+];
+
 export function standardOutline(kind: 'box' | 'round', centre: ShapePoint): ShapeOutlineResult {
 	const half = STANDARD_SHAPE_METERS / 2;
 	return boundsOutline(kind, [
@@ -272,6 +286,62 @@ function validateConverted(outline: readonly ShapeOutlineAnchor[]): ShapeOutline
 }
 
 /** The creator-facing words for one kernel issue. */
+export function buildCreateFormPayload<M extends string, C>(input: {
+	readonly isRevolve: boolean;
+	readonly outline: readonly { readonly u: number; readonly v: number; readonly smooth: boolean }[];
+	readonly extent: number;
+	readonly materialId: M;
+	readonly defaultName: string;
+	readonly revolveAt?: ShapePoint;
+	readonly choice?: C;
+	readonly forIntent?: boolean;
+}) {
+	const base = {
+		...(input.isRevolve ? { generatorKind: 'revolve' as const, axis: 'y' as const, seam: 0 } : {}),
+		plane: 'plan' as const,
+		outline: input.outline,
+		extent: input.extent,
+		position: (input.isRevolve && input.revolveAt
+			? [input.revolveAt.u, 0, input.revolveAt.v]
+			: [0, 0, 0]) as [number, number, number],
+		yaw: 0,
+		materialId: input.materialId,
+		name: input.isRevolve ? 'Turned form' : input.defaultName,
+	};
+	if (input.choice === undefined) return base;
+	return input.forIntent
+		? { ...base, supportChoice: input.choice }
+		: { ...base, choice: input.choice };
+}
+
+export function computeLiveConversion(
+	tile: 'box' | 'round' | 'free' | 'revolve',
+	pointer: ShapePoint | null,
+	press: {
+		readonly dragging: boolean;
+		readonly start: ShapePoint;
+		readonly samples: readonly ShapePoint[];
+	} | null,
+	runs: readonly (readonly ShapeOutlineAnchor[])[],
+	metersPerCssPixel: number,
+	simplifyCssPx: number,
+): ShapeOutlineResult | null {
+	if (tile === 'revolve') {
+		return pointer === null ? null : { kind: 'outline', outline: [...DEFAULT_REVOLVE_MERIDIAN] };
+	}
+	if (tile === 'free') {
+		const drawn =
+			press?.dragging && press.samples.length > 0
+				? [...runs, press.samples.map((s) => ({ u: s.u, v: s.v, smooth: true }))]
+				: runs;
+		return drawn.flat().length >= 3 ? freeOutline(drawn, metersPerCssPixel * simplifyCssPx) : null;
+	}
+	if (pointer === null) return null;
+	return press?.dragging
+		? shapeOutline(tile, press.start, pointer)
+		: standardOutline(tile, pointer);
+}
+
 export function outlineIssueWords(issue: ProfileIssue): string {
 	switch (issue.code) {
 		case 'too-few-anchors':
@@ -310,5 +380,11 @@ export function outlineIssueWords(issue: ProfileIssue): string {
 			return 'A cap face could not follow the outline and holes; simplify the shape.';
 		case 'cap-coverage-mismatch':
 			return 'The cap faces do not cover the outline and holes exactly.';
+		case 'revolve-negative-radius':
+			return 'Every meridian point must stay on or to one side of the turning axis.';
+		case 'revolve-unsupported-topology':
+			return 'A revolved meridian admits at most one contiguous run on its axis and no holes.';
+		case 'revolve-geometry-limit':
+			return 'This revolved meridian exceeds the 100,000-triangle limit.';
 	}
 }

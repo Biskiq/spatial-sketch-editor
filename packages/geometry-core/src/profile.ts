@@ -18,7 +18,8 @@
  * `Math` rounding helpers and the exact predicate below. No trigonometric,
  * exponential or random function is part of a canonical path.
  */
-import { GeometryCoreError } from './errors';
+import { GeometryCoreError, type ProfileIssue, type ProfileIssueCode } from './errors';
+export type { ProfileIssue, ProfileIssueCode };
 import { orient2dExact } from './predicates';
 import { triangulate } from './profile-triangulation';
 import type { EvaluatedHole, EvaluatedLoop } from './profile-holes';
@@ -52,31 +53,6 @@ export type ProfileAnchor = {
 	readonly smooth: boolean;
 };
 
-export type ProfileIssueCode =
-	| 'too-few-anchors'
-	| 'too-many-anchors'
-	| 'non-finite'
-	| 'out-of-range'
-	| 'duplicate-key'
-	| 'edge-too-short'
-	| 'collinear'
-	| 'self-intersecting'
-	| 'clockwise'
-	| 'too-many-holes'
-	| 'too-many-vertices'
-	| 'too-few-hole-anchors'
-	| 'curved-hole'
-	| 'hole-outside'
-	| 'hole-touching'
-	| 'hole-nesting'
-	| 'cap-not-conforming'
-	| 'cap-coverage-mismatch';
-
-export type ProfileIssue = {
-	readonly code: ProfileIssueCode;
-	readonly anchorKeys: readonly number[];
-};
-
 export type ProfileBounds = {
 	readonly minU: number;
 	readonly maxU: number;
@@ -108,18 +84,19 @@ const PROFILE_CACHE_LIMIT = 32;
 const evaluatedProfiles = new Map<string, EvaluatedProfile>();
 
 function copyProfile(profile: EvaluatedProfile): EvaluatedProfile {
+	const copyHole = (hole: EvaluatedHole): EvaluatedHole => ({
+		key: hole.key,
+		points: hole.points.slice(),
+		pointEdgeKeys: hole.pointEdgeKeys.slice(),
+		pointCreases: hole.pointCreases.slice(),
+	});
 	return {
 		points: profile.points.slice(),
 		pointEdgeKeys: profile.pointEdgeKeys.slice(),
 		pointCreases: profile.pointCreases.slice(),
 		triangles: profile.triangles.slice(),
 		bounds: { ...profile.bounds },
-		holes: profile.holes.map((hole) => ({
-			key: hole.key,
-			points: hole.points.slice(),
-			pointEdgeKeys: hole.pointEdgeKeys.slice(),
-			pointCreases: hole.pointCreases.slice(),
-		})),
+		holes: profile.holes.map(copyHole),
 		loops: profile.loops.map((loop) => ({ ...loop })),
 	};
 }

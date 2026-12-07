@@ -18,6 +18,8 @@ import {
 	SCENE_PROFILE_REVISION_ACTION,
 	SCENE_PROFILE_REVISION_TASK,
 	SCENE_REPEAT_TASK,
+	SCENE_REVOLVE_REVISION_ACTION,
+	SCENE_REVOLVE_REVISION_TASK,
 } from './scene-task-ids';
 import { requestParametricFocus } from './parametric-session';
 
@@ -53,14 +55,18 @@ function assemblyPartCardActions(
 			},
 		];
 	}
+	const isRevolvePart = part.part.leaf.form.generator.kind === 'revolve';
 	return [
 		{
-			id: SCENE_PROFILE_REVISION_ACTION,
-			label: 'Edit outline',
+			id: isRevolvePart ? SCENE_REVOLVE_REVISION_ACTION : SCENE_PROFILE_REVISION_ACTION,
+			label: isRevolvePart ? 'Edit revolve' : 'Edit outline',
 			group: 'primary' as const,
 			inline: true,
 			async run() {
-				const result = services.stage.openContributedTask(SCENE_PROFILE_REVISION_TASK, 'scene');
+				const result = services.stage.openContributedTask(
+					isRevolvePart ? SCENE_REVOLVE_REVISION_TASK : SCENE_PROFILE_REVISION_TASK,
+					'scene',
+				);
 				return result.kind === 'opened'
 					? { kind: 'accepted' as const }
 					: { kind: 'refused' as const, message: result.message };
@@ -147,23 +153,41 @@ export function sceneCardActions(
 		// the same form's Edit in Studio action instead.
 		...(entity.kind === 'form' && services.stage.postureScoped()
 			? [
-					{
-						id: SCENE_PROFILE_REVISION_ACTION,
-						label: 'Edit outline',
-						compactLabel: 'Outline',
-						group: 'primary' as const,
-						inline: true,
-						detail: `Revise ${entity.name}'s existing outline anchors and extent. Nothing changes until Apply.`,
-						async run() {
-							const opened = services.stage.openContributedTask(
-								SCENE_PROFILE_REVISION_TASK,
-								'scene',
-							);
-							return opened.kind === 'opened'
-								? { kind: 'accepted' as const }
-								: { kind: 'refused' as const, message: opened.message };
-						},
-					},
+					entity.form.generator.kind === 'revolve'
+						? {
+								id: SCENE_REVOLVE_REVISION_ACTION,
+								label: 'Edit revolve',
+								compactLabel: 'Revolve',
+								group: 'primary' as const,
+								inline: true,
+								detail: `Revise ${entity.name}'s keyed meridian, axis and diameter. Nothing changes until Apply.`,
+								async run() {
+									const opened = services.stage.openContributedTask(
+										SCENE_REVOLVE_REVISION_TASK,
+										'scene',
+									);
+									return opened.kind === 'opened'
+										? { kind: 'accepted' as const }
+										: { kind: 'refused' as const, message: opened.message };
+								},
+							}
+						: {
+								id: SCENE_PROFILE_REVISION_ACTION,
+								label: 'Edit outline',
+								compactLabel: 'Outline',
+								group: 'primary' as const,
+								inline: true,
+								detail: `Revise ${entity.name}'s existing outline anchors and extent. Nothing changes until Apply.`,
+								async run() {
+									const opened = services.stage.openContributedTask(
+										SCENE_PROFILE_REVISION_TASK,
+										'scene',
+									);
+									return opened.kind === 'opened'
+										? { kind: 'accepted' as const }
+										: { kind: 'refused' as const, message: opened.message };
+								},
+							},
 				]
 			: []),
 		// Studio edits a native form only; imported models and primitives have no Studio.

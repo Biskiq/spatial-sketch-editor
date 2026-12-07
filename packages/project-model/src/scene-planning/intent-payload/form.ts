@@ -1,5 +1,5 @@
 import { readFormLibraryPayload, type FormLibraryPayload } from '../../library/form-library';
-import { type MaterialId, type SceneFormPlane } from '../../scene';
+import { type MaterialId, type SceneFormPlane, type SceneRevolveAxis } from '../../scene';
 import { readPoint, readSupportChoice } from './readers';
 import { type SceneOperationPayload } from './types';
 import { ShapeReader } from '../../strict-shape';
@@ -10,7 +10,10 @@ export function readCreateFormPayload(
 ): SceneOperationPayload | null {
 	const path = '$.payload';
 	const record = reader.object(raw, path, [
+		'generatorKind',
 		'plane',
+		'axis',
+		'seam',
 		'outline',
 		'holes',
 		'extent',
@@ -21,6 +24,15 @@ export function readCreateFormPayload(
 		'supportChoice',
 	]);
 	if (record === null) return null;
+	const generatorKind =
+		record.generatorKind === undefined
+			? 'extrude'
+			: reader.tag(record.generatorKind, `${path}.generatorKind`, ['extrude', 'revolve']);
+	const axis =
+		record.axis === undefined
+			? undefined
+			: reader.tag(record.axis, `${path}.axis`, ['x', 'y', 'z']);
+	const seam = record.seam === undefined ? undefined : reader.number(record.seam, `${path}.seam`);
 	const plane = reader.tag(record.plane, `${path}.plane`, ['plan', 'elevation']);
 	const extent = reader.number(record.extent, `${path}.extent`);
 	const position = reader.vector3(record.position, `${path}.position`);
@@ -97,6 +109,9 @@ export function readCreateFormPayload(
 		}
 	}
 	if (
+		generatorKind === null ||
+		(record.axis !== undefined && axis === null) ||
+		(record.seam !== undefined && seam === null) ||
 		plane === null ||
 		extent === null ||
 		position === null ||
@@ -111,7 +126,10 @@ export function readCreateFormPayload(
 	}
 	return {
 		kind: 'create-form',
+		...(generatorKind === 'revolve' ? { generatorKind: 'revolve' as const } : {}),
 		plane: plane as SceneFormPlane,
+		...(axis === undefined || axis === null ? {} : { axis: axis as SceneRevolveAxis }),
+		...(seam === undefined || seam === null ? {} : { seam }),
 		outline,
 		...(holes === undefined ? {} : { holes }),
 		extent,
@@ -327,6 +345,72 @@ export function readSetFormProfilePayload(
 		outline,
 		holes,
 		extent,
+		...(choice.choice === undefined ? {} : { choice: choice.choice }),
+	};
+}
+
+export function readSetFormRevolvePayload(
+	reader: ShapeReader,
+	raw: unknown,
+): SceneOperationPayload | null {
+	const path = '$.payload';
+	const record = reader.object(raw, path, [
+		'entityId',
+		'axis',
+		'seam',
+		'outline',
+		'scale',
+		'supportChoice',
+	]);
+	if (record === null) return null;
+	const entityId = reader.opaqueId(record.entityId, `${path}.entityId`);
+	const axis = reader.tag(record.axis, `${path}.axis`, ['x', 'y', 'z']);
+	const seam = reader.number(record.seam, `${path}.seam`);
+	const scale =
+		record.scale === undefined ? undefined : reader.vector3(record.scale, `${path}.scale`);
+	const choice = readSupportChoice(reader, record.supportChoice, `${path}.supportChoice`);
+	let outline: { key: number; u: number; v: number; smooth: boolean }[] | null = null;
+	if (!Array.isArray(record.outline)) {
+		reader.problem(`${path}.outline`, 'not-an-array', `${path}.outline must be an array`);
+	} else {
+		const parsed: { key: number; u: number; v: number; smooth: boolean }[] = [];
+		let valid = true;
+		for (const [index, entry] of record.outline.entries()) {
+			const anchorPath = `${path}.outline[${index}]`;
+			const anchor = reader.object(entry, anchorPath, ['key', 'u', 'v', 'smooth']);
+			if (anchor === null) {
+				valid = false;
+				break;
+			}
+			const key = reader.integerAtLeast(anchor.key, `${anchorPath}.key`, 1);
+			const u = reader.number(anchor.u, `${anchorPath}.u`);
+			const v = reader.number(anchor.v, `${anchorPath}.v`);
+			const smooth = reader.boolean(anchor.smooth, `${anchorPath}.smooth`);
+			if (key === null || u === null || v === null || smooth === null) {
+				valid = false;
+				break;
+			}
+			parsed.push({ key, u, v, smooth });
+		}
+		if (valid) outline = parsed;
+	}
+	if (
+		entityId === null ||
+		axis === null ||
+		seam === null ||
+		outline === null ||
+		(record.scale !== undefined && scale === null) ||
+		choice === undefined
+	) {
+		return null;
+	}
+	return {
+		kind: 'set-form-revolve',
+		entityId,
+		axis: axis as SceneRevolveAxis,
+		seam,
+		outline,
+		...(scale === undefined || scale === null ? {} : { scale }),
 		...(choice.choice === undefined ? {} : { choice: choice.choice }),
 	};
 }

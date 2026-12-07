@@ -170,15 +170,18 @@ export function planSetFormProfile(input: {
 }): SceneOperationResult {
 	const target = readObject(input.context.scene, input.entityId);
 	if (target.kind !== 'object') return target;
-	if (target.entity.kind !== 'form') {
+	if (target.entity.kind !== 'form' || target.entity.form.generator.kind !== 'extrude') {
 		return refusal(
 			'unsupported-transform',
-			`Entity "${input.entityId}" is not a native form; only a form has an editable outline.`,
-			[input.entityId],
+			`Entity "${target.entity.id}" is not an extruded native form.`,
+			[target.entity.id],
 		);
 	}
-	const entity = target.entity;
-	const existingOutline = entity.form.generator.outline;
+	const entity = target.entity as SceneFormEntity & {
+		form: { generator: Extract<SceneFormEntity['form']['generator'], { kind: 'extrude' }> };
+	};
+	const existingGenerator = entity.form.generator;
+	const existingOutline = existingGenerator.outline;
 	if (!Array.isArray(input.outline) || input.outline.length !== existingOutline.length) {
 		return invalid(
 			`A profile revision keeps the form's ${existingOutline.length} existing anchors; adding or removing anchors is later work.`,
@@ -216,7 +219,7 @@ export function planSetFormProfile(input: {
 		smooth: anchor.smooth,
 	}));
 	const revision = planFormHoleRevision({
-		existing: entity.form.generator.holes,
+		existing: existingGenerator.holes,
 		incoming: input.holes,
 		outlineKeys: new Set(outline.map((anchor) => anchor.key)),
 		nextKey: entity.form.nextKey,
@@ -243,14 +246,14 @@ export function planSetFormProfile(input: {
 				}),
 		);
 	if (
-		input.extent === entity.form.generator.extent &&
+		input.extent === existingGenerator.extent &&
 		outline.every((anchor, index) => {
 			const existing = existingOutline[index]!;
 			return (
 				anchor.u === existing.u && anchor.v === existing.v && anchor.smooth === existing.smooth
 			);
 		}) &&
-		unchanged(holes, entity.form.generator.holes)
+		unchanged(holes, existingGenerator.holes)
 	) {
 		return refusal('no_op', `Entity "${entity.id}" already has this outline, holes and extent.`, [
 			'outline',
@@ -269,7 +272,8 @@ export function planSetFormProfile(input: {
 	}
 	const form: SceneFormEntity['form'] = {
 		generator: {
-			...entity.form.generator,
+			kind: 'extrude',
+			plane: existingGenerator.plane,
 			outline: outline.map((anchor) => ({ ...anchor })),
 			holes,
 			extent: input.extent,
@@ -291,7 +295,7 @@ export function planSetFormProfile(input: {
 		);
 	}
 
-	const plane = entity.form.generator.plane;
+	const plane = existingGenerator.plane;
 	const currentContact = sceneFormContactMinY(entity.form);
 	if (currentContact === null) {
 		return refusal(

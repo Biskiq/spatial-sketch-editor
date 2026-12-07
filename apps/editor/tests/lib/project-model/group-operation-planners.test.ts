@@ -173,6 +173,7 @@ describe('group planners', () => {
 				'create-form',
 				'set-form-size',
 				'set-form-profile',
+				'set-form-revolve',
 				'move-horizontal',
 				'set-yaw',
 				'place-on-floor',
@@ -253,7 +254,7 @@ describe('group planners', () => {
 			scale: 1,
 		});
 		const base: CameraFreeSceneDocument = {
-			formatVersion: 19,
+			formatVersion: 20,
 			textures: [],
 			materials: [],
 			entities: [member('a'), member('b')],

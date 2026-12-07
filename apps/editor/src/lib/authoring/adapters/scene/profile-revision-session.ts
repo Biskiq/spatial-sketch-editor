@@ -147,7 +147,7 @@ export class ProfileRevisionSessionController implements ProfileRevisionSession 
 	}
 
 	private dirty(): boolean {
-		if (this.base === null) return false;
+		if (this.base === null || this.base.form.generator.kind !== 'extrude') return false;
 		if (this.extent !== this.base.form.generator.extent) return true;
 		const existing = this.base.form.generator.outline;
 		if (
@@ -240,7 +240,7 @@ export class ProfileRevisionSessionController implements ProfileRevisionSession 
 			componentId === null
 				? stageScene(snapshot).entities.find((entry) => entry.id === entityId)
 				: assemblyPartOf(snapshot, entityId, componentId)?.form;
-		if (entity?.kind !== 'form') return false;
+		if (entity?.kind !== 'form' || entity.form.generator.kind !== 'extrude') return false;
 		if (this.base !== null) this.close();
 		this.base = entity;
 		this.addressedPart = componentId === null ? null : { rootId: entityId, componentId };

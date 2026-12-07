@@ -90,7 +90,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 7 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 8 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -130,7 +130,7 @@ describe('placement candidates', () => {
 		const meshes: Mesh[] = [];
 		for (const entity of admitted.snapshot.domain.scene.entities) {
 			if (entity.kind !== 'form') continue;
-			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.plane), new MeshBasicMaterial());
+			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.kind === "revolve" ? "plan" : entity.form.generator.plane), new MeshBasicMaterial());
 			mesh.position.fromArray(entity.position);
 			mesh.rotation.set(...entity.rotation);
 			rendered.register(entity.id, mesh);

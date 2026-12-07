@@ -416,6 +416,7 @@ describe('scene operation planners — registration', () => {
 			'place-form-copy',
 			'set-form-size',
 			'set-form-profile',
+			'set-form-revolve',
 			'move-horizontal',
 			'set-yaw',
 			'place-on-floor',
@@ -2111,7 +2112,7 @@ describe('scene operation planners — native forms', () => {
 		expect(entity?.kind).toBe('form');
 		if (entity?.kind !== 'form') return;
 		expect(entity.position).toEqual([4, 0, 2]);
-		expect(entity.form.generator.plane).toBe('elevation');
+		expect(entity.form.generator.kind === 'extrude' && entity.form.generator.plane).toBe('elevation');
 		expect(entity.form.generator.outline.map((anchor) => anchor.key)).toEqual([1, 2, 3, 4]);
 		expect(Math.min(...entity.form.generator.outline.map((anchor) => anchor.v))).toBe(0);
 		expect(entity.form.generator.outline.map((anchor) => anchor.u)).toEqual([1, 1, -1, -1]);
@@ -2422,7 +2423,7 @@ describe('scene operation planners — native forms', () => {
 
 		const overreach = JSON.parse(JSON.stringify(after)) as CameraFreeSceneDocument;
 		const changed = overreach.entities[0];
-		if (changed?.kind !== 'form') return;
+		if (changed?.kind !== 'form' || changed.form.generator.kind !== 'extrude') return;
 		changed.form.generator.extent = 2;
 		expect(
 			checkSceneRecordScope(before, overreach, {
@@ -2552,7 +2553,7 @@ describe('scene operation planners — lift and name (review pass 2)', () => {
 		// Exactly the accepted generator changes; every key, `nextKey`, scale,
 		// material and non-Y position component is preserved.
 		expect(revised.form.generator.outline).toEqual(revisedOutline);
-		expect(revised.form.generator.extent).toBe(2.5);
+		expect(revised.form.generator.kind === 'extrude' && revised.form.generator.extent).toBe(2.5);
 		expect(revised.form.nextKey).toBe(5);
 		expect(revised.form.scale).toEqual([1, 1, 1]);
 		expect(revised.materialId).toBe('wood-walnut');
@@ -2595,6 +2596,7 @@ describe('scene operation planners — lift and name (review pass 2)', () => {
 			}).kind
 		).toBe('rejected');
 		expect(revise({ extent: 0 }).kind).toBe('rejected');
+		if (entity.form.generator.kind !== 'extrude') return;
 		const noOp = revise({ outline, extent: entity.form.generator.extent });
 		expect(noOp.kind).toBe('rejected');
 		if (noOp.kind === 'rejected') expect(noOp.code).toBe('no_op');

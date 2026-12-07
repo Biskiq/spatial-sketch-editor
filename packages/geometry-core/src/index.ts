@@ -32,6 +32,15 @@ export {
 	type FormBounds,
 	type FormMesh,
 	type FormMeshLoop,
+	type FormMeshRevolveMetadata,
 } from './extrude';
+export {
+	REVOLVE_ANGULAR_STEPS,
+	REVOLVE_MAX_TRIANGLES,
+	REVOLVE_UNIT_CIRCLE_TABLE,
+	revolveProfile,
+	type RevolveAxis,
+	type RevolveFormInput,
+} from './revolve';
 export { formMeshDigest } from './digest';
 export { GeometryCoreError } from './errors';

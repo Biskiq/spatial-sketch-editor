@@ -127,7 +127,7 @@ describe.each([
 		const created = forms(facade)[0]!;
 		expect(footprint(created)).toEqual([a[0] - 0.5, a[0] + 0.5, a[1] - 0.5, a[1] + 0.5]);
 		expect(created.position[1]).toBe(facade.snapshot().domain.datumMeters);
-		expect(created.form.generator.extent).toBe(1);
+		expect(created.form.generator.kind === 'extrude' && created.form.generator.extent).toBe(1);
 		expect(facade.selectionState().primary?.subject.id).toBe(created.id);
 		await host.undo();
 		expect(forms(facade)).toHaveLength(0);

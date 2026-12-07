@@ -31,6 +31,17 @@ export function formEvaluationKey(form: SceneFormSource): string {
 	const anchors = form.generator.outline
 		.map((anchor) => `${anchor.key},${anchor.u},${anchor.v},${anchor.smooth ? 1 : 0}`)
 		.join(';');
+	if (form.generator.kind === 'revolve') {
+		return [
+			`geometry-core/${GEOMETRY_CORE_EVALUATOR_VERSION}`,
+			'revolve',
+			form.generator.axis,
+			String(form.generator.seam),
+			form.scale.map(String).join(','),
+			String(form.nextKey),
+			anchors,
+		].join('|');
+	}
 	// Hole loops are source: a moved, added or removed loop must miss the cache.
 	const holes = form.generator.holes
 		.map(

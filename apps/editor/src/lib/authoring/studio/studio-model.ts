@@ -75,6 +75,7 @@ const STUDIO_OPERATIONS: ReadonlySet<string> = new Set([
 	'scene:scene-place',
 	'scene:scene-compose',
 	'scene:scene-profile-revision',
+	'scene:scene-revolve-revision',
 	'host:host-measure',
 	'host:host-erase',
 ]);
@@ -103,6 +104,7 @@ export function studioAdmitsCardAction(
 	if (subjectId !== rootId) return true;
 	return (
 		actionId === 'scene-object-edit-outline' ||
+		actionId === 'scene-object-edit-revolve' ||
 		actionId === 'scene-object-promote' ||
 		actionId === 'scene-part-duplicate' ||
 		actionId === 'scene-part-remove' ||

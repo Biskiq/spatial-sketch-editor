@@ -31,7 +31,7 @@ import type {
 	StageGhostMesh,
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity } from '@portfolio/project-model/scene';
-import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
+import type { StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
 import { createProfileRevisionBinding } from './scene/profile-revision-binding';
 import { createParametricBinding } from './scene/parametric-binding';
 import { publishProfileRevision } from './scene/profile-revision';
@@ -68,6 +68,7 @@ import { createGroupCopyBinding } from './scene/group-copy-binding';
 import { groupFreeMemberPreview } from './scene/group-preview';
 import { scenePlacementDefinitions } from './scene/scene-placement-definitions';
 import { createPlacementBinding } from './scene/placement-binding';
+import { createRevolveRevisionBinding, publishRevolveRevision } from './scene/revolve-revision';
 import { createSceneContributions } from './scene/scene-contributions';
 import {
 	SCENE_COMPOSE_TASK,
@@ -76,6 +77,7 @@ import {
 	SCENE_PLACE_KIND,
 	SCENE_PROFILE_REVISION_KIND,
 	SCENE_REPEAT_KIND,
+	SCENE_REVOLVE_REVISION_KIND,
 } from './scene/scene-task-ids';
 
 const catalogueLabel = (id: MaterialId): string =>
@@ -156,6 +158,36 @@ function openSceneProfile(
 	return content;
 }
 
+function openSceneRevolve(
+	revolve: ReturnType<typeof createRevolveRevisionBinding>,
+	context: StageAdapterContext,
+	fallbackId?: string,
+) {
+	const primary = context.selectionState().primary;
+	const liveTarget = primary?.domain === 'scene' ? primary.subject.id : null;
+	const content = revolve.open(
+		liveTarget ?? fallbackId ?? null,
+		context,
+		primary?.componentId ?? null,
+	);
+	publishRevolveRevision(content === null ? null : revolve.session, revolve.session);
+	return content;
+}
+
+function closeActiveRevisions(
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	revolve: ReturnType<typeof createRevolveRevisionBinding>,
+): void {
+	if (profile.active()) {
+		profile.taskClosed();
+		publishProfileRevision(null, profile.session);
+	}
+	if (revolve.active()) {
+		revolve.taskClosed();
+		publishRevolveRevision(null, revolve.session);
+	}
+}
+
 export const createAdapter: StageAdapterFactory = (services: StageAdapterServices) => {
 	// Every planner is registered once, and the placement planner's definitions
 	// are re-read for each preparation instead of being frozen at registration:
@@ -210,6 +242,7 @@ function createSceneBinding(
 	const groupCopy = createGroupCopyBinding(services, admitted, groupCopyOutline);
 	const contributions = createSceneContributions(services, context, marks, group);
 	const profile = createProfileRevisionBinding(services);
+	const revolve = createRevolveRevisionBinding(services);
 	const parametric = createParametricBinding(services);
 
 	function resetPlacementAndMarks(): void {
@@ -226,6 +259,7 @@ function createSceneBinding(
 		// missing selection refuses the claim rather than starting a drag.
 		pointerIntent(intent, adapterContext) {
 			if (profile.active()) return profile.pointer(intent, adapterContext);
+			if (revolve.active()) return revolve.pointer(intent, adapterContext);
 			// An armed group copy owns the pointer outright: its preview, refusal
 			// and one-release commit never mix with Place's held-release state.
 			if (groupCopy.armed()) return groupCopy.pointer(intent, adapterContext);
@@ -255,7 +289,7 @@ function createSceneBinding(
 		},
 		hoverIntent(intent, adapterContext) {
 			// The outline task owns the surface; placement proposes no placement.
-			if (profile.active()) return false;
+			if (profile.active() || revolve.active()) return false;
 			if (groupCopy.armed()) return groupCopy.hover(intent, adapterContext);
 			return placement.hover(intent, adapterContext);
 		},
@@ -263,7 +297,7 @@ function createSceneBinding(
 		// pointer before the first press. The Scene adapter stays the binding
 		// that owns the surface, and the claim is a preview only.
 		idleHoverIntent(intent, adapterContext) {
-			if (profile.active()) return false;
+			if (profile.active() || revolve.active()) return false;
 			return groupCopy.idleHover(intent, adapterContext);
 		},
 		selectionChanged() {
@@ -273,16 +307,17 @@ function createSceneBinding(
 		},
 		// Closing the task (Esc at the shell, replacement) uses the one cancel path.
 		taskClosed() {
-			if (profile.active()) {
-				profile.taskClosed();
-				publishProfileRevision(null, profile.session);
-			}
+			closeActiveRevisions(profile, revolve);
 			if (parametric.active()) parametric.taskClosed();
 			resetPlacementAndMarks();
 			placement.taskClosed();
 		},
 		candidatePreview(adapterContext): readonly StageCandidatePreview[] {
 			if (profile.active()) return profile.candidatePreview();
+			if (revolve.active()) {
+				const preview = revolve.candidatePreview();
+				return preview === null ? [] : [preview];
+			}
 			if (groupCopy.armed()) return groupCopy.candidatePreviews(adapterContext);
 			if (placement.drawing()) {
 				return presentDrawnCandidate(
@@ -313,7 +348,7 @@ function createSceneBinding(
 		// The captured candidate is shown through the existing overlay surface,
 		// so Plan and 3D present the same pose the planner would commit.
 		overlay(adapterContext) {
-			if (profile.active()) return [];
+			if (profile.active() || revolve.active()) return [];
 			if (groupCopy.armed()) return groupCopy.overlays(adapterContext);
 			if (placement.drawing()) return placement.drawOverlay(adapterContext);
 			return presentOverlay(adapterContext, placement.view(adapterContext));
@@ -323,6 +358,10 @@ function createSceneBinding(
 		ghosts(adapterContext): readonly StageGhostMesh[] {
 			if (profile.active()) {
 				const candidate = profile.ghost();
+				return candidate === null ? [] : [candidate];
+			}
+			if (revolve.active()) {
+				const candidate = revolve.ghost();
 				return candidate === null ? [] : [candidate];
 			}
 			if (parametric.active()) return parametric.ghosts();
@@ -337,40 +376,7 @@ function createSceneBinding(
 			return presentGhosts(adapterContext, placement.view(adapterContext), leading);
 		},
 		instrument(task) {
-			if (task.kind === SCENE_PROFILE_REVISION_KIND) {
-				if (parametric.active()) parametric.taskClosed();
-				return openSceneProfile(profile, context, task.targetRef?.sourceId);
-			}
-			if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND)
-				return openSceneParametric(
-					parametric,
-					profile,
-					context,
-					task.kind,
-					task.targetRef?.sourceId,
-				);
-			if (profile.active()) {
-				profile.taskClosed();
-				publishProfileRevision(null, profile.session);
-			}
-			if (parametric.active()) parametric.taskClosed();
-			if (task.kind === 'artwork-trim') return null;
-			placement.openTask(task.kind);
-			if (task.kind === SCENE_IMPORT_KIND) {
-				return {
-					summary: 'Import a model',
-					view: { component: ImportModelInstrumentLazy, services },
-				};
-			}
-			return {
-				summary:
-					task.kind === SCENE_PLACE_KIND
-						? 'Objects'
-						: task.kind === SCENE_COMPOSE_TASK
-							? 'Compose'
-							: 'Import model',
-				view: { component: SceneTransformInstrument, services },
-			};
+			return openSceneInstrument(task, services, context, profile, revolve, parametric, placement);
 		},
 		dispose() {
 			marks.reset();
@@ -378,8 +384,63 @@ function createSceneBinding(
 			groupCopy.dispose();
 			placement.dispose();
 			profile.dispose();
+			revolve.dispose();
 			parametric.dispose();
 			publishProfileRevision(null, profile.session);
+			publishRevolveRevision(null, revolve.session);
 		},
+	};
+}
+
+function openSceneInstrument(
+	task: Parameters<NonNullable<StageAdapterBinding['instrument']>>[0],
+	services: StageAdapterServices,
+	context: StageAdapterContext,
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	revolve: ReturnType<typeof createRevolveRevisionBinding>,
+	parametric: ReturnType<typeof createParametricBinding>,
+	placement: ReturnType<typeof createPlacementBinding>,
+) {
+	if (task.kind === SCENE_PROFILE_REVISION_KIND) {
+		if (revolve.active()) {
+			revolve.taskClosed();
+			publishRevolveRevision(null, revolve.session);
+		}
+		if (parametric.active()) parametric.taskClosed();
+		return openSceneProfile(profile, context, task.targetRef?.sourceId);
+	}
+	if (task.kind === SCENE_REVOLVE_REVISION_KIND) {
+		if (profile.active()) {
+			profile.taskClosed();
+			publishProfileRevision(null, profile.session);
+		}
+		if (parametric.active()) parametric.taskClosed();
+		return openSceneRevolve(revolve, context, task.targetRef?.sourceId);
+	}
+	if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND) {
+		if (revolve.active()) {
+			revolve.taskClosed();
+			publishRevolveRevision(null, revolve.session);
+		}
+		return openSceneParametric(parametric, profile, context, task.kind, task.targetRef?.sourceId);
+	}
+	closeActiveRevisions(profile, revolve);
+	if (parametric.active()) parametric.taskClosed();
+	if (task.kind === 'artwork-trim') return null;
+	placement.openTask(task.kind);
+	if (task.kind === SCENE_IMPORT_KIND) {
+		return {
+			summary: 'Import a model',
+			view: { component: ImportModelInstrumentLazy, services },
+		};
+	}
+	return {
+		summary:
+			task.kind === SCENE_PLACE_KIND
+				? 'Objects'
+				: task.kind === SCENE_COMPOSE_TASK
+					? 'Compose'
+					: 'Import model',
+		view: { component: SceneTransformInstrument, services },
 	};
 }

@@ -44,8 +44,8 @@ function envelopeWith(resources: readonly ReturnType<typeof entry>['resource'][]
 	return {
 		units: {
 			resources: {
-				header: { formatVersion: 7, contentRevision: 'sha256-0' },
-				data: { formatVersion: 7, resources }
+				header: { formatVersion: 8, contentRevision: 'sha256-0' },
+				data: { formatVersion: 8, resources }
 			}
 		}
 	} as unknown as ProjectEnvelope;

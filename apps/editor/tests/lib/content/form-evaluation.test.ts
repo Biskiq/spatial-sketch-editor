@@ -43,6 +43,7 @@ function firstForm(): ValidFormSource {
 }
 
 function kernelDigest(source: SceneFormSource): string {
+	if (source.generator.kind !== 'extrude') throw new Error('Expected extrude');
 	return formMeshDigest(
 		extrudeProfile({
 			profile: evaluateProfile(source.generator.outline),
@@ -82,6 +83,7 @@ describe('native form evaluation cache', () => {
 		const scaled: SceneFormSource = { ...base, scale: [base.scale[0] * 2, base.scale[1], base.scale[2]] };
 		expect(formEvaluationKey(scaled)).not.toBe(key);
 
+		if (base.generator.kind !== 'extrude') throw new Error('Expected extrude');
 		const deeper: SceneFormSource = {
 			...base,
 			generator: { ...base.generator, extent: base.generator.extent * 2 }

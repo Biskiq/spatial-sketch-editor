@@ -516,10 +516,10 @@ import { applySceneOutcome } from './scene-outcome-message';
 			armedFormCopy === null &&
 			armedAssemblyCopy === null &&
 			!armedModelPresent &&
-			(activeTile === 'box' || activeTile === 'round')
+			(activeTile === 'box' || activeTile === 'round' || activeTile === 'revolve')
 		) {
 			const created = await objectDrawSession()?.placeAt(Number(x), Number(z));
-			if (created != null) message = `Placed one ${activeTile}.`;
+			if (created != null) message = `Placed one ${activeTile === 'revolve' ? 'turned form' : activeTile}.`;
 			return;
 		}
 		current.setSnapStep(appliedSnap);

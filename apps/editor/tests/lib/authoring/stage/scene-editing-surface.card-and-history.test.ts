@@ -92,7 +92,7 @@ async function supportedProject(
 		layout,
 		...(modelEntry === undefined
 			? {}
-			: { resources: { formatVersion: 7 as const, resources: [modelEntry.resource] } }),
+			: { resources: { formatVersion: 8 as const, resources: [modelEntry.resource] } }),
 		scene: { formatVersion: 1, textures: [], materials: [], entities: [...entities], navigationNodes: [], connections: [] }
 	});
 	return modelEntry === undefined
@@ -132,7 +132,7 @@ describe('card and history', () => {
 		const meshes: Mesh[] = [];
 		for (const entity of admitted.snapshot.domain.scene.entities) {
 			if (entity.kind !== 'form') continue;
-			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.plane), new MeshBasicMaterial());
+			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.kind === "revolve" ? "plan" : entity.form.generator.plane), new MeshBasicMaterial());
 			mesh.position.fromArray(entity.position);
 			mesh.rotation.set(...entity.rotation);
 			rendered.register(entity.id, mesh);
@@ -562,6 +562,8 @@ describe('card and history', () => {
 			'scene-compose',
 			// T5.2: the Studio-only outline revision, opened from the root's Card.
 			'revise-form-profile',
+			// T5.3: the Studio-only revolve meridian revision, opened from a revolved form's Card.
+			'revise-form-revolve',
 			// T5.4: the Studio-only assembly Tasks, opened from an assembly's Card and
 			// declining to open for any other subject (the instrument returns null).
 			'edit-assembly-parameters',

@@ -193,7 +193,7 @@ describe('Save to My Objects', () => {
 			authoring: { accept },
 		} as unknown as StageAdapterServices;
 		const payload = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 3,
+			formatVersion: 4,
 			kind: 'object-definition',
 			name: 'Cancelled',
 			components: [COMPONENT],

@@ -47,6 +47,9 @@ import {
 } from './draw-plane';
 import { presentDrawPreview, type DrawPreview } from './draw-preview';
 import {
+	buildCreateFormPayload,
+	computeLiveConversion,
+	DEFAULT_REVOLVE_MERIDIAN,
 	freeOutline,
 	shapeOutline,
 	standardOutline,
@@ -100,7 +103,7 @@ type Plan = {
 };
 
 export type ObjectDrawHooks = {
-	readonly tile: () => ShapeKind;
+	readonly tile: () => ShapeKind | 'revolve';
 	/** Called at commit start; its result completes the install that follows. */
 	readonly beginCommit: () => (entityId: string) => void;
 	readonly drawingStarted: () => void;
@@ -131,10 +134,39 @@ function sharp(point: ShapePoint): ShapeOutlineAnchor {
 	return { u: point.u, v: point.v, smooth: false };
 }
 
-/**
- * Native Draw reads the same Alt horizon Place does, on hover and on the press,
- * so the candidate moves with the modifier instead of jumping on the press.
- */
+function planFormCandidate(
+	services: StageAdapterServices,
+	tile: ShapeKind | 'revolve',
+	conversion: ShapeOutlineResult,
+	choice: SceneSupportChoice | undefined,
+	revolveAt?: ShapePoint,
+): Plan {
+	if (conversion.kind === 'refused')
+		return { conversion, candidate: null, refusal: conversion.message };
+	const snapshot = services.stage.snapshot();
+	const envelope = stageEnvelope(snapshot);
+	const result = planCreateForm({
+		context: {
+			layout: envelope.units.layout.data,
+			scene: envelope.units.scene.data,
+			sourceContentId: snapshot.sourceContentId,
+		},
+		entityId: PREVIEW_ENTITY_ID,
+		...buildCreateFormPayload({
+			isRevolve: tile === 'revolve',
+			outline: conversion.outline,
+			extent: DEFAULT_SHAPE_HEIGHT_METERS,
+			materialId: SHAPE_DEFAULT_MATERIAL,
+			defaultName: SHAPE_DEFAULT_NAME,
+			revolveAt,
+			choice,
+		}),
+	});
+	return result.kind === 'candidate'
+		? { conversion, candidate: result, refusal: null }
+		: { conversion, candidate: null, refusal: result.message };
+}
+
 export function createObjectDrawSession(
 	services: StageAdapterServices,
 	hooks: ObjectDrawHooks,
@@ -160,58 +192,39 @@ export function createObjectDrawSession(
 	}
 
 	/** The one planner answer for one outline; `plan` is what preview and commit read. */
-	function planFor(conversion: ShapeOutlineResult, choice: SceneSupportChoice | undefined): Plan {
-		if (conversion.kind === 'refused')
-			return { conversion, candidate: null, refusal: conversion.message };
-		const snapshot = services.stage.snapshot();
-		const envelope = stageEnvelope(snapshot);
-		const result = planCreateForm({
-			context: {
-				layout: envelope.units.layout.data,
-				scene: envelope.units.scene.data,
-				sourceContentId: snapshot.sourceContentId,
-			},
-			entityId: PREVIEW_ENTITY_ID,
-			plane: 'plan',
-			outline: conversion.outline,
-			extent: DEFAULT_SHAPE_HEIGHT_METERS,
-			position: [0, 0, 0],
-			yaw: 0,
-			materialId: SHAPE_DEFAULT_MATERIAL,
-			name: SHAPE_DEFAULT_NAME,
-			...(choice === undefined ? {} : { choice }),
-		});
-		return result.kind === 'candidate'
-			? { conversion, candidate: result, refusal: null }
-			: { conversion, candidate: null, refusal: result.message };
+	function planFor(
+		conversion: ShapeOutlineResult,
+		choice: SceneSupportChoice | undefined,
+		revolveAt?: ShapePoint,
+	): Plan {
+		return planFormCandidate(services, hooks.tile(), conversion, choice, revolveAt);
 	}
 
-	/** The outline the current pointer state would create, or `null` when none is proposed. */
 	function liveConversion(): ShapeOutlineResult | null {
-		const tile = hooks.tile();
-		if (tile === 'free') {
-			const drawn =
-				press?.dragging && press.samples.length > 0
-					? [...runs, press.samples.map((sample) => ({ u: sample.u, v: sample.v, smooth: true }))]
-					: runs;
-			return drawn.flat().length >= 3
-				? freeOutline(drawn, metersPerCssPixel * SIMPLIFY_CSS_PX)
-				: null;
-		}
-		if (pointer === null) return null;
-		if (press?.dragging) return shapeOutline(tile, press.start, pointer);
-		return standardOutline(tile, pointer);
+		return computeLiveConversion(
+			hooks.tile(),
+			pointer,
+			press,
+			runs,
+			metersPerCssPixel,
+			SIMPLIFY_CSS_PX,
+		);
 	}
 
 	function refresh(): void {
 		const conversion = liveConversion();
 		plan =
-			conversion === null ? null : planFor(conversion, planeChoice ?? hover?.choice ?? undefined);
+			conversion === null
+				? null
+				: planFor(conversion, planeChoice ?? hover?.choice ?? undefined, pointer ?? undefined);
 		hooks.changed();
 		services.stage.notifySurfaceChange();
 	}
 
-	async function commit(conversion: ShapeOutlineResult): Promise<string | null> {
+	async function commit(
+		conversion: ShapeOutlineResult,
+		revolveAt?: ShapePoint,
+	): Promise<string | null> {
 		if (commitInFlight) return null;
 		if (conversion.kind === 'refused') {
 			refused = conversion.message;
@@ -238,16 +251,16 @@ export function createObjectDrawSession(
 				operationId: globalThis.crypto.randomUUID(),
 				expectedRevision: snapshot.acceptedRevision,
 				targets: [],
-				payload: {
-					plane: 'plan',
+				payload: buildCreateFormPayload({
+					isRevolve: hooks.tile() === 'revolve',
 					outline: conversion.outline,
 					extent: DEFAULT_SHAPE_HEIGHT_METERS,
-					position: [0, 0, 0],
-					yaw: 0,
 					materialId: SHAPE_DEFAULT_MATERIAL,
-					name: SHAPE_DEFAULT_NAME,
-					...(choice === undefined ? {} : { supportChoice: choice }),
-				},
+					defaultName: SHAPE_DEFAULT_NAME,
+					revolveAt,
+					choice,
+					forIntent: true,
+				}),
 				capturedInputs: [],
 				allocatedIds: [{ kind: 'scene-entity', id: newId }],
 			});
@@ -318,6 +331,15 @@ export function createObjectDrawSession(
 			}
 			runs = [...runs, [sharp(current.start)]];
 			pointer = current.start;
+			refresh();
+			return true;
+		}
+		if (tile === 'revolve') {
+			void commit({ kind: 'outline', outline: [...DEFAULT_REVOLVE_MERIDIAN] }, current.start);
+			pointer = null;
+			hover = null;
+			planeElevation = null;
+			planeChoice = null;
 			refresh();
 			return true;
 		}
@@ -489,6 +511,9 @@ export function createObjectDrawSession(
 		placeAt(x, z) {
 			const tile = hooks.tile();
 			if (tile === 'free') return Promise.resolve(null);
+			if (tile === 'revolve') {
+				return commit({ kind: 'outline', outline: [...DEFAULT_REVOLVE_MERIDIAN] }, { u: x, v: z });
+			}
 			return commit(standardOutline(tile, { u: x, v: z }));
 		},
 		finish() {
@@ -522,9 +547,10 @@ export function createObjectDrawSession(
 		},
 		candidatePreview(context) {
 			const found = plan?.candidate?.scene.entities.find((entry) => entry.id === PREVIEW_ENTITY_ID);
+			const tile = hooks.tile();
 			return presentDrawPreview({
 				context,
-				tile: hooks.tile(),
+				tile: tile === 'revolve' ? 'round' : tile,
 				runs,
 				press: press === null ? null : { start: press.start, dragging: press.dragging },
 				pointer,

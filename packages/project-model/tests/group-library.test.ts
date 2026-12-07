@@ -81,7 +81,7 @@ function template(overrides: Partial<GroupTemplate> = {}): GroupTemplate {
 
 function payload(overrides: Partial<GroupLibraryPayload> = {}): GroupLibraryPayload {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'group',
 		name: 'Saved sconce',
 		members: template().members,
@@ -90,7 +90,7 @@ function payload(overrides: Partial<GroupLibraryPayload> = {}): GroupLibraryPayl
 }
 
 const FORM_PAYLOAD = canonicalFormLibraryPayload({
-	formatVersion: 2,
+	formatVersion: 3,
 	kind: 'form',
 	name: 'Saved plinth',
 	form: {
@@ -123,7 +123,7 @@ describe('group library payload — canonical identity', () => {
 			`sha256-${createHash('sha256').update(bytes).digest('hex')}`,
 		);
 		// The envelope is part of the identity, not a side channel.
-		expect(item.formatVersion).toBe(2);
+		expect(item.formatVersion).toBe(3);
 		expect(item.kind).toBe('group');
 		expect(item.name).toBe('Saved sconce');
 		expect(item.members).toHaveLength(2);
