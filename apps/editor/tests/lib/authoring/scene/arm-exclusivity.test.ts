@@ -33,7 +33,7 @@ const OTHER_PROJECT_ID = 'project-other-arm';
 
 function payload(name = 'Saved arrangement'): GroupLibraryPayload {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'group',
 		name,
 		members: [

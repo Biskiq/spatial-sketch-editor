@@ -185,5 +185,64 @@ describe('studio.revolve project-model integration', () => {
 			),
 		});
 		expect(bad.kind).toBe('rejected');
+
+		// Surviving keys must keep ring order.
+		const reordered = planSetFormRevolve({
+			context: makeContext([createdEntity]),
+			entityId: 'finial-1',
+			axis: 'y',
+			seam: 0,
+			outline: [
+				createdEntity.form.generator.outline[0]!,
+				createdEntity.form.generator.outline[2]!,
+				createdEntity.form.generator.outline[1]!,
+				...createdEntity.form.generator.outline.slice(3),
+			],
+		});
+		expect(reordered.kind).toBe('rejected');
+
+		// Delete anchor key 3 (nextKey becomes 8), then try to reuse retired key 3 -> refused.
+		const without3 = planSetFormRevolve({
+			context: makeContext([createdEntity]),
+			entityId: 'finial-1',
+			axis: 'y',
+			seam: 0,
+			outline: createdEntity.form.generator.outline.filter((a) => a.key !== 3),
+		});
+		expect(without3.kind).toBe('candidate');
+		if (without3.kind !== 'candidate') return;
+		const retiredEntity = without3.scene.entities[0] as SceneFormEntity;
+		expect(retiredEntity.form.nextKey).toBe(8);
+
+		const reuseRetired = planSetFormRevolve({
+			context: makeContext([retiredEntity]),
+			entityId: 'finial-1',
+			axis: 'y',
+			seam: 0,
+			outline: [
+				retiredEntity.form.generator.outline[0]!,
+				{ key: 3, u: 0.2, v: 0.08, smooth: false },
+				...retiredEntity.form.generator.outline.slice(1),
+			],
+		});
+		expect(reuseRetired.kind).toBe('rejected');
+
+		// Fresh key >= nextKey is admitted and advances nextKey.
+		const freshAllocated = planSetFormRevolve({
+			context: makeContext([retiredEntity]),
+			entityId: 'finial-1',
+			axis: 'y',
+			seam: 0,
+			outline: [
+				retiredEntity.form.generator.outline[0]!,
+				retiredEntity.form.generator.outline[1]!,
+				{ key: 8, u: 0.26, v: 0.03, smooth: false },
+				...retiredEntity.form.generator.outline.slice(2),
+			],
+		});
+		expect(freshAllocated.kind).toBe('candidate');
+		if (freshAllocated.kind === 'candidate') {
+			expect((freshAllocated.scene.entities[0] as SceneFormEntity).form.nextKey).toBe(9);
+		}
 	});
 });

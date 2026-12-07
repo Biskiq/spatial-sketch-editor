@@ -147,7 +147,8 @@ export function sceneObjectCardController(
 	 * the Card stays the surface, with exactly one writer per fact.
 	 */
 	function profileExtentField(live: ReturnType<typeof liveEntity>): SceneObjectCardFieldId | null {
-		if (live === null || live.kind !== 'form' || live.form.generator.kind !== 'extrude') return null;
+		if (live === null || live.kind !== 'form' || live.form.generator.kind !== 'extrude')
+			return null;
 		const task = services.stage.session.task();
 		if (task?.kind !== SCENE_PROFILE_REVISION_KIND) return null;
 		// The task's target is the live selected root; a contributed targetRef is a
@@ -241,14 +242,11 @@ export function sceneObjectCardController(
 			return { kind: 'set-lift', payload: { entityId, lift: value, contactMinY } };
 		}
 		if (id === 'width' || id === 'height' || id === 'depth') {
+			const fallback: [number, number, number] =
+				live.kind === 'form' ? [...live.form.scale] : [1, 1, 1];
 			return {
 				kind: 'set-form-size',
-				payload: {
-					entityId,
-					scale: formScaleFor(live, id, value) ?? [
-						...(live.kind === 'form' ? live.form.scale : [1, 1, 1]),
-					],
-				},
+				payload: { entityId, scale: formScaleFor(live, id, value) ?? fallback },
 			};
 		}
 		if (id === 'size') {

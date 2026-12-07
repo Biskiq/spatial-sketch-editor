@@ -78,7 +78,7 @@ export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 export const SCENE_UNIT_FORMAT_VERSION = 20 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
-export const RESOURCE_UNIT_FORMAT_VERSION = 7 as const;
+export const RESOURCE_UNIT_FORMAT_VERSION = 8 as const;
 
 /** The five admitted unit domains, in stable order. */
 export const UNIT_DOMAINS = ['layout', 'scene', 'camera', 'experience', 'resources'] as const;

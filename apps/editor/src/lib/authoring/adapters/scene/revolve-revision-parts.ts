@@ -3,17 +3,31 @@
  */
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { WorkingPlane } from '@portfolio/camera-core/viewport';
-import { evaluateFormMesh } from '$lib/content/form-evaluation';
-import type { SceneFormEntity, SceneRevolveAxis, Vec3 } from '@portfolio/project-model/scene';
-import { planSetFormRevolve } from '@portfolio/project-model/scene-planning';
+import { PROFILE_LIMITS } from '@portfolio/geometry-core';
+import type {
+	SceneFormAnchor,
+	SceneFormEntity,
+	SceneRevolveAxis,
+	Vec3,
+} from '@portfolio/project-model/scene';
+import {
+	componentForm,
+	evaluateObjectDefinition,
+	planRevolveMeridianRevision,
+	planSetFormRevolve,
+	type ObjectComponent,
+	type SceneOperationContext,
+} from '@portfolio/project-model/scene-planning';
 import {
 	stageEnvelope,
 	stageScene,
 	type StageAdapterContext,
 	type StageAdapterServices,
 	type StageCandidatePreview,
+	type StageGhostMesh,
+	type StageReadSnapshot,
 } from '$lib/authoring/stage/stage-adapter-host';
-import { assemblyPartOf, changeAssemblyPart } from './assembly-commands';
+import { assemblyOf, assemblyPartOf, changeAssemblyPart } from './assembly-commands';
 import { sceneEntityReference } from './placement';
 
 export const REVOLVE_QUANTUM_METERS = 0.001;
@@ -23,6 +37,17 @@ export type RevolveRevisionAnchor = {
 	readonly u: number;
 	readonly v: number;
 	readonly smooth: boolean;
+};
+
+export type CapturedRevolveTarget = {
+	readonly entity: SceneFormEntity;
+	readonly literalForm: SceneFormEntity['form'];
+	readonly componentSource: ObjectComponent | null;
+};
+
+export type RevolveCandidateResult = {
+	readonly candidate: SceneFormEntity | null;
+	readonly refusal: string | null;
 };
 
 export function quantizeRevolve(value: number): number {
@@ -92,7 +117,7 @@ export function worldToMeridianPoint(
 	axis: SceneRevolveAxis,
 	seamRad: number,
 	world: Vec3,
-): { readonly u: number; readonly v: number } {
+): { readonly u: number; readonly v: number } | null {
 	const inv = new Quaternion().setFromEuler(new Euler(...entity.rotation)).invert();
 	const local = new Vector3(
 		world[0] - entity.position[0],
@@ -102,16 +127,29 @@ export function worldToMeridianPoint(
 	const [sx, sy, sz] = entity.form.scale;
 	const c = Math.cos(seamRad);
 	const s = Math.sin(seamRad);
+	let rawU: number;
+	let rawV: number;
 	if (axis === 'y') {
-		const radial = (local.x / sx) * c - (local.z / sz) * s;
-		return { u: Math.max(0, quantizeRevolve(radial)), v: quantizeRevolve(local.y / sy) };
+		rawU = (local.x / sx) * c - (local.z / sz) * s;
+		rawV = local.y / sy;
+	} else if (axis === 'x') {
+		rawU = (local.y / sy) * c + (local.z / sz) * s;
+		rawV = local.x / sx;
+	} else {
+		rawU = (local.x / sx) * c + (local.y / sy) * s;
+		rawV = local.z / sz;
 	}
-	if (axis === 'x') {
-		const radial = (local.y / sy) * c + (local.z / sz) * s;
-		return { u: Math.max(0, quantizeRevolve(radial)), v: quantizeRevolve(local.x / sx) };
+	const u = Math.max(0, quantizeRevolve(rawU));
+	const v = quantizeRevolve(rawV);
+	if (
+		!Number.isFinite(u) ||
+		!Number.isFinite(v) ||
+		Math.abs(u) > PROFILE_LIMITS.maxCoordinateMeters ||
+		Math.abs(v) > PROFILE_LIMITS.maxCoordinateMeters
+	) {
+		return null;
 	}
-	const radial = (local.x / sx) * c + (local.y / sy) * s;
-	return { u: Math.max(0, quantizeRevolve(radial)), v: quantizeRevolve(local.z / sz) };
+	return { u, v };
 }
 
 export function meridianWorkingPlane(
@@ -137,58 +175,154 @@ export function meridianWorkingPlane(
 	};
 }
 
-export function validateRevolveDraft(
-	services: StageAdapterServices,
-	base: SceneFormEntity,
-	componentId: string | null,
-	form: SceneFormEntity['form'],
-): string | null {
-	if (componentId !== null) {
-		return evaluateFormMesh(form) === null ? 'The revolved meridian cannot evaluate.' : null;
-	}
-	if (form.generator.kind !== 'revolve') return null;
-	const snapshot = services.stage.snapshot();
-	const result = planSetFormRevolve({
-		context: {
-			layout: stageEnvelope(snapshot).units.layout.data,
-			scene: stageScene(snapshot),
-			sourceContentId: snapshot.domain.unitRevisions.scene,
-		},
-		entityId: base.id,
-		axis: form.generator.axis,
-		seam: form.generator.seam,
-		outline: form.generator.outline,
-		scale: form.scale,
-	});
-	return result.kind === 'candidate' || (result.kind === 'rejected' && result.code === 'no_op')
-		? null
-		: result.message;
-}
-
 export function resolveRevolveTarget(
-	services: StageAdapterServices,
+	snapshot: StageReadSnapshot,
 	entityId: string | null,
 	compId: string | null,
-): SceneFormEntity | null {
+): CapturedRevolveTarget | null {
 	if (entityId === null) return null;
-	const snapshot = services.stage.snapshot();
 	if (compId !== null) {
 		const part = assemblyPartOf(snapshot, entityId, compId);
-		if (part === null || part.kind !== 'literal') return null;
+		if (
+			part === null ||
+			part.kind !== 'literal' ||
+			part.source === null ||
+			part.source.leaf.form.generator.kind !== 'revolve' ||
+			part.form.form.generator.kind !== 'revolve'
+		) {
+			return null;
+		}
 		return {
-			kind: 'form',
-			id: entityId,
-			name: part.part.name,
-			position: [...part.part.position],
-			rotation: [...part.part.rotation],
-			form: part.part.leaf.form,
-			materialId: part.part.leaf.materialId,
-			castShadow: part.part.leaf.castShadow,
-			receiveShadow: part.part.leaf.receiveShadow,
+			entity: part.form,
+			literalForm: part.source.leaf.form,
+			componentSource: part.source,
 		};
 	}
 	const entity = stageScene(snapshot).entities.find((e) => e.id === entityId);
-	return entity?.kind === 'form' ? entity : null;
+	if (entity?.kind !== 'form' || entity.form.generator.kind !== 'revolve') return null;
+	return { entity, literalForm: entity.form, componentSource: null };
+}
+
+function sameAnchor(left: SceneFormAnchor, right: SceneFormAnchor): boolean {
+	return (
+		left.key === right.key &&
+		left.u === right.u &&
+		left.v === right.v &&
+		left.smooth === right.smooth
+	);
+}
+
+export function sameCapturedRevolveSource(
+	left: CapturedRevolveTarget,
+	right: CapturedRevolveTarget,
+): boolean {
+	if (
+		left.entity.id !== right.entity.id ||
+		left.entity.position.some((v, i) => v !== right.entity.position[i]) ||
+		left.entity.rotation.some((v, i) => v !== right.entity.rotation[i]) ||
+		left.literalForm.generator.kind !== 'revolve' ||
+		right.literalForm.generator.kind !== 'revolve' ||
+		left.literalForm.generator.axis !== right.literalForm.generator.axis ||
+		left.literalForm.generator.seam !== right.literalForm.generator.seam ||
+		left.literalForm.nextKey !== right.literalForm.nextKey ||
+		left.literalForm.scale.some((v, i) => v !== right.literalForm.scale[i])
+	) {
+		return false;
+	}
+	const leftOutline = left.literalForm.generator.outline;
+	const rightOutline = right.literalForm.generator.outline;
+	return (
+		leftOutline.length === rightOutline.length &&
+		leftOutline.every((a, i) => sameAnchor(a, rightOutline[i]!))
+	);
+}
+
+export function rootRevolveCandidate(
+	context: SceneOperationContext,
+	base: SceneFormEntity,
+	literalForm: SceneFormEntity['form'],
+): RevolveCandidateResult {
+	if (literalForm.generator.kind !== 'revolve') return { candidate: null, refusal: null };
+	const result = planSetFormRevolve({
+		context,
+		entityId: base.id,
+		axis: literalForm.generator.axis,
+		seam: literalForm.generator.seam,
+		outline: literalForm.generator.outline,
+		scale: literalForm.scale,
+	});
+	if (result.kind === 'candidate') {
+		const next = result.scene.entities.find((entry) => entry.id === base.id);
+		return { candidate: next?.kind === 'form' ? next : null, refusal: null };
+	}
+	return { candidate: null, refusal: result.code === 'no_op' ? null : result.message };
+}
+
+export function partRevolveCandidate(
+	snapshot: StageReadSnapshot,
+	rootId: string,
+	componentId: string,
+	literalSource: ObjectComponent,
+	candidateLiteralForm: SceneFormEntity['form'],
+): RevolveCandidateResult {
+	const assembly = assemblyOf(snapshot, rootId);
+	if (assembly === null || literalSource.leaf.form.generator.kind !== 'revolve') {
+		return { candidate: null, refusal: 'The assembly part is unavailable.' };
+	}
+	if (candidateLiteralForm.generator.kind !== 'revolve') {
+		return { candidate: null, refusal: 'Expected a revolved meridian.' };
+	}
+	const meridianCheck = planRevolveMeridianRevision({
+		existing: literalSource.leaf.form.generator.outline,
+		incoming: candidateLiteralForm.generator.outline,
+		nextKey: literalSource.leaf.form.nextKey,
+	});
+	if ('message' in meridianCheck) return { candidate: null, refusal: meridianCheck.message };
+
+	for (const binding of assembly.definition.bindings ?? []) {
+		if (binding.target.scope !== 'component' || binding.target.componentId !== componentId)
+			continue;
+		const port = binding.target.port;
+		if (
+			(port === 'size-x' && candidateLiteralForm.scale[0] !== literalSource.leaf.form.scale[0]) ||
+			(port === 'size-y' && candidateLiteralForm.scale[1] !== literalSource.leaf.form.scale[1]) ||
+			(port === 'size-z' && candidateLiteralForm.scale[2] !== literalSource.leaf.form.scale[2])
+		) {
+			return {
+				candidate: null,
+				refusal: `Port "${port}" is driven by a parameter binding. Edit the parameter or make the port independent.`,
+			};
+		}
+	}
+
+	const nextForm: SceneFormEntity['form'] = {
+		generator: {
+			kind: 'revolve',
+			axis: candidateLiteralForm.generator.axis,
+			seam: candidateLiteralForm.generator.seam,
+			outline: meridianCheck.outline,
+		},
+		scale: [...candidateLiteralForm.scale],
+		nextKey: meridianCheck.nextKey,
+	};
+	const nextComponent: ObjectComponent = {
+		...literalSource,
+		leaf: { ...literalSource.leaf, form: nextForm },
+	};
+	const evaluated = evaluateObjectDefinition({
+		...assembly.definition,
+		components: assembly.definition.components.map((entry) =>
+			entry.id === componentId ? nextComponent : entry,
+		),
+	});
+	if (evaluated.kind !== 'evaluated') {
+		return { candidate: null, refusal: evaluated.message };
+	}
+	const part = evaluated.parts.find((entry) => entry.id === componentId);
+	if (part === undefined) {
+		return { candidate: null, refusal: 'The revised assembly part could not be evaluated.' };
+	}
+	return { candidate: componentForm(assembly.root, part.component), refusal: null };
 }
 
 export function pickRevolveHandle(
@@ -200,13 +334,14 @@ export function pickRevolveHandle(
 	css: readonly [number, number],
 	maxPx: number,
 ): number | null {
+	const rect = context.evaluation.rect;
 	let bestIndex: number | null = null;
 	let bestDistance = maxPx;
 	for (let i = 0; i < anchors.length; i += 1) {
 		const a = anchors[i]!;
 		const pt = context.project(meridianPointToWorld(base, axis, seamRad, a.u, a.v));
 		if (pt === null) continue;
-		const dist = Math.hypot(pt[0] - css[0], pt[1] - css[1]);
+		const dist = Math.hypot(pt[0] - rect.left - css[0], pt[1] - rect.top - css[1]);
 		if (dist <= bestDistance) {
 			bestDistance = dist;
 			bestIndex = i;
@@ -259,23 +394,35 @@ export function buildRevolvePreview(
 	};
 }
 
+export function revolveGhost(candidate: SceneFormEntity | null): StageGhostMesh | null {
+	return candidate === null
+		? null
+		: {
+				id: 'scene-revolve-revision-body',
+				center: [...candidate.position],
+				rotation: [...candidate.rotation],
+				yaw: candidate.rotation[1],
+				shape: { kind: 'form', form: candidate.form },
+			};
+}
+
 export async function applyRevolveCandidate(
 	services: StageAdapterServices,
-	base: SceneFormEntity,
+	captured: {
+		readonly revision: { readonly projectId: string; readonly revisionId: string };
+		readonly sceneRevision: string;
+	},
+	rootId: string,
 	componentId: string | null,
-	form: SceneFormEntity['form'],
-	draftAxis: SceneRevolveAxis,
-	draftSeamDegrees: number,
-	draftAnchors: readonly RevolveRevisionAnchor[],
-	draftScale: readonly [number, number, number],
+	literalForm: SceneFormEntity['form'],
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
 	const snapshot = services.stage.snapshot();
 	if (componentId !== null) {
-		const source = assemblyPartOf(snapshot, base.id, componentId)?.source ?? null;
+		const source = assemblyPartOf(snapshot, rootId, componentId)?.source ?? null;
 		if (source === null) return { ok: false, message: 'The part is unavailable.' };
-		const outcome = await changeAssemblyPart(services, snapshot, base.id, componentId, 'revise', {
+		const outcome = await changeAssemblyPart(services, snapshot, rootId, componentId, 'revise', {
 			...source,
-			leaf: { ...source.leaf, form },
+			leaf: { ...source.leaf, form: literalForm },
 		});
 		if (outcome.kind === 'installed') return { ok: true };
 		return {
@@ -283,18 +430,21 @@ export async function applyRevolveCandidate(
 			message: outcome.kind === 'refused' ? outcome.message : 'The revolved part was not updated.',
 		};
 	}
+	if (literalForm.generator.kind !== 'revolve') {
+		return { ok: false, message: 'Expected a revolved meridian.' };
+	}
 	const outcome = await services.authoring.accept({
 		version: 1,
 		kind: 'set-form-revolve',
 		operationId: globalThis.crypto.randomUUID(),
-		expectedRevision: snapshot.acceptedRevision,
-		targets: [sceneEntityReference(base.id, snapshot.domain.unitRevisions.scene)],
+		expectedRevision: { ...captured.revision },
+		targets: [sceneEntityReference(rootId, captured.sceneRevision)],
 		payload: {
-			entityId: base.id,
-			axis: draftAxis,
-			seam: degToRad(draftSeamDegrees),
-			outline: draftAnchors.map((a) => ({ ...a })),
-			scale: [...draftScale],
+			entityId: rootId,
+			axis: literalForm.generator.axis,
+			seam: literalForm.generator.seam,
+			outline: literalForm.generator.outline.map((a) => ({ ...a })),
+			scale: [...literalForm.scale],
 		},
 		capturedInputs: [],
 		allocatedIds: [],
@@ -303,5 +453,13 @@ export async function applyRevolveCandidate(
 	return {
 		ok: false,
 		message: outcome.kind === 'refused' ? outcome.message : 'The revolved form was not updated.',
+	};
+}
+
+export function sceneContextOf(snapshot: StageReadSnapshot): SceneOperationContext {
+	return {
+		layout: stageEnvelope(snapshot).units.layout.data,
+		scene: stageScene(snapshot),
+		sourceContentId: snapshot.domain.unitRevisions.scene,
 	};
 }

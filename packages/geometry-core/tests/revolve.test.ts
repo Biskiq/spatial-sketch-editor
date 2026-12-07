@@ -104,13 +104,9 @@ describe('revolveProfile', () => {
 		expect(mesh.bounds.max).toEqual([0.24, 0.24, 0.24]);
 		expect(mesh.revolve?.axis).toBe('y');
 		expect(mesh.revolve?.angularSteps).toBe(64);
-		// Maximum radial chord error for 64 steps at r = 0.24 m is r * (1 - cos(pi/64)) < 0.3 mm.
-		const midStepAngle = Math.PI / REVOLVE_ANGULAR_STEPS;
-		const chordError = 0.24 * (1 - Math.cos(midStepAngle));
-		expect(chordError).toBeLessThan(0.0004);
 	});
 
-	it('supports x and z turning axes and per-axis scale with exact bounds', () => {
+	it('satisfies literal mesh goldens, cardinal-direction bounds and measured chord-error', () => {
 		const cylinder: readonly ProfileAnchor[] = [
 			{ key: 1, u: 0, v: 0, smooth: false },
 			{ key: 2, u: 0.5, v: 0, smooth: false },
@@ -118,6 +114,48 @@ describe('revolveProfile', () => {
 			{ key: 4, u: 0, v: 1, smooth: false },
 		];
 		const profile = evaluateProfile(cylinder);
+		const mesh = revolveProfile({ profile, axis: 'y', seam: 0, scale: [1, 1, 1] });
+
+		// Literal mesh golden: exact vertex/index/region counts and frozen first-step geometry.
+		expect(mesh.positions.length / 3).toBe(2 + 4 * 64);
+		expect(mesh.indices.length / 3).toBe(64 + 2 * 64 + 64);
+		expect(Array.from(mesh.segmentKeys)).toEqual([1, 2, 3, 4]);
+		expect(Array.from(mesh.positions.slice(0, 9))).toEqual([
+			0,
+			0,
+			0,
+			0.5,
+			0,
+			0,
+			0.49759236333609846,
+			0,
+			-0.0490085701647803,
+		]);
+		expect(Array.from(mesh.indices.slice(0, 6))).toEqual([0, 66, 65, 0, 67, 66]);
+		expect(Array.from(mesh.regions.slice(0, 4))).toEqual([2, 2, 2, 2]);
+		expect(mesh.regions[64]).toBe(3);
+		expect(mesh.regions[64 + 128]).toBe(4);
+
+		// Cardinal-direction bounds at steps 0, 16, 32, 48 on the r = 0.5 ring.
+		const ringStart = 1;
+		expect(mesh.positions[ringStart * 3]).toBeCloseTo(0.5, 12);
+		expect(mesh.positions[ringStart * 3 + 2]).toBeCloseTo(0, 12);
+		expect(mesh.positions[(ringStart + 16) * 3]).toBeCloseTo(0, 12);
+		expect(mesh.positions[(ringStart + 16) * 3 + 2]).toBeCloseTo(-0.5, 12);
+		expect(mesh.positions[(ringStart + 32) * 3]).toBeCloseTo(-0.5, 12);
+		expect(mesh.positions[(ringStart + 32) * 3 + 2]).toBeCloseTo(0, 12);
+		expect(mesh.positions[(ringStart + 48) * 3]).toBeCloseTo(0, 12);
+		expect(mesh.positions[(ringStart + 48) * 3 + 2]).toBeCloseTo(0.5, 12);
+
+		// Measured chord-error witness from emitted mesh edge midpoint between step 0 and step 1.
+		const p0x = mesh.positions[ringStart * 3]!;
+		const p0z = mesh.positions[ringStart * 3 + 2]!;
+		const p1x = mesh.positions[(ringStart + 1) * 3]!;
+		const p1z = mesh.positions[(ringStart + 1) * 3 + 2]!;
+		const midRadius = Math.hypot((p0x + p1x) * 0.5, (p0z + p1z) * 0.5);
+		const measuredChordError = 0.5 - midRadius;
+		expect(measuredChordError).toBeCloseTo(0.5 * (1 - Math.cos(Math.PI / REVOLVE_ANGULAR_STEPS)), 12);
+		expect(measuredChordError).toBeLessThan(0.0007);
 
 		const meshX = revolveProfile({ profile, axis: 'x', seam: 0, scale: [2, 1, 1] });
 		expect(meshX.bounds.min).toEqual([0, -0.5, -0.5]);
@@ -130,22 +168,25 @@ describe('revolveProfile', () => {
 		expect(meshZ.bounds.max[1]).toBeCloseTo(0.75, 12);
 	});
 
-	it('admits an off-axis torus/ring meridian with zero poles', () => {
+	it('refuses an off-axis torus/ring meridian to keep the initial solid-socle scope bounded', () => {
 		const ring: readonly ProfileAnchor[] = [
 			{ key: 1, u: 0.4, v: 0, smooth: false },
 			{ key: 2, u: 0.6, v: 0, smooth: false },
 			{ key: 3, u: 0.6, v: 0.2, smooth: false },
 			{ key: 4, u: 0.4, v: 0.2, smooth: false },
 		];
-		const mesh = revolveProfile({
-			profile: evaluateProfile(ring),
-			axis: 'y',
-			seam: 0,
-			scale: [1, 1, 1],
-		});
-		expect(mesh.indices.length / 3).toBe(4 * 2 * REVOLVE_ANGULAR_STEPS);
-		expect(mesh.bounds.min).toEqual([-0.6, 0, -0.6]);
-		expect(mesh.bounds.max).toEqual([0.6, 0.2, 0.6]);
+		try {
+			revolveProfile({
+				profile: evaluateProfile(ring),
+				axis: 'y',
+				seam: 0,
+				scale: [1, 1, 1],
+			});
+			expect.unreachable('Expected off-axis ring to refuse');
+		} catch (error) {
+			expect(error).toBeInstanceOf(GeometryCoreError);
+			expect((error as GeometryCoreError).issues[0]?.code).toBe('revolve-unsupported-topology');
+		}
 	});
 
 	it('refuses negative radius, multiple axis runs and oversized triangle counts', () => {

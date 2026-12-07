@@ -47,6 +47,8 @@ import {
 } from './draw-plane';
 import { presentDrawPreview, type DrawPreview } from './draw-preview';
 import {
+	buildCreateFormPayload,
+	computeLiveConversion,
 	DEFAULT_REVOLVE_MERIDIAN,
 	freeOutline,
 	shapeOutline,
@@ -132,35 +134,39 @@ function sharp(point: ShapePoint): ShapeOutlineAnchor {
 	return { u: point.u, v: point.v, smooth: false };
 }
 
-function buildCreateFormPayload(input: {
-	readonly isRevolve: boolean;
-	readonly outline: readonly { readonly u: number; readonly v: number; readonly smooth: boolean }[];
-	readonly revolveAt?: ShapePoint;
-	readonly choice?: SceneSupportChoice;
-	readonly forIntent?: boolean;
-}) {
-	const base = {
-		...(input.isRevolve ? { generatorKind: 'revolve' as const, axis: 'y' as const, seam: 0 } : {}),
-		plane: 'plan' as const,
-		outline: input.outline,
-		extent: DEFAULT_SHAPE_HEIGHT_METERS,
-		position: (input.isRevolve && input.revolveAt
-			? [input.revolveAt.u, 0, input.revolveAt.v]
-			: [0, 0, 0]) as [number, number, number],
-		yaw: 0,
-		materialId: SHAPE_DEFAULT_MATERIAL,
-		name: input.isRevolve ? 'Turned form' : SHAPE_DEFAULT_NAME,
-	};
-	if (input.choice === undefined) return base;
-	return input.forIntent
-		? { ...base, supportChoice: input.choice }
-		: { ...base, choice: input.choice };
+function planFormCandidate(
+	services: StageAdapterServices,
+	tile: ShapeKind | 'revolve',
+	conversion: ShapeOutlineResult,
+	choice: SceneSupportChoice | undefined,
+	revolveAt?: ShapePoint,
+): Plan {
+	if (conversion.kind === 'refused')
+		return { conversion, candidate: null, refusal: conversion.message };
+	const snapshot = services.stage.snapshot();
+	const envelope = stageEnvelope(snapshot);
+	const result = planCreateForm({
+		context: {
+			layout: envelope.units.layout.data,
+			scene: envelope.units.scene.data,
+			sourceContentId: snapshot.sourceContentId,
+		},
+		entityId: PREVIEW_ENTITY_ID,
+		...buildCreateFormPayload({
+			isRevolve: tile === 'revolve',
+			outline: conversion.outline,
+			extent: DEFAULT_SHAPE_HEIGHT_METERS,
+			materialId: SHAPE_DEFAULT_MATERIAL,
+			defaultName: SHAPE_DEFAULT_NAME,
+			revolveAt,
+			choice,
+		}),
+	});
+	return result.kind === 'candidate'
+		? { conversion, candidate: result, refusal: null }
+		: { conversion, candidate: null, refusal: result.message };
 }
 
-/**
- * Native Draw reads the same Alt horizon Place does, on hover and on the press,
- * so the candidate moves with the modifier instead of jumping on the press.
- */
 export function createObjectDrawSession(
 	services: StageAdapterServices,
 	hooks: ObjectDrawHooks,
@@ -191,38 +197,26 @@ export function createObjectDrawSession(
 		choice: SceneSupportChoice | undefined,
 		revolveAt?: ShapePoint,
 	): Plan {
-		if (conversion.kind === 'refused')
-			return { conversion, candidate: null, refusal: conversion.message };
-		const snapshot = services.stage.snapshot();
-		const envelope = stageEnvelope(snapshot);
-		const result = planCreateForm({
-			context: {
-				layout: envelope.units.layout.data,
-				scene: envelope.units.scene.data,
-				sourceContentId: snapshot.sourceContentId,
-			},
-			entityId: PREVIEW_ENTITY_ID,
-			...buildCreateFormPayload({ isRevolve: hooks.tile() === 'revolve', outline: conversion.outline, revolveAt, choice }),
-		});
-		return result.kind === 'candidate'
-			? { conversion, candidate: result, refusal: null }
-			: { conversion, candidate: null, refusal: result.message };
+		return planFormCandidate(services, hooks.tile(), conversion, choice, revolveAt);
 	}
 
 	function liveConversion(): ShapeOutlineResult | null {
-		const tile = hooks.tile();
-		if (tile === 'revolve') return pointer === null ? null : { kind: 'outline', outline: [...DEFAULT_REVOLVE_MERIDIAN] };
-		if (tile === 'free') {
-			const drawn = press?.dragging && press.samples.length > 0 ? [...runs, press.samples.map((s) => ({ u: s.u, v: s.v, smooth: true }))] : runs;
-			return drawn.flat().length >= 3 ? freeOutline(drawn, metersPerCssPixel * SIMPLIFY_CSS_PX) : null;
-		}
-		if (pointer === null) return null;
-		return press?.dragging ? shapeOutline(tile, press.start, pointer) : standardOutline(tile, pointer);
+		return computeLiveConversion(
+			hooks.tile(),
+			pointer,
+			press,
+			runs,
+			metersPerCssPixel,
+			SIMPLIFY_CSS_PX,
+		);
 	}
 
 	function refresh(): void {
 		const conversion = liveConversion();
-		plan = conversion === null ? null : planFor(conversion, planeChoice ?? hover?.choice ?? undefined, pointer ?? undefined);
+		plan =
+			conversion === null
+				? null
+				: planFor(conversion, planeChoice ?? hover?.choice ?? undefined, pointer ?? undefined);
 		hooks.changed();
 		services.stage.notifySurfaceChange();
 	}
@@ -257,7 +251,16 @@ export function createObjectDrawSession(
 				operationId: globalThis.crypto.randomUUID(),
 				expectedRevision: snapshot.acceptedRevision,
 				targets: [],
-				payload: buildCreateFormPayload({ isRevolve: hooks.tile() === 'revolve', outline: conversion.outline, revolveAt, choice, forIntent: true }),
+				payload: buildCreateFormPayload({
+					isRevolve: hooks.tile() === 'revolve',
+					outline: conversion.outline,
+					extent: DEFAULT_SHAPE_HEIGHT_METERS,
+					materialId: SHAPE_DEFAULT_MATERIAL,
+					defaultName: SHAPE_DEFAULT_NAME,
+					revolveAt,
+					choice,
+					forIntent: true,
+				}),
 				capturedInputs: [],
 				allocatedIds: [{ kind: 'scene-entity', id: newId }],
 			});

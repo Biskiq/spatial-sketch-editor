@@ -34,7 +34,7 @@ import {
 import { addIssue, assertAllowedKeys, isRecord } from '../scene-codec/readers';
 
 /** The one payload format this tree writes and reads for group items. */
-export const GROUP_LIBRARY_PAYLOAD_FORMAT_VERSION = 2 as const;
+export const GROUP_LIBRARY_PAYLOAD_FORMAT_VERSION = 3 as const;
 
 /** A user-chosen library name is bounded so the list stays readable. */
 export const GROUP_LIBRARY_NAME_MAX_LENGTH = GROUP_TEMPLATE_NAME_MAX_LENGTH;

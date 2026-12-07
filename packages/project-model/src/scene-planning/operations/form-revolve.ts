@@ -7,11 +7,7 @@
  * evaluated through `revolveProfile` before acceptance so negative radius,
  * multiple axis runs, self-intersection and triangle limits refuse before Apply.
  */
-import {
-	GeometryCoreError,
-	PROFILE_LIMITS,
-	type ProfileAnchor,
-} from '@portfolio/geometry-core';
+import { GeometryCoreError, PROFILE_LIMITS, type ProfileAnchor } from '@portfolio/geometry-core';
 import { evaluateSceneForm, sceneFormContactMinY } from '../../form';
 import type { SceneEntity, SceneFormAnchor, SceneRevolveAxis } from '../../scene';
 import { finalize } from './finalization';
@@ -43,6 +39,68 @@ function sameMeridian(a: readonly SceneFormAnchor[], b: readonly SceneFormAnchor
 	return true;
 }
 
+/** Normalised meridian outline and monotonic allocator for one revolve revision. */
+export type RevolveMeridianRevision =
+	| { readonly outline: SceneFormAnchor[]; readonly nextKey: number }
+	| { readonly message: string };
+
+/**
+ * Enforce meridian anchor identity preservation and key retirement:
+ * - surviving anchors keep their authored keys and relative ring order
+ * - new anchors take keys at or above `existingNextKey` (retired keys are never reused)
+ * - `nextKey` advances above every admitted key
+ */
+export function planRevolveMeridianRevision(input: {
+	readonly existing: readonly SceneFormAnchor[];
+	readonly incoming: readonly ProfileAnchor[];
+	readonly nextKey: number;
+}): RevolveMeridianRevision {
+	if (
+		input.incoming.length < PROFILE_LIMITS.minAnchors ||
+		input.incoming.length > PROFILE_LIMITS.maxAnchors
+	) {
+		return {
+			message: `A revolve meridian needs ${PROFILE_LIMITS.minAnchors}–${PROFILE_LIMITS.maxAnchors} anchors.`,
+		};
+	}
+	const existingIndexByKey = new Map(input.existing.map((anchor, index) => [anchor.key, index]));
+	const usedKeys = new Set<number>();
+	let lastExistingIndex = -1;
+	let maxKey = 0;
+	const outline: SceneFormAnchor[] = [];
+	for (const anchor of input.incoming) {
+		if (!Number.isSafeInteger(anchor.key) || anchor.key <= 0) {
+			return { message: 'Every meridian anchor needs a positive safe integer key.' };
+		}
+		if (!Number.isFinite(anchor.u) || !Number.isFinite(anchor.v)) {
+			return { message: 'Every meridian anchor needs finite u and v coordinates.' };
+		}
+		if (usedKeys.has(anchor.key)) {
+			return { message: `Duplicate meridian anchor key ${anchor.key}.` };
+		}
+		usedKeys.add(anchor.key);
+		const existingIndex = existingIndexByKey.get(anchor.key);
+		if (existingIndex !== undefined) {
+			if (existingIndex <= lastExistingIndex) {
+				return { message: 'Surviving meridian anchors must keep their source ring order.' };
+			}
+			lastExistingIndex = existingIndex;
+		} else if (anchor.key < input.nextKey) {
+			return {
+				message: `New meridian anchor key ${anchor.key} must be at least nextKey (${input.nextKey}); retired keys cannot be reused.`,
+			};
+		}
+		if (anchor.key > maxKey) maxKey = anchor.key;
+		outline.push({
+			key: anchor.key,
+			u: anchor.u,
+			v: anchor.v,
+			smooth: anchor.smooth,
+		});
+	}
+	return { outline, nextKey: Math.max(input.nextKey, maxKey + 1) };
+}
+
 /** `set-form-revolve` — revise the meridian, axis, seam and optional scale. */
 export function planSetFormRevolve(input: {
 	readonly context: SceneOperationContext;
@@ -69,35 +127,16 @@ export function planSetFormRevolve(input: {
 	if (!Number.isFinite(input.seam) || input.seam < -Math.PI * 2 || input.seam > Math.PI * 2) {
 		return invalid('Revolve seam must be a finite angle within [-2π, 2π].', ['seam']);
 	}
-	if (
-		input.outline.length < PROFILE_LIMITS.minAnchors ||
-		input.outline.length > PROFILE_LIMITS.maxAnchors
-	) {
-		return invalid(
-			`A revolve meridian needs ${PROFILE_LIMITS.minAnchors}–${PROFILE_LIMITS.maxAnchors} anchors.`,
-			['outline'],
-		);
-	}
 
-	const usedKeys = new Set<number>();
-	let maxKey = 0;
-	const outline: SceneFormAnchor[] = [];
-	for (const anchor of input.outline) {
-		if (!Number.isSafeInteger(anchor.key) || anchor.key <= 0) {
-			return invalid('Every meridian anchor needs a positive safe integer key.', ['outline']);
-		}
-		if (usedKeys.has(anchor.key)) {
-			return invalid(`Duplicate meridian anchor key ${anchor.key}.`, ['outline']);
-		}
-		usedKeys.add(anchor.key);
-		if (anchor.key > maxKey) maxKey = anchor.key;
-		outline.push({
-			key: anchor.key,
-			u: anchor.u,
-			v: anchor.v,
-			smooth: anchor.smooth,
-		});
+	const meridianRevision = planRevolveMeridianRevision({
+		existing: entity.form.generator.outline,
+		incoming: input.outline,
+		nextKey: entity.form.nextKey,
+	});
+	if ('message' in meridianRevision) {
+		return invalid(meridianRevision.message, ['outline']);
 	}
+	const { outline, nextKey } = meridianRevision;
 
 	const nextScale: [number, number, number] = input.scale
 		? [input.scale[0], input.scale[1], input.scale[2]]
@@ -128,7 +167,6 @@ export function planSetFormRevolve(input: {
 		return refusal('no_op', 'Revolve meridian and axis already match.', [entity.id]);
 	}
 
-	const nextKey = Math.max(entity.form.nextKey, maxKey + 1);
 	const candidateForm = {
 		generator: {
 			kind: 'revolve' as const,

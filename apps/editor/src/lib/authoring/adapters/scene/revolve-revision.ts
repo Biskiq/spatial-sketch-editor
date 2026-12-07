@@ -1,6 +1,11 @@
 /**
  * Object Studio revolve revision: pending generator candidate for a full-turn
  * native solid (root form or assembly part).
+ *
+ * Mirrors `ProfileRevisionSessionController`: captures revision identity on open,
+ * registers a pending proposal, restores cancelled gestures, separates literal
+ * component writes from evaluated geometry, and validates complete assembly
+ * candidates (including driven ports) before Apply.
  */
 import { PROFILE_LIMITS } from '@portfolio/geometry-core';
 import type { SceneFormEntity, SceneRevolveAxis } from '@portfolio/project-model/scene';
@@ -18,11 +23,16 @@ import {
 	buildRevolvePreview,
 	degToRad,
 	hitRevolveMeridian,
+	partRevolveCandidate,
 	pickRevolveHandle,
 	radialScaleFor,
 	radToDeg,
 	resolveRevolveTarget,
-	validateRevolveDraft,
+	revolveGhost,
+	rootRevolveCandidate,
+	sameCapturedRevolveSource,
+	sceneContextOf,
+	type CapturedRevolveTarget,
 	type RevolveRevisionAnchor,
 } from './revolve-revision-parts';
 import SceneRevolveRevisionInstrument from './SceneRevolveRevisionInstrument.svelte';
@@ -30,6 +40,9 @@ import SceneRevolveRevisionInstrument from './SceneRevolveRevisionInstrument.sve
 export type { RevolveRevisionAnchor } from './revolve-revision-parts';
 
 const HANDLE_PICK_RADIUS_PX = 14;
+const HANDLE_PICK_COARSE_RADIUS_PX = 22;
+const STALE_SOURCE_MESSAGE =
+	'The accepted source changed while the revolve task was open. Discard and reopen it.';
 
 export type RevolveRevisionState = {
 	readonly entityId: string;
@@ -52,6 +65,7 @@ export type RevolveApplyOutcome =
 export type RevolveRevisionSession = {
 	open(entityId: string | null, componentId?: string | null): boolean;
 	state(): RevolveRevisionState | null;
+	hasWork(): boolean;
 	setAxis(axis: SceneRevolveAxis): void;
 	setSeamDegrees(degrees: number): void;
 	setDiameter(diameterMeters: number): void;
@@ -91,285 +105,409 @@ export function revolveRevisionSession(): RevolveRevisionSession | null {
 	return publishedSession;
 }
 
-type RevolveDraftController = {
-	readonly session: RevolveRevisionSession;
-	candidateForm(): SceneFormEntity['form'] | null;
-	preview(): StageCandidatePreview | null;
-	ghost(): StageGhostMesh | null;
-	clear(): void;
-	pointerContext(): {
-		readonly base: SceneFormEntity;
-		readonly axis: SceneRevolveAxis;
-		readonly seamRad: number;
-		readonly anchors: readonly RevolveRevisionAnchor[];
-	} | null;
+type CapturedRevision = {
+	readonly revision: { readonly projectId: string; readonly revisionId: string };
+	readonly sceneRevision: string;
 };
 
-function createRevolveDraftController(services: StageAdapterServices): RevolveDraftController {
-	let base: SceneFormEntity | null = null;
-	let componentId: string | null = null;
-	let draftAxis: SceneRevolveAxis = 'y';
-	let draftSeamDegrees = 0;
-	let draftAnchors: RevolveRevisionAnchor[] = [];
-	let draftScale: [number, number, number] = [1, 1, 1];
-	let refusal: string | null = null;
-	let dirty = false;
-	const listeners = new Set<() => void>();
+type Press = {
+	readonly evaluationId: string;
+	readonly lease: ReturnType<StageAdapterServices['stage']['acquireGesture']>;
+	readonly index: number;
+	readonly start: { readonly u: number; readonly v: number };
+};
 
-	const notify = () => {
-		for (const listener of listeners) listener();
-		services.stage.notifySurfaceChange();
-	};
-	const maxMeridianRadius = () => draftAnchors.reduce((max, a) => (a.u > max ? a.u : max), 0);
-	const candidateForm = (): SceneFormEntity['form'] | null =>
-		base === null
-			? null
-			: {
-					generator: {
-						kind: 'revolve',
-						axis: draftAxis,
-						seam: degToRad(draftSeamDegrees),
-						outline: draftAnchors.map((a) => ({ ...a })),
-					},
-					scale: [...draftScale],
-					nextKey: base.form.nextKey,
-				};
-	const revalidate = () => {
-		const form = candidateForm();
-		refusal =
-			base === null || form === null
-				? null
-				: validateRevolveDraft(services, base, componentId, form);
-	};
-	const loadFromEntity = (entity: SceneFormEntity, compId: string | null): boolean => {
-		if (entity.form.generator.kind !== 'revolve') return false;
-		base = entity;
-		componentId = compId;
-		draftAxis = entity.form.generator.axis;
-		draftSeamDegrees = radToDeg(entity.form.generator.seam);
-		draftAnchors = entity.form.generator.outline.map((a) => ({ ...a }));
-		draftScale = [...entity.form.scale];
-		dirty = false;
-		refusal = null;
+class RevolveRevisionSessionController implements RevolveRevisionSession {
+	private rootId: string | null = null;
+	private componentId: string | null = null;
+	private capturedTarget: CapturedRevolveTarget | null = null;
+	private capturedRevision: CapturedRevision | null = null;
+	private evaluatedBase: SceneFormEntity | null = null;
+	private candidate: SceneFormEntity | null = null;
+	private draftAxis: SceneRevolveAxis = 'y';
+	private draftSeamDegrees = 0;
+	private draftAnchors: RevolveRevisionAnchor[] = [];
+	private draftScale: [number, number, number] = [1, 1, 1];
+	private refusal: string | null = null;
+	private dirty = false;
+	private proposal: ReturnType<
+		StageAdapterServices['stage']['session']['registerProposal']
+	> | null = null;
+	private press: Press | null = null;
+	private readonly listeners = new Set<() => void>();
+
+	constructor(private readonly services: StageAdapterServices) {}
+
+	private notify(): void {
+		for (const listener of this.listeners) listener();
+		this.services.stage.notifySurfaceChange();
+	}
+
+	private releasePress(): void {
+		if (this.press?.lease.kind === 'granted' && this.press.lease.lease.active) {
+			this.press.lease.lease.release();
+		}
+		this.press = null;
+	}
+
+	private staleReason(): string | null {
+		if (this.capturedTarget === null || this.capturedRevision === null || this.rootId === null) {
+			return null;
+		}
+		const snapshot = this.services.stage.snapshot();
+		if (
+			snapshot.acceptedRevision.projectId !== this.capturedRevision.revision.projectId ||
+			snapshot.acceptedRevision.revisionId !== this.capturedRevision.revision.revisionId ||
+			snapshot.domain.unitRevisions.scene !== this.capturedRevision.sceneRevision
+		) {
+			return STALE_SOURCE_MESSAGE;
+		}
+		const live = resolveRevolveTarget(snapshot, this.rootId, this.componentId);
+		if (live === null) return 'The object is no longer in the accepted source.';
+		return sameCapturedRevolveSource(this.capturedTarget, live) ? null : STALE_SOURCE_MESSAGE;
+	}
+
+	private literalCandidateForm(): SceneFormEntity['form'] | null {
+		if (this.capturedTarget === null) return null;
+		return {
+			generator: {
+				kind: 'revolve',
+				axis: this.draftAxis,
+				seam: degToRad(this.draftSeamDegrees),
+				outline: this.draftAnchors.map((a) => ({ ...a })),
+			},
+			scale: [...this.draftScale],
+			nextKey: this.capturedTarget.literalForm.nextKey,
+		};
+	}
+
+	private replan(): void {
+		const stale = this.staleReason();
+		if (stale !== null) {
+			this.candidate = null;
+			this.refusal = stale;
+			this.notify();
+			return;
+		}
+		const form = this.literalCandidateForm();
+		if (this.capturedTarget === null || this.rootId === null || form === null) {
+			this.candidate = null;
+			this.refusal = 'The object is no longer in the accepted source.';
+			this.notify();
+			return;
+		}
+		const snapshot = this.services.stage.snapshot();
+		const result =
+			this.componentId !== null && this.capturedTarget.componentSource !== null
+				? partRevolveCandidate(
+						snapshot,
+						this.rootId,
+						this.componentId,
+						this.capturedTarget.componentSource,
+						form,
+					)
+				: rootRevolveCandidate(sceneContextOf(snapshot), this.capturedTarget.entity, form);
+		this.candidate = result.candidate;
+		if (result.candidate !== null) this.evaluatedBase = result.candidate;
+		this.refusal = result.refusal;
+		this.notify();
+	}
+
+	close(): void {
+		this.releasePress();
+		if (this.proposal !== null && this.proposal.active) this.proposal.release();
+		this.proposal = null;
+		this.rootId = null;
+		this.componentId = null;
+		this.capturedTarget = null;
+		this.capturedRevision = null;
+		this.evaluatedBase = null;
+		this.candidate = null;
+		this.draftAnchors = [];
+		this.dirty = false;
+		this.refusal = null;
+		this.notify();
+	}
+
+	open(entityId: string | null, compId: string | null = null): boolean {
+		const snapshot = this.services.stage.snapshot();
+		const resolved = resolveRevolveTarget(snapshot, entityId, compId);
+		if (
+			resolved === null ||
+			resolved.literalForm.generator.kind !== 'revolve' ||
+			entityId === null
+		) {
+			return false;
+		}
+		if (this.capturedTarget !== null) this.close();
+		this.rootId = entityId;
+		this.componentId = compId;
+		this.capturedTarget = resolved;
+		this.evaluatedBase = resolved.entity;
+		this.capturedRevision = {
+			revision: {
+				projectId: snapshot.acceptedRevision.projectId,
+				revisionId: snapshot.acceptedRevision.revisionId,
+			},
+			sceneRevision: snapshot.domain.unitRevisions.scene,
+		};
+		this.draftAxis = resolved.literalForm.generator.axis;
+		this.draftSeamDegrees = radToDeg(resolved.literalForm.generator.seam);
+		this.draftAnchors = resolved.literalForm.generator.outline.map((a) => ({ ...a }));
+		this.draftScale = [...resolved.literalForm.scale];
+		this.dirty = false;
+		this.refusal = null;
+		this.candidate = null;
+		this.proposal = this.services.stage.session.registerProposal({
+			owner: 'scene-revolve-revision',
+			reason: 'Apply or discard the revolve revision first.',
+		});
+		this.replan();
 		return true;
-	};
+	}
 
-	const session: RevolveRevisionSession = {
-		open(entityId, compId = null) {
-			const entity = resolveRevolveTarget(services, entityId, compId);
-			return entity === null ? false : loadFromEntity(entity, compId);
-		},
-		state: () =>
-			base === null
-				? null
-				: {
-						entityId: base.id,
-						componentId,
-						name: base.name,
-						axis: draftAxis,
-						seamDegrees: draftSeamDegrees,
-						anchors: draftAnchors.map((a) => ({ ...a })),
-						diameter:
-							Math.round(2 * maxMeridianRadius() * radialScaleFor(draftAxis, draftScale) * 1000) /
-							1000,
-						dirty,
-						refusal,
-					},
-		setAxis(axis) {
-			if (base === null) return;
-			draftAxis = axis;
-			dirty = true;
-			revalidate();
-			notify();
-		},
-		setSeamDegrees(degrees) {
-			if (base === null || !Number.isFinite(degrees)) return;
-			draftSeamDegrees = Math.max(-360, Math.min(360, degrees));
-			dirty = true;
-			revalidate();
-			notify();
-		},
-		setDiameter(diameterMeters) {
-			if (base === null || !Number.isFinite(diameterMeters) || diameterMeters <= 0) return;
-			const maxR = maxMeridianRadius();
-			if (maxR <= 0) return;
-			const factor = diameterMeters / (2 * maxR);
-			if (factor < PROFILE_LIMITS.minScale || factor > PROFILE_LIMITS.maxScale) {
-				refusal = `Diameter places scale outside [${PROFILE_LIMITS.minScale}, ${PROFILE_LIMITS.maxScale}].`;
-				notify();
-				return;
-			}
-			applyRadialScale(draftAxis, draftScale, factor);
-			dirty = true;
-			revalidate();
-			notify();
-		},
-		setAnchor(index, patch) {
-			if (base === null || index < 0 || index >= draftAnchors.length) return;
-			const current = draftAnchors[index]!;
-			draftAnchors = draftAnchors.map((a, i) =>
-				i === index
-					? {
-							key: a.key,
-							u: patch.u ?? current.u,
-							v: patch.v ?? current.v,
-							smooth: patch.smooth ?? current.smooth,
-						}
-					: a,
-			);
-			dirty = true;
-			revalidate();
-			notify();
-		},
-		async apply() {
-			if (base === null) return { kind: 'closed' };
-			revalidate();
-			if (refusal !== null) return { kind: 'refused', message: refusal };
-			if (!dirty) return { kind: 'no-op' };
-			const form = candidateForm();
-			if (form === null) return { kind: 'closed' };
-			const result = await applyRevolveCandidate(
-				services,
+	hasWork(): boolean {
+		return this.capturedTarget !== null;
+	}
+
+	state(): RevolveRevisionState | null {
+		if (this.capturedTarget === null || this.rootId === null) return null;
+		const displayEntity = this.evaluatedBase ?? this.capturedTarget.entity;
+		const maxR = this.draftAnchors.reduce((max, a) => (a.u > max ? a.u : max), 0);
+		return {
+			entityId: this.rootId,
+			componentId: this.componentId,
+			name: this.capturedTarget.entity.name,
+			axis: this.draftAxis,
+			seamDegrees: this.draftSeamDegrees,
+			anchors: this.draftAnchors.map((a) => ({ ...a })),
+			diameter:
+				Math.round(2 * maxR * radialScaleFor(this.draftAxis, displayEntity.form.scale) * 1000) /
+				1000,
+			dirty: this.dirty,
+			refusal: this.refusal,
+		};
+	}
+
+	setAxis(axis: SceneRevolveAxis): void {
+		if (this.capturedTarget === null) return;
+		this.draftAxis = axis;
+		this.dirty = true;
+		this.replan();
+	}
+
+	setSeamDegrees(degrees: number): void {
+		if (this.capturedTarget === null || !Number.isFinite(degrees)) return;
+		this.draftSeamDegrees = Math.max(-360, Math.min(360, degrees));
+		this.dirty = true;
+		this.replan();
+	}
+
+	setDiameter(diameterMeters: number): void {
+		if (this.capturedTarget === null || !Number.isFinite(diameterMeters) || diameterMeters <= 0) {
+			return;
+		}
+		const maxR = this.draftAnchors.reduce((max, a) => (a.u > max ? a.u : max), 0);
+		if (maxR <= 0) return;
+		const factor = diameterMeters / (2 * maxR);
+		if (factor < PROFILE_LIMITS.minScale || factor > PROFILE_LIMITS.maxScale) {
+			this.refusal = `Diameter places scale outside [${PROFILE_LIMITS.minScale}, ${PROFILE_LIMITS.maxScale}].`;
+			this.notify();
+			return;
+		}
+		applyRadialScale(this.draftAxis, this.draftScale, factor);
+		this.dirty = true;
+		this.replan();
+	}
+
+	setAnchor(
+		index: number,
+		patch: { readonly u?: number; readonly v?: number; readonly smooth?: boolean },
+	): void {
+		if (this.capturedTarget === null || index < 0 || index >= this.draftAnchors.length) return;
+		const current = this.draftAnchors[index]!;
+		this.draftAnchors = this.draftAnchors.map((a, i) =>
+			i === index
+				? {
+						key: a.key,
+						u: patch.u ?? current.u,
+						v: patch.v ?? current.v,
+						smooth: patch.smooth ?? current.smooth,
+					}
+				: a,
+		);
+		this.dirty = true;
+		this.replan();
+	}
+
+	async apply(): Promise<RevolveApplyOutcome> {
+		if (this.capturedTarget === null || this.rootId === null) return { kind: 'closed' };
+		if (!this.dirty) return { kind: 'no-op' };
+		const stale = this.staleReason();
+		if (stale !== null) {
+			this.refusal = stale;
+			this.notify();
+			return { kind: 'refused', message: stale };
+		}
+		this.replan();
+		if (this.refusal !== null) return { kind: 'refused', message: this.refusal };
+		const form = this.literalCandidateForm();
+		if (form === null || this.capturedRevision === null) return { kind: 'closed' };
+		const result = await applyRevolveCandidate(
+			this.services,
+			this.capturedRevision,
+			this.rootId,
+			this.componentId,
+			form,
+		);
+		if (result.ok) {
+			this.close();
+			return { kind: 'installed' };
+		}
+		this.refusal = result.message;
+		this.notify();
+		return { kind: 'refused', message: result.message };
+	}
+
+	discard(): void {
+		this.close();
+	}
+
+	pointer(intent: StagePointerIntent, context: StageAdapterContext): boolean {
+		const base = this.evaluatedBase ?? this.capturedTarget?.entity ?? null;
+		if (base === null) return false;
+		const seamRad = degToRad(this.draftSeamDegrees);
+		if (intent.phase === 'down') {
+			if (this.press !== null) return false;
+			const radius = intent.coarse === true ? HANDLE_PICK_COARSE_RADIUS_PX : HANDLE_PICK_RADIUS_PX;
+			const bestIndex = pickRevolveHandle(
 				base,
-				componentId,
-				form,
-				draftAxis,
-				draftSeamDegrees,
-				draftAnchors,
-				draftScale,
+				this.draftAxis,
+				seamRad,
+				this.draftAnchors,
+				context,
+				intent.css,
+				radius,
 			);
-			if (result.ok) {
-				dirty = false;
-				notify();
-				return { kind: 'installed' };
+			if (bestIndex === null) return false;
+			const lease = this.services.stage.acquireGesture({
+				owner: 'scene-revolve-revision',
+				evaluationId: intent.evaluationId,
+				policy: 'cancel-on-reading-change',
+			});
+			if (lease.kind !== 'granted') {
+				this.refusal = `The ${lease.owner} gesture owns the pointer; finish or cancel it first.`;
+				this.notify();
+				return false;
 			}
-			refusal = result.message;
-			notify();
-			return { kind: 'refused', message: result.message };
-		},
-		discard() {
-			if (base === null) return;
-			loadFromEntity(base, componentId);
-			notify();
-		},
-		subscribe(listener) {
-			listeners.add(listener);
-			return () => listeners.delete(listener);
-		},
-	};
+			const anchor = this.draftAnchors[bestIndex]!;
+			this.press = {
+				evaluationId: intent.evaluationId,
+				lease,
+				index: bestIndex,
+				start: { u: anchor.u, v: anchor.v },
+			};
+			this.refusal = null;
+			this.notify();
+			return true;
+		}
+		const currentPress = this.press;
+		if (currentPress === null) return false;
+		if (intent.phase === 'cancel' || intent.evaluationId !== currentPress.evaluationId) {
+			this.setAnchor(currentPress.index, {
+				u: currentPress.start.u,
+				v: currentPress.start.v,
+			});
+			this.releasePress();
+			this.replan();
+			return true;
+		}
+		if (intent.phase === 'up') {
+			this.releasePress();
+			this.replan();
+			return true;
+		}
+		const next = hitRevolveMeridian(base, this.draftAxis, seamRad, context, intent.css);
+		if (next !== null) this.setAnchor(currentPress.index, { u: next.u, v: next.v });
+		return true;
+	}
 
-	return {
-		session,
-		candidateForm,
-		preview: () =>
-			base === null
-				? null
-				: buildRevolvePreview(base, draftAxis, draftSeamDegrees, draftAnchors, refusal),
-		ghost() {
-			if (base === null || !dirty) return null;
-			const form = candidateForm();
-			return form === null
-				? null
-				: {
-						id: 'scene-revolve-revision-body',
-						center: [...base.position],
-						rotation: [...base.rotation],
-						yaw: base.rotation[1],
-						shape: { kind: 'form', form },
-					};
-		},
-		clear() {
-			base = null;
-			componentId = null;
-			dirty = false;
-			refusal = null;
-			listeners.clear();
-		},
-		pointerContext: () =>
-			base === null
-				? null
-				: {
-						base,
-						axis: draftAxis,
-						seamRad: degToRad(draftSeamDegrees),
-						anchors: draftAnchors,
-					},
-	};
+	candidatePreview(): StageCandidatePreview | null {
+		const base = this.evaluatedBase ?? this.capturedTarget?.entity ?? null;
+		return base === null
+			? null
+			: buildRevolvePreview(
+					base,
+					this.draftAxis,
+					this.draftSeamDegrees,
+					this.draftAnchors,
+					this.refusal,
+				);
+	}
+
+	ghost(): StageGhostMesh | null {
+		return this.dirty ? revolveGhost(this.candidate) : null;
+	}
+
+	dispose(): void {
+		this.listeners.clear();
+		this.releasePress();
+		if (this.proposal !== null && this.proposal.active) this.proposal.release();
+		this.proposal = null;
+		this.rootId = null;
+		this.componentId = null;
+		this.capturedTarget = null;
+		this.capturedRevision = null;
+		this.evaluatedBase = null;
+		this.candidate = null;
+		this.draftAnchors = [];
+		this.dirty = false;
+		this.refusal = null;
+	}
+
+	subscribe(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
 }
 
 export function createRevolveRevisionBinding(
 	services: StageAdapterServices,
 ): RevolveRevisionBinding {
-	const draft = createRevolveDraftController(services);
-	let isOpen = false;
-	let dragIndex: number | null = null;
-	let dragLease: ReturnType<StageAdapterServices['stage']['acquireGesture']> | null = null;
-
-	const releaseDrag = () => {
-		if (dragLease?.kind === 'granted' && dragLease.lease.active) dragLease.lease.release();
-		dragLease = null;
-		dragIndex = null;
-	};
-
+	const controller = new RevolveRevisionSessionController(services);
+	let active = false;
 	return {
-		session: draft.session,
-		active: () => isOpen,
+		session: controller,
+		active: () => active,
 		open(entityId, _context, compId = null) {
-			if (!draft.session.open(entityId, compId)) return null;
-			isOpen = true;
+			if (active) {
+				return {
+					summary: 'Edit revolve',
+					view: { component: SceneRevolveRevisionInstrument, services },
+				};
+			}
+			active = true;
+			if (!controller.open(entityId, compId)) {
+				active = false;
+				return null;
+			}
 			return {
 				summary: 'Edit revolve',
 				view: { component: SceneRevolveRevisionInstrument, services },
 			};
 		},
 		taskClosed() {
-			releaseDrag();
-			isOpen = false;
-			draft.clear();
+			active = false;
+			controller.close();
 		},
 		pointer(intent, context) {
-			const pc = isOpen ? draft.pointerContext() : null;
-			if (pc === null) return false;
-			if (intent.phase === 'down') {
-				const bestIndex = pickRevolveHandle(
-					pc.base,
-					pc.axis,
-					pc.seamRad,
-					pc.anchors,
-					context,
-					intent.css,
-					HANDLE_PICK_RADIUS_PX,
-				);
-				if (bestIndex === null) return false;
-				dragLease = services.stage.acquireGesture({
-					owner: 'revolve-meridian-drag',
-					evaluationId: intent.evaluationId,
-					policy: 'cancel-on-reading-change',
-				});
-				if (dragLease.kind !== 'granted') {
-					dragLease = null;
-					return false;
-				}
-				dragIndex = bestIndex;
-				return true;
-			}
-			if (intent.phase === 'move' && dragIndex !== null) {
-				const next = hitRevolveMeridian(pc.base, pc.axis, pc.seamRad, context, intent.css);
-				if (next !== null) draft.session.setAnchor(dragIndex, { u: next.u, v: next.v });
-				return true;
-			}
-			if ((intent.phase === 'up' || intent.phase === 'cancel') && dragIndex !== null) {
-				releaseDrag();
-				return true;
-			}
-			return false;
+			return active && controller.pointer(intent, context);
 		},
-		candidatePreview: () => (isOpen ? draft.preview() : null),
-		ghost: () => (isOpen ? draft.ghost() : null),
+		candidatePreview: () => (active ? controller.candidatePreview() : null),
+		ghost: () => (active ? controller.ghost() : null),
 		dispose() {
-			releaseDrag();
-			draft.clear();
-			isOpen = false;
+			active = false;
+			controller.dispose();
 		},
 	};
 }

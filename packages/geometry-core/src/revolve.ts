@@ -139,9 +139,9 @@ function validateMeridian(input: RevolveFormInput): ValidatedMeridian {
 			if (axisRunStarts > 1) extraAxisKeys.push(profile.pointEdgeKeys[i]!);
 		}
 	}
-	if (axisRunStarts > 1) {
+	if (axisRunStarts !== 1) {
 		throw new GeometryCoreError(
-			'A revolve meridian admits at most one contiguous boundary run on its axis.',
+			'A solid revolved socle requires one contiguous boundary run on its turning axis.',
 			[{ code: 'revolve-unsupported-topology', anchorKeys: extraAxisKeys }],
 		);
 	}
@@ -231,7 +231,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 			z = h * scaleZ;
 			evalRadius = Math.sqrt(x * x + y * y);
 		}
-		positions.push(x, y, z);
+		positions.push(Object.is(x, -0) ? 0 : x, Object.is(y, -0) ? 0 : y, Object.is(z, -0) ? 0 : z);
 		vertexLoop.push(step < 0 ? -1 : 0);
 		vertexArclength.push(arc);
 		vertexStep.push(step);

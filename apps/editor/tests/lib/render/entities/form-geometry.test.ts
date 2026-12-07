@@ -223,12 +223,41 @@ describe('buildFormGeometry', () => {
 			expect(len).toBeCloseTo(1, 5);
 		}
 
-		// Metre UVs span [0, 2πr] = [0, π] around radius 0.5 m.
+		// Metre UVs span [0, 2πr] = [0, π] around radius 0.5 m and [0, perimeter] along V.
 		let maxU = 0;
+		let maxV = 0;
 		for (let i = 0; i < uv.count; i += 1) {
 			if (uv.getX(i) > maxU) maxU = uv.getX(i);
+			if (uv.getY(i) > maxV) maxV = uv.getY(i);
 		}
 		expect(maxU).toBeCloseTo(Math.PI, 4);
+		expect(maxV).toBeCloseTo(2.0, 4);
+		// Every seam-crossing duplicated vertex shares exact position, V, and normal with a step-0 source
+		// while carrying u = 2πr instead of u = 0.
+		for (let d = baseVertexCount; d < pos.count; d += 1) {
+			const sx = pos.getX(d);
+			const sy = pos.getY(d);
+			const sz = pos.getZ(d);
+			const sv = uv.getY(d);
+			let matched = false;
+			for (let i = 0; i < baseVertexCount; i += 1) {
+				if (
+					Math.abs(pos.getX(i) - sx) < 1e-6 &&
+					Math.abs(pos.getY(i) - sy) < 1e-6 &&
+					Math.abs(pos.getZ(i) - sz) < 1e-6 &&
+					Math.abs(uv.getX(i)) < 1e-6 &&
+					Math.abs(uv.getY(i) - sv) < 1e-6 &&
+					Math.abs(normal.getX(i) - normal.getX(d)) < 1e-5 &&
+					Math.abs(normal.getY(i) - normal.getY(d)) < 1e-5 &&
+					Math.abs(normal.getZ(i) - normal.getZ(d)) < 1e-5
+				) {
+					matched = true;
+					break;
+				}
+			}
+			expect(matched).toBe(true);
+			expect(uv.getX(d)).toBeCloseTo(Math.PI, 4);
+		}
 		geometry.dispose();
 	});
 });

@@ -23,7 +23,7 @@ const CONTENT_ID = `sha256-${'a'.repeat(64)}`;
 
 function payload(name = 'Saved arrangement'): GroupLibraryPayload {
 	return canonicalGroupLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'group',
 		name,
 		members: [
@@ -81,7 +81,7 @@ const summary = {
 	id: '11111111-1111-4111-8111-111111111111',
 	name: 'Saved arrangement',
 	kind: 'group',
-	formatVersion: 2,
+	formatVersion: 3,
 	contentId: CONTENT_ID,
 	createdAt: '2026-11-28T12:00:00.000Z',
 };
@@ -114,7 +114,7 @@ describe('saved-groups client', () => {
 					headers: {
 						'Content-Type': 'application/json',
 						ETag: `"${contentId}"`,
-						'x-library-format-version': '2',
+						'x-library-format-version': '3',
 					},
 				}),
 		);

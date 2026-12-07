@@ -569,7 +569,7 @@ async function main() {
 				surfaceFinishes,
 			},
 			resources: {
-				formatVersion: 7,
+				formatVersion: 8,
 				resources: [
 					materialResource(glowId, glowRecipe, []),
 					materialResource(glowZeroId, glowZeroRecipe, []),

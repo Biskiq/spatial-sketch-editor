@@ -31,7 +31,7 @@ import type {
 	StageGhostMesh,
 } from '$lib/authoring/stage/stage-adapter-host';
 import type { SceneEntity } from '@portfolio/project-model/scene';
-import type { StageAdapter, StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
+import type { StageAdapterBinding } from '$lib/authoring/stage/stage-adapter-host';
 import { createProfileRevisionBinding } from './scene/profile-revision-binding';
 import { createParametricBinding } from './scene/parametric-binding';
 import { publishProfileRevision } from './scene/profile-revision';
@@ -376,48 +376,7 @@ function createSceneBinding(
 			return presentGhosts(adapterContext, placement.view(adapterContext), leading);
 		},
 		instrument(task) {
-			if (task.kind === SCENE_PROFILE_REVISION_KIND) {
-				if (revolve.active()) {
-					revolve.taskClosed();
-					publishRevolveRevision(null, revolve.session);
-				}
-				if (parametric.active()) parametric.taskClosed();
-				return openSceneProfile(profile, context, task.targetRef?.sourceId);
-			}
-			if (task.kind === SCENE_REVOLVE_REVISION_KIND) {
-				if (profile.active()) {
-					profile.taskClosed();
-					publishProfileRevision(null, profile.session);
-				}
-				if (parametric.active()) parametric.taskClosed();
-				return openSceneRevolve(revolve, context, task.targetRef?.sourceId);
-			}
-			if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND) {
-				if (revolve.active()) {
-					revolve.taskClosed();
-					publishRevolveRevision(null, revolve.session);
-				}
-				return openSceneParametric(parametric, profile, context, task.kind, task.targetRef?.sourceId);
-			}
-			closeActiveRevisions(profile, revolve);
-			if (parametric.active()) parametric.taskClosed();
-			if (task.kind === 'artwork-trim') return null;
-			placement.openTask(task.kind);
-			if (task.kind === SCENE_IMPORT_KIND) {
-				return {
-					summary: 'Import a model',
-					view: { component: ImportModelInstrumentLazy, services },
-				};
-			}
-			return {
-				summary:
-					task.kind === SCENE_PLACE_KIND
-						? 'Objects'
-						: task.kind === SCENE_COMPOSE_TASK
-							? 'Compose'
-							: 'Import model',
-				view: { component: SceneTransformInstrument, services },
-			};
+			return openSceneInstrument(task, services, context, profile, revolve, parametric, placement);
 		},
 		dispose() {
 			marks.reset();
@@ -425,8 +384,63 @@ function createSceneBinding(
 			groupCopy.dispose();
 			placement.dispose();
 			profile.dispose();
+			revolve.dispose();
 			parametric.dispose();
 			publishProfileRevision(null, profile.session);
+			publishRevolveRevision(null, revolve.session);
 		},
+	};
+}
+
+function openSceneInstrument(
+	task: Parameters<NonNullable<StageAdapterBinding['instrument']>>[0],
+	services: StageAdapterServices,
+	context: StageAdapterContext,
+	profile: ReturnType<typeof createProfileRevisionBinding>,
+	revolve: ReturnType<typeof createRevolveRevisionBinding>,
+	parametric: ReturnType<typeof createParametricBinding>,
+	placement: ReturnType<typeof createPlacementBinding>,
+) {
+	if (task.kind === SCENE_PROFILE_REVISION_KIND) {
+		if (revolve.active()) {
+			revolve.taskClosed();
+			publishRevolveRevision(null, revolve.session);
+		}
+		if (parametric.active()) parametric.taskClosed();
+		return openSceneProfile(profile, context, task.targetRef?.sourceId);
+	}
+	if (task.kind === SCENE_REVOLVE_REVISION_KIND) {
+		if (profile.active()) {
+			profile.taskClosed();
+			publishProfileRevision(null, profile.session);
+		}
+		if (parametric.active()) parametric.taskClosed();
+		return openSceneRevolve(revolve, context, task.targetRef?.sourceId);
+	}
+	if (task.kind === SCENE_PARAMETERS_KIND || task.kind === SCENE_REPEAT_KIND) {
+		if (revolve.active()) {
+			revolve.taskClosed();
+			publishRevolveRevision(null, revolve.session);
+		}
+		return openSceneParametric(parametric, profile, context, task.kind, task.targetRef?.sourceId);
+	}
+	closeActiveRevisions(profile, revolve);
+	if (parametric.active()) parametric.taskClosed();
+	if (task.kind === 'artwork-trim') return null;
+	placement.openTask(task.kind);
+	if (task.kind === SCENE_IMPORT_KIND) {
+		return {
+			summary: 'Import a model',
+			view: { component: ImportModelInstrumentLazy, services },
+		};
+	}
+	return {
+		summary:
+			task.kind === SCENE_PLACE_KIND
+				? 'Objects'
+				: task.kind === SCENE_COMPOSE_TASK
+					? 'Compose'
+					: 'Import model',
+		view: { component: SceneTransformInstrument, services },
 	};
 }
