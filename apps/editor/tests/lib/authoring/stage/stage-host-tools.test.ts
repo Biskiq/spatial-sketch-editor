@@ -135,7 +135,7 @@ async function mount(reading: 'plan' | '3d' = 'plan', entities: readonly SceneEn
 	for (const entity of snapshot.domain.scene.entities) {
 		if (entity.kind === 'model' && modelRoot !== undefined) { rendered.register(entity.id, modelRoot); continue; }
 		const geometry = entity.kind === 'form'
-			? buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.plane)
+			? buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.kind === "revolve" ? "plan" : entity.form.generator.plane)
 			: new BoxGeometry(1, 1, 1);
 		const mesh = new Mesh(geometry, new MeshBasicMaterial());
 		mesh.position.fromArray(entity.kind === 'model' ? [entity.position[0], 0.5, entity.position[2]] : entity.position);

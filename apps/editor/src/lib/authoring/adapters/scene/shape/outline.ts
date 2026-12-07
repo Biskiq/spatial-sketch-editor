@@ -96,6 +96,20 @@ export function shapeOutline(
 }
 
 /** The standard outline one click creates, centred on the point. */
+export const DEFAULT_REVOLVE_MERIDIAN: readonly {
+	readonly u: number;
+	readonly v: number;
+	readonly smooth: boolean;
+}[] = [
+	{ u: 0, v: 0, smooth: false },
+	{ u: 0.24, v: 0, smooth: false },
+	{ u: 0.24, v: 0.06, smooth: false },
+	{ u: 0.17, v: 0.11, smooth: true },
+	{ u: 0.21, v: 0.18, smooth: true },
+	{ u: 0.15, v: 0.24, smooth: false },
+	{ u: 0, v: 0.24, smooth: false },
+];
+
 export function standardOutline(kind: 'box' | 'round', centre: ShapePoint): ShapeOutlineResult {
 	const half = STANDARD_SHAPE_METERS / 2;
 	return boundsOutline(kind, [
@@ -310,5 +324,11 @@ export function outlineIssueWords(issue: ProfileIssue): string {
 			return 'A cap face could not follow the outline and holes; simplify the shape.';
 		case 'cap-coverage-mismatch':
 			return 'The cap faces do not cover the outline and holes exactly.';
+		case 'revolve-negative-radius':
+			return 'Every meridian point must stay on or to one side of the turning axis.';
+		case 'revolve-unsupported-topology':
+			return 'A revolved meridian admits at most one contiguous run on its axis and no holes.';
+		case 'revolve-geometry-limit':
+			return 'This revolved meridian exceeds the 100,000-triangle limit.';
 	}
 }

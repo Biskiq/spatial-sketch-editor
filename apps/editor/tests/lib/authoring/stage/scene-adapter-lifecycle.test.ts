@@ -477,7 +477,7 @@ describe('X7 object-mark gesture lifetimes', () => {
 
 	function savedFormCopy(): ArmedFormCopy {
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'form',
 			name: 'Saved terrace plinth',
 			form: {

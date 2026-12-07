@@ -80,7 +80,7 @@ async function samples(fixture: typeof fixtures[number], registerLayout = true) 
 	}
 	if (registerLayout) rendered.registerLayout(root);
 	for (const entity of fixture.entities) {
-		const geometry = entity.kind === 'form' ? buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.plane) : new BoxGeometry(1, 1, 1);
+		const geometry = entity.kind === 'form' ? buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.kind === "revolve" ? "plan" : entity.form.generator.plane) : new BoxGeometry(1, 1, 1);
 		const mesh = new Mesh(geometry, new MeshBasicMaterial()); mesh.position.fromArray(entity.position); mesh.rotation.set(...entity.rotation); if (entity.kind === 'model') mesh.scale.setScalar(entity.scale ?? 1);
 		rendered.register(entity.id, mesh); meshes.push(mesh);
 	}

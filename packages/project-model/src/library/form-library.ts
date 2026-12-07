@@ -30,7 +30,7 @@ import { withSceneValidationOptions } from '../scene-validation';
 import { sha256Bytes } from '../package-sha';
 
 /** The one payload format this tree writes and reads. */
-export const FORM_LIBRARY_PAYLOAD_FORMAT_VERSION = 2 as const;
+export const FORM_LIBRARY_PAYLOAD_FORMAT_VERSION = 3 as const;
 
 /** A user-chosen library name is bounded so the list stays readable. */
 export const FORM_LIBRARY_NAME_MAX_LENGTH = 120;
@@ -83,6 +83,23 @@ export type FormLibraryReadResult =
  * cannot drift apart.
  */
 export function canonicalFormSource(form: SceneFormSource): SceneFormSource {
+	if (form.generator.kind === 'revolve') {
+		return {
+			generator: {
+				kind: 'revolve',
+				axis: form.generator.axis,
+				seam: form.generator.seam,
+				outline: form.generator.outline.map((anchor) => ({
+					key: anchor.key,
+					u: anchor.u,
+					v: anchor.v,
+					smooth: anchor.smooth,
+				})),
+			},
+			scale: [form.scale[0], form.scale[1], form.scale[2]],
+			nextKey: form.nextKey,
+		};
+	}
 	return {
 		generator: {
 			kind: form.generator.kind,

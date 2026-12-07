@@ -254,7 +254,7 @@ misread.
   other. Project Finish instances are dropped with a disclosure, while catalogue `materialId` values
   and model materials remain. A shipped model member adds or reuses its immutable project asset
   grant as described below.
-- **Object-definition item.** Payload `{formatVersion: 3, kind:'object-definition', name,
+- **Object-definition item.** Payload `{formatVersion: 4, kind:'object-definition', name,
   components, parameters?, bindings?, repeats?}` carries one assembly definition: 1–128 total
   literal parts and linear repeat members with opaque IDs, names, local poses, tagged native
   forms with catalogue Finishes, and optional typed parameters, affine/count bindings and linear

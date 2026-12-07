@@ -113,7 +113,7 @@ function scene(entities: SceneEntity[]): RuntimeScene {
 const FORM_SUPPORT: SceneFormSupport = {
 	evaluate: (form) => {
 		const mesh = evaluateFormMesh(form);
-		return mesh === null ? null : { evaluationKey: 'form-key-1', mesh, plane: form.generator.plane };
+		return mesh === null ? null : { evaluationKey: 'form-key-1', mesh, plane: form.generator.kind === "revolve" ? "plan" : form.generator.plane };
 	}
 };
 

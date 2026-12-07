@@ -421,7 +421,7 @@ describe('native forms', () => {
 		expect(coordinator.history().depth).toBe(3);
 		const revisedForm = acceptedForm(coordinator, 'entity-form');
 		expect(revisedForm.form.generator.outline).toEqual(outline);
-		expect(revisedForm.form.generator.extent).toBe(1.1);
+		expect(revisedForm.form.generator.kind === 'extrude' && revisedForm.form.generator.extent).toBe(1.1);
 		// Keys, the next key and the placement are the form's own preserved facts.
 		expect(revisedForm.form.nextKey).toBe(original.form.nextKey);
 		expect(revisedForm.position).toEqual(original.position);

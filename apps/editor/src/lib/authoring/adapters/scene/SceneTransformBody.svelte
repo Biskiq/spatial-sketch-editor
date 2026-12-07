@@ -10,6 +10,7 @@
 
 	const OBJECT_TILES: readonly { readonly id: ObjectTile; readonly label: string; readonly summary: string }[] = [
 		...SHAPE_KINDS,
+		{ id: 'revolve', label: 'Turned', summary: 'Click to place a turned solid.' },
 		{ id: 'sphere', label: 'Sphere', summary: 'Click to place a sphere.' }
 	];
 

@@ -296,8 +296,8 @@ export function rootContactOf(entity: SceneEntity, host: ArchitecturalMovementHo
 			outer: footprint,
 		};
 		// A plan-plane extrusion's base cap is exactly its footprint; an
-		// elevation-plane form has no evaluated planar base face.
-		return entity.form.generator.plane === 'plan'
+		// elevation-plane or revolved form has no flat polygonal base cap.
+		return entity.form.generator.kind === 'extrude' && entity.form.generator.plane === 'plan'
 			? resting(footprint, footprint, top)
 			: resting(null, footprint, top);
 	}

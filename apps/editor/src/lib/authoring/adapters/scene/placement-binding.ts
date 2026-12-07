@@ -201,7 +201,7 @@ export function createPlacementBinding(
 	}
 
 	/** The drawn Shape tile this Place task is armed with, when a tile is what is armed. */
-	function drawnTile(): ShapeKind | null {
+	function drawnTile(): ShapeKind | 'revolve' | null {
 		if (openTaskKind !== SCENE_PLACE_KIND) return null;
 		const session = taskSurface?.session ?? ownedSurface?.surface.session ?? null;
 		if (
@@ -215,7 +215,7 @@ export function createPlacementBinding(
 		return tile === null || tile === 'sphere' ? null : tile;
 	}
 
-	let lastTile: ShapeKind = 'box';
+	let lastTile: ShapeKind | 'revolve' = 'box';
 	const objectDraw: ObjectDrawSession = createObjectDrawSession(services, {
 		tile: () => {
 			lastTile = drawnTile() ?? lastTile;

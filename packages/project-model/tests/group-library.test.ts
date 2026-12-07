@@ -90,7 +90,7 @@ function payload(overrides: Partial<GroupLibraryPayload> = {}): GroupLibraryPayl
 }
 
 const FORM_PAYLOAD = canonicalFormLibraryPayload({
-	formatVersion: 2,
+	formatVersion: 3,
 	kind: 'form',
 	name: 'Saved plinth',
 	form: {

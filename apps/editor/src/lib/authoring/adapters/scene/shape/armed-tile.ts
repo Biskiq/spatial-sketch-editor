@@ -9,7 +9,7 @@
 import type { ShapeKind } from './outline';
 
 /** A Shape tile; Sphere has no drawn outline and places through existing Place. */
-export type ObjectTile = ShapeKind | 'sphere';
+export type ObjectTile = ShapeKind | 'sphere' | 'revolve';
 
 type Arm = { tile: ObjectTile | null; compact: boolean; precision?: boolean };
 

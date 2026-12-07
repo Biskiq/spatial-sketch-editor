@@ -69,8 +69,8 @@ export type ProfileIssueCode =
 	| 'hole-outside'
 	| 'hole-touching'
 	| 'hole-nesting'
-	| 'cap-not-conforming'
-	| 'cap-coverage-mismatch';
+	| 'cap-not-conforming' | 'cap-coverage-mismatch'
+	| 'revolve-negative-radius' | 'revolve-unsupported-topology' | 'revolve-geometry-limit';
 
 export type ProfileIssue = {
 	readonly code: ProfileIssueCode;

@@ -518,7 +518,7 @@ const ARTWORK_ASSET = harness.artwork.assetId;
 
 function artworkScene(): CameraFreeSceneDocument {
 	return {
-		formatVersion: 19,
+		formatVersion: 20,
 		textures: [],
 		materials: [],
 		artworkLibrary: [

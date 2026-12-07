@@ -35,6 +35,7 @@ export {
 } from './transform';
 export { planCreateForm, planPlaceFormCopy, planSetFormSize } from './form';
 export { planFormHoleRevision, planSetFormProfile } from './form-profile';
+export { planSetFormRevolve } from './form-revolve';
 export type { FormHoleRevision } from './form-profile';
 export { planDeleteOne, planDuplicateOne, planSetName } from './lifecycle';
 export { floorTransformSupport, resolveDestinationSupport, sceneEntityLift } from './support';

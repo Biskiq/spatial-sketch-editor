@@ -220,9 +220,26 @@ export function cloneVec3(point: Vec3): Vec3 {
 
 /** Deep-clone a form source so duplicate and runtime resolution share nothing. */
 export function cloneFormSource(source: SceneFormSource): SceneFormSource {
+	if (source.generator.kind === 'revolve') {
+		return {
+			generator: {
+				kind: 'revolve',
+				axis: source.generator.axis,
+				seam: source.generator.seam,
+				outline: source.generator.outline.map((anchor) => ({
+					key: anchor.key,
+					u: anchor.u,
+					v: anchor.v,
+					smooth: anchor.smooth,
+				})),
+			},
+			scale: [...source.scale],
+			nextKey: source.nextKey,
+		};
+	}
 	return {
 		generator: {
-			kind: source.generator.kind,
+			kind: 'extrude',
 			plane: source.generator.plane,
 			outline: source.generator.outline.map((anchor) => ({
 				key: anchor.key,

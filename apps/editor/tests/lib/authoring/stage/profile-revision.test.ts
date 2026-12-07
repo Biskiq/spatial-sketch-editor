@@ -113,6 +113,11 @@ function nativeForm(): Extract<SceneEntity, { kind: 'form' }> {
 	};
 }
 
+function extrudeOf(form: SceneFormEntity['form']) {
+	if (form.generator.kind !== 'extrude') throw new Error('Expected extrude');
+	return form.generator;
+}
+
 function piercedForm(): Extract<SceneEntity, { kind: 'form' }> {
 	const base = nativeForm();
 	return {
@@ -120,7 +125,7 @@ function piercedForm(): Extract<SceneEntity, { kind: 'form' }> {
 		form: {
 			...base.form,
 			generator: {
-				...base.form.generator,
+				...extrudeOf(base.form),
 				holes: [
 					{
 						key: 5,
@@ -415,8 +420,8 @@ describe('studio.profile-revision — outline task', () => {
 		expect(revised.form.generator.outline.map((anchor) => anchor.key)).toEqual([1, 2, 3, 4]);
 		expect(revised.form.generator.outline[0]).toMatchObject({ key: 1, u: -0.7, v: 0, smooth: false });
 		expect(revised.form.generator.outline[2]).toMatchObject({ key: 3, smooth: true });
-		expect(revised.form.generator.extent).toBe(1.4);
-		expect(revised.form.generator.plane).toBe('plan');
+		expect(extrudeOf(revised.form).extent).toBe(1.4);
+		expect(extrudeOf(revised.form).plane).toBe('plan');
 		expect(revised.form.nextKey).toBe(5);
 		expect(revised.form.scale).toEqual([1.3, 1, 1]);
 		expect(revised.position).toEqual([4, 0, 3]);
@@ -453,7 +458,7 @@ describe('studio.profile-revision — outline task', () => {
 		facade.closeTask();
 		expect(facade.snapshot().canonicalJson).toBe(acceptedJson);
 		expect(formEntity(facade).form.generator.outline[1]?.v).toBe(0.2);
-		expect(formEntity(facade).form.generator.extent).toBe(1);
+		expect(extrudeOf(formEntity(facade).form).extent).toBe(1);
 		expect(host.history()).toEqual(acceptedHistory);
 	});
 
@@ -663,15 +668,15 @@ describe('studio.profile-revision — outline task', () => {
 		expect(await session.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
 		let accepted = formEntity(facade);
-		expect(accepted.form.generator.holes[0]?.key).toBe(5);
-		expect(accepted.form.generator.holes[0]?.outline[0]).toMatchObject({ key: 6, u: -0.3 });
+		expect(extrudeOf(accepted.form).holes[0]?.key).toBe(5);
+		expect(extrudeOf(accepted.form).holes[0]?.outline[0]).toMatchObject({ key: 6, u: -0.3 });
 		expect(accepted.form.nextKey).toBe(10);
 
 		// Undo/redo round-trip the hole edit as one accepted F4 entry.
 		await host.undo();
-		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.2);
+		expect(extrudeOf(formEntity(facade).form).holes[0]?.outline[0]?.u).toBe(-0.2);
 		await host.redo();
-		expect(formEntity(facade).form.generator.holes[0]?.outline[0]?.u).toBe(-0.3);
+		expect(extrudeOf(formEntity(facade).form).holes[0]?.outline[0]?.u).toBe(-0.3);
 
 		// Remove the loop; its identity is retired and never reused.
 		const deleting = await openOutline(facade);
@@ -681,7 +686,7 @@ describe('studio.profile-revision — outline task', () => {
 		expect(await deleting.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
 		accepted = formEntity(facade);
-		expect(accepted.form.generator.holes).toEqual([]);
+		expect(extrudeOf(accepted.form).holes).toEqual([]);
 		expect(accepted.form.nextKey).toBe(10);
 
 		// Draw a new hole with pointer clicks. Each click is a source-plane point;
@@ -715,13 +720,13 @@ describe('studio.profile-revision — outline task', () => {
 		expect(await drawing.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
 		accepted = formEntity(facade);
-		expect(accepted.form.generator.holes.map((hole) => hole.key)).toEqual([10]);
-		expect(accepted.form.generator.holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
+		expect(extrudeOf(accepted.form).holes.map((hole) => hole.key)).toEqual([10]);
+		expect(extrudeOf(accepted.form).holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
 			11, 12, 13, 14
 		]);
 		expect(accepted.form.nextKey).toBe(15);
 		// The retired hole key 5 is not present in the redrawn source.
-		expect(accepted.form.generator.holes.some((hole) => hole.key === 5)).toBe(false);
+		expect(extrudeOf(accepted.form).holes.some((hole) => hole.key === 5)).toBe(false);
 	});
 
 	it('draws, deletes and redraws holes inside an assembly component', async () => {
@@ -753,7 +758,7 @@ describe('studio.profile-revision — outline task', () => {
 		expect(session.state()?.refusal).toBeNull();
 		expect(await session.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
-		expect(partForm(facade).form.generator.holes.map((hole) => hole.key)).toEqual([5]);
+		expect(extrudeOf(partForm(facade).form).holes.map((hole) => hole.key)).toEqual([5]);
 		expect(partForm(facade).form.nextKey).toBe(10);
 
 		// Delete retires the loop; the allocator does not rewind.
@@ -762,7 +767,7 @@ describe('studio.profile-revision — outline task', () => {
 		expect(deleting.deleteActiveHole()).toBe(true);
 		expect(await deleting.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
-		expect(partForm(facade).form.generator.holes).toEqual([]);
+		expect(extrudeOf(partForm(facade).form).holes).toEqual([]);
 		expect(partForm(facade).form.nextKey).toBe(10);
 
 		// The redraw takes fresh keys above the accepted allocator.
@@ -791,11 +796,11 @@ describe('studio.profile-revision — outline task', () => {
 		expect(await redrawing.apply()).toEqual({ kind: 'installed' });
 		facade.closeTask();
 		const accepted = partForm(facade).form;
-		expect(accepted.generator.holes.map((hole) => hole.key)).toEqual([10]);
-		expect(accepted.generator.holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
+		expect(extrudeOf(accepted).holes.map((hole) => hole.key)).toEqual([10]);
+		expect(extrudeOf(accepted).holes[0]?.outline.map((anchor) => anchor.key)).toEqual([
 			11, 12, 13, 14,
 		]);
-		expect(accepted.generator.holes.some((hole) => hole.key === 5)).toBe(false);
+		expect(extrudeOf(accepted).holes.some((hole) => hole.key === 5)).toBe(false);
 		expect(accepted.nextKey).toBe(15);
 	});
 

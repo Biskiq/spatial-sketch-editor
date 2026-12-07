@@ -3,6 +3,7 @@ import {
 	readPlaceFormCopyPayload,
 	readSetFormSizePayload,
 	readSetFormProfilePayload,
+	readSetFormRevolvePayload,
 } from './form';
 import {
 	readPlaceObjectPayload,
@@ -47,6 +48,8 @@ export function readSceneOperationPayload(
 			return readSetFormSizePayload(reader, raw);
 		case 'set-form-profile':
 			return readSetFormProfilePayload(reader, raw);
+		case 'set-form-revolve':
+			return readSetFormRevolvePayload(reader, raw);
 		case 'place-object':
 			return readPlaceObjectPayload(reader, raw);
 		case 'move-horizontal':

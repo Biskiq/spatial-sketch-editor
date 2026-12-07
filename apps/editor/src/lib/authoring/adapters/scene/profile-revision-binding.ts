@@ -87,7 +87,7 @@ export function createProfileRevisionBinding(
 			componentId === null
 				? stageScene(context.snapshot).entities.find((entry) => entry.id === entityId)
 				: assemblyPartOf(context.snapshot, entityId, componentId)?.form;
-		if (entity?.kind !== 'form') return;
+		if (entity?.kind !== 'form' || entity.form.generator.kind !== 'extrude') return;
 		const preference = readAppPreferences().reducedMotion;
 		const reduced =
 			preference ??

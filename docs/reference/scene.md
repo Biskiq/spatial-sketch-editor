@@ -110,11 +110,13 @@ re-identify every part rather than sharing a mutable definition.
 | **Light** | Point or Spot. The Sky owns the only Sun; a `directional` entity refuses with `unsupported_light_kind`. |
 | **Artwork** | World-local centre and rotation, tagged image source with its immutable P20 id and oriented pixel dimensions, one authored width in metres; height follows the image aspect. Optional frame `{style: none\|thin\|gallery\|float, mat, color}`; absent is the canonical no-frame/no-Mat default, and a present none/no-Mat record canonicalizes away. Frame/Mat dimensions, generated geometry and physical colours are never serialized; they come from one real-world table at render. Artwork Library entries live in the Scene unit and survive deletion of a hanging. A hanging carries its own entity id and pose; it has no Finish, uniform scale or persistent wall host. Wall snapping sets the placement pose from compiled wall geometry; eye-line and neighbour guides are editor-only. Undo/redo restore accepted Scene records while P20 retains the bytes. **Replace image** changes the hanging's source in one accepted write and preserves identity, pose, frame and a custom name; the old shelf entry and bytes remain. |
 
-**Native forms.** `form` holds `generator {kind:'extrude', plane:'plan'|'elevation'}`, a keyed
-`outline` of 3–256 anchors, `extent` in `[0.001, 100]` m, a per-axis `scale` in `[0.01, 100]` and
+**Native forms.** `form` holds either `generator {kind:'extrude', plane:'plan'|'elevation', outline, extent, holes}` or `generator {kind:'revolve', axis:'x'|'y'|'z', seam, outline}`, a keyed
+`outline` of 3–256 anchors, `extent` in `[0.001, 100]` m (for extrude), a per-axis `scale` in `[0.01, 100]` and
 `nextKey` greater than every outline and hole key. Anchors are unique positive integer keys with
 coordinates inside ±50 m; the profile is validated exactly (edge length, collinearity, simplicity,
-winding) and a rejected outline refuses with its issue code and anchor keys. A form refuses an
+winding) and a rejected outline refuses with its issue code and anchor keys. A `revolve` generator
+turns a closed meridian (`u >= 0`, at most one contiguous on-axis run, no holes) a full turn around
+its local axis using a pinned 64-step table, welding the geometric seam and emitting `region = 2 + segmentIndex`. A form refuses an
 entity-level `scale` and `roomId`: its size is `form.scale`, so size has one writer.
 
 `generator.holes` is the required, possibly empty array of explicitly authored inner loops. Each
@@ -207,9 +209,9 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-The current Scene unit is format 19; format 17 lacked authored holes, format 18 lacked the optional
-`environment.reproduction` display response, and format 19 reads both (every form generator's `holes`
-array is required). Another Scene version refuses with `unsupported_format_version`; no
+The current Scene unit is format 20; format 17 lacked authored holes, format 18 lacked the optional
+`environment.reproduction` display response, format 19 added `reproduction`, and format 20 admits
+the `revolve` native form generator alongside `extrude` (`holes` array required on `extrude`). Another Scene version refuses with `unsupported_format_version`; no
 reader converts a Scene 12 cluster into a group or a pre-17 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;
@@ -230,7 +232,7 @@ degrees against canonical radians.
 - **Display response** is optional `environment.reproduction`: absent is Calibrated; `{ kind: 'spatial-v1',
   exposureEV }` (finite, `[-12,12]`, unknown keys refused) opts into the Spatial shoulder (`k = 0.75`) at
   presentation. It is not an optical input. `scene-reproduction-set` writes it; Calibrated removes only
-  the field, and every Sky, Look and Treatment writer carries it through. Scene format is 19.
+  the field, and every Sky, Look and Treatment writer carries it through. Scene format is 20.
 - **World presentation** is optional `environment`. Sky records provenance (`preset`), time in
   `[0,24)`, noon heading in `[0,360)` clockwise from world −Z, noon elevation (`arcHeight`) in
   `[20,80]`, haze percentage `[0,100]`, exposure EV `[-2,2]`, softness and Moon strength `[0,1]`.

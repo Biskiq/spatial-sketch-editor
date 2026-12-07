@@ -33,7 +33,7 @@ const OLDER_ID = '22222222-2222-4222-8222-222222222222';
 
 function payload(name = 'Saved plinth', scale: [number, number, number] = [1, 1, 1]): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'form',
 		name,
 		form: {
@@ -66,7 +66,7 @@ const summaries: FormLibraryItemSummary[] = [
 		id: USABLE_ID,
 		name: 'Saved plinth',
 		kind: 'form',
-		formatVersion: 2,
+		formatVersion: 3,
 		contentId: `sha256-${'a'.repeat(64)}`,
 		createdAt: '2026-10-28T12:00:00.000Z'
 	},

@@ -359,6 +359,7 @@ export {
 	planPlaceOnFloor,
 	planResizeOnFloor,
 	planSetFormProfile,
+	planSetFormRevolve,
 	planSetFormSize,
 	planSetLift,
 	planSetName,

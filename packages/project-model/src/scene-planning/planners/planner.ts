@@ -27,6 +27,7 @@ import {
 	planPlaceOnFloor,
 	planResizeOnFloor,
 	planSetFormProfile,
+	planSetFormRevolve,
 	planSetFormSize,
 	planSetLift,
 	planSetName,
@@ -484,6 +485,17 @@ function planOperation(
 				outline: payload.outline,
 				holes: payload.holes,
 				extent: payload.extent,
+				...(payload.choice === undefined ? {} : { choice: payload.choice }),
+			});
+		case 'set-form-revolve':
+			if (payload.kind !== 'set-form-revolve') return payloadMismatch(kind);
+			return planSetFormRevolve({
+				context,
+				entityId,
+				axis: payload.axis,
+				seam: payload.seam,
+				outline: payload.outline,
+				...(payload.scale === undefined ? {} : { scale: payload.scale }),
 				...(payload.choice === undefined ? {} : { choice: payload.choice }),
 			});
 		case 'resize-on-floor':

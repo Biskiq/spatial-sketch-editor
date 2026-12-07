@@ -31,6 +31,10 @@ export const SCENE_PROFILE_REVISION_TASK = 'scene-profile-revision';
 export const SCENE_PROFILE_REVISION_KIND = 'revise-form-profile';
 /** The Card action that opens it; the Studio scope admits this root action. */
 export const SCENE_PROFILE_REVISION_ACTION = 'scene-object-edit-outline';
+/** The native form's revolve revision: keyed meridian, local axis and seam. */
+export const SCENE_REVOLVE_REVISION_TASK = 'scene-revolve-revision';
+export const SCENE_REVOLVE_REVISION_KIND = 'revise-form-revolve';
+export const SCENE_REVOLVE_REVISION_ACTION = 'scene-object-edit-revolve';
 /** Parametric assembly tasks in Object Studio. */
 export const SCENE_PARAMETERS_TASK = 'scene-parameters';
 export const SCENE_PARAMETERS_KIND = 'edit-assembly-parameters';
@@ -39,6 +43,13 @@ export const SCENE_REPEAT_KIND = 'edit-assembly-repeat';
 
 export function sceneParametricTaskEntries<T>(targetRef: T) {
 	return [
+		{
+			id: SCENE_REVOLVE_REVISION_TASK,
+			taskKind: SCENE_REVOLVE_REVISION_KIND,
+			label: 'Edit revolve',
+			targetRef,
+			order: 6.5,
+		},
 		{
 			id: SCENE_PARAMETERS_TASK,
 			taskKind: SCENE_PARAMETERS_KIND,

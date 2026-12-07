@@ -11,6 +11,7 @@ import {
 	evaluatePiercedProfile,
 	evaluateProfile,
 	extrudeProfile,
+	revolveProfile,
 	type EvaluatedProfile,
 	type FormMesh,
 } from '@portfolio/geometry-core';
@@ -18,14 +19,25 @@ import type { SceneFormSource } from './scene';
 
 /** Evaluate one form source's profile, including its authored holes. */
 export function evaluateSceneFormProfile(source: SceneFormSource): EvaluatedProfile {
+	if (source.generator.kind === 'revolve') {
+		return evaluateProfile(source.generator.outline);
+	}
 	return evaluatePiercedProfile({
 		outer: source.generator.outline,
 		holes: source.generator.holes,
 	});
 }
 
-/** Evaluate one form source at its stored extent and per-axis scale. */
+/** Evaluate one form source at its stored generator parameters and per-axis scale. */
 export function evaluateSceneForm(source: SceneFormSource): FormMesh {
+	if (source.generator.kind === 'revolve') {
+		return revolveProfile({
+			profile: evaluateProfile(source.generator.outline),
+			axis: source.generator.axis,
+			seam: source.generator.seam,
+			scale: source.scale,
+		});
+	}
 	return extrudeProfile({
 		profile: evaluateSceneFormProfile(source),
 		extent: source.generator.extent,

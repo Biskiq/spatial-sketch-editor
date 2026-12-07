@@ -147,7 +147,7 @@ export function sceneObjectCardController(
 	 * the Card stays the surface, with exactly one writer per fact.
 	 */
 	function profileExtentField(live: ReturnType<typeof liveEntity>): SceneObjectCardFieldId | null {
-		if (live === null || live.kind !== 'form') return null;
+		if (live === null || live.kind !== 'form' || live.form.generator.kind !== 'extrude') return null;
 		const task = services.stage.session.task();
 		if (task?.kind !== SCENE_PROFILE_REVISION_KIND) return null;
 		// The task's target is the live selected root; a contributed targetRef is a

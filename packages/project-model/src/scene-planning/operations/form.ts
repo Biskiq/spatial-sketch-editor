@@ -29,8 +29,6 @@ import {
 	type SceneOperationContext,
 	CONTACT_TOLERANCE_METERS,
 	FORM_SCALE_SCOPE_FIELD,
-	FORM_GENERATOR_SCOPE_FIELD,
-	FORM_NEXT_KEY_SCOPE_FIELD,
 } from './types';
 import { finalizeSceneCandidate } from '../record-scope';
 import { type SceneSupportChoice } from '../support';
@@ -50,7 +48,10 @@ import { type CameraFreeSceneDocument as SceneDocument } from '../../units/types
 export function planCreateForm(input: {
 	readonly context: SceneOperationContext;
 	readonly entityId: string;
+	readonly generatorKind?: 'extrude' | 'revolve';
 	readonly plane: SceneFormPlane;
+	readonly axis?: 'x' | 'y' | 'z';
+	readonly seam?: number;
 	readonly outline: readonly { readonly u: number; readonly v: number; readonly smooth: boolean }[];
 	readonly holes?: readonly {
 		readonly outline: readonly {
@@ -161,6 +162,79 @@ export function planCreateForm(input: {
 		}));
 		holes.push({ key: nextKey, outline: canonicalHole });
 		nextKey += 1 + canonicalHole.length;
+	}
+
+	const generatorKind = input.generatorKind ?? 'extrude';
+	if (generatorKind === 'revolve') {
+		const axis = input.axis ?? 'y';
+		const seam = input.seam ?? 0;
+		const form: SceneFormEntity['form'] = {
+			generator: {
+				kind: 'revolve',
+				axis,
+				seam,
+				outline: canonical,
+			},
+			scale: [1, 1, 1],
+			nextKey,
+		};
+		let mesh;
+		try {
+			mesh = evaluateSceneForm(form);
+		} catch (error) {
+			return invalid(
+				error instanceof GeometryCoreError
+					? error.message
+					: 'The revolved form body is outside the admitted limits.',
+				['outline'],
+			);
+		}
+		const point: LayoutVec2 = [input.position[0], input.position[2]];
+		if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+			return invalid('The form base origin is not finite.', ['position']);
+		}
+		const support = resolveSupport(input.context, point, null, input.choice);
+		if (support.kind !== 'resolved') return support;
+
+		const entity: SceneFormEntity = {
+			kind: 'form',
+			id: input.entityId,
+			name: input.name,
+			position: [point[0], support.support.elevation - mesh.contactMinY, point[1]],
+			rotation: [0, input.yaw, 0],
+			form,
+			materialId: input.materialId,
+			castShadow: true,
+			receiveShadow: true,
+		};
+		const after: SceneDocument = { ...scene, entities: [...scene.entities, entity] };
+		const finalized = finalizeSceneCandidate({
+			before: scene,
+			after,
+			scope: {
+				operationKind: 'create-form',
+				changedEntityIds: [],
+				changedEntityFields: [],
+				createdEntityIds: [input.entityId],
+				removedEntityIds: [],
+			},
+		});
+		if (finalized.kind === 'rejected') return fromFinalization(finalized);
+		return {
+			kind: 'candidate',
+			operationKind: 'create-form',
+			entityId: input.entityId,
+			scene: finalized.scene,
+			fields: ['entities'],
+			correspondence: [{ relation: 'created', entityId: input.entityId }],
+			support: support.support,
+			worldPose: {
+				position: [...entity.position] as Vec3,
+				rotation: [...entity.rotation] as Vec3,
+				scale: 1,
+			},
+			diagnostics: [],
+		};
 	}
 
 	// The outer ring alone supplies the recentring bounds; every hole is shifted
@@ -435,7 +509,10 @@ export function planSetFormSize(input: {
 			[entity.id],
 		);
 	}
-	const nextContact = entity.form.generator.plane === 'plan' ? 0 : mesh.contactMinY;
+	const nextContact =
+		entity.form.generator.kind === 'extrude' && entity.form.generator.plane === 'plan'
+			? 0
+			: mesh.contactMinY;
 	const rest = restSupport(input.context, entity, currentContact, input.choice);
 	if (rest.kind !== 'resolved') return rest;
 	const support = { support: rest.support };

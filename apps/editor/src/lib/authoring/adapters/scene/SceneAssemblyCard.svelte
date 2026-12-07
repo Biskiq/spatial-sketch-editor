@@ -278,6 +278,7 @@
 					<legend>Add part to {current.root.name}</legend>
 					<button type="button" disabled={busy} onclick={() => run(() => addAssemblyPart(services, current.root.id, 'box'))}>Box</button>
 					<button type="button" disabled={busy} onclick={() => run(() => addAssemblyPart(services, current.root.id, 'round'))}>Round</button>
+					<button type="button" disabled={busy} onclick={() => run(() => addAssemblyPart(services, current.root.id, 'revolve'))}>Turned</button>
 				</fieldset>
 			{/if}
 			{#if message}<p role="status">{message}</p>{/if}

@@ -43,6 +43,7 @@ function squareForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 
 function piercedForm(overrides: Partial<SceneFormEntity> = {}): SceneFormEntity {
 	const base = squareForm(overrides);
+	if (base.form.generator.kind !== 'extrude') throw new Error('Expected extrude');
 	return {
 		...base,
 		form: {
@@ -148,6 +149,7 @@ describe('Plan projection of native forms', () => {
 
 	it('keeps an elevation extrusion solid in Plan: a hole through the face is not a plan hole', () => {
 		const elevation = piercedForm();
+		if (elevation.form.generator.kind !== 'extrude') throw new Error('Expected extrude');
 		const projection = projectionOf([
 			{
 				...elevation,

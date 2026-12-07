@@ -132,7 +132,7 @@ describe('card and history', () => {
 		const meshes: Mesh[] = [];
 		for (const entity of admitted.snapshot.domain.scene.entities) {
 			if (entity.kind !== 'form') continue;
-			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.plane), new MeshBasicMaterial());
+			const mesh = new Mesh(buildFormGeometry(evaluateFormMesh(entity.form)!, entity.form.generator.kind === "revolve" ? "plan" : entity.form.generator.plane), new MeshBasicMaterial());
 			mesh.position.fromArray(entity.position);
 			mesh.rotation.set(...entity.rotation);
 			rendered.register(entity.id, mesh);

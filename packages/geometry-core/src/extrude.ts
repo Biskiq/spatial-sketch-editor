@@ -70,6 +70,19 @@ export type FormMesh = {
 	readonly footprintHoles: readonly (readonly (readonly [number, number])[])[];
 	/** Lowest local Y of the body. */
 	readonly contactMinY: number;
+	/** Present only when the mesh was evaluated by `revolveProfile`. */
+	readonly revolve?: FormMeshRevolveMetadata;
+};
+
+export type FormMeshRevolveMetadata = {
+	readonly axis: 'x' | 'y' | 'z';
+	readonly seam: number;
+	readonly angularSteps: number;
+	readonly meridianPointCount: number;
+	/** Per emitted vertex: `0..angularSteps - 1`, or `-1` for a pole vertex. */
+	readonly vertexStep: Int32Array;
+	/** Per emitted vertex: local radius in evaluated object metres. */
+	readonly vertexRadius: Float64Array;
 };
 
 export type ExtrudeFormInput = {

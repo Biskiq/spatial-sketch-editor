@@ -809,7 +809,7 @@ describe('Shape reading', () => {
 			{ u: 0, v: 1, smooth: false }
 		], [3, 0, 3]);
 		let created = acceptedForms(mounted.facade)[0]!;
-		expect(created.form.generator.plane).toBe('elevation');
+		expect(created.form.generator.kind === 'extrude' && created.form.generator.plane).toBe('elevation');
 		const card = sceneObjectCommands(mounted.services, created.id)!;
 		expect((await card.turn(Math.PI / 6)).kind).toBe('installed');
 		created = acceptedForms(mounted.facade)[0]!;

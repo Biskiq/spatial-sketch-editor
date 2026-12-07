@@ -2,7 +2,9 @@ import {
 	GeometryCoreError,
 	PROFILE_LIMITS,
 	evaluatePiercedProfile,
+	evaluateProfile,
 	extrudeProfile,
+	revolveProfile,
 } from '@portfolio/geometry-core';
 import type {
 	SceneFormAnchor,
@@ -10,6 +12,7 @@ import type {
 	SceneFormHole,
 	SceneFormPlane,
 	SceneFormSource,
+	SceneRevolveAxis,
 } from '../../scene';
 import type { SceneDocumentIssue } from '../types';
 import type { JsonRecord } from '../readers';
@@ -90,6 +93,71 @@ function parseFormHole(
 	return { key, outline };
 }
 
+function parseRevolveFormSource(
+	input: JsonRecord,
+	generator: JsonRecord,
+	path: string,
+	generatorPath: string,
+	issues: SceneDocumentIssue[],
+): SceneFormSource | undefined {
+	assertAllowedKeys(generator, ['kind', 'axis', 'seam', 'outline'], generatorPath, issues);
+	const axisRaw = readRequiredString(generator, 'axis', generatorPath, issues);
+	const axis: SceneRevolveAxis | undefined =
+		axisRaw === 'x' || axisRaw === 'y' || axisRaw === 'z' ? axisRaw : undefined;
+	if (axisRaw !== undefined && axis === undefined) {
+		addIssue(issues, `${generatorPath}.axis`, 'unsupported_axis', `Unsupported revolve axis: ${axisRaw}`);
+	}
+	const seam = readRequiredNumber(generator, 'seam', generatorPath, issues);
+	if (seam !== undefined && (!Number.isFinite(seam) || seam < -Math.PI * 2 || seam > Math.PI * 2)) {
+		addIssue(issues, `${generatorPath}.seam`, 'invalid_seam', 'Revolve seam must be a finite angle within [-2π, 2π]');
+	}
+	const outlinePath = `${generatorPath}.outline`;
+	let outline: SceneFormAnchor[] | undefined;
+	if (!Array.isArray(generator.outline)) {
+		addIssue(issues, outlinePath, 'invalid_type', 'Expected an array of meridian anchors');
+	} else {
+		const parsed = generator.outline.map((anchor, index) => parseFormAnchor(anchor, `${outlinePath}[${index}]`, issues));
+		outline = parsed.every((anchor): anchor is SceneFormAnchor => anchor !== undefined) ? parsed : undefined;
+	}
+	const scale = readVec3(input.scale, `${path}.scale`, issues);
+	if (scale !== undefined) {
+		for (const [index, factor] of scale.entries()) {
+			if (factor < PROFILE_LIMITS.minScale || factor > PROFILE_LIMITS.maxScale) {
+				addIssue(issues, `${path}.scale[${index}]`, 'invalid_scale', `A form scale factor must be within [${PROFILE_LIMITS.minScale}, ${PROFILE_LIMITS.maxScale}]`);
+			}
+		}
+	}
+	const nextKey = readRequiredNumber(input, 'nextKey', path, issues);
+	if (nextKey !== undefined && (!Number.isSafeInteger(nextKey) || nextKey <= 0)) {
+		addIssue(issues, `${path}.nextKey`, 'invalid_next_key', 'nextKey must be a positive safe integer');
+	}
+	if (
+		axis === undefined || seam === undefined || !Number.isFinite(seam) || seam < -Math.PI * 2 || seam > Math.PI * 2 ||
+		outline === undefined || scale === undefined ||
+		scale.some((f) => f < PROFILE_LIMITS.minScale || f > PROFILE_LIMITS.maxScale) ||
+		nextKey === undefined || !Number.isSafeInteger(nextKey) || nextKey <= 0
+	) {
+		return undefined;
+	}
+	const issuesBefore = issues.length;
+	try {
+		revolveProfile({ profile: evaluateProfile(outline), axis, seam, scale });
+	} catch (error) {
+		if (error instanceof GeometryCoreError && error.issues.length > 0) {
+			for (const issue of error.issues) {
+				addIssue(issues, outlinePath, issue.code, `${issue.code} at meridian controls ${issue.anchorKeys.join(', ')}`);
+			}
+		} else {
+			addIssue(issues, outlinePath, 'invalid_form_body', error instanceof Error ? error.message : 'The revolved form body cannot evaluate');
+		}
+		return undefined;
+	}
+	if (outline.some((anchor) => nextKey <= anchor.key)) {
+		addIssue(issues, `${path}.nextKey`, 'invalid_next_key', 'nextKey must be greater than every meridian anchor key');
+	}
+	return issues.length > issuesBefore ? undefined : { generator: { kind: 'revolve', axis, seam, outline }, scale, nextKey };
+}
+
 export function parseFormSource(
 	input: unknown,
 	path: string,
@@ -105,14 +173,8 @@ export function parseFormSource(
 		addIssue(issues, generatorPath, 'invalid_type', 'Expected a form generator object');
 		return undefined;
 	}
-	assertAllowedKeys(
-		input.generator,
-		['kind', 'plane', 'outline', 'extent', 'holes'],
-		generatorPath,
-		issues,
-	);
 	const kind = readRequiredString(input.generator, 'kind', generatorPath, issues);
-	if (kind !== undefined && kind !== 'extrude') {
+	if (kind !== undefined && kind !== 'extrude' && kind !== 'revolve') {
 		addIssue(
 			issues,
 			`${generatorPath}.kind`,
@@ -120,6 +182,15 @@ export function parseFormSource(
 			`Unsupported form generator kind: ${kind}`,
 		);
 	}
+	if (kind === 'revolve') {
+		return parseRevolveFormSource(input, input.generator, path, generatorPath, issues);
+	}
+	assertAllowedKeys(
+		input.generator,
+		['kind', 'plane', 'outline', 'extent', 'holes'],
+		generatorPath,
+		issues,
+	);
 	const planeRaw = readRequiredString(input.generator, 'plane', generatorPath, issues);
 	const plane: SceneFormPlane | undefined =
 		planeRaw === 'plan' || planeRaw === 'elevation' ? planeRaw : undefined;

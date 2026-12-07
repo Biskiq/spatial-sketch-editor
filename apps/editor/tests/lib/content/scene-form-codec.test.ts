@@ -149,7 +149,7 @@ describe('native form Scene codec', () => {
           nextKey: 5
         }
       });
-    expect(issueCodes(document(generator({ kind: 'revolve' })))).toContain(
+    expect(issueCodes(document(generator({ kind: 'sweep' })))).toContain(
       'unsupported_generator'
     );
     expect(issueCodes(document(generator({ plane: 'section' })))).toContain(

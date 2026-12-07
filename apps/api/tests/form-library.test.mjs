@@ -42,7 +42,7 @@ const projects = new Set();
 
 function payload(overrides = {}) {
 	return canonicalFormLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: {
@@ -156,7 +156,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	trackItem(summary.id);
 	assert.equal(summary.name, 'Saved plinth');
 	assert.equal(summary.kind, 'form');
-	assert.equal(summary.formatVersion, 2);
+	assert.equal(summary.formatVersion, 3);
 	assert.equal(summary.contentId, await formLibraryContentId(item));
 
 	const listed = await listItems(owner.cookie);
@@ -268,7 +268,7 @@ test('malformed, wrong-format and content-id-mismatched payloads store nothing',
 	assert.equal(unknown.statusCode, 400);
 	assert.equal(unknown.json().error.code, 'invalid_library_item');
 
-	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 3 });
+	const otherFormat = await postItem(owner.cookie, { ...valid, formatVersion: 2 });
 	assert.equal(otherFormat.statusCode, 400);
 	assert.equal(otherFormat.json().error.code, 'invalid_library_item');
 

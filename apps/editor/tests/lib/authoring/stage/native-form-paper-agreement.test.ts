@@ -195,12 +195,14 @@ describe('native form Paper agreement', () => {
 
 	it('draws the authored hole ring as an outline, never as filled material', async () => {
 		const base = form();
+		const extrudeGen = base.form.generator.kind === 'extrude' ? base.form.generator : null;
+		if (!extrudeGen) throw new Error('Expected extrude');
 		const pierced: SceneFormEntity = {
 			...base,
 			form: {
 				...base.form,
 				generator: {
-					...base.form.generator,
+					...extrudeGen,
 					holes: [
 						{
 							key: 5,
@@ -236,13 +238,15 @@ describe('native form Paper agreement', () => {
 
 	it('keeps support contact through a centered factor-two 3D Height edit', async () => {
 		const base = form();
+		const extrudeGen = base.form.generator.kind === 'extrude' ? base.form.generator : null;
+		if (!extrudeGen) throw new Error('Expected extrude');
 		const sourceForm: SceneFormEntity = {
 			...base,
 			position: [3, 0.5, 3],
 			form: {
 				...base.form,
 				generator: {
-					...base.form.generator,
+					...extrudeGen,
 					plane: 'elevation',
 					outline: [
 						{ key: 1, u: 0, v: -0.5, smooth: false },

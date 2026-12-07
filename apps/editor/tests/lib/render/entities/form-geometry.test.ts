@@ -11,6 +11,7 @@ import {
 	evaluatePiercedProfile,
 	evaluateProfile,
 	extrudeProfile,
+	revolveProfile,
 	type FormMesh
 } from '@portfolio/geometry-core';
 import { buildFormGeometry } from '$lib/render/entities/form-geometry';
@@ -192,5 +193,42 @@ describe('buildFormGeometry', () => {
 		const mesh = unitSquareMesh('plan');
 		const truncated = { ...mesh, positions: mesh.positions.subarray(0, 9) };
 		expect(() => buildFormGeometry(truncated, 'plan')).toThrow(/base and a top cap/);
+	});
+
+	it('builds revolved geometry with welded seam normals and duplicated UV seam vertices', () => {
+		const mesh = revolveProfile({
+			profile: evaluateProfile([
+				{ key: 1, u: 0, v: 0, smooth: false },
+				{ key: 2, u: 0.5, v: 0, smooth: false },
+				{ key: 3, u: 0.5, v: 1, smooth: false },
+				{ key: 4, u: 0, v: 1, smooth: false }
+			]),
+			axis: 'y',
+			seam: 0,
+			scale: [1, 1, 1]
+		});
+		const geometry = buildFormGeometry(mesh, 'plan');
+		const pos = geometry.getAttribute('position');
+		const normal = geometry.getAttribute('normal');
+		const uv = geometry.getAttribute('uv');
+		const baseVertexCount = mesh.positions.length / 3;
+
+		// Only the UV seam vertices at step 0 (off-axis rings) are duplicated.
+		expect(pos.count).toBeGreaterThan(baseVertexCount);
+		expect(geometry.getIndex()?.count).toBe(mesh.indices.length);
+
+		// Every vertex normal is unit length.
+		for (let i = 0; i < normal.count; i += 1) {
+			const len = Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i));
+			expect(len).toBeCloseTo(1, 5);
+		}
+
+		// Metre UVs span [0, 2πr] = [0, π] around radius 0.5 m.
+		let maxU = 0;
+		for (let i = 0; i < uv.count; i += 1) {
+			if (uv.getX(i) > maxU) maxU = uv.getX(i);
+		}
+		expect(maxU).toBeCloseTo(Math.PI, 4);
+		geometry.dispose();
 	});
 });

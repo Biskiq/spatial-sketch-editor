@@ -3,7 +3,12 @@ import { type FormLibraryPayload } from '../../library/form-library';
 import { type GroupTemplate } from '../group-template';
 import { type SceneFixtureMountWitness } from '../fixture-mount';
 import { type FrameReference } from '../../references/types';
-import { type MaterialId, type SceneFormPlane, type Vec3 } from '../../scene';
+import {
+	type MaterialId,
+	type SceneFormPlane,
+	type SceneRevolveAxis,
+	type Vec3,
+} from '../../scene';
 import { type CreatorModelResourcePayload } from '../model-resource';
 import { type SceneLightSpec } from '../light-operations';
 import { type SceneSupportChoice } from '../support';
@@ -12,7 +17,10 @@ import { type LocalInputFrame } from '../types';
 export type SceneOperationPayload =
 	| {
 			readonly kind: 'create-form';
+			readonly generatorKind?: 'extrude' | 'revolve';
 			readonly plane: SceneFormPlane;
+			readonly axis?: SceneRevolveAxis;
+			readonly seam?: number;
 			readonly outline: readonly {
 				readonly u: number;
 				readonly v: number;
@@ -94,6 +102,20 @@ export type SceneOperationPayload =
 				}[];
 			}[];
 			readonly extent: number;
+			readonly choice?: SceneSupportChoice;
+	  }
+	| {
+			readonly kind: 'set-form-revolve';
+			readonly entityId: string;
+			readonly axis: SceneRevolveAxis;
+			readonly seam: number;
+			readonly outline: readonly {
+				readonly key: number;
+				readonly u: number;
+				readonly v: number;
+				readonly smooth: boolean;
+			}[];
+			readonly scale?: readonly [number, number, number];
 			readonly choice?: SceneSupportChoice;
 	  }
 	| {

@@ -640,7 +640,7 @@ describe('Scene placement session', () => {
 	it('places an armed My Objects copy with its saved source verbatim and consumes the arm', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'form',
 			name: 'Saved plinth',
 			form: {
@@ -703,7 +703,7 @@ describe('Scene placement session', () => {
 	it('previews and commits a saved assembly through the same Place session', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 3,
+			formatVersion: 4,
 			kind: 'object-definition',
 			name: 'Saved table',
 			components: [
@@ -785,7 +785,7 @@ describe('Scene placement session', () => {
 	it('cancels an armed saved assembly without writing or leaving a candidate', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalObjectDefinitionLibraryPayload({
-			formatVersion: 3,
+			formatVersion: 4,
 			kind: 'object-definition',
 			name: 'Cancelled table',
 			components: [
@@ -828,7 +828,7 @@ describe('Scene placement session', () => {
 	it('allocates a cross-project transfer copy under the exact id the transfer minted', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'form',
 			name: 'Shape',
 			form: {
@@ -862,7 +862,7 @@ describe('Scene placement session', () => {
 	it('places the armed copy through typed coordinates instead of the primitive', async () => {
 		const { session, port } = await sessionFor([boxEntity()]);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'form',
 			name: 'Typed copy',
 			form: {
@@ -898,7 +898,7 @@ describe('Scene placement session', () => {
 			})
 		);
 		const item = canonicalFormLibraryPayload({
-			formatVersion: 2,
+			formatVersion: 3,
 			kind: 'form',
 			name: 'Retry copy',
 			form: {

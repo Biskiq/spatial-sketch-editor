@@ -31,14 +31,14 @@ const SUMMARY = {
 	id: '11111111-1111-4111-8111-111111111111',
 	name: 'Saved plinth',
 	kind: 'form',
-	formatVersion: 2,
+	formatVersion: 3,
 	contentId: `sha256-${'a'.repeat(64)}`,
 	createdAt: '2026-10-28T12:00:00.000Z'
 };
 
 function payload(overrides: Partial<FormLibraryPayload> = {}): FormLibraryPayload {
 	return canonicalFormLibraryPayload({
-		formatVersion: 2,
+		formatVersion: 3,
 		kind: 'form',
 		name: 'Saved plinth',
 		form: {
@@ -151,7 +151,7 @@ describe('My Objects client', () => {
 				status: 200,
 				headers: { ETag: `"${contentId}"`, 'X-Library-Format-Version': '3' }
 			});
-		await expect(client.read({ ...summary, formatVersion: 3 })).rejects.toMatchObject({
+		await expect(client.read({ ...summary, formatVersion: 2 })).rejects.toMatchObject({
 			code: 'refused'
 		});
 	});
