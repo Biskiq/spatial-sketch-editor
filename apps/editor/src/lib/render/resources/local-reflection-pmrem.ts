@@ -37,7 +37,9 @@ export function createLocalPmremFilter(renderer: WebGPURenderer) {
 	function captureGenerator(): PMREMGenerator {
 		if (generator !== null) return generator;
 		const created = new PMREMGenerator(renderer);
-		const allocate = (created as unknown as { _allocateTarget: () => CubeRenderTarget })._allocateTarget.bind(created);
+		const allocate = (
+			created as unknown as { _allocateTarget: () => CubeRenderTarget }
+		)._allocateTarget.bind(created);
 		(created as unknown as { _allocateTarget: () => CubeRenderTarget })._allocateTarget = () =>
 			pool.pop() ?? allocate();
 		generator = created;
@@ -55,9 +57,11 @@ export function createLocalPmremFilter(renderer: WebGPURenderer) {
 				// The filter's commands are submitted asynchronously; its internal
 				// source target is named PMREM and must not be destroyed while that
 				// submit still references it.
-				const device = (renderer as unknown as {
-					backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
-				}).backend?.device;
+				const device = (
+					renderer as unknown as {
+						backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+					}
+				).backend?.device;
 				await device?.queue?.onSubmittedWorkDone?.();
 			}
 		},
@@ -69,11 +73,16 @@ export function createLocalPmremFilter(renderer: WebGPURenderer) {
 			const active = generator;
 			generator = null;
 			if (active === null) return;
-			const device = (renderer as unknown as {
-				backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
-			}).backend?.device;
+			const device = (
+				renderer as unknown as {
+					backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+				}
+			).backend?.device;
 			if (device?.queue?.onSubmittedWorkDone !== undefined) {
-				void device.queue.onSubmittedWorkDone().then(() => active.dispose(), () => active.dispose());
+				void device.queue.onSubmittedWorkDone().then(
+					() => active.dispose(),
+					() => active.dispose(),
+				);
 			} else {
 				active.dispose();
 			}

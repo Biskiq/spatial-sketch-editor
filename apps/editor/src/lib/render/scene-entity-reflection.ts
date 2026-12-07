@@ -4,10 +4,7 @@
  * representation owns its own loaded-extent refresh.
  */
 import type { ReflectionBinding } from './resources/reflection-store';
-import type {
-	RetainedItem,
-	SceneEntityRepresentationOptions,
-} from './scene-entity-representation';
+import type { RetainedItem, SceneEntityRepresentationOptions } from './scene-entity-representation';
 import type { SceneModelRepresentation } from './scene-model-representation';
 
 export function refreshEntityReflections(args: {
@@ -17,12 +14,11 @@ export function refreshEntityReflections(args: {
 	readonly reflectionFor: (
 		item: RetainedItem['item'],
 		at: SceneEntityRepresentationOptions['reflectionAt'],
-		layout: ReturnType<NonNullable<SceneEntityRepresentationOptions['reflectionLayout']>> | undefined,
+		layout:
+			| ReturnType<NonNullable<SceneEntityRepresentationOptions['reflectionLayout']>>
+			| undefined,
 	) => ReflectionBinding | null | undefined;
-	readonly apply: (
-		entry: RetainedItem,
-		reflection: ReflectionBinding | null | undefined,
-	) => void;
+	readonly apply: (entry: RetainedItem, reflection: ReflectionBinding | null | undefined) => void;
 }): number {
 	const layout = args.options.reflectionLayout?.();
 	let changed = 0;

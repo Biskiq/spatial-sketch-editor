@@ -93,7 +93,10 @@ export function tagCaptureRoots(roots: readonly Object3D[]): void {
 export function tagCaptureLights(scene: Scene): () => void {
 	const saved: { object: Object3D; mask: number }[] = [];
 	const cameraMasks: { layers: { mask: number }; mask: number }[] = [];
-	const shadowPolicies: { shadow: { autoUpdate: boolean; needsUpdate: boolean }; autoUpdate: boolean }[] = [];
+	const shadowPolicies: {
+		shadow: { autoUpdate: boolean; needsUpdate: boolean };
+		autoUpdate: boolean;
+	}[] = [];
 	scene.traverse((object) => {
 		if ((object as Object3D & { isLight?: boolean }).isLight !== true) return;
 		saved.push({ object, mask: object.layers.mask });

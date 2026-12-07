@@ -449,7 +449,12 @@ export function provideWorldReflections(
 				store: store.stats(),
 				local: capture.stats(),
 				phase: localPhase,
-				installed: installedLocal === null ? null : installedLocal.local === undefined ? 'analytic' : 'local',
+				installed:
+					installedLocal === null
+						? null
+						: installedLocal.local === undefined
+							? 'analytic'
+							: 'local',
 				installedKey: installedLocal?.local?.contentKey ?? null,
 				key: selection?.plan.key ?? null,
 				originChoice: selection?.plan.originChoice ?? null,

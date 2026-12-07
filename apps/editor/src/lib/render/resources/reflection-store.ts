@@ -229,7 +229,13 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 		createHandle(kind: ReflectionBinding['kind'] = 'analytic') {
 			if (slots.length === MAX_SELECTIONS)
 				throw new Error('Reflection store allows three live selections');
-			const slot: Slot = { request: null, active: null, installed: null, failed: false, listeners: new Set() };
+			const slot: Slot = {
+				request: null,
+				active: null,
+				installed: null,
+				failed: false,
+				listeners: new Set(),
+			};
 			slots.push(slot);
 			const binding: ReflectionBinding = {
 				id: ++bindingSerial,

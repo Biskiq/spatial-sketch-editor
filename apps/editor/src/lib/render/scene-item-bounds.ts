@@ -101,9 +101,9 @@ export function loadedModelBounds(item: SceneModelItem, bounds: Box3): LocalBoun
 		item.transform.scale[1] * item.presentation.scale,
 		item.transform.scale[2] * item.presentation.scale,
 	);
-	const local = bounds.clone().applyMatrix4(
-		new Matrix4().compose(new Vector3(...item.transform.position), rotation, scale),
-	);
+	const local = bounds
+		.clone()
+		.applyMatrix4(new Matrix4().compose(new Vector3(...item.transform.position), rotation, scale));
 	return {
 		min: [local.min.x, local.min.y, local.min.z],
 		max: [local.max.x, local.max.y, local.max.z],

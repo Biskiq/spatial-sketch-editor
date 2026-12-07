@@ -254,7 +254,6 @@ export function createSceneEntityRepresentation(
 	const pending = new Set<Promise<void>>();
 	let disposed = false;
 	let previous: SceneRenderDescription | null = null;
-
 	function loadTextures(entry: RetainedItem, item: SceneRenderItem): void {
 		const textures = item.textures;
 		const scope = options.scope?.() ?? null;
@@ -541,7 +540,8 @@ export function createSceneEntityRepresentation(
 				options,
 				models,
 				reflectionFor,
-				apply: (entry, reflection) => setMaterial(options.store, entry, entry.materialInputs, reflection),
+				apply: (entry, reflection) =>
+					setMaterial(options.store, entry, entry.materialInputs, reflection),
 			});
 		},
 

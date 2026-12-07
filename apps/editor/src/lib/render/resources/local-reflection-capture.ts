@@ -11,32 +11,17 @@
 import { CubeReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
-import {
-	boundsDistance,
-	type LocalBounds3,
-} from '../reflection/local-reflection-geometry';
+import { boundsDistance, type LocalBounds3 } from '../reflection/local-reflection-geometry';
 import { restoreRenderer, saveRenderer } from './local-reflection-capture-basis';
 import {
 	LOCAL_REFLECTION_FACE_SIZE,
 	LOCAL_REFLECTION_FAR_MARGIN,
 	type LocalCapturePlan,
 } from './local-reflection-capture-constants';
-import {
-	captureAbortError,
-	captureLocalFaces,
-} from './local-reflection-capture-faces';
-import {
-	LocalProduct,
-	cubeBytes,
-} from './local-reflection-product';
-import {
-	PMREM_BYTES,
-	createLocalPmremFilter,
-} from './local-reflection-pmrem';
-import type {
-	InstalledReflection,
-	ReflectionTarget,
-} from './reflection-store';
+import { captureAbortError, captureLocalFaces } from './local-reflection-capture-faces';
+import { LocalProduct, cubeBytes } from './local-reflection-product';
+import { PMREM_BYTES, createLocalPmremFilter } from './local-reflection-pmrem';
+import type { InstalledReflection, ReflectionTarget } from './reflection-store';
 
 export {
 	LOCAL_REFLECTION_FACE_ORDER,
@@ -259,7 +244,10 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 export type LocalReflectionCapture = ReturnType<typeof createLocalReflectionCapture>;
 
 /** The far plane: the farthest registered participant corner plus one metre. */
-export function localCaptureFar(origin: readonly [number, number, number], bounds: readonly LocalBounds3[]): number {
+export function localCaptureFar(
+	origin: readonly [number, number, number],
+	bounds: readonly LocalBounds3[],
+): number {
 	let farthest = 2;
 	for (const bound of bounds) farthest = Math.max(farthest, boundsDistance(origin, bound));
 	return farthest + LOCAL_REFLECTION_FAR_MARGIN;

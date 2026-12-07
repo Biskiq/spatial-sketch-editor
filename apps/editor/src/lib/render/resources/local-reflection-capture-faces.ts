@@ -25,11 +25,12 @@ import {
 	LOCAL_REFLECTION_NEAR,
 	type LocalCapturePlan,
 } from './local-reflection-capture-constants';
+import { FLIP_FACE_BYTES, flipFaceHorizontal } from './local-reflection-product';
 import {
-	FLIP_FACE_BYTES,
-	flipFaceHorizontal,
-} from './local-reflection-product';
-import { muteReflectionInputs, tagCaptureLights, tagCaptureRoots } from './local-reflection-capture-scene';
+	muteReflectionInputs,
+	tagCaptureLights,
+	tagCaptureRoots,
+} from './local-reflection-capture-scene';
 import { muteLocalReflectionForCapture } from './reflection-material';
 
 function abortError(): Error {
@@ -71,56 +72,56 @@ export async function captureLocalFaces(options: {
 	const muted = muteReflectionInputs(scene);
 	const untagLights = tagCaptureLights(scene);
 	try {
-	for (let face = 0; face < 6; face += 1) {
-		await idleChunk();
-		if (options.signal.aborted || options.epoch() !== options.expectedEpoch) {
-			options.onCancelledFace();
-			throw abortError();
-		}
-		tagCaptureRoots(options.captureRoots());
-		const camera = captureCamera(
-			LOCAL_REFLECTION_NEAR,
-			plan.far,
-			face,
-			plan.origin,
-			renderer.coordinateSystem,
-		);
-		const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
-		// Mute and restore around each face, not around the whole session: a
-		// presented frame between faces must keep its display response and must
-		// not render into the cube face the capture owns.
-		const unmuteLocal = muteLocalReflectionForCapture();
-		const saved = saveRenderer(renderer);
-		muted.mute();
-		beginLinearCapture(renderer);
-		try {
-			if (mirrorX) {
-				const scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
-					type: HalfFloatType,
-					depthBuffer: true,
-					format: RGBAFormat,
-					colorSpace: LinearSRGBColorSpace,
-				});
-				options.addLive(FLIP_FACE_BYTES);
-				try {
-					renderer.setRenderTarget(scratch);
-					renderer.render(scene, camera);
-					flipFaceHorizontal(renderer, scratch, cube, face);
-				} finally {
-					scratch.dispose();
-					options.removeLive(FLIP_FACE_BYTES);
-				}
-			} else {
-				renderer.setRenderTarget(cube, face);
-				renderer.render(scene, camera);
+		for (let face = 0; face < 6; face += 1) {
+			await idleChunk();
+			if (options.signal.aborted || options.epoch() !== options.expectedEpoch) {
+				options.onCancelledFace();
+				throw abortError();
 			}
-		} finally {
-			restoreRenderer(renderer, saved);
-			muted.restore();
-			unmuteLocal();
+			tagCaptureRoots(options.captureRoots());
+			const camera = captureCamera(
+				LOCAL_REFLECTION_NEAR,
+				plan.far,
+				face,
+				plan.origin,
+				renderer.coordinateSystem,
+			);
+			const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
+			// Mute and restore around each face, not around the whole session: a
+			// presented frame between faces must keep its display response and must
+			// not render into the cube face the capture owns.
+			const unmuteLocal = muteLocalReflectionForCapture();
+			const saved = saveRenderer(renderer);
+			muted.mute();
+			beginLinearCapture(renderer);
+			try {
+				if (mirrorX) {
+					const scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
+						type: HalfFloatType,
+						depthBuffer: true,
+						format: RGBAFormat,
+						colorSpace: LinearSRGBColorSpace,
+					});
+					options.addLive(FLIP_FACE_BYTES);
+					try {
+						renderer.setRenderTarget(scratch);
+						renderer.render(scene, camera);
+						flipFaceHorizontal(renderer, scratch, cube, face);
+					} finally {
+						scratch.dispose();
+						options.removeLive(FLIP_FACE_BYTES);
+					}
+				} else {
+					renderer.setRenderTarget(cube, face);
+					renderer.render(scene, camera);
+				}
+			} finally {
+				restoreRenderer(renderer, saved);
+				muted.restore();
+				unmuteLocal();
+			}
+			options.onFace();
 		}
-		options.onFace();
-	}
 	} finally {
 		untagLights();
 	}

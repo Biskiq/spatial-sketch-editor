@@ -18,10 +18,7 @@ import {
 	type Texture,
 } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
-import type {
-	ReflectionPlacement,
-	ReflectionTarget,
-} from './reflection-store';
+import type { ReflectionPlacement, ReflectionTarget } from './reflection-store';
 import {
 	LOCAL_REFLECTION_FACE_ORDER,
 	LOCAL_REFLECTION_FACE_SIZE,
@@ -183,9 +180,11 @@ export class LocalProduct implements ReflectionTarget {
 		// so destroying either target while a command buffer still samples it is
 		// a validation error, not merely a late free. Wait for the submitted queue
 		// before releasing; WebGL has no queue and disposes immediately.
-		const device = (this.#renderer as unknown as {
-			backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
-		}).backend?.device;
+		const device = (
+			this.#renderer as unknown as {
+				backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+			}
+		).backend?.device;
 		if (device?.queue?.onSubmittedWorkDone !== undefined) {
 			// Let the presented frame that may still hold the retired binding be
 			// submitted, then drain it. Without this turn a product retired between
