@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forest Atelier · Object Studio specimen</title>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<header class="study-heading">
+	<span><b>Forest Atelier · Object Studio</b> · definitive design specimen</span>
+	<span class="legend" aria-label="Capability legend"><i class="cap landed" aria-hidden="true"></i>landed, needs wiring <i class="cap bounded" aria-hidden="true"></i>bounded improvement <i class="cap future" aria-hidden="true"></i>future · simulated, writes no project data</span>
+	<button type="button" id="journeys-toggle" aria-expanded="false" aria-controls="journeys">Journeys</button>
+</header>
+
+<main class="app" id="app">
+	<div class="topbar">
+		<a class="brand" href="../atelier.html">Bisk<span>iq</span></a>
+		<nav class="menus" aria-label="Commands" id="menus"></nav>
+		<button type="button" class="search" id="search-button">Search <kbd>⌘K</kbd></button>
+	</div>
+
+	<div class="workspace">
+		<div class="project"><b id="project-name">Garden room</b><small>Project</small></div>
+		<div class="workspaces" role="tablist" aria-label="Workspace">
+			<button type="button" role="tab" id="ws-world" aria-selected="false">World</button>
+			<button type="button" role="tab" id="ws-studio" aria-selected="true">Studio</button>
+			<button type="button" role="tab" aria-selected="false" disabled title="Experience is outside this specimen">Experience</button>
+		</div>
+		<nav class="scope-path" id="scope-path" aria-label="Scope"></nav>
+		<span class="save-state" id="save-state">Saved</span>
+		<div class="lifecycle">
+			<button type="button" id="lifecycle-button" aria-haspopup="dialog" aria-expanded="false">Leave or keep…</button>
+			<div class="lifecycle-pop" id="lifecycle-pop" role="dialog" aria-label="Keep and leave" hidden></div>
+		</div>
+	</div>
+
+	<div class="body">
+		<div class="rail" role="toolbar" aria-label="Stage tools" aria-orientation="vertical" id="rail"></div>
+
+		<div class="center">
+			<div class="stage" id="stage">
+				<canvas id="gl" aria-hidden="true"></canvas>
+				<canvas id="marks" tabindex="0" aria-label="Object Studio Stage. Use the Parts panel or Tab to reach controls; arrow keys orbit when the Stage has focus." role="application"></canvas>
+				<div class="stage-stack" id="stage-stack">
+					<div class="stage-head" id="stage-head"></div>
+					<div class="sheet-bar" id="sheet-bar" hidden></div>
+					<div class="held" id="held" role="alert" hidden></div>
+				</div>
+				<div class="orientation">
+					<canvas id="compass" width="104" height="104" aria-label="View compass: choose an axis view"></canvas>
+					<div class="navigation-tools" id="nav-tools"></div>
+				</div>
+				<div class="stage-toggles" id="stage-toggles"></div>
+				<div class="reading" id="reading" role="radiogroup" aria-label="Construction reading"></div>
+				<div class="operation" id="operation" hidden></div>
+				<details class="last-operation" id="last-operation" hidden></details>
+				<div class="dim-edit" id="dim-edit" hidden><input id="dim-input" aria-label="Exact value" inputmode="decimal"><span id="dim-unit">m</span></div>
+				<div class="toast" id="toast" role="status" aria-live="polite"></div>
+				<aside class="journeys" id="journeys" hidden aria-label="Journeys"></aside>
+			</div>
+			<div class="workbench" id="workbench">
+				<section class="make" aria-label="Make">
+					<h2>Make</h2>
+					<div class="make-tiles" id="make-tiles"></div>
+				</section>
+				<section class="stick" aria-label="Measures">
+					<header><h2>Measures</h2><span id="stick-hint"></span><button type="button" id="add-measure">+ Measure</button></header>
+					<div class="stick-body" id="stick"></div>
+				</section>
+			</div>
+		</div>
+
+		<aside class="inspector" id="inspector">
+			<div class="panel-title"><span>Parts</span><small id="parts-count"></small></div>
+			<div class="tree" id="tree" role="tree" aria-label="Parts"></div>
+			<div class="split" aria-hidden="true"></div>
+			<div class="panel-title"><span>Properties</span><small id="props-context"></small></div>
+			<div class="properties" id="properties"></div>
+		</aside>
+	</div>
+
+	<footer class="status" id="status"></footer>
+</main>
+
+<footer class="study-footer">
+	<span>Guidance: <a href="./README.md">Studio design authority</a> · <a href="./interaction.md">Interaction</a> · <a href="./implementation.md">Implementation</a> · <a href="./handoff.md">Handoff</a></span>
+	<span>Geometry, validation and identities mirror the landed source shapes; rendering is a specimen renderer, not the product Stage.</span>
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

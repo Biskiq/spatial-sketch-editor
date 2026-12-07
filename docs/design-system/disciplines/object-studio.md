@@ -1,5 +1,7 @@
 # Object Studio · focused craftsmanship
 
+> **Specialist proposal.** The [Object Studio design authority](../studio/README.md) is the commissioned definitive design, with an [interactive specimen](../studio/index.html), [interaction](../studio/interaction.md), [implementation](../studio/implementation.md) and [handoff](../studio/handoff.md) guidance. It is submitted for owner approval. Once approved it sets the Studio target, and this note keeps the retained journeys and research below as history.
+
 Studio is a serious workshop for individual objects and eventually richer assemblies. Its environment can privilege construction and precision without becoming a second application, project, Scene, material engine or history. The former Studio specification and composition prototype are valuable journey donors; their inherited shell and individual handle geometry are not the future visual target.
 
 ## Existing foundation and scope

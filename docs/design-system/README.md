@@ -10,14 +10,14 @@ Biskiq is a spatial creative instrument: **playful precision, artistic warmth, t
 2. [Shared spatial interaction](./interaction.md) and its [interactive specimen](./interaction.html) — Y-up navigation, modal transforms, precision and refusal. Blender leads the spatial vocabulary; Spline informs accessible organization. The specimen is deliberately smaller than the proposed system; its guide states what it simulates.
 3. [Menus and keymap](./commands.md) — named discovery, transferable shortcuts and grounded versus anticipated commands. [Icon catalogue and source](./icons/README.md) — reusable glyphs, grammar and provenance.
 4. [Panels and arrangements](./panels.md) and [Surface / optics compositions](./instruments.html) — workspace defaults, recovery and anticipated instrument depth.
-5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md).
+5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md). Object Studio now has a specialist proposal: the [Studio design authority](./studio/README.md) and its [interactive specimen](./studio/index.html), submitted for owner approval.
 6. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
 
 ```sh
 python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
 ```
 
-Open <http://127.0.0.1:8861/atelier.html> or <http://127.0.0.1:8861/interaction.html>. The generated architectural scene is illustrative artwork, not an editor render or evidence of current rendering capabilities. These self-contained studies do not alter project data.
+Open <http://127.0.0.1:8861/atelier.html>, <http://127.0.0.1:8861/interaction.html> or <http://127.0.0.1:8861/studio/index.html>. The generated architectural scene is illustrative artwork, not an editor render or evidence of current rendering capabilities. These self-contained studies do not alter project data.
 
 ## The four creative references
 
