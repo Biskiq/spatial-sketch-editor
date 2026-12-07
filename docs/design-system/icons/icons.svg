@@ -88,10 +88,7 @@
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18.2 9A7 7 0 1 0 19 13M18.2 5.5V9h-3.5"/><circle cx="12" cy="12" r="1.1"/></g>
   </symbol>
   <symbol id="scale" viewBox="0 0 24 24">
-    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4h7M20 13v7h-7M4 4l6 6M20 20l-6-6"/><path d="M7 4h4v4M17 20h-4v-4"/></g>
-  </symbol>
-  <symbol id="transform" viewBox="0 0 24 24">
-    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.5 7 4v9L12 20.5l-7-4v-9Z"/><path d="M12 7v10M8 11l4-4 4 4M8 13l4 4 4-4"/></g>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="1"/><rect x="8.5" y="8.5" width="7" height="7" rx=".5"/></g>
   </symbol>
   <symbol id="pivot" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/></g>
