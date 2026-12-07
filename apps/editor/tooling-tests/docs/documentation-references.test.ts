@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	NON_DOCUMENTATION_PREFIXES,
-	PROTECTED_PROTOTYPE_SENTINEL,
+	PROTECTED_DESIGN_SENTINEL,
 	REQUIRED_WALKED_DOCUMENTS,
 	REPO_ROOT,
 	anchorsOf,
@@ -49,7 +49,7 @@ describe('documentation references', () => {
 		// measures the size of the tree, not the reach of the gate. The router,
 		// root and API agent context, the shared design system, every authority
 		// contract, the active programme indexes, `tests/README`, the prototype
-		// index, the harness reference, a protected prototype specimen and local
+		// index, the harness reference, retained Experience knowledge and local
 		// skills must all be reached.
 		const walked = markdownFiles();
 		expect(missingWalkedDocuments(walked)).toEqual([]);
@@ -68,7 +68,7 @@ describe('documentation references', () => {
 		// empty (or truncated) walk fails it. This is the mutation that proves it.
 		expect(missingWalkedDocuments([])).toEqual([
 			...REQUIRED_WALKED_DOCUMENTS,
-			PROTECTED_PROTOTYPE_SENTINEL
+			PROTECTED_DESIGN_SENTINEL
 		]);
 		expect(walkedLocalSkills([])).toBe(false);
 	});

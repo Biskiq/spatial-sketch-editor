@@ -1,20 +1,12 @@
 # Light & Sky UX
 
-**Status:** Approved production visual target (owner ruling, 2026-11-13; Light & Sky phase 2,
-rev 4). This is the visual authority for Light Cards, Environment and Sky controls, and their shell
-placement — including the head-strip Sky dial, the World ⚙ environment popover and the selected-light
-Card.
+**Status:** Retained historical design donor. Its 2026 owner approval records prior decisions, not visual authority for the forthcoming redesign. Keep the Light Card, colour and fixture interaction knowledge; the shell placement and celestial dial are superseded. See [Forest Atelier](../../docs/design-system/README.md) and [Light & Atmosphere](../../docs/design-system/disciplines/light-atmosphere.md).
 
 `index.html` is the finalized target, moved here from the former `gallery-ux-recovery` roadmap
 folder. It is self-contained: open it directly or serve `prototypes/` and open
 <http://127.0.0.1:8870/prototypes/light-and-sky-ux/>.
 
-Feature composition, responsive states and the accepted controls come from this page. Shared shell
-landmarks, coexistence, mark semantics and escape/return behavior come from
-[`docs/design-system.md`](../../docs/design-system.md); the Light and Environment body toggles follow
-the appearance target's D12 dock treatment in [`../appearance-ux/`](../appearance-ux/README.md).
-Domain meaning and limits stay with [Scene](../../docs/reference/scene.md) and
-[architecture](../../docs/reference/architecture.md).
+The old specimen is useful evidence, not the new composition or interaction target. Domain meaning and limits stay with [Scene](../../docs/reference/scene.md) and [architecture](../../docs/reference/architecture.md); code and tests establish current behavior.
 
 ## D8s amendment: fixtures and saved groups (approved, 2026-11-28)
 

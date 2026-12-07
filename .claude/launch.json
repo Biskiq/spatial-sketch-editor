@@ -2,18 +2,6 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "c2-objects-and-assemblies",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": [
-        "-m",
-        "http.server",
-        "8832",
-        "--directory",
-        "prototypes/object-composition-prototype"
-      ],
-      "port": 8832
-    },
-    {
       "name": "vellum",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -23,15 +11,6 @@
         "dev"
       ],
       "port": 5191
-    },
-    {
-      "name": "shell-wireframe",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": [
-        "prototypes/production-shell-wireframe/serve.py",
-        "8850"
-      ],
-      "port": 8850
     },
     {
       "name": "editor",
@@ -49,22 +28,12 @@
         "-m",
         "http.server",
         "8861",
+        "--bind",
+        "127.0.0.1",
         "--directory",
         "docs/design-system"
       ],
       "port": 8861
-    },
-    {
-      "name": "world-creation-tools",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": [
-        "-m",
-        "http.server",
-        "8840",
-        "--directory",
-        "prototypes/world-creation-tools"
-      ],
-      "port": 8840
     },
     {
       "name": "appearance-ux",
