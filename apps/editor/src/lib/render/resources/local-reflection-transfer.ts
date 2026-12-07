@@ -23,8 +23,11 @@ export type LocalReflectionTransfer = {
 	readonly key: string;
 	/** Whether a receiver at this point (or wholly inside this bound) belongs here. */
 	contains(point: LocalVec3, bounds?: LocalBounds3): boolean;
-	/** Read the six scene-linear faces once; null when no product is current. */
-	faces(): Promise<ReflectionFaces | null>;
+	/**
+	 * Lease and read the exact product named by `key`. The signal cancels a
+	 * read between faces; a reply whose product key changed is discarded.
+	 */
+	faces(key: string, signal: AbortSignal): Promise<ReflectionFaces | null>;
 	/** The accepted box, for diagnostics and the inspection's own projection. */
 	readonly box: LocalReflectionBox | null;
 	readonly origin: LocalVec3 | null;
@@ -74,8 +77,24 @@ export type LocalReflectionDiagnostics = {
 		readonly peakLiveBytes: number;
 		readonly liveBytes: number;
 		readonly liveTargets: number;
+		readonly pendingRetirements: number;
 		readonly lastOriginChoice: string | null;
 		readonly lastFar: number | null;
+		readonly resources: {
+			readonly activeBytes: number;
+			readonly stagingBytes: number;
+			readonly pooledBytes: number;
+			readonly pendingRetirementBytes: number;
+			readonly scratchBytes: number;
+			readonly activeTargets: number;
+			readonly stagingTargets: number;
+			readonly pooledTargets: number;
+			readonly pendingRetirementTargets: number;
+			readonly scratchTargets: number;
+			readonly totalBytes: number;
+			readonly totalTargets: number;
+			readonly peakTotalBytes: number;
+		};
 	};
 	readonly selection: {
 		readonly key: string | null;

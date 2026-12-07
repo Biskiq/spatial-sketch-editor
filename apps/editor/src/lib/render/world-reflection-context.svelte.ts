@@ -393,6 +393,7 @@ export function provideWorldReflections(
 					settled(): Promise<void>;
 					state(): unknown;
 					faces(): Promise<unknown>;
+					facePixels(face: number): Promise<number[] | null>;
 				};
 			}
 		).__biskiqLocalReflectionControl = {
@@ -404,6 +405,13 @@ export function provideWorldReflections(
 			setProjectionEnabled(enabled) {
 				setLocalProjectionEnabled(enabled);
 				invalidate();
+			},
+			async facePixels(face) {
+				await store.settled();
+				const installed = installedLocal;
+				if (installed === null || installed.readFaces === undefined) return null;
+				const faces = await installed.readFaces(new AbortController().signal);
+				return faces === null ? null : Array.from(faces.faces[face] ?? []);
 			},
 			async faces() {
 				await store.settled();
@@ -494,19 +502,40 @@ export function provideWorldReflections(
 					? localBoxContains(selection.room.box, point)
 					: localBoxContainsBounds(selection.room.box, bounds);
 			},
-			async faces() {
+			async faces(requestedKey, signal) {
+				const requestedEpoch = epoch;
+				const expectedContent = selection?.plan.contentKey ?? null;
+				if (expectedContent === null || selection?.plan.key !== requestedKey) return null;
 				await store.settled();
-				// The installed product is the one the transfer described; a newer
-				// install disposes the old product and the read returns null rather
-				// than mixing two cubes.
+				if (
+					signal.aborted ||
+					epoch !== requestedEpoch ||
+					selection?.plan.key !== requestedKey ||
+					selection?.plan.contentKey !== expectedContent
+				)
+					return null;
+				// Capture the exact installed product synchronously. Its own read lease
+				// keeps the cube alive until the CPU copy completes; a newer install
+				// cannot turn this reply into a mix of two accepted worlds.
 				const installed = installedLocal;
 				if (
 					installed === null ||
 					installed.local === undefined ||
+					installed.local.contentKey !== expectedContent ||
 					installed.readFaces === undefined
 				)
 					return null;
-				return installed.readFaces(new AbortController().signal);
+				const faces = await installed.readFaces(signal);
+				if (
+					signal.aborted ||
+					epoch !== requestedEpoch ||
+					selection?.plan.key !== requestedKey ||
+					selection?.plan.contentKey !== expectedContent ||
+					faces?.key !== requestedKey ||
+					faces.contentKey !== expectedContent
+				)
+					return null;
+				return faces;
 			},
 		};
 		const release = activateLocalReflectionTransfer(owner, transfer);

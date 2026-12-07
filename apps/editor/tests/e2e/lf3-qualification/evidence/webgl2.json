@@ -14,15 +14,31 @@
       "captures": 1,
       "faces": 6,
       "filterRuns": 1,
-      "filterMs": 28.19999998807907,
+      "filterMs": 14.899999976158142,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 1,
-      "peakLiveBytes": 4979712,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476,
+      "peakLiveBytes": 11271168,
       "liveBytes": 4979712,
       "liveTargets": 2,
-      "lastOriginChoice": "-x+z",
-      "lastFar": 9.269226082288476
+      "resources": {
+        "activeBytes": 4979712,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11271168,
+        "totalTargets": 3,
+        "peakTotalBytes": 11271168
+      }
     },
     "phase": "local",
     "installed": "local",
@@ -36,7 +52,7 @@
         "role": "shell",
         "name": "LF3Qualification",
         "children": 3,
-        "tagged": 25
+        "tagged": 0
       }
     ]
   },
@@ -75,12 +91,12 @@
     },
     "perFace": [
       {
-        "max": 0.7495,
-        "mean": 0.49438,
+        "max": 1,
+        "mean": 0.49578,
         "meanRgb": [
-          0.17862,
-          0.1232,
-          0.36792
+          0.18001,
+          0.12316,
+          0.37228
         ],
         "centreRgb": [
           0.7451171875,
@@ -135,12 +151,12 @@
         "finite": true
       },
       {
-        "max": 0.6865,
-        "mean": 0.46795,
+        "max": 1,
+        "mean": 0.47635,
         "meanRgb": [
-          0.16064,
-          0.21476,
-          0.24292
+          0.16025,
+          0.24049,
+          0.25132
         ],
         "centreRgb": [
           0.63037109375,
@@ -166,6 +182,22 @@
       }
     ]
   },
+  "planarMarker": {
+    "face": 0,
+    "expected": [
+      12,
+      60
+    ],
+    "centroid": [
+      11.930555555555555,
+      59.34722222222222
+    ],
+    "pixels": 72,
+    "errorPx": 0.656,
+    "yFlip": false,
+    "size": 128,
+    "tolerancePx": 2.56
+  },
   "facesClassified": {
     "backend": "webgl2",
     "faceOrder": [
@@ -178,9 +210,9 @@
     ],
     "perFace": [
       [
-        0.17862,
-        0.1232,
-        0.36792
+        0.18001,
+        0.12316,
+        0.37228
       ],
       [
         0.02636,
@@ -198,9 +230,9 @@
         0.11453
       ],
       [
-        0.16064,
-        0.21476,
-        0.24292
+        0.16025,
+        0.24049,
+        0.25132
       ],
       [
         0.0394,
@@ -208,6 +240,153 @@
         0.58303
       ]
     ]
+  },
+  "liftedSectioned": {
+    "layer": 8,
+    "without": [
+      0.48924,
+      0.58103,
+      0.68652,
+      0.15057,
+      0.46795,
+      0.5696
+    ],
+    "with": [
+      0.48924,
+      0.58103,
+      0.68652,
+      0.15057,
+      0.47635,
+      0.5696
+    ],
+    "delta": [
+      0,
+      0,
+      0,
+      0,
+      0.0084,
+      0
+    ],
+    "installs": [
+      1,
+      3,
+      5
+    ],
+    "keyChanged": true
+  },
+  "lateAsset": {
+    "beforeInstalls": 5,
+    "afterInstalls": 7,
+    "keyChanged": true,
+    "faceMeanDelta": [
+      -0.00777,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "liveProducts": 1
+  },
+  "generationRecovery": {
+    "before": {
+      "captures": 9,
+      "faces": 54,
+      "filterRuns": 9,
+      "filterMs": 24.599999964237213,
+      "cancelledFaces": 0,
+      "staleCaptures": 0,
+      "installs": 9,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476,
+      "peakLiveBytes": 16381952,
+      "liveBytes": 4979712,
+      "liveTargets": 2,
+      "resources": {
+        "activeBytes": 4979712,
+        "stagingBytes": 0,
+        "pooledBytes": 4193280,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 1,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 15464448,
+        "totalTargets": 4,
+        "peakTotalBytes": 16381952
+      }
+    },
+    "fallback": {
+      "captures": 9,
+      "faces": 54,
+      "filterRuns": 9,
+      "filterMs": 24.599999964237213,
+      "cancelledFaces": 0,
+      "staleCaptures": 0,
+      "installs": 9,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476,
+      "peakLiveBytes": 16381952,
+      "liveBytes": 0,
+      "liveTargets": 0,
+      "resources": {
+        "activeBytes": 0,
+        "stagingBytes": 0,
+        "pooledBytes": 8386560,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 0,
+        "stagingTargets": 0,
+        "pooledTargets": 2,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 14678016,
+        "totalTargets": 3,
+        "peakTotalBytes": 16381952
+      }
+    },
+    "recovered": {
+      "captures": 10,
+      "faces": 60,
+      "filterRuns": 10,
+      "filterMs": 25.69999998807907,
+      "cancelledFaces": 0,
+      "staleCaptures": 0,
+      "installs": 10,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476,
+      "peakLiveBytes": 16381952,
+      "liveBytes": 4979712,
+      "liveTargets": 2,
+      "resources": {
+        "activeBytes": 4979712,
+        "stagingBytes": 0,
+        "pooledBytes": 4193280,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 1,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 15464448,
+        "totalTargets": 4,
+        "peakTotalBytes": 16381952
+      }
+    },
+    "staleCaptures": 0,
+    "cancelledFaces": 0,
+    "globalLiveProducts": 1
+  },
+  "importedExtent": {
+    "authored": "local",
+    "smallLoaded": "local",
+    "oversizedLoaded": "analytic"
   },
   "directShadow": {
     "withCaster": 0.44302628460948246,
@@ -223,9 +402,9 @@
   "cleanFaces": {
     "perFace": [
       [
-        0.17862,
-        0.1232,
-        0.36792
+        0.17404,
+        0.11897,
+        0.36419
       ],
       [
         0.02636,
@@ -243,14 +422,14 @@
         0.11453
       ],
       [
-        0.16064,
-        0.21476,
-        0.24292
+        0.16025,
+        0.24049,
+        0.25132
       ],
       [
-        0.0394,
-        0.27565,
-        0.58303
+        0.02241,
+        0.25699,
+        0.5628
       ]
     ],
     "dominant": [
@@ -263,15 +442,15 @@
     ]
   },
   "metalContrast": {
-    "steel": 0.4200997333333333,
-    "brass": 0.2386299294117647,
-    "separation": 0.18146980392156858
+    "steel": 0.4201110588235294,
+    "brass": 0.23874211764705883,
+    "separation": 0.18136894117647057
   },
   "localSamples": {
     "mapped": [
       0.5339607843137255,
-      0.45647058823529413,
-      0.23450980392156862
+      0.46588235294117647,
+      0.24235294117647058
     ],
     "matte": [
       0.4823529411764706,
@@ -286,7 +465,7 @@
     "dielectric45": [
       0.3843137254901961,
       0.403921568627451,
-      0.39545098039215687
+      0.396078431372549
     ],
     "dielectric55": [
       0.3832156862745098,
@@ -296,11 +475,11 @@
     "steel": [
       0.5074509803921569,
       0.42384313725490197,
-      0.12580392156862744
+      0.12596078431372548
     ],
     "brass": [
       0.6845490196078432,
-      0.12501960784313726,
+      0.1251764705882353,
       0.050980392156862744
     ]
   },
@@ -372,26 +551,42 @@
     ]
   },
   "lobes": {
-    "dielectric45": 0.038588235294117645,
+    "dielectric45": 0.039215686274509776,
     "dielectric55": 0,
     "matte": 0,
     "artwork": 0,
-    "steel": 0.6737254901960784
+    "steel": 0.6735686274509803
   },
   "movingMaps": {
     "before": [
       0.5339607843137255,
-      0.45647058823529413,
-      0.23450980392156862
+      0.46588235294117647,
+      0.24235294117647058
     ],
     "after": [
       0.3215686274509804,
       0.3215686274509804,
       0.3058823529411765
     ],
-    "delta": 0.4186666666666667,
-    "installsBefore": 4,
-    "installsAfter": 4
+    "delta": 0.42023529411764704,
+    "installsBefore": 13,
+    "installsAfter": 13
+  },
+  "movingHighlight": {
+    "before": [
+      0.5074509803921569,
+      0.42400000000000004,
+      0.12596078431372548
+    ],
+    "after": [
+      0.5060392156862745,
+      0.4235294117647059,
+      0.12156862745098039
+    ],
+    "delta": 0.0062745098039215935,
+    "installsBefore": 13,
+    "installsAfter": 13,
+    "keyUnchanged": true
   },
   "mirrorDebug": {
     "groupVisible": true,
@@ -457,15 +652,15 @@
           0,
           0.455111059789108
         ],
-        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       },
       "A-projected": {
         "pixel": [
           0.8117647058823529,
-          0.6240096038415366,
+          0.6248099239695879,
           0.09803921568627451
         ],
-        "luma": 0.6259512765106042,
+        "luma": 0.6265236654661865,
         "exitFace": "nx",
         "rawExpected": "nx",
         "projectedExpected": "pz",
@@ -495,7 +690,7 @@
           0,
           0.455111059789108
         ],
-        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       },
       "B-raw": {
         "pixel": [
@@ -533,7 +728,7 @@
           0,
           0.455111059789108
         ],
-        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       },
       "B-projected": {
         "pixel": [
@@ -571,10 +766,51 @@
           0,
           0.455111059789108
         ],
-        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       }
     },
-    "separation": 0.36171755102040815
+    "separation": 0.36228993997599046
+  },
+  "inspectionOracle": {
+    "steel": {
+      "stage": [
+        0.12143524076297185,
+        0.5597883597883598,
+        0.1123293761949224
+      ],
+      "inspection": [
+        0.12143524076297185,
+        0.5597883597883598,
+        0.1123293761949224
+      ],
+      "deltaE00": 0,
+      "channelDelta": [
+        0,
+        0,
+        0
+      ]
+    },
+    "dielectric": {
+      "stage": [
+        0.3843137254901961,
+        0.404037170423725,
+        0.396078431372549
+      ],
+      "inspection": [
+        0.3843137254901961,
+        0.404037170423725,
+        0.396078431372549
+      ],
+      "deltaE00": 0,
+      "channelDelta": [
+        0,
+        0,
+        0
+      ]
+    },
+    "localBuilds": 1,
+    "localStale": 0,
+    "localCancelled": 0
   },
   "feedback": {
     "originBefore": [
@@ -587,15 +823,15 @@
       1.5,
       1.5
     ],
-    "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-    "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=7|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=13|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
     "faceMeanDelta": [
-      0.02247,
+      0.02478,
       0,
       0,
       0,
       0,
-      0.04838
+      0.0614
     ]
   },
   "shadow": {
@@ -604,49 +840,49 @@
     "delta": 0.0026599999999999957,
     "layer0Delta": 0.0026599999999999957,
     "liftedDelta": 0.0026599999999999957,
-    "casterLayers": 10,
+    "casterLayers": 8,
     "shadowInfo": {
       "map": true,
       "mapSize": [
         1024,
         1024
       ],
-      "cameraLayers": 11,
+      "cameraLayers": 9,
       "autoUpdate": true,
       "needsUpdate": false,
-      "lightLayers": 3,
+      "lightLayers": 1,
       "enabled": true,
       "type": 1
     },
     "installs": {
       "without": [
-        8,
-        10
+        17,
+        19
       ],
       "with": [
-        10,
-        12
+        19,
+        21
       ]
     },
     "presentedDelta": 0.279430809046196,
-    "captureLikeDelta": 0.061285916093555715,
-    "cubeShadowDelta": 0.021281106004898506,
-    "cubeLayer0Delta": 0.021281106004898506,
+    "captureLikeDelta": 0,
+    "cubeShadowDelta": 0,
+    "cubeLayer0Delta": 0,
     "faceX": [
-      0.09411764705882353,
-      0.8156862745098039,
-      0.09411764705882353
+      0.3333333333333333,
+      0.3333333333333333,
+      0.3333333333333333
     ],
     "exact0Pixel": [
-      0.8784313725490196,
-      0.09411764705882353,
-      0.09411764705882353
+      0.3333333333333333,
+      0.3333333333333333,
+      0.3333333333333333
     ],
-    "cubeHalfShadow": 0.027281479873291298
+    "cubeHalfShadow": 0
   },
   "displayIndependence": {
-    "installsBefore": 36,
-    "installsAfter": 36,
+    "installsBefore": 45,
+    "installsAfter": 45,
     "faceMeanDelta": [
       0,
       0,
@@ -666,7 +902,7 @@
   "churn": {
     "before": {
       "store": {
-        "builds": 37,
+        "builds": 46,
         "failures": 0,
         "running": 0,
         "ready": 2,
@@ -675,23 +911,39 @@
         "superseded": 0
       },
       "local": {
-        "captures": 36,
-        "faces": 216,
-        "filterRuns": 36,
-        "filterMs": 62.299999713897705,
+        "captures": 45,
+        "faces": 270,
+        "filterRuns": 45,
+        "filterMs": 54.09999978542328,
         "cancelledFaces": 0,
         "staleCaptures": 0,
-        "installs": 36,
-        "peakLiveBytes": 9959424,
+        "installs": 45,
+        "pendingRetirements": 0,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476,
+        "peakLiveBytes": 16381952,
         "liveBytes": 4979712,
         "liveTargets": 2,
-        "lastOriginChoice": "-x+z",
-        "lastFar": 9.269226082288476
+        "resources": {
+          "activeBytes": 4979712,
+          "stagingBytes": 0,
+          "pooledBytes": 4193280,
+          "pendingRetirementBytes": 0,
+          "scratchBytes": 6291456,
+          "activeTargets": 2,
+          "stagingTargets": 0,
+          "pooledTargets": 1,
+          "pendingRetirementTargets": 0,
+          "scratchTargets": 1,
+          "totalBytes": 15464448,
+          "totalTargets": 4,
+          "peakTotalBytes": 16381952
+        }
       },
       "phase": "local",
       "installed": "local",
-      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=21|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=21|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=27|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=27|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
       "originChoice": "-x+z",
       "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
       "globalLiveProducts": 1,
@@ -700,13 +952,13 @@
           "role": "shell",
           "name": "LF3Qualification",
           "children": 3,
-          "tagged": 26
+          "tagged": 0
         }
       ]
     },
     "after": {
       "store": {
-        "builds": 45,
+        "builds": 54,
         "failures": 3,
         "running": 0,
         "ready": 2,
@@ -715,23 +967,39 @@
         "superseded": 3
       },
       "local": {
-        "captures": 38,
-        "faces": 240,
-        "filterRuns": 38,
-        "filterMs": 63.89999973773956,
+        "captures": 47,
+        "faces": 294,
+        "filterRuns": 47,
+        "filterMs": 55.799999833106995,
         "cancelledFaces": 6,
         "staleCaptures": 0,
-        "installs": 38,
-        "peakLiveBytes": 9959424,
+        "installs": 47,
+        "pendingRetirements": 0,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476,
+        "peakLiveBytes": 16381952,
         "liveBytes": 4979712,
         "liveTargets": 2,
-        "lastOriginChoice": "-x+z",
-        "lastFar": 9.269226082288476
+        "resources": {
+          "activeBytes": 4979712,
+          "stagingBytes": 0,
+          "pooledBytes": 4193280,
+          "pendingRetirementBytes": 0,
+          "scratchBytes": 6291456,
+          "activeTargets": 2,
+          "stagingTargets": 0,
+          "pooledTargets": 1,
+          "pendingRetirementTargets": 0,
+          "scratchTargets": 1,
+          "totalBytes": 15464448,
+          "totalTargets": 4,
+          "peakTotalBytes": 16381952
+        }
       },
       "phase": "local",
       "installed": "local",
-      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=25|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=25|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=31|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=31|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
       "originChoice": "-x+z",
       "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
       "globalLiveProducts": 1,
@@ -740,7 +1008,7 @@
           "role": "shell",
           "name": "LF3Qualification",
           "children": 3,
-          "tagged": 26
+          "tagged": 0
         }
       ]
     }
@@ -749,7 +1017,7 @@
     "liveProducts": 0,
     "state": {
       "store": {
-        "builds": 45,
+        "builds": 54,
         "failures": 3,
         "running": 0,
         "ready": 1,
@@ -758,18 +1026,34 @@
         "superseded": 3
       },
       "local": {
-        "captures": 38,
-        "faces": 240,
-        "filterRuns": 38,
-        "filterMs": 63.89999973773956,
+        "captures": 47,
+        "faces": 294,
+        "filterRuns": 47,
+        "filterMs": 55.799999833106995,
         "cancelledFaces": 6,
         "staleCaptures": 0,
-        "installs": 38,
-        "peakLiveBytes": 9959424,
+        "installs": 47,
+        "pendingRetirements": 0,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476,
+        "peakLiveBytes": 16381952,
         "liveBytes": 0,
         "liveTargets": 0,
-        "lastOriginChoice": "-x+z",
-        "lastFar": 9.269226082288476
+        "resources": {
+          "activeBytes": 0,
+          "stagingBytes": 0,
+          "pooledBytes": 8386560,
+          "pendingRetirementBytes": 0,
+          "scratchBytes": 6291456,
+          "activeTargets": 0,
+          "stagingTargets": 0,
+          "pooledTargets": 2,
+          "pendingRetirementTargets": 0,
+          "scratchTargets": 1,
+          "totalBytes": 14678016,
+          "totalTargets": 3,
+          "peakTotalBytes": 16381952
+        }
       },
       "phase": "fallback",
       "installed": "analytic",
@@ -782,10 +1066,10 @@
     },
     "sceneEnvironment": null
   },
-  "elapsedMs": 11792,
+  "elapsedMs": 15126,
   "final": {
     "store": {
-      "builds": 45,
+      "builds": 54,
       "failures": 3,
       "running": 0,
       "ready": 1,
@@ -794,18 +1078,34 @@
       "superseded": 3
     },
     "local": {
-      "captures": 38,
-      "faces": 240,
-      "filterRuns": 38,
-      "filterMs": 63.89999973773956,
+      "captures": 47,
+      "faces": 294,
+      "filterRuns": 47,
+      "filterMs": 55.799999833106995,
       "cancelledFaces": 6,
       "staleCaptures": 0,
-      "installs": 38,
-      "peakLiveBytes": 9959424,
+      "installs": 47,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476,
+      "peakLiveBytes": 16381952,
       "liveBytes": 0,
       "liveTargets": 0,
-      "lastOriginChoice": "-x+z",
-      "lastFar": 9.269226082288476
+      "resources": {
+        "activeBytes": 0,
+        "stagingBytes": 0,
+        "pooledBytes": 8386560,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 0,
+        "stagingTargets": 0,
+        "pooledTargets": 2,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 14678016,
+        "totalTargets": 3,
+        "peakTotalBytes": 16381952
+      }
     },
     "phase": "fallback",
     "installed": "analytic",

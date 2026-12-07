@@ -1,11 +1,11 @@
 /**
  * The retained local product and the PMREM-facing face transfer.
  *
- * A product owns its scene-linear cube and its filtered PMREM. Retiring it is a
- * queue turn, not an immediate texture destroy: WebGPU command buffers submitted
- * before the swap may still sample either target. The filter reuses pooled
- * targets, so capture churn neither destroys an in-flight texture nor grows a
- * pool of retired ones.
+ * A product owns its scene-linear cube and its filtered PMREM. Retirement is
+ * explicit: no wall-clock delay is assumed. The store installs a replacement
+ * synchronously, then the product waits for the renderer's submitted queue and
+ * for any active face-read lease before destroying either target. The ledger
+ * records the target as pending-retirement throughout that interval.
  */
 import {
 	ClampToEdgeWrapping,
@@ -18,6 +18,11 @@ import {
 	type Texture,
 } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
+import { createGpuRetirement } from './reflection-retirement';
+import type {
+	ReflectionResourceLedger,
+	ReflectionResourceToken,
+} from './reflection-resource-ledger';
 import type { ReflectionPlacement, ReflectionTarget } from './reflection-store';
 import {
 	LOCAL_REFLECTION_FACE_ORDER,
@@ -83,22 +88,36 @@ export function flipFaceHorizontal(
 	}
 }
 
+export type LocalProductResources = {
+	readonly ledger: ReflectionResourceLedger;
+	readonly cube: ReflectionResourceToken;
+	readonly pmrem: ReflectionResourceToken;
+	readonly releasePmrem: (
+		target: CubeRenderTarget,
+		resource: ReflectionResourceToken,
+	) => void;
+	readonly onReleased: () => void;
+};
+
 /**
  * One local product: the retained scene-linear cube, its installed PMREM, and an
  * on-demand readback for an inspection generation. Both GPU targets are owned
- * here and disposed exactly once.
+ * here and disposed exactly once, after their last reader and submitted draw.
  */
 export class LocalProduct implements ReflectionTarget {
 	readonly texture: Texture;
 	readonly local: ReflectionPlacement;
+	readonly key: string;
 	readonly cube: CubeRenderTarget;
 	readonly pmrem: CubeRenderTarget;
 	readonly size = LOCAL_REFLECTION_FACE_SIZE;
 	#renderer: WebGPURenderer;
 	#backend: 'webgpu' | 'webgl2';
-	#onDispose: () => void;
-	#onPmremRelease: (pmrem: CubeRenderTarget) => void;
-	#disposed = false;
+	#resources: LocalProductResources;
+	#disposeRequested = false;
+	#released = false;
+	#leases = 0;
+	#retirement: ReturnType<typeof createGpuRetirement>;
 
 	constructor(
 		renderer: WebGPURenderer,
@@ -106,8 +125,7 @@ export class LocalProduct implements ReflectionTarget {
 		cube: CubeRenderTarget,
 		pmrem: CubeRenderTarget,
 		local: ReflectionPlacement,
-		onDispose: () => void,
-		onPmremRelease: (pmrem: CubeRenderTarget) => void,
+		resources: LocalProductResources,
 	) {
 		this.#renderer = renderer;
 		this.#backend = backend;
@@ -115,19 +133,23 @@ export class LocalProduct implements ReflectionTarget {
 		this.pmrem = pmrem;
 		this.texture = pmrem.texture;
 		this.local = local;
-		this.#onDispose = onDispose;
-		this.#onPmremRelease = onPmremRelease;
+		this.key = `local:${local.contentKey}`;
+		this.#resources = resources;
+		this.#retirement = createGpuRetirement(renderer);
+		resources.cube.transition('active');
+		resources.pmrem.transition('active');
 		liveLocalProducts += 1;
 	}
 
 	/** The six completed faces, in CubeRenderTarget order, scene-linear. */
 	async readFaces(signal: AbortSignal): Promise<LocalReflectionFaces | null> {
-		if (this.#disposed) return null;
+		if (this.#released || this.#disposeRequested) return null;
+		this.#leases += 1;
 		const buffers: Float32Array[] = [];
 		const half = new Uint16Array(this.size * this.size * 4);
 		try {
 			for (let face = 0; face < 6; face += 1) {
-				if (signal.aborted) return null;
+				if (signal.aborted || this.#released) return null;
 				// `readRenderTargetPixelsAsync` returns the face's bytes; a half-float
 				// target comes back as uint16, which this loop widens to scene-linear float.
 				const pixels = (await this.#renderer.readRenderTargetPixelsAsync(
@@ -139,7 +161,7 @@ export class LocalProduct implements ReflectionTarget {
 					0,
 					face,
 				)) as Uint16Array | Float32Array;
-				if (signal.aborted || this.#disposed) return null;
+				if (signal.aborted || this.#released) return null;
 				const floats = new Float32Array(half.length);
 				for (let index = 0; index < half.length; index += 1) {
 					const value = pixels[index]!;
@@ -153,8 +175,13 @@ export class LocalProduct implements ReflectionTarget {
 			// into the same null payload.
 			if (import.meta.env.DEV) console.error('local reflection face read failed', error);
 			return null;
+		} finally {
+			this.#leases -= 1;
+			if (this.#disposeRequested && this.#leases === 0) this.#releaseWhenSafe();
 		}
+		if (signal.aborted || this.#released) return null;
 		return {
+			key: this.key,
 			contentKey: this.local.contentKey,
 			box: this.local.box,
 			origin: this.local.origin,
@@ -166,34 +193,23 @@ export class LocalProduct implements ReflectionTarget {
 	}
 
 	dispose(): void {
-		if (this.#disposed) return;
-		this.#disposed = true;
-		liveLocalProducts = Math.max(0, liveLocalProducts - 1);
-		const cube = this.cube;
-		const pmrem = this.pmrem;
-		const release = (): void => {
-			cube.dispose();
-			this.#onPmremRelease(pmrem);
-			this.#onDispose();
-		};
-		// A product can be retired between frames. WebGPU submits asynchronously,
-		// so destroying either target while a command buffer still samples it is
-		// a validation error, not merely a late free. Wait for the submitted queue
-		// before releasing; WebGL has no queue and disposes immediately.
-		const device = (
-			this.#renderer as unknown as {
-				backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
-			}
-		).backend?.device;
-		if (device?.queue?.onSubmittedWorkDone !== undefined) {
-			// Let the presented frame that may still hold the retired binding be
-			// submitted, then drain it. Without this turn a product retired between
-			// two frames can be destroyed while the next submit still samples it.
-			setTimeout(() => {
-				void device.queue!.onSubmittedWorkDone!().then(release, release);
-			}, 64);
-		} else {
-			release();
-		}
+		if (this.#disposeRequested) return;
+		this.#disposeRequested = true;
+		if (this.#leases === 0) this.#releaseWhenSafe();
+	}
+
+	#releaseWhenSafe(): void {
+		if (this.#released) return;
+		this.#resources.cube.transition('pending-retirement');
+		this.#resources.pmrem.transition('pending-retirement');
+		this.#retirement.retire(() => {
+			if (this.#released) return;
+			this.#released = true;
+			this.cube.dispose();
+			this.#resources.cube.release();
+			this.#resources.releasePmrem(this.pmrem, this.#resources.pmrem);
+			this.#resources.onReleased();
+			liveLocalProducts = Math.max(0, liveLocalProducts - 1);
+		});
 	}
 }

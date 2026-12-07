@@ -1,18 +1,17 @@
 /**
- * The local reflection capture: bounded six-face HDR capture, one installed PMREM
- * filter, and the retained scene-linear cube an inspection transfer reads.
+ * The local reflection capture: a bounded six-face HDR capture, one installed
+ * PMREM filter, and the retained scene-linear cube an inspection transfer reads.
  *
- * Work is a sequence of explicitly yielded units — one face per idle chunk, then
- * one separately scheduled filter — so ordinary interaction and the Stage's
- * presented frame are never starved by an optical rebuild. Each unit checks the
- * accepted-content epoch before it runs and again before it publishes; a capture
- * built from two different worlds is never installed.
+ * Work is six independent face units plus one synchronous filter unit. Each unit
+ * saves, mutates and restores its own renderer/scene state before returning to
+ * the event loop. The accepted-content epoch is checked before every face and
+ * again before publication; a capture built from two different worlds is never
+ * installed.
  */
 import { CubeReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
 import { boundsDistance, type LocalBounds3 } from '../reflection/local-reflection-geometry';
-import { restoreRenderer, saveRenderer } from './local-reflection-capture-basis';
 import {
 	LOCAL_REFLECTION_FACE_SIZE,
 	LOCAL_REFLECTION_FAR_MARGIN,
@@ -20,7 +19,11 @@ import {
 } from './local-reflection-capture-constants';
 import { captureAbortError, captureLocalFaces } from './local-reflection-capture-faces';
 import { LocalProduct, cubeBytes } from './local-reflection-product';
-import { PMREM_BYTES, createLocalPmremFilter } from './local-reflection-pmrem';
+import { createLocalPmremFilter } from './local-reflection-pmrem';
+import {
+	createReflectionResourceLedger,
+	type ReflectionResourceStats,
+} from './reflection-resource-ledger';
 import type { InstalledReflection, ReflectionTarget } from './reflection-store';
 
 export {
@@ -46,8 +49,10 @@ export type LocalCaptureStats = {
 	readonly peakLiveBytes: number;
 	readonly liveBytes: number;
 	readonly liveTargets: number;
+	readonly pendingRetirements: number;
 	readonly lastOriginChoice: string | null;
 	readonly lastFar: number | null;
+	readonly resources: ReflectionResourceStats;
 };
 
 export type LocalCaptureDeps = {
@@ -74,7 +79,8 @@ function idleChunk(): Promise<void> {
 }
 
 export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
-	let stats: LocalCaptureStats = {
+	const ledger = createReflectionResourceLedger();
+	let stats: Omit<LocalCaptureStats, 'peakLiveBytes' | 'liveBytes' | 'liveTargets' | 'resources'> = {
 		captures: 0,
 		faces: 0,
 		filterRuns: 0,
@@ -82,31 +88,42 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		cancelledFaces: 0,
 		staleCaptures: 0,
 		installs: 0,
-		peakLiveBytes: 0,
-		liveBytes: 0,
-		liveTargets: 0,
+		pendingRetirements: 0,
 		lastOriginChoice: null,
 		lastFar: null,
 	};
-	let peakLiveBytes = 0;
 	let pmremFilter: ReturnType<typeof createLocalPmremFilter> | null = null;
 
-	function publish(): void {
-		deps.onStats?.(stats);
-	}
-
-	function addLive(bytes: number): void {
-		stats = { ...stats, liveBytes: stats.liveBytes + bytes, liveTargets: stats.liveTargets + 1 };
-		peakLiveBytes = Math.max(peakLiveBytes, stats.liveBytes);
-		stats = { ...stats, peakLiveBytes };
-	}
-
-	function removeLive(bytes: number): void {
-		stats = {
+	function currentStats(): LocalCaptureStats {
+		const resources = ledger.stats();
+		return {
 			...stats,
-			liveBytes: Math.max(0, stats.liveBytes - bytes),
-			liveTargets: Math.max(0, stats.liveTargets - 1),
+			peakLiveBytes: resources.peakTotalBytes,
+			// Live means bound to a product or in flight. A pooled filter target
+			// is an idle reusable cache and the generator's source cube is scratch;
+			// both remain visible in `resources` and are bounded by the pool limit.
+			liveBytes:
+				resources.activeBytes +
+				resources.stagingBytes +
+				resources.pendingRetirementBytes,
+			liveTargets:
+				resources.activeTargets +
+				resources.stagingTargets +
+				resources.pendingRetirementTargets,
+			pendingRetirements: resources.pendingRetirementTargets,
+			resources,
 		};
+	}
+
+	function publish(): void {
+		deps.onStats?.(currentStats());
+	}
+
+	function filterFor(renderer: WebGPURenderer) {
+		pmremFilter ??= createLocalPmremFilter(renderer, ledger, () =>
+			beginCaptureScope(deps.captureScope(), 'local-reflection-filter'),
+		);
+		return pmremFilter;
 	}
 
 	return {
@@ -137,12 +154,13 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 					});
 					cube.texture.mapping = CubeReflectionMapping;
 					cube.texture.name = 'LocalReflectionCapture';
-					addLive(cubeBytes(LOCAL_REFLECTION_FACE_SIZE));
+					const cubeResource = ledger.track(
+						cubeBytes(LOCAL_REFLECTION_FACE_SIZE),
+						'staging',
+						'local capture cube',
+					);
 					publish();
-					const saved = saveRenderer(renderer);
-					const scope = beginCaptureScope(deps.captureScope(), 'local-reflection-capture');
-					let pmrem: CubeRenderTarget | null = null;
-					let pmremCounted = false;
+					let filtered: ReturnType<ReturnType<typeof filterFor>['filter']> | null = null;
 					let installed: LocalProduct | null = null;
 					try {
 						await captureLocalFaces({
@@ -154,32 +172,30 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 							expectedEpoch,
 							epoch: deps.epoch,
 							captureRoots: deps.captureRoots,
-							addLive,
-							removeLive,
+							captureScope: deps.captureScope,
+							ledger,
 							onFace: () => {
 								stats = { ...stats, faces: stats.faces + 1 };
+								publish();
 							},
 							onCancelledFace: () => {
 								stats = { ...stats, cancelledFaces: stats.cancelledFaces + 1 };
 							},
 						});
 						stats = { ...stats, captures: stats.captures + 1 };
-						// The filter is its own bounded unit: yield first so a gesture or a
-						// due presented frame is not blocked by starting it.
+						// The filter is its own bounded synchronous unit: yield first so a
+						// gesture or a due presented frame is not blocked by starting it.
 						await idleChunk();
 						if (signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
-						pmremFilter ??= createLocalPmremFilter(renderer);
+						const activeFilter = filterFor(renderer);
 						const started = performance.now();
-						pmrem = await pmremFilter.filter(cube);
+						filtered = activeFilter.filter(cube);
 						const filterMs = performance.now() - started;
 						stats = {
 							...stats,
 							filterRuns: stats.filterRuns + 1,
 							filterMs: stats.filterMs + filterMs,
 						};
-						pmrem.texture.name = 'LocalReflectionPMREM';
-						addLive(PMREM_BYTES);
-						pmremCounted = true;
 						if (signal.aborted || deps.epoch() !== expectedEpoch) {
 							stats = { ...stats, staleCaptures: stats.staleCaptures + 1 };
 							throw captureAbortError();
@@ -188,25 +204,22 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 							renderer,
 							deps.backend(),
 							cube,
-							pmrem,
+							filtered.target,
 							{
 								kind: 'local',
 								box: plan.box,
 								origin: plan.origin,
 								contentKey: plan.contentKey,
 							},
-							() => {
-								// One cube and one PMREM, counted as two allocations; each is a
-								// separate live-target decrement even though both go together.
-								removeLive(cubeBytes(LOCAL_REFLECTION_FACE_SIZE));
-								removeLive(PMREM_BYTES);
-								publish();
+							{
+								ledger,
+								cube: cubeResource,
+								pmrem: filtered.token,
+								releasePmrem: (target, resource) => activeFilter.release({ target, token: resource }),
+								onReleased: publish,
 							},
-							(pmremTarget) => pmremFilter?.release(pmremTarget),
 						);
 						stats = { ...stats, installs: stats.installs + 1 };
-						peakLiveBytes = Math.max(peakLiveBytes, stats.liveBytes);
-						stats = { ...stats, peakLiveBytes };
 						publish();
 						return installed satisfies InstalledReflection & ReflectionTarget;
 					} catch (error) {
@@ -216,22 +229,18 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 						if (installed !== null) {
 							installed.dispose();
 						} else {
-							if (pmrem !== null) pmremFilter?.release(pmrem);
+							if (filtered !== null) filterFor(renderer).release(filtered);
 							cube.dispose();
-							if (pmremCounted) removeLive(PMREM_BYTES);
-							removeLive(cubeBytes(LOCAL_REFLECTION_FACE_SIZE));
+							cubeResource.release();
 							publish();
 						}
 						throw error;
-					} finally {
-						scope();
-						restoreRenderer(renderer, saved);
 					}
 				},
 			};
 		},
 		stats(): LocalCaptureStats {
-			return stats;
+			return currentStats();
 		},
 		dispose(): void {
 			publish();

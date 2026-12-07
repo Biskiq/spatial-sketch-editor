@@ -133,50 +133,66 @@ with no console or page errors.
 ## Qualification addendum · 7 December 2026
 
 The follow-up browser qualification in `tests/e2e/lf3-qualification/` measures the
-remaining LF3 exits from its own evidence rather than from a screenshot estimate.
+LF3 exits from its own evidence rather than from a screenshot estimate.
 `node tests/e2e/lf3-qualification/measure-lf3.mjs tests/e2e/lf3-qualification/evidence`
 reads the two backend records, verifies the CIEDE2000 implementation against the
 published Sharma pairs, writes `measure-lf3.json`, and exits nonzero when a
-declared threshold fails.
+declared threshold fails. The regenerated records are the committed
+`evidence/webgpu.json` and `evidence/webgl2.json`; both report no page or console
+errors.
 
-**Now covered by a reproducible measurement (all instrumented gates pass at this head)**
+**Covered by a reproducible measurement (all instrumented gates pass at this head)**
 
-- P5's controlled metal contrast is computed from the sampled local steel and
-  brass patches against the `>= 0.03` threshold.
-- Matte and Artwork local-vs-fallback colour difference uses full sRGB decode,
+- P5's controlled metal contrast from the sampled local steel and brass patches
+  against the `>= 0.03` threshold.
+- Matte and Artwork local-vs-fallback colour difference through full sRGB decode,
   D65 XYZ, Lab and CIEDE2000 against the `<= 2` threshold.
-- Resource accounting is asserted from teardown and churn: completed captures
-  versus installs and filters, cancelled faces, stale captures/results, peak
-  live bytes and final live bytes/targets/products.
-- The two translated camera poses are recorded numerically. Raw and
-  box-projected readings are compared with their own expected faces, and a
-  changed sample is reported as a box correction instead of being treated as a
-  pass.
+- The resource ledger's complete lifecycle: active, staging, pooled,
+  pending-retirement and scratch allocations, with peak total bytes, completed
+  captures versus installs and filters, cancelled faces, stale captures/results
+  and final live bytes/targets/products.
+- The two translated camera poses. Raw and box-projected readings are compared
+  with their own expected faces; a changed sample is reported as a box
+  correction instead of being treated as a pass.
+- Capture ownership: the unit witness saves and restores renderer exposure,
+  target, face, tone mapping, auto-clear, XR, material env/emission, light,
+  shadow-camera and capture-scope state before every interleaved yield, and an
+  accepted exposure/material edit made in that gap survives the next face.
+- Inspection transfer: exact product key and content identity are checked before
+  and after every asynchronous read, a newer active transfer or a cancelled
+  request is rejected before the inspection PMREM is constructed, and a
+  generation change rejects the reply at every boundary.
+- The matched-patch oracle: the Stage and This World bindings are sampled on the
+  same steel and dielectric patches at the same anchor frame.
 
-The current `measure-lf3.json` records steel/brass separation `0.1814` on
-WebGPU and `0.1815` on WebGL2; matte and Artwork ΔE00 are `0.000`; teardown has
-`38` captures, `38` installs, `38` filters, `6` cancelled faces, `0` stale
-captures and `0` live bytes/targets/products (`9,959,424` peak live bytes).
-Both backends read A raw as `nx` and A projected as `pz` (a `0.0158` luma box
+The current `measure-lf3.json` records steel/brass separation `0.1815` on
+WebGPU and `0.1814` on WebGL2; matte and Artwork ΔE00 are `0.000`. Teardown has
+`47` captures, `47` installs, `47` filters, `6` cancelled faces, `0` stale
+captures and `0` live (active/staging/pending) bytes or targets; the idle pool
+holds two filter targets and the generator's source cube is one scratch target,
+so the complete ledger is `8,386,560` pooled + `6,291,456` scratch bytes from a
+`17,037,312` WebGPU / `16,381,952` WebGL2 peak. The pool is bounded at two and is
+never bound to a product while idle.
+
+Both backends read A raw as `nx` and A projected as `pz` (a `0.01634` luma box
 correction), and B raw/projected as `px`, with every reading matching its own
-expected face. The capture-shadow witness now forces a new install per caster
-state (`8→10` and `10→12` installs) and measures a nonzero captured-face delta
-(`0.00266`) while the presented Stage delta stays `0.2794`. The capture owner
-reuses two PMREM targets and releases a retired target only after the queue has
-turned over; the same run records zero `Destroyed texture "PMREM"` WebGPU
-validation errors and zero live products at teardown.
+expected face. The planar GPU marker reads back `1.124 px` on WebGPU and `0.656 px`
+on WebGL2 against a `2.56 px` tolerance. A lifted/sectioned Stage capture changes
+the local face means (`0.0084`); a late asset arrival changes them too
+(`-0.00777`) while exactly one product remains live; an authored local receiver,
+a smaller loaded GLB and an oversized loaded GLB resolve as
+`local/local/analytic`; generation recovery releases every active target before
+the analytic fallback, then installs two active targets and one product on
+re-enable. Moving the highlight changes the steel patch by `0.00643` WebGPU /
+`0.00627` WebGL2 without a capture or key change, and moving the mapped sources
+changes it by `0.4202` without an install. The matched-patch oracle reports
+ΔE00 `0.000` for both steel and polished dielectric, with one local build and
+zero stale inspection replies. The same run records zero
+`Destroyed texture "PMREM"` WebGPU validation errors and zero console errors.
 
-**Still open at this head**
-
-- A lifted/sectioned Stage capture and an uncut Preview frame are not yet part
-  of the custom harness.
-- Loaded-GLB receiver extent has unit coverage (`model-reflection-bounds`) but
-  no browser witness with an oversized imported model.
-- This World's matched-patch inspection oracle is not yet sampled visually; the
-  transfer now applies the same two X-face PMREM reflection as the Stage, but
-  no pixel ΔE00 between the swatch and its Stage patch is recorded.
-- A live late-asset arrival/recovery counter trace and a positional marker
-  tolerance remain unmeasured by this qualification.
+**Exit closure:** the five review items above are closed at this head. The
+remaining limits below concern fixture breadth and the deliberately different
+swatch sampling, not an unmeasured exit.
 
 ## Limitations and deviations
 
@@ -188,32 +204,24 @@ These describe the canonical `lf3-local` witness. Where they conflict with the
   (the same binding installs P5's analytic field, with the restored local product on re-enable).
   A browser-built two-storey building and a portal-spanning receiver were not constructed; their
   runtime fallback is therefore unmeasured.
-- **Lifted/sectioned Stage:** the witness exercises Preview and the ordinary Stage, not a lifted
-  lid or a sectioned Stage capture. The capture camera enables layer 3 and the capture layer, and
-  the state save/restore includes the renderer target and tone mapping, but no lifted/sectioned
-  frame was recorded.
-- **Asset arrival and Escape counters:** asset arrivals and resolved Finish/Treatment/Scene
-  changes call `markWorldChanged`; the seed/load journey proves the epoch path. A live
-  asset-arrival counter trace was not captured; Escape records the teardown product count (1),
-  not a per-phase face/filter/lease counter.
-- **Material fidelity:** the matte linen and Artwork are unchanged by exact image equality in
-  View 3 (ΔE00 = 0 for those pixels), and P5's analytic metal contrast is preserved by the
-  fallback comparison. No numeric ≥0.03 metal-contrast pair, normal-map shimmer/mip variance or
-  shell-shadow eligibility record was captured.
-- **Shader proof:** the shader's room-local formula has a tested CPU twin and the installed cube
-  has a two-pose browser A/B, but no browser readback compares a known planar marker's pixels with
-  `localReflectionExit`. The screen witness is an image comparison, not a per-pixel geometric
-  assertion.
-- **Model extent:** a Scene model is admitted from its authored fallback envelope, not the loaded
-  GLB's measured bounds. An asset materially larger than that envelope can still be treated as
-  wholly inside the selected Room.
+- **Asset arrival and Escape counters:** the qualification records a late-asset capture change
+  and a generation-recovery counter trace. Escape itself records the teardown product count, not
+  a separate per-phase face/filter/lease trace.
+- **Material fidelity:** the numeric metal contrast and matte/Artwork ΔE00 are in the addendum.
+  Normal-map shimmer/mip variance and shell-shadow eligibility still have no dedicated numeric
+  record.
+- **Resource cache at teardown:** active, staging and pending targets are zero, but the idle
+  filter pool (two targets) and the generator's source cube (one scratch target) are retained.
+  They are bounded by `POOL_LIMIT` and are never bound to a product while idle; the ledger reports
+  them separately from live targets.
 - **Multi-room selection:** `forSurface` and `at` carry only the selected Room, but the browser
   fixture contains one qualified Room. A two-qualified-room project is not witnessed; the guard is
   covered by reading the owner against `selection.room`.
 - **Inspection sampling:** the swatch is not a World receiver at the captured anchor; it receives
   the room's prefiltered radiance without a second parallax projection. The in-place Stage frame
   carries the full projection. This is deliberate and is why the transfer identifies the accepted
-  capture rather than pretending the swatch is inside the box.
+  capture rather than pretending the swatch is inside the box. The matched-patch oracle compares
+  the bound swatch with the Stage patch at one anchor frame, not at arbitrary camera poses.
 - **Superseded vocabulary:** `store.superseded` counts aborted builds, not installed products;
   the required "zero superseded installs" is evidenced by `staleCaptures: 0` and one install per
   completed capture.

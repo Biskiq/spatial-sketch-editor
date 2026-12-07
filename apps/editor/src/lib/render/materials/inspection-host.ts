@@ -577,6 +577,7 @@ export function createInspectionHost(options: {
 		signal: AbortSignal,
 		retry: boolean,
 	): Promise<InspectionState | null> {
+		const drawEpoch = epoch;
 		const { subject, geometry, display, lighting, sampleTile } = request;
 		const [width, height] = request.sizePx;
 		if (!validSize(request.sizePx)) return refused('invalid-size');
@@ -659,8 +660,13 @@ export function createInspectionHost(options: {
 			}
 
 			const binding =
-				display === 'lit' && resolved.lit.metalness >= 0.5 && world?.reflection
-					? await current.reflections.bindingFor(world.reflection)
+				display === 'lit' && world?.reflection && world.anchorWorld !== null
+					? await current.reflections.bindingFor(
+							world.reflection,
+							world.anchorWorld,
+							signal,
+							() => epoch === drawEpoch,
+						)
 					: null;
 			if (signal.aborted) return null;
 			let material;

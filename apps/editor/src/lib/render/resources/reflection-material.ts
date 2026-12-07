@@ -351,13 +351,18 @@ export function prepareLocalReflectionMaterial(
 	const placeholder = placeholderPmrem();
 	const direction = localDirectionNode({ center, half, axisX, axisZ, origin }, active);
 	const pmrem = pmremTexture(placeholder, direction, roughness);
-	const weight = localSpecularWeight(metalness, roughness).mul(captureMute);
+	const weight = localSpecularWeight(metalness, roughness);
 	const fallbackWeight = mix(
 		float(0),
 		float(WORLD_METAL_REFLECTION_INTENSITY),
 		step(0.5, metalness),
 	);
-	const environment = new LocalEnvironmentNode(pmrem.mul(mix(fallbackWeight, weight, active)));
+	// The capture mute multiplies both branches: the analytic P5 fallback and
+	// the local radiance are each excluded from a capture face. Muting only the
+	// local weight would let the fallback field brighten its own cube.
+	const environment = new LocalEnvironmentNode(
+		pmrem.mul(mix(fallbackWeight, weight, active)).mul(captureMute),
+	);
 	const previousSetup = material.setupEnvironment;
 	const previousEnvNode = material.envNode;
 	const previousEnvIntensity = material.envMapIntensity;

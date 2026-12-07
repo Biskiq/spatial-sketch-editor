@@ -38,8 +38,14 @@ import {
 	type Texture,
 } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
-import { captureCamera } from '$lib/render/resources/local-reflection-capture-basis';
+import {
+	captureCamera,
+	localCaptureFace,
+} from '$lib/render/resources/local-reflection-capture-basis';
 import { renderInspectionFrame } from '$lib/render/materials/inspection';
+import { createInspectionReflections } from '$lib/render/materials/inspection-reflections';
+import { modelReflection } from '$lib/render/scene-item-bounds';
+import type { SceneModelItem } from '$lib/render/resources/scene-render-item';
 import {
 	createMaterialStore,
 	type MaterialLease,
@@ -65,6 +71,7 @@ type Control = {
 	settled(): Promise<void>;
 	state(): LocalState;
 	faces(): Promise<FaceReport | null>;
+	facePixels(face: number): Promise<number[] | null>;
 };
 type LocalState = {
 	store: {
@@ -86,8 +93,25 @@ type LocalState = {
 		peakLiveBytes: number;
 		liveBytes: number;
 		liveTargets: number;
+		pendingRetirements: number;
 		lastOriginChoice: string | null;
 		lastFar: number | null;
+		resources: {
+			activeBytes: number;
+			stagingBytes: number;
+			pooledBytes: number;
+			pendingRetirementBytes: number;
+			scratchBytes: number;
+			activeTargets: number;
+			stagingTargets: number;
+			pooledTargets: number;
+			pendingRetirementTargets: number;
+			scratchTargets: number;
+			totalBytes: number;
+			totalTargets: number;
+			peakTotalBytes: number;
+		};
+
 	};
 	phase: 'none' | 'fallback' | 'local';
 	key: string | null;
@@ -159,6 +183,62 @@ function nearestPatch(rgb: readonly number[]): keyof typeof PATCH_COLOR {
 function luma(pixel: readonly number[]): number {
 	return 0.2126 * pixel[0]! + 0.7152 * pixel[1]! + 0.0722 * pixel[2]!;
 }
+function srgbToLinear(value: number): number {
+	return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+function lab(rgb: readonly number[]): [number, number, number] {
+	const r = srgbToLinear(rgb[0]!);
+	const g = srgbToLinear(rgb[1]!);
+	const b = srgbToLinear(rgb[2]!);
+	const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+	const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+	const z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
+	const f = (value: number) =>
+		value > (6 / 29) ** 3 ? Math.cbrt(value) : value / (3 * (6 / 29) ** 2) + 4 / 29;
+	return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+/** Sharma/Wu/Dalal CIEDE2000 for the matched-patch oracle. */
+function deltaE00(leftRgb: readonly number[], rightRgb: readonly number[]): number {
+	const [l1, a1, b1] = lab(leftRgb);
+	const [l2, a2, b2] = lab(rightRgb);
+	const c1 = Math.hypot(a1, b1);
+	const c2 = Math.hypot(a2, b2);
+	const cBar = (c1 + c2) / 2;
+	const g = 0.5 * (1 - Math.sqrt(cBar ** 7 / (cBar ** 7 + 25 ** 7)));
+	const a1p = (1 + g) * a1;
+	const a2p = (1 + g) * a2;
+	const c1p = Math.hypot(a1p, b1);
+	const c2p = Math.hypot(a2p, b2);
+	const hue = (a: number, b: number) => (a === 0 && b === 0 ? 0 : (Math.atan2(b, a) * 180 / Math.PI + 360) % 360);
+	const h1p = hue(a1p, b1);
+	const h2p = hue(a2p, b2);
+	let deltahp = c1p * c2p === 0 ? 0 : h2p - h1p;
+	if (deltahp > 180) deltahp -= 360;
+	else if (deltahp < -180) deltahp += 360;
+	const deltaHp = 2 * Math.sqrt(c1p * c2p) * Math.sin((deltahp * Math.PI) / 360);
+	const lBar = (l1 + l2) / 2;
+	const cBarp = (c1p + c2p) / 2;
+	let hBarp = h1p + h2p;
+	if (c1p * c2p !== 0) {
+		if (Math.abs(h1p - h2p) <= 180) hBarp = (h1p + h2p) / 2;
+		else if (h1p + h2p < 360) hBarp = (h1p + h2p + 360) / 2;
+		else hBarp = (h1p + h2p - 360) / 2;
+	}
+	const t = 1 - 0.17 * Math.cos(((hBarp - 30) * Math.PI) / 180) +
+		0.24 * Math.cos(((2 * hBarp) * Math.PI) / 180) +
+		0.32 * Math.cos(((3 * hBarp + 6) * Math.PI) / 180) -
+		0.2 * Math.cos(((4 * hBarp - 63) * Math.PI) / 180);
+	const theta = 30 * Math.exp(-(((hBarp - 275) / 25) ** 2));
+	const rc = 2 * Math.sqrt(cBarp ** 7 / (cBarp ** 7 + 25 ** 7));
+	const sl = 1 + (0.015 * (lBar - 50) ** 2) / Math.sqrt(20 + (lBar - 50) ** 2);
+	const sc = 1 + 0.045 * cBarp;
+	const sh = 1 + 0.015 * cBarp * t;
+	const rt = -Math.sin((2 * theta * Math.PI) / 180) * rc;
+	const lTerm = (l2 - l1) / sl;
+	const cTerm = (c2p - c1p) / sc;
+	const hTerm = deltaHp / sh;
+	return Math.sqrt(lTerm ** 2 + cTerm ** 2 + hTerm ** 2 + rt * cTerm * hTerm);
+}
 function sample(frame: Frame, [x, y]: readonly [number, number], radius = 2): number[] {
 	let r = 0, g = 0, b = 0, count = 0;
 	for (let row = y - radius; row <= y + radius; row += 1) {
@@ -223,6 +303,9 @@ export function createQualification(input: {
 	let box: LocalReflectionBox | null = null;
 	let mirror: Mesh | null = null;
 	let caster: Mesh | null = null;
+	let marker: Mesh | null = null;
+	let liftedPanel: Mesh | null = null;
+	let lateArrival: Mesh | null = null;
 	let emissive: MeshStandardMaterial | null = null;
 	let sun: DirectionalLight | null = null;
 	let emissiveCard: Mesh | null = null;
@@ -328,6 +411,16 @@ export function createQualification(input: {
 		mirror.name = 'LF3QualificationMirror';
 		mirror.position.set(center[0], center[1], center[2]);
 		mirrorGroup.add(mirror);
+		// A known planar marker on the back wall. Its virtual image behind the
+		// mirror is the independent positional oracle for the captured cube.
+		marker = new Mesh(
+			new PlaneGeometry(0.34, 0.34),
+			new MeshBasicMaterial({ color: '#ff00ff', side: DoubleSide }),
+		);
+		marker.name = 'LF3PlanarMarker';
+		marker.position.set(center[0] + 0.25, center[1] + 0.15, center[2] + 0.3);
+		marker.rotation.y = Math.PI;
+		shell.add(marker);
 		descriptors.set('mirror', {
 			descriptor: { kind: 'standard', color: '#ffffff', roughness: 0.04, metalness: 1 },
 			mesh: mirror,
@@ -383,6 +476,16 @@ export function createQualification(input: {
 		caster.receiveShadow = false;
 		caster.layers.set(3);
 		shell.add(caster);
+		// Lifted/sectioned content stays on the reserved layer, not the capture
+		// layer. It is visible to the capture camera and must contribute radiance.
+		liftedPanel = new Mesh(
+			new BoxGeometry(0.5, 0.5, 0.08),
+			new MeshBasicMaterial({ color: '#00ffff' }),
+		);
+		liftedPanel.name = 'LF3LiftedSectionedPanel';
+		liftedPanel.position.set(center[0] - 1.1, center[1] + 0.9, center[2] + 0.15);
+		liftedPanel.layers.set(3);
+		shell.add(liftedPanel);
 
 		emissive = new MeshStandardMaterial({ color: '#000000', roughness: 1, metalness: 0, emissive: new Color('#ff00aa'), emissiveIntensity: 0 });
 		emissiveCard = new Mesh(new PlaneGeometry(0.7, 0.7), emissive);
@@ -457,11 +560,167 @@ export function createQualification(input: {
 			await settle();
 			result.initial = initial;
 			result.faces = await faces('initial');
+			result.planarMarker = await planarMarker();
+			// The marker's radiance is now in the initial cube; remove its direct
+			// occluding geometry from every later chart and presented frame.
+			if (marker !== null) marker.visible = false;
 			const firstFaces = result.faces as FaceReport;
 			result.facesClassified = {
 				backend,
 				faceOrder: ['px', 'nx', 'py', 'ny', 'pz', 'nz'],
 				perFace: firstFaces.perFace.map((face) => face.meanRgb),
+			};
+
+			// Lifted/sectioned Stage content is on layer 3 only. It must reach the
+			// captured cube even though the presenting camera and capture camera
+			// select different layers.
+			if (liftedPanel === null) throw new Error('missing lifted panel');
+			const liftInstalls = control.state().local.installs;
+			liftedPanel.visible = false;
+			stage.markWorldChanged();
+			await waitForState(
+				(state) => state.phase === 'local' && state.local.installs > liftInstalls,
+				'lifted panel hidden capture',
+			);
+			await settle();
+			const withoutLifted = await faces('lifted-hidden');
+			const hiddenInstalls = control.state().local.installs;
+			liftedPanel.visible = true;
+			stage.markWorldChanged();
+			await waitForState(
+				(state) => state.phase === 'local' && state.local.installs > hiddenInstalls,
+				'lifted panel visible capture',
+			);
+			await settle();
+			const withLifted = await faces('lifted-visible');
+			result.liftedSectioned = {
+				layer: liftedPanel.layers.mask,
+				without: withoutLifted.perFace.map((face) => face.mean),
+				with: withLifted.perFace.map((face) => face.mean),
+				delta: withLifted.perFace.map((face, index) =>
+					Number((face.mean - withoutLifted.perFace[index]!.mean).toFixed(6)),
+				),
+				installs: [liftInstalls, hiddenInstalls, control.state().local.installs],
+				keyChanged: withLifted.contentKey !== withoutLifted.contentKey,
+			};
+
+			// A late asset arrival into an already-registered capture root. The
+			// accepted epoch changes, the new capture must include it, and the
+			// previous product must be retired.
+			const lateInstalls = control.state().local.installs;
+			lateArrival = new Mesh(
+				new BoxGeometry(0.55, 0.55, 0.55),
+				new MeshBasicMaterial({ color: '#ffff00' }),
+			);
+			lateArrival.position.set(box!.center[0] + 1.6, box!.floorElevation + 0.3, box!.center[2] - 0.2);
+			root.add(lateArrival);
+			stage.markWorldChanged();
+			await waitForState(
+				(state) => state.phase === 'local' && state.local.installs > lateInstalls,
+				'late asset arrival capture',
+			);
+			await settle();
+			const withLate = await faces('late-arrival');
+			result.lateAsset = {
+				beforeInstalls: lateInstalls,
+				afterInstalls: control.state().local.installs,
+				keyChanged: withLifted.contentKey !== withLate.contentKey,
+				faceMeanDelta: withLifted.perFace.map((face, index) =>
+					Number((face.mean - withLate.perFace[index]!.mean).toFixed(6)),
+				),
+				liveProducts: localReflectionLiveProducts(),
+			};
+			if (lateArrival !== null) {
+				const currentInstalls = control.state().local.installs;
+				root.remove(lateArrival);
+				(lateArrival.geometry as BoxGeometry).dispose();
+				(lateArrival.material as Material).dispose();
+				lateArrival = null;
+				stage.markWorldChanged();
+				await waitForState(
+					(state) => state.phase === 'local' && state.local.installs > currentInstalls,
+					'late asset removal capture',
+				);
+				await settle();
+			}
+
+			// Generation recovery: disable the producer, accept the analytic
+			// fallback and retire the local targets; re-enable and rebuild.
+			const beforeRecovery = control.state();
+			control.setEnabled(false);
+			const fallbackState = await waitForState(
+				(state) => state.phase !== 'local',
+				'generation fallback',
+			);
+			control.setEnabled(true);
+			const recovered = await waitForState(
+				(state) =>
+					state.phase === 'local' &&
+					state.local.installs > beforeRecovery.local.installs &&
+					state.key !== fallbackState.key,
+				'generation recovery',
+			);
+			await settle();
+			result.generationRecovery = {
+				before: beforeRecovery.local,
+				fallback: fallbackState.local,
+				recovered: recovered.local,
+				staleCaptures: recovered.local.staleCaptures - beforeRecovery.local.staleCaptures,
+				cancelledFaces: recovered.local.cancelledFaces - beforeRecovery.local.cancelledFaces,
+				globalLiveProducts: recovered.globalLiveProducts,
+			};
+
+			// The actual loaded template extent replaces the authored envelope in
+			// the browser admission path, not only in the unit fixture.
+			const extentItem = {
+				id: 'lf3-imported-extent',
+				assetId: 'lf3-imported-extent',
+				catalogueUrl: null,
+				sourceKey: 'lf3',
+				placementKey: 'lf3',
+				fallbackKey: 'lf3',
+				styleKey: 'lf3',
+				transform: { position: [...box!.center], rotation: [0, 0, 0], scale: [1, 1, 1] },
+				visible: true,
+				presentation: { rotation: [0, 0, 0], scale: 1 },
+				fallback: {
+					kind: 'generic',
+					dimensions: [0.6, 0.6, 0.6],
+					parts: [],
+					castShadow: false,
+					receiveShadow: false,
+				},
+				look: null,
+				wireframe: false,
+				castShadow: false,
+				receiveShadow: false,
+			} as unknown as SceneModelItem;
+			const reflectAt = (
+				anchor: readonly [number, number, number],
+				layout?: Parameters<Stage['at']>[1],
+				bounds?: LocalBounds3,
+			) => stage.at(anchor, layout ?? fixture.geometry, bounds);
+			const measured = (size: number) => {
+				const half = size / 2;
+				return new Box3(new Vector3(-half, -half, -half), new Vector3(half, half, half));
+			};
+			const smallExtent = modelReflection(
+				{ reflectionAt: reflectAt, reflectionLayout: fixture.geometry },
+				extentItem,
+				measured(0.5),
+			);
+			const oversizedExtent = modelReflection(
+				{ reflectionAt: reflectAt, reflectionLayout: fixture.geometry },
+				extentItem,
+				measured(20),
+			);
+			result.importedExtent = {
+				authored: reflectAt([...box!.center], fixture.geometry, {
+					min: [box!.center[0] - 0.3, box!.center[1] - 0.3, box!.center[2] - 0.3],
+					max: [box!.center[0] + 0.3, box!.center[1] + 0.3, box!.center[2] + 0.3],
+				})?.kind ?? null,
+				smallLoaded: smallExtent?.kind ?? null,
+				oversizedLoaded: oversizedExtent?.kind ?? null,
 			};
 
 			// A direct shadow control: the same renderer, a plain standard floor
@@ -618,6 +877,29 @@ export function createQualification(input: {
 				installsAfter: control.state().local.installs,
 			};
 
+			// Moving highlight fidelity: move the accepted key light without
+			// changing the accepted world. The local receiver's direct highlight
+			// must move while the installed cube and its capture key stay put.
+			if (sun === null) throw new Error('missing highlight light');
+			const steelPatch = descriptors.get('steel')?.mesh;
+			const highlightInstalls = control.state().local.installs;
+			const highlightKey = control.state().key;
+			const oldSun = sun.position.clone();
+			sun.position.set(box!.center[0] - 6, box!.ceilingElevation + 7, box!.center[2] - 5);
+			sun.shadow.needsUpdate = true;
+			const movedHighlight = await render(chartCamera!, 'chart-moving-highlight');
+			const highlightAfter = sample(movedHighlight, chartPatches.steel!);
+			sun.position.copy(oldSun);
+			sun.shadow.needsUpdate = true;
+			result.movingHighlight = {
+				before: local2Samples.steel,
+				after: highlightAfter,
+				delta: changed(local2Samples.steel!, highlightAfter),
+				installsBefore: highlightInstalls,
+				installsAfter: control.state().local.installs,
+				keyUnchanged: highlightKey === control.state().key,
+			};
+
 			// Two translated poses: projected shader reading, raw reflected
 			// direction, and the CPU exit from the product's own capture origin.
 			chart.visible = false;
@@ -627,6 +909,9 @@ export function createQualification(input: {
 			await settle();
 			bindAll();
 			await settle();
+			// The marker was visible to the capture; hide its direct image so the
+			// mirror witness measures only the reflected cube radiance.
+			if (marker !== null) marker.visible = false;
 			const viewFrames: Record<string, Frame> = {};
 			const readings: Record<string, Record<string, unknown>> = {};
 			const readView = async (label: string, camera: PerspectiveCamera, projection: boolean) => {
@@ -683,6 +968,84 @@ export function createQualification(input: {
 				readings,
 				separation: Math.abs((readings['A-projected'] as { luma: number }).luma - (readings['B-projected'] as { luma: number }).luma),
 			};
+			// Matched-patch oracle: the Stage's local binding and This World's
+			// transferred binding shade the same plane, at the same anchor frame,
+			// under the same light. A metal and a polished dielectric compare the
+			// local radiance, dielectric weight and placement bindings directly.
+			chart.visible = false;
+			mirrorGroup.visible = false;
+			const oracleAnchor: [number, number, number] = [...box!.center];
+			const oracle: Mesh<PlaneGeometry, Material> = new Mesh(
+				new PlaneGeometry(0.8, 0.8),
+				new MeshBasicMaterial({ color: '#000000' }),
+			);
+			oracle.name = 'LF3MatchedPatchOracle';
+			oracle.position.set(...oracleAnchor);
+			oracle.updateMatrixWorld(true);
+			scene.add(oracle);
+			const oracleCamera = new PerspectiveCamera(32, 1, 0.05, 20);
+			oracleCamera.position.set(oracleAnchor[0], oracleAnchor[1], oracleAnchor[2] + 1.8);
+			oracleCamera.lookAt(new Vector3(...oracleAnchor));
+			const stageBinding = stage.at(oracleAnchor, fixture.geometry, boundsOf(oracle));
+			if (stageBinding === null || stageBinding.kind !== 'local')
+				throw new Error(`matched patch has no local Stage binding: ${String(stageBinding?.kind)}`);
+			const localKey = control.state().key;
+			if (localKey === null) throw new Error('matched patch has no accepted local key');
+			const inspection = createInspectionReflections(renderer);
+			try {
+				const inspectionBinding = await inspection.bindingFor(
+					{ selection: 'interior', source: null, acceptedSkyKey: null, localKey } as never,
+					oracleAnchor,
+					new AbortController().signal,
+				);
+				if (inspectionBinding === null || inspectionBinding.kind !== 'local')
+					throw new Error('matched patch has no transferred inspection binding');
+				const patch = async (descriptor: MaterialDescriptor, binding: ReflectionBinding) => {
+					const lease = materials.acquire(descriptor, undefined, undefined, {}, binding);
+					oracle.material = lease.material;
+					try {
+						const frame = await renderScene(scene, oracleCamera, 'matched-patch', 256, 256);
+						return sample(frame, [128, 128], 10);
+					} finally {
+						lease.release();
+					}
+				};
+				const steel = descriptors.get('steel')?.descriptor;
+				const dielectric = descriptors.get('dielectric45')?.descriptor;
+				if (steel === undefined || dielectric === undefined)
+					throw new Error('matched patch descriptors are missing');
+				const stageSteel = await patch(steel, stageBinding);
+				const inspectionSteel = await patch(steel, inspectionBinding);
+				const stageDielectric = await patch(dielectric, stageBinding);
+				const inspectionDielectric = await patch(dielectric, inspectionBinding);
+				const stats = (globalThis as typeof globalThis & {
+					__biskiqInspectionReflection?: () => { localBuilds: number; localStale: number; localCancelled: number };
+				}).__biskiqInspectionReflection?.();
+				result.inspectionOracle = {
+					steel: {
+						stage: stageSteel,
+						inspection: inspectionSteel,
+						deltaE00: +deltaE00(stageSteel, inspectionSteel).toFixed(4),
+						channelDelta: stageSteel.map((value, index) => +Math.abs(value - inspectionSteel[index]!).toFixed(5)),
+					},
+					dielectric: {
+						stage: stageDielectric,
+						inspection: inspectionDielectric,
+						deltaE00: +deltaE00(stageDielectric, inspectionDielectric).toFixed(4),
+						channelDelta: stageDielectric.map((value, index) => +Math.abs(value - inspectionDielectric[index]!).toFixed(5)),
+					},
+					localBuilds: stats?.localBuilds ?? null,
+					localStale: stats?.localStale ?? null,
+					localCancelled: stats?.localCancelled ?? null,
+				};
+			} finally {
+				inspection.dispose();
+				scene.remove(oracle);
+				(oracle.geometry as PlaneGeometry).dispose();
+				(oracle.material as Material).dispose();
+				chart.visible = true;
+				mirrorGroup.visible = true;
+			}
 			Object.assign(result.frames as Record<string, string>, Object.fromEntries(Object.entries(viewFrames).map(([name, frame]) => [`view-${name}`, frame.png])));
 			(result.frames as Record<string, string>)['chart-local'] = localChart.png;
 			(result.frames as Record<string, string>)['chart-fallback'] = fallbackChart.png;
@@ -932,5 +1295,62 @@ export function createQualification(input: {
 		} finally { running = false; }
 	}
 
-	return { run, state: () => control.state() };
+	async function planarMarker() {
+		if (marker === null) throw new Error('missing planar marker');
+		const report = await faces('planar-marker');
+		if (report.origin === undefined) throw new Error('planar marker capture has no origin');
+		const point = marker.getWorldPosition(new Vector3());
+		let best: {
+			face: number;
+			expected: [number, number];
+			centroid: [number, number];
+			pixels: number;
+			errorPx: number;
+			yFlip: boolean;
+		} | null = null;
+		for (let face = 0; face < 6; face += 1) {
+			const camera = captureCamera(0.02, 30, face, report.origin, renderer.coordinateSystem);
+			const expected = projected(camera, point, report.size, report.size);
+			// The retained cube is in CubeCamera convention; the two X faces are
+			// horizontally mirrored before PMREM filtering. The positional oracle
+			// compares against the same convention the face stores.
+			if (localCaptureFace(face, renderer.coordinateSystem).flipX === true)
+				expected[0] = report.size - 1 - expected[0];
+			const pixels = await control.facePixels(face);
+			if (pixels === null) continue;
+			let count = 0;
+			let sx = 0;
+			let sy = 0;
+			for (let row = 0; row < report.size; row += 1) {
+				for (let column = 0; column < report.size; column += 1) {
+					const offset = (row * report.size + column) * 4;
+					const r = pixels[offset]!;
+					const g = pixels[offset + 1]!;
+					const b = pixels[offset + 2]!;
+					if (r > 0.25 && b > 0.25 && g < 0.15) {
+						count += 1;
+						sx += column;
+						sy += row;
+					}
+				}
+			}
+			if (count === 0 || (best !== null && count <= best.pixels)) continue;
+			const centroid: [number, number] = [sx / count, sy / count];
+			const direct = Math.hypot(centroid[0] - expected[0], centroid[1] - expected[1]);
+			const flipped = Math.hypot(centroid[0] - expected[0], report.size - 1 - centroid[1] - expected[1]);
+			best = {
+				face,
+				expected,
+				centroid,
+				pixels: count,
+				errorPx: +Math.min(direct, flipped).toFixed(3),
+				yFlip: flipped < direct,
+			};
+		}
+		if (best === null)
+			return { expected: null, centroid: null, pixels: 0, errorPx: null, size: report.size };
+		return { ...best, size: report.size, tolerancePx: +(report.size * 0.02).toFixed(2) };
+	}
+
+	return { run, planarMarker, state: () => control.state() };
 }

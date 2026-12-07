@@ -171,6 +171,69 @@ function measureBackend(backend, data) {
 	};
 	const resourceOk = Object.values(resourceChecks).every(Boolean);
 
+	const marker = data.planarMarker ?? null;
+	const lifted = data.liftedSectioned ?? null;
+	const late = data.lateAsset ?? null;
+	const recovery = data.generationRecovery ?? null;
+	const imported = data.importedExtent ?? null;
+	const movingHighlight = data.movingHighlight ?? null;
+	const movingMaps = data.movingMaps ?? null;
+	const oracle = data.inspectionOracle ?? null;
+	const maxAbs = (values) => Math.max(0, ...(values ?? []).map((value) => Math.abs(value)));
+	const exitChecks = {
+		planarMarkerWithinTolerance:
+			marker !== null &&
+			marker.pixels > 0 &&
+			marker.errorPx !== null &&
+			marker.errorPx <= marker.tolerancePx,
+		liftedSectionedCaptured:
+			lifted !== null && lifted.keyChanged === true && maxAbs(lifted.delta) > 0.001,
+		lateAssetCaptured:
+			late !== null &&
+			late.keyChanged === true &&
+			maxAbs(late.faceMeanDelta) > 0.001 &&
+			late.liveProducts <= 1,
+		generationRecovery:
+			recovery !== null &&
+			recovery.fallback.resources.activeTargets === 0 &&
+			recovery.fallback.resources.stagingTargets === 0 &&
+			recovery.fallback.resources.pendingRetirementTargets === 0 &&
+			recovery.recovered.resources.activeTargets === 2 &&
+			recovery.globalLiveProducts === 1 &&
+			recovery.recovered.installs > recovery.before.installs,
+		importedExtent:
+			imported !== null &&
+			imported.authored === 'local' &&
+			imported.smallLoaded === 'local' &&
+			imported.oversizedLoaded !== 'local',
+		movingHighlight:
+			movingHighlight !== null &&
+			movingHighlight.delta > 0.002 &&
+			movingHighlight.installsBefore === movingHighlight.installsAfter &&
+			movingHighlight.keyUnchanged === true,
+		movingMaps:
+			movingMaps !== null &&
+			movingMaps.delta > 0.002 &&
+			movingMaps.installsBefore === movingMaps.installsAfter,
+		matchedPatch:
+			oracle !== null &&
+			oracle.steel.deltaE00 <= 2 &&
+			oracle.dielectric.deltaE00 <= 2 &&
+			oracle.localBuilds >= 1 &&
+			oracle.localStale === 0,
+		boundedLedger: (() => {
+			const resources = churnAfter?.resources;
+			return (
+				resources !== undefined &&
+				resources.activeTargets <= 2 &&
+				resources.pooledTargets <= 2 &&
+				resources.scratchTargets <= 1 &&
+				resources.stagingTargets === 0
+			);
+		})(),
+	};
+	const exitsOk = Object.values(exitChecks).every(Boolean);
+
 	const readings = data.parallax?.readings ?? {};
 	const names = Object.keys(readings);
 	const raw = names.filter((name) => name.endsWith('-raw'));
@@ -239,6 +302,18 @@ function measureBackend(backend, data) {
 			threshold: 2,
 			ok: artworkDeltaE <= 2,
 		},
+		exits: {
+			marker,
+			liftedSectioned: lifted,
+			lateAsset: late,
+			generationRecovery: recovery,
+			importedExtent: imported,
+			movingHighlight,
+			movingMaps,
+			matchedPatch: oracle,
+			checks: exitChecks,
+			ok: exitsOk,
+		},
 		resources: {
 			teardown: teardownLocal,
 			churnBefore,
@@ -272,6 +347,13 @@ function measureBackend(backend, data) {
 			boundaries: data.boundaries,
 			displayIndependence: data.displayIndependence,
 			movingMaps: data.movingMaps,
+			movingHighlight: data.movingHighlight,
+			liftedSectioned: data.liftedSectioned,
+			lateAsset: data.lateAsset,
+			generationRecovery: data.generationRecovery,
+			importedExtent: data.importedExtent,
+			planarMarker: data.planarMarker,
+			inspectionOracle: data.inspectionOracle,
 			feedback: data.feedback,
 			shadow: data.shadow,
 			directShadow: data.directShadow,
@@ -301,6 +383,7 @@ for (const result of backends) {
 	if (!result.artworkDeltaE00.ok) failures.push(`${result.backend}: Artwork ΔE00`);
 	if (!result.resources.ok) failures.push(`${result.backend}: resource accounting`);
 	if (!result.parallax.ok) failures.push(`${result.backend}: parallax correspondence`);
+	if (!result.exits.ok) failures.push(`${result.backend}: LF3 exit witnesses`);
 }
 const report = {
 	schema: 'lf3-qualification-measurements/1',
@@ -319,6 +402,7 @@ for (const result of backends) {
 			`matte ΔE00 ${result.matteDeltaE00.value.toFixed(3)}; ` +
 			`Artwork ΔE00 ${result.artworkDeltaE00.value.toFixed(3)}; ` +
 			`resources ${result.resources.ok ? 'PASS' : 'FAIL'}; ` +
+			`exits ${result.exits.ok ? 'PASS' : 'FAIL'}; ` +
 			`parallax raw ${result.parallax.rawMatches}/${result.parallax.rawReadings}, ` +
 			`projected ${result.parallax.projectedMatches}/${result.parallax.projectedReadings}, ` +
 			`box corrections ${JSON.stringify(result.parallax.boxCorrections)}`,

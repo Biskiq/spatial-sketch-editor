@@ -20,6 +20,8 @@ import type { Texture } from 'three';
 
 /** The CPU faces an inspection may read; capture owns the concrete producer. */
 export type ReflectionFaces = {
+	/** Exact installed product key, checked by the inspection transfer. */
+	readonly key: string;
 	readonly contentKey: string;
 	readonly size: number;
 	readonly faces: readonly Float32Array[];

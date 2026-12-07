@@ -1,8 +1,10 @@
 /**
- * One six-face capture unit. Each face is an idle chunk, re-checks the accepted
- * epoch, saves and restores renderer state, and mutes analytic/emissive input
- * only around its own draw. The X faces take one extra full-screen transfer to
- * the PMREM cube convention.
+ * One six-face capture, as six independent synchronous units.
+ *
+ * Each face yields first, re-checks the accepted epoch, then saves renderer,
+ * material, light, shadow and layer state, draws, and restores all of it before
+ * returning to the event loop. No renderer or scene state is held across an
+ * idle yield, so a presented frame can interleave between faces unchanged.
  */
 import {
 	HalfFloatType,
@@ -13,6 +15,7 @@ import {
 	type Object3D,
 } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
+import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
 import {
 	beginLinearCapture,
 	captureCamera,
@@ -25,12 +28,9 @@ import {
 	LOCAL_REFLECTION_NEAR,
 	type LocalCapturePlan,
 } from './local-reflection-capture-constants';
+import { beginCaptureScene } from './local-reflection-capture-scene';
 import { FLIP_FACE_BYTES, flipFaceHorizontal } from './local-reflection-product';
-import {
-	muteReflectionInputs,
-	tagCaptureLights,
-	tagCaptureRoots,
-} from './local-reflection-capture-scene';
+import type { ReflectionResourceLedger } from './reflection-resource-ledger';
 import { muteLocalReflectionForCapture } from './reflection-material';
 
 function abortError(): Error {
@@ -54,7 +54,7 @@ export function captureAbortError(): Error {
 	return abortError();
 }
 
-export async function captureLocalFaces(options: {
+export type LocalCaptureFaceOptions = {
 	readonly renderer: WebGPURenderer;
 	readonly scene: Scene;
 	readonly plan: LocalCapturePlan;
@@ -63,66 +63,71 @@ export async function captureLocalFaces(options: {
 	readonly expectedEpoch: number;
 	readonly epoch: () => number;
 	readonly captureRoots: () => readonly Object3D[];
-	readonly addLive: (bytes: number) => void;
-	readonly removeLive: (bytes: number) => void;
+	readonly captureScope: () => CaptureScopeOwner | null;
+	readonly ledger: ReflectionResourceLedger;
 	readonly onFace: () => void;
 	readonly onCancelledFace: () => void;
-}): Promise<void> {
-	const { renderer, scene, plan, cube } = options;
-	const muted = muteReflectionInputs(scene);
-	const untagLights = tagCaptureLights(scene);
+	/** Test/qualification seam: the next face starts after this resolves. */
+	readonly yieldUnit?: () => Promise<void>;
+};
+
+function drawFace(
+	options: LocalCaptureFaceOptions,
+	face: number,
+	camera: ReturnType<typeof captureCamera>,
+): void {
+	const { renderer, scene, cube } = options;
+	const saved = saveRenderer(renderer);
+	const restoreScene = beginCaptureScene(scene, options.captureRoots());
+	const unmuteLocal = muteLocalReflectionForCapture();
+	const endScope = beginCaptureScope(options.captureScope(), 'local-reflection-capture');
+	const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
+	let scratch: RenderTarget | null = null;
+	let scratchResource: ReturnType<ReflectionResourceLedger['track']> | null = null;
 	try {
-		for (let face = 0; face < 6; face += 1) {
-			await idleChunk();
-			if (options.signal.aborted || options.epoch() !== options.expectedEpoch) {
-				options.onCancelledFace();
-				throw abortError();
-			}
-			tagCaptureRoots(options.captureRoots());
-			const camera = captureCamera(
-				LOCAL_REFLECTION_NEAR,
-				plan.far,
-				face,
-				plan.origin,
-				renderer.coordinateSystem,
-			);
-			const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
-			// Mute and restore around each face, not around the whole session: a
-			// presented frame between faces must keep its display response and must
-			// not render into the cube face the capture owns.
-			const unmuteLocal = muteLocalReflectionForCapture();
-			const saved = saveRenderer(renderer);
-			muted.mute();
-			beginLinearCapture(renderer);
-			try {
-				if (mirrorX) {
-					const scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
-						type: HalfFloatType,
-						depthBuffer: true,
-						format: RGBAFormat,
-						colorSpace: LinearSRGBColorSpace,
-					});
-					options.addLive(FLIP_FACE_BYTES);
-					try {
-						renderer.setRenderTarget(scratch);
-						renderer.render(scene, camera);
-						flipFaceHorizontal(renderer, scratch, cube, face);
-					} finally {
-						scratch.dispose();
-						options.removeLive(FLIP_FACE_BYTES);
-					}
-				} else {
-					renderer.setRenderTarget(cube, face);
-					renderer.render(scene, camera);
-				}
-			} finally {
-				restoreRenderer(renderer, saved);
-				muted.restore();
-				unmuteLocal();
-			}
-			options.onFace();
+		beginLinearCapture(renderer);
+		if (mirrorX) {
+			scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
+				type: HalfFloatType,
+				depthBuffer: true,
+				format: RGBAFormat,
+				colorSpace: LinearSRGBColorSpace,
+			});
+			scratchResource = options.ledger.track(FLIP_FACE_BYTES, 'scratch', 'X-face transfer');
+			renderer.setRenderTarget(scratch);
+			renderer.render(scene, camera);
+			flipFaceHorizontal(renderer, scratch, cube, face);
+		} else {
+			renderer.setRenderTarget(cube, face);
+			renderer.render(scene, camera);
 		}
 	} finally {
-		untagLights();
+		scratch?.dispose();
+		scratchResource?.release();
+		endScope();
+		unmuteLocal();
+		restoreScene();
+		restoreRenderer(renderer, saved);
+	}
+}
+
+export async function captureLocalFaces(options: LocalCaptureFaceOptions): Promise<void> {
+	const { renderer, plan } = options;
+	const yieldUnit = options.yieldUnit ?? idleChunk;
+	for (let face = 0; face < 6; face += 1) {
+		await yieldUnit();
+		if (options.signal.aborted || options.epoch() !== options.expectedEpoch) {
+			options.onCancelledFace();
+			throw abortError();
+		}
+		const camera = captureCamera(
+			LOCAL_REFLECTION_NEAR,
+			plan.far,
+			face,
+			plan.origin,
+			renderer.coordinateSystem,
+		);
+		drawFace(options, face, camera);
+		options.onFace();
 	}
 }

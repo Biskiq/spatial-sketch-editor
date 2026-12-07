@@ -18,6 +18,8 @@ export type LocalReflectionFace = (typeof LOCAL_REFLECTION_FACE_ORDER)[number];
 
 /** The in-memory transfer an inspection generation rebuilds its own PMREM from. */
 export type LocalReflectionFaces = {
+	/** The exact installed product key; a mismatched reply is superseded. */
+	readonly key: string;
 	readonly contentKey: string;
 	readonly box: LocalReflectionBox;
 	readonly origin: LocalVec3;
