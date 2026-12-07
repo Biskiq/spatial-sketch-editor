@@ -6,7 +6,8 @@
   const content = $('#view-content');
   const bottom = $('#stage-bottom');
   const inspector = $('#inspector');
-  const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  const iconNames = {pointer:'select',move:'move',turn:'rotate',wall:'wall',floor:'floor',door:'opening',chair:'furniture',light:'light',brush:'material',cube:'object',eye:'visibility',grid:'grid',sun:'light',camera:'camera',profile:'profile',section:'extrude',leaf:'nature'};
+  const icon = (name) => `<svg aria-hidden="true"><use href="${`icons/icons.svg#${iconNames[name]}`}"></use></svg>`;
   const identity = (iconName, title, subtitle) => `<div class="identity"><span class="identity-icon">${icon(iconName)}</span><div><strong>${title}</strong><small>${subtitle}</small></div><span class="dots">•••</span></div>`;
   const row = (label, value) => `<div class="field"><span class="field-label">${label}</span><span class="value">${value}</span></div>`;
   const group = (title, body) => `<section class="property-section"><h3>${title}<span>⌃</span></h3>${body}</section>`;

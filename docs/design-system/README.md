@@ -2,21 +2,22 @@
 
 Biskiq is a spatial creative instrument: **playful precision, artistic warmth, technical maturity, progressive specialization**. Forest Atelier is the owner's direction for the next design and the proposed creative foundation developed from it. It is not the current editor, a capability promise, or the subsequently owner-approved definitive interface.
 
-**Start with the [application study](./atelier.html)** (serve this directory over HTTP; see below). It proposes one cohesive shell across World, architectural Plan, Studio, Experience, Surface and Light & optics. Its scenes, selections, values and controls are illustrative: switching views demonstrates composition, not an editor or a working command. Discuss the whole instrument, not individual mock values.
+**Start with the [application study](./atelier.html)** (serve this directory over HTTP; see below), then **[try the shared spatial instrument](./interaction.html)** and browse the **[icon catalogue](./icons/index.html)**. The application study proposes one cohesive shell across World, architectural Plan, Studio, Experience, Surface and Light & optics; its scenes and controls illustrate composition, not working commands. The separate interactive study simulates ordinary transforms and viewing on simple objects, without writing project data or demonstrating production capability.
 
 ## Read in order
 
-1. [Identity, shell and spatial ink](./foundation.md) — the recommended direction, colour, type, spatial language and precedents. See the companion [spatial ink and instruments study](./instruments.html) for neutral manipulation, Surface and optical compositions.
-2. [Menus and command reference](./commands.md) — named discovery and grounded versus anticipated commands.
-3. [Panels and arrangements](./panels.md) — workspace defaults, hierarchy, recovery and status.
-4. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md).
-5. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
+1. [Identity and shell](./foundation.md) — the creative direction and meaningful spatial ink.
+2. [Shared spatial interaction](./interaction.md) and its [interactive specimen](./interaction.html) — Y-up navigation, modal transforms, precision and refusal. Blender leads the spatial vocabulary; Spline informs accessible organization. The specimen is deliberately smaller than the proposed system; its guide states what it simulates.
+3. [Menus and keymap](./commands.md) — named discovery, transferable shortcuts and grounded versus anticipated commands. [Icon catalogue and source](./icons/README.md) — reusable glyphs, grammar and provenance.
+4. [Panels and arrangements](./panels.md) and [Surface / optics compositions](./instruments.html) — workspace defaults, recovery and anticipated instrument depth.
+5. Choose a discipline: [World](./disciplines/world.md) · [Light & Atmosphere](./disciplines/light-atmosphere.md) · [Appearance](./disciplines/appearance.md) · [Experience](./disciplines/experience.md) · [Object Studio](./disciplines/object-studio.md).
+6. [Retained research and donors](../../prototypes/README.md) — older specimens and executable technical research; none sets the new visual target.
 
 ```sh
 python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
 ```
 
-Open <http://127.0.0.1:8861/atelier.html>. The generated architectural scene is illustrative artwork, not an editor render or evidence of current rendering capabilities. The visual study is self-contained and does not alter project data.
+Open <http://127.0.0.1:8861/atelier.html> or <http://127.0.0.1:8861/interaction.html>. The generated architectural scene is illustrative artwork, not an editor render or evidence of current rendering capabilities. These self-contained studies do not alter project data.
 
 ## The four creative references
 
@@ -38,4 +39,4 @@ These images are conceptual visual references, not proof of a shipped capability
 - **Proposed foundation:** this identity, specimen, command and panel language are a developed recommendation for critique, not final approval or implementation.
 - **Definitive design:** the subsequent specialist's owner-approved work will establish the visual and interaction target. Production adoption works backward from that target without changing domain semantics by accident.
 
-The specialist should refine task states, touch and keyboard access, precise icon geometry, contrast and rendering across real World content, panel mechanics, edge cases and detailed gestures against this coherent direction. Unbuilt ideas must remain explicitly distinguished from current functionality.
+The shared direction resolves ordinary navigation and transforms as a proposal. Specialists should address their own semantic constraints and creative workflows, validate the shared vocabulary against real content and devices, and contribute necessary refinements back. The [handoff](./interaction.md#specialist-inheritance-and-discoveries) names those boundaries. Unbuilt ideas remain explicitly distinct from current functionality.

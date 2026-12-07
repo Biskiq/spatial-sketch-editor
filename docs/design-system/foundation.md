@@ -26,7 +26,7 @@ The 60–30–10 relationship is an interface-level composition, not a pixel cou
 | Graphite | `#1F3026` | Ink | primary text and pale-world under-stroke |
 | Quiet brass | `#BF9662` | Accent | occasional warmth or significance, not trim or resize bars |
 
-No mandatory gold selection; no rainbow axis gizmos. Terracotta or celestial accents may convey actual material or atmospheric information, not arbitrary hover states. Evaluate text and non-text contrast in the real implementation, under light and dark artwork, rather than assuming a swatch guarantees accessibility.
+No mandatory gold selection and no permanent rainbow overlays. Recognizable red X, green Y and blue Z are useful for coordinate instruments and active constraints; labels, geometry and contrast make the meaning independent of hue. Operation highlights may distinguish active geometry when useful. The interface palette does not govern spatial ink or authored content. Evaluate text and non-text contrast in the real implementation, under light and dark artwork, rather than assuming a swatch guarantees accessibility.
 
 ## Typography, density and surface
 
@@ -36,15 +36,15 @@ An instrument is a title, optional subject, tabs and a flat field of aligned con
 
 ## Pictorial and technical marks
 
-Creation icons depict the thing created—wall plane, opening, furnishing, lamp—using economy and recognition rather than the same abstract cube for every action. Manipulation marks describe a change: directional arrows for motion, opposing endpoints for a dimension, a curved stroke for rotation, a base-to-top stem for height, a distinct point for editable geometry. Common commands remain conventional and concise; domain-specific instruments can be more expressive. The existing Aperture study is a donor for clean proportions and restrained linework, not a complete production icon family.
+Creation icons depict the thing created—wall plane, opening, furnishing, lamp—using economy and recognition rather than the same abstract cube for every action. Common commands remain conventional and concise; domain-specific instruments can be more expressive. On the Stage, translation arrows, rotation rings, square-ended scaling handles and editable geometry are separate visual classes, not interchangeable toolbar icons. An anchored dimension stem is only truthful when its operation actually preserves that anchor. The [shared interaction design](./interaction.md) develops the operation sequence and feedback; the existing Aperture study remains a donor, not a complete production icon family.
 
-### Neutral spatial ink
+### Meaningful spatial ink
 
 - **Selection:** a coherent light contour with a fine dark contrast under-stroke; distinguish the selected identity from eligible operations. A contour follows a truthful projected boundary rather than fabricating edges.
 - **Hover:** a lighter, shorter or thinner neutral cue without active handles; never depend on changing hue alone.
-- **Proposal:** broken or open contour, explicit candidate label and correspondence to the accepted shape. Preserve accepted source beneath the preview. **Refusal:** maintain the attempted candidate and explain why; an accent may reinforce the reason but shape and text carry it too.
-- **Move / size / rotate:** directional shaft, end-pair or curved mark located on the relevant subject or relationship. Show values while relevant. Height and base elevation are distinct; width and depth follow the subject or surface frame. Local axis and plane names appear only when a real supported constraint is engaged.
-- **Constrained drawing and geometry revision:** open points, tangent or plane indicators describe available truth; a diagram must not imply a lock, host or relationship that the operation cannot enforce. Studio may expose local axes with labels, line style and placement rather than RGB.
+- **Proposal and refusal:** a live candidate is not an error. Use an original boundary or open contour only when comparing shapes helps. Preserve recoverable source; when a candidate is actually invalid, retain its attempted value where truthful and show a warning, reason and recovery. Shape and text reinforce any colour.
+- **Move / scale / rotate:** use a directional shaft, square-ended axis handle or rotation ring respectively, with pivot, frame, constraint and value shown when relevant. Absolute dimensions are not scale factors; an anchor is shown only when actually preserved. Axis and plane names appear only when a real supported constraint is engaged.
+- **Constrained drawing and geometry revision:** points, tangents and plane indicators describe available truth; a diagram must not imply a lock, host or relationship that the operation cannot enforce. RGB axes aid recognition in Studio and World, supported by labels and line geometry.
 - **Contrast:** two-tone light/dark strokes adapt to bright daylight, white geometry, reflective surfaces, interiors and Paper. Use a contrast plate or label when local contrast is insufficient; retain occlusion truth and offer an explicit alternate instead of moving a handle to a false location. Inspect real content and measure contrast and hit targets during definitive design.
 
 Semantic ownership matters more than any mark: a proposal is not source; a reference is not selection; a valid preview and committed result must correspond; a cancelled gesture writes nothing. Stage, property field, command and shortcut invoke the same owning operation. See [World](./disciplines/world.md), [Studio](./disciplines/object-studio.md) and the [domain router](../README.md).
