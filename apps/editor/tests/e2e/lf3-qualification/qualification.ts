@@ -40,11 +40,8 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
-import {
-	captureCamera,
-	localCaptureFace,
-} from '$lib/render/resources/local-reflection-capture-basis';
+import { CubeRenderTarget, WebGPURenderer } from 'three/webgpu';
+import { captureCamera } from '$lib/render/resources/local-reflection-capture-basis';
 import { renderInspectionFrame } from '$lib/render/materials/inspection';
 import { createInspectionReflections } from '$lib/render/materials/inspection-reflections';
 import { modelReflection } from '$lib/render/scene-item-bounds';
@@ -120,6 +117,8 @@ type LocalState = {
 			totalBytes: number;
 			totalTargets: number;
 			peakTotalBytes: number;
+			peakTotalTargets: number;
+			peakStagingTargets: number;
 		};
 
 	};
@@ -265,7 +264,7 @@ function sample(frame: Frame, [x, y]: readonly [number, number], radius = 2): nu
 }
 function projected(camera: PerspectiveCamera, point: Vector3, width: number, height: number): [number, number] {
 	const next = point.clone().project(camera);
-	return [Math.round((next.x + 1) * width * 0.5), Math.round((1 - next.y) * height * 0.5)];
+	return [(next.x + 1) * width * 0.5 - 0.5, (1 - next.y) * height * 0.5 - 0.5];
 }
 function faceOfExit(box: LocalReflectionBox, exit: { readonly exit: readonly [number, number, number] }): keyof typeof PATCH_COLOR {
 	const local = [exit.exit[0] - box.center[0], exit.exit[1] - box.center[1], exit.exit[2] - box.center[2]];
@@ -291,8 +290,10 @@ export function createQualification(input: {
 	readonly scene: Scene;
 	readonly stage: Stage;
 	readonly fixture: QualificationFixture;
+	readonly generation?: number;
+	readonly rendererId?: number;
 }) {
-	const { renderer, backend, scene, stage, fixture } = input;
+	const { renderer, backend, scene, stage, fixture, generation = 0, rendererId = 0 } = input;
 	const installedControl = (window as Window & { __biskiqLocalReflectionControl?: Control })
 		.__biskiqLocalReflectionControl;
 	if (installedControl === undefined) throw new Error('LF3 DEV control is not installed');
@@ -302,11 +303,13 @@ export function createQualification(input: {
 	root.name = 'LF3Qualification';
 	const shell = new Group();
 	shell.name = 'LF3QualificationShell';
+	const contentRoot = new Group();
+	contentRoot.name = 'LF3QualificationContent';
 	const chart = new Group();
 	chart.name = 'LF3QualificationChart';
 	const mirrorGroup = new Group();
 	mirrorGroup.name = 'LF3QualificationMirror';
-	root.add(shell, chart, mirrorGroup);
+	root.add(shell, contentRoot, chart, mirrorGroup);
 	scene.add(root);
 	const leases = new Map<string, MaterialLease>();
 	const descriptors = new Map<string, { descriptor: MaterialDescriptor; maps?: Record<string, Texture>; mesh: Mesh }>();
@@ -322,7 +325,10 @@ export function createQualification(input: {
 	let chartCamera: PerspectiveCamera | null = null;
 	let viewA: PerspectiveCamera | null = null;
 	let viewB: PerspectiveCamera | null = null;
-	let disposeRegistration: (() => void) | null = null;
+	let disposeShellRegistration: (() => void) | null = null;
+	let disposeContentRegistration: (() => void) | null = null;
+	let disposeChartRegistration: (() => void) | null = null;
+	let disposeMirrorRegistration: (() => void) | null = null;
 	let running = false;
 
 	function waitForState(predicate: (state: LocalState) => boolean, label: string, timeout = 90_000) {
@@ -421,31 +427,40 @@ export function createQualification(input: {
 		mirror.name = 'LF3QualificationMirror';
 		mirror.position.set(center[0], center[1], center[2]);
 		mirrorGroup.add(mirror);
-		// A known planar marker on the back wall. Its virtual image behind the
-		// mirror is the independent positional oracle for the captured cube.
+		// A known planar marker flush on the +Z wall (off-camera from the mirror
+		// views), plus a contrasting panel on +Z so the two inspection anchors
+		// reflect distinct surroundings.
 		marker = new Mesh(
-			new PlaneGeometry(0.34, 0.34),
+			new PlaneGeometry(0.4, 0.4),
 			new MeshBasicMaterial({ color: '#ff00ff', side: DoubleSide }),
 		);
 		marker.name = 'LF3PlanarMarker';
-		marker.position.set(center[0] + 0.25, center[1] + 0.15, center[2] + 0.3);
+		marker.position.set(center[0] + 0.35, center[1] + 0.25, maxZ - 0.015);
 		marker.rotation.y = Math.PI;
 		shell.add(marker);
+		const contrastPanel = new Mesh(
+			new PlaneGeometry(1.2, 1.8),
+			new MeshBasicMaterial({ color: '#1890d0', side: DoubleSide }),
+		);
+		contrastPanel.name = 'LF3ContrastWallPanel';
+		contrastPanel.position.set(center[0] + 1.4, center[1], maxZ - 0.014);
+		contrastPanel.rotation.y = Math.PI;
+		shell.add(contrastPanel);
 		descriptors.set('mirror', {
 			descriptor: { kind: 'standard', color: '#ffffff', roughness: 0.04, metalness: 1 },
 			mesh: mirror,
 		});
 
 		// Transparent occupied bounds choose a deterministic quarter origin. They
-		// are real participants for clearance, but write no colour or depth: the
-		// controlled chart and mirror see the room, not the clearance probes.
+		// are real non-shell participants for clearance, but write no colour or
+		// depth: the controlled chart and mirror see the room, not the probes.
 		const occupy = (x: number, z: number, size: number) => {
 			const material = new MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
 			const mesh = new Mesh(new BoxGeometry(size, size, size), material);
 			mesh.position.set(x, center[1], z);
 			mesh.castShadow = false;
 			mesh.receiveShadow = false;
-			shell.add(mesh);
+			contentRoot.add(mesh);
 		};
 		occupy(center[0], center[2], 0.5);
 		occupy(center[0] + 2, center[2] + 1.5, 0.4);
@@ -524,14 +539,17 @@ export function createQualification(input: {
 		chartCamera.position.set(center[0], center[1] + 0.2, maxZ - 1.6);
 		chartCamera.lookAt(center[0], center[1] + 0.15, minZ);
 		viewA = new PerspectiveCamera(35, 1, 0.05, 30);
-		viewA.position.set(center[0] + 2.25, center[1], center[2] + 1.15);
+		viewA.position.set(center[0] + 1.5, center[1], center[2] + 2.0);
 		viewA.lookAt(center[0], center[1], center[2]);
 		viewB = new PerspectiveCamera(35, 1, 0.05, 30);
 		viewB.position.set(center[0] - 2.25, center[1], center[2] + 1.15);
 		viewB.lookAt(center[0], center[1], center[2]);
 
 		root.updateMatrixWorld(true);
-		disposeRegistration = stage.registerCaptureRoot(root, 'shell') ?? null;
+		disposeShellRegistration = stage.registerCaptureRoot(shell, 'shell') ?? null;
+		disposeContentRegistration = stage.registerCaptureRoot(contentRoot, 'content') ?? null;
+		disposeChartRegistration = stage.registerCaptureRoot(chart, 'content') ?? null;
+		disposeMirrorRegistration = stage.registerCaptureRoot(mirrorGroup, 'content') ?? null;
 		bindAll();
 	}
 	async function renderScene(target: Scene, camera: PerspectiveCamera, label: string, width = 512, height = 512): Promise<Frame> {
@@ -547,7 +565,8 @@ export function createQualification(input: {
 		const result: Record<string, [number, number]> = {};
 		for (const [id, entry] of descriptors) {
 			if (id === 'mirror') continue;
-			result[id] = projected(camera, entry.mesh.getWorldPosition(new Vector3()), 512, 512);
+			const [px, py] = projected(camera, entry.mesh.getWorldPosition(new Vector3()), 512, 512);
+			result[id] = [Math.round(px), Math.round(py)];
 		}
 		return result;
 	}
@@ -561,7 +580,7 @@ export function createQualification(input: {
 		if (running) throw new Error('qualification already ran');
 		running = true;
 		const started = performance.now();
-		const result: Record<string, unknown> = { backend, frames: {} };
+		const result: Record<string, unknown> = { backend, generation, rendererId, frames: {} };
 		try {
 			build();
 			const initial = await waitForState((state) => state.phase === 'local' && state.local.installs > 0, 'first local install');
@@ -570,10 +589,6 @@ export function createQualification(input: {
 			await settle();
 			result.initial = initial;
 			result.faces = await faces('initial');
-			result.planarMarker = await planarMarker();
-			// The marker's radiance is now in the initial cube; remove its direct
-			// occluding geometry from every later chart and presented frame.
-			if (marker !== null) marker.visible = false;
 			const firstFaces = result.faces as FaceReport;
 			result.facesClassified = {
 				backend,
@@ -638,7 +653,7 @@ export function createQualification(input: {
 				const mesh = object as Mesh;
 				if (mesh.isMesh === true) mesh.material = new MeshBasicMaterial({ color: '#ffe066' });
 			});
-			root.add(lateArrival);
+			contentRoot.add(lateArrival);
 			stage.markWorldChanged();
 			await waitForState(
 				(state) => state.phase === 'local' && state.local.installs > lateInstalls,
@@ -657,7 +672,7 @@ export function createQualification(input: {
 			};
 			if (lateArrival !== null) {
 				const currentInstalls = control.state().local.installs;
-				root.remove(lateArrival);
+				contentRoot.remove(lateArrival);
 				lateArrival.traverse((object) => {
 					const mesh = object as Mesh;
 					mesh.geometry?.dispose();
@@ -674,13 +689,14 @@ export function createQualification(input: {
 				await settle();
 			}
 
-			// Generation recovery: disable the producer, accept the analytic
-			// fallback and retire the local targets; re-enable and rebuild.
+			// Producer toggle: disable the producer, accept the analytic fallback
+			// and retire the local targets; re-enable and rebuild. (Real Canvas
+			// generation recovery is executed by run.mjs via lf3RemountGeneration.)
 			const beforeRecovery = control.state();
 			control.setEnabled(false);
 			const fallbackState = await waitForState(
 				(state) => state.phase !== 'local',
-				'generation fallback',
+				'producer fallback',
 			);
 			control.setEnabled(true);
 			const recovered = await waitForState(
@@ -688,10 +704,10 @@ export function createQualification(input: {
 					state.phase === 'local' &&
 					state.local.installs > beforeRecovery.local.installs &&
 					state.key !== fallbackState.key,
-				'generation recovery',
+				'producer recovery',
 			);
 			await settle();
-			result.generationRecovery = {
+			result.producerToggle = {
 				before: beforeRecovery.local,
 				fallback: fallbackState.local,
 				recovered: recovered.local,
@@ -919,10 +935,9 @@ export function createQualification(input: {
 			};
 
 			// Moving highlight fidelity: move the accepted key light without
-			// changing the accepted world. The local receiver's direct highlight
-			// must move while the installed cube and its capture key stay put.
+			// changing the accepted world. Both the unmapped steel and the
+			// normal/roughness-mapped patch must respond without rebuilding the cube.
 			if (sun === null) throw new Error('missing highlight light');
-			const steelPatch = descriptors.get('steel')?.mesh;
 			const highlightInstalls = control.state().local.installs;
 			const highlightKey = control.state().key;
 			const oldSun = sun.position.clone();
@@ -930,12 +945,19 @@ export function createQualification(input: {
 			sun.shadow.needsUpdate = true;
 			const movedHighlight = await render(chartCamera!, 'chart-moving-highlight');
 			const highlightAfter = sample(movedHighlight, chartPatches.steel!);
+			const mappedHighlightAfter = sample(movedHighlight, chartPatches.mapped!);
 			sun.position.copy(oldSun);
 			sun.shadow.needsUpdate = true;
+			const steelHighlightDelta = changed(local2Samples.steel!, highlightAfter);
+			const mappedHighlightDelta = changed(movedSample, mappedHighlightAfter);
 			result.movingHighlight = {
 				before: local2Samples.steel,
 				after: highlightAfter,
-				delta: changed(local2Samples.steel!, highlightAfter),
+				steelDelta: steelHighlightDelta,
+				mappedBefore: movedSample,
+				mappedAfter: mappedHighlightAfter,
+				mappedDelta: mappedHighlightDelta,
+				delta: Math.max(steelHighlightDelta, mappedHighlightDelta),
 				installsBefore: highlightInstalls,
 				installsAfter: control.state().local.installs,
 				keyUnchanged: highlightKey === control.state().key,
@@ -950,9 +972,6 @@ export function createQualification(input: {
 			await settle();
 			bindAll();
 			await settle();
-			// The marker was visible to the capture; hide its direct image so the
-			// mirror witness measures only the reflected cube radiance.
-			if (marker !== null) marker.visible = false;
 			const viewFrames: Record<string, Frame> = {};
 			const readings: Record<string, Record<string, unknown>> = {};
 			const readView = async (label: string, camera: PerspectiveCamera, projection: boolean) => {
@@ -969,8 +988,9 @@ export function createQualification(input: {
 				// from the capture origin to the forward exit. The independent CPU
 				// twin therefore names each sample direction separately.
 				const exitFace = faceOfExit(report.box, exit);
-				const rawExpected = faceOfDirection(direction);
-				const projectedExpected = faceOfDirection(exit.direction);
+				const rawExit = localReflectionExit(report.box, report.origin, report.origin, direction);
+				const rawExpected = rawExit === null ? faceOfDirection(direction) : faceOfExit(report.box, rawExit);
+				const projectedExpected = exitFace;
 				const actual = nearestPatch(pixel);
 				return {
 					pixel, luma: luma(pixel), exitFace, rawExpected, projectedExpected, actual,
@@ -1009,10 +1029,18 @@ export function createQualification(input: {
 				readings,
 				separation: Math.abs((readings['A-projected'] as { luma: number }).luma - (readings['B-projected'] as { luma: number }).luma),
 			};
-			// Matched-patch oracle: the Stage's local binding and This World's
-			// transferred binding shade the same plane, at the same anchor frame,
-			// under the same light. A metal and a polished dielectric compare the
-			// local radiance, dielectric weight and placement bindings directly.
+			const markerResult = await planarMarker();
+			for (const pose of markerResult.poses) {
+				(result.frames as Record<string, string>)[`planar-marker-${pose.pose}`] = pose.png;
+			}
+			result.planarMarker = {
+				...markerResult,
+				poses: markerResult.poses.map(({ png: _png, ...rest }) => rest),
+			};
+			// Matched-patch oracle: the Stage's local binding shades the Stage
+			// mesh at two anchors in the Stage's renderer, while This World's
+			// transferred binding shades a separate swatch at (0,0,0) in an
+			// independent second WebGPURenderer generation.
 			chart.visible = false;
 			mirrorGroup.visible = false;
 			const oracleAnchor: [number, number, number] = [...box!.center];
@@ -1032,7 +1060,35 @@ export function createQualification(input: {
 				throw new Error(`matched patch has no local Stage binding: ${String(stageBinding?.kind)}`);
 			const localKey = control.state().key;
 			if (localKey === null) throw new Error('matched patch has no accepted local key');
-			const inspection = createInspectionReflections(renderer);
+
+			const inspectionCanvas = document.createElement('canvas');
+			inspectionCanvas.width = 256;
+			inspectionCanvas.height = 256;
+			const inspectionRenderer = new WebGPURenderer({
+				canvas: inspectionCanvas,
+				antialias: true,
+				forceWebGL: backend === 'webgl2',
+			});
+			await inspectionRenderer.init();
+			const inspectionScene = new Scene();
+			const inspectionSun = new DirectionalLight('#fff4e2', 3.2);
+			inspectionSun.position.set(
+				sun!.position.x - sun!.target.position.x,
+				sun!.position.y - sun!.target.position.y,
+				sun!.position.z - sun!.target.position.z,
+			);
+			inspectionSun.target.position.set(0, 0, 0);
+			inspectionScene.add(inspectionSun, inspectionSun.target);
+			const inspectionMaterials = createMaterialStore();
+			const inspectionMesh: Mesh<PlaneGeometry, Material> = new Mesh(
+				new PlaneGeometry(0.8, 0.8),
+				new MeshBasicMaterial({ color: '#000000' }),
+			);
+			inspectionScene.add(inspectionMesh);
+			const inspectionCamera = new PerspectiveCamera(32, 1, 0.05, 20);
+			inspectionCamera.position.set(0, 0, 1.8);
+			inspectionCamera.lookAt(new Vector3(0, 0, 0));
+			const inspection = createInspectionReflections(inspectionRenderer);
 			try {
 				const inspectionBinding = await inspection.bindingFor(
 					{ selection: 'interior', source: null, acceptedSkyKey: null, localKey } as never,
@@ -1041,12 +1097,43 @@ export function createQualification(input: {
 				);
 				if (inspectionBinding === null || inspectionBinding.kind !== 'local')
 					throw new Error('matched patch has no transferred inspection binding');
-				const patch = async (descriptor: MaterialDescriptor, binding: ReflectionBinding) => {
+				const stagePatch = async (descriptor: MaterialDescriptor, binding: ReflectionBinding, saveAs?: string) => {
 					const lease = materials.acquire(descriptor, undefined, undefined, {}, binding);
 					oracle.material = lease.material;
 					try {
-						const frame = await renderScene(scene, oracleCamera, 'matched-patch', 256, 256);
+						const frame = await renderScene(scene, oracleCamera, 'matched-patch-stage', 256, 256);
+						if (saveAs !== undefined) (result.frames as Record<string, string>)[saveAs] = frame.png;
 						return sample(frame, [128, 128], 10);
+					} finally {
+						lease.release();
+					}
+				};
+				const inspectionPatch = async (descriptor: MaterialDescriptor, binding: ReflectionBinding, saveAs?: string) => {
+					const lease = inspectionMaterials.acquire(descriptor, undefined, undefined, {}, binding);
+					inspectionMesh.material = lease.material;
+					try {
+						const frame = await renderInspectionFrame({
+							renderer: inspectionRenderer,
+							scene: inspectionScene,
+							camera: inspectionCamera,
+							size: 256,
+							width: 256,
+							height: 256,
+						});
+						if (frame === null) throw new Error('inspection frame is null');
+						const inspectionDevice = (
+							inspectionRenderer as unknown as {
+								backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+							}
+						).backend?.device;
+						await inspectionDevice?.queue?.onSubmittedWorkDone?.();
+						const packed = { width: 256, height: 256, pixels: new Uint8Array(frame.pixels), png: '' };
+						if (saveAs !== undefined) (result.frames as Record<string, string>)[saveAs] = png(packed);
+						return sample(
+							packed,
+							[128, 128],
+							10,
+						);
 					} finally {
 						lease.release();
 					}
@@ -1055,15 +1142,15 @@ export function createQualification(input: {
 				const dielectric = descriptors.get('dielectric45')?.descriptor;
 				if (steel === undefined || dielectric === undefined)
 					throw new Error('matched patch descriptors are missing');
-				const stageSteel = await patch(steel, stageBinding);
-				const inspectionSteel = await patch(steel, inspectionBinding);
-				const stageDielectric = await patch(dielectric, stageBinding);
-				const inspectionDielectric = await patch(dielectric, inspectionBinding);
+				const stageSteel = await stagePatch(steel, stageBinding);
+				const inspectionSteel = await inspectionPatch(steel, inspectionBinding);
+				const stageDielectric = await stagePatch(dielectric, stageBinding);
+				const inspectionDielectric = await inspectionPatch(dielectric, inspectionBinding);
 				// Second anchor in the same Room: the inspection cache must not reuse
-				// the first anchor's placement. This is the matched-patch version of
-				// the two-subject case that a key-only cache would silently alias.
+				// the first anchor's placement. The +Z contrast panel ensures anchor 1
+				// and anchor 2 reflect genuinely different surroundings.
 				const oracleAnchor2: [number, number, number] = [
-					oracleAnchor[0] + 1.2,
+					oracleAnchor[0] + 1.4,
 					oracleAnchor[1],
 					oracleAnchor[2],
 				];
@@ -1085,12 +1172,25 @@ export function createQualification(input: {
 				);
 				if (inspectionBinding2 === null || inspectionBinding2.kind !== 'local')
 					throw new Error('second matched patch has no transferred inspection binding');
-				const stageSteel2 = await patch(steel, stageBinding2);
-				const inspectionSteel2 = await patch(steel, inspectionBinding2);
+				const stageSteel2 = await stagePatch(steel, stageBinding2, 'matched-patch-stage-2');
+				const inspectionSteel2 = await inspectionPatch(steel, inspectionBinding2, 'matched-patch-inspection-2');
 				const stats = (globalThis as typeof globalThis & {
-					__biskiqInspectionReflection?: () => { localBuilds: number; localHits: number; localStale: number; localCancelled: number };
+					__biskiqInspectionReflection?: () => {
+						localBuilds: number;
+						localHits: number;
+						localStale: number;
+						localCancelled: number;
+						resources?: LocalState['local']['resources'];
+					};
+				}).__biskiqInspectionReflection?.();
+				await inspection.dispose();
+				const afterDisposeStats = (globalThis as typeof globalThis & {
+					__biskiqInspectionReflection?: () => {
+						resources?: LocalState['local']['resources'];
+					};
 				}).__biskiqInspectionReflection?.();
 				result.inspectionOracle = {
+					separateRenderer: (inspectionRenderer as unknown) !== (renderer as unknown),
 					steel: {
 						stage: stageSteel,
 						inspection: inspectionSteel,
@@ -1109,18 +1209,23 @@ export function createQualification(input: {
 						inspection: inspectionSteel2,
 						deltaE00: +deltaE00(stageSteel2, inspectionSteel2).toFixed(4),
 					},
+					anchorSeparationDeltaE00: +deltaE00(stageSteel, stageSteel2).toFixed(4),
 					localBuilds: stats?.localBuilds ?? null,
 					localHits: stats?.localHits ?? null,
 					localStale: stats?.localStale ?? null,
 					localCancelled: stats?.localCancelled ?? null,
+					inspectionTeardown: afterDisposeStats?.resources ?? null,
 				};
 			} finally {
-				inspection.dispose();
+				await inspection.dispose();
+				inspectionMaterials.dispose();
+				inspectionScene.remove(inspectionMesh);
+				(inspectionMesh.geometry as PlaneGeometry).dispose();
+				(inspectionMesh.material as Material).dispose();
+				inspectionRenderer.dispose();
 				scene.remove(oracle);
 				(oracle.geometry as PlaneGeometry).dispose();
 				(oracle.material as Material).dispose();
-				chart.visible = true;
-				mirrorGroup.visible = true;
 			}
 			Object.assign(result.frames as Record<string, string>, Object.fromEntries(Object.entries(viewFrames).map(([name, frame]) => [`view-${name}`, frame.png])));
 			(result.frames as Record<string, string>)['chart-local'] = localChart.png;
@@ -1129,8 +1234,13 @@ export function createQualification(input: {
 			(result.frames as Record<string, string>)['chart-moved-maps'] = movedChart.png;
 
 			// Feedback: emission is muted during the capture, so raising it cannot
-			// brighten the captured faces. The physical caster follows.
+			// brighten the captured faces. Ensure chart/mirror visibility is
+			// unchanged across the pair, and trigger a fresh capture before reading.
 			if (emissive === null) throw new Error('missing emissive card');
+			chart.visible = true;
+			mirrorGroup.visible = false;
+			stage.markWorldChanged();
+			await settle();
 			const beforeFeedback = await faces('feedback-before');
 			emissive.emissiveIntensity = 4;
 			emissive.needsUpdate = true;
@@ -1352,10 +1462,18 @@ export function createQualification(input: {
 			const afterChurn = await waitForState((state) => state.local.installs >= beforeChurn.local.installs + 1 && state.phase === 'local', 'churn install');
 			result.churn = { before: beforeChurn, after: afterChurn };
 
-			// Removal: with no registered receiver the local product is retired.
+			// Removal: with a read lease in flight, retire the local product and
+			// dispose the capture owner; all five ledger kinds must reach zero.
 			await gpuSettled();
-			disposeRegistration?.();
-			disposeRegistration = null;
+			const concurrentRead = control.faces().catch(() => null);
+			disposeShellRegistration?.();
+			disposeShellRegistration = null;
+			disposeContentRegistration?.();
+			disposeContentRegistration = null;
+			disposeChartRegistration?.();
+			disposeChartRegistration = null;
+			disposeMirrorRegistration?.();
+			disposeMirrorRegistration = null;
 			root.removeFromParent();
 			stage.markWorldChanged();
 			await settle();
@@ -1364,6 +1482,7 @@ export function createQualification(input: {
 			// product target through the submitted queue, then read the ledger at
 			// the actual teardown point instead of leaving idle allocations behind.
 			await control.disposeLocal();
+			await concurrentRead;
 			await settle();
 			result.teardown = {
 				liveProducts: localReflectionLiveProducts(),
@@ -1377,61 +1496,163 @@ export function createQualification(input: {
 	}
 
 	async function planarMarker() {
-		if (marker === null) throw new Error('missing planar marker');
-		const report = await faces('planar-marker');
-		if (report.origin === undefined) throw new Error('planar marker capture has no origin');
-		const point = marker.getWorldPosition(new Vector3());
-		let best: {
-			face: number;
-			expected: [number, number];
-			centroid: [number, number];
-			pixels: number;
-			errorPx: number;
-			yFlip: boolean;
-		} | null = null;
-		for (let face = 0; face < 6; face += 1) {
-			const camera = captureCamera(0.02, 30, face, report.origin, renderer.coordinateSystem);
-			const expected = projected(camera, point, report.size, report.size);
-			// The retained cube is in CubeCamera convention; the two X faces are
-			// horizontally mirrored before PMREM filtering. The positional oracle
-			// compares against the same convention the face stores.
-			if (localCaptureFace(face, renderer.coordinateSystem).flipX === true)
-				expected[0] = report.size - 1 - expected[0];
-			const pixels = await control.facePixels(face);
-			if (pixels === null) continue;
-			let count = 0;
-			let sx = 0;
-			let sy = 0;
-			for (let row = 0; row < report.size; row += 1) {
-				for (let column = 0; column < report.size; column += 1) {
-					const offset = (row * report.size + column) * 4;
-					const r = pixels[offset]!;
-					const g = pixels[offset + 1]!;
-					const b = pixels[offset + 2]!;
-					if (r > 0.25 && b > 0.25 && g < 0.15) {
-						count += 1;
-						sx += column;
-						sy += row;
+		if (marker === null || mirror === null) throw new Error('missing planar marker or mirror');
+		const savedChart = chart.visible;
+		const savedMirror = mirrorGroup.visible;
+		const savedMarker = marker.visible;
+		const savedCaster = caster?.visible ?? true;
+		chart.visible = false;
+		mirrorGroup.visible = true;
+		marker.visible = true;
+		if (caster !== null) caster.visible = false;
+		try {
+			control.setProjectionEnabled(true);
+			stage.markWorldChanged();
+			await settle();
+			bindAll();
+			await settle();
+			const report = await faces('planar-marker');
+			if (report.origin === undefined || report.box === undefined)
+				throw new Error('planar marker capture has no placement');
+			const markerPos = marker.getWorldPosition(new Vector3());
+			const mirrorPos = mirror.getWorldPosition(new Vector3());
+			const virtualImage = new Vector3(
+				markerPos.x,
+				markerPos.y,
+				2 * mirrorPos.z - markerPos.z,
+			);
+			const poses = [
+				{
+					name: 'A',
+					position: new Vector3(mirrorPos.x + 0.55, mirrorPos.y - 0.1, mirrorPos.z + 1.8),
+				},
+				{
+					name: 'B',
+					position: new Vector3(mirrorPos.x - 0.45, mirrorPos.y + 0.15, mirrorPos.z + 1.8),
+				},
+			];
+			const poseResults: {
+				pose: string;
+				expected: [number, number];
+				centroid: [number, number];
+				pixels: number;
+				errorPx: number;
+				tolerancePx: number;
+				exitErrorM: number;
+				png: string;
+			}[] = [];
+			const focalPx = 256 / Math.tan((35 * Math.PI) / 360);
+			const captureDistance = markerPos.distanceTo(new Vector3(...report.origin));
+			const captureTexelWorld = (2 * captureDistance) / report.size;
+
+			for (const pose of poses) {
+				const poseCamera = new PerspectiveCamera(35, 1, 0.05, 30);
+				poseCamera.position.copy(pose.position);
+				poseCamera.lookAt(mirrorPos);
+				poseCamera.updateMatrixWorld(true);
+				const tMirror = (mirrorPos.z - pose.position.z) / (virtualImage.z - pose.position.z);
+				const mirrorHit = pose.position.clone().lerp(virtualImage, tMirror);
+				const incoming = mirrorHit.clone().sub(pose.position).normalize();
+				const reflected: [number, number, number] = [incoming.x, incoming.y, -incoming.z];
+				const exit = localReflectionExit(
+					report.box,
+					report.origin,
+					[mirrorHit.x, mirrorHit.y, mirrorHit.z],
+					reflected,
+				);
+				if (exit === null) throw new Error(`planar marker pose ${pose.name} has no box exit`);
+				const exitErrorM = new Vector3(...exit.exit).distanceTo(markerPos);
+				const expected = projected(poseCamera, mirrorHit, 512, 512);
+				const viewDistance = virtualImage.distanceTo(pose.position);
+				const projectedTexelPx = focalPx * (captureTexelWorld / viewDistance);
+				const tolerancePx = +Math.max(2, projectedTexelPx).toFixed(3);
+
+				const frame = await render(poseCamera, `planar-marker-${pose.name}`);
+				let count = 0;
+				let sx = 0;
+				let sy = 0;
+				for (let row = 0; row < frame.height; row += 1) {
+					for (let column = 0; column < frame.width; column += 1) {
+						const offset = (row * frame.width + column) * 4;
+						const r = frame.pixels[offset]! / 255;
+						const g = frame.pixels[offset + 1]! / 255;
+						const b = frame.pixels[offset + 2]! / 255;
+						if (r > 0.45 && b > 0.45 && r - g > 0.25 && b - g > 0.25) {
+							count += 1;
+							sx += column;
+							sy += row;
+						}
 					}
 				}
+				if (count === 0) throw new Error(`planar marker pose ${pose.name} reflected 0 pixels`);
+				const centroid: [number, number] = [+(sx / count).toFixed(3), +(sy / count).toFixed(3)];
+				const errorPx = +Math.hypot(centroid[0] - expected[0], centroid[1] - expected[1]).toFixed(3);
+				poseResults.push({
+					pose: pose.name,
+					expected: [+expected[0].toFixed(3), +expected[1].toFixed(3)],
+					centroid,
+					pixels: count,
+					errorPx,
+					tolerancePx,
+					exitErrorM: +exitErrorM.toFixed(4),
+					png: frame.png,
+				});
 			}
-			if (count === 0 || (best !== null && count <= best.pixels)) continue;
-			const centroid: [number, number] = [sx / count, sy / count];
-			const direct = Math.hypot(centroid[0] - expected[0], centroid[1] - expected[1]);
-			const flipped = Math.hypot(centroid[0] - expected[0], report.size - 1 - centroid[1] - expected[1]);
-			best = {
-				face,
-				expected,
-				centroid,
-				pixels: count,
-				errorPx: +Math.min(direct, flipped).toFixed(3),
-				yFlip: flipped < direct,
+			const poseShiftPx = +Math.hypot(
+				poseResults[0]!.centroid[0] - poseResults[1]!.centroid[0],
+				poseResults[0]!.centroid[1] - poseResults[1]!.centroid[1],
+			).toFixed(3);
+			const maxErrorPx = Math.max(...poseResults.map((entry) => entry.errorPx));
+			const maxTolerancePx = Math.max(...poseResults.map((entry) => entry.tolerancePx));
+			return {
+				poses: poseResults,
+				poseShiftPx,
+				pixels: Math.min(...poseResults.map((entry) => entry.pixels)),
+				errorPx: +maxErrorPx.toFixed(3),
+				tolerancePx: +maxTolerancePx.toFixed(3),
+				size: 512,
+				captureSize: report.size,
 			};
+		} finally {
+			chart.visible = savedChart;
+			mirrorGroup.visible = savedMirror;
+			marker.visible = savedMarker;
+			if (caster !== null) caster.visible = savedCaster;
 		}
-		if (best === null)
-			return { expected: null, centroid: null, pixels: 0, errorPx: null, size: report.size };
-		return { ...best, size: report.size, tolerancePx: +(report.size * 0.02).toFixed(2) };
 	}
 
-	return { run, planarMarker, state: () => control.state() };
+	async function verifyRecovery() {
+		build();
+		const recovered = await waitForState(
+			(state) => state.phase === 'local' && state.local.installs > 0,
+			'generation recovery rebuild',
+		);
+		await settle();
+		const faceReport = await faces('generation-recovery');
+		disposeShellRegistration?.();
+		disposeShellRegistration = null;
+		disposeContentRegistration?.();
+		disposeContentRegistration = null;
+		disposeChartRegistration?.();
+		disposeChartRegistration = null;
+		disposeMirrorRegistration?.();
+		disposeMirrorRegistration = null;
+		root.removeFromParent();
+		stage.markWorldChanged();
+		await settle();
+		await control.disposeLocal();
+		await settle();
+		return {
+			generation,
+			rendererId,
+			installs: recovered.local.installs,
+			staleCaptures: recovered.local.staleCaptures,
+			activeTargets: recovered.local.resources.activeTargets,
+			globalLiveProducts: recovered.globalLiveProducts,
+			faceCount: faceReport.perFace.length,
+			afterTeardownTargets: control.state().local.resources.totalTargets,
+		};
+	}
+
+	return { run, planarMarker, verifyRecovery, state: () => control.state() };
 }

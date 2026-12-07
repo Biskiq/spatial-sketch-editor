@@ -4,17 +4,28 @@
 	import QualificationStage from './QualificationStage.svelte';
 
 	let response = $state<DisplayResponse>(CALIBRATED_RESPONSE);
+	let hostGeneration = $state(0);
+
 	$effect(() => {
 		Object.assign(window, {
 			lf3SetResponse(next: DisplayResponse) {
 				response = next;
 			},
+			lf3RemountGeneration() {
+				hostGeneration += 1;
+				return hostGeneration;
+			},
+			lf3Generation() {
+				return hostGeneration;
+			},
 		});
 	});
 </script>
 
-<CanvasHost surface="stage" renderMode="manual" {response}>
-	{#snippet children()}
-		<QualificationStage />
-	{/snippet}
-</CanvasHost>
+{#key hostGeneration}
+	<CanvasHost surface="stage" renderMode="manual" {response}>
+		{#snippet children()}
+			<QualificationStage generation={hostGeneration} />
+		{/snippet}
+	</CanvasHost>
+{/key}

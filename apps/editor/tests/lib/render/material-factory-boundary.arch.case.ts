@@ -66,9 +66,7 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
  * transfers a captured face into PMREM's cube convention. It draws no authored
  * material and never reaches a Scene item lease.
  */
-const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
-	'lib/render/resources/local-reflection-product.ts': { count: 1, owner: 'LF3 X-face PMREM transfer' },
-};
+const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {};
 
 const STORE = 'lib/render/resources/material-store.ts';
 /** The one sampled material builder; the store delegates the node constructor to it. */

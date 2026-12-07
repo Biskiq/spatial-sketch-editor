@@ -37,6 +37,8 @@ export type ReflectionResourceStats = {
 	readonly totalBytes: number;
 	readonly totalTargets: number;
 	readonly peakTotalBytes: number;
+	readonly peakTotalTargets: number;
+	readonly peakStagingTargets: number;
 };
 
 type Entry = {
@@ -51,6 +53,8 @@ export function createReflectionResourceLedger() {
 	const entries = new Map<number, Entry>();
 	let serial = 0;
 	let peakTotalBytes = 0;
+	let peakTotalTargets = 0;
+	let peakStagingTargets = 0;
 
 	function total(): number {
 		let bytes = 0;
@@ -71,7 +75,11 @@ export function createReflectionResourceLedger() {
 			byKind[entry.kind].targets += 1;
 		}
 		const totalBytes = total();
+		const totalTargets = entries.size;
+		const stagingTargets = byKind.staging.targets;
 		peakTotalBytes = Math.max(peakTotalBytes, totalBytes);
+		peakTotalTargets = Math.max(peakTotalTargets, totalTargets);
+		peakStagingTargets = Math.max(peakStagingTargets, stagingTargets);
 		return {
 			activeBytes: byKind.active.bytes,
 			stagingBytes: byKind.staging.bytes,
@@ -79,13 +87,15 @@ export function createReflectionResourceLedger() {
 			pendingRetirementBytes: byKind['pending-retirement'].bytes,
 			scratchBytes: byKind.scratch.bytes,
 			activeTargets: byKind.active.targets,
-			stagingTargets: byKind.staging.targets,
+			stagingTargets,
 			pooledTargets: byKind.pooled.targets,
 			pendingRetirementTargets: byKind['pending-retirement'].targets,
 			scratchTargets: byKind.scratch.targets,
 			totalBytes,
-			totalTargets: entries.size,
+			totalTargets,
 			peakTotalBytes,
+			peakTotalTargets,
+			peakStagingTargets,
 		};
 	}
 

@@ -1,18 +1,63 @@
 import { Group, Scene } from 'three';
-import type { WebGPURenderer } from 'three/webgpu';
+import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 import { createLocalReflectionCapture } from '$lib/render/resources/local-reflection-capture';
+import type { LocalProduct } from '$lib/render/resources/local-reflection-product';
+import type { ReflectionResourceLedger } from '$lib/render/resources/reflection-resource-ledger';
 
 const gate = vi.hoisted(() => {
 	let release!: () => void;
 	let started!: () => void;
-	const released = new Promise<void>((resolve) => {
+	let released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	const startedPromise = new Promise<void>((resolve) => {
+	let startedPromise = new Promise<void>((resolve) => {
 		started = resolve;
 	});
-	return { release, started, released, startedPromise };
+	let blockFaces = true;
+	let onFilter: (() => void) | null = null;
+	const pmremRelease = vi.fn();
+	const pmremDispose = vi.fn();
+	return {
+		get release() {
+			return release;
+		},
+		get started() {
+			return started;
+		},
+		get released() {
+			return released;
+		},
+		get startedPromise() {
+			return startedPromise;
+		},
+		get blockFaces() {
+			return blockFaces;
+		},
+		set blockFaces(value: boolean) {
+			blockFaces = value;
+		},
+		get onFilter() {
+			return onFilter;
+		},
+		set onFilter(value: (() => void) | null) {
+			onFilter = value;
+		},
+		pmremRelease,
+		pmremDispose,
+		reset() {
+			released = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			startedPromise = new Promise<void>((resolve) => {
+				started = resolve;
+			});
+			blockFaces = true;
+			onFilter = null;
+			pmremRelease.mockClear();
+			pmremDispose.mockClear();
+		},
+	};
 });
 
 vi.mock('$lib/render/resources/local-reflection-capture-faces', () => ({
@@ -24,6 +69,7 @@ vi.mock('$lib/render/resources/local-reflection-capture-faces', () => ({
 		signal: AbortSignal;
 		onCancelledFace: () => void;
 	}) => {
+		if (!gate.blockFaces) return;
 		gate.started();
 		await gate.released;
 		if (signal.aborted) {
@@ -33,8 +79,40 @@ vi.mock('$lib/render/resources/local-reflection-capture-faces', () => ({
 	},
 }));
 
+vi.mock('$lib/render/resources/local-reflection-pmrem', () => ({
+	createLocalPmremFilter: (
+		_renderer: WebGPURenderer,
+		ledger: ReflectionResourceLedger,
+		_beginScope: () => () => void,
+		retire: { retire: (fn: () => void) => void },
+	) => {
+		const scratch = ledger.track(1024, 'scratch', 'PMREM generator source');
+		return {
+			filter: () => {
+				gate.onFilter?.();
+				const target = new CubeRenderTarget(64);
+				const token = ledger.track(2048, 'staging', 'PMREM filter target');
+				return { target, token };
+			},
+			release: (filtered: { target: CubeRenderTarget; token: ReturnType<ReflectionResourceLedger['track']> }) => {
+				gate.pmremRelease();
+				filtered.token.transition('pending-retirement');
+				retire.retire(() => {
+					filtered.target.dispose();
+					filtered.token.release();
+				});
+			},
+			dispose: async () => {
+				gate.pmremDispose();
+				scratch.release();
+			},
+		};
+	},
+}));
+
 describe('LF3 capture disposal', () => {
 	it('aborts an in-flight realization and drains its staging cube before resolving', async () => {
+		gate.reset();
 		const renderer = {
 			init: async () => undefined,
 			backend: { device: { queue: { onSubmittedWorkDone: async () => undefined } } },
@@ -80,6 +158,120 @@ describe('LF3 capture disposal', () => {
 		gate.release();
 		await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
 		await disposal;
+		expect(capture.stats().resources).toMatchObject({
+			activeTargets: 0,
+			stagingTargets: 0,
+			pooledTargets: 0,
+			pendingRetirementTargets: 0,
+			scratchTargets: 0,
+			totalTargets: 0,
+			totalBytes: 0,
+		});
+	});
+
+	it('releases filtered PMREM and staging cube without throwing when disposed mid-filter', async () => {
+		gate.reset();
+		gate.blockFaces = false;
+		const renderer = {
+			init: async () => undefined,
+			backend: { device: { queue: { onSubmittedWorkDone: async () => undefined } } },
+		} as unknown as WebGPURenderer;
+		const root = new Group();
+		const capture = createLocalReflectionCapture({
+			renderer: () => renderer,
+			backend: () => 'webgpu',
+			scene: () => new Scene(),
+			captureRoots: () => [root],
+			epoch: () => 1,
+			captureScope: () => null,
+		});
+		let disposal: Promise<void> | null = null;
+		gate.onFilter = () => {
+			disposal = capture.dispose();
+		};
+		const reading = capture
+			.request({
+				key: 'local:mid-filter',
+				contentKey: 'mid-filter',
+				box: {
+					roomId: 'room',
+					center: [0, 0, 0],
+					axisX: [1, 0],
+					axisZ: [0, 1],
+					halfExtents: [2, 2, 2],
+					floorElevation: -2,
+					ceilingElevation: 2,
+					planArea: 16,
+				},
+				origin: [0, 0, 0],
+				far: 10,
+				originChoice: 'center',
+			})
+			.realize(new AbortController().signal);
+
+		await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+		expect(disposal).not.toBeNull();
+		await disposal!;
+		expect(gate.pmremRelease).toHaveBeenCalledTimes(1);
+		expect(gate.pmremDispose).toHaveBeenCalledTimes(1);
+		expect(capture.stats().resources).toMatchObject({
+			activeTargets: 0,
+			stagingTargets: 0,
+			pooledTargets: 0,
+			pendingRetirementTargets: 0,
+			scratchTargets: 0,
+			totalTargets: 0,
+			totalBytes: 0,
+		});
+	});
+
+	it('drains in-flight LocalProduct face reads and all 5 ledger kinds on capture disposal', async () => {
+		gate.reset();
+		gate.blockFaces = false;
+		let reads = 0;
+		const renderer = {
+			init: async () => undefined,
+			readRenderTargetPixelsAsync: async () => {
+				reads += 1;
+				return new Promise<Uint16Array>(() => undefined);
+			},
+			backend: { device: { queue: { onSubmittedWorkDone: async () => undefined } } },
+		} as unknown as WebGPURenderer;
+		const root = new Group();
+		const capture = createLocalReflectionCapture({
+			renderer: () => renderer,
+			backend: () => 'webgpu',
+			scene: () => new Scene(),
+			captureRoots: () => [root],
+			epoch: () => 1,
+			captureScope: () => null,
+		});
+		const product = (await capture
+			.request({
+				key: 'local:in-flight-read',
+				contentKey: 'in-flight-read',
+				box: {
+					roomId: 'room',
+					center: [0, 0, 0],
+					axisX: [1, 0],
+					axisZ: [0, 1],
+					halfExtents: [2, 2, 2],
+					floorElevation: -2,
+					ceilingElevation: 2,
+					planArea: 16,
+				},
+				origin: [0, 0, 0],
+				far: 10,
+				originChoice: 'center',
+			})
+			.realize(new AbortController().signal)) as unknown as LocalProduct;
+
+		const reading = product.readFaces(new AbortController().signal);
+		await vi.waitFor(() => expect(reads).toBe(1));
+		await capture.dispose();
+		await expect(reading).resolves.toBeNull();
+		expect(gate.pmremRelease).toHaveBeenCalledTimes(1);
+		expect(gate.pmremDispose).toHaveBeenCalledTimes(1);
 		expect(capture.stats().resources).toMatchObject({
 			activeTargets: 0,
 			stagingTargets: 0,

@@ -84,6 +84,27 @@ function rounded(value: number): string {
 	return String(Math.round(value * 1e4) / 1e4);
 }
 
+function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<boolean> {
+	if (signal.aborted) return Promise.resolve(false);
+	return new Promise<boolean>((resolve, reject) => {
+		const onAbort = () => {
+			signal.removeEventListener('abort', onAbort);
+			resolve(false);
+		};
+		signal.addEventListener('abort', onAbort, { once: true });
+		promise.then(
+			() => {
+				signal.removeEventListener('abort', onAbort);
+				resolve(!signal.aborted);
+			},
+			(error) => {
+				signal.removeEventListener('abort', onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
 export function provideWorldReflections(
 	layout: () => CompiledLayoutGeometry,
 	sky: () => SceneSky | null,
@@ -113,6 +134,7 @@ export function provideWorldReflections(
 	/** DEV evidence switch: keep the local binding but compare its analytic fallback. */
 	let localEnabled = true;
 	let disposed = false;
+	const stageLifetime = new AbortController();
 
 	const store = createReflectionStore(() => {
 		revision = untrack(() => revision) + 1;
@@ -258,7 +280,7 @@ export function provideWorldReflections(
 		const origin =
 			room === null || receiverScan === null
 				? null
-				: localCaptureOrigin(room.box, receiverScan.bounds, ORIGIN_CLEARANCE);
+				: localCaptureOrigin(room.box, receiverScan.occupiedBounds, ORIGIN_CLEARANCE);
 		if (room === null || origin === null || receiverScan === null) {
 			detachLocal();
 			return;
@@ -507,12 +529,14 @@ export function provideWorldReflections(
 					: localBoxContainsBounds(selection.room.box, bounds);
 			},
 			async faces(requestedKey, signal) {
+				const combined = AbortSignal.any([signal, stageLifetime.signal]);
 				const requestedEpoch = epoch;
 				const expectedContent = selection?.plan.contentKey ?? null;
 				if (expectedContent === null || selection?.plan.key !== requestedKey) return null;
-				await store.settled();
+				const settled = await awaitWithAbort(store.settled(), combined);
 				if (
-					signal.aborted ||
+					!settled ||
+					combined.aborted ||
 					epoch !== requestedEpoch ||
 					selection?.plan.key !== requestedKey ||
 					selection?.plan.contentKey !== expectedContent
@@ -529,9 +553,9 @@ export function provideWorldReflections(
 					installed.readFaces === undefined
 				)
 					return null;
-				const faces = await installed.readFaces(signal);
+				const faces = await installed.readFaces(combined);
 				if (
-					signal.aborted ||
+					combined.aborted ||
 					epoch !== requestedEpoch ||
 					selection?.plan.key !== requestedKey ||
 					selection?.plan.contentKey !== expectedContent ||
@@ -548,6 +572,7 @@ export function provideWorldReflections(
 
 	onDestroy(() => {
 		disposed = true;
+		stageLifetime.abort();
 		clearFallbackTimer();
 		unsubscribeLocal();
 		store.dispose();

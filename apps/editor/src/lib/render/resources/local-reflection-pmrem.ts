@@ -10,12 +10,12 @@
  */
 import type { CubeRenderTarget, WebGPURenderer } from 'three/webgpu';
 import { CubeRenderTarget as CubeTarget, PMREMGenerator } from 'three/webgpu';
+import { HalfFloatType, LinearMipmapLinearFilter, LinearSRGBColorSpace } from 'three';
 import {
-	HalfFloatType,
-	LinearMipmapLinearFilter,
-	LinearSRGBColorSpace,
-} from 'three';
-import { beginLinearCapture, restoreRenderer, saveRenderer } from './local-reflection-capture-basis';
+	beginLinearCapture,
+	restoreRenderer,
+	saveRenderer,
+} from './local-reflection-capture-basis';
 import type { createGpuRetirement } from './reflection-retirement';
 import type {
 	ReflectionResourceLedger,

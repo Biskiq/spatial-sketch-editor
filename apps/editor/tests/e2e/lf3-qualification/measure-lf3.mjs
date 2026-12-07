@@ -170,6 +170,12 @@ function measureBackend(backend, data) {
 			teardownLocal.liveBytes <= teardownLocal.peakLiveBytes,
 		cancellationObserved:
 			teardownLocal !== null && teardownLocal.cancelledFaces > 0,
+		storePeakReady:
+			(data.teardown?.state?.store?.peakReady ?? 99) <= 3,
+		peakStagingTargets:
+			(teardownLocal?.resources?.peakStagingTargets ?? 99) <= 2,
+		peakTotalBytesBounded:
+			(teardownLocal?.resources?.peakTotalBytes ?? Infinity) <= 24 * 1024 * 1024,
 	};
 	const resourceOk = Object.values(resourceChecks).every(Boolean);
 
@@ -185,9 +191,16 @@ function measureBackend(backend, data) {
 	const exitChecks = {
 		planarMarkerWithinTolerance:
 			marker !== null &&
-			marker.pixels > 0 &&
-			marker.errorPx !== null &&
-			marker.errorPx <= marker.tolerancePx,
+			Array.isArray(marker.poses) &&
+			marker.poses.length === 2 &&
+			marker.poses.every(
+				(pose) =>
+					pose.pixels > 0 &&
+					pose.errorPx !== null &&
+					pose.errorPx <= pose.tolerancePx &&
+					pose.exitErrorM < 0.05,
+			) &&
+			marker.poseShiftPx > 10,
 		liftedSectionedCaptured:
 			lifted !== null && lifted.keyChanged === true && maxAbs(lifted.delta) > 0.001,
 		lateAssetCaptured:
@@ -197,12 +210,14 @@ function measureBackend(backend, data) {
 			late.liveProducts === 1,
 		generationRecovery:
 			recovery !== null &&
-			recovery.fallback.resources.activeTargets === 0 &&
-			recovery.fallback.resources.stagingTargets === 0 &&
-			recovery.fallback.resources.pendingRetirementTargets === 0 &&
-			recovery.recovered.resources.activeTargets === 2 &&
-			recovery.globalLiveProducts === 1 &&
-			recovery.recovered.installs > recovery.before.installs,
+			recovery.rendererChanged === true &&
+			recovery.gen1Teardown?.totalTargets === 0 &&
+			recovery.gen1Teardown?.totalBytes === 0 &&
+			recovery.gen2?.activeTargets === 2 &&
+			recovery.gen2?.globalLiveProducts === 1 &&
+			recovery.gen2?.installs >= 1 &&
+			recovery.gen2?.staleCaptures === 0 &&
+			recovery.gen2?.faceCount === 6,
 		importedExtent:
 			imported !== null &&
 			imported.authored === 'local' &&
@@ -219,12 +234,33 @@ function measureBackend(backend, data) {
 			movingMaps.installsBefore === movingMaps.installsAfter,
 		matchedPatch:
 			oracle !== null &&
+			oracle.separateRenderer === true &&
 			oracle.steel.deltaE00 <= 2 &&
 			oracle.dielectric.deltaE00 <= 2 &&
 			oracle.anchor2.deltaE00 <= 2 &&
+			oracle.anchorSeparationDeltaE00 > 2 &&
 			oracle.localBuilds === 1 &&
 			oracle.localHits >= 1 &&
-			oracle.localStale === 0,
+			oracle.localStale === 0 &&
+			oracle.inspectionTeardown?.totalTargets === 0 &&
+			oracle.inspectionTeardown?.totalBytes === 0,
+		dielectricLobes:
+			data.lobes !== undefined &&
+			data.lobes.dielectric45 > 0.002 &&
+			data.lobes.dielectric55 < 1e-4,
+		boundaries:
+			data.boundaries !== undefined &&
+			data.boundaries.inside === 'local' &&
+			data.boundaries.outside !== 'local' &&
+			data.boundaries.spanning !== 'local' &&
+			data.boundaries.secondRoom !== 'local' &&
+			data.boundaries.globalEnvironment === false,
+		displayIndependence:
+			data.displayIndependence !== undefined &&
+			data.displayIndependence.installsBefore === data.displayIndependence.installsAfter &&
+			maxAbs(data.displayIndependence.faceMeanDelta) < 1e-4,
+		feedback:
+			data.feedback !== undefined && maxAbs(data.feedback.faceMeanDelta) < 1e-4,
 		boundedLedger: (() => {
 			const resources = churnAfter?.resources;
 			return (
@@ -262,7 +298,7 @@ function measureBackend(backend, data) {
 				rawActual: rawReading.actual,
 				projectedActual: projectedReading.actual,
 				rawExpected: rawReading.rawExpected,
-				projectedExpected: projectedReading.expectedFace,
+				projectedExpected: projectedReading.projectedExpected,
 				lumaDelta: +(projectedReading.luma - rawReading.luma).toFixed(6),
 			});
 		}
@@ -276,7 +312,9 @@ function measureBackend(backend, data) {
 		})
 		.map((name) => ({
 			reading: name,
-			expected: readings[name]?.rawExpected ?? readings[name]?.expectedFace,
+			expected: name.endsWith('-raw')
+				? readings[name]?.rawExpected
+				: readings[name]?.projectedExpected,
 			actual: readings[name]?.actual,
 			pixel: readings[name]?.pixel,
 			origin: readings[name]?.origin,
@@ -330,13 +368,15 @@ function measureBackend(backend, data) {
 		parallax: {
 			readings: names.map((name) => ({
 				reading: name,
-				expected:
-					readings[name]?.rawExpected ?? readings[name]?.expectedFace,
+				expected: name.endsWith('-raw')
+					? readings[name]?.rawExpected
+					: readings[name]?.projectedExpected,
 				actual: readings[name]?.actual,
 				pixel: readings[name]?.pixel,
 				luma: readings[name]?.luma,
-				match:
-					readings[name]?.rawMatch ?? readings[name]?.projectedMatch,
+				match: name.endsWith('-raw')
+					? readings[name]?.rawMatch
+					: readings[name]?.projectedMatch,
 				origin: readings[name]?.origin,
 			})),
 			rawMatches: rawMatches.length,

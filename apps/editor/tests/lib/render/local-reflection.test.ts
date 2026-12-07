@@ -1,6 +1,9 @@
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import {
+	BoxGeometry,
 	CubeCamera,
+	Mesh,
+	MeshStandardMaterial,
 	Vector3,
 	WebGLCoordinateSystem,
 	WebGLCubeRenderTarget,
@@ -17,7 +20,9 @@ import {
 	selectedLocalRoom,
 	type LocalBounds3,
 	type LocalReflectionBox,
+	type LocalReflectionRoom,
 } from '$lib/render/reflection/local-reflection-geometry';
+import { scanReceivers } from '$lib/render/reflection/receiver-scan';
 import {
 	admitsLocalReflection,
 	localDielectricWeight,
@@ -27,6 +32,7 @@ import {
 	localCaptureFace,
 	localCaptureFar,
 } from '$lib/render/resources/local-reflection-capture';
+import { captureCamera } from '$lib/render/resources/local-reflection-capture-basis';
 import {
 	reflectionRoomAt,
 	reflectionRoomForSurface,
@@ -214,6 +220,36 @@ describe('LF3 qualified local reflection geometry', () => {
 		expect(localCaptureFar(chosen!.origin, [centreObstacle])).toBeGreaterThan(2);
 	});
 
+	it('does not let a 45-degree rotated shell wall AABB block localCaptureOrigin when role is shell', () => {
+		const room: LocalReflectionRoom = {
+			roomId: 'rotated-room',
+			key: 'rotated-room',
+			box: {
+				roomId: 'rotated-room',
+				center: [0, 1.5, 0],
+				halfExtents: [3, 1.5, 2.5],
+				axisX: [Math.SQRT1_2, Math.SQRT1_2],
+				axisZ: [-Math.SQRT1_2, Math.SQRT1_2],
+				planArea: 30,
+				floorElevation: 0,
+				ceilingElevation: 3,
+			},
+		};
+		const shellWall = new Mesh(
+			new BoxGeometry(6, 3, 0.2),
+			new MeshStandardMaterial({ metalness: 0.1, roughness: 0.3 }),
+		);
+		shellWall.position.set(0, 1.5, 0);
+		shellWall.rotation.y = Math.PI / 4;
+		shellWall.updateMatrixWorld(true);
+
+		const scan = scanReceivers([{ object: shellWall, role: 'shell' }], [room]);
+		expect(scan.bounds).toHaveLength(1);
+		expect(scan.occupiedBounds).toEqual([]);
+		expect(localCaptureOrigin(room.box, scan.occupiedBounds, 0.02)?.choice).toBe('centre');
+		expect(localCaptureOrigin(room.box, scan.bounds, 0.02)?.choice).not.toBe('centre');
+	});
+
 	it('projects a reflected ray to the nearest forward face and samples from the capture origin', async () => {
 		const geometry = await studyGeometry();
 		const box = boxOf(qualifiedLocalRooms(geometry)[0]!);
@@ -362,12 +398,27 @@ describe('LF3 capture faces', () => {
 		}
 	});
 
-	it('reflects both X faces for the PMREM cube convention', () => {
+	it('captureCamera uses fov = -90 and matches CubeCamera basis on WebGL2 and WebGPU', () => {
 		for (const coordinateSystem of [WebGLCoordinateSystem, WebGPUCoordinateSystem]) {
-			const flipped = [0, 1, 2, 3, 4, 5].filter(
-				(face) => localCaptureFace(face, coordinateSystem).flipX === true,
-			);
-			expect(flipped).toEqual([0, 1]);
+			const cube = new CubeCamera(0.1, 10, new WebGLCubeRenderTarget(4));
+			cube.coordinateSystem = coordinateSystem;
+			cube.updateCoordinateSystem();
+			for (let face = 0; face < 6; face += 1) {
+				const cubeFaceCamera = cube.children[face]! as typeof cube.children[number] & {
+					fov: number;
+				};
+				const camera = captureCamera(0.1, 10, face, [0, 0, 0], coordinateSystem);
+				expect(camera.fov).toBe(-90);
+				expect(camera.fov).toBe(cubeFaceCamera.fov);
+				const direction = camera.getWorldDirection(new Vector3());
+				const expectedDirection = cubeFaceCamera.getWorldDirection(new Vector3());
+				expect(direction.x).toBeCloseTo(expectedDirection.x, 5);
+				expect(direction.y).toBeCloseTo(expectedDirection.y, 5);
+				expect(direction.z).toBeCloseTo(expectedDirection.z, 5);
+				expect(camera.up.x).toBeCloseTo(cubeFaceCamera.up.x, 5);
+				expect(camera.up.y).toBeCloseTo(cubeFaceCamera.up.y, 5);
+				expect(camera.up.z).toBeCloseTo(cubeFaceCamera.up.z, 5);
+			}
 		}
 	});
 });

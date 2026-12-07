@@ -22,6 +22,7 @@
  */
 import type {
 	BoundInputs,
+	FieldProvenance,
 	Finish,
 	MapRole,
 	MaterialIssue,
@@ -30,10 +31,11 @@ import type {
 import type { SceneTreatment } from '@portfolio/project-model/scene';
 import type { MaterialId } from '$lib/types/materials';
 import type {
+	FinishMapRole,
 	FinishSamplingPlanEntry,
 	StandardMaterialDescriptor,
 } from '$lib/render/resources/material-descriptor';
-import type { FinishViewSource } from '$lib/render/resources/finish-views';
+import type { FinishViewLease, FinishViewSource } from '$lib/render/resources/finish-views';
 import type { TextureLoadScope } from '$lib/render/resources/texture-store';
 import {
 	createProjectTextureScope,
@@ -48,7 +50,24 @@ import {
 	type SceneFinishGeometry,
 	type SceneFinishLook,
 } from './scene-finish';
+import { inspectionChannels, type InspectionChannelState } from './inspection';
 import { inspectionGeometryFacts, type InspectionGeometryKind } from './inspection-geometry';
+
+export type InspectionIssue = {
+	readonly code: string;
+	readonly role?: FinishMapRole;
+	readonly action?: string;
+	readonly message?: string;
+};
+
+export type InspectionChannelReading = Omit<InspectionChannelState, 'state'> & {
+	/** `not-sampled`: bound, but the World's Treatment draws a constant instead. */
+	readonly state: InspectionChannelState['state'] | 'not-sampled';
+	/** Where the effective binding, or its absence, came from. */
+	readonly provenance: FieldProvenance;
+	/** The factor or constant that stands when nothing is sampled. */
+	readonly constant: string | number | readonly number[];
+};
 
 /** A scoped reader for one verified digest; `PreparedFinishDraft` sources satisfy it. */
 export type InspectionDraftSource = {
@@ -517,4 +536,64 @@ export function resolveInspectionSubject(
 		reusable: subject.kind !== 'draft',
 		identity: inspectionSubjectIdentity(subject),
 	};
+}
+
+export function subjectRefusal(
+	subject: InspectionSubject,
+): { status: 'refused'; issues: InspectionIssue[] } | null {
+	if (subject.kind !== 'finish') return null;
+	if (subject.document.materials.some((material) => material.id === subject.finishId)) return null;
+	// The Scene adapter would draw its fallback base; inspection must not pass that off as the subject.
+	return {
+		status: 'refused',
+		issues: [
+			{ code: 'subject-missing', action: 'Read the Finish again from the accepted project.' },
+		],
+	};
+}
+
+/** Resolver issues, plus a mapped Finish that could not produce a sampling plan. */
+export function resolutionIssues(
+	resolved: ResolvedInspectionSubject,
+	inputs: BoundInputs,
+): InspectionIssue[] {
+	const issues: InspectionIssue[] = [...resolved.issues];
+	const mapped = Object.values(inputs.maps).some((binding) => binding !== undefined);
+	if (issues.length === 0 && mapped && resolved.untreated.finish === undefined) {
+		issues.push({
+			code: 'sampling-unavailable',
+			action: 'Retry once every bound image is available.',
+		});
+	}
+	return issues;
+}
+
+export function channelReadings(
+	resolved: ResolvedInspectionSubject,
+	inputs: BoundInputs,
+	views: FinishViewLease['views'],
+	treated: boolean,
+): InspectionChannelReading[] {
+	const surface: StandardMaterialDescriptor = treated ? resolved.lit : resolved.untreated;
+	const constants = {
+		color: surface.color,
+		normal: [0, 0, 1],
+		roughness: surface.roughness,
+		metalness: surface.metalness,
+		occlusion: 1,
+	} as const;
+	return inspectionChannels(resolved.channels, views).map((channel) => {
+		let state: InspectionChannelReading['state'] = channel.state;
+		if (inputs.maps[channel.role] !== undefined) {
+			if (treated) state = 'not-sampled';
+			// A bound role whose plan was refused (an absent UV1) is missing, not a constant.
+			else if (state === 'constant') state = 'missing-view';
+		}
+		return {
+			...channel,
+			state,
+			provenance: inputs.provenance.maps[channel.role],
+			constant: constants[channel.role],
+		};
+	});
 }

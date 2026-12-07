@@ -104,8 +104,7 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 		for (const record of materials) {
 			if (record.envMapIntensity !== undefined)
 				record.material.envMapIntensity = record.envMapIntensity;
-			if (record.emissive !== undefined)
-				record.material.emissive?.setHex(record.emissive);
+			if (record.emissive !== undefined) record.material.emissive?.setHex(record.emissive);
 			if (record.emissiveIntensity !== undefined)
 				record.material.emissiveIntensity = record.emissiveIntensity;
 		}

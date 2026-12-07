@@ -41,7 +41,7 @@ import type { InspectionRenderer } from './inspection';
 import type { WorldLightSample } from './inspection-world';
 import { worldReflectionRequest } from './world-reflection-pmrem';
 
-let localBindingSerial = 0;
+let localBindingSerial = 1_000_000;
 
 function toHalf(value: number): number {
 	// Three's target format is half float; a float32 face is not guaranteed to be
@@ -61,7 +61,6 @@ function toHalf(value: number): number {
 	return sign | (exponent << 10) | ((fraction + 0x1000) >>> 13);
 }
 
-/** Reflect one packed RGBA face horizontally, row by row. */
 function flipFaceX(data: Float32Array, size: number): Float32Array {
 	const flipped = new Float32Array(data.length);
 	const row = size * 4;
@@ -79,20 +78,19 @@ function flipFaceX(data: Float32Array, size: number): Float32Array {
 }
 
 function cubeTextureFromFaces(faces: ReflectionFaces): CubeTexture {
-	const images = faces.faces.map((data, face) => {
-		// PMREM's cube-UV convention reads the two X faces as horizontal
-		// mirrors of the capture camera. The Stage applies that reflection
-		// before filtering; the transferred copy must do the same or This World
-		// would not carry the Stage's accepted radiance.
-		const source = face < 2 ? flipFaceX(data, faces.size) : data;
-		const half = new Uint16Array(source.length);
-		for (let index = 0; index < source.length; index += 1) half[index] = toHalf(source[index]!);
+	const images = faces.faces.map((_, face) => {
+		const sourceIndex = faces.backend === 'webgl2' && face < 2 ? 1 - face : face;
+		const raw = faces.faces[sourceIndex]!;
+		const data = faces.backend === 'webgl2' ? flipFaceX(raw, faces.size) : raw;
+		const half = new Uint16Array(data.length);
+		for (let index = 0; index < data.length; index += 1) half[index] = toHalf(data[index]!);
 		const texture = new DataTexture(half, faces.size, faces.size, RGBAFormat, HalfFloatType);
 		texture.colorSpace = LinearSRGBColorSpace;
 		texture.needsUpdate = true;
 		return texture;
 	});
 	const texture = new CubeTexture(images);
+	texture.type = HalfFloatType;
 	texture.mapping = CubeReflectionMapping;
 	texture.colorSpace = LinearSRGBColorSpace;
 	// The faces are already in the uploaded order the capture wrote; a plain
@@ -162,16 +160,39 @@ function placementAt(
 	};
 }
 
+type LocalEntry = {
+	readonly texture: Texture;
+	readonly box: ReflectionFaces['box'];
+	readonly origin: ReflectionFaces['origin'];
+	readonly contentKey: string;
+	readonly dispose: () => void;
+};
+
+function createLocalBinding(
+	entry: LocalEntry,
+	anchor: readonly [number, number, number],
+): ReflectionBinding {
+	const placement = placementAt(anchor, entry);
+	return {
+		id: ++localBindingSerial,
+		// The transferred faces are a complete local cube, not P5's analytic
+		// field: the swatch samples it with local weight and local dielectric
+		// admission. The placement is recomputed for this anchor, including a
+		// cache hit for the same Room key at a different subject anchor.
+		kind: 'local',
+		subscribe(update) {
+			update({
+				texture: entry.texture,
+				...(placement === null ? {} : { local: placement }),
+			});
+			return () => {};
+		},
+	};
+}
+
 export function createInspectionReflections(renderer: InspectionRenderer) {
 	const store = createReflectionStore();
 	const handles = { interior: store.createHandle(), exterior: store.createHandle() };
-	type LocalEntry = {
-		readonly texture: Texture;
-		readonly box: ReflectionFaces['box'];
-		readonly origin: ReflectionFaces['origin'];
-		readonly contentKey: string;
-		readonly dispose: () => void;
-	};
 	const ledger = createReflectionResourceLedger();
 	const local = new Map<string, LocalEntry>();
 	let cachedLocalKey: string | null = null;
@@ -195,28 +216,15 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 	if (import.meta.env.DEV) {
 		(
 			globalThis as typeof globalThis & {
-				__biskiqInspectionReflection?: () => typeof stats;
+				__biskiqInspectionReflection?: () => typeof stats & {
+					resources: ReturnType<typeof ledger.stats>;
+				};
 			}
-		).__biskiqInspectionReflection = () => ({ ...stats, cached: local.size });
-	}
-
-	function localBinding(entry: LocalEntry, anchor: readonly [number, number, number]): ReflectionBinding {
-		const placement = placementAt(anchor, entry);
-		return {
-			id: ++localBindingSerial,
-			// The transferred faces are a complete local cube, not P5's analytic
-			// field: the swatch samples it with local weight and local dielectric
-			// admission. The placement is recomputed for this anchor, including a
-			// cache hit for the same Room key at a different subject anchor.
-			kind: 'local',
-			subscribe(update) {
-				update({
-					texture: entry.texture,
-					...(placement === null ? {} : { local: placement }),
-				});
-				return () => {};
-			},
-		};
+		).__biskiqInspectionReflection = () => ({
+			...stats,
+			cached: local.size,
+			resources: ledger.stats(),
+		});
 	}
 
 	function retireTarget(target: CubeRenderTarget, token: ReturnType<typeof ledger.track>): void {
@@ -246,7 +254,8 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 			signal: AbortSignal,
 			isCurrent: () => boolean = () => true,
 		) {
-			if (!('isWebGPURenderer' in renderer) || disposed || signal.aborted || !isCurrent()) return null;
+			if (!('isWebGPURenderer' in renderer) || disposed || signal.aborted || !isCurrent())
+				return null;
 			// DEV isolation: prove which field the swatch carries by dropping the
 			// transfer; the analytic selection remains.
 			const localKey =
@@ -269,7 +278,7 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 					}
 					stats.localHits += 1;
 					stats.lastKind = 'local';
-					return localBinding(cached, anchor);
+					return createLocalBinding(cached, anchor);
 				}
 				if (transfer !== null && transfer.key === localKey) {
 					const faces = await transfer.faces(localKey, signal);
@@ -328,11 +337,12 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 						dispose: () => retireTarget(target, built.targetToken),
 					};
 					local.set(localKey, entry);
-					return localBinding(entry, anchor);
+					return createLocalBinding(entry, anchor);
 				}
 				stats.localMisses += 1;
 			}
-			if (selection === null || source === null || disposed || signal.aborted || !isCurrent()) return null;
+			if (selection === null || source === null || disposed || signal.aborted || !isCurrent())
+				return null;
 			stats.analyticRequests += 1;
 			stats.lastKind = 'analytic';
 			const handle = handles[selection];

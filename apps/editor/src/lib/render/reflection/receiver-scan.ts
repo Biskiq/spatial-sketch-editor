@@ -23,6 +23,7 @@ import {
 export type ReceiverScan = {
 	readonly areas: readonly { readonly roomId: string; readonly area: number }[];
 	readonly bounds: readonly LocalBounds3[];
+	readonly occupiedBounds: readonly LocalBounds3[];
 };
 
 /** Visible through every ancestor, so a hidden host contributes nothing. */
@@ -80,12 +81,14 @@ function boundsOf(box: Box3): LocalBounds3 {
 }
 
 export function scanReceivers(
-	registrations: readonly { readonly object: Object3D }[],
+	registrations: readonly { readonly object: Object3D; readonly role?: 'shell' | 'content' }[],
 	rooms: readonly LocalReflectionRoom[],
 ): ReceiverScan {
 	const totals = new Map<string, number>();
 	const bounds: LocalBounds3[] = [];
+	const occupiedBounds: LocalBounds3[] = [];
 	for (const registration of registrations) {
+		const isContent = registration.role === 'content';
 		registration.object.traverse((object) => {
 			const mesh = object as Mesh & {
 				material?: Material | Material[];
@@ -99,7 +102,9 @@ export function scanReceivers(
 			}
 			const box = new Box3().setFromObject(mesh);
 			if (box.isEmpty()) return;
-			bounds.push(boundsOf(box));
+			const meshBounds = boundsOf(box);
+			bounds.push(meshBounds);
+			if (isContent) occupiedBounds.push(meshBounds);
 			const materials = Array.isArray(mesh.material)
 				? mesh.material
 				: mesh.material === undefined
@@ -111,17 +116,18 @@ export function scanReceivers(
 				// A receiver belongs to a Room only when its whole extent does. A
 				// spanning object (a stair through a floor, a counter across a
 				// threshold) has no one capture origin that is correct for its pixels.
-				const surfaceBounds = boundsOf(box);
 				const room = rooms.find((candidate) =>
-					localBoxContainsBounds(candidate.box, surfaceBounds, 0.05),
+					localBoxContainsBounds(candidate.box, meshBounds, 0.05),
 				);
 				if (room === undefined) continue;
 				totals.set(room.roomId, (totals.get(room.roomId) ?? 0) + aabbSurfaceArea(box));
+				break;
 			}
 		});
 	}
 	return {
 		areas: [...totals].map(([roomId, area]) => ({ roomId, area })),
 		bounds,
+		occupiedBounds,
 	};
 }

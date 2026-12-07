@@ -27,7 +27,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/inspection-host.ts",
-			"lines": 1212,
+			"lines": 1153,
 			"reason": "The inspection host: subject resolution, claim and teardown share one editor renderer and one ticket lifecycle."
 		},
 		{

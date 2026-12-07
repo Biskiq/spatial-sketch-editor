@@ -6,14 +6,7 @@
  * returning to the event loop. No renderer or scene state is held across an
  * idle yield, so a presented frame can interleave between faces unchanged.
  */
-import {
-	HalfFloatType,
-	LinearSRGBColorSpace,
-	RGBAFormat,
-	RenderTarget,
-	Scene,
-	type Object3D,
-} from 'three';
+import { Scene, type Object3D } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
 import {
@@ -22,14 +15,8 @@ import {
 	restoreRenderer,
 	saveRenderer,
 } from './local-reflection-capture-basis';
-import { localCaptureFace } from './local-reflection-capture-basis';
-import {
-	LOCAL_REFLECTION_FACE_SIZE,
-	LOCAL_REFLECTION_NEAR,
-	type LocalCapturePlan,
-} from './local-reflection-capture-constants';
+import { LOCAL_REFLECTION_NEAR, type LocalCapturePlan } from './local-reflection-capture-constants';
 import { beginCaptureScene } from './local-reflection-capture-scene';
-import { FLIP_FACE_BYTES, flipFaceHorizontal } from './local-reflection-product';
 import type { ReflectionResourceLedger } from './reflection-resource-ledger';
 import { muteLocalReflectionForCapture } from './reflection-material';
 
@@ -83,40 +70,11 @@ function drawFace(
 	const restoreScene = beginCaptureScene(scene, options.captureRoots());
 	const unmuteLocal = muteLocalReflectionForCapture();
 	const endScope = beginCaptureScope(options.captureScope(), 'local-reflection-capture');
-	const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
-	let scratch: RenderTarget | null = null;
-	let scratchResource: ReturnType<ReflectionResourceLedger['track']> | null = null;
 	try {
 		beginLinearCapture(renderer);
-		if (mirrorX) {
-			scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
-				type: HalfFloatType,
-				depthBuffer: true,
-				format: RGBAFormat,
-				colorSpace: LinearSRGBColorSpace,
-			});
-			scratchResource = options.ledger.track(FLIP_FACE_BYTES, 'scratch', 'X-face transfer');
-			renderer.setRenderTarget(scratch);
-			renderer.render(scene, camera);
-			flipFaceHorizontal(renderer, scratch, cube, face);
-		} else {
-			renderer.setRenderTarget(cube, face);
-			renderer.render(scene, camera);
-		}
+		renderer.setRenderTarget(cube, face);
+		renderer.render(scene, camera);
 	} finally {
-		if (scratch !== null) {
-			const target = scratch;
-			const resource = scratchResource;
-			if (options.retire === undefined) {
-				target.dispose();
-				resource?.release();
-			} else {
-				options.retire(() => {
-					target.dispose();
-					resource?.release();
-				});
-			}
-		}
 		endScope();
 		unmuteLocal();
 		restoreScene();

@@ -1,5 +1,7 @@
 {
   "backend": "webgl2",
+  "generation": 0,
+  "rendererId": 1,
   "initial": {
     "store": {
       "builds": 2,
@@ -14,18 +16,18 @@
       "captures": 1,
       "faces": 6,
       "filterRuns": 1,
-      "filterMs": 15.100000023841858,
+      "filterMs": 17.400000035762787,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 1,
       "pendingRetirements": 0,
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
-      "peakLiveBytes": 11271168,
-      "liveBytes": 11271168,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
       "liveTargets": 3,
       "resources": {
-        "activeBytes": 4979712,
+        "activeBytes": 5372928,
         "stagingBytes": 0,
         "pooledBytes": 0,
         "pendingRetirementBytes": 0,
@@ -35,9 +37,11 @@
         "pooledTargets": 0,
         "pendingRetirementTargets": 0,
         "scratchTargets": 1,
-        "totalBytes": 11271168,
+        "totalBytes": 11664384,
         "totalTargets": 3,
-        "peakTotalBytes": 11271168
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
       }
     },
     "phase": "local",
@@ -50,8 +54,26 @@
     "roots": [
       {
         "role": "shell",
-        "name": "LF3Qualification",
-        "children": 3,
+        "name": "LF3QualificationShell",
+        "children": 13,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "LF3QualificationContent",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "LF3QualificationChart",
+        "children": 7,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "LF3QualificationMirror",
+        "children": 1,
         "tagged": 0
       }
     ]
@@ -91,12 +113,12 @@
     },
     "perFace": [
       {
-        "max": 1,
-        "mean": 0.49578,
+        "max": 0.7495,
+        "mean": 0.49435,
         "meanRgb": [
-          0.18001,
-          0.12316,
-          0.37228
+          0.17862,
+          0.12338,
+          0.36788
         ],
         "centreRgb": [
           0.7451171875,
@@ -152,11 +174,11 @@
       },
       {
         "max": 1,
-        "mean": 0.47635,
+        "mean": 0.47691,
         "meanRgb": [
-          0.16025,
-          0.24049,
-          0.25132
+          0.14842,
+          0.23851,
+          0.26523
         ],
         "centreRgb": [
           0.63037109375,
@@ -174,29 +196,13 @@
           0.58303
         ],
         "centreRgb": [
-          0.368408203125,
-          0.403564453125,
-          0.43603515625
+          0.364990234375,
+          0.39990234375,
+          0.43212890625
         ],
         "finite": true
       }
     ]
-  },
-  "planarMarker": {
-    "face": 0,
-    "expected": [
-      12,
-      60
-    ],
-    "centroid": [
-      11.930555555555555,
-      59.34722222222222
-    ],
-    "pixels": 72,
-    "errorPx": 0.656,
-    "yFlip": false,
-    "size": 128,
-    "tolerancePx": 2.56
   },
   "facesClassified": {
     "backend": "webgl2",
@@ -210,9 +216,9 @@
     ],
     "perFace": [
       [
-        0.18001,
-        0.12316,
-        0.37228
+        0.17862,
+        0.12338,
+        0.36788
       ],
       [
         0.02636,
@@ -230,9 +236,9 @@
         0.11453
       ],
       [
-        0.16025,
-        0.24049,
-        0.25132
+        0.14842,
+        0.23851,
+        0.26523
       ],
       [
         0.0394,
@@ -244,19 +250,19 @@
   "liftedSectioned": {
     "layer": 8,
     "without": [
-      0.48924,
+      0.48921,
       0.58103,
       0.68652,
       0.15057,
-      0.46795,
+      0.46851,
       0.5696
     ],
     "with": [
-      0.48924,
+      0.48921,
       0.58103,
       0.68652,
       0.15057,
-      0.47635,
+      0.47691,
       0.5696
     ],
     "delta": [
@@ -279,7 +285,7 @@
     "afterInstalls": 7,
     "keyChanged": true,
     "faceMeanDelta": [
-      -0.00434,
+      -0.00433,
       0,
       0,
       0,
@@ -288,23 +294,23 @@
     ],
     "liveProducts": 1
   },
-  "generationRecovery": {
+  "producerToggle": {
     "before": {
       "captures": 9,
       "faces": 54,
       "filterRuns": 9,
-      "filterMs": 24.999999940395355,
+      "filterMs": 30.79999989271164,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 9,
       "pendingRetirements": 0,
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
-      "peakLiveBytes": 16381952,
-      "liveBytes": 15464448,
+      "peakLiveBytes": 17037312,
+      "liveBytes": 15857664,
       "liveTargets": 4,
       "resources": {
-        "activeBytes": 4979712,
+        "activeBytes": 5372928,
         "stagingBytes": 0,
         "pooledBytes": 4193280,
         "pendingRetirementBytes": 0,
@@ -314,23 +320,25 @@
         "pooledTargets": 1,
         "pendingRetirementTargets": 0,
         "scratchTargets": 1,
-        "totalBytes": 15464448,
+        "totalBytes": 15857664,
         "totalTargets": 4,
-        "peakTotalBytes": 16381952
+        "peakTotalBytes": 17037312,
+        "peakTotalTargets": 5,
+        "peakStagingTargets": 2
       }
     },
     "fallback": {
       "captures": 9,
       "faces": 54,
       "filterRuns": 9,
-      "filterMs": 24.999999940395355,
+      "filterMs": 30.79999989271164,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 9,
       "pendingRetirements": 0,
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
-      "peakLiveBytes": 16381952,
+      "peakLiveBytes": 17037312,
       "liveBytes": 14678016,
       "liveTargets": 3,
       "resources": {
@@ -346,25 +354,27 @@
         "scratchTargets": 1,
         "totalBytes": 14678016,
         "totalTargets": 3,
-        "peakTotalBytes": 16381952
+        "peakTotalBytes": 17037312,
+        "peakTotalTargets": 5,
+        "peakStagingTargets": 2
       }
     },
     "recovered": {
       "captures": 10,
       "faces": 60,
       "filterRuns": 10,
-      "filterMs": 26.099999964237213,
+      "filterMs": 31.59999990463257,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 10,
       "pendingRetirements": 0,
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
-      "peakLiveBytes": 16381952,
-      "liveBytes": 15464448,
+      "peakLiveBytes": 17037312,
+      "liveBytes": 15857664,
       "liveTargets": 4,
       "resources": {
-        "activeBytes": 4979712,
+        "activeBytes": 5372928,
         "stagingBytes": 0,
         "pooledBytes": 4193280,
         "pendingRetirementBytes": 0,
@@ -374,9 +384,11 @@
         "pooledTargets": 1,
         "pendingRetirementTargets": 0,
         "scratchTargets": 1,
-        "totalBytes": 15464448,
+        "totalBytes": 15857664,
         "totalTargets": 4,
-        "peakTotalBytes": 16381952
+        "peakTotalBytes": 17037312,
+        "peakTotalTargets": 5,
+        "peakStagingTargets": 2
       }
     },
     "staleCaptures": 0,
@@ -415,8 +427,8 @@
     "perFace": [
       [
         0.17404,
-        0.11897,
-        0.36419
+        0.11914,
+        0.36415
       ],
       [
         0.02636,
@@ -434,9 +446,9 @@
         0.11453
       ],
       [
-        0.16025,
-        0.24049,
-        0.25132
+        0.14842,
+        0.23851,
+        0.26523
       ],
       [
         0.02241,
@@ -454,15 +466,15 @@
     ]
   },
   "metalContrast": {
-    "steel": 0.4201110588235294,
-    "brass": 0.23874211764705883,
-    "separation": 0.18136894117647057
+    "steel": 0.39913025882352937,
+    "brass": 0.2282649411764706,
+    "separation": 0.17086531764705878
   },
   "localSamples": {
     "mapped": [
-      0.5339607843137255,
-      0.46588235294117647,
-      0.24235294117647058
+      0.20486274509803923,
+      0.5739607843137255,
+      0.19356862745098039
     ],
     "matte": [
       0.4823529411764706,
@@ -470,66 +482,66 @@
       0.35294117647058826
     ],
     "artwork": [
-      0.5419607843137254,
-      0.4996078431372549,
-      0.42588235294117643
+      0.5247058823529412,
+      0.4807843137254902,
+      0.40156862745098043
     ],
     "dielectric45": [
-      0.3843137254901961,
-      0.403921568627451,
+      0.396078431372549,
+      0.4,
       0.396078431372549
     ],
     "dielectric55": [
-      0.3832156862745098,
+      0.384,
       0.39215686274509803,
       0.39215686274509803
     ],
     "steel": [
-      0.5074509803921569,
-      0.42384313725490197,
-      0.12596078431372548
+      0.5432156862745099,
+      0.3753725490196078,
+      0.21019607843137256
     ],
     "brass": [
-      0.6845490196078432,
-      0.1251764705882353,
-      0.050980392156862744
+      0.6862745098039216,
+      0.10933333333333332,
+      0.057725490196078436
     ]
   },
   "chartPatches": {
     "mapped": [
       30,
-      269
+      268
     ],
     "matte": [
       105,
-      269
+      268
     ],
     "artwork": [
-      181,
-      269
+      180,
+      268
     ],
     "dielectric45": [
       256,
-      269
+      268
     ],
     "dielectric55": [
       331,
-      269
+      268
     ],
     "steel": [
-      407,
-      269
+      406,
+      268
     ],
     "brass": [
-      482,
-      269
+      481,
+      268
     ]
   },
   "fallbackSamples": {
     "mapped": [
-      0.6399999999999999,
-      0.6674509803921568,
-      0.6909803921568627
+      0.6431372549019608,
+      0.6705882352941176,
+      0.6941176470588235
     ],
     "matte": [
       0.4823529411764706,
@@ -537,9 +549,9 @@
       0.35294117647058826
     ],
     "artwork": [
-      0.5419607843137254,
-      0.4996078431372549,
-      0.42588235294117643
+      0.5247058823529412,
+      0.4807843137254902,
+      0.40156862745098043
     ],
     "dielectric45": [
       0.3764705882352941,
@@ -547,14 +559,14 @@
       0.3843137254901961
     ],
     "dielectric55": [
-      0.3832156862745098,
+      0.384,
       0.39215686274509803,
       0.39215686274509803
     ],
     "steel": [
       0.5450980392156862,
       0.5766274509803921,
-      0.6092549019607844
+      0.6089411764705882
     ],
     "brass": [
       0.796078431372549,
@@ -563,39 +575,51 @@
     ]
   },
   "lobes": {
-    "dielectric45": 0.039215686274509776,
+    "dielectric45": 0.04705882352941171,
     "dielectric55": 0,
     "matte": 0,
     "artwork": 0,
-    "steel": 0.6735686274509803
+    "steel": 0.6018823529411763
   },
   "movingMaps": {
     "before": [
-      0.5339607843137255,
-      0.46588235294117647,
-      0.24235294117647058
+      0.20486274509803923,
+      0.5739607843137255,
+      0.19356862745098039
     ],
     "after": [
       0.3215686274509804,
       0.3215686274509804,
       0.3058823529411765
     ],
-    "delta": 0.42023529411764704,
+    "delta": 0.48141176470588243,
     "installsBefore": 13,
     "installsAfter": 13
   },
   "movingHighlight": {
     "before": [
-      0.5074509803921569,
-      0.42400000000000004,
-      0.12596078431372548
+      0.5432156862745099,
+      0.3753725490196078,
+      0.21019607843137256
     ],
     "after": [
-      0.5060392156862745,
-      0.4235294117647059,
-      0.12156862745098039
+      0.5422745098039216,
+      0.3739607843137255,
+      0.20690196078431372
     ],
-    "delta": 0.0062745098039215935,
+    "steelDelta": 0.005647058823529505,
+    "mappedBefore": [
+      0.3215686274509804,
+      0.3215686274509804,
+      0.3058823529411765
+    ],
+    "mappedAfter": [
+      0.3215686274509804,
+      0.3215686274509804,
+      0.3058823529411765
+    ],
+    "mappedDelta": 0,
+    "delta": 0.005647058823529505,
     "installsBefore": 13,
     "installsAfter": 13,
     "keyUnchanged": true
@@ -632,10 +656,10 @@
         "pixel": [
           0.09411764705882353,
           0.8156862745098039,
-          0.09411764705882353
+          0.09803921568627451
         ],
-        "luma": 0.6101835294117646,
-        "exitFace": "nx",
+        "luma": 0.6104666666666666,
+        "exitFace": "pz",
         "rawExpected": "nx",
         "projectedExpected": "pz",
         "actual": "nx",
@@ -648,32 +672,32 @@
         ],
         "exit": {
           "exit": [
-            0,
+            1.7499999999999996,
             1.5,
-            5.044444444444445
+            6
           ],
           "direction": [
-            -0.49142739368814115,
+            -0.055470019622523015,
             0,
-            0.8709185477028726
+            0.9984603532054125
           ],
-          "distance": 4.492188006575388
+          "distance": 3.75
         },
         "direction": [
-          -0.8904346821960806,
+          -0.6000000000000001,
           0,
-          0.455111059789108
+          0.8
         ],
         "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       },
       "A-projected": {
         "pixel": [
-          0.8117647058823529,
-          0.6248099239695879,
+          0.8128851540616246,
+          0.6274509803921569,
           0.09803921568627451
         ],
-        "luma": 0.6265236654661865,
-        "exitFace": "nx",
+        "luma": 0.628650756302521,
+        "exitFace": "pz",
         "rawExpected": "nx",
         "projectedExpected": "pz",
         "actual": "pz",
@@ -686,21 +710,21 @@
         ],
         "exit": {
           "exit": [
-            0,
+            1.7499999999999996,
             1.5,
-            5.044444444444445
+            6
           ],
           "direction": [
-            -0.49142739368814115,
+            -0.055470019622523015,
             0,
-            0.8709185477028726
+            0.9984603532054125
           ],
-          "distance": 4.492188006575388
+          "distance": 3.75
         },
         "direction": [
-          -0.8904346821960806,
+          -0.6000000000000001,
           0,
-          0.455111059789108
+          0.8
         ],
         "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       },
@@ -781,19 +805,60 @@
         "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
       }
     },
-    "separation": 0.36228993997599046
+    "separation": 0.3644170308123249
+  },
+  "planarMarker": {
+    "poses": [
+      {
+        "pose": "A",
+        "expected": [
+          466.404,
+          237.395
+        ],
+        "centroid": [
+          468.092,
+          238.259
+        ],
+        "pixels": 3667,
+        "errorPx": 1.896,
+        "tolerancePx": 13.393,
+        "exitErrorM": 0.0151
+      },
+      {
+        "pose": "B",
+        "expected": [
+          190.642,
+          172.933
+        ],
+        "centroid": [
+          190.927,
+          173.538
+        ],
+        "pixels": 3275,
+        "errorPx": 0.669,
+        "tolerancePx": 13.254,
+        "exitErrorM": 0.0152
+      }
+    ],
+    "poseShiftPx": 284.621,
+    "pixels": 3275,
+    "errorPx": 1.896,
+    "tolerancePx": 13.393,
+    "size": 512,
+    "captureSize": 128
   },
   "inspectionOracle": {
+    "separateRenderer": true,
     "steel": {
       "stage": [
-        0.12143524076297185,
-        0.5597883597883598,
-        0.1123293761949224
+        0.5562491663332,
+        0.4426659552709973,
+        0.24953981592637053
       ],
       "inspection": [
-        0.12143524076297185,
-        0.5597883597883598,
-        0.1123293761949224
+        0.5562491663332,
+        0.4426659552709973,
+        0.24953981592637053
       ],
       "deltaE00": 0,
       "channelDelta": [
@@ -804,14 +869,14 @@
     },
     "dielectric": {
       "stage": [
-        0.3843137254901961,
-        0.404037170423725,
-        0.396078431372549
+        0.396078431372549,
+        0.40072918056111334,
+        0.39996443021653105
       ],
       "inspection": [
-        0.3843137254901961,
-        0.404037170423725,
-        0.396078431372549
+        0.396078431372549,
+        0.40072918056111334,
+        0.39996443021653105
       ],
       "deltaE00": 0,
       "channelDelta": [
@@ -822,26 +887,44 @@
     },
     "anchor2": {
       "anchor": [
-        5.2,
+        5.4,
         1.5,
         3
       ],
       "stage": [
-        0.13050553554755234,
-        0.584233693477391,
-        0.1168200613578765
+        0.29478458049886624,
+        0.4117647058823529,
+        0.5637099284158108
       ],
       "inspection": [
-        0.13050553554755234,
-        0.584233693477391,
-        0.1168200613578765
+        0.29478458049886624,
+        0.4117647058823529,
+        0.5637099284158108
       ],
       "deltaE00": 0
     },
+    "anchorSeparationDeltaE00": 35.7573,
     "localBuilds": 1,
     "localHits": 1,
     "localStale": 0,
-    "localCancelled": 0
+    "localCancelled": 0,
+    "inspectionTeardown": {
+      "activeBytes": 0,
+      "stagingBytes": 0,
+      "pooledBytes": 0,
+      "pendingRetirementBytes": 0,
+      "scratchBytes": 0,
+      "activeTargets": 0,
+      "stagingTargets": 0,
+      "pooledTargets": 0,
+      "pendingRetirementTargets": 0,
+      "scratchTargets": 0,
+      "totalBytes": 0,
+      "totalTargets": 0,
+      "peakTotalBytes": 10484736,
+      "peakTotalTargets": 2,
+      "peakStagingTargets": 1
+    }
   },
   "feedback": {
     "originBefore": [
@@ -854,15 +937,15 @@
       1.5,
       1.5
     ],
-    "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=12|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-    "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=13|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=14|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=15|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
     "faceMeanDelta": [
-      0.02478,
       0,
       0,
       0,
       0,
-      0.0614
+      0,
+      0
     ]
   },
   "shadow": {
@@ -887,12 +970,12 @@
     },
     "installs": {
       "without": [
-        17,
-        19
+        21,
+        23
       ],
       "with": [
-        19,
-        21
+        23,
+        25
       ]
     },
     "presentedDelta": 0.279430809046196,
@@ -912,8 +995,8 @@
     "cubeHalfShadow": 0
   },
   "displayIndependence": {
-    "installsBefore": 45,
-    "installsAfter": 45,
+    "installsBefore": 49,
+    "installsAfter": 49,
     "faceMeanDelta": [
       0,
       0,
@@ -933,7 +1016,7 @@
   "churn": {
     "before": {
       "store": {
-        "builds": 46,
+        "builds": 50,
         "failures": 0,
         "running": 0,
         "ready": 2,
@@ -942,21 +1025,21 @@
         "superseded": 0
       },
       "local": {
-        "captures": 45,
-        "faces": 270,
-        "filterRuns": 45,
-        "filterMs": 52.99999988079071,
+        "captures": 49,
+        "faces": 294,
+        "filterRuns": 49,
+        "filterMs": 95.40000009536743,
         "cancelledFaces": 0,
         "staleCaptures": 0,
-        "installs": 45,
+        "installs": 49,
         "pendingRetirements": 0,
         "lastOriginChoice": "-x+z",
         "lastFar": 9.269226082288476,
-        "peakLiveBytes": 16381952,
-        "liveBytes": 15464448,
+        "peakLiveBytes": 17037312,
+        "liveBytes": 15857664,
         "liveTargets": 4,
         "resources": {
-          "activeBytes": 4979712,
+          "activeBytes": 5372928,
           "stagingBytes": 0,
           "pooledBytes": 4193280,
           "pendingRetirementBytes": 0,
@@ -966,30 +1049,50 @@
           "pooledTargets": 1,
           "pendingRetirementTargets": 0,
           "scratchTargets": 1,
-          "totalBytes": 15464448,
+          "totalBytes": 15857664,
           "totalTargets": 4,
-          "peakTotalBytes": 16381952
+          "peakTotalBytes": 17037312,
+          "peakTotalTargets": 5,
+          "peakStagingTargets": 2
         }
       },
       "phase": "local",
       "installed": "local",
-      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=27|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=27|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=29|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=29|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
       "originChoice": "-x+z",
       "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
       "globalLiveProducts": 1,
       "roots": [
         {
           "role": "shell",
-          "name": "LF3Qualification",
-          "children": 3,
+          "name": "LF3QualificationShell",
+          "children": 13,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationContent",
+          "children": 4,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationChart",
+          "children": 7,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationMirror",
+          "children": 1,
           "tagged": 0
         }
       ]
     },
     "after": {
       "store": {
-        "builds": 54,
+        "builds": 58,
         "failures": 3,
         "running": 0,
         "ready": 2,
@@ -998,21 +1101,21 @@
         "superseded": 3
       },
       "local": {
-        "captures": 47,
-        "faces": 294,
-        "filterRuns": 47,
-        "filterMs": 54.499999940395355,
+        "captures": 51,
+        "faces": 318,
+        "filterRuns": 51,
+        "filterMs": 99.80000007152557,
         "cancelledFaces": 6,
         "staleCaptures": 0,
-        "installs": 47,
+        "installs": 51,
         "pendingRetirements": 0,
         "lastOriginChoice": "-x+z",
         "lastFar": 9.269226082288476,
-        "peakLiveBytes": 16381952,
-        "liveBytes": 15464448,
+        "peakLiveBytes": 17037312,
+        "liveBytes": 15857664,
         "liveTargets": 4,
         "resources": {
-          "activeBytes": 4979712,
+          "activeBytes": 5372928,
           "stagingBytes": 0,
           "pooledBytes": 4193280,
           "pendingRetirementBytes": 0,
@@ -1022,23 +1125,43 @@
           "pooledTargets": 1,
           "pendingRetirementTargets": 0,
           "scratchTargets": 1,
-          "totalBytes": 15464448,
+          "totalBytes": 15857664,
           "totalTargets": 4,
-          "peakTotalBytes": 16381952
+          "peakTotalBytes": 17037312,
+          "peakTotalTargets": 5,
+          "peakStagingTargets": 2
         }
       },
       "phase": "local",
       "installed": "local",
-      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=31|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
-      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=31|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=33|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=33|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
       "originChoice": "-x+z",
       "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
       "globalLiveProducts": 1,
       "roots": [
         {
           "role": "shell",
-          "name": "LF3Qualification",
-          "children": 3,
+          "name": "LF3QualificationShell",
+          "children": 13,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationContent",
+          "children": 4,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationChart",
+          "children": 7,
+          "tagged": 0
+        },
+        {
+          "role": "content",
+          "name": "LF3QualificationMirror",
+          "children": 1,
           "tagged": 0
         }
       ]
@@ -1048,7 +1171,7 @@
     "liveProducts": 0,
     "state": {
       "store": {
-        "builds": 54,
+        "builds": 58,
         "failures": 3,
         "running": 0,
         "ready": 1,
@@ -1057,17 +1180,17 @@
         "superseded": 3
       },
       "local": {
-        "captures": 47,
-        "faces": 294,
-        "filterRuns": 47,
-        "filterMs": 54.499999940395355,
+        "captures": 51,
+        "faces": 318,
+        "filterRuns": 51,
+        "filterMs": 99.80000007152557,
         "cancelledFaces": 6,
         "staleCaptures": 0,
-        "installs": 47,
+        "installs": 51,
         "pendingRetirements": 0,
         "lastOriginChoice": "-x+z",
         "lastFar": 9.269226082288476,
-        "peakLiveBytes": 16381952,
+        "peakLiveBytes": 17037312,
         "liveBytes": 0,
         "liveTargets": 0,
         "resources": {
@@ -1083,7 +1206,9 @@
           "scratchTargets": 0,
           "totalBytes": 0,
           "totalTargets": 0,
-          "peakTotalBytes": 16381952
+          "peakTotalBytes": 17037312,
+          "peakTotalTargets": 5,
+          "peakStagingTargets": 2
         }
       },
       "phase": "fallback",
@@ -1097,10 +1222,10 @@
     },
     "sceneEnvironment": null
   },
-  "elapsedMs": 15594,
+  "elapsedMs": 16043,
   "final": {
     "store": {
-      "builds": 54,
+      "builds": 58,
       "failures": 3,
       "running": 0,
       "ready": 1,
@@ -1109,17 +1234,17 @@
       "superseded": 3
     },
     "local": {
-      "captures": 47,
-      "faces": 294,
-      "filterRuns": 47,
-      "filterMs": 54.499999940395355,
+      "captures": 51,
+      "faces": 318,
+      "filterRuns": 51,
+      "filterMs": 99.80000007152557,
       "cancelledFaces": 6,
       "staleCaptures": 0,
-      "installs": 47,
+      "installs": 51,
       "pendingRetirements": 0,
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
-      "peakLiveBytes": 16381952,
+      "peakLiveBytes": 17037312,
       "liveBytes": 0,
       "liveTargets": 0,
       "resources": {
@@ -1135,7 +1260,9 @@
         "scratchTargets": 0,
         "totalBytes": 0,
         "totalTargets": 0,
-        "peakTotalBytes": 16381952
+        "peakTotalBytes": 17037312,
+        "peakTotalTargets": 5,
+        "peakStagingTargets": 2
       }
     },
     "phase": "fallback",
@@ -1146,5 +1273,86 @@
     "roomId": null,
     "globalLiveProducts": 0,
     "roots": []
+  },
+  "generationRecovery": {
+    "gen1RendererId": 1,
+    "gen2RendererId": 2,
+    "rendererChanged": true,
+    "gen1BeforeUnmount": {
+      "store": {
+        "builds": 58,
+        "failures": 3,
+        "running": 0,
+        "ready": 1,
+        "peakReady": 2,
+        "staleResults": 0,
+        "superseded": 3
+      },
+      "local": {
+        "captures": 51,
+        "faces": 318,
+        "filterRuns": 51,
+        "filterMs": 99.80000007152557,
+        "cancelledFaces": 6,
+        "staleCaptures": 0,
+        "installs": 51,
+        "pendingRetirements": 0,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476,
+        "peakLiveBytes": 17037312,
+        "liveBytes": 0,
+        "liveTargets": 0,
+        "resources": {
+          "activeBytes": 0,
+          "stagingBytes": 0,
+          "pooledBytes": 0,
+          "pendingRetirementBytes": 0,
+          "scratchBytes": 0,
+          "activeTargets": 0,
+          "stagingTargets": 0,
+          "pooledTargets": 0,
+          "pendingRetirementTargets": 0,
+          "scratchTargets": 0,
+          "totalBytes": 0,
+          "totalTargets": 0,
+          "peakTotalBytes": 17037312,
+          "peakTotalTargets": 5,
+          "peakStagingTargets": 2
+        }
+      },
+      "selection": {
+        "key": null,
+        "roomId": null,
+        "originChoice": null,
+        "phase": "fallback"
+      }
+    },
+    "gen1Teardown": {
+      "activeBytes": 0,
+      "stagingBytes": 0,
+      "pooledBytes": 0,
+      "pendingRetirementBytes": 0,
+      "scratchBytes": 0,
+      "activeTargets": 0,
+      "stagingTargets": 0,
+      "pooledTargets": 0,
+      "pendingRetirementTargets": 0,
+      "scratchTargets": 0,
+      "totalBytes": 0,
+      "totalTargets": 0,
+      "peakTotalBytes": 17037312,
+      "peakTotalTargets": 5,
+      "peakStagingTargets": 2
+    },
+    "gen2": {
+      "generation": 1,
+      "rendererId": 2,
+      "installs": 1,
+      "staleCaptures": 0,
+      "activeTargets": 2,
+      "globalLiveProducts": 1,
+      "faceCount": 6,
+      "afterTeardownTargets": 0
+    }
   }
 }

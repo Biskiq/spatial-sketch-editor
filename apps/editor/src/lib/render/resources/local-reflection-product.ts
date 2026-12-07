@@ -7,16 +7,7 @@
  * for any active face-read lease before destroying either target. The ledger
  * records the target as pending-retirement throughout that interval.
  */
-import {
-	ClampToEdgeWrapping,
-	Mesh,
-	MeshBasicMaterial,
-	OrthographicCamera,
-	PlaneGeometry,
-	RenderTarget,
-	Scene,
-	type Texture,
-} from 'three';
+import type { Texture } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import type {
 	ReflectionResourceLedger,
@@ -29,11 +20,9 @@ import {
 	type LocalReflectionFaces,
 } from './local-reflection-capture-constants';
 
-export const FLIP_FACE_BYTES = LOCAL_REFLECTION_FACE_SIZE * LOCAL_REFLECTION_FACE_SIZE * 4 * 2;
-
-/** Byte accounting for a half-float cube: six RGBA faces, no mip chain. */
+/** Byte accounting for a half-float cube with a 32-bit depth buffer: six faces, no mip chain. */
 export function cubeBytes(size: number): number {
-	return size * size * 6 * 4 * 2;
+	return size * size * 6 * (8 + 4);
 }
 
 export function localReflectionLiveProducts(): number {
@@ -51,50 +40,29 @@ function halfToFloat(value: number): number {
 	return sign * 2 ** (exponent - 15) * (1 + fraction / 1024);
 }
 
-/**
- * Both X faces are the ones PMREM's cube-UV convention reads as horizontal
- * mirrors of `CubeCamera`'s render. Keep the cube itself in the camera
- * convention, and reflect those faces through one full-screen draw before
- * filtering. A 180° camera roll would also invert the vertical axis, which
- * would put floor and ceiling on the wrong side of every X reflection.
- */
-export function flipFaceHorizontal(
-	renderer: WebGPURenderer,
-	source: RenderTarget,
-	target: CubeRenderTarget,
-	face: number,
-): void {
-	source.texture.wrapS = source.texture.wrapT = ClampToEdgeWrapping;
-	source.texture.repeat.set(-1, 1);
-	source.texture.offset.set(1, 0);
-	const scene = new Scene();
-	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-	camera.position.z = 1;
-	const geometry = new PlaneGeometry(2, 2);
-	const material = new MeshBasicMaterial({
-		map: source.texture,
-		depthTest: false,
-		depthWrite: false,
-		toneMapped: false,
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+		signal.addEventListener('abort', onAbort, { once: true });
+		promise.then(
+			(value) => {
+				signal.removeEventListener('abort', onAbort);
+				resolve(value);
+			},
+			(error) => {
+				signal.removeEventListener('abort', onAbort);
+				reject(error);
+			},
+		);
 	});
-	scene.add(new Mesh(geometry, material));
-	try {
-		renderer.setRenderTarget(target, face);
-		renderer.render(scene, camera);
-	} finally {
-		geometry.dispose();
-		material.dispose();
-	}
 }
 
 export type LocalProductResources = {
 	readonly ledger: ReflectionResourceLedger;
 	readonly cube: ReflectionResourceToken;
 	readonly pmrem: ReflectionResourceToken;
-	readonly releasePmrem: (
-		target: CubeRenderTarget,
-		resource: ReflectionResourceToken,
-	) => void;
+	readonly releasePmrem: (target: CubeRenderTarget, resource: ReflectionResourceToken) => void;
 	readonly retire: (release: () => void) => void;
 	readonly onReleased: () => void;
 };
@@ -117,6 +85,8 @@ export class LocalProduct implements ReflectionTarget {
 	#disposeRequested = false;
 	#released = false;
 	#leases = 0;
+	readonly #lifetime = new AbortController();
+	readonly #reads = new Set<Promise<unknown>>();
 
 	constructor(
 		renderer: WebGPURenderer,
@@ -141,71 +111,98 @@ export class LocalProduct implements ReflectionTarget {
 
 	/** The six completed faces, in CubeRenderTarget order, scene-linear. */
 	async readFaces(signal: AbortSignal): Promise<LocalReflectionFaces | null> {
-		if (this.#released || this.#disposeRequested) return null;
-		this.#leases += 1;
-		const buffers: Float32Array[] = [];
-		const half = new Uint16Array(this.size * this.size * 4);
-		try {
-			for (let face = 0; face < 6; face += 1) {
-				if (signal.aborted || this.#released || this.#disposeRequested) return null;
-				// `readRenderTargetPixelsAsync` returns the face's bytes; a half-float
-				// target comes back as uint16, which this loop widens to scene-linear float.
-				const pixels = (await this.#renderer.readRenderTargetPixelsAsync(
-					this.cube,
-					0,
-					0,
-					this.size,
-					this.size,
-					0,
-					face,
-				)) as Uint16Array | Float32Array;
-				if (signal.aborted || this.#released || this.#disposeRequested) return null;
-				const floats = new Float32Array(half.length);
-				for (let index = 0; index < half.length; index += 1) {
-					const value = pixels[index]!;
-					floats[index] = pixels instanceof Uint16Array ? halfToFloat(value) : Number(value);
-				}
-				buffers.push(floats);
-			}
-		} catch (error) {
-			// A readback that cannot complete is not a pixel source. Keep the
-			// reason visible in DEV evidence rather than turning every failure
-			// into the same null payload.
-			if (import.meta.env.DEV) console.error('local reflection face read failed', error);
+		if (
+			this.#released ||
+			this.#disposeRequested ||
+			signal.aborted ||
+			this.#lifetime.signal.aborted
+		) {
 			return null;
-		} finally {
-			this.#leases -= 1;
-			if (this.#disposeRequested && this.#leases === 0) this.#releaseWhenSafe();
 		}
-		if (signal.aborted || this.#released || this.#disposeRequested) return null;
-		return {
-			key: this.key,
-			contentKey: this.local.contentKey,
-			box: this.local.box,
-			origin: this.local.origin,
-			size: this.size,
-			faceOrder: LOCAL_REFLECTION_FACE_ORDER,
-			faces: buffers,
-			backend: this.#backend,
-		};
+		const readSignal = AbortSignal.any([signal, this.#lifetime.signal]);
+		this.#leases += 1;
+		const run = (async () => {
+			const buffers: Float32Array[] = [];
+			const pixelCount = this.size * this.size * 4;
+			try {
+				for (let face = 0; face < 6; face += 1) {
+					if (readSignal.aborted || this.#released || this.#disposeRequested) return null;
+					// `readRenderTargetPixelsAsync` returns the face's bytes; a half-float
+					// target comes back as uint16, which this loop widens to scene-linear float.
+					const pixels = (await raceAbort(
+						this.#renderer.readRenderTargetPixelsAsync(
+							this.cube,
+							0,
+							0,
+							this.size,
+							this.size,
+							0,
+							face,
+						),
+						readSignal,
+					)) as Uint16Array | Float32Array;
+					if (readSignal.aborted || this.#released || this.#disposeRequested) return null;
+					const floats = new Float32Array(pixelCount);
+					for (let index = 0; index < pixelCount; index += 1) {
+						const value = pixels[index]!;
+						floats[index] = pixels instanceof Uint16Array ? halfToFloat(value) : Number(value);
+					}
+					buffers.push(floats);
+				}
+			} catch (error) {
+				if (readSignal.aborted) return null;
+				// A readback that cannot complete is not a pixel source. Keep the
+				// reason visible in DEV evidence rather than turning every failure
+				// into the same null payload.
+				if (import.meta.env.DEV) console.error('local reflection face read failed', error);
+				return null;
+			} finally {
+				this.#leases -= 1;
+				if (this.#disposeRequested && this.#leases === 0) this.#releaseWhenSafe();
+			}
+			if (readSignal.aborted || this.#released || this.#disposeRequested) return null;
+			return {
+				key: this.key,
+				contentKey: this.local.contentKey,
+				box: this.local.box,
+				origin: this.local.origin,
+				size: this.size,
+				faceOrder: LOCAL_REFLECTION_FACE_ORDER,
+				faces: buffers,
+				backend: this.#backend,
+			};
+		})();
+		this.#reads.add(run);
+		try {
+			return await run;
+		} finally {
+			this.#reads.delete(run);
+		}
+	}
+
+	async drain(): Promise<void> {
+		this.#lifetime.abort();
+		this.dispose();
+		await Promise.allSettled(this.#reads);
 	}
 
 	dispose(): void {
 		if (this.#disposeRequested) return;
 		this.#disposeRequested = true;
+		this.#resources.cube.transition('pending-retirement');
+		this.#resources.pmrem.transition('pending-retirement');
 		if (this.#leases === 0) this.#releaseWhenSafe();
 	}
 
 	#releaseWhenSafe(): void {
 		if (this.#released) return;
+		this.#released = true;
 		this.#resources.cube.transition('pending-retirement');
 		this.#resources.pmrem.transition('pending-retirement');
+		this.#resources.releasePmrem(this.pmrem, this.#resources.pmrem);
 		this.#resources.retire(() => {
-			if (this.#released) return;
-			this.#released = true;
 			this.cube.dispose();
 			this.#resources.cube.release();
-			this.#resources.releasePmrem(this.pmrem, this.#resources.pmrem);
 			this.#resources.onReleased();
 			liveLocalProducts = Math.max(0, liveLocalProducts - 1);
 		});

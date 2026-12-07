@@ -94,6 +94,8 @@ export type LocalReflectionDiagnostics = {
 			readonly totalBytes: number;
 			readonly totalTargets: number;
 			readonly peakTotalBytes: number;
+			readonly peakTotalTargets: number;
+			readonly peakStagingTargets: number;
 		};
 	};
 	readonly selection: {

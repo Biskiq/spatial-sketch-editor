@@ -222,14 +222,21 @@ export function setLocalProjectionEnabled(enabled: boolean): void {
 	captureProjection.value = enabled ? 1 : 0;
 }
 
+let captureMuteDepth = 0;
+
 /**
  * Mute every local material's radiance for one capture draw. Returns the restore
  * write; nested scopes keep the mute until the outermost restore.
  */
 export function muteLocalReflectionForCapture(): () => void {
+	captureMuteDepth += 1;
 	captureMute.value = 0;
+	let restored = false;
 	return () => {
-		captureMute.value = 1;
+		if (restored) return;
+		restored = true;
+		captureMuteDepth = Math.max(0, captureMuteDepth - 1);
+		if (captureMuteDepth === 0) captureMute.value = 1;
 	};
 }
 
@@ -297,7 +304,7 @@ function localDirectionNode(
 	// makes its distance enormous, so the nearest non-parallel face wins.
 	const safe = localDirection.abs().max(EPSILON).mul(sign);
 	const distances = face.sub(localPoint).div(safe);
-	const t = min(distances.x, min(distances.y, distances.z));
+	const t = min(distances.x, min(distances.y, distances.z)).max(float(0));
 	const exitLocal = localPoint.add(localDirection.mul(t));
 	// `exitLocal` is relative to the Room centre along room-local axes, and the
 	// `origin` uniform is stored in that same frame by `apply` below. Subtracting
@@ -406,6 +413,9 @@ export function prepareLocalReflectionMaterial(
 			if (disposed) return;
 			disposed = true;
 			unsubscribe();
+			for (const face of placeholder.image as DataTexture[]) {
+				face.dispose();
+			}
 			placeholder.dispose();
 			material.setupEnvironment = previousSetup;
 			material.envNode = previousEnvNode;

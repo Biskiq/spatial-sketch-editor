@@ -13,11 +13,17 @@ import type { WebGPURenderer } from 'three/webgpu';
 type SubmittedWork = { queue?: { onSubmittedWorkDone?: () => Promise<void> } };
 
 function submittedWorkOf(renderer: WebGPURenderer): (() => Promise<void>) | null {
-	const work = (renderer as unknown as { backend?: { device?: SubmittedWork } }).backend
-		?.device?.queue?.onSubmittedWorkDone;
-	return work === undefined ? null : work.bind((renderer as unknown as {
-		backend: { device: { queue: object } };
-	}).backend.device.queue);
+	const work = (renderer as unknown as { backend?: { device?: SubmittedWork } }).backend?.device
+		?.queue?.onSubmittedWorkDone;
+	return work === undefined
+		? null
+		: work.bind(
+				(
+					renderer as unknown as {
+						backend: { device: { queue: object } };
+					}
+				).backend.device.queue,
+			);
 }
 
 export function createGpuRetirement(renderer: WebGPURenderer) {
