@@ -51,6 +51,8 @@ export type WorldLightSample = {
 		readonly selection: ReflectionCategory | null;
 		readonly acceptedSkyKey: string | null;
 		readonly source: WorldReflectionSource | null;
+		/** The accepted local capture the inspected anchor lies inside, if any. */
+		readonly localKey?: string | null;
 	};
 	/**
 	 * The placed use the anchor was read from (a Finish target, or a draft's
@@ -120,6 +122,7 @@ export function worldLightSampleKey(sample: WorldLightSample): string {
 		anchor: sample.anchorWorld,
 		sky: sample.sky,
 		reflection: sample.reflection,
+		localKey: sample.reflection?.localKey ?? null,
 		frame: sample.frame,
 		lights: sample.lights.map((item) => [item.key, item.placementKey]),
 		treatment: sample.treatment ?? null,

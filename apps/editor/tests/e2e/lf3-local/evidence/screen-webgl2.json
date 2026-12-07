@@ -1,0 +1,28 @@
+{
+  "backend": "webgl2",
+  "redVsNeutral": {
+    "maxAbsDiff": 36.66,
+    "changedPixels": 11378,
+    "changedFraction": 0.01129,
+    "meanSignedOnChanged": -23.51,
+    "changeBox": {
+      "x": 980,
+      "y": 599,
+      "width": 208,
+      "height": 121
+    }
+  },
+  "neutralVsNone": {
+    "maxAbsDiff": 27.73,
+    "changedPixels": 11267,
+    "changedFraction": 0.01118,
+    "meanSignedOnChanged": 18.15,
+    "changeBox": {
+      "x": 980,
+      "y": 599,
+      "width": 203,
+      "height": 121
+    }
+  },
+  "errors": []
+}

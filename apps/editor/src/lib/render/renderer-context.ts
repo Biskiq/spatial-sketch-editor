@@ -34,6 +34,13 @@ export type CanvasRendererState = {
 	renderer: WebGPURenderer | null;
 	/** The ready generation's presentation owner; cleared with the generation. */
 	presenter: FramePresenter | null;
+	/**
+	 * The optical capture in flight on this generation, if any. A capture draw is
+	 * not a presented frame and not a due shadow pass; a presenter or an observer
+	 * that must distinguish them reads this. A replacement generation starts at
+	 * depth 0, like every other part of the record.
+	 */
+	capture: { depth: number; reason: string | null };
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
@@ -46,6 +53,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		viewGeneration: { owner: 'global', generation: 0 },
 		renderer: null,
 		presenter: null,
+		capture: { depth: 0, reason: null },
 	};
 	setContext(KEY, state);
 	return state;

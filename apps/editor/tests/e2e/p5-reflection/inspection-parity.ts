@@ -138,7 +138,9 @@ export async function inspectionParity(
 				? stage.forSurface(target.surface)
 				: stage.at(fixture.positions[target.kind === 'entity' ? target.entityId : target.sourceId]!);
 			let texture: string | null = null;
-			const release = binding?.subscribe((target) => { texture = target?.uuid ?? null; });
+			const release = binding?.subscribe((target) => {
+				texture = target?.texture.uuid ?? null;
+			});
 			try {
 				await stage.settled();
 				const expected = witness === 'ambiguous' ? null : witness;

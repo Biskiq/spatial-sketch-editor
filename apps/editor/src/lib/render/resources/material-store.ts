@@ -42,7 +42,11 @@ import {
 import {
 	bindReflectionMaterial,
 	prepareReflectionMaterial,
+	prepareLocalReflectionMaterial,
+	reflectionAdmission,
 	reflectiveMetal,
+	runtimeLocalSurface,
+	type LocalReflectionSurface,
 } from './reflection-material';
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
@@ -458,17 +462,23 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			const usesViews =
 				(descriptor.kind === 'standard' && descriptor.finish !== undefined) ||
 				(descriptor.kind === 'imported' && descriptor.remap?.finish !== undefined);
-			const metalness =
+			const candidateSurface: LocalReflectionSurface | null =
 				descriptor.kind === 'standard'
-					? descriptor.metalness
-					: descriptor.kind === 'imported' && descriptor.treatment === undefined
-						? (descriptor.remap?.metalness ??
-							(source && reflectiveMetal(source) ? source.metalness : 0))
-						: 0;
-			const binding =
-				metalness >= 0.5 && !('wireframe' in descriptor && descriptor.wireframe)
-					? reflection
-					: null;
+					? {
+							metalness: descriptor.metalness,
+							roughness: descriptor.roughness,
+							roughnessMapped:
+								descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true ||
+								descriptor.textures?.roughnessMap !== undefined,
+							wireframe: descriptor.wireframe === true,
+						}
+					: descriptor.kind === 'imported' &&
+							descriptor.treatment === undefined &&
+							source !== undefined
+						? runtimeLocalSurface(descriptor, source)
+						: null;
+			const admission = reflectionAdmission(reflection?.kind, candidateSurface);
+			const binding = admission === null ? null : reflection;
 			const variant = usesViews ? `${canonical}|views=${viewSignature(views)}` : canonical;
 			const key = binding ? `${variant}|reflection=${binding.id}` : variant;
 			let entry = entries.get(key);
@@ -484,12 +494,19 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 					if (tuneImported(material, descriptor.treatment)) treated += 1;
 					else treatmentSkipped += 1;
 				}
-				if (binding && reflectiveMetal(material)) {
-					const local = prepareReflectionMaterial(material);
-					if (local !== null) {
-						if (local !== material) material.dispose();
-						material = local;
-						unbind = bindReflectionMaterial(local, binding);
+				if (binding) {
+					// The display reproduction recipe never decides admission; the producer
+					// does, and the variant only changes how an eligible surface samples it.
+					const nodeMaterial = prepareReflectionMaterial(material);
+					if (nodeMaterial !== null) {
+						if (nodeMaterial !== material) material.dispose();
+						material = nodeMaterial;
+						if (admission === 'analytic' && reflectiveMetal(nodeMaterial)) {
+							unbind = bindReflectionMaterial(nodeMaterial, binding);
+						} else if (admission === 'local') {
+							const local = prepareLocalReflectionMaterial(nodeMaterial, binding);
+							if (local !== null) unbind = local.dispose;
+						}
 					}
 				}
 				// **After** any `source.clone`: `Material.copy` clones each plane into a

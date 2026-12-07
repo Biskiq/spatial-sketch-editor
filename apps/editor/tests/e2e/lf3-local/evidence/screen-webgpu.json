@@ -1,0 +1,28 @@
+{
+  "backend": "webgpu",
+  "redVsNeutral": {
+    "maxAbsDiff": 36.58,
+    "changedPixels": 11448,
+    "changedFraction": 0.01136,
+    "meanSignedOnChanged": -23.4,
+    "changeBox": {
+      "x": 981,
+      "y": 599,
+      "width": 203,
+      "height": 121
+    }
+  },
+  "neutralVsNone": {
+    "maxAbsDiff": 28.52,
+    "changedPixels": 11301,
+    "changedFraction": 0.01121,
+    "meanSignedOnChanged": 18.11,
+    "changeBox": {
+      "x": 981,
+      "y": 599,
+      "width": 202,
+      "height": 121
+    }
+  },
+  "errors": []
+}

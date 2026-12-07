@@ -1,6 +1,5 @@
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { ReflectionBinding } from './resources/reflection-store';
-import type { EntityReflection } from './reflection-bindings';
 /**
  * Retain primitives and Forms by draw key, and delegate Artwork and model
  * lifetimes to their family handlers. The Canvas owns every buffer and material.
@@ -12,7 +11,9 @@ import {
 } from './scene-entity-representation-stats';
 export type { SceneEntityRepresentationStats } from './scene-entity-representation-stats';
 import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
+import { itemBounds } from './scene-item-bounds';
 import { Group, Mesh, type Object3D } from 'three';
+import type { EntityReflection } from './reflection-bindings';
 import { countWork } from '@portfolio/layout-core/kernel';
 import type { MaterialLease, MaterialStore, MaterialTextureMaps } from './resources/material-store';
 import type { GeometryLease, GeometryStore } from './resources/geometry-store';
@@ -191,8 +192,11 @@ function reflectionFor(
 	at?: EntityReflection,
 	layout?: CompiledLayoutGeometry,
 ) {
-	return item.material.kind === 'standard' && item.material.metalness >= 0.5
-		? at?.(item.transform.position, layout)
+	// Admission is the producer's, not this call site's: the store decides which
+	// standard receivers are admissible and whether they carry analytic or local
+	// radiance. A matte standard surface simply receives no binding.
+	return item.material.kind === 'standard'
+		? at?.(item.transform.position, layout, itemBounds(item))
 		: null;
 }
 

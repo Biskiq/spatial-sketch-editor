@@ -343,10 +343,9 @@ export function createSceneSurfaceMaterials(input: {
 			const look = lookFor(surface);
 			if (look === null) return null;
 			const resolved = descriptorFor(look);
+			// The producer admits the receiver; this factory only asks for its binding.
 			const binding =
-				resolved.descriptor.kind === 'standard' && resolved.descriptor.metalness >= 0.5
-					? input.reflectionFor?.(surface)
-					: null;
+				resolved.descriptor.kind === 'standard' ? input.reflectionFor?.(surface) : null;
 			const key = `${materialKey(resolved.descriptor)}|${look.views?.key ?? ''}|${binding?.id ?? ''}`;
 			let lease = leases.get(key);
 			if (lease === undefined) {

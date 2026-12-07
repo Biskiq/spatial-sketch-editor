@@ -437,7 +437,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 <CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER}>
 	{#snippet children()}
-	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null}>
+	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} transfer>
 	<StagePerfBridge />
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />

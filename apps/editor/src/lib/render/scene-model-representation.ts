@@ -1,6 +1,7 @@
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { ReflectionBinding } from './resources/reflection-store';
 import type { EntityReflection } from './reflection-bindings';
+import { modelReflection } from './scene-item-bounds';
 /**
  * Retain model roots, fallback geometry and approved templates by their own
  * identity. Arrival tokens stop superseded work from mounting; the material
@@ -580,7 +581,7 @@ export function createSceneModelRepresentation(
 		placement.add(presentation);
 		root.add(placement);
 		const source = sourceOfEntry(item, context);
-		const reflection = context.reflectionAt?.(item.transform.position, context.reflectionLayout);
+		const reflection = modelReflection(context, item);
 		const entry: Entry = {
 			reflection,
 			id: item.id,
@@ -674,10 +675,7 @@ export function createSceneModelRepresentation(
 				const entry = existing;
 				const before = entry.item;
 				const source = sourceOfEntry(item, context);
-				const reflection = context.reflectionAt?.(
-					item.transform.position,
-					context.reflectionLayout,
-				);
+				const reflection = modelReflection(context, item);
 				const style = styleOf(item, context, reflection);
 				let touched = false;
 				entry.item = item;

@@ -157,6 +157,8 @@ async function seedOne(backend: string) {
 	const sealed = await seedProject(session, 'shutter-closed');
 	const zero = await seedProject(session, 'practical-zero');
 	const drag = await seedProject(session, undefined);
+	const screenRed = await seedProject(session, 'screen-red');
+	const screenNeutral = await seedProject(session, 'screen-neutral');
 	const { layout, ...studySeed } = study;
 	const drop = ({ layout: _layout, ...rest }: typeof study) => rest;
 	return {
@@ -167,7 +169,13 @@ async function seedOne(backend: string) {
 		...studySeed,
 		ids: STUDY_IDS,
 		optics: studyOpticsFacts(layout),
-		variants: { sealed: drop(sealed), zero: drop(zero), drag: drop(drag) },
+		variants: {
+			sealed: drop(sealed),
+			zero: drop(zero),
+			drag: drop(drag),
+			screenRed: drop(screenRed),
+			screenNeutral: drop(screenNeutral),
+		},
 	};
 }
 
