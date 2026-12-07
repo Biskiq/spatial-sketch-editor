@@ -1,6 +1,9 @@
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { ReflectionBinding } from './resources/reflection-store';
 import type { EntityReflection } from './reflection-bindings';
+import { modelReflection } from './scene-item-bounds';
+import { applyLoadedReflection, refreshModelReflections } from './scene-model-reflection';
+import { releaseModelEntry, releaseModelSource } from './scene-model-release';
 /**
  * Retain model roots, fallback geometry and approved templates by their own
  * identity. Arrival tokens stop superseded work from mounting; the material
@@ -182,6 +185,8 @@ export type SceneModelRepresentationOptions = {
 export type SceneModelRepresentation = {
 	readonly object3d: Group;
 	update(items: readonly SceneModelItem[], context: SceneModelContext): SceneModelStats;
+	/** Re-evaluate accepted Room membership without rebuilding loaded instances. */
+	refreshReflection(context: SceneModelContext): number;
 	objectOf(id: string): Object3D | null;
 	stateOf(id: string): SceneModelState | null;
 	/** The per-Canvas loader's counts, or null before the support arrived. */
@@ -227,6 +232,7 @@ type Presentation = {
 
 type Entry = {
 	reflection?: ReflectionBinding | null;
+	loadedBounds: Box3 | null;
 	readonly id: string;
 	/** This entity's caster name on the channel. */
 	readonly caster: string;
@@ -263,6 +269,8 @@ type Entry = {
 	unregister: (() => void) | null;
 };
 
+export type SceneModelEntry = Entry;
+
 function drawnFlags(item: SceneModelItem): string {
 	return `${item.visible}|${item.castShadow}|${item.receiveShadow}`;
 }
@@ -285,6 +293,7 @@ export function createSceneModelRepresentation(
 	let loader: ModelTemplateLoader | null = null;
 	let disposed = false;
 	let previous: { items: readonly SceneModelItem[]; context: SceneModelContext } | null = null;
+	let latestContext: SceneModelContext;
 
 	function track(job: Promise<void>): void {
 		pending.add(job);
@@ -310,31 +319,6 @@ export function createSceneModelRepresentation(
 	}
 
 	/**
-	 * Give back the drawn instance and its template lease, and reject every load and
-	 * texture completion still in flight for this entity.
-	 */
-	function releaseSource(entry: Entry): void {
-		entry.gate.close();
-		entry.arrival = null;
-		entry.generation += 1;
-		entry.controller?.abort();
-		entry.controller = null;
-		entry.lease?.release();
-		entry.lease = null;
-		if (entry.realization !== null) {
-			options.casters.publish({ kind: 'released', entity: entry.caster });
-			entry.realization.root.removeFromParent();
-			entry.realization.release();
-			entry.realization = null;
-		}
-		// The views go back after the realization that samples them.
-		entry.views?.release();
-		entry.views = null;
-		entry.shown = null;
-		entry.textured = false;
-	}
-
-	/**
 	 * Show a presentation on the arrived template. The first show mounts the instance
 	 * and retires the fallback; later shows restyle it. A gate-closed arrival never shows.
 	 */
@@ -349,8 +333,14 @@ export function createSceneModelRepresentation(
 			views?.release();
 			return;
 		}
+		const reflection = applyLoadedReflection(
+			entry,
+			latestContext,
+			current.support.inspect(current.template, current.animationNames).bounds,
+		);
+		entry.reflection = reflection;
 		const style: ModelStyle = {
-			reflection: look.reflection,
+			reflection,
 			look:
 				look.look === null
 					? null
@@ -364,7 +354,7 @@ export function createSceneModelRepresentation(
 		entry.textured = textured;
 		// View ids survive a Retry or a new pin; the textures under them do not.
 		const bytes = Object.values(views?.views ?? {}).map((texture) => texture.uuid);
-		const key = `${look.key}|${textured}|${views?.key ?? ''}|${bytes}`;
+		const key = `${look.key}|${reflection?.id ?? '-'}|${textured}|${views?.key ?? ''}|${bytes}`;
 		if (entry.realization === null) {
 			const next = current.support.realize(current.template, {
 				asset: current.url,
@@ -385,8 +375,8 @@ export function createSceneModelRepresentation(
 				parts: current.parts,
 				...style,
 			});
-			const inspection = current.support.inspect(next.root, current.animationNames);
 			entry.realization = next;
+			const inspection = current.support.inspect(next.root, current.animationNames);
 			entry.views?.release();
 			entry.views = views;
 			entry.shown = key;
@@ -580,9 +570,10 @@ export function createSceneModelRepresentation(
 		placement.add(presentation);
 		root.add(placement);
 		const source = sourceOfEntry(item, context);
-		const reflection = context.reflectionAt?.(item.transform.position, context.reflectionLayout);
+		const reflection = modelReflection(context, item);
 		const entry: Entry = {
 			reflection,
+			loadedBounds: null,
 			id: item.id,
 			caster: `model-host:${nextModelEntityId()}`,
 			root,
@@ -618,18 +609,21 @@ export function createSceneModelRepresentation(
 		return entry;
 	}
 
-	function release(entry: Entry): void {
-		releaseSource(entry);
-		releaseFallbackEntry(entry);
-		entry.unregister?.();
-		entry.unregister = null;
-		entry.root.removeFromParent();
+	function refreshReflection(context: SceneModelContext): number {
+		latestContext = context;
+		return refreshModelReflections(entries.values(), context, (entry, reflection) => {
+			entry.style = styleOf(entry.item, context, reflection);
+			present(entry);
+		});
 	}
 
 	return {
 		object3d,
 
+		refreshReflection,
+
 		update(items, context) {
+			latestContext = context;
 			if (disposed) throw new Error('the scene model representation has been disposed');
 			if (
 				previous !== null &&
@@ -674,10 +668,7 @@ export function createSceneModelRepresentation(
 				const entry = existing;
 				const before = entry.item;
 				const source = sourceOfEntry(item, context);
-				const reflection = context.reflectionAt?.(
-					item.transform.position,
-					context.reflectionLayout,
-				);
+				const reflection = modelReflection(context, item);
 				const style = styleOf(item, context, reflection);
 				let touched = false;
 				entry.item = item;
@@ -688,7 +679,7 @@ export function createSceneModelRepresentation(
 					touched = true;
 				}
 				if (entry.source !== source.key) {
-					releaseSource(entry);
+					releaseModelSource(entry, options.casters);
 					entry.source = source.key;
 					entry.url = source.url;
 					entry.presentation.rotation.set(...item.presentation.rotation);
@@ -722,7 +713,7 @@ export function createSceneModelRepresentation(
 			let released = 0;
 			for (const [id, entry] of entries) {
 				if (present_.has(id)) continue;
-				release(entry);
+				releaseModelEntry(entry, options.casters);
 				entries.delete(id);
 				released += 1;
 			}
@@ -771,7 +762,7 @@ export function createSceneModelRepresentation(
 			if (disposed) return;
 			disposed = true;
 			previous = null;
-			for (const entry of entries.values()) release(entry);
+			for (const entry of entries.values()) releaseModelEntry(entry, options.casters);
 			entries.clear();
 			// After every instance is released: the templates are no longer drawn.
 			loader?.dispose();

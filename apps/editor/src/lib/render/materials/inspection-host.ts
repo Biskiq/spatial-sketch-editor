@@ -5,7 +5,7 @@
  */
 import { createInspectionReflections } from './inspection-reflections';
 import { Color, Mesh, Scene, type BufferGeometry } from 'three';
-import type { BoundInputs, FieldProvenance } from '@portfolio/project-model/materials';
+import type { BoundInputs } from '@portfolio/project-model/materials';
 import type { RendererBackend } from '$lib/render/renderer-backend';
 import {
 	acquireFinishViews,
@@ -49,21 +49,25 @@ import {
 	createInspectionCamera,
 	createInspectionObserver,
 	encodeInspectionPng,
-	inspectionChannels,
 	inspectionThumbnailKey,
 	renderInspectionFrame,
-	type InspectionChannelState,
 	type InspectionFrame,
 	type InspectionRenderer,
 } from './inspection';
 import {
+	channelReadings,
 	createDraftTextureScope,
 	inspectionSubjectIdentity,
+	resolutionIssues,
 	resolveInspectionSubject,
+	subjectRefusal,
+	type InspectionChannelReading,
 	type InspectionDraft,
+	type InspectionIssue,
 	type InspectionSubject,
 	type ResolvedInspectionSubject,
 } from './inspection-subject';
+export type { InspectionChannelReading, InspectionIssue } from './inspection-subject';
 import { readInspectionTexel, type InspectionTexelChannel } from './inspection-texel';
 import {
 	createWorldInspectionLighting,
@@ -94,22 +98,6 @@ export type InspectionRequest = {
 	 * `lighting` are then `plane` and `sample-tile`; the size is square.
 	 */
 	readonly sampleTile?: SampleTileFraming;
-};
-
-export type InspectionIssue = {
-	readonly code: string;
-	readonly role?: FinishMapRole;
-	readonly action?: string;
-	readonly message?: string;
-};
-
-export type InspectionChannelReading = Omit<InspectionChannelState, 'state'> & {
-	/** `not-sampled`: bound, but the World's Treatment draws a constant instead. */
-	readonly state: InspectionChannelState['state'] | 'not-sampled';
-	/** Where the effective binding, or its absence, came from. */
-	readonly provenance: FieldProvenance;
-	/** The factor or constant that stands when nothing is sampled. */
-	readonly constant: string | number | readonly number[];
 };
 
 type Drawn = {
@@ -279,59 +267,6 @@ function disposeQuietly(resource: { dispose(): void }): void {
 	} catch {
 		// The device that owned it took the GPU half with it.
 	}
-}
-
-function subjectRefusal(subject: InspectionSubject): ReturnType<typeof refused> | null {
-	if (subject.kind !== 'finish') return null;
-	if (subject.document.materials.some((material) => material.id === subject.finishId)) return null;
-	// The Scene adapter would draw its fallback base; inspection must not pass that off as the subject.
-	return refused('subject-missing', 'Read the Finish again from the accepted project.');
-}
-
-/** Resolver issues, plus a mapped Finish that could not produce a sampling plan. */
-function resolutionIssues(
-	resolved: ResolvedInspectionSubject,
-	inputs: BoundInputs,
-): InspectionIssue[] {
-	const issues: InspectionIssue[] = [...resolved.issues];
-	const mapped = Object.values(inputs.maps).some((binding) => binding !== undefined);
-	if (issues.length === 0 && mapped && resolved.untreated.finish === undefined) {
-		issues.push({
-			code: 'sampling-unavailable',
-			action: 'Retry once every bound image is available.',
-		});
-	}
-	return issues;
-}
-
-function channelReadings(
-	resolved: ResolvedInspectionSubject,
-	inputs: BoundInputs,
-	views: FinishViewLease['views'],
-	treated: boolean,
-): InspectionChannelReading[] {
-	const surface: StandardMaterialDescriptor = treated ? resolved.lit : resolved.untreated;
-	const constants = {
-		color: surface.color,
-		normal: [0, 0, 1],
-		roughness: surface.roughness,
-		metalness: surface.metalness,
-		occlusion: 1,
-	} as const;
-	return inspectionChannels(resolved.channels, views).map((channel) => {
-		let state: InspectionChannelReading['state'] = channel.state;
-		if (inputs.maps[channel.role] !== undefined) {
-			if (treated) state = 'not-sampled';
-			// A bound role whose plan was refused (an absent UV1) is missing, not a constant.
-			else if (state === 'constant') state = 'missing-view';
-		}
-		return {
-			...channel,
-			state,
-			provenance: inputs.provenance.maps[channel.role],
-			constant: constants[channel.role],
-		};
-	});
 }
 
 function sourceSetKey(draft: InspectionDraft): string {
@@ -577,6 +512,7 @@ export function createInspectionHost(options: {
 		signal: AbortSignal,
 		retry: boolean,
 	): Promise<InspectionState | null> {
+		const drawEpoch = epoch;
 		const { subject, geometry, display, lighting, sampleTile } = request;
 		const [width, height] = request.sizePx;
 		if (!validSize(request.sizePx)) return refused('invalid-size');
@@ -659,8 +595,13 @@ export function createInspectionHost(options: {
 			}
 
 			const binding =
-				display === 'lit' && resolved.lit.metalness >= 0.5 && world?.reflection
-					? await current.reflections.bindingFor(world.reflection)
+				display === 'lit' && world?.reflection && world.anchorWorld !== null
+					? await current.reflections.bindingFor(
+							world.reflection,
+							world.anchorWorld,
+							signal,
+							() => epoch === drawEpoch,
+						)
 					: null;
 			if (signal.aborted) return null;
 			let material;

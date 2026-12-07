@@ -102,7 +102,12 @@ export const STUDY_SKY = { preset: 'daylight', heading: 90 } as const;
  * - `practical-zero`: the practical's Point emitter set to intensity 0 by the
  *   admitted light-update planner (its linked Glow follows the emitter).
  */
-export type StudyVariant = 'shutter-closed' | 'practical-zero';
+export type StudyVariant =
+	| 'shutter-closed'
+	| 'practical-zero'
+	/** LF3: the same off-camera planar marker in red and neutral. */
+	| 'screen-red'
+	| 'screen-neutral';
 
 /** The pinned, original, rights-cleared Artwork source (see README provenance). */
 export const STUDY_ARTWORK = {
@@ -376,6 +381,30 @@ export async function buildStudyProject(input: StudyRecipeInputs): Promise<Study
 			position: [7.4, 1.5, 1.7],
 			rotation: [0, -Math.PI / 2, 0],
 		},
+		// LF3: an off-camera planar marker on the south wall behind the Views. It
+		// is visible only in the captured surroundings, so the metal reflection
+		// carries a known red or neutral card at a known place.
+		...(input.variant === 'screen-red' || input.variant === 'screen-neutral'
+			? [
+					{
+						kind: 'primitive' as const,
+						primitive: 'plane' as const,
+						id: 'lf3-screen',
+						name: input.variant === 'screen-red' ? 'Red screen' : 'Neutral screen',
+						dimensions: { width: 4, height: 4 },
+						materialId: (input.variant === 'screen-red'
+							? 'masonry-brick-red'
+							: 'plaster-painted') as ScenePrimitiveEntity['materialId'],
+						castShadow: false,
+						receiveShadow: true,
+						// On the ceiling just above and behind the low grazing camera. It
+						// is out of frame, but the floor in front reflects it directly and
+						// the brass can see its edge.
+						position: [2.5, 2.95, 3.2] as [number, number, number],
+						rotation: [Math.PI / 2, 0, 0] as [number, number, number],
+					},
+				]
+			: []),
 		artwork,
 		lamp.model,
 		lamp.emitter,

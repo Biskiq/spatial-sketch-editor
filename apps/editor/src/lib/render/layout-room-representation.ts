@@ -59,6 +59,8 @@ export type RoomRepresentation = {
 	/** The subtree to mount; it is never replaced, only reconciled. */
 	readonly object3d: Group;
 	update(geometry: CompiledLayoutGeometry): RoomRepresentationStats;
+	/** Re-resolve every Room surface after the producer's selection changed. */
+	refreshReflection(): boolean;
 	/** The retained floor mesh drawing this Room, or null. Reads the owned index. */
 	objectOf(roomId: string): Object3D | null;
 	/** Hide exactly these Rooms; work is proportional to the ids that changed state. */
@@ -408,6 +410,12 @@ export function createRoomRepresentation(
 			// The same scope re-resolves through retained looks: equal identities keep
 			// their leases and an emission-only edit writes one uniform.
 			else refreshSurfaceMaterials();
+			return true;
+		},
+
+		refreshReflection(): boolean {
+			if (disposed) return false;
+			refreshSurfaceMaterials();
 			return true;
 		},
 

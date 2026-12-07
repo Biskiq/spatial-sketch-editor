@@ -104,10 +104,81 @@ export function reflectionAt(
 	return ambiguous ? null : 'exterior';
 }
 
+type RoomReading = { readonly roomId: string; readonly category: ReflectionCategory };
+
+/**
+ * The compiled Room a surface's own reading belongs to, when it has one.
+ * LF3 admits a surface to a local capture by Room identity, so this is the same
+ * boundary walk P5 uses, with the owner kept rather than reduced to a category.
+ */
+export function reflectionRoomForSurface(
+	layout: CompiledLayoutGeometry,
+	surface: LayoutSurfaceRef,
+): RoomReading | null {
+	if (surface.kind === 'room-floor' || surface.kind === 'room-lid') {
+		const room = layout.rooms.find((candidate) => candidate.roomId === surface.roomId);
+		if (!room || resolveLayoutSurfaceReference(layout, surface).kind !== 'resolved') return null;
+		return { roomId: room.roomId, category: closed(room) ? 'interior' : 'exterior' };
+	}
+	if (surface.kind === 'wall-side') {
+		const wall = layout.walls.find((candidate) => candidate.wallId === surface.wallId);
+		if (!wall || wall.samples.length < 2) return null;
+		const first = wall.samples[0]!;
+		const next = wall.samples[1]!;
+		const sign = wallSideSign(surface.side);
+		for (const room of layout.rooms) {
+			if (!closed(room) || room.floorId !== wall.floorId) continue;
+			const use = room.walls.find((candidate) => candidate.segmentId === surface.wallId);
+			if (!use) continue;
+			const [start, end] = use.samples;
+			const last = use.samples.at(-1);
+			if (!start || !end || !last) continue;
+			const distance = ([x, z]: readonly [number, number]) =>
+				Math.hypot(x - first.point[0], z - first.point[1]);
+			const startDistance = distance(start.point);
+			const endDistance = distance(last.point);
+			const aligned =
+				Math.abs(startDistance - endDistance) > EPSILON
+					? endDistance - startDistance
+					: next.tangent[0] * start.tangent[0] + next.tangent[1] * start.tangent[1];
+			if (aligned * sign > 0) return { roomId: room.roomId, category: 'interior' };
+		}
+		return null;
+	}
+	const region = regionReflection(layout, surface);
+	if (region === null || region.category !== 'interior' || region.roomId === '') return null;
+	return region;
+}
+
+/** The unique closed Room owning a point, for a point-receiver selection. */
+export function reflectionRoomAt(
+	layout: CompiledLayoutGeometry | null,
+	[x, y, z]: ReflectionAnchor,
+): string | null {
+	const matches: string[] = [];
+	for (const room of layout?.rooms ?? []) {
+		if (!closed(room) || y < room.floorElevation - EPSILON || y > room.ceilingElevation + EPSILON)
+			continue;
+		if (
+			x < room.bounds2.min[0] - EPSILON ||
+			x > room.bounds2.max[0] + EPSILON ||
+			z < room.bounds2.min[1] - EPSILON ||
+			z > room.bounds2.max[1] + EPSILON
+		)
+			continue;
+		const point: [number, number] = [x, z];
+		const edge = onBoundary(point, room.floorPolygon);
+		if (!edge && !pointInPolygon(point, room.floorPolygon)) continue;
+		if (edge || (y > room.floorElevation + EPSILON && y < room.ceilingElevation - EPSILON))
+			matches.push(room.roomId);
+	}
+	return matches.length === 1 ? matches[0]! : null;
+}
+
 function regionReflection(
 	layout: CompiledLayoutGeometry,
 	surface: Extract<LayoutSurfaceRef, { kind: 'region-face' }>,
-): ReflectionCategory | null {
+): RoomReading | null {
 	const region = layout.regions.find((candidate) => candidate.regionId === surface.regionId);
 	const resolved = resolveLayoutSurfaceReference(layout, surface);
 	if (!region || resolved.kind !== 'resolved') return null;
@@ -116,6 +187,7 @@ function regionReflection(
 		relation: regionFootprintSpaceRelation(room.floorPolygon, region.footprint),
 	}));
 	let selection: ReflectionCategory | undefined;
+	let owner: string | null = null;
 	for (const face of resolved.faces) {
 		const anchor = layoutSurfaceFaceAnchor(face);
 		if (anchor === null) return null;
@@ -130,8 +202,9 @@ function regionReflection(
 		const category = reflectionAt(layout, anchor, membership);
 		if (category === null || (selection !== undefined && selection !== category)) return null;
 		selection = category;
+		owner = members.length === 1 ? members[0]!.room.roomId : null;
 	}
-	return selection ?? null;
+	return selection === undefined ? null : { roomId: owner ?? '', category: selection };
 }
 
 /** Use compiled face/room identity for boundaries and unanimous Region face readings. */
@@ -177,5 +250,5 @@ export function reflectionForSurface(
 			(middle.point[1] + after.point[1]) / 2 + (middle.normal[1] * sign * wall.thickness) / 2,
 		]);
 	}
-	return regionReflection(layout, surface);
+	return regionReflection(layout, surface)?.category ?? null;
 }

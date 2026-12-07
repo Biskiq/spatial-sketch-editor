@@ -118,6 +118,7 @@
 	 * buffer in the same update.
 	 */
 	const reflections = useWorldReflections();
+	let seenSurfaceRevision = textureRevision;
 	const walls = createWallRepresentation(
 		materials,
 		untrack(() => treatment),
@@ -171,24 +172,65 @@
 	// Propagate treatment and scene/scope before updating geometry so newly
 	// mounted or rebuilt surfaces never resolve `/project-assets/...` unscoped.
 	$effect(() => {
-		if (walls.setTreatment(treatment)) invalidate();
+		if (walls.setTreatment(treatment)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
 	});
 	$effect(() => {
 		// A verified carrier fact is a new resolve input, and a same-scope Scene
 		// edit re-resolves through retained looks.
-		if (walls.setScene(scene, textureScope, textureRevision)) invalidate();
+		if (walls.setScene(scene, textureScope, textureRevision)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
 	});
 	$effect(() => {
-		if (rooms.setTreatment(treatment)) invalidate();
+		if (rooms.setTreatment(treatment)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
 	});
 	$effect(() => {
-		if (rooms.setScene(scene, textureScope, textureRevision)) invalidate();
+		if (rooms.setScene(scene, textureScope, textureRevision)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
 	});
 	$effect(() => {
-		if (regions.setScene(scene, textureScope, textureRevision)) invalidate();
+		if (regions.setScene(scene, textureScope, textureRevision)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
 	});
 	$effect(() => {
-		if (regions.setTreatment(treatment)) invalidate();
+		if (regions.setTreatment(treatment)) {
+			invalidate();
+			reflections?.markWorldChanged();
+		}
+	});
+
+	// A resolved Finish or artwork texture arrived: the optical bytes are new, so
+	// the next capture belongs to a new epoch even if no layout moved.
+	$effect(() => {
+		const next = textureRevision;
+		if (next === seenSurfaceRevision) return;
+		seenSurfaceRevision = next;
+		reflections?.markWorldChanged();
+	});
+
+	/**
+	 * The retained Layout roots are capture-visible shell. A rebuilt Room, Wall,
+	 * Region or object stays under the same root, so registration is by root and
+	 * happens once per shell.
+	 */
+	$effect(() => {
+		const releases = [rooms, regions, walls, objects].map((representation) =>
+			reflections?.registerCaptureRoot(representation.object3d, 'shell'),
+		);
+		return () => {
+			for (const release of releases) release?.();
+		};
 	});
 
 	// Update and teardown are separate effects on purpose: Svelte runs a
@@ -216,6 +258,28 @@
 	$effect(() => { if (regions.update(geometry)) invalidate(); });
 	$effect(() => {
 		rooms.update(geometry);
+	});
+
+	// The producer can choose the local Room after these surfaces were built.
+	// A selection change re-resolves their materials; a capture install does not
+	// (the binding updates its texture in place). The first run is the build
+	// itself, not a selection change, so it must not schedule a second frame.
+	let seenSelection: number | null | undefined;
+	$effect(() => {
+		const revision = reflections?.selectionRevision ?? null;
+		if (seenSelection === undefined) {
+			seenSelection = revision;
+			return;
+		}
+		if (seenSelection === revision) return;
+		seenSelection = revision;
+		untrack(() => {
+			const changed =
+				walls.refreshReflection?.() === true ||
+				rooms.refreshReflection?.() === true ||
+				regions.refreshReflection?.() === true;
+			if (changed) invalidate();
+		});
 	});
 
 	/** The revision already applied; mounting asks for every image by itself. */

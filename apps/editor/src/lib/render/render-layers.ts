@@ -7,7 +7,12 @@
  * lifted a surface onto without importing the Paper Plan drawing module — a
  * retained Room must not depend on how Plan is inked.
  *
- * Layer 1 is reserved and unused; layer 2 is editor ink; layer 3 is this.
+ * Layer 1 is the **optical capture** layer: only participants registered with the
+ * World reflection scope are tagged with it, and a capture camera sees that layer
+ * plus the lifted layer. Editor ink, helper fills, gizmos and staged session data
+ * stay off it, so a captured cube can never include them. The Stage camera never
+ * selects layer 1, so tagging a participant does not change what the editor shows.
+ * Layer 2 is editor ink; layer 3 is this:
  */
 
 /**
@@ -26,3 +31,9 @@
  * line.
  */
 export const LIFTED_RENDER_LAYER = 3;
+
+/**
+ * The optical capture layer. Reserved and never selected by a presenting camera;
+ * a capture camera selects exactly this layer and the lifted layer.
+ */
+export const CAPTURE_RENDER_LAYER = 1;

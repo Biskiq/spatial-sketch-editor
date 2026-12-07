@@ -17,6 +17,7 @@ const srcRel = (absolute: string): string => absolute.slice(resolve(EDITOR_SRC, 
 
 const REALIZATION = 'src/lib/render/models/model-realization.ts';
 const HOST = 'src/lib/render/scene-model-representation.ts';
+const RELEASE = 'src/lib/render/scene-model-release.ts';
 const SUPPORT = 'src/lib/render/models/scene-model-support.ts';
 const RETIRED_HOSTS = [
 	'lib/museum/assets/AssetModel.svelte',
@@ -81,7 +82,7 @@ describe('model arrival: one caster channel (E8/G4)', () => {
 		const publishers = listSourceFiles(EDITOR_SRC)
 			.filter((file) => /casters\.publish\(/.test(withoutComments(readFileSync(file, 'utf8'))))
 			.map(srcRel);
-		expect(publishers.sort()).toEqual([HOST]);
+		expect(publishers.sort()).toEqual([HOST, RELEASE].sort());
 	});
 
 	it('only the Stage shadow wiring subscribes to caster events and sets the per-frame mode', () => {
@@ -107,7 +108,7 @@ describe('model arrival: one caster channel (E8/G4)', () => {
 		expect(host).toMatch(/const token = entry\.gate\.begin\(\);/);
 		expect(host.match(/if \(disposed \|\| !entry\.gate\.accepts\(token\)\) return;/g)?.length).toBeGreaterThanOrEqual(2);
 		expect(host).toMatch(/if \(!entry\.gate\.accepts\(current\.token\)\) \{\s*views\?\.release\(\);\s*return;\s*\}/);
-		expect(host).toMatch(/entry\.gate\.close\(\);/);
+		expect(read(RELEASE)).toMatch(/entry\.gate\.close\(\);/);
 	});
 
 	it('a superseded texture completion applies nothing: each completion is checked against the generation it began under', () => {

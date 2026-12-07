@@ -23,6 +23,7 @@ import {
 	type InspectionVec3,
 	type WorldLightSample,
 } from '$lib/render/materials/inspection-world';
+import { activeLocalReflectionTransfer } from '$lib/render/resources/local-reflection-transfer';
 import type { WorldEnvironmentBounds } from '$lib/render/world-environment';
 import { workspaceRectFor, type GridRect } from '../../stage/stage-adapter-host';
 import {
@@ -133,6 +134,10 @@ export function createFinishWorldSampler(
 			target.kind === 'surface' && shown.geometry !== undefined
 				? reflectionForSurface(shown.geometry, target.surface)
 				: reflectionAt(shown.geometry ?? null, anchor);
+		// The editor Stage publishes its accepted local cube only here; an anchor
+		// outside the qualifying Room keeps the analytic P5 field.
+		const transfer = activeLocalReflectionTransfer();
+		const localKey = transfer?.contains(anchor) === true ? transfer.key : null;
 		return worldLightSampleFor({
 			scene: shown.scene,
 			acceptedRevision: shown.revision,
@@ -143,6 +148,7 @@ export function createFinishWorldSampler(
 				selection,
 				acceptedSkyKey: acceptedSky === null ? null : JSON.stringify(acceptedSky),
 				source: selection === null ? null : (reflectionSources?.[selection] ?? null),
+				localKey,
 			},
 			frame: stageWorldFrame({
 				snapshotBounds: bounds.stage,

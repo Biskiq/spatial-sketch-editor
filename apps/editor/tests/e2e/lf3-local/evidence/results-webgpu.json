@@ -1,0 +1,970 @@
+{
+  "backend": "webgpu",
+  "requested": "webgpu",
+  "actualBackend": "webgpu",
+  "stage": {
+    "store": {
+      "builds": 8,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 6
+    },
+    "local": {
+      "captures": 1,
+      "faces": 14,
+      "filterRuns": 1,
+      "filterMs": 8.199999988079071,
+      "cancelledFaces": 6,
+      "staleCaptures": 0,
+      "installs": 1,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "preview": {
+    "store": {
+      "builds": 5,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 3
+    },
+    "local": {
+      "captures": 1,
+      "faces": 6,
+      "filterRuns": 1,
+      "filterMs": 9.699999988079071,
+      "cancelledFaces": 1,
+      "staleCaptures": 0,
+      "installs": 1,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "fallback": {
+    "store": {
+      "builds": 5,
+      "failures": 0,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 3
+    },
+    "local": {
+      "captures": 1,
+      "faces": 6,
+      "filterRuns": 1,
+      "filterMs": 9.699999988079071,
+      "cancelledFaces": 1,
+      "staleCaptures": 0,
+      "installs": 1,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 10484736,
+      "liveTargets": 2,
+      "resources": {
+        "activeBytes": 0,
+        "stagingBytes": 0,
+        "pooledBytes": 4193280,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 0,
+        "stagingTargets": 0,
+        "pooledTargets": 1,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 10484736,
+        "totalTargets": 2,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "fallback",
+    "installed": "analytic",
+    "installedKey": null,
+    "key": null,
+    "originChoice": null,
+    "roomId": null,
+    "globalLiveProducts": 0,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "photometric": [
+    {
+      "view": 1,
+      "meanAbsDiff": 3.7032,
+      "maxAbsDiff": 45.51,
+      "changedPixels": 254507,
+      "changedFraction": 0.25249,
+      "meanSignedOnChanged": 10.66,
+      "changeBox": {
+        "x": 0,
+        "y": 10,
+        "width": 1400,
+        "height": 710
+      },
+      "meanLuma": [
+        100.36,
+        103.03
+      ]
+    },
+    {
+      "view": 2,
+      "meanAbsDiff": 7.3275,
+      "maxAbsDiff": 103.34,
+      "changedPixels": 267417,
+      "changedFraction": 0.26529,
+      "meanSignedOnChanged": -3.73,
+      "changeBox": {
+        "x": 0,
+        "y": 0,
+        "width": 1400,
+        "height": 720
+      },
+      "meanLuma": [
+        115.35,
+        114.36
+      ]
+    },
+    {
+      "view": 3,
+      "meanAbsDiff": 0.3215,
+      "maxAbsDiff": 78.52,
+      "changedPixels": 18409,
+      "changedFraction": 0.01826,
+      "meanSignedOnChanged": -17.55,
+      "changeBox": {
+        "x": 351,
+        "y": 120,
+        "width": 189,
+        "height": 278
+      },
+      "meanLuma": [
+        91.29,
+        90.97
+      ]
+    }
+  ],
+  "reinstall": {
+    "store": {
+      "builds": 7,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 4
+    },
+    "local": {
+      "captures": 2,
+      "faces": 12,
+      "filterRuns": 2,
+      "filterMs": 11.300000011920929,
+      "cancelledFaces": 1,
+      "staleCaptures": 0,
+      "installs": 2,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=44|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=44|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "reinstallComparison": {
+    "meanAbsDiff": 0.3215,
+    "maxAbsDiff": 78.52,
+    "changedPixels": 18409,
+    "changedFraction": 0.01826,
+    "meanSignedOnChanged": 17.55,
+    "changeBox": {
+      "x": 351,
+      "y": 120,
+      "width": 189,
+      "height": 278
+    },
+    "meanLuma": [
+      90.97,
+      91.29
+    ]
+  },
+  "faces": {
+    "size": 128,
+    "backend": "webgpu",
+    "contentKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=44|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "origin": [
+      3,
+      1.5,
+      2.5
+    ],
+    "box": {
+      "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "center": [
+        3,
+        1.5,
+        2.5
+      ],
+      "axisX": [
+        1,
+        0
+      ],
+      "axisZ": [
+        0,
+        -1
+      ],
+      "halfExtents": [
+        3,
+        1.5,
+        2.5
+      ],
+      "floorElevation": 0,
+      "ceilingElevation": 3,
+      "planArea": 30
+    },
+    "perFace": [
+      {
+        "max": 0.7104,
+        "mean": 0.22504,
+        "meanRgb": [
+          0.22504,
+          0.1457,
+          0.07735
+        ],
+        "centreRgb": [
+          0.220703125,
+          0.142822265625,
+          0.0728759765625
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.8516,
+        "mean": 0.16788,
+        "meanRgb": [
+          0.16665,
+          0.12426,
+          0.07926
+        ],
+        "centreRgb": [
+          0.114501953125,
+          0.07684326171875,
+          0.04052734375
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.6548,
+        "mean": 0.10717,
+        "meanRgb": [
+          0.10717,
+          0.06475,
+          0.02833
+        ],
+        "centreRgb": [
+          0.09130859375,
+          0.05718994140625,
+          0.0256195068359375
+        ],
+        "finite": true
+      },
+      {
+        "max": 5.1719,
+        "mean": 0.41742,
+        "meanRgb": [
+          0.41722,
+          0.29488,
+          0.17425
+        ],
+        "centreRgb": [
+          0.33056640625,
+          0.26611328125,
+          0.1678466796875
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.8711,
+        "mean": 0.23418,
+        "meanRgb": [
+          0.23272,
+          0.18202,
+          0.12299
+        ],
+        "centreRgb": [
+          0.11724853515625,
+          0.07843017578125,
+          0.04095458984375
+        ],
+        "finite": true
+      },
+      {
+        "max": 2.8789,
+        "mean": 0.17601,
+        "meanRgb": [
+          0.17588,
+          0.10323,
+          0.04783
+        ],
+        "centreRgb": [
+          0.2169189453125,
+          0.094482421875,
+          0.012176513671875
+        ],
+        "finite": true
+      }
+    ]
+  },
+  "parallaxPoses": [
+    {
+      "view": 2,
+      "meanAbsDiff": 2.0392,
+      "maxAbsDiff": 57.62,
+      "changedPixels": 94992,
+      "changedFraction": 0.09424,
+      "meanSignedOnChanged": 16.89,
+      "changeBox": {
+        "x": 328,
+        "y": 599,
+        "width": 1044,
+        "height": 121
+      },
+      "meanLuma": [
+        117.46,
+        119.03
+      ]
+    },
+    {
+      "view": 1,
+      "meanAbsDiff": 0.1002,
+      "maxAbsDiff": 12.58,
+      "changedPixels": 12633,
+      "changedFraction": 0.01253,
+      "meanSignedOnChanged": 5.94,
+      "changeBox": {
+        "x": 4,
+        "y": 534,
+        "width": 1287,
+        "height": 186
+      },
+      "meanLuma": [
+        103.48,
+        103.56
+      ]
+    }
+  ],
+  "parallax": {
+    "view": 2,
+    "meanAbsDiff": 2.0392,
+    "maxAbsDiff": 57.62,
+    "changedPixels": 94992,
+    "changedFraction": 0.09424,
+    "meanSignedOnChanged": 16.89,
+    "changeBox": {
+      "x": 328,
+      "y": 599,
+      "width": 1044,
+      "height": 121
+    },
+    "meanLuma": [
+      117.46,
+      119.03
+    ]
+  },
+  "navigation": {
+    "installs": [
+      2,
+      2
+    ],
+    "builds": [
+      7,
+      7
+    ],
+    "staleResults": 0,
+    "keyUnchanged": true,
+    "phase": "local"
+  },
+  "churn": {
+    "before": 2,
+    "after": 3,
+    "cancelledFaces": 5,
+    "staleCaptures": 0,
+    "builds": 10,
+    "staleResults": 0,
+    "superseded": 12,
+    "liveTargets": 3,
+    "liveBytes": 11664384,
+    "peakLiveBytes": 12844032,
+    "resources": {
+      "activeBytes": 5372928,
+      "stagingBytes": 0,
+      "pooledBytes": 0,
+      "pendingRetirementBytes": 0,
+      "scratchBytes": 6291456,
+      "activeTargets": 2,
+      "stagingTargets": 0,
+      "pooledTargets": 0,
+      "pendingRetirementTargets": 0,
+      "scratchTargets": 1,
+      "totalBytes": 11664384,
+      "totalTargets": 3,
+      "peakTotalBytes": 12844032,
+      "peakTotalTargets": 4,
+      "peakStagingTargets": 2
+    },
+    "peakReady": 2,
+    "ready": 2,
+    "installs": 3
+  },
+  "teardown": {
+    "store": {
+      "builds": 17,
+      "failures": 1,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 12
+    },
+    "local": {
+      "captures": 3,
+      "faces": 31,
+      "filterRuns": 3,
+      "filterMs": 12.300000011920929,
+      "cancelledFaces": 6,
+      "staleCaptures": 0,
+      "installs": 3,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 12844032,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 12844032,
+        "peakTotalTargets": 4,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=125|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=125|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "inspection": {
+    "requests": 1,
+    "localRequests": 1,
+    "localHits": 0,
+    "localBuilds": 1,
+    "localMisses": 0,
+    "localCancelled": 0,
+    "localStale": 0,
+    "localEvictions": 0,
+    "analyticRequests": 0,
+    "cached": 1,
+    "lastKind": "local",
+    "lastKey": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "buildMs": 137.30000001192093,
+    "resources": {
+      "activeBytes": 4193280,
+      "stagingBytes": 0,
+      "pooledBytes": 0,
+      "pendingRetirementBytes": 0,
+      "scratchBytes": 6291456,
+      "activeTargets": 1,
+      "stagingTargets": 0,
+      "pooledTargets": 0,
+      "pendingRetirementTargets": 0,
+      "scratchTargets": 1,
+      "totalBytes": 10484736,
+      "totalTargets": 2,
+      "peakTotalBytes": 10484736,
+      "peakTotalTargets": 2,
+      "peakStagingTargets": 1
+    }
+  },
+  "inspectionReuse": {
+    "requests": 2,
+    "localRequests": 2,
+    "localHits": 1,
+    "localBuilds": 1,
+    "localMisses": 0,
+    "localCancelled": 0,
+    "localStale": 0,
+    "localEvictions": 0,
+    "analyticRequests": 0,
+    "cached": 1,
+    "lastKind": "local",
+    "lastKey": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "buildMs": 137.30000001192093,
+    "resources": {
+      "activeBytes": 4193280,
+      "stagingBytes": 0,
+      "pooledBytes": 0,
+      "pendingRetirementBytes": 0,
+      "scratchBytes": 0,
+      "activeTargets": 1,
+      "stagingTargets": 0,
+      "pooledTargets": 0,
+      "pendingRetirementTargets": 0,
+      "scratchTargets": 0,
+      "totalBytes": 4193280,
+      "totalTargets": 1,
+      "peakTotalBytes": 10484736,
+      "peakTotalTargets": 2,
+      "peakStagingTargets": 1
+    }
+  },
+  "editJourney": {
+    "before": 1,
+    "edit": 3,
+    "undo": 5,
+    "redo": 7,
+    "beforeWorld": {
+      "box": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "originChoice": "centre"
+    },
+    "editWorld": {
+      "box": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "originChoice": "centre"
+    },
+    "undoWorld": {
+      "box": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "originChoice": "centre"
+    },
+    "redoWorld": {
+      "box": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+      "originChoice": "centre"
+    }
+  },
+  "cold": {
+    "store": {
+      "builds": 8,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 6
+    },
+    "local": {
+      "captures": 1,
+      "faces": 14,
+      "filterRuns": 1,
+      "filterMs": 5.399999976158142,
+      "cancelledFaces": 4,
+      "staleCaptures": 0,
+      "installs": 1,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  },
+  "errors": [],
+  "final": {
+    "store": {
+      "builds": 8,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 6
+    },
+    "local": {
+      "captures": 1,
+      "faces": 14,
+      "filterRuns": 1,
+      "filterMs": 5.399999976158142,
+      "cancelledFaces": 4,
+      "staleCaptures": 0,
+      "installs": 1,
+      "pendingRetirements": 0,
+      "lastOriginChoice": "centre",
+      "lastFar": 6.426785420486055,
+      "peakLiveBytes": 11664384,
+      "liveBytes": 11664384,
+      "liveTargets": 3,
+      "resources": {
+        "activeBytes": 5372928,
+        "stagingBytes": 0,
+        "pooledBytes": 0,
+        "pendingRetirementBytes": 0,
+        "scratchBytes": 6291456,
+        "activeTargets": 2,
+        "stagingTargets": 0,
+        "pooledTargets": 0,
+        "pendingRetirementTargets": 0,
+        "scratchTargets": 1,
+        "totalBytes": 11664384,
+        "totalTargets": 3,
+        "peakTotalBytes": 11664384,
+        "peakTotalTargets": 3,
+        "peakStagingTargets": 2
+      }
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room|3,1.5,2.5|1,0|0,-1|3,1.5,2.5|epoch=24|origin=3,1.5,2.5|far=6.4268|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "centre",
+    "roomId": "room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "VisitorLayoutRooms",
+        "children": 1,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "LayoutRegions",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutWalls",
+        "children": 4,
+        "tagged": 0
+      },
+      {
+        "role": "shell",
+        "name": "VisitorLayoutObjects",
+        "children": 0,
+        "tagged": 0
+      },
+      {
+        "role": "content",
+        "name": "SceneEntities",
+        "children": 11,
+        "tagged": 0
+      }
+    ]
+  }
+}

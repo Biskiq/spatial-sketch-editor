@@ -27,7 +27,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/inspection-host.ts",
-			"lines": 1212,
+			"lines": 1153,
 			"reason": "The inspection host: subject resolution, claim and teardown share one editor renderer and one ticket lifecycle."
 		},
 		{
@@ -282,7 +282,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-model-representation.ts",
-			"lines": 781,
+			"lines": 772,
 			"reason": "The retained model handler: GLB subscription, disposal and per-item render state share one mounted representation, including the untextured ready outcome that retires a stale incident."
 		},
 		{
@@ -408,7 +408,7 @@
 		{
 			"path": "apps/editor/src/lib/authoring/stage/shell/StageCanvas.svelte",
 			"lines": 710,
-			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 → 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
+			"reason": "The one persistent Stage Canvas: renderer, reading and lens share one mounted Threlte canvas; P7 mounts the perf-gated statistics bridge beside them. Owner-authorized R increase (697 \u2192 711): the composition root mounts the Room strip and adds its Wall ids to the hidden set; both are composition-root responsibilities and no cohesive move exists without changing VisitorLayoutShell's contract or the Plan reading."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/instrument.ts",
@@ -770,7 +770,7 @@
 			"file": "apps/editor/src/lib/render/scene-model-representation.ts",
 			"name": "createSceneModelRepresentation",
 			"line": 261,
-			"lines": 504,
+			"lines": 487,
 			"reason": "One retained model representation over its GLB subscription and disposal."
 		},
 		{
@@ -959,7 +959,7 @@
 			"file": "apps/editor/src/lib/render/scene-entity-representation.ts",
 			"name": "createSceneEntityRepresentation",
 			"line": 210,
-			"lines": 364,
+			"lines": 351,
 			"reason": "One retained entity representation over its mounted scene items; the retained same-key branch writes the emission uniform without reacquiring the material."
 		},
 		{

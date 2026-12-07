@@ -138,7 +138,9 @@ export async function inspectionParity(
 				? stage.forSurface(target.surface)
 				: stage.at(fixture.positions[target.kind === 'entity' ? target.entityId : target.sourceId]!);
 			let texture: string | null = null;
-			const release = binding?.subscribe((target) => { texture = target?.uuid ?? null; });
+			const release = binding?.subscribe((target) => {
+				texture = target?.texture.uuid ?? null;
+			});
 			try {
 				await stage.settled();
 				const expected = witness === 'ambiguous' ? null : witness;
@@ -154,7 +156,11 @@ export async function inspectionParity(
 					selection: sample.reflection.selection, sourceKey: sample.reflection.source?.key ?? null,
 					texture, acceptedTime: accepted?.time ?? null, shownTime: sample.sky?.time ?? null,
 				};
-				const inspected = await inspection.bindingFor(sample.reflection);
+				const inspected = await inspection.bindingFor(
+					sample.reflection,
+					sample.anchorWorld ?? [0, 0, 0],
+					new AbortController().signal,
+				);
 				for (const [label, environment] of [['stage', binding], ['inspection', inspected]] as const) {
 					const material = materials.acquire(finish, undefined, undefined, {}, environment);
 					try {

@@ -1,0 +1,1926 @@
+{
+  "schema": "lf3-qualification-measurements/1",
+  "evidenceDir": "/Users/tony/Documents/Biskiq/spatial-sketch-editor/apps/editor/tests/e2e/lf3-qualification/evidence",
+  "createdAt": "2026-12-07T17:39:16.635Z",
+  "ciede2000": "Sharma/Wu/Dalal with D65 sRGB decode; published pairs verified",
+  "backends": [
+    {
+      "backend": "webgpu",
+      "metalContrast": {
+        "steelLuma": 0.39913,
+        "brassLuma": 0.228265,
+        "separation": 0.170865,
+        "threshold": 0.03,
+        "ok": true
+      },
+      "matteDeltaE00": {
+        "value": 0,
+        "threshold": 2,
+        "ok": true
+      },
+      "artworkDeltaE00": {
+        "value": 0,
+        "threshold": 2,
+        "ok": true
+      },
+      "exits": {
+        "marker": {
+          "poses": [
+            {
+              "pose": "A",
+              "expected": [
+                466.404,
+                237.395
+              ],
+              "centroid": [
+                468.092,
+                238.259
+              ],
+              "pixels": 3667,
+              "errorPx": 1.896,
+              "tolerancePx": 13.393,
+              "exitErrorM": 0.0151
+            },
+            {
+              "pose": "B",
+              "expected": [
+                190.642,
+                172.933
+              ],
+              "centroid": [
+                190.927,
+                173.538
+              ],
+              "pixels": 3275,
+              "errorPx": 0.669,
+              "tolerancePx": 13.254,
+              "exitErrorM": 0.0152
+            }
+          ],
+          "poseShiftPx": 284.621,
+          "pixels": 3275,
+          "errorPx": 1.896,
+          "tolerancePx": 13.393,
+          "size": 512,
+          "captureSize": 128
+        },
+        "liftedSectioned": {
+          "layer": 8,
+          "without": [
+            0.58103,
+            0.48918,
+            0.68652,
+            0.15057,
+            0.46851,
+            0.5696
+          ],
+          "with": [
+            0.58103,
+            0.48918,
+            0.68652,
+            0.15057,
+            0.47691,
+            0.5696
+          ],
+          "delta": [
+            0,
+            0,
+            0,
+            0,
+            0.0084,
+            0
+          ],
+          "installs": [
+            1,
+            3,
+            5
+          ],
+          "keyChanged": true
+        },
+        "lateAsset": {
+          "beforeInstalls": 5,
+          "afterInstalls": 7,
+          "keyChanged": true,
+          "faceMeanDelta": [
+            0,
+            -0.00434,
+            0,
+            0,
+            0,
+            0
+          ],
+          "liveProducts": 1
+        },
+        "generationRecovery": {
+          "gen1RendererId": 1,
+          "gen2RendererId": 2,
+          "rendererChanged": true,
+          "gen1BeforeUnmount": {
+            "store": {
+              "builds": 58,
+              "failures": 3,
+              "running": 0,
+              "ready": 1,
+              "peakReady": 2,
+              "staleResults": 0,
+              "superseded": 3
+            },
+            "local": {
+              "captures": 51,
+              "faces": 316,
+              "filterRuns": 51,
+              "filterMs": 83.799999833107,
+              "cancelledFaces": 6,
+              "staleCaptures": 0,
+              "installs": 51,
+              "pendingRetirements": 0,
+              "lastOriginChoice": "-x+z",
+              "lastFar": 9.269226082288476,
+              "peakLiveBytes": 17037312,
+              "liveBytes": 0,
+              "liveTargets": 0,
+              "resources": {
+                "activeBytes": 0,
+                "stagingBytes": 0,
+                "pooledBytes": 0,
+                "pendingRetirementBytes": 0,
+                "scratchBytes": 0,
+                "activeTargets": 0,
+                "stagingTargets": 0,
+                "pooledTargets": 0,
+                "pendingRetirementTargets": 0,
+                "scratchTargets": 0,
+                "totalBytes": 0,
+                "totalTargets": 0,
+                "peakTotalBytes": 17037312,
+                "peakTotalTargets": 5,
+                "peakStagingTargets": 2
+              }
+            },
+            "selection": {
+              "key": null,
+              "roomId": null,
+              "originChoice": null,
+              "phase": "fallback"
+            }
+          },
+          "gen1Teardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          },
+          "gen2": {
+            "generation": 1,
+            "rendererId": 2,
+            "installs": 1,
+            "staleCaptures": 0,
+            "activeTargets": 2,
+            "globalLiveProducts": 1,
+            "faceCount": 6,
+            "afterTeardownTargets": 0
+          }
+        },
+        "importedExtent": {
+          "authored": "local",
+          "smallLoaded": "local",
+          "oversizedLoaded": "analytic",
+          "loadedBounds": {
+            "min": [
+              -0.2748381542580497,
+              -1.3553501134738326,
+              -0.27483836797453687
+            ],
+            "max": [
+              0.27483827806574446,
+              0,
+              0.2748380643492573
+            ]
+          }
+        },
+        "movingHighlight": {
+          "before": [
+            0.5432156862745099,
+            0.3753725490196078,
+            0.21019607843137256
+          ],
+          "after": [
+            0.5422745098039216,
+            0.3739607843137255,
+            0.20690196078431372
+          ],
+          "steelDelta": 0.005647058823529505,
+          "mappedBefore": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedAfter": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedDelta": 0,
+          "delta": 0.005647058823529505,
+          "installsBefore": 13,
+          "installsAfter": 13,
+          "keyUnchanged": true
+        },
+        "movingMaps": {
+          "before": [
+            0.20486274509803923,
+            0.5739607843137255,
+            0.19356862745098039
+          ],
+          "after": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "delta": 0.48141176470588243,
+          "installsBefore": 13,
+          "installsAfter": 13
+        },
+        "matchedPatch": {
+          "separateRenderer": true,
+          "steel": {
+            "stage": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "inspection": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dielectric": {
+            "stage": [
+              0.396078431372549,
+              0.4007469654528478,
+              0.39996443021653105
+            ],
+            "inspection": [
+              0.396078431372549,
+              0.4007469654528478,
+              0.39996443021653105
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "anchor2": {
+            "anchor": [
+              5.4,
+              1.5,
+              3
+            ],
+            "stage": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "inspection": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "deltaE00": 0
+          },
+          "anchorSeparationDeltaE00": 35.7573,
+          "localBuilds": 1,
+          "localHits": 1,
+          "localStale": 0,
+          "localCancelled": 0,
+          "inspectionTeardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 10484736,
+            "peakTotalTargets": 2,
+            "peakStagingTargets": 1
+          }
+        },
+        "checks": {
+          "planarMarkerWithinTolerance": true,
+          "liftedSectionedCaptured": true,
+          "lateAssetCaptured": true,
+          "generationRecovery": true,
+          "importedExtent": true,
+          "movingHighlight": true,
+          "movingMaps": true,
+          "matchedPatch": true,
+          "dielectricLobes": true,
+          "boundaries": true,
+          "displayIndependence": true,
+          "feedback": true,
+          "boundedLedger": true
+        },
+        "ok": true
+      },
+      "resources": {
+        "teardown": {
+          "captures": 51,
+          "faces": 316,
+          "filterRuns": 51,
+          "filterMs": 83.799999833107,
+          "cancelledFaces": 6,
+          "staleCaptures": 0,
+          "installs": 51,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 0,
+          "liveTargets": 0,
+          "resources": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "churnBefore": {
+          "captures": 49,
+          "faces": 294,
+          "filterRuns": 49,
+          "filterMs": 81.29999977350235,
+          "cancelledFaces": 0,
+          "staleCaptures": 0,
+          "installs": 49,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 15857664,
+          "liveTargets": 4,
+          "resources": {
+            "activeBytes": 5372928,
+            "stagingBytes": 0,
+            "pooledBytes": 4193280,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 6291456,
+            "activeTargets": 2,
+            "stagingTargets": 0,
+            "pooledTargets": 1,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 1,
+            "totalBytes": 15857664,
+            "totalTargets": 4,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "churnAfter": {
+          "captures": 51,
+          "faces": 316,
+          "filterRuns": 51,
+          "filterMs": 83.799999833107,
+          "cancelledFaces": 6,
+          "staleCaptures": 0,
+          "installs": 51,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 15857664,
+          "liveTargets": 4,
+          "resources": {
+            "activeBytes": 5372928,
+            "stagingBytes": 0,
+            "pooledBytes": 4193280,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 6291456,
+            "activeTargets": 2,
+            "stagingTargets": 0,
+            "pooledTargets": 1,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 1,
+            "totalBytes": 15857664,
+            "totalTargets": 4,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "liveProducts": 0,
+        "checks": {
+          "teardownLiveProducts": true,
+          "teardownLiveBytes": true,
+          "teardownLiveTargets": true,
+          "teardownAllTargets": true,
+          "teardownAllBytes": true,
+          "teardownStaleCaptures": true,
+          "storeStaleResults": true,
+          "everyCaptureInstalled": true,
+          "everyCaptureFiltered": true,
+          "peakAtLeastLive": true,
+          "cancellationObserved": true,
+          "storePeakReady": true,
+          "peakStagingTargets": true,
+          "peakTotalBytesBounded": true
+        },
+        "ok": true
+      },
+      "parallax": {
+        "readings": [
+          {
+            "reading": "A-raw",
+            "expected": "nx",
+            "actual": "nx",
+            "pixel": [
+              0.09411764705882353,
+              0.8156862745098039,
+              0.09803921568627451
+            ],
+            "luma": 0.6104666666666666,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "A-projected",
+            "expected": "pz",
+            "actual": "pz",
+            "pixel": [
+              0.8128851540616246,
+              0.6274509803921569,
+              0.09803921568627451
+            ],
+            "luma": 0.628650756302521,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "B-raw",
+            "expected": "px",
+            "actual": "px",
+            "pixel": [
+              0.8784313725490196,
+              0.09803921568627451,
+              0.10196078431372549
+            ],
+            "luma": 0.2642337254901961,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "B-projected",
+            "expected": "px",
+            "actual": "px",
+            "pixel": [
+              0.8784313725490196,
+              0.09803921568627451,
+              0.10196078431372549
+            ],
+            "luma": 0.2642337254901961,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          }
+        ],
+        "rawMatches": 2,
+        "rawReadings": 2,
+        "projectedMatches": 2,
+        "projectedReadings": 2,
+        "boxCorrections": [
+          {
+            "pose": "A",
+            "rawActual": "nx",
+            "projectedActual": "pz",
+            "rawExpected": "nx",
+            "projectedExpected": "pz",
+            "lumaDelta": 0.018184
+          }
+        ],
+        "mismatches": [],
+        "reportedSeparation": 0.3644170308123249,
+        "ok": true
+      },
+      "witnesses": {
+        "boundaries": {
+          "inside": "local",
+          "outside": "analytic",
+          "spanning": "analytic",
+          "secondRoom": "analytic",
+          "globalEnvironment": false
+        },
+        "displayIndependence": {
+          "installsBefore": 49,
+          "installsAfter": 49,
+          "faceMeanDelta": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "movingMaps": {
+          "before": [
+            0.20486274509803923,
+            0.5739607843137255,
+            0.19356862745098039
+          ],
+          "after": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "delta": 0.48141176470588243,
+          "installsBefore": 13,
+          "installsAfter": 13
+        },
+        "movingHighlight": {
+          "before": [
+            0.5432156862745099,
+            0.3753725490196078,
+            0.21019607843137256
+          ],
+          "after": [
+            0.5422745098039216,
+            0.3739607843137255,
+            0.20690196078431372
+          ],
+          "steelDelta": 0.005647058823529505,
+          "mappedBefore": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedAfter": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedDelta": 0,
+          "delta": 0.005647058823529505,
+          "installsBefore": 13,
+          "installsAfter": 13,
+          "keyUnchanged": true
+        },
+        "liftedSectioned": {
+          "layer": 8,
+          "without": [
+            0.58103,
+            0.48918,
+            0.68652,
+            0.15057,
+            0.46851,
+            0.5696
+          ],
+          "with": [
+            0.58103,
+            0.48918,
+            0.68652,
+            0.15057,
+            0.47691,
+            0.5696
+          ],
+          "delta": [
+            0,
+            0,
+            0,
+            0,
+            0.0084,
+            0
+          ],
+          "installs": [
+            1,
+            3,
+            5
+          ],
+          "keyChanged": true
+        },
+        "lateAsset": {
+          "beforeInstalls": 5,
+          "afterInstalls": 7,
+          "keyChanged": true,
+          "faceMeanDelta": [
+            0,
+            -0.00434,
+            0,
+            0,
+            0,
+            0
+          ],
+          "liveProducts": 1
+        },
+        "generationRecovery": {
+          "gen1RendererId": 1,
+          "gen2RendererId": 2,
+          "rendererChanged": true,
+          "gen1BeforeUnmount": {
+            "store": {
+              "builds": 58,
+              "failures": 3,
+              "running": 0,
+              "ready": 1,
+              "peakReady": 2,
+              "staleResults": 0,
+              "superseded": 3
+            },
+            "local": {
+              "captures": 51,
+              "faces": 316,
+              "filterRuns": 51,
+              "filterMs": 83.799999833107,
+              "cancelledFaces": 6,
+              "staleCaptures": 0,
+              "installs": 51,
+              "pendingRetirements": 0,
+              "lastOriginChoice": "-x+z",
+              "lastFar": 9.269226082288476,
+              "peakLiveBytes": 17037312,
+              "liveBytes": 0,
+              "liveTargets": 0,
+              "resources": {
+                "activeBytes": 0,
+                "stagingBytes": 0,
+                "pooledBytes": 0,
+                "pendingRetirementBytes": 0,
+                "scratchBytes": 0,
+                "activeTargets": 0,
+                "stagingTargets": 0,
+                "pooledTargets": 0,
+                "pendingRetirementTargets": 0,
+                "scratchTargets": 0,
+                "totalBytes": 0,
+                "totalTargets": 0,
+                "peakTotalBytes": 17037312,
+                "peakTotalTargets": 5,
+                "peakStagingTargets": 2
+              }
+            },
+            "selection": {
+              "key": null,
+              "roomId": null,
+              "originChoice": null,
+              "phase": "fallback"
+            }
+          },
+          "gen1Teardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          },
+          "gen2": {
+            "generation": 1,
+            "rendererId": 2,
+            "installs": 1,
+            "staleCaptures": 0,
+            "activeTargets": 2,
+            "globalLiveProducts": 1,
+            "faceCount": 6,
+            "afterTeardownTargets": 0
+          }
+        },
+        "importedExtent": {
+          "authored": "local",
+          "smallLoaded": "local",
+          "oversizedLoaded": "analytic",
+          "loadedBounds": {
+            "min": [
+              -0.2748381542580497,
+              -1.3553501134738326,
+              -0.27483836797453687
+            ],
+            "max": [
+              0.27483827806574446,
+              0,
+              0.2748380643492573
+            ]
+          }
+        },
+        "planarMarker": {
+          "poses": [
+            {
+              "pose": "A",
+              "expected": [
+                466.404,
+                237.395
+              ],
+              "centroid": [
+                468.092,
+                238.259
+              ],
+              "pixels": 3667,
+              "errorPx": 1.896,
+              "tolerancePx": 13.393,
+              "exitErrorM": 0.0151
+            },
+            {
+              "pose": "B",
+              "expected": [
+                190.642,
+                172.933
+              ],
+              "centroid": [
+                190.927,
+                173.538
+              ],
+              "pixels": 3275,
+              "errorPx": 0.669,
+              "tolerancePx": 13.254,
+              "exitErrorM": 0.0152
+            }
+          ],
+          "poseShiftPx": 284.621,
+          "pixels": 3275,
+          "errorPx": 1.896,
+          "tolerancePx": 13.393,
+          "size": 512,
+          "captureSize": 128
+        },
+        "inspectionOracle": {
+          "separateRenderer": true,
+          "steel": {
+            "stage": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "inspection": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dielectric": {
+            "stage": [
+              0.396078431372549,
+              0.4007469654528478,
+              0.39996443021653105
+            ],
+            "inspection": [
+              0.396078431372549,
+              0.4007469654528478,
+              0.39996443021653105
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "anchor2": {
+            "anchor": [
+              5.4,
+              1.5,
+              3
+            ],
+            "stage": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "inspection": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "deltaE00": 0
+          },
+          "anchorSeparationDeltaE00": 35.7573,
+          "localBuilds": 1,
+          "localHits": 1,
+          "localStale": 0,
+          "localCancelled": 0,
+          "inspectionTeardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 10484736,
+            "peakTotalTargets": 2,
+            "peakStagingTargets": 1
+          }
+        },
+        "feedback": {
+          "originBefore": [
+            2,
+            1.5,
+            1.5
+          ],
+          "originAfter": [
+            2,
+            1.5,
+            1.5
+          ],
+          "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=14|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+          "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=15|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+          "faceMeanDelta": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "shadow": {
+          "floorMeanWithout": 0.15323,
+          "floorMeanWith": 0.15057,
+          "delta": 0.0026599999999999957,
+          "layer0Delta": 0.0026599999999999957,
+          "liftedDelta": 0.0026599999999999957,
+          "casterLayers": 8,
+          "shadowInfo": {
+            "map": true,
+            "mapSize": [
+              1024,
+              1024
+            ],
+            "cameraLayers": 9,
+            "autoUpdate": true,
+            "needsUpdate": false,
+            "lightLayers": 1,
+            "enabled": true,
+            "type": 1
+          },
+          "installs": {
+            "without": [
+              21,
+              23
+            ],
+            "with": [
+              23,
+              25
+            ]
+          },
+          "presentedDelta": 0.27943113990461355,
+          "captureLikeDelta": 0,
+          "cubeShadowDelta": 0,
+          "cubeLayer0Delta": 0,
+          "faceX": [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          "exact0Pixel": [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          "cubeHalfShadow": 0
+        },
+        "directShadow": {
+          "withCaster": 0.443026359407468,
+          "withoutCaster": 0.4637422299841629,
+          "delta": 0.02071587057669494,
+          "enabled": true
+        },
+        "directCubeShadow": {
+          "withCaster": 0.16513288909313317,
+          "withoutCaster": 0.1753178615196004,
+          "delta": 0.010184972426467237
+        },
+        "teardownPhase": "fallback"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "metalContrast": {
+        "steelLuma": 0.39913,
+        "brassLuma": 0.228265,
+        "separation": 0.170865,
+        "threshold": 0.03,
+        "ok": true
+      },
+      "matteDeltaE00": {
+        "value": 0,
+        "threshold": 2,
+        "ok": true
+      },
+      "artworkDeltaE00": {
+        "value": 0,
+        "threshold": 2,
+        "ok": true
+      },
+      "exits": {
+        "marker": {
+          "poses": [
+            {
+              "pose": "A",
+              "expected": [
+                466.404,
+                237.395
+              ],
+              "centroid": [
+                468.092,
+                238.259
+              ],
+              "pixels": 3667,
+              "errorPx": 1.896,
+              "tolerancePx": 13.393,
+              "exitErrorM": 0.0151
+            },
+            {
+              "pose": "B",
+              "expected": [
+                190.642,
+                172.933
+              ],
+              "centroid": [
+                190.927,
+                173.538
+              ],
+              "pixels": 3275,
+              "errorPx": 0.669,
+              "tolerancePx": 13.254,
+              "exitErrorM": 0.0152
+            }
+          ],
+          "poseShiftPx": 284.621,
+          "pixels": 3275,
+          "errorPx": 1.896,
+          "tolerancePx": 13.393,
+          "size": 512,
+          "captureSize": 128
+        },
+        "liftedSectioned": {
+          "layer": 8,
+          "without": [
+            0.48921,
+            0.58103,
+            0.68652,
+            0.15057,
+            0.46851,
+            0.5696
+          ],
+          "with": [
+            0.48921,
+            0.58103,
+            0.68652,
+            0.15057,
+            0.47691,
+            0.5696
+          ],
+          "delta": [
+            0,
+            0,
+            0,
+            0,
+            0.0084,
+            0
+          ],
+          "installs": [
+            1,
+            3,
+            5
+          ],
+          "keyChanged": true
+        },
+        "lateAsset": {
+          "beforeInstalls": 5,
+          "afterInstalls": 7,
+          "keyChanged": true,
+          "faceMeanDelta": [
+            -0.00433,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "liveProducts": 1
+        },
+        "generationRecovery": {
+          "gen1RendererId": 1,
+          "gen2RendererId": 2,
+          "rendererChanged": true,
+          "gen1BeforeUnmount": {
+            "store": {
+              "builds": 58,
+              "failures": 3,
+              "running": 0,
+              "ready": 1,
+              "peakReady": 2,
+              "staleResults": 0,
+              "superseded": 3
+            },
+            "local": {
+              "captures": 51,
+              "faces": 318,
+              "filterRuns": 51,
+              "filterMs": 67.19999986886978,
+              "cancelledFaces": 6,
+              "staleCaptures": 0,
+              "installs": 51,
+              "pendingRetirements": 0,
+              "lastOriginChoice": "-x+z",
+              "lastFar": 9.269226082288476,
+              "peakLiveBytes": 17037312,
+              "liveBytes": 0,
+              "liveTargets": 0,
+              "resources": {
+                "activeBytes": 0,
+                "stagingBytes": 0,
+                "pooledBytes": 0,
+                "pendingRetirementBytes": 0,
+                "scratchBytes": 0,
+                "activeTargets": 0,
+                "stagingTargets": 0,
+                "pooledTargets": 0,
+                "pendingRetirementTargets": 0,
+                "scratchTargets": 0,
+                "totalBytes": 0,
+                "totalTargets": 0,
+                "peakTotalBytes": 17037312,
+                "peakTotalTargets": 5,
+                "peakStagingTargets": 2
+              }
+            },
+            "selection": {
+              "key": null,
+              "roomId": null,
+              "originChoice": null,
+              "phase": "fallback"
+            }
+          },
+          "gen1Teardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          },
+          "gen2": {
+            "generation": 1,
+            "rendererId": 2,
+            "installs": 1,
+            "staleCaptures": 0,
+            "activeTargets": 2,
+            "globalLiveProducts": 1,
+            "faceCount": 6,
+            "afterTeardownTargets": 0
+          }
+        },
+        "importedExtent": {
+          "authored": "local",
+          "smallLoaded": "local",
+          "oversizedLoaded": "analytic",
+          "loadedBounds": {
+            "min": [
+              -0.2748381542580497,
+              -1.3553501134738326,
+              -0.27483836797453687
+            ],
+            "max": [
+              0.27483827806574446,
+              0,
+              0.2748380643492573
+            ]
+          }
+        },
+        "movingHighlight": {
+          "before": [
+            0.5432156862745099,
+            0.3753725490196078,
+            0.21019607843137256
+          ],
+          "after": [
+            0.5422745098039216,
+            0.3739607843137255,
+            0.20690196078431372
+          ],
+          "steelDelta": 0.005647058823529505,
+          "mappedBefore": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedAfter": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedDelta": 0,
+          "delta": 0.005647058823529505,
+          "installsBefore": 13,
+          "installsAfter": 13,
+          "keyUnchanged": true
+        },
+        "movingMaps": {
+          "before": [
+            0.20486274509803923,
+            0.5739607843137255,
+            0.19356862745098039
+          ],
+          "after": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "delta": 0.48141176470588243,
+          "installsBefore": 13,
+          "installsAfter": 13
+        },
+        "matchedPatch": {
+          "separateRenderer": true,
+          "steel": {
+            "stage": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "inspection": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dielectric": {
+            "stage": [
+              0.396078431372549,
+              0.40072918056111334,
+              0.39996443021653105
+            ],
+            "inspection": [
+              0.396078431372549,
+              0.40072918056111334,
+              0.39996443021653105
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "anchor2": {
+            "anchor": [
+              5.4,
+              1.5,
+              3
+            ],
+            "stage": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "inspection": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "deltaE00": 0
+          },
+          "anchorSeparationDeltaE00": 35.7573,
+          "localBuilds": 1,
+          "localHits": 1,
+          "localStale": 0,
+          "localCancelled": 0,
+          "inspectionTeardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 10484736,
+            "peakTotalTargets": 2,
+            "peakStagingTargets": 1
+          }
+        },
+        "checks": {
+          "planarMarkerWithinTolerance": true,
+          "liftedSectionedCaptured": true,
+          "lateAssetCaptured": true,
+          "generationRecovery": true,
+          "importedExtent": true,
+          "movingHighlight": true,
+          "movingMaps": true,
+          "matchedPatch": true,
+          "dielectricLobes": true,
+          "boundaries": true,
+          "displayIndependence": true,
+          "feedback": true,
+          "boundedLedger": true
+        },
+        "ok": true
+      },
+      "resources": {
+        "teardown": {
+          "captures": 51,
+          "faces": 318,
+          "filterRuns": 51,
+          "filterMs": 67.19999986886978,
+          "cancelledFaces": 6,
+          "staleCaptures": 0,
+          "installs": 51,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 0,
+          "liveTargets": 0,
+          "resources": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "churnBefore": {
+          "captures": 49,
+          "faces": 294,
+          "filterRuns": 49,
+          "filterMs": 65.09999990463257,
+          "cancelledFaces": 0,
+          "staleCaptures": 0,
+          "installs": 49,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 15857664,
+          "liveTargets": 4,
+          "resources": {
+            "activeBytes": 5372928,
+            "stagingBytes": 0,
+            "pooledBytes": 4193280,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 6291456,
+            "activeTargets": 2,
+            "stagingTargets": 0,
+            "pooledTargets": 1,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 1,
+            "totalBytes": 15857664,
+            "totalTargets": 4,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "churnAfter": {
+          "captures": 51,
+          "faces": 318,
+          "filterRuns": 51,
+          "filterMs": 67.19999986886978,
+          "cancelledFaces": 6,
+          "staleCaptures": 0,
+          "installs": 51,
+          "pendingRetirements": 0,
+          "lastOriginChoice": "-x+z",
+          "lastFar": 9.269226082288476,
+          "peakLiveBytes": 17037312,
+          "liveBytes": 15857664,
+          "liveTargets": 4,
+          "resources": {
+            "activeBytes": 5372928,
+            "stagingBytes": 0,
+            "pooledBytes": 4193280,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 6291456,
+            "activeTargets": 2,
+            "stagingTargets": 0,
+            "pooledTargets": 1,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 1,
+            "totalBytes": 15857664,
+            "totalTargets": 4,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          }
+        },
+        "liveProducts": 0,
+        "checks": {
+          "teardownLiveProducts": true,
+          "teardownLiveBytes": true,
+          "teardownLiveTargets": true,
+          "teardownAllTargets": true,
+          "teardownAllBytes": true,
+          "teardownStaleCaptures": true,
+          "storeStaleResults": true,
+          "everyCaptureInstalled": true,
+          "everyCaptureFiltered": true,
+          "peakAtLeastLive": true,
+          "cancellationObserved": true,
+          "storePeakReady": true,
+          "peakStagingTargets": true,
+          "peakTotalBytesBounded": true
+        },
+        "ok": true
+      },
+      "parallax": {
+        "readings": [
+          {
+            "reading": "A-raw",
+            "expected": "nx",
+            "actual": "nx",
+            "pixel": [
+              0.09411764705882353,
+              0.8156862745098039,
+              0.09803921568627451
+            ],
+            "luma": 0.6104666666666666,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "A-projected",
+            "expected": "pz",
+            "actual": "pz",
+            "pixel": [
+              0.8128851540616246,
+              0.6274509803921569,
+              0.09803921568627451
+            ],
+            "luma": 0.628650756302521,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "B-raw",
+            "expected": "px",
+            "actual": "px",
+            "pixel": [
+              0.8784313725490196,
+              0.09803921568627451,
+              0.10196078431372549
+            ],
+            "luma": 0.2642337254901961,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          },
+          {
+            "reading": "B-projected",
+            "expected": "px",
+            "actual": "px",
+            "pixel": [
+              0.8784313725490196,
+              0.09803921568627451,
+              0.10196078431372549
+            ],
+            "luma": 0.2642337254901961,
+            "match": true,
+            "origin": [
+              2,
+              1.5,
+              1.5
+            ]
+          }
+        ],
+        "rawMatches": 2,
+        "rawReadings": 2,
+        "projectedMatches": 2,
+        "projectedReadings": 2,
+        "boxCorrections": [
+          {
+            "pose": "A",
+            "rawActual": "nx",
+            "projectedActual": "pz",
+            "rawExpected": "nx",
+            "projectedExpected": "pz",
+            "lumaDelta": 0.018184
+          }
+        ],
+        "mismatches": [],
+        "reportedSeparation": 0.3644170308123249,
+        "ok": true
+      },
+      "witnesses": {
+        "boundaries": {
+          "inside": "local",
+          "outside": "analytic",
+          "spanning": "analytic",
+          "secondRoom": "analytic",
+          "globalEnvironment": false
+        },
+        "displayIndependence": {
+          "installsBefore": 49,
+          "installsAfter": 49,
+          "faceMeanDelta": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "movingMaps": {
+          "before": [
+            0.20486274509803923,
+            0.5739607843137255,
+            0.19356862745098039
+          ],
+          "after": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "delta": 0.48141176470588243,
+          "installsBefore": 13,
+          "installsAfter": 13
+        },
+        "movingHighlight": {
+          "before": [
+            0.5432156862745099,
+            0.3753725490196078,
+            0.21019607843137256
+          ],
+          "after": [
+            0.5422745098039216,
+            0.3739607843137255,
+            0.20690196078431372
+          ],
+          "steelDelta": 0.005647058823529505,
+          "mappedBefore": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedAfter": [
+            0.3215686274509804,
+            0.3215686274509804,
+            0.3058823529411765
+          ],
+          "mappedDelta": 0,
+          "delta": 0.005647058823529505,
+          "installsBefore": 13,
+          "installsAfter": 13,
+          "keyUnchanged": true
+        },
+        "liftedSectioned": {
+          "layer": 8,
+          "without": [
+            0.48921,
+            0.58103,
+            0.68652,
+            0.15057,
+            0.46851,
+            0.5696
+          ],
+          "with": [
+            0.48921,
+            0.58103,
+            0.68652,
+            0.15057,
+            0.47691,
+            0.5696
+          ],
+          "delta": [
+            0,
+            0,
+            0,
+            0,
+            0.0084,
+            0
+          ],
+          "installs": [
+            1,
+            3,
+            5
+          ],
+          "keyChanged": true
+        },
+        "lateAsset": {
+          "beforeInstalls": 5,
+          "afterInstalls": 7,
+          "keyChanged": true,
+          "faceMeanDelta": [
+            -0.00433,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "liveProducts": 1
+        },
+        "generationRecovery": {
+          "gen1RendererId": 1,
+          "gen2RendererId": 2,
+          "rendererChanged": true,
+          "gen1BeforeUnmount": {
+            "store": {
+              "builds": 58,
+              "failures": 3,
+              "running": 0,
+              "ready": 1,
+              "peakReady": 2,
+              "staleResults": 0,
+              "superseded": 3
+            },
+            "local": {
+              "captures": 51,
+              "faces": 318,
+              "filterRuns": 51,
+              "filterMs": 67.19999986886978,
+              "cancelledFaces": 6,
+              "staleCaptures": 0,
+              "installs": 51,
+              "pendingRetirements": 0,
+              "lastOriginChoice": "-x+z",
+              "lastFar": 9.269226082288476,
+              "peakLiveBytes": 17037312,
+              "liveBytes": 0,
+              "liveTargets": 0,
+              "resources": {
+                "activeBytes": 0,
+                "stagingBytes": 0,
+                "pooledBytes": 0,
+                "pendingRetirementBytes": 0,
+                "scratchBytes": 0,
+                "activeTargets": 0,
+                "stagingTargets": 0,
+                "pooledTargets": 0,
+                "pendingRetirementTargets": 0,
+                "scratchTargets": 0,
+                "totalBytes": 0,
+                "totalTargets": 0,
+                "peakTotalBytes": 17037312,
+                "peakTotalTargets": 5,
+                "peakStagingTargets": 2
+              }
+            },
+            "selection": {
+              "key": null,
+              "roomId": null,
+              "originChoice": null,
+              "phase": "fallback"
+            }
+          },
+          "gen1Teardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 17037312,
+            "peakTotalTargets": 5,
+            "peakStagingTargets": 2
+          },
+          "gen2": {
+            "generation": 1,
+            "rendererId": 2,
+            "installs": 1,
+            "staleCaptures": 0,
+            "activeTargets": 2,
+            "globalLiveProducts": 1,
+            "faceCount": 6,
+            "afterTeardownTargets": 0
+          }
+        },
+        "importedExtent": {
+          "authored": "local",
+          "smallLoaded": "local",
+          "oversizedLoaded": "analytic",
+          "loadedBounds": {
+            "min": [
+              -0.2748381542580497,
+              -1.3553501134738326,
+              -0.27483836797453687
+            ],
+            "max": [
+              0.27483827806574446,
+              0,
+              0.2748380643492573
+            ]
+          }
+        },
+        "planarMarker": {
+          "poses": [
+            {
+              "pose": "A",
+              "expected": [
+                466.404,
+                237.395
+              ],
+              "centroid": [
+                468.092,
+                238.259
+              ],
+              "pixels": 3667,
+              "errorPx": 1.896,
+              "tolerancePx": 13.393,
+              "exitErrorM": 0.0151
+            },
+            {
+              "pose": "B",
+              "expected": [
+                190.642,
+                172.933
+              ],
+              "centroid": [
+                190.927,
+                173.538
+              ],
+              "pixels": 3275,
+              "errorPx": 0.669,
+              "tolerancePx": 13.254,
+              "exitErrorM": 0.0152
+            }
+          ],
+          "poseShiftPx": 284.621,
+          "pixels": 3275,
+          "errorPx": 1.896,
+          "tolerancePx": 13.393,
+          "size": 512,
+          "captureSize": 128
+        },
+        "inspectionOracle": {
+          "separateRenderer": true,
+          "steel": {
+            "stage": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "inspection": [
+              0.5562491663332,
+              0.4426659552709973,
+              0.24953981592637053
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "dielectric": {
+            "stage": [
+              0.396078431372549,
+              0.40072918056111334,
+              0.39996443021653105
+            ],
+            "inspection": [
+              0.396078431372549,
+              0.40072918056111334,
+              0.39996443021653105
+            ],
+            "deltaE00": 0,
+            "channelDelta": [
+              0,
+              0,
+              0
+            ]
+          },
+          "anchor2": {
+            "anchor": [
+              5.4,
+              1.5,
+              3
+            ],
+            "stage": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "inspection": [
+              0.29478458049886624,
+              0.4117647058823529,
+              0.5637099284158108
+            ],
+            "deltaE00": 0
+          },
+          "anchorSeparationDeltaE00": 35.7573,
+          "localBuilds": 1,
+          "localHits": 1,
+          "localStale": 0,
+          "localCancelled": 0,
+          "inspectionTeardown": {
+            "activeBytes": 0,
+            "stagingBytes": 0,
+            "pooledBytes": 0,
+            "pendingRetirementBytes": 0,
+            "scratchBytes": 0,
+            "activeTargets": 0,
+            "stagingTargets": 0,
+            "pooledTargets": 0,
+            "pendingRetirementTargets": 0,
+            "scratchTargets": 0,
+            "totalBytes": 0,
+            "totalTargets": 0,
+            "peakTotalBytes": 10484736,
+            "peakTotalTargets": 2,
+            "peakStagingTargets": 1
+          }
+        },
+        "feedback": {
+          "originBefore": [
+            2,
+            1.5,
+            1.5
+          ],
+          "originAfter": [
+            2,
+            1.5,
+            1.5
+          ],
+          "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=14|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+          "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=15|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+          "faceMeanDelta": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "shadow": {
+          "floorMeanWithout": 0.15323,
+          "floorMeanWith": 0.15057,
+          "delta": 0.0026599999999999957,
+          "layer0Delta": 0.0026599999999999957,
+          "liftedDelta": 0.0026599999999999957,
+          "casterLayers": 8,
+          "shadowInfo": {
+            "map": true,
+            "mapSize": [
+              1024,
+              1024
+            ],
+            "cameraLayers": 9,
+            "autoUpdate": true,
+            "needsUpdate": false,
+            "lightLayers": 1,
+            "enabled": true,
+            "type": 1
+          },
+          "installs": {
+            "without": [
+              21,
+              23
+            ],
+            "with": [
+              23,
+              25
+            ]
+          },
+          "presentedDelta": 0.279430809046196,
+          "captureLikeDelta": 0,
+          "cubeShadowDelta": 0,
+          "cubeLayer0Delta": 0,
+          "faceX": [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          "exact0Pixel": [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          "cubeHalfShadow": 0
+        },
+        "directShadow": {
+          "withCaster": 0.44302628460948246,
+          "withoutCaster": 0.4637422299841629,
+          "delta": 0.020715945374680467,
+          "enabled": true
+        },
+        "directCubeShadow": {
+          "withCaster": 0.16513288909313412,
+          "withoutCaster": 0.17531786151960094,
+          "delta": 0.01018497242646682
+        },
+        "teardownPhase": "fallback"
+      }
+    }
+  ],
+  "failures": [],
+  "ok": true
+}

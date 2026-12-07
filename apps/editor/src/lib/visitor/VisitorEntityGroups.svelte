@@ -19,6 +19,7 @@
 	 */
 	import type { SceneRootRegistration } from '$lib/render/scene-artwork-representation';
 	import { T, useThrelte } from '@threlte/core';
+	import { untrack } from 'svelte';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { isSceneFormEntity } from '@portfolio/project-model/scene';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
@@ -86,6 +87,13 @@
 	const { invalidate } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const reflections = useWorldReflections();
+	/** Every accepted Scene identity is a new optical source, even a light edit. */
+	let sceneIdentity: RuntimeScene | null = null;
+	$effect(() => {
+		if (sceneIdentity === scene) return;
+		sceneIdentity = scene;
+		reflections?.markWorldChanged();
+	});
 	const entities = createSceneEntityRepresentation({
 		reflectionAt: reflections?.at,
 		reflectionLayout: reflections?.readLayout,
@@ -97,6 +105,7 @@
 		// Read inside the update effect, so a replaced scope re-runs it.
 		artworkScope: () => artworkScope,
 		onArtworkArrival: () => {
+			reflections?.markWorldChanged();
 			invalidate();
 			onFormRendererReady?.();
 		},
@@ -106,14 +115,26 @@
 		modelSupport: () => modelSupport,
 		modelUrls: () => modelUrls,
 		onModelDrawn: () => {
+			reflections?.markWorldChanged();
 			invalidate();
 			onModelDrawn?.();
 		},
 		onItemDrawn: () => {
+			reflections?.markWorldChanged();
 			invalidate();
 			onModelDrawn?.();
 		},
 		onFinishOutcome: (outcome) => onFinishOutcome?.(outcome)
+	});
+
+	// A selected local Room changes which receivers own it. Scene entities that
+	// were built before that selection hold an analytic binding; rebind them
+	// in place (materials only, no geometry or entity rebuild).
+	$effect(() => {
+		void reflections?.selectionRevision;
+		untrack(() => {
+			if (entities.refreshReflection() > 0) invalidate();
+		});
 	});
 
 	/**
@@ -169,6 +190,13 @@
 		const models = stats.models;
 		// Built, moved, replaced or released models changed the frame imperatively.
 		if (models.built + models.moved + models.replaced + models.refallbacked + models.released > 0) invalidate();
+		// Accepted Scene content is part of the capture source identity. Appearance
+		// arrivals mark themselves; a structural change marks here, once per update.
+		if (
+			stats.built + stats.released + models.built + models.moved + models.replaced +
+			models.refallbacked + models.released > 0
+		)
+			reflections?.markWorldChanged();
 	});
 
 	/** The revision whose retry has already been applied; the first effect run is a no-op. */
@@ -198,9 +226,19 @@
 	$effect(() => {
 		const description = includeLights ? describeSceneLights(scene) : EMPTY_SCENE_LIGHT_DESCRIPTION;
 		const stats = lights.update(description);
-		if (stats.built + stats.updated + stats.moved + stats.released > 0) invalidate();
+		if (stats.built + stats.updated + stats.moved + stats.released > 0) {
+			reflections?.markWorldChanged();
+			invalidate();
+		}
 	});
 	$effect(() => () => lights.dispose());
+
+	/**
+	 * The retained Scene root is the capture-visible content: primitives, Forms,
+	 * Artworks and models, but never editor ink. Registration is by root, so a
+	 * rebuilt item needs no second registration.
+	 */
+	$effect(() => reflections?.registerCaptureRoot(entities.object3d, 'content'));
 </script>
 
 <!-- The retained Scene root (primitives, Forms, Artworks, models): mounted once, patched in place. -->
