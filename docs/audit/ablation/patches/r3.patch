@@ -1,0 +1,55 @@
+diff --git a/apps/editor/tests/arch/visitor.arch.test.ts b/apps/editor/tests/arch/visitor.arch.test.ts
+index 96118c6a1..aa400a59a 100644
+--- a/apps/editor/tests/arch/visitor.arch.test.ts
++++ b/apps/editor/tests/arch/visitor.arch.test.ts
+@@ -3,5 +3,6 @@ import '../lib/visitor/preview-surface-boundary.arch.case';
+ import '../lib/visitor/preview-surface-closure.arch.case';
+ import '../lib/visitor/visitor-cold-runtime.arch.case';
+ import '../lib/visitor/visitor-identity-isolation.arch.case';
++import '../lib/visitor/visitor-authoring-boundary.arch.case';
+ import '../lib/visitor/visitor-public-route.arch.case';
+ import '../lib/visitor/visitor-runtime-state.arch.case';
+diff --git a/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
++import { dirname, join, resolve, sep } from 'node:path';
++import { expect, it } from 'vitest';
++import {
++	EDITOR_LIB,
++	EDITOR_ROOT,
++	listSourceFiles,
++	moduleBindingEdges,
++	readSource,
++	relativeToRepo
++} from '../../helpers/import-closure';
++
++it('keeps direct authoring imports out of every visitor module', () => {
++	const authoring = join(EDITOR_LIB, 'authoring');
++	const modules = listSourceFiles(join(EDITOR_LIB, 'visitor'))
++		.filter((file) => /\.(?:svelte|[cm]?[jt]s|[jt]sx)$/.test(file));
++	expect(modules.length).toBeGreaterThan(0);
++
++	const offenders = new Set<string>();
++	for (const file of modules) {
++		for (const edge of moduleBindingEdges(file, readSource(file))) {
++			if (!('specifier' in edge)) continue;
++			const [specifier = ''] = edge.specifier.split(/[?#]/, 1);
++			let target: string;
++			if (specifier.startsWith('$lib/')) {
++				target = resolve(EDITOR_LIB, specifier.slice('$lib/'.length));
++			} else if (specifier.startsWith('.')) {
++				target = resolve(dirname(file), specifier);
++			} else if (specifier.startsWith('/src/')) {
++				target = resolve(EDITOR_ROOT, specifier.slice(1));
++			} else {
++				continue;
++			}
++			if (target === authoring || target.startsWith(`${authoring}${sep}`)) {
++				offenders.add(`${relativeToRepo(file)} → ${edge.specifier}`);
++			}
++		}
++	}
++	expect([...offenders].sort()).toEqual([]);
++});
++

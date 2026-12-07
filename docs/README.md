@@ -30,83 +30,27 @@ reference edit. Update a contract for an actual contract change, an accepted des
 material contradiction or a deliberate audit — replacing old text rather than appending amendment
 history. Put a single-PR plan on its PR; keep a multi-PR blueprint here only while it is active.
 
-## Core domain terms
+## Vocabulary
 
-- **Space / Room.** A Space is the product word for the persisted `Room` record. A Room is enclosed
-  when its required `virtualEdges` list is empty and open when it states straight virtual edges
-  between existing Junctions; `overhead` is `closed` or `open-to-sky`. Geometry, area and floor stay
-  derived. An open Space wholly inside an enclosed Room is the one admitted containment (booth in
-  hall); other overlap refuses. The collection and type keep the name Room.
-- **Horizontal Region.** A flat Layout slab with a counterclockwise footprint, positive thickness and
-  a datum-relative elevation. **A floor region's elevation is its top; an overhead region's elevation
-  is its underside.** That datum difference is the whole distinction — not a second kind. Generated
-  Room floor/lid planes remain separate derived geometry; a Region can span Spaces or sit outside
-  them.
-- **Presentation / Stop / Guide / View.** A **Presentation** is reusable Experience composition: an
-  ordered list of Camera Views, optional subject/text and `explorable`. A **Stop** is one authored
-  Guide occurrence referencing a Presentation, with an entry View, stay, invitation and outgoing Cut
-  or Travel. A **Guide** is one linear order of Stops with its pacing. A **View** is Camera-owned
-  spatial attention (pose/framing, projection, evaluation). Repeated visits add session invocation
-  identity; none of the three authored identities substitutes for it.
-- **Finish / Material family.** A **Finish** is `{id, name, base, overrides?}` — a curated catalogue
-  or project material plus sparse treatment overrides — assigned to objects or Layout surfaces. A
-  **Material family** owns the source grammar, evaluator and declared target requirements for one
-  kind of appearance; `pbr-metallic-roughness/v1` is the first, not a universal material format.
-  Procedural source survives its bakes; a bake is a reproducible derivative, never silent authored
-  truth.
-- **Focused context / Object Studio.** A narrowing of the same application, project, selection, Undo
-  and Save to one subject or task with tools suited to it. Object Studio is the first focused scope;
-  it exposes domain capabilities, never its own copy of material, geometry or history.
-- **F2 `ProjectEnvelope`.** The one live source: accepted revision, dependency lock and exactly one
-  codec-bounded unit each for Layout, Scene, Camera, Experience (collection-capable) and typed
-  resources. The envelope coordinates; it is not another domain authority.
-- **Authored / evaluated / session.** Authored source persists; evaluated geometry, routes, meshes and
-  descriptors are derived and reproducible; selection, clocks, runs, proposals and history are
-  session-only. The three lifetimes never collapse into one storage layer.
-- **Approved visual target.** A runnable specimen that owns feature layout, controls and responsive
-  states for its surface. A donor or study preserves evidence but is not current UX authority.
+A domain term is defined once, by its owner: Space/Room, Region and Plan in
+[layout.md](./reference/layout.md); Scene, placement and Finish in [scene.md](./reference/scene.md);
+View, route and Guide time in [camera.md](./reference/camera.md); Presentation, Stop and Guide in
+[experience.md](./reference/experience.md); Form, Material family and licensing in
+[resources.md](./reference/resources.md); and the F2 `ProjectEnvelope` in
+[architecture.md](./reference/architecture.md). A term restated here would be a second definition
+that drifts from the type module, so this router keeps none.
 
 ## Planning non-trivial work
 
-These are distilled from T1, T2, S8 and the SL3 Section work (#452, #458); they are guidance, not a
-process gate.
+Wire a capability that already exists in `packages/*` before inventing one. Falsify the riskiest
+assumption with a cheap probe on the PR before locking a schema. Prove capability in vertical slices
+and explore UX in `prototypes/` over the real limits. Keep a multi-PR blueprint here only while it is
+active, with its deletion condition; keep enduring design authority in `docs/design-system/`.
 
-1. **Separate wiring gaps from inventions first.** If the capability already exists in `packages/*`
-  planners and only exposure is missing, ship the UI over the proven operation as a direct PR with no
-  planning document. Write a blueprint only for unbuilt semantics, cross-domain contracts or a
-  multi-PR programme.
-2. **Falsify the riskiest assumption with a cheap probe before locking a schema.** Test the boundary
-  that would invalidate the format — S1's neighbour-opening limit, S2's corner collapse, S0's indoor
-  sky leak and byte-128 colour transfer, an import's UV or tangent failure — then commit the
-  encoding. A probe belongs on the PR or in `broad-research/`, not in a contract.
-3. **Decouple capability proofs from final UX when their uncertainties differ.** Prove codecs, pins,
-  recovery and multi-backend rendering in vertical slices first; explore and approve UX in
-  interactive `prototypes/` specimens over the real capabilities and limits. A capability proof does
-  not wait for a visual decision, and a visual target does not promise an unimplemented operation.
-4. **Keep multi-PR blueprints only while active.** Plans live in `docs/plans/<programme>/` with their
-  remaining scope and deletion condition; single-PR plans, closeout reports and screenshots live on
-  the GitHub PR. Keep enduring design authorities in `docs/design-system/`, not in a programme
-  folder: T1's interaction sketches and T5's Object Studio journeys live there. T4's unbuilt release
-  design stays with its active programme until the capability lands or the owner retires it.
-5. **Preserve the non-obvious.** When consolidating, keep tolerances, rationale, named exceptions and
-  open seams even when the implementation detail moves. A contract that merely restates a destination
-  essay or a format integer duplicates code and will drift.
-6. **Accelerate exact geometry against a frozen reference.** For geometry, spatial-query and
-  performance work ([SL evidence](../apps/editor/perf/sl-family/FINDINGS.md)). These shape how an
-  investigation is done; they add no benchmark obligation, and the
-  [measurement policy](./reference/rendering.md#measurement-policy) still decides when to measure:
-  - Compare against the verbatim pre-change code at full precision — `Object.is`, emission order, no
-    rounding or sorting — and commit that differential where CI runs it. A probe's A/B ratio is not
-    parity evidence, and a reference copied by hand drifts.
-  - Name what each oracle covers. N13 certifies cut caps, not visibility or picking; a certified
-    oracle for one stream is no evidence for another.
-  - Prove an index's pruning bound per configuration, test the configuration where it is false
-    (orthographic for a perspective bound), and fall back to the exact unindexed path there — never a
-    widened guess or a safety factor.
-  - A fast path that changes a boundary convention (convex clip, Liang–Barsky) breaks exactness at
-    seams; treat seams as material and measure the fast path before keeping it.
-  - Decompose before optimizing and check the fixture against the claim: a census or depth sweep
-    shows which work cannot contribute and whether the workload is realistic. Quote same-process
-    ratios with their run, label component projections as projections, and measure end to end.
-  - Mutation-check each new regression: delete the guarded check and confirm the test fails.
-  - Keep rejected prototypes at a named commit with their numbers in the findings, not in the tree.
+For exact geometry, spatial-query and performance work, the
+[measurement policy](./reference/rendering.md#measurement-policy) decides when to measure and the
+[SL findings](../apps/editor/perf/sl-family/FINDINGS.md) shape how an investigation is done: compare
+against the verbatim pre-change code at full precision, name what each oracle covers, prove each
+pruning bound per configuration and fall back to the exact path where it is false, treat a changed
+boundary convention as material, decompose and check the fixture before optimising, and
+mutation-check each new regression.

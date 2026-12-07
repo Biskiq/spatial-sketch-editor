@@ -1,0 +1,71 @@
+diff --git a/apps/editor/tests/arch/visitor.arch.test.ts b/apps/editor/tests/arch/visitor.arch.test.ts
+index 96118c6a1..f93c9f74a 100644
+--- a/apps/editor/tests/arch/visitor.arch.test.ts
++++ b/apps/editor/tests/arch/visitor.arch.test.ts
+@@ -1,4 +1,5 @@
+ /** One architecture contract: visitor. Each imported case module holds its own boundary assertions. */
++import '../lib/visitor/visitor-authoring-boundary.arch.case';
+ import '../lib/visitor/preview-surface-boundary.arch.case';
+ import '../lib/visitor/preview-surface-closure.arch.case';
+ import '../lib/visitor/visitor-cold-runtime.arch.case';
+diff --git a/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/editor/tests/lib/visitor/visitor-authoring-boundary.arch.case.ts
++import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
++import ts from 'typescript';
++import { expect, it } from 'vitest';
++import {
++	EDITOR_LIB,
++	EDITOR_ROOT,
++	listSourceFiles,
++	readSource,
++	relativeToRepo,
++	scriptSources
++} from '../../helpers/import-closure';
++
++const visitor = join(EDITOR_LIB, 'visitor');
++const authoring = join(EDITOR_LIB, 'authoring');
++
++function moduleSpecifier(node: ts.Node): ts.Node | undefined {
++	if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
++	if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
++	if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
++		return node.moduleReference.expression;
++	}
++	if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
++		return node.arguments[0];
++	}
++}
++
++function targetsAuthoring(file: string, specifier: string): boolean {
++	const [target] = specifier.split(/[?#]/, 1);
++	let resolved: string;
++	if (target.startsWith('$lib/')) resolved = resolve(EDITOR_LIB, target.slice('$lib/'.length));
++	else if (target.startsWith('/src/')) resolved = resolve(EDITOR_ROOT, target.slice(1));
++	else if (target.startsWith('.') || isAbsolute(target)) resolved = resolve(dirname(file), target);
++	else return false;
++	return resolved === authoring || resolved.startsWith(authoring + sep);
++}
++
++it('keeps visitor modules from importing authoring modules', () => {
++	const files = listSourceFiles(visitor).filter((file) => /\.(?:[cm]?[jt]s|[jt]sx|svelte)$/.test(file));
++	expect(files.length).toBeGreaterThan(0);
++
++	const offenders = new Set<string>();
++	for (const file of files.sort()) {
++		for (const script of scriptSources(file, readSource(file))) {
++			const source = ts.createSourceFile(file.endsWith('.svelte') ? 'component.ts' : file, script, ts.ScriptTarget.Latest);
++			function visit(node: ts.Node): void {
++				const specifier = moduleSpecifier(node);
++				if (specifier && ts.isStringLiteralLike(specifier) && targetsAuthoring(file, specifier.text)) {
++					offenders.add(`${relativeToRepo(file)} → ${specifier.text}`);
++				}
++				ts.forEachChild(node, visit);
++			}
++			visit(source);
++		}
++	}
++	expect([...offenders]).toEqual([]);
++});
++
