@@ -260,4 +260,51 @@ describe('buildFormGeometry', () => {
 		}
 		geometry.dispose();
 	});
+
+	it('preserves monotonic metric UVs under nonuniform radial scaling', () => {
+		const mesh = revolveProfile({
+			profile: evaluateProfile([
+				{ key: 1, u: 0, v: 0, smooth: false },
+				{ key: 2, u: 0.5, v: 0, smooth: false },
+				{ key: 3, u: 0.5, v: 1, smooth: false },
+				{ key: 4, u: 0, v: 1, smooth: false }
+			]),
+			axis: 'y',
+			seam: 0,
+			scale: [2, 1, 1]
+		});
+		const geometry = buildFormGeometry(mesh, 'plan');
+		const uv = geometry.getAttribute('uv');
+		const baseVertexCount = mesh.positions.length / 3;
+		const { angularSteps, vertexStep } = mesh.revolve!;
+
+		// Independent numerical witness for ellipse perimeter with semi-axes a = 1.0 m, b = 0.5 m.
+		const samples = 4096;
+		let expectedPerimeter = 0;
+		for (let i = 0; i < samples; i += 1) {
+			const theta = ((i + 0.5) / samples) * 2 * Math.PI;
+			expectedPerimeter +=
+				Math.hypot(-1.0 * Math.sin(theta), 0.5 * Math.cos(theta)) * ((2 * Math.PI) / samples);
+		}
+
+		// Ring 1 (bottom outer edge, vertices 1..64) must have strictly monotonic U in [0, expectedPerimeter).
+		let prevU = -1;
+		for (let step = 0; step < angularSteps; step += 1) {
+			const vIdx = 1 + step;
+			expect(vertexStep[vIdx]).toBe(step);
+			const u = uv.getX(vIdx);
+			expect(u).toBeGreaterThan(prevU);
+			prevU = u;
+		}
+		// Duplicated seam vertices must carry exact ellipse perimeter (not 2π * 1.0 = 6.283).
+		for (let d = baseVertexCount; d < uv.count; d += 1) {
+			expect(uv.getX(d)).toBeCloseTo(expectedPerimeter, 4);
+		}
+		// Meridian arclength V on the bottom disc reflects true scaled radial distance:
+		// step 0 (+X, scale 2) -> 1.0 m; step 16 (-Z, scale 1) -> 0.5 m.
+		expect(uv.getY(1)).toBeCloseTo(1.0, 5);
+		expect(uv.getY(1 + 16)).toBeCloseTo(0.5, 5);
+
+		geometry.dispose();
+	});
 });

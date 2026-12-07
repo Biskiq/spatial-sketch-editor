@@ -13,10 +13,21 @@
  * so results are bit-identical across JS engines.
  */
 import { GeometryCoreError } from './errors';
-import type { FormBounds, FormMesh, FormMeshLoop } from './extrude';
+import type { FormMesh, FormMeshLoop } from './extrude';
 import { PROFILE_LIMITS, type EvaluatedProfile } from './profile';
+import {
+	assertClosedManifold,
+	boundsOf,
+	computeStepMeridianArclengths,
+	computeUnitCircumference,
+	cosSinDeterministic,
+	normZero,
+	revolveFootprint,
+	signedVolume,
+	type RevolveAxis,
+} from './revolve-geometry';
 
-export type RevolveAxis = 'x' | 'y' | 'z';
+export type { RevolveAxis };
 
 export type RevolveFormInput = {
 	readonly profile: EvaluatedProfile;
@@ -47,10 +58,6 @@ const FIRST_QUADRANT: readonly (readonly [number, number])[] = [
 	[0.19509032201612833, 0.9807852804032304],
 	[0.09801714032956077, 0.9951847266721968],
 ];
-
-function normZero(v: number): number {
-	return Object.is(v, -0) ? 0 : v;
-}
 
 /** Pinned 64-entry `(cos, sin)` unit-circle table, frozen for determinism. */
 export const REVOLVE_UNIT_CIRCLE_TABLE: readonly (readonly [number, number])[] = Object.freeze([
@@ -131,18 +138,29 @@ function validateMeridian(input: RevolveFormInput): ValidatedMeridian {
 	}
 
 	let axisRunStarts = 0;
+	let axisVertexCount = 0;
+	const axisKeys: number[] = [];
 	const extraAxisKeys: number[] = [];
 	for (let i = 0; i < count; i += 1) {
+		if (onAxis[i] === 1) {
+			axisVertexCount += 1;
+			axisKeys.push(profile.pointEdgeKeys[i]!);
+		}
 		const prev = (i + count - 1) % count;
 		if (onAxis[i] === 1 && onAxis[prev] === 0) {
 			axisRunStarts += 1;
 			if (axisRunStarts > 1) extraAxisKeys.push(profile.pointEdgeKeys[i]!);
 		}
 	}
-	if (axisRunStarts !== 1) {
+	if (axisRunStarts !== 1 || axisVertexCount < 2) {
 		throw new GeometryCoreError(
-			'A solid revolved socle requires one contiguous boundary run on its turning axis.',
-			[{ code: 'revolve-unsupported-topology', anchorKeys: extraAxisKeys }],
+			'A solid revolved socle requires one contiguous boundary segment on its turning axis.',
+			[
+				{
+					code: 'revolve-unsupported-topology',
+					anchorKeys: extraAxisKeys.length > 0 ? extraAxisKeys : axisKeys,
+				},
+			],
 		);
 	}
 
@@ -190,9 +208,26 @@ function validateMeridian(input: RevolveFormInput): ValidatedMeridian {
 export function revolveProfile(input: RevolveFormInput): FormMesh {
 	const meridian = validateMeridian(input);
 	const { profile, axis, seam, scale } = input;
-	const { count, radii, heights, maxR, minH, maxH, arclength, perimeter } = meridian;
+	const { count, radii, heights, maxR, arclength } = meridian;
 	const [scaleX, scaleY, scaleZ] = scale;
+	const [radialScaleA, radialScaleB, axialScale] =
+		axis === 'y'
+			? [scaleX, scaleZ, scaleY]
+			: axis === 'x'
+				? [scaleY, scaleZ, scaleX]
+				: [scaleX, scaleY, scaleZ];
 	const table = seam === 0 ? REVOLVE_UNIT_CIRCLE_TABLE : rotatedTable(seam);
+	const unitCircumference = computeUnitCircumference(table, radialScaleA, radialScaleB);
+	const unitRingPerimeter = unitCircumference[REVOLVE_ANGULAR_STEPS]!;
+	const stepMeridianArc = computeStepMeridianArclengths(
+		radii,
+		heights,
+		count,
+		table,
+		radialScaleA,
+		radialScaleB,
+		axialScale,
+	);
 
 	const positions: number[] = [];
 	const indices: number[] = [];
@@ -201,6 +236,8 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 	const vertexArclength: number[] = [];
 	const vertexStep: number[] = [];
 	const vertexRadius: number[] = [];
+	const vertexCircumferentialArclength: number[] = [];
+	const vertexRingPerimeter: number[] = [];
 
 	const pushVertex = (
 		r: number,
@@ -236,6 +273,8 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		vertexArclength.push(arc);
 		vertexStep.push(step);
 		vertexRadius.push(evalRadius);
+		vertexCircumferentialArclength.push(step < 0 ? 0 : r * unitCircumference[step]!);
+		vertexRingPerimeter.push(step < 0 ? 0 : r * unitRingPerimeter);
 		return idx;
 	};
 
@@ -244,9 +283,8 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 	for (let i = 0; i < count; i += 1) {
 		const r = radii[i]!;
 		const h = heights[i]!;
-		const arc = arclength[i]!;
 		if (r === 0) {
-			const poleIdx = pushVertex(0, h, 0, 0, -1, arc);
+			const poleIdx = pushVertex(0, h, 0, 0, -1, arclength[i]!);
 			startRing[i] = poleIdx;
 			endRing[i] = poleIdx;
 			continue;
@@ -256,12 +294,12 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		const eRing = crease ? new Uint32Array(REVOLVE_ANGULAR_STEPS) : sRing;
 		for (let step = 0; step < REVOLVE_ANGULAR_STEPS; step += 1) {
 			const [c, s] = table[step]!;
-			sRing[step] = pushVertex(r, h, c, s, step, arc);
+			sRing[step] = pushVertex(r, h, c, s, step, stepMeridianArc[step]![i]!);
 		}
 		if (crease) {
-			const endArc = i === 0 ? perimeter : arc;
 			for (let step = 0; step < REVOLVE_ANGULAR_STEPS; step += 1) {
 				const [c, s] = table[step]!;
+				const endArc = i === 0 ? stepMeridianArc[step]![count]! : stepMeridianArc[step]![i]!;
 				eRing[step] = pushVertex(r, h, c, s, step, endArc);
 			}
 		}
@@ -296,7 +334,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		vertexLoop: new Int32Array(vertexLoop),
 		vertexArclength: new Float64Array(vertexArclength),
 		bounds,
-		footprint: revolveFootprint(axis, maxR, minH, maxH, scale, table),
+		footprint: revolveFootprint(axis, radii, heights, count, maxR, scale, table),
 		footprintHoles: [],
 		contactMinY: bounds.min[1],
 		revolve: {
@@ -306,6 +344,8 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 			meridianPointCount: count,
 			vertexStep: new Int32Array(vertexStep),
 			vertexRadius: new Float64Array(vertexRadius),
+			vertexCircumferentialArclength: new Float64Array(vertexCircumferentialArclength),
+			vertexRingPerimeter: new Float64Array(vertexRingPerimeter),
 		},
 	};
 }
@@ -362,77 +402,12 @@ function emitRevolveTriangles(
 	}
 }
 
-/** Deterministic `(cos, sin)` via quadrant reduction and Taylor series (`+ - * /` only). */
-function cosSinDeterministic(radians: number): readonly [number, number] {
-	const halfPi = Math.PI * 0.5;
-	const q = Math.round(radians / halfPi);
-	const x = radians - q * halfPi;
-	const x2 = x * x;
-	const cosX =
-		1 -
-		x2 *
-			(0.5 -
-				x2 * (1 / 24 - x2 * (1 / 720 - x2 * (1 / 40320 - x2 * (1 / 3628800 - x2 / 479001600)))));
-	const sinX =
-		x *
-		(1 -
-			x2 *
-				(1 / 6 -
-					x2 *
-						(1 / 120 -
-							x2 * (1 / 5040 - x2 * (1 / 362880 - x2 * (1 / 39916800 - x2 / 6227020800))))));
-	const quad = ((q % 4) + 4) % 4;
-	if (quad === 0) return [cosX, sinX];
-	if (quad === 1) return [normZero(-sinX), cosX];
-	if (quad === 2) return [normZero(-cosX), normZero(-sinX)];
-	return [sinX, normZero(-cosX)];
-}
-
 function rotatedTable(seam: number): readonly (readonly [number, number])[] {
 	const [cosSeam, sinSeam] = cosSinDeterministic(seam);
 	return REVOLVE_UNIT_CIRCLE_TABLE.map(([c, s]): readonly [number, number] => [
 		c * cosSeam - s * sinSeam,
 		s * cosSeam + c * sinSeam,
 	]);
-}
-
-function revolveFootprint(
-	axis: RevolveAxis,
-	maxR: number,
-	minH: number,
-	maxH: number,
-	scale: readonly [number, number, number],
-	table: readonly (readonly [number, number])[],
-): readonly (readonly [number, number])[] {
-	const [scaleX, , scaleZ] = scale;
-	if (axis === 'y') {
-		const ring: (readonly [number, number])[] = [];
-		for (let step = table.length - 1; step >= 0; step -= 1) {
-			const [c, s] = table[step]!;
-			ring.push([maxR * c * scaleX, -maxR * s * scaleZ]);
-		}
-		return ring;
-	}
-	if (axis === 'x') {
-		const minX = minH * scaleX;
-		const maxX = maxH * scaleX;
-		const halfZ = maxR * scaleZ;
-		return [
-			[minX, -halfZ],
-			[maxX, -halfZ],
-			[maxX, halfZ],
-			[minX, halfZ],
-		];
-	}
-	const halfX = maxR * scaleX;
-	const minZ = minH * scaleZ;
-	const maxZ = maxH * scaleZ;
-	return [
-		[-halfX, minZ],
-		[halfX, minZ],
-		[halfX, maxZ],
-		[-halfX, maxZ],
-	];
 }
 
 function assertScaledDimension(value: number, label: string): void {
@@ -444,71 +419,5 @@ function assertScaledDimension(value: number, label: string): void {
 		throw new GeometryCoreError(
 			`Scaled ${label} must be within [${PROFILE_LIMITS.minScaledDimensionMeters}, ${PROFILE_LIMITS.maxScaledDimensionMeters}] m.`,
 		);
-	}
-}
-
-function boundsOf(positions: readonly number[]): FormBounds {
-	let minX = Infinity;
-	let minY = Infinity;
-	let minZ = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
-	let maxZ = -Infinity;
-	for (let index = 0; index < positions.length; index += 3) {
-		const x = positions[index]!;
-		const y = positions[index + 1]!;
-		const z = positions[index + 2]!;
-		if (x < minX) minX = x;
-		if (x > maxX) maxX = x;
-		if (y < minY) minY = y;
-		if (y > maxY) maxY = y;
-		if (z < minZ) minZ = z;
-		if (z > maxZ) maxZ = z;
-	}
-	return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] };
-}
-
-function signedVolume(positions: readonly number[], indices: readonly number[]): number {
-	let total = 0;
-	for (let index = 0; index < indices.length; index += 3) {
-		const a = indices[index]! * 3;
-		const b = indices[index + 1]! * 3;
-		const c = indices[index + 2]! * 3;
-		const ax = positions[a]!;
-		const ay = positions[a + 1]!;
-		const az = positions[a + 2]!;
-		const bx = positions[b]!;
-		const by = positions[b + 1]!;
-		const bz = positions[b + 2]!;
-		const cx = positions[c]!;
-		const cy = positions[c + 1]!;
-		const cz = positions[c + 2]!;
-		total += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
-	}
-	return total;
-}
-
-function assertClosedManifold(positions: readonly number[], indices: readonly number[]): void {
-	const vertexCount = positions.length / 3;
-	const posKey = (idx: number): string =>
-		`${positions[idx * 3]}:${positions[idx * 3 + 1]}:${positions[idx * 3 + 2]}`;
-	const halfEdges = new Map<string, number>();
-	for (let i = 0; i < indices.length; i += 3) {
-		const tri = [indices[i]!, indices[i + 1]!, indices[i + 2]!] as const;
-		for (let edge = 0; edge < 3; edge += 1) {
-			const u = tri[edge]!;
-			const v = tri[(edge + 1) % 3]!;
-			if (u < 0 || u >= vertexCount || v < 0 || v >= vertexCount || u === v) {
-				throw new GeometryCoreError('Invalid triangle vertex index in revolved mesh.');
-			}
-			const forward = `${posKey(u)}->${posKey(v)}`;
-			halfEdges.set(forward, (halfEdges.get(forward) ?? 0) + 1);
-		}
-	}
-	for (const [edge, count] of halfEdges) {
-		const [a, b] = edge.split('->');
-		if (count !== 1 || halfEdges.get(`${b}->${a}`) !== 1) {
-			throw new GeometryCoreError(`Revolved mesh is not a closed 2-manifold at edge ${edge}.`);
-		}
 	}
 }

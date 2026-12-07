@@ -87,7 +87,7 @@ function buildRevolveFormGeometry(
 ): BufferGeometry {
 	const source = mesh.positions;
 	const baseVertexCount = source.length / 3;
-	const { angularSteps, vertexStep, vertexRadius } = revolve;
+	const { angularSteps, vertexStep, vertexCircumferentialArclength, vertexRingPerimeter } = revolve;
 
 	// Compute smooth/creased normals on the welded geometric manifold first so
 	// the 0 / 2π seam has zero normal discontinuity.
@@ -104,9 +104,7 @@ function buildRevolveFormGeometry(
 	const normals: number[] = Array.from(weldedNormals);
 	const uvs: number[] = new Array(baseVertexCount * 2);
 	for (let v = 0; v < baseVertexCount; v += 1) {
-		const step = vertexStep[v]!;
-		const radius = vertexRadius[v]!;
-		uvs[v * 2] = step < 0 ? 0 : ((2 * Math.PI * step) / angularSteps) * radius;
+		uvs[v * 2] = vertexCircumferentialArclength[v]!;
 		uvs[v * 2 + 1] = mesh.vertexArclength[v]!;
 	}
 
@@ -134,7 +132,7 @@ function buildRevolveFormGeometry(
 					weldedPositions[v * 3 + 2]!,
 				);
 				normals.push(weldedNormals[v * 3]!, weldedNormals[v * 3 + 1]!, weldedNormals[v * 3 + 2]!);
-				uvs.push(2 * Math.PI * vertexRadius[v]!, mesh.vertexArclength[v]!);
+				uvs.push(vertexRingPerimeter[v]!, mesh.vertexArclength[v]!);
 				seamDupes.set(v, dupe);
 			}
 			indices[t + corner] = dupe;

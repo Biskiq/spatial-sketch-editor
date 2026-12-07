@@ -83,6 +83,10 @@ export type FormMeshRevolveMetadata = {
 	readonly vertexStep: Int32Array;
 	/** Per emitted vertex: local radius in evaluated object metres. */
 	readonly vertexRadius: Float64Array;
+	/** Per emitted vertex: cumulative metric circumferential arclength from seam, in metres. */
+	readonly vertexCircumferentialArclength: Float64Array;
+	/** Per emitted vertex: full ring perimeter in evaluated object metres (`0` at poles). */
+	readonly vertexRingPerimeter: Float64Array;
 };
 
 export type ExtrudeFormInput = {

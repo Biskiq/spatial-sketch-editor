@@ -251,4 +251,142 @@ describe('revolveProfile', () => {
 			expect(REVOLVE_MAX_TRIANGLES).toBe(100_000);
 		}
 	});
+
+	it('refuses non-manifold isolated axis contact (single on-axis vertex pinch)', () => {
+		const isolatedPinch: readonly ProfileAnchor[] = [
+			{ key: 1, u: 0, v: 0.5, smooth: false },
+			{ key: 2, u: 0.3, v: 0, smooth: false },
+			{ key: 3, u: 0.3, v: 1, smooth: false },
+		];
+		try {
+			revolveProfile({
+				profile: evaluateProfile(isolatedPinch),
+				axis: 'y',
+				seam: 0,
+				scale: [1, 1, 1],
+			});
+			expect.unreachable('Expected isolated axis pinch to refuse');
+		} catch (error) {
+			expect(error).toBeInstanceOf(GeometryCoreError);
+			const issue = (error as GeometryCoreError).issues[0];
+			expect(issue?.code).toBe('revolve-unsupported-topology');
+			expect(issue?.anchorKeys).toContain(1);
+		}
+	});
+
+	it('produces truthful horizontal-axis Plan footprints for tapered and overhanging meridians', () => {
+		const signedArea2D = (ring: readonly (readonly [number, number])[]): number => {
+			let sum = 0;
+			for (let i = 0; i < ring.length; i += 1) {
+				const [x0, z0] = ring[i]!;
+				const [x1, z1] = ring[(i + 1) % ring.length]!;
+				sum += x0 * z1 - x1 * z0;
+			}
+			return sum * 0.5;
+		};
+
+		// Tapered cone: (0,0) -> (0.5,0) -> (0,1). Horizontal footprint must be a triangle, not a rectangle.
+		const cone = evaluateProfile([
+			{ key: 1, u: 0, v: 0, smooth: false },
+			{ key: 2, u: 0.5, v: 0, smooth: false },
+			{ key: 3, u: 0, v: 1, smooth: false },
+		]);
+		const coneX = revolveProfile({ profile: cone, axis: 'x', seam: 0, scale: [1, 1, 1] });
+		expect(coneX.footprint).toEqual([
+			[0, -0.5],
+			[1, 0],
+			[0, 0.5],
+		]);
+		expect(signedArea2D(coneX.footprint)).toBeCloseTo(0.5, 12);
+
+		const coneZ = revolveProfile({ profile: cone, axis: 'z', seam: 0, scale: [1, 1, 1] });
+		expect(coneZ.footprint).toEqual([
+			[0.5, 0],
+			[0, 1],
+			[-0.5, 0],
+		]);
+		expect(signedArea2D(coneZ.footprint)).toBeCloseTo(0.5, 12);
+
+		// Hollow bowl with overhang: inner floor at (0, 0.2), rim at (0.3, 0.5).
+		// Looking down from +Y onto a horizontal bowl, the rim covers z = 0 up to x = 0.5 (no false notch).
+		const bowl = evaluateProfile([
+			{ key: 1, u: 0, v: 0, smooth: false },
+			{ key: 2, u: 0.3, v: 0, smooth: false },
+			{ key: 3, u: 0.3, v: 0.5, smooth: false },
+			{ key: 4, u: 0.25, v: 0.5, smooth: false },
+			{ key: 5, u: 0, v: 0.2, smooth: false },
+		]);
+		const bowlX = revolveProfile({ profile: bowl, axis: 'x', seam: 0, scale: [1, 1, 1] });
+		expect(bowlX.footprint).toEqual([
+			[0, -0.3],
+			[0.5, -0.3],
+			[0.5, 0.3],
+			[0, 0.3],
+		]);
+		expect(signedArea2D(bowlX.footprint)).toBeGreaterThan(0);
+	});
+
+	it('satisfies arbitrary-seam sampling bounds and independent volume/surface witnesses', () => {
+		const cylinder = evaluateProfile([
+			{ key: 1, u: 0, v: 0, smooth: false },
+			{ key: 2, u: 0.5, v: 0, smooth: false },
+			{ key: 3, u: 0.5, v: 1, smooth: false },
+			{ key: 4, u: 0, v: 1, smooth: false },
+		]);
+		const halfStepSeam = Math.PI / REVOLVE_ANGULAR_STEPS;
+		const scale: readonly [number, number, number] = [2, 1.5, 1];
+		const meshY = revolveProfile({ profile: cylinder, axis: 'y', seam: halfStepSeam, scale });
+
+		// At half-step seam, max |cos| and |sin| is cos(π/64), strictly less than 1.
+		const expectedMaxFactor = Math.cos(halfStepSeam);
+		expect(meshY.bounds.max[0]).toBeCloseTo(0.5 * 2 * expectedMaxFactor, 12);
+		expect(meshY.bounds.min[0]).toBeCloseTo(-0.5 * 2 * expectedMaxFactor, 12);
+		expect(meshY.bounds.max[2]).toBeCloseTo(0.5 * 1 * expectedMaxFactor, 12);
+		expect(meshY.bounds.min[2]).toBeCloseTo(-0.5 * 1 * expectedMaxFactor, 12);
+
+		// Independent ellipse witness: every off-axis vertex lies on (x/(r*sx))^2 + (z/(r*sz))^2 = 1.
+		for (let i = 0; i < meshY.positions.length; i += 3) {
+			const x = meshY.positions[i]!;
+			const z = meshY.positions[i + 2]!;
+			if (x === 0 && z === 0) continue;
+			const ellipseEq = (x / (0.5 * 2)) ** 2 + (z / (0.5 * 1)) ** 2;
+			expect(ellipseEq).toBeCloseTo(1, 12);
+		}
+
+		// Independent discrete volume witness: 0.5 * N * sin(2π/N) * r^2 * h * sx * sy * sz.
+		let vol = 0;
+		for (let i = 0; i < meshY.indices.length; i += 3) {
+			const a = meshY.indices[i]! * 3;
+			const b = meshY.indices[i + 1]! * 3;
+			const c = meshY.indices[i + 2]! * 3;
+			const ax = meshY.positions[a]!;
+			const ay = meshY.positions[a + 1]!;
+			const az = meshY.positions[a + 2]!;
+			const bx = meshY.positions[b]!;
+			const by = meshY.positions[b + 1]!;
+			const bz = meshY.positions[b + 2]!;
+			const cx = meshY.positions[c]!;
+			const cy = meshY.positions[c + 1]!;
+			const cz = meshY.positions[c + 2]!;
+			vol += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+		}
+		const exactDiscreteCylinderVol =
+			0.5 *
+			REVOLVE_ANGULAR_STEPS *
+			Math.sin((2 * Math.PI) / REVOLVE_ANGULAR_STEPS) *
+			0.5 *
+			0.5 *
+			1 *
+			scale[0] *
+			scale[1] *
+			scale[2];
+		expect(vol).toBeCloseTo(exactDiscreteCylinderVol, 12);
+
+		// Horizontal-axis footprint under arbitrary off-grid seam matches exact sampled mesh bounds.
+		const meshX = revolveProfile({ profile: cylinder, axis: 'x', seam: 0.37, scale });
+		const fpMaxZ = Math.max(...meshX.footprint.map(([, z]) => z));
+		const fpMinZ = Math.min(...meshX.footprint.map(([, z]) => z));
+		expect(fpMaxZ).toBeCloseTo(meshX.bounds.max[2], 12);
+		expect(fpMinZ).toBeCloseTo(meshX.bounds.min[2], 12);
+	});
 });
