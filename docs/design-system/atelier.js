@@ -62,7 +62,7 @@
     const title = {world:["WORLD / GROUND LEVEL", "Artist's Study"], technical:["WORLD / TECHNICAL READING", "Artist's Study"], studio:["STUDIO / OBJECT", "Oak trestle table"], experience:["EXPERIENCE / PRESENTATION", "Atelier visit"]}[mode];
     $('#stage-context').textContent = title[0]; $('#stage-title').textContent = title[1];
     $('#status-workspace').textContent = mode === 'technical' ? 'World' : mode[0].toUpperCase() + mode.slice(1);
-    $('#status-hint').textContent = {world:'Select an object · drag to move', technical:'Wall selected · edit endpoints or enter a length', studio:'Assembly selected · local plane and constraints', experience:'View 02 · adjust framing'}[mode];
+    $('#status-hint').textContent = {world:'Select an object · choose Move to reposition', technical:'Wall selected · edit endpoints or enter a length', studio:'Assembly selected · local plane and constraints', experience:'View 02 · adjust framing'}[mode];
     $('#status-measure').textContent = {world:'Ground level', technical:'7.200 m · wall', studio:'Local / top plane', experience:'00:08.0'}[mode];
     $$('.workspace').forEach(button => {const active = button.dataset.mode === (mode === 'technical' ? 'world' : mode); button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));});
     $$('.reading').forEach(button => {const active = button.dataset.mode === mode; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));});
