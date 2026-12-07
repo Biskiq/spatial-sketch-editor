@@ -75,7 +75,17 @@ entry, so the list only shrinks.
 
 Every world surface renders with `NoToneMapping` at exposure 1.0, sRGB output and an `srgb-linear`
 working space, with `MeshLambertMaterial` as the artwork baseline. This is the accepted Gate A
-decision and stands.
+decision and stands as the **Calibrated** default.
+
+**Spatial reproduction (opt-in, `environment.reproduction`).** One presenter per renderer generation
+(`render/presentation/`) applies exposure `2^EV` and the registered max-channel shoulder, then the sRGB
+transfer once. Plain frames use Three's custom tone mapping in the single draw; the Stage's World-plus-
+ink frame grades the World in a half-float MSAA target and draws editor ink afterwards on the preserved
+depth, so ink is never graded. Exposure is a uniform: no optical key, capture or shadow rebuild.
+The mixed attachments (64 B per drawing-buffer pixel at 4× MSAA; 186.6 MB = 177.98 MiB at the clamped
+2160×1350 maximum) are allocated at the first mixed frame, resized with the buffer and **retained after
+returning to Calibrated until the renderer generation is disposed**.
+Snapshots and **This World** use the same transform; Studio and Paper stay Calibrated.
 
 - The material store reads that record and sets no tone mapping, exposure or output colour space.
 - `CANVAS_TONE_MAPPING` is named once and passed by the one shared Canvas host. That attribute is
@@ -87,6 +97,8 @@ decision and stands.
   literal/resolved follower; raw data maps (normal, roughness, metalness, occlusion, ORM) stay
   linear. Byte 128 used simultaneously as a tint-free colour and as raw data reads approximately
   **0.216** and **0.502** respectively, in either load order.
+- **Spatial snapshot.** The spatial tone mapping is applied through the output target and the result is
+  `srgb8`; no CPU half-float readback exists (`StageSnapshotRenderer`).
 - **Snapshot path.** Three renders a non-XR target in the linear working space whatever
   `texture.colorSpace` says, so `authoring/stage/snapshot-image.ts` maps every channel through the
   exact sRGB encode and flips WebGL's bottom-up rows before `putImageData`. Linear 55 (0.2157)

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import CanvasHost from '$lib/render/CanvasHost.svelte';
+	import { resolveDisplayResponse } from '$lib/render/presentation/reproduction';
 	import { perfMark } from '$lib/platform/perf-marks';
+	import { markEntryFrame } from './entry-frame-mark';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
 	import type { ArtworkScope } from '$lib/render/artwork/artwork-scope';
@@ -327,18 +329,16 @@
 	 * used for both cases: the first may only upload the reused scene.
 	 */
 	$effect(() => {
-		const live = active;
-		const epoch = runEpoch;
-		if (!live || visitorState === null) return;
-		let inner = 0;
-		const outer = requestAnimationFrame(() => {
-			inner = requestAnimationFrame(() => perfMark('visitor:entry-frame', { runEpoch: epoch }));
-		});
-		return () => {
-			cancelAnimationFrame(outer);
-			cancelAnimationFrame(inner);
-		};
+		if (!active || visitorState === null) return;
+		return markEntryFrame(runEpoch);
 	});
+
+	/** The World's accepted display response; Paper (no Sky or Studio) stays Calibrated. */
+	const displayResponse = $derived(
+		resolveDisplayResponse(scene.environment, {
+			worldShown: sky !== null && sky.preset !== 'studio'
+		})
+	);
 
 	const isZeroNode = $derived(visitorState === null || visitorState.program.stops.length === 0);
 	const canvasDescription = $derived(
@@ -378,7 +378,7 @@
 		aria-label={mode === 'public' ? 'Published project canvas' : 'Visitor preview canvas'}
 		aria-describedby="visitor-preview-help"
 	>
-		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6">
+		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6" response={displayResponse}>
 			{#snippet children()}
 			<WorldReflectionScope layout={geometry} {sky}>
 			{#if sky === null || sky.preset === 'studio'}

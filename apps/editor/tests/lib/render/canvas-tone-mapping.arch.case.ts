@@ -77,7 +77,12 @@ describe('tone mapping is named, not inherited', () => {
 		expect(host).toMatch(
 			/import \{[^}]*\bCANVAS_TONE_MAPPING\b[^}]*\} from '\.\/renderer-backend'/
 		);
-		expect(host).toContain('toneMapping={CANVAS_TONE_MAPPING}');
+		// LF2: Calibrated stays the accepted NoToneMapping; a Spatial response names
+		// the one registered mapping. Both are chosen in this single derived value.
+		expect(host).toContain(
+			"response.kind === 'calibrated' ? CANVAS_TONE_MAPPING : SPATIAL_TONE_MAPPING"
+		);
+		expect(host).toContain('toneMapping={toneMapping}');
 		expect(host.match(/\btoneMapping=/g) ?? []).toHaveLength(1);
 	});
 });

@@ -1,0 +1,4991 @@
+{
+  "chromium": "153.0.8010.12",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "requested": "webgpu",
+      "mixed": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "snapshot": {
+        "width": 640,
+        "height": 400
+      },
+      "snapshotAudit": {
+        "rows": [
+          {
+            "ev": 0,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "srgb8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          },
+          {
+            "ev": 2,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "srgb8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          },
+          {
+            "ev": null,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "linear8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          }
+        ],
+        "runs": 20,
+        "textures": [
+          5,
+          5
+        ],
+        "medianMs": 1.9000000357627869,
+        "p95Ms": 2.699999988079071,
+        "maxMs": 2.699999988079071
+      },
+      "recovered": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "inkStats": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "lit": {
+        "neutralChart": {
+          "midMean": 0,
+          "midWorst": 0,
+          "worstAll": 1.0712,
+          "clipped": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "artwork": [
+          {
+            "name": "print-0",
+            "dE": 0
+          },
+          {
+            "name": "print-1",
+            "dE": 0
+          },
+          {
+            "name": "print-2",
+            "dE": 0
+          },
+          {
+            "name": "print-3",
+            "dE": 0
+          },
+          {
+            "name": "print-4",
+            "dE": 0
+          },
+          {
+            "name": "print-5",
+            "dE": 0
+          },
+          {
+            "name": "print-6",
+            "dE": 0
+          },
+          {
+            "name": "print-7",
+            "dE": 0
+          },
+          {
+            "name": "print-8",
+            "dE": 0
+          },
+          {
+            "name": "print-9",
+            "dE": 0
+          },
+          {
+            "name": "print-10",
+            "dE": 0
+          },
+          {
+            "name": "print-11",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "cut-dark-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-backing",
+            "dE": 0
+          },
+          {
+            "name": "half-bright",
+            "dE": 0
+          },
+          {
+            "name": "half-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "half-dark",
+            "dE": 0.179
+          },
+          {
+            "name": "half-dark-backing",
+            "dE": 0
+          }
+        ],
+        "edges": {
+          "cut-bright": {
+            "max": 0.215,
+            "mean": 0.0923,
+            "distinctColours": 4
+          },
+          "cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 4
+          },
+          "half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:print": {
+            "max": 0.815,
+            "mean": 0.0033,
+            "distinctColours": 73
+          },
+          "artwork:cut-bright": {
+            "max": 0.215,
+            "mean": 0.0521,
+            "distinctColours": 13
+          },
+          "artwork:cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 13
+          },
+          "artwork:half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          }
+        },
+        "surfaces": {
+          "stage vs plain": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs preview": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs snapshot": {
+            "worst": 0.215,
+            "over": []
+          }
+        }
+      },
+      "accounting": [
+        {
+          "label": "small pane 480×300@1",
+          "view": {
+            "label": "small pane",
+            "width": 480,
+            "height": 300,
+            "dpr": 1
+          },
+          "buffer": [
+            480,
+            300
+          ],
+          "samples": 4,
+          "attachmentBytes": 9216000,
+          "mib": 8.79,
+          "decimalMB": 9.22,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 9216000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 9216000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "laptop 960×600@1",
+          "view": {
+            "label": "laptop",
+            "width": 960,
+            "height": 600,
+            "dpr": 1
+          },
+          "buffer": [
+            960,
+            600
+          ],
+          "samples": 4,
+          "attachmentBytes": 36864000,
+          "mib": 35.16,
+          "decimalMB": 36.86,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 36864000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 36864000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "laptop retina 960×600@2",
+          "view": {
+            "label": "laptop retina",
+            "width": 960,
+            "height": 600,
+            "dpr": 2
+          },
+          "buffer": [
+            1440,
+            900
+          ],
+          "samples": 4,
+          "attachmentBytes": 82944000,
+          "mib": 79.1,
+          "decimalMB": 82.94,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 82944000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 82944000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "iPad landscape 1180×820@2",
+          "view": {
+            "label": "iPad landscape",
+            "width": 1180,
+            "height": 820,
+            "dpr": 2
+          },
+          "buffer": [
+            1770,
+            1230
+          ],
+          "samples": 4,
+          "attachmentBytes": 139334400,
+          "mib": 132.88,
+          "decimalMB": 139.33,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 139334400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 139334400,
+            "textures": 5
+          }
+        },
+        {
+          "label": "desktop 1080p 1920×1080@1",
+          "view": {
+            "label": "desktop 1080p",
+            "width": 1920,
+            "height": 1080,
+            "dpr": 1
+          },
+          "buffer": [
+            1920,
+            1080
+          ],
+          "samples": 4,
+          "attachmentBytes": 132710400,
+          "mib": 126.56,
+          "decimalMB": 132.71,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 132710400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 132710400,
+            "textures": 5
+          }
+        },
+        {
+          "label": "desktop 1440p retina 1440×900@2",
+          "view": {
+            "label": "desktop 1440p retina",
+            "width": 1440,
+            "height": 900,
+            "dpr": 2
+          },
+          "buffer": [
+            2160,
+            1350
+          ],
+          "samples": 4,
+          "attachmentBytes": 186624000,
+          "mib": 177.98,
+          "decimalMB": 186.62,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 186624000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 186624000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "fractional 1366×768@1.25",
+          "view": {
+            "label": "fractional",
+            "width": 1366,
+            "height": 768,
+            "dpr": 1.25
+          },
+          "buffer": [
+            1707,
+            960
+          ],
+          "samples": 4,
+          "attachmentBytes": 104878080,
+          "mib": 100.02,
+          "decimalMB": 104.88,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 104878080,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 104878080,
+            "textures": 5
+          }
+        }
+      ]
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "requested": "webgl2",
+      "mixed": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "snapshot": {
+        "width": 640,
+        "height": 400
+      },
+      "snapshotAudit": {
+        "rows": [
+          {
+            "ev": 0,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "srgb8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          },
+          {
+            "ev": 2,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "srgb8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          },
+          {
+            "ev": null,
+            "restored": true,
+            "restoredBeforeDispose": true,
+            "before": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "after": {
+              "tone": 5,
+              "exposure": 1,
+              "autoClear": true,
+              "target": "null",
+              "output": "null",
+              "viewport": [
+                0,
+                0,
+                960,
+                600
+              ],
+              "scissor": [
+                0,
+                0,
+                300,
+                150
+              ],
+              "scissorTest": false,
+              "clear": 0,
+              "clearAlpha": 0
+            },
+            "encoding": "linear8",
+            "bytes": 1024000,
+            "size": [
+              640,
+              400
+            ]
+          }
+        ],
+        "runs": 20,
+        "textures": [
+          5,
+          5
+        ],
+        "medianMs": 16.600000023841858,
+        "p95Ms": 17.599999964237213,
+        "maxMs": 17.599999964237213
+      },
+      "recovered": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "inkStats": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      },
+      "lit": {
+        "neutralChart": {
+          "midMean": 0,
+          "midWorst": 0,
+          "worstAll": 1.0712,
+          "clipped": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "artwork": [
+          {
+            "name": "print-0",
+            "dE": 0
+          },
+          {
+            "name": "print-1",
+            "dE": 0
+          },
+          {
+            "name": "print-2",
+            "dE": 0
+          },
+          {
+            "name": "print-3",
+            "dE": 0
+          },
+          {
+            "name": "print-4",
+            "dE": 0
+          },
+          {
+            "name": "print-5",
+            "dE": 0
+          },
+          {
+            "name": "print-6",
+            "dE": 0
+          },
+          {
+            "name": "print-7",
+            "dE": 0
+          },
+          {
+            "name": "print-8",
+            "dE": 0
+          },
+          {
+            "name": "print-9",
+            "dE": 0
+          },
+          {
+            "name": "print-10",
+            "dE": 0
+          },
+          {
+            "name": "print-11",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "cut-dark-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-backing",
+            "dE": 0
+          },
+          {
+            "name": "half-bright",
+            "dE": 0
+          },
+          {
+            "name": "half-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "half-dark",
+            "dE": 0.179
+          },
+          {
+            "name": "half-dark-backing",
+            "dE": 0
+          }
+        ],
+        "edges": {
+          "cut-bright": {
+            "max": 0.215,
+            "mean": 0.0923,
+            "distinctColours": 4
+          },
+          "cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 4
+          },
+          "half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:print": {
+            "max": 0.815,
+            "mean": 0.0033,
+            "distinctColours": 73
+          },
+          "artwork:cut-bright": {
+            "max": 0.215,
+            "mean": 0.0521,
+            "distinctColours": 13
+          },
+          "artwork:cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 13
+          },
+          "artwork:half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          }
+        },
+        "surfaces": {
+          "stage vs plain": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs preview": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs snapshot": {
+            "worst": 0.215,
+            "over": []
+          }
+        }
+      },
+      "accounting": [
+        {
+          "label": "small pane 480×300@1",
+          "view": {
+            "label": "small pane",
+            "width": 480,
+            "height": 300,
+            "dpr": 1
+          },
+          "buffer": [
+            480,
+            300
+          ],
+          "samples": 4,
+          "attachmentBytes": 9216000,
+          "mib": 8.79,
+          "decimalMB": 9.22,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 9216000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 9216000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "laptop 960×600@1",
+          "view": {
+            "label": "laptop",
+            "width": 960,
+            "height": 600,
+            "dpr": 1
+          },
+          "buffer": [
+            960,
+            600
+          ],
+          "samples": 4,
+          "attachmentBytes": 36864000,
+          "mib": 35.16,
+          "decimalMB": 36.86,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 36864000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 36864000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "laptop retina 960×600@2",
+          "view": {
+            "label": "laptop retina",
+            "width": 960,
+            "height": 600,
+            "dpr": 2
+          },
+          "buffer": [
+            1440,
+            900
+          ],
+          "samples": 4,
+          "attachmentBytes": 82944000,
+          "mib": 79.1,
+          "decimalMB": 82.94,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 82944000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 82944000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "iPad landscape 1180×820@2",
+          "view": {
+            "label": "iPad landscape",
+            "width": 1180,
+            "height": 820,
+            "dpr": 2
+          },
+          "buffer": [
+            1770,
+            1230
+          ],
+          "samples": 4,
+          "attachmentBytes": 139334400,
+          "mib": 132.88,
+          "decimalMB": 139.33,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 139334400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 139334400,
+            "textures": 5
+          }
+        },
+        {
+          "label": "desktop 1080p 1920×1080@1",
+          "view": {
+            "label": "desktop 1080p",
+            "width": 1920,
+            "height": 1080,
+            "dpr": 1
+          },
+          "buffer": [
+            1920,
+            1080
+          ],
+          "samples": 4,
+          "attachmentBytes": 132710400,
+          "mib": 126.56,
+          "decimalMB": 132.71,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 132710400,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 132710400,
+            "textures": 5
+          }
+        },
+        {
+          "label": "desktop 1440p retina 1440×900@2",
+          "view": {
+            "label": "desktop 1440p retina",
+            "width": 1440,
+            "height": 900,
+            "dpr": 2
+          },
+          "buffer": [
+            2160,
+            1350
+          ],
+          "samples": 4,
+          "attachmentBytes": 186624000,
+          "mib": 177.98,
+          "decimalMB": 186.62,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 186624000,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 186624000,
+            "textures": 5
+          }
+        },
+        {
+          "label": "fractional 1366×768@1.25",
+          "view": {
+            "label": "fractional",
+            "width": 1366,
+            "height": 768,
+            "dpr": 1.25
+          },
+          "buffer": [
+            1707,
+            960
+          ],
+          "samples": 4,
+          "attachmentBytes": 104878080,
+          "mib": 100.02,
+          "decimalMB": 104.88,
+          "draws": 5,
+          "calibratedCalls": 2,
+          "mixedCalls": 6,
+          "texturesCalibrated": 2,
+          "texturesMixed": 5,
+          "afterEdits": {
+            "attachmentBytes": 104878080,
+            "textures": 5
+          },
+          "afterReturnToCalibrated": {
+            "path": "calibrated",
+            "attachmentBytes": 104878080,
+            "textures": 5
+          }
+        }
+      ]
+    }
+  },
+  "results": [
+    {
+      "backend": "webgpu",
+      "name": "observed backend matches the request",
+      "ok": true,
+      "detail": "webgpu"
+    },
+    {
+      "backend": "webgpu",
+      "name": "chart took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "no idle frames after settle",
+      "ok": true,
+      "detail": [
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "an exposure edit draws exactly one frame",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        31,
+        53,
+        74,
+        95,
+        117,
+        138,
+        160,
+        181,
+        202,
+        224,
+        237,
+        243,
+        246,
+        248,
+        249,
+        250,
+        254,
+        255
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev+1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        11,
+        23,
+        35,
+        47,
+        59,
+        71,
+        83,
+        95,
+        107,
+        119,
+        131,
+        143,
+        155,
+        167,
+        176,
+        184,
+        250,
+        253
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-mixed-ev-1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot matches the Stage (patches max ΔE00 0.000, hot max 0.000)",
+      "ok": true,
+      "detail": {
+        "patches": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot restores every renderer field it touches (tone mapping, exposure, targets, viewport, scissor, clear, autoClear)",
+      "ok": true,
+      "detail": [
+        {
+          "ev": 0,
+          "restored": true
+        },
+        {
+          "ev": 2,
+          "restored": true
+        },
+        {
+          "ev": null,
+          "restored": true
+        }
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot leaves the renderer restored even before its target is disposed",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "spatial snapshots are display-encoded and Calibrated stays linear8 for the host encoder",
+      "ok": true,
+      "detail": [
+        "srgb8",
+        "srgb8",
+        "linear8"
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "20 repeated snapshots leave the texture ledger flat",
+      "ok": true,
+      "detail": [
+        5,
+        5
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "the live Stage frame is unchanged by snapshots",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 576000
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "snapshot cost is bounded (median 1.9 ms, p95 2.7 ms, 1024000 B target)",
+      "ok": true,
+      "detail": {
+        "medianMs": 1.9000000357627869,
+        "p95Ms": 2.699999988079071,
+        "maxMs": 2.699999988079071
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "renderer-generation recovery after webgpu loss",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1,
+        "backend": "webgpu"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "after-recovery: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "plain chart took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgpu",
+      "name": "plain path allocates no presentation attachments",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "stage-plain: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "preview: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "Stage (mixed), Stage (plain) and Preview agree (max ΔE00 0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated frame takes the calibrated path with no attachments",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "mixedFrames": 0,
+        "attachmentBytes": 0,
+        "attachmentSamples": 0,
+        "attachmentSize": null,
+        "lastFrameDraws": 0,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        240,
+        250,
+        255,
+        255
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "calibrated: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink scene took the mixed path with five internal draws",
+      "ok": true,
+      "detail": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "antialiased ink over black matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 25300
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "antialiased ink over a sub-knee World matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 10608
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "solid ink is ungraded",
+      "ok": true,
+      "detail": {
+        "got": [
+          231,
+          63,
+          63
+        ],
+        "want": [
+          231,
+          63,
+          63
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "translucent ink composites over the graded World",
+      "ok": true,
+      "detail": {
+        "got": [
+          248,
+          248,
+          194
+        ],
+        "want": [
+          248,
+          248,
+          194
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "World above the knee is shouldered",
+      "ok": true,
+      "detail": {
+        "got": [
+          253,
+          253,
+          253
+        ],
+        "want": [
+          253,
+          253,
+          253
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "World below the knee is unchanged",
+      "ok": true,
+      "detail": [
+        188,
+        188,
+        188
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink behind a nearer World quad stays hidden",
+      "ok": true,
+      "detail": {
+        "occluder": [
+          250,
+          250,
+          250
+        ],
+        "hidden": [
+          250,
+          250,
+          250
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "ink in front of a World quad is visible and ungraded",
+      "ok": true,
+      "detail": [
+        231,
+        63,
+        63
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "World beside the front ink is unchanged",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit calibrated: Gate A 18-patch chart preserved (mean 0.000, worst 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit calibrated: Artwork pigments, print, cuts and half-alpha equal the closed-form expectation",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: mid-tone mean ΔE00 ≤ 2 (0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: worst mid-tone patch ΔE00 ≤ 2 (0.000; all 18: 1.071)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.071,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: neutral ramp is monotone",
+      "ok": true,
+      "detail": [
+        52,
+        64,
+        128,
+        192,
+        220
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: Artwork pigments, near-white print, cuts and half-alpha within ΔE00 2 of the scalar reference (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: the near-white print block is shouldered, not clipped",
+      "ok": true,
+      "detail": {
+        "rgb": [
+          235,
+          231,
+          225
+        ],
+        "clipped": 0
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:print per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.815, 73 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: the alpha-cut edges actually contain a transition",
+      "ok": true,
+      "detail": [
+        4,
+        4
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit plain stage took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit snapshot rendered and is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs plain: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs preview: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs snapshot: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          480,
+          300
+        ],
+        "want": [
+          480,
+          300
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        480,
+        300
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 9216000,
+        "expected": 9216000
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          9216000,
+          9216000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "small pane 480×300@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 9216000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          960,
+          600
+        ],
+        "want": [
+          960,
+          600
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        960,
+        600
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 36864000,
+        "expected": 36864000
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          36864000,
+          36864000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop 960×600@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 36864000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1440,
+          900
+        ],
+        "want": [
+          1440,
+          900
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1440,
+        900
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 82944000,
+        "expected": 82944000
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          82944000,
+          82944000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "laptop retina 960×600@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 82944000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1770,
+          1230
+        ],
+        "want": [
+          1770,
+          1230
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1770,
+        1230
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 139334400,
+        "expected": 139334400
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          139334400,
+          139334400
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "iPad landscape 1180×820@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 139334400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1920,
+          1080
+        ],
+        "want": [
+          1920,
+          1080
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 132710400,
+        "expected": 132710400
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          132710400,
+          132710400
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1080p 1920×1080@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 132710400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          2160,
+          1350
+        ],
+        "want": [
+          2160,
+          1350
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        2160,
+        1350
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 186624000,
+        "expected": 186624000
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          186624000,
+          186624000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "desktop 1440p retina 1440×900@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 186624000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1707,
+          960
+        ],
+        "want": [
+          1707,
+          960
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1707,
+        960
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 104878080,
+        "expected": 104878080
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          104878080,
+          104878080
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "fractional 1366×768@1.25: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 104878080,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "attachment cost scales with drawing-buffer pixels across all sizes and ratios",
+      "ok": true,
+      "detail": [
+        9216000,
+        36864000,
+        82944000,
+        139334400,
+        132710400,
+        186624000,
+        104878080
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "no page or console errors",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "observed backend matches the request",
+      "ok": true,
+      "detail": "webgl2"
+    },
+    {
+      "backend": "webgl2",
+      "name": "chart took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "no idle frames after settle",
+      "ok": true,
+      "detail": [
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "an exposure edit draws exactly one frame",
+      "ok": true,
+      "detail": 1
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        31,
+        53,
+        74,
+        95,
+        117,
+        138,
+        160,
+        181,
+        202,
+        224,
+        237,
+        243,
+        246,
+        248,
+        249,
+        250,
+        254,
+        255
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev+1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        11,
+        23,
+        35,
+        47,
+        59,
+        71,
+        83,
+        95,
+        107,
+        119,
+        131,
+        143,
+        155,
+        167,
+        176,
+        184,
+        250,
+        253
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-mixed-ev-1: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot matches the Stage (patches max ΔE00 0.000, hot max 0.000)",
+      "ok": true,
+      "detail": {
+        "patches": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hot": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot restores every renderer field it touches (tone mapping, exposure, targets, viewport, scissor, clear, autoClear)",
+      "ok": true,
+      "detail": [
+        {
+          "ev": 0,
+          "restored": true
+        },
+        {
+          "ev": 2,
+          "restored": true
+        },
+        {
+          "ev": null,
+          "restored": true
+        }
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot leaves the renderer restored even before its target is disposed",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "spatial snapshots are display-encoded and Calibrated stays linear8 for the host encoder",
+      "ok": true,
+      "detail": [
+        "srgb8",
+        "srgb8",
+        "linear8"
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "20 repeated snapshots leave the texture ledger flat",
+      "ok": true,
+      "detail": [
+        5,
+        5
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "the live Stage frame is unchanged by snapshots",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 576000
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "snapshot cost is bounded (median 16.6 ms, p95 17.6 ms, 1024000 B target)",
+      "ok": true,
+      "detail": {
+        "medianMs": 16.600000023841858,
+        "p95Ms": 17.599999964237213,
+        "maxMs": 17.599999964237213
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "webgl2 loss presents Retry (designed behaviour)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "renderer-generation recovery after webgl2 loss",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1,
+        "backend": "webgl2"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "after-recovery: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "plain chart took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgl2",
+      "name": "plain path allocates no presentation attachments",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "stage-plain: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: five hot quads read [128,240,250,253,254] ±1",
+      "ok": true,
+      "detail": [
+        128,
+        240,
+        250,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        235,
+        239,
+        253,
+        254
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "preview: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "Stage (mixed), Stage (plain) and Preview agree (max ΔE00 0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated frame takes the calibrated path with no attachments",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "mixedFrames": 0,
+        "attachmentBytes": 0,
+        "attachmentSamples": 0,
+        "attachmentSize": null,
+        "lastFrameDraws": 0,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: hot quads within ΔE00 2 of the independent reference",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: neutral chart ΔE00 ≤ 2 (max 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: clipped fractions recorded",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: chart ramp is monotone",
+      "ok": true,
+      "detail": [
+        20,
+        36,
+        52,
+        68,
+        84,
+        100,
+        116,
+        132,
+        148,
+        164,
+        180,
+        196,
+        212,
+        228,
+        240,
+        250,
+        255,
+        255
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "calibrated: opaque output",
+      "ok": true,
+      "detail": 255
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink scene took the mixed path with five internal draws",
+      "ok": true,
+      "detail": {
+        "path": "spatial-mixed",
+        "mixedFrames": 1,
+        "attachmentBytes": 36864000,
+        "attachmentSamples": 4,
+        "attachmentSize": [
+          960,
+          600
+        ],
+        "lastFrameDraws": 5,
+        "disposed": false
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "antialiased ink over black matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 25300
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "antialiased ink over a sub-knee World matches the calibrated frame",
+      "ok": true,
+      "detail": {
+        "max": 0,
+        "over1": 0,
+        "pixels": 10608
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "solid ink is ungraded",
+      "ok": true,
+      "detail": {
+        "got": [
+          231,
+          63,
+          63
+        ],
+        "want": [
+          231,
+          63,
+          63
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "translucent ink composites over the graded World",
+      "ok": true,
+      "detail": {
+        "got": [
+          248,
+          248,
+          194
+        ],
+        "want": [
+          248,
+          248,
+          194
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "World above the knee is shouldered",
+      "ok": true,
+      "detail": {
+        "got": [
+          253,
+          253,
+          253
+        ],
+        "want": [
+          253,
+          253,
+          253
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "World below the knee is unchanged",
+      "ok": true,
+      "detail": [
+        188,
+        188,
+        188
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink behind a nearer World quad stays hidden",
+      "ok": true,
+      "detail": {
+        "occluder": [
+          250,
+          250,
+          250
+        ],
+        "hidden": [
+          250,
+          250,
+          250
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "ink in front of a World quad is visible and ungraded",
+      "ok": true,
+      "detail": [
+        231,
+        63,
+        63
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "World beside the front ink is unchanged",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit calibrated: Gate A 18-patch chart preserved (mean 0.000, worst 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit calibrated: Artwork pigments, print, cuts and half-alpha equal the closed-form expectation",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit stage took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: mid-tone mean ΔE00 ≤ 2 (0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: worst mid-tone patch ΔE00 ≤ 2 (0.000; all 18: 1.071)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.071,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: neutral ramp is monotone",
+      "ok": true,
+      "detail": [
+        52,
+        64,
+        128,
+        192,
+        220
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: Artwork pigments, near-white print, cuts and half-alpha within ΔE00 2 of the scalar reference (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: the near-white print block is shouldered, not clipped",
+      "ok": true,
+      "detail": {
+        "rgb": [
+          235,
+          231,
+          225
+        ],
+        "clipped": 0
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: artwork:print per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.815, 73 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: artwork:cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: artwork:cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: artwork:half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: artwork:half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit spatial: the alpha-cut edges actually contain a transition",
+      "ok": true,
+      "detail": [
+        4,
+        4
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit plain stage took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit snapshot rendered and is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit stage vs plain: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit stage vs preview: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "lit stage vs snapshot: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          480,
+          300
+        ],
+        "want": [
+          480,
+          300
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        480,
+        300
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 9216000,
+        "expected": 9216000
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          9216000,
+          9216000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "small pane 480×300@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 9216000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          960,
+          600
+        ],
+        "want": [
+          960,
+          600
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        960,
+        600
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 36864000,
+        "expected": 36864000
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          36864000,
+          36864000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop 960×600@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 36864000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1440,
+          900
+        ],
+        "want": [
+          1440,
+          900
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1440,
+        900
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 82944000,
+        "expected": 82944000
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          82944000,
+          82944000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "laptop retina 960×600@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 82944000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1770,
+          1230
+        ],
+        "want": [
+          1770,
+          1230
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1770,
+        1230
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 139334400,
+        "expected": 139334400
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          139334400,
+          139334400
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "iPad landscape 1180×820@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 139334400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1920,
+          1080
+        ],
+        "want": [
+          1920,
+          1080
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 132710400,
+        "expected": 132710400
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          132710400,
+          132710400
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1080p 1920×1080@1: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 132710400,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          2160,
+          1350
+        ],
+        "want": [
+          2160,
+          1350
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        2160,
+        1350
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 186624000,
+        "expected": 186624000
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          186624000,
+          186624000
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "desktop 1440p retina 1440×900@2: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 186624000,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: drawing buffer is the clamped pixel ratio",
+      "ok": true,
+      "detail": {
+        "got": [
+          1707,
+          960
+        ],
+        "want": [
+          1707,
+          960
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: attachments match the drawing buffer",
+      "ok": true,
+      "detail": [
+        1707,
+        960
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: attachment ledger is the closed form (4 samples)",
+      "ok": true,
+      "detail": {
+        "got": 104878080,
+        "expected": 104878080
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: 4× MSAA costs 64 B per drawing-buffer pixel",
+      "ok": true,
+      "detail": {
+        "perPixel": 64
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: one mixed frame is five internal draws",
+      "ok": true,
+      "detail": {
+        "draws": 5,
+        "path": "spatial-mixed"
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: the mixed frame adds the three presenter targets and nothing else",
+      "ok": true,
+      "detail": {
+        "baseTextures": 2,
+        "mixedTextures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: exposure edits reallocate nothing",
+      "ok": true,
+      "detail": {
+        "bytes": [
+          104878080,
+          104878080
+        ],
+        "textures": [
+          5,
+          5
+        ]
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: each edit drew the five-draw frame",
+      "ok": true,
+      "detail": {
+        "frames": 2
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "fractional 1366×768@1.25: back on Calibrated the mixed attachments are retained, not released",
+      "ok": true,
+      "detail": {
+        "path": "calibrated",
+        "bytes": 104878080,
+        "textures": 5
+      }
+    },
+    {
+      "backend": "webgl2",
+      "name": "attachment cost scales with drawing-buffer pixels across all sizes and ratios",
+      "ok": true,
+      "detail": [
+        9216000,
+        36864000,
+        82944000,
+        139334400,
+        132710400,
+        186624000,
+        104878080
+      ]
+    },
+    {
+      "backend": "webgl2",
+      "name": "no page or console errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "passed": true
+}

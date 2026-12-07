@@ -48,6 +48,7 @@ import {
 import type { AcceptedRevision } from '@portfolio/project-model/references';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
+import { createDisplayAuthoring } from './display-authoring.svelte';
 import { createSkyGesture } from './sky-gesture.svelte';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
 import type {
@@ -185,6 +186,25 @@ export type LookAuthoringHost = {
 
 export type LookPanelTab = 'sky' | 'looks';
 
+/** One environment intent: no targets, ids or captured inputs. */
+function envIntent(
+	kind: string,
+	payload: AuthoringIntent['payload'],
+	expectedRevision: AcceptedRevision,
+): AuthoringIntent {
+	return {
+		version: 1,
+		kind,
+		operationId:
+			globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+		expectedRevision,
+		targets: [],
+		payload,
+		allocatedIds: [],
+		capturedInputs: [],
+	};
+}
+
 export function createLookAuthoring(host: LookAuthoringHost) {
 	const preferenceKey = 'biskiq:edit-on-paper';
 	function readStudioPreference(): boolean {
@@ -241,18 +261,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		const before = capture();
 		environmentWrite = services;
 		try {
-			const outcome = await services.authoring.accept({
-				version: 1,
-				kind,
-				operationId:
-					globalThis.crypto?.randomUUID?.() ??
-					`${Date.now()}-${Math.random().toString(16).slice(2)}`,
-				expectedRevision,
-				targets: [],
-				payload,
-				allocatedIds: [],
-				capturedInputs: [],
-			});
+			const outcome = await services.authoring.accept(envIntent(kind, payload, expectedRevision));
 			if (host.services() !== services) return false;
 			if (outcome.kind === 'refused') {
 				if (outcome.code !== 'no-change') host.onNotice(outcome.message);
@@ -306,6 +315,13 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		gesture.cancel();
 		await write(SCENE_TREATMENT_SET_KIND, { treatment: next }, revision(), 'clear');
 	}
+
+	const display = createDisplayAuthoring({
+		environment: () => environment,
+		write: (kind, payload) => write(kind, payload, revision(), 'keep'),
+		busy: () => busy,
+		cancelGesture: () => gesture.cancel(),
+	});
 
 	/** Put back the environment captured by the last Look apply; a true A/B. */
 	async function restorePrevious(): Promise<void> {
@@ -386,6 +402,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get previewSky() {
 			return previewSky;
 		},
+		display,
 		get shownSky() {
 			return shownSky;
 		},
@@ -399,6 +416,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			panelOpen = open;
 			if (!open) {
 				gesture.cancel();
+				display.cancel();
 				cancelAdoption();
 			}
 		},

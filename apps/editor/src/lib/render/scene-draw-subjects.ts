@@ -1,4 +1,4 @@
-import { componentForm } from '@portfolio/project-model/scene';
+import { componentForm, evaluateObjectDefinition } from '@portfolio/project-model/scene';
 import type { RuntimeScene, SceneEntity } from '@portfolio/project-model/scene';
 import type { SceneRenderItem } from './resources/scene-render-item';
 
@@ -10,7 +10,12 @@ type DrawSubject = {
 export function sceneDrawSubjects(scene: RuntimeScene): DrawSubject[] {
 	return scene.entities.flatMap<DrawSubject>((entity) => {
 		if (entity.kind !== 'assembly') return [{ entity, component: null }];
-		return (scene.objectDefinitions?.get(entity.id)?.components ?? []).map((part) => ({
+		const definition = scene.objectDefinitions?.get(entity.id);
+		if (definition === undefined) return [];
+		const evaluated = evaluateObjectDefinition(definition);
+		const parts =
+			evaluated.kind === 'evaluated' ? evaluated.activeComponents : definition.components;
+		return parts.map((part) => ({
 			entity: componentForm(entity, part),
 			component: { rootId: entity.id, id: part.id },
 		}));

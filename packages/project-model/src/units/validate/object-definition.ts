@@ -2,14 +2,19 @@ import {
 	MAX_OBJECT_COMPONENTS,
 	OBJECT_DEFINITION_KIND,
 	OBJECT_DEFINITION_CAPABILITY,
+	evaluateObjectDefinition,
+	normalizeObjectDefinition,
 	type ObjectDefinition,
 	type ObjectComponent,
 } from '../../object-definition';
-import { parseFormSource } from '../../scene-codec/parse-entities/forms';
-import type { SceneDocumentIssue } from '../../scene-codec/types';
-import { withSceneValidationOptions } from '../../scene-validation';
 import type { ShapeReader } from '../../strict-shape';
 import type { DependencyLock, ProjectUnits } from '../types';
+import {
+	readObjectBindings,
+	readObjectLeaf,
+	readObjectParameters,
+	readObjectRepeats,
+} from './object-definition-parametric';
 
 export function readObjectComponent(
 	reader: ShapeReader,
@@ -22,38 +27,8 @@ export function readObjectComponent(
 	const name = reader.string(data.name, `${path}.name`);
 	const position = reader.vector3(data.position, `${path}.position`);
 	const rotation = reader.vector3(data.rotation, `${path}.rotation`);
-	const leafPath = `${path}.leaf`;
-	const leaf = reader.object(data.leaf, leafPath, [
-		'kind',
-		'form',
-		'materialId',
-		'castShadow',
-		'receiveShadow',
-	]);
-	if (leaf === null || reader.tag(leaf.kind, `${leafPath}.kind`, ['form']) === null) return null;
-	const material = reader.opaqueId(leaf.materialId, `${leafPath}.materialId`);
-	const catalogue = withSceneValidationOptions();
-	const materialId =
-		material !== null && catalogue.isKnownMaterialId(material)
-			? (material as ObjectComponent['leaf']['materialId'])
-			: null;
-	if (materialId === null)
-		reader.problem(`${leafPath}.materialId`, 'unknown-material', 'Choose a catalogue Finish');
-	const castShadow = reader.boolean(leaf.castShadow, `${leafPath}.castShadow`);
-	const receiveShadow = reader.boolean(leaf.receiveShadow, `${leafPath}.receiveShadow`);
-	const issues: SceneDocumentIssue[] = [];
-	const form = parseFormSource(leaf.form, `${leafPath}.form`, issues);
-	for (const issue of issues) reader.problem(issue.path, issue.code, issue.message);
-	if (
-		!id ||
-		!name?.trim() ||
-		!position ||
-		!rotation ||
-		!form ||
-		!materialId ||
-		castShadow === null ||
-		receiveShadow === null
-	) {
+	const leaf = readObjectLeaf(reader, data.leaf, `${path}.leaf`);
+	if (!id || !name?.trim() || !position || !rotation || !leaf) {
 		if (!name?.trim()) reader.problem(`${path}.name`, 'invalid-name', 'Name the part');
 		return null;
 	}
@@ -62,7 +37,7 @@ export function readObjectComponent(
 		name,
 		position,
 		rotation,
-		leaf: { kind: 'form', form, materialId, castShadow, receiveShadow },
+		leaf,
 	};
 }
 
@@ -71,11 +46,15 @@ export function readObjectDefinition(
 	input: unknown,
 	path: string,
 ): ObjectDefinition | null {
-	const data = reader.object(input, path, ['components']);
+	const data = reader.object(input, path, ['components', 'parameters', 'bindings', 'repeats']);
 	if (data === null) return null;
 	const source = data.components;
-	if (!Array.isArray(source) || source.length < 1 || source.length > MAX_OBJECT_COMPONENTS) {
-		reader.problem(`${path}.components`, 'component-count', 'An object must have 1–128 parts');
+	if (!Array.isArray(source) || source.length > MAX_OBJECT_COMPONENTS) {
+		reader.problem(
+			`${path}.components`,
+			'component-count',
+			'An object must have 0–128 literal parts',
+		);
 		return null;
 	}
 	const components: ObjectComponent[] = [];
@@ -94,7 +73,34 @@ export function readObjectDefinition(
 		ids.add(component.id);
 		components.push(component);
 	}
-	return { components };
+	const parameters =
+		data.parameters === undefined
+			? []
+			: readObjectParameters(reader, data.parameters, `${path}.parameters`);
+	if (parameters === null) return null;
+	const repeats =
+		data.repeats === undefined
+			? []
+			: readObjectRepeats(reader, data.repeats, `${path}.repeats`, ids);
+	if (repeats === null) return null;
+	const repeatIds = new Set(repeats.map((repeat) => repeat.id));
+	const bindings =
+		data.bindings === undefined
+			? []
+			: readObjectBindings(reader, data.bindings, `${path}.bindings`, parameters, ids, repeatIds);
+	if (bindings === null) return null;
+
+	const definition = normalizeObjectDefinition({ components, parameters, bindings, repeats });
+	const evaluated = evaluateObjectDefinition(definition);
+	if (evaluated.kind === 'invalid') {
+		reader.problem(
+			evaluated.path === '$' ? path : `${path}${evaluated.path.slice(1)}`,
+			evaluated.code,
+			evaluated.message,
+		);
+		return null;
+	}
+	return definition;
 }
 
 export function validateObjectDefinitionUses(

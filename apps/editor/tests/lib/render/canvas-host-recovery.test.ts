@@ -28,7 +28,8 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock('@threlte/core', async () => ({
-	Canvas: (await import('./fixtures/CanvasHostCanvas.svelte')).default
+	Canvas: (await import('./fixtures/CanvasHostCanvas.svelte')).default,
+	useThrelte: () => ({ invalidate() {} })
 }));
 
 vi.mock('$lib/render/renderer-generation', () => ({
@@ -43,6 +44,7 @@ vi.mock('$lib/render/renderer-generation', () => ({
 			generation: options.generation,
 			renderer: { render() {} },
 			facade: { render() {} },
+			presenter: null,
 			retirement: Promise.resolve(),
 			forwardedDraws: 0,
 			blockedDraws: 0,

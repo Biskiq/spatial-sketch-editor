@@ -1,4 +1,8 @@
-import type { SceneSupportChoice } from '@portfolio/project-model/scene-planning';
+import { objectDefinitionLibraryDefinition } from '@portfolio/project-model/library';
+import {
+	evaluateObjectDefinition,
+	type SceneSupportChoice,
+} from '@portfolio/project-model/scene-planning';
 import {
 	nativePlacementContactMinY,
 	type NativePlacementPrimitive,
@@ -147,11 +151,14 @@ export function assemblyCopyCandidate(
 	sink.setAssemblyCopy(copy);
 	sink.setAssemblyCopyChoice(choice ?? null);
 	sink.setPlaceChoice(null);
+	const evaluated = evaluateObjectDefinition(objectDefinitionLibraryDefinition(copy.item));
+	const components =
+		evaluated.kind === 'evaluated' ? evaluated.activeComponents : copy.item.components;
 	const next: SceneCandidate = {
 		kind: 'place',
 		entityId: null,
 		primitive: null,
-		components: copy.item.components,
+		components,
 		position: [worldXZ[0], supportElevation - copy.contactMinY, worldXZ[1]],
 		rotation: [0, 0, 0],
 		worldXZ,

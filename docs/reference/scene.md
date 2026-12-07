@@ -59,10 +59,26 @@ Camera Views and connectivity live in the Camera unit; Experience owns editorial
 
 A native form can become an assembly in place. The placed root keeps its Scene ID and
 world pose. Its original form becomes the first part at the identity pose. An assembly
-stores its pivot, upright pose and exact definition reference in Scene. The local resource
-owns 1–128 named parts with opaque IDs, a rigid pose in the root frame, and a tagged
-native form with a catalogue Finish. Each part stores its own shape scale. The root
-has rigid movement and yaw with no scale field.
+stores its pivot, upright pose and exact definition reference in Scene. The local resource owns 1–128 total literal parts and linear repeat members with opaque IDs,
+a rigid pose in the root frame, and a tagged native form with a catalogue Finish. Each part
+stores its own shape scale. The root has rigid movement and yaw with no scale field.
+
+**Parametric assemblies and stable repetition (`edit-object-parametric`).** An object definition
+may declare up to 16 typed parameters (`length` in metres or bounded `integer`), up to 128
+local port bindings (`affine-length` sums `c + Σ(k_i · p_i)` in canonical parameter-ID order, or
+direct `integer-parameter` count), and up to 16 linear repeats (axis X/Y/Z, origin, spacing
+≥ 1 mm, and ordered member records with opaque IDs and suppression state). A bound port is its
+sole writer; **Make binding independent** captures the evaluated value into the literal source
+and removes the binding atomically. Repeat count increases append fresh IDs and decreases retire
+tail records; suppressing keeps the slot and makes F.1 return `repair-required`; **Make member
+independent** suppresses the slot and creates a literal part at its evaluated pose with `replaced`
+correspondence. Evaluating an assembly checks leaf (≤ 100,000) and expanded (≤ 1,000,000)
+triangle budgets before allocation. F.1 resolution answers a member-qualified `componentId`:
+an active member resolves to the root entity, a suppressed member returns `repair-required` and a
+retired member `missing`. No admitted persisted reference owner authors such a reference yet — an
+Experience Presentation subject names a whole Scene entity or Layout element and refuses a
+component (`component-not-admitted`) — so member qualification is a read-and-resolve capability,
+not a promised consumer.
 
 Stage, Plan and Preview draw the same evaluated form bodies. A part is addressed by its
 root entity ID and F.1 component ID. Part edits preserve the root pivot and other part IDs.
@@ -72,11 +88,12 @@ the final use removes its definition and exact lock in the same accepted operati
 
 **Reuse (`place-object-definition-copy`).** One saved object-definition item inserts as a
 detached assembly: the payload carries the strict library item, its display name, world X/Z,
-yaw, the captured union contact and an explicit `componentRemap` of old-to-new part IDs. The
-planner re-reads the item through the shared codec, re-evaluates its contact and refuses a
-disagreement, proves each destination root/definition/revision/part ID is fresh, re-resolves
-support from the accepted Layout and writes the root, definition resource and exact lock in one
-accepted result. `Insert copy` arms this planner on the ordinary Place session, so the ghost is
+yaw, the captured union contact and complete explicit remaps of old-to-new part/member,
+parameter, binding and repeat IDs. The planner re-reads the item through the shared codec,
+re-evaluates its contact and refuses a disagreement, proves each destination
+root/definition/revision/part ID is fresh, re-resolves support from the accepted Layout and writes
+the root, definition resource and exact lock in one accepted result. `Insert copy` arms this
+planner on the ordinary Place session, so the ghost is
 every authored part at the destination's resolved support and Escape, Cancel or a reading change
 disarms without writing; `Open editable copy` inserts at a new project's datum. The root stays
 upright with yaw and a support-owned Y, matching the landed placement family. A copy holds no
@@ -190,9 +207,10 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-The current Scene unit is format 18; format 17 lacked authored holes and format 18 requires every
-form generator's `holes` array. Another Scene version refuses with `unsupported_format_version`; no
-reader converts a Scene 12 cluster into a group or a pre-18 form into a pierced one.
+The current Scene unit is format 19; format 17 lacked authored holes, format 18 lacked the optional
+`environment.reproduction` display response, and format 19 reads both (every form generator's `holes`
+array is required). Another Scene version refuses with `unsupported_format_version`; no
+reader converts a Scene 12 cluster into a group or a pre-17 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;
 `penumbra` in `[0, 1]`. Point lights reject angle/penumbra; spot lights require angle. Editor-only
@@ -209,6 +227,10 @@ degrees against canonical radians.
 - Primitive dimensions must be finite and greater than zero (`invalid_dimension`).
 - **Allowed keys only.** An unknown property on a document, entity, cluster or resource is rejected,
   so a document carrying a retired field does not silently load.
+- **Display response** is optional `environment.reproduction`: absent is Calibrated; `{ kind: 'spatial-v1',
+  exposureEV }` (finite, `[-12,12]`, unknown keys refused) opts into the Spatial shoulder (`k = 0.75`) at
+  presentation. It is not an optical input. `scene-reproduction-set` writes it; Calibrated removes only
+  the field, and every Sky, Look and Treatment writer carries it through. Scene format is 19.
 - **World presentation** is optional `environment`. Sky records provenance (`preset`), time in
   `[0,24)`, noon heading in `[0,360)` clockwise from world −Z, noon elevation (`arcHeight`) in
   `[20,80]`, haze percentage `[0,100]`, exposure EV `[-2,2]`, softness and Moon strength `[0,1]`.

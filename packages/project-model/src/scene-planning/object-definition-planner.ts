@@ -3,10 +3,15 @@ import {
 	MAX_OBJECT_COMPONENTS,
 	OBJECT_DEFINITION_CAPABILITY,
 	OBJECT_DEFINITION_KIND,
+	allObjectDefinitionMemberIds,
+	evaluateObjectDefinition,
+	normalizeObjectDefinition,
 	objectDefinitionBounds,
 	objectDefinitionOf,
+	remapObjectDefinition,
 	type ObjectComponent,
 	type ObjectDefinition,
+	type ObjectIdRemap,
 	type SceneAssemblyEntity,
 } from '../object-definition';
 import type { SceneEntity } from '../scene';
@@ -167,19 +172,132 @@ function duplicateDefinition(
 	const placed = result.scene.entities.find((entry) => entry.id === id);
 	if (placed?.kind !== 'assembly')
 		return refuse('missing-object', 'The duplicate could not be placed.');
-	const components = previous.components.map((entry) => ({
-		...entry,
-		id: take('object-component') ?? '',
+	const componentRemap: ObjectIdRemap[] = allObjectDefinitionMemberIds(previous).map((oldId) => ({
+		from: oldId,
+		to: take('object-component') ?? '',
+	}));
+	const parameterRemap: ObjectIdRemap[] = (previous.parameters ?? []).map((p) => ({
+		from: p.id,
+		to: take('object-parameter') ?? '',
+	}));
+	const bindingRemap: ObjectIdRemap[] = (previous.bindings ?? []).map((b) => ({
+		from: b.id,
+		to: take('object-binding') ?? '',
+	}));
+	const repeatRemap: ObjectIdRemap[] = (previous.repeats ?? []).map((r) => ({
+		from: r.id,
+		to: take('object-repeat') ?? '',
 	}));
 	if (
-		components.some((entry) => !entry.id || previous.components.some((old) => old.id === entry.id))
+		componentRemap.some((entry) => !entry.to) ||
+		parameterRemap.some((entry) => !entry.to) ||
+		bindingRemap.some((entry) => !entry.to) ||
+		repeatRemap.some((entry) => !entry.to)
 	) {
-		return refuse('invalid-allocation', 'Capture fresh IDs for all copied parts.');
+		return refuse('invalid-allocation', 'Capture fresh IDs for all copied parts and recipes.');
 	}
+	const remapped = remapObjectDefinition(previous, {
+		components: componentRemap,
+		parameters: parameterRemap,
+		bindings: bindingRemap,
+		repeats: repeatRemap,
+	});
+	if (remapped.kind === 'refused') return refuse(remapped.code, remapped.message);
 	return {
 		kind: 'copied' as const,
 		root: { ...placed, definitionId, definitionRevision: revision },
-		definition: { components },
+		definition: remapped.definition,
+	};
+}
+
+function editLiteralComponent(
+	reader: ShapeReader,
+	action: 'add' | 'revise' | 'duplicate-part' | 'remove',
+	previous: ObjectDefinition,
+	component: ObjectComponent | undefined,
+	operationComponent: unknown,
+	take: (kind: string) => string | null,
+	capturedCount: () => number,
+):
+	| { readonly kind: 'ok'; readonly definition: ObjectDefinition; readonly changedPart: string }
+	| ReturnType<typeof refuse> {
+	let components = [...previous.components];
+	let bindings = [...(previous.bindings ?? [])];
+	const totalExistingMembers = allObjectDefinitionMemberIds(previous).length;
+	if (action === 'remove') {
+		const evaluatedAfter = evaluateObjectDefinition(
+			normalizeObjectDefinition({
+				...previous,
+				components: components.filter((entry) => entry.id !== component!.id),
+				bindings: bindings.filter(
+					(b) => !(b.target.scope === 'component' && b.target.componentId === component!.id),
+				),
+			}),
+		);
+		if (
+			(evaluatedAfter.kind === 'invalid' && evaluatedAfter.code === 'no-active-components') ||
+			(components.length === 1 && (previous.repeats?.length ?? 0) === 0)
+		) {
+			return refuse(
+				'last-component',
+				'The object needs one active part. Use Delete object to remove it.',
+			);
+		}
+		components = components.filter((entry) => entry.id !== component!.id);
+		bindings = bindings.filter(
+			(b) => !(b.target.scope === 'component' && b.target.componentId === component!.id),
+		);
+		return {
+			kind: 'ok',
+			definition: normalizeObjectDefinition({ ...previous, components, bindings }),
+			changedPart: component!.id,
+		};
+	}
+
+	const id = action === 'revise' ? component!.id : take('object-component');
+	if (!id || (action !== 'revise' && allObjectDefinitionMemberIds(previous).includes(id))) {
+		return refuse('invalid-allocation', 'Capture a fresh part ID.');
+	}
+	if (action !== 'revise' && totalExistingMembers >= MAX_OBJECT_COMPONENTS) {
+		return refuse('component-count', 'An object can contain up to 128 parts.');
+	}
+	const input =
+		action === 'duplicate-part'
+			? { ...component!, id, name: `${component!.name} copy` }
+			: operationComponent;
+	const updated = readObjectComponent(reader, input, '$.payload.component');
+	if (updated?.id !== id || reader.issues.length) {
+		return refuse('invalid-component', 'Check the part source and pose.', reader.issues);
+	}
+	if (action === 'revise') {
+		for (const binding of bindings) {
+			if (binding.target.scope !== 'component' || binding.target.componentId !== id) continue;
+			const port = binding.target.port;
+			if (
+				(port === 'position-x' && updated.position[0] !== component!.position[0]) ||
+				(port === 'position-y' && updated.position[1] !== component!.position[1]) ||
+				(port === 'position-z' && updated.position[2] !== component!.position[2]) ||
+				(port === 'size-x' && updated.leaf.form.scale[0] !== component!.leaf.form.scale[0]) ||
+				(port === 'size-y' && updated.leaf.form.scale[1] !== component!.leaf.form.scale[1]) ||
+				(port === 'size-z' && updated.leaf.form.scale[2] !== component!.leaf.form.scale[2])
+			) {
+				return refuse(
+					'port-bound',
+					`Port "${port}" is driven by a parameter binding. Edit the parameter or make the port independent.`,
+				);
+			}
+		}
+		if (capturedCount() === 0 && sameSceneValues(component, updated)) {
+			return refuse('no_op', 'The part source and pose are unchanged.');
+		}
+		components = components.map((entry) => (entry.id === id ? updated : entry));
+	} else {
+		components.push(updated);
+	}
+	return {
+		kind: 'ok',
+		definition: normalizeObjectDefinition({ ...previous, components, bindings }),
+		changedPart: id,
 	};
 }
 
@@ -270,38 +388,18 @@ function plan(request: PlannerRequest<ProjectEnvelope>) {
 					action === 'add' ? 'Choose the assembly to add a part.' : 'Choose a current part.',
 				);
 			}
-			let components = [...previous.components];
-			if (action === 'remove') {
-				if (components.length === 1)
-					return refuse(
-						'last-component',
-						'The object needs one part. Use Delete object to remove it.',
-					);
-				components = components.filter((entry) => entry.id !== component!.id);
-				changedPart = component!.id;
-			} else {
-				const id = action === 'revise' ? component!.id : take('object-component');
-				if (!id || (action !== 'revise' && components.some((entry) => entry.id === id))) {
-					return refuse('invalid-allocation', 'Capture a fresh part ID.');
-				}
-				if (action !== 'revise' && components.length >= MAX_OBJECT_COMPONENTS) {
-					return refuse('component-count', 'An object can contain up to 128 parts.');
-				}
-				const input =
-					action === 'duplicate-part'
-						? { ...component!, id, name: `${component!.name} copy` }
-						: operation.component;
-				const updated = readObjectComponent(reader, input, '$.payload.component');
-				if (updated?.id !== id || reader.issues.length)
-					return refuse('invalid-component', 'Check the part source and pose.', reader.issues);
-				if (action === 'revise' && captured.length === 0 && sameSceneValues(component, updated))
-					return refuse('no_op', 'The part source and pose are unchanged.');
-				if (action === 'revise')
-					components = components.map((entry) => (entry.id === id ? updated : entry));
-				else components.push(updated);
-				changedPart = id;
-			}
-			definition = { components };
+			const edited = editLiteralComponent(
+				reader,
+				action as 'add' | 'revise' | 'duplicate-part' | 'remove',
+				previous,
+				component,
+				operation.component,
+				take,
+				() => captured.length,
+			);
+			if (edited.kind !== 'ok') return edited;
+			definition = edited.definition;
+			changedPart = edited.changedPart;
 		}
 	}
 	if (captured.length !== 0)

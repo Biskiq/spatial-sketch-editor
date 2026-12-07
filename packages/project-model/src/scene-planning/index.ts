@@ -506,20 +506,58 @@ export type {
 
 export { createObjectDefinitionPlanner, EDIT_OBJECT_DEFINITION } from './object-definition-planner';
 export {
+	createObjectDefinitionParametricPlanner,
+	EDIT_OBJECT_PARAMETRIC,
+} from './object-definition-parametric-planner';
+export {
 	createObjectDefinitionCopyPlanner,
 	PLACE_OBJECT_DEFINITION_COPY,
 } from './object-definition-copy-planner';
 export {
+	allObjectDefinitionMemberIds,
+	bindingTargetKey,
 	componentForm,
+	evaluateObjectDefinition,
+	MAX_EXPANDED_DEFINITION_TRIANGLES,
+	MAX_LEAF_TRIANGLES,
+	MAX_OBJECT_BINDINGS,
+	MAX_OBJECT_COMPONENTS,
+	MAX_OBJECT_PARAMETERS,
+	MAX_OBJECT_REPEATS,
+	MAX_REPEAT_COUNT,
+	MIN_REPEAT_SPACING_METERS,
+	normalizeObjectDefinition,
 	OBJECT_DEFINITION_CAPABILITY,
 	OBJECT_DEFINITION_KIND,
 	objectDefinitionBounds,
 	objectDefinitionOf,
+	remapObjectDefinition,
 	remapObjectDefinitionComponents,
 } from '../object-definition';
 export type {
+	EvaluatedObjectDefinition,
+	EvaluatedObjectFailure,
+	EvaluatedObjectPart,
+	ObjectAffineTerm,
+	ObjectBinding,
+	ObjectBindingExpression,
+	ObjectBindingTarget,
 	ObjectComponent,
+	ObjectComponentPort,
 	ObjectComponentRemap,
 	ObjectDefinition,
+	ObjectDefinitionEvaluation,
+	ObjectDefinitionRemap,
+	ObjectIdRemap,
+	ObjectIntegerExpression,
+	ObjectIntegerParameter,
+	ObjectLengthExpression,
+	ObjectLengthParameter,
+	ObjectLinearRepeat,
+	ObjectParameter,
+	ObjectRepeatAxis,
+	ObjectRepeatMember,
+	ObjectRepeatPort,
+	ObjectRepeatTemplatePort,
 	SceneAssemblyEntity,
 } from '../object-definition';

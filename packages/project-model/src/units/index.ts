@@ -13,6 +13,9 @@ export type {
 export {
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_SKY_PRESETS,
+	SCENE_REPRODUCTION_EV_MAX,
+	SCENE_REPRODUCTION_EV_MIN,
+	SCENE_REPRODUCTION_KINDS,
 	SCENE_TREATMENTS,
 } from '../scene';
 
@@ -22,6 +25,8 @@ export type {
 	ScenePaletteSlot,
 	SceneSky,
 	SceneSkyPreset,
+	SceneReproduction,
+	SceneReproductionKind,
 	SceneTreatment,
 } from '../scene';
 
@@ -303,6 +308,7 @@ export {
 	validateLayoutPayload,
 	validateProjectEnvelope,
 	validateResourcePayload,
+	validateSceneReproduction,
 	validateSceneSky,
 	validateUnitPayload,
 	validateUnresolvedBinding,
