@@ -80,6 +80,25 @@ function idleChunk(): Promise<void> {
 	});
 }
 
+async function waitForRetirement(retirement: GpuRetirement, signal: AbortSignal): Promise<void> {
+	if (retirement.pending() === 0) return;
+	if (signal.aborted) throw captureAbortError();
+	await new Promise<void>((resolve, reject) => {
+		const onAbort = () => reject(captureAbortError());
+		signal.addEventListener('abort', onAbort, { once: true });
+		void retirement.settled().then(
+			() => {
+				signal.removeEventListener('abort', onAbort);
+				resolve();
+			},
+			(error) => {
+				signal.removeEventListener('abort', onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
 type CaptureStatCounters = Omit<
 	LocalCaptureStats,
 	'peakLiveBytes' | 'liveBytes' | 'liveTargets' | 'resources'
@@ -144,6 +163,11 @@ async function realizeLocalCapture(context: {
 		lastOriginChoice: plan.originChoice,
 		lastFar: plan.far,
 	}));
+	const retirement = retireFor(renderer);
+	if (retirement.pending() > 0) {
+		await waitForRetirement(retirement, signal);
+		if (isDisposed() || signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
+	}
 	const { cube, cubeResource } = createCaptureCube(ledger);
 	publish();
 	let activeFilter: PmremFilter | null = null;
@@ -175,6 +199,11 @@ async function realizeLocalCapture(context: {
 		// gesture or a due presented frame is not blocked by starting it.
 		await idleChunk();
 		if (signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
+		if (retirement.pending() > 0) {
+			await waitForRetirement(retirement, signal);
+			if (isDisposed() || signal.aborted || deps.epoch() !== expectedEpoch)
+				throw captureAbortError();
+		}
 		activeFilter = filterFor(renderer);
 		const started = performance.now();
 		filtered = activeFilter.filter(cube);

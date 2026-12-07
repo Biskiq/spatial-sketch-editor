@@ -282,4 +282,109 @@ describe('LF3 capture disposal', () => {
 			totalBytes: 0,
 		});
 	});
+
+	it('bounds GPU residency under delayed onSubmittedWorkDone across repeated cancellations', async () => {
+		gate.reset();
+		gate.blockFaces = true;
+		const workWaiters: (() => void)[] = [];
+		const renderer = {
+			init: async () => undefined,
+			backend: {
+				device: {
+					queue: {
+						onSubmittedWorkDone: () =>
+							new Promise<void>((resolve) => {
+								workWaiters.push(resolve);
+							}),
+					},
+				},
+			},
+		} as unknown as WebGPURenderer;
+		const root = new Group();
+		let epoch = 1;
+		const capture = createLocalReflectionCapture({
+			renderer: () => renderer,
+			backend: () => 'webgpu',
+			scene: () => new Scene(),
+			captureRoots: () => [root],
+			epoch: () => epoch,
+			captureScope: () => null,
+		});
+		const plan = (index: number) => ({
+			key: `local:churn-${index}`,
+			contentKey: `churn-${index}`,
+			box: {
+				roomId: 'room',
+				center: [0, 0, 0] as const,
+				axisX: [1, 0] as const,
+				axisZ: [0, 1] as const,
+				halfExtents: [2, 2, 2] as const,
+				floorElevation: -2,
+				ceilingElevation: 2,
+				planArea: 16,
+			},
+			origin: [0, 0, 0] as const,
+			far: 10,
+			originChoice: 'center',
+		});
+
+		// First capture starts and aborts while GPU retirement is delayed.
+		const firstController = new AbortController();
+		const first = capture.request(plan(1)).realize(firstController.signal);
+		await gate.startedPromise;
+		firstController.abort();
+		gate.release();
+		await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+		expect(capture.stats().resources.pendingRetirementTargets).toBe(1);
+
+		// A second capture starts while retirement is still pending: it must wait
+		// rather than allocating a second staging cube, and aborting it while
+		// waiting allocates nothing.
+		const secondController = new AbortController();
+		const second = capture.request(plan(2)).realize(secondController.signal);
+		await Promise.resolve();
+		expect(capture.stats().resources.stagingTargets).toBe(0);
+		expect(capture.stats().resources.peakTotalTargets).toBe(1);
+		secondController.abort();
+		await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+		expect(capture.stats().resources.peakTotalTargets).toBe(1);
+
+		// Drain delayed GPU work and verify repeated cycles stay strictly bounded.
+		await vi.waitFor(() => {
+			while (workWaiters.length > 0) workWaiters.shift()!();
+			expect(capture.stats().resources.pendingRetirementTargets).toBe(0);
+		});
+
+		gate.blockFaces = false;
+		for (let cycle = 3; cycle <= 8; cycle += 1) {
+			epoch = cycle;
+			const product = await capture.request(plan(cycle)).realize(new AbortController().signal);
+			product.dispose();
+			await vi.waitFor(() => {
+				while (workWaiters.length > 0) workWaiters.shift()!();
+				expect(capture.stats().resources.pendingRetirementTargets).toBe(0);
+			});
+		}
+
+		expect(capture.stats().resources.peakStagingTargets).toBeLessThanOrEqual(2);
+		expect(capture.stats().resources.peakTotalTargets).toBeLessThanOrEqual(4);
+		let disposed = false;
+		const disposal = capture.dispose().then(() => {
+			disposed = true;
+		});
+		await vi.waitFor(() => {
+			while (workWaiters.length > 0) workWaiters.shift()!();
+			expect(disposed).toBe(true);
+		});
+		await disposal;
+		expect(capture.stats().resources).toMatchObject({
+			activeTargets: 0,
+			stagingTargets: 0,
+			pooledTargets: 0,
+			pendingRetirementTargets: 0,
+			scratchTargets: 0,
+			totalTargets: 0,
+			totalBytes: 0,
+		});
+	});
 });

@@ -1,27 +1,27 @@
 {
   "backend": "webgpu",
   "redVsNeutral": {
-    "maxAbsDiff": 36.58,
-    "changedPixels": 11448,
-    "changedFraction": 0.01136,
-    "meanSignedOnChanged": -23.4,
+    "maxAbsDiff": 9,
+    "changedPixels": 271,
+    "changedFraction": 0.00027,
+    "meanSignedOnChanged": -5.52,
     "changeBox": {
-      "x": 981,
-      "y": 599,
-      "width": 203,
-      "height": 121
+      "x": 639,
+      "y": 478,
+      "width": 107,
+      "height": 9
     }
   },
   "neutralVsNone": {
-    "maxAbsDiff": 28.52,
-    "changedPixels": 11301,
-    "changedFraction": 0.01121,
-    "meanSignedOnChanged": 18.11,
+    "maxAbsDiff": 7.57,
+    "changedPixels": 246,
+    "changedFraction": 0.00024,
+    "meanSignedOnChanged": 4.58,
     "changeBox": {
-      "x": 981,
-      "y": 599,
-      "width": 202,
-      "height": 121
+      "x": 639,
+      "y": 478,
+      "width": 107,
+      "height": 5
     }
   },
   "errors": []

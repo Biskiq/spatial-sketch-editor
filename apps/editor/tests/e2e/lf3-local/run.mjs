@@ -313,6 +313,7 @@ for (const seed of seeds) {
 			liveTargets: churn.local.liveTargets,
 			liveBytes: churn.local.liveBytes,
 			peakLiveBytes: churn.local.peakLiveBytes,
+			resources: churn.local.resources,
 			peakReady: churn.store.peakReady,
 			ready: churn.store.ready,
 			installs: churn.local.installs,
@@ -420,8 +421,16 @@ for (const seed of seeds) {
 		).slice(0, 10);
 		record.final = await state(page);
 		writeFileSync(join(out, `results-${backend}.json`), JSON.stringify(record, null, 2));
-		if (record.churn.liveTargets !== 2)
-			throw new Error(`local live targets are ${record.churn.liveTargets}, expected cube + PMREM`);
+		if (
+			record.churn.resources.activeTargets !== 2 ||
+			record.churn.resources.stagingTargets !== 0 ||
+			record.churn.resources.pendingRetirementTargets !== 0 ||
+			record.churn.resources.pooledTargets > 2 ||
+			record.churn.resources.scratchTargets > 1
+		)
+			throw new Error(
+				`local resources out of bounds: ${JSON.stringify(record.churn.resources)}`,
+			);
 		if (record.churn.peakReady > 3) throw new Error(`reflection store peaked at ${record.churn.peakReady}`);
 		if (record.faces === null || record.faces.perFace.some((face) => !face.finite || face.max === 0))
 			throw new Error(`the captured faces are unavailable or black: ${JSON.stringify(record.faces)}`);

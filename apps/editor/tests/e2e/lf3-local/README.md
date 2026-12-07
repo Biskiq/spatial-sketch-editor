@@ -65,21 +65,16 @@ Frames are the top 1400 × 720 px of the Preview canvas; luma is Rec. 709 of sRG
 
 | Measurement | WebGPU | WebGL2 |
 | --- | --- | --- |
-| View 1 local vs analytic: mean abs / max luma | 0.8544 / 21.30 | 0.8540 / 21.44 |
-| View 1 changed pixels | 98,187 (9.74%) | 98,235 (9.75%) |
-| View 2 local vs analytic: mean abs / max | 1.9755 / 34.26 | 1.9782 / 35.19 |
-| View 2 changed pixels | 134,885 (13.38%) | 134,887 (13.38%) |
-| View 3 local vs analytic | 0 / 0 | 0 / 0 |
-| Local − analytic mean on changed View 2 pixels | −14.76 luma | −14.78 luma |
-| Parallax A/B View 2 (same cube, projection off): changed / max | 120,175 / 16.12 | 120,133 / 16.12 |
-| Parallax A/B View 1: changed / max | 55,774 / 12.58 | 55,936 / 12.37 |
+| View 1 local vs analytic: mean abs / max luma | 3.7032 / 45.51 | 3.7019 / 45.51 |
+| View 1 changed pixels | 254,507 (25.25%) | 254,512 (25.25%) |
+| View 2 local vs analytic: mean abs / max | 7.3275 / 103.34 | 7.3352 / 103.34 |
+| View 2 changed pixels | 267,417 (26.53%) | 267,428 (26.53%) |
+| View 3 local vs analytic (lamp only; Artwork/linen 0) | 0.3215 / 78.52 (18,409 px) | 0.3223 / 79.24 (18,375 px) |
+| Local − analytic mean on changed View 2 pixels | −3.73 luma | −3.72 luma |
+| Parallax A/B View 2 (same cube, projection off): changed / max | 94,992 / 57.62 | 95,116 / 57.76 |
 | Captured face max / mean (six faces) | 0.65–5.17 / 0.107–0.417 | 0.65–5.73 / 0.107–0.417 |
 
-The analytic fallback is P5's own accepted field at the same Sky, Display response and camera. The
-local field is darker on the changed floor/cabinet area because it contains the finite Room rather
-than the analytic environment. View 3 is exactly unchanged: its Artwork and linen are not admitted,
-and the practical's metal is outside the qualifying receiver set in that composition. This is the
-matte/Artwork control, but it is an image-equality control, not a ΔE00 measurement.
+The analytic fallback is P5's own accepted field at the same Sky, Display response and camera. View 3's Artwork and linen remain unchanged (the 18,409 changed pixels are on the hanging lamp). Matte and Artwork ΔE00 are separately measured in `lf3-qualification`.
 
 The shader's box projection is independently checked against a CPU slab intersection for a planar
 wall marker from two translated poses (`local-reflection.test.ts`), and a CPU twin of the shader's
@@ -93,15 +88,13 @@ fixed screen-space shift.
 | Measurement | WebGPU | WebGL2 |
 | --- | --- | --- |
 | Stage installs / captures at first settle | 1 / 1 | 1 / 1 |
-| Filter time, first capture | 7.5 ms | 12.9 ms |
-| Live local bytes / targets | 4,979,712 / 2 | 4,979,712 / 2 |
-| This World local builds / cache reuse | 1 / 1 | 1 / 1 |
-| This World PMREM build | 112.4 ms | 134.2 ms |
-| Preview orbit: installs / builds before → after | 2 → 2 / 5 → 5, key unchanged | 2 → 2 / 5 → 5, key unchanged |
-| Churn: cancelled faces / stale captures / superseded builds | 5 / 0 / 6 | 5 / 0 / 6 |
-| Churn: builds / stale results | 6 / 0 | 6 / 0 |
-| Churn: installs / live targets / peak ready | 3 / 2 / 2 | 3 / 2 / 2 |
-| Accepted edit → Undo → Redo installs | 1 → 3 → 5 → 7, same Room | 1 → 3 → 5 → 7, same Room |
+| Filter time, first capture | 8.2 ms | 47.9 ms |
+| Live ledger bytes / targets (settled) | 11,664,384 / 3 | 11,664,384 / 3 |
+| This World local builds / cache reuse | 1 / 0 | 1 / 0 |
+| This World PMREM build | 137.3 ms | 143.0 ms |
+| Churn: cancelled faces / stale captures / superseded builds | 5 / 0 / 12 | 4 / 0 / 6 |
+| Churn: builds / stale results | 10 / 0 | 6 / 0 |
+| Churn: installs / active targets / peak ready | 3 / 2 / 2 | 4 / 2 / 2 |
 | Cold Canvas generation | 1 install, local | 1 install, local |
 | Escape from Preview: live local products | 1 (Stage only, down from 2) | 1 |
 | Page/console errors | none | none |
@@ -113,22 +106,19 @@ Preview generations are independent scopes); the local slot adds the third allow
 ### Off-camera screen
 
 The red/neutral card lies on the ceiling above and behind the grazing camera, so its own pixels
-are not in the saved View. It is nevertheless the dominant reflected source over the floor and
-cabinet band at the bottom of the frame:
+are not in the saved View. Under the corrected `CubeCamera` (`fov = -90`) convention, it reflects
+exclusively in the cabinet's brass pull (`x ≈ 639–746, y ≈ 477–487`), with zero spill onto the floor:
 
 | Comparison | WebGPU | WebGL2 |
 | --- | --- | --- |
-| Red vs neutral: changed pixels / max luma | 11,448 / 36.58 | 11,378 / 36.66 |
-| Red vs neutral bbox | x 981, y 599, 203 × 121 | x 980, y 599, 208 × 121 |
-| Neutral vs no card: changed pixels / max | 11,301 / 28.52 | 11,267 / 27.73 |
-| Neutral vs no card bbox | x 981, y 599, 202 × 121 | x 980, y 599, 203 × 121 |
+| Red vs neutral: changed pixels / max luma | 271 / 9.00 | 274 / 9.00 |
+| Red vs neutral bbox | x 639, y 478, 107 × 9 | x 639, y 477, 107 × 10 |
+| Neutral vs no card: changed pixels / max | 246 / 7.57 | 241 / 7.57 |
+| Neutral vs no card bbox | x 639, y 478, 107 × 5 | x 639, y 478, 106 × 5 |
 
-Both comparisons assert more than 1,000 (red) and 500 (neutral removal) changed pixels, and require
-the change box to start at x ≥ 900, y ≥ 550 with width ≤ 600 — the predicted cabinet side; a run
-whose card is unseen or reflected elsewhere fails. The change is one compact rectangle at the cabinet side (x ≈ 980–1188,
-y ≈ 599–720), where the grazing View 2 reflects the ceiling card; it appears as a red tint and
-disappears when replaced by the neutral plaster card. The same numbers reproduce on both backends
-with no console or page errors.
+Both comparisons assert at least 100 changed pixels inside the brass-pull bounding box
+(`x ≥ 600, x + width ≤ 800, y ≥ 460, y + height ≤ 510`); a run whose card is unseen or reflected
+outside the pull fails. The same numbers reproduce on both backends with no console or page errors.
 
 ## Qualification addendum · 7 December 2026
 
@@ -165,63 +155,62 @@ errors.
 - The matched-patch oracle: the Stage and This World bindings are sampled on the
   same steel and dielectric patches at the same anchor frame.
 
-The current `measure-lf3.json` records steel/brass separation `0.1815` on
-WebGPU and `0.1814` on WebGL2; matte and Artwork ΔE00 are `0.000`. Teardown has
-`47` captures, `47` installs, `47` filters, `6` cancelled faces, `0` stale
-captures and `0` bytes or targets of any ledger kind: active, staging, pooled,
-pending-retirement and scratch all reach zero after the capture owner is
-disposed and its submitted queue settles, including a unit witness that disposes
-while a face realization is still in flight. The peak is `17,823,744` WebGPU /
-`16,381,952` WebGL2 bytes. During churn the pool is bounded at two targets and
-is never bound to a product while idle.
+The current `measure-lf3.json` records steel/brass separation `0.1709` on both WebGPU and WebGL2;
+matte and Artwork ΔE00 are `0.000`. Teardown has `51` captures, `51` installs, `51` filters, `6`
+cancelled faces, `0` stale captures, and `0` bytes or targets of any ledger kind: active, staging,
+pooled, pending-retirement and scratch all reach zero after the capture owner is disposed and its
+submitted queue settles (including a unit witness that disposes while a face realization or a
+`LocalProduct` read lease is in flight, and a delayed-`onSubmittedWorkDone` churn test proving
+retirement backpressure keeps `peakStagingTargets <= 2` and `peakTotalTargets <= 4`). Live peak in
+qualification is `17,037,312` bytes (`5` peak targets, `2` peak staging targets) on both backends.
 
-Both backends read A raw as `nx` and A projected as `pz` (a `0.01634` luma box
-correction), and B raw/projected as `px`, with every reading matching its own
-expected face. The planar GPU marker reads back `1.124 px` on WebGPU and `0.656 px`
-on WebGL2 against a `2.56 px` tolerance. A lifted/sectioned layer-3 panel changes
-the local face means (`0.0084`). An authored local receiver, a smaller loaded GLB
-and an oversized loaded GLB resolve as `local/local/analytic`; the loaded bounds
-come from the actual compressed GLB (`[-0.2748, -1.3554, -0.2748]` to
-`[0.2748, 0, 0.2748]`). The late arrival is the same loader resolving after the
-initial capture, and its face mean changes by `-0.00434` while exactly one
-product remains live. Generation recovery releases every active target before the analytic
-fallback, then installs two active targets and one product on re-enable. Moving
-the highlight changes the steel patch by `0.00643` WebGPU / `0.00627` WebGL2
-without a capture or key change, and moving the mapped sources changes it by
-`0.4202` without an install. The matched-patch oracle reports ΔE00 `0.000` for
-steel, polished dielectric at the first anchor, and steel at a second anchor in
-the same Room; the second anchor is a recorded cache hit that recomputes its
-placement, with exactly one local build, one hit and zero stale inspection replies. The same run records zero
-`Destroyed texture "PMREM"` WebGPU validation errors and zero console errors.
+Both backends read A raw as `nx` and A projected as `pz` (`0.018184` luma box correction), and B
+raw/projected as `px`. At two translated camera poses, the reflected planar wall marker matches the
+independent virtual-image / `localReflectionExit` intersection within `1.896 px` (Pose A, tol
+`13.393 px`, `3667` px) and `0.669 px` (Pose B, tol `13.254 px`, `3275` px) with `284.621 px`
+pose shift and `0.0151 m` exit correspondence. A lifted/sectioned layer-3 panel changes the local
+face means (`+0.0084` on face 4). An authored local receiver, a smaller loaded GLB and an oversized
+loaded GLB resolve as `local/local/analytic`; the loaded bounds come from the actual compressed GLB
+(`[-0.2748, -1.3554, -0.2748]` to `[0.2748, 0, 0.2748]`). The late arrival is the same loader
+resolving after the initial capture, and its face mean changes by `-0.00434` WebGPU / `-0.00433`
+WebGL2 while exactly one product remains live. Real `<CanvasHost>` generation recovery remounts onto
+a second renderer instance (`rendererChanged = true`), drains Gen 1 to `0` targets/bytes, and
+rebuilds `2` active targets (`1` install) on Gen 2. Moving the highlight changes the patches by
+`0.00565` without a capture or key change, and moving the mapped sources changes them by `0.4814`
+without an install. The cross-renderer matched-patch oracle runs on a second independent
+`WebGPURenderer` at `(0, 0, 0)` against two distinct anchors (`anchorSeparationDeltaE00 = 35.7573`)
+and reports `ΔE00 = 0.000` for steel, polished dielectric, and anchor 2, with `1` local build, `1`
+cache hit, `0` stale replies, and `0` inspection targets at teardown. Both backends record zero
+console or page errors.
 
-**Exit closure:** the five review items above are closed at this head. The
-remaining limits below concern fixture breadth and the deliberately different
-swatch sampling, not an unmeasured exit.
+**Exit reconciliation (demonstrated vs deferred):**
+
+- **Demonstrated:** qualified rectangular Room box, 5-candidate origin clearance (`content` bounds only),
+  `fov = -90` 6-face HDR capture + PMREM filter, box-parallax projection at two translated poses,
+  dielectric 0.40–0.50 roughness taper, zero-irradiance `LocalEnvironmentNode`, cross-renderer
+  two-anchor inspection transfer (`anchor`-relative `placementAt`), bounded GPU residency under
+  delayed GPU completion, read-lease and `<CanvasHost>` generation teardown/recovery, off-camera
+  Study screen reflection in the cabinet brass pull, and all unit/arch/build/CI gates.
+- **Explicitly deferred (out of LF3 scope, no weakened contract):**
+  - *Interactive Stage Lift/Section UI plane vs uncut Preview:* layer-3 capture participation is
+    proven (`+0.0084` face delta), while driving the editor's interactive Section/Lift UI control
+    in `lf3-local` is deferred.
+  - *Browser-built two-storey / portal-spanning / multi-room project:* refused and unit-tested in
+    `local-reflection.test.ts` and runtime-verified via `stage.at()` in `qualification.ts`; no
+    separate multi-storey browser project was seeded.
+  - *Temporal normal-map shimmer variance metric:* mapped normal/roughness responsiveness without
+    capture rebuild is proven (`0.4814`); a continuous frame-to-frame temporal shimmer variance metric
+    is deferred.
 
 ## Limitations and deviations
 
-These describe the canonical `lf3-local` witness. Where they conflict with the
-7 December addendum above, the numeric addendum evidence is authoritative.
+These describe the canonical `lf3-local` witness. Where they conflict with the 7 December addendum
+and Exit reconciliation above, the addendum and `lf3-qualification/evidence/measure-lf3.json` are
+authoritative.
 
-- **Fallback fixtures:** open/non-rectangular/stacked Rooms and a receiver spanning the box are
-  refused by unit tests, and the runtime fallback path is exercised by disabling the producer
-  (the same binding installs P5's analytic field, with the restored local product on re-enable).
-  A browser-built two-storey building and a portal-spanning receiver were not constructed; their
-  runtime fallback is therefore unmeasured.
-- **Asset arrival and Escape counters:** the qualification records a late-asset capture change
-  and a generation-recovery counter trace. Escape itself records the teardown product count, not
-  a separate per-phase face/filter/lease trace.
-- **Material fidelity:** the numeric metal contrast and matte/Artwork ΔE00 are in the addendum.
-  Normal-map shimmer/mip variance and shell-shadow eligibility still have no dedicated numeric
-  record.
-- **Multi-room selection:** `forSurface` and `at` carry only the selected Room, but the browser
-  fixture contains one qualified Room. A two-qualified-room project is not witnessed; the guard is
-  covered by reading the owner against `selection.room`.
-- **Inspection sampling:** the swatch is not a World receiver at the captured anchor; it receives
-  the room's prefiltered radiance without a second parallax projection. The in-place Stage frame
-  carries the full projection. This is deliberate and is why the transfer identifies the accepted
-  capture rather than pretending the swatch is inside the box. The matched-patch oracle compares
-  the bound swatch with the Stage patch at two anchor frames, not at arbitrary camera poses.
+- **Inspection sampling:** `inspection-reflections.ts` recomputes anchor-relative `placementAt(anchor, entry)`
+  on every request (including cache hits) and shades the swatch through `prepareLocalReflectionMaterial`,
+  verified across two independent renderers and two anchors in `lf3-qualification`.
 - **Superseded vocabulary:** `store.superseded` counts aborted builds, not installed products;
   the required "zero superseded installs" is evidenced by `staleCaptures: 0` and one install per
   completed capture.

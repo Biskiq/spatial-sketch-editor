@@ -143,18 +143,24 @@ for (const seed of seeds) {
 			errors: [...red.errors, ...neutral.errors, ...without.errors].slice(0, 8),
 		};
 		// This witness is allowed to succeed only when the card is both seen in
-		// the reflection and gone from it, on the receiver side of the frame.
-		if (record.redVsNeutral.changedPixels < 1_000)
-			throw new Error('the red card did not appear in the reflected receivers');
-		if (record.neutralVsNone.changedPixels < 500)
-			throw new Error('removing the neutral card did not change the reflected receivers');
+		// the reflection and gone from it, on the brass pull of the cabinet.
+		if (record.redVsNeutral.changedPixels < 100)
+			throw new Error('the red card did not appear in the reflected brass pull');
+		if (record.neutralVsNone.changedPixels < 100)
+			throw new Error('removing the neutral card did not change the reflected brass pull');
 		for (const [name, box] of [
 			['red vs neutral', record.redVsNeutral.changeBox],
 			['neutral vs none', record.neutralVsNone.changeBox],
 		]) {
-			if (box === null || box.y < 550 || box.x < 900 || box.width > 600)
+			if (
+				box === null ||
+				box.x < 600 ||
+				box.x + box.width > 800 ||
+				box.y < 460 ||
+				box.y + box.height > 510
+			)
 				throw new Error(
-					`${name} changed outside the predicted cabinet side: ${JSON.stringify(box)}`,
+					`${name} changed outside the predicted brass pull: ${JSON.stringify(box)}`,
 				);
 		}
 		results[backend] = record;
