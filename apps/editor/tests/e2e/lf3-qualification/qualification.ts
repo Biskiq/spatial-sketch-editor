@@ -1088,7 +1088,7 @@ export function createQualification(input: {
 				const stageSteel2 = await patch(steel, stageBinding2);
 				const inspectionSteel2 = await patch(steel, inspectionBinding2);
 				const stats = (globalThis as typeof globalThis & {
-					__biskiqInspectionReflection?: () => { localBuilds: number; localStale: number; localCancelled: number };
+					__biskiqInspectionReflection?: () => { localBuilds: number; localHits: number; localStale: number; localCancelled: number };
 				}).__biskiqInspectionReflection?.();
 				result.inspectionOracle = {
 					steel: {
@@ -1110,6 +1110,7 @@ export function createQualification(input: {
 						deltaE00: +deltaE00(stageSteel2, inspectionSteel2).toFixed(4),
 					},
 					localBuilds: stats?.localBuilds ?? null,
+					localHits: stats?.localHits ?? null,
 					localStale: stats?.localStale ?? null,
 					localCancelled: stats?.localCancelled ?? null,
 				};

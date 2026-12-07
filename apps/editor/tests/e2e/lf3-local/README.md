@@ -170,7 +170,8 @@ WebGPU and `0.1814` on WebGL2; matte and Artwork ΔE00 are `0.000`. Teardown has
 `47` captures, `47` installs, `47` filters, `6` cancelled faces, `0` stale
 captures and `0` bytes or targets of any ledger kind: active, staging, pooled,
 pending-retirement and scratch all reach zero after the capture owner is
-disposed and its submitted queue settles. The peak is `17,823,744` WebGPU /
+disposed and its submitted queue settles, including a unit witness that disposes
+while a face realization is still in flight. The peak is `17,823,744` WebGPU /
 `16,381,952` WebGL2 bytes. During churn the pool is bounded at two targets and
 is never bound to a product while idle.
 
@@ -189,8 +190,8 @@ the highlight changes the steel patch by `0.00643` WebGPU / `0.00627` WebGL2
 without a capture or key change, and moving the mapped sources changes it by
 `0.4202` without an install. The matched-patch oracle reports ΔE00 `0.000` for
 steel, polished dielectric at the first anchor, and steel at a second anchor in
-the same Room; the second anchor is a cache hit that recomputes its placement,
-with one local build and zero stale inspection replies. The same run records zero
+the same Room; the second anchor is a recorded cache hit that recomputes its
+placement, with exactly one local build, one hit and zero stale inspection replies. The same run records zero
 `Destroyed texture "PMREM"` WebGPU validation errors and zero console errors.
 
 **Exit closure:** the five review items above are closed at this head. The

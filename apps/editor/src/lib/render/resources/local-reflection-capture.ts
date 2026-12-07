@@ -96,6 +96,9 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 	let pmremFilter: ReturnType<typeof createLocalPmremFilter> | null = null;
 	let retirement: ReturnType<typeof createGpuRetirement> | null = null;
 	let disposed = false;
+	let disposing: Promise<void> | null = null;
+	const lifetime = new AbortController();
+	let inFlight: Promise<unknown> | null = null;
 
 	function currentStats(): LocalCaptureStats {
 		const resources = ledger.stats();
@@ -137,132 +140,154 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 			return {
 				key: plan.key,
 				acceptedKey: plan.key,
-				realize: async (signal: AbortSignal) => {
-					const renderer = deps.renderer();
-					const scene = deps.scene();
-					if (renderer === null || scene === null) throw new Error('no local capture canvas');
-					await renderer.init();
-					if (disposed || signal.aborted) throw captureAbortError();
-					const expectedEpoch = deps.epoch();
-					stats = {
-						...stats,
-						lastOriginChoice: plan.originChoice,
-						lastFar: plan.far,
-					};
-					const cube = new CubeRenderTarget(LOCAL_REFLECTION_FACE_SIZE, {
-						minFilter: LinearFilter,
-						magFilter: LinearFilter,
-						generateMipmaps: false,
-						type: HalfFloatType,
-						colorSpace: LinearSRGBColorSpace,
-						depthBuffer: true,
-						samples: 0,
-					});
-					cube.texture.mapping = CubeReflectionMapping;
-					cube.texture.name = 'LocalReflectionCapture';
-					const cubeResource = ledger.track(
-						cubeBytes(LOCAL_REFLECTION_FACE_SIZE),
-						'staging',
-						'local capture cube',
-					);
-					publish();
-					let filtered: ReturnType<ReturnType<typeof filterFor>['filter']> | null = null;
-					let installed: LocalProduct | null = null;
-					try {
-						await captureLocalFaces({
-							renderer,
-							scene,
-							plan,
-							cube,
-							signal,
-							expectedEpoch,
-							epoch: deps.epoch,
-							captureRoots: deps.captureRoots,
-							captureScope: deps.captureScope,
-							ledger,
-							onFace: () => {
-								stats = { ...stats, faces: stats.faces + 1 };
-								publish();
-							},
-							onCancelledFace: () => {
-								stats = { ...stats, cancelledFaces: stats.cancelledFaces + 1 };
-							},
-							retire: (release) => retireFor(renderer).retire(release),
-						});
-						stats = { ...stats, captures: stats.captures + 1 };
-						// The filter is its own bounded synchronous unit: yield first so a
-						// gesture or a due presented frame is not blocked by starting it.
-						await idleChunk();
-						if (signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
-						const activeFilter = filterFor(renderer);
-						const started = performance.now();
-						filtered = activeFilter.filter(cube);
-						const filterMs = performance.now() - started;
+				realize: (requestSignal: AbortSignal) => {
+					const signal = AbortSignal.any([requestSignal, lifetime.signal]);
+					const run = (async () => {
+						if (disposed) throw captureAbortError();
+						const renderer = deps.renderer();
+						const scene = deps.scene();
+						if (renderer === null || scene === null) throw new Error('no local capture canvas');
+						await renderer.init();
+						if (disposed || signal.aborted) throw captureAbortError();
+						const expectedEpoch = deps.epoch();
 						stats = {
 							...stats,
-							filterRuns: stats.filterRuns + 1,
-							filterMs: stats.filterMs + filterMs,
+							lastOriginChoice: plan.originChoice,
+							lastFar: plan.far,
 						};
-						if (signal.aborted || deps.epoch() !== expectedEpoch) {
-							stats = { ...stats, staleCaptures: stats.staleCaptures + 1 };
-							throw captureAbortError();
-						}
-						installed = new LocalProduct(
-							renderer,
-							deps.backend(),
-							cube,
-							filtered.target,
-							{
-								kind: 'local',
-								box: plan.box,
-								origin: plan.origin,
-								contentKey: plan.contentKey,
-							},
-							{
-								ledger,
-								cube: cubeResource,
-								pmrem: filtered.token,
-								releasePmrem: (target, resource) => activeFilter.release({ target, token: resource }),
-								retire: (release) => retireFor(renderer).retire(release),
-								onReleased: publish,
-							},
+						const cube = new CubeRenderTarget(LOCAL_REFLECTION_FACE_SIZE, {
+							minFilter: LinearFilter,
+							magFilter: LinearFilter,
+							generateMipmaps: false,
+							type: HalfFloatType,
+							colorSpace: LinearSRGBColorSpace,
+							depthBuffer: true,
+							samples: 0,
+						});
+						cube.texture.mapping = CubeReflectionMapping;
+						cube.texture.name = 'LocalReflectionCapture';
+						const cubeResource = ledger.track(
+							cubeBytes(LOCAL_REFLECTION_FACE_SIZE),
+							'staging',
+							'local capture cube',
 						);
-						stats = { ...stats, installs: stats.installs + 1 };
 						publish();
-						return installed satisfies InstalledReflection & ReflectionTarget;
-					} catch (error) {
-						// Anything not transferred to a product is released here, exactly
-						// once; a late face or a late filter can never publish into a newer
-						// accepted world.
-						if (installed !== null) {
-							installed.dispose();
-						} else {
-							if (filtered !== null) filterFor(renderer).release(filtered);
-							// Earlier faces may still be in the submitted queue. The unfinished
-							// cube is retired through the same owner as every other capture
-							// target, never destroyed at the catch site.
-							retireFor(renderer).retire(() => {
-								cube.dispose();
-								cubeResource.release();
-								publish();
+						let filtered: ReturnType<ReturnType<typeof filterFor>['filter']> | null = null;
+						let installed: LocalProduct | null = null;
+						try {
+							await captureLocalFaces({
+								renderer,
+								scene,
+								plan,
+								cube,
+								signal,
+								expectedEpoch,
+								epoch: deps.epoch,
+								captureRoots: deps.captureRoots,
+								captureScope: deps.captureScope,
+								ledger,
+								onFace: () => {
+									stats = { ...stats, faces: stats.faces + 1 };
+									publish();
+								},
+								onCancelledFace: () => {
+									stats = { ...stats, cancelledFaces: stats.cancelledFaces + 1 };
+								},
+								retire: (release) => retireFor(renderer).retire(release),
 							});
+							stats = { ...stats, captures: stats.captures + 1 };
+							// The filter is its own bounded synchronous unit: yield first so a
+							// gesture or a due presented frame is not blocked by starting it.
+							await idleChunk();
+							if (signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
+							const activeFilter = filterFor(renderer);
+							const started = performance.now();
+							filtered = activeFilter.filter(cube);
+							const filterMs = performance.now() - started;
+							stats = {
+								...stats,
+								filterRuns: stats.filterRuns + 1,
+								filterMs: stats.filterMs + filterMs,
+							};
+							if (signal.aborted || deps.epoch() !== expectedEpoch) {
+								stats = { ...stats, staleCaptures: stats.staleCaptures + 1 };
+								throw captureAbortError();
+							}
+							installed = new LocalProduct(
+								renderer,
+								deps.backend(),
+								cube,
+								filtered.target,
+								{
+									kind: 'local',
+									box: plan.box,
+									origin: plan.origin,
+									contentKey: plan.contentKey,
+								},
+								{
+									ledger,
+									cube: cubeResource,
+									pmrem: filtered.token,
+									releasePmrem: (target, resource) => activeFilter.release({ target, token: resource }),
+									retire: (release) => retireFor(renderer).retire(release),
+									onReleased: publish,
+								},
+							);
+							stats = { ...stats, installs: stats.installs + 1 };
+							publish();
+							return installed satisfies InstalledReflection & ReflectionTarget;
+						} catch (error) {
+							// Anything not transferred to a product is released here, exactly
+							// once; a late face or a late filter can never publish into a newer
+							// accepted world.
+							if (installed !== null) {
+								installed.dispose();
+							} else {
+								if (filtered !== null) filterFor(renderer).release(filtered);
+								// Earlier faces may still be in the submitted queue. The unfinished
+								// cube is retired through the same owner as every other capture
+								// target, never destroyed at the catch site.
+								retireFor(renderer).retire(() => {
+									cube.dispose();
+									cubeResource.release();
+									publish();
+								});
+							}
+							throw error;
 						}
-						throw error;
-					}
+					})();
+					const tracked = run.finally(() => {
+						if (inFlight === tracked) inFlight = null;
+					});
+					inFlight = tracked;
+					return tracked;
 				},
 			};
 		},
 		stats(): LocalCaptureStats {
 			return currentStats();
 		},
-		async dispose(): Promise<void> {
+		dispose(): Promise<void> {
+			if (disposing !== null) return disposing;
 			disposed = true;
+			lifetime.abort();
 			publish();
-			const active = pmremFilter;
-			pmremFilter = null;
-			await active?.dispose();
-			await retirement?.settled();
-			publish();
+			disposing = (async () => {
+				// An in-flight realization owns a staging cube and may be between
+				// faces. Abort it and wait for its catch path to retire that cube
+				// before dismantling the filter or resolving teardown.
+				try {
+					await inFlight;
+				} catch {
+					// The caller owns the realization rejection; disposal only waits.
+				}
+				const active = pmremFilter;
+				pmremFilter = null;
+				await active?.dispose();
+				await retirement?.settled();
+				publish();
+			})();
+			return disposing;
 		},
 	};
 }

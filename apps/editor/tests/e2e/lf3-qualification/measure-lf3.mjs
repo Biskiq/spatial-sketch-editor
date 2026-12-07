@@ -194,7 +194,7 @@ function measureBackend(backend, data) {
 			late !== null &&
 			late.keyChanged === true &&
 			maxAbs(late.faceMeanDelta) > 0.001 &&
-			late.liveProducts <= 1,
+			late.liveProducts === 1,
 		generationRecovery:
 			recovery !== null &&
 			recovery.fallback.resources.activeTargets === 0 &&
@@ -222,7 +222,8 @@ function measureBackend(backend, data) {
 			oracle.steel.deltaE00 <= 2 &&
 			oracle.dielectric.deltaE00 <= 2 &&
 			oracle.anchor2.deltaE00 <= 2 &&
-			oracle.localBuilds >= 1 &&
+			oracle.localBuilds === 1 &&
+			oracle.localHits >= 1 &&
 			oracle.localStale === 0,
 		boundedLedger: (() => {
 			const resources = churnAfter?.resources;
@@ -231,7 +232,8 @@ function measureBackend(backend, data) {
 				resources.activeTargets <= 2 &&
 				resources.pooledTargets <= 2 &&
 				resources.scratchTargets <= 1 &&
-				resources.stagingTargets === 0
+				resources.stagingTargets === 0 &&
+				resources.pendingRetirementTargets === 0
 			);
 		})(),
 	};
