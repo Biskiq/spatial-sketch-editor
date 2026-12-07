@@ -103,6 +103,8 @@ export function provideWorldReflections(
 	let skyIdentity: SceneSky | null | undefined;
 	const registrations: Registration[] = [];
 	let selection: SelectedLocal | null = null;
+	/** Bumped only when the selected Room (and therefore receiver membership) changes. */
+	let selectionRevision = $state(0);
 	let pendingPlan: LocalCapturePlan | null = null;
 	let captureRequestedKey: string | null = null;
 	let installedLocal: InstalledReflection | null = null;
@@ -231,6 +233,7 @@ export function provideWorldReflections(
 		clearFallbackTimer();
 		pendingPlan = null;
 		captureRequestedKey = null;
+		if (selection !== null) selectionRevision += 1;
 		selection = null;
 		if (installedLocal?.local !== undefined) localPhase = 'fallback';
 		requestFallback();
@@ -272,6 +275,9 @@ export function provideWorldReflections(
 			originChoice: origin.choice,
 		};
 		selection = { room, plan };
+		// Surfaces and scene models that already hold an analytic binding must
+		// re-evaluate their owner when the local Room is first selected or moves.
+		selectionRevision += 1;
 		pendingPlan = plan;
 		captureRequestedKey = null;
 		localPhase = 'fallback';
@@ -365,6 +371,10 @@ export function provideWorldReflections(
 		get localRevision() {
 			return localPhase === 'local' ? revision : localPhase === 'fallback' ? -1 : 0;
 		},
+		/** Receiver-membership identity: a changed local Room, not a capture install. */
+		get selectionRevision() {
+			return selectionRevision;
+		},
 		get localPhase() {
 			return localPhase;
 		},
@@ -405,6 +415,8 @@ export function provideWorldReflections(
 					size: faces.size,
 					backend: faces.backend,
 					contentKey: faces.contentKey,
+					origin: faces.origin,
+					box: faces.box,
 					perFace: faces.faces.map((face) => {
 						let max = 0;
 						let sum = 0;
@@ -420,10 +432,13 @@ export function provideWorldReflections(
 							rgb[2] += face[index + 2]!;
 						}
 						const pixels = face.length / 4;
+						const centre = Math.floor(faces.size / 2);
+						const centreOffset = (centre * faces.size + centre) * 4;
 						return {
 							max: +max.toFixed(4),
 							mean: +(sum / pixels).toFixed(5),
 							meanRgb: rgb.map((channel) => +(channel / pixels).toFixed(5)),
+							centreRgb: [face[centreOffset]!, face[centreOffset + 1]!, face[centreOffset + 2]!],
 							finite,
 						};
 					}),
@@ -434,6 +449,8 @@ export function provideWorldReflections(
 				store: store.stats(),
 				local: capture.stats(),
 				phase: localPhase,
+				installed: installedLocal === null ? null : installedLocal.local === undefined ? 'analytic' : 'local',
+				installedKey: installedLocal?.local?.contentKey ?? null,
 				key: selection?.plan.key ?? null,
 				originChoice: selection?.plan.originChoice ?? null,
 				roomId: selection?.room.roomId ?? null,

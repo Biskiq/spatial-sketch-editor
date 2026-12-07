@@ -299,17 +299,11 @@ function localDirectionNode(
 	const distances = face.sub(localPoint).div(safe);
 	const t = min(distances.x, min(distances.y, distances.z));
 	const exitLocal = localPoint.add(localDirection.mul(t));
-	// `exitLocal` is relative to the Room centre along room-local axes, so the
-	// capture origin must be expressed in that same frame before subtracting it.
-	// Axis vectors are world `(x, 0, z)`; the world direction is rebuilt from the
-	// local offset rather than reading a vertical component from a plan axis.
-	const originOffset = placement.origin.sub(placement.center);
-	const originLocal = vec3(
-		dot(originOffset, placement.axisX),
-		originOffset.y,
-		dot(originOffset, placement.axisZ),
-	);
-	const offset = exitLocal.sub(originLocal);
+	// `exitLocal` is relative to the Room centre along room-local axes, and the
+	// `origin` uniform is stored in that same frame by `apply` below. Subtracting
+	// the world centre here again would offset the sample by the Room centre and
+	// destroy the projected correspondence the CPU twin tests.
+	const offset = exitLocal.sub(placement.origin);
 	const projected = placement.axisX
 		.mul(offset.x)
 		.add(vec3(0, offset.y, 0))

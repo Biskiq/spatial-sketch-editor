@@ -19,6 +19,7 @@
 	 */
 	import type { SceneRootRegistration } from '$lib/render/scene-artwork-representation';
 	import { T, useThrelte } from '@threlte/core';
+	import { untrack } from 'svelte';
 	import type { RuntimeScene } from '@portfolio/project-model/scene';
 	import { isSceneFormEntity } from '@portfolio/project-model/scene';
 	import type { TextureLoadScope } from '$lib/render/resources/texture-store';
@@ -124,6 +125,16 @@
 			onModelDrawn?.();
 		},
 		onFinishOutcome: (outcome) => onFinishOutcome?.(outcome)
+	});
+
+	// A selected local Room changes which receivers own it. Scene entities that
+	// were built before that selection hold an analytic binding; rebind them
+	// in place (materials only, no geometry or entity rebuild).
+	$effect(() => {
+		void reflections?.selectionRevision;
+		untrack(() => {
+			if (entities.refreshReflection() > 0) invalidate();
+		});
 	});
 
 	/**

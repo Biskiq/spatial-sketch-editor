@@ -100,6 +100,8 @@ export type SceneEntityRepresentation = {
 	/** The subtree to mount; it is never replaced, only reconciled. */
 	readonly object3d: Group;
 	update(description: SceneRenderDescription): SceneEntityRepresentationStats;
+	/** Re-evaluate accepted Room membership and rebind changed receivers. */
+	refreshReflection(): number;
 	/** The retained root drawing this entity, or null. Reads the owned index. */
 	objectOf(id: string): Object3D | null;
 	/** A model's load status, or null when no model has this id. */
@@ -552,6 +554,27 @@ export function createSceneEntityRepresentation(
 				loadTextures(entry, entry.item);
 			}
 			models.reloadTextures();
+		},
+
+		refreshReflection() {
+			if (disposed) return 0;
+			const layout = options.reflectionLayout?.();
+			let changed = 0;
+			for (const entry of retained.values()) {
+				const reflection = reflectionFor(entry.item, options.reflectionAt, layout);
+				if (entry.reflection === reflection) continue;
+				setMaterial(options.store, entry, entry.materialInputs, reflection);
+				options.onItemDrawn?.(entry.item.id);
+				changed += 1;
+			}
+			changed += models.refreshReflection({
+				reflectionLayout: layout,
+				reflectionAt: options.reflectionAt,
+				support: options.modelSupport?.() ?? null,
+				urls: options.modelUrls?.() ?? null,
+				scope: options.scope?.() ?? null,
+			});
+			return changed;
 		},
 
 		objectOf(id) {

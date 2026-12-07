@@ -130,7 +130,58 @@ y ≈ 599–720), where the grazing View 2 reflects the ceiling card; it appears
 disappears when replaced by the neutral plaster card. The same numbers reproduce on both backends
 with no console or page errors.
 
+## Qualification addendum · 7 December 2026
+
+The follow-up browser qualification in `tests/e2e/lf3-qualification/` measures the
+remaining LF3 exits from its own evidence rather than from a screenshot estimate.
+`node tests/e2e/lf3-qualification/measure-lf3.mjs tests/e2e/lf3-qualification/evidence`
+reads the two backend records, verifies the CIEDE2000 implementation against the
+published Sharma pairs, writes `measure-lf3.json`, and exits nonzero when a
+declared threshold fails.
+
+**Now covered by a reproducible measurement (all instrumented gates pass at this head)**
+
+- P5's controlled metal contrast is computed from the sampled local steel and
+  brass patches against the `>= 0.03` threshold.
+- Matte and Artwork local-vs-fallback colour difference uses full sRGB decode,
+  D65 XYZ, Lab and CIEDE2000 against the `<= 2` threshold.
+- Resource accounting is asserted from teardown and churn: completed captures
+  versus installs and filters, cancelled faces, stale captures/results, peak
+  live bytes and final live bytes/targets/products.
+- The two translated camera poses are recorded numerically. Raw and
+  box-projected readings are compared with their own expected faces, and a
+  changed sample is reported as a box correction instead of being treated as a
+  pass.
+
+The current `measure-lf3.json` records steel/brass separation `0.1814` on
+WebGPU and `0.1815` on WebGL2; matte and Artwork ΔE00 are `0.000`; teardown has
+`38` captures, `38` installs, `38` filters, `6` cancelled faces, `0` stale
+captures and `0` live bytes/targets/products (`9,959,424` peak live bytes).
+Both backends read A raw as `nx` and A projected as `pz` (a `0.0158` luma box
+correction), and B raw/projected as `px`, with every reading matching its own
+expected face. The capture-shadow witness now forces a new install per caster
+state (`8→10` and `10→12` installs) and measures a nonzero captured-face delta
+(`0.00266`) while the presented Stage delta stays `0.2794`. The capture owner
+reuses two PMREM targets and releases a retired target only after the queue has
+turned over; the same run records zero `Destroyed texture "PMREM"` WebGPU
+validation errors and zero live products at teardown.
+
+**Still open at this head**
+
+- A lifted/sectioned Stage capture and an uncut Preview frame are not yet part
+  of the custom harness.
+- Loaded-GLB receiver extent has unit coverage (`model-reflection-bounds`) but
+  no browser witness with an oversized imported model.
+- This World's matched-patch inspection oracle is not yet sampled visually; the
+  transfer now applies the same two X-face PMREM reflection as the Stage, but
+  no pixel ΔE00 between the swatch and its Stage patch is recorded.
+- A live late-asset arrival/recovery counter trace and a positional marker
+  tolerance remain unmeasured by this qualification.
+
 ## Limitations and deviations
+
+These describe the canonical `lf3-local` witness. Where they conflict with the
+7 December addendum above, the numeric addendum evidence is authoritative.
 
 - **Fallback fixtures:** open/non-rectangular/stacked Rooms and a receiver spanning the box are
   refused by unit tests, and the runtime fallback path is exercised by disabling the producer

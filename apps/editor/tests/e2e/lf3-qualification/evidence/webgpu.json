@@ -1,0 +1,819 @@
+{
+  "backend": "webgpu",
+  "initial": {
+    "store": {
+      "builds": 2,
+      "failures": 0,
+      "running": 0,
+      "ready": 2,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 0
+    },
+    "local": {
+      "captures": 1,
+      "faces": 6,
+      "filterRuns": 1,
+      "filterMs": 26.899999976158142,
+      "cancelledFaces": 0,
+      "staleCaptures": 0,
+      "installs": 1,
+      "peakLiveBytes": 4979712,
+      "liveBytes": 4979712,
+      "liveTargets": 2,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476
+    },
+    "phase": "local",
+    "installed": "local",
+    "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=2|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=2|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "originChoice": "-x+z",
+    "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
+    "globalLiveProducts": 1,
+    "roots": [
+      {
+        "role": "shell",
+        "name": "LF3Qualification",
+        "children": 3,
+        "tagged": 25
+      }
+    ]
+  },
+  "faces": {
+    "size": 128,
+    "backend": "webgpu",
+    "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=2|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "origin": [
+      2,
+      1.5,
+      1.5
+    ],
+    "box": {
+      "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
+      "center": [
+        4,
+        1.5,
+        3
+      ],
+      "axisX": [
+        1,
+        0
+      ],
+      "axisZ": [
+        0,
+        -1
+      ],
+      "halfExtents": [
+        4,
+        1.5,
+        3
+      ],
+      "floorElevation": 0,
+      "ceilingElevation": 3,
+      "planArea": 48
+    },
+    "perFace": [
+      {
+        "max": 0.6865,
+        "mean": 0.58104,
+        "meanRgb": [
+          0.02636,
+          0.46502,
+          0.16912
+        ],
+        "centreRgb": [
+          0.00913238525390625,
+          0.63037109375,
+          0.00913238525390625
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.75,
+        "mean": 0.49436,
+        "meanRgb": [
+          0.17862,
+          0.12332,
+          0.3679
+        ],
+        "centreRgb": [
+          0.7451171875,
+          0.00913238525390625,
+          0.00913238525390625
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.6865,
+        "mean": 0.68652,
+        "meanRgb": [
+          0.01444,
+          0.03952,
+          0.68652
+        ],
+        "centreRgb": [
+          0.01444244384765625,
+          0.039520263671875,
+          0.6865234375
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.16,
+        "mean": 0.15057,
+        "meanRgb": [
+          0.15057,
+          0.13621,
+          0.11453
+        ],
+        "centreRgb": [
+          0.152587890625,
+          0.137939453125,
+          0.11602783203125
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.6865,
+        "mean": 0.46795,
+        "meanRgb": [
+          0.16064,
+          0.21476,
+          0.24292
+        ],
+        "centreRgb": [
+          0.63037109375,
+          0.351318359375,
+          0.00913238525390625
+        ],
+        "finite": true
+      },
+      {
+        "max": 0.6304,
+        "mean": 0.58978,
+        "meanRgb": [
+          0.03941,
+          0.27566,
+          0.58304
+        ],
+        "centreRgb": [
+          0.36865234375,
+          0.40380859375,
+          0.436279296875
+        ],
+        "finite": true
+      }
+    ]
+  },
+  "facesClassified": {
+    "backend": "webgpu",
+    "faceOrder": [
+      "px",
+      "nx",
+      "py",
+      "ny",
+      "pz",
+      "nz"
+    ],
+    "perFace": [
+      [
+        0.02636,
+        0.46502,
+        0.16912
+      ],
+      [
+        0.17862,
+        0.12332,
+        0.3679
+      ],
+      [
+        0.01444,
+        0.03952,
+        0.68652
+      ],
+      [
+        0.15057,
+        0.13621,
+        0.11453
+      ],
+      [
+        0.16064,
+        0.21476,
+        0.24292
+      ],
+      [
+        0.03941,
+        0.27566,
+        0.58304
+      ]
+    ]
+  },
+  "directShadow": {
+    "withCaster": 0.443026359407468,
+    "withoutCaster": 0.4637422299841629,
+    "delta": 0.02071587057669494,
+    "enabled": true
+  },
+  "directCubeShadow": {
+    "withCaster": 0.16513288909313317,
+    "withoutCaster": 0.1753178615196004,
+    "delta": 0.010184972426467237
+  },
+  "cleanFaces": {
+    "perFace": [
+      [
+        0.02636,
+        0.46502,
+        0.16912
+      ],
+      [
+        0.17862,
+        0.12332,
+        0.3679
+      ],
+      [
+        0.01444,
+        0.03952,
+        0.68652
+      ],
+      [
+        0.15057,
+        0.13621,
+        0.11453
+      ],
+      [
+        0.16064,
+        0.21476,
+        0.24292
+      ],
+      [
+        0.03941,
+        0.27566,
+        0.58304
+      ]
+    ],
+    "dominant": [
+      "g",
+      "b",
+      "b",
+      "r",
+      "b",
+      "b"
+    ]
+  },
+  "metalContrast": {
+    "steel": 0.4201110588235294,
+    "brass": 0.23874211764705883,
+    "separation": 0.18136894117647057
+  },
+  "localSamples": {
+    "mapped": [
+      0.5339607843137255,
+      0.45647058823529413,
+      0.23450980392156862
+    ],
+    "matte": [
+      0.4823529411764706,
+      0.4392156862745098,
+      0.35294117647058826
+    ],
+    "artwork": [
+      0.5419607843137254,
+      0.4996078431372549,
+      0.42588235294117643
+    ],
+    "dielectric45": [
+      0.3843137254901961,
+      0.403921568627451,
+      0.39545098039215687
+    ],
+    "dielectric55": [
+      0.3832156862745098,
+      0.39215686274509803,
+      0.39215686274509803
+    ],
+    "steel": [
+      0.5074509803921569,
+      0.42384313725490197,
+      0.12596078431372548
+    ],
+    "brass": [
+      0.6845490196078432,
+      0.1251764705882353,
+      0.050980392156862744
+    ]
+  },
+  "chartPatches": {
+    "mapped": [
+      30,
+      269
+    ],
+    "matte": [
+      105,
+      269
+    ],
+    "artwork": [
+      181,
+      269
+    ],
+    "dielectric45": [
+      256,
+      269
+    ],
+    "dielectric55": [
+      331,
+      269
+    ],
+    "steel": [
+      407,
+      269
+    ],
+    "brass": [
+      482,
+      269
+    ]
+  },
+  "fallbackSamples": {
+    "mapped": [
+      0.6399999999999999,
+      0.6674509803921568,
+      0.6909803921568627
+    ],
+    "matte": [
+      0.4823529411764706,
+      0.4392156862745098,
+      0.35294117647058826
+    ],
+    "artwork": [
+      0.5419607843137254,
+      0.4996078431372549,
+      0.42588235294117643
+    ],
+    "dielectric45": [
+      0.3764705882352941,
+      0.3843137254901961,
+      0.3843137254901961
+    ],
+    "dielectric55": [
+      0.3832156862745098,
+      0.39215686274509803,
+      0.39215686274509803
+    ],
+    "steel": [
+      0.5450980392156862,
+      0.5766274509803921,
+      0.6092549019607844
+    ],
+    "brass": [
+      0.796078431372549,
+      0.6622745098039216,
+      0.4
+    ]
+  },
+  "lobes": {
+    "dielectric45": 0.038588235294117645,
+    "dielectric55": 0,
+    "matte": 0,
+    "artwork": 0,
+    "steel": 0.6737254901960784
+  },
+  "movingMaps": {
+    "before": [
+      0.5339607843137255,
+      0.45647058823529413,
+      0.23450980392156862
+    ],
+    "after": [
+      0.3215686274509804,
+      0.3215686274509804,
+      0.3058823529411765
+    ],
+    "delta": 0.4186666666666667,
+    "installsBefore": 4,
+    "installsAfter": 4
+  },
+  "mirrorDebug": {
+    "groupVisible": true,
+    "visible": true,
+    "materialType": "MeshStandardNodeMaterial",
+    "transparent": false,
+    "opacity": 1,
+    "colorWrite": true,
+    "depthWrite": true,
+    "frustumCulled": true,
+    "scale": [
+      1,
+      1,
+      1
+    ],
+    "world": [
+      4,
+      1.5,
+      3
+    ],
+    "quaternion": [
+      0,
+      0,
+      0,
+      1
+    ]
+  },
+  "parallax": {
+    "readings": {
+      "A-raw": {
+        "pixel": [
+          0.09411764705882353,
+          0.8156862745098039,
+          0.09411764705882353
+        ],
+        "luma": 0.6101835294117646,
+        "exitFace": "nx",
+        "rawExpected": "nx",
+        "projectedExpected": "pz",
+        "actual": "nx",
+        "projectedMatch": false,
+        "rawMatch": true,
+        "origin": [
+          2,
+          1.5,
+          1.5
+        ],
+        "exit": {
+          "exit": [
+            0,
+            1.5,
+            5.044444444444445
+          ],
+          "direction": [
+            -0.49142739368814115,
+            0,
+            0.8709185477028726
+          ],
+          "distance": 4.492188006575388
+        },
+        "direction": [
+          -0.8904346821960806,
+          0,
+          0.455111059789108
+        ],
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+      },
+      "A-projected": {
+        "pixel": [
+          0.8117647058823529,
+          0.6240096038415366,
+          0.09803921568627451
+        ],
+        "luma": 0.6259512765106042,
+        "exitFace": "nx",
+        "rawExpected": "nx",
+        "projectedExpected": "pz",
+        "actual": "pz",
+        "projectedMatch": true,
+        "rawMatch": false,
+        "origin": [
+          2,
+          1.5,
+          1.5
+        ],
+        "exit": {
+          "exit": [
+            0,
+            1.5,
+            5.044444444444445
+          ],
+          "direction": [
+            -0.49142739368814115,
+            0,
+            0.8709185477028726
+          ],
+          "distance": 4.492188006575388
+        },
+        "direction": [
+          -0.8904346821960806,
+          0,
+          0.455111059789108
+        ],
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+      },
+      "B-raw": {
+        "pixel": [
+          0.8784313725490196,
+          0.09803921568627451,
+          0.10196078431372549
+        ],
+        "luma": 0.2642337254901961,
+        "exitFace": "px",
+        "rawExpected": "px",
+        "projectedExpected": "px",
+        "actual": "px",
+        "projectedMatch": true,
+        "rawMatch": true,
+        "origin": [
+          2,
+          1.5,
+          1.5
+        ],
+        "exit": {
+          "exit": [
+            8,
+            1.5,
+            5.044444444444445
+          ],
+          "direction": [
+            0.8609900055451828,
+            0,
+            0.5086218736461359
+          ],
+          "distance": 4.492188006575388
+        },
+        "direction": [
+          0.8904346821960806,
+          0,
+          0.455111059789108
+        ],
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+      },
+      "B-projected": {
+        "pixel": [
+          0.8784313725490196,
+          0.09803921568627451,
+          0.10196078431372549
+        ],
+        "luma": 0.2642337254901961,
+        "exitFace": "px",
+        "rawExpected": "px",
+        "projectedExpected": "px",
+        "actual": "px",
+        "projectedMatch": true,
+        "rawMatch": true,
+        "origin": [
+          2,
+          1.5,
+          1.5
+        ],
+        "exit": {
+          "exit": [
+            8,
+            1.5,
+            5.044444444444445
+          ],
+          "direction": [
+            0.8609900055451828,
+            0,
+            0.5086218736461359
+          ],
+          "distance": 4.492188006575388
+        },
+        "direction": [
+          0.8904346821960806,
+          0,
+          0.455111059789108
+        ],
+        "contentKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}"
+      }
+    },
+    "separation": 0.36171755102040815
+  },
+  "feedback": {
+    "originBefore": [
+      2,
+      1.5,
+      1.5
+    ],
+    "originAfter": [
+      2,
+      1.5,
+      1.5
+    ],
+    "keyBefore": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=6|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "keyAfter": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=7|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+    "faceMeanDelta": [
+      0,
+      0.02247,
+      0,
+      0,
+      0,
+      0.04837
+    ]
+  },
+  "shadow": {
+    "floorMeanWithout": 0.15323,
+    "floorMeanWith": 0.15057,
+    "delta": 0.0026599999999999957,
+    "layer0Delta": 0.0026599999999999957,
+    "liftedDelta": 0.0026599999999999957,
+    "casterLayers": 10,
+    "shadowInfo": {
+      "map": true,
+      "mapSize": [
+        1024,
+        1024
+      ],
+      "cameraLayers": 11,
+      "autoUpdate": true,
+      "needsUpdate": false,
+      "lightLayers": 3,
+      "enabled": true,
+      "type": 1
+    },
+    "installs": {
+      "without": [
+        8,
+        10
+      ],
+      "with": [
+        10,
+        12
+      ]
+    },
+    "presentedDelta": 0.27943113990461355,
+    "captureLikeDelta": 0.06128589051264466,
+    "cubeShadowDelta": 0.02128110600489798,
+    "cubeLayer0Delta": 0.02128110600489798,
+    "faceX": [
+      0.09411764705882353,
+      0.8156862745098039,
+      0.09411764705882353
+    ],
+    "exact0Pixel": [
+      0.09411764705882353,
+      0.8156862745098039,
+      0.09411764705882353
+    ],
+    "cubeHalfShadow": 0.027281528018931772
+  },
+  "displayIndependence": {
+    "installsBefore": 36,
+    "installsAfter": 36,
+    "faceMeanDelta": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "boundaries": {
+    "inside": "local",
+    "outside": "analytic",
+    "spanning": "analytic",
+    "secondRoom": "analytic",
+    "globalEnvironment": false
+  },
+  "churn": {
+    "before": {
+      "store": {
+        "builds": 37,
+        "failures": 0,
+        "running": 0,
+        "ready": 2,
+        "peakReady": 2,
+        "staleResults": 0,
+        "superseded": 0
+      },
+      "local": {
+        "captures": 36,
+        "faces": 216,
+        "filterRuns": 36,
+        "filterMs": 1106.5999999046326,
+        "cancelledFaces": 0,
+        "staleCaptures": 0,
+        "installs": 36,
+        "peakLiveBytes": 9959424,
+        "liveBytes": 4979712,
+        "liveTargets": 2,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476
+      },
+      "phase": "local",
+      "installed": "local",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=21|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=21|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "originChoice": "-x+z",
+      "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
+      "globalLiveProducts": 1,
+      "roots": [
+        {
+          "role": "shell",
+          "name": "LF3Qualification",
+          "children": 3,
+          "tagged": 26
+        }
+      ]
+    },
+    "after": {
+      "store": {
+        "builds": 45,
+        "failures": 3,
+        "running": 0,
+        "ready": 2,
+        "peakReady": 2,
+        "staleResults": 0,
+        "superseded": 3
+      },
+      "local": {
+        "captures": 38,
+        "faces": 239,
+        "filterRuns": 38,
+        "filterMs": 1151.9999998807907,
+        "cancelledFaces": 6,
+        "staleCaptures": 0,
+        "installs": 38,
+        "peakLiveBytes": 9959424,
+        "liveBytes": 4979712,
+        "liveTargets": 2,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476
+      },
+      "phase": "local",
+      "installed": "local",
+      "installedKey": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=25|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "key": "local:room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room|4,1.5,3|1,0|0,-1|4,1.5,3|epoch=25|origin=2,1.5,1.5|far=9.2692|sky={\"recipe\":\"gallery-light/1\",\"tint\":[0.9854992608124234,0.9871367119198797,0.9791297940332631]}",
+      "originChoice": "-x+z",
+      "roomId": "room.5:4:face37:wall-chain-1.lf3-qualification-room-F37:wall-chain-2.lf3-qualification-room-F37:wall-chain-3.lf3-qualification-room-F37:wall-chain-4.lf3-qualification-room-F.lf3-qualification-room",
+      "globalLiveProducts": 1,
+      "roots": [
+        {
+          "role": "shell",
+          "name": "LF3Qualification",
+          "children": 3,
+          "tagged": 26
+        }
+      ]
+    }
+  },
+  "teardown": {
+    "liveProducts": 0,
+    "state": {
+      "store": {
+        "builds": 45,
+        "failures": 3,
+        "running": 0,
+        "ready": 1,
+        "peakReady": 2,
+        "staleResults": 0,
+        "superseded": 3
+      },
+      "local": {
+        "captures": 38,
+        "faces": 239,
+        "filterRuns": 38,
+        "filterMs": 1151.9999998807907,
+        "cancelledFaces": 6,
+        "staleCaptures": 0,
+        "installs": 38,
+        "peakLiveBytes": 9959424,
+        "liveBytes": 0,
+        "liveTargets": 0,
+        "lastOriginChoice": "-x+z",
+        "lastFar": 9.269226082288476
+      },
+      "phase": "fallback",
+      "installed": "analytic",
+      "installedKey": null,
+      "key": null,
+      "originChoice": null,
+      "roomId": null,
+      "globalLiveProducts": 0,
+      "roots": []
+    },
+    "sceneEnvironment": null
+  },
+  "elapsedMs": 11116,
+  "final": {
+    "store": {
+      "builds": 45,
+      "failures": 3,
+      "running": 0,
+      "ready": 1,
+      "peakReady": 2,
+      "staleResults": 0,
+      "superseded": 3
+    },
+    "local": {
+      "captures": 38,
+      "faces": 239,
+      "filterRuns": 38,
+      "filterMs": 1151.9999998807907,
+      "cancelledFaces": 6,
+      "staleCaptures": 0,
+      "installs": 38,
+      "peakLiveBytes": 9959424,
+      "liveBytes": 0,
+      "liveTargets": 0,
+      "lastOriginChoice": "-x+z",
+      "lastFar": 9.269226082288476
+    },
+    "phase": "fallback",
+    "installed": "analytic",
+    "installedKey": null,
+    "key": null,
+    "originChoice": null,
+    "roomId": null,
+    "globalLiveProducts": 0,
+    "roots": []
+  }
+}

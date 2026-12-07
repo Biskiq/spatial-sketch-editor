@@ -183,6 +183,8 @@ export type SceneModelRepresentationOptions = {
 export type SceneModelRepresentation = {
 	readonly object3d: Group;
 	update(items: readonly SceneModelItem[], context: SceneModelContext): SceneModelStats;
+	/** Re-evaluate accepted Room membership without rebuilding loaded instances. */
+	refreshReflection(context: SceneModelContext): number;
 	objectOf(id: string): Object3D | null;
 	stateOf(id: string): SceneModelState | null;
 	/** The per-Canvas loader's counts, or null before the support arrived. */
@@ -228,6 +230,10 @@ type Presentation = {
 
 type Entry = {
 	reflection?: ReflectionBinding | null;
+	/** The measured template bounds, once those bytes arrived. */
+	loadedBounds: Box3 | null;
+	/** The latest accepted context, for a loaded-bounds re-admission. */
+	context: SceneModelContext;
 	readonly id: string;
 	/** This entity's caster name on the channel. */
 	readonly caster: string;
@@ -317,6 +323,7 @@ export function createSceneModelRepresentation(
 	function releaseSource(entry: Entry): void {
 		entry.gate.close();
 		entry.arrival = null;
+		entry.loadedBounds = null;
 		entry.generation += 1;
 		entry.controller?.abort();
 		entry.controller = null;
@@ -350,8 +357,16 @@ export function createSceneModelRepresentation(
 			views?.release();
 			return;
 		}
+		// The loaded template's own measured extent is the drawn extent. Recompute
+		// admission here, after the bytes exist and before the instance is built,
+		// so a model that leaves the Room cannot keep a local binding by its
+		// authored envelope alone.
+		const inspection = current.support.inspect(current.template, current.animationNames);
+		entry.loadedBounds = inspection.bounds;
+		const reflection = modelReflection(entry.context, entry.item, inspection.bounds);
+		entry.reflection = reflection;
 		const style: ModelStyle = {
-			reflection: look.reflection,
+			reflection,
 			look:
 				look.look === null
 					? null
@@ -365,7 +380,7 @@ export function createSceneModelRepresentation(
 		entry.textured = textured;
 		// View ids survive a Retry or a new pin; the textures under them do not.
 		const bytes = Object.values(views?.views ?? {}).map((texture) => texture.uuid);
-		const key = `${look.key}|${textured}|${views?.key ?? ''}|${bytes}`;
+		const key = `${look.key}|${reflection?.id ?? '-'}|${textured}|${views?.key ?? ''}|${bytes}`;
 		if (entry.realization === null) {
 			const next = current.support.realize(current.template, {
 				asset: current.url,
@@ -386,7 +401,6 @@ export function createSceneModelRepresentation(
 				parts: current.parts,
 				...style,
 			});
-			const inspection = current.support.inspect(next.root, current.animationNames);
 			entry.realization = next;
 			entry.views?.release();
 			entry.views = views;
@@ -584,6 +598,8 @@ export function createSceneModelRepresentation(
 		const reflection = modelReflection(context, item);
 		const entry: Entry = {
 			reflection,
+			loadedBounds: null,
+			context,
 			id: item.id,
 			caster: `model-host:${nextModelEntityId()}`,
 			root,
@@ -627,8 +643,24 @@ export function createSceneModelRepresentation(
 		entry.root.removeFromParent();
 	}
 
+	function refreshReflection(context: SceneModelContext): number {
+		let changed = 0;
+		for (const entry of entries.values()) {
+			entry.context = context;
+			const reflection = modelReflection(context, entry.item, entry.loadedBounds);
+			if (entry.reflection === reflection) continue;
+			entry.reflection = reflection;
+			entry.style = styleOf(entry.item, context, reflection);
+			present(entry);
+			changed += 1;
+		}
+		return changed;
+	}
+
 	return {
 		object3d,
+
+		refreshReflection,
 
 		update(items, context) {
 			if (disposed) throw new Error('the scene model representation has been disposed');

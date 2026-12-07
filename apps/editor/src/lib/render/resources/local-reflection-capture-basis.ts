@@ -15,11 +15,20 @@ import { WebGPUCoordinateSystem, type WebGPURenderer } from 'three/webgpu';
 import type { LocalVec3 } from '../reflection/local-reflection-geometry';
 import { CAPTURE_RENDER_LAYER, LIFTED_RENDER_LAYER } from '../render-layers';
 
-export type CaptureFace = { readonly direction: LocalVec3; readonly up: LocalVec3 };
+export type CaptureFace = {
+	readonly direction: LocalVec3;
+	readonly up: LocalVec3;
+	/**
+	 * `fromCubemap` consumes the PMREM face convention, whose two X faces are
+	 * horizontal mirrors of `CubeCamera`'s. The cube itself keeps the camera
+	 * convention; those two faces are reflected before filtering.
+	 */
+	readonly flipX?: boolean;
+};
 
 const WEBGL_FACES: readonly CaptureFace[] = [
-	{ direction: [1, 0, 0], up: [0, 1, 0] },
-	{ direction: [-1, 0, 0], up: [0, 1, 0] },
+	{ direction: [1, 0, 0], up: [0, 1, 0], flipX: true },
+	{ direction: [-1, 0, 0], up: [0, 1, 0], flipX: true },
 	{ direction: [0, 1, 0], up: [0, 0, -1] },
 	{ direction: [0, -1, 0], up: [0, 0, 1] },
 	{ direction: [0, 0, 1], up: [0, 1, 0] },
@@ -27,8 +36,8 @@ const WEBGL_FACES: readonly CaptureFace[] = [
 ];
 
 const WEBGPU_FACES: readonly CaptureFace[] = [
-	{ direction: [-1, 0, 0], up: [0, -1, 0] },
-	{ direction: [1, 0, 0], up: [0, -1, 0] },
+	{ direction: [-1, 0, 0], up: [0, -1, 0], flipX: true },
+	{ direction: [1, 0, 0], up: [0, -1, 0], flipX: true },
 	{ direction: [0, 1, 0], up: [0, 0, 1] },
 	{ direction: [0, -1, 0], up: [0, 0, -1] },
 	{ direction: [0, 0, 1], up: [0, -1, 0] },

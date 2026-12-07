@@ -19,6 +19,13 @@ import {
 	HalfFloatType,
 	LinearFilter,
 	LinearSRGBColorSpace,
+	RGBAFormat,
+	ClampToEdgeWrapping,
+	Mesh,
+	MeshBasicMaterial,
+	OrthographicCamera,
+	PlaneGeometry,
+	RenderTarget,
 	Scene,
 	type Object3D,
 	type Texture,
@@ -32,7 +39,8 @@ import {
 	type LocalVec3,
 } from '../reflection/local-reflection-geometry';
 import { muteLocalReflectionForCapture } from './reflection-material';
-import { CAPTURE_RENDER_LAYER } from '../render-layers';
+import { CAPTURE_RENDER_LAYER, LIFTED_RENDER_LAYER } from '../render-layers';
+import { localCaptureFace } from './local-reflection-capture-basis';
 import {
 	beginLinearCapture,
 	captureCamera,
@@ -195,16 +203,45 @@ function tagCaptureRoots(roots: readonly Object3D[]): void {
  * that only sees the World would otherwise light nothing: the capture must
  * include the same accepted direct and sky illumination as the presented frame.
  * Enable the capture layer on the lights for the unit and restore every mask.
+ *
+ * A shadow camera is a second camera: tag it too, and refresh its map once in
+ * the capture unit. Stage invalidation may have left `autoUpdate` off after the
+ * presented frame; reusing that map without the capture's caster would silently
+ * remove the physical shell shadow from every face.
  */
 function tagCaptureLights(scene: Scene): () => void {
 	const saved: { object: Object3D; mask: number }[] = [];
+	const cameraMasks: { layers: { mask: number }; mask: number }[] = [];
+	const shadowPolicies: { shadow: { autoUpdate: boolean; needsUpdate: boolean }; autoUpdate: boolean }[] = [];
 	scene.traverse((object) => {
 		if ((object as Object3D & { isLight?: boolean }).isLight !== true) return;
 		saved.push({ object, mask: object.layers.mask });
 		object.layers.enable(CAPTURE_RENDER_LAYER);
+		const light = object as Object3D & {
+			shadow?: {
+				autoUpdate: boolean;
+				needsUpdate: boolean;
+				camera?: { layers?: { mask: number } };
+			};
+		};
+		if (light.shadow !== undefined) {
+			shadowPolicies.push({ shadow: light.shadow, autoUpdate: light.shadow.autoUpdate });
+			// One refresh for the capture unit; leave the Stage's policy alone so
+			// six faces do not each rebuild the same map.
+			light.shadow.needsUpdate = true;
+			const camera = light.shadow.camera;
+			if (camera?.layers !== undefined) {
+				cameraMasks.push({ layers: camera.layers, mask: camera.layers.mask });
+				camera.layers.mask |= 1;
+				camera.layers.mask |= 1 << CAPTURE_RENDER_LAYER;
+				camera.layers.mask |= 1 << LIFTED_RENDER_LAYER;
+			}
+		}
 	});
 	return () => {
 		for (const record of saved) record.object.layers.mask = record.mask;
+		for (const record of cameraMasks) record.layers.mask = record.mask;
+		for (const record of shadowPolicies) record.shadow.autoUpdate = record.autoUpdate;
 	};
 }
 
@@ -221,6 +258,7 @@ function pmremBytes(): number {
 }
 
 const PMREM_BYTES = pmremBytes();
+const FLIP_FACE_BYTES = LOCAL_REFLECTION_FACE_SIZE * LOCAL_REFLECTION_FACE_SIZE * 4 * 2;
 
 /** Module-wide installed local products; a teardown check, not a budget input. */
 let liveLocalProducts = 0;
@@ -239,6 +277,42 @@ function halfToFloat(value: number): number {
 }
 
 /**
+ * Both X faces are the ones PMREM's cube-UV convention reads as horizontal
+ * mirrors of `CubeCamera`'s render. Keep the cube itself in the camera
+ * convention, and reflect those faces through one full-screen draw before
+ * filtering. A 180° camera roll would also invert the vertical axis, which
+ * would put floor and ceiling on the wrong side of every X reflection.
+ */
+function flipFaceHorizontal(
+	renderer: WebGPURenderer,
+	source: RenderTarget,
+	target: CubeRenderTarget,
+	face: number,
+): void {
+	source.texture.wrapS = source.texture.wrapT = ClampToEdgeWrapping;
+	source.texture.repeat.set(-1, 1);
+	source.texture.offset.set(1, 0);
+	const scene = new Scene();
+	const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+	camera.position.z = 1;
+	const geometry = new PlaneGeometry(2, 2);
+	const material = new MeshBasicMaterial({
+		map: source.texture,
+		depthTest: false,
+		depthWrite: false,
+		toneMapped: false,
+	});
+	scene.add(new Mesh(geometry, material));
+	try {
+		renderer.setRenderTarget(target, face);
+		renderer.render(scene, camera);
+	} finally {
+		geometry.dispose();
+		material.dispose();
+	}
+}
+
+/**
  * One local product: the retained scene-linear cube, its installed PMREM, and an
  * on-demand readback for an inspection generation. Both GPU targets are owned
  * here and disposed exactly once.
@@ -252,6 +326,7 @@ class LocalProduct implements ReflectionTarget {
 	#renderer: WebGPURenderer;
 	#backend: 'webgpu' | 'webgl2';
 	#onDispose: () => void;
+	#onPmremRelease: (pmrem: CubeRenderTarget) => void;
 	#disposed = false;
 
 	constructor(
@@ -261,6 +336,7 @@ class LocalProduct implements ReflectionTarget {
 		pmrem: CubeRenderTarget,
 		local: ReflectionPlacement,
 		onDispose: () => void,
+		onPmremRelease: (pmrem: CubeRenderTarget) => void,
 	) {
 		this.#renderer = renderer;
 		this.#backend = backend;
@@ -269,6 +345,7 @@ class LocalProduct implements ReflectionTarget {
 		this.texture = pmrem.texture;
 		this.local = local;
 		this.#onDispose = onDispose;
+		this.#onPmremRelease = onPmremRelease;
 		liveLocalProducts += 1;
 	}
 
@@ -299,7 +376,11 @@ class LocalProduct implements ReflectionTarget {
 				}
 				buffers.push(floats);
 			}
-		} catch {
+		} catch (error) {
+			// A readback that cannot complete is not a pixel source. Keep the
+			// reason visible in DEV evidence rather than turning every failure
+			// into the same null payload.
+			if (import.meta.env.DEV) console.error('local reflection face read failed', error);
 			return null;
 		}
 		return {
@@ -317,9 +398,30 @@ class LocalProduct implements ReflectionTarget {
 		if (this.#disposed) return;
 		this.#disposed = true;
 		liveLocalProducts = Math.max(0, liveLocalProducts - 1);
-		this.cube.dispose();
-		this.pmrem.dispose();
-		this.#onDispose();
+		const cube = this.cube;
+		const pmrem = this.pmrem;
+		const release = (): void => {
+			cube.dispose();
+			this.#onPmremRelease(pmrem);
+			this.#onDispose();
+		};
+		// A product can be retired between frames. WebGPU submits asynchronously,
+		// so destroying either target while a command buffer still samples it is
+		// a validation error, not merely a late free. Wait for the submitted queue
+		// before releasing; WebGL has no queue and disposes immediately.
+		const device = (this.#renderer as unknown as {
+			backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+		}).backend?.device;
+		if (device?.queue?.onSubmittedWorkDone !== undefined) {
+			// Let the presented frame that may still hold the retired binding be
+			// submitted, then drain it. Without this turn a product retired between
+			// two frames can be destroyed while the next submit still samples it.
+			setTimeout(() => {
+				void device.queue!.onSubmittedWorkDone!().then(release, release);
+			}, 64);
+		} else {
+			release();
+		}
 	}
 }
 
@@ -366,6 +468,28 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		};
 	}
 
+	let generator: PMREMGenerator | null = null;
+	let captureDisposed = false;
+	// Two PMREM targets cover the store's accepted pair. A retired target is
+	// reused after the queue has had a frame to stop sampling it, so capture
+	// churn does not destroy a filtered texture that a submitted draw still
+	// references (a WebGPU validation error) and does not grow the pool.
+	const pmremPool: CubeRenderTarget[] = [];
+	function releasePmrem(pmrem: CubeRenderTarget): void {
+		setTimeout(() => {
+			if (captureDisposed || pmremPool.length >= 2) pmrem.dispose();
+			else pmremPool.push(pmrem);
+		}, 250);
+	}
+	function captureGenerator(renderer: WebGPURenderer): PMREMGenerator {
+		if (generator !== null) return generator;
+		const created = new PMREMGenerator(renderer);
+		const allocate = (created as unknown as { _allocateTarget: () => CubeRenderTarget })._allocateTarget.bind(created);
+		(created as unknown as { _allocateTarget: () => CubeRenderTarget })._allocateTarget = () =>
+			pmremPool.pop() ?? allocate();
+		generator = created;
+		return created;
+	}
 	return {
 		request(plan: LocalCapturePlan) {
 			return {
@@ -418,6 +542,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 								plan.origin,
 								renderer.coordinateSystem,
 							);
+							const mirrorX = localCaptureFace(face, renderer.coordinateSystem).flipX === true;
 							// Mute and restore around each face, not around the whole session: a
 							// presented frame between faces must keep its display response and must
 							// not render into the cube face the capture owns.
@@ -425,8 +550,26 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 							muted.mute();
 							beginLinearCapture(renderer);
 							try {
-								renderer.setRenderTarget(cube, face);
-								renderer.render(scene, camera);
+								if (mirrorX) {
+									const scratch = new RenderTarget(LOCAL_REFLECTION_FACE_SIZE, LOCAL_REFLECTION_FACE_SIZE, {
+										type: HalfFloatType,
+										depthBuffer: true,
+										format: RGBAFormat,
+										colorSpace: LinearSRGBColorSpace,
+									});
+									addLive(FLIP_FACE_BYTES);
+									try {
+										renderer.setRenderTarget(scratch);
+										renderer.render(scene, camera);
+										flipFaceHorizontal(renderer, scratch, cube, face);
+									} finally {
+										scratch.dispose();
+										removeLive(FLIP_FACE_BYTES);
+									}
+								} else {
+									renderer.setRenderTarget(cube, face);
+									renderer.render(scene, camera);
+								}
 							} finally {
 								restoreRenderer(renderer, saved);
 								muted.restore();
@@ -440,14 +583,20 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 						await idleChunk();
 						if (signal.aborted || deps.epoch() !== expectedEpoch) throw abortError();
 						const filterSaved = saveRenderer(renderer);
-						const generator = new PMREMGenerator(renderer);
+						const activeGenerator = captureGenerator(renderer);
 						const started = performance.now();
 						try {
 							beginLinearCapture(renderer);
-							pmrem = generator.fromCubemap(cube.texture);
+							pmrem = activeGenerator.fromCubemap(cube.texture);
 						} finally {
 							restoreRenderer(renderer, filterSaved);
-							generator.dispose();
+							// The filter's commands are submitted asynchronously. Its
+							// internal source target is named PMREM and must not be
+							// destroyed while that submit still references it.
+							const device = (renderer as unknown as {
+								backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+							}).backend?.device;
+							await device?.queue?.onSubmittedWorkDone?.();
 						}
 						const filterMs = performance.now() - started;
 						stats = {
@@ -480,6 +629,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 								removeLive(PMREM_BYTES);
 								publish();
 							},
+							releasePmrem,
 						);
 						stats = { ...stats, installs: stats.installs + 1 };
 						peakLiveBytes = Math.max(peakLiveBytes, stats.liveBytes);
@@ -493,7 +643,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 						if (installed !== null) {
 							installed.dispose();
 						} else {
-							pmrem?.dispose();
+							if (pmrem !== null) releasePmrem(pmrem);
 							cube.dispose();
 							if (pmremCounted) removeLive(PMREM_BYTES);
 							removeLive(cubeBytes(LOCAL_REFLECTION_FACE_SIZE));
@@ -513,6 +663,21 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		},
 		dispose(): void {
 			publish();
+			captureDisposed = true;
+			for (const target of pmremPool) target.dispose();
+			pmremPool.length = 0;
+			const active = generator;
+			generator = null;
+			if (active === null) return;
+			const renderer = deps.renderer();
+			const device = (renderer as unknown as {
+				backend?: { device?: { queue?: { onSubmittedWorkDone?: () => Promise<void> } } };
+			} | null)?.backend?.device;
+			if (device?.queue?.onSubmittedWorkDone !== undefined) {
+				void device.queue.onSubmittedWorkDone().then(() => active.dispose(), () => active.dispose());
+			} else {
+				active.dispose();
+			}
 		},
 	};
 }

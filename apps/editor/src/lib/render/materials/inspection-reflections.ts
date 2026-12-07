@@ -49,10 +49,32 @@ function toHalf(value: number): number {
 	return sign | (exponent << 10) | ((fraction + 0x1000) >>> 13);
 }
 
+/** Reflect one packed RGBA face horizontally, row by row. */
+function flipFaceX(data: Float32Array, size: number): Float32Array {
+	const flipped = new Float32Array(data.length);
+	const row = size * 4;
+	for (let y = 0; y < size; y += 1) {
+		for (let x = 0; x < size; x += 1) {
+			const from = y * row + x * 4;
+			const to = y * row + (size - 1 - x) * 4;
+			flipped[to] = data[from]!;
+			flipped[to + 1] = data[from + 1]!;
+			flipped[to + 2] = data[from + 2]!;
+			flipped[to + 3] = data[from + 3]!;
+		}
+	}
+	return flipped;
+}
+
 function cubeTextureFromFaces(faces: ReflectionFaces): CubeTexture {
-	const images = faces.faces.map((data) => {
-		const half = new Uint16Array(data.length);
-		for (let index = 0; index < data.length; index += 1) half[index] = toHalf(data[index]!);
+	const images = faces.faces.map((data, face) => {
+		// PMREM's cube-UV convention reads the two X faces as horizontal
+		// mirrors of the capture camera. The Stage applies that reflection
+		// before filtering; the transferred copy must do the same or This World
+		// would not carry the Stage's accepted radiance.
+		const source = face < 2 ? flipFaceX(data, faces.size) : data;
+		const half = new Uint16Array(source.length);
+		for (let index = 0; index < source.length; index += 1) half[index] = toHalf(source[index]!);
 		const texture = new DataTexture(half, faces.size, faces.size, RGBAFormat, HalfFloatType);
 		texture.colorSpace = LinearSRGBColorSpace;
 		texture.needsUpdate = true;
@@ -157,7 +179,10 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 						stats.lastKind = 'local';
 						const binding: ReflectionBinding = {
 							id: ++localBindingSerial,
-							kind: 'analytic',
+							// The transferred faces are a complete local cube, not P5's
+							// analytic field: the swatch samples it with local weight and
+							// local dielectric admission.
+							kind: 'local',
 							subscribe(update) {
 								update({ texture: target.texture });
 								return () => {};

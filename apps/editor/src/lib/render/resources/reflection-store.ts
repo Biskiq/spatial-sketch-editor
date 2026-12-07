@@ -24,6 +24,9 @@ export type ReflectionFaces = {
 	readonly size: number;
 	readonly faces: readonly Float32Array[];
 	readonly backend: 'webgpu' | 'webgl2';
+	/** Present on a local product: where the six faces were captured. */
+	readonly origin?: ReflectionVec3;
+	readonly box?: ReflectionBox;
 };
 
 /** The structural box the producer hands a material; geometry owns the builder. */
@@ -81,6 +84,8 @@ type Request = {
 type Slot = {
 	request: Request | null;
 	active: string | null;
+	/** The exact target last published, so a same-key replacement re-installs. */
+	installed: InstalledReflection | null;
 	failed: boolean;
 	readonly listeners: Set<(reflection: InstalledReflection | null) => void>;
 };
@@ -127,9 +132,12 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 	}
 
 	function install(slot: Slot, key: string | null) {
-		if (slot.active === key) return;
-		slot.active = key;
 		const installed = key === null ? null : ready.get(key)!;
+		// A retry can realize the same key again; its old target was disposed, so
+		// identity, not the key string, decides whether listeners need an update.
+		if (slot.active === key && slot.installed === installed) return;
+		slot.active = key;
+		slot.installed = installed;
 		for (const update of slot.listeners) update(installed);
 		onInstall();
 	}
@@ -183,6 +191,12 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 			if (lifetime.signal.aborted || consumers.length === 0) {
 				target.dispose();
 				staleResults += 1;
+			} else if (ready.has(request.key)) {
+				// A retry realized the same accepted key while a previous product was
+				// already live. Keep the stable product: disposing it here can destroy
+				// a PMREM still referenced by a submitted draw.
+				target.dispose();
+				for (const slot of consumers) install(slot, request.key);
 			} else {
 				ready.set(request.key, target);
 				for (const slot of consumers) install(slot, request.key);
@@ -215,7 +229,7 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 		createHandle(kind: ReflectionBinding['kind'] = 'analytic') {
 			if (slots.length === MAX_SELECTIONS)
 				throw new Error('Reflection store allows three live selections');
-			const slot: Slot = { request: null, active: null, failed: false, listeners: new Set() };
+			const slot: Slot = { request: null, active: null, installed: null, failed: false, listeners: new Set() };
 			slots.push(slot);
 			const binding: ReflectionBinding = {
 				id: ++bindingSerial,

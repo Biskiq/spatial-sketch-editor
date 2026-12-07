@@ -361,6 +361,15 @@ describe('LF3 capture faces', () => {
 			}
 		}
 	});
+
+	it('reflects both X faces for the PMREM cube convention', () => {
+		for (const coordinateSystem of [WebGLCoordinateSystem, WebGPUCoordinateSystem]) {
+			const flipped = [0, 1, 2, 3, 4, 5].filter(
+				(face) => localCaptureFace(face, coordinateSystem).flipX === true,
+			);
+			expect(flipped).toEqual([0, 1]);
+		}
+	});
 });
 
 describe('LF3 receiver eligibility and dielectric taper', () => {

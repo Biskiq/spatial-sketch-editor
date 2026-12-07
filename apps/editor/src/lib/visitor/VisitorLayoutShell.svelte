@@ -260,6 +260,19 @@
 		rooms.update(geometry);
 	});
 
+	// The producer can choose the local Room after these surfaces were built.
+	// A selection change re-resolves their materials; a capture install does not
+	// (the binding updates its texture in place).
+	$effect(() => {
+		void reflections?.selectionRevision;
+		untrack(() => {
+			walls.refreshReflection();
+			rooms.refreshReflection();
+			regions.refreshReflection();
+			invalidate();
+		});
+	});
+
 	/** The revision already applied; mounting asks for every image by itself. */
 	let seenTextureRevision: number | null = null;
 	$effect(() => {
