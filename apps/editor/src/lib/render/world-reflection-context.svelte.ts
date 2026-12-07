@@ -394,6 +394,7 @@ export function provideWorldReflections(
 					state(): unknown;
 					faces(): Promise<unknown>;
 					facePixels(face: number): Promise<number[] | null>;
+					disposeLocal(): Promise<void>;
 				};
 			}
 		).__biskiqLocalReflectionControl = {
@@ -405,6 +406,9 @@ export function provideWorldReflections(
 			setProjectionEnabled(enabled) {
 				setLocalProjectionEnabled(enabled);
 				invalidate();
+			},
+			async disposeLocal() {
+				await capture.dispose();
 			},
 			async facePixels(face) {
 				await store.settled();

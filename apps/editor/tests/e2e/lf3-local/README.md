@@ -168,26 +168,29 @@ errors.
 The current `measure-lf3.json` records steel/brass separation `0.1815` on
 WebGPU and `0.1814` on WebGL2; matte and Artwork ΔE00 are `0.000`. Teardown has
 `47` captures, `47` installs, `47` filters, `6` cancelled faces, `0` stale
-captures and `0` live (active/staging/pending) bytes or targets; the idle pool
-holds two filter targets and the generator's source cube is one scratch target,
-so the complete ledger is `8,386,560` pooled + `6,291,456` scratch bytes from a
-`17,037,312` WebGPU / `16,381,952` WebGL2 peak. The pool is bounded at two and is
-never bound to a product while idle.
+captures and `0` bytes or targets of any ledger kind: active, staging, pooled,
+pending-retirement and scratch all reach zero after the capture owner is
+disposed and its submitted queue settles. The peak is `17,823,744` WebGPU /
+`16,381,952` WebGL2 bytes. During churn the pool is bounded at two targets and
+is never bound to a product while idle.
 
 Both backends read A raw as `nx` and A projected as `pz` (a `0.01634` luma box
 correction), and B raw/projected as `px`, with every reading matching its own
 expected face. The planar GPU marker reads back `1.124 px` on WebGPU and `0.656 px`
-on WebGL2 against a `2.56 px` tolerance. A lifted/sectioned Stage capture changes
-the local face means (`0.0084`); a late asset arrival changes them too
-(`-0.00777`) while exactly one product remains live; an authored local receiver,
-a smaller loaded GLB and an oversized loaded GLB resolve as
-`local/local/analytic`; generation recovery releases every active target before
-the analytic fallback, then installs two active targets and one product on
-re-enable. Moving the highlight changes the steel patch by `0.00643` WebGPU /
-`0.00627` WebGL2 without a capture or key change, and moving the mapped sources
-changes it by `0.4202` without an install. The matched-patch oracle reports
-ΔE00 `0.000` for both steel and polished dielectric, with one local build and
-zero stale inspection replies. The same run records zero
+on WebGL2 against a `2.56 px` tolerance. A lifted/sectioned layer-3 panel changes
+the local face means (`0.0084`). An authored local receiver, a smaller loaded GLB
+and an oversized loaded GLB resolve as `local/local/analytic`; the loaded bounds
+come from the actual compressed GLB (`[-0.2748, -1.3554, -0.2748]` to
+`[0.2748, 0, 0.2748]`). The late arrival is the same loader resolving after the
+initial capture, and its face mean changes by `-0.00434` while exactly one
+product remains live. Generation recovery releases every active target before the analytic
+fallback, then installs two active targets and one product on re-enable. Moving
+the highlight changes the steel patch by `0.00643` WebGPU / `0.00627` WebGL2
+without a capture or key change, and moving the mapped sources changes it by
+`0.4202` without an install. The matched-patch oracle reports ΔE00 `0.000` for
+steel, polished dielectric at the first anchor, and steel at a second anchor in
+the same Room; the second anchor is a cache hit that recomputes its placement,
+with one local build and zero stale inspection replies. The same run records zero
 `Destroyed texture "PMREM"` WebGPU validation errors and zero console errors.
 
 **Exit closure:** the five review items above are closed at this head. The
@@ -210,10 +213,6 @@ These describe the canonical `lf3-local` witness. Where they conflict with the
 - **Material fidelity:** the numeric metal contrast and matte/Artwork ΔE00 are in the addendum.
   Normal-map shimmer/mip variance and shell-shadow eligibility still have no dedicated numeric
   record.
-- **Resource cache at teardown:** active, staging and pending targets are zero, but the idle
-  filter pool (two targets) and the generator's source cube (one scratch target) are retained.
-  They are bounded by `POOL_LIMIT` and are never bound to a product while idle; the ledger reports
-  them separately from live targets.
 - **Multi-room selection:** `forSurface` and `at` carry only the selected Room, but the browser
   fixture contains one qualified Room. A two-qualified-room project is not witnessed; the guard is
   covered by reading the owner against `selection.room`.
@@ -221,7 +220,7 @@ These describe the canonical `lf3-local` witness. Where they conflict with the
   the room's prefiltered radiance without a second parallax projection. The in-place Stage frame
   carries the full projection. This is deliberate and is why the transfer identifies the accepted
   capture rather than pretending the swatch is inside the box. The matched-patch oracle compares
-  the bound swatch with the Stage patch at one anchor frame, not at arbitrary camera poses.
+  the bound swatch with the Stage patch at two anchor frames, not at arbitrary camera poses.
 - **Superseded vocabulary:** `store.superseded` counts aborted builds, not installed products;
   the required "zero superseded installs" is evidenced by `staleCaptures: 0` and one install per
   completed capture.

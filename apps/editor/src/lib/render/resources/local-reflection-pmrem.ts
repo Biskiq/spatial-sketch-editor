@@ -16,7 +16,7 @@ import {
 	LinearSRGBColorSpace,
 } from 'three';
 import { beginLinearCapture, restoreRenderer, saveRenderer } from './local-reflection-capture-basis';
-import { createGpuRetirement } from './reflection-retirement';
+import type { createGpuRetirement } from './reflection-retirement';
 import type {
 	ReflectionResourceLedger,
 	ReflectionResourceToken,
@@ -48,12 +48,12 @@ export function createLocalPmremFilter(
 	renderer: WebGPURenderer,
 	ledger: ReflectionResourceLedger,
 	beginScope: () => () => void,
+	retirement: ReturnType<typeof createGpuRetirement>,
 ) {
 	let generator: PMREMGenerator | null = null;
 	let scratch: ReflectionResourceToken | null = null;
 	let disposed = false;
 	const pool: Pooled[] = [];
-	const retirement = createGpuRetirement(renderer);
 
 	function createTarget(): CubeRenderTarget {
 		const target = new CubeTarget(PMREM_SIZE, {
@@ -134,11 +134,8 @@ export function createLocalPmremFilter(
 			}
 		},
 		release,
-		pendingRetirements(): number {
-			return retirement.pending();
-		},
-		dispose(): void {
-			if (disposed) return;
+		dispose(): Promise<void> {
+			if (disposed) return retirement.settled();
 			disposed = true;
 			// Pool entries are no longer bound to a material, but a render that
 			// submitted before the replacement binding may still reference one.
@@ -161,6 +158,7 @@ export function createLocalPmremFilter(
 					source?.release();
 				});
 			}
+			return retirement.settled();
 		},
 	};
 }

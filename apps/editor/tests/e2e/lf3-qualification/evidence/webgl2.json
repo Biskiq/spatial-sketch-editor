@@ -14,7 +14,7 @@
       "captures": 1,
       "faces": 6,
       "filterRuns": 1,
-      "filterMs": 14.899999976158142,
+      "filterMs": 24,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 1,
@@ -22,8 +22,8 @@
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
       "peakLiveBytes": 11271168,
-      "liveBytes": 4979712,
-      "liveTargets": 2,
+      "liveBytes": 11271168,
+      "liveTargets": 3,
       "resources": {
         "activeBytes": 4979712,
         "stagingBytes": 0,
@@ -279,7 +279,7 @@
     "afterInstalls": 7,
     "keyChanged": true,
     "faceMeanDelta": [
-      -0.00777,
+      -0.00434,
       0,
       0,
       0,
@@ -293,7 +293,7 @@
       "captures": 9,
       "faces": 54,
       "filterRuns": 9,
-      "filterMs": 24.599999964237213,
+      "filterMs": 34.40000009536743,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 9,
@@ -301,8 +301,8 @@
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
       "peakLiveBytes": 16381952,
-      "liveBytes": 4979712,
-      "liveTargets": 2,
+      "liveBytes": 15464448,
+      "liveTargets": 4,
       "resources": {
         "activeBytes": 4979712,
         "stagingBytes": 0,
@@ -323,7 +323,7 @@
       "captures": 9,
       "faces": 54,
       "filterRuns": 9,
-      "filterMs": 24.599999964237213,
+      "filterMs": 34.40000009536743,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 9,
@@ -331,8 +331,8 @@
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
       "peakLiveBytes": 16381952,
-      "liveBytes": 0,
-      "liveTargets": 0,
+      "liveBytes": 14678016,
+      "liveTargets": 3,
       "resources": {
         "activeBytes": 0,
         "stagingBytes": 0,
@@ -353,7 +353,7 @@
       "captures": 10,
       "faces": 60,
       "filterRuns": 10,
-      "filterMs": 25.69999998807907,
+      "filterMs": 35.50000011920929,
       "cancelledFaces": 0,
       "staleCaptures": 0,
       "installs": 10,
@@ -361,8 +361,8 @@
       "lastOriginChoice": "-x+z",
       "lastFar": 9.269226082288476,
       "peakLiveBytes": 16381952,
-      "liveBytes": 4979712,
-      "liveTargets": 2,
+      "liveBytes": 15464448,
+      "liveTargets": 4,
       "resources": {
         "activeBytes": 4979712,
         "stagingBytes": 0,
@@ -386,7 +386,19 @@
   "importedExtent": {
     "authored": "local",
     "smallLoaded": "local",
-    "oversizedLoaded": "analytic"
+    "oversizedLoaded": "analytic",
+    "loadedBounds": {
+      "min": [
+        -0.2748381542580497,
+        -1.3553501134738326,
+        -0.27483836797453687
+      ],
+      "max": [
+        0.27483827806574446,
+        0,
+        0.2748380643492573
+      ]
+    }
   },
   "directShadow": {
     "withCaster": 0.44302628460948246,
@@ -808,6 +820,24 @@
         0
       ]
     },
+    "anchor2": {
+      "anchor": [
+        5.2,
+        1.5,
+        3
+      ],
+      "stage": [
+        0.13050553554755234,
+        0.584233693477391,
+        0.1168200613578765
+      ],
+      "inspection": [
+        0.13050553554755234,
+        0.584233693477391,
+        0.1168200613578765
+      ],
+      "deltaE00": 0
+    },
     "localBuilds": 1,
     "localStale": 0,
     "localCancelled": 0
@@ -914,7 +944,7 @@
         "captures": 45,
         "faces": 270,
         "filterRuns": 45,
-        "filterMs": 54.09999978542328,
+        "filterMs": 65.19999986886978,
         "cancelledFaces": 0,
         "staleCaptures": 0,
         "installs": 45,
@@ -922,8 +952,8 @@
         "lastOriginChoice": "-x+z",
         "lastFar": 9.269226082288476,
         "peakLiveBytes": 16381952,
-        "liveBytes": 4979712,
-        "liveTargets": 2,
+        "liveBytes": 15464448,
+        "liveTargets": 4,
         "resources": {
           "activeBytes": 4979712,
           "stagingBytes": 0,
@@ -970,7 +1000,7 @@
         "captures": 47,
         "faces": 294,
         "filterRuns": 47,
-        "filterMs": 55.799999833106995,
+        "filterMs": 66.99999988079071,
         "cancelledFaces": 6,
         "staleCaptures": 0,
         "installs": 47,
@@ -978,8 +1008,8 @@
         "lastOriginChoice": "-x+z",
         "lastFar": 9.269226082288476,
         "peakLiveBytes": 16381952,
-        "liveBytes": 4979712,
-        "liveTargets": 2,
+        "liveBytes": 15464448,
+        "liveTargets": 4,
         "resources": {
           "activeBytes": 4979712,
           "stagingBytes": 0,
@@ -1029,7 +1059,7 @@
         "captures": 47,
         "faces": 294,
         "filterRuns": 47,
-        "filterMs": 55.799999833106995,
+        "filterMs": 66.99999988079071,
         "cancelledFaces": 6,
         "staleCaptures": 0,
         "installs": 47,
@@ -1042,16 +1072,16 @@
         "resources": {
           "activeBytes": 0,
           "stagingBytes": 0,
-          "pooledBytes": 8386560,
+          "pooledBytes": 0,
           "pendingRetirementBytes": 0,
-          "scratchBytes": 6291456,
+          "scratchBytes": 0,
           "activeTargets": 0,
           "stagingTargets": 0,
-          "pooledTargets": 2,
+          "pooledTargets": 0,
           "pendingRetirementTargets": 0,
-          "scratchTargets": 1,
-          "totalBytes": 14678016,
-          "totalTargets": 3,
+          "scratchTargets": 0,
+          "totalBytes": 0,
+          "totalTargets": 0,
           "peakTotalBytes": 16381952
         }
       },
@@ -1066,7 +1096,7 @@
     },
     "sceneEnvironment": null
   },
-  "elapsedMs": 15126,
+  "elapsedMs": 15839,
   "final": {
     "store": {
       "builds": 54,
@@ -1081,7 +1111,7 @@
       "captures": 47,
       "faces": 294,
       "filterRuns": 47,
-      "filterMs": 55.799999833106995,
+      "filterMs": 66.99999988079071,
       "cancelledFaces": 6,
       "staleCaptures": 0,
       "installs": 47,
@@ -1094,16 +1124,16 @@
       "resources": {
         "activeBytes": 0,
         "stagingBytes": 0,
-        "pooledBytes": 8386560,
+        "pooledBytes": 0,
         "pendingRetirementBytes": 0,
-        "scratchBytes": 6291456,
+        "scratchBytes": 0,
         "activeTargets": 0,
         "stagingTargets": 0,
-        "pooledTargets": 2,
+        "pooledTargets": 0,
         "pendingRetirementTargets": 0,
-        "scratchTargets": 1,
-        "totalBytes": 14678016,
-        "totalTargets": 3,
+        "scratchTargets": 0,
+        "totalBytes": 0,
+        "totalTargets": 0,
         "peakTotalBytes": 16381952
       }
     },

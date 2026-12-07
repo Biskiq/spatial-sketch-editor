@@ -23,8 +23,14 @@ function submittedWorkOf(renderer: WebGPURenderer): (() => Promise<void>) | null
 export function createGpuRetirement(renderer: WebGPURenderer) {
 	const work = submittedWorkOf(renderer);
 	const pending: (() => void)[] = [];
+	const settleWaiters: (() => void)[] = [];
 	let draining = false;
 	let inFlight = 0;
+
+	function settleIfIdle(): void {
+		if (draining || pending.length > 0 || inFlight > 0) return;
+		for (const resolve of settleWaiters.splice(0)) resolve();
+	}
 
 	async function drain(): Promise<void> {
 		if (draining) return;
@@ -55,6 +61,7 @@ export function createGpuRetirement(renderer: WebGPURenderer) {
 		} finally {
 			draining = false;
 			if (pending.length > 0) void drain();
+			settleIfIdle();
 		}
 	}
 
@@ -65,6 +72,11 @@ export function createGpuRetirement(renderer: WebGPURenderer) {
 		},
 		pending(): number {
 			return pending.length + inFlight;
+		},
+		/** Resolves when every queued release has run, without a wall-clock wait. */
+		settled(): Promise<void> {
+			if (!draining && pending.length === 0 && inFlight === 0) return Promise.resolve();
+			return new Promise((resolve) => settleWaiters.push(resolve));
 		},
 	};
 }

@@ -53,6 +53,7 @@ describe('LF3 local product ownership', () => {
 					pmremToken.release();
 					releasePmrem();
 				},
+				retire: (release) => release(),
 				onReleased: () => undefined,
 			},
 		);
@@ -63,7 +64,7 @@ describe('LF3 local product ownership', () => {
 		expect(pmremDispose).not.toHaveBeenCalled();
 		release.resolve();
 		const faces = await reading;
-		expect(faces?.key).toBe('local:lease');
+		expect(faces).toBeNull();
 		await vi.waitFor(() => expect(cubeDispose).toHaveBeenCalledTimes(1));
 		expect(pmremDispose).not.toHaveBeenCalled();
 		expect(releasePmrem).toHaveBeenCalledTimes(1);

@@ -21,13 +21,15 @@ import {
 	RGBAFormat,
 	type Texture,
 } from 'three';
-import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu';
+import { CubeRenderTarget, PMREMGenerator, type WebGPURenderer } from 'three/webgpu';
 import {
 	beginLinearCapture,
 	restoreRenderer,
 	saveRenderer,
 } from '../resources/local-reflection-capture-basis';
 import { createGpuRetirement } from '../resources/reflection-retirement';
+import { createReflectionResourceLedger } from '../resources/reflection-resource-ledger';
+import { PMREM_BYTES, PMREM_SCRATCH_BYTES } from '../resources/local-reflection-pmrem';
 import { activeLocalReflectionTransfer } from '../resources/local-reflection-transfer';
 import {
 	createReflectionStore,
@@ -105,15 +107,21 @@ function localPmrem(
 	renderer: WebGPURenderer,
 	faces: ReflectionFaces,
 	retire: (release: () => void) => void,
+	ledger: ReturnType<typeof createReflectionResourceLedger>,
 ) {
 	const texture = cubeTextureFromFaces(faces);
 	const generator = new PMREMGenerator(renderer);
 	const saved = saveRenderer(renderer);
+	const targetToken = ledger.track(PMREM_BYTES, 'staging', 'inspection PMREM');
+	const scratchToken = ledger.track(PMREM_SCRATCH_BYTES, 'scratch', 'inspection PMREM source');
 	try {
 		// The transfer carries scene-linear radiance. Filter it with the display
 		// response disabled, exactly as the Stage's own filter unit does.
 		beginLinearCapture(renderer);
-		return generator.fromCubemap(texture);
+		return { target: generator.fromCubemap(texture), targetToken };
+	} catch (error) {
+		targetToken.release();
+		throw error;
 	} finally {
 		restoreRenderer(renderer, saved);
 		// The filter's read of the source faces is submitted work. Retire the
@@ -124,12 +132,16 @@ function localPmrem(
 			generator.dispose();
 			for (const image of texture.image as DataTexture[]) image.dispose();
 			texture.dispose();
+			scratchToken.release();
 		});
 	}
 }
 
 /** The transferred Room in the swatch's anchor-relative frame. */
-function placementAt(anchor: readonly [number, number, number], faces: ReflectionFaces): ReflectionPlacement | null {
+function placementAt(
+	anchor: readonly [number, number, number],
+	faces: Pick<ReflectionFaces, 'box' | 'origin' | 'contentKey'>,
+): ReflectionPlacement | null {
 	if (faces.box === undefined || faces.origin === undefined) return null;
 	const [dx, dy, dz] = anchor;
 	const place = (point: readonly [number, number, number]): readonly [number, number, number] => [
@@ -153,10 +165,15 @@ function placementAt(anchor: readonly [number, number, number], faces: Reflectio
 export function createInspectionReflections(renderer: InspectionRenderer) {
 	const store = createReflectionStore();
 	const handles = { interior: store.createHandle(), exterior: store.createHandle() };
-	const local = new Map<
-		string,
-		{ readonly binding: ReflectionBinding; readonly texture: Texture; readonly dispose: () => void }
-	>();
+	type LocalEntry = {
+		readonly texture: Texture;
+		readonly box: ReflectionFaces['box'];
+		readonly origin: ReflectionFaces['origin'];
+		readonly contentKey: string;
+		readonly dispose: () => void;
+	};
+	const ledger = createReflectionResourceLedger();
+	const local = new Map<string, LocalEntry>();
 	let cachedLocalKey: string | null = null;
 	let disposed = false;
 	const retirement = createGpuRetirement(renderer as WebGPURenderer);
@@ -183,8 +200,35 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 		).__biskiqInspectionReflection = () => ({ ...stats, cached: local.size });
 	}
 
+	function localBinding(entry: LocalEntry, anchor: readonly [number, number, number]): ReflectionBinding {
+		const placement = placementAt(anchor, entry);
+		return {
+			id: ++localBindingSerial,
+			// The transferred faces are a complete local cube, not P5's analytic
+			// field: the swatch samples it with local weight and local dielectric
+			// admission. The placement is recomputed for this anchor, including a
+			// cache hit for the same Room key at a different subject anchor.
+			kind: 'local',
+			subscribe(update) {
+				update({
+					texture: entry.texture,
+					...(placement === null ? {} : { local: placement }),
+				});
+				return () => {};
+			},
+		};
+	}
+
+	function retireTarget(target: CubeRenderTarget, token: ReturnType<typeof ledger.track>): void {
+		token.transition('pending-retirement');
+		retirement.retire(() => {
+			target.dispose();
+			token.release();
+		});
+	}
+
 	function evictLocal(): void {
-		for (const entry of local.values()) retirement.retire(entry.dispose);
+		for (const entry of local.values()) entry.dispose();
 		stats.localEvictions += local.size;
 		local.clear();
 		cachedLocalKey = null;
@@ -225,7 +269,7 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 					}
 					stats.localHits += 1;
 					stats.lastKind = 'local';
-					return cached.binding;
+					return localBinding(cached, anchor);
 				}
 				if (transfer !== null && transfer.key === localKey) {
 					const faces = await transfer.faces(localKey, signal);
@@ -249,16 +293,17 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 						stats.localMisses += 1;
 						return null;
 					}
-					const placement = placementAt(anchor, faces);
 					const started = performance.now();
-					const target = localPmrem(
+					const built = localPmrem(
 						renderer as WebGPURenderer,
 						faces,
 						(retire) => retirement.retire(retire),
+						ledger,
 					);
+					const target = built.target;
 					stats.buildMs += performance.now() - started;
 					if (disposed || signal.aborted || !isCurrent()) {
-						retirement.retire(() => target.dispose());
+						retireTarget(target, built.targetToken);
 						stats.localCancelled += 1;
 						return null;
 					}
@@ -266,7 +311,7 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 					// generation replacement or a newer product cannot publish this
 					// target into the next session.
 					if (!isCurrent() || activeLocalReflectionTransfer()?.key !== localKey) {
-						retirement.retire(() => target.dispose());
+						retireTarget(target, built.targetToken);
 						stats.localStale += 1;
 						return null;
 					}
@@ -274,26 +319,16 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 					cachedLocalKey = localKey;
 					stats.localBuilds += 1;
 					stats.lastKind = 'local';
-					const binding: ReflectionBinding = {
-						id: ++localBindingSerial,
-						// The transferred faces are a complete local cube, not P5's
-						// analytic field: the swatch samples it with local weight and
-						// local dielectric admission.
-						kind: 'local',
-						subscribe(update) {
-							update({
-								texture: target.texture,
-								...(placement === null ? {} : { local: placement }),
-							});
-							return () => {};
-						},
-					};
-					local.set(localKey, {
-						binding,
+					built.targetToken.transition('active');
+					const entry: LocalEntry = {
 						texture: target.texture,
-						dispose: () => retirement.retire(() => target.dispose()),
-					});
-					return binding;
+						box: faces.box,
+						origin: faces.origin,
+						contentKey: faces.contentKey,
+						dispose: () => retireTarget(target, built.targetToken),
+					};
+					local.set(localKey, entry);
+					return localBinding(entry, anchor);
 				}
 				stats.localMisses += 1;
 			}
@@ -313,11 +348,12 @@ export function createInspectionReflections(renderer: InspectionRenderer) {
 			if (disposed || signal.aborted || !isCurrent()) return null;
 			return handle.binding;
 		},
-		dispose() {
-			if (disposed) return;
+		async dispose() {
+			if (disposed) return retirement.settled();
 			disposed = true;
 			evictLocal();
 			store.dispose();
+			await retirement.settled();
 		},
 	};
 }

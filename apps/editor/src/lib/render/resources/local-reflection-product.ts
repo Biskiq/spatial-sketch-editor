@@ -18,7 +18,6 @@ import {
 	type Texture,
 } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
-import { createGpuRetirement } from './reflection-retirement';
 import type {
 	ReflectionResourceLedger,
 	ReflectionResourceToken,
@@ -96,6 +95,7 @@ export type LocalProductResources = {
 		target: CubeRenderTarget,
 		resource: ReflectionResourceToken,
 	) => void;
+	readonly retire: (release: () => void) => void;
 	readonly onReleased: () => void;
 };
 
@@ -117,7 +117,6 @@ export class LocalProduct implements ReflectionTarget {
 	#disposeRequested = false;
 	#released = false;
 	#leases = 0;
-	#retirement: ReturnType<typeof createGpuRetirement>;
 
 	constructor(
 		renderer: WebGPURenderer,
@@ -135,7 +134,6 @@ export class LocalProduct implements ReflectionTarget {
 		this.local = local;
 		this.key = `local:${local.contentKey}`;
 		this.#resources = resources;
-		this.#retirement = createGpuRetirement(renderer);
 		resources.cube.transition('active');
 		resources.pmrem.transition('active');
 		liveLocalProducts += 1;
@@ -149,7 +147,7 @@ export class LocalProduct implements ReflectionTarget {
 		const half = new Uint16Array(this.size * this.size * 4);
 		try {
 			for (let face = 0; face < 6; face += 1) {
-				if (signal.aborted || this.#released) return null;
+				if (signal.aborted || this.#released || this.#disposeRequested) return null;
 				// `readRenderTargetPixelsAsync` returns the face's bytes; a half-float
 				// target comes back as uint16, which this loop widens to scene-linear float.
 				const pixels = (await this.#renderer.readRenderTargetPixelsAsync(
@@ -161,7 +159,7 @@ export class LocalProduct implements ReflectionTarget {
 					0,
 					face,
 				)) as Uint16Array | Float32Array;
-				if (signal.aborted || this.#released) return null;
+				if (signal.aborted || this.#released || this.#disposeRequested) return null;
 				const floats = new Float32Array(half.length);
 				for (let index = 0; index < half.length; index += 1) {
 					const value = pixels[index]!;
@@ -179,7 +177,7 @@ export class LocalProduct implements ReflectionTarget {
 			this.#leases -= 1;
 			if (this.#disposeRequested && this.#leases === 0) this.#releaseWhenSafe();
 		}
-		if (signal.aborted || this.#released) return null;
+		if (signal.aborted || this.#released || this.#disposeRequested) return null;
 		return {
 			key: this.key,
 			contentKey: this.local.contentKey,
@@ -202,7 +200,7 @@ export class LocalProduct implements ReflectionTarget {
 		if (this.#released) return;
 		this.#resources.cube.transition('pending-retirement');
 		this.#resources.pmrem.transition('pending-retirement');
-		this.#retirement.retire(() => {
+		this.#resources.retire(() => {
 			if (this.#released) return;
 			this.#released = true;
 			this.cube.dispose();

@@ -157,6 +157,8 @@ function measureBackend(backend, data) {
 		teardownLiveProducts: data.teardown?.liveProducts === 0,
 		teardownLiveBytes: teardownLocal?.liveBytes === 0,
 		teardownLiveTargets: teardownLocal?.liveTargets === 0,
+		teardownAllTargets: teardownLocal?.resources.totalTargets === 0,
+		teardownAllBytes: teardownLocal?.resources.totalBytes === 0,
 		teardownStaleCaptures: teardownLocal?.staleCaptures === 0,
 		storeStaleResults: data.teardown?.state?.store?.staleResults === 0,
 		everyCaptureInstalled:
@@ -219,6 +221,7 @@ function measureBackend(backend, data) {
 			oracle !== null &&
 			oracle.steel.deltaE00 <= 2 &&
 			oracle.dielectric.deltaE00 <= 2 &&
+			oracle.anchor2.deltaE00 <= 2 &&
 			oracle.localBuilds >= 1 &&
 			oracle.localStale === 0,
 		boundedLedger: (() => {

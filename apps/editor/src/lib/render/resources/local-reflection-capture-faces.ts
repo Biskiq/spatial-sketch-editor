@@ -67,6 +67,8 @@ export type LocalCaptureFaceOptions = {
 	readonly ledger: ReflectionResourceLedger;
 	readonly onFace: () => void;
 	readonly onCancelledFace: () => void;
+	/** Queue-ordered destruction for per-face GPU scratch. */
+	readonly retire?: (release: () => void) => void;
 	/** Test/qualification seam: the next face starts after this resolves. */
 	readonly yieldUnit?: () => Promise<void>;
 };
@@ -102,8 +104,19 @@ function drawFace(
 			renderer.render(scene, camera);
 		}
 	} finally {
-		scratch?.dispose();
-		scratchResource?.release();
+		if (scratch !== null) {
+			const target = scratch;
+			const resource = scratchResource;
+			if (options.retire === undefined) {
+				target.dispose();
+				resource?.release();
+			} else {
+				options.retire(() => {
+					target.dispose();
+					resource?.release();
+				});
+			}
+		}
 		endScope();
 		unmuteLocal();
 		restoreScene();

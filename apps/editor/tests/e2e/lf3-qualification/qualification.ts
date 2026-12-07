@@ -35,8 +35,11 @@ import {
 	RepeatWrapping,
 	SRGBColorSpace,
 	Vector3,
+	type Object3D,
 	type Texture,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
 import {
 	captureCamera,
@@ -65,6 +68,12 @@ import type { DisplayResponse } from '$lib/render/presentation/reproduction';
 import { withSecondRoom, type QualificationFixture } from './qualification-fixture';
 
 type Stage = ReturnType<typeof provideWorldReflections>;
+
+async function loadFixtureModel(path: string) {
+	const loader = new GLTFLoader();
+	loader.setMeshoptDecoder(MeshoptDecoder);
+	return loader.loadAsync(path);
+}
 type Control = {
 	setEnabled(enabled: boolean): void;
 	setProjectionEnabled(enabled: boolean): void;
@@ -72,6 +81,7 @@ type Control = {
 	state(): LocalState;
 	faces(): Promise<FaceReport | null>;
 	facePixels(face: number): Promise<number[] | null>;
+	disposeLocal(): Promise<void>;
 };
 type LocalState = {
 	store: {
@@ -305,7 +315,7 @@ export function createQualification(input: {
 	let caster: Mesh | null = null;
 	let marker: Mesh | null = null;
 	let liftedPanel: Mesh | null = null;
-	let lateArrival: Mesh | null = null;
+	let lateArrival: Object3D | null = null;
 	let emissive: MeshStandardMaterial | null = null;
 	let sun: DirectionalLight | null = null;
 	let emissiveCard: Mesh | null = null;
@@ -608,11 +618,26 @@ export function createQualification(input: {
 			// accepted epoch changes, the new capture must include it, and the
 			// previous product must be retired.
 			const lateInstalls = control.state().local.installs;
-			lateArrival = new Mesh(
-				new BoxGeometry(0.55, 0.55, 0.55),
-				new MeshBasicMaterial({ color: '#ffff00' }),
+			// A real asynchronous GLB arrival after the initial capture, not an
+			// inline placeholder. The loader resolves into the already-registered
+			// root and the next accepted epoch must recapture it.
+			const lateAsset = await loadFixtureModel(
+				'/models/fixtures/fixture-hanging-industrial.glb',
 			);
-			lateArrival.position.set(box!.center[0] + 1.6, box!.floorElevation + 0.3, box!.center[2] - 0.2);
+			lateArrival = lateAsset.scene;
+			lateArrival.scale.setScalar(1.5);
+			lateArrival.position.set(
+				box!.center[0] + 1.4,
+				box!.center[1] + 1.0,
+				box!.center[2] - 0.2,
+			);
+			// The fixture's authored materials are deliberately dark; the arrival
+			// signal is the loaded geometry entering the accepted root, so give it
+			// a controlled bright surface without replacing any geometry.
+			lateArrival.traverse((object) => {
+				const mesh = object as Mesh;
+				if (mesh.isMesh === true) mesh.material = new MeshBasicMaterial({ color: '#ffe066' });
+			});
 			root.add(lateArrival);
 			stage.markWorldChanged();
 			await waitForState(
@@ -633,8 +658,13 @@ export function createQualification(input: {
 			if (lateArrival !== null) {
 				const currentInstalls = control.state().local.installs;
 				root.remove(lateArrival);
-				(lateArrival.geometry as BoxGeometry).dispose();
-				(lateArrival.material as Material).dispose();
+				lateArrival.traverse((object) => {
+					const mesh = object as Mesh;
+					mesh.geometry?.dispose();
+					const material = mesh.material;
+					if (Array.isArray(material)) for (const entry of material) entry.dispose();
+					else material?.dispose();
+				});
 				lateArrival = null;
 				stage.markWorldChanged();
 				await waitForState(
@@ -700,19 +730,26 @@ export function createQualification(input: {
 				layout?: Parameters<Stage['at']>[1],
 				bounds?: LocalBounds3,
 			) => stage.at(anchor, layout ?? fixture.geometry, bounds);
-			const measured = (size: number) => {
-				const half = size / 2;
-				return new Box3(new Vector3(-half, -half, -half), new Vector3(half, half, half));
-			};
+			// Measure the actual loaded GLB, not a hand-built box: the same
+			// template bytes the Stage imports, with its world transform baked in.
+			const imported = await loadFixtureModel(
+				'/models/fixtures/fixture-hanging-industrial.glb',
+			);
+			imported.scene.updateMatrixWorld(true);
+			const loadedBounds = new Box3().setFromObject(imported.scene);
+			const oversizedBounds = new Box3(
+				loadedBounds.min.clone().multiplyScalar(50),
+				loadedBounds.max.clone().multiplyScalar(50),
+			);
 			const smallExtent = modelReflection(
 				{ reflectionAt: reflectAt, reflectionLayout: fixture.geometry },
 				extentItem,
-				measured(0.5),
+				loadedBounds,
 			);
 			const oversizedExtent = modelReflection(
 				{ reflectionAt: reflectAt, reflectionLayout: fixture.geometry },
 				extentItem,
-				measured(20),
+				oversizedBounds,
 			);
 			result.importedExtent = {
 				authored: reflectAt([...box!.center], fixture.geometry, {
@@ -721,6 +758,10 @@ export function createQualification(input: {
 				})?.kind ?? null,
 				smallLoaded: smallExtent?.kind ?? null,
 				oversizedLoaded: oversizedExtent?.kind ?? null,
+				loadedBounds: {
+					min: loadedBounds.min.toArray(),
+					max: loadedBounds.max.toArray(),
+				},
 			};
 
 			// A direct shadow control: the same renderer, a plain standard floor
@@ -1018,6 +1059,34 @@ export function createQualification(input: {
 				const inspectionSteel = await patch(steel, inspectionBinding);
 				const stageDielectric = await patch(dielectric, stageBinding);
 				const inspectionDielectric = await patch(dielectric, inspectionBinding);
+				// Second anchor in the same Room: the inspection cache must not reuse
+				// the first anchor's placement. This is the matched-patch version of
+				// the two-subject case that a key-only cache would silently alias.
+				const oracleAnchor2: [number, number, number] = [
+					oracleAnchor[0] + 1.2,
+					oracleAnchor[1],
+					oracleAnchor[2],
+				];
+				oracle.position.set(...oracleAnchor2);
+				oracle.updateMatrixWorld(true);
+				oracleCamera.position.set(
+					oracleAnchor2[0],
+					oracleAnchor2[1],
+					oracleAnchor2[2] + 1.8,
+				);
+				oracleCamera.lookAt(new Vector3(...oracleAnchor2));
+				const stageBinding2 = stage.at(oracleAnchor2, fixture.geometry, boundsOf(oracle));
+				if (stageBinding2 === null || stageBinding2.kind !== 'local')
+					throw new Error('second matched patch has no local Stage binding');
+				const inspectionBinding2 = await inspection.bindingFor(
+					{ selection: 'interior', source: null, acceptedSkyKey: null, localKey } as never,
+					oracleAnchor2,
+					new AbortController().signal,
+				);
+				if (inspectionBinding2 === null || inspectionBinding2.kind !== 'local')
+					throw new Error('second matched patch has no transferred inspection binding');
+				const stageSteel2 = await patch(steel, stageBinding2);
+				const inspectionSteel2 = await patch(steel, inspectionBinding2);
 				const stats = (globalThis as typeof globalThis & {
 					__biskiqInspectionReflection?: () => { localBuilds: number; localStale: number; localCancelled: number };
 				}).__biskiqInspectionReflection?.();
@@ -1033,6 +1102,12 @@ export function createQualification(input: {
 						inspection: inspectionDielectric,
 						deltaE00: +deltaE00(stageDielectric, inspectionDielectric).toFixed(4),
 						channelDelta: stageDielectric.map((value, index) => +Math.abs(value - inspectionDielectric[index]!).toFixed(5)),
+					},
+					anchor2: {
+						anchor: oracleAnchor2,
+						stage: stageSteel2,
+						inspection: inspectionSteel2,
+						deltaE00: +deltaE00(stageSteel2, inspectionSteel2).toFixed(4),
 					},
 					localBuilds: stats?.localBuilds ?? null,
 					localStale: stats?.localStale ?? null,
@@ -1284,6 +1359,11 @@ export function createQualification(input: {
 			stage.markWorldChanged();
 			await settle();
 			for (let attempt = 0; attempt < 40 && localReflectionLiveProducts() > 0; attempt += 1) await sleep(100);
+			// Retire the capture owner's pool, generator source and any remaining
+			// product target through the submitted queue, then read the ledger at
+			// the actual teardown point instead of leaving idle allocations behind.
+			await control.disposeLocal();
+			await settle();
 			result.teardown = {
 				liveProducts: localReflectionLiveProducts(),
 				state: control.state(),

@@ -20,6 +20,7 @@ import {
 import { captureAbortError, captureLocalFaces } from './local-reflection-capture-faces';
 import { LocalProduct, cubeBytes } from './local-reflection-product';
 import { createLocalPmremFilter } from './local-reflection-pmrem';
+import { createGpuRetirement } from './reflection-retirement';
 import {
 	createReflectionResourceLedger,
 	type ReflectionResourceStats,
@@ -93,23 +94,19 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		lastFar: null,
 	};
 	let pmremFilter: ReturnType<typeof createLocalPmremFilter> | null = null;
+	let retirement: ReturnType<typeof createGpuRetirement> | null = null;
+	let disposed = false;
 
 	function currentStats(): LocalCaptureStats {
 		const resources = ledger.stats();
 		return {
 			...stats,
 			peakLiveBytes: resources.peakTotalBytes,
-			// Live means bound to a product or in flight. A pooled filter target
-			// is an idle reusable cache and the generator's source cube is scratch;
-			// both remain visible in `resources` and are bounded by the pool limit.
-			liveBytes:
-				resources.activeBytes +
-				resources.stagingBytes +
-				resources.pendingRetirementBytes,
-			liveTargets:
-				resources.activeTargets +
-				resources.stagingTargets +
-				resources.pendingRetirementTargets,
+			// Live is the complete ledger, including the bounded idle pool and the
+			// generator's scratch source. At capture disposal all five kinds reach
+			// zero; during churn the kind breakdown remains available in `resources`.
+			liveBytes: resources.totalBytes,
+			liveTargets: resources.totalTargets,
 			pendingRetirements: resources.pendingRetirementTargets,
 			resources,
 		};
@@ -119,9 +116,18 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		deps.onStats?.(currentStats());
 	}
 
+	function retireFor(renderer: WebGPURenderer): ReturnType<typeof createGpuRetirement> {
+		retirement ??= createGpuRetirement(renderer);
+		return retirement;
+	}
+
 	function filterFor(renderer: WebGPURenderer) {
-		pmremFilter ??= createLocalPmremFilter(renderer, ledger, () =>
-			beginCaptureScope(deps.captureScope(), 'local-reflection-filter'),
+		if (disposed) throw new Error('local reflection capture is disposed');
+		pmremFilter ??= createLocalPmremFilter(
+			renderer,
+			ledger,
+			() => beginCaptureScope(deps.captureScope(), 'local-reflection-filter'),
+			retireFor(renderer),
 		);
 		return pmremFilter;
 	}
@@ -136,7 +142,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 					const scene = deps.scene();
 					if (renderer === null || scene === null) throw new Error('no local capture canvas');
 					await renderer.init();
-					if (signal.aborted) throw captureAbortError();
+					if (disposed || signal.aborted) throw captureAbortError();
 					const expectedEpoch = deps.epoch();
 					stats = {
 						...stats,
@@ -181,6 +187,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 							onCancelledFace: () => {
 								stats = { ...stats, cancelledFaces: stats.cancelledFaces + 1 };
 							},
+							retire: (release) => retireFor(renderer).retire(release),
 						});
 						stats = { ...stats, captures: stats.captures + 1 };
 						// The filter is its own bounded synchronous unit: yield first so a
@@ -216,6 +223,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 								cube: cubeResource,
 								pmrem: filtered.token,
 								releasePmrem: (target, resource) => activeFilter.release({ target, token: resource }),
+								retire: (release) => retireFor(renderer).retire(release),
 								onReleased: publish,
 							},
 						);
@@ -230,9 +238,14 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 							installed.dispose();
 						} else {
 							if (filtered !== null) filterFor(renderer).release(filtered);
-							cube.dispose();
-							cubeResource.release();
-							publish();
+							// Earlier faces may still be in the submitted queue. The unfinished
+							// cube is retired through the same owner as every other capture
+							// target, never destroyed at the catch site.
+							retireFor(renderer).retire(() => {
+								cube.dispose();
+								cubeResource.release();
+								publish();
+							});
 						}
 						throw error;
 					}
@@ -242,10 +255,14 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		stats(): LocalCaptureStats {
 			return currentStats();
 		},
-		dispose(): void {
+		async dispose(): Promise<void> {
+			disposed = true;
 			publish();
-			pmremFilter?.dispose();
+			const active = pmremFilter;
 			pmremFilter = null;
+			await active?.dispose();
+			await retirement?.settled();
+			publish();
 		},
 	};
 }
