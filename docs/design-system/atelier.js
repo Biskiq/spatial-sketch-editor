@@ -6,7 +6,8 @@
   const content = $('#view-content');
   const bottom = $('#stage-bottom');
   const inspector = $('#inspector');
-  const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  const iconNames = {pointer:'select',move:'move',turn:'rotate',wall:'wall',floor:'floor',door:'opening',chair:'furniture',light:'light',brush:'material',cube:'object',eye:'visibility',grid:'grid',sun:'light',camera:'camera',profile:'profile',section:'extrude',leaf:'nature'};
+  const icon = (name) => `<svg aria-hidden="true"><use href="${`icons/icons.svg#${iconNames[name]}`}"></use></svg>`;
   const identity = (iconName, title, subtitle) => `<div class="identity"><span class="identity-icon">${icon(iconName)}</span><div><strong>${title}</strong><small>${subtitle}</small></div><span class="dots">•••</span></div>`;
   const row = (label, value) => `<div class="field"><span class="field-label">${label}</span><span class="value">${value}</span></div>`;
   const group = (title, body) => `<section class="property-section"><h3>${title}<span>⌃</span></h3>${body}</section>`;
@@ -46,22 +47,29 @@
     const add = state.mode === 'studio' ? [['Draw form','Form'],['Add part','Part'],['Insert object copy','Object copy']] : state.mode === 'experience' ? [['Create View','View'],['Create Presentation','Presentation'],['Create Guide','Guide'],['Add Stop','Stop']] : [['Wall','Wall'],['Opening','Opening'],['Object','Object…'],['Light','Light…']];
     $('[data-menu-panel="add"]').innerHTML = `<p>${state.mode === 'technical' ? 'World' : state.mode} · illustrative</p>` + add.map(([command, label]) => `<button data-command="${command}">${label}</button>`).join('');
     const worldReading = state.mode === 'world' || state.mode === 'technical';
-    $('[data-menu-panel="view"]').innerHTML = (worldReading ? '<button data-mode="world">Perspective</button><button data-mode="technical">Plan</button>' : state.mode === 'studio' ? '<button data-command="Studio perspective">Perspective</button><button data-command="Local construction reading">Local construction reading…</button>' : '<button data-command="Through View">Through View</button><button data-command="Outside View">Outside View</button>') + '<button data-command="Frame selection">Frame selection</button><hr><button data-command="Snapping">Snapping…</button><button data-command="Units">Units…</button>';
+    $('[data-menu-panel="view"]').innerHTML = (worldReading ? '<button data-mode="world">Perspective</button><button data-mode="technical">Plan</button>' : state.mode === 'studio' ? '<button data-command="Studio perspective">Perspective</button><button data-command="Local construction reading">Local construction reading…</button>' : '<button data-command="Through View">Through View</button><button data-command="Outside View">Outside View</button>') + '<button data-command="Frame selected">Frame selected</button><button data-command="Frame all">Frame all</button><hr><button data-command="Snapping">Snapping…</button><button data-command="Units">Units…</button>';
     const instruments = state.mode === 'world' || state.mode === 'studio' ? '<button data-panel="surface">Surface…</button><button data-panel="optics">Light &amp; optics…</button>' : '';
     $('[data-menu-panel="window"]').innerHTML = `<p>Instruments · illustrative</p><button data-panel="properties">Hierarchy &amp; Properties <span>✓</span></button><button data-command="Hierarchy">Hierarchy</button><button data-command="Library">Library</button><button data-command="Environment">Environment</button>${instruments}${state.mode === 'studio' ? '<button data-command="Construction">Construction</button>' : ''}${state.mode === 'experience' ? '<button data-command="Sequence">Sequence</button>' : ''}<hr><button data-command="Arrange panels">Arrange panels…</button><button data-restore>Restore default workspace</button>`;
+  }
+  function showToolSelection() {
+    $$('.rail-button[data-tool], .palette-button[data-tool]').forEach(button => {
+      const active = button.dataset.tool === state.tool;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
   }
   function render() {
     const mode = state.mode;
     state.tool = 'Select';
-    $$('.rail-button[data-tool]').forEach(button => button.classList.toggle('active', button.dataset.tool === state.tool));
     renderMenus();
     stage.className = `stage ${mode}`;
     content.replaceChildren($(`#${mode === 'technical' ? 'technical' : mode}-stage`).content.cloneNode(true));
     bottom.innerHTML = mode === 'experience' ? sequence : mode === 'studio' ? studioPalette() : mode === 'technical' ? '' : palette();
+    showToolSelection();
     const title = {world:["WORLD / GROUND LEVEL", "Artist's Study"], technical:["WORLD / TECHNICAL READING", "Artist's Study"], studio:["STUDIO / OBJECT", "Oak trestle table"], experience:["EXPERIENCE / PRESENTATION", "Atelier visit"]}[mode];
     $('#stage-context').textContent = title[0]; $('#stage-title').textContent = title[1];
     $('#status-workspace').textContent = mode === 'technical' ? 'World' : mode[0].toUpperCase() + mode.slice(1);
-    $('#status-hint').textContent = {world:'Select an object · drag to move', technical:'Wall selected · edit endpoints or enter a length', studio:'Assembly selected · local plane and constraints', experience:'View 02 · adjust framing'}[mode];
+    $('#status-hint').textContent = {world:'Oak table selected', technical:'North wall selected · 7.200 m', studio:'Assembly selected · local plane and constraints', experience:'View 02 · adjust framing'}[mode];
     $('#status-measure').textContent = {world:'Ground level', technical:'7.200 m · wall', studio:'Local / top plane', experience:'00:08.0'}[mode];
     $$('.workspace').forEach(button => {const active = button.dataset.mode === (mode === 'technical' ? 'world' : mode); button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));});
     $$('.reading').forEach(button => {const active = button.dataset.mode === mode; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));});
@@ -81,7 +89,7 @@
     const restore = event.target.closest('[data-restore]');
     if (restore) { state.panel = 'properties'; closeMenus(); render(); notice('Default composition restored'); return; }
     const tool = event.target.closest('[data-tool]');
-    if (tool) { state.tool = tool.dataset.tool; $$('.rail-button[data-tool]').forEach(button => button.classList.toggle('active',button.dataset.tool === state.tool)); $$('.palette-button[data-tool]').forEach(button => button.classList.toggle('active',button.dataset.tool === state.tool)); $('#status-hint').textContent = state.tool + ' · illustrative tool'; notice(state.tool); return; }
+    if (tool) { state.tool = tool.dataset.tool; showToolSelection(); $('#status-hint').textContent = state.tool + ' · illustrative tool'; notice(state.tool); return; }
     const command = event.target.closest('[data-command]');
     if (command) { closeMenus(); notice(command.dataset.command); return; }
     if (!event.target.closest('.menu')) closeMenus();

@@ -24,9 +24,10 @@ The 60–30–10 relationship is an interface-level composition, not a pixel cou
 | Warm ivory | `#F4F1E7` | Working paper | inspectors, menus, readable fields |
 | Parchment | `#E8E4D7` | Recess | section bands and secondary surfaces |
 | Graphite | `#1F3026` | Ink | primary text and pale-world under-stroke |
-| Quiet brass | `#BF9662` | Accent | occasional warmth or significance, not trim or resize bars |
+| Quiet brass | `#BF9662` | Shell accent | occasional warmth or significance |
+| Champagne | `#E6C78D` | Spatial selection | selected contour and meaningful origin, with contrast support |
 
-No mandatory gold selection; no rainbow axis gizmos. Terracotta or celestial accents may convey actual material or atmospheric information, not arbitrary hover states. Evaluate text and non-text contrast in the real implementation, under light and dark artwork, rather than assuming a swatch guarantees accessibility.
+Champagne identifies spatial selection. Ivory or graphite carries ordinary operation feedback. Recognizable red X, green Y and blue Z identify coordinate axes and constraints, supported by labels and projected geometry. Keep the technical working surface and grid neutral so the shell frames authored colour. Check text, marks and controls over light and dark artwork.
 
 ## Typography, density and surface
 
@@ -36,18 +37,13 @@ An instrument is a title, optional subject, tabs and a flat field of aligned con
 
 ## Pictorial and technical marks
 
-Creation icons depict the thing created—wall plane, opening, furnishing, lamp—using economy and recognition rather than the same abstract cube for every action. Manipulation marks describe a change: directional arrows for motion, opposing endpoints for a dimension, a curved stroke for rotation, a base-to-top stem for height, a distinct point for editable geometry. Common commands remain conventional and concise; domain-specific instruments can be more expressive. The existing Aperture study is a donor for clean proportions and restrained linework, not a complete production icon family.
+Creation icons depict the thing created—wall plane, opening, furnishing, lamp—using economy and recognition rather than the same abstract cube for every action. Common commands remain conventional and concise; domain-specific instruments can be more expressive. On the Stage, translation arrows, rotation rings, square-ended scaling handles and editable geometry are separate visual classes, not interchangeable toolbar icons. An anchored dimension stem is only truthful when its operation actually preserves that anchor. The [shared interaction design](./interaction.md) develops the operation sequence and feedback; the existing Aperture study remains a donor, not a complete production icon family.
 
-### Neutral spatial ink
+### Meaningful spatial ink
 
-- **Selection:** a coherent light contour with a fine dark contrast under-stroke; distinguish the selected identity from eligible operations. A contour follows a truthful projected boundary rather than fabricating edges.
-- **Hover:** a lighter, shorter or thinner neutral cue without active handles; never depend on changing hue alone.
-- **Proposal:** broken or open contour, explicit candidate label and correspondence to the accepted shape. Preserve accepted source beneath the preview. **Refusal:** maintain the attempted candidate and explain why; an accent may reinforce the reason but shape and text carry it too.
-- **Move / size / rotate:** directional shaft, end-pair or curved mark located on the relevant subject or relationship. Show values while relevant. Height and base elevation are distinct; width and depth follow the subject or surface frame. Local axis and plane names appear only when a real supported constraint is engaged.
-- **Constrained drawing and geometry revision:** open points, tangent or plane indicators describe available truth; a diagram must not imply a lock, host or relationship that the operation cannot enforce. Studio may expose local axes with labels, line style and placement rather than RGB.
-- **Contrast:** two-tone light/dark strokes adapt to bright daylight, white geometry, reflective surfaces, interiors and Paper. Use a contrast plate or label when local contrast is insufficient; retain occlusion truth and offer an explicit alternate instead of moving a handle to a false location. Inspect real content and measure contrast and hit targets during definitive design.
+A fine Champagne contour follows the selected subject's projected boundary. Its meaningful origin uses the same ink where relevant and visible. Hover uses lighter neutral ink and less emphasis. Use a narrow contrast under-stroke or local backing where pale, dark or complex content calls for it. Editable points, handles, active operation marks and refusal each have a distinct form.
 
-Semantic ownership matters more than any mark: a proposal is not source; a reference is not selection; a valid preview and committed result must correspond; a cancelled gesture writes nothing. Stage, property field, command and shortcut invoke the same owning operation. See [World](./disciplines/world.md), [Studio](./disciplines/object-studio.md) and the [domain router](../README.md).
+The [shared interaction design](./interaction.md) defines active cursors, projected axes and planes, the scale signature and the distinction between origin, pivot and snap base. The [interactive specimen](./interaction.html) demonstrates ordinary transformations. See [World](./disciplines/world.md), [Studio](./disciplines/object-studio.md) and the [domain router](../README.md) for who owns dimensional anchors, validity and authored relationships.
 
 ## Additional precedents and judgment
 
