@@ -28,7 +28,15 @@
       <section class="stage" aria-label="Spatial interaction study">
         <canvas id="scene" tabindex="0" aria-label="3D stage. Select an object, then press G to move, R to rotate or S to scale. Use the visible view controls to navigate."></canvas>
         <div class="stage-head"><div><small>WORLD / SPATIAL STUDY</small><strong>Objects in space</strong></div></div>
-        <div class="orientation" role="group" aria-label="View navigation"><canvas id="orientation" width="110" height="110" role="img" aria-label="Global XYZ orientation. Drag to orbit or select a signed axis to align. The View menu offers all six directions." title="Drag to orbit · select a signed axis to align"></canvas><div class="navigation-tools"><button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><button id="projection" title="Toggle projection (Numpad 5)" aria-label="Toggle projection"><svg aria-hidden="true"><use href="icons/icons.svg#view-iso"></use></svg></button><button id="frame" title="Frame selected (Numpad .)" aria-label="Frame selected"><svg aria-hidden="true"><use href="icons/icons.svg#frame"></use></svg></button></div></div>
+        <div class="orientation" role="group" aria-label="View navigation"><canvas id="orientation" width="110" height="110" role="img" aria-label="Global XYZ orientation. Drag to orbit or select a signed axis to align. The View menu offers all six directions." title="Drag to orbit · select a signed axis to align"></canvas><div class="navigation-tools">
+          <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+          <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button id="projection" data-projection="perspective" title="Switch to orthographic (Numpad 5)" aria-label="Toggle projection, currently Perspective">
+            <svg class="perspective-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="icons/icons.svg#perspective"></use></svg>
+            <svg class="orthographic-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="icons/icons.svg#orthographic"></use></svg>
+          </button>
+          <button id="frame" title="Frame selected (Numpad .)" aria-label="Frame selected"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="icons/icons.svg#frame"></use></svg></button>
+        </div></div>
         <div class="operation" id="operation" hidden><label for="exact-value" id="operation-name"></label><input id="exact-value" inputmode="decimal" type="text" aria-label="Exact transform amount" autocomplete="off"><span id="operation-unit"></span><span id="operation-detail"></span><span id="operation-error" role="status" hidden></span></div>
         <details class="last-operation" id="last-operation" hidden>
           <summary>Adjust Last Operation</summary>

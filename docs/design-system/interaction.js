@@ -21,7 +21,7 @@
   let objects=initial(), selected='table', tool='select', operation=null, drag=null, snap=false, orientation='Global', camera={target:[0,.55,0],yaw:.72,pitch:.56,distance:7.7,projection:'Perspective',aligned:''};
   let lastOperation=null;
   let width=0,height=0,lastPointer=null, drawnHandles=[], orientationHits=[], orientationHover=null;
-  let hoverSubject=null;
+  let hoverSubject=null, compassHovered=false;
   const champagne='#E6C78D', ivory='#f7f3e8', graphite='#292b29';
   const mask=document.createElement('canvas'), maskCtx=mask.getContext('2d'), edgeCanvas=document.createElement('canvas'), edgeCtx=edgeCanvas.getContext('2d');
   const object = () => objects.find(o=>o.id===selected);
@@ -295,6 +295,14 @@
       octx.strokeStyle=color;octx.lineWidth=weight;octx.stroke();
     };
     const center={x:compassCenter,y:compassCenter};
+    if(compassHovered||orientationDrag){
+      const radius=Math.max(...ends.map(end=>{
+        const aligned=camera.aligned.toLowerCase()===end.view;
+        return Math.hypot(end.x-center.x,end.y-center.y)+end.radius+(aligned?5:2);
+      }));
+      octx.beginPath();octx.arc(center.x,center.y,radius,0,Math.PI*2);
+      octx.fillStyle='#b7c4a34d';octx.fill();
+    }
     for(const end of [...ends].reverse()){
       const anchor={x:end.anchorX,y:end.anchorY},colour=colours[end.axis];
       stroke(center,anchor,'#232723b8',2.8);
@@ -361,7 +369,7 @@
     drawOrientation();updateUI();
   }
   const fmt=n=>Math.abs(n)<.0005?'0.00':n.toFixed(2);
-  function updateUI(){const o=object();$$('[data-object]').forEach(b=>b.classList.toggle('selected',b.dataset.object===selected));$$('[data-tool]').forEach(b=>{const a=b.dataset.tool===tool;b.classList.toggle('active',a);b.setAttribute('aria-pressed',String(a));});$('#object-name').textContent=o?.name||'Nothing selected';$('#position-value').textContent=o?o.pos.map((v,i)=>`${names[i]} ${fmt(v)}`).join('  '):'—';$('#rotation-value').textContent=o?'Object frame':'—';$('#scale-value').textContent=o?o.matrix.map((v,i)=>`${names[i]} ${fmt(Math.hypot(...v))}×`).join('  '):'—';$('#status-orientation').textContent=orientation;const frameTitle=o?'Frame selected':'Frame all';$('#frame').title=frameTitle+' (Numpad .)';$('#frame').setAttribute('aria-label',frameTitle);$('#status-snap').textContent=`Snap ${snap?'on':'off'}`;$('#snap').setAttribute('aria-pressed',String(snap));$('#snap b').textContent=snap?'On':'Off';$('#projection').setAttribute('aria-label',`Toggle projection, currently ${camera.projection}`);$('#projection').title=`Switch to ${camera.projection==='Perspective'?'orthographic':'perspective'} (Numpad 5)`;$('#projection use').setAttribute('href',`icons/icons.svg#${camera.projection.toLowerCase()}`);$('#view-label').textContent=[camera.aligned,camera.projection].filter(Boolean).join(' · ');
+  function updateUI(){const o=object();$$('[data-object]').forEach(b=>b.classList.toggle('selected',b.dataset.object===selected));$$('[data-tool]').forEach(b=>{const a=b.dataset.tool===tool;b.classList.toggle('active',a);b.setAttribute('aria-pressed',String(a));});$('#object-name').textContent=o?.name||'Nothing selected';$('#position-value').textContent=o?o.pos.map((v,i)=>`${names[i]} ${fmt(v)}`).join('  '):'—';$('#rotation-value').textContent=o?'Object frame':'—';$('#scale-value').textContent=o?o.matrix.map((v,i)=>`${names[i]} ${fmt(Math.hypot(...v))}×`).join('  '):'—';$('#status-orientation').textContent=orientation;const frameTitle=o?'Frame selected':'Frame all';$('#frame').title=frameTitle+' (Numpad .)';$('#frame').setAttribute('aria-label',frameTitle);$('#status-snap').textContent=`Snap ${snap?'on':'off'}`;$('#snap').setAttribute('aria-pressed',String(snap));$('#snap b').textContent=snap?'On':'Off';$('#projection').setAttribute('aria-label',`Toggle projection, currently ${camera.projection}`);$('#projection').title=`Switch to ${camera.projection==='Perspective'?'orthographic':'perspective'} (Numpad 5)`;$('#projection').dataset.projection=camera.projection.toLowerCase();$('#view-label').textContent=[camera.aligned,camera.projection].filter(Boolean).join(' · ');
     const opEl=$('#operation');opEl.hidden=!operation;
     $('#edit-active').hidden=!operation;
     $('#last-operation').hidden=!!operation||!lastOperation;
@@ -658,7 +666,8 @@
       ?viewNames[end.axis][end.sign>0?0:1]:end.view;
   }
   function compassHover(e){
-    orientationHover=e?hitOrientation(e):null;
+    compassHovered=!!e&&e.pointerType!=='touch'&&orientCanvas.matches(':hover');
+    orientationHover=compassHovered?hitOrientation(e):null;
     orientCanvas.style.cursor=orientationHover?'pointer':'grab';
     const end=orientationHover;
     orientCanvas.title=end?`${end.sign>0?'+':'−'}${names[end.axis]} · Align ${viewTitle(compassAction(end))}`:compassHint;
@@ -669,7 +678,7 @@
     if(operation)finish(false);
     orientationDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
     orientCanvas.setPointerCapture(e.pointerId);
-    orientCanvas.classList.add('navigating');
+    drawOrientation();
   });
   orientCanvas.addEventListener('pointermove',e=>{
     const gesture=orientationDrag;
@@ -680,11 +689,12 @@
     gesture.moved=true;gesture.x=e.clientX;gesture.y=e.clientY;
     orientationHover=null;orientCanvas.style.cursor='grabbing';navigate(dx,dy,'orbit');
   });
+  orientCanvas.addEventListener('pointerenter',e=>{if(!orientationDrag)compassHover(e);});
   orientCanvas.addEventListener('pointerleave',()=>{if(!orientationDrag)compassHover(null);});
   function endOrientationDrag(e){
     const gesture=orientationDrag;
     if(!gesture||e.pointerId!==gesture.id)return;
-    orientationDrag=null;orientCanvas.classList.remove('navigating');
+    orientationDrag=null;
     if(e.type==='pointerup'&&!gesture.moved){
       const end=hitOrientation(e);
       if(end)aligned(compassAction(end));

@@ -48,29 +48,25 @@ summary:focus-visible{outline:2px solid #d9c692;outline-offset:2px}
 #scene[data-gesture="rotate"]{cursor:url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22 viewBox=%220 0 20 20%22%3E%3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 12.7a5.7 5.7 0 1 1 10.4-1.9m-3-1 3.1 1.4 1.6-3.1%22 stroke=%22%23292b29%22 stroke-width=%222.6%22/%3E%3Cpath d=%22M5 12.7a5.7 5.7 0 1 1 10.4-1.9m-3-1 3.1 1.4 1.6-3.1%22 stroke=%22%23f7f3e8%22 stroke-width=%221%22/%3E%3C/g%3E%3C/svg%3E") 10 10,crosshair}
 #scene[data-gesture="scale"]{cursor:url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22 viewBox=%220 0 20 20%22%3E%3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 7a6 6 0 0 1 2-2m6 0a6 6 0 0 1 2 2m0 6a6 6 0 0 1-2 2m-6 0a6 6 0 0 1-2-2%22 stroke=%22%23292b29%22 stroke-width=%222.6%22/%3E%3Cpath d=%22M5 7a6 6 0 0 1 2-2m6 0a6 6 0 0 1 2 2m0 6a6 6 0 0 1-2 2m-6 0a6 6 0 0 1-2-2%22 stroke=%22%23f7f3e8%22 stroke-width=%221%22/%3E%3C/g%3E%3C/svg%3E") 10 10,crosshair}
 
-/* Signed tips carry their own contrast. The compass gets a surface only during navigation. */
+/* Signed tips keep their own contrast. The compass surface appears on interaction. */
 .orientation{
   --compass-edge:110px;
   position:absolute;right:16px;top:16px;
-  display:grid;justify-items:end;gap:3px;
+  display:grid;justify-items:end;gap:5px;
 }
 #orientation{
   display:block;width:var(--compass-edge);height:var(--compass-edge);touch-action:none;cursor:grab;
-  border-radius:50%;background:radial-gradient(circle,#f4f1e750 0 46%,transparent 70%);
-  background-size:0 0;background-position:center;background-repeat:no-repeat;
 }
-.orientation:hover #orientation,.orientation:focus-within #orientation,#orientation.navigating{
-  background-size:100% 100%;
-}
-.navigation-tools{display:flex;gap:3px;align-items:center}
+.navigation-tools{display:grid;justify-items:center;gap:5px}
 .navigation-tools button{
-  display:grid;place-items:center;width:26px;height:26px;padding:0;
-  border:1px solid #27292332;border-radius:50%;background:#f4f1e7ca;color:#262922;
-  box-shadow:0 1px 3px #1d201d30;font:17px/1 var(--sans);
+  display:grid;place-items:center;width:27px;height:27px;padding:0;
+  border:1px solid #f4f1e75c;border-radius:50%;background:#162e22a8;color:var(--ivory);
 }
-.navigation-tools button:hover,.navigation-tools button:focus-visible{background:#fffdf3;border-color:#393b32}
-.navigation-tools button:active{background:#e5dfce}
-.navigation-tools svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.navigation-tools button:hover,.navigation-tools button:focus-visible{background:#162e22db;border-color:#f4f1e7a8}
+.navigation-tools button:active{background:#162e22ef;color:#e6c78d;border-color:#e6c78d}
+.navigation-tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#projection[data-projection="perspective"] .orthographic-icon,
+#projection[data-projection="orthographic"] .perspective-icon{display:none}
 @media(max-width:740px){.orientation{--compass-edge:100px;right:8px;top:47px}}
 @media(pointer:coarse){
   .orientation{--compass-edge:116px}
