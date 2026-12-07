@@ -131,7 +131,7 @@ describe('My Objects client', () => {
 				status: 200,
 				headers: {
 					ETag: `"${contentId}"`,
-					'X-Library-Format-Version': '2',
+					'X-Library-Format-Version': '3',
 					'Content-Type': 'application/json'
 				}
 			});
@@ -142,16 +142,16 @@ describe('My Objects client', () => {
 		(fetchImpl as unknown as { next: () => Response }).next = () =>
 			new Response(body, {
 				status: 200,
-				headers: { ETag: `"sha256-${'0'.repeat(64)}"`, 'X-Library-Format-Version': '2' }
+				headers: { ETag: `"sha256-${'0'.repeat(64)}"`, 'X-Library-Format-Version': '3' }
 			});
 		await expect(client.read(summary)).rejects.toMatchObject({ code: 'refused' });
 
 		(fetchImpl as unknown as { next: () => Response }).next = () =>
 			new Response(body, {
 				status: 200,
-				headers: { ETag: `"${contentId}"`, 'X-Library-Format-Version': '3' }
+				headers: { ETag: `"${contentId}"`, 'X-Library-Format-Version': '4' }
 			});
-		await expect(client.read({ ...summary, formatVersion: 2 })).rejects.toMatchObject({
+		await expect(client.read({ ...summary, formatVersion: 3 })).rejects.toMatchObject({
 			code: 'refused'
 		});
 	});

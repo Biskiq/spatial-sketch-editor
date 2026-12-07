@@ -181,7 +181,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	assert.equal(Buffer.compare(Buffer.from(read.rawPayload), expected), 0);
 	assert.equal(read.headers['content-type'], 'application/json; charset=utf-8');
 	assert.equal(read.headers.etag, `"${summary.contentId}"`);
-	assert.equal(read.headers['x-library-format-version'], '2');
+	assert.equal(read.headers['x-library-format-version'], '3');
 	// Remove must be immediate and a later session must re-authorize; owner bytes
 	// are never served from a long-lived or shared cache.
 	assert.equal(read.headers['cache-control'], 'private, no-store');
@@ -192,7 +192,7 @@ test('Save stores one canonical owner item that lists, reads and removes', async
 	);
 	assert.equal(Buffer.compare(stored.rows[0].canonical_bytes, expected), 0);
 	assert.equal(stored.rows[0].content_id, summary.contentId);
-	assert.equal(stored.rows[0].format_version, 2);
+	assert.equal(stored.rows[0].format_version, 3);
 
 	const removed = await app.inject({
 		method: 'DELETE',

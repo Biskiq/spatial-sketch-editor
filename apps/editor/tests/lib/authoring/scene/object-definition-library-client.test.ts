@@ -114,7 +114,7 @@ describe('saved-objects client', () => {
 					headers: {
 						'Content-Type': 'application/json',
 						ETag: `"${contentId}"`,
-						'x-library-format-version': '3',
+						'x-library-format-version': '4',
 					},
 				}),
 		);
@@ -132,7 +132,7 @@ describe('saved-objects client', () => {
 		const fetchImpl = vi.fn(
 			async () =>
 				bytesResponse(canonicalObjectDefinitionLibraryBytes(payload()), {
-					headers: { ETag: `"sha256-${'d'.repeat(64)}"`, 'x-library-format-version': '3' },
+					headers: { ETag: `"sha256-${'d'.repeat(64)}"`, 'x-library-format-version': '4' },
 				}),
 		);
 		const client = createObjectDefinitionLibraryClient({
