@@ -1,25 +1,9 @@
 /**
- * The World reflection scope: the accepted optical participants, the P5
- * analytic choices, and LF3's receiver-selected local capture.
+ * The World reflection scope: accepted optical participants, P5 analytic
+ * choices, and LF3's receiver-selected local capture per Canvas generation.
  *
- * LF2's independence is the rule here. The display reproduction recipe and the
- * World light sample cross this module unchanged: the local producer decides
- * *which* reflection a receiver carries; the captured radiance is the only field
- * a local receiver's environment contribution supplies. No global scene
- * environment, no authored light, no camera state and no Session overlay ever
- * enters the cube.
- *
- * What the scope owns per Canvas generation:
- *
- * 1. Three stable selections (P5 interior, P5 exterior and the local Room).
- * 2. The accepted-content epoch. Layout identity, Sky identity, arrived texture
- *    bytes and Scene content identity bump it; a capture that spans an epoch is
- *    cancelled instead of installed.
- * 3. The local selection: qualified Room, occupied-content clearance at the
- *    camera origin, and one bounded capture. The analytic interior field is
- *    requested first, so an admitted metal is never left without the reflection
- *    it had before the capture arrives.
- * 4. The inspection transfer, activated only by the editor Stage.
+ * Display reproduction and exposure never enter optical keys or capture inputs;
+ * only layout, accepted sky, arrived textures and Scene content bump the epoch.
  */
 import { useThrelte } from '@threlte/core';
 import { getContext, onDestroy, setContext, untrack } from 'svelte';
@@ -135,7 +119,7 @@ export function provideWorldReflections(
 	let epoch = 0;
 	let layoutIdentity: CompiledLayoutGeometry | null = null;
 	let skyIdentity: SceneSkySource | null | undefined;
-	let holdIdentity: SceneExposureHold | undefined;
+	let appliedSourcesKey: string | null | undefined;
 	const registrations: Registration[] = [];
 	let selection: SelectedLocal | null = null;
 	/** Bumped only when the selected Room (and therefore receiver membership) changes. */
@@ -351,17 +335,27 @@ export function provideWorldReflections(
 	});
 	$effect(() => {
 		const next = sources;
+		const renderer = rendererState?.renderer ?? null;
+		const nextSourcesKey =
+			next === null || renderer === null ? null : `${next.interior.key}|${next.exterior.key}`;
+		if (appliedSourcesKey === nextSourcesKey) return;
+		appliedSourcesKey = nextSourcesKey;
 		const key = next === null ? undefined : JSON.stringify(acceptedSky);
 		for (const choice of ['interior', 'exterior'] as const) {
 			handles[choice].request(
-				next === null || rendererState?.renderer === null
+				next === null || renderer === null
 					? null
-					: worldReflectionRequest(rendererState!.renderer, next[choice], key),
+					: worldReflectionRequest(renderer, next[choice], key),
 			);
 		}
-		// P5's interior field is the local handle's accepted fallback everywhere a
-		// qualified receiver may draw, whether or not a capture is selected yet.
-		if (next !== null) requestFallback();
+		// Request P5 interior fallback and advance epoch/refresh once ready (including async geographic arrival).
+		if (next !== null && renderer !== null) {
+			requestFallback();
+			epoch += 1;
+			scheduleRefresh();
+		} else {
+			detachLocal();
+		}
 	});
 
 	const reflections = {

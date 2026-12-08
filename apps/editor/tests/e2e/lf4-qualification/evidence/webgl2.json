@@ -1,6 +1,6 @@
 {
   "backend": "webgl2",
-  "elapsedMs": 1309.300000011921,
+  "elapsedMs": 2357.400000035763,
   "width": 960,
   "height": 600,
   "orientation": {
@@ -758,8 +758,11 @@
     "backgroundIntensity": 2,
     "expectedBackgroundIntensity": 2,
     "skyTopY": 24732.158143209876,
+    "expectedSkyTopY": 24789.73380207197,
+    "relativeDelta": 0.002322560593905253,
     "passed": true
   },
+  "workerEvaluated": true,
   "checks": {
     "cardMonotonic": true,
     "expectedMonotonic": true,
@@ -770,6 +773,7 @@
     "moonDiscVisible": true,
     "practicalBridgeMatched": true,
     "nonzeroStorageExponentPassed": true,
+    "workerEvaluated": true,
     "patchLiftMorning": true,
     "patchLiftNoon": true,
     "noonSunAboveHorizon": true,

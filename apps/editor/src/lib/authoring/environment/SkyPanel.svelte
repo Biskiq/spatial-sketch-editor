@@ -9,7 +9,13 @@
 		type SceneSky,
 	} from '@portfolio/project-model/units';
 	import type { SceneSkyUpdatePayload } from '@portfolio/project-model/units/planning';
-	import { worldEnvironmentLook, WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
+	import { WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
+	import {
+		attachGeographicPresentation,
+		cachedGeographicOpticalProduct,
+		onGeographicProductInstalled,
+		resolveGeographicBodies,
+	} from '$lib/render/geographic-environment';
 	import { adjacentPhaseStart, hhmm, phaseName, skyBodyAt, snapTime, wrap360, SUNRISE, SUNSET } from '$lib/render/sky-time';
 	import type { LookAuthoring } from '../look/look-authoring.svelte';
 	import { compassSVG, skyGlyph, timeDialSVG } from './sky-glyphs';
@@ -22,14 +28,23 @@
 	const geographic = $derived(isGeographicSky(skySource));
 	// Existing preset controls continue to operate on a concrete stylized Sky.
 	const sky = $derived((isGeographicSky(skySource) ? SCENE_SKY_DEFAULT : skySource) as SceneSky);
-	const geographicLook = $derived(
-		geographic && !look.geographicPreviewing
-			? worldEnvironmentLook(skySource, look.scene?.environment?.exposureHold)
-			: null,
+	let geographicProductRevision = $state(0);
+	$effect(() =>
+		onGeographicProductInstalled(() => {
+			geographicProductRevision += 1;
+		}),
 	);
-	const geographicReading = $derived(
-		geographicLook?.kind === 'geographic' ? geographicLook : null,
+	const geographicBodies = $derived(
+		isGeographicSky(skySource) ? resolveGeographicBodies(skySource) : null,
 	);
+	const geographicReading = $derived.by(() => {
+		void geographicProductRevision;
+		if (!isGeographicSky(skySource) || look.geographicPreviewing) return null;
+		const product = cachedGeographicOpticalProduct(skySource, 'full');
+		return product === undefined
+			? null
+			: attachGeographicPresentation(product, look.scene?.environment?.exposureHold);
+	});
 	const body = $derived(skyBodyAt(sky.time, sky.heading, sky.arcHeight));
 	const gesture = $derived(look.gesture);
 	const presentation = $derived(WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset]);
@@ -86,9 +101,9 @@
 	}
 
 	function pinSun(): void {
-		const reading = geographicReading;
-		if (reading === null) return;
-		const [x, y, z] = reading.sun.direction;
+		const bodies = geographicBodies;
+		if (bodies === null) return;
+		const [x, y, z] = bodies.sun.direction;
 		void look.updateGeographic({ artistic: { sunDirection: [x, y, z] } });
 	}
 
@@ -368,8 +383,8 @@
 			value={geo.instant.offsetMinutes} disabled={look.busy}
 			onchange={(event) => instantChange({ offsetMinutes: event.currentTarget.valueAsNumber })} /></label>
 		<p class="geo-readout">
-			Sun {geographicReading ? geographicReading.sun.azimuthDegrees.toFixed(1) : '—'}° / {geographicReading ? geographicReading.sun.altitudeDegrees.toFixed(1) : '—'}° ·
-			Moon {geographicReading ? geographicReading.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicReading ? geographicReading.moon.altitudeDegrees.toFixed(1) : '—'}°
+			Sun {geographicBodies ? geographicBodies.sun.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.sun.altitudeDegrees.toFixed(1) : '—'}° ·
+			Moon {geographicBodies ? geographicBodies.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.moon.altitudeDegrees.toFixed(1) : '—'}°
 			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV{/if}
 		</p>
 		<label class="range">Haze<input type="range" min="0" max="1" step="0.01" value={geo.atmosphere.haze} disabled={look.busy}

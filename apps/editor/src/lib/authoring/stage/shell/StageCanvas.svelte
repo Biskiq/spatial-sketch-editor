@@ -81,10 +81,7 @@ import StageMatGround from './StageMatGround.svelte';
 	import FinishTileRenderer from './FinishTileRenderer.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import { STAGE_NEUTRAL_AMBIENT_INTENSITY, STAGE_NEUTRAL_DIRECTIONALS } from '$lib/render/stage-neutral-lighting';
-	import {
-		skySourceShadowKey,
-		worldEnvironmentPlate,
-	} from '$lib/render/world-environment';
+	import { skySourceShadowKey, worldEnvironmentPlate } from '$lib/render/world-environment';
 	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 	import type { GridRect } from '../stage-grid';
 	import {

@@ -104,14 +104,16 @@
 			const skyKey = geographicSkySourceKey(sky);
 			if (asyncProduct !== null) {
 				const productKey = geographicSkySourceKey(asyncProduct.source);
-				if (previewing || (productKey === skyKey && asyncProduct.quality === 'full')) {
+				// Same-source coarse product is valid progressive refinement while full
+				// evaluates; during continuous scrubbing keep the latest product to avoid flicker.
+				if (previewing || productKey === skyKey) {
 					return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
 				}
 			}
-			// Check cache (already populated by worker or prior full build) without synchronous rebuild.
+			// Check cache (already populated by worker or prior build) without synchronous rebuild.
 			const cached =
 				cachedGeographicOpticalProduct(sky, 'full') ??
-				(previewing ? cachedGeographicOpticalProduct(sky, 'coarse') : undefined);
+				cachedGeographicOpticalProduct(sky, 'coarse');
 			if (cached !== undefined) {
 				return decorateGeographicLook(attachGeographicPresentation(cached, exposureHold));
 			}
@@ -124,9 +126,10 @@
 	$effect(() => {
 		const presenter = rendererState?.presenter;
 		if (!presenter) return;
+		if (look === null && sky !== null && isGeographicSky(sky)) return;
 		presenter.setViewGain(look?.kind === 'geographic' ? look.gain : 1);
-		return () => presenter.setViewGain(1);
 	});
+	onDestroy(() => rendererState?.presenter?.setViewGain(1));
 
 	const ground = new CircleGeometry(WORLD_ENVIRONMENT_GROUND_RADIUS_METERS, 64, 0, Math.PI * 2);
 	ground.setAttribute('color', new BufferAttribute(new Float32Array(ground.getAttribute('position').count * 3), 3));

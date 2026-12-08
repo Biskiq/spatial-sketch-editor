@@ -124,10 +124,11 @@ function createWorkerEvaluator(): {
 				...rest,
 				field: rehydrateSkyRadianceMap(field),
 			};
-			installGeographicOpticalProduct(product);
 			entry.resolve(product);
 		};
+		let workerBroken = false;
 		worker.onerror = (event) => {
+			workerBroken = true;
 			for (const entry of inflight.values()) {
 				entry.reject(new Error(event.message || 'geographic sky worker error'));
 			}
@@ -136,12 +137,23 @@ function createWorkerEvaluator(): {
 		return {
 			workerBacked: true,
 			evaluate(sky, quality) {
+				// Strip Svelte $state proxies before structuredClone across the worker boundary.
+				const plainSky = JSON.parse(JSON.stringify(sky)) as SceneGeographicSky;
+				if (workerBroken) return defaultAsyncEvaluate(plainSky, quality);
 				nextId += 1;
 				const id = nextId;
-				const request: GeographicSkyWorkerRequest = { id, sky, quality };
-				return new Promise((resolve, reject) => {
+				const request: GeographicSkyWorkerRequest = { id, sky: plainSky, quality };
+				return new Promise<GeographicOpticalProduct>((resolve, reject) => {
 					inflight.set(id, { resolve, reject });
-					worker.postMessage(request);
+					try {
+						worker.postMessage(request);
+					} catch (error) {
+						inflight.delete(id);
+						reject(error);
+					}
+				}).catch(() => {
+					workerBroken = true;
+					return defaultAsyncEvaluate(plainSky, quality);
 				});
 			},
 			dispose() {
@@ -207,6 +219,7 @@ export function createGeographicSkyScheduler(options?: {
 					lastDurationMs = duration;
 					if (duration > maxDurationMs) maxDurationMs = duration;
 					next.onResult(product);
+					installGeographicOpticalProduct(product);
 				}
 				drain();
 			})

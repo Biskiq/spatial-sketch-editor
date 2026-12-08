@@ -186,10 +186,12 @@ export function getGeographicProducerStats(): {
 	};
 }
 
-let productInstalledListeners: Set<() => void> | null = null;
+let productInstalledListeners: Set<(product: GeographicOpticalProduct) => void> | null = null;
 
-/** Subscribe to worker-installed geographic optical products (for reactive reflection coordination). */
-export function onGeographicProductInstalled(listener: () => void): () => void {
+/** Subscribe to worker-installed full geographic optical products (for reactive reflection coordination). */
+export function onGeographicProductInstalled(
+	listener: (product: GeographicOpticalProduct) => void,
+): () => void {
 	if (productInstalledListeners === null) productInstalledListeners = new Set();
 	productInstalledListeners.add(listener);
 	return () => {
@@ -204,8 +206,8 @@ export function installGeographicOpticalProduct(product: GeographicOpticalProduc
 		productCache.delete(productCache.keys().next().value as string);
 	}
 	productCache.set(cacheKey, product);
-	if (productInstalledListeners !== null) {
-		for (const listener of productInstalledListeners) listener();
+	if (product.quality === 'full' && productInstalledListeners !== null) {
+		for (const listener of productInstalledListeners) listener(product);
 	}
 }
 

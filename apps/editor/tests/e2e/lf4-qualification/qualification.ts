@@ -30,7 +30,12 @@ import {
 	type SceneGeographicSky,
 } from '@portfolio/project-model/units';
 import { rec709Luminance } from '$lib/render/atmosphere';
-import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
+import {
+	attachGeographicPresentation,
+	cachedGeographicOpticalProduct,
+	getGeographicProducerStats,
+	onGeographicProductInstalled,
+} from '$lib/render/geographic-environment';
 import type { RendererBackend } from '$lib/render/renderer-backend';
 
 type Case = { readonly id: string; readonly utcSeconds: number; readonly label: string };
@@ -140,11 +145,29 @@ export function createQualification(input: {
 		await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 	}
 
+	async function waitForFullProduct(source: SceneGeographicSky): Promise<void> {
+		if (cachedGeographicOpticalProduct(source, 'full') !== undefined) return;
+		await new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				unsubscribe();
+				reject(new Error('timed out waiting for worker geographic optical product'));
+			}, 15_000);
+			const unsubscribe = onGeographicProductInstalled(() => {
+				if (cachedGeographicOpticalProduct(source, 'full') !== undefined) {
+					clearTimeout(timer);
+					unsubscribe();
+					resolve();
+				}
+			});
+		});
+	}
+
 	async function read(source: SceneGeographicSky): Promise<{
 		frame: { width: number; height: number; png: string };
 		data: Float32Array;
 	}> {
 		setSky(source);
+		await waitForFullProduct(source);
 		await waitForPaint();
 		const previousTone = renderer.toneMapping;
 		renderer.toneMapping = NoToneMapping;
@@ -160,12 +183,13 @@ export function createQualification(input: {
 		camera.aspect = width / height;
 		camera.updateProjectionMatrix();
 		const started = performance.now();
+		const mainThreadBuildsBefore = getGeographicProducerStats().fullBuilds;
 		const frames: Record<string, string> = {};
 		const cases: Record<string, unknown> = {};
 		for (const entry of CASES) {
 			const source = sourceOf(entry.utcSeconds);
-			const look = resolveGeographicEnvironment(source, HOLD);
 			const { frame, data } = await read(source);
+			const look = attachGeographicPresentation(cachedGeographicOpticalProduct(source, 'full')!, HOLD);
 			frames[entry.id] = frame.png;
 
 			const grey = projectWorld(camera, [0, 1.03, -2.2], width, height);
@@ -427,20 +451,34 @@ export function createQualification(input: {
 			atmosphere: { haze: 0.6 },
 			artistic: { sunGain: 10 },
 		});
-		const brightLook = resolveGeographicEnvironment(brightSource, HOLD);
 		const brightRead = await read(brightSource);
+		const brightLook = attachGeographicPresentation(
+			cachedGeographicOpticalProduct(brightSource, 'full')!,
+			HOLD,
+		);
 		const brightSkyTop = meanAt(brightRead.data, width, height, Math.floor(width / 2), 16, 4, flipY);
 		const brightSkyY = rec709Luminance(brightSkyTop.mean);
+		const topNdcY = 1 - ((16 + 0.5) / height) * 2;
+		const topRay = new Vector3(0, topNdcY, 0.5).unproject(camera).sub(camera.position).normalize();
+		const expectedBrightSkyY = rec709Luminance(
+			brightLook.field.sample([topRay.x, topRay.y, topRay.z]),
+		);
+		const brightSkyRelativeDelta =
+			Math.abs(brightSkyY - expectedBrightSkyY) / Math.max(expectedBrightSkyY, 1);
+		const mainThreadBuildsAfter = getGeographicProducerStats().fullBuilds;
+		const workerEvaluated = mainThreadBuildsAfter === mainThreadBuildsBefore;
 		const nonzeroStorageExponent = {
 			storageExponent: brightLook.storageExponent,
 			backgroundIntensity: scene.backgroundIntensity,
 			expectedBackgroundIntensity: 2 ** -brightLook.storageExponent,
 			skyTopY: brightSkyY,
+			expectedSkyTopY: expectedBrightSkyY,
+			relativeDelta: brightSkyRelativeDelta,
 			passed:
 				brightLook.storageExponent < 0 &&
 				Math.abs(scene.backgroundIntensity - 2 ** -brightLook.storageExponent) < 1e-6 &&
 				Number.isFinite(brightSkyY) &&
-				brightSkyY > 0,
+				brightSkyRelativeDelta < 0.05,
 		};
 
 		target.dispose();
@@ -454,6 +492,7 @@ export function createQualification(input: {
 			sequence,
 			practicalBridge,
 			nonzeroStorageExponent,
+			workerEvaluated,
 			checks: {
 				cardMonotonic,
 				expectedMonotonic,
@@ -464,6 +503,7 @@ export function createQualification(input: {
 				moonDiscVisible,
 				practicalBridgeMatched: practicalBridge.bridgeMatched,
 				nonzeroStorageExponentPassed: nonzeroStorageExponent.passed,
+				workerEvaluated,
 				patchLiftMorning: (cases.morning as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				patchLiftNoon: (cases.noon as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				noonSunAboveHorizon: (cases.noon as { sun: { altitudeDegrees: number } }).sun.altitudeDegrees > 0,

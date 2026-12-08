@@ -5,6 +5,7 @@ import {
 	COARSE_SKY_WIDTH,
 	FULL_SKY_HEIGHT,
 	FULL_SKY_WIDTH,
+	onGeographicProductInstalled,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
@@ -124,5 +125,46 @@ describe('LF4 bounded asynchronous geographic sky scheduler', () => {
 		expect(full.field.width).toBe(FULL_SKY_WIDTH);
 		// Coarse has (48*24*8) = 9,216 ray steps vs full (128*64*16) = 131,072 (~14.2x fewer).
 		expect(coarseMs).toBeLessThan(fullMs);
+	});
+
+	it('notifies reflection coordination only on non-cancelled full product installs', async () => {
+		const installed: GeographicOpticalProduct[] = [];
+		const unsubscribe = onGeographicProductInstalled((product) => installed.push(product));
+		const resolvers: Array<() => void> = [];
+		const scheduler = createGeographicSkyScheduler({
+			evaluate: (sky, quality) =>
+				new Promise((resolve) => {
+					resolvers.push(() => resolve(resolveGeographicOpticalProduct(sky, quality)));
+				}),
+		});
+
+		try {
+			// Coarse scrub completion must not notify reflection coordination.
+			scheduler.request(skyAt(9100), 'coarse', () => {});
+			resolvers.shift()!();
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(installed).toHaveLength(0);
+
+			// Cancelled full build must not notify reflection coordination.
+			scheduler.request(skyAt(9200), 'full', () => {});
+			scheduler.cancel();
+			resolvers.shift()!();
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(installed).toHaveLength(0);
+
+			// Accepted full build notifies reflection coordination exactly once.
+			scheduler.request(skyAt(9300), 'full', () => {});
+			resolvers.shift()!();
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(installed).toHaveLength(1);
+			expect(installed[0]!.quality).toBe('full');
+			expect(installed[0]!.source.instant.utcSeconds).toBe(BASE_UTC + 9300);
+		} finally {
+			unsubscribe();
+			scheduler.dispose();
+		}
 	});
 });
