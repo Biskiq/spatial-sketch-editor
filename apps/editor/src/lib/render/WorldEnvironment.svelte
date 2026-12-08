@@ -11,6 +11,8 @@
 	import { isGeographicSky, type SceneExposureHold, type SceneSkySource } from '@portfolio/project-model/units';
 	import {
 		attachGeographicPresentation,
+		cachedGeographicOpticalProduct,
+		geographicSkySourceKey,
 		type GeographicOpticalProduct
 	} from './geographic-environment';
 	import { createGeographicSkyScheduler } from './geographic-sky-scheduler';
@@ -99,11 +101,22 @@
 
 	const look = $derived.by(() => {
 		if (sky !== null && isGeographicSky(sky)) {
-			if (asyncProduct !== null && (previewing || (asyncProduct.source === sky && asyncProduct.quality === 'full'))) {
-				return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
+			const skyKey = geographicSkySourceKey(sky);
+			if (asyncProduct !== null) {
+				const productKey = geographicSkySourceKey(asyncProduct.source);
+				if (previewing || (productKey === skyKey && asyncProduct.quality === 'full')) {
+					return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
+				}
 			}
-			// Accepted non-previewing source: never mix a stale preview product from another epoch.
-			if (!previewing) return worldEnvironmentLook(sky, exposureHold);
+			// Check cache (already populated by worker or prior full build) without synchronous rebuild.
+			const cached =
+				cachedGeographicOpticalProduct(sky, 'full') ??
+				(previewing ? cachedGeographicOpticalProduct(sky, 'coarse') : undefined);
+			if (cached !== undefined) {
+				return decorateGeographicLook(attachGeographicPresentation(cached, exposureHold));
+			}
+			// Pending worker evaluation: return null rather than bypassing the worker synchronously.
+			return null;
 		}
 		return worldEnvironmentLook(sky, exposureHold);
 	});

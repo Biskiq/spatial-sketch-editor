@@ -419,6 +419,30 @@ export function createQualification(input: {
 		}
 		const practicalBridge = await measurePracticalBridge();
 
+		// Nonzero storageExponent renderer witness: Artistic sunGain = 10 at noon pushes
+		// peak sky radiance above half-float 60,000 cd/m², exercising power-of-two encoding
+		// in sky-background.ts and scene.backgroundIntensity decoding in WorldEnvironment.
+		const brightSource = geographicSkyFrom({
+			...sourceOf(CASES[1]!.utcSeconds),
+			atmosphere: { haze: 0.6 },
+			artistic: { sunGain: 10 },
+		});
+		const brightLook = resolveGeographicEnvironment(brightSource, HOLD);
+		const brightRead = await read(brightSource);
+		const brightSkyTop = meanAt(brightRead.data, width, height, Math.floor(width / 2), 16, 4, flipY);
+		const brightSkyY = rec709Luminance(brightSkyTop.mean);
+		const nonzeroStorageExponent = {
+			storageExponent: brightLook.storageExponent,
+			backgroundIntensity: scene.backgroundIntensity,
+			expectedBackgroundIntensity: 2 ** -brightLook.storageExponent,
+			skyTopY: brightSkyY,
+			passed:
+				brightLook.storageExponent < 0 &&
+				Math.abs(scene.backgroundIntensity - 2 ** -brightLook.storageExponent) < 1e-6 &&
+				Number.isFinite(brightSkyY) &&
+				brightSkyY > 0,
+		};
+
 		target.dispose();
 		return {
 			backend,
@@ -429,6 +453,7 @@ export function createQualification(input: {
 			cases,
 			sequence,
 			practicalBridge,
+			nonzeroStorageExponent,
 			checks: {
 				cardMonotonic,
 				expectedMonotonic,
@@ -438,6 +463,7 @@ export function createQualification(input: {
 				sunDiscVisible,
 				moonDiscVisible,
 				practicalBridgeMatched: practicalBridge.bridgeMatched,
+				nonzeroStorageExponentPassed: nonzeroStorageExponent.passed,
 				patchLiftMorning: (cases.morning as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				patchLiftNoon: (cases.noon as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				noonSunAboveHorizon: (cases.noon as { sun: { altitudeDegrees: number } }).sun.altitudeDegrees > 0,

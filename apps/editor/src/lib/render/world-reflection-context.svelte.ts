@@ -56,6 +56,7 @@ import {
 	type LocalReflectionRoom,
 	type LocalVec3,
 } from './reflection/local-reflection-geometry';
+import { onGeographicProductInstalled } from './geographic-environment';
 import {
 	reflectionAt,
 	reflectionForSurface,
@@ -116,7 +117,16 @@ export function provideWorldReflections(
 	const { invalidate, scene } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const acceptedSky = $derived(sky());
-	const sources = $derived(worldReflectionSources(acceptedSky));
+	let geographicProductRevision = $state(0);
+	$effect(() =>
+		onGeographicProductInstalled(() => {
+			geographicProductRevision += 1;
+		}),
+	);
+	const sources = $derived.by(() => {
+		void geographicProductRevision;
+		return worldReflectionSources(acceptedSky, undefined, { allowSyncGeographic: false });
+	});
 	const geometry = $derived(layout());
 
 	let revision = $state(0);

@@ -186,6 +186,17 @@ export function getGeographicProducerStats(): {
 	};
 }
 
+let productInstalledListeners: Set<() => void> | null = null;
+
+/** Subscribe to worker-installed geographic optical products (for reactive reflection coordination). */
+export function onGeographicProductInstalled(listener: () => void): () => void {
+	if (productInstalledListeners === null) productInstalledListeners = new Set();
+	productInstalledListeners.add(listener);
+	return () => {
+		productInstalledListeners?.delete(listener);
+	};
+}
+
 /** Install a worker-evaluated optical product into the main-thread cache. */
 export function installGeographicOpticalProduct(product: GeographicOpticalProduct): void {
 	const cacheKey = opticalCacheKeyOf(product.source, product.quality);
@@ -193,6 +204,9 @@ export function installGeographicOpticalProduct(product: GeographicOpticalProduc
 		productCache.delete(productCache.keys().next().value as string);
 	}
 	productCache.set(cacheKey, product);
+	if (productInstalledListeners !== null) {
+		for (const listener of productInstalledListeners) listener();
+	}
 }
 
 /**
@@ -293,6 +307,17 @@ function readingOfResolved(
 
 function sampleField(map: SkyRadianceMap, direction: Vec3): Rgb {
 	return map.sample(direction);
+}
+
+/** Semantic identity of a geographic sky source (safe across Web Worker structuredClone). */
+export function geographicSkySourceKey(sky: SceneGeographicSky): string {
+	return JSON.stringify({
+		site: sky.site,
+		instant: sky.instant,
+		atmosphere: sky.atmosphere,
+		ground: sky.ground,
+		artistic: sky.artistic ?? null,
+	});
 }
 
 function opticalCacheKeyOf(sky: SceneGeographicSky, quality: GeographicSkyQuality): string {
