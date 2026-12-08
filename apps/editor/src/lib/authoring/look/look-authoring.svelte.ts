@@ -29,7 +29,6 @@ import {
 	skyIsEdited,
 	type SceneEnvironment,
 	type SceneEnvironmentChoice,
-	type SceneGeographicSky,
 	type SceneLookId,
 	type SceneLookStart,
 	type SceneSky,
@@ -53,6 +52,7 @@ import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
 import { createDisplayAuthoring } from './display-authoring.svelte';
 import { createGeographicAuthoring } from './look-geographic';
+import { createGeographicPreview } from './look-geographic-preview.svelte';
 import { createSkyGesture } from './sky-gesture.svelte';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
 import type {
@@ -236,18 +236,20 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	}
 	let studioWhileEditing = $state(readStudioPreference());
 	let environmentWrite = $state.raw<StageAdapterServices | null>(null);
-	let previewSky = $state.raw<SceneSkySource | null>(null);
 	let panelOpen = $state(false);
 	let panelTab = $state<LookPanelTab>('sky');
 	let previous = $state.raw<CapturedEnvironment | null>(null);
 	/** The plan frozen when Adopt opened; null while the preview is closed. */
 	let adoption = $state.raw<PaletteAdoptionPlan | null>(null);
-
 	const scene = $derived(host.scene());
 	const environment = $derived(scene?.environment);
 	const sky = $derived(host.sky());
-	const shownSky = $derived(previewSky ?? sky ?? SCENE_SKY_DEFAULT);
-	const stageSky = $derived(studioWhileEditing ? null : (previewSky ?? sky));
+	const geographicPreview = createGeographicPreview({
+		update: (instant) => geographic.updateGeographic({ instant }),
+	});
+	const previewSource = $derived(geographicPreview.previewSky);
+	const shownSky = $derived(previewSource ?? sky ?? SCENE_SKY_DEFAULT);
+	const stageSky = $derived(studioWhileEditing ? null : (previewSource ?? sky));
 	const busy = $derived(environmentWrite !== null && environmentWrite === host.services());
 	const revision = () => host.services()?.stage.snapshot().acceptedRevision;
 	const sessionKey = $derived(host.sessionKey?.() ?? '');
@@ -260,7 +262,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	const canAdopt = $derived(
 		adoptionPlan !== null && adoptionPlan.slots > 0 && adoptionPlan.rows.length > 0,
 	);
-
 	function capture(): CapturedEnvironment {
 		return {
 			sky: environment?.sky ?? null,
@@ -268,7 +269,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			sessionKey,
 		};
 	}
-
 	async function write(
 		kind: string,
 		payload: AuthoringIntent['payload'],
@@ -294,7 +294,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			if (environmentWrite === services) environmentWrite = null;
 		}
 	}
-
 	function updateSky(
 		patch: SceneSkyUpdatePayload,
 		expectedRevision?: AcceptedRevision,
@@ -306,73 +305,39 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		revision,
 		busy: () => busy,
 		preview: (value) => {
-			previewSky = value;
+			geographicPreview.setPreview(value);
 		},
 		update: async (patch, expected) => {
 			await updateSky(patch, expected);
 		},
 	});
-
+	const geographic = createGeographicAuthoring({ write, gesture, revision });
 	function setEnvironment(preset: SceneEnvironmentChoice): Promise<boolean> {
 		gesture.cancel();
-		previewSky = null;
+		geographicPreview.clearGeographicPreview();
 		return write(SCENE_ENVIRONMENT_SET_KIND, { preset }, revision(), 'clear');
-	}
-
-	const geographic = createGeographicAuthoring({ write, gesture, revision });
-
-	/** Preview one reachable geographic instant without writing it. */
-	function previewGeographic(source: SceneSkySource): void {
-		if (isGeographicSky(source)) previewSky = source;
-	}
-
-	function clearGeographicPreview(): void {
-		previewSky = null;
-	}
-
-	/**
-	 * One dial release: keep the preview on the Stage while the single instant
-	 * write is in flight, then either the accepted source or the old source is
-	 * shown again. A refused write never leaves an unaccepted preview behind.
-	 */
-	async function commitGeographicInstant(source: SceneGeographicSky): Promise<boolean> {
-		previewSky = source;
-		try {
-			return await geographic.updateGeographic({
-				instant: {
-					utcSeconds: source.instant.utcSeconds,
-					offsetMinutes: source.instant.offsetMinutes,
-				},
-			});
-		} finally {
-			previewSky = null;
-		}
 	}
 	function aimThroughWindows(): void {
 		const heading = host.windowHeading?.() ?? null;
 		if (heading === null) host.onNotice('No outside windows to aim through');
 		else void updateSky({ heading });
 	}
-
 	/** Apply one curated Look: its Sky at the World's heading, its Treatment, and a seed palette. */
 	async function applyLook(id: SceneLookId): Promise<void> {
 		gesture.cancel();
 		await write(SCENE_LOOK_APPLY_KIND, { look: id }, revision(), 'capture');
 	}
-
 	/** Natural, Flat colour or Clay. The Sky and every Finish assignment stay put. */
 	async function setTreatment(next: 'natural' | SceneTreatment): Promise<void> {
 		gesture.cancel();
 		await write(SCENE_TREATMENT_SET_KIND, { treatment: next }, revision(), 'clear');
 	}
-
 	const display = createDisplayAuthoring({
 		environment: () => environment,
 		write: (kind, payload) => write(kind, payload, revision(), 'keep'),
 		busy: () => busy,
 		cancelGesture: () => gesture.cancel(),
 	});
-
 	/** Put back the environment captured by the last Look apply; a true A/B. */
 	async function restorePrevious(): Promise<void> {
 		const captured = previousEnvironment;
@@ -388,7 +353,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			'capture',
 		);
 	}
-
 	/** Open the adoption preview on the accepted plan. Writes nothing. */
 	function beginAdoption(): void {
 		if (!canAdopt) return;
@@ -443,12 +407,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get studioWhileEditing() {
 			return studioWhileEditing;
 		},
-		get previewSky() {
-			return previewSky;
-		},
-		get geographicPreviewing() {
-			return previewSky !== null && isGeographicSky(previewSky);
-		},
 		display,
 		get shownSky() {
 			return shownSky;
@@ -463,7 +421,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			panelOpen = open;
 			if (!open) {
 				gesture.cancel();
-				previewSky = null;
+				geographicPreview.clearGeographicPreview();
 				display.cancel();
 				cancelAdoption();
 			}
@@ -480,9 +438,13 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		},
 		updateSky,
 		...geographic,
-		previewGeographic,
-		clearGeographicPreview,
-		commitGeographicInstant,
+		...geographicPreview,
+		get previewSky() {
+			return geographicPreview.previewSky;
+		},
+		get geographicPreviewing() {
+			return geographicPreview.geographicPreviewing;
+		},
 		aimThroughWindows,
 		get busy() {
 			return busy;

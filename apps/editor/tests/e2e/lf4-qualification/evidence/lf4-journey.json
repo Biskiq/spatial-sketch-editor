@@ -1,13 +1,13 @@
 {
-  "capturedAt": "2026-12-08T17:29:31.175Z",
+  "capturedAt": "2026-12-08T17:47:20.954Z",
   "editor": "http://localhost:5173",
-  "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+  "projectId": "project:dd3646ec-ed8c-4816-99c9-e1be4f5db5dd",
   "date": "2025-06-21",
   "time": "16:00",
   "backends": {
     "webgpu": {
       "backend": "webgpu",
-      "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+      "projectId": "project:dd3646ec-ed8c-4816-99c9-e1be4f5db5dd",
       "errors": [],
       "observedBackend": "webgpu",
       "authored": {
@@ -35,7 +35,7 @@
     },
     "webgl2": {
       "backend": "webgl2",
-      "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+      "projectId": "project:dd3646ec-ed8c-4816-99c9-e1be4f5db5dd",
       "errors": [],
       "observedBackend": "webgl2",
       "authored": {
