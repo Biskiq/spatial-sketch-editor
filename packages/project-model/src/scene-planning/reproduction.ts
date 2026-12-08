@@ -58,7 +58,13 @@ export function createSceneReproductionSetPlanner(): DomainPlanner<ProjectEnvelo
 			if (sameReproduction(previous?.reproduction, next)) {
 				return refuse('no-change', 'The World already uses this display response.');
 			}
-			const data = sceneWithEnvironment(scene, previous?.sky ?? null, previous?.treatment, next);
+			const data = sceneWithEnvironment(
+				scene,
+				previous?.sky ?? null,
+				previous?.treatment,
+				next,
+				previous?.exposureHold,
+			);
 			return prepared(
 				request,
 				unitSceneCandidate(request, data),

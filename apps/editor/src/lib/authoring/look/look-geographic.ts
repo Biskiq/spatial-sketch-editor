@@ -1,0 +1,54 @@
+/**
+ * The geographic Sky's environment writes.
+ *
+ * Kept outside `createLookAuthoring`'s body: the route owns the write gate and
+ * the one gesture, while these three intents are a thin, separately budgeted
+ * surface. The held baseline is presentation intent, so clearing it keeps
+ * Previous; replacing or editing the source clears it like any Sky edit.
+ */
+import {
+	SCENE_EXPOSURE_HOLD_SET_KIND,
+	SCENE_GEOGRAPHIC_SKY_SET_KIND,
+	SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+} from '@portfolio/project-model/units/planning';
+import type {
+	SceneExposureHoldSetPayload,
+	SceneGeographicSkySetPayload,
+	SceneGeographicSkyUpdatePayload,
+} from '@portfolio/project-model/units/planning';
+import type { AcceptedRevision } from '@portfolio/project-model/references';
+import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import type { createSkyGesture } from './sky-gesture.svelte';
+
+type Write = (
+	kind: string,
+	payload: AuthoringIntent['payload'],
+	expectedRevision?: AcceptedRevision,
+	previousBehaviour?: 'keep' | 'clear' | 'capture',
+) => Promise<boolean>;
+
+export function createGeographicAuthoring(input: {
+	readonly write: Write;
+	readonly gesture: ReturnType<typeof createSkyGesture>;
+	readonly revision: () => AcceptedRevision | undefined;
+}) {
+	const { write, gesture, revision } = input;
+	return {
+		/** Replace the Sky with one geographic place and instant. */
+		setGeographic(payload: SceneGeographicSkySetPayload): Promise<boolean> {
+			gesture.cancel();
+			return write(SCENE_GEOGRAPHIC_SKY_SET_KIND, payload, revision(), 'clear');
+		},
+		/** One sparse geographic edit: site, instant, atmosphere, ground or Artistic pins. */
+		updateGeographic(
+			patch: SceneGeographicSkyUpdatePayload,
+			expectedRevision?: AcceptedRevision,
+		): Promise<boolean> {
+			return write(SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, patch, expectedRevision, 'clear');
+		},
+		/** Persist or clear the frozen view baseline; compensation stays in reproduction. */
+		setExposureHold(payload: SceneExposureHoldSetPayload): Promise<boolean> {
+			return write(SCENE_EXPOSURE_HOLD_SET_KIND, payload, revision(), 'keep');
+		},
+	};
+}

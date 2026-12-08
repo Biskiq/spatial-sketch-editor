@@ -34,7 +34,7 @@
  * the renderer, and nothing here triggers a capture, a shadow refresh or a
  * material rebuild.
  */
-import { NoToneMapping, type Camera, type Object3D, type Scene } from 'three';
+import { LinearToneMapping, NoToneMapping, type Camera, type Object3D, type Scene } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
 	displayGain,
@@ -82,6 +82,13 @@ export type FramePresenter = {
 	/** Apply a resolved response: renderer state, plus one frame request when it changed. */
 	setResponse(response: DisplayResponse): void;
 	/**
+	 * Apply a presentation-only view baseline gain (e.g. geographic sky metering
+	 * or held baseline). Affects only `toneMappingExposure` and requests one
+	 * frame; triggers zero optical rebuilds. Both sky and practicals pass through
+	 * this one gain.
+	 */
+	setViewGain(gain: number): void;
+	/**
 	 * Route one scene draw. `forward` is the surface's ordinary counted draw; the
 	 * presenter calls it exactly once.
 	 */
@@ -94,6 +101,7 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 	const { renderer, rawRender } = options;
 	const mixed = createMixedPass({ renderer, rawRender });
 	let response: DisplayResponse = CALIBRATED_RESPONSE;
+	let viewGain = 1;
 	let inkLayer: number | null = null;
 	let disposed = false;
 	let requestFrame = options.requestFrame ?? null;
@@ -101,11 +109,16 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 
 	function applyRendererState(): void {
 		if (response.kind === 'calibrated') {
-			renderer.toneMapping = NoToneMapping;
-			renderer.toneMappingExposure = 1;
+			if (viewGain === 1) {
+				renderer.toneMapping = NoToneMapping;
+				renderer.toneMappingExposure = 1;
+			} else {
+				renderer.toneMapping = LinearToneMapping;
+				renderer.toneMappingExposure = viewGain;
+			}
 		} else {
 			renderer.toneMapping = SPATIAL_TONE_MAPPING;
-			renderer.toneMappingExposure = displayGain(response);
+			renderer.toneMappingExposure = displayGain(response) * viewGain;
 		}
 	}
 
@@ -124,6 +137,13 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			response = next;
 			applyRendererState();
 			// An exposure or response edit is a uniform change that owes one frame.
+			requestFrame?.();
+		},
+		setViewGain(next) {
+			const normalized = Number.isFinite(next) && next > 0 ? next : 1;
+			if (disposed || normalized === viewGain) return;
+			viewGain = normalized;
+			applyRendererState();
 			requestFrame?.();
 		},
 		draw(scene, camera, forward) {

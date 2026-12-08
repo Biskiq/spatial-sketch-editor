@@ -8,7 +8,8 @@ import { validateArtworkLibrary, validateSceneDocument } from '../../scene-codec
 import { withSceneValidationOptions } from '../../scene-validation';
 
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
-import { sameSky, SCENE_SKY_DEFAULT } from '../sky-presets';
+import { sameSkySource } from '../geographic-sky';
+import { SCENE_SKY_DEFAULT } from '../sky-presets';
 import {
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_REPRODUCTION_EV_MAX,
@@ -18,12 +19,17 @@ import {
 	SCENE_TREATMENTS,
 	SCENE_UNIT_FORMAT_VERSION,
 	type SceneEnvironment,
+	type SceneExposureHold,
 	type ScenePaletteSlot,
 	type SceneReproduction,
 	type SceneSky,
+	type SceneSkySource,
 	type SceneTreatment,
 	type CameraFreeSceneDocument,
 } from '../types';
+import { readExposureHold, readGeographicSky } from './geographic';
+
+export { validateSceneExposureHold, validateSceneGeographicSky } from './geographic';
 import { failed, delegatedIssues } from './shared';
 import { readSurfaceAlignment, surfaceAdmitsAlignment } from '../../scene/surface-alignment';
 
@@ -124,6 +130,33 @@ export function readSky(reader: ShapeReader, input: unknown, path: string): Scen
 	return reader.issues.length === firstIssue ? sky : null;
 }
 
+/**
+ * The family reader: a geographic source is tagged `kind: 'geographic'`; any
+ * other object is the stylized preset grammar, which keeps its exact shape.
+ */
+export function readSkySource(
+	reader: ShapeReader,
+	input: unknown,
+	path: string,
+): SceneSkySource | null {
+	if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+		return readSky(reader, input, path);
+	}
+	if (!('kind' in (input as Record<string, unknown>))) return readSky(reader, input, path);
+	return readGeographicSky(reader, input, path);
+}
+
+export function validateSceneSkySource(
+	input: unknown,
+	path = '$.environment.sky',
+): ShapeValidation<SceneSkySource> {
+	const reader = new ShapeReader();
+	const value = readSkySource(reader, input, path);
+	return value === null
+		? { success: false, issues: reader.issues }
+		: { success: true, value, ignoredOptionalExtensions: [] };
+}
+
 export function validateSceneSky(
 	input: unknown,
 	path = '$.environment.sky',
@@ -185,12 +218,12 @@ export function validateSceneReproduction(
 
 export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvironment | undefined {
 	const path = '$.environment';
-	const record = reader.object(input, path, ['sky', 'treatment', 'reproduction']);
+	const record = reader.object(input, path, ['sky', 'treatment', 'reproduction', 'exposureHold']);
 	if (record === null) return undefined;
-	let sky: SceneSky | undefined;
+	let sky: SceneSkySource | undefined;
 	if ('sky' in record) {
-		const parsed = readSky(reader, record.sky, `${path}.sky`);
-		if (parsed !== null && !sameSky(parsed, SCENE_SKY_DEFAULT)) sky = parsed;
+		const parsed = readSkySource(reader, record.sky, `${path}.sky`);
+		if (parsed !== null && !sameSkySource(parsed, SCENE_SKY_DEFAULT)) sky = parsed;
 	}
 	let treatment: SceneTreatment | undefined;
 	if ('treatment' in record) {
@@ -208,11 +241,23 @@ export function readEnvironment(reader: ShapeReader, input: unknown): SceneEnvir
 		reproduction =
 			readReproduction(reader, record.reproduction, `${path}.reproduction`) ?? undefined;
 	}
-	if (sky === undefined && treatment === undefined && reproduction === undefined) return undefined;
+	let exposureHold: SceneExposureHold | undefined;
+	if ('exposureHold' in record) {
+		exposureHold =
+			readExposureHold(reader, record.exposureHold, `${path}.exposureHold`) ?? undefined;
+	}
+	if (
+		sky === undefined &&
+		treatment === undefined &&
+		reproduction === undefined &&
+		exposureHold === undefined
+	)
+		return undefined;
 	return {
 		...(sky === undefined ? {} : { sky }),
 		...(treatment === undefined ? {} : { treatment }),
 		...(reproduction === undefined ? {} : { reproduction }),
+		...(exposureHold === undefined ? {} : { exposureHold }),
 	};
 }
 

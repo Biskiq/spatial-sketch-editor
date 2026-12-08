@@ -81,8 +81,8 @@ import StageMatGround from './StageMatGround.svelte';
 	import FinishTileRenderer from './FinishTileRenderer.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import { STAGE_NEUTRAL_AMBIENT_INTENSITY, STAGE_NEUTRAL_DIRECTIONALS } from '$lib/render/stage-neutral-lighting';
-	import { sunShadowKey, worldEnvironmentLook } from '$lib/render/world-environment';
-	import type { SceneSky } from '@portfolio/project-model/units';
+	import { skySourceShadowKey, worldEnvironmentPlate } from '$lib/render/world-environment';
+	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 	import type { GridRect } from '../stage-grid';
 	import {
 		LIGHT_PREVIEW_CANDIDATE_ID,
@@ -195,8 +195,8 @@ import StageMatGround from './StageMatGround.svelte';
 		/** Layout ∪ Scene world bounds for the snapshot host's depth range. */
 		snapshotBounds?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] } | null;
 		/** The Sky the Stage shows; `null` is Paper (and is what editing on Paper passes). */
-		sky?: SceneSky | null;
-		acceptedSky?: SceneSky | null;
+		sky?: SceneSkySource | null;
+		acceptedSky?: SceneSkySource | null;
 		/** The display response the World shows now: the accepted recipe or its live preview. */
 		reproduction?: SceneReproduction | undefined;
 		/** A Look-through capture frame in Stage-local CSS; null draws the whole Stage. */
@@ -401,7 +401,7 @@ import StageMatGround from './StageMatGround.svelte';
 	}
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
-	const environmentShown = $derived(sky !== null && sky.preset !== 'studio' && !paperCovers);
+	const environmentShown = $derived(sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio') && !paperCovers); const exposureHold = $derived(scene.environment?.exposureHold);
 	/** Calibrated unless a World is shown and a recipe is chosen. */
 	const displayResponse = $derived(
 		resolveDisplayResponse({ reproduction, treatment: scene.environment?.treatment }, { worldShown: environmentShown && studio === null }),
@@ -437,7 +437,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 <CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER}>
 	{#snippet children()}
-	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} transfer>
+	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} previewing={sky !== acceptedSky} transfer>
 	<StagePerfBridge />
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />
@@ -448,7 +448,7 @@ import StageMatGround from './StageMatGround.svelte';
 	-->
 	{#if environmentShown}
 		<!-- The World's environment replaces the neutral lights, and the mat outside the plate. -->
-		<WorldEnvironment {sky} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
+		<WorldEnvironment {sky} {exposureHold} previewing={sky !== acceptedSky && sky !== null && isGeographicSky(sky)} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
 	{:else}
 		<T.AmbientLight intensity={STAGE_NEUTRAL_AMBIENT_INTENSITY} />
 		<!-- Neutral illumination only: a cast shadow comes from an authored light. -->
@@ -469,7 +469,7 @@ import StageMatGround from './StageMatGround.svelte';
 			{gridVisible}
 			{contentBounds}
 			plateInk={paperInk3d}
-			litPlate={environmentShown ? (worldEnvironmentLook(sky)?.plate ?? null) : null}
+			litPlate={environmentShown ? worldEnvironmentPlate(sky, exposureHold) : null}
 		/>
 	{/if}
 	{#if heightPlane !== null && !paperVisible && framedViewport === null && resolvedSlice === null}
@@ -492,7 +492,7 @@ import StageMatGround from './StageMatGround.svelte';
 	<!-- The preview projection is a shadow trigger too: an overridden or candidate
 		light must move its cast shadow with its illumination. -->
 	{#if dial}<StageCelestialDial {dial} />{/if}
-	<StageShadowTriggers sunKey={sunShadowKey(environmentShown ? worldEnvironmentLook(sky) : null, { bounds: snapshotBounds, shadowBounds, groundY: physicalGroundDatum(geometry), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
+	<StageShadowTriggers sunKey={skySourceShadowKey(environmentShown ? sky : null, { bounds: snapshotBounds, shadowBounds, groundY: physicalGroundDatum(geometry), flatGround: true })} {geometry} {scene} {lightPreview} {modelUrls} {formRenderRevision} />
 	{#if !matStudio}
 	<T.Group oncreate={(group) => {
 		layoutGroup = group;

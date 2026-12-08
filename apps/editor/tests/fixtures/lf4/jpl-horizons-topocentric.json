@@ -1,0 +1,153 @@
+{
+  "source": "JPL Horizons API, DE441, observer quantity 4 (airless apparent az/el) and 10 (Moon illuminated %)",
+  "retrieved": "2026-12-08T15:32:50.237Z",
+  "cases": [
+    {
+      "id": "toronto-midlatitude",
+      "utc": "2025-03-20T12:00Z",
+      "sun": {
+        "azimuthDegrees": 96.048182569,
+        "elevationDegrees": 6.369955932,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 210.684708841,
+        "elevationDegrees": 12.41055477,
+        "illuminatedPercent": 69.15443
+      },
+      "utcSeconds": 1742472000,
+      "site": {
+        "latitude": 43.6532,
+        "longitude": -79.3832,
+        "elevation": 76.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "singapore-near-zenith",
+      "utc": "2025-03-20T05:05Z",
+      "sun": {
+        "azimuthDegrees": 128.334770772,
+        "elevationDegrees": 87.715748762,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 242.121232517,
+        "elevationDegrees": -25.269585439,
+        "illuminatedPercent": 72.1649
+      },
+      "utcSeconds": 1742447100,
+      "site": {
+        "latitude": 1.3521,
+        "longitude": 103.8198,
+        "elevation": 15.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "tromso-polar-summer",
+      "utc": "2025-06-21T12:00Z",
+      "sun": {
+        "azimuthDegrees": 203.244475362,
+        "elevationDegrees": 42.493296883,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 263.146488046,
+        "elevationDegrees": 19.592620149,
+        "illuminatedPercent": 21.33396
+      },
+      "utcSeconds": 1750507200,
+      "site": {
+        "latitude": 69.6492,
+        "longitude": 18.9553,
+        "elevation": 10.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "tromso-polar-winter",
+      "utc": "2025-12-21T12:00Z",
+      "sun": {
+        "azimuthDegrees": 197.800057089,
+        "elevationDegrees": -4.130948732,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 181.486471011,
+        "elevationDegrees": -7.197337665,
+        "illuminatedPercent": 2.07593
+      },
+      "utcSeconds": 1766318400,
+      "site": {
+        "latitude": 69.6492,
+        "longitude": 18.9553,
+        "elevation": 10.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "toronto-moon-horizon",
+      "utc": "2025-03-20T14:00Z",
+      "sun": {
+        "azimuthDegrees": 118.957910148,
+        "elevationDegrees": 27.010335007,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 232.538413573,
+        "elevationDegrees": -1.718684973,
+        "illuminatedPercent": 68.61093
+      },
+      "utcSeconds": 1742479200,
+      "site": {
+        "latitude": 43.6532,
+        "longitude": -79.3832,
+        "elevation": 76.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "toronto-1900",
+      "utc": "1900-01-01T00:00Z",
+      "sun": {
+        "azimuthDegrees": 259.028990188,
+        "elevationDegrees": -22.537898624,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 265.098512762,
+        "elevationDegrees": -28.975769173,
+        "illuminatedPercent": 0.54379
+      },
+      "utcSeconds": -2208988800,
+      "site": {
+        "latitude": 43.6532,
+        "longitude": -79.3832,
+        "elevation": 76.0,
+        "northBearing": 0
+      }
+    },
+    {
+      "id": "toronto-2100",
+      "utc": "2100-12-31T23:00Z",
+      "sun": {
+        "azimuthDegrees": 249.646301375,
+        "elevationDegrees": -12.139690786,
+        "illuminatedPercent": null
+      },
+      "moon": {
+        "azimuthDegrees": 239.214930031,
+        "elevationDegrees": -4.632393058,
+        "illuminatedPercent": 1.24097
+      },
+      "utcSeconds": 4133977200,
+      "site": {
+        "latitude": 43.6532,
+        "longitude": -79.3832,
+        "elevation": 76.0,
+        "northBearing": 0
+      }
+    }
+  ]
+}

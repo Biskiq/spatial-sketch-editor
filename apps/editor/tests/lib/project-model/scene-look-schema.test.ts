@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCENE_SKY_DEFAULT, skyFromPreset, SCENE_UNIT_FORMAT_VERSION, type ProjectEnvelope, type SceneEnvironment } from '@portfolio/project-model/units';
+import { SCENE_SKY_DEFAULT, skyFromPreset, SCENE_UNIT_FORMAT_VERSION, type ProjectEnvelope, type SceneEnvironment, type SceneSky } from '@portfolio/project-model/units';
 import { SCENE_ENVIRONMENT_SET_KIND, SCENE_SKY_UPDATE_KIND, createSceneSkyUpdatePlanner, createSceneEnvironmentSetPlanner } from '@portfolio/project-model/units/planning';
 import type { AcceptedSnapshot, AuthoringIntent } from '@portfolio/project-model/f4';
 import { validateCameraFreeScenePayload } from '@portfolio/project-model/units';
@@ -162,7 +162,7 @@ describe('Scene 9 Sky patch planner', () => {
 		const empty = validate(0);
 		const aimed = validate(90);
 		expect(empty.success && empty.value.environment).toBeUndefined();
-		expect(aimed.success && aimed.value.environment?.sky?.heading).toBe(90);
+		expect(aimed.success && (aimed.value.environment?.sky as SceneSky | undefined)?.heading).toBe(90);
 	});
 
 	it('refuses the retired Paper choice and admits only heading edits in Studio', async () => {

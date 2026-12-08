@@ -105,8 +105,10 @@ async function proof() {
 			b.position.set(-8, 6, -6);
 			group.add(new AmbientLight(0xffffff, 0.45), a, b);
 		} else {
-			const key = new DirectionalLight(colorHex(look.lightColor), look.lightIntensity);
-			key.position.set(...look.direction).multiplyScalar(30);
+			const color = look.lightColor;
+			if (typeof color === 'string') throw new Error('a stylized Sky has a linear light colour');
+			const key = new DirectionalLight(colorHex(color), look.lightIntensity);
+			key.position.set(look.direction[0], look.direction[1], look.direction[2]).multiplyScalar(30);
 			group.add(
 				new AmbientLight(0xffffff, look.ambient),
 				new HemisphereLight(colorHex(look.hemisphere.skyColor), colorHex(look.hemisphere.groundColor), look.hemisphere.intensity),

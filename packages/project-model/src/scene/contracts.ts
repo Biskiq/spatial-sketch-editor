@@ -2,6 +2,10 @@ import type { ArtworkTrim } from '../artwork-trim';
 import type { ArtworkFrame } from '../artwork-frame';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import type { SceneSurfaceAlignment } from './surface-alignment';
+import type { SceneExposureHold, SceneGeographicSky } from './geographic-contracts';
+import type { SceneSky, SceneTreatment } from './sky-contracts';
+export { SCENE_SKY_PRESETS, SCENE_TREATMENTS } from './sky-contracts';
+export type { SceneSky, SceneSkyPreset, SceneTreatment } from './sky-contracts';
 export type { SceneSurfaceAlignment } from './surface-alignment';
 
 export type Vec3 = [number, number, number];
@@ -160,7 +164,6 @@ export type NavigationGraph = {
 	connections: readonly RuntimeConnection[];
 	nodeById: ReadonlyMap<string, NavigationNodeData>;
 };
-
 /** Runtime / editor projection of a model entity (no kind/name). */
 export type SceneObjectPlacement = {
 	id: string;
@@ -182,7 +185,6 @@ export type SceneTextureAsset = {
 	name: string;
 	uri: string;
 };
-
 /**
  * A finish colour: a lowercase `#rrggbb` literal or a follower of one palette
  * slot. A follower moves when its slot's colour changes; a literal never moves.
@@ -210,42 +212,32 @@ export type ScenePaletteSlot = {
 	readonly name: string;
 	readonly color: string;
 };
+export {
+	SCENE_GEOGRAPHIC_SKY_KIND,
+	SCENE_GEOGRAPHIC_UTC_MIN,
+	SCENE_GEOGRAPHIC_UTC_MAX,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
+	SCENE_GEOGRAPHIC_HAZE_MIN,
+	SCENE_GEOGRAPHIC_HAZE_MAX,
+	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
+	SCENE_EXPOSURE_BASELINE_EV_MIN,
+	SCENE_EXPOSURE_BASELINE_EV_MAX,
+} from './geographic-contracts';
+export type {
+	SceneSkyTriple,
+	SceneGeographicSite,
+	SceneGeographicInstant,
+	SceneGeographicAtmosphere,
+	SceneGeographicGround,
+	SceneArtisticSky,
+	SceneGeographicSky,
+	SceneExposureHold,
+} from './geographic-contracts';
 
-/** The six Sky presets. A preset is provenance, never the stored look. */
-export const SCENE_SKY_PRESETS = [
-	'studio',
-	'daylight',
-	'golden-hour',
-	'dusk',
-	'overcast',
-	'moonlit',
-] as const;
-
-export type SceneSkyPreset = (typeof SCENE_SKY_PRESETS)[number];
-
-/** The two Look treatments. `natural` is the absence of a treatment, never a tag. */
-export const SCENE_TREATMENTS = ['flat-colour', 'clay'] as const;
-
-export type SceneTreatment = (typeof SCENE_TREATMENTS)[number];
-
-/** Authored Sky settings. The Sun and Moon positions and lighting are derived. */
-export type SceneSky = {
-	/** Provenance and Reset target. */
-	readonly preset: SceneSkyPreset;
-	/** Solar hours in [0, 24). */
-	readonly time: number;
-	/** Noon bearing in degrees, clockwise from world −Z. */
-	readonly heading: number;
-	/** Noon elevation in degrees. */
-	readonly arcHeight: number;
-	readonly haze: number;
-	readonly exposure: number;
-	readonly softness: number;
-	readonly sunShadows: boolean;
-	readonly moon: { readonly color: string; readonly strength: number };
-	readonly skyColor: string;
-	readonly groundColor: string;
-};
+/** Every Sky source a World may author: a stylized preset or one geographic site. */
+export type SceneSkySource = SceneSky | SceneGeographicSky;
 
 /** The one named display response a World may select besides Calibrated. */
 export const SCENE_REPRODUCTION_KINDS = ['spatial-v1'] as const;
@@ -268,12 +260,12 @@ export type SceneReproduction = {
 	/** Finite stops in [-12, 12]; distinct from the Sky source `exposure`. */
 	readonly exposureEV: number;
 };
-
-/** Authored world presentation: the Sky, the resolve-time Treatment and the display response. */
+/** Authored world presentation: the Sky, Treatment, display response and meter hold. */
 export type SceneEnvironment = {
-	readonly sky?: SceneSky;
+	readonly sky?: SceneSkySource;
 	readonly treatment?: SceneTreatment;
 	readonly reproduction?: SceneReproduction;
+	readonly exposureHold?: SceneExposureHold;
 };
 
 export type ScenePrimitiveKind = 'box' | 'plane' | 'cylinder' | 'sphere';

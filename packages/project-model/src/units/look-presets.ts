@@ -11,6 +11,7 @@
  * never which way the room faces.
  */
 import type { SceneEnvironment, ScenePaletteSlot, SceneSky, SceneTreatment } from '../scene';
+import { isGeographicSky } from './geographic-sky';
 
 export const SCENE_LOOK_IDS = ['riso', 'clay'] as const;
 
@@ -91,7 +92,7 @@ export function sceneLookOf(
 	environment: SceneEnvironment | null | undefined,
 ): SceneLookStart | null {
 	const sky = environment?.sky;
-	if (sky === undefined) return null;
+	if (sky === undefined || isGeographicSky(sky)) return null;
 	return (
 		SCENE_LOOK_STARTS.find(
 			(look) =>

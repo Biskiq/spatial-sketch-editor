@@ -59,7 +59,10 @@ describe('the Sky’s one Sun', () => {
 		expect(sun.shadow.camera).toEqual({ left: -12, right: 12, top: 12, bottom: -12, near: 0.5, far: 72 });
 		expect(sun.shadow.normalBias).toBe(0.02);
 		expect(Math.hypot(sun.position[0], sun.position[1] - 0.5, sun.position[2])).toBeCloseTo(30, 10);
-		expect([sun.color, sun.intensity]).toEqual([colorHex(look.lightColor), look.lightIntensity]);
+		expect([sun.color, sun.intensity]).toEqual([
+			colorHex(look.lightColor as readonly [number, number, number]),
+			look.lightIntensity,
+		]);
 	});
 
 	it('the Stage’s flat ground takes the larger normal bias and the shadow bounds’ centre', () => {

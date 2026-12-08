@@ -1,0 +1,293 @@
+// @vitest-environment jsdom
+import { Group, Mesh, MeshStandardMaterial, BoxGeometry, Scene, Texture } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
+import { geographicSkyFrom, type SceneSkySource } from '@portfolio/project-model/units';
+
+const { captureStarts, currentEpochRef } = vi.hoisted(() => ({
+	captureStarts: [] as Array<{
+		readonly key: string;
+		readonly contentKey: string;
+		readonly signal: AbortSignal;
+		readonly startEpoch: number;
+		resolve(): void;
+	}>,
+	currentEpochRef: { read: (() => 0) as () => number },
+}));
+
+vi.mock('@threlte/core', async () => {
+	const { Scene } = await import('three');
+	return {
+		useThrelte: () => ({
+			invalidate: vi.fn(),
+			scene: new Scene(),
+		}),
+	};
+});
+
+vi.mock('$lib/render/renderer-context', () => ({
+	tryUseCanvasRendererState: () => ({
+		renderer: { init: async () => undefined },
+		backend: 'webgpu',
+	}),
+}));
+
+vi.mock('$lib/render/materials/world-reflection-pmrem', async () => {
+	const { Texture } = await import('three');
+	return {
+		worldReflectionRequest: (_renderer: unknown, source: { key: string }, acceptedKey?: string) => ({
+			key: source.key,
+			acceptedKey,
+			async realize() {
+				return { texture: new Texture(), dispose: vi.fn() };
+			},
+		}),
+	};
+});
+
+vi.mock('$lib/render/resources/local-reflection-capture', async () => {
+	const { Texture } = await import('three');
+	return {
+		localCaptureFar: () => 12,
+		localReflectionLiveProducts: () => 0,
+		createLocalReflectionCapture: (deps: { epoch: () => number }) => {
+			currentEpochRef.read = deps.epoch;
+			return {
+				request(plan: { key: string; contentKey: string; box: unknown; origin: [number, number, number] }) {
+					return {
+						key: plan.key,
+						realize(signal: AbortSignal) {
+							const startEpoch = deps.epoch();
+							return new Promise((resolve, reject) => {
+								const onAbort = () => {
+									const err = new Error('aborted');
+									err.name = 'AbortError';
+									reject(err);
+								};
+								if (signal.aborted) {
+									onAbort();
+									return;
+								}
+								signal.addEventListener('abort', onAbort, { once: true });
+								captureStarts.push({
+									key: plan.key,
+									contentKey: plan.contentKey,
+									signal,
+									startEpoch,
+									resolve: () => {
+										signal.removeEventListener('abort', onAbort);
+										resolve({
+											texture: new Texture(),
+											local: {
+												kind: 'local' as const,
+												box: plan.box,
+												origin: plan.origin,
+												contentKey: plan.contentKey,
+											},
+											dispose: vi.fn(),
+										});
+									},
+								});
+							});
+						},
+					};
+				},
+				stats: () => ({ captures: captureStarts.length }),
+				dispose: vi.fn(),
+			};
+		},
+	};
+});
+
+import { flushSync, mount, unmount } from 'svelte';
+import {
+	installGeographicOpticalProduct,
+	resolveGeographicOpticalProduct,
+} from '$lib/render/geographic-environment';
+import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
+import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
+
+const TORONTO = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 } as const;
+const BASE_UTC = Math.floor(Date.UTC(2025, 5, 21, 16, 0, 0) / 1000);
+
+function makeLayout(): CompiledLayoutGeometry {
+	return {
+		rooms: [
+			{
+				roomId: 'room-1',
+				floorId: 'floor-1',
+				overhead: 'closed',
+				cover: 'closed',
+				openSides: [],
+				floorElevation: 0,
+				ceilingElevation: 3,
+				floorPolygon: [
+					[-3, -3],
+					[3, -3],
+					[3, 3],
+					[-3, 3],
+				],
+				ceilingPolygon: [
+					[-3, -3],
+					[3, -3],
+					[3, 3],
+					[-3, 3],
+				],
+				bounds2: { min: [-3, -3], max: [3, 3] },
+				walls: [],
+			},
+		],
+		walls: [],
+		regions: [],
+	} as unknown as CompiledLayoutGeometry;
+}
+
+function makeReceiverRoot(): Group {
+	const root = new Group();
+	const mesh = new Mesh(
+		new BoxGeometry(0.4, 0.4, 0.4),
+		new MeshStandardMaterial({ metalness: 0.9, roughness: 0.1 }),
+	);
+	mesh.position.set(1.5, 1, 1.5);
+	mesh.updateMatrixWorld(true);
+	root.add(mesh);
+	return root;
+}
+
+async function flushMicrotasks(rounds = 6): Promise<void> {
+	for (let i = 0; i < rounds; i += 1) {
+		await Promise.resolve();
+	}
+}
+
+describe('LF3 local reflection capture during geographic dial preview, commit and cancel', () => {
+	it('aborts an in-flight capture on preview start, resumes on cancel, preserves installed cube on cancel, and waits for full product on commit', async () => {
+		captureStarts.length = 0;
+		const sky1 = geographicSkyFrom({
+			site: TORONTO,
+			instant: { utcSeconds: BASE_UTC + 1111, offsetMinutes: -240 },
+			atmosphere: { haze: 0.15 },
+		});
+		const sky2 = geographicSkyFrom({
+			site: TORONTO,
+			instant: { utcSeconds: BASE_UTC + 5555, offsetMinutes: -240 },
+			atmosphere: { haze: 0.25 },
+		});
+		const product1 = resolveGeographicOpticalProduct(sky1, 'full');
+		installGeographicOpticalProduct(product1);
+
+		const layout = makeLayout();
+		const props = $state({
+			layout,
+			sky: sky1 as SceneSkySource | null,
+			previewing: false,
+		});
+		let scope: ReturnType<typeof useWorldReflections>;
+		const target = document.createElement('div');
+		const mounted = mount(WorldReflectionScope, {
+			target,
+			props: {
+				get layout() {
+					return props.layout;
+				},
+				get sky() {
+					return props.sky;
+				},
+				get previewing() {
+					return props.previewing;
+				},
+				children: (() => {
+					scope = useWorldReflections();
+				}) as unknown as import('svelte').Snippet,
+			},
+		});
+
+		try {
+			flushSync();
+			expect(scope).toBeDefined();
+			const reflections = scope!;
+			const unregister = reflections.registerCaptureRoot(makeReceiverRoot(), 'content');
+			await flushMicrotasks();
+
+			// Subscribe to the local handle so the reflection store activates it.
+			const binding = reflections.at([0, 1, 0], layout)!;
+			const unsub = binding.subscribe(() => {});
+			await flushMicrotasks();
+
+			// 1. An LF3 local capture is now in flight for sky1.
+			expect(captureStarts).toHaveLength(1);
+			const firstCapture = captureStarts[0]!;
+			expect(firstCapture.signal.aborted).toBe(false);
+			expect(reflections.localPhase).toBe('fallback');
+
+			// 2. User starts dragging the geographic dial (previewing = true).
+			// The in-flight capture must abort immediately so mixed sky1/preview faces cannot publish.
+			props.previewing = true;
+			flushSync();
+			await flushMicrotasks();
+
+			expect(firstCapture.signal.aborted).toBe(true);
+			expect(currentEpochRef.read()).toBeGreaterThan(firstCapture.startEpoch);
+			expect(reflections.localPhase).toBe('fallback');
+			expect(captureStarts).toHaveLength(1);
+
+			// 3. User presses Escape (cancel): previewing returns to false with sky1 still accepted.
+			// Because the previous capture was aborted, a clean capture resumes for sky1.
+			props.previewing = false;
+			flushSync();
+			await flushMicrotasks();
+
+			expect(captureStarts).toHaveLength(2);
+			const resumedCapture = captureStarts[1]!;
+			expect(resumedCapture.signal.aborted).toBe(false);
+			resumedCapture.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+
+			// 4. Starting and cancelling another drag when an accepted cube is already installed
+			// must preserve the installed cube with zero rebakes.
+			props.previewing = true;
+			flushSync();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			expect(captureStarts).toHaveLength(2);
+
+			props.previewing = false;
+			flushSync();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+			expect(captureStarts).toHaveLength(2);
+
+			// 5. User commits a new geographic sky (sky2) whose full product is not yet cached:
+			// local capture detaches and does not start until sky2's full product arrives.
+			props.previewing = true;
+			flushSync();
+			await flushMicrotasks();
+			props.sky = sky2;
+			props.previewing = false;
+			flushSync();
+			await flushMicrotasks();
+
+			expect(reflections.localPhase).not.toBe('local');
+			expect(captureStarts).toHaveLength(2);
+
+			// Once the worker installs sky2's full optical product, LF3 captures cleanly for sky2.
+			const product2 = resolveGeographicOpticalProduct(sky2, 'full');
+			installGeographicOpticalProduct(product2);
+			flushSync();
+			await flushMicrotasks();
+
+			expect(captureStarts).toHaveLength(3);
+			const commitCapture = captureStarts[2]!;
+			expect(commitCapture.signal.aborted).toBe(false);
+			commitCapture.resolve();
+			await flushMicrotasks();
+			expect(reflections.localPhase).toBe('local');
+
+			unsub();
+			unregister();
+		} finally {
+			unmount(mounted);
+		}
+	});
+});

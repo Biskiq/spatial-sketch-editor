@@ -24,6 +24,7 @@
 import {
 	SCENE_LOOK_STARTS,
 	SCENE_SKY_DEFAULT,
+	isGeographicSky,
 	sceneLookOf,
 	skyIsEdited,
 	type SceneEnvironment,
@@ -31,6 +32,7 @@ import {
 	type SceneLookId,
 	type SceneLookStart,
 	type SceneSky,
+	type SceneSkySource,
 	type SceneTreatment,
 } from '@portfolio/project-model/units';
 import {
@@ -49,6 +51,8 @@ import type { AcceptedRevision } from '@portfolio/project-model/references';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
 import { createDisplayAuthoring } from './display-authoring.svelte';
+import { createGeographicAuthoring } from './look-geographic';
+import { createGeographicPreview } from './look-geographic-preview.svelte';
 import { createSkyGesture } from './sky-gesture.svelte';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
 import type {
@@ -159,7 +163,7 @@ function pickShelfEntry(entryId: string, host: LookAuthoringHost): void {
 
 /** One environment captured for Previous, tied to the project epoch it came from. */
 type CapturedEnvironment = {
-	readonly sky: SceneSky | null;
+	readonly sky: SceneSkySource | null;
 	readonly treatment: SceneTreatment | undefined;
 	readonly sessionKey: string;
 };
@@ -172,7 +176,7 @@ export type LookScene = Parameters<typeof planPaletteAdoption>[0];
 
 export type LookAuthoringHost = {
 	/** The World's admitted Sky; `null` is Paper, until one is saved. */
-	readonly sky: () => SceneSky | null;
+	readonly sky: () => SceneSkySource | null;
 	/** The accepted Scene document: environment, palette and every Finish. */
 	readonly scene: () => LookScene | null;
 	/** The route's one adapter-services slot; null before the Stage is admitted. */
@@ -205,6 +209,22 @@ function envIntent(
 	};
 }
 
+function stylizedSourceOf(source: SceneSkySource): SceneSky {
+	return isGeographicSky(source) ? SCENE_SKY_DEFAULT : source;
+}
+
+function sourceIsEdited(source: SceneSkySource): boolean {
+	return isGeographicSky(source)
+		? source.artistic !== undefined
+		: source.preset !== 'studio' && skyIsEdited(source);
+}
+
+/** The Card's look stratum for the selected subject. Empty in P0. */
+function cardStratumOf(subject: StageCardSubject | null): LookCardStratum {
+	void subject;
+	return EMPTY_CARD_STRATUM;
+}
+
 export function createLookAuthoring(host: LookAuthoringHost) {
 	const preferenceKey = 'biskiq:edit-on-paper';
 	function readStudioPreference(): boolean {
@@ -216,18 +236,20 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	}
 	let studioWhileEditing = $state(readStudioPreference());
 	let environmentWrite = $state.raw<StageAdapterServices | null>(null);
-	let previewSky = $state.raw<SceneSky | null>(null);
 	let panelOpen = $state(false);
 	let panelTab = $state<LookPanelTab>('sky');
 	let previous = $state.raw<CapturedEnvironment | null>(null);
 	/** The plan frozen when Adopt opened; null while the preview is closed. */
 	let adoption = $state.raw<PaletteAdoptionPlan | null>(null);
-
 	const scene = $derived(host.scene());
 	const environment = $derived(scene?.environment);
 	const sky = $derived(host.sky());
-	const shownSky = $derived(previewSky ?? sky ?? SCENE_SKY_DEFAULT);
-	const stageSky = $derived(studioWhileEditing ? null : (previewSky ?? sky));
+	const geographicPreview = createGeographicPreview({
+		update: (instant) => geographic.updateGeographic({ instant }),
+	});
+	const previewSource = $derived(geographicPreview.previewSky);
+	const shownSky = $derived(previewSource ?? sky ?? SCENE_SKY_DEFAULT);
+	const stageSky = $derived(studioWhileEditing ? null : (previewSource ?? sky));
 	const busy = $derived(environmentWrite !== null && environmentWrite === host.services());
 	const revision = () => host.services()?.stage.snapshot().acceptedRevision;
 	const sessionKey = $derived(host.sessionKey?.() ?? '');
@@ -240,7 +262,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	const canAdopt = $derived(
 		adoptionPlan !== null && adoptionPlan.slots > 0 && adoptionPlan.rows.length > 0,
 	);
-
 	function capture(): CapturedEnvironment {
 		return {
 			sky: environment?.sky ?? null,
@@ -248,7 +269,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			sessionKey,
 		};
 	}
-
 	async function write(
 		kind: string,
 		payload: AuthoringIntent['payload'],
@@ -274,7 +294,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			if (environmentWrite === services) environmentWrite = null;
 		}
 	}
-
 	function updateSky(
 		patch: SceneSkyUpdatePayload,
 		expectedRevision?: AcceptedRevision,
@@ -282,47 +301,43 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		return write(SCENE_SKY_UPDATE_KIND, patch, expectedRevision, 'clear');
 	}
 	const gesture = createSkyGesture({
-		sky: () => sky ?? SCENE_SKY_DEFAULT,
+		sky: () => stylizedSourceOf(shownSky),
 		revision,
 		busy: () => busy,
 		preview: (value) => {
-			previewSky = value;
+			geographicPreview.setPreview(value);
 		},
 		update: async (patch, expected) => {
 			await updateSky(patch, expected);
 		},
 	});
-
+	const geographic = createGeographicAuthoring({ write, gesture, revision });
 	function setEnvironment(preset: SceneEnvironmentChoice): Promise<boolean> {
 		gesture.cancel();
+		geographicPreview.clearGeographicPreview();
 		return write(SCENE_ENVIRONMENT_SET_KIND, { preset }, revision(), 'clear');
 	}
-
 	function aimThroughWindows(): void {
 		const heading = host.windowHeading?.() ?? null;
 		if (heading === null) host.onNotice('No outside windows to aim through');
 		else void updateSky({ heading });
 	}
-
 	/** Apply one curated Look: its Sky at the World's heading, its Treatment, and a seed palette. */
 	async function applyLook(id: SceneLookId): Promise<void> {
 		gesture.cancel();
 		await write(SCENE_LOOK_APPLY_KIND, { look: id }, revision(), 'capture');
 	}
-
 	/** Natural, Flat colour or Clay. The Sky and every Finish assignment stay put. */
 	async function setTreatment(next: 'natural' | SceneTreatment): Promise<void> {
 		gesture.cancel();
 		await write(SCENE_TREATMENT_SET_KIND, { treatment: next }, revision(), 'clear');
 	}
-
 	const display = createDisplayAuthoring({
 		environment: () => environment,
 		write: (kind, payload) => write(kind, payload, revision(), 'keep'),
 		busy: () => busy,
 		cancelGesture: () => gesture.cancel(),
 	});
-
 	/** Put back the environment captured by the last Look apply; a true A/B. */
 	async function restorePrevious(): Promise<void> {
 		const captured = previousEnvironment;
@@ -338,7 +353,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			'capture',
 		);
 	}
-
 	/** Open the adoption preview on the accepted plan. Writes nothing. */
 	function beginAdoption(): void {
 		if (!canAdopt) return;
@@ -377,12 +391,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		host.onNotice(LOOK_MATERIAL_PICK_NOTICE);
 	}
 
-	/** The Card's look stratum for the selected subject. Empty in P0. */
-	function cardStratum(subject: StageCardSubject | null): LookCardStratum {
-		void subject;
-		return EMPTY_CARD_STRATUM;
-	}
-
 	return {
 		get scene() {
 			return scene;
@@ -399,15 +407,12 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get studioWhileEditing() {
 			return studioWhileEditing;
 		},
-		get previewSky() {
-			return previewSky;
-		},
 		display,
 		get shownSky() {
 			return shownSky;
 		},
 		get edited() {
-			return shownSky.preset !== 'studio' && skyIsEdited(shownSky);
+			return sourceIsEdited(shownSky);
 		},
 		get panelOpen() {
 			return panelOpen;
@@ -416,6 +421,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			panelOpen = open;
 			if (!open) {
 				gesture.cancel();
+				geographicPreview.clearGeographicPreview();
 				display.cancel();
 				cancelAdoption();
 			}
@@ -428,15 +434,23 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		},
 		gesture,
 		resetSky: () => {
-			void setEnvironment(shownSky.preset);
+			void setEnvironment(stylizedSourceOf(shownSky).preset);
 		},
 		updateSky,
+		...geographic,
+		...geographicPreview,
+		get previewSky() {
+			return geographicPreview.previewSky;
+		},
+		get geographicPreviewing() {
+			return geographicPreview.geographicPreviewing;
+		},
 		aimThroughWindows,
 		get busy() {
 			return busy;
 		},
 		get cardStratum() {
-			return cardStratum;
+			return cardStratumOf;
 		},
 		/** The Stage's Look mark layer. Currently empty. */
 		get stageMarks(): readonly StageMarkView[] {

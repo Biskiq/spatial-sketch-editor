@@ -154,7 +154,7 @@ export async function inspectionParity(
 				}
 				readings[witness] = {
 					selection: sample.reflection.selection, sourceKey: sample.reflection.source?.key ?? null,
-					texture, acceptedTime: accepted?.time ?? null, shownTime: sample.sky?.time ?? null,
+					texture, acceptedTime: (accepted as SceneSky | null)?.time ?? null, shownTime: (sample.sky as SceneSky | null)?.time ?? null,
 				};
 				const inspected = await inspection.bindingFor(
 					sample.reflection,
