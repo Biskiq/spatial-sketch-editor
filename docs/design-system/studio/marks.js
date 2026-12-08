@@ -291,9 +291,12 @@ export function drawMarks(context, view) {
 		return;
 	}
 	const ev = evalOf(o);
-	const reading = S.tieDrag ? Math.max(3, effectiveReading()) : effectiveReading();
+	// The resting reading governs what is not in hand; the subject of an
+	// operation in hand is drawn at its lifted depth (see state.lift).
+	const rest = S.reading;
+	const reading = effectiveReading();
 
-	if (reading >= 4) drawAllRelations(o, ev);
+	if (rest >= 4) drawAllRelations(o, ev);
 	if (S.drawing) drawDrawingScope(o, ev);
 	else {
 		const s = S.sel;
@@ -302,7 +305,7 @@ export function drawMarks(context, view) {
 			if (item) drawBodyMarks(o, ev, item, reading);
 		}
 		if (s?.kind === 'repeat' || s?.kind === 'member') drawRepeatRail(o, ev, D.repeatOf(o, s.repeatId));
-		else if (reading >= 4) for (const r of o.repeats) drawRepeatRail(o, ev, r, true);
+		else if (rest >= 4) for (const r of o.repeats) drawRepeatRail(o, ev, r, true);
 	}
 	if (S.measure || S.measureHover || S.drag?.measure) drawStrings(o, ev, S.drag?.measure || S.measureHover || S.measure, 1);
 	if (S.reveal) drawIdentities(o, ev);
@@ -1132,8 +1135,8 @@ export function applyDrawing(form, label) {
 	const base = obj();
 	if (S.held) {
 		const issues = D.validateForm(form);
-		S.held = { ...S.held, form, issues, valid: issues.length === 0 };
-		S.preview = issues.length ? null : { obj: withFormObj(base, form), form };
+		if (!issues.length) return repairHeld(form);
+		S.held = { ...S.held, form, issues };
 		hooks.panels();
 		hooks.render();
 		return true;
@@ -1216,15 +1219,32 @@ function endDrawingDrag(drag, label) {
 		hooks.render();
 		return;
 	}
-	if (S.held) {
-		S.held = { ...S.held, form: drag.candidate, issues: [], valid: true };
-		S.preview = { obj: withFormObj(obj(), drag.candidate), form: drag.candidate };
-		emit('held-valid');
+	if (S.held) return repairHeld(drag.candidate);
+	commit(D.setDrawing(obj(), S.drawing.ref, drag.candidate, label));
+}
+
+/**
+ * A held attempt becomes valid: the repair is accepted at that natural
+ * completion, as one history entry that records the whole attempt. No second
+ * Apply is asked for; Undo steps back over it like any other change.
+ */
+function repairHeld(form) {
+	const h = S.held;
+	const res = D.setDrawing(obj(), h.ref, form, `${h.label} (repaired)`);
+	if (!res.ok) {
+		S.held = { ...h, form, issues: [{ code: res.code, message: res.message }] };
+		refusal(res);
 		hooks.panels();
 		hooks.render();
-		return;
+		return false;
 	}
-	commit(D.setDrawing(obj(), S.drawing.ref, drag.candidate, label));
+	const done = commit(res);
+	if (done) {
+		toast(`Repaired · “${h.label}” accepted as one change. ⌘Z steps back over it.`);
+		emit('held-repaired');
+		if (h.label.startsWith('Pierce')) emit('pierced');
+	}
+	return done;
 }
 
 function cancelDrawingDrag(drag) {
@@ -1546,7 +1566,7 @@ export function startPierce(e) {
 			if (!drag.candidate) liveDrawing(drag, make(p0), item);
 			S.drawing.hole = holeKey;
 			endDrawingDrag(drag, `Pierce hole ${holeKey}`);
-			emit('pierced');
+			if (!S.held) emit('pierced');
 		},
 		cancel() {
 			hooks.operation(null);
@@ -1741,8 +1761,42 @@ function drawStrings(o, ev, paramId, strength) {
 	}
 }
 
+/** Above this many ties, Relate shows knots at tied ports and keeps strings for the measure in hand. */
+const STRING_BUDGET = 12;
+
 function drawAllRelations(o, ev) {
-	for (const p of o.params) if (p.id !== S.measure && p.id !== S.measureHover) drawStrings(o, ev, p.id, 0.28);
+	if (o.bindings.length <= STRING_BUDGET) {
+		for (const p of o.params) if (p.id !== S.measure && p.id !== S.measureHover) drawStrings(o, ev, p.id, 0.28);
+		return;
+	}
+	// Crowded: every tied port wears a knot with its measure's initials. Knots
+	// that fall together on screen merge and say how many ties they hold.
+	const knots = [];
+	for (const b of o.bindings) {
+		const pid = b.expr.kind === 'integer' ? b.expr.param : b.expr.terms[0]?.param;
+		if (pid === S.measure || pid === S.measureHover) continue;
+		const a = bindingAnchor(o, ev, b);
+		const q = a && P(a);
+		if (!q) continue;
+		const near = knots.find((k) => Math.hypot(k.x - q[0], k.y - q[1]) < 14);
+		if (near) {
+			near.n += 1;
+			for (const t of b.expr.kind === 'integer' ? [b.expr.param] : b.expr.terms.map((t) => t.param)) near.ids.add(t);
+			continue;
+		}
+		knots.push({ x: q[0], y: q[1], n: 1, ids: new Set(b.expr.kind === 'integer' ? [b.expr.param] : b.expr.terms.map((t) => t.param)) });
+	}
+	const initials = (id) => (o.params.find((p) => p.id === id)?.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2);
+	for (const k of knots) {
+		knot(k.x, k.y);
+		const label = k.n > 1 ? `${[...k.ids].map(initials).join('·')} ×${k.n}` : initials([...k.ids][0]);
+		ctx.save();
+		ctx.font = '600 9px SFMono-Regular,ui-monospace,monospace';
+		ctx.fillStyle = INK.relate;
+		ctx.globalAlpha = 0.85;
+		ctx.fillText(label, k.x + 6, k.y - 5);
+		ctx.restore();
+	}
 }
 
 function drawIdentities(o, ev) {

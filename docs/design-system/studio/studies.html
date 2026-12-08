@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest Atelier · Object Studio · Studies of future construction</title>
+<style>
+:root{--pine:#162e22;--forest:#1d3b2a;--ivory:#f4f1e7;--paper:#ecefe4;--ink:#1f3026;--rule:#cfd5c7;--champagne:#e6c78d;--relate:#7d5fa8;--refuse:#c46d12;--sans:Inter,"Helvetica Neue",Arial,sans-serif;--serif:Georgia,"Times New Roman",serif;--mono:"SFMono-Regular",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#111d17;color:var(--ink);font:13px/1.5 var(--sans)}
+a{color:inherit}
+header.top{max-width:1320px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 18px;color:#a8b9a8;font-size:10px;letter-spacing:.06em}
+header.top b{color:#e1eadc;letter-spacing:.12em;text-transform:uppercase}
+header.top a{color:#d5e1d0;font-size:11px;letter-spacing:.02em}
+.cap{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;vertical-align:-1px;margin:0 3px}
+.cap.landed{background:currentColor}
+.cap.bounded{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+main{max-width:1320px;margin:0 auto 40px;background:var(--ivory);border-radius:9px;padding:28px 32px 36px;box-shadow:0 20px 55px #0004}
+h1{font:400 30px/1.15 var(--serif);margin:0 0 6px}
+h2{font:400 21px/1.2 var(--serif);margin:34px 0 10px}
+h3{font:400 18px/1.2 var(--serif);margin:0}
+.lede{max-width:860px;font-size:14px;color:#334a3b}
+.rules{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:18px 0 6px}
+.rules div{border-top:2px solid var(--ink);padding-top:8px}
+.rules b{display:block;font:600 11px var(--sans);letter-spacing:.08em;text-transform:uppercase;margin-bottom:3px}
+.controls{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:18px;background:#f4f1e7f2;border-bottom:1px solid var(--rule);padding:10px 0;margin:20px 0 14px;backdrop-filter:blur(4px)}
+.dial{display:flex;align-items:center;background:var(--pine);border-radius:14px;padding:2px;color:#e8eee3;font-size:11px}
+.dial span{padding:0 8px;color:#a9bdac;font-size:10px;letter-spacing:.05em}
+.dial button{border:0;background:transparent;color:inherit;padding:4px 11px;border-radius:11px;font:inherit;cursor:pointer}
+.dial button[aria-checked=true]{background:#e2e9d4;color:#1d3626}
+.controls label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--refuse)}
+.controls small{color:#5f6f63}
+#plates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+article{background:#fbfaf5;border:1px solid var(--rule);border-radius:8px;overflow:hidden;display:grid;grid-template-rows:auto auto 1fr}
+article header{display:flex;justify-content:space-between;align-items:baseline;padding:12px 16px 4px;gap:10px}
+article header small{color:#5f6f63;font-size:11px}
+.art{background:var(--paper);border-block:1px solid #dde2d4;aspect-ratio:400/250}
+.art svg{display:block;width:100%;height:100%}
+.copy{padding:10px 16px 14px;display:grid;gap:8px;font-size:12px}
+.copy p{margin:0}
+.copy b{font-weight:600}
+ol.recipe{margin:0;padding:0;list-style:none;display:grid;gap:3px;counter-reset:s}
+ol.recipe li{display:flex;gap:7px;align-items:baseline;counter-increment:s}
+ol.recipe li::before{content:counter(s);font:10px var(--mono);color:#7b887e;width:12px;text-align:right}
+.kind{font:10px var(--mono);border:1px solid #9aa79c;border-radius:3px;padding:0 4px;color:#334a3b;white-space:nowrap}
+.kind.new{border-style:dashed;border-color:var(--relate);color:var(--relate)}
+.held-copy{color:#6b3a06;background:#f6e3c9;border-left:3px solid var(--refuse);padding:5px 8px;border-radius:0 4px 4px 0}
+.lesson{border-top:1px solid var(--rule);padding-top:7px}
+/* The Reading dial, applied to every plate at once. */
+#plates[data-reading="1"] .l-shape,#plates[data-reading="1"] .l-measure,#plates[data-reading="1"] .l-relate,
+#plates[data-reading="2"] .l-measure,#plates[data-reading="2"] .l-relate,
+#plates[data-reading="3"] .l-relate{display:none}
+#plates:not([data-reading="1"]) .cutter{opacity:.3}
+#plates[data-held=false] .l-held{display:none}
+#plates[data-held=true] .l-measure,#plates[data-held=true] .l-relate{opacity:.35}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:6px}
+th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
+th{font:600 11px var(--sans);letter-spacing:.04em;color:#3d5144}
+td:first-child{font-weight:600;white-space:nowrap}
+ol.findings{padding-left:20px;display:grid;gap:8px;max-width:940px}
+.note{color:#5f6f63;font-size:12px;max-width:940px}
+@media (max-width:980px){#plates{grid-template-columns:1fr}.rules{grid-template-columns:1fr}main{padding:22px 18px}}
+</style>
+</head>
+<body>
+<header class="top">
+	<span><b>Forest Atelier · Object Studio</b> &nbsp; Studies of future construction · <i class="cap"></i> future, room only · writes no project data</span>
+	<a href="./index.html">← Back to the specimen</a>
+</header>
+<main>
+	<h1>Room is left for: eight construction families</h1>
+	<p class="lede">These studies test Legible Construction against families the Studio does not have yet. Each plate asks whether the sheet, the construction marks, the Reading dial, the Measures stick, explicit relationships, the Recipe and held refusal still read when construction grows more sophisticated. They are <b>studies, not designs of capabilities</b>. Nothing here is authorized for implementation, and each family would first need its own domain unit.</p>
+	<div class="rules">
+		<div><b>Each family brings its own steps</b>A sweep adds a Path and a Sweep step, and a loft adds Sections and a Loft. The Recipe lists them in dependency order. There is no universal, reorderable modifier stack.</div>
+		<div><b>Relationships stay explicit</b>Fits, cuts, correspondences and pattern hosts are made by invocation, drawn at Relate and named in refusals. Snapping places geometry; it never creates one of them.</div>
+		<div><b>The dial needs no new depth</b>Every family sorts its marks into Shape (construction geometry), Measure (values, with derived values hollow) and Relate (ties and relationships). Look shows only the evaluated body.</div>
+	</div>
+
+	<div class="controls">
+		<div class="dial" id="dial" role="radiogroup" aria-label="Reading for every plate">
+			<span>READING</span>
+			<button type="button" role="radio" aria-checked="false" data-reading="1">Look</button>
+			<button type="button" role="radio" aria-checked="false" data-reading="2">Shape</button>
+			<button type="button" role="radio" aria-checked="false" data-reading="3">Measure</button>
+			<button type="button" role="radio" aria-checked="true" data-reading="4">Relate</button>
+		</div>
+		<label><input type="checkbox" id="held-toggle"> Show each family’s held attempt</label>
+		<small>The same dial as the specimen: each depth adds its layer; a held attempt dims values and ties.</small>
+	</div>
+
+	<section id="plates" data-reading="4" data-held="false">
+		<article>
+			<header><h3>Sweep <i class="cap" title="future"></i></h3><small>a chair-back hoop</small></header>
+			<div class="art" data-plate="sweep"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Sheet</span> Profile · round, Ø 0.044</li>
+					<li><span class="kind new">Path</span> Standing sheet · 5 anchors, one bend</li>
+					<li><span class="kind new">Sweep</span> Profile along the path</li>
+					<li><span class="kind">Finish</span> Walnut</li>
+				</ol>
+				<p><b>Readings.</b> Shape draws the spine, the path’s anchors and the profile at three stations. Measure adds span, height, Ø and bend radius. The path’s length is <i>derived</i>, so it reads hollow and cannot be dragged. Relate shows Back width and Rail Ø driving it.</p>
+				<p class="held-copy">Held: the profile (Ø 0.044) is wider than the bend (r 0.015 at anchor 3). Ease the bend or narrow the profile; the release that fixes it is accepted.</p>
+				<p class="lesson"><b>Lesson.</b> Push is a sweep along a straight line, but the Studio should not merge them early. The Push arrow stays; a Sweep draws its spine. A derived value needs a hollow mark on the stick, and tying it is refused with “Path length comes from its anchors; tie their measures instead”.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Loft <i class="cap" title="future"></i></h3><small>a vase, square base to round mouth</small></header>
+			<div class="art" data-plate="loft"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind new">Section</span> A · Ground sheet at 0, square 0.240</li>
+					<li><span class="kind new">Section</span> B · sheet at 0.220, round Ø 0.140</li>
+					<li><span class="kind new">Section</span> C · sheet at 0.420, round Ø 0.240</li>
+					<li><span class="kind new">Loft</span> Through A, B, C · pairing by anchor key</li>
+				</ol>
+				<p><b>Readings.</b> Shape stacks the section sheets and draws correspondence threads between paired anchors. Measure puts section heights on one vertical dimension. Relate ties Mouth Ø to Base.</p>
+				<p class="held-copy">Held: B has 6 anchors and A has 8. Pair A7 and A8, or add two to B. The unpaired anchors show in amber.</p>
+				<p class="lesson"><b>Lesson.</b> The anchor keys the Studio already preserves are what a loft needs for correspondence. Stable identity is how the Studio extends. Anchor insertion (S6) must therefore extend revision semantics without renumbering.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Fitted construction <i class="cap" title="future"></i></h3><small>a shelf fitted between two sides</small></header>
+			<div class="art" data-plate="fit"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Part</span> Left side, Right side, Top</li>
+					<li><span class="kind">Part</span> Shelf · Pushed Ground sheet</li>
+					<li><span class="kind new">Fit</span> Shelf between Left side and Right side · clearance 0.001</li>
+				</ol>
+				<p><b>Readings.</b> Shape draws fit brackets at the faces that hold the shelf. Measure shows the clearance and the shelf’s fitted width as a derived value. Relate draws the fit as a double line between faces. It is distinct from a value tie because it relates geometry, not a measure to a port.</p>
+				<p class="held-copy">Held: Left side and Top meet at a corner, so a fit needs two facing faces.</p>
+				<p class="lesson"><b>Lesson.</b> The shelving wall carries 31 ties; six of them only restate “between these sides” (the three W − 2B spans, both side offsets and the top’s height). Fits would remove that bookkeeping. They must be invoked (“Fit between…”), never inferred from a snap. Moving a side then moves the shelf live, as part of the same accepted change.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Controlled surface <i class="cap" title="future"></i></h3><small>a dished stool seat</small></header>
+			<div class="art" data-plate="surface"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Sheet</span> Ground · 0.380 × 0.340</li>
+					<li><span class="kind">Push</span> 0.040</li>
+					<li><span class="kind new">Shape face</span> Top face · control net 4 × 4</li>
+					<li><span class="kind">Finish</span> Sage paint</li>
+				</ol>
+				<p><b>Readings.</b> The control net appears at Shape only for the face it shapes. Dragging a control lifts the reading while the drag lasts, then it rests. Measure shows dish depth, Relate shows Seat depth driving it, and Look shows only the surface.</p>
+				<p class="held-copy">Held: control (3,2) sinks 0.070 into a 0.040 seat, so the surface would fold through its underside.</p>
+				<p class="lesson"><b>Lesson.</b> A net is construction drawn <i>off</i> the body, so the lift rule matters most here. It keeps a dense net from becoming the object’s resting appearance. “Shape face” is a step that refers to a face by its identity, so face identities must survive revision of the steps before it.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Regional deformation <i class="cap" title="future"></i></h3><small>a tapered leg</small></header>
+			<div class="art" data-plate="deform"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Sheet</span> Ground · 0.045 square</li>
+					<li><span class="kind">Push</span> 0.600</li>
+					<li><span class="kind new">Taper</span> Region 0.000–0.350 · to 60 %</li>
+				</ol>
+				<p><b>Readings.</b> Shape draws the region as a band between two planes, with an amount handle. Measure shows the extent and the amount. Relate shows Leg taper driving all four legs.</p>
+				<p class="held-copy">Held: the region ends at 0.650, but Leg 1 ends at 0.600. Bring the region inside the leg.</p>
+				<p class="lesson"><b>Lesson.</b> This family is closest to a modifier, and it is where a universal stack would be most tempting. A Taper is one step kind with one place in the order, after shape and before finish. Size, Push, Stretch and Taper stay four different operations. Showing a result <i>without</i> a step is a view question, not a source change, and stays open.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Solid operations <i class="cap" title="future"></i></h3><small>a housing joint, rail cut by leg</small></header>
+			<div class="art" data-plate="solid"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Part</span> Shelf rail A · Pushed</li>
+					<li><span class="kind">Part</span> Leg 1</li>
+					<li><span class="kind new">Cut</span> Shelf rail A by Leg 1 · housing 0.010</li>
+				</ol>
+				<p><b>Readings.</b> At Shape the cutter turns translucent and the cut faces light, so the joint reads. Measure shows housing depth. Relate links the cut to Leg 1, and moving the leg moves the housing.</p>
+				<p class="held-copy">Held: the cut would split Shelf rail A in two. A part stays one body; shorten the cutter or make two parts.</p>
+				<p class="lesson"><b>Lesson.</b> A cut refers to two identities and keeps the target’s identity. Its new faces need identities of their own (“cut faces”) so a Finish can follow them. Translucency at Shape is the first case of the reading changing <i>how</i> the body is drawn, not just what is drawn over it.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Procedural pattern <i class="cap" title="future"></i></h3><small>a perforated panel</small></header>
+			<div class="art" data-plate="pattern"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Sheet</span> Ground · 0.500 × 0.320</li>
+					<li><span class="kind">Push</span> 0.012</li>
+					<li><span class="kind">Pierce</span> Hole 1 · Ø 0.024</li>
+					<li><span class="kind new">Pattern</span> Hole 1 on a grid · pitch 0.050 · fill to 0.040 margin</li>
+				</ol>
+				<p><b>Readings.</b> Shape shows the fill region and two rails, generalizing the repeat rail. Measure shows the pitch, and the count as a derived 9 × 5. Relate shows Hole pitch driving it.</p>
+				<p class="held-copy">Held: pitch 0.026 leaves a 0.002 web, but this panel needs 0.006.</p>
+				<p class="lesson"><b>Lesson.</b> A pattern of holes is a repeat whose host is a drawing, not an assembly. It has the same rail mark but a different step kind. A count can be driven (Slats 6) or derived (“as many as fit”). Members are still minted and retired by count, so a derived count must say which identities it retires.</p>
+			</div>
+		</article>
+
+		<article>
+			<header><h3>Richer surface treatment <i class="cap" title="future"></i></h3><small>a table top: edge, grain and regions</small></header>
+			<div class="art" data-plate="treatment"></div>
+			<div class="copy">
+				<ol class="recipe">
+					<li><span class="kind">Sheet</span> Ground · 0.500 × 0.300</li>
+					<li><span class="kind">Push</span> 0.030</li>
+					<li><span class="kind new">Edge</span> Round-over r 0.008 · top edges</li>
+					<li><span class="kind">Finish</span> Oiled oak · grain along U · end grain Dark oil</li>
+				</ol>
+				<p><b>Readings.</b> Shape shows grain direction and the edge profile drawn large. Measure shows radius and thickness. Relate shows finish regions bound to face identities: top face, edges and end grain.</p>
+				<p class="held-copy">Held: a round-over of r 0.018 exceeds half the 0.030 thickness, so the edges would meet.</p>
+				<p class="lesson"><b>Lesson.</b> An edge profile changes geometry, so it is a Studio step. A material and its light belong to Surface &amp; Light (T2). Studio assigns finishes to identities and inspects them; T2 owns the instrument. Grain direction is the seam between them and needs a joint decision.</p>
+			</div>
+		</article>
+	</section>
+
+	<h2>What the studies teach</h2>
+	<ol class="findings">
+		<li><b>The metaphors hold.</b> Every family has a sheet-like source drawn in place, such as a profile, a path, sections, a net, a region or an edge. Every family fits Look, Shape, Measure and Relate without a fifth depth.</li>
+		<li><b>The Recipe scales by kinds, not by a stack.</b> New families add step kinds with fixed places in the dependency order. A step can always be returned to and revised. Reordering, suspending or freely stacking steps is not implied and not proposed.</li>
+		<li><b>Relationship kinds multiply, and all stay explicit.</b> Families add value ties, fits, cuts, correspondences and pattern hosts. Each is created by invocation, drawn at Relate and named by refusals, and snapping never creates one.</li>
+		<li><b>Derived values need their own mark.</b> Path length, fitted width and derived count are read, not set. The stick shows them hollow, refuses drags and ties on them, and says which measures drive them.</li>
+		<li><b>Identity is the currency of extension.</b> Anchor keys give loft correspondence, face identities carry finish regions and shaped faces, and cut and pattern members need identities of their own. Today’s rule that keys survive every edit is the precondition for all of it.</li>
+		<li><b>Live, held and accepted generalize.</b> Every family has a validity rule that names its cause and its parts, and a repair is accepted on the release that makes it valid. None of the eight needs an Apply button or a confirmation.</li>
+		<li><b>The reading may change how the body draws.</b> Translucent cutters and nets drawn off the body are first cases; they need art direction before they spread.</li>
+	</ol>
+
+	<h2>Metaphors against families</h2>
+	<table>
+		<thead><tr><th>Family</th><th>Sheet</th><th>Marks at Shape</th><th>Stick</th><th>Relate</th><th>New step kinds</th><th>Identity it needs</th></tr></thead>
+		<tbody>
+			<tr><td>Sweep</td><td>Profile + Path sheets</td><td>Spine, stations</td><td>Derived length</td><td>Ties</td><td>Path, Sweep</td><td>Path anchor keys</td></tr>
+			<tr><td>Loft</td><td>One sheet per section</td><td>Correspondence threads</td><td>Section heights</td><td>Ties</td><td>Section, Loft</td><td>Anchor keys pair sections</td></tr>
+			<tr><td>Fit</td><td>None new</td><td>Fit brackets</td><td>Derived width</td><td>Fits (face to face)</td><td>Fit</td><td>Face identities</td></tr>
+			<tr><td>Controlled surface</td><td>Net over a face</td><td>Control net (lift only)</td><td>Dish depth</td><td>Ties</td><td>Shape face</td><td>Face identities</td></tr>
+			<tr><td>Regional deformation</td><td>Region planes</td><td>Band and handle</td><td>Extent, amount</td><td>Ties</td><td>Taper (bend, twist later)</td><td>Region bound to part</td></tr>
+			<tr><td>Solid operations</td><td>None new</td><td>Translucent cutter, cut faces</td><td>Housing depth</td><td>Cut links</td><td>Cut (join later)</td><td>Cut-face identities</td></tr>
+			<tr><td>Procedural pattern</td><td>Fill region</td><td>Two rails</td><td>Derived count</td><td>Pattern host</td><td>Pattern</td><td>Member identities</td></tr>
+			<tr><td>Surface treatment</td><td>Edge profile</td><td>Grain, edge callout</td><td>Radius</td><td>Finish regions</td><td>Edge</td><td>Face and edge identities</td></tr>
+		</tbody>
+	</table>
+	<p class="note">Every family needs a domain unit of its own in <code>@portfolio/geometry-core</code> and an admitted source shape before the Studio could offer it. These plates claim none of that. They only show that the Studio leaves room without restricting the design early. The renderer here is a study renderer: it is not the product Stage and makes no material or light proposal.</p>
+</main>
+<script type="module" src="./studies.js"></script>
+</body>
+</html>

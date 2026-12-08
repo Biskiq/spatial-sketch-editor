@@ -5,7 +5,7 @@ import * as M from './math.js';
 import * as D from './model.js';
 import * as A from './actions.js';
 import { Renderer } from './renderer.js';
-import { S, hooks, obj, shownObj, evalOf, commit, emit, toast, refusal, viewMatrices, project, screenRay, stepTween, snapStep, snapped, undo, redo, discardHeld } from './state.js';
+import { S, hooks, obj, shownObj, evalOf, commit, emit, toast, refusal, viewMatrices, project, screenRay, stepTween, snapStep, snapped, undo, redo, discardHeld, lift } from './state.js';
 import { handles as liveHandlesRef, drawMarks, hitHandle, itemMatrix, drawingSubject, startPierce, pierceHover, draftUV, draftSheet, deleteSelectionInDrawing, nudgeAnchors } from './marks.js';
 import { initPanels, renderStatus, drawCompass, showOperation, renderPanels } from './panels.js';
 import { initJourneys } from './journeys.js';
@@ -57,7 +57,16 @@ function finishOf(id) {
 	return D.finishById(id);
 }
 
+let liftKey = '';
 function draw() {
+	// The dial names a lift as soon as an operation begins or ends.
+	const lk = JSON.stringify(lift());
+	if (lk !== liftKey) {
+		liftKey = lk;
+		const lf = lift();
+		if (lf && lf.level > S.reading) emit(`lifted:${lf.by}`);
+		hooks.reading?.();
+	}
 	V = viewMatrices(S.viewport.w, S.viewport.h);
 	S.view = V;
 	pickTable = [];
@@ -571,6 +580,8 @@ function captureFace(ev) {
 		return;
 	}
 	const it = hit.item;
+	// The face-sheet envelope: planar faces only. A turned surface is curved.
+	if (it.form.gen === 'revolve') return refusal({ code: 'face-curved', message: `${it.name} is turned: its faces are curved, and a sheet needs a flat face. Use the Standing sheet beside its axis.` });
 	const m = itemMatrix(it);
 	const inv = M.invert(m);
 	const ray = screenRay(V, ev.offsetX, ev.offsetY);
@@ -596,12 +607,15 @@ function captureFace(ev) {
 	centreLocal[best.i] = best.side ? b.max[best.i] : b.min[best.i];
 	const nW = M.v3.norm(M.transformDir(m, nLocal));
 	const origin = M.transformPoint(m, centreLocal).slice(0, 3);
-	const ax = [0, 1, 2].reduce((a, j) => (Math.abs(nW[j]) > Math.abs(nW[a]) ? j : a), 0);
-	const sign = Math.sign(nW[ax]);
+	// A level face resolves to a plan sheet; an upright face to an elevation
+	// sheet turned by its exact yaw. A leaning face would need a full part
+	// rotation, which the landed source admits for parts but not for an object
+	// root, so the specimen states it rather than tilting the sheet.
 	let sheet;
-	if (ax === 1) sheet = { plane: 'plan', yaw: 0, u: [1, 0, 0], v: [0, 0, 1], n: [0, sign, 0] };
+	if (Math.abs(nW[1]) > 0.985) sheet = { plane: 'plan', yaw: 0, u: [1, 0, 0], v: [0, 0, 1], n: [0, Math.sign(nW[1]), 0] };
+	else if (Math.abs(nW[1]) > 0.02) return refusal({ code: 'face-leaning', message: `This face of ${it.name} leans. A sheet on it needs a full part rotation: production can admit that for a part, not for a whole object. Choose a level or upright face.` });
 	else {
-		const yaw = ax === 2 ? (sign > 0 ? 0 : Math.PI) : sign > 0 ? Math.PI / 2 : -Math.PI / 2;
+		const yaw = Math.atan2(nW[0], nW[2]);
 		const R = M.compose([0, 0, 0], [0, yaw, 0]);
 		sheet = { plane: 'elevation', yaw, u: M.transformDir(R, [1, 0, 0]), v: [0, 1, 0], n: M.transformDir(R, [0, 0, 1]) };
 	}
@@ -869,6 +883,7 @@ document.addEventListener('keydown', (e) => {
 			return;
 		}
 		if (S.facing && !S.make) return A.standBack();
+		if (S.inspect) return A.returnToConstruction();
 		return A.stepOut();
 	}
 	if (k === 'Enter' && (onStage || e.target.closest?.('.app') === null)) {

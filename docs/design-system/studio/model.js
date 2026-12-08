@@ -114,6 +114,85 @@ function sideTable() {
 	return { id: 'obj-side-table', name: 'Side table', kind: 'assembly', parts, repeats, params, bindings, uses: 1 };
 }
 
+/**
+ * The stress witness: a crowded parametric object. Fourteen measures, three of
+ * them counts, several within a few millimetres of each other, and thirty-one
+ * affine ties across parts, repeat ports and repeat templates. It exists to
+ * test the Measures stick, dimensions and relationship marks under load.
+ */
+function shelvingWall() {
+	const board = (id, name, plane, outline, extent, pos, finish = 'ivory') => ({ id, name, pos, rot: [0, 0, 0], finish, form: pushedForm(plane, outline, extent, 5) });
+	const parts = [
+		board('part-side-l', 'Left side', 'plan', rect(1, -0.009, -0.16, 0.009, 0.16), 1.8, [-0.441, 0, 0]),
+		board('part-side-r', 'Right side', 'plan', rect(1, -0.009, -0.16, 0.009, 0.16), 1.8, [0.441, 0, 0]),
+		board('part-top-board', 'Top', 'plan', rect(1, -0.45, -0.16, 0.45, 0.16), 0.018, [0, 1.782, 0]),
+		board('part-plinth', 'Plinth', 'plan', rect(1, -0.432, -0.009, 0.432, 0.009), 0.08, [0, 0, 0.13], 'graphite'),
+		board('part-back', 'Back', 'elevation', rect(1, -0.432, 0.08, 0.432, 1.782), 0.006, [0, 0, -0.16], 'sage'),
+	];
+	const members = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i + 1}`, suppressed: false }));
+	const repeats = [
+		{ id: 'rep-shelves', name: 'Shelf', template: { rot: [0, 0, 0], finish: 'ivory', form: pushedForm('plan', rect(1, -0.432, -0.15, 0.432, 0.15), 0.018, 5) }, origin: [0, 0.35, 0.005], axis: 'y', spacing: 0.33, members: members('m-shelf', 5) },
+		{ id: 'rep-doors', name: 'Door', template: { rot: [0, 0, 0], finish: 'sage', form: pushedForm('elevation', rect(1, -0.218, 0.09, 0.218, 0.68), 0.018, 5) }, origin: [-0.22, 0, 0.17], axis: 'x', spacing: 0.44, members: members('m-door', 2) },
+		{ id: 'rep-pulls', name: 'Pull', template: { rot: [0, 0, 0], finish: 'brass', form: pushedForm('elevation', rect(1, -0.06, -0.006, 0.06, 0.006), 0.02, 5) }, origin: [-0.22, 0.6, 0.188], axis: 'x', spacing: 0.44, members: members('m-pull', 2) },
+	];
+	const L = (id, name, value, min, max) => ({ id, name, kind: 'length', value, min, max });
+	const N = (id, name, value, min, max) => ({ id, name, kind: 'integer', value, min, max });
+	const params = [
+		L('prm-h', 'Height', 1.8, 1.2, 2.2),
+		L('prm-w', 'Width', 0.9, 0.6, 1.2),
+		L('prm-d', 'Depth', 0.32, 0.25, 0.45),
+		L('prm-sd', 'Shelf depth', 0.3, 0.2, 0.4),
+		L('prm-sl', 'Shelf lift', 0.35, 0.2, 0.5),
+		L('prm-sp', 'Shelf pitch', 0.33, 0.25, 0.45),
+		L('prm-dw', 'Door width', 0.44, 0.3, 0.6),
+		L('prm-pl', 'Plinth', 0.08, 0.05, 0.15),
+		L('prm-b', 'Board', 0.018, 0.012, 0.03),
+		L('prm-bk', 'Back', 0.006, 0.004, 0.012),
+		L('prm-g', 'Gap', 0.004, 0.002, 0.01),
+		N('prm-n', 'Shelves', 5, 2, 8),
+		N('prm-nd', 'Doors', 2, 1, 3),
+		N('prm-np', 'Pulls', 2, 1, 3),
+	];
+	const ax = (c, ...pairs) => ({ kind: 'affine', c, terms: pairs.map(([param, k]) => ({ param, k })) });
+	const int = (param) => ({ kind: 'integer', param });
+	let n = 0;
+	const B = (scope, id, port, expr) => ({ id: `bnd-sw-${++n}`, target: { scope, id, port }, expr });
+	const bindings = [
+		B('part', 'part-side-l', 'size-y', ax(0, ['prm-h', 1])),
+		B('part', 'part-side-l', 'size-z', ax(0, ['prm-d', 1])),
+		B('part', 'part-side-l', 'size-x', ax(0, ['prm-b', 1])),
+		B('part', 'part-side-l', 'position-x', ax(0, ['prm-w', -0.5], ['prm-b', 0.5])),
+		B('part', 'part-side-r', 'size-y', ax(0, ['prm-h', 1])),
+		B('part', 'part-side-r', 'size-z', ax(0, ['prm-d', 1])),
+		B('part', 'part-side-r', 'size-x', ax(0, ['prm-b', 1])),
+		B('part', 'part-side-r', 'position-x', ax(0, ['prm-w', 0.5], ['prm-b', -0.5])),
+		B('part', 'part-top-board', 'position-y', ax(0, ['prm-h', 1], ['prm-b', -1])),
+		B('part', 'part-top-board', 'size-x', ax(0, ['prm-w', 1])),
+		B('part', 'part-top-board', 'size-z', ax(0, ['prm-d', 1])),
+		B('part', 'part-top-board', 'size-y', ax(0, ['prm-b', 1])),
+		B('part', 'part-plinth', 'size-y', ax(0, ['prm-pl', 1])),
+		B('part', 'part-plinth', 'size-x', ax(0, ['prm-w', 1], ['prm-b', -2])),
+		B('part', 'part-plinth', 'position-z', ax(-0.03, ['prm-d', 0.5])),
+		B('part', 'part-back', 'size-z', ax(0, ['prm-bk', 1])),
+		B('part', 'part-back', 'size-x', ax(0, ['prm-w', 1], ['prm-b', -2])),
+		B('part', 'part-back', 'position-z', ax(0, ['prm-d', -0.5])),
+		B('repeat', 'rep-shelves', 'count', int('prm-n')),
+		B('repeat', 'rep-shelves', 'spacing', ax(0, ['prm-sp', 1])),
+		B('repeat', 'rep-shelves', 'origin-y', ax(0, ['prm-sl', 1])),
+		B('template', 'rep-shelves', 'size-z', ax(0, ['prm-sd', 1])),
+		B('template', 'rep-shelves', 'size-y', ax(0, ['prm-b', 1])),
+		B('template', 'rep-shelves', 'size-x', ax(0, ['prm-w', 1], ['prm-b', -2])),
+		B('repeat', 'rep-doors', 'count', int('prm-nd')),
+		B('repeat', 'rep-doors', 'spacing', ax(0, ['prm-dw', 1])),
+		B('template', 'rep-doors', 'size-x', ax(0, ['prm-dw', 1], ['prm-g', -1])),
+		B('repeat', 'rep-doors', 'origin-z', ax(0.01, ['prm-d', 0.5])),
+		B('repeat', 'rep-pulls', 'count', int('prm-np')),
+		B('repeat', 'rep-pulls', 'spacing', ax(0, ['prm-dw', 1])),
+		B('repeat', 'rep-pulls', 'origin-z', ax(0.028, ['prm-d', 0.5])),
+	];
+	return { id: 'obj-shelves', name: 'Shelving wall', kind: 'assembly', parts, repeats, params, bindings, uses: 0 };
+}
+
 function piercedScreen() {
 	const outline = [
 		A(1, -0.3, 0), A(2, 0.3, 0), A(3, 0.3, 0.8), A(4, 0.24, 1.04, true), A(5, 0, 1.16, true), A(6, -0.24, 1.04, true), A(27, -0.3, 0.8),
@@ -179,7 +258,7 @@ function stool() {
 }
 
 export function witnessDocument() {
-	const objects = [sideTable(), piercedScreen(), candlestick()];
+	const objects = [sideTable(), piercedScreen(), candlestick(), shelvingWall()];
 	return {
 		project: 'Garden room',
 		objects: Object.fromEntries(objects.map((o) => [o.id, o])),
@@ -332,7 +411,7 @@ function issueMessage(issue) {
 		'revolve-negative-radius': 'A turned meridian cannot cross its axis.',
 		'revolve-unsupported-topology': 'A turned meridian needs exactly one run along its axis.',
 	};
-	return m[issue.code] || issue.code;
+	return m[issue.code] || issue.message || issue.code;
 }
 export { issueMessage };
 
@@ -369,7 +448,9 @@ export function setExtent(obj, ref, extent) {
 	const form = formAt(obj, ref);
 	const pushAxis = form.plane === 'plan' ? 'y' : 'z';
 	const bound = ref.kind === 'part' ? bindingFor(obj, 'part', ref.id, `size-${pushAxis}`) : bindingFor(obj, 'template', ref.repeatId, `size-${pushAxis}`);
-	if (bound) return refuse('port-bound', `${paramName(obj, bound)} drives this ${PORT_WORDS[`size-${pushAxis}`]}. Untie it to push by hand.`, { binding: bound.id });
+	// Studio's reach rule, not a domain refusal: the landed evaluator would accept
+	// the new extent and the tie would absorb it, so the Push would change nothing.
+	if (bound) return refuse('tie-owns-size', `${paramName(obj, bound)} owns this ${PORT_WORDS[`size-${pushAxis}`]}, so a Push would change nothing you could see. Change ${paramName(obj, bound)}, or untie it to push by hand.`, { binding: bound.id });
 	if (!(extent >= 0.001 && extent <= 100)) return refuse('extent-out-of-range', 'Push depth must be within [0.001, 100] m.');
 	return done(withForm(obj, ref, { ...form, extent }), `Push ${extent.toFixed(3)} m`);
 }

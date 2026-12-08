@@ -12,13 +12,13 @@ import { itemMatrix, sheetFrame, drawingSubject } from './marks.js';
 // Guards
 
 /** A held attempt blocks selection change and leaving; the banner pulses. */
-export function heldBlocks(what = 'Accept or discard the held attempt first.') {
+export function heldBlocks(what = 'Repair or discard the held attempt first.') {
 	if (!S.held) return false;
 	const el = document.getElementById('held');
 	el.classList.remove('pulse');
 	void el.offsetWidth;
 	el.classList.add('pulse');
-	toast(what, 'refused');
+	if (what) toast(what, 'refused');
 	emit('held-blocked');
 	return true;
 }
@@ -68,12 +68,15 @@ export function openDrawing(ref) {
 	if (heldBlocks()) return;
 	const o = obj();
 	if (!o || !D.formAt(o, ref)) return;
-	S.drawing = { ref, anchors: new Set(), hole: null, split: { u: null, v: null } };
+	// Opening a drawing is itself the way back from inspecting appearance.
+	if (S.inspect) returnToConstruction(true);
+	// The drawing is a focused editing context: it stays open across many accepted
+	// gestures, each of which is its own transaction and its own Undo step.
+	S.drawing = { ref, anchors: new Set(), hole: null, split: { u: null, v: null }, visitFrom: S.history.cursor };
 	if (ref.kind === 'part') S.sel = { kind: 'part', id: ref.id };
 	else if (S.sel?.repeatId !== ref.repeatId) S.sel = { kind: 'repeat', repeatId: ref.repeatId };
 	S.make = null;
 	S.tool = 'select';
-	S.raised = Math.max(S.raised, 3);
 	// Step in: frame the drawing's subject (a repeat frames its first member).
 	const b = objectBounds(o, (it) => (ref.kind === 'part' ? it.key === ref.id : it.ref.repeatId === ref.repeatId && it.ref.index === 0));
 	// Leave room around the subject for its dimensions, sheet label and seam.
@@ -86,9 +89,8 @@ export function openDrawing(ref) {
 
 export function closeDrawing(silent = false) {
 	if (!S.drawing) return true;
-	if (heldBlocks('Accept or discard the held attempt before leaving the drawing.')) return false;
+	if (heldBlocks('Repair or discard the held attempt before leaving the drawing.')) return false;
 	S.drawing = null;
-	S.raised = 0;
 	if (S.make === 'pierce') S.make = null;
 	if (S.facing) standBack();
 	if (!silent) emit('drawing-closed');
@@ -216,7 +218,7 @@ export function enterStudio(objectId, placementId = null) {
 }
 
 export function toWorld() {
-	if (heldBlocks('Accept or discard the held attempt before going back to World.')) return;
+	if (heldBlocks('Repair or discard the held attempt before going back to World.')) return;
 	if (S.draft) S.draft = null;
 	const o = obj();
 	if (o && o.uses === 0) {
@@ -267,7 +269,7 @@ export function newObject() {
 }
 
 export function saveProject() {
-	if (heldBlocks('Accept or discard the held attempt before saving.')) return;
+	if (heldBlocks('Repair or discard the held attempt before saving.')) return;
 	S.savedCursor = S.history.cursor;
 	toast(`Saved ${S.doc.project} · every accepted change is written; Undo still reaches back.`);
 	emit('saved');
@@ -285,21 +287,34 @@ export function saveSnapshot() {
 	hooks.panels();
 }
 
+/**
+ * Place a copy follows the landed journey, which is three acts rather than one
+ * transaction: Save the project, capture a snapshot into My Objects, then place
+ * that snapshot in the chosen destination with fresh identities. The copy rests
+ * on what is beneath its World point (support resolution); its yaw is kept.
+ */
 export function placeCopyInWorld() {
 	if (heldBlocks()) return;
 	const o = obj();
 	if (!o) return;
-	const { copy } = D.detachedCopy(o, `${o.name} copy`);
+	S.savedCursor = S.history.cursor;
+	emit('saved');
+	const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+	const snap = { id: D.freshId('lib'), name: o.name, saved: date, source: D.clone(o) };
+	S.doc.library.unshift(snap);
+	emit('snapshot');
+	const { copy } = D.detachedCopy(snap.source, `${o.name} copy`);
 	copy.uses = 1;
-	const from = S.doc.world.find((w) => w.id === S.worldSel);
+	const from = S.doc.world.find((w) => w.id === S.worldSel && w.objectId === o.id) || S.doc.world.find((w) => w.objectId === o.id);
 	const id = D.freshId('ent');
-	const pos = from ? [from.pos[0] + 0.6, from.pos[1], from.pos[2]] : [0.6, 0, 0.6];
+	const pos = from ? [from.pos[0] + 0.6, 0, from.pos[2]] : [0.6, 0, 0.6];
 	commitDoc(`Place copy of ${o.name}`, (doc) => {
 		doc.objects[copy.id] = copy;
 		doc.world.push({ id, objectId: copy.id, pos, yaw: from?.yaw || 0 });
 	});
-	toast(`A detached copy of ${o.name} is in World with fresh identities. It will not follow later edits.`);
+	toast(`Saved, captured in My Objects, and placed in ${S.doc.project} on the floor beside it · fresh identities; it will not follow later edits.`);
 	emit('placed-copy');
+	hooks.panels();
 }
 
 export function openLibraryCopy(libId) {
@@ -684,7 +699,11 @@ export function setParam(id, value) {
 	const v = p.kind === 'integer' ? Math.round(value) : value;
 	const res = D.setParamValue(o, id, v);
 	const ok = commit(res);
-	if (ok) emit('param-changed', { id });
+	if (ok) {
+		emit('param-changed', { id });
+		emit(`param-changed:${p.name}`);
+		if (p.kind === 'integer') emit('count-param-changed');
+	}
 	return ok;
 }
 
@@ -801,14 +820,12 @@ export function removeMeasure(paramId) {
 // Held attempts
 
 export function acceptHeld() {
+	// There is no Accept for a held attempt: a valid repair is accepted at the
+	// release that makes it valid. Enter only says what still blocks it.
 	const h = S.held;
 	if (!h) return;
-	if (!h.valid) {
-		toast(`${D.issueMessage(h.issues[0])} Fix it, or discard the attempt.`, 'refused');
-		return;
-	}
-	const res = D.setDrawing(obj(), h.ref, h.form, `${h.label} (recovered)`);
-	if (commit(res)) emit('held-accepted');
+	toast(`Still held: ${D.issueMessage(h.issues[0])} Repair it, or Esc discards.`, 'refused');
+	heldBlocks(null);
 }
 
 // ---------------------------------------------------------------------------
@@ -922,8 +939,94 @@ export function standBack() {
 
 export function setReading(n) {
 	S.reading = n;
-	S.raised = 0;
 	emit(`reading-${n}`);
+	hooks.panels();
+	hooks.render();
+}
+
+export function setStickMode(m) {
+	S.stickMode = m === 'auto' ? null : m;
+	S.openSheaf = null;
+	emit(`stick-${m}`);
+	hooks.panels();
+}
+
+export function setLeftView(v) {
+	S.leftView = v;
+	emit(`left-${v}`);
+	hooks.panels();
+}
+
+/**
+ * Return from a Recipe step to the construction it names: the drawing opens,
+ * the measure is selected with its ties, the repeat shows its rail, or the
+ * part is selected with its Finish in view. The resting reading is kept; the
+ * construction lifts what it needs.
+ */
+export function returnTo(ret) {
+	if (heldBlocks()) return;
+	const o = obj();
+	if (!o) return;
+	if (S.inspect) returnToConstruction(true);
+	if (ret.measure) {
+		if (S.drawing) closeDrawing(true);
+		S.sel = null;
+		S.measure = ret.measure;
+		emit('recipe-return:measure');
+		hooks.panels();
+		hooks.render();
+		return;
+	}
+	if (ret.repeat) {
+		select({ kind: 'repeat', repeatId: ret.repeat });
+		emit('recipe-return:repeat');
+		return;
+	}
+	if (ret.drawing) {
+		if (ret.drawing.kind === 'part') S.sel = { kind: 'part', id: ret.drawing.id };
+		openDrawing(ret.drawing);
+		if (ret.pierce && S.drawing) setMake('pierce');
+		emit(`recipe-return:${ret.pierce ? 'pierce' : 'drawing'}`);
+		return;
+	}
+	if (ret.select) {
+		const r = ret.select;
+		select(r.kind === 'part' ? { kind: 'part', id: r.id } : { kind: 'repeat', repeatId: r.repeatId });
+		S.focus = ret.appearance ? 'appearance' : null;
+		emit(`recipe-return:${ret.appearance ? 'finish' : 'part'}`);
+		hooks.panels();
+	}
+}
+
+/**
+ * Inspect appearance: Look reading, World light, the whole object framed. The
+ * construction state is remembered so one step returns to it exactly.
+ */
+export function inspectAppearance() {
+	if (heldBlocks()) return;
+	if (S.inspect) return returnToConstruction();
+	S.inspect = { reading: S.reading, light: S.light, drawing: S.drawing?.ref || null, sel: S.sel, cam: { ...S.cam, target: [...S.cam.target] } };
+	if (S.drawing) closeDrawing(true);
+	S.reading = 1;
+	S.light = 'world';
+	frameAll();
+	emit('inspect');
+	hooks.panels();
+	hooks.render();
+}
+
+export function returnToConstruction(silent = false) {
+	const back = S.inspect;
+	if (!back) return;
+	S.inspect = null;
+	S.reading = back.reading;
+	S.light = back.light;
+	if (!silent) {
+		if (back.sel && JSON.stringify(back.sel) !== JSON.stringify(S.sel)) select(back.sel);
+		if (back.drawing) openDrawing(back.drawing);
+		else tweenCam(back.cam);
+	}
+	emit('construction-return');
 	hooks.panels();
 	hooks.render();
 }

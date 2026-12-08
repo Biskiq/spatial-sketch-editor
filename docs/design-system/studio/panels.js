@@ -5,7 +5,7 @@ import * as G from './geometry.js';
 import * as M from './math.js';
 import * as D from './model.js';
 import * as A from './actions.js';
-import { S, hooks, obj, shownObj, evalOf, isDirty, effectiveReading, READINGS, viewMatrices, project, emit, toast, refusal, discardHeld } from './state.js';
+import { S, hooks, obj, shownObj, evalOf, isDirty, effectiveReading, lift, READINGS, viewMatrices, project, emit, toast, refusal, discardHeld } from './state.js';
 import { hitHandle, editForm, applyDrawing, toggleSmooth, deleteSelectionInDrawing } from './marks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -61,6 +61,7 @@ export const ICONS = {
 
 export function initPanels() {
 	hooks.panels = renderPanels;
+	hooks.reading = renderReading;
 	hooks.operation = showOperation;
 	hooks.editValue = editValue;
 	hooks.select = (sel) => A.select(sel);
@@ -80,7 +81,7 @@ export function initPanels() {
 	};
 	document.addEventListener('click', (e) => {
 		const pop = $('lifecycle-pop');
-		if (!pop.hidden && !pop.contains(e.target) && e.target !== $('lifecycle-button')) {
+		if (!pop.hidden && e.target.isConnected && !pop.contains(e.target) && e.target !== $('lifecycle-button')) {
 			pop.hidden = true;
 			$('lifecycle-button').setAttribute('aria-expanded', 'false');
 		}
@@ -152,7 +153,7 @@ function renderMenus() {
 			sep(),
 			item('Save project', () => A.saveProject(), { kbd: '⌘S', cap: 'landed' }),
 			item('Save snapshot to My Objects', () => A.saveSnapshot(), { cap: 'landed', disabled: !obj() }),
-			item('Place a copy in World', () => A.placeCopyInWorld(), { cap: 'landed', disabled: !obj() }),
+			item('Place a copy…', () => setTimeout(showPlaceChooser), { cap: 'landed', disabled: !obj() }),
 			sep(),
 			item('Back to World', () => A.toWorld(), { cap: 'landed', disabled: S.workspace === 'world' }),
 		),
@@ -182,11 +183,10 @@ function renderMenus() {
 			item('Repeat the selected part', () => A.repeatSelected(), { cap: 'landed' }),
 			item('Add a measure', () => A.addMeasure(), { cap: 'landed' }),
 			group('Room is left for'),
-			item('Sweep along a path', () => {}, { cap: 'future', disabled: true }),
-			item('Loft between sections', () => {}, { cap: 'future', disabled: true }),
-			item('Fitted part', () => {}, { cap: 'future', disabled: true }),
+			item('Sweep, loft, fit, surface…', () => {}, { cap: 'future', disabled: true }),
+			item('Deform, cut, pattern, treat edges…', () => {}, { cap: 'future', disabled: true }),
 			item('Linked definition', () => {}, { cap: 'future', disabled: true }),
-			item('Solid combine, deform, sculpt', () => {}, { cap: 'future', disabled: true }),
+			item('See the eight studies', () => window.open('./studies.html', '_blank'), { cap: 'studies' }),
 		),
 	);
 	menu('View', (m) =>
@@ -257,27 +257,12 @@ function renderLifecycle() {
 	const pop = $('lifecycle-pop');
 	pop.replaceChildren();
 	const o = S.workspace === 'studio' ? obj() : null;
-	const row = (level, title, line, fn, disabled) =>
-		h(
-			'button',
-			{
-				type: 'button',
-				disabled,
-				onclick: () => {
-					pop.hidden = true;
-					$('lifecycle-button').setAttribute('aria-expanded', 'false');
-					fn();
-				},
-			},
-			cap(level),
-			h('b', {}, title),
-			h('small', {}, line),
-		);
+	const row = (...args) => lifeRow(pop, ...args);
 	pop.append(h('h3', {}, o ? `Keep and leave · ${o.name}` : 'Keep and leave'));
 	pop.append(row('landed', 'Save project', `Writes every accepted change in ${S.doc.project}. Undo still reaches back through this session.`, () => A.saveProject()));
 	if (o) {
 		pop.append(row('landed', 'Save snapshot to My Objects', `An immutable copy of ${o.name} joins My Objects. Later edits here do not change it.`, () => A.saveSnapshot()));
-		pop.append(row('landed', 'Place a copy in World', 'A detached copy with fresh identities, beside this one. It will not follow later edits.', () => A.placeCopyInWorld()));
+		pop.append(row('landed', 'Place a copy…', 'Saves, keeps a snapshot in My Objects, then asks where the copy goes: this project or another.', () => showPlaceChooser(), false, true));
 		pop.append(row('landed', 'Back to World', o.uses === 0 ? `${o.name} is placed where Studio was entered from, then World opens with it selected.` : 'World opens with this placement selected. Edits are already in the project; nothing is discarded.', () => A.toWorld()));
 	}
 	if (S.doc.library.length) {
@@ -286,7 +271,44 @@ function renderLifecycle() {
 			pop.append(row('landed', `Open editable copy · ${l.name}`, `Snapshot of ${l.saved}. Opens a detached copy in Studio; the snapshot stays as saved.`, () => A.openLibraryCopy(l.id)));
 		}
 	}
-	pop.append(h('div', { class: 'note' }, 'Leaving never discards. Accepted changes are already in the project; Save writes them. A held attempt must be accepted or discarded first.'));
+	pop.append(h('div', { class: 'note' }, 'Leaving never discards. Accepted changes are already in the project; Save writes them. A held attempt must be repaired or discarded first.'));
+}
+
+function lifeRow(pop, level, title, line, fn, disabled, keepOpen = false) {
+	return h(
+		'button',
+		{
+			type: 'button',
+			disabled,
+			onclick: () => {
+				if (!keepOpen) {
+					pop.hidden = true;
+					$('lifecycle-button').setAttribute('aria-expanded', 'false');
+				}
+				fn();
+			},
+		},
+		level ? cap(level) : h('i', { class: 'cap', 'aria-hidden': 'true', style: 'visibility:hidden' }),
+		h('b', {}, title),
+		h('small', {}, line),
+	);
+}
+
+/** The landed place-copy journey ends in a destination chooser. */
+export function showPlaceChooser() {
+	const o = obj();
+	if (!o) return;
+	const pop = $('lifecycle-pop');
+	pop.hidden = false;
+	$('lifecycle-button').setAttribute('aria-expanded', 'true');
+	pop.replaceChildren(
+		h('h3', {}, `Place a copy · ${o.name}`),
+		h('div', { class: 'note' }, 'First the project is saved and a snapshot joins My Objects. Then the snapshot is placed where you choose, with fresh identities. It does not follow later edits.'),
+		lifeRow(pop, 'landed', `${S.doc.project} · this project`, 'Lands in World beside this placement and rests on whatever is beneath it.', () => A.placeCopyInWorld()),
+		lifeRow(pop, 'landed', 'Another project…', 'Opens the chosen project with the copy ready to place there. Outside this specimen.', () => {}, true),
+		lifeRow(pop, null, 'Cancel', 'Nothing is saved or placed.', () => {}),
+	);
+	pop.querySelector('button')?.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -369,10 +391,12 @@ function renderReading() {
 	const r = $('reading');
 	r.replaceChildren();
 	if (S.workspace === 'world') return;
+	const lf = lift();
 	const eff = effectiveReading();
 	r.append(h('span', {}, 'Reading'));
 	READINGS.forEach((name, i) => {
 		const n = i + 1;
+		const raised = n > S.reading && n <= eff;
 		r.append(
 			h(
 				'button',
@@ -380,8 +404,8 @@ function renderReading() {
 					type: 'button',
 					role: 'radio',
 					'aria-checked': String(S.reading === n),
-					class: `${n <= eff ? 'lit' : ''} ${n > S.reading && n <= eff ? 'raised' : ''}`,
-					title: ['Look: the object as it will be seen', 'Shape: drawings, Push and Turn marks', 'Measure: sizes and spans', 'Relate: measures, ties and repeats'][i] + (n > S.reading && n <= eff ? ' · raised by the current task' : ''),
+					class: `${n <= eff ? 'lit' : ''} ${raised ? 'raised' : ''}`,
+					title: ['Look: the object as it will be seen', 'Shape: drawings, Push and Turn marks', 'Measure: sizes and spans', 'Relate: measures, ties and repeats'][i] + (raised ? ` · lifted by ${lf.by} until it ends` : ' · resting reading'),
 					onclick: () => A.setReading(n),
 				},
 				h('i'),
@@ -389,6 +413,8 @@ function renderReading() {
 			),
 		);
 	});
+	// The lift is named, so a deeper reading never appears without a reason.
+	if (lf && lf.level > S.reading) r.append(h('em', { class: 'lift', 'aria-live': 'polite' }, `↑ ${READINGS[lf.level - 1]} · ${lf.by}`));
 }
 
 function renderSheetBar() {
@@ -403,6 +429,11 @@ function renderSheetBar() {
 		bar.append(h('b', {}, 'Draw on'), opt('ground', 'Ground', 'landed'), opt('standing', 'Standing', 'landed'), opt('face', S.faceSheet ? 'On the face ✓' : 'On a face', 'bounded'), h('small', {}, hint), h('button', { type: 'button', onclick: () => A.setMake(null) }, 'Cancel · Esc'));
 		return;
 	}
+	if (S.inspect && o) {
+		bar.hidden = false;
+		bar.append(h('b', {}, 'Inspecting appearance'), h('small', {}, `Look reading · ${S.light === 'world' ? 'World' : 'Workshop'} light · construction marks rest`), h('button', { type: 'button', onclick: () => A.setLight(S.light === 'world' ? 'workshop' : 'world') }, S.light === 'world' ? 'Workshop light' : 'World light'), h('button', { type: 'button', onclick: () => A.returnToConstruction() }, 'Return to construction · Esc'));
+		return;
+	}
 	if (!S.drawing || !o) return (bar.hidden = true);
 	bar.hidden = false;
 	const form = editForm();
@@ -412,7 +443,7 @@ function renderSheetBar() {
 	const name = S.drawing.ref.kind === 'part' ? D.partOf(o, S.drawing.ref.id)?.name : `${D.repeatOf(o, S.drawing.ref.repeatId)?.name} (every member)`;
 	bar.append(
 		h('b', {}, sheet),
-		h('small', {}, `${name} · ${anchors} anchors${form.holes?.length ? ` · ${form.holes.length} holes` : ''} · next key ${form.nextKey}`),
+		h('small', {}, `${name} · ${anchors} anchors${form.holes?.length ? ` · ${form.holes.length} hole${form.holes.length === 1 ? '' : 's'}` : ''} · next key ${form.nextKey}`),
 		...(S.make === 'pierce' ? [h('small', {}, '· Pierce: press and drag a hole')] : []),
 		h('button', { type: 'button', 'aria-pressed': String(S.facing), onclick: () => (S.facing ? A.standBack() : A.faceSheet()) }, S.facing ? 'Stand back' : 'Face the sheet'),
 		h('button', { type: 'button', onclick: () => A.closeDrawing() }, 'Done · Esc'),
@@ -428,11 +459,11 @@ function renderHeld() {
 		return;
 	}
 	el.hidden = false;
-	el.classList.toggle('valid', hd.valid);
+	// A held attempt has no Accept: the release that makes it valid accepts it.
 	el.append(
-		h('b', {}, hd.valid ? 'Held · now valid' : 'Held · not accepted'),
-		h('p', {}, hd.valid ? 'Your fix makes the drawing valid. Accept records it as one change; Discard returns to the accepted drawing.' : `${D.issueMessage(hd.issues[0])} The accepted drawing (dashed) is unchanged. Keep adjusting, or discard the attempt (Esc · ⌘Z).`),
-		h('div', { class: 'actions' }, h('button', { type: 'button', class: 'primary', disabled: !hd.valid, onclick: () => A.acceptHeld() }, 'Accept'), h('button', { type: 'button', onclick: () => discardHeld() }, 'Discard')),
+		h('b', {}, 'Held · not accepted yet'),
+		h('p', {}, `${D.issueMessage(hd.issues[0])} The accepted drawing (dashed) is unchanged. Keep adjusting: the release that makes it valid is accepted as one change.`),
+		h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => discardHeld() }, 'Discard · Esc')),
 	);
 }
 
@@ -605,6 +636,7 @@ function renderStick() {
 	if (stickDrag) return;
 	body.replaceChildren();
 	S.stickX = new Map();
+	renderStickMode(o);
 	if (!o) {
 		hint.textContent = '';
 		body.append(h('div', { class: 'stick-empty' }, S.workspace === 'world' ? 'Measures belong to an object. Edit an object in Studio to see them.' : 'Measures appear here once the object exists.'));
@@ -615,10 +647,8 @@ function renderStick() {
 		body.append(h('div', { class: 'stick-empty' }, 'No measures yet. Select a part and choose “Name this measure” beside any dimension: it becomes a measure at today’s value and nothing moves. Drag a measure onto another dimension to tie it.'));
 		return;
 	}
-	hint.textContent = 'Drag a mark to change it · drag it up onto a dimension to tie';
 	const rect = body.getBoundingClientRect();
 	const W = Math.max(200, rect.width);
-	const H = 92;
 	const lengths = o.params.filter((p) => p.kind === 'length');
 	const counts = o.params.filter((p) => p.kind === 'integer');
 	const split = counts.length ? W * 0.72 : W - 10;
@@ -627,6 +657,30 @@ function renderStick() {
 	const x0 = 12;
 	const x1 = split - 16;
 	const lx = (v) => x0 + (v / scaleMax) * (x1 - x0);
+	// Crowding: heads closer than this gather into one sheaf.
+	const SHEAF_PX = 18;
+	const groups = [];
+	for (const p of [...lengths].sort((a, b) => a.value - b.value)) {
+		const x = lx(p.value);
+		const g = groups.at(-1);
+		if (g && x - g.xs.at(-1) < SHEAF_PX) {
+			g.ps.push(p);
+			g.xs.push(x);
+		} else groups.push({ ps: [p], xs: [x] });
+	}
+	const countGroups = [];
+	for (const p of [...counts].sort((a, b) => a.value - b.value)) {
+		const g = countGroups.at(-1);
+		if (g && g.value === p.value) g.ps.push(p);
+		else countGroups.push({ value: p.value, ps: [p] });
+	}
+	// A narrow stick, or more heads (after gathering) than its labels can carry, folds to a list.
+	const marksShown = groups.length + countGroups.length;
+	const auto = W < 280 || marksShown > Math.floor(W / 38);
+	const mode = S.stickMode === 'list' || (S.stickMode !== 'scale' && auto) ? 'list' : 'scale';
+	if (mode === 'list') return renderStickList(o, body, rect, auto && S.stickMode !== 'list');
+	hint.textContent = groups.some((g) => g.ps.length > 1) || countGroups.some((g) => g.ps.length > 1) ? 'Close measures gather in a sheaf · hover it to spread them' : 'Drag a mark to change it · drag it up onto a dimension to tie';
+	const H = 92;
 	const ns = 'http://www.w3.org/2000/svg';
 	const s = document.createElementNS(ns, 'svg');
 	s.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -643,60 +697,116 @@ function renderStick() {
 	const axisLabels = [];
 	const usesLabels = [];
 	el('line', { x1: x0, x2: x1, y1: baseY, y2: baseY, stroke: '#1f3026', 'stroke-width': 1.4 });
+	// Numbers thin to every 0.2, 0.5 or 1 m when a long object packs the ruler.
+	const every = [1, 2, 5, 10].find((n) => (n * (x1 - x0)) / (scaleMax * 10) >= 24) ?? 10;
 	for (let v = 0; v <= scaleMax + 1e-9; v += 0.05) {
 		const major = Math.abs(v * 10 - Math.round(v * 10)) < 1e-6;
 		el('line', { x1: lx(v), x2: lx(v), y1: baseY, y2: baseY + (major ? 8 : 4), stroke: '#1f3026', 'stroke-width': 1 });
-		if (major) axisLabels.push({ el: el('text', { x: lx(v), y: baseY + 19, 'text-anchor': 'middle', 'font-size': 9, fill: '#6d7b6e', 'font-family': 'ui-monospace,monospace' }), x: lx(v) - 8, w: 16, y: baseY + 19 });
-		if (major) axisLabels.at(-1).el.textContent = v.toFixed(1);
+		if (major && Math.round(v * 10) % every === 0) axisLabels.push({ el: el('text', { x: lx(v), y: baseY + 19, 'text-anchor': 'middle', 'font-size': 9, fill: '#6d7b6e', 'font-family': 'ui-monospace,monospace' }), x: lx(v) - 8, w: 16, y: baseY + 19 });
+		if (major && Math.round(v * 10) % every === 0) axisLabels.at(-1).el.textContent = v.toFixed(1);
 	}
 	el('text', { x: x1 + 4, y: baseY + 4, 'font-size': 9, fill: '#6d7b6e' }).textContent = 'm';
 	const stage = $('stage').getBoundingClientRect();
 	const toStage = (x) => rect.left + (x / W) * rect.width - stage.left;
-	const markFor = (p, x, y, isCount, lane = 0, showUses = true, anchor = 'middle') => {
+	let countX = () => 0;
+	const main = { svg: s, lx, toStage, geo: () => ({ lx, x0, x1, scaleMax, W, rect, countX: (n) => countX(n) }) };
+	const usesOf = (p) => o.bindings.filter((b) => (b.expr.kind === 'integer' ? b.expr.param === p.id : b.expr.terms.some((t) => t.param === p.id))).length;
+	const markFor = (p, x, y, isCount, lane = 0, showUses = true, anchor = 'middle', host = main) => {
 		const selected = S.measure === p.id;
-		const g = el('g', { class: 'mark', tabindex: 0, role: 'slider', 'aria-label': p.name, 'aria-valuenow': p.value, 'aria-valuemin': p.min, 'aria-valuemax': p.max, 'aria-valuetext': D.fmtValue(p, p.value), transform: `translate(${x},${y})` });
-		if (!isCount) el('line', { x1: lx(p.min) - x, x2: lx(p.max) - x, y1: 7, y2: 7, stroke: '#7d5fa8', 'stroke-width': selected ? 3 : 2, opacity: selected ? 0.55 : 0.22, 'stroke-linecap': 'round' }, g);
+		const g = el('g', { class: 'mark', tabindex: 0, role: 'slider', 'aria-label': p.name, 'aria-valuenow': p.value, 'aria-valuemin': p.min, 'aria-valuemax': p.max, 'aria-valuetext': D.fmtValue(p, p.value), transform: `translate(${x},${y})` }, host.svg);
+		if (!isCount) el('line', { x1: Math.max(-x, host.lx(p.min) - x), x2: Math.min((host.w ?? W) - x, host.lx(p.max) - x), y1: 7, y2: 7, stroke: '#7d5fa8', 'stroke-width': selected ? 3 : 2, opacity: selected ? 0.55 : 0.22, 'stroke-linecap': 'round' }, g);
 		if (lane > 0) el('line', { x1: 0, x2: 0, y1: -12, y2: -13 - lane * 18, stroke: '#7d5fa8', 'stroke-width': 1, 'stroke-dasharray': '2 2' }, g);
 		el('path', { class: 'mark-head', d: isCount ? 'M-6,-6 h12 v12 h-12z' : 'M0,0 L-7,-11 L7,-11 Z', fill: selected ? '#7d5fa8' : '#e9e1f2', stroke: '#7d5fa8', 'stroke-width': 1.6 }, g);
-		const label = el('text', { x: anchor === 'end' ? 8 : anchor === 'start' ? -8 : 0, y: isCount ? -12 : -16 - lane * 18, 'text-anchor': anchor, 'font-size': 11, fill: '#3d2c5e', 'font-weight': selected ? 700 : 500 }, g);
+		const label = el('text', { x: anchor === 'end' ? 8 : anchor === 'start' ? -8 : 0, y: (isCount ? -12 : -16) - lane * 18, 'text-anchor': anchor, 'font-size': 11, fill: '#3d2c5e', 'font-weight': selected ? 700 : 500 }, g);
 		label.textContent = `${p.name} ${p.kind === 'integer' ? p.value : p.value.toFixed(3)}`;
-		const uses = o.bindings.filter((b) => (b.expr.kind === 'integer' ? b.expr.param === p.id : b.expr.terms.some((t) => t.param === p.id))).length;
+		const uses = usesOf(p);
 		g.setAttribute('aria-description', uses ? `drives ${uses}` : 'unused');
 		if (showUses) {
 			el('text', { x: 0, y: 22, 'text-anchor': 'middle', 'font-size': 9, fill: '#7d5fa8' }, g).textContent = uses ? `drives ${uses}` : 'unused';
-			usesLabels.push({ x: x - 20, w: 40, y: y + 22 });
+			if (host === main) usesLabels.push({ x: x - 20, w: 40, y: y + 22 });
 		}
-		g.addEventListener('pointerenter', () => {
-			S.measureHover = p.id;
-			emit('measure-hover');
-			hooks.render();
-		});
-		g.addEventListener('pointerleave', () => {
-			if (S.measureHover === p.id) S.measureHover = null;
-			hooks.render();
-		});
-		g.addEventListener('pointerdown', (e) => startStickDrag(e, g, p, isCount, { lx, x0, x1, scaleMax, W, rect, countX: (n) => countX(n) }));
-		g.addEventListener('keydown', (e) => stickKey(e, p));
-		g.addEventListener('focus', () => {
-			S.measureHover = p.id;
-			hooks.render();
-		});
-		g.addEventListener('blur', () => {
-			S.measureHover = null;
-			hooks.render();
-		});
-		S.stickX.set(p.id, toStage(x));
+		bindMark(g, p, isCount, host.geo);
+		S.stickX.set(p.id, host.toStage(x));
 		return g;
 	};
-	// Heads stay on the scale; labels of nearby lengths find room. Each label may
+	const sheafFor = (key, members, x, y, isCount, lane, anchor, text) => {
+		const open = S.openSheaf === key;
+		const g = el('g', { class: `sheaf${open ? ' open' : ''}`, tabindex: 0, role: 'button', 'aria-expanded': String(open), 'aria-label': `${members.length} measures: ${members.map((p) => p.name).join(', ')}`, transform: `translate(${x},${y})` });
+		const head = isCount ? 'M-6,-6 h12 v12 h-12z' : 'M0,0 L-7,-11 L7,-11 Z';
+		el('path', { d: head, transform: 'translate(3,-3)', fill: '#e9e1f2', stroke: '#7d5fa8', 'stroke-width': 1.2 }, g);
+		el('path', { d: head, fill: open ? '#7d5fa8' : '#e9e1f2', stroke: '#7d5fa8', 'stroke-width': 1.6 }, g);
+		el('circle', { cx: 9, cy: isCount ? 6 : 1, r: 6, fill: '#7d5fa8' }, g);
+		el('text', { x: 9, y: isCount ? 9 : 4, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#fff', 'font-weight': 700 }, g).textContent = members.length;
+		if (lane > 0) el('line', { x1: 0, x2: 0, y1: -12, y2: -13 - lane * 18, stroke: '#7d5fa8', 'stroke-width': 1, 'stroke-dasharray': '2 2' }, g);
+		el('text', { x: anchor === 'end' ? 8 : anchor === 'start' ? -8 : 0, y: (isCount ? -12 : -16) - lane * 18, 'text-anchor': anchor, 'font-size': 11, fill: '#3d2c5e', 'font-weight': 600 }, g).textContent = text;
+		for (const p of members) S.stickX.set(p.id, toStage(x));
+		const spread = () => {
+			if (S.openSheaf === key) return;
+			S.openSheaf = key;
+			emit('sheaf-open');
+			renderStick();
+		};
+		g.addEventListener('pointerenter', spread);
+		g.addEventListener('click', spread);
+		g.addEventListener('focus', spread);
+		g.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				spread();
+			}
+		});
+		return g;
+	};
+	// Heads stay on the scale; labels of nearby marks find room. Each label may
 	// sit centred, hung left or hung right, in one of three lanes. A small bounded
 	// search picks the layout with the lowest lanes and fewest hung labels where
 	// no label covers another label or a leader, and no leader crosses a label.
-	const sorted = [...lengths].sort((a, b) => a.value - b.value);
-	const xs = sorted.map((p) => lx(p.value));
+	const items = groups.map((g) =>
+		g.ps.length === 1
+			? { p: g.ps[0], x: g.xs[0], text: `${g.ps[0].name} ${g.ps[0].value.toFixed(3)}` }
+			: { sheaf: g, key: g.ps.map((p) => p.id).join('|'), x: g.xs.reduce((a, b) => a + b, 0) / g.xs.length, text: `${g.ps[0].name} +${g.ps.length - 1}` },
+	);
+	const xs = items.map((it) => it.x);
 	const meter = (stickMeter ||= document.createElement('canvas').getContext('2d'));
 	meter.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
-	const ws = sorted.map((p) => meter.measureText(`${p.name} ${p.value.toFixed(3)}`).width + 8);
+	const ws = items.map((it) => meter.measureText(it.text).width + (it.sheaf ? 20 : 8));
+	const best = layoutLabels(xs, ws, 0, split);
+	items.forEach((it, i) => {
+		const pick = best?.[i] || { lane: i % 3, anchor: 'middle' };
+		const near = xs.some((q, j) => j !== i && Math.abs(q - xs[i]) < 48);
+		if (it.p) markFor(it.p, xs[i], baseY - 1, false, pick.lane, !near, pick.anchor);
+		else sheafFor(it.key, it.sheaf.ps, xs[i], baseY - 1, false, pick.lane, pick.anchor, it.text);
+	});
+	if (counts.length) {
+		const cx0 = split + 14;
+		const cx1 = W - 14;
+		const maxC = Math.max(...counts.map((p) => p.max));
+		countX = (n) => cx0 + ((n - 1) / Math.max(1, maxC - 1)) * (cx1 - cx0);
+		el('line', { x1: cx0, x2: cx1, y1: baseY, y2: baseY, stroke: '#1f3026', 'stroke-width': 1.4, 'stroke-dasharray': '1 5', 'stroke-linecap': 'round' });
+		for (let n = 1; n <= maxC; n += 1) el('circle', { cx: countX(n), cy: baseY, r: 2.4, fill: '#1f3026' });
+		axisLabels.push({ el: el('text', { x: cx0, y: baseY + 19, 'font-size': 9, fill: '#6d7b6e' }), x: cx0, w: 28, y: baseY + 19 });
+		axisLabels.at(-1).el.textContent = 'count';
+		const cItems = countGroups.map((g) => (g.ps.length === 1 ? { p: g.ps[0], x: countX(g.value), text: `${g.ps[0].name} ${g.value}` } : { sheaf: g, key: g.ps.map((p) => p.id).join('|'), x: countX(g.value), text: `${g.ps[0].name} +${g.ps.length - 1}` }));
+		const cws = cItems.map((it) => meter.measureText(it.text).width + (it.sheaf ? 20 : 8));
+		const cbest = layoutLabels(cItems.map((it) => it.x), cws, split + 2, W + 6);
+		cItems.forEach((it, i) => {
+			const pick = cbest?.[i] || { lane: i % 3, anchor: 'middle' };
+			if (it.p) markFor(it.p, it.x, baseY, true, pick.lane, false, pick.anchor);
+			else sheafFor(it.key, it.sheaf.ps, it.x, baseY, true, pick.lane, pick.anchor, it.text);
+		});
+	}
+	for (const a of axisLabels) {
+		if (usesLabels.some((u) => a.x < u.x + u.w + 2 && a.x + a.w > u.x - 2 && Math.abs(a.y - u.y) < 11)) a.el.remove();
+	}
+	body.append(s);
+	// An open sheaf spreads its members on a loupe: a magnified stretch of the
+	// same ruler, so close values can be read and dragged exactly.
+	const openItem = [...items, ...(counts.length ? countGroups.map((g) => ({ sheaf: g, key: g.ps.map((p) => p.id).join('|'), x: countX(g.value), count: true })) : [])].find((it) => it.sheaf && it.key === S.openSheaf);
+	if (openItem) renderLoupe(o, body, rect, W, openItem, main, markFor, el);
+}
+
+/** The bounded label search shared by the ruler and the count rail. */
+function layoutLabels(xs, ws, lo, hi) {
 	const OPTIONS = [];
 	for (const lane of [0, 1, 2]) for (const anchor of ['middle', 'end', 'start']) OPTIONS.push({ lane, anchor, cost: lane * 4 + (anchor === 'middle' ? 0 : 1) });
 	const spanOf = (i, anchor) => {
@@ -707,7 +817,7 @@ function renderStick() {
 	const placed = [];
 	const fits = (i, o) => {
 		const [a, b] = spanOf(i, o.anchor);
-		if (a < 0 || b > split) return false;
+		if (a < lo || b > hi) return false;
 		for (const q of placed) {
 			if (q.lane === o.lane && !(b + 3 < q.a || a - 3 > q.b)) return false;
 			if (q.lane > o.lane && q.x >= a - 2 && q.x <= b + 2) return false;
@@ -719,7 +829,7 @@ function renderStick() {
 	let nodes = 0;
 	const search = (i, cost, picks) => {
 		if (cost >= best.cost || ++nodes > 20000) return;
-		if (i === sorted.length) {
+		if (i === xs.length) {
 			best = { cost, picks: [...picks] };
 			return;
 		}
@@ -734,27 +844,162 @@ function renderStick() {
 		}
 	};
 	search(0, 0, []);
-	sorted.forEach((p, i) => {
-		const pick = best.picks?.[i] || { lane: i % 3, anchor: 'middle' };
-		const near = xs.some((q, j) => j !== i && Math.abs(q - xs[i]) < 48);
-		markFor(p, xs[i], baseY - 1, false, pick.lane, !near, pick.anchor);
+	return best.picks;
+}
+
+function renderLoupe(o, body, rect, W, it, main, markFor, el) {
+	const ps = it.sheaf.ps;
+	const isCount = !!it.count;
+	const LW = Math.min(360, Math.max(260, ps.length * 110));
+	const left = Math.max(0, Math.min(W - LW, it.x - LW / 2));
+	const box = h('div', { class: 'loupe', style: `left:${left}px;width:${LW}px`, role: 'group', 'aria-label': `${ps.length} close measures, spread` });
+	box.addEventListener('pointerleave', () => {
+		if (stickDrag || S.openSheaf !== it.key) return;
+		S.openSheaf = null;
+		renderStick();
 	});
-	let countX = () => 0;
-	if (counts.length) {
-		const cx0 = split + 14;
-		const cx1 = W - 14;
-		const maxC = Math.max(...counts.map((p) => p.max));
-		countX = (n) => cx0 + ((n - 1) / Math.max(1, maxC - 1)) * (cx1 - cx0);
-		el('line', { x1: cx0, x2: cx1, y1: baseY, y2: baseY, stroke: '#1f3026', 'stroke-width': 1.4, 'stroke-dasharray': '1 5', 'stroke-linecap': 'round' });
-		for (let n = 1; n <= maxC; n += 1) el('circle', { cx: countX(n), cy: baseY, r: 2.4, fill: '#1f3026' });
-		axisLabels.push({ el: el('text', { x: cx0, y: baseY + 19, 'font-size': 9, fill: '#6d7b6e' }), x: cx0, w: 28, y: baseY + 19 });
-		axisLabels.at(-1).el.textContent = 'count';
-		counts.forEach((p, i) => markFor(p, countX(p.value), baseY - 12 - i * 26, true));
+	const ns = 'http://www.w3.org/2000/svg';
+	const svg = document.createElementNS(ns, 'svg');
+	// Three label lanes: a sheaf is, by definition, values too close for one.
+	const LH = 92;
+	svg.setAttribute('viewBox', `0 0 ${LW} ${LH}`);
+	const y = 68;
+	const vals = ps.map((p) => p.value);
+	const lo = Math.min(...vals);
+	const hi = Math.max(...vals);
+	const pad = isCount ? 1 : Math.max(0.003, (hi - lo) * 0.35);
+	const v0 = isCount ? Math.max(1, lo - 1) : Math.max(0, lo - pad);
+	const v1 = hi + pad;
+	const a = 16;
+	const b = LW - 16;
+	// A sheaf whose members differ by more than ×4 (millimetre boards beside a
+	// plinth) reads in proportion: a linear loupe would crowd them again.
+	const ratio = !isCount && lo > 0 && hi / lo > 4;
+	const r0 = lo / 1.6;
+	const r1 = hi * 1.6;
+	const llx = ratio ? (v) => a + (Math.log(Math.max(v, r0 / 1000) / r0) / Math.log(r1 / r0)) * (b - a) : (v) => a + ((v - v0) / (v1 - v0 || 1)) * (b - a);
+	const inv = ratio ? (sx) => r0 * (r1 / r0) ** ((sx - a) / (b - a)) : (sx) => v0 + ((sx - a) / (b - a)) * (v1 - v0);
+	const lel = (tag, attrs, parent = svg) => el(tag, attrs, parent);
+	lel('line', { x1: a, x2: b, y1: y, y2: y, stroke: '#1f3026', 'stroke-width': 1.2 });
+	const tick = (v) => {
+		lel('line', { x1: llx(v), x2: llx(v), y1: y, y2: y + 5, stroke: '#1f3026', 'stroke-width': 1 });
+		lel('text', { x: llx(v), y: y + 15, 'text-anchor': 'middle', 'font-size': 8.5, fill: '#6d7b6e', 'font-family': 'ui-monospace,monospace' }).textContent = isCount ? String(v) : v.toFixed(3);
+	};
+	if (ratio) {
+		for (let k = Math.floor(Math.log10(r0)); k <= Math.ceil(Math.log10(r1)); k++) for (const m of [1, 2, 5]) if (m * 10 ** k >= r0 && m * 10 ** k <= r1) tick(m * 10 ** k);
+	} else {
+		const step = isCount ? 1 : [0.001, 0.002, 0.005, 0.01, 0.02, 0.05].find((s) => (v1 - v0) / s <= 12) || 0.1;
+		for (let v = Math.ceil(v0 / step) * step; v <= v1 + 1e-9; v += step) tick(v);
 	}
-	for (const a of axisLabels) {
-		if (usesLabels.some((u) => a.x < u.x + u.w + 2 && a.x + a.w > u.x - 2 && Math.abs(a.y - u.y) < 11)) a.el.remove();
+	lel('text', { x: LW - 4, y: 10, 'text-anchor': 'end', 'font-size': 9, fill: '#7d5fa8' }).textContent = isCount ? 'equal counts' : ratio ? 'proportional loupe · 1 · 2 · 5' : `×${Math.round((b - a) / (main.lx(v1) - main.lx(v0)))} loupe`;
+	const stage = $('stage').getBoundingClientRect();
+	const host = {
+		svg,
+		w: LW,
+		lx: llx,
+		toStage: (x) => rect.left + left + x - stage.left,
+		// The loupe reads finer, so it snaps to millimetres.
+		geo: () => ({ rect: { left: rect.left + left, width: LW }, W: LW, inv, countX: () => 0, lx: llx, step: 0.001 }),
+	};
+	const meter = (stickMeter ||= document.createElement('canvas').getContext('2d'));
+	const xs = ps.map((p, i) => (isCount ? a + ((i + 0.5) / ps.length) * (b - a) : llx(p.value)));
+	meter.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
+	const ws = ps.map((p) => meter.measureText(`${p.name} ${p.kind === 'integer' ? p.value : p.value.toFixed(3)}`).width + 8);
+	const picks = layoutLabels(xs, ws, 0, LW);
+	// Values too close for any lane arrangement fan out: labels take evenly
+	// spaced slots in value order, with leaders back to their heads. Order is
+	// kept, so leaders never cross.
+	const slot = (i) => a + ((i + 0.5) / ps.length) * (b - a);
+	ps.forEach((p, i) => {
+		const lane = picks ? picks[i].lane : i % 2;
+		const g = markFor(p, xs[i], isCount ? y - 6 : y - 1, isCount, lane, false, picks?.[i]?.anchor || 'middle', host);
+		if (picks) return;
+		const dx = Math.max(ws[i] / 2 - xs[i], Math.min(LW - ws[i] / 2 - xs[i], slot(i) - xs[i]));
+		const label = [...g.querySelectorAll('text')].find((t) => t.getAttribute('font-size') === '11');
+		label.setAttribute('x', dx);
+		g.querySelector('line[stroke-dasharray]')?.remove();
+		const ly = (isCount ? -12 : -16) - lane * 18 + 3;
+		el('line', { x1: 0, y1: isCount ? -6 : -11, x2: dx, y2: ly, stroke: '#7d5fa8', 'stroke-width': 1, 'stroke-dasharray': '2 2' }, g);
+	});
+	box.append(svg);
+	body.append(box);
+}
+
+/** Pointer, keyboard and hover behaviour shared by ruler marks and list chips. */
+function bindMark(g, p, isCount, geo) {
+	g.addEventListener('pointerenter', () => {
+		S.measureHover = p.id;
+		emit('measure-hover');
+		hooks.render();
+	});
+	g.addEventListener('pointerleave', () => {
+		if (S.measureHover === p.id) S.measureHover = null;
+		hooks.render();
+	});
+	g.addEventListener('pointerdown', (e) => startStickDrag(e, g, p, isCount, geo(e)));
+	g.addEventListener('keydown', (e) => stickKey(e, p));
+	g.addEventListener('focus', () => {
+		S.measureHover = p.id;
+		hooks.render();
+	});
+	g.addEventListener('blur', () => {
+		S.measureHover = null;
+		hooks.render();
+	});
+}
+
+function renderStickMode(o) {
+	const m = $('stick-mode');
+	if (!m) return;
+	m.replaceChildren();
+	if (!o?.params.length) return;
+	const cur = S.stickMode || 'auto';
+	const b = (v, label, title) => h('button', { type: 'button', 'aria-pressed': String(cur === v), title, onclick: () => A.setStickMode(v) }, label);
+	m.append(b('auto', 'Auto', 'Scale when there is room; a list when narrow or crowded'), b('scale', 'Scale', 'Every measure on its ruler'), b('list', 'List', 'Every measure as a row you can scrub'));
+}
+
+/**
+ * The folded stick: one chip per measure, in recipe order. Drag a chip sideways
+ * to scrub its value, or up onto a dimension to tie it, exactly as on the ruler.
+ */
+function renderStickList(o, body, rect, auto) {
+	if (auto && rect.width > 0 && !S.events.has('stick-folded')) emit('stick-folded');
+	$('stick-hint').textContent = auto ? 'Folded to a list: the stick is narrow or crowded · Scale shows the ruler' : 'Drag a chip sideways to change it · up onto a dimension to tie';
+	const list = h('div', { class: 'stick-list', role: 'group', 'aria-label': 'Measures' });
+	const stage = $('stage').getBoundingClientRect();
+	for (const p of o.params) {
+		const uses = o.bindings.filter((b) => (b.expr.kind === 'integer' ? b.expr.param === p.id : b.expr.terms.some((t) => t.param === p.id))).length;
+		const frac = (p.value - p.min) / (p.max - p.min || 1);
+		const chip = h(
+			'div',
+			{ class: `mark chip-mark${S.measure === p.id ? ' selected' : ''}${p.kind === 'integer' ? ' count' : ''}`, tabindex: 0, role: 'slider', 'aria-label': p.name, 'aria-valuenow': p.value, 'aria-valuemin': p.min, 'aria-valuemax': p.max, 'aria-valuetext': D.fmtValue(p, p.value), 'aria-description': uses ? `drives ${uses}` : 'unused' },
+			h('b', {}, p.name),
+			h('span', { class: 'v' }, p.kind === 'integer' ? String(p.value) : p.value.toFixed(3)),
+			h('i', { class: 'range' }, h('i', { style: `width:${Math.round(frac * 100)}%` })),
+			h('small', {}, uses ? `drives ${uses}` : 'unused'),
+		);
+		const geo = (e) => {
+			const sx0 = e.clientX - rect.left;
+			const start = p.value;
+			const per = p.kind === 'integer' ? 1 / 28 : (p.max - p.min) / 240;
+			return {
+				rect: { left: rect.left, width: rect.width },
+				W: rect.width,
+				inv: (sx) => start + (sx - sx0) * per,
+				onValue: (v) => {
+					chip.querySelector('.v').textContent = p.kind === 'integer' ? String(v) : v.toFixed(3);
+					chip.querySelector('.range > i').style.width = `${Math.round(((v - p.min) / (p.max - p.min || 1)) * 100)}%`;
+				},
+			};
+		};
+		bindMark(chip, p, p.kind === 'integer', geo);
+		list.append(chip);
+		requestAnimationFrame(() => {
+			const r = chip.getBoundingClientRect();
+			S.stickX.set(p.id, r.left + r.width / 2 - stage.left);
+		});
 	}
-	body.append(s);
+	body.append(list);
 }
 
 function stickKey(e, p) {
@@ -788,6 +1033,7 @@ function startStickDrag(e, g, p, isCount, geo) {
 	let last = null;
 	let moved = false;
 	stickDrag = { param: p.id };
+	S.measureDrag = p.id;
 	S.measure = p.id;
 	const stage = $('stage').getBoundingClientRect();
 	const move = (ev) => {
@@ -811,23 +1057,35 @@ function startStickDrag(e, g, p, isCount, geo) {
 		}
 		S.tieDrag = null;
 		let v;
-		if (isCount) {
+		if (geo.inv) {
+			v = geo.inv(sx);
+			if (isCount) v = Math.round(v);
+			else {
+				const step = (S.snap !== !!(ev.ctrlKey || ev.metaKey)) ? (geo.step ?? (ev.shiftKey ? 0.001 : 0.005)) : 0;
+				if (step) v = Math.round(v / step) * step;
+			}
+			v = M.clamp(v, p.min, p.max);
+		} else if (isCount) {
 			let best = p.min;
 			for (let n = p.min; n <= p.max; n += 1) if (Math.abs(geo.countX(n) - sx) < Math.abs(geo.countX(best) - sx)) best = n;
 			v = best;
 		} else {
 			v = ((sx - geo.lx(0)) / (geo.lx(geo.scaleMax) - geo.lx(0))) * geo.scaleMax;
-			const step = (S.snap !== !!(ev.ctrlKey || ev.metaKey)) ? (ev.shiftKey ? 0.001 : 0.005) : 0;
+			const step = (S.snap !== !!(ev.ctrlKey || ev.metaKey)) ? (geo.step ?? (ev.shiftKey ? 0.001 : 0.005)) : 0;
 			if (step) v = Math.round(v / step) * step;
 			v = M.clamp(v, p.min, p.max);
 		}
 		last = D.setParamValue(base, p.id, v);
 		S.preview = last.ok ? { obj: last.obj } : null;
-		const nx = isCount ? geo.countX(v) : geo.lx(v);
-		const tr = g.getAttribute('transform').match(/translate\(([^,]+),([^)]+)\)/);
-		g.setAttribute('transform', `translate(${nx},${tr[2]})`);
-		g.querySelector('text').textContent = `${p.name} ${D.fmtValue(p, v).replace(' m', '')}`;
-		S.stickX.set(p.id, geo.rect.left + (nx / geo.W) * geo.rect.width - stage.left);
+		if (geo.onValue) geo.onValue(v);
+		else {
+			const nx = isCount && !geo.inv ? geo.countX(v) : geo.lx(v);
+			const tr = g.getAttribute('transform').match(/translate\(([^,]+),([^)]+)\)/);
+			g.setAttribute('transform', `translate(${nx},${tr[2]})`);
+			const label = [...g.querySelectorAll('text')].find((t) => t.textContent.startsWith(p.name));
+			if (label) label.textContent = `${p.name} ${D.fmtValue(p, v).replace(' m', '')}`;
+			S.stickX.set(p.id, geo.rect.left + (nx / geo.W) * geo.rect.width - stage.left);
+		}
 		showOperation(p.name, D.fmtValue(p, v), last.ok ? `range ${D.fmtValue(p, p.min)}–${D.fmtValue(p, p.max)} · one change on release` : undefined, last.ok ? undefined : last.message);
 		hooks.render();
 	};
@@ -836,6 +1094,7 @@ function startStickDrag(e, g, p, isCount, geo) {
 		g.removeEventListener('pointerup', up);
 		g.removeEventListener('pointercancel', cancel);
 		stickDrag = null;
+		S.measureDrag = null;
 		showOperation(null);
 		const tie = S.tieDrag;
 		S.tieDrag = null;
@@ -863,6 +1122,7 @@ function startStickDrag(e, g, p, isCount, geo) {
 		g.removeEventListener('pointerup', up);
 		g.removeEventListener('pointercancel', cancel);
 		stickDrag = null;
+		S.measureDrag = null;
 		S.tieDrag = null;
 		S.preview = null;
 		showOperation(null);
@@ -937,9 +1197,24 @@ function dropTie(p, ev) {
 // ---------------------------------------------------------------------------
 // Parts tree
 
+function renderLeftTitle() {
+	const t = $('left-title');
+	t.replaceChildren();
+	if (S.workspace === 'world') {
+		t.append(h('span', {}, 'Placements'), h('small', { id: 'parts-count' }));
+		return;
+	}
+	const view = S.leftView || 'parts';
+	const tab = (v, label, hint) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(view === v), title: hint, onclick: () => A.setLeftView(v) }, label);
+	t.append(h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Object reading' }, tab('parts', 'Parts', 'What the object is made of'), tab('recipe', 'Recipe', 'How it is made: the construction you can return to')), h('small', { id: 'parts-count' }));
+}
+
 function renderTree() {
+	renderLeftTitle();
 	const tree = $('tree');
 	tree.replaceChildren();
+	tree.classList.toggle('recipe-view', S.workspace !== 'world' && S.leftView === 'recipe');
+	if (S.workspace !== 'world' && S.leftView === 'recipe') return renderRecipe(tree);
 	if (S.workspace === 'world') {
 		$('parts-count').textContent = `${S.doc.world.length} placements`;
 		for (const w of S.doc.world) {
@@ -996,6 +1271,90 @@ function renderTree() {
 			});
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Recipe: the persistent construction, in dependency order. It is saved with
+// the object and can be returned to at any time. History (chronological,
+// session-only) and Adjust last (the most recent change only) are different.
+
+const PLANE_WORDS = { plan: 'Ground sheet', elevation: 'Standing sheet' };
+
+function stepRow(step) {
+	return h(
+		'button',
+		{ type: 'button', role: 'treeitem', class: `step ${step.kind}${step.tied ? ' tied' : ''}${step.active ? ' active' : ''}`, title: step.hint, onclick: () => A.returnTo(step.ret) },
+		h('i', { class: 'n' }, step.n ?? ''),
+		h('span', {}, step.text),
+		step.tied ? h('span', { class: 'glyph tie', html: ICONS.tie, title: `Tied to ${step.tied}` }) : null,
+		h('small', {}, step.tied ? step.tied : step.note || ''),
+	);
+}
+
+function partSteps(o, ev, part, ref) {
+	const f = part.form;
+	const tiedPort = (port) => {
+		const b = o.bindings.find((x) => x.target.id === (ref.kind === 'part' ? part.id : ref.repeatId) && x.target.port === port && (x.target.scope === (ref.kind === 'part' ? 'part' : 'template')));
+		if (!b) return null;
+		const pid = b.expr.kind === 'integer' ? b.expr.param : b.expr.terms[0]?.param;
+		return o.params.find((p) => p.id === pid)?.name || 'a measure';
+	};
+	const open = S.drawing && JSON.stringify(S.drawing.ref) === JSON.stringify(ref);
+	const steps = [];
+	let n = 1;
+	if (f.gen === 'revolve') {
+		steps.push({ n: n++, kind: 'sheet', text: `Meridian · ${f.meridian.length} anchors`, ret: { drawing: ref }, active: open, hint: 'Return to the drawing' });
+		steps.push({ n: n++, kind: 'turn', text: `Turn about ${f.axis.toUpperCase()} · seam ${Math.round(((f.seam || 0) * 180) / Math.PI)}°`, ret: { drawing: ref }, hint: 'Return to the turn' });
+	} else {
+		const axis = f.plane === 'plan' ? 'y' : 'z';
+		const depth = f.extent * f.scale[f.plane === 'plan' ? 1 : 2];
+		steps.push({ n: n++, kind: 'sheet', text: `${PLANE_WORDS[f.plane]} · ${f.outline.length} anchors`, ret: { drawing: ref }, active: open, hint: 'Return to the drawing' });
+		steps.push({ n: n++, kind: 'push', text: `Push ${depth.toFixed(3)} m`, tied: tiedPort(`size-${axis}`), ret: { select: ref }, hint: 'Return to the Push' });
+		if (f.holes?.length) steps.push({ n: n++, kind: 'pierce', text: `Pierce · ${f.holes.length} hole${f.holes.length > 1 ? 's' : ''}`, ret: { drawing: ref, pierce: true }, hint: 'Return to the holes' });
+	}
+	const sizeTies = ['x', 'y', 'z'].map((a) => [a, tiedPort(`size-${a}`)]).filter(([, t]) => t);
+	if (sizeTies.length) steps.push({ n: n++, kind: 'size', text: `Size ${sizeTies.map(([a]) => D.PORT_WORDS[`size-${a}`]).join(', ')}`, tied: [...new Set(sizeTies.map(([, t]) => t))].join(', '), ret: { select: ref }, hint: 'Return to the sizes' });
+	if (ref.kind === 'part') {
+		const posTies = ['x', 'y', 'z'].map((a) => tiedPort(`position-${a}`)).filter(Boolean);
+		steps.push({ n: '', kind: 'place', text: posTies.length ? 'Placed by measures' : 'Placed by hand', tied: posTies.length ? [...new Set(posTies)].join(', ') : null, ret: { select: ref }, hint: 'Return to the placement' });
+	}
+	steps.push({ n: '', kind: 'finish', text: `Finish · ${D.finishById(part.finish).name}`, ret: { select: ref, appearance: true }, hint: 'Return to the Finish and appearance' });
+	return steps;
+}
+
+function renderRecipe(tree) {
+	const o = shownObj();
+	if (!o) {
+		$('parts-count').textContent = '';
+		tree.append(h('div', { class: 'note' }, 'Nothing yet. The first closed drawing starts the recipe.'));
+		return;
+	}
+	const ev = evalOf(o);
+	const live = ev.items.filter((it) => !it.suppressed);
+	const tris = live.reduce((n, it) => n + it.mesh.indices.length / 3, 0);
+	$('parts-count').textContent = 'saved with the object';
+	if (o.params.length) {
+		tree.append(h('div', { class: 'group' }, 'Measures', h('small', {}, 'lead the recipe')));
+		for (const p of o.params) {
+			const drives = o.bindings.filter((b) => (b.expr.kind === 'integer' ? b.expr.param === p.id : b.expr.terms.some((t) => t.param === p.id))).length;
+			tree.append(stepRow({ kind: 'measure', text: `${p.name} ${D.fmtValue(p, p.value)}`, note: drives ? `drives ${drives}` : 'drives nothing', ret: { measure: p.id }, active: S.measure === p.id, hint: 'Return to this measure and its ties' }));
+		}
+	}
+	for (const part of o.parts) {
+		const ref = { kind: 'part', id: part.id };
+		tree.append(h('div', { class: `group${S.sel?.kind === 'part' && S.sel.id === part.id ? ' current' : ''}` }, h('span', { class: 'glyph', html: ICONS.part3, style: `color:${finishCss(part.finish)}` }), part.name));
+		for (const st of partSteps(o, ev, part, ref)) tree.append(stepRow(st));
+	}
+	for (const r of o.repeats) {
+		const ref = { kind: 'template', repeatId: r.id };
+		const hidden = r.members.filter((m) => m.suppressed).length;
+		const tied = o.bindings.filter((b) => b.target.scope === 'repeat' && b.target.id === r.id);
+		const names = [...new Set(tied.map((b) => o.params.find((p) => p.id === (b.expr.kind === 'integer' ? b.expr.param : b.expr.terms[0]?.param))?.name).filter(Boolean))];
+		tree.append(h('div', { class: `group${S.sel?.repeatId === r.id ? ' current' : ''}` }, h('span', { class: 'glyph', html: ICONS.repGlyph }), `${r.name} · every member`));
+		for (const st of partSteps(o, ev, r.template, ref).filter((x) => x.kind !== 'place')) tree.append(stepRow(st));
+		tree.append(stepRow({ n: '', kind: 'repeat', text: `Repeat ×${r.members.length} along ${r.axis.toUpperCase()} · ${r.spacing.toFixed(3)} m${hidden ? ` · ${hidden} hidden` : ''}`, tied: names.join(', ') || null, ret: { repeat: r.id }, hint: 'Return to the repeat rail' }));
+	}
+	tree.append(h('div', { class: 'evaluated' }, `Evaluates to ${live.length} bod${live.length === 1 ? 'y' : 'ies'} · ${Math.round(tris).toLocaleString('en-GB')} triangles. The body is derived from this recipe and never stored.`));
 }
 
 function finishCss(id) {
@@ -1101,7 +1460,7 @@ function objectProperties(props, o) {
 		props.append(finishSection(part.finish));
 		props.append(section('Compose', null, h('p', { class: 'note' }, 'Adding a part makes this an assembly: the form becomes its first part under a fresh part identity. One change, one Undo.'), h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => A.addPart('box') }, cap('bounded'), ' Add a part'))));
 	} else {
-		props.append(section('Recipe', 'how it is made', h('ul', { class: 'recipe' }, ...D.recipe(o).map((l) => h('li', { class: l.param ? 'param' : '' }, l.text)))));
+		props.append(section('In words', 'the recipe, read aloud', h('ul', { class: 'recipe' }, ...D.recipe(o).map((l) => h('li', { class: l.param ? 'param' : '' }, l.text))), h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => A.setLeftView('recipe') }, 'Open the Recipe'))));
 	}
 	props.append(lightSection());
 	props.append(historySection());
@@ -1111,7 +1470,7 @@ function formSection(o, ref, item) {
 	const form = item.form;
 	const turned = form.gen === 'revolve';
 	const b = item.mesh.bounds;
-	const what = turned ? `Turned about ${form.axis.toUpperCase()} · ${form.meridian.length} anchors` : `Pushed ${form.plane === 'plan' ? 'Ground' : 'Standing'} drawing · ${form.outline.length} anchors${form.holes?.length ? ` · ${form.holes.length} holes` : ''}`;
+	const what = turned ? `Turned about ${form.axis.toUpperCase()} · ${form.meridian.length} anchors` : `Pushed ${form.plane === 'plan' ? 'Ground' : 'Standing'} drawing · ${form.outline.length} anchors${form.holes?.length ? ` · ${form.holes.length} hole${form.holes.length === 1 ? '' : 's'}` : ''}`;
 	const thumb = drawingThumb(form, () => A.openDrawing(ref));
 	const rows = [thumb, h('p', { class: 'note' }, what)];
 	if (!turned) {
@@ -1240,12 +1599,19 @@ function tiesSection(o, filter) {
 }
 
 function finishSection(current) {
-	return section(
+	const el = section(
 		'Finish',
 		D.finishById(current).name,
 		h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Finish' }, ...D.FINISHES.map((f) => h('button', { type: 'button', class: 'swatch', role: 'radio', 'aria-checked': String(f.id === current), 'aria-pressed': String(f.id === current), 'aria-label': f.name, title: `${f.name} · Surface & Light owns materials`, style: `background:${finishCss(f.id)}`, onclick: () => A.setFinish(f.id) }))),
-		h('p', { class: 'note' }, 'A Finish names a material from Surface & Light. Studio assigns it per part; it does not author materials.'),
+		h('p', { class: 'note' }, 'A Finish names a material from Surface & Light. Studio assigns it per part and follows the part through every construction change.'),
+		h('div', { class: 'btns' }, h('button', { type: 'button', 'aria-pressed': String(!!S.inspect), onclick: () => A.inspectAppearance() }, S.inspect ? 'Return to construction · Esc' : 'Inspect appearance')),
 	);
+	if (S.focus === 'appearance') {
+		el.classList.add('focus');
+		requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest' }));
+		S.focus = null;
+	}
+	return el;
 }
 
 function lightSection() {
@@ -1261,7 +1627,7 @@ function historySection() {
 		list.append(h('li', { class: idx === h0.cursor - 1 ? 'current' : idx >= h0.cursor ? 'future' : '' }, e.label, h('small', {}, e.scope)));
 	});
 	if (!h0.entries.length) list.append(h('li', {}, 'No changes yet in this session.'));
-	return section('History', `${h0.cursor} / ${h0.entries.length} · one entry per accepted change`, list, h('div', { class: 'btns' }, h('button', { type: 'button', disabled: !h0.cursor && !S.held, onclick: () => A.undo() }, 'Undo · ⌘Z'), h('button', { type: 'button', disabled: h0.cursor >= h0.entries.length, onclick: () => A.redo() }, 'Redo · ⇧⌘Z')));
+	return section('History', `${h0.cursor} / ${h0.entries.length} · this session, in time order`, list, h('p', { class: 'note' }, 'History is what you did, for Undo. The Recipe is what the object is made of, and it is saved.'), h('div', { class: 'btns' }, h('button', { type: 'button', disabled: !h0.cursor && !S.held, onclick: () => A.undo() }, 'Undo · ⌘Z'), h('button', { type: 'button', disabled: h0.cursor >= h0.entries.length, onclick: () => A.redo() }, 'Redo · ⇧⌘Z')));
 }
 
 function repeatProperties(props, o, s) {
@@ -1332,6 +1698,8 @@ function drawingProperties(props, o) {
 	const ref = S.drawing.ref;
 	const name = ref.kind === 'part' ? D.partOf(o, ref.id)?.name : D.repeatOf(o, ref.repeatId)?.name;
 	props.append(h('div', { class: 'identity' }, h('div', {}, h('strong', {}, `${turned ? 'Meridian' : 'Drawing'} · ${name}`), h('small', {}, `${list.length} anchors · keys are kept through every edit · next key ${form.nextKey}`))));
+	const visit = Math.max(0, S.history.cursor - (S.drawing.visitFrom ?? S.history.cursor));
+	props.append(h('p', { class: 'note visit' }, visit ? `${visit} change${visit === 1 ? '' : 's'} in this visit · each one Undo step. The drawing stays open until you step out.` : 'Each release that keeps the drawing valid is accepted as its own change. The drawing stays open until you step out.'));
 	const keys = [...S.drawing.anchors];
 	if (keys.length === 1) {
 		const a = list.find((x) => x.key === keys[0]);
@@ -1440,7 +1808,7 @@ export function renderStatus(hint) {
 function defaultHint() {
 	if (S.workspace === 'world') return 'Click a placement · Enter or double-click edits it in Studio';
 	if (S.modal) return 'Move the pointer · X Y Z constrain · type a value · Enter or click accepts · Esc or right-click cancels';
-	if (S.held) return 'Held attempt · keep adjusting, Accept when valid, Esc discards';
+	if (S.held) return 'Held attempt · keep adjusting; the release that makes it valid is accepted · Esc discards';
 	if (S.make === 'pierce') return 'Press and drag on the drawing to cut a hole · Esc stops piercing';
 	if (S.make) return 'Click to place anchors · Enter closes · Backspace removes the last · Esc cancels';
 	if (S.drawing) return 'Drag anchors · pull edges · double-click for curves · arrows nudge · Esc leaves the drawing';

@@ -21,7 +21,7 @@ export const JOURNEYS = [
 			{ text: 'Drag the Push arrow up · one accepted change on release', any: ['push'], cap: L },
 			{ text: 'Choose a Finish in Properties', any: ['finish'], cap: L },
 			{ text: 'Add a part · the form becomes an assembly, one Undo', any: ['part-added'], cap: B },
-			{ text: 'Back to World · it is placed where you began', any: ['to-world'], cap: L },
+			{ text: 'Back to World · it is placed where you began', any: ['to-world'], cap: B },
 		],
 	},
 	{
@@ -38,7 +38,7 @@ export const JOURNEYS = [
 			{ text: 'Double-click an anchor to make it smooth', any: ['smooth-toggled'], cap: L },
 			{ text: 'Drag the end of the width dimension · everything beyond the split slides', any: ['span-slid'], cap: B },
 			{ text: 'Drag an anchor across another edge · the attempt is held, not accepted', any: ['held'], cap: B },
-			{ text: 'Recover · fix it and Accept, or Discard with Esc', any: ['held-accepted', 'discard'], cap: B },
+			{ text: 'Repair it with another drag · the release that makes it valid is accepted, no Apply (or Esc discards)', any: ['held-repaired', 'discard'], cap: B },
 			{ text: 'Face the sheet (⇧ Num 7), then Stand back', all: ['face', 'stand-back'], cap: B },
 		],
 	},
@@ -55,6 +55,7 @@ export const JOURNEYS = [
 			{ text: 'Drag the hole by its centre', any: ['hole-moved'], cap: L },
 			{ text: 'Click the hole’s side or base dimension and type 40 mm', any: ['hole-typed'], cap: B },
 			{ text: 'Drag a hole against the edge · refused in amber and held', any: ['held'], cap: B },
+			{ text: 'Drag it back inside · the repair is accepted on release', any: ['held-repaired'], cap: B },
 			{ text: 'Undo back through the changes (⌘Z)', any: ['undo'], cap: L },
 		],
 	},
@@ -83,7 +84,8 @@ export const JOURNEYS = [
 			{ text: 'Press G, then X, drag; type 0.05 and Enter', any: ['modal-move-done'], cap: L },
 			{ text: 'Change the value in “Adjust last” (bottom left) · shared proposal, not yet in the editor', any: ['adjust-last'], cap: B },
 			{ text: 'Type a leg’s Width in Properties · Size scales the drawing along that axis', any: ['size'], cap: L },
-			{ text: 'Press E on a leg · refused: Height drives its height', any: ['refused:port-bound'], cap: L },
+			{ text: 'Type a leg’s Height · refused: Height drives it (the landed port rule)', any: ['refused:port-bound'], cap: L },
+			{ text: 'Press E on a leg · Studio names the tie: a Push there would change nothing', any: ['refused:tie-owns-size'], cap: B },
 			{ text: 'Duplicate a part (⇧D) and drag it on the mat', any: ['body-moved'], cap: L },
 		],
 	},
@@ -124,6 +126,71 @@ export const JOURNEYS = [
 		],
 	},
 	{
+		id: 'finish',
+		title: 'Finish, inspect, return',
+		depth: 'Beginner',
+		setup: () => {
+			A.enterStudio('obj-side-table', 'ent-table');
+			A.select({ kind: 'part', id: 'part-top' });
+		},
+		steps: [
+			{ text: 'Choose a Finish for the Top in Properties', any: ['finish'], cap: L },
+			{ text: 'Inspect appearance · Look reading, World light, the whole object', any: ['inspect'], cap: B },
+			{ text: 'Compare Workshop and World light', any: ['light-workshop', 'light-world'], cap: B },
+			{ text: 'Return to construction (Esc) · reading, light and view come back', any: ['construction-return'], cap: B },
+			{ text: 'Pierce the Top · its new hole sides take the Finish', any: ['pierced'], cap: L },
+		],
+	},
+	{
+		id: 'recipe',
+		title: 'Return to the construction',
+		depth: 'Experienced',
+		setup: () => {
+			A.enterStudio('obj-side-table', 'ent-table');
+			A.setLeftView('parts');
+		},
+		steps: [
+			{ text: 'Open the Recipe beside Parts · measures lead, then each part’s steps', any: ['left-recipe'], cap: B },
+			{ text: 'Choose the Top’s sheet step · its drawing opens where it was made', any: ['recipe-return:drawing'], cap: B },
+			{ text: 'Move two anchors · each release is its own change; the drawing stays open', all: ['anchor-moved', 'visit-2'], cap: L },
+			{ text: 'Choose Height in the Recipe · its ties show on the object', any: ['recipe-return:measure'], cap: B },
+			{ text: 'Undo once · History steps back; the Recipe shows the source as it now is', any: ['undo'], cap: L },
+		],
+	},
+	{
+		id: 'disclosure',
+		title: 'Readings and lifts',
+		depth: 'Experienced',
+		setup: () => {
+			A.enterStudio('obj-side-table', 'ent-table');
+			A.setReading(1);
+			A.select({ kind: 'part', id: 'part-leg-1' });
+		},
+		steps: [
+			{ text: 'At Look, press G and move the leg · the dial lifts to Measure and names Move', any: ['lifted:Move'], cap: B },
+			{ text: 'Finish the move · the dial falls back to Look by itself', any: ['modal-move-done'], cap: L },
+			{ text: 'Double-click the Top · the open drawing lifts the dial without changing your reading', any: ['drawing-open'], cap: B },
+			{ text: 'Choose Relate while the drawing is open · only the resting depth changes', any: ['reading-4'], cap: B },
+			{ text: 'Close the drawing (Esc) · Relate stays your reading', any: ['drawing-closed'], cap: L },
+		],
+	},
+	{
+		id: 'stress',
+		title: 'A crowded object',
+		depth: 'Advanced',
+		setup: () => {
+			A.enterStudio('obj-shelves', null);
+			A.setReading(4);
+		},
+		steps: [
+			{ text: 'Hover a sheaf on the stick · close measures spread on a loupe', any: ['sheaf-open'], cap: B },
+			{ text: 'Drag Back or Gap on the loupe · millimetres read exactly', any: ['param-changed:Back', 'param-changed:Gap'], cap: L },
+			{ text: 'At Relate, knots mark tied ports · hover a measure for its strings', any: ['measure-hover'], cap: B },
+			{ text: 'Choose List, or narrow the window · the stick folds to chips you can scrub and tie', any: ['stick-list', 'stick-folded'], cap: B },
+			{ text: 'Drag Shelves · members are minted and retired as one change', any: ['count-changed', 'count-param-changed'], cap: L },
+		],
+	},
+	{
 		id: 'lifecycle',
 		title: 'Keep, leave and return',
 		depth: 'Beginner',
@@ -136,7 +203,7 @@ export const JOURNEYS = [
 			{ text: 'Double-click the side table in World to edit it in Studio', any: ['to-studio'], cap: L },
 			{ text: 'Change something, then Save project (⌘S)', any: ['saved'], cap: L },
 			{ text: 'Save a snapshot to My Objects (Leave or keep…)', any: ['snapshot'], cap: L },
-			{ text: 'Place a copy in World', any: ['placed-copy'], cap: L },
+			{ text: 'Place a copy… · saved, captured in My Objects, then placed where you choose', any: ['placed-copy'], cap: L },
 			{ text: 'Open an editable copy from My Objects (Insert menu)', any: ['library-open'], cap: L },
 			{ text: 'Undo across Studio and World, then Redo', all: ['undo', 'redo'], cap: L },
 		],
@@ -154,7 +221,7 @@ export function resetSpecimen() {
 	S.doc = D.witnessDocument();
 	S.history = { entries: [], cursor: 0 };
 	S.savedCursor = 0;
-	Object.assign(S, { held: null, preview: null, last: null, modal: null, drag: null, draft: null, make: null, measure: null, measureHover: null, reveal: false, reading: 2, raised: 0, context: 'mat', light: 'workshop', sel: null, drawing: null, faceSheet: null, sheet: 'ground', facing: false, tool: 'select' });
+	Object.assign(S, { held: null, preview: null, last: null, modal: null, drag: null, draft: null, make: null, measure: null, measureHover: null, reveal: false, reading: 2, context: 'mat', light: 'workshop', sel: null, drawing: null, faceSheet: null, sheet: 'ground', facing: false, tool: 'select', inspect: null, leftView: 'parts', stickMode: null, openSheaf: null, measureDrag: null, focus: null });
 	A.resetCameras();
 	S.events = new Set();
 }

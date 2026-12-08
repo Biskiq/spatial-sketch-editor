@@ -16,7 +16,6 @@ export const S = {
 	sheet: 'ground',
 	draft: null,
 	reading: 2,
-	raised: 0,
 	context: 'mat',
 	light: 'workshop',
 	snap: true,
@@ -61,8 +60,23 @@ export function evalOf(o) {
 	return ev;
 }
 
+/**
+ * The Reading dial sets a resting depth. An operation in hand lifts the depth
+ * of its own subject for as long as it lasts, and the dial shows the lift and
+ * names it. A lift never changes the resting reading, and choosing a reading
+ * during a lift changes only the resting depth: the operation keeps its marks.
+ */
+export function lift() {
+	if (S.tieDrag) return { level: 4, by: 'tying a measure' };
+	if (S.measureDrag || S.drag?.measure) return { level: 4, by: 'the measure in hand' };
+	if (S.modal) return { level: 3, by: { move: 'Move', rotate: 'Rotate', scale: 'Size', push: 'Push' }[S.modal.kind] || 'the gesture' };
+	if (S.drag) return { level: 3, by: S.drag.label || 'the gesture' };
+	if (S.drawing) return { level: 3, by: S.drawing.ref.kind === 'template' ? 'the open repeat drawing' : 'the open drawing' };
+	return null;
+}
+
 export function effectiveReading() {
-	return Math.max(S.reading, S.raised);
+	return Math.max(S.reading, lift()?.level ?? 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +148,8 @@ export function commit(result, meta = {}) {
 	S.last = meta.last || null;
 	validateSelection();
 	emit('commit', { label: result.label, result });
+	// The open drawing is one editing context across many accepted changes.
+	if (S.drawing && S.drawing.visitFrom !== undefined) emit(`visit-${h.cursor - S.drawing.visitFrom}`);
 	hooks.panels();
 	hooks.render();
 	return true;
