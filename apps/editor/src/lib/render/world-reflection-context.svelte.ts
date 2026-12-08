@@ -72,16 +72,14 @@ function rounded(value: number): string {
 function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<boolean> {
 	if (signal.aborted) return Promise.resolve(false);
 	return new Promise<boolean>((resolve, reject) => {
-		const onAbort = () => {
+		const done = (value: boolean) => {
 			signal.removeEventListener('abort', onAbort);
-			resolve(false);
+			resolve(value);
 		};
+		const onAbort = () => done(false);
 		signal.addEventListener('abort', onAbort, { once: true });
 		promise.then(
-			() => {
-				signal.removeEventListener('abort', onAbort);
-				resolve(!signal.aborted);
-			},
+			() => done(!signal.aborted),
 			(error) => {
 				signal.removeEventListener('abort', onAbort);
 				reject(error);
@@ -96,11 +94,13 @@ export function provideWorldReflections(
 	options: {
 		readonly transfer?: () => boolean;
 		readonly exposureHold?: () => SceneExposureHold | undefined;
+		readonly previewing?: () => boolean;
 	} = {},
 ) {
 	const { invalidate, scene } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const acceptedSky = $derived(sky());
+	const captureSuspended = $derived(options.previewing?.() === true);
 	let geographicProductRevision = $state(0);
 	$effect(() =>
 		onGeographicProductInstalled(() => {
@@ -213,7 +213,13 @@ export function provideWorldReflections(
 
 	/** Start the capture once the accepted fallback is installed (or has waited long enough). */
 	function requestCapture(): void {
-		if (disposed || pendingPlan === null || captureRequestedKey === pendingPlan.key) return;
+		if (
+			disposed ||
+			captureSuspended ||
+			pendingPlan === null ||
+			captureRequestedKey === pendingPlan.key
+		)
+			return;
 		if (installedLocal !== null && installedLocal.local !== undefined) return;
 		captureRequestedKey = pendingPlan.key;
 		clearFallbackTimer();
@@ -261,7 +267,7 @@ export function provideWorldReflections(
 	}
 
 	function refreshLocal(): void {
-		if (disposed) return;
+		if (disposed || captureSuspended) return;
 		if (!localEnabled) {
 			detachLocal();
 			return;
@@ -316,9 +322,25 @@ export function provideWorldReflections(
 		publish();
 	}
 
-	// Accepted layout and Sky identity are the optical source identity. Both bump
-	// the epoch before the next refresh, so a capture in flight cannot publish
-	// into the world that replaced it.
+	let wasSuspended = false;
+	$effect(() => {
+		const suspended = captureSuspended;
+		if (suspended === wasSuspended) return;
+		wasSuspended = suspended;
+		if (suspended) {
+			clearFallbackTimer();
+			if (installedLocal?.local === undefined) {
+				epoch += 1;
+				pendingPlan = null;
+				captureRequestedKey = null;
+				if (sources !== null && rendererState?.renderer !== null) requestFallback();
+			}
+		} else if (installedLocal?.local === undefined) {
+			scheduleRefresh();
+		}
+	});
+
+	// Accepted layout and Sky identity bump the epoch so an in-flight capture cannot publish into a newer world.
 	$effect(() => {
 		const next = geometry;
 		if (layoutIdentity === next) return;
@@ -415,107 +437,97 @@ export function provideWorldReflections(
 	};
 
 	if (import.meta.env.DEV) {
-		(
-			window as Window & {
-				__biskiqLocalReflectionControl?: {
-					setEnabled(enabled: boolean): void;
-					setProjectionEnabled(enabled: boolean): void;
-					settled(): Promise<void>;
-					state(): unknown;
-					faces(): Promise<unknown>;
-					facePixels(face: number): Promise<number[] | null>;
-					disposeLocal(): Promise<void>;
-				};
-			}
-		).__biskiqLocalReflectionControl = {
-			setEnabled(enabled) {
-				localEnabled = enabled;
-				epoch += 1;
-				scheduleRefresh();
-			},
-			setProjectionEnabled(enabled) {
-				setLocalProjectionEnabled(enabled);
-				invalidate();
-			},
-			async disposeLocal() {
-				await capture.dispose();
-			},
-			async facePixels(face) {
-				await store.settled();
-				const installed = installedLocal;
-				if (installed === null || installed.readFaces === undefined) return null;
-				const faces = await installed.readFaces(new AbortController().signal);
-				return faces === null ? null : Array.from(faces.faces[face] ?? []);
-			},
-			async faces() {
-				await store.settled();
-				const installed = installedLocal;
-				if (installed === null || installed.readFaces === undefined) return null;
-				const faces = await installed.readFaces(new AbortController().signal);
-				if (faces === null) return null;
-				return {
-					size: faces.size,
-					backend: faces.backend,
-					contentKey: faces.contentKey,
-					origin: faces.origin,
-					box: faces.box,
-					perFace: faces.faces.map((face) => {
-						let max = 0;
-						let sum = 0;
-						const rgb = [0, 0, 0];
-						let finite = true;
-						for (let index = 0; index < face.length; index += 4) {
-							const value = Math.max(face[index]!, face[index + 1]!, face[index + 2]!);
-							if (!Number.isFinite(value)) finite = false;
-							max = Math.max(max, value);
-							sum += value;
-							rgb[0] += face[index]!;
-							rgb[1] += face[index + 1]!;
-							rgb[2] += face[index + 2]!;
-						}
-						const pixels = face.length / 4;
-						const centre = Math.floor(faces.size / 2);
-						const centreOffset = (centre * faces.size + centre) * 4;
+		Object.assign(window, {
+			__biskiqLocalReflectionControl: {
+				setEnabled(enabled: boolean) {
+					localEnabled = enabled;
+					epoch += 1;
+					scheduleRefresh();
+				},
+				setProjectionEnabled(enabled: boolean) {
+					setLocalProjectionEnabled(enabled);
+					invalidate();
+				},
+				async disposeLocal() {
+					await capture.dispose();
+				},
+				async facePixels(face: number) {
+					await store.settled();
+					const faces = await installedLocal?.readFaces?.(new AbortController().signal);
+					return faces == null ? null : Array.from(faces.faces[face] ?? []);
+				},
+				async faces() {
+					await store.settled();
+					const faces = await installedLocal?.readFaces?.(new AbortController().signal);
+					if (faces == null) return null;
+					const { size, backend, contentKey, origin, box } = faces;
+					return {
+						size,
+						backend,
+						contentKey,
+						origin,
+						box,
+						perFace: faces.faces.map((face) => {
+							let max = 0;
+							let sum = 0;
+							const rgb = [0, 0, 0];
+							let finite = true;
+							for (let i = 0; i < face.length; i += 4) {
+								const r = face[i]!,
+									g = face[i + 1]!,
+									b = face[i + 2]!;
+								const value = Math.max(r, g, b);
+								if (!Number.isFinite(value)) finite = false;
+								max = Math.max(max, value);
+								sum += value;
+								rgb[0] += r;
+								rgb[1] += g;
+								rgb[2] += b;
+							}
+							const pixels = face.length / 4;
+							const centre = Math.floor(size / 2);
+							const c = (centre * size + centre) * 4;
+							return {
+								max: +max.toFixed(4),
+								mean: +(sum / pixels).toFixed(5),
+								meanRgb: rgb.map((ch) => +(ch / pixels).toFixed(5)),
+								centreRgb: [face[c]!, face[c + 1]!, face[c + 2]!],
+								finite,
+							};
+						}),
+					};
+				},
+				settled: store.settled,
+				state: () => ({
+					store: store.stats(),
+					local: capture.stats(),
+					phase: localPhase,
+					installed:
+						installedLocal === null
+							? null
+							: installedLocal.local === undefined
+								? 'analytic'
+								: 'local',
+					installedKey: installedLocal?.local?.contentKey ?? null,
+					key: selection?.plan.key ?? null,
+					originChoice: selection?.plan.originChoice ?? null,
+					roomId: selection?.room.roomId ?? null,
+					globalLiveProducts: localReflectionLiveProducts(),
+					roots: registrations.map((registration) => {
+						let tagged = 0;
+						registration.object.traverse((object) => {
+							if (object.layers.isEnabled(1)) tagged += 1;
+						});
 						return {
-							max: +max.toFixed(4),
-							mean: +(sum / pixels).toFixed(5),
-							meanRgb: rgb.map((channel) => +(channel / pixels).toFixed(5)),
-							centreRgb: [face[centreOffset]!, face[centreOffset + 1]!, face[centreOffset + 2]!],
-							finite,
+							role: registration.role,
+							name: registration.object.name,
+							children: registration.object.children.length,
+							tagged,
 						};
 					}),
-				};
-			},
-			settled: store.settled,
-			state: () => ({
-				store: store.stats(),
-				local: capture.stats(),
-				phase: localPhase,
-				installed:
-					installedLocal === null
-						? null
-						: installedLocal.local === undefined
-							? 'analytic'
-							: 'local',
-				installedKey: installedLocal?.local?.contentKey ?? null,
-				key: selection?.plan.key ?? null,
-				originChoice: selection?.plan.originChoice ?? null,
-				roomId: selection?.room.roomId ?? null,
-				globalLiveProducts: localReflectionLiveProducts(),
-				roots: registrations.map((registration) => {
-					let tagged = 0;
-					registration.object.traverse((object) => {
-						if (object.layers.isEnabled(1)) tagged += 1;
-					});
-					return {
-						role: registration.role,
-						name: registration.object.name,
-						children: registration.object.children.length,
-						tagged,
-					};
 				}),
-			}),
-		};
+			},
+		});
 	}
 
 	if (options.transfer?.() === true) {
@@ -541,36 +553,19 @@ export function provideWorldReflections(
 				const requestedEpoch = epoch;
 				const expectedContent = selection?.plan.contentKey ?? null;
 				if (expectedContent === null || selection?.plan.key !== requestedKey) return null;
+				const current = () =>
+					!combined.aborted &&
+					epoch === requestedEpoch &&
+					selection?.plan.key === requestedKey &&
+					selection?.plan.contentKey === expectedContent;
 				const settled = await awaitWithAbort(store.settled(), combined);
-				if (
-					!settled ||
-					combined.aborted ||
-					epoch !== requestedEpoch ||
-					selection?.plan.key !== requestedKey ||
-					selection?.plan.contentKey !== expectedContent
-				)
-					return null;
-				// Capture the exact installed product synchronously. Its own read lease
-				// keeps the cube alive until the CPU copy completes; a newer install
-				// cannot turn this reply into a mix of two accepted worlds.
+				if (!settled || !current()) return null;
 				const installed = installedLocal;
-				if (
-					installed === null ||
-					installed.local === undefined ||
-					installed.local.contentKey !== expectedContent ||
-					installed.readFaces === undefined
-				)
-					return null;
+				if (installed?.local?.contentKey !== expectedContent || !installed.readFaces) return null;
 				const faces = await installed.readFaces(combined);
-				if (
-					combined.aborted ||
-					epoch !== requestedEpoch ||
-					selection?.plan.key !== requestedKey ||
-					selection?.plan.contentKey !== expectedContent ||
-					faces?.key !== requestedKey ||
-					faces.contentKey !== expectedContent
-				)
+				if (!current() || faces?.key !== requestedKey || faces.contentKey !== expectedContent) {
 					return null;
+				}
 				return faces;
 			},
 		};

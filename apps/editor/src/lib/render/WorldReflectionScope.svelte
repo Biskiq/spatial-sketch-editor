@@ -8,12 +8,15 @@
 		layout,
 		sky,
 		exposureHold,
+		previewing = false,
 		transfer = false,
 		children
 	}: {
 		layout: CompiledLayoutGeometry;
 		sky: SceneSkySource | null;
 		exposureHold?: SceneExposureHold;
+		/** True while a live sky preview mutates the scene graph; suspends/aborts local capture. */
+		previewing?: boolean;
 		/** The editor Stage publishes the accepted local cube to This World inspection. */
 		transfer?: boolean;
 		children: Snippet;
@@ -22,7 +25,7 @@
 	provideWorldReflections(
 		() => layout,
 		() => sky,
-		{ transfer: () => transfer, exposureHold: () => exposureHold }
+		{ transfer: () => transfer, exposureHold: () => exposureHold, previewing: () => previewing }
 	);
 </script>
 
