@@ -19,7 +19,7 @@
 	let assetsReady = $state(false);
 	const bounds = { min: [-4, 0, -4], max: [8, 6, 6] } as const;
 	let hold = $state({ mode: 'held' as const, baselineEV: -12 });
-	const resources = provideRenderResources();
+	const resources = provideRenderResources({ spatialSkylight: true });
 	const geometry = createQualificationFixture().geometry;
 	const optics = provideWorldReflections(() => geometry, () => sky, { previewing: () => previewing });
 	const { scene, invalidate, camera } = useThrelte();

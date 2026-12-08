@@ -16,7 +16,7 @@ export function provideSpatialSkylight(
 ) {
 	const owner = tryUseCanvasRendererState();
 	const resources = tryUseRenderResources();
-	if (!owner || !resources) return null;
+	if (!owner || !resources?.skylight) return null;
 	const producer = createSpatialSkylight(
 		owner,
 		resources.skylight,

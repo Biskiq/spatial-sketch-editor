@@ -261,9 +261,9 @@ import StageMatGround from './StageMatGround.svelte';
 		repairAffectedTargets?: ReadonlySet<string>;
 	} = $props();
 
-	// The Canvas clip and leases share one lifetime and one clipping array.
 	const stageClip = setStageClip(createStageClip());
 	const resources = provideRenderResources({
+		spatialSkylight: true,
 		clippingPlanes: stageClip.planes as Plane[],
 		clipMasks: (cutaway) => stageClip.clipMasks(cutaway)
 	});

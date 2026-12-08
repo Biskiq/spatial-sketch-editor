@@ -34,7 +34,7 @@ import { createLightStore, type LightStore } from './light-store';
 export type RenderResources = {
 	/** The Canvas's one material factory. */
 	readonly materials: MaterialStore;
-	readonly skylight: ReturnType<typeof createSkylightReceiver>;
+	readonly skylight: ReturnType<typeof createSkylightReceiver> | null;
 	/** The Canvas's one geometry owner. */
 	readonly geometry: GeometryStore;
 	/** The Canvas's caster arrivals and animation state. */
@@ -56,12 +56,19 @@ const KEY = Symbol('biskiq.render-resources');
  * material store so every colour material shares it by reference. The Preview
  * Canvas passes nothing, so its store never clips.
  */
-export function provideRenderResources(options: MaterialStoreOptions = {}): RenderResources {
-	const skylight = createSkylightReceiver();
-	const materials = createMaterialStore({
-		...options,
-		bindSkylight: (material) => bindSkylightMaterial(material, skylight),
-	});
+export function provideRenderResources(
+	options: MaterialStoreOptions & { readonly spatialSkylight?: boolean } = {},
+): RenderResources {
+	const { spatialSkylight, ...materialOptions } = options;
+	const skylight = spatialSkylight ? createSkylightReceiver() : null;
+	const materials = createMaterialStore(
+		skylight === null
+			? materialOptions
+			: {
+					...materialOptions,
+					bindSkylight: (material) => bindSkylightMaterial(material, skylight),
+				},
+	);
 	const geometry = createGeometryStore();
 	const casters = createCasterChannel();
 	const lights = createLightStore();
@@ -79,7 +86,7 @@ export function provideRenderResources(options: MaterialStoreOptions = {}): Rend
 			casters.dispose();
 			geometry.dispose();
 			materials.dispose();
-			skylight.dispose();
+			skylight?.dispose();
 		},
 	};
 	setContext(KEY, resources);

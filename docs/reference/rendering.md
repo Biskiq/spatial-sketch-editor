@@ -276,7 +276,7 @@ makes any overhead cast enables that layer on every light-store shadow camera, a
 ## Geographic spatial skylight
 
 The World optical scope owns LF5 alongside local reflections. It consumes the
-accepted, disc-free LF4 field and physical ground radiance. The material store supplies
+accepted, disc-free LF4 field and physical ground radiance. Stage and detached Preview opt into the diffuse binding. The material store supplies
 one diffuse sky term to eligible Standard, Physical and Lambert surfaces.
 The geographic World uses direct lighting wherever the lattice supplies zero supported
 weight. Session-only Wall hiding and the section clip leave optical coverage intact.
