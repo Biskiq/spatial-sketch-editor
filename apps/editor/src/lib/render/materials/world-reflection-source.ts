@@ -34,9 +34,9 @@ export function worldReflectionTexture(source: WorldReflectionSource): DataTextu
 					pixels[offset + 2] = source.ground[2];
 				} else {
 					const radiance = source.field.sample([x, y, z]);
-					pixels[offset] = radiance[0] * source.gain;
-					pixels[offset + 1] = radiance[1] * source.gain;
-					pixels[offset + 2] = radiance[2] * source.gain;
+					pixels[offset] = radiance[0];
+					pixels[offset + 1] = radiance[1];
+					pixels[offset + 2] = radiance[2];
 				}
 				pixels[offset + 3] = 1;
 			}

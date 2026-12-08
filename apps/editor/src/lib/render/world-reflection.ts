@@ -29,8 +29,8 @@ type Recipe =
 	| {
 			readonly recipe: 'exterior-sky/2';
 			readonly field: SkyRadianceMap;
-			readonly gain: number;
 			readonly ground: Rgb;
+			readonly storageExponent: number;
 	  };
 
 export type WorldReflectionSource = Recipe & { readonly key: string };
@@ -42,8 +42,8 @@ function source<T extends Recipe>(
 	return { ...recipe, key };
 }
 
-export function worldReflectionSources(sky: SceneSkySource | null, hold?: SceneExposureHold) {
-	const look = worldEnvironmentLook(sky, hold);
+export function worldReflectionSources(sky: SceneSkySource | null, _hold?: SceneExposureHold) {
+	const look = worldEnvironmentLook(sky);
 	if (look === null) return null;
 	const { horizon, zenith, ground, glow } = look;
 	const tint = (channel: number) => 0.9 + 0.1 * Math.min(1, Math.max(0, channel));
@@ -57,10 +57,10 @@ export function worldReflectionSources(sky: SceneSkySource | null, hold?: SceneE
 				{
 					recipe: 'exterior-sky/2',
 					field: look.field,
-					gain: look.gain,
 					ground: look.groundRadiance,
+					storageExponent: look.storageExponent,
 				},
-				`exterior-sky/2|${look.field.recipeKey}|${look.field.sourcesKey}|${look.gain}|${look.groundRadiance.join(',')}`,
+				`exterior-sky/2|${look.opticalKey}`,
 			),
 		};
 	}

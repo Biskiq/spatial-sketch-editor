@@ -57,9 +57,38 @@ export function hazeMultiplier(haze: number): number {
 
 const TRANSMITTANCE_WIDTH = 256;
 const TRANSMITTANCE_HEIGHT = 64;
-const SKY_WIDTH = 128;
-const SKY_HEIGHT = 64;
-const SKY_VIEW_STEPS = 16;
+export const FULL_SKY_WIDTH = 128;
+export const FULL_SKY_HEIGHT = 64;
+export const FULL_SKY_VIEW_STEPS = 16;
+export const COARSE_SKY_WIDTH = 48;
+export const COARSE_SKY_HEIGHT = 24;
+export const COARSE_SKY_VIEW_STEPS = 8;
+
+export type GeographicSkyQuality = 'full' | 'coarse';
+
+/** Half-float maximum finite value (IEEE 754 binary16). */
+const HALF_FLOAT_SAFE_MAX = 60_000;
+
+function qualityDims(quality: GeographicSkyQuality): {
+	readonly width: number;
+	readonly height: number;
+	readonly viewSteps: number;
+} {
+	return quality === 'coarse'
+		? { width: COARSE_SKY_WIDTH, height: COARSE_SKY_HEIGHT, viewSteps: COARSE_SKY_VIEW_STEPS }
+		: { width: FULL_SKY_WIDTH, height: FULL_SKY_HEIGHT, viewSteps: FULL_SKY_VIEW_STEPS };
+}
+
+function storageExponentFor(field: SkyRadianceMap, groundRadiance: Rgb): number {
+	let peak = Math.max(groundRadiance[0], groundRadiance[1], groundRadiance[2], 0);
+	const data = field.data;
+	for (let index = 0; index < data.length; index += 1) {
+		const value = data[index]!;
+		if (value > peak) peak = value;
+	}
+	if (!(peak > HALF_FLOAT_SAFE_MAX)) return 0;
+	return -Math.ceil(Math.log2(peak / HALF_FLOAT_SAFE_MAX));
+}
 
 const tableCache = new Map<string, TransmittanceTable>();
 
@@ -92,9 +121,16 @@ export type GeographicBodyReading = {
 	readonly illuminatedFraction: number;
 };
 
-export type GeographicEnvironmentLook = {
-	readonly kind: 'geographic';
+/**
+ * Pure physical/optical geographic sky product.
+ *
+ * Depends ONLY on the accepted `SceneGeographicSky` and evaluation quality.
+ * Presentation exposure (`SceneExposureHold` / display EV) is never an input
+ * here and never enters `opticalKey`.
+ */
+export type GeographicOpticalProduct = {
 	readonly source: SceneGeographicSky;
+	readonly quality: GeographicSkyQuality;
 	readonly artistic: boolean;
 	readonly frame: LocalFrame;
 	readonly profile: AtmosphereProfile;
@@ -102,24 +138,37 @@ export type GeographicEnvironmentLook = {
 	readonly sun: GeographicBodyReading;
 	readonly moon: GeographicBodyReading;
 	readonly sources: readonly AtmosphereSource[];
-	/** Disc-free sky radiance in cd/m² before the view gain. */
+	/** Disc-free sky radiance in cd/m² before any view gain. */
 	readonly field: SkyRadianceMap;
-	/** Effective open-sky horizontal illuminance before the gain, lux in Rec.709 Y. */
+	/** Effective open-sky horizontal illuminance before any view gain, lux in Rec.709 Y. */
 	readonly meterIlluminance: number;
 	readonly meteredGain: number;
+	/** Diffuse sky irradiance on the local up direction, before any view gain (lux). */
+	readonly skyIrradiance: Rgb;
+	/** Diffuse ground-bounce irradiance on the local up direction, before any view gain (lux). */
+	readonly groundIrradiance: Rgb;
+	/** Lambertian ground radiance, before any view gain (cd/m²). */
+	readonly groundRadiance: Rgb;
+	/** Horizon in-scatter fog colour, before any view gain (cd/m²). */
+	readonly fogColor: Rgb;
+	readonly fogDensity: number;
+	/** Power-of-two storage exponent (<= 0) when half-float storage would overflow; 0 otherwise. */
+	readonly storageExponent: number;
+	/** Pure optical product identity; independent of display exposure and hold. */
+	readonly opticalKey: string;
+};
+
+export type GeographicEnvironmentLook = GeographicOpticalProduct & {
+	readonly kind: 'geographic';
 	readonly gain: number;
 	readonly held: boolean;
 	readonly baselineEV: number;
-	/** Diffuse sky irradiance on the local up direction, before the gain. */
-	readonly skyIrradiance: Rgb;
-	readonly groundIrradiance: Rgb;
-	readonly groundRadiance: Rgb;
-	readonly fogColor: Rgb;
-	readonly fogDensity: number;
+	/** Alias of `opticalKey`: pure optical product identity, never includes exposure/hold. */
 	readonly recipeKey: string;
 };
 
-const lookCache = new WeakMap<SceneGeographicSky, Map<string, GeographicEnvironmentLook>>();
+const PRODUCT_CACHE_MAX = 16;
+const productCache = new Map<string, GeographicOpticalProduct>();
 
 function artisticDirection(
 	artistic: SceneArtisticSky | undefined,
@@ -179,36 +228,39 @@ function sampleField(map: SkyRadianceMap, direction: Vec3): Rgb {
 	return map.sample(direction);
 }
 
-function keyOf(sky: SceneGeographicSky, hold: SceneExposureHold | undefined): string {
+function opticalCacheKeyOf(sky: SceneGeographicSky, quality: GeographicSkyQuality): string {
+	const dims = qualityDims(quality);
 	return JSON.stringify({
 		site: sky.site,
 		instant: sky.instant,
 		atmosphere: sky.atmosphere,
 		ground: sky.ground,
 		artistic: sky.artistic ?? null,
-		hold: hold ?? null,
-		versions: [TRANSMITTANCE_WIDTH, TRANSMITTANCE_HEIGHT, SKY_WIDTH, SKY_HEIGHT, SKY_VIEW_STEPS],
+		versions: [TRANSMITTANCE_WIDTH, TRANSMITTANCE_HEIGHT, dims.width, dims.height, dims.viewSteps],
 	});
 }
 
+/** Read an already-cached optical product without triggering evaluation. */
+export function cachedGeographicOpticalProduct(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality = 'full',
+): GeographicOpticalProduct | undefined {
+	return productCache.get(opticalCacheKeyOf(sky, quality));
+}
+
 /**
- * Resolve one geographic Sky source. `hold` is the World's persisted
- * presentation intent; absence is metered.
+ * Resolve the pure physical/optical product for one geographic Sky source.
+ * Exposure-only edits never call into this or miss its cache.
  */
-export function resolveGeographicEnvironment(
-	sky: SceneSkySource,
-	hold: SceneExposureHold | undefined,
-): GeographicEnvironmentLook {
-	if (!isGeographicSky(sky)) throw new TypeError('a geographic Sky source is required');
-	const cacheKey = keyOf(sky, hold);
-	let entries = lookCache.get(sky);
-	if (entries === undefined) {
-		entries = new Map();
-		lookCache.set(sky, entries);
-	}
-	const cached = entries.get(cacheKey);
+export function resolveGeographicOpticalProduct(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality = 'full',
+): GeographicOpticalProduct {
+	const cacheKey = opticalCacheKeyOf(sky, quality);
+	const cached = productCache.get(cacheKey);
 	if (cached !== undefined) return cached;
 
+	const dims = qualityDims(quality);
 	const frame = siteFrame(sky.site.northBearing);
 	const profile = makeEarthAtmosphere({
 		hazeMultiplier: hazeMultiplier(sky.atmosphere.haze),
@@ -245,9 +297,9 @@ export function resolveGeographicEnvironment(
 
 	const table = transmittanceTableFor(profile);
 	const field = buildSkyRadianceMap(profile, observer, frame, sources, {
-		width: SKY_WIDTH,
-		height: SKY_HEIGHT,
-		viewSteps: SKY_VIEW_STEPS,
+		width: dims.width,
+		height: dims.height,
+		viewSteps: dims.viewSteps,
 		transmittanceTable: table,
 		skyTint: sky.artistic?.skyTint,
 		multipleScattering: {
@@ -269,33 +321,53 @@ export function resolveGeographicEnvironment(
 		atmosphereSourceOf(sunResolvedScaled),
 	);
 	const moonDirect = directNormalIlluminance(profile, observer, atmosphereSourceOf(moonResolved));
-	const sunHorizontalLux =
-		rec709Luminance(sunDirect) * Math.max(0, sunResolvedScaled.geometricDirection[1]);
-	const moonHorizontalLux =
-		rec709Luminance(moonDirect) * Math.max(0, moonResolved.geometricDirection[1]);
+	const sunCos = Math.max(0, sunResolvedScaled.geometricDirection[1]);
+	const moonCos = Math.max(0, moonResolved.geometricDirection[1]);
+	const sunHorizontalLux = rec709Luminance(sunDirect) * sunCos;
+	const moonHorizontalLux = rec709Luminance(moonDirect) * moonCos;
 	const meterIlluminance =
 		rec709Luminance(diffuse.irradiance) + sunHorizontalLux + moonHorizontalLux;
 	const meteredGain = Math.PI / Math.max(meterIlluminance, Math.PI);
-	const baselineEV = hold?.baselineEV ?? Math.log2(meteredGain);
-	const gain = hold === undefined ? meteredGain : 2 ** baselineEV;
 
 	const sun = readingOfResolved(sunResolvedScaled, frame);
 	const moon = readingOfResolved(moonResolved, frame);
 
 	const horizonDirection = horizontalDirection(0, 0, frame);
-	const zenithDirection = frame.up;
 	const fieldHorizon = sampleField(field, horizonDirection);
-	const fieldZenith = sampleField(field, zenithDirection);
-	const groundRadiance = scaleRgbLocal(diffuse.groundRadiance, gain);
-	const skyIrradiance = scaleRgbLocal(diffuse.atmosphere, gain);
-	const groundIrradiance = scaleRgbLocal(diffuse.ground, gain);
-	const fogColor = scaleRgbLocal(fieldHorizon, gain);
+	// Lambertian ground radiance L_g = (albedo / π) * (E_sky + E_sun_horiz + E_moon_horiz).
+	const albedo = sky.ground.albedo;
+	const groundRadiance: Rgb = [
+		(albedo[0] / Math.PI) *
+			(diffuse.atmosphere[0] + sunDirect[0] * sunCos + moonDirect[0] * moonCos),
+		(albedo[1] / Math.PI) *
+			(diffuse.atmosphere[1] + sunDirect[1] * sunCos + moonDirect[1] * moonCos),
+		(albedo[2] / Math.PI) *
+			(diffuse.atmosphere[2] + sunDirect[2] * sunCos + moonDirect[2] * moonCos),
+	];
+	const skyIrradiance = diffuse.atmosphere;
+	// Upward diffuse ground-bounce irradiance on a downward-facing receiver: π * L_g.
+	const groundIrradiance: Rgb = [
+		groundRadiance[0] * Math.PI,
+		groundRadiance[1] * Math.PI,
+		groundRadiance[2] * Math.PI,
+	];
+	const fogColor = fieldHorizon;
 	const visibility = 20000 * (60 / 20000) ** sky.atmosphere.haze;
 	const fogDensity = sky.atmosphere.haze === 0 ? 0 : Math.sqrt(Math.log(50)) / visibility;
+	const storageExponent = storageExponentFor(field, groundRadiance);
 
-	const look: GeographicEnvironmentLook = {
-		kind: 'geographic',
+	const opticalKey = [
+		field.recipeKey,
+		field.sourcesKey,
+		ephemeris.sun.state.distanceMeters.toPrecision(12),
+		ephemeris.moon.state.distanceMeters.toPrecision(12),
+		ephemeris.moon.state.phaseAngleDegrees?.toPrecision(12) ?? '0',
+		`exp:${storageExponent}`,
+	].join('|');
+
+	const product: GeographicOpticalProduct = {
 		source: sky,
+		quality,
 		artistic: sky.artistic !== undefined && Object.keys(sky.artistic).length > 0,
 		frame,
 		profile,
@@ -306,26 +378,68 @@ export function resolveGeographicEnvironment(
 		field,
 		meterIlluminance,
 		meteredGain,
-		gain,
-		held: hold !== undefined,
-		baselineEV,
 		skyIrradiance,
 		groundIrradiance,
 		groundRadiance,
 		fogColor,
 		fogDensity,
-		recipeKey: [
-			field.recipeKey,
-			field.sourcesKey,
-			ephemeris.sun.state.distanceMeters.toPrecision(12),
-			ephemeris.moon.state.distanceMeters.toPrecision(12),
-			ephemeris.moon.state.phaseAngleDegrees?.toPrecision(12) ?? '0',
-			`gain:${gain.toPrecision(12)}`,
-			`hold:${hold?.baselineEV ?? 'metered'}`,
-		].join('|'),
+		storageExponent,
+		opticalKey,
 	};
-	entries.set(cacheKey, look);
+	if (productCache.size >= PRODUCT_CACHE_MAX) {
+		productCache.delete(productCache.keys().next().value as string);
+	}
+	productCache.set(cacheKey, product);
+	return product;
+}
+
+const lookWrapperCache = new WeakMap<
+	GeographicOpticalProduct,
+	Map<string, GeographicEnvironmentLook>
+>();
+
+/**
+ * Attach presentation exposure intent to an already-resolved optical product.
+ * O(1) pure arithmetic: zero optical rebuilds.
+ */
+export function attachGeographicPresentation(
+	product: GeographicOpticalProduct,
+	hold: SceneExposureHold | undefined,
+): GeographicEnvironmentLook {
+	const holdKey = hold === undefined ? 'metered' : `${hold.mode}:${hold.baselineEV}`;
+	let entries = lookWrapperCache.get(product);
+	if (entries === undefined) {
+		entries = new Map();
+		lookWrapperCache.set(product, entries);
+	}
+	const cached = entries.get(holdKey);
+	if (cached !== undefined) return cached;
+	const baselineEV = hold?.baselineEV ?? Math.log2(product.meteredGain);
+	const gain = hold === undefined ? product.meteredGain : 2 ** baselineEV;
+	const look: GeographicEnvironmentLook = {
+		...product,
+		kind: 'geographic',
+		gain,
+		held: hold !== undefined,
+		baselineEV,
+		recipeKey: product.opticalKey,
+	};
+	entries.set(holdKey, look);
 	return look;
+}
+
+/**
+ * Resolve one geographic Sky source. `hold` is the World's persisted
+ * presentation intent; absence is metered.
+ */
+export function resolveGeographicEnvironment(
+	sky: SceneSkySource,
+	hold: SceneExposureHold | undefined,
+	options?: { readonly quality?: GeographicSkyQuality },
+): GeographicEnvironmentLook {
+	if (!isGeographicSky(sky)) throw new TypeError('a geographic Sky source is required');
+	const product = resolveGeographicOpticalProduct(sky, options?.quality ?? 'full');
+	return attachGeographicPresentation(product, hold);
 }
 
 /** The dominant body for legacy single-light consumers. */
@@ -338,12 +452,9 @@ export function geographicSkylightReading(look: GeographicEnvironmentLook): {
 	readonly horizon: Rgb;
 	readonly ground: Rgb;
 } {
-	const zenith = scaleRgbLocal(sampleField(look.field, look.frame.up), look.gain);
-	const horizon = scaleRgbLocal(
-		sampleField(look.field, horizontalDirection(0, 0, look.frame)),
-		look.gain,
-	);
-	return { zenith, horizon, ground: scaleRgbLocal(look.groundRadiance, 1) };
+	const zenith = sampleField(look.field, look.frame.up);
+	const horizon = sampleField(look.field, horizontalDirection(0, 0, look.frame));
+	return { zenith, horizon, ground: look.groundRadiance };
 }
 
 export { illuminatedFraction };

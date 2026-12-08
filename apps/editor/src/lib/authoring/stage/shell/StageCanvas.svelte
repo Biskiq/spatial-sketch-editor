@@ -448,7 +448,7 @@ import StageMatGround from './StageMatGround.svelte';
 	-->
 	{#if environmentShown}
 		<!-- The World's environment replaces the neutral lights, and the mat outside the plate. -->
-		<WorldEnvironment {sky} {exposureHold} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
+		<WorldEnvironment {sky} {exposureHold} previewing={sky !== acceptedSky && sky !== null && isGeographicSky(sky)} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
 	{:else}
 		<T.AmbientLight intensity={STAGE_NEUTRAL_AMBIENT_INTENSITY} />
 		<!-- Neutral illumination only: a cast shadow comes from an authored light. -->

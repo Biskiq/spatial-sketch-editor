@@ -104,8 +104,12 @@ describe('LF4 geographic effective state', () => {
 			baselineEV: heldEV - 1,
 		}), FRAME)!;
 		expect(half.gain).toBeCloseTo(day.gain / 2, 12);
-		expect(halfSun.intensity).toBeCloseTo(daySun.intensity / 2, 8);
-		expect(half.skyIrradiance[0]).toBeCloseTo(day.skyIrradiance[0] / 2, 10);
+		// Physical illumination and optical product identity are independent of presentation exposure.
+		expect(halfSun.intensity).toBeCloseTo(daySun.intensity, 12);
+		expect(half.skyIrradiance[0]).toBeCloseTo(day.skyIrradiance[0], 12);
+		expect(half.field).toBe(day.field);
+		expect(half.opticalKey).toBe(day.opticalKey);
+		expect(half.recipeKey).toBe(day.recipeKey);
 	});
 
 	it('keeps direct solar illuminance continuous through the astronomical horizon', () => {

@@ -137,15 +137,21 @@ function bodyOf(look: GeographicEnvironmentLook): SkyBody {
 	};
 }
 
-function decoratedGeographicLook(look: GeographicEnvironmentLook): GeographicWorldEnvironmentLook {
+export function decorateGeographicLook(
+	look: GeographicEnvironmentLook,
+): GeographicWorldEnvironmentLook {
 	const cached = geographicLooks.get(look);
 	if (cached) return cached;
 	const dominant = dominantGeographicBody(look);
 	const sky = geographicSkylightReading(look);
-	const ground = look.groundRadiance.map((value) => value * look.gain) as [number, number, number];
+	const plateGround = look.groundRadiance.map((value) => value * look.gain) as [
+		number,
+		number,
+		number,
+	];
 	const decorated: GeographicWorldEnvironmentLook = {
 		...look,
-		plate: colorHex(ground),
+		plate: colorHex(plateGround),
 		body: bodyOf(look),
 		direction: dominant.direction,
 		lightColor: colorOf(dominant),
@@ -155,7 +161,7 @@ function decoratedGeographicLook(look: GeographicEnvironmentLook): GeographicWor
 		zenith: sky.zenith,
 		horizon: sky.horizon,
 		glow: null,
-		ground,
+		ground: look.groundRadiance,
 		groundFar: sky.horizon,
 		hemisphere: {
 			skyColor: [
@@ -188,7 +194,7 @@ export function worldEnvironmentLook(
 ): WorldEnvironmentLook | null {
 	if (!sky) return null;
 	if (isGeographicSky(sky)) {
-		return decoratedGeographicLook(resolveGeographicEnvironment(sky, hold));
+		return decorateGeographicLook(resolveGeographicEnvironment(sky, hold));
 	}
 	if (sky.preset === 'studio') return null;
 	const cached = stylizedLooks.get(sky);
@@ -274,9 +280,8 @@ function bodyLight(
 	frame: WorldEnvironmentFrame,
 	castShadow: boolean,
 	shadowRadius: number,
-	gain: number,
 ): SunLightDescriptor | MoonLightDescriptor | null {
-	const intensity = rec709Luminance(reading.directNormalIlluminance) * gain;
+	const intensity = rec709Luminance(reading.directNormalIlluminance);
 	// A body whose disc is fully below the astronomical horizon contributes no
 	// direct light. A partially visible disc keeps its continuous flux.
 	if (!(intensity > 0)) return null;
@@ -322,7 +327,6 @@ export function resolveSkySun(
 			frame,
 			look.castShadow,
 			look.shadowRadius,
-			look.gain,
 		) as SunLightDescriptor | null;
 	}
 	const { reach, target, distance } = lightFrame(frame);
@@ -361,7 +365,6 @@ export function resolveSkyMoon(
 		frame,
 		look.castShadow,
 		look.shadowRadius,
-		look.gain,
 	) as MoonLightDescriptor | null;
 }
 

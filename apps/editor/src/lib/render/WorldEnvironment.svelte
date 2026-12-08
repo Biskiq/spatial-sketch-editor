@@ -8,10 +8,16 @@
 		FogExp2,
 		Group
 	} from 'three';
-	import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
+	import { isGeographicSky, type SceneExposureHold, type SceneSkySource } from '@portfolio/project-model/units';
+	import {
+		attachGeographicPresentation,
+		type GeographicOpticalProduct
+	} from './geographic-environment';
+	import { createGeographicSkyScheduler } from './geographic-sky-scheduler';
 	import {
 		WORLD_ENVIRONMENT_GROUND_RADIUS_METERS,
 		colorHex,
+		decorateGeographicLook,
 		resolveSkyMoon,
 		resolveSkySun,
 		worldEnvironmentCenter,
@@ -19,6 +25,7 @@
 	} from './world-environment';
 	import { createGeographicSkyBackground, createSkyBackground } from './sky-background';
 	import { createSkyBodies } from './sky-bodies';
+	import { tryUseCanvasRendererState } from './renderer-context';
 	import { useRenderResources } from './resources/render-resources';
 	import type { LightLease } from './resources/light-store';
 	import type { WorldEnvironmentBounds } from './world-environment';
@@ -47,6 +54,7 @@
 	let {
 		sky = null,
 		exposureHold = undefined,
+		previewing = false,
 		bounds = null,
 		shadowBounds = null,
 		groundY = 0,
@@ -56,6 +64,8 @@
 		sky?: SceneSkySource | null;
 		/** Persisted presentation intent for a geographic Sky; absence is metered. */
 		exposureHold?: SceneExposureHold;
+		/** True during continuous geographic dial scrubbing (uses coarse latest-only evaluation). */
+		previewing?: boolean;
 		bounds?: Bounds | null;
 		shadowBounds?: Bounds | null;
 		/** The floor datum the ground disc sits just under. */
@@ -68,12 +78,55 @@
 	} = $props();
 
 	const { scene, invalidate, camera } = useThrelte();
-	const look = $derived(worldEnvironmentLook(sky, exposureHold));
+	const rendererState = tryUseCanvasRendererState();
+	const skyScheduler = createGeographicSkyScheduler();
+	let asyncProduct = $state.raw<GeographicOpticalProduct | null>(null);
+
+	$effect(() => {
+		const currentSky = sky;
+		const quality = previewing ? 'coarse' : 'full';
+		if (currentSky === null || !isGeographicSky(currentSky)) {
+			skyScheduler.cancel();
+			asyncProduct = null;
+			return;
+		}
+		skyScheduler.request(currentSky, quality, (product) => {
+			asyncProduct = product;
+			invalidate();
+		});
+	});
+	onDestroy(() => skyScheduler.dispose());
+
+	const look = $derived.by(() => {
+		if (sky !== null && isGeographicSky(sky) && asyncProduct !== null) {
+			return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
+		}
+		return worldEnvironmentLook(sky, exposureHold);
+	});
+
+	$effect(() => {
+		const presenter = rendererState?.presenter;
+		if (!presenter) return;
+		presenter.setViewGain(look?.kind === 'geographic' ? look.gain : 1);
+		return () => presenter.setViewGain(1);
+	});
 
 	const ground = new CircleGeometry(WORLD_ENVIRONMENT_GROUND_RADIUS_METERS, 64, 0, Math.PI * 2);
 	ground.setAttribute('color', new BufferAttribute(new Float32Array(ground.getAttribute('position').count * 3), 3));
 
-	const groundKey = $derived(look ? [...look.ground, ...look.groundFar].join('|') : null);
+	const groundScale = $derived(flatGround && look?.kind === 'geographic' ? look.gain : 1);
+	const groundKey = $derived(
+		look
+			? [
+					look.ground[0] * groundScale,
+					look.ground[1] * groundScale,
+					look.ground[2] * groundScale,
+					look.groundFar[0] * groundScale,
+					look.groundFar[1] * groundScale,
+					look.groundFar[2] * groundScale,
+				].join('|')
+			: null,
+	);
 	$effect(() => {
 		if (groundKey === null) return;
 		const [r, g, b, farR, farG, farB] = groundKey.split('|').map(Number);

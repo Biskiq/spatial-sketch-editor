@@ -116,8 +116,7 @@ export function provideWorldReflections(
 	const { invalidate, scene } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const acceptedSky = $derived(sky());
-	const acceptedHold = $derived(options.exposureHold?.());
-	const sources = $derived(worldReflectionSources(acceptedSky, acceptedHold));
+	const sources = $derived(worldReflectionSources(acceptedSky));
 	const geometry = $derived(layout());
 
 	let revision = $state(0);
@@ -335,21 +334,14 @@ export function provideWorldReflections(
 	});
 	$effect(() => {
 		const next = acceptedSky;
-		const hold = acceptedHold;
-		const holdChanged =
-			hold?.baselineEV !== holdIdentity?.baselineEV || hold?.mode !== holdIdentity?.mode;
-		if (skyIdentity === next && !holdChanged) return;
+		if (skyIdentity === next) return;
 		skyIdentity = next;
-		holdIdentity = hold;
 		epoch += 1;
 		scheduleRefresh();
 	});
 	$effect(() => {
 		const next = sources;
-		const key =
-			next === null
-				? undefined
-				: `${JSON.stringify(acceptedSky)}|hold:${acceptedHold?.baselineEV ?? 'metered'}`;
+		const key = next === null ? undefined : JSON.stringify(acceptedSky);
 		for (const choice of ['interior', 'exterior'] as const) {
 			handles[choice].request(
 				next === null || rendererState?.renderer === null

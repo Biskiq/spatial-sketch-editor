@@ -1,6 +1,6 @@
 {
   "backend": "webgpu",
-  "elapsedMs": 903.3000000119209,
+  "elapsedMs": 637.7000000476837,
   "width": 960,
   "height": 600,
   "orientation": {
@@ -96,8 +96,8 @@
           1
         ]
       },
-      "moonDiscContrast": 3.685719728886393,
-      "moonCenterContrast": 1.5329725866036616,
+      "moonDiscContrast": 3.4149166345457984,
+      "moonCenterContrast": 1.4203395731007586,
       "moonPeak": {
         "value": 5525.414344276258,
         "offset": [
@@ -109,20 +109,20 @@
         "westLuminance": 5567.806617876953,
         "eastLuminance": 5736.401988994141,
         "eastOverWest": 1.0302803927449395,
-        "shadowLuminance": 183.41448781903077,
+        "shadowLuminance": 505.83672435986324,
         "litLuminance": 5807.036217240234,
         "sunwardLuminance": 5838.353963154296,
-        "litOverShadow": 31.66072803894233,
-        "sunwardOverShadow": 31.831476523898232
+        "litOverShadow": 11.480060536508184,
+        "sunwardOverShadow": 11.541973292948901
       },
       "archPatch": {
         "x": -2.7236574020917304,
         "z": -0.13932939626603202,
-        "lift": 8.816055319541917,
+        "lift": 8.78829752811911,
         "inView": true,
         "luminance": 5431.882865327049,
         "groundMedian": 5383.531288123915,
-        "groundShadow": 616.1352973008898
+        "groundShadow": 618.081357390001
       },
       "sunPixel": [
         450,
@@ -165,12 +165,12 @@
         ]
       },
       "expectedCardLux": 78995.73764350083,
-      "sunDiscContrast": 249.87691053322197,
+      "sunDiscContrast": 9279.138019055414,
       "sunCenterContrast": 2.607801369089175,
       "sunPeak": {
-        "value": 1071024.6922050563,
+        "value": 39772325.98073821,
         "offset": [
-          -25,
+          8,
           -25
         ]
       },
@@ -228,18 +228,18 @@
         "eastOverWest": 1.0023068303560245,
         "shadowLuminance": 2111.18548615332,
         "litLuminance": 11264.137773140626,
-        "sunwardLuminance": 2278.585488700302,
+        "sunwardLuminance": 2361.332617499878,
         "litOverShadow": 5.335456238695738,
-        "sunwardOverShadow": 1.0792919445709115
+        "sunwardOverShadow": 1.1184865721118316
       },
       "archPatch": {
         "x": -0.4813090792074506,
         "z": -0.1399342094857361,
-        "lift": 16.030105108847035,
+        "lift": 15.9489142378805,
         "inView": true,
         "luminance": 11066.269133314732,
         "groundMedian": 10978.926127083334,
-        "groundShadow": 690.3428928365071
+        "groundShadow": 693.8572098551433
       },
       "sunPixel": [
         471,
@@ -330,13 +330,13 @@
           1
         ]
       },
-      "moonDiscContrast": 1.0017141328664434,
+      "moonDiscContrast": 1.007606291435307,
       "moonCenterContrast": 1.0000316280758261,
       "moonPeak": {
-        "value": 197.28480290120444,
+        "value": 198.4452470876058,
         "offset": [
-          25,
-          25
+          9,
+          -25
         ]
       },
       "shadow": {
@@ -345,9 +345,9 @@
         "eastOverWest": 0.9902390427630926,
         "shadowLuminance": 195.1670534383545,
         "litLuminance": 195.2163246291504,
-        "sunwardLuminance": 174.73207084512327,
+        "sunwardLuminance": 184.18179394830324,
         "litOverShadow": 1.0002524564977944,
-        "sunwardOverShadow": 0.8952949166715487
+        "sunwardOverShadow": 0.9437135556615807
       },
       "archPatch": {
         "x": 59.98654941880025,
@@ -355,7 +355,7 @@
         "lift": null,
         "inView": false,
         "luminance": null,
-        "groundMedian": 196.52754218410914,
+        "groundMedian": 196.5664866451687,
         "groundShadow": 74.7514401462131
       },
       "sunPixel": [
@@ -447,13 +447,13 @@
           1
         ]
       },
-      "moonDiscContrast": 1.0032356817996742,
+      "moonDiscContrast": 1.0653356568037082,
       "moonCenterContrast": 1.0002592301925224,
       "moonPeak": {
-        "value": 11.919162367375693,
+        "value": 12.656954790941874,
         "offset": [
-          5,
-          25
+          12,
+          -25
         ]
       },
       "shadow": {
@@ -462,9 +462,9 @@
         "eastOverWest": 0.9974202145504371,
         "shadowLuminance": 11.648228812721253,
         "litLuminance": 11.620331864990233,
-        "sunwardLuminance": 3.4149211832733153,
+        "sunwardLuminance": 4.09789202389145,
         "litOverShadow": 0.9976050480996257,
-        "sunwardOverShadow": 0.2931708535415972
+        "sunwardOverShadow": 0.35180387420069076
       },
       "archPatch": {
         "x": 59.76518301434003,
@@ -472,7 +472,7 @@
         "lift": null,
         "inView": false,
         "luminance": null,
-        "groundMedian": 11.812869183794657,
+        "groundMedian": 11.815518926726448,
         "groundShadow": 4.365226627286275
       },
       "sunPixel": [
@@ -500,26 +500,26 @@
         "illuminatedFraction": 0.6443239005556225,
         "directNormalLux": 0
       },
-      "skyIrradianceLux": 1.4157356718027074,
-      "meterLux": 1.4157356718027074,
+      "skyIrradianceLux": 1.537800759430603,
+      "meterLux": 1.537800759430603,
       "gain": 1,
       "card": {
         "mean": [
-          0.1264109304289759,
-          0.057608350329561,
-          0.07977223948196129
+          0.13193903973808996,
+          0.06411088037270087,
+          0.08725556547259107
         ],
         "max": [
-          0.12659260630607605,
-          0.05769120529294014,
-          0.07988700270652771
+          0.13212865591049194,
+          0.06420308351516724,
+          0.08738107979297638
         ]
       },
-      "expectedCardLux": 1.4157356718027074,
-      "sunDiscContrast": 1.0051111769824808,
-      "sunCenterContrast": 1.000678991589387,
+      "expectedCardLux": 1.537800759430603,
+      "sunDiscContrast": 1.0051110973254729,
+      "sunCenterContrast": 1.0006790304314088,
       "sunPeak": {
-        "value": 0.20109810554583865,
+        "value": 0.21826807175477345,
         "offset": [
           -25,
           25
@@ -541,9 +541,9 @@
         "topFaceSample": null
       },
       "zenithRadiance": [
-        0.17157786339521408,
-        0.08325275406241417,
-        0.1551322489976883
+        0.2005046084523201,
+        0.11727834865450859,
+        0.19429001212120056
       ],
       "bodies": {
         "position": [
@@ -564,24 +564,24 @@
           1
         ]
       },
-      "moonDiscContrast": 1.0032667449275323,
-      "moonCenterContrast": 1.000269703680948,
+      "moonDiscContrast": 1.0653845428191089,
+      "moonCenterContrast": 1.0002697189964398,
       "moonPeak": {
-        "value": 0.20190997909704844,
+        "value": 0.23271800703869924,
         "offset": [
-          12,
-          25
+          15,
+          -25
         ]
       },
       "shadow": {
-        "westLuminance": 0.1991620922513008,
-        "eastLuminance": 0.1986482957290411,
-        "eastOverWest": 0.9974202092554271,
-        "shadowLuminance": 0.19727485079479218,
-        "litLuminance": 0.19686812133800985,
-        "sunwardLuminance": 0.05818517574477196,
-        "litOverShadow": 0.9979382599700688,
-        "sunwardOverShadow": 0.2949447205781791
+        "westLuminance": 0.21616678249049187,
+        "eastLuminance": 0.2156091209825277,
+        "eastOverWest": 0.9974202257093377,
+        "shadowLuminance": 0.21411845444750785,
+        "litLuminance": 0.2136770257999897,
+        "sunwardLuminance": 0.07584213416141272,
+        "litOverShadow": 0.9979383904640207,
+        "sunwardOverShadow": 0.3542064338037046
       },
       "archPatch": {
         "x": 59.07663884933096,
@@ -589,8 +589,8 @@
         "lift": null,
         "inView": false,
         "luminance": null,
-        "groundMedian": 0.20013024566604035,
-        "groundShadow": 0.07389026714166004
+        "groundMedian": 0.21726631978717115,
+        "groundShadow": 0.08026112426767747
       },
       "sunPixel": [
         517,
@@ -703,11 +703,11 @@
       "archPatch": {
         "x": -24.175068197539275,
         "z": 38.88030862370985,
-        "lift": 0.0016037881545190803,
+        "lift": 0.00460805621303379,
         "inView": true,
-        "luminance": 2.8182141838206975e-7,
+        "luminance": 8.166350889334994e-7,
         "groundMedian": 0.000803133897915379,
-        "groundShadow": 0.00017572234686231243
+        "groundShadow": 0.00017721899455646053
       },
       "sunPixel": [
         464,
@@ -742,8 +742,8 @@
     },
     {
       "id": "minus6",
-      "card": 0.07383601165549991,
-      "expected": 1.4157356718027074
+      "card": 0.08020219331799465,
+      "expected": 1.537800759430603
     }
   ],
   "checks": {

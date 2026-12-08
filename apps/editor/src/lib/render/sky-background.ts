@@ -51,8 +51,11 @@ export const GEOGRAPHIC_SKY_HEIGHT = 128;
 
 export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 	let current: DataTexture | null = null;
+	let lastOpticalKey: string | null = null;
 
 	function update(next: GeographicEnvironmentLook): DataTexture {
+		if (current !== null && lastOpticalKey === next.opticalKey) return current;
+		const storageScale = 2 ** next.storageExponent;
 		const data = new Uint16Array(GEOGRAPHIC_SKY_WIDTH * GEOGRAPHIC_SKY_HEIGHT * 4);
 		for (let row = 0; row < GEOGRAPHIC_SKY_HEIGHT; row += 1) {
 			const v = (row + 0.5) / GEOGRAPHIC_SKY_HEIGHT;
@@ -69,9 +72,9 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 				];
 				const radiance = next.field.sample(direction);
 				const offset = (row * GEOGRAPHIC_SKY_WIDTH + column) * 4;
-				data[offset] = DataUtils.toHalfFloat(radiance[0] * next.gain);
-				data[offset + 1] = DataUtils.toHalfFloat(radiance[1] * next.gain);
-				data[offset + 2] = DataUtils.toHalfFloat(radiance[2] * next.gain);
+				data[offset] = DataUtils.toHalfFloat(radiance[0] * storageScale);
+				data[offset + 1] = DataUtils.toHalfFloat(radiance[1] * storageScale);
+				data[offset + 2] = DataUtils.toHalfFloat(radiance[2] * storageScale);
 				data[offset + 3] = DataUtils.toHalfFloat(1);
 			}
 		}
@@ -85,6 +88,7 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 		texture.needsUpdate = true;
 		if (current !== null) current.dispose();
 		current = texture;
+		lastOpticalKey = next.opticalKey;
 		return texture;
 	}
 

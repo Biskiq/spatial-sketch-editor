@@ -156,29 +156,16 @@ export function createSkyBodies(): SkyBodies {
 	const right = new Vector3();
 	const up = new Vector3();
 	let brightLimb: readonly [number, number, number] | null = null;
+	let lastOpticalKey: string | null = null;
 	group.add(sun, moon);
 
 	return {
 		object: group,
 		update(look) {
-			sun.material.color.copy(
-				linear(
-					look.sun.resolved.observedDiscRadiance.map((value) => value * look.gain) as [
-						number,
-						number,
-						number,
-					],
-				),
-			);
-			moon.material.color.copy(
-				linear(
-					look.moon.resolved.litDiscRadiance.map((value) => value * look.gain) as [
-						number,
-						number,
-						number,
-					],
-				),
-			);
+			if (lastOpticalKey === look.opticalKey) return;
+			lastOpticalKey = look.opticalKey;
+			sun.material.color.copy(linear(look.sun.resolved.observedDiscRadiance));
+			moon.material.color.copy(linear(look.moon.resolved.litDiscRadiance));
 			place(sun, look.sun, look.sun.resolved.angularRadiusDegrees);
 			place(moon, look.moon, look.moon.resolved.angularRadiusDegrees);
 			brightLimb = look.moon.resolved.brightLimbDirection;
