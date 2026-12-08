@@ -20,14 +20,8 @@
  * WebGPU and WebGL2 backends without a second factory. Node hooks are attached
  * only where a look needs them (the Stage's clip mask, Artwork's shadow mask).
  *
- * The store reads the Gate A record; it does not re-decide it. Gate A's
- * accepted pipeline is `NoToneMapping` at exposure 1.0 with sRGB output and an
- * `srgb-linear` working space, named by the shared renderer factory; per-surface
- * parity is Gate B's. Nothing here sets tone mapping, exposure or an output
- * colour space, so a material built by this store renders under exactly the
- * pipeline Gate A measured. `toneMapped` is a per-material opt-out the record
- * permits — Gate A named `MeshLambertMaterial` with no mapper as the artwork
- * baseline and did not forbid untoned surfaces.
+ * The renderer owns tone mapping, exposure and output colour space. The store
+ * realizes the per-material `toneMapped` flag where the descriptor supplies it.
  */
 import {
 	MeshBasicMaterial,
@@ -408,6 +402,7 @@ function construct(
 }
 
 export type MaterialStoreOptions = {
+	readonly bindSkylight?: (material: Material) => Material;
 	/**
 	 * The Canvas's slice clipping planes, **shared by reference** by every colour
 	 * material.
@@ -509,6 +504,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						}
 					}
 				}
+				if (options.bindSkylight && clipsWithStore(descriptor))
+					material = options.bindSkylight(material);
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
 				// keep a detached copy that never follows the cut.

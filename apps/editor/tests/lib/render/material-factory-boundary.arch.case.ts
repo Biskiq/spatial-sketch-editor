@@ -62,11 +62,11 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
 };
 
 /**
- * Renderer-internal passes, not world surfaces: one full-screen quad that
- * transfers a captured face into PMREM's cube convention. It draws no authored
- * material and never reaches a Scene item lease.
+ * Renderer-owned optical pass variants never become World material leases.
  */
-const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {};
+const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
+	'lib/render/skylight/visibility-scene.ts': { count: 2, owner: 'LF5 depth and conservative coverage pass' },
+};
 
 const STORE = 'lib/render/resources/material-store.ts';
 /** The one sampled material builder; the store delegates the node constructor to it. */

@@ -1,0 +1,121 @@
+import type { InstancedMesh, Mesh, Object3D, Texture } from 'three';
+import type { MeshStandardNodeMaterial } from 'three/webgpu';
+import { opticalVisibility } from '../render-layers';
+
+export type SourceMaterial = MeshStandardNodeMaterial & {
+	readonly isShadowMaterial?: boolean;
+	readonly transmission?: number;
+};
+
+export function uncertainCoverage(material: SourceMaterial): boolean {
+	return (
+		material.visible &&
+		Boolean(
+			material.transparent ||
+				material.alphaHash ||
+				material.alphaToCoverage ||
+				material.wireframe ||
+				material.transmission ||
+				material.displacementMap ||
+				material.positionNode ||
+				material.fragmentNode ||
+				!/^Mesh(?:Basic|Lambert|Standard|Physical)(?:Node)?Material$/.test(material.type),
+		)
+	);
+}
+
+export function participants(roots: readonly Object3D[]) {
+	const visited = new Set<Object3D>();
+	const meshes: { mesh: Mesh; source: SourceMaterial[]; uncertain: boolean }[] = [];
+	for (const root of roots) {
+		root.updateWorldMatrix(true, true);
+		root.traverse((object) => {
+			const mesh = object as Mesh;
+			if (!mesh.isMesh || visited.has(mesh) || !opticalVisibility(mesh)) return;
+			visited.add(mesh);
+			const source = (
+				Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+			) as SourceMaterial[];
+			if (source.every((material) => !material.visible || material.isShadowMaterial)) return;
+			const deformation = mesh as Mesh & { isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+			const uncertain = Boolean(
+				source.some(uncertainCoverage) ||
+					deformation.isSkinnedMesh ||
+					deformation.isBatchedMesh ||
+					mesh.morphTargetInfluences?.length,
+			);
+			meshes.push({ mesh, source, uncertain });
+		});
+	}
+	return meshes;
+}
+
+function textureKey(texture: Texture | null | undefined): string {
+	if (!texture) return '-';
+	return [
+		texture.uuid,
+		texture.version,
+		texture.source.version,
+		texture.channel,
+		...texture.offset.toArray(),
+		...texture.repeat.toArray(),
+		texture.rotation,
+		...texture.center.toArray(),
+		texture.wrapS,
+		texture.wrapT,
+		texture.flipY,
+		...(!texture.matrixAutoUpdate ? texture.matrix.elements : []),
+	].join(',');
+}
+
+/** A broad LF3 notification can include light or colour-only edits. Retain LF5's
+ * mask unless a participant's actual geometry or coverage changed. */
+export function coverageKey(entries: ReturnType<typeof participants>): string {
+	return entries
+		.map(({ mesh, source, uncertain }) => {
+			const { geometry } = mesh;
+			const instanced = mesh as InstancedMesh;
+			const materials = source
+				.map((material) => {
+					if (!material.visible || material.isShadowMaterial) return 'hidden';
+					if (uncertainCoverage(material)) return 'uncertain';
+					if (!(material.alphaTest > 0) && !material.alphaTestNode) return 'opaque';
+					return [
+						material.alphaTest,
+						material.opacity,
+						material.vertexColors,
+						textureKey(material.map),
+						textureKey(material.alphaMap),
+						material.colorNode?.uuid,
+						material.opacityNode?.uuid,
+						material.alphaTestNode?.uuid,
+					].join(',');
+				})
+				.join(';');
+			const attributes = Object.entries(geometry.attributes).map(([key, attribute]) =>
+				[
+					key,
+					'version' in attribute ? attribute.version : attribute.data.version,
+					attribute.count,
+				].join(':'),
+			);
+			return [
+				mesh.uuid,
+				geometry.uuid,
+				...mesh.matrixWorld.elements,
+				geometry.index?.version,
+				geometry.drawRange.start,
+				geometry.drawRange.count,
+				geometry.groups
+					.map((group) => [group.start, group.count, group.materialIndex].join(','))
+					.join(';'),
+				attributes.join(';'),
+				materials,
+				uncertain,
+				instanced.isInstancedMesh
+					? [instanced.count, instanced.instanceMatrix.version, instanced.instanceColor?.version]
+					: '',
+			].join('|');
+		})
+		.join('\n');
+}

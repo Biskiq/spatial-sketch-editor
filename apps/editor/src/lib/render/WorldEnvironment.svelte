@@ -28,6 +28,7 @@
 	import { createGeographicSkyBackground, createSkyBackground } from './sky-background';
 	import { createSkyBodies } from './sky-bodies';
 	import { tryUseCanvasRendererState } from './renderer-context';
+	import { useWorldReflections } from './world-reflection-context.svelte';
 	import { useRenderResources } from './resources/render-resources';
 	import type { LightLease } from './resources/light-store';
 	import type { WorldEnvironmentBounds } from './world-environment';
@@ -81,6 +82,8 @@
 
 	const { scene, invalidate, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
+	const reflections = useWorldReflections();
+	const spatialSkylight = $derived(reflections?.spatialSkylight ?? false);
 	const skyScheduler = createGeographicSkyScheduler();
 	let asyncProduct = $state.raw<GeographicOpticalProduct | null>(null);
 
@@ -316,11 +319,13 @@
 </script>
 
 {#if look !== null}
-	<T.HemisphereLight
-		color={hemiSky ?? colorHex(look.hemisphere.skyColor)}
-		groundColor={hemiGround ?? colorHex(look.hemisphere.groundColor)}
-		intensity={look.hemisphere.intensity}
-	/>
+	{#if !spatialSkylight || look.kind !== 'geographic'}
+		<T.HemisphereLight
+			color={hemiSky ?? colorHex(look.hemisphere.skyColor)}
+			groundColor={hemiGround ?? colorHex(look.hemisphere.groundColor)}
+			intensity={look.hemisphere.intensity}
+		/>
+	{/if}
 	{#if look.ambient > 0}<T.AmbientLight intensity={look.ambient} />{/if}
 	<T is={sunHolder} />
 	<T.Mesh geometry={ground} rotation.x={-Math.PI / 2} position={[center[0], groundY - (flatGround ? 0.05 : 0.02), center[2]]} renderOrder={flatGround ? -1 : 0} receiveShadow={!flatGround}>

@@ -20,6 +20,7 @@
  * representation releases its leases when it is destroyed, and the stores dispose
  * anything still held. No lease can free a resource another Canvas owns.
  */
+import { bindSkylightMaterial, createSkylightReceiver } from '../skylight/receiver';
 import { getContext, setContext } from 'svelte';
 import { createGeometryStore, type GeometryStore } from './geometry-store';
 import {
@@ -33,6 +34,7 @@ import { createLightStore, type LightStore } from './light-store';
 export type RenderResources = {
 	/** The Canvas's one material factory. */
 	readonly materials: MaterialStore;
+	readonly skylight: ReturnType<typeof createSkylightReceiver>;
 	/** The Canvas's one geometry owner. */
 	readonly geometry: GeometryStore;
 	/** The Canvas's caster arrivals and animation state. */
@@ -55,13 +57,18 @@ const KEY = Symbol('biskiq.render-resources');
  * Canvas passes nothing, so its store never clips.
  */
 export function provideRenderResources(options: MaterialStoreOptions = {}): RenderResources {
-	const materials = createMaterialStore(options);
+	const skylight = createSkylightReceiver();
+	const materials = createMaterialStore({
+		...options,
+		bindSkylight: (material) => bindSkylightMaterial(material, skylight),
+	});
 	const geometry = createGeometryStore();
 	const casters = createCasterChannel();
 	const lights = createLightStore();
 	let disposed = false;
 	const resources: RenderResources = {
 		materials,
+		skylight,
 		geometry,
 		casters,
 		lights,
@@ -72,6 +79,7 @@ export function provideRenderResources(options: MaterialStoreOptions = {}): Rend
 			casters.dispose();
 			geometry.dispose();
 			materials.dispose();
+			skylight.dispose();
 		},
 	};
 	setContext(KEY, resources);
@@ -87,4 +95,8 @@ export function useRenderResources(): RenderResources {
 		);
 	}
 	return resources;
+}
+
+export function tryUseRenderResources(): RenderResources | undefined {
+	return getContext<RenderResources | undefined>(KEY);
 }

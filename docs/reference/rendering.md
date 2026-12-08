@@ -273,6 +273,21 @@ canvas draws the project as built. A lifted overhead sits on `LIFTED_RENDER_LAYE
 makes any overhead cast enables that layer on every light-store shadow camera, and
 `lift-shadow-eligibility.test.ts` refuses it otherwise.
 
+## Geographic spatial skylight
+
+The World optical scope owns LF5 alongside local reflections. It consumes the
+accepted, disc-free LF4 field and physical ground radiance. The material store supplies
+one diffuse sky term to eligible Standard, Physical and Lambert surfaces.
+The geographic World uses direct lighting wherever the lattice supplies zero supported
+weight. Session-only Wall hiding and the section clip leave optical coverage intact.
+
+LF5 retains normalized radial first hits, orientation and sky visibility by geometry
+and coverage. Source edits re-integrate the retained directions. A completed coarse
+epoch can draw while the settled epoch is prepared. A geometry change retires the active
+field, and a preview can hold the accepted field provisionally. The local reflection
+capture waits for a stable diffuse epoch before drawing a geographic World. Exposure
+remains in the frame presenter. [Qualification and reproduction](../../apps/editor/tests/e2e/lf5-qualification/README.md).
+
 ## On-demand frames and shadows
 
 The Stage renders on demand: a settled Stage renders zero frames, and each relevant input change asks
