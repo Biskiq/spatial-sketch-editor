@@ -413,7 +413,9 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			return shownSky;
 		},
 		get edited() {
-			return isGeographicSky(shownSky) ? shownSky.artistic !== undefined : shownSky.preset !== 'studio' && skyIsEdited(shownSky);
+			return isGeographicSky(shownSky)
+				? shownSky.artistic !== undefined
+				: shownSky.preset !== 'studio' && skyIsEdited(shownSky);
 		},
 		get panelOpen() {
 			return panelOpen;

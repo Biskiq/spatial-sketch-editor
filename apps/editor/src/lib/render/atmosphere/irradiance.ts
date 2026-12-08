@@ -12,13 +12,7 @@ import { atmosphereProfileKey, resolveGroundAlbedo } from './profiles';
 import { directNormalIlluminance } from './photometry';
 import { discFreeRadiance, sourceKey, validateTable, type SkyRadianceMap } from './radiance';
 import { atmospherePath, type TransmittanceTable } from './transmittance';
-import type {
-	AtmosphereObserver,
-	AtmosphereProfile,
-	AtmosphereSource,
-	Rgb,
-	Vec3,
-} from './types';
+import type { AtmosphereObserver, AtmosphereProfile, AtmosphereSource, Rgb, Vec3 } from './types';
 
 const TWO_PI = Math.PI * 2;
 

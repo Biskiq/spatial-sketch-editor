@@ -25,14 +25,7 @@
  */
 
 import { atmospherePathGeometry, observerRadius, radialCosineAt } from './geometry';
-import {
-	addRgb,
-	clamp,
-	dot,
-	expRgb,
-	normalize,
-	assertNonNegativeFinite,
-} from './math';
+import { addRgb, clamp, dot, expRgb, normalize, assertNonNegativeFinite } from './math';
 import { atmosphereProfileKey, resolveGroundAlbedo } from './profiles';
 import { directNormalIlluminance, horizontalDirection } from './photometry';
 import {
@@ -127,7 +120,10 @@ function skyTintOf(options: SkyRadianceOptions | undefined): Rgb {
 	return [tint[0], tint[1], tint[2]];
 }
 
-export function validateTable(profile: AtmosphereProfile, table: TransmittanceTable | undefined): void {
+export function validateTable(
+	profile: AtmosphereProfile,
+	table: TransmittanceTable | undefined,
+): void {
 	if (table && table.profileKey !== atmosphereProfileKey(profile)) {
 		throw new Error('transmittance table does not match the atmosphere profile');
 	}

@@ -133,9 +133,7 @@ export function createSkyHost(input: {
 			const haze = isGeographicSky(look.shownSky)
 				? look.shownSky.atmosphere.haze * 100
 				: (look.shownSky as SceneSky).haze;
-			return dial && camera
-				? { dial, camera, haze, owner: look.gesture.owner }
-				: null;
+			return dial && camera ? { dial, camera, haze, owner: look.gesture.owner } : null;
 		},
 		get marks() {
 			return look.stageMarks;

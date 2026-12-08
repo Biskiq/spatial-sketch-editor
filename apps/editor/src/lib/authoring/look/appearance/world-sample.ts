@@ -17,7 +17,11 @@ import {
 } from '$lib/render/world-reflection';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
-import { isGeographicSky, type SceneSky, type SceneSkySource } from '@portfolio/project-model/units';
+import {
+	isGeographicSky,
+	type SceneSky,
+	type SceneSkySource,
+} from '@portfolio/project-model/units';
 import {
 	worldLightSampleFor,
 	type InspectionVec3,
@@ -105,7 +109,10 @@ export type FinishWorldSources = {
 		readonly layout: LayoutUnitData;
 		readonly geometry?: CompiledLayoutGeometry;
 	} | null;
-	readonly sky: () => { readonly sky?: SceneSkySource | null; readonly acceptedSky?: SceneSkySource | null };
+	readonly sky: () => {
+		readonly sky?: SceneSkySource | null;
+		readonly acceptedSky?: SceneSkySource | null;
+	};
 	readonly bounds: () => {
 		readonly stage: WorldEnvironmentBounds | null;
 		readonly paper: GridRect | null;

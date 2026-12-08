@@ -16,10 +16,7 @@ import {
 } from './geographic-environment';
 import { resolveSkyLook, srgbByte } from './sky-atmosphere';
 import type { SkyBody } from './sky-time';
-import type {
-	MoonLightDescriptor,
-	SunLightDescriptor,
-} from './resources/light-descriptor';
+import type { MoonLightDescriptor, SunLightDescriptor } from './resources/light-descriptor';
 
 export const WORLD_ENVIRONMENT_GROUND_RADIUS_METERS = 400;
 
@@ -319,7 +316,14 @@ export function resolveSkySun(
 ): SunLightDescriptor | null {
 	if (look === null) return null;
 	if (look.kind === 'geographic') {
-		return bodyLight(look.sun, 'sun', frame, look.castShadow, look.shadowRadius, look.gain) as SunLightDescriptor | null;
+		return bodyLight(
+			look.sun,
+			'sun',
+			frame,
+			look.castShadow,
+			look.shadowRadius,
+			look.gain,
+		) as SunLightDescriptor | null;
 	}
 	const { reach, target, distance } = lightFrame(frame);
 	const [x, y, z] = look.direction;
@@ -351,7 +355,14 @@ export function resolveSkyMoon(
 	frame: WorldEnvironmentFrame,
 ): MoonLightDescriptor | null {
 	if (look === null || look.kind !== 'geographic') return null;
-	return bodyLight(look.moon, 'moon', frame, look.castShadow, look.shadowRadius, look.gain) as MoonLightDescriptor | null;
+	return bodyLight(
+		look.moon,
+		'moon',
+		frame,
+		look.castShadow,
+		look.shadowRadius,
+		look.gain,
+	) as MoonLightDescriptor | null;
 }
 
 export function colorHex(color: readonly [number, number, number]): string {

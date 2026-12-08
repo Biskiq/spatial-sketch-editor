@@ -11,7 +11,11 @@ import {
 	wallSideSign,
 	type LayoutSurfaceRef,
 } from '@portfolio/layout-core/plan';
-import { isGeographicSky, type SceneExposureHold, type SceneSkySource } from '@portfolio/project-model/units';
+import {
+	isGeographicSky,
+	type SceneExposureHold,
+	type SceneSkySource,
+} from '@portfolio/project-model/units';
 import type { SkyRadianceMap } from './atmosphere';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
@@ -27,11 +31,14 @@ type Recipe =
 			readonly field: SkyRadianceMap;
 			readonly gain: number;
 			readonly ground: Rgb;
-		};
+	  };
 
 export type WorldReflectionSource = Recipe & { readonly key: string };
 
-function source<T extends Recipe>(recipe: T, key = JSON.stringify(recipe)): T & { readonly key: string } {
+function source<T extends Recipe>(
+	recipe: T,
+	key = JSON.stringify(recipe),
+): T & { readonly key: string } {
 	return { ...recipe, key };
 }
 

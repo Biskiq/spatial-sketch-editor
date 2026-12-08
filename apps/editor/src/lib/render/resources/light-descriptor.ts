@@ -116,7 +116,11 @@ export type SunLightDescriptor = {
  */
 export type MoonLightDescriptor = Omit<SunLightDescriptor, 'kind'> & { readonly kind: 'moon' };
 
-export type LightDescriptor = PointLightDescriptor | SpotLightDescriptor | SunLightDescriptor | MoonLightDescriptor;
+export type LightDescriptor =
+	| PointLightDescriptor
+	| SpotLightDescriptor
+	| SunLightDescriptor
+	| MoonLightDescriptor;
 export type LightKind = LightDescriptor['kind'];
 
 function vec(value: LightVec3): string {

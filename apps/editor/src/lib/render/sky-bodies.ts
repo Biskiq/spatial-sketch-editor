@@ -161,8 +161,24 @@ export function createSkyBodies(): SkyBodies {
 	return {
 		object: group,
 		update(look) {
-			sun.material.color.copy(linear(look.sun.resolved.observedDiscRadiance.map((value) => value * look.gain) as [number, number, number]));
-			moon.material.color.copy(linear(look.moon.resolved.litDiscRadiance.map((value) => value * look.gain) as [number, number, number]));
+			sun.material.color.copy(
+				linear(
+					look.sun.resolved.observedDiscRadiance.map((value) => value * look.gain) as [
+						number,
+						number,
+						number,
+					],
+				),
+			);
+			moon.material.color.copy(
+				linear(
+					look.moon.resolved.litDiscRadiance.map((value) => value * look.gain) as [
+						number,
+						number,
+						number,
+					],
+				),
+			);
 			place(sun, look.sun, look.sun.resolved.angularRadiusDegrees);
 			place(moon, look.moon, look.moon.resolved.angularRadiusDegrees);
 			brightLimb = look.moon.resolved.brightLimbDirection;

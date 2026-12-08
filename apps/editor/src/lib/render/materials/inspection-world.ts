@@ -156,9 +156,7 @@ export function createWorldInspectionLighting(
 		const geographic = look.kind === 'geographic';
 		group.add(
 			new HemisphereLight(
-				geographic
-					? new Color(...look.hemisphere.skyColor)
-					: colorHex(look.hemisphere.skyColor),
+				geographic ? new Color(...look.hemisphere.skyColor) : colorHex(look.hemisphere.skyColor),
 				geographic
 					? new Color(...look.hemisphere.groundColor)
 					: colorHex(look.hemisphere.groundColor),

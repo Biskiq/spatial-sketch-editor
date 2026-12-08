@@ -130,10 +130,15 @@ function artisticDirection(
 	return normalize(value);
 }
 
-function directionAngles(direction: Vec3, frame: LocalFrame): { azimuth: number; altitude: number } {
+function directionAngles(
+	direction: Vec3,
+	frame: LocalFrame,
+): { azimuth: number; altitude: number } {
 	const altitude = Math.asin(Math.min(1, Math.max(-1, direction[1]))) * (180 / Math.PI);
-	const north = direction[0] * frame.north[0] + direction[1] * frame.north[1] + direction[2] * frame.north[2];
-	const east = direction[0] * frame.east[0] + direction[1] * frame.east[1] + direction[2] * frame.east[2];
+	const north =
+		direction[0] * frame.north[0] + direction[1] * frame.north[1] + direction[2] * frame.north[2];
+	const east =
+		direction[0] * frame.east[0] + direction[1] * frame.east[1] + direction[2] * frame.east[2];
 	let azimuth = Math.atan2(east, north) * (180 / Math.PI);
 	if (azimuth < 0) azimuth += 360;
 	return { azimuth, altitude };
@@ -149,7 +154,12 @@ function readingOfResolved(
 ): GeographicBodyReading {
 	const direct = resolved.directNormalIlluminance;
 	const up = frame.up;
-	const cosine = Math.max(0, resolved.geometricDirection[0] * up[0] + resolved.geometricDirection[1] * up[1] + resolved.geometricDirection[2] * up[2]);
+	const cosine = Math.max(
+		0,
+		resolved.geometricDirection[0] * up[0] +
+			resolved.geometricDirection[1] * up[1] +
+			resolved.geometricDirection[2] * up[2],
+	);
 	const angles = directionAngles(resolved.geometricDirection, frame);
 	return {
 		resolved,
@@ -213,13 +223,9 @@ export function resolveGeographicEnvironment(
 	// The Sun's above-atmosphere flux is scaled before the atmosphere integral so
 	// the direct source, sky in-scattering and derivative Moon geometry all see
 	// the same effective Sun.
-	const sunResolved = resolveCelestialBody(
-		profile,
-		observer,
-		ephemeris.sun.state,
-		frame,
-		{ sunGeometricDirection: sunDirection },
-	);
+	const sunResolved = resolveCelestialBody(profile, observer, ephemeris.sun.state, frame, {
+		sunGeometricDirection: sunDirection,
+	});
 	const sunAbove = scaleRgbLocal(sunResolved.aboveAtmosphereNormalIlluminance, sunGain);
 	const sunResolvedScaled: ResolvedCelestialBody = {
 		...sunResolved,
@@ -229,13 +235,9 @@ export function resolveGeographicEnvironment(
 		observedDiscRadiance: scaleRgbLocal(sunResolved.observedDiscRadiance, sunGain),
 		litDiscRadiance: scaleRgbLocal(sunResolved.litDiscRadiance, sunGain),
 	};
-	const moonResolved = resolveCelestialBody(
-		profile,
-		observer,
-		ephemeris.moon.state,
-		frame,
-		{ sunGeometricDirection: sunDirection ?? sunResolved.geometricDirection },
-	);
+	const moonResolved = resolveCelestialBody(profile, observer, ephemeris.moon.state, frame, {
+		sunGeometricDirection: sunDirection ?? sunResolved.geometricDirection,
+	});
 	const sources: AtmosphereSource[] = [
 		atmosphereSourceOf(sunResolvedScaled),
 		atmosphereSourceOf(moonResolved),
@@ -257,10 +259,16 @@ export function resolveGeographicEnvironment(
 		includeGround: true,
 		groundAlbedo: sky.ground.albedo,
 	});
-	const sunDirect = directNormalIlluminance(profile, observer, atmosphereSourceOf(sunResolvedScaled));
+	const sunDirect = directNormalIlluminance(
+		profile,
+		observer,
+		atmosphereSourceOf(sunResolvedScaled),
+	);
 	const moonDirect = directNormalIlluminance(profile, observer, atmosphereSourceOf(moonResolved));
-	const sunHorizontalLux = rec709Luminance(sunDirect) * Math.max(0, sunResolvedScaled.geometricDirection[1]);
-	const moonHorizontalLux = rec709Luminance(moonDirect) * Math.max(0, moonResolved.geometricDirection[1]);
+	const sunHorizontalLux =
+		rec709Luminance(sunDirect) * Math.max(0, sunResolvedScaled.geometricDirection[1]);
+	const moonHorizontalLux =
+		rec709Luminance(moonDirect) * Math.max(0, moonResolved.geometricDirection[1]);
 	const meterIlluminance =
 		rec709Luminance(diffuse.irradiance) + sunHorizontalLux + moonHorizontalLux;
 	const meteredGain = Math.PI / Math.max(meterIlluminance, Math.PI);
@@ -327,7 +335,10 @@ export function geographicSkylightReading(look: GeographicEnvironmentLook): {
 	readonly ground: Rgb;
 } {
 	const zenith = scaleRgbLocal(sampleField(look.field, look.frame.up), look.gain);
-	const horizon = scaleRgbLocal(sampleField(look.field, horizontalDirection(0, 0, look.frame)), look.gain);
+	const horizon = scaleRgbLocal(
+		sampleField(look.field, horizontalDirection(0, 0, look.frame)),
+		look.gain,
+	);
 	return { zenith, horizon, ground: scaleRgbLocal(look.groundRadiance, 1) };
 }
 

@@ -336,7 +336,8 @@ export function provideWorldReflections(
 	$effect(() => {
 		const next = acceptedSky;
 		const hold = acceptedHold;
-		const holdChanged = hold?.baselineEV !== holdIdentity?.baselineEV || hold?.mode !== holdIdentity?.mode;
+		const holdChanged =
+			hold?.baselineEV !== holdIdentity?.baselineEV || hold?.mode !== holdIdentity?.mode;
 		if (skyIdentity === next && !holdChanged) return;
 		skyIdentity = next;
 		holdIdentity = hold;

@@ -21,14 +21,7 @@
  * zone. Astronomy Engine receives a real UTC `Date`.
  */
 
-import {
-	Body,
-	Equator,
-	Horizon,
-	Illumination,
-	Observer,
-	SearchRiseSet,
-} from 'astronomy-engine';
+import { Body, Equator, Horizon, Illumination, Observer, SearchRiseSet } from 'astronomy-engine';
 import {
 	SCENE_GEOGRAPHIC_UTC_MAX,
 	SCENE_GEOGRAPHIC_UTC_MIN,
