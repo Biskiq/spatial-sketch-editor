@@ -250,6 +250,10 @@ export function resolveGeographicEnvironment(
 		viewSteps: SKY_VIEW_STEPS,
 		transmittanceTable: table,
 		skyTint: sky.artistic?.skyTint,
+		multipleScattering: {
+			solarAltitudeDegrees: sunResolvedScaled.geometricAltitudeDegrees,
+			solarNormalIlluminance: rec709Luminance(sunAbove),
+		},
 	});
 
 	// Metered gain: effective open-sky horizontal illuminance from both bodies and

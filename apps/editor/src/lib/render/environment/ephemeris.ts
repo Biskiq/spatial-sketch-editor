@@ -76,8 +76,11 @@ function bodyState(
 	// `Horizon` without a refraction argument is the airless geometric transform.
 	const horizontal = Horizon(date, observer, equatorial.ra, equatorial.dec);
 	const distanceMeters = equatorial.dist * ASTRONOMICAL_UNIT_METERS;
-	const illumination = Illumination(body, date);
-	const phaseAngle = kind === 'moon' ? illumination.phase_angle : 0;
+	// Sun illumination is not used by the dial or the environment; skipping it
+	// keeps the annual band's dense sampling cheap. The Moon still needs its
+	// phase for the visible disc and flux.
+	const illumination = kind === 'moon' ? Illumination(body, date) : null;
+	const phaseAngle = illumination?.phase_angle ?? 0;
 	return {
 		state: {
 			kind,
@@ -89,7 +92,7 @@ function bodyState(
 		rightAscensionHours: equatorial.ra,
 		declinationDegrees: equatorial.dec,
 		distanceAu: equatorial.dist,
-		illuminatedFraction: illumination.phase_fraction,
+		illuminatedFraction: illumination?.phase_fraction ?? 1,
 	};
 }
 
@@ -113,6 +116,21 @@ export function topocentricEphemeris(
 		sun: bodyState('sun', Body.Sun, date, observer),
 		moon: bodyState('moon', Body.Moon, date, observer),
 	};
+}
+
+/**
+ * The Sun alone, for the annual dial's dense date/time sampling. It keeps the
+ * same topocentric convention as `topocentricEphemeris` but avoids evaluating
+ * the Moon and illumination for every pointer sample.
+ */
+export function topocentricSun(site: SceneGeographicSite, utcSeconds: number): CelestialBodyState {
+	assertInstant(utcSeconds);
+	return bodyState(
+		'sun',
+		Body.Sun,
+		utcDate(utcSeconds),
+		new Observer(site.latitude, site.longitude, site.elevation),
+	).state;
 }
 
 /**

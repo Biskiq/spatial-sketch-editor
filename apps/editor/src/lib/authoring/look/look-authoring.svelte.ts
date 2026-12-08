@@ -29,6 +29,7 @@ import {
 	skyIsEdited,
 	type SceneEnvironment,
 	type SceneEnvironmentChoice,
+	type SceneGeographicSky,
 	type SceneLookId,
 	type SceneLookStart,
 	type SceneSky,
@@ -314,7 +315,38 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 
 	function setEnvironment(preset: SceneEnvironmentChoice): Promise<boolean> {
 		gesture.cancel();
+		previewSky = null;
 		return write(SCENE_ENVIRONMENT_SET_KIND, { preset }, revision(), 'clear');
+	}
+
+	const geographic = createGeographicAuthoring({ write, gesture, revision });
+
+	/** Preview one reachable geographic instant without writing it. */
+	function previewGeographic(source: SceneSkySource): void {
+		if (isGeographicSky(source)) previewSky = source;
+	}
+
+	function clearGeographicPreview(): void {
+		previewSky = null;
+	}
+
+	/**
+	 * One dial release: keep the preview on the Stage while the single instant
+	 * write is in flight, then either the accepted source or the old source is
+	 * shown again. A refused write never leaves an unaccepted preview behind.
+	 */
+	async function commitGeographicInstant(source: SceneGeographicSky): Promise<boolean> {
+		previewSky = source;
+		try {
+			return await geographic.updateGeographic({
+				instant: {
+					utcSeconds: source.instant.utcSeconds,
+					offsetMinutes: source.instant.offsetMinutes,
+				},
+			});
+		} finally {
+			previewSky = null;
+		}
 	}
 	function aimThroughWindows(): void {
 		const heading = host.windowHeading?.() ?? null;
@@ -414,6 +446,9 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		get previewSky() {
 			return previewSky;
 		},
+		get geographicPreviewing() {
+			return previewSky !== null && isGeographicSky(previewSky);
+		},
 		display,
 		get shownSky() {
 			return shownSky;
@@ -428,6 +463,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			panelOpen = open;
 			if (!open) {
 				gesture.cancel();
+				previewSky = null;
 				display.cancel();
 				cancelAdoption();
 			}
@@ -443,7 +479,10 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			void setEnvironment(stylizedSourceOf(shownSky).preset);
 		},
 		updateSky,
-		...createGeographicAuthoring({ write, gesture, revision }),
+		...geographic,
+		previewGeographic,
+		clearGeographicPreview,
+		commitGeographicInstant,
 		aimThroughWindows,
 		get busy() {
 			return busy;

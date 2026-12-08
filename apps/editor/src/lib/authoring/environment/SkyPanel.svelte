@@ -14,6 +14,7 @@
 	import type { LookAuthoring } from '../look/look-authoring.svelte';
 	import { compassSVG, skyGlyph, timeDialSVG } from './sky-glyphs';
 	import LooksPanel from './LooksPanel.svelte';
+	import GeographicSkyDial from './GeographicSkyDial.svelte';
 
 	let { look, fading = false }: { look: LookAuthoring; fading?: boolean } = $props();
 	const id = $props.id();
@@ -31,6 +32,7 @@
 	const gesture = $derived(look.gesture);
 	const presentation = $derived(WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset]);
 	const geo = $derived(isGeographicSky(skySource) ? skySource : null);
+	const acceptedGeo = $derived(isGeographicSky(look.sky) ? look.sky : null);
 	const localParts = $derived.by(() => {
 		if (geo === null) return { date: '', time: '' };
 		const shifted = new Date((geo.instant.utcSeconds + geo.instant.offsetMinutes * 60) * 1000);
@@ -340,11 +342,12 @@
 		</div>
 	{/if}
 	{#if geo !== null}
-	<div class="geo" data-geographic-sky>
+	<div class="geo" data-geographic-sky data-accepted-utc={acceptedGeo?.instant.utcSeconds ?? ''}>
 		<div class="geo-head"><strong>Place and instant</strong>
 			<span>{geo.artistic === undefined ? 'Natural' : 'Artistic'}</span>
 			<button type="button" class="link" disabled={look.busy} onclick={() => void look.setEnvironment('daylight')}>Presets</button>
 		</div>
+		<GeographicSkyDial {look} onPinSun={pinSun} />
 		<div class="geo-grid">
 			<label>Latitude<input type="number" min="-90" max="90" step="0.0001" value={geo.site.latitude} disabled={look.busy}
 				onchange={(event) => siteNumber('latitude', event.currentTarget.value)} /></label>

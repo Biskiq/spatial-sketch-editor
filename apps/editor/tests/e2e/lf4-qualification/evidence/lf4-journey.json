@@ -1,0 +1,66 @@
+{
+  "capturedAt": "2026-12-08T17:29:31.175Z",
+  "editor": "http://localhost:5173",
+  "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+  "date": "2025-06-21",
+  "time": "16:00",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+      "errors": [],
+      "observedBackend": "webgpu",
+      "authored": {
+        "utcSeconds": 1750521600,
+        "date": "2025-06-21",
+        "time": "16:00"
+      },
+      "dial": {
+        "before": 1750521600,
+        "after": 1750516380,
+        "previewing": "true",
+        "previewDate": "2025-06-21",
+        "previewTime": "14:33",
+        "acceptedDuringPreview": 1750521600
+      },
+      "cancelled": {
+        "before": 1750516380,
+        "after": 1750516380,
+        "previewing": "true",
+        "previewDate": "2025-06-21",
+        "previewTime": "13:09",
+        "acceptedDuringPreview": 1750516380
+      },
+      "savedUtc": 1750516380
+    },
+    "webgl2": {
+      "backend": "webgl2",
+      "projectId": "project:70c750a4-307c-4eef-ae2f-d5ead611e5bb",
+      "errors": [],
+      "observedBackend": "webgl2",
+      "authored": {
+        "utcSeconds": 1750521600,
+        "date": "2025-06-21",
+        "time": "16:00"
+      },
+      "dial": {
+        "before": 1750521600,
+        "after": 1750516380,
+        "previewing": "true",
+        "previewDate": "2025-06-21",
+        "previewTime": "14:33",
+        "acceptedDuringPreview": 1750521600
+      },
+      "cancelled": {
+        "before": 1750516380,
+        "after": 1750516380,
+        "previewing": "true",
+        "previewDate": "2025-06-21",
+        "previewTime": "13:09",
+        "acceptedDuringPreview": 1750516380
+      },
+      "savedUtc": 1750516380
+    }
+  },
+  "failures": []
+}

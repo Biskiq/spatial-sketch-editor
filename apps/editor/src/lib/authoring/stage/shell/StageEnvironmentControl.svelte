@@ -58,6 +58,9 @@
 
 	function escape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || !look.panelOpen || event.defaultPrevented) return;
+		// The geographic dial owns Escape while it is previewing: one press restores
+		// the accepted instant and leaves the panel open, as #361 specifies.
+		if (look.geographicPreviewing) return;
 		const owner = look.gesture.owner;
 		if (owner?.startsWith('dial-')) return;
 		if (owner === null && (!(event.target instanceof Node) ||

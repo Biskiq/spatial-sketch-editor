@@ -13,10 +13,11 @@
  * - radiance: cd/m² (Rec.709 luminance of a linear-sRGB triple)
  * - phase angles: degrees, 0° full Moon and 180° new Moon
  *
- * Known limits: RGB not spectral; single scattering only; no multiple
- * scattering table, clouds, local fog, terrain or depth-aware aerial
+ * Known limits: RGB not spectral; single scattering plus the bounded twilight
+ * multiple-scattering fill; no clouds, local fog, terrain or depth-aware aerial
  * perspective; the ground is a local Lambertian plane at the observer height
- * and its bounce is first-order. See `radiance.ts` for the exact integral.
+ * and its bounce is first-order. See `radiance.ts` for the exact integral and
+ * `multiple-scattering.ts` for the fill's calibration.
  */
 
 export * from './types';
@@ -25,5 +26,6 @@ export * from './geometry';
 export * from './transmittance';
 export * from './photometry';
 export * from './radiance';
+export * from './multiple-scattering';
 export * from './irradiance';
 export { clamp, dot, normalize, rec709Luminance } from './math';

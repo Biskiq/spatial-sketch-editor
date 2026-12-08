@@ -15,16 +15,24 @@
  * is the bounded interactive representation: a deterministic 128×64
  * azimuth/elevation field that can be integrated for diffuse light or sampled
  * by the background. `diffuseSkyIrradiance` integrates that field on a
- * receiver and optionally adds a local Lambertian ground bounce. It is not a
- * multiple-scattering solution; see the module-level limitations below.
+ * receiver and optionally adds a local Lambertian ground bounce. The optional
+ * `multipleScattering` term adds a calibrated, achromatic twilight fill; it is
+ * not a converged multiple-scattering solution. See the module-level
+ * limitations below.
  *
- * Limitations: RGB rather than spectral integration; single scattering only;
- * a homogeneous local Lambertian ground at the observer height; no clouds,
- * local fog, terrain or depth-aware aerial perspective. The ground bounce is
- * first-order (direct + disc-free sky), not a converged global solution.
+ * Limitations: RGB rather than spectral integration; single scattering plus
+ * the bounded twilight fill; a homogeneous local Lambertian ground at the
+ * observer height; no clouds, local fog, terrain or depth-aware aerial
+ * perspective. The ground bounce is first-order (direct + disc-free sky), not a
+ * converged global solution.
  */
 
 import { atmospherePathGeometry, observerRadius, radialCosineAt } from './geometry';
+import {
+	multipleScatteringKey,
+	multipleScatteringRadiance,
+	type MultipleScatteringOptions,
+} from './multiple-scattering';
 import { addRgb, clamp, dot, expRgb, normalize, assertNonNegativeFinite } from './math';
 import { atmosphereProfileKey, resolveGroundAlbedo } from './profiles';
 import { directNormalIlluminance, horizontalDirection } from './photometry';
@@ -75,6 +83,8 @@ export type SkyRadianceOptions = {
 	readonly skyGain?: number;
 	/** Per-channel multiplier on the atmospheric source term. */
 	readonly skyTint?: Rgb;
+	/** Optional twilight multiple-scattering fill, tied to the same profile. */
+	readonly multipleScattering?: MultipleScatteringOptions;
 };
 
 export type SkyRadianceMapOptions = SkyRadianceOptions & {
@@ -234,7 +244,14 @@ export function discFreeRadiance(
 		viewTauB += dTauB;
 	}
 
-	return [radianceR * gain * tint[0], radianceG * gain * tint[1], radianceB * gain * tint[2]];
+	const multiple = options.multipleScattering
+		? multipleScatteringRadiance(profile, up, view, options.multipleScattering)
+		: ([0, 0, 0] as const);
+	return [
+		(radianceR + multiple[0]) * gain * tint[0],
+		(radianceG + multiple[1]) * gain * tint[1],
+		(radianceB + multiple[2]) * gain * tint[2],
+	];
 }
 
 export function sourceKey(sources: readonly AtmosphereSource[]): string {
@@ -354,6 +371,7 @@ export function buildSkyRadianceMap(
 			options.viewSteps ?? 16,
 			options.skyGain ?? 1,
 			...(options.skyTint ?? [1, 1, 1]),
+			multipleScatteringKey(options.multipleScattering),
 			options.transmittanceTable
 				? `lut:${options.transmittanceTable.width}x${options.transmittanceTable.height}`
 				: 'direct-transmittance',

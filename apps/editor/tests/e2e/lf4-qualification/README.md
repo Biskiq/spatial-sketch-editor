@@ -26,6 +26,45 @@ node tests/e2e/lf4-qualification/measure-lf4.mjs /tmp/lf4-evidence
 The standalone Vite config is required because SvelteKit's dev middleware owns
 `.html` requests. `run.mjs` installs the captured PNG/JSON set in `evidence/`.
 
+## Saved-project Stage journey
+
+Use the worktree's isolated `npm run dev:local` stack. The journey creates a
+project through the signed-in product route, switches it to Place and instant,
+sets `2025-06-21 16:00`, saves, reopens the saved source, then on both observed
+WebGPU and forced WebGL2 drags the annual-band dial once (preview, release,
+one accepted instant), exercises Escape (preview cancels, accepted instant and
+panel survive), saves again and cold-reloads the project.
+
+```sh
+node apps/editor/tests/e2e/lf4-qualification/journey.mjs http://localhost:5173 /tmp/lf4-journey
+```
+
+It writes `lf4-journey.json` and backend-labelled screenshots, reads the saved
+envelope from the API after each commit, and exits non-zero on any failed
+assertion. Passing one backend's project id as the optional third argument
+reuses that saved project instead of creating one.
+
+### Journey result
+
+One saved project, authored 2025-06-21 16:00 UTC and reopened cold, passed on
+both observed `webgpu` and forced `webgl2`:
+
+| Read | WebGPU | WebGL2 |
+| --- | ---: | ---: |
+| Authored UTC seconds | 1,750,521,600 | 1,750,521,600 |
+| Dial preview accepted UTC | 1,750,521,600 | 1,750,521,600 |
+| Dial release UTC | 1,750,516,380 | 1,750,516,380 |
+| Escape accepted UTC | 1,750,516,380 | 1,750,516,380 |
+
+During each drag `data-geographic-previewing` was `true` and the accepted UTC
+stayed at 1,750,521,600. Release committed one instant; Escape cleared the
+preview, left the panel open, kept the accepted instant and left Save in its
+saved state. The API envelope after Save held the geographic site, the
+committed instant and the annual-band date on both backends. No page errors or
+console errors were recorded. Evidence: `evidence/lf4-journey.json` and
+`evidence/journey-*.png` (five per backend); the local project id is not part of
+the committed evidence.
+
 ## Results
 
 | Case | Sun altitude | Direct normal | Card / expected | Lit / shadow | Patch x |
@@ -36,6 +75,15 @@ The standalone Vite config is required because SvelteKit's dev middleware owns
 | Sun −3.5° | −3.5° | 0 lx | 0.0522 | 1.00 | off-stage |
 | Sun −7.1° | −7.1° | 0 lx | 0.0522 | 1.00 | off-stage |
 | 03:00 Moon | −41.5° | 0 lx | — | 1.17 | off-stage |
+
+The independent twilight check `tests/lib/render/twilight-reference.test.ts`
+compares the disc-free field with Patat & Ugolnikov's dated ESO-Paranal V-band
+mean law at the same site, aerosol and depression. After the additive
+twilight-only fill, the measured sky/reference ratios are 0.502 at −3°,
+1.206 at −6°, and 0.997, 0.994, 0.991, 0.992, 0.992 and 0.992 at −7.5°, −9°,
+−10.5°, −12°, −13.5° and −15°. A pressure-column test at a 600 m site is within
+10% of the `exp((2635 − 600)/8000)` factor 1.29 relative to Paranal; the fill is
+zero at and above −6°, so daylight is unchanged.
 
 The card's albedo/π is 0.057, so the linear renderer agrees with the evaluated
 incident field across four decades of illuminance without a meter change.
@@ -48,11 +96,15 @@ horizon. The independent angular/photometric reference is
 
 ## Limits
 
-- The field is single-scattered RGB at 128 × 64, 16 view steps; no multiple
-  scattering, cloud, terrain or eclipse.
-- The twilight cases are continuity/relative-gradient witnesses; no independent
-  absolute twilight radiance dataset is included.
-- The #361 annual-band projected dial and its preview/commit gesture are not
-  implemented; the panel exposes numeric site/instant/offset/haze/hold controls.
-- This is a diagnostic fixed-camera witness, not a scrub-performance or
-  product-journey measurement.
+- The field is single-scattered RGB at 128 × 64, 16 view steps, plus a small
+  achromatic multiple-scattering twilight fill below −6°; no cloud, terrain or
+  eclipse.
+- The twilight reference is `tests/lib/render/twilight-reference.test.ts`:
+  Patat & Ugolnikov's ESO-Paranal V-band mean law. The fill matches −9° through
+  −15° within 1%; the retained −3° single-scatter reading is about half the
+  reference and −6° about 1.2×. The fill has no azimuth structure and no
+  night-sky emission after −18°.
+- The #361 annual-band dial is a panel control, not the stylized Stage ground
+  dial; rooms can occlude the sky, so the panel keeps the track reachable.
+- The fixed-camera witness is not a scrub-performance measurement; the separate
+  saved-project journey is the product-route check.
