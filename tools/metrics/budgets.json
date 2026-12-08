@@ -994,7 +994,7 @@
 			"file": "apps/editor/src/lib/authoring/look/look-authoring.svelte.ts",
 			"name": "createLookAuthoring",
 			"line": 188,
-			"lines": 284,
+			"lines": 278,
 			"reason": "The Look authoring root over one accepted Look and its writers."
 		},
 		{

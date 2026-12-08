@@ -212,6 +212,18 @@ function stylizedSourceOf(source: SceneSkySource): SceneSky {
 	return isGeographicSky(source) ? SCENE_SKY_DEFAULT : source;
 }
 
+function sourceIsEdited(source: SceneSkySource): boolean {
+	return isGeographicSky(source)
+		? source.artistic !== undefined
+		: source.preset !== 'studio' && skyIsEdited(source);
+}
+
+/** The Card's look stratum for the selected subject. Empty in P0. */
+function cardStratumOf(subject: StageCardSubject | null): LookCardStratum {
+	void subject;
+	return EMPTY_CARD_STRATUM;
+}
+
 export function createLookAuthoring(host: LookAuthoringHost) {
 	const preferenceKey = 'biskiq:edit-on-paper';
 	function readStudioPreference(): boolean {
@@ -383,12 +395,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		host.onNotice(LOOK_MATERIAL_PICK_NOTICE);
 	}
 
-	/** The Card's look stratum for the selected subject. Empty in P0. */
-	function cardStratum(subject: StageCardSubject | null): LookCardStratum {
-		void subject;
-		return EMPTY_CARD_STRATUM;
-	}
-
 	return {
 		get scene() {
 			return scene;
@@ -413,9 +419,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			return shownSky;
 		},
 		get edited() {
-			return isGeographicSky(shownSky)
-				? shownSky.artistic !== undefined
-				: shownSky.preset !== 'studio' && skyIsEdited(shownSky);
+			return sourceIsEdited(shownSky);
 		},
 		get panelOpen() {
 			return panelOpen;
@@ -445,7 +449,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			return busy;
 		},
 		get cardStratum() {
-			return cardStratum;
+			return cardStratumOf;
 		},
 		/** The Stage's Look mark layer. Currently empty. */
 		get stageMarks(): readonly StageMarkView[] {
