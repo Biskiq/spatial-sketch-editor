@@ -256,26 +256,24 @@ describe('material-factory-boundary: one factory for world materials', () => {
 			expect(code, host).not.toContain('createMaterialStore');
 			expect(code, host).toMatch(/resources\.dispose\(\)/);
 		}
-		// The Slice seam is the **one** ownership option this call takes: the Stage's
-		// own plane array and the one TSL mask graph its drawn cut evaluates.
-		// The store is born holding those exact references, so a cut only writes
-		// uniforms. Anything else passed here would be a second ownership decision
-		// smuggled in as an option.
+		// The Stage opts into spatial skylight on its existing provider. The store
+		// holds the Stage's exact Slice plane and mask references, so a cut only
+		// writes uniforms.
 		const stage = withoutComments(
 			readFileSync(path.join(EDITOR_SRC, 'lib/authoring/stage/shell/StageCanvas.svelte'), 'utf8')
 		);
 		expect(stage).toMatch(
-			/provideRenderResources\(\{\s*clippingPlanes: stageClip\.planes as Plane\[\],\s*clipMasks: \(cutaway\) => stageClip\.clipMasks\(cutaway\)\s*\}\)/
+			/provideRenderResources\(\{\s*spatialSkylight: true,\s*clippingPlanes: stageClip\.planes as Plane\[\],\s*clipMasks: \(cutaway\) => stageClip\.clipMasks\(cutaway\)\s*\}\)/
 		);
 		// The clip is created **before** the resources, so the store is born with it.
 		expect(stage.indexOf('setStageClip(createStageClip())')).toBeLessThan(
 			stage.indexOf('provideRenderResources(')
 		);
-		// The Preview Canvas is the visitor's as-built world: no clip, no options.
+		// The Preview Canvas opts into the same skylight for the as-built world.
 		const preview = withoutComments(
 			readFileSync(path.join(EDITOR_SRC, 'lib/visitor/VisitorPreviewSurface.svelte'), 'utf8')
 		);
-		expect(preview).toMatch(/provideRenderResources\(\)/);
+		expect(preview).toMatch(/provideRenderResources\(\{\s*spatialSkylight: true\s*\}\)/);
 		const shell = withoutComments(readFileSync(path.join(EDITOR_SRC, 'lib/visitor/VisitorLayoutShell.svelte'), 'utf8'));
 		expect(shell).toContain('useRenderResources()');
 		expect(shell).not.toContain('createMaterialStore');
