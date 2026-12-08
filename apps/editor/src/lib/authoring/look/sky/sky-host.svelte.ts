@@ -1,4 +1,5 @@
 import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
+import { isGeographicSky, type SceneSky } from '@portfolio/project-model/units';
 import { pointInPolygon } from '@portfolio/layout-core/geometry';
 import {
 	sunMarkAnchor,
@@ -37,7 +38,8 @@ export function createSkyHost(input: {
 			input.taskActive() ||
 			input.toolArmed() ||
 			look.studioWhileEditing ||
-			look.sky?.preset === 'studio' ||
+			isGeographicSky(look.sky) ||
+			(look.sky as SceneSky | null)?.preset === 'studio' ||
 			!look.sky
 		)
 			return null;
@@ -82,7 +84,11 @@ export function createSkyHost(input: {
 			geometry.bounds,
 		);
 	});
-	const dial = $derived(dialPlacement ? celestialDialModel(look.shownSky, dialPlacement) : null);
+	const dial = $derived(
+		dialPlacement && !isGeographicSky(look.shownSky)
+			? celestialDialModel(look.shownSky as SceneSky, dialPlacement)
+			: null,
+	);
 	function attachSession(): void {
 		$effect(() => {
 			const services = input.services();
@@ -100,7 +106,8 @@ export function createSkyHost(input: {
 	}
 
 	function groundReachMeters(): number | undefined {
-		return look.sky !== null && look.sky.preset !== 'studio'
+		return look.sky !== null &&
+			(isGeographicSky(look.sky) || (look.sky as SceneSky).preset !== 'studio')
 			? WORLD_ENVIRONMENT_GROUND_RADIUS_METERS
 			: undefined;
 	}
@@ -123,8 +130,11 @@ export function createSkyHost(input: {
 	const overlay = contribution<'sky', 'overlay'>()({
 		get celestial() {
 			const camera = input.evaluation();
+			const haze = isGeographicSky(look.shownSky)
+				? look.shownSky.atmosphere.haze * 100
+				: (look.shownSky as SceneSky).haze;
 			return dial && camera
-				? { dial, camera, haze: look.shownSky.haze, owner: look.gesture.owner }
+				? { dial, camera, haze, owner: look.gesture.owner }
 				: null;
 		},
 		get marks() {

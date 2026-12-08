@@ -11,7 +11,8 @@ import {
 	wallSideSign,
 	type LayoutSurfaceRef,
 } from '@portfolio/layout-core/plan';
-import type { SceneSky } from '@portfolio/project-model/units';
+import { isGeographicSky, type SceneExposureHold, type SceneSkySource } from '@portfolio/project-model/units';
+import type { SkyRadianceMap } from './atmosphere';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
 
@@ -20,19 +21,42 @@ export type ReflectionAnchor = readonly [number, number, number];
 export type ReflectionCategory = 'interior' | 'exterior';
 type Recipe =
 	| { readonly recipe: 'gallery-light/1'; readonly tint: Rgb }
-	| ({ readonly recipe: 'exterior-sky/1'; readonly ground: Rgb } & SkyColors);
+	| ({ readonly recipe: 'exterior-sky/1'; readonly ground: Rgb } & SkyColors)
+	| {
+			readonly recipe: 'exterior-sky/2';
+			readonly field: SkyRadianceMap;
+			readonly gain: number;
+			readonly ground: Rgb;
+		};
 
 export type WorldReflectionSource = Recipe & { readonly key: string };
 
-function source<T extends Recipe>(recipe: T): T & { readonly key: string } {
-	return { ...recipe, key: JSON.stringify(recipe) };
+function source<T extends Recipe>(recipe: T, key = JSON.stringify(recipe)): T & { readonly key: string } {
+	return { ...recipe, key };
 }
 
-export function worldReflectionSources(sky: SceneSky | null) {
-	const look = worldEnvironmentLook(sky);
+export function worldReflectionSources(sky: SceneSkySource | null, hold?: SceneExposureHold) {
+	const look = worldEnvironmentLook(sky, hold);
 	if (look === null) return null;
 	const { horizon, zenith, ground, glow } = look;
 	const tint = (channel: number) => 0.9 + 0.1 * Math.min(1, Math.max(0, channel));
+	if (look.kind === 'geographic') {
+		return {
+			interior: source({
+				recipe: 'gallery-light/1',
+				tint: [tint(horizon[0]), tint(horizon[1]), tint(horizon[2])],
+			}),
+			exterior: source(
+				{
+					recipe: 'exterior-sky/2',
+					field: look.field,
+					gain: look.gain,
+					ground: look.groundRadiance,
+				},
+				`exterior-sky/2|${look.field.recipeKey}|${look.field.sourcesKey}|${look.gain}|${look.groundRadiance.join(',')}`,
+			),
+		};
+	}
 	return {
 		interior: source({
 			recipe: 'gallery-light/1',

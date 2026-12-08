@@ -24,6 +24,7 @@
 import {
 	SCENE_LOOK_STARTS,
 	SCENE_SKY_DEFAULT,
+	isGeographicSky,
 	sceneLookOf,
 	skyIsEdited,
 	type SceneEnvironment,
@@ -31,6 +32,7 @@ import {
 	type SceneLookId,
 	type SceneLookStart,
 	type SceneSky,
+	type SceneSkySource,
 	type SceneTreatment,
 } from '@portfolio/project-model/units';
 import {
@@ -49,6 +51,7 @@ import type { AcceptedRevision } from '@portfolio/project-model/references';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
 import { createDisplayAuthoring } from './display-authoring.svelte';
+import { createGeographicAuthoring } from './look-geographic';
 import { createSkyGesture } from './sky-gesture.svelte';
 import type { StageAdapterServices } from '../stage/stage-adapter-host';
 import type {
@@ -159,7 +162,7 @@ function pickShelfEntry(entryId: string, host: LookAuthoringHost): void {
 
 /** One environment captured for Previous, tied to the project epoch it came from. */
 type CapturedEnvironment = {
-	readonly sky: SceneSky | null;
+	readonly sky: SceneSkySource | null;
 	readonly treatment: SceneTreatment | undefined;
 	readonly sessionKey: string;
 };
@@ -172,7 +175,7 @@ export type LookScene = Parameters<typeof planPaletteAdoption>[0];
 
 export type LookAuthoringHost = {
 	/** The World's admitted Sky; `null` is Paper, until one is saved. */
-	readonly sky: () => SceneSky | null;
+	readonly sky: () => SceneSkySource | null;
 	/** The accepted Scene document: environment, palette and every Finish. */
 	readonly scene: () => LookScene | null;
 	/** The route's one adapter-services slot; null before the Stage is admitted. */
@@ -205,6 +208,10 @@ function envIntent(
 	};
 }
 
+function stylizedSourceOf(source: SceneSkySource): SceneSky {
+	return isGeographicSky(source) ? SCENE_SKY_DEFAULT : source;
+}
+
 export function createLookAuthoring(host: LookAuthoringHost) {
 	const preferenceKey = 'biskiq:edit-on-paper';
 	function readStudioPreference(): boolean {
@@ -216,7 +223,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 	}
 	let studioWhileEditing = $state(readStudioPreference());
 	let environmentWrite = $state.raw<StageAdapterServices | null>(null);
-	let previewSky = $state.raw<SceneSky | null>(null);
+	let previewSky = $state.raw<SceneSkySource | null>(null);
 	let panelOpen = $state(false);
 	let panelTab = $state<LookPanelTab>('sky');
 	let previous = $state.raw<CapturedEnvironment | null>(null);
@@ -282,7 +289,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		return write(SCENE_SKY_UPDATE_KIND, patch, expectedRevision, 'clear');
 	}
 	const gesture = createSkyGesture({
-		sky: () => sky ?? SCENE_SKY_DEFAULT,
+		sky: () => stylizedSourceOf(shownSky),
 		revision,
 		busy: () => busy,
 		preview: (value) => {
@@ -297,7 +304,6 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		gesture.cancel();
 		return write(SCENE_ENVIRONMENT_SET_KIND, { preset }, revision(), 'clear');
 	}
-
 	function aimThroughWindows(): void {
 		const heading = host.windowHeading?.() ?? null;
 		if (heading === null) host.onNotice('No outside windows to aim through');
@@ -407,7 +413,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			return shownSky;
 		},
 		get edited() {
-			return shownSky.preset !== 'studio' && skyIsEdited(shownSky);
+			return isGeographicSky(shownSky) ? shownSky.artistic !== undefined : shownSky.preset !== 'studio' && skyIsEdited(shownSky);
 		},
 		get panelOpen() {
 			return panelOpen;
@@ -428,9 +434,10 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 		},
 		gesture,
 		resetSky: () => {
-			void setEnvironment(shownSky.preset);
+			void setEnvironment(stylizedSourceOf(shownSky).preset);
 		},
 		updateSky,
+		...createGeographicAuthoring({ write, gesture, revision }),
 		aimThroughWindows,
 		get busy() {
 			return busy;

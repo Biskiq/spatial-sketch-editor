@@ -1,5 +1,5 @@
 import { type DomainPlanner } from '../f4/types';
-import { type SceneSky, type SceneTreatment } from '../scene';
+import { type SceneSky, type SceneSkySource, type SceneTreatment } from '../scene';
 import {
 	buildEnvironment,
 	sceneWithEnvironment,
@@ -10,10 +10,11 @@ import { ShapeReader } from '../strict-shape';
 import { sceneLookPaletteSlots, sceneLookStart } from '../units/look-presets';
 import { prepared } from '../units/planning/experience/update';
 import { refuse, envelopeOf } from '../units/planning/shared';
-import { sameSky, SCENE_SKY_DEFAULT } from '../units/sky-presets';
+import { isGeographicSky, sameSkySource } from '../units/geographic-sky';
+import { SCENE_SKY_DEFAULT } from '../units/sky-presets';
 import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../units/source';
 import { SCENE_TREATMENTS, type ProjectEnvelope } from '../units/types';
-import { validateSceneSky } from '../units/validate';
+import { validateSceneSky, validateSceneSkySource } from '../units/validate';
 
 export const SCENE_LOOK_APPLY_KIND = 'scene-look-apply';
 export const SCENE_TREATMENT_SET_KIND = 'scene-treatment-set';
@@ -26,7 +27,7 @@ export type SceneTreatmentSetPayload = {
 };
 
 export type SceneLookRestorePayload = {
-	readonly sky: SceneSky | null;
+	readonly sky: SceneSkySource | null;
 	readonly treatment?: SceneTreatment;
 };
 
@@ -58,7 +59,10 @@ export function createSceneLookApplyPlanner(): DomainPlanner<ProjectEnvelope> {
 			if (look === null) return refuse('unknown-look', 'That Look is not in this catalogue.');
 
 			const previous = scene.environment;
-			const heading = previous?.sky?.heading ?? SCENE_SKY_DEFAULT.heading;
+			const heading =
+				previous?.sky === undefined || isGeographicSky(previous.sky)
+					? SCENE_SKY_DEFAULT.heading
+					: previous.sky.heading;
 			const sky: SceneSky = { ...look.atmosphere, heading, moon: { ...look.atmosphere.moon } };
 			const valid = validateSceneSky(sky);
 			if (!valid.success) {
@@ -67,16 +71,20 @@ export function createSceneLookApplyPlanner(): DomainPlanner<ProjectEnvelope> {
 			const treatment = look.treatment;
 			const seedsPalette =
 				(scene.palette === undefined || scene.palette.length === 0) && look.palette.length > 0;
-			// The display response is not part of a Look: applying one keeps it.
+			// The display response and meter hold are not part of a Look.
 			const reproduction = previous?.reproduction;
+			const exposureHold = previous?.exposureHold;
 			if (
 				!seedsPalette &&
-				sameEnvironment(previous, buildEnvironment(valid.value, treatment, reproduction))
+				sameEnvironment(
+					previous,
+					buildEnvironment(valid.value, treatment, reproduction, exposureHold),
+				)
 			) {
 				return refuse('no-change', 'The World already uses this Look.');
 			}
 
-			let data = sceneWithEnvironment(scene, valid.value, treatment, reproduction);
+			let data = sceneWithEnvironment(scene, valid.value, treatment, reproduction, exposureHold);
 			if (seedsPalette) data = { ...data, palette: [...sceneLookPaletteSlots(look)] };
 			return prepared(
 				request,
@@ -127,6 +135,7 @@ export function createSceneTreatmentSetPlanner(): DomainPlanner<ProjectEnvelope>
 				previous?.sky ?? null,
 				treatment,
 				previous?.reproduction,
+				previous?.exposureHold,
 			);
 			return prepared(
 				request,
@@ -156,13 +165,13 @@ export function createSceneLookRestorePlanner(): DomainPlanner<ProjectEnvelope> 
 			if (payload === null)
 				return refuse('invalid-payload', 'A saved environment is required', reader.issues);
 
-			let sky: SceneSky | null = null;
+			let sky: SceneSkySource | null = null;
 			if (payload.sky !== null) {
-				const valid = validateSceneSky(payload.sky);
+				const valid = validateSceneSkySource(payload.sky);
 				if (!valid.success) {
 					return refuse('invalid-payload', 'The saved Sky is not valid', valid.issues);
 				}
-				sky = sameSky(valid.value, SCENE_SKY_DEFAULT) ? null : valid.value;
+				sky = sameSkySource(valid.value, SCENE_SKY_DEFAULT) ? null : valid.value;
 			}
 			let treatment: SceneTreatment | undefined;
 			if (payload.treatment !== undefined) {
@@ -175,13 +184,14 @@ export function createSceneLookRestorePlanner(): DomainPlanner<ProjectEnvelope> 
 			if (reader.issues.length !== 0) {
 				return refuse('invalid-payload', 'The saved environment is not valid', reader.issues);
 			}
-			// Previous (A/B) restores the Look; the display response stays as chosen.
+			// Previous (A/B) restores the Look; display response and meter hold stay as chosen.
 			const reproduction = scene.environment?.reproduction;
-			const next = buildEnvironment(sky, treatment, reproduction);
+			const exposureHold = scene.environment?.exposureHold;
+			const next = buildEnvironment(sky, treatment, reproduction, exposureHold);
 			if (sameEnvironment(scene.environment, next)) {
 				return refuse('no-change', 'That Environment is already in place.');
 			}
-			const data = sceneWithEnvironment(scene, sky, treatment, reproduction);
+			const data = sceneWithEnvironment(scene, sky, treatment, reproduction, exposureHold);
 			return prepared(
 				request,
 				unitSceneCandidate(request, data),

@@ -109,7 +109,14 @@ export type SunLightDescriptor = {
 	readonly shadow: SunShadowDescriptor;
 };
 
-export type LightDescriptor = PointLightDescriptor | SpotLightDescriptor | SunLightDescriptor;
+/**
+ * The geographic Sky's Moon: a second directional body, not an authored light.
+ * It carries the same world placement and fitted shadow configuration as the
+ * Sun so the LightStore remains the one realizer of celestial sources.
+ */
+export type MoonLightDescriptor = Omit<SunLightDescriptor, 'kind'> & { readonly kind: 'moon' };
+
+export type LightDescriptor = PointLightDescriptor | SpotLightDescriptor | SunLightDescriptor | MoonLightDescriptor;
 export type LightKind = LightDescriptor['kind'];
 
 function vec(value: LightVec3): string {
@@ -127,11 +134,13 @@ export function lightKey(descriptor: LightDescriptor): string {
 			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
 		case 'spot':
 			return `spot|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.angle}|${descriptor.penumbra}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
-		case 'sun': {
+		case 'sun':
+		case 'moon': {
 			const { shadow } = descriptor;
+			const prefix = descriptor.kind;
 			const camera = shadow.camera;
 			return [
-				'sun',
+				prefix,
 				descriptor.color,
 				descriptor.intensity,
 				descriptor.castShadow,

@@ -1,17 +1,19 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-	import type { SceneSky } from '@portfolio/project-model/units';
+	import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
 	import { provideWorldReflections } from './world-reflection-context.svelte';
 
 	let {
 		layout,
 		sky,
+		exposureHold,
 		transfer = false,
 		children
 	}: {
 		layout: CompiledLayoutGeometry;
-		sky: SceneSky | null;
+		sky: SceneSkySource | null;
+		exposureHold?: SceneExposureHold;
 		/** The editor Stage publishes the accepted local cube to This World inspection. */
 		transfer?: boolean;
 		children: Snippet;
@@ -20,7 +22,7 @@
 	provideWorldReflections(
 		() => layout,
 		() => sky,
-		{ transfer: () => transfer }
+		{ transfer: () => transfer, exposureHold: () => exposureHold }
 	);
 </script>
 

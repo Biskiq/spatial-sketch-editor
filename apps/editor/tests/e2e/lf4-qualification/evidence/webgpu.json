@@ -1,0 +1,765 @@
+{
+  "backend": "webgpu",
+  "elapsedMs": 903.3000000119209,
+  "width": 960,
+  "height": 600,
+  "orientation": {
+    "top": [
+      656.2654320987655,
+      1117.5061728395062,
+      2005.8024691358025
+    ],
+    "bottom": [
+      5692.240433304398,
+      5355.535252700617,
+      3697.274775752315
+    ]
+  },
+  "cases": {
+    "morning": {
+      "label": "09:30 EDT",
+      "utcSeconds": 1742477400,
+      "sun": {
+        "azimuthDegrees": 112.69997895919711,
+        "altitudeDegrees": 22.1195602114712,
+        "apparentAltitudeDegrees": 22.16000618125183,
+        "directNormalLux": 91153.826406614,
+        "horizontalLux": 34323.11182987663
+      },
+      "moon": {
+        "azimuthDegrees": 227.4904846818061,
+        "altitudeDegrees": 2.33625005621586,
+        "illuminatedFraction": 0.6844459711077528,
+        "directNormalLux": 0.006165754971193676
+      },
+      "skyIrradianceLux": 4406.020846925282,
+      "meterLux": 38729.132928142484,
+      "gain": 1,
+      "card": {
+        "mean": [
+          2424.9542613088347,
+          2370.099350163966,
+          1801.159780996817
+        ],
+        "max": [
+          2439.765869140625,
+          2383.86669921875,
+          1809.9844970703125
+        ]
+      },
+      "expectedCardLux": 38729.13267680191,
+      "sunDiscContrast": 2.392346874160727,
+      "sunCenterContrast": 1.0130384573991937,
+      "sunPeak": {
+        "value": 5609.3526745496965,
+        "offset": [
+          -25,
+          -25
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        402.48216247558594,
+        699.0839538574219,
+        1304.674072265625
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": true,
+        "sunPosition": [
+          768.9547039100892,
+          339.47497359151737,
+          321.66038867038884
+        ],
+        "sunScale": [
+          8.405180477148686,
+          8.405180477148686,
+          1
+        ]
+      },
+      "moonDiscContrast": 3.685719728886393,
+      "moonCenterContrast": 1.5329725866036616,
+      "moonPeak": {
+        "value": 5525.414344276258,
+        "offset": [
+          -25,
+          -25
+        ]
+      },
+      "shadow": {
+        "westLuminance": 5567.806617876953,
+        "eastLuminance": 5736.401988994141,
+        "eastOverWest": 1.0302803927449395,
+        "shadowLuminance": 183.41448781903077,
+        "litLuminance": 5807.036217240234,
+        "sunwardLuminance": 5838.353963154296,
+        "litOverShadow": 31.66072803894233,
+        "sunwardOverShadow": 31.831476523898232
+      },
+      "archPatch": {
+        "x": -2.7236574020917304,
+        "z": -0.13932939626603202,
+        "lift": 8.816055319541917,
+        "inView": true,
+        "luminance": 5431.882865327049,
+        "groundMedian": 5383.531288123915,
+        "groundShadow": 616.1352973008898
+      },
+      "sunPixel": [
+        450,
+        378
+      ],
+      "moonPixel": [
+        505,
+        387
+      ]
+    },
+    "noon": {
+      "label": "12:20 EDT",
+      "utcSeconds": 1742487598.8,
+      "sun": {
+        "azimuthDegrees": 157.10929801429157,
+        "altitudeDegrees": 44.121380591300486,
+        "apparentAltitudeDegrees": 44.13847624386475,
+        "directNormalLux": 106354.6015934252,
+        "horizontalLux": 74042.02368412899
+      },
+      "moon": {
+        "azimuthDegrees": 253.7525384004643,
+        "altitudeDegrees": -23.533949241586498,
+        "illuminatedFraction": 0.6738525426247368,
+        "directNormalLux": 0
+      },
+      "skyIrradianceLux": 4953.713959371841,
+      "meterLux": 78995.73764350083,
+      "gain": 1,
+      "card": {
+        "mean": [
+          5124.691110869984,
+          5011.712366174768,
+          4163.018144772376
+        ],
+        "max": [
+          5164.8251953125,
+          5049.916015625,
+          4192.4375
+        ]
+      },
+      "expectedCardLux": 78995.73764350083,
+      "sunDiscContrast": 249.87691053322197,
+      "sunCenterContrast": 2.607801369089175,
+      "sunPeak": {
+        "value": 1071024.6922050563,
+        "offset": [
+          -25,
+          -25
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        551.2750549316406,
+        998.8874206542969,
+        1956.3689575195312
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": true,
+        "sunPosition": [
+          251.23584760954836,
+          626.7553993084761,
+          595.0279138944529
+        ],
+        "sunScale": [
+          8.405011385820469,
+          8.405011385820469,
+          1
+        ]
+      },
+      "moonDiscContrast": 1.003571968530685,
+      "moonCenterContrast": 1.000455684082402,
+      "moonPeak": {
+        "value": 11080.269053689237,
+        "offset": [
+          -25,
+          -16
+        ]
+      },
+      "shadow": {
+        "westLuminance": 11125.58248221875,
+        "eastLuminance": 11151.247313617187,
+        "eastOverWest": 1.0023068303560245,
+        "shadowLuminance": 2111.18548615332,
+        "litLuminance": 11264.137773140626,
+        "sunwardLuminance": 2278.585488700302,
+        "litOverShadow": 5.335456238695738,
+        "sunwardOverShadow": 1.0792919445709115
+      },
+      "archPatch": {
+        "x": -0.4813090792074506,
+        "z": -0.1399342094857361,
+        "lift": 16.030105108847035,
+        "inView": true,
+        "luminance": 11066.269133314732,
+        "groundMedian": 10978.926127083334,
+        "groundShadow": 690.3428928365071
+      },
+      "sunPixel": [
+        471,
+        365
+      ],
+      "moonPixel": [
+        511,
+        407
+      ]
+    },
+    "dusk": {
+      "label": "19:20 EDT",
+      "utcSeconds": 1742512798.8,
+      "sun": {
+        "azimuthDegrees": 269.34747130176504,
+        "altitudeDegrees": 1.0228204329761328,
+        "apparentAltitudeDegrees": 1.4253738054930365,
+        "directNormalLux": 9565.04638847388,
+        "horizontalLux": 170.7421621007909
+      },
+      "moon": {
+        "azimuthDegrees": 47.66698544006722,
+        "altitudeDegrees": -68.70227005900901,
+        "illuminatedFraction": 0.6472151837402107,
+        "directNormalLux": 0
+      },
+      "skyIrradianceLux": 1282.883172996349,
+      "meterLux": 1453.62533509714,
+      "gain": 1,
+      "card": {
+        "mean": [
+          95.08235761854384,
+          69.74909775345414,
+          64.30285550341193
+        ],
+        "max": [
+          95.26029205322266,
+          69.79931640625,
+          64.21381378173828
+        ]
+      },
+      "expectedCardLux": 1453.62533509714,
+      "sunDiscContrast": 1.0022124553679368,
+      "sunCenterContrast": 0.9999489309154829,
+      "sunPeak": {
+        "value": 196.81025137396918,
+        "offset": [
+          25,
+          25
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        200.59889221191406,
+        178.1495132446289,
+        224.16979217529297
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": true,
+        "sunPosition": [
+          -899.663166432536,
+          22.38740999530065,
+          10.246503710312153
+        ],
+        "sunScale": [
+          8.404063836027719,
+          8.404063836027719,
+          1
+        ]
+      },
+      "moonDiscContrast": 1.0017141328664434,
+      "moonCenterContrast": 1.0000316280758261,
+      "moonPeak": {
+        "value": 197.28480290120444,
+        "offset": [
+          25,
+          25
+        ]
+      },
+      "shadow": {
+        "westLuminance": 184.32768825317385,
+        "eastLuminance": 182.52847357055663,
+        "eastOverWest": 0.9902390427630926,
+        "shadowLuminance": 195.1670534383545,
+        "litLuminance": 195.2163246291504,
+        "sunwardLuminance": 174.73207084512327,
+        "litOverShadow": 1.0002524564977944,
+        "sunwardOverShadow": 0.8952949166715487
+      },
+      "archPatch": {
+        "x": 59.98654941880025,
+        "z": 0.3167971924138435,
+        "lift": null,
+        "inView": false,
+        "luminance": null,
+        "groundMedian": 196.52754218410914,
+        "groundShadow": 74.7514401462131
+      },
+      "sunPixel": [
+        517,
+        394
+      ],
+      "moonPixel": [
+        470,
+        433
+      ]
+    },
+    "minus3": {
+      "label": "Sun −3°",
+      "utcSeconds": 1742514300,
+      "sun": {
+        "azimuthDegrees": 273.6753461262542,
+        "altitudeDegrees": -3.495807354767877,
+        "apparentAltitudeDegrees": -3.4958073547678765,
+        "directNormalLux": 0,
+        "horizontalLux": 0
+      },
+      "moon": {
+        "azimuthDegrees": 58.00139374610423,
+        "altitudeDegrees": -65.29029971895082,
+        "illuminatedFraction": 0.6456087045055784,
+        "directNormalLux": 0
+      },
+      "skyIrradianceLux": 83.63757776921055,
+      "meterLux": 83.63757776921055,
+      "gain": 1,
+      "card": {
+        "mean": [
+          7.230891681011812,
+          3.4587407170990367,
+          4.862086490348533
+        ],
+        "max": [
+          7.241281986236572,
+          3.463715076446533,
+          4.869081020355225
+        ]
+      },
+      "expectedCardLux": 83.63757776921055,
+      "sunDiscContrast": 1.0053019614736782,
+      "sunCenterContrast": 1.0007008242605262,
+      "sunPeak": {
+        "value": 11.863455531289842,
+        "offset": [
+          -25,
+          25
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        19.92921543121338,
+        10.547196388244629,
+        17.794785499572754
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": false,
+        "sunPosition": [
+          -896.4777452151004,
+          -54.87795035531734,
+          -57.58526633479089
+        ],
+        "sunScale": [
+          8.403993525174934,
+          8.403993525174934,
+          1
+        ]
+      },
+      "moonDiscContrast": 1.0032356817996742,
+      "moonCenterContrast": 1.0002592301925224,
+      "moonPeak": {
+        "value": 11.919162367375693,
+        "offset": [
+          5,
+          25
+        ]
+      },
+      "shadow": {
+        "westLuminance": 11.75572499494171,
+        "eastLuminance": 11.725397746650696,
+        "eastOverWest": 0.9974202145504371,
+        "shadowLuminance": 11.648228812721253,
+        "litLuminance": 11.620331864990233,
+        "sunwardLuminance": 3.4149211832733153,
+        "litOverShadow": 0.9976050480996257,
+        "sunwardOverShadow": 0.2931708535415972
+      },
+      "archPatch": {
+        "x": 59.76518301434003,
+        "z": 4.839017755652726,
+        "lift": null,
+        "inView": false,
+        "luminance": null,
+        "groundMedian": 11.812869183794657,
+        "groundShadow": 4.365226627286275
+      },
+      "sunPixel": [
+        517,
+        398
+      ],
+      "moonPixel": [
+        467,
+        432
+      ]
+    },
+    "minus6": {
+      "label": "Sun −6°",
+      "utcSeconds": 1742515498.8,
+      "sun": {
+        "azimuthDegrees": 277.16137163556664,
+        "altitudeDegrees": -7.090689067874777,
+        "apparentAltitudeDegrees": -7.090689067874777,
+        "directNormalLux": 0,
+        "horizontalLux": 0
+      },
+      "moon": {
+        "azimuthDegrees": 64.70945682455476,
+        "altitudeDegrees": -62.28725163027528,
+        "illuminatedFraction": 0.6443239005556225,
+        "directNormalLux": 0
+      },
+      "skyIrradianceLux": 1.4157356718027074,
+      "meterLux": 1.4157356718027074,
+      "gain": 1,
+      "card": {
+        "mean": [
+          0.1264109304289759,
+          0.057608350329561,
+          0.07977223948196129
+        ],
+        "max": [
+          0.12659260630607605,
+          0.05769120529294014,
+          0.07988700270652771
+        ]
+      },
+      "expectedCardLux": 1.4157356718027074,
+      "sunDiscContrast": 1.0051111769824808,
+      "sunCenterContrast": 1.000678991589387,
+      "sunPeak": {
+        "value": 0.20109810554583865,
+        "offset": [
+          -25,
+          25
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        0.17157786339521408,
+        0.08325275406241417,
+        0.1551322489976883
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": false,
+        "sunPosition": [
+          -886.1495827399644,
+          -111.09619331682381,
+          -111.3398079767415
+        ],
+        "sunScale": [
+          8.40393753965312,
+          8.40393753965312,
+          1
+        ]
+      },
+      "moonDiscContrast": 1.0032667449275323,
+      "moonCenterContrast": 1.000269703680948,
+      "moonPeak": {
+        "value": 0.20190997909704844,
+        "offset": [
+          12,
+          25
+        ]
+      },
+      "shadow": {
+        "westLuminance": 0.1991620922513008,
+        "eastLuminance": 0.1986482957290411,
+        "eastOverWest": 0.9974202092554271,
+        "shadowLuminance": 0.19727485079479218,
+        "litLuminance": 0.19686812133800985,
+        "sunwardLuminance": 0.05818517574477196,
+        "litOverShadow": 0.9979382599700688,
+        "sunwardOverShadow": 0.2949447205781791
+      },
+      "archPatch": {
+        "x": 59.07663884933096,
+        "z": 8.4226538651161,
+        "lift": null,
+        "inView": false,
+        "luminance": null,
+        "groundMedian": 0.20013024566604035,
+        "groundShadow": 0.07389026714166004
+      },
+      "sunPixel": [
+        517,
+        401
+      ],
+      "moonPixel": [
+        464,
+        431
+      ]
+    },
+    "moon": {
+      "label": "03:00 EDT",
+      "utcSeconds": 1742454000,
+      "sun": {
+        "azimuthDegrees": 32.54586337114966,
+        "altitudeDegrees": -41.50021028866624,
+        "apparentAltitudeDegrees": -41.50021028866624,
+        "directNormalLux": 0,
+        "horizontalLux": 0
+      },
+      "moon": {
+        "azimuthDegrees": 144.9126334156212,
+        "altitudeDegrees": 10.890442675798042,
+        "illuminatedFraction": 0.7083147427399554,
+        "directNormalLux": 0.02342030512674545
+      },
+      "skyIrradianceLux": 0.0012643859313705703,
+      "meterLux": 0.005689222658383997,
+      "gain": 1,
+      "card": {
+        "mean": [
+          0.00009717667925553857,
+          0.0001112467832654933,
+          0.00011876831424025888
+        ],
+        "max": [
+          0.0005267512751743197,
+          0.0004962878301739693,
+          0.00030300745856948197
+        ]
+      },
+      "expectedCardLux": 0.0012643859313705703,
+      "sunDiscContrast": 4.5703689719031075,
+      "sunCenterContrast": 4.404183933140141,
+      "sunPeak": {
+        "value": 0.000866100380391193,
+        "offset": [
+          -25,
+          -16
+        ]
+      },
+      "camera": {
+        "far": 2000,
+        "position": [
+          0,
+          2.4,
+          -9
+        ]
+      },
+      "background": {
+        "isCubeTexture": false,
+        "faces": 0,
+        "width": null,
+        "version": 1,
+        "topFaceSample": null
+      },
+      "zenithRadiance": [
+        0.0001174879798782058,
+        0.00018419323168927804,
+        0.0003125367220491171
+      ],
+      "bodies": {
+        "position": [
+          0,
+          2.4,
+          -9
+        ],
+        "visible": true,
+        "sunVisible": false,
+        "sunPosition": [
+          362.6260229630891,
+          -596.3605173456607,
+          -568.2046293556477
+        ],
+        "sunScale": [
+          8.405457507592478,
+          8.405457507592478,
+          1
+        ]
+      },
+      "moonDiscContrast": 2.3221342844034347,
+      "moonCenterContrast": 1.144355805253338,
+      "moonPeak": {
+        "value": 0.0010254355741897596,
+        "offset": [
+          -25,
+          -25
+        ]
+      },
+      "shadow": {
+        "westLuminance": 0.0010097960564219393,
+        "eastLuminance": 0.001128500425023958,
+        "eastOverWest": 1.1175528145976623,
+        "shadowLuminance": 0.0011035236105164513,
+        "litLuminance": 0.0012875774142495355,
+        "sunwardLuminance": 0.001184039809549693,
+        "litOverShadow": 1.1667873727205045,
+        "sunwardOverShadow": 1.0729628240537235
+      },
+      "archPatch": {
+        "x": -24.175068197539275,
+        "z": 38.88030862370985,
+        "lift": 0.0016037881545190803,
+        "inView": true,
+        "luminance": 2.8182141838206975e-7,
+        "groundMedian": 0.000803133897915379,
+        "groundShadow": 0.00017572234686231243
+      },
+      "sunPixel": [
+        464,
+        428
+      ],
+      "moonPixel": [
+        461,
+        381
+      ]
+    }
+  },
+  "sequence": [
+    {
+      "id": "morning",
+      "card": 2340.684067379497,
+      "expected": 38729.13267680191
+    },
+    {
+      "id": "noon",
+      "card": 4974.455924511718,
+      "expected": 78995.73764350083
+    },
+    {
+      "id": "dusk",
+      "card": 74.74173011031917,
+      "expected": 1453.62533509714
+    },
+    {
+      "id": "minus3",
+      "card": 4.362021576855507,
+      "expected": 83.63757776921055
+    },
+    {
+      "id": "minus6",
+      "card": 0.07383601165549991,
+      "expected": 1.4157356718027074
+    }
+  ],
+  "checks": {
+    "cardMonotonic": true,
+    "expectedMonotonic": true,
+    "patchSignMatches": true,
+    "patchTrack": true,
+    "shadowDirection": true,
+    "sunDiscVisible": true,
+    "moonDiscVisible": true,
+    "patchLiftMorning": true,
+    "patchLiftNoon": true,
+    "noonSunAboveHorizon": true,
+    "duskSunNearHorizon": true,
+    "minus3NoDirect": true,
+    "minus6NoDirect": true,
+    "moonUpAtNight": true
+  }
+}

@@ -1,4 +1,14 @@
-import { CubeTexture, DataTexture, SRGBColorSpace } from 'three';
+import {
+	CubeTexture,
+	DataTexture,
+	DataUtils,
+	EquirectangularReflectionMapping,
+	HalfFloatType,
+	LinearFilter,
+	LinearSRGBColorSpace,
+	SRGBColorSpace,
+} from 'three';
+import type { GeographicEnvironmentLook } from './geographic-environment';
 import { srgbByte, type resolveSkyLook } from './sky-atmosphere';
 import { skyDirection } from './sky-time';
 
@@ -22,6 +32,71 @@ export function skyGradientSampler({ zenith, horizon, glow }: SkyColors) {
 			const base = horizon[channel]! + (zenith[channel]! - horizon[channel]!) * elevation;
 			target[offset + channel] = encode(base + ((glow?.color[channel] ?? base) - base) * lobe);
 		}
+	};
+}
+
+/**
+ * The geographic field as a scene-linear HDR equirectangular background.
+ *
+ * The visible World, the local reflection capture and the inspector all read
+ * the same disc-free field; the Sun and Moon are drawn as separate analytic
+ * sprites so a capture cannot double-count a body that direct BRDF shading
+ * already supplies. Three caches its equirect-to-cube conversion by texture
+ * identity, so an edit installs a **new** texture rather than mutating one in
+ * place and disposes the previous texture. Without that, a later instant would
+ * keep the first source's sky.
+ */
+export const GEOGRAPHIC_SKY_WIDTH = 256;
+export const GEOGRAPHIC_SKY_HEIGHT = 128;
+
+export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
+	let current: DataTexture | null = null;
+
+	function update(next: GeographicEnvironmentLook): DataTexture {
+		const data = new Uint16Array(GEOGRAPHIC_SKY_WIDTH * GEOGRAPHIC_SKY_HEIGHT * 4);
+		for (let row = 0; row < GEOGRAPHIC_SKY_HEIGHT; row += 1) {
+			const v = (row + 0.5) / GEOGRAPHIC_SKY_HEIGHT;
+			const latitude = (v - 0.5) * Math.PI;
+			const cosLatitude = Math.cos(latitude);
+			const y = Math.sin(latitude);
+			for (let column = 0; column < GEOGRAPHIC_SKY_WIDTH; column += 1) {
+				const u = (column + 0.5) / GEOGRAPHIC_SKY_WIDTH;
+				const longitude = (u - 0.5) * Math.PI * 2;
+				const direction: [number, number, number] = [
+					cosLatitude * Math.cos(longitude),
+					y,
+					cosLatitude * Math.sin(longitude),
+				];
+				const radiance = next.field.sample(direction);
+				const offset = (row * GEOGRAPHIC_SKY_WIDTH + column) * 4;
+				data[offset] = DataUtils.toHalfFloat(radiance[0] * next.gain);
+				data[offset + 1] = DataUtils.toHalfFloat(radiance[1] * next.gain);
+				data[offset + 2] = DataUtils.toHalfFloat(radiance[2] * next.gain);
+				data[offset + 3] = DataUtils.toHalfFloat(1);
+			}
+		}
+		const texture = new DataTexture(data, GEOGRAPHIC_SKY_WIDTH, GEOGRAPHIC_SKY_HEIGHT);
+		texture.type = HalfFloatType;
+		texture.mapping = EquirectangularReflectionMapping;
+		texture.colorSpace = LinearSRGBColorSpace;
+		texture.magFilter = LinearFilter;
+		texture.minFilter = LinearFilter;
+		texture.generateMipmaps = false;
+		texture.needsUpdate = true;
+		if (current !== null) current.dispose();
+		current = texture;
+		return texture;
+	}
+
+	const initial = update(look);
+	return {
+		get texture(): DataTexture {
+			return current ?? initial;
+		},
+		update,
+		dispose: () => {
+			current?.dispose();
+		},
 	};
 }
 

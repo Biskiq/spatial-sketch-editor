@@ -26,7 +26,7 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import type { SceneSky } from '@portfolio/project-model/units';
+import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
 import { worldReflectionRequest } from './materials/world-reflection-pmrem';
 import { createReflectionStore, type InstalledReflection } from './resources/reflection-store';
 import {
@@ -107,13 +107,17 @@ function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<bo
 
 export function provideWorldReflections(
 	layout: () => CompiledLayoutGeometry,
-	sky: () => SceneSky | null,
-	options: { readonly transfer?: () => boolean } = {},
+	sky: () => SceneSkySource | null,
+	options: {
+		readonly transfer?: () => boolean;
+		readonly exposureHold?: () => SceneExposureHold | undefined;
+	} = {},
 ) {
 	const { invalidate, scene } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const acceptedSky = $derived(sky());
-	const sources = $derived(worldReflectionSources(acceptedSky));
+	const acceptedHold = $derived(options.exposureHold?.());
+	const sources = $derived(worldReflectionSources(acceptedSky, acceptedHold));
 	const geometry = $derived(layout());
 
 	let revision = $state(0);
@@ -121,7 +125,8 @@ export function provideWorldReflections(
 	let localStats = $state<LocalCaptureStats | null>(null);
 	let epoch = 0;
 	let layoutIdentity: CompiledLayoutGeometry | null = null;
-	let skyIdentity: SceneSky | null | undefined;
+	let skyIdentity: SceneSkySource | null | undefined;
+	let holdIdentity: SceneExposureHold | undefined;
 	const registrations: Registration[] = [];
 	let selection: SelectedLocal | null = null;
 	/** Bumped only when the selected Room (and therefore receiver membership) changes. */
@@ -330,14 +335,20 @@ export function provideWorldReflections(
 	});
 	$effect(() => {
 		const next = acceptedSky;
-		if (skyIdentity === next) return;
+		const hold = acceptedHold;
+		const holdChanged = hold?.baselineEV !== holdIdentity?.baselineEV || hold?.mode !== holdIdentity?.mode;
+		if (skyIdentity === next && !holdChanged) return;
 		skyIdentity = next;
+		holdIdentity = hold;
 		epoch += 1;
 		scheduleRefresh();
 	});
 	$effect(() => {
 		const next = sources;
-		const key = next === null ? undefined : JSON.stringify(acceptedSky);
+		const key =
+			next === null
+				? undefined
+				: `${JSON.stringify(acceptedSky)}|hold:${acceptedHold?.baselineEV ?? 'metered'}`;
 		for (const choice of ['interior', 'exterior'] as const) {
 			handles[choice].request(
 				next === null || rendererState?.renderer === null

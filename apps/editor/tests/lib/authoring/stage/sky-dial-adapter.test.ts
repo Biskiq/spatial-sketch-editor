@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyWallFirstLayoutDocument, planWallChain } from '@portfolio/layout-core/wall';
 import type { Vec3 } from '@portfolio/camera-core/camera';
-import { createEmptyUnitSceneDocument, skyFromPreset, type SceneSky } from '@portfolio/project-model/units';
+import { createEmptyUnitSceneDocument, skyFromPreset, type SceneSky, type SceneSkySource } from '@portfolio/project-model/units';
 import { freshCapture } from '../../../../../../packages/layout-core/tests/__fixtures__/layout-id-capture';
 import { createAdapter as createExperienceAdapter } from '$lib/authoring/adapters/experience.adapter';
 import { createAdapter as createSkyAdapter } from '$lib/authoring/adapters/sky.adapter';
@@ -87,7 +87,7 @@ async function mounted(rect: typeof RECT = RECT) {
 	}
 	facade.camera.evaluate(rect, 2);
 	const services = createStageAdapterServices(facade, host);
-	const skyOf = (): SceneSky | null => stageScene(facade.snapshot()).environment?.sky ?? null;
+	const skyOf = (): SceneSkySource | null => stageScene(facade.snapshot()).environment?.sky ?? null;
 	const notices: string[] = [];
 	const look = createLookAuthoring({
 		sky: skyOf,
@@ -99,7 +99,7 @@ async function mounted(rect: typeof RECT = RECT) {
 	const placement = placeCelestialDial([3.5, 0, 3], camera, [], () => false, () => true);
 	if (placement === null) throw new Error('sky dial did not place');
 	// The route rebuilds the model from the shown (previewed) Sky; so does this.
-	const dial = (): CelestialDialModel => celestialDialModel(look.shownSky, placement);
+	const dial = (): CelestialDialModel => celestialDialModel(look.shownSky as SceneSky, placement);
 	const unbind = bindSkySession(facade.session, { look, dial });
 	return { facade, host, look, skyOf, notices, unbind, dial, camera: () => facade.camera.evaluation()! };
 }
@@ -132,7 +132,7 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 		expect(look.gesture.owner).toBe('dial-time');
 
 		// Drag the Sun glyph along the ring through 12:00 and 14:00 to 15:00.
-		const sky = skyOf()!;
+		const sky = skyOf()! as SceneSky;
 		const moves = [12, 14, 15].map((hour) =>
 			dialStagePoint(dialRing(dial().placement, skyBodyAt(hour, sky.heading, sky.arcHeight).az), camera())!);
 		for (const css of moves) {
@@ -140,15 +140,15 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 			flushFrame();
 		}
 		expect(host.history().depth).toBe(before.depth);
-		expect(skyOf()!.time).toBe(10);
+		expect((skyOf() as SceneSky)!.time).toBe(10);
 		const previewed = look.gesture.value.time;
 		expect(previewed).toBe(15);
-		expect(look.shownSky.time).toBe(15);
+		expect((look.shownSky as SceneSky).time).toBe(15);
 
 		facade.pointerIntent({ phase: 'up', css: moves.at(-1)!, evaluationId });
 		expect(facade.session.gesture()).toBeNull();
 		await waitFor(() => host.history().depth === before.depth + 1);
-		await waitFor(() => skyOf()!.time === previewed);
+		await waitFor(() => (skyOf() as SceneSky)!.time === previewed);
 		expect(host.history().depth).toBe(before.depth + 1);
 		expect(host.history().position).toBe(before.position + 1);
 		expect(look.gesture.owner).toBeNull();
@@ -173,7 +173,7 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 		expect(look.gesture.value.heading).toBe(90);
 		facade.pointerIntent({ phase: 'up', css: east, evaluationId });
 		expect(facade.session.gesture()).toBeNull();
-		await waitFor(() => skyOf()!.heading === 90);
+		await waitFor(() => (skyOf() as SceneSky)!.heading === 90);
 		expect(host.history().depth).toBe(before.depth + 1);
 		expect(notices).toEqual([]);
 	});
@@ -182,7 +182,7 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 		const { facade, host, look, skyOf, dial, camera } = await mounted();
 		const evaluationId = facade.evaluationId()!;
 		const before = host.history();
-		const original = skyOf()!;
+		const original = skyOf()! as SceneSky;
 
 		for (const how of ['pointer', 'key'] as const) {
 			const noon = dialStagePoint(dial().noon, camera())!;
@@ -192,7 +192,7 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 			const east = dialStagePoint(offset(dial().placement.anchor, [-1, 0, 0]), camera())!;
 			facade.pointerIntent({ phase: 'move', css: east, evaluationId });
 			flushFrame();
-			expect(look.shownSky.heading).toBe(90);
+			expect((look.shownSky as SceneSky).heading).toBe(90);
 
 			if (how === 'pointer') {
 				facade.pointerIntent({ phase: 'cancel', css: east, evaluationId });
@@ -201,7 +201,7 @@ describe('T2.S2 sky dial adapter on the Stage host', () => {
 			}
 			expect(facade.session.gesture()).toBeNull();
 			expect(look.gesture.owner).toBeNull();
-			expect(look.shownSky.heading).toBe(original.heading);
+			expect((look.shownSky as SceneSky).heading).toBe(original.heading);
 			// The released lease leaves the dial idle-hoverable and pressable again.
 			expect(facade.idleHoverIntent({ phase: 'move', css: noon, evaluationId })).toMatchObject({ id: 'noon' });
 		}

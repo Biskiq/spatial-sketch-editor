@@ -1,10 +1,25 @@
 import {
+	isGeographicSky,
 	SCENE_SKY_PRESETS,
+	type SceneExposureHold,
 	type SceneSky,
 	type SceneSkyPreset,
+	type SceneSkySource,
 } from '@portfolio/project-model/units';
+import { rec709Luminance } from './atmosphere';
+import {
+	dominantGeographicBody,
+	geographicSkylightReading,
+	resolveGeographicEnvironment,
+	type GeographicBodyReading,
+	type GeographicEnvironmentLook,
+} from './geographic-environment';
 import { resolveSkyLook, srgbByte } from './sky-atmosphere';
-import type { SunLightDescriptor } from './resources/light-descriptor';
+import type { SkyBody } from './sky-time';
+import type {
+	MoonLightDescriptor,
+	SunLightDescriptor,
+} from './resources/light-descriptor';
 
 export const WORLD_ENVIRONMENT_GROUND_RADIUS_METERS = 400;
 
@@ -53,18 +68,141 @@ export const WORLD_ENVIRONMENT_PRESENTATIONS = {
 	},
 } as const satisfies Record<SceneSkyPreset, object>;
 
-export type WorldEnvironmentLook = ReturnType<typeof resolveSkyLook> & { readonly plate: string };
-const looks = new WeakMap<SceneSky, WorldEnvironmentLook>();
+export type StylizedWorldEnvironmentLook = ReturnType<typeof resolveSkyLook> & {
+	readonly kind: 'stylized';
+	readonly plate: string;
+};
 
+/**
+ * The geographic look keeps the legacy fields its consumers already read and
+ * adds the effective bodies, field and photometric gain. `hemisphere` colours
+ * are linear irradiance/π, so a physical hemisphere light with intensity π
+ * delivers the metered irradiance without a second ambient term.
+ */
+export type GeographicWorldEnvironmentLook = GeographicEnvironmentLook & {
+	readonly plate: string;
+	readonly body: SkyBody;
+	readonly direction: readonly [number, number, number];
+	readonly lightColor: string;
+	readonly lightIntensity: number;
+	readonly castShadow: boolean;
+	readonly shadowRadius: number;
+	readonly zenith: readonly [number, number, number];
+	readonly horizon: readonly [number, number, number];
+	readonly glow: null;
+	readonly ground: readonly [number, number, number];
+	readonly groundFar: readonly [number, number, number];
+	readonly hemisphere: {
+		readonly skyColor: readonly [number, number, number];
+		readonly groundColor: readonly [number, number, number];
+		readonly intensity: number;
+	};
+	readonly ambient: number;
+	readonly fog: { readonly color: readonly [number, number, number]; readonly density: number };
+};
+
+export type WorldEnvironmentLook = StylizedWorldEnvironmentLook | GeographicWorldEnvironmentLook;
+
+const stylizedLooks = new WeakMap<SceneSky, StylizedWorldEnvironmentLook>();
+const geographicLooks = new WeakMap<GeographicEnvironmentLook, GeographicWorldEnvironmentLook>();
+
+function colorOf(reading: GeographicBodyReading): string {
+	const direct = reading.directNormalIlluminance;
+	const luminance = Math.max(1e-12, rec709Luminance(direct));
+	return colorHex([direct[0] / luminance, direct[1] / luminance, direct[2] / luminance]);
+}
+
+function bodyOf(look: GeographicEnvironmentLook): SkyBody {
+	if (look.sun.altitudeDegrees >= -0.5) {
+		return {
+			phase: 'day',
+			body: 'sun',
+			u: 0,
+			az: look.sun.azimuthDegrees,
+			el: look.sun.altitudeDegrees,
+		};
+	}
+	if (look.moon.altitudeDegrees >= -0.5) {
+		return {
+			phase: 'night',
+			body: 'moon',
+			u: 0,
+			az: look.moon.azimuthDegrees,
+			el: look.moon.altitudeDegrees,
+		};
+	}
+	return {
+		phase: 'dusk',
+		body: 'none',
+		u: null,
+		az: look.sun.azimuthDegrees,
+		el: look.sun.altitudeDegrees,
+	};
+}
+
+function decoratedGeographicLook(look: GeographicEnvironmentLook): GeographicWorldEnvironmentLook {
+	const cached = geographicLooks.get(look);
+	if (cached) return cached;
+	const dominant = dominantGeographicBody(look);
+	const sky = geographicSkylightReading(look);
+	const ground = look.groundRadiance.map((value) => value * look.gain) as [number, number, number];
+	const decorated: GeographicWorldEnvironmentLook = {
+		...look,
+		plate: colorHex(ground),
+		body: bodyOf(look),
+		direction: dominant.direction,
+		lightColor: colorOf(dominant),
+		lightIntensity: rec709Luminance(dominant.directNormalIlluminance),
+		castShadow: true,
+		shadowRadius: 2,
+		zenith: sky.zenith,
+		horizon: sky.horizon,
+		glow: null,
+		ground,
+		groundFar: sky.horizon,
+		hemisphere: {
+			skyColor: [
+				look.skyIrradiance[0] / Math.PI,
+				look.skyIrradiance[1] / Math.PI,
+				look.skyIrradiance[2] / Math.PI,
+			],
+			groundColor: [
+				look.groundIrradiance[0] / Math.PI,
+				look.groundIrradiance[1] / Math.PI,
+				look.groundIrradiance[2] / Math.PI,
+			],
+			intensity: Math.PI,
+		},
+		ambient: 0,
+		fog: { color: look.fogColor, density: look.fogDensity },
+	};
+	geographicLooks.set(look, decorated);
+	return decorated;
+}
+
+/**
+ * The World's effective environment. A stylized preset keeps its existing
+ * evaluator exactly; a geographic source resolves one place and instant into
+ * bodies, field, photometry and presentation gain.
+ */
 export function worldEnvironmentLook(
-	sky: SceneSky | null | undefined,
+	sky: SceneSkySource | null | undefined,
+	hold?: SceneExposureHold,
 ): WorldEnvironmentLook | null {
-	if (!sky || sky.preset === 'studio') return null;
-	const cached = looks.get(sky);
+	if (!sky) return null;
+	if (isGeographicSky(sky)) {
+		return decoratedGeographicLook(resolveGeographicEnvironment(sky, hold));
+	}
+	if (sky.preset === 'studio') return null;
+	const cached = stylizedLooks.get(sky);
 	if (cached) return cached;
 	const resolved = resolveSkyLook(sky);
-	const look = { ...resolved, plate: colorHex(resolved.ground) };
-	looks.set(sky, look);
+	const look = {
+		...resolved,
+		kind: 'stylized' as const,
+		plate: colorHex(resolved.ground),
+	};
+	stylizedLooks.set(sky, look);
 	return look;
 }
 
@@ -98,19 +236,14 @@ export function worldEnvironmentCenter(
 	return [(bounds.min[0] + bounds.max[0]) / 2, groundY, (bounds.min[2] + bounds.max[2]) / 2];
 }
 
-/**
- * The Sky's one Sun, resolved: a pure descriptor the Canvas light store
- * realizes. The Sun aims at the caster centre (the shadow bounds' centre, else
- * the ground centre), sits 2.5 reaches back along the Sky's sun direction, and
- * its orthographic shadow camera is a square of half-size `reach` (half the
- * extent's diagonal plus 2 m, at least 4 m) reaching 6 reaches deep. Paper has
- * no Sky and so no Sun.
- */
-export function resolveSkySun(
-	look: WorldEnvironmentLook | null,
-	frame: WorldEnvironmentFrame,
-): SunLightDescriptor | null {
-	if (look === null) return null;
+type LightFrame = {
+	readonly reach: number;
+	readonly target: [number, number, number];
+	readonly distance: number;
+	readonly flatGround: boolean;
+};
+
+function lightFrame(frame: WorldEnvironmentFrame): LightFrame {
 	const { bounds, shadowBounds } = frame;
 	const center = worldEnvironmentCenter(frame);
 	const target: [number, number, number] =
@@ -135,9 +268,62 @@ export function resolveSkySun(
 						2 +
 						2,
 				);
+	return { reach, target, distance: reach * 2.5, flatGround: frame.flatGround };
+}
+
+function bodyLight(
+	reading: GeographicBodyReading,
+	kind: 'sun' | 'moon',
+	frame: WorldEnvironmentFrame,
+	castShadow: boolean,
+	shadowRadius: number,
+	gain: number,
+): SunLightDescriptor | MoonLightDescriptor | null {
+	const intensity = rec709Luminance(reading.directNormalIlluminance) * gain;
+	// A body whose disc is fully below the astronomical horizon contributes no
+	// direct light. A partially visible disc keeps its continuous flux.
+	if (!(intensity > 0)) return null;
+	const { reach, target, distance, flatGround } = lightFrame(frame);
+	const [x, y, z] = reading.direction;
+	const position: [number, number, number] = [
+		target[0] + x * distance,
+		target[1] + y * distance,
+		target[2] + z * distance,
+	];
+	return {
+		kind,
+		color: colorOf(reading),
+		intensity,
+		castShadow,
+		position,
+		target,
+		shadow: {
+			mapSize: 2048,
+			bias: -0.0004,
+			normalBias: flatGround ? 0.05 : 0.02,
+			radius: shadowRadius,
+			camera: { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5, far: reach * 6 },
+		},
+	};
+}
+
+/**
+ * The Sky's Sun, resolved: a pure descriptor the Canvas light store realizes.
+ * The Sun aims at the caster centre, sits 2.5 reaches back along its direction,
+ * and its orthographic shadow camera is a square of half-size `reach` (half the
+ * extent's diagonal plus 2 m, at least 4 m) reaching 6 reaches deep.
+ */
+export function resolveSkySun(
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): SunLightDescriptor | null {
+	if (look === null) return null;
+	if (look.kind === 'geographic') {
+		return bodyLight(look.sun, 'sun', frame, look.castShadow, look.shadowRadius, look.gain) as SunLightDescriptor | null;
+	}
+	const { reach, target, distance } = lightFrame(frame);
 	const [x, y, z] = look.direction;
 	const length = Math.hypot(x, y, z) || 1;
-	const distance = reach * 2.5;
 	return {
 		kind: 'sun',
 		color: colorHex(look.lightColor),
@@ -159,6 +345,15 @@ export function resolveSkySun(
 	};
 }
 
+/** The geographic Sky's Moon, or null for a stylized preset (which has no Moon light). */
+export function resolveSkyMoon(
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): MoonLightDescriptor | null {
+	if (look === null || look.kind !== 'geographic') return null;
+	return bodyLight(look.moon, 'moon', frame, look.castShadow, look.shadowRadius, look.gain) as MoonLightDescriptor | null;
+}
+
 export function colorHex(color: readonly [number, number, number]): string {
 	return '#' + color.map((channel) => srgbByte(channel).toString(16).padStart(2, '0')).join('');
 }
@@ -170,19 +365,24 @@ export function sunShadowKey(
 	frame: WorldEnvironmentFrame,
 ): string {
 	const sun = resolveSkySun(look, frame);
-	if (!sun?.castShadow) return 'off';
-	const { camera, bias, normalBias, mapSize } = sun.shadow;
-	return [
-		...sun.position,
-		...sun.target,
-		mapSize,
-		bias,
-		normalBias,
-		camera.left,
-		camera.right,
-		camera.top,
-		camera.bottom,
-		camera.near,
-		camera.far,
-	].join('|');
+	const moon = resolveSkyMoon(look, frame);
+	const shadow = (light: SunLightDescriptor | MoonLightDescriptor | null) => {
+		if (!light?.castShadow) return 'off';
+		const { camera, bias, normalBias, mapSize } = light.shadow;
+		return [
+			light.kind,
+			...light.position,
+			...light.target,
+			mapSize,
+			bias,
+			normalBias,
+			camera.left,
+			camera.right,
+			camera.top,
+			camera.bottom,
+			camera.near,
+			camera.far,
+		].join('|');
+	};
+	return `${shadow(sun)};${shadow(moon)}`;
 }

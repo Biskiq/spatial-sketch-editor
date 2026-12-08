@@ -9,6 +9,11 @@ import {
 import { createUnitPlannerRegistry } from '../../f4/unit-acceptance';
 import { createSceneSkyUpdatePlanner } from '../../scene-planning/environment';
 import {
+	createSceneExposureHoldSetPlanner,
+	createSceneGeographicSkySetPlanner,
+	createSceneGeographicSkyUpdatePlanner,
+} from '../../scene-planning/geographic';
+import {
 	createSceneLookApplyPlanner,
 	createSceneTreatmentSetPlanner,
 	createSceneLookRestorePlanner,
@@ -47,6 +52,9 @@ export function createUnitCandidatePlanners(
 ): DomainPlanner<ProjectEnvelope>[] {
 	return [
 		createSceneSkyUpdatePlanner(),
+		createSceneGeographicSkySetPlanner(),
+		createSceneGeographicSkyUpdatePlanner(),
+		createSceneExposureHoldSetPlanner(),
 		createSceneLookApplyPlanner(),
 		createSceneTreatmentSetPlanner(),
 		createSceneReproductionSetPlanner(),
@@ -190,6 +198,20 @@ export {
 	createSceneSkyUpdatePlanner,
 } from '../../scene-planning/environment';
 export type { SceneSkyUpdatePayload } from '../../scene-planning/environment';
+export {
+	SCENE_EXPOSURE_HOLD_SET_KIND,
+	SCENE_GEOGRAPHIC_SKY_SET_KIND,
+	SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+	createSceneExposureHoldSetPlanner,
+	createSceneGeographicSkySetPlanner,
+	createSceneGeographicSkyUpdatePlanner,
+} from '../../scene-planning/geographic';
+export type {
+	SceneArtisticSkyPatch,
+	SceneExposureHoldSetPayload,
+	SceneGeographicSkySetPayload,
+	SceneGeographicSkyUpdatePayload,
+} from '../../scene-planning/geographic';
 export {
 	SCENE_LOOK_APPLY_KIND,
 	SCENE_LOOK_RESTORE_KIND,

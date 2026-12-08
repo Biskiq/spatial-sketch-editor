@@ -1,14 +1,17 @@
 import { type DomainPlanner, type PlannerRequest } from '../f4/types';
 import {
 	type SceneEnvironment,
+	type SceneExposureHold,
 	type SceneReproduction,
 	type SceneSky,
+	type SceneSkySource,
 	type SceneTreatment,
 } from '../scene';
 import { ShapeReader } from '../strict-shape';
+import { isGeographicSky, sameSkySource } from '../units/geographic-sky';
 import { prepared } from '../units/planning/experience/update';
 import { refuse, envelopeOf } from '../units/planning/shared';
-import { sameSky, SCENE_SKY_DEFAULT, skyFromPreset } from '../units/sky-presets';
+import { SCENE_SKY_DEFAULT, skyFromPreset } from '../units/sky-presets';
 import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../units/source';
 import {
 	SCENE_SKY_PRESETS,
@@ -51,6 +54,12 @@ export function createSkyPlanner(
 			const sceneUnit = envelope.units.scene;
 			const { environment, ...scene } = sceneUnit.data;
 			const previous = environment?.sky ?? SCENE_SKY_DEFAULT;
+			if (!settingPreset && isGeographicSky(previous)) {
+				return refuse(
+					'unsupported-operation',
+					'A geographic Sky is edited with scene-geographic-sky-update',
+				);
+			}
 			const reader = new ShapeReader();
 			const payload = reader.object(
 				request.intent.payload,
@@ -78,8 +87,14 @@ export function createSkyPlanner(
 			if (settingPreset) {
 				const preset = SCENE_SKY_PRESETS.find((choice) => choice === payload.preset);
 				if (preset === undefined) return refuse('invalid-payload', 'Choose one of the Sky presets');
-				next = skyFromPreset(preset, previous.heading);
+				next = skyFromPreset(preset, isGeographicSky(previous) ? 0 : previous.heading);
 			} else {
+				if (isGeographicSky(previous)) {
+					return refuse(
+						'unsupported-operation',
+						'A geographic Sky is edited with scene-geographic-sky-update',
+					);
+				}
 				if (previous.preset === 'studio' && Object.keys(payload).some((key) => key !== 'heading')) {
 					return refuse('unsupported-operation', 'Studio only accepts a heading change');
 				}
@@ -96,17 +111,18 @@ export function createSkyPlanner(
 
 			const result = validateSceneSky(next);
 			if (!result.success) return refuse('invalid-payload', 'Invalid Sky settings', result.issues);
-			if (sameSky(previous, result.value))
+			if (sameSkySource(previous, result.value))
 				return refuse('no-change', 'The World already uses this Sky');
 
-			const sky = sameSky(result.value, SCENE_SKY_DEFAULT) ? undefined : result.value;
-			// Treatment and the display response are siblings of the Sky: a Sky edit
-			// replaces only the Sky member.
+			const sky = sameSkySource(result.value, SCENE_SKY_DEFAULT) ? undefined : result.value;
+			// Treatment, the display response and the meter hold are siblings of the
+			// Sky: a Sky edit replaces only the Sky member.
 			const data = sceneWithEnvironment(
 				scene,
 				sky ?? null,
 				environment?.treatment,
 				environment?.reproduction,
+				environment?.exposureHold,
 			);
 			const candidate: ProjectEnvelope = {
 				...envelope,
@@ -136,27 +152,36 @@ export type SceneData = ProjectEnvelope['units']['scene']['data'];
  * empty environment compacts away.
  */
 export function buildEnvironment(
-	sky: SceneSky | null,
+	sky: SceneSkySource | null,
 	treatment: SceneTreatment | undefined,
 	reproduction?: SceneReproduction,
+	exposureHold?: SceneExposureHold,
 ): SceneEnvironment | undefined {
-	if (sky === null && treatment === undefined && reproduction === undefined) return undefined;
+	if (
+		sky === null &&
+		treatment === undefined &&
+		reproduction === undefined &&
+		exposureHold === undefined
+	)
+		return undefined;
 	return {
 		...(sky === null ? {} : { sky }),
 		...(treatment === undefined ? {} : { treatment }),
 		...(reproduction === undefined ? {} : { reproduction }),
+		...(exposureHold === undefined ? {} : { exposureHold }),
 	};
 }
 
 export function sceneWithEnvironment(
 	scene: SceneData,
-	sky: SceneSky | null,
+	sky: SceneSkySource | null,
 	treatment: SceneTreatment | undefined,
 	reproduction?: SceneReproduction,
+	exposureHold?: SceneExposureHold,
 ): SceneData {
 	const data: SceneData = { ...scene };
 	delete (data as { environment?: unknown }).environment;
-	const environment = buildEnvironment(sky, treatment, reproduction);
+	const environment = buildEnvironment(sky, treatment, reproduction, exposureHold);
 	return environment === undefined ? data : { ...data, environment };
 }
 
@@ -167,8 +192,17 @@ export function sameEnvironment(
 	if (a === undefined || b === undefined) return a === b;
 	if (a.treatment !== b.treatment) return false;
 	if (!sameReproduction(a.reproduction, b.reproduction)) return false;
+	if (!sameExposureHold(a.exposureHold, b.exposureHold)) return false;
 	if (a.sky === undefined || b.sky === undefined) return a.sky === b.sky;
-	return sameSky(a.sky, b.sky);
+	return sameSkySource(a.sky, b.sky);
+}
+
+export function sameExposureHold(
+	a: SceneExposureHold | undefined,
+	b: SceneExposureHold | undefined,
+): boolean {
+	if (a === undefined || b === undefined) return a === b;
+	return a.mode === b.mode && a.baselineEV === b.baselineEV;
 }
 
 export function sameReproduction(

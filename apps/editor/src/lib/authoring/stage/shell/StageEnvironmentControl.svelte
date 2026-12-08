@@ -2,6 +2,7 @@
 	import type { LookAuthoring } from '../../look/look-authoring.svelte';
 	import SkyPanel from '../../environment/SkyPanel.svelte';
 	import { medallionSVG } from '../../environment/sky-glyphs';
+	import { SCENE_SKY_DEFAULT, isGeographicSky } from '@portfolio/project-model/units';
 	import { WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
 	import { hhmm, skyBodyAt } from '$lib/render/sky-time';
 	import StagePopover from './StagePopover.svelte';
@@ -11,10 +12,13 @@
 
 	let control = $state<HTMLButtonElement | null>(null);
 	const id = $props.id();
-	const sky = $derived(look.shownSky);
-	const name = $derived(WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset].label);
+	const source = $derived(look.shownSky);
+	const geographic = $derived(isGeographicSky(source));
+	const sky = $derived(isGeographicSky(source) ? SCENE_SKY_DEFAULT : source);
+	const name = $derived(geographic ? 'Geographic' : WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset].label);
 	const body = $derived(skyBodyAt(sky.time, sky.heading, sky.arcHeight));
-	const reading = $derived(sky.preset === 'studio' ? 'Even light'
+	const reading = $derived(geographic ? 'Place and instant'
+		: sky.preset === 'studio' ? 'Even light'
 		: `${hhmm(sky.time)} · ${body.body === 'none' ? 'No sun' : body.body === 'moon' ? 'Moon' : `Sun ${Math.round(body.el)}°`}`);
 	const sheet = $derived((rects.stage?.width ?? Infinity) <= 860);
 	const compact = $derived(sheet || (rects.stage && rects.dock &&

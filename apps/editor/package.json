@@ -31,6 +31,7 @@
     "@portfolio/project-model": "*",
     "@threlte/core": "^8.0.4",
     "@threlte/extras": "^9.0.2",
+    "astronomy-engine": "2.1.19",
     "draco3d": "^1.5.7",
     "meshoptimizer": "^1.1.1",
     "three": "^0.187.0"

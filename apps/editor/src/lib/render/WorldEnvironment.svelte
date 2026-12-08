@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { T, useThrelte } from '@threlte/core';
+	import { T, useTask, useThrelte } from '@threlte/core';
 	import {
 		BufferAttribute,
 		CircleGeometry,
@@ -8,15 +8,17 @@
 		FogExp2,
 		Group
 	} from 'three';
-	import type { SceneSky } from '@portfolio/project-model/units';
+	import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
 	import {
 		WORLD_ENVIRONMENT_GROUND_RADIUS_METERS,
 		colorHex,
+		resolveSkyMoon,
 		resolveSkySun,
 		worldEnvironmentCenter,
 		worldEnvironmentLook
 	} from './world-environment';
-	import { createSkyBackground } from './sky-background';
+	import { createGeographicSkyBackground, createSkyBackground } from './sky-background';
+	import { createSkyBodies } from './sky-bodies';
 	import { useRenderResources } from './resources/render-resources';
 	import type { LightLease } from './resources/light-store';
 	import type { WorldEnvironmentBounds } from './world-environment';
@@ -44,13 +46,16 @@
 
 	let {
 		sky = null,
+		exposureHold = undefined,
 		bounds = null,
 		shadowBounds = null,
 		groundY = 0,
 		flatGround = false
 	}: {
 		/** The World's stored Sky; `null` is Paper. */
-		sky?: SceneSky | null;
+		sky?: SceneSkySource | null;
+		/** Persisted presentation intent for a geographic Sky; absence is metered. */
+		exposureHold?: SceneExposureHold;
 		bounds?: Bounds | null;
 		shadowBounds?: Bounds | null;
 		/** The floor datum the ground disc sits just under. */
@@ -62,8 +67,8 @@
 		flatGround?: boolean;
 	} = $props();
 
-	const { scene, invalidate } = useThrelte();
-	const look = $derived(worldEnvironmentLook(sky));
+	const { scene, invalidate, camera } = useThrelte();
+	const look = $derived(worldEnvironmentLook(sky, exposureHold));
 
 	const ground = new CircleGeometry(WORLD_ENVIRONMENT_GROUND_RADIUS_METERS, 64, 0, Math.PI * 2);
 	ground.setAttribute('color', new BufferAttribute(new Float32Array(ground.getAttribute('position').count * 3), 3));
@@ -90,11 +95,39 @@
 	const previousFog = scene.fog;
 	const fog = new FogExp2(0xffffff, 0);
 	const background = typeof document === 'undefined' ? null : createSkyBackground();
+	let geographicBackground: ReturnType<typeof createGeographicSkyBackground> | null = null;
+	let bodies: ReturnType<typeof createSkyBodies> | null = null;
+	const bodiesHolder = new Group();
 	const backgroundKey = $derived(look ? JSON.stringify({
 		zenith: look.zenith, horizon: look.horizon, glow: look.glow
 	}) : null);
 
 	$effect(() => {
+		const current = look;
+		if (current === null) {
+			if (scene.background === background?.texture) scene.background = previousBackground;
+			if (geographicBackground && scene.background === geographicBackground.texture)
+				scene.background = previousBackground;
+			if (bodies) bodies.object.visible = false;
+			return;
+		}
+		if (current.kind === 'geographic') {
+			if (typeof document !== 'undefined' && geographicBackground === null) {
+				geographicBackground = createGeographicSkyBackground(current);
+				bodies = createSkyBodies();
+				bodiesHolder.add(bodies.object);
+				scene.add(bodiesHolder);
+			}
+			geographicBackground?.update(current);
+			if (geographicBackground) scene.background = geographicBackground.texture;
+			if (bodies) {
+				bodies.object.visible = true;
+				bodies.update(current);
+			}
+			invalidate();
+			return;
+		}
+		if (bodies) bodies.object.visible = false;
 		if (!background || backgroundKey === null) {
 			if (scene.background === background?.texture) scene.background = previousBackground;
 			return;
@@ -103,20 +136,31 @@
 		scene.background = background.texture;
 		invalidate();
 	});
+
+	useTask(() => {
+		if (bodies?.object.visible) bodies.updateView(camera.current);
+	});
 	$effect(() => {
 		if (look === null) {
 			if (scene.fog === fog) scene.fog = previousFog;
 			return;
 		}
-		fog.color.setRGB(...look.fog.color);
+					fog.color.setRGB(look.fog.color[0], look.fog.color[1], look.fog.color[2]);
 		fog.density = look.fog.density;
 		scene.fog = fog;
 		invalidate();
 	});
 	onDestroy(() => {
 		if (scene.background === background?.texture) scene.background = previousBackground;
+		if (geographicBackground && scene.background === geographicBackground.texture)
+			scene.background = previousBackground;
 		if (scene.fog === fog) scene.fog = previousFog;
 		background?.texture.dispose();
+		geographicBackground?.texture.dispose();
+		if (bodies) {
+			bodies.object.removeFromParent();
+			bodies.dispose();
+		}
 		ground.dispose();
 	});
 
@@ -130,12 +174,19 @@
 	 * this component's holder and aims at a target that joins the scene with it.
 	 */
 	const resources = useRenderResources();
-	const sunDescriptor = $derived(resolveSkySun(look, { bounds, shadowBounds, groundY, flatGround }));
+	const frame = $derived({ bounds, shadowBounds, groundY, flatGround });
+	const sunDescriptor = $derived(resolveSkySun(look, frame));
+	const moonDescriptor = $derived(resolveSkyMoon(look, frame));
 	const sunHolder = new Group();
 	let sun: LightLease<'sun'> | null = null;
+	let moon: LightLease<'moon'> | null = null;
 	function releaseSun(): void {
 		sun?.release();
 		sun = null;
+	}
+	function releaseMoon(): void {
+		moon?.release();
+		moon = null;
 	}
 	$effect(() => {
 		const descriptor = sunDescriptor;
@@ -144,23 +195,50 @@
 				releaseSun();
 				invalidate();
 			}
-			return;
-		}
-		if (sun === null) {
+		} else if (sun === null) {
 			sun = resources.lights.acquire(descriptor);
 			sunHolder.add(sun.light);
 			scene.add(sun.light.target);
-		} else if (!sun.update(descriptor)) {
-			return;
+			invalidate();
+		} else if (sun.update(descriptor)) {
+			invalidate();
 		}
-		invalidate();
+		const moonNext = moonDescriptor;
+		if (moonNext === null) {
+			if (moon !== null) {
+				releaseMoon();
+				invalidate();
+			}
+		} else if (moon === null) {
+			moon = resources.lights.acquire(moonNext);
+			sunHolder.add(moon.light);
+			scene.add(moon.light.target);
+			invalidate();
+		} else if (moon.update(moonNext)) {
+			invalidate();
+		}
 	});
 	onDestroy(releaseSun);
+	onDestroy(releaseMoon);
+	const hemiSky = $derived.by(() => {
+		if (look?.kind !== 'geographic') return null;
+		const color = look.hemisphere.skyColor;
+		return new Color(color[0], color[1], color[2]);
+	});
+	const hemiGround = $derived.by(() => {
+		if (look?.kind !== 'geographic') return null;
+		const color = look.hemisphere.groundColor;
+		return new Color(color[0], color[1], color[2]);
+	});
 </script>
 
 {#if look !== null}
-	<T.HemisphereLight color={colorHex(look.hemisphere.skyColor)} groundColor={colorHex(look.hemisphere.groundColor)} intensity={look.hemisphere.intensity} />
-	<T.AmbientLight intensity={look.ambient} />
+	<T.HemisphereLight
+		color={hemiSky ?? colorHex(look.hemisphere.skyColor)}
+		groundColor={hemiGround ?? colorHex(look.hemisphere.groundColor)}
+		intensity={look.hemisphere.intensity}
+	/>
+	{#if look.ambient > 0}<T.AmbientLight intensity={look.ambient} />{/if}
 	<T is={sunHolder} />
 	<T.Mesh geometry={ground} rotation.x={-Math.PI / 2} position={[center[0], groundY - (flatGround ? 0.05 : 0.02), center[2]]} renderOrder={flatGround ? -1 : 0} receiveShadow={!flatGround}>
 		<StoreMaterial descriptor={flatGround ? FLAT_GROUND : LIT_GROUND} />

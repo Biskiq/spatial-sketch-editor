@@ -89,6 +89,7 @@ function construct(kind: LightKind): RealizedLight {
 			return spot;
 		}
 		case 'sun':
+		case 'moon':
 			return new DirectionalLight();
 	}
 }
@@ -137,7 +138,8 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 			spot.shadow.camera.layers.enable(LIFTED_RENDER_LAYER);
 			return;
 		}
-		case 'sun': {
+		case 'sun':
+		case 'moon': {
 			const sun = light as DirectionalLight;
 			const { shadow } = descriptor;
 			sun.position.set(...descriptor.position);

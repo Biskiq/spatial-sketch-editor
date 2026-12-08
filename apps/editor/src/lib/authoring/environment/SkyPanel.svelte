@@ -1,6 +1,15 @@
 <script lang="ts">
+	import {
+		SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
+		SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
+		SCENE_GEOGRAPHIC_UTC_MAX,
+		SCENE_GEOGRAPHIC_UTC_MIN,
+		SCENE_SKY_DEFAULT,
+		isGeographicSky,
+		type SceneSky,
+	} from '@portfolio/project-model/units';
 	import type { SceneSkyUpdatePayload } from '@portfolio/project-model/units/planning';
-	import { WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
+	import { worldEnvironmentLook, WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
 	import { adjacentPhaseStart, hhmm, phaseName, skyBodyAt, snapTime, wrap360, SUNRISE, SUNSET } from '$lib/render/sky-time';
 	import type { LookAuthoring } from '../look/look-authoring.svelte';
 	import { compassSVG, skyGlyph, timeDialSVG } from './sky-glyphs';
@@ -8,10 +17,93 @@
 
 	let { look, fading = false }: { look: LookAuthoring; fading?: boolean } = $props();
 	const id = $props.id();
-	const sky = $derived(look.shownSky);
+	const skySource = $derived(look.shownSky);
+	const geographic = $derived(isGeographicSky(skySource));
+	// Existing preset controls continue to operate on a concrete stylized Sky.
+	const sky = $derived((isGeographicSky(skySource) ? SCENE_SKY_DEFAULT : skySource) as SceneSky);
+	const geographicLook = $derived(
+		geographic ? worldEnvironmentLook(skySource, look.scene?.environment?.exposureHold) : null,
+	);
+	const geographicReading = $derived(
+		geographicLook?.kind === 'geographic' ? geographicLook : null,
+	);
 	const body = $derived(skyBodyAt(sky.time, sky.heading, sky.arcHeight));
 	const gesture = $derived(look.gesture);
 	const presentation = $derived(WORLD_ENVIRONMENT_PRESENTATIONS[sky.preset]);
+	const geo = $derived(isGeographicSky(skySource) ? skySource : null);
+	const localParts = $derived.by(() => {
+		if (geo === null) return { date: '', time: '' };
+		const shifted = new Date((geo.instant.utcSeconds + geo.instant.offsetMinutes * 60) * 1000);
+		const pad = (value: number) => String(value).padStart(2, '0');
+		return {
+			date: `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`,
+			time: `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`,
+		};
+	});
+
+	function localToUtc(date: string, time: string, offsetMinutes: number): number {
+		const [year, month, day] = date.split('-').map(Number);
+		const [hour, minute] = time.split(':').map(Number);
+		const utc = Date.UTC(year!, (month ?? 1) - 1, day ?? 1, hour ?? 0, minute ?? 0) / 1000;
+		return Math.min(
+			SCENE_GEOGRAPHIC_UTC_MAX,
+			Math.max(SCENE_GEOGRAPHIC_UTC_MIN, Math.round(utc - offsetMinutes * 60)),
+		);
+	}
+
+	function enterGeographic(): void {
+		const now = Math.min(
+			SCENE_GEOGRAPHIC_UTC_MAX,
+			Math.max(SCENE_GEOGRAPHIC_UTC_MIN, Math.floor(Date.now() / 1000)),
+		);
+		void look.setGeographic({
+			site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
+			instant: { utcSeconds: now, offsetMinutes: 0 },
+			atmosphere: { haze: 0.15 },
+		});
+	}
+
+	function siteNumber(key: 'latitude' | 'longitude' | 'elevation' | 'northBearing', value: string): void {
+		if (geo === null) return;
+		const parsed = Number(value);
+		if (!Number.isFinite(parsed)) return;
+		void look.updateGeographic({ site: { [key]: parsed } });
+	}
+
+	function instantChange(patch: { date?: string; time?: string; offsetMinutes?: number }): void {
+		if (geo === null) return;
+		const offsetMinutes = patch.offsetMinutes ?? geo.instant.offsetMinutes;
+		const shifted = new Date((geo.instant.utcSeconds + offsetMinutes * 60) * 1000);
+		const pad = (value: number) => String(value).padStart(2, '0');
+		const fallbackDate = `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+		const fallbackTime = `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
+		const utcSeconds = localToUtc(patch.date ?? fallbackDate, patch.time ?? fallbackTime, offsetMinutes);
+		void look.updateGeographic({ instant: { utcSeconds, offsetMinutes } });
+	}
+
+	function pinSun(): void {
+		const reading = geographicReading;
+		if (reading === null) return;
+		const [x, y, z] = reading.sun.direction;
+		void look.updateGeographic({ artistic: { sunDirection: [x, y, z] } });
+	}
+
+	function formatLux(value: number): string {
+		if (value >= 1000) return `${(value / 1000).toFixed(1)} klx`;
+		if (value >= 1) return `${value.toFixed(1)} lx`;
+		return `${value.toFixed(3)} lx`;
+	}
+
+	function holdBaseline(held: boolean): void {
+		if (!held) {
+			void look.setExposureHold({ mode: 'metered' });
+			return;
+		}
+		const reading = geographicReading;
+		if (reading === null) return;
+		const baselineEV = Math.max(-40, Math.min(0, Math.log2(reading.gain)));
+		void look.setExposureHold({ mode: 'held', baselineEV: Math.round(baselineEV * 1000) / 1000 });
+	}
 	const keys = new Set<string>();
 	let colorFrame: number | undefined;
 	let more = $state(readMore());
@@ -213,10 +305,10 @@
 	</div>
 	{#if look.panelTab === 'sky'}
 	<div class="panel" role="tabpanel" aria-label="Sky">
-	<header><strong>Sky</strong><span>{presentation.label}</span>
+	<header><strong>Sky</strong><span>{geographic ? 'Geographic' : presentation.label}</span>
 		{#if look.edited}<span class="edited">edited · <button type="button" class="link" disabled={look.busy} onclick={look.resetSky}>Reset</button></span>{/if}
 	</header>
-	{#if sky.preset !== 'studio'}
+	{#if !geographic && sky.preset !== 'studio'}
 		<div class="readings">
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<svg width="120" height="120" viewBox="0 0 120 120" role="slider" tabindex="0"
@@ -247,6 +339,52 @@
 			</div>
 		</div>
 	{/if}
+	{#if geo !== null}
+	<div class="geo" data-geographic-sky>
+		<div class="geo-head"><strong>Place and instant</strong>
+			<span>{geo.artistic === undefined ? 'Natural' : 'Artistic'}</span>
+			<button type="button" class="link" disabled={look.busy} onclick={() => void look.setEnvironment('daylight')}>Presets</button>
+		</div>
+		<div class="geo-grid">
+			<label>Latitude<input type="number" min="-90" max="90" step="0.0001" value={geo.site.latitude} disabled={look.busy}
+				onchange={(event) => siteNumber('latitude', event.currentTarget.value)} /></label>
+			<label>Longitude<input type="number" min="-180" max="180" step="0.0001" value={geo.site.longitude} disabled={look.busy}
+				onchange={(event) => siteNumber('longitude', event.currentTarget.value)} /></label>
+			<label>Elevation m<input type="number" min="-400" max="8000" step="1" value={geo.site.elevation} disabled={look.busy}
+				onchange={(event) => siteNumber('elevation', event.currentTarget.value)} /></label>
+			<label>North °<input type="number" min="0" max="359.99" step="0.1" value={geo.site.northBearing} disabled={look.busy}
+				onchange={(event) => siteNumber('northBearing', event.currentTarget.value)} /></label>
+		</div>
+		<label class="range">Date<input type="date" value={localParts.date} disabled={look.busy}
+			onchange={(event) => instantChange({ date: event.currentTarget.value })} /></label>
+		<label class="range">Local time<input type="time" step="60" value={localParts.time} disabled={look.busy}
+			onchange={(event) => instantChange({ time: event.currentTarget.value })} /></label>
+		<label class="range">UTC offset minutes<input type="number" min={SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN} max={SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX} step="15"
+			value={geo.instant.offsetMinutes} disabled={look.busy}
+			onchange={(event) => instantChange({ offsetMinutes: event.currentTarget.valueAsNumber })} /></label>
+		<p class="geo-readout">
+			Sun {geographicReading ? geographicReading.sun.azimuthDegrees.toFixed(1) : '—'}° / {geographicReading ? geographicReading.sun.altitudeDegrees.toFixed(1) : '—'}° ·
+			Moon {geographicReading ? geographicReading.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicReading ? geographicReading.moon.altitudeDegrees.toFixed(1) : '—'}°
+			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV{/if}
+		</p>
+		<label class="range">Haze<input type="range" min="0" max="1" step="0.01" value={geo.atmosphere.haze} disabled={look.busy}
+			onchange={(event) => void look.updateGeographic({ atmosphere: { haze: event.currentTarget.valueAsNumber } })} /></label>
+		<label class="color"><span>Hold display baseline</span>
+			<input type="checkbox" role="switch" checked={geographicReading?.held ?? false} disabled={look.busy}
+				onchange={(event) => holdBaseline(event.currentTarget.checked)} />
+		</label>
+		<div class="geo-artistic">
+			<label class="range">Sun gain<input type="range" min="0" max="2" step="0.05" value={geo.artistic?.sunGain ?? 1} disabled={look.busy}
+				onchange={(event) => void look.updateGeographic({ artistic: { sunGain: event.currentTarget.valueAsNumber } })} /></label>
+			<div class="choice">
+				<button type="button" disabled={look.busy} onclick={pinSun}>Pin Sun</button>
+				<button type="button" disabled={look.busy} onclick={() => void look.updateGeographic({ artistic: { skyTint: [1.12, 1, 0.92] } })}>Warm sky</button>
+				<button type="button" disabled={look.busy} onclick={() => void look.updateGeographic({ artistic: { skyTint: [0.92, 1, 1.12] } })}>Cool sky</button>
+				<button type="button" disabled={look.busy} onclick={() => void look.updateGeographic({ artistic: null })}>Natural</button>
+			</div>
+		</div>
+	</div>
+	{:else}
 	<div class:dim={fading}>
 		<div class="tiles">
 			{#each WORLD_ENVIRONMENT_CHOICES as preset (preset.preset)}
@@ -260,6 +398,7 @@
 				</button>
 			{/each}
 		</div>
+		<button type="button" class="geo-enter" disabled={look.busy} onclick={enterGeographic}>Place and instant…</button>
 		{#if sky.preset === 'studio'}
 			<p>Studio light is even and fixed. Pick a sky to set the time.</p>
 		{:else}
@@ -301,6 +440,7 @@
 			</div>
 		{/if}
 	</div>
+	{/if}
 	</div>
 	{:else}
 	<div class="panel" role="tabpanel" aria-label="Looks"><LooksPanel {look} /></div>
@@ -345,4 +485,15 @@
 	.tabs button { padding: 4px 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--shell-ink-2); font: 11px var(--shell-sans); cursor: pointer; }
 	.tabs button[aria-selected=true] { color: var(--shell-ink); border-bottom-color: var(--shell-forest); }
 	.panel { display: grid; gap: 8px; }
+	.geo { display: grid; gap: 6px; }
+	.geo-head { display: flex; align-items: baseline; gap: 8px; }
+	.geo-head span { color: var(--shell-ink-2); font-size: 11px; }
+	.geo-head .link { margin-left: auto; }
+	.geo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
+	.geo-grid label { display: grid; font-size: 11px; color: var(--shell-ink-2); }
+	.geo-grid input { width: 100%; min-width: 0; }
+	.geo-readout { font: 10px var(--shell-mono); color: var(--shell-ink-2); margin: 0; line-height: 1.4; }
+	.geo-enter { margin-top: 6px; padding: 4px 0; font: 11px var(--shell-sans); color: inherit; background: transparent; border: 1px solid var(--shell-hairline); border-radius: 5px; cursor: pointer; }
+	.geo-artistic { display: grid; gap: 4px; border-top: 1px solid var(--shell-hairline); padding-top: 6px; }
+	.geo-artistic .choice { grid-template-columns: 1fr 1fr; }
 </style>

@@ -17,7 +17,7 @@ import {
 } from '$lib/render/world-reflection';
 import type { ProjectEnvelope } from '@portfolio/project-model/units';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
-import type { SceneSky } from '@portfolio/project-model/units';
+import { isGeographicSky, type SceneSky, type SceneSkySource } from '@portfolio/project-model/units';
 import {
 	worldLightSampleFor,
 	type InspectionVec3,
@@ -105,7 +105,7 @@ export type FinishWorldSources = {
 		readonly layout: LayoutUnitData;
 		readonly geometry?: CompiledLayoutGeometry;
 	} | null;
-	readonly sky: () => { readonly sky?: SceneSky | null; readonly acceptedSky?: SceneSky | null };
+	readonly sky: () => { readonly sky?: SceneSkySource | null; readonly acceptedSky?: SceneSkySource | null };
 	readonly bounds: () => {
 		readonly stage: WorldEnvironmentBounds | null;
 		readonly paper: GridRect | null;
@@ -128,7 +128,10 @@ export function createFinishWorldSampler(
 		if (anchor === null) return null;
 		const bounds = sources.bounds();
 		const { sky = null, acceptedSky: accepted = null } = sources.sky();
-		const acceptedSky = sky === null || sky.preset === 'studio' ? null : accepted;
+		const acceptedSky =
+			sky === null || (!isGeographicSky(sky) && (sky as SceneSky).preset === 'studio')
+				? null
+				: accepted;
 		const reflectionSources = worldReflectionSources(acceptedSky);
 		const selection =
 			target.kind === 'surface' && shown.geometry !== undefined

@@ -11,8 +11,11 @@ export { validateDependencyLock } from './lock';
 export { validateLayoutPayload, validateUnitPayload } from './payload';
 export {
 	validateCameraFreeScenePayload,
+	validateSceneExposureHold,
+	validateSceneGeographicSky,
 	validateSceneReproduction,
 	validateSceneSky,
+	validateSceneSkySource,
 } from './scene';
 export { validateCameraPayload } from './camera';
 export {

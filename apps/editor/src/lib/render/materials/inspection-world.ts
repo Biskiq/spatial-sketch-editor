@@ -18,12 +18,13 @@
  * representation — the same constructors the Stage uses — so a sample can never
  * light a swatch with a second light model.
  */
-import { AmbientLight, DirectionalLight, Group, HemisphereLight } from 'three';
+import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight } from 'three';
 import type { RuntimeScene, SceneTreatment } from '@portfolio/project-model/scene';
 import { type ReflectionCategory, type WorldReflectionSource } from '../world-reflection';
-import type { SceneSky } from '@portfolio/project-model/units';
+import type { SceneSkySource } from '@portfolio/project-model/units';
 import {
 	colorHex,
+	resolveSkyMoon,
 	resolveSkySun,
 	worldEnvironmentLook,
 	type WorldEnvironmentFrame,
@@ -67,7 +68,7 @@ export type WorldLightSample = {
 	 */
 	readonly anchorWorld: InspectionVec3 | null;
 	/** The Sky the Stage shows; `null` is Paper. */
-	readonly sky: SceneSky | null;
+	readonly sky: SceneSkySource | null;
 	/** The World frame the Sun is aimed and sized with. */
 	readonly frame: WorldEnvironmentFrame;
 	/** Authored Point/Spot items, already filtered by the Stage inclusion rule. */
@@ -78,8 +79,8 @@ export type WorldLightSample = {
 };
 
 /** Whether the Stage shows the World environment for this Sky. */
-export function worldEnvironmentShown(sky: SceneSky | null): boolean {
-	return sky !== null && sky.preset !== 'studio';
+export function worldEnvironmentShown(sky: SceneSkySource | null): boolean {
+	return sky !== null && ('kind' in sky || sky.preset !== 'studio');
 }
 
 /**
@@ -92,7 +93,7 @@ export function worldEnvironmentShown(sky: SceneSky | null): boolean {
 export function worldLightSampleFor(input: {
 	readonly scene: RuntimeScene;
 	readonly acceptedRevision: string;
-	readonly sky: SceneSky | null;
+	readonly sky: SceneSkySource | null;
 	readonly reflection?: WorldLightSample['reflection'];
 	readonly frame: WorldEnvironmentFrame;
 	readonly anchorWorld: InspectionVec3 | null;
@@ -152,17 +153,31 @@ export function createWorldInspectionLighting(
 
 	if (worldEnvironmentShown(sample.sky)) {
 		const look = worldEnvironmentLook(sample.sky)!;
+		const geographic = look.kind === 'geographic';
 		group.add(
 			new HemisphereLight(
-				colorHex(look.hemisphere.skyColor),
-				colorHex(look.hemisphere.groundColor),
+				geographic
+					? new Color(...look.hemisphere.skyColor)
+					: colorHex(look.hemisphere.skyColor),
+				geographic
+					? new Color(...look.hemisphere.groundColor)
+					: colorHex(look.hemisphere.groundColor),
 				look.hemisphere.intensity,
 			),
-			new AmbientLight(0xffffff, look.ambient),
 		);
+		if (look.ambient > 0) group.add(new AmbientLight(0xffffff, look.ambient));
 		const sun = resolveSkySun(look, sample.frame);
 		if (sun !== null) {
 			const lease: LightLease<'sun'> = lights.acquire({ ...sun, castShadow: false });
+			translated.add(lease.light, lease.light.target);
+			releases.push(() => {
+				translated.remove(lease.light, lease.light.target);
+				lease.release();
+			});
+		}
+		const moon = resolveSkyMoon(look, sample.frame);
+		if (moon !== null) {
+			const lease: LightLease<'moon'> = lights.acquire({ ...moon, castShadow: false });
 			translated.add(lease.light, lease.light.target);
 			releases.push(() => {
 				translated.remove(lease.light, lease.light.target);
