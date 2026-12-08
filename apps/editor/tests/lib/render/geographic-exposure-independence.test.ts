@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LinearToneMapping, NoToneMapping } from 'three';
+import { DataUtils, LinearToneMapping, NoToneMapping } from 'three';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
 import {
 	attachGeographicPresentation,
+	getGeographicProducerStats,
 	resolveGeographicEnvironment,
 	resolveGeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
-import { createGeographicSkyBackground } from '$lib/render/sky-background';
+import { createGeographicSkyBackground, GEOGRAPHIC_SKY_HEIGHT, GEOGRAPHIC_SKY_WIDTH } from '$lib/render/sky-background';
 import {
 	resolveSkyMoon,
 	resolveSkySun,
@@ -31,9 +32,16 @@ describe('LF4 exposure independence and practical-light bridge', () => {
 		});
 
 		const product = resolveGeographicOpticalProduct(source);
+		const beforeExposureEdits = getGeographicProducerStats();
 		const metered = resolveGeographicEnvironment(source, undefined);
 		const held0 = resolveGeographicEnvironment(source, { mode: 'held', baselineEV: 0 });
 		const heldMinus10 = resolveGeographicEnvironment(source, { mode: 'held', baselineEV: -10 });
+		const afterExposureEdits = getGeographicProducerStats();
+
+		// Runtime producer counters confirm zero optical rebuilds on exposure-only edits.
+		expect(afterExposureEdits.fullBuilds).toBe(beforeExposureEdits.fullBuilds);
+		expect(afterExposureEdits.coarseBuilds).toBe(beforeExposureEdits.coarseBuilds);
+		expect(afterExposureEdits.cacheHits).toBeGreaterThan(beforeExposureEdits.cacheHits);
 
 		// Optical product, sky radiance field and product identity are strictly identical.
 		expect(metered.field).toBe(product.field);
@@ -124,5 +132,40 @@ describe('LF4 exposure independence and practical-light bridge', () => {
 		expect(renderer.toneMapping).toBe(NoToneMapping);
 		expect(renderer.toneMappingExposure).toBe(1);
 		presenter.dispose();
+	});
+
+	it('encodes and decodes a nonzero storageExponent without half-float overflow', () => {
+		// Artistic sunGain = 10 at noon pushes peak sky radiance above half-float 60,000 cd/m².
+		const bright = geographicSkyFrom({
+			site: TORONTO,
+			instant: { utcSeconds: NOON_UTC, offsetMinutes: -240 },
+			atmosphere: { haze: 0.6 },
+			artistic: { sunGain: 10 },
+		});
+		const look = resolveGeographicEnvironment(bright, { mode: 'held', baselineEV: 0 });
+		expect(look.storageExponent).toBeLessThan(0);
+		expect(look.opticalKey).toContain(`exp:${look.storageExponent}`);
+
+		const bg = createGeographicSkyBackground(look);
+		const raw = bg.texture.image.data as Uint16Array;
+		const decodeScale = 2 ** -look.storageExponent;
+		let maxEncoded = 0;
+		for (let i = 0; i < raw.length; i += 4) {
+			for (let c = 0; c < 3; c += 1) {
+				const value = DataUtils.fromHalfFloat(raw[i + c]!);
+				expect(Number.isFinite(value)).toBe(true);
+				if (value > maxEncoded) maxEncoded = value;
+			}
+		}
+		// Every stored half-float stays safely below the 65,504 binary16 overflow limit.
+		expect(maxEncoded).toBeLessThanOrEqual(65_504);
+
+		// Verify round-trip decode matches physical radiance at the zenith texel.
+		const zenithRow = GEOGRAPHIC_SKY_HEIGHT - 1;
+		const zenithOffset = (zenithRow * GEOGRAPHIC_SKY_WIDTH) * 4;
+		const decodedR = DataUtils.fromHalfFloat(raw[zenithOffset]!) * decodeScale;
+		const expectedR = look.field.sample([0, 1, 0])[0];
+		expect(Math.abs(decodedR - expectedR) / Math.max(expectedR, 1)).toBeLessThan(0.05);
+		bg.dispose();
 	});
 });

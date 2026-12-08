@@ -98,8 +98,12 @@
 	onDestroy(() => skyScheduler.dispose());
 
 	const look = $derived.by(() => {
-		if (sky !== null && isGeographicSky(sky) && asyncProduct !== null) {
-			return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
+		if (sky !== null && isGeographicSky(sky)) {
+			if (asyncProduct !== null && (previewing || (asyncProduct.source === sky && asyncProduct.quality === 'full'))) {
+				return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
+			}
+			// Accepted non-previewing source: never mix a stale preview product from another epoch.
+			if (!previewing) return worldEnvironmentLook(sky, exposureHold);
 		}
 		return worldEnvironmentLook(sky, exposureHold);
 	});
@@ -145,6 +149,7 @@
 	});
 
 	const previousBackground = scene.background;
+	const previousBackgroundIntensity = scene.backgroundIntensity;
 	const previousFog = scene.fog;
 	const fog = new FogExp2(0xffffff, 0);
 	const background = typeof document === 'undefined' ? null : createSkyBackground();
@@ -159,8 +164,10 @@
 		const current = look;
 		if (current === null) {
 			if (scene.background === background?.texture) scene.background = previousBackground;
-			if (geographicBackground && scene.background === geographicBackground.texture)
+			if (geographicBackground && scene.background === geographicBackground.texture) {
 				scene.background = previousBackground;
+				scene.backgroundIntensity = previousBackgroundIntensity;
+			}
 			if (bodies) bodies.object.visible = false;
 			return;
 		}
@@ -172,7 +179,11 @@
 				scene.add(bodiesHolder);
 			}
 			geographicBackground?.update(current);
-			if (geographicBackground) scene.background = geographicBackground.texture;
+			if (geographicBackground) {
+				scene.background = geographicBackground.texture;
+				// Decode the half-float power-of-two storage scale at lookup/output.
+				scene.backgroundIntensity = 2 ** -current.storageExponent;
+			}
 			if (bodies) {
 				bodies.object.visible = true;
 				bodies.update(current);
@@ -180,6 +191,7 @@
 			invalidate();
 			return;
 		}
+		scene.backgroundIntensity = previousBackgroundIntensity;
 		if (bodies) bodies.object.visible = false;
 		if (!background || backgroundKey === null) {
 			if (scene.background === background?.texture) scene.background = previousBackground;
@@ -205,8 +217,10 @@
 	});
 	onDestroy(() => {
 		if (scene.background === background?.texture) scene.background = previousBackground;
-		if (geographicBackground && scene.background === geographicBackground.texture)
+		if (geographicBackground && scene.background === geographicBackground.texture) {
 			scene.background = previousBackground;
+			scene.backgroundIntensity = previousBackgroundIntensity;
+		}
 		if (scene.fog === fog) scene.fog = previousFog;
 		background?.texture.dispose();
 		geographicBackground?.texture.dispose();

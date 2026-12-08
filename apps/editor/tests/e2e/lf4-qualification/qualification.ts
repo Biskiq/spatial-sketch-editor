@@ -9,10 +9,15 @@
  * photometry checks live in the unit suites.
  */
 import {
+	DirectionalLight,
 	FloatType,
 	LinearSRGBColorSpace,
+	Mesh,
+	MeshLambertMaterial,
 	NoToneMapping,
 	PerspectiveCamera,
+	PlaneGeometry,
+	PointLight,
 	RGBAFormat,
 	RenderTarget,
 	Scene,
@@ -350,6 +355,70 @@ export function createQualification(input: {
 				const sunDiscVisible = (cases.noon as { sunDiscContrast: number }).sunDiscContrast > 5;
 				const moonDiscVisible = (cases.moon as { moonDiscContrast: number }).moonDiscContrast > 2;
 
+		// Actual renderer photometric bridge measurement: 1 lx DirectionalLight at normal
+		// incidence vs 1 cd PointLight (decay 2) at 1 m on a 0.18 Lambertian card.
+		async function measurePracticalBridge() {
+			const bridgeCam = new PerspectiveCamera(35, width / height, 0.1, 50);
+			bridgeCam.position.set(0, 2, 0);
+			bridgeCam.lookAt(0, 0, 0);
+			bridgeCam.updateMatrixWorld(true);
+			const cardGeo = new PlaneGeometry(2, 2);
+			const cardMat = new MeshLambertMaterial({ color: 0xffffff });
+			cardMat.color.setRGB(0.18, 0.18, 0.18);
+			const cardMesh = new Mesh(cardGeo, cardMat);
+			cardMesh.rotation.x = -Math.PI / 2;
+
+			async function renderFloat(s: Scene): Promise<Float32Array> {
+				renderer.setRenderTarget(target);
+				renderer.render(s, bridgeCam);
+				const pixels = (await renderer.readRenderTargetPixelsAsync(
+					target,
+					0,
+					0,
+					width,
+					height,
+				)) as Float32Array;
+				renderer.setRenderTarget(null);
+				return pixels;
+			}
+
+			const dirScene = new Scene();
+			dirScene.add(cardMesh);
+			const dirLight = new DirectionalLight(0xffffff, 1);
+			dirLight.position.set(0, 10, 0);
+			dirScene.add(dirLight);
+			const dirPixels = await renderFloat(dirScene);
+			const dirY = rec709Luminance(
+				meanAt(dirPixels, width, height, Math.floor(width / 2), Math.floor(height / 2), 6, flipY)
+					.mean,
+			);
+
+			const ptScene = new Scene();
+			ptScene.add(cardMesh);
+			const ptLight = new PointLight(0xffffff, 1, 0, 2);
+			ptLight.position.set(0, 1, 0);
+			ptScene.add(ptLight);
+			const ptPixels = await renderFloat(ptScene);
+			const ptY = rec709Luminance(
+				meanAt(ptPixels, width, height, Math.floor(width / 2), Math.floor(height / 2), 6, flipY)
+					.mean,
+			);
+
+			cardGeo.dispose();
+			cardMat.dispose();
+			const expected = 0.18 / Math.PI;
+			return {
+				directional1LxCardY: dirY,
+				point1CdAt1mCardY: ptY,
+				expectedAlbedoOverPi: expected,
+				relativeBridgeDelta: Math.abs(dirY - ptY) / Math.max(dirY, 1e-12),
+				bridgeMatched:
+					Math.abs(dirY - ptY) / Math.max(dirY, 1e-12) < 0.02 &&
+					Math.abs(dirY - expected) / expected < 0.05,
+			};
+		}
+		const practicalBridge = await measurePracticalBridge();
+
 		target.dispose();
 		return {
 			backend,
@@ -359,6 +428,7 @@ export function createQualification(input: {
 			orientation,
 			cases,
 			sequence,
+			practicalBridge,
 			checks: {
 				cardMonotonic,
 				expectedMonotonic,
@@ -367,6 +437,7 @@ export function createQualification(input: {
 				shadowDirection,
 				sunDiscVisible,
 				moonDiscVisible,
+				practicalBridgeMatched: practicalBridge.bridgeMatched,
 				patchLiftMorning: (cases.morning as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				patchLiftNoon: (cases.noon as { archPatch: { lift: number } }).archPatch.lift > 1.05,
 				noonSunAboveHorizon: (cases.noon as { sun: { altitudeDegrees: number } }).sun.altitudeDegrees > 0,

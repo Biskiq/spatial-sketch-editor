@@ -1,6 +1,6 @@
 {
   "backend": "webgl2",
-  "elapsedMs": 813.2000000476837,
+  "elapsedMs": 1208.699999988079,
   "width": 960,
   "height": 600,
   "orientation": {
@@ -746,6 +746,13 @@
       "expected": 1.537800759430603
     }
   ],
+  "practicalBridge": {
+    "directional1LxCardY": 0.057295780628919595,
+    "point1CdAt1mCardY": 0.05728499434844276,
+    "expectedAlbedoOverPi": 0.05729577951308232,
+    "relativeBridgeDelta": 0.00018825610469805958,
+    "bridgeMatched": true
+  },
   "checks": {
     "cardMonotonic": true,
     "expectedMonotonic": true,
@@ -754,6 +761,7 @@
     "shadowDirection": true,
     "sunDiscVisible": true,
     "moonDiscVisible": true,
+    "practicalBridgeMatched": true,
     "patchLiftMorning": true,
     "patchLiftNoon": true,
     "noonSunAboveHorizon": true,

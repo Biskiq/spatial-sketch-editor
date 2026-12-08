@@ -23,7 +23,9 @@
 	// Existing preset controls continue to operate on a concrete stylized Sky.
 	const sky = $derived((isGeographicSky(skySource) ? SCENE_SKY_DEFAULT : skySource) as SceneSky);
 	const geographicLook = $derived(
-		geographic ? worldEnvironmentLook(skySource, look.scene?.environment?.exposureHold) : null,
+		geographic && !look.geographicPreviewing
+			? worldEnvironmentLook(skySource, look.scene?.environment?.exposureHold)
+			: null,
 	);
 	const geographicReading = $derived(
 		geographicLook?.kind === 'geographic' ? geographicLook : null,

@@ -9,14 +9,21 @@
  *   over a newer accepted instant or rollback.
  */
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
+import { rehydrateSkyRadianceMap } from './atmosphere';
 import {
 	cachedGeographicOpticalProduct,
+	installGeographicOpticalProduct,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 	type GeographicSkyQuality,
 } from './geographic-environment';
+import type {
+	GeographicSkyWorkerRequest,
+	GeographicSkyWorkerResponse,
+} from './geographic-sky.worker';
 
 export type GeographicSkySchedulerStats = {
+	readonly workerBacked: boolean;
 	readonly requested: number;
 	readonly started: number;
 	readonly completed: number;
@@ -79,11 +86,88 @@ type PendingRequest = {
 	readonly onResult: (product: GeographicOpticalProduct) => void;
 };
 
+function createWorkerEvaluator(): {
+	readonly workerBacked: boolean;
+	readonly evaluate: GeographicSkyEvaluator;
+	readonly dispose: () => void;
+} {
+	if (typeof Worker === 'undefined') {
+		return {
+			workerBacked: false,
+			evaluate: defaultAsyncEvaluate,
+			dispose: () => {},
+		};
+	}
+	try {
+		const worker = new Worker(new URL('./geographic-sky.worker.ts', import.meta.url), {
+			type: 'module',
+		});
+		let nextId = 0;
+		const inflight = new Map<
+			number,
+			{
+				readonly resolve: (product: GeographicOpticalProduct) => void;
+				readonly reject: (reason: unknown) => void;
+			}
+		>();
+		worker.onmessage = (event: MessageEvent<GeographicSkyWorkerResponse>) => {
+			const message = event.data;
+			const entry = inflight.get(message.id);
+			if (entry === undefined) return;
+			inflight.delete(message.id);
+			if (!message.ok) {
+				entry.reject(new Error(message.error));
+				return;
+			}
+			const { field, ...rest } = message.product;
+			const product: GeographicOpticalProduct = {
+				...rest,
+				field: rehydrateSkyRadianceMap(field),
+			};
+			installGeographicOpticalProduct(product);
+			entry.resolve(product);
+		};
+		worker.onerror = (event) => {
+			for (const entry of inflight.values()) {
+				entry.reject(new Error(event.message || 'geographic sky worker error'));
+			}
+			inflight.clear();
+		};
+		return {
+			workerBacked: true,
+			evaluate(sky, quality) {
+				nextId += 1;
+				const id = nextId;
+				const request: GeographicSkyWorkerRequest = { id, sky, quality };
+				return new Promise((resolve, reject) => {
+					inflight.set(id, { resolve, reject });
+					worker.postMessage(request);
+				});
+			},
+			dispose() {
+				for (const entry of inflight.values()) {
+					entry.reject(new Error('geographic sky worker disposed'));
+				}
+				inflight.clear();
+				worker.terminate();
+			},
+		};
+	} catch {
+		return {
+			workerBacked: false,
+			evaluate: defaultAsyncEvaluate,
+			dispose: () => {},
+		};
+	}
+}
+
 export function createGeographicSkyScheduler(options?: {
 	readonly evaluate?: GeographicSkyEvaluator;
 	readonly onDispose?: () => void;
 }): GeographicSkyScheduler {
-	const evaluate = options?.evaluate ?? defaultAsyncEvaluate;
+	const owned = options?.evaluate ? null : createWorkerEvaluator();
+	const evaluate = options?.evaluate ?? owned!.evaluate;
+	const workerBacked = owned?.workerBacked ?? false;
 	let latestToken = 0;
 	let inFlight = false;
 	let disposed = false;
@@ -170,6 +254,7 @@ export function createGeographicSkyScheduler(options?: {
 		},
 		stats() {
 			return {
+				workerBacked,
 				requested,
 				started,
 				completed,
@@ -185,6 +270,7 @@ export function createGeographicSkyScheduler(options?: {
 			disposed = true;
 			latestToken += 1;
 			pending = null;
+			owned?.dispose();
 			options?.onDispose?.();
 		},
 	};

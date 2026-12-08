@@ -169,6 +169,73 @@ export type GeographicEnvironmentLook = GeographicOpticalProduct & {
 
 const PRODUCT_CACHE_MAX = 16;
 const productCache = new Map<string, GeographicOpticalProduct>();
+let producerFullBuilds = 0;
+let producerCoarseBuilds = 0;
+let producerCacheHits = 0;
+
+/** Runtime producer counters for verifying zero optical rebuilds on exposure-only edits. */
+export function getGeographicProducerStats(): {
+	readonly fullBuilds: number;
+	readonly coarseBuilds: number;
+	readonly cacheHits: number;
+} {
+	return {
+		fullBuilds: producerFullBuilds,
+		coarseBuilds: producerCoarseBuilds,
+		cacheHits: producerCacheHits,
+	};
+}
+
+/** Install a worker-evaluated optical product into the main-thread cache. */
+export function installGeographicOpticalProduct(product: GeographicOpticalProduct): void {
+	const cacheKey = opticalCacheKeyOf(product.source, product.quality);
+	if (productCache.size >= PRODUCT_CACHE_MAX && !productCache.has(cacheKey)) {
+		productCache.delete(productCache.keys().next().value as string);
+	}
+	productCache.set(cacheKey, product);
+}
+
+/**
+ * Lightweight body-only ephemeris & photometry resolution (zero sky radiance
+ * map or diffuse quadrature). Used by shadow-key and panel readouts so Stage
+ * consumers never trigger a synchronous full-field build during scrub.
+ */
+export function resolveGeographicBodies(sky: SceneGeographicSky): {
+	readonly frame: LocalFrame;
+	readonly sun: GeographicBodyReading;
+	readonly moon: GeographicBodyReading;
+} {
+	const frame = siteFrame(sky.site.northBearing);
+	const profile = makeEarthAtmosphere({
+		hazeMultiplier: hazeMultiplier(sky.atmosphere.haze),
+		groundAlbedo: sky.ground.albedo,
+		siteElevationMeters: sky.site.elevation,
+	});
+	const observer: AtmosphereObserver = { heightMeters: 0, up: frame.up };
+	const ephemeris = topocentricEphemeris(sky.site, sky.instant.utcSeconds);
+	const sunDirection = artisticDirection(sky.artistic, frame);
+	const sunGain = sky.artistic?.sunGain ?? 1;
+	const sunResolved = resolveCelestialBody(profile, observer, ephemeris.sun.state, frame, {
+		sunGeometricDirection: sunDirection,
+	});
+	const sunAbove = scaleRgbLocal(sunResolved.aboveAtmosphereNormalIlluminance, sunGain);
+	const sunResolvedScaled: ResolvedCelestialBody = {
+		...sunResolved,
+		aboveAtmosphereNormalIlluminance: sunAbove,
+		directNormalIlluminance: scaleRgbLocal(sunResolved.directNormalIlluminance, sunGain),
+		discRadiance: scaleRgbLocal(sunResolved.discRadiance, sunGain),
+		observedDiscRadiance: scaleRgbLocal(sunResolved.observedDiscRadiance, sunGain),
+		litDiscRadiance: scaleRgbLocal(sunResolved.litDiscRadiance, sunGain),
+	};
+	const moonResolved = resolveCelestialBody(profile, observer, ephemeris.moon.state, frame, {
+		sunGeometricDirection: sunDirection ?? sunResolved.geometricDirection,
+	});
+	return {
+		frame,
+		sun: readingOfResolved(sunResolvedScaled, frame),
+		moon: readingOfResolved(moonResolved, frame),
+	};
+}
 
 function artisticDirection(
 	artistic: SceneArtisticSky | undefined,
@@ -258,7 +325,12 @@ export function resolveGeographicOpticalProduct(
 ): GeographicOpticalProduct {
 	const cacheKey = opticalCacheKeyOf(sky, quality);
 	const cached = productCache.get(cacheKey);
-	if (cached !== undefined) return cached;
+	if (cached !== undefined) {
+		producerCacheHits += 1;
+		return cached;
+	}
+	if (quality === 'coarse') producerCoarseBuilds += 1;
+	else producerFullBuilds += 1;
 
 	const dims = qualityDims(quality);
 	const frame = siteFrame(sky.site.northBearing);

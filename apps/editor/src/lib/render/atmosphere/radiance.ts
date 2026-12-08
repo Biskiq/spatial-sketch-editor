@@ -383,3 +383,23 @@ export function buildSkyRadianceMap(
 	};
 	return map;
 }
+
+/** Rehydrate a `SkyRadianceMap` transferred from the geographic sky worker. */
+export function rehydrateSkyRadianceMap(input: {
+	readonly width: number;
+	readonly height: number;
+	readonly profileKey: string;
+	readonly observerHeightMeters: number;
+	readonly frame: LocalFrame;
+	readonly sourcesKey: string;
+	readonly recipeKey: string;
+	readonly data: Float32Array;
+}): SkyRadianceMap {
+	const map: SkyRadianceMap = {
+		...input,
+		sample(direction: Vec3): Rgb {
+			return sampleSkyRadiance(map, direction);
+		},
+	};
+	return map;
+}
