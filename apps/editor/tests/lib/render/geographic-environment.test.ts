@@ -14,7 +14,7 @@ import {
 	siteFrame,
 	visibleDiscFraction,
 } from '$lib/render/atmosphere';
-import { topocentricEphemeris } from '$lib/environment/ephemeris';
+import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
 import {
 	resolveSkyMoon,

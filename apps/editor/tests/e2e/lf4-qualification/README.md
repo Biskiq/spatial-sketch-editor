@@ -43,7 +43,7 @@ WebGPU and WebGL2 agree on the card to `4.3 × 10⁻⁸` relative. `checks` also
 covers the projected patch sign and morning→noon track, the morning shadow
 direction, both body discs, zero direct light at −3°/−6°, and a Moon above the
 horizon. The independent angular/photometric reference is
-`tests/lib/environment/ephemeris.test.ts` (JPL DE441, max vector separation
+`tests/lib/render/environment/ephemeris.test.ts` (JPL DE441, max vector separation
 0.0225°) and `tests/lib/render/geographic-environment.test.ts`.
 
 ## Limits

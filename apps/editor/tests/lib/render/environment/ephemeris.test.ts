@@ -10,9 +10,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	riseOrSetEvents,
 	topocentricEphemeris,
-} from '$lib/environment/ephemeris';
+} from '$lib/render/environment/ephemeris';
 import { siteFrame, horizontalDirection, type Vec3 } from '$lib/render/atmosphere';
-import fixture from '../../fixtures/lf4/jpl-horizons-topocentric.json';
+import fixture from '../../../fixtures/lf4/jpl-horizons-topocentric.json';
 
 type Row = {
 	azimuthDegrees: number;

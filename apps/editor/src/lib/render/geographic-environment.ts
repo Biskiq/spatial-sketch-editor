@@ -48,7 +48,7 @@ import {
 	type TransmittanceTable,
 	type Vec3,
 } from '$lib/render/atmosphere';
-import { topocentricEphemeris } from '$lib/environment/ephemeris';
+import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 
 /** LF4's clear-to-hazy mapping: authored 0 is the pinned clear table, 1 is 4× Mie. */
 export function hazeMultiplier(haze: number): number {
