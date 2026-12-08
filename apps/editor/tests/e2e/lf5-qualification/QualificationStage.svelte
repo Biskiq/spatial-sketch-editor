@@ -9,6 +9,7 @@
 	import { createQualificationFixture } from '../lf3-qualification/qualification-fixture';
 	import { createSpecimen, readPatches } from './specimen';
 	import { inspectVisibility, referencePatches } from './reference';
+	import { measureDrawCost } from './draw-cost';
 
 	let sky = $state(geographicSkyFrom({
 		site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
@@ -49,6 +50,7 @@
 					...await readPatches(owner.renderer!, scene, specimen.patches, sky),
 					reference: referencePatches(specimen, sky),
 				}),
+				drawCost: () => measureDrawCost(owner.renderer!, scene, camera.current),
 				checkFaces: (point: [number, number, number]) => inspectVisibility(owner.renderer!, specimen, point),
 				open() {
 					specimen.setMode('open');

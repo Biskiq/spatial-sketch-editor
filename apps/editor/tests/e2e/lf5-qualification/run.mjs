@@ -56,6 +56,7 @@ try {
 		await settle();
 		const open = await read();
 		await page.screenshot({ path: join(output, `${backend}-open.png`) });
+		const drawCost = await page.evaluate(() => window.lf5.drawCost());
 
 		await page.evaluate(() => window.lf5.setExposure(-11));
 		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -93,20 +94,27 @@ try {
 			}
 		}
 		for (const scenario of [sealed, resealed]) {
-			for (const name of ['near', 'recess', 'to-window', 'away-from-window']) {
+			for (const name of ['near', 'recess', 'to-window', 'away-from-window', 'native-shell', 'native-furnishing', 'imported-furnishing']) {
+				expect(scenario.reading.result[name].median <= 0.01 * scenario.reading.result.exposed.median, `${name} sealed median ≤1%`);
 				expect(scenario.reading.result[name].p95 <= 0.01 * scenario.reading.result.exposed.median, `${name} sealed p95 ≤1%`);
 			}
 		}
 		for (const scenario of [cutout, open, relit]) {
 			const { result, reference } = scenario.reading;
 			expect(Math.abs(result.near.mean - reference.near.mean) <= 0.10 * reference.exposed.mean, 'window error ≤10% of exposed reference');
+			for (const name of ['to-window', 'native-shell', 'native-furnishing', 'imported-furnishing']) {
+				expect(result[name].mean > 0 && Math.abs(result[name].mean - reference[name].mean)
+					<= 0.10 * reference.exposed.mean, `${name} has support and error ≤10% of exposed reference`);
+			}
 			expect(result.near.mean > result.recess.mean && result.recess.mean > 0, 'near window brightens more than recess, with support at both');
 			expect(result['to-window'].mean > result['away-from-window'].mean
 				&& reference['to-window'].mean > reference['away-from-window'].mean, 'dominant incident hemisphere');
 		}
 		expect(cutout.reading.result.near.mean < open.reading.result.near.mean, 'cutout blocks more than real open edge');
 		expect(open.stats.faces === exposed.faces && open.stats.publications === exposed.publications, 'display exposure issues zero optical work');
-		expect(relit.stats.faces === open.stats.faces, 'same geometry relight submits zero visibility faces');
+		expect(relit.stats.faces === open.stats.faces && relit.stats.surface.captures === open.stats.surface.captures,
+			'same geometry relight acquires neither sparse nor surface visibility');
+		expect(open.stats.surface.samples > 0 && open.stats.surface.omitted === 0 && !open.stats.provisional, 'surface cache covers the matched specimen');
 		expect(paused.faces === quiescent.faces && paused.cancellations > relit.stats.cancellations,
 			'in-flight cancellation stops visibility work during preview');
 		expect(faces.flat().every(({missing, extra, maxDistanceError}) =>
@@ -120,7 +128,7 @@ try {
 		expect(preview.length === 2 && preview.every((record) => record.detail.backend === backend), 'fresh detached Preview installs its own coarse and settled epochs');
 		await page.screenshot({ path: join(output, `${backend}-preview.png`) });
 		expect(!errors.length, 'no Preview browser or GPU validation errors');
-		const report = { backend, preview, sealed, cutout, open, faces, exposed, relit, paused, resealed, errors,
+		const report = { backend, drawCost, preview, sealed, cutout, open, faces, exposed, relit, paused, resealed, errors,
 			failures: failures.filter((message) => message.startsWith(backend)) };
 		await writeFile(join(output, `${backend}.json`), JSON.stringify(report, null, 2));
 		console.log(backend, JSON.stringify({ sealed: sealed.reading, cutout: cutout.reading, open: open.reading, failures: report.failures }));

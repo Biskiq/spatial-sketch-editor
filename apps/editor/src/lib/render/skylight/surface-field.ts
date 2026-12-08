@@ -1,0 +1,85 @@
+import { DataUtils } from 'three';
+import type { Vec3 } from '../atmosphere/types';
+import type { prepareSkyQuadrature } from './atlas';
+import { directions, dot, DIRECTION_COUNT } from './sampling';
+import {
+	chartNormals,
+	chartPosition,
+	makeSurfaceLayout,
+	SURFACE_NORMALS,
+	type SurfaceLayout,
+} from './surface-layout';
+import type { SurfaceSnapshot } from './surface-meshes';
+import { createSurfaceOcclusion } from './surface-rays';
+
+const WORDS = DIRECTION_COUNT / 32;
+const inverse = directions.map(({ direction: [x, y, z] }): Vec3 => [1 / x, 1 / y, 1 / z]);
+export type SurfaceVisibility = SurfaceLayout & { escaped: Uint32Array; provisional: number };
+export type SurfaceLight = { values: Uint16Array; decode: number };
+
+export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisibility {
+	const layout = makeSurfaceLayout(snapshot);
+	const occluded = createSurfaceOcclusion(snapshot.triangles);
+	const escaped = new Uint32Array(WORDS * layout.samples);
+	for (const chart of layout.charts) {
+		const hemisphere = directions.flatMap(({ direction }, index) =>
+			dot(chart.normal, direction) > 0 ? [index] : [],
+		);
+		for (let y = 0; y < chart.height; y++) {
+			for (let x = 0; x < chart.width; x++) {
+				const origin = chartPosition(chart, x, y);
+				const sample = chart.offset + y * chart.width + x;
+				for (const i of hemisphere) {
+					if (!occluded(origin, directions[i]!.direction, inverse[i]!)) {
+						const address = WORDS * sample + (i >>> 5);
+						escaped[address] = escaped[address]! | (1 << (i & 31));
+					}
+				}
+			}
+		}
+	}
+	return { ...layout, escaped, provisional: snapshot.provisional };
+}
+
+export function integrateSurfaceField(
+	surface: SurfaceVisibility,
+	{ samples: rgb, exponent }: ReturnType<typeof prepareSkyQuadrature>,
+): SurfaceLight {
+	const scale = 2 ** exponent;
+	const values = new Uint16Array(4 * SURFACE_NORMALS * surface.samples);
+	const redWeight = new Float32Array(DIRECTION_COUNT);
+	const greenWeight = new Float32Array(DIRECTION_COUNT);
+	const blueWeight = new Float32Array(DIRECTION_COUNT);
+	for (const chart of surface.charts) {
+		for (const [normalIndex, normal] of chartNormals(chart).entries()) {
+			for (const [i, { direction, omega }] of directions.entries()) {
+				const [red, green, blue] = rgb[i]!;
+				const weight = Math.max(0, dot(normal, direction)) * omega * scale;
+				redWeight[i] = red * weight;
+				greenWeight[i] = green * weight;
+				blueWeight[i] = blue * weight;
+			}
+			for (let i = chart.offset; i < chart.offset + chart.width * chart.height; i++) {
+				let red = 0;
+				let green = 0;
+				let blue = 0;
+				for (let word = 0; word < WORDS; word++) {
+					let bits = surface.escaped[i * WORDS + word]!;
+					while (bits !== 0) {
+						const bit = 31 - Math.clz32(bits & -bits);
+						const direction = word * 32 + bit;
+						red += redWeight[direction]!;
+						green += greenWeight[direction]!;
+						blue += blueWeight[direction]!;
+						bits &= bits - 1;
+					}
+				}
+				const offset = 4 * (SURFACE_NORMALS * i + normalIndex);
+				values[offset] = DataUtils.toHalfFloat(red);
+				values[offset + 1] = DataUtils.toHalfFloat(green);
+				values[offset + 2] = DataUtils.toHalfFloat(blue);
+			}
+		}
+	}
+	return { values, decode: 2 ** -exponent };
+}

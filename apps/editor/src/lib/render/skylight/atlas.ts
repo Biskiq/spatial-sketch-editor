@@ -106,14 +106,7 @@ function writeMoments(array: Uint16Array, index: number, depth: Float32Array): v
 	}
 }
 
-export function integrateAtlas({ grid, sites, sky }: AtlasRequest): AtlasResult {
-	const is = IRRADIANCE_SIZE + 2;
-	const ms = MOMENT_SIZE + 2;
-	const rows = Math.ceil(grid.count / ATLAS_COLUMNS);
-	const irradiance = new Uint16Array(4 * ATLAS_COLUMNS * rows * is ** 2);
-	const moments = new Uint16Array(2 * ATLAS_COLUMNS * rows * ms ** 2);
-	const depth = new Float32Array(grid.count * DIRECTION_COUNT);
-	const meta = new Float32Array(4 * grid.count);
+export function prepareSkyQuadrature(sky: SkyInput) {
 	const field = rehydrateSkyRadianceMap(sky.field);
 	const samples = directions.map(({ direction }) =>
 		dot(direction, sky.field.frame.up) < 0 ? sky.ground : field.sample(direction),
@@ -123,6 +116,20 @@ export function integrateAtlas({ grid, sites, sky }: AtlasRequest): AtlasResult 
 	// Reserve a factor of four for the cosine integral and half-float headroom.
 	// The inverse power of two is applied after lookup, including night reads.
 	const exponent = peak > 0 ? Math.max(-64, Math.min(64, Math.floor(Math.log2(8192 / peak)))) : 0;
+	return { samples, exponent };
+}
+
+export function integrateAtlas(
+	{ grid, sites, sky }: AtlasRequest,
+	{ samples, exponent } = prepareSkyQuadrature(sky),
+): AtlasResult {
+	const is = IRRADIANCE_SIZE + 2;
+	const ms = MOMENT_SIZE + 2;
+	const rows = Math.ceil(grid.count / ATLAS_COLUMNS);
+	const irradiance = new Uint16Array(4 * ATLAS_COLUMNS * rows * is ** 2);
+	const moments = new Uint16Array(2 * ATLAS_COLUMNS * rows * ms ** 2);
+	const depth = new Float32Array(grid.count * DIRECTION_COUNT);
+	const meta = new Float32Array(4 * grid.count);
 	const scale = 2 ** exponent;
 	for (const [index, site] of sites.entries()) {
 		if (!site.active) continue;

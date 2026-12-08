@@ -13,6 +13,7 @@ export function createVisibilityScene(roots: readonly Object3D[]) {
 	const range = uniform(1);
 	const hit = vec4(positionView.length().div(range), frontFacing.toFloat(), 1, 1);
 	const uncertainBoxes: BoxGeometry[] = [];
+	const surfaceCandidates = new WeakSet<Object3D>();
 	const conservative = new MeshBasicNodeMaterial({ side: DoubleSide });
 	conservative.outputNode = hit;
 	conservative.toneMapped = false;
@@ -43,6 +44,7 @@ export function createVisibilityScene(roots: readonly Object3D[]) {
 		const box = new Box3().setFromObject(mesh);
 		if (box.isEmpty()) continue;
 		bounds.union(box);
+		if (!(mesh as InstancedMesh).isInstancedMesh) surfaceCandidates.add(mesh);
 		if (uncertain) {
 			// Affects only directions through the unqualified participant's
 			// bounds. The proxy never certifies an escape through unknown alpha.
@@ -81,6 +83,7 @@ export function createVisibilityScene(roots: readonly Object3D[]) {
 		world,
 		occupied,
 		uncertainParticipants: uncertainBoxes.length,
+		surfaceCandidates,
 		setRange(far: number) {
 			range.value = far;
 		},

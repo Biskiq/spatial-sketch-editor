@@ -3,7 +3,11 @@ import type { Object3D } from 'three';
 import type { CanvasRendererState } from '../renderer-context';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import { createGpuRetirement } from '../resources/reflection-retirement';
-import type { AtlasRequest, AtlasResult, Site } from './atlas';
+import type { AtlasResult, Site } from './atlas';
+import type { OpticalAtlasRequest } from './atlas.worker';
+import { runOpticalWorker } from './optical-worker';
+import type { SurfaceLight } from './surface-field';
+import { createSurfaceEpoch } from './surface-epoch';
 import {
 	COARSE_SITES,
 	MAX_SITES,
@@ -28,34 +32,18 @@ function illuminationKey(product: GeographicOpticalProduct | null): string | und
 		: ['lf5-sparse/v1', product.opticalKey, ...product.groundRadiance].join('|');
 }
 
-function pack(request: AtlasRequest, signal: AbortSignal): Promise<AtlasResult> {
-	signal.throwIfAborted();
-	return new Promise((resolve, reject) => {
-		const worker = new Worker(new URL('./atlas.worker.ts', import.meta.url), { type: 'module' });
-		function finish() {
-			worker.terminate();
-			signal.removeEventListener('abort', abort);
-		}
-		function abort() {
-			finish();
-			reject(signal.reason);
-		}
-		signal.addEventListener('abort', abort, { once: true });
-		worker.onmessage = (event: MessageEvent<AtlasResult>) => {
-			finish();
-			resolve(event.data);
-		};
-		worker.onerror = (error) => {
-			finish();
-			reject(new Error(error.message));
-		};
-		try {
-			worker.postMessage(request);
-		} catch (error) {
-			finish();
-			reject(error);
-		}
-	});
+function pack(
+	tier: Tier,
+	product: GeographicOpticalProduct,
+	surface: OpticalAtlasRequest['surface'],
+	signal: AbortSignal,
+) {
+	const { sample: _sample, ...field } = product.field;
+	return runOpticalWorker<OpticalAtlasRequest, AtlasResult & { surface?: SurfaceLight }>(
+		new Worker(new URL('./atlas.worker.ts', import.meta.url), { type: 'module' }),
+		{ ...tier, surface, sky: { field, ground: product.groundRadiance } },
+		signal,
+	);
 }
 
 function newStats() {
@@ -184,6 +172,7 @@ export function createSpatialSkylight(
 	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
 	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
 	let tiers: Record<Level, Tier> | null = null;
+	const surfaces = createSurfaceEpoch();
 	let input: GeographicOpticalProduct | null = null;
 	let active = false;
 	let suspended = false;
@@ -251,42 +240,40 @@ export function createSpatialSkylight(
 				signal.throwIfAborted();
 			}
 			visibility = createVisibilityScene(roots());
+			receiver.setSurfaceCandidates(visibility.surfaceCandidates);
 			builtRevision = revision;
 			tiers = makeTiers(visibility.occupied);
+			surfaces.reset();
 		}
-		if (
-			tiers === null ||
-			visibility === null ||
-			(installed?.key === key && installed.level === 'settled')
-		)
-			return;
+		if (!tiers || !visibility || (installed?.key === key && installed.level === 'settled')) return;
 		failed = null;
 		scratch ??= createVisibilityCapture(renderer);
-		const current = visibility;
-		const { sample: _sample, ...field } = product.field;
-		const work: readonly Level[] =
+		const levels: readonly Level[] =
 			tiers.settled.grid.count === tiers.settled.sites.length ? ['settled'] : ['coarse', 'settled'];
-		for (const level of work) {
+		for (const level of levels) {
 			const tier = tiers[level];
-			await captureTier(tier, level, scratch, current, owner, signal, stats);
 			if (installed?.key === key && installed.level === level) continue;
+			const work = await Promise.allSettled([
+				captureTier(tier, level, scratch, visibility, owner, signal, stats),
+				level === 'settled' ? surfaces.prepare(roots(), signal) : undefined,
+			]);
+			for (const result of work) if (result.status === 'rejected') throw result.reason;
 			const start = performance.now();
 			const atlas = await pack(
-				{
-					...tier,
-					sky: { field, ground: product.groundRadiance },
-				},
+				tier,
+				product,
+				level === 'settled' ? surfaces.visibility() : undefined,
 				signal,
 			);
 			stats.integrationMs += performance.now() - start;
 			signal.throwIfAborted();
-			receiver.install(tier.grid, atlas);
+			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,
 				backend: owner.backend,
 				elapsed: performance.now() - acceptedAt,
-				first: level === 'coarse' || work.length === 1,
+				first: level === 'coarse' || levels.length === 1,
 			});
 			notifyOpticalChange();
 			invalidate();
@@ -312,21 +299,16 @@ export function createSpatialSkylight(
 
 	return {
 		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
-			if (
-				nextActive === active &&
-				illuminationKey(product) === illuminationKey(input) &&
-				paused === suspended
-			)
-				return;
-			const sourceChanged = illuminationKey(product) !== illuminationKey(input);
+			const key = illuminationKey(product);
+			const sourceChanged = key !== illuminationKey(input);
+			if (nextActive === active && !sourceChanged && paused === suspended) return;
 			active = nextActive;
 			suspended = paused;
 			input = product;
 			receiver.setGeographic(active);
 			if (active && !paused) checkGeometry();
 			if (sourceChanged) acceptedAt = performance.now();
-			if (!active || (!paused && (product === null || illuminationKey(product) !== installed?.key)))
-				detach();
+			if (!active || (!paused && (product === null || key !== installed?.key))) detach();
 			job?.abort();
 			request();
 		},
@@ -349,11 +331,16 @@ export function createSpatialSkylight(
 				...stats,
 				installed,
 				failed,
-				provisional: suspended || animating || (visibility?.uncertainParticipants ?? 0) > 0,
+				provisional:
+					suspended ||
+					animating ||
+					(visibility?.uncertainParticipants ?? 0) > 0 ||
+					surfaces.isProvisional(),
 				uncertainParticipants: visibility?.uncertainParticipants ?? 0,
 				retiring: retire.pending(),
 				work: running !== null,
 				tiers: tierStats(tiers),
+				surface: surfaces.stats(),
 			};
 		},
 		async dispose() {
@@ -367,6 +354,7 @@ export function createSpatialSkylight(
 			});
 			await retire.settled();
 			tiers = null;
+			surfaces.reset();
 		},
 	};
 }

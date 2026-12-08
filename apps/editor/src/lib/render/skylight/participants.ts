@@ -64,6 +64,8 @@ function textureKey(texture: Texture | null | undefined): string {
 		texture.wrapS,
 		texture.wrapT,
 		texture.flipY,
+		texture.minFilter,
+		texture.magFilter,
 		...(!texture.matrixAutoUpdate ? texture.matrix.elements : []),
 	].join(',');
 }
@@ -79,9 +81,11 @@ export function coverageKey(entries: ReturnType<typeof participants>): string {
 				.map((material) => {
 					if (!material.visible || material.isShadowMaterial) return 'hidden';
 					if (uncertainCoverage(material)) return 'uncertain';
-					if (!(material.alphaTest > 0) && !material.alphaTestNode) return 'opaque';
+					if (!(material.alphaTest > 0) && !material.alphaTestNode)
+						return 'opaque:' + material.side;
 					return [
 						material.alphaTest,
+						material.side,
 						material.opacity,
 						material.vertexColors,
 						textureKey(material.map),

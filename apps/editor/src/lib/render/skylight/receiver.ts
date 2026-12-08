@@ -18,12 +18,12 @@ import {
 	Loop,
 	dot,
 	float,
-	frontFacing,
+	cameraViewMatrix,
 	int,
 	ivec2,
 	mix,
 	normalWorld,
-	normalWorldGeometry,
+	positionViewDirection,
 	positionWorld,
 	select,
 	step,
@@ -42,6 +42,7 @@ import {
 	StandardNodeLibrary,
 } from 'three/webgpu';
 import type { AtlasResult } from './atlas';
+import { createSurfaceReceiver, type SurfacePublication } from './surface-receiver';
 import {
 	ATLAS_COLUMNS,
 	atlasDimensions,
@@ -134,6 +135,7 @@ function makeTextures() {
 }
 
 export function createSkylightReceiver() {
+	const surfaces = createSurfaceReceiver();
 	const zeroHalf = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
 	const zeroFloat = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
 	zeroHalf.needsUpdate = zeroFloat.needsUpdate = true;
@@ -150,76 +152,90 @@ export function createSkylightReceiver() {
 	const enabled = uniform(0);
 	const geographic = uniform(0);
 
-	const read = Fn(() => {
-		// Align the triangle plane to the actual receiving side. The derivative
-		// cross product has opposite orientation on the two framebuffer conventions.
-		const side = normalWorldGeometry.mul(select(frontFacing, 1, -1));
+	const read = Fn((_inputs: unknown[], builder: Parameters<LightingNode['setup']>[0]) => {
+		// Derivatives alone cannot establish the visible side on both framebuffer
+		// conventions. View direction orients the actual triangle even when an
+		// imported flat mesh has no vertex normals.
+		const side = positionViewDirection.transformNormalByInverseViewMatrix(cameraViewMatrix);
 		const triangle = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize().toVar();
 		const geometric = triangle.mul(select(dot(triangle, side).greaterThanEqual(0), 1, -1)).toVar();
-		const shading = normalWorld.toVar();
+		const material = builder.material as MeshLambertNodeMaterial | MeshStandardNodeMaterial;
+		const flat = material.flatShading || !builder.geometry.hasAttribute('normal');
+		const shading = (flat && !material.normalMap ? geometric : normalWorld).toVar();
 		const position = positionWorld.add(geometric.mul(0.002)).toVar();
 		const summed = vec3(0).toVar();
 		const total = float(0).toVar();
+		const cached = vec4(0).toVar();
 		If(enabled.greaterThan(0), () => {
-			const lattice = position.sub(origin).div(spacing).toVar();
-			const base = lattice.floor().toVar();
-			const fraction = lattice.fract().toVar();
-			Loop(8, ({ i }) => {
-				const corner = vec3(i.mod(int(2)), i.div(int(2)).mod(int(2)), i.div(int(4)));
-				const coordinate = base.add(corner).toVar();
-				If(
-					coordinate.greaterThanEqual(vec3(0)).all().and(coordinate.lessThan(dimensions).all()),
-					() => {
-						const index = int(
-							coordinate.x.add(dimensions.x.mul(coordinate.y.add(dimensions.y.mul(coordinate.z)))),
-						).toVar();
-						const site = textureLoad(meta, ivec2(index, 0)).toVar();
-						If(site.w.greaterThan(0), () => {
-							const delta = position.sub(site.xyz).toVar();
-							const length = delta.length().toVar();
-							const segment = delta.div(length.max(1e-5)).toVar();
-							const facing = dot(segment.negate(), geometric).max(0).toVar();
-							If(facing.greaterThan(0), () => {
-								const d = length.div(far).toVar();
-								const cube = cubeCoordinates(segment);
-								const lower = cube.xy.floor().clamp(0, FACE_SIZE - 1);
-								const upper = cube.xy
-									.floor()
-									.add(1)
-									.clamp(0, FACE_SIZE - 1);
-								const faceBase = cube.face.mul(FACE_SIZE ** 2);
-								const first = (x: Tsl<'float'>, y: Tsl<'float'>) =>
-									textureLoad(depth, ivec2(faceBase.add(int(y).mul(FACE_SIZE)).add(int(x)), index))
-										.r;
-								const last = first(lower.x, lower.y)
-									.max(first(upper.x, lower.y))
-									.max(first(lower.x, upper.y))
-									.max(first(upper.x, upper.y));
-								// Only the resolved footprint can hard-reject. The bounded
-								// receiver offset handles contact with the receiver's own face.
-								If(d.lessThanEqual(last), () => {
-									const moment = readTile(moments, index, segment, MOMENT_SIZE, rows).rg;
-									const variance = moment.y.sub(moment.x.mul(moment.x)).max(0);
-									const behind = d.sub(moment.x).max(0);
-									const visibility = select(
-										behind.greaterThan(0),
-										variance.div(variance.add(behind.mul(behind)).max(1e-15)),
-										1,
-									);
-									const factors = mix(fraction.oneMinus(), fraction, corner);
-									const weight = factors.x.mul(factors.y, factors.z, facing, visibility);
-									summed.addAssign(
-										readTile(field, index, shading, IRRADIANCE_SIZE, rows).rgb.mul(weight),
-									);
-									total.addAssign(weight);
+			cached.assign(surfaces.read(positionWorld, geometric, shading));
+		});
+		If(
+			enabled.greaterThan(0).and(cached.a.equal(0)).and(surfaces.needsLocal(geometric).not()),
+			() => {
+				const lattice = position.sub(origin).div(spacing).toVar();
+				const base = lattice.floor().toVar();
+				const fraction = lattice.fract().toVar();
+				Loop(8, ({ i }) => {
+					const corner = vec3(i.mod(int(2)), i.div(int(2)).mod(int(2)), i.div(int(4)));
+					const coordinate = base.add(corner).toVar();
+					If(
+						coordinate.greaterThanEqual(vec3(0)).all().and(coordinate.lessThan(dimensions).all()),
+						() => {
+							const index = int(
+								coordinate.x.add(
+									dimensions.x.mul(coordinate.y.add(dimensions.y.mul(coordinate.z))),
+								),
+							).toVar();
+							const site = textureLoad(meta, ivec2(index, 0)).toVar();
+							If(site.w.greaterThan(0), () => {
+								const delta = position.sub(site.xyz).toVar();
+								const length = delta.length().toVar();
+								const segment = delta.div(length.max(1e-5)).toVar();
+								const facing = dot(segment.negate(), geometric).max(0).toVar();
+								If(facing.greaterThan(0), () => {
+									const d = length.div(far).toVar();
+									const cube = cubeCoordinates(segment);
+									const lower = cube.xy.floor().clamp(0, FACE_SIZE - 1);
+									const upper = cube.xy
+										.floor()
+										.add(1)
+										.clamp(0, FACE_SIZE - 1);
+									const faceBase = cube.face.mul(FACE_SIZE ** 2);
+									const first = (x: Tsl<'float'>, y: Tsl<'float'>) =>
+										textureLoad(
+											depth,
+											ivec2(faceBase.add(int(y).mul(FACE_SIZE)).add(int(x)), index),
+										).r;
+									const last = first(lower.x, lower.y)
+										.max(first(upper.x, lower.y))
+										.max(first(lower.x, upper.y))
+										.max(first(upper.x, upper.y));
+									// Only the resolved footprint can hard-reject. The bounded
+									// receiver offset handles contact with the receiver's own face.
+									If(d.lessThanEqual(last), () => {
+										const moment = readTile(moments, index, segment, MOMENT_SIZE, rows).rg;
+										const variance = moment.y.sub(moment.x.mul(moment.x)).max(0);
+										const behind = d.sub(moment.x).max(0);
+										const visibility = select(
+											behind.greaterThan(0),
+											variance.div(variance.add(behind.mul(behind)).max(1e-15)),
+											1,
+										);
+										const factors = mix(fraction.oneMinus(), fraction, corner);
+										const weight = factors.x.mul(factors.y, factors.z, facing, visibility);
+										summed.addAssign(
+											readTile(field, index, shading, IRRADIANCE_SIZE, rows).rgb.mul(weight),
+										);
+										total.addAssign(weight);
+									});
 								});
 							});
-						});
-					},
-				);
-			});
-		});
-		return summed.mul(decode).div(total.max(1e-20));
+						},
+					);
+				});
+			},
+		);
+		return select(cached.a.greaterThan(0), cached.rgb, summed.mul(decode).div(total.max(1e-20)));
 	});
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
@@ -236,10 +252,12 @@ export function createSkylightReceiver() {
 					geographic,
 				) as never;
 		},
+		setSurfaceCandidates: surfaces.setCandidates,
 		setGeographic(active: boolean) {
 			geographic.value = active ? 1 : 0;
 		},
-		install(grid: SiteGrid, atlas: AtlasResult) {
+		install(grid: SiteGrid, atlas: AtlasResult, surface?: SurfacePublication) {
+			surfaces.install(surface);
 			if (storage === null) {
 				storage = makeTextures();
 				field.value = storage.irradiance;
@@ -264,6 +282,7 @@ export function createSkylightReceiver() {
 			enabled.value = 0;
 		},
 		dispose() {
+			surfaces.dispose();
 			enabled.value = 0;
 			if (storage !== null) {
 				for (const item of Object.values(storage)) item.dispose();

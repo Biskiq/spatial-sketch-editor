@@ -27,6 +27,7 @@ function distanceToBlocker(origin: Vec3, ray: Vec3, specimen: Specimen) {
 	// The radiometer cards are real drawn planes, so include their finite
 	// rectangles in the reference as well. A ray launched on a card skips self-hit.
 	for (const card of specimen.patches) {
+		if (card.built) continue;
 		const axis = card.normal ? 2 : 1;
 		const across = card.normal ? 1 : 2;
 		const t = (card.point[axis] - origin[axis]) / ray[axis];

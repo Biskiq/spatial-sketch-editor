@@ -45,12 +45,22 @@ The geographic source is in `SceneGeographicSky` and `SceneSkySource` (format 21
 
 ### LF5 implementation and Living exit
 
-The retained sparse lattice uses room-independent metre spacing with exact occupied
-bounds, capped capture sites, coverage-keyed visibility and an exposure-independent
-binding. Capture walks the registered as-built geometry on both backends. A scratch
-atlas groups the six faces for a single asynchronous transfer per site. A worker
-integrates the accepted LF4 field and packs complete epochs into stable, ordinary 2D
-texture bindings. [Measured qualification and remaining representation limits](../../../apps/editor/tests/e2e/lf5-qualification/README.md).
+The qualified hybrid retains the world-space lattice for horizontal receivers and the
+existing sparse path for instances. Static non-horizontal receivers use local
+visibility on oriented triangle charts or rectangles formed from connected coplanar
+pairs. The original vertical window witness reproduced a sparse representation limit
+even with exact angular visibility and exact site-to-receiver segments. The surface
+cache captures the receiver-side hemisphere from the registered as-built triangles,
+including cutout coverage, and interpolates within the receiving chart. The matched
+shell, native Form furnishing and imported furnishing meet the same magnitude and
+sealed-room criteria.
+
+Both representations contribute to one complete geographic diffuse epoch, using
+the same accepted LF4 radiance and ground. The producer publishes the coarse sparse
+epoch first, then publishes settled sparse and surface data together. It retains both
+visibility products for relight. A static side awaiting trustworthy local support
+uses the provisional direct-only path. The settled hybrid is the input for dependent
+captures. [Qualification, representation comparison and limits](../../../apps/editor/tests/e2e/lf5-qualification/README.md).
 
 ## LF6 · One diffuse bounce that survives an orbit
 

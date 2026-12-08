@@ -7,6 +7,7 @@ import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import { cachedGeographicOpticalProduct } from '$lib/render/geographic-environment';
 import { saveRenderer, restoreRenderer } from '$lib/render/resources/local-reflection-capture-basis';
 import type { RenderResources } from '$lib/render/resources/render-resources';
+import { meshesOf } from '$lib/render/models/model-realization';
 import { createForm, importScreen, SCREEN_CENTER, SCREEN_WIDTH, SCREEN_HEIGHT } from './participants';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 
@@ -14,7 +15,7 @@ const PATCH_LAYER = 4;
 const PATCH_SIZE = 0.6;
 const PIXELS = 16;
 
-export type Patch = { name: string; point: Vec3; level: number; normal?: Vec3 };
+export type Patch = { name: string; point: Vec3; level: number; normal?: Vec3; built?: boolean };
 
 export function createSpecimen(resources: RenderResources) {
 	const root = new Group();
@@ -41,7 +42,14 @@ export function createSpecimen(resources: RenderResources) {
 	box([2.5, 5, 2], [5, 0.06, 4]);
 	box([0, 2.5, 2], [0.06, 5, 4]);
 	box([5, 2.5, 2], [0.06, 5, 4]);
-	box([2.5, 2.5, 4], [5, 5, 0.06]);
+	const rear = box([2.5, 2.5, 4], [5, 5, 0.06]);
+	rear.layers.enable(PATCH_LAYER);
+	const cabinet = createForm(resources, [0.64, 0.66, 0.24], [3.48, 0.43, 1.35]);
+	root.add(cabinet.mesh);
+	cabinet.mesh.layers.enable(PATCH_LAYER);
+	blockers.push({ part: cabinet.mesh, min: [3.48, 0.43, 1.35], max: [4.12, 1.09, 1.59] });
+	const witness: Vec3 = [1.37, 1.42, 1.05];
+	let importedWitness: Awaited<ReturnType<typeof importScreen>> | undefined;
 	box([2.5, 0.35, 0], [5, 0.7, 0.06]);
 	box([2.5, 3.5, 0], [5, 3, 0.06]);
 	box([0.55, 1.35, 0], [1.1, 1.3, 0.06]);
@@ -61,6 +69,16 @@ export function createSpecimen(resources: RenderResources) {
 		if (disposed) { opaque.release(); return; }
 		const cutout = await importScreen(resources, true);
 		if (disposed) { opaque.release(); cutout.release(); return; }
+		const furnishing = await importScreen(resources, false, witness, 0.64, 0.64, true);
+		if (disposed) { opaque.release(); cutout.release(); furnishing.release(); return; }
+		importedWitness = furnishing;
+		for (const mesh of meshesOf(furnishing.root)) mesh.layers.enable(PATCH_LAYER);
+		root.add(furnishing.root);
+		blockers.push({
+			part: furnishing.root,
+			min: [witness[0] - 0.32, witness[1] - 0.32, witness[2] - 1e-6],
+			max: [witness[0] + 0.32, witness[1] + 0.32, witness[2] + 1e-6],
+		});
 		screens = [opaque, cutout];
 		for (const screen of screens) root.add(screen.root);
 		const [x, y, z] = SCREEN_CENTER;
@@ -80,8 +98,12 @@ export function createSpecimen(resources: RenderResources) {
 		{ name: 'ceiling-seam', point: [4.57, 2.535, 2.3], level: 1 },
 		{ name: 'to-window', point: [2.5, 0.8, 0.85], level: 0, normal: [0, 0, -1] },
 		{ name: 'away-from-window', point: [2.5, 0.8, 0.851], level: 0, normal: [0, 0, 1] },
+		{ name: 'native-shell', point: [2.45, 1.15, 3.97], level: 0, normal: [0, 0, -1], built: true },
+		{ name: 'native-furnishing', point: [3.8, 0.76, 1.35], level: 0, normal: [0, 0, -1], built: true },
+		{ name: 'imported-furnishing', point: witness, level: 0, normal: [0, 0, -1], built: true },
 	];
 	for (const patch of patches) {
+		if (patch.built) continue;
 		const shape = new PlaneGeometry(PATCH_SIZE, PATCH_SIZE);
 		owned.push(shape);
 		const mesh = new Mesh(shape, finish.material);
@@ -96,6 +118,8 @@ export function createSpecimen(resources: RenderResources) {
 		dispose() {
 			disposed = true;
 			form.release();
+			cabinet.release();
+			importedWitness?.release();
 			for (const screen of screens) screen.release();
 			for (const item of owned) item.dispose();
 			finish.release();

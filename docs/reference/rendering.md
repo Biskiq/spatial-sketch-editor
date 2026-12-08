@@ -276,17 +276,24 @@ makes any overhead cast enables that layer on every light-store shadow camera, a
 ## Geographic spatial skylight
 
 The World optical scope owns LF5 alongside local reflections. It consumes the
-accepted, disc-free LF4 field and physical ground radiance. Stage and detached Preview opt into the diffuse binding. The material store supplies
-one diffuse sky term to eligible Standard, Physical and Lambert surfaces.
-The geographic World uses direct lighting wherever the lattice supplies zero supported
-weight. Session-only Wall hiding and the section clip leave optical coverage intact.
+accepted, disc-free LF4 field and physical ground radiance. Stage and detached Preview
+opt into the diffuse binding. The material store supplies one diffuse sky term to
+eligible Standard, Physical and Lambert surfaces. Session-only Wall hiding and the
+section clip leave optical coverage intact.
 
-LF5 retains normalized radial first hits, orientation and sky visibility by geometry
-and coverage. Source edits re-integrate the retained directions. A completed coarse
-epoch can draw while the settled epoch is prepared. A geometry change retires the active
-field, and a preview can hold the accepted field provisionally. The local reflection
-capture waits for a stable diffuse epoch before drawing a geographic World. Exposure
-remains in the frame presenter. [Qualification and reproduction](../../apps/editor/tests/e2e/lf5-qualification/README.md).
+The hybrid retains sparse directional depth and escape visibility for horizontal
+receivers and instances. Static non-horizontal surfaces use worker-traced visibility
+in connected oriented charts. The material binding selects a chart by drawable,
+position, plane and geometric side. Shading normals select a local irradiance lobe
+within that chart. Unsupported static sides are provisional and use direct lighting
+until a matching chart is available. Unknown blocker coverage is conservative.
+
+The producer publishes a complete coarse epoch and then one settled epoch containing
+both representations. A geometry change retires diffuse support and cancels pending
+work. Source edits re-integrate both retained masks using the same quadrature.
+A preview can hold the accepted field provisionally. Local reflection capture waits
+for the matching settled geographic epoch; exposure stays in the frame presenter.
+[Qualification and reproduction](../../apps/editor/tests/e2e/lf5-qualification/README.md).
 
 ## On-demand frames and shadows
 
