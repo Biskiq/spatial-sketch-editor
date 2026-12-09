@@ -1,0 +1,106 @@
+/**
+ * What LF6 reflected radiance depends on beyond LF5's geometry epoch: each
+ * participant's diffuse response and every physical punctual source.
+ *
+ * Materials are keyed by descriptor content, never by instance, so an LF3
+ * reflection rebinding (a new instance of the same surface) cannot restart
+ * LF6, and LF6's notification to LF3 cannot form a cycle.
+ */
+import type { DirectionalLight, Light, Material, Object3D, Scene, Texture } from 'three';
+import type { participants } from './participants';
+
+type Lit = Material & {
+	color?: { getHexString(): string };
+	metalness?: number;
+	map?: Texture | null;
+	vertexColors?: boolean;
+};
+
+function texture(value: Texture | null | undefined): string {
+	return value ? `${value.uuid}:${value.version}:${value.source.version}` : '-';
+}
+
+function materialKey(material: Material, content: (material: Material) => string | undefined) {
+	const lit = material as Lit;
+	return [
+		content(material) ?? `unbound:${material.type}`,
+		material.visible,
+		lit.color?.getHexString(),
+		lit.metalness,
+		lit.vertexColors,
+		texture(lit.map),
+	].join(',');
+}
+
+function visible(object: Object3D): boolean {
+	for (let node: Object3D | null = object; node !== null; node = node.parent) {
+		if (!node.visible) return false;
+	}
+	return true;
+}
+
+type Punctual = Light & {
+	isDirectionalLight?: boolean;
+	isPointLight?: boolean;
+	isSpotLight?: boolean;
+	isRectAreaLight?: boolean;
+	distance?: number;
+	decay?: number;
+	angle?: number;
+	penumbra?: number;
+	width?: number;
+	height?: number;
+	target?: Object3D;
+};
+
+/** Physical sources a capture unit renders; fills are excluded there too. */
+export function punctualLights(scene: Scene): Punctual[] {
+	const lights: Punctual[] = [];
+	scene.traverse((object) => {
+		const light = object as Punctual;
+		if (
+			light.isDirectionalLight ||
+			light.isPointLight ||
+			light.isSpotLight ||
+			light.isRectAreaLight
+		)
+			lights.push(light);
+	});
+	return lights;
+}
+
+function lightKey(light: Punctual): string {
+	const { shadow } = light as Punctual & { shadow?: DirectionalLight['shadow'] };
+	const cast = light.castShadow;
+	return [
+		light.type,
+		visible(light),
+		light.color.getHexString(),
+		light.intensity,
+		...light.matrixWorld.elements,
+		...(light.target?.matrixWorld.elements ?? []),
+		light.distance,
+		light.decay,
+		light.angle,
+		light.penumbra,
+		light.width,
+		light.height,
+		cast && shadow
+			? [shadow.bias, shadow.normalBias, shadow.radius, shadow.mapSize.x].join(':')
+			: '-',
+	].join(',');
+}
+
+export function bounceKey(
+	entries: ReturnType<typeof participants>,
+	scene: Scene,
+	content: (material: Material) => string | undefined,
+): string {
+	scene.updateMatrixWorld();
+	const surfaces = entries.map(({ mesh, source, uncertain }) =>
+		uncertain
+			? `${mesh.uuid}:black`
+			: `${mesh.uuid}:${source.map((m) => materialKey(m, content)).join(';')}`,
+	);
+	return [...surfaces, ...punctualLights(scene).map(lightKey)].join('\n');
+}

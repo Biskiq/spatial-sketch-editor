@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { DataUtils } from 'three';
+import { integrateAtlas, type Site } from '$lib/render/skylight/atlas';
+import { integrateBounce } from '$lib/render/skylight/bounce';
+import {
+	directions,
+	DIRECTION_COUNT,
+	dot,
+	IRRADIANCE_SIZE,
+	siteGrid,
+	sitePosition,
+} from '$lib/render/skylight/sampling';
+import { acquireSurfaceVisibility } from '$lib/render/skylight/surface-field';
+import { SURFACE_NORMALS } from '$lib/render/skylight/surface-layout';
+import type { SurfaceSnapshot, SurfaceTriangle } from '$lib/render/skylight/surface-meshes';
+import { createSurfaceOcclusion } from '$lib/render/skylight/surface-rays';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+
+const frame = { up: [0, 1, 0], east: [1, 0, 0], north: [0, 0, -1] } as const;
+function sky(value: number) {
+	return {
+		field: {
+			width: 2,
+			height: 2,
+			observerHeightMeters: 0,
+			frame,
+			profileKey: '',
+			sourcesKey: '',
+			recipeKey: '',
+			data: new Float32Array(12).fill(value),
+		},
+		ground: [value, value, value] as const,
+	};
+}
+
+const half = (value: number) => DataUtils.fromHalfFloat(value);
+const stride = IRRADIANCE_SIZE + 2;
+const firstTexel = (texel: number) =>
+	(Math.floor(texel / stride) * 16 * stride + (texel % stride)) * 4;
+
+function quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3): SurfaceTriangle[] {
+	return [
+		{ a, b, c, coverage: null },
+		{ a, b: c, c: d, coverage: null },
+	];
+}
+
+describe('LF6 one diffuse bounce', () => {
+	it('reproduces LF5 exactly where every direction escapes', () => {
+		const grid = siteGrid({ min: [0, 0, 0], max: [0, 0, 0] });
+		const site: Site = {
+			origin: [0, 0, 0],
+			active: true,
+			depth: new Float32Array(DIRECTION_COUNT).fill(1),
+			hit: new Uint8Array(DIRECTION_COUNT),
+		};
+		const direct = integrateAtlas({ grid, sites: [site], sky: sky(1) });
+		const bounce = integrateBounce({
+			grid,
+			sites: [site],
+			sky: sky(1),
+			radiance: [new Float32Array(3 * DIRECTION_COUNT).fill(5)],
+		});
+		expect(bounce.exponent).not.toBe(direct.exponent);
+		for (let texel = 0; texel < stride ** 2; texel++) {
+			const offset = firstTexel(texel);
+			const a = half(direct.irradiance[offset]!) * 2 ** -direct.exponent;
+			const b = half(bounce.irradiance[offset]!) * 2 ** -bounce.exponent;
+			expect(Math.abs(a - b)).toBeLessThan(2e-3 * Math.PI);
+		}
+	});
+
+	it('replaces each blocked sky direction by the hit radiance, once', () => {
+		const grid = siteGrid({ min: [0, 0, 0], max: [0, 0, 0] });
+		const hit = new Uint8Array(DIRECTION_COUNT);
+		// Everything below the horizon is a lit floor of radiance 2 (red only).
+		for (const [j, { direction }] of directions.entries()) hit[j] = direction[1] < 0 ? 1 : 0;
+		const radiance = new Float32Array(3 * DIRECTION_COUNT);
+		for (let j = 0; j < DIRECTION_COUNT; j++) radiance[3 * j] = 2;
+		const result = integrateBounce({
+			grid,
+			sites: [{ origin: [0, 0, 0], active: true, depth: new Float32Array(DIRECTION_COUNT), hit }],
+			sky: sky(0),
+			radiance: [radiance],
+		});
+		// The octahedral tile's -Y texel sees only the floor: E = pi L.
+		const down = firstTexel((stride / 2) * stride + stride / 2);
+		const value = (channel: number) => half(result.irradiance[down + channel]!) * 2 ** -result.exponent;
+		expect(value(0)).toBeGreaterThan(0);
+		expect(value(1)).toBe(0);
+		expect(result.stats.siteHits).toBe(hit.reduce((sum, value) => sum + value, 0));
+	});
+
+	it('reports signed nearest hits for both triangle faces', () => {
+		const { closest } = createSurfaceOcclusion(quad([1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]));
+		const inverse = (ray: Vec3): Vec3 => [1 / ray[0], 1 / ray[1], 1 / ray[2]];
+		const plus: Vec3 = [1, 0, 0];
+		const minus: Vec3 = [-1, 0, 0];
+		const a = closest([0, 0, 0], plus, inverse(plus));
+		const b = closest([2, 0, 0], minus, inverse(minus));
+		expect(Math.abs(a)).toBeCloseTo(1, 6);
+		expect(Math.abs(b)).toBeCloseTo(1, 6);
+		expect(Math.sign(a)).toBe(-Math.sign(b));
+		expect(closest([0, 0, 0], minus, inverse(minus))).toBe(0);
+		const facing: [number, number, number] = [0, 0, 0];
+		closest([2, 0, 0], minus, inverse(minus), facing);
+		expect(facing[0]).toBe(1);
+		closest([0, 0, 0], plus, inverse(plus), facing);
+		expect(facing[0]).toBe(-1);
+	});
+
+	// The thin case adds the wall's sunlit outer leaf 0.1 m behind it, seen by
+	// sites outside; its radiance must never cross the wall into the chart.
+	it.each([
+		['a single wall', false],
+		['a thin wall lit on its far side', true],
+	])('gathers %s into a vertical chart from sites that see the same face', (_, thin) => {
+		// Receiver: the plane x = 0 facing +x. Reflector: a wide wall at x = 2 facing -x.
+		const receiver = quad([0, 0, 1], [0, 0, 0], [0, 1, 0], [0, 1, 1]);
+		const wall = quad([2, -1, -1], [2, -1, 2], [2, 2, 2], [2, 2, -1]);
+		const outer = thin ? quad([2.1, -1, -1], [2.1, 2, -1], [2.1, 2, 2], [2.1, -1, 2]) : [];
+		const snapshot: SurfaceSnapshot = {
+			triangles: [...receiver, ...wall, ...outer],
+			provisional: 0,
+			meshes: [{ index: 0, charts: receiver.map((_, triangle) => ({ triangle, side: 1 })) }],
+		};
+		const surface = acquireSurfaceVisibility(snapshot);
+		expect(surface.charts).toHaveLength(1);
+		const chart = surface.charts[0]!;
+		expect(chart.normal[0]).toBeCloseTo(1, 6);
+		const { closest } = createSurfaceOcclusion(snapshot.triangles);
+		const grid = siteGrid({ min: [0, -1, -1], max: [thin ? 8 : 2, 2, 2] }, 256);
+		const sites: Site[] = [];
+		const radiance: (Float32Array | null)[] = [];
+		const L = [0.8, 0.2, 0.1];
+		const OUTSIDE = [200, 200, 200];
+		for (let index = 0; index < grid.count; index++) {
+			const origin = sitePosition(grid, index);
+			const inside = (origin[0] > 0.05 && origin[0] < 1.95) || (thin && origin[0] > 2.15);
+			const depth = new Float32Array(DIRECTION_COUNT).fill(1);
+			const hit = new Uint8Array(DIRECTION_COUNT);
+			const captured = new Float32Array(3 * DIRECTION_COUNT);
+			for (const [j, { direction }] of directions.entries()) {
+				const t = closest(origin, direction, [1 / direction[0], 1 / direction[1], 1 / direction[2]]);
+				if (t === 0) continue;
+				depth[j] = Math.abs(t) / grid.far;
+				hit[j] = t > 0 ? 1 : 2;
+				const point = origin.map((value, axis) => value + Math.abs(t) * direction[axis]!);
+				if (Math.abs(point[0]! - 2) < 1e-6) captured.set(L, 3 * j);
+				if (Math.abs(point[0]! - 2.1) < 1e-6) captured.set(OUTSIDE, 3 * j);
+			}
+			sites.push({ origin, active: inside, depth, hit });
+			radiance.push(inside ? captured : null);
+		}
+		const result = integrateBounce({ grid, sites, radiance, sky: sky(0), surface });
+		expect(result.stats.resolved).toBeGreaterThan(0.95 * result.stats.chartHits);
+		// Reference: the same quadrature over the wall's solid angle.
+		const centre = chart.offset + Math.floor(chart.height / 2) * chart.width + Math.floor(chart.width / 2);
+		const words = DIRECTION_COUNT / 32;
+		let expected = 0;
+		for (const [j, { direction, omega }] of directions.entries()) {
+			if (dot(direction, chart.normal) <= 0) continue;
+			if ((surface.escaped[centre * words + (j >>> 5)]! >>> (j & 31)) & 1) continue;
+			expected += dot(direction, chart.normal) * omega;
+		}
+		const offset = 4 * (SURFACE_NORMALS * centre + 4);
+		const red = half(result.surface!.values[offset]!) * result.surface!.decode;
+		const green = half(result.surface!.values[offset + 1]!) * result.surface!.decode;
+		expect(expected).toBeGreaterThan(1);
+		expect(Math.abs(red - L[0]! * expected)).toBeLessThan(0.03 * L[0]! * expected);
+		expect(red / green).toBeCloseTo(L[0]! / L[1]!, 1);
+	});
+});

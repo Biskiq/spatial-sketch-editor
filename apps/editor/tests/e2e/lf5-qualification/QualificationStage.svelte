@@ -46,10 +46,16 @@
 				ready: () => assetsReady,
 				setExposure(baselineEV: number) { hold = { mode: 'held', baselineEV }; },
 				orbit() { camera.current.position.set(3.2, 1.5, 2.8); camera.current.lookAt(2.5, 1.2, 0); invalidate(); },
-				read: async () => ({
-					...await readPatches(owner.renderer!, scene, specimen.patches, sky),
-					reference: referencePatches(specimen, sky),
-				}),
+				// LF5 qualifies the direct sky field against a sky-only reference. Its
+				// shell casts no Sun shadow, so the LF6 bounce is detached for the read;
+				// reflected light is qualified by lf6-qualification.
+				read: async () => {
+					resources.skylight!.installDisplay(null);
+					return {
+						...await readPatches(owner.renderer!, scene, specimen.patches, sky),
+						reference: referencePatches(specimen, sky),
+					};
+				},
 				drawCost: () => measureDrawCost(owner.renderer!, scene, camera.current),
 				checkFaces: (point: [number, number, number]) => inspectVisibility(owner.renderer!, specimen, point),
 				open() {

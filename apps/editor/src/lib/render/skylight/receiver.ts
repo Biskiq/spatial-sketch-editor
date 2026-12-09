@@ -42,7 +42,14 @@ import {
 	StandardNodeLibrary,
 } from 'three/webgpu';
 import type { AtlasResult } from './atlas';
-import { createSurfaceReceiver, type SurfacePublication } from './surface-receiver';
+import { createCaptureVariant } from './bounce-material';
+import type { SurfaceLight } from './surface-field';
+import {
+	createSurfaceReceiver,
+	SURFACE_DISPLAY_BYTES,
+	type SurfaceBank,
+	type SurfacePublication,
+} from './surface-receiver';
 import {
 	ATLAS_COLUMNS,
 	atlasDimensions,
@@ -108,13 +115,11 @@ function readTile(
 function makeTextures() {
 	const [iw, ih] = atlasDimensions(MAX_SITES, IRRADIANCE_SIZE + 2);
 	const [mw, mh] = atlasDimensions(MAX_SITES, MOMENT_SIZE + 2);
-	const irradiance = new DataTexture(
-		new Uint16Array(4 * iw * ih),
-		iw,
-		ih,
-		RGBAFormat,
-		HalfFloatType,
-	);
+	const tile = () =>
+		new DataTexture(new Uint16Array(4 * iw * ih), iw, ih, RGBAFormat, HalfFloatType);
+	// LF5 direct sky is read only by LF6 captures; display carries LF6 once ready.
+	const irradiance = tile();
+	const display = tile();
 	const moments = new DataTexture(new Uint16Array(2 * mw * mh), mw, mh, RGFormat, HalfFloatType);
 	const depth = new DataTexture(
 		new Float32Array(DIRECTION_COUNT * MAX_SITES),
@@ -130,29 +135,43 @@ function makeTextures() {
 		RGBAFormat,
 		FloatType,
 	);
-	for (const item of [irradiance, moments]) item.minFilter = item.magFilter = LinearFilter;
-	return { irradiance, moments, depth, meta };
+	for (const item of [irradiance, display, moments]) item.minFilter = item.magFilter = LinearFilter;
+	return { irradiance, display, moments, depth, meta };
 }
 
-export function createSkylightReceiver() {
-	const surfaces = createSurfaceReceiver();
-	const zeroHalf = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
-	const zeroFloat = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
-	zeroHalf.needsUpdate = zeroFloat.needsUpdate = true;
-	const field = uniformTexture(zeroHalf);
-	const moments = uniformTexture(zeroHalf);
-	const depth = uniformTexture(zeroFloat);
-	const meta = uniformTexture(zeroFloat);
-	const origin = uniform(new Vector3());
-	const dimensions = uniform(new Vector3(1, 1, 1));
-	const spacing = uniform(1);
-	const rows = uniform(MAX_SITES / ATLAS_COLUMNS);
-	const far = uniform(1);
-	const decode = uniform(1);
-	const enabled = uniform(0);
-	const geographic = uniform(0);
+type ReceiverUniforms = ReturnType<typeof receiverUniforms>;
 
-	const read = Fn((_inputs: unknown[], builder: Parameters<LightingNode['setup']>[0]) => {
+function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
+	return {
+		field: uniformTexture(zeroHalf),
+		displayField: uniformTexture(zeroHalf),
+		moments: uniformTexture(zeroHalf),
+		depth: uniformTexture(zeroFloat),
+		meta: uniformTexture(zeroFloat),
+		origin: uniform(new Vector3()),
+		dimensions: uniform(new Vector3(1, 1, 1)),
+		spacing: uniform(1),
+		rows: uniform(MAX_SITES / ATLAS_COLUMNS),
+		far: uniform(1),
+		decode: uniform(1),
+		displayDecode: uniform(1),
+		enabled: uniform(0),
+		geographic: uniform(0),
+	};
+}
+
+/** The sparse-or-chart irradiance read of one bank. LF6 captures read `direct`. */
+function lightingRead(
+	uniforms: ReceiverUniforms,
+	surfaces: ReturnType<typeof createSurfaceReceiver>,
+	bank: SurfaceBank,
+) {
+	const { field, displayField, moments, depth, meta, origin, dimensions, spacing, rows, far } =
+		uniforms;
+	const { decode, displayDecode, enabled } = uniforms;
+	const irradiance = bank === 'direct' ? field : displayField;
+	const scale = bank === 'direct' ? decode : displayDecode;
+	return Fn((_inputs: unknown[], builder: Parameters<LightingNode['setup']>[0]) => {
 		// Derivatives alone cannot establish the visible side on both framebuffer
 		// conventions. View direction orients the actual triangle even when an
 		// imported flat mesh has no vertex normals.
@@ -167,7 +186,7 @@ export function createSkylightReceiver() {
 		const total = float(0).toVar();
 		const cached = vec4(0).toVar();
 		If(enabled.greaterThan(0), () => {
-			cached.assign(surfaces.read(positionWorld, geometric, shading));
+			cached.assign(surfaces.read[bank](positionWorld, geometric, shading));
 		});
 		If(
 			enabled.greaterThan(0).and(cached.a.equal(0)).and(surfaces.needsLocal(geometric).not()),
@@ -224,7 +243,7 @@ export function createSkylightReceiver() {
 										const factors = mix(fraction.oneMinus(), fraction, corner);
 										const weight = factors.x.mul(factors.y, factors.z, facing, visibility);
 										summed.addAssign(
-											readTile(field, index, shading, IRRADIANCE_SIZE, rows).rgb.mul(weight),
+											readTile(irradiance, index, shading, IRRADIANCE_SIZE, rows).rgb.mul(weight),
 										);
 										total.addAssign(weight);
 									});
@@ -235,22 +254,61 @@ export function createSkylightReceiver() {
 				});
 			},
 		);
-		return select(cached.a.greaterThan(0), cached.rgb, summed.mul(decode).div(total.max(1e-20)));
+		return select(cached.a.greaterThan(0), cached.rgb, summed.mul(scale).div(total.max(1e-20)));
 	});
+}
+
+export function createSkylightReceiver() {
+	const surfaces = createSurfaceReceiver();
+	const zeroHalf = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
+	const zeroFloat = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
+	zeroHalf.needsUpdate = zeroFloat.needsUpdate = true;
+	const uniforms = receiverUniforms(zeroHalf, zeroFloat);
+	const { field, displayField, moments, depth, meta, origin, dimensions, spacing, far } = uniforms;
+	const { decode, displayDecode, enabled, geographic } = uniforms;
+
+	const read = {
+		direct: lightingRead(uniforms, surfaces, 'direct'),
+		display: lightingRead(uniforms, surfaces, 'display'),
+	};
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
+	const contentKeys = new WeakMap<Material, string>();
+	const variants = new WeakMap<Material, Material>();
 
 	return {
-		/** Keep a stable node across publication and source edits. */
-		bind(material: MeshStandardNodeMaterial | MeshLambertNodeMaterial) {
+		/** Keep a stable node across publication and source edits. `content` is
+		 * the material's descriptor identity without per-scope bindings. */
+		bind(material: MeshStandardNodeMaterial | MeshLambertNodeMaterial, content: string) {
+			contentKeys.set(material, content);
 			const setup = material.setupEnvironment;
 			material.setupEnvironment = (builder) =>
 				new SpatialEnvironmentNode(
 					setup.call(material, builder),
 					material instanceof MeshStandardNodeMaterial,
-					read(),
+					read.display(),
 					geographic,
 				) as never;
+			material.addEventListener('dispose', () => {
+				variants.get(material)?.dispose();
+				variants.delete(material);
+			});
+		},
+		/** The descriptor identity of a bound material, or `undefined`. */
+		contentKey: (material: Material) => contentKeys.get(material),
+		/** A view-independent diffuse twin that reads only LF5 direct sky. */
+		captureVariant(material: Material): Material | null {
+			if (!contentKeys.has(material)) return null;
+			let variant = variants.get(material);
+			if (variant === undefined) {
+				variant = createCaptureVariant(
+					material as MeshStandardNodeMaterial | MeshLambertNodeMaterial,
+					(prior, physical) =>
+						new SpatialEnvironmentNode(prior, physical, read.direct(), geographic, true),
+				);
+				variants.set(material, variant);
+			}
+			return variant;
 		},
 		setSurfaceCandidates: surfaces.setCandidates,
 		setGeographic(active: boolean) {
@@ -261,13 +319,15 @@ export function createSkylightReceiver() {
 			if (storage === null) {
 				storage = makeTextures();
 				field.value = storage.irradiance;
+				displayField.value = storage.display;
 				moments.value = storage.moments;
 				depth.value = storage.depth;
 				meta.value = storage.meta;
 			}
-			for (const key of ['irradiance', 'moments', 'depth', 'meta'] as const) {
+			for (const key of ['irradiance', 'display', 'moments', 'depth', 'meta'] as const) {
 				const target = storage[key];
-				const source = key === 'meta' ? atlas.sites : atlas[key];
+				const source =
+					key === 'meta' ? atlas.sites : key === 'display' ? atlas.irradiance : atlas[key];
 				(target.image.data as typeof source).set(source);
 				target.needsUpdate = true;
 			}
@@ -275,9 +335,30 @@ export function createSkylightReceiver() {
 			dimensions.value.set(...grid.dimensions);
 			spacing.value = grid.spacing;
 			far.value = grid.far;
-			decode.value = 2 ** -atlas.exponent;
+			decode.value = displayDecode.value = 2 ** -atlas.exponent;
 			enabled.value = 1;
 		},
+		/** Publish LF6 for display: sky plus one diffuse bounce over the installed
+		 * LF5 geometry. `null` restores the installed direct sky. */
+		installDisplay(
+			bounce: {
+				irradiance: Uint16Array;
+				exponent: number;
+				surface?: SurfaceLight;
+			} | null,
+		) {
+			if (storage === null) return;
+			const source = bounce?.irradiance ?? (storage.irradiance.image.data as Uint16Array);
+			(storage.display.image.data as Uint16Array).set(source);
+			storage.display.needsUpdate = true;
+			displayDecode.value = bounce === null ? decode.value : 2 ** -bounce.exponent;
+			surfaces.installDisplay(bounce?.surface ?? null);
+		},
+		/** GPU bytes of the LF6 display banks (sparse tiles plus chart values). */
+		displayBytes: () =>
+			storage === null
+				? 0
+				: (storage.display.image.data as Uint16Array).byteLength + SURFACE_DISPLAY_BYTES,
 		detach() {
 			enabled.value = 0;
 		},
@@ -300,13 +381,23 @@ class SpatialEnvironmentNode extends LightingNode {
 		private readonly physical: boolean,
 		private readonly irradiance: Node,
 		private readonly geographic: ScalarUniform,
+		private readonly capture = false,
 	) {
 		super();
 	}
 
 	setup(builder: Parameters<LightingNode['setup']>[0]) {
+		const context = builder.context as {
+			iblIrradiance: Node;
+			irradiance: Node;
+		};
+		if (this.capture) {
+			// The capture lighting model reads only `irradiance`: LF5 direct sky, with
+			// no analytic environment, LF3 reflection or prior LF6 publication.
+			context.irradiance.addAssign(this.irradiance.mul(this.geographic));
+			return null;
+		}
 		if (this.prior?.isLightingNode === true) this.prior.setup(builder);
-		const context = builder.context as { iblIrradiance: Node; irradiance: Node };
 		if (this.physical) {
 			const target = context.iblIrradiance;
 			target.assign(target.mul(this.geographic.oneMinus()).add(this.irradiance));
@@ -322,6 +413,7 @@ const skylightLibrary = new StandardNodeLibrary();
 export function bindSkylightMaterial(
 	material: Material,
 	binding?: ReturnType<typeof createSkylightReceiver>,
+	content = '',
 ): Material {
 	if (
 		!binding ||
@@ -339,6 +431,6 @@ export function bindSkylightMaterial(
 	)
 		return material;
 	if (receiver !== material) material.dispose();
-	binding.bind(receiver);
+	binding.bind(receiver, content);
 	return receiver;
 }

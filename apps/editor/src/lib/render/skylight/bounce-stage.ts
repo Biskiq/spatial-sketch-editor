@@ -1,0 +1,233 @@
+/**
+ * LF6 lifecycle: one diffuse bounce over the installed settled LF5 epoch.
+ *
+ * The stage runs inside the LF5 producer's job, after LF5 settles, so it
+ * shares that job's cancellation. Its publication key is the LF5 key, the
+ * geometry revision and the reflected-radiance key; an accepted change to any
+ * of them detaches the bounce at once (display falls back to valid LF5 direct
+ * sky) and a fresh job recomputes it. Nothing it publishes is ever read by its
+ * own captures.
+ */
+import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
+import type { Material, Object3D, Scene } from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
+import type { CanvasRendererState } from '../renderer-context';
+import type { GeographicOpticalProduct } from '../geographic-environment';
+import type { Site } from './atlas';
+import type { BounceRequest, BounceResult } from './bounce';
+import { BOUNCE_TARGET_BYTES, createBounceCapture } from './bounce-capture';
+import { bounceKey } from './bounce-key';
+import { createBlackCapture } from './bounce-material';
+import { runOpticalWorker } from './optical-worker';
+import { participants } from './participants';
+import type { createSkylightReceiver } from './receiver';
+import type { SiteGrid } from './sampling';
+import type { SurfaceVisibility } from './surface-field';
+
+type Entries = ReturnType<typeof participants>;
+
+function integrate(request: BounceRequest, signal: AbortSignal) {
+	return runOpticalWorker<BounceRequest, BounceResult>(
+		new Worker(new URL('./bounce.worker.ts', import.meta.url), { type: 'module' }),
+		request,
+		signal,
+	);
+}
+
+function newStats() {
+	return {
+		sites: 0,
+		faces: 0,
+		faceCpuMs: 0,
+		maxFaceCpuMs: 0,
+		captureMs: 0,
+		integrationMs: 0,
+		settledMs: 0,
+		publications: 0,
+		cancellations: 0,
+		superseded: 0,
+		participants: 0,
+		unsupportedParticipants: 0,
+		siteHits: 0,
+		chartHits: 0,
+		resolved: 0,
+		filled: 0,
+		unresolvedSamples: 0,
+		radianceBytes: 0,
+		scratchBytes: BOUNCE_TARGET_BYTES,
+		/** GPU bytes LF6 adds: the display banks of both receivers. */
+		displayBytes: 0,
+	};
+}
+
+export type BounceStageOptions = {
+	readonly owner: CanvasRendererState;
+	readonly renderer: WebGPURenderer;
+	readonly receiver: ReturnType<typeof createSkylightReceiver>;
+	readonly roots: () => readonly Object3D[];
+	readonly scene: () => Scene | null;
+	readonly surface: () => SurfaceVisibility | undefined;
+	/** Whether this LF5 key is still the installed settled epoch. */
+	readonly current: (direct: string) => boolean;
+	readonly acceptedAt: () => number;
+	readonly publish: () => void;
+	readonly request: () => void;
+};
+
+export function createBounceStage(options: BounceStageOptions) {
+	const { owner, receiver, roots, scene } = options;
+	let capture: ReturnType<typeof createBounceCapture> | null = null;
+	let black: Material | null = null;
+	let installed: string | null = null;
+	let failed: string | null = null;
+	let lastRadiance: string | null = null;
+	let running = false;
+	const stats = newStats();
+
+	function radianceKey(entries: Entries = participants(roots())): string | null {
+		const world = scene();
+		return world === null ? null : bounceKey(entries, world, receiver.contentKey);
+	}
+
+	function variants(entries: Entries) {
+		black ??= createBlackCapture();
+		stats.participants = entries.length;
+		stats.unsupportedParticipants = 0;
+		return entries.map(({ mesh, source, uncertain }) => {
+			const twins = source.map((material) =>
+				uncertain ? null : receiver.captureVariant(material),
+			);
+			if (twins.some((twin) => twin === null)) stats.unsupportedParticipants += 1;
+			return { mesh, variants: twins.map((twin) => twin ?? black!) };
+		});
+	}
+
+	async function captureSites(
+		world: Scene,
+		tier: { grid: SiteGrid; sites: readonly Site[] },
+		entries: Entries,
+		signal: AbortSignal,
+	) {
+		const drawn = variants(entries);
+		capture ??= createBounceCapture(options.renderer);
+		const start = performance.now();
+		const radiance: (Float32Array | null)[] = [];
+		for (const site of tier.sites) {
+			if (!site.active) {
+				radiance.push(null);
+				continue;
+			}
+			radiance.push(
+				await capture.capture(site.origin, tier.grid.far, {
+					owner,
+					scene: world,
+					roots: roots(),
+					participants: drawn,
+					signal,
+					yieldChunk: () => new Promise((resolve) => setTimeout(resolve, 0)),
+					onFace(ms) {
+						stats.faces += 1;
+						stats.faceCpuMs += ms;
+						stats.maxFaceCpuMs = Math.max(stats.maxFaceCpuMs, ms);
+					},
+				}),
+			);
+		}
+		stats.captureMs += performance.now() - start;
+		stats.sites = radiance.filter(Boolean).length;
+		stats.radianceBytes = radiance.reduce((sum, item) => sum + (item?.byteLength ?? 0), 0);
+		return radiance;
+	}
+
+	function record(result: BounceResult) {
+		Object.assign(stats, result.stats, {
+			settledMs: performance.now() - options.acceptedAt(),
+			publications: stats.publications + 1,
+			displayBytes: receiver.displayBytes(),
+		});
+		if (perfMarksEnabled())
+			perfResult('skylight:bounce', { backend: owner.backend, sites: stats.sites });
+	}
+
+	return {
+		async run(
+			direct: string,
+			revision: number,
+			tier: { grid: SiteGrid; sites: readonly Site[] },
+			product: GeographicOpticalProduct,
+			signal: AbortSignal,
+		): Promise<void> {
+			const world = scene();
+			if (world === null || !options.current(direct)) return;
+			const entries = participants(roots());
+			const radiance = radianceKey(entries)!;
+			const key = `${direct}#${revision}#${radiance}`;
+			if (installed === key) return;
+			running = true;
+			failed = null;
+			lastRadiance = radiance;
+			try {
+				const captured = await captureSites(world, tier, entries, signal);
+				const start = performance.now();
+				const { sample: _sample, ...field } = product.field;
+				const result = await integrate(
+					{
+						grid: tier.grid,
+						sites: tier.sites,
+						radiance: captured,
+						sky: { field, ground: product.groundRadiance },
+						surface: options.surface(),
+					},
+					signal,
+				);
+				stats.integrationMs += performance.now() - start;
+				signal.throwIfAborted();
+				// An edit accepted during the work supersedes it; the next job recomputes.
+				if (radianceKey() !== radiance || !options.current(direct)) {
+					stats.superseded += 1;
+					options.request();
+					return;
+				}
+				receiver.installDisplay(result);
+				installed = key;
+				record(result);
+				options.publish();
+			} catch (error) {
+				if (signal.aborted) {
+					stats.cancellations += 1;
+					throw error;
+				}
+				// LF5 stays valid; LF3 may proceed on it.
+				failed = error instanceof Error ? error.message : String(error);
+				options.publish();
+			} finally {
+				running = false;
+			}
+		},
+		/** Diffuse response or a punctual source changed; true when it did. The
+		 * display falls back to valid LF5 direct sky, so no stale bounce shows. */
+		radianceChanged(entries: Entries): boolean {
+			const radiance = radianceKey(entries);
+			if (radiance === null || radiance === lastRadiance) return false;
+			lastRadiance = radiance;
+			if (installed !== null) {
+				installed = null;
+				receiver.installDisplay(null);
+				options.publish();
+			}
+			return true;
+		},
+		/** LF5 replaced or withdrew the display bank. */
+		forget() {
+			installed = null;
+		},
+		running: () => running,
+		/** LF3 waits for this: the only arrow is diffuse to specular. */
+		pending: () => installed === null && failed === null && scene() !== null,
+		stats: () => ({ ...stats, installed: installed !== null, failed }),
+		dispose() {
+			capture?.dispose();
+			black?.dispose();
+		},
+	};
+}

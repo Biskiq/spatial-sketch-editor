@@ -62,6 +62,9 @@ visibility products for relight. A static side awaiting trustworthy local suppor
 uses the provisional direct-only path. The settled hybrid is the input for dependent
 captures. [Qualification, representation comparison and limits](../../../apps/editor/tests/e2e/lf5-qualification/README.md).
 
+LF6 later extended the surface charts to horizontal static receivers (see the
+LF6 implementation section below).
+
 ## LF6 · One diffuse bounce that survives an orbit
 
 The LF5 field represents direct diffuse sky. For each sample direction capture disc-free sky radiance on escape. At a first surface hit capture the diffuse outgoing response to direct bodies, local fixture lights and the **previous complete LF5 direct-sky field** at the hit. This is `L_hit ≈ ρ_hit (E_bodies + E_practicals + E_sky)/π` for a diffuse material. Use the qualified diffuse lobe for PBR hits. It falls to zero for pure metals. Omit view-dependent glossy highlights and linked Glow emission. Preserve remapped albedo, coverage and direct shadows. Build a dedicated capture material variant from the same Finish/texture descriptors and MaterialStore. A normal consumer gets `E = Σ [miss ? L_sky : L_hit] max(n·ωⱼ,0) ΔΩⱼ`. Replace LF5's summed result, which is already included. Captures may never sample the LF6 target being built. Once this diffuse epoch is ready LF3 specular captures may include it, with one dependency arrow from diffuse to specular. Their result never feeds the diffuse gather.
@@ -71,6 +74,25 @@ First implement one bounce from the complete direct pass. A fully converged syst
 **Exit at Responsive.** Under fixed presentation, capture four interventions at the same Views: close and move the opening, put a vivid Finish on the wall facing a neutral plinth, switch a practical on/off at night, and move the imported occluder. Demonstrate spatial falloff, colour bleed of the expected sign and disappearance of removed energy. Compare native and WebGL2 readings of the same complete epoch, then repeat with cold Save/Load and detached Preview. During drag scrub only the direct/approved preview, cancel without a new accepted bake, install no stale result after commit or Undo. Navigation consumes installed fields. Instrument time to first matching preview, accepted edit to first valid diffuse result and to final quality, peak bytes, face/triangle work and idle work **separately**. Record scene size, viewport, device/backend, presentation rate, active samples and unsupported participants.
 
 Use ordinary Study interaction and bounded counters to choose the representation. On a regular laptop aim for visible direct feedback by the next one or two display periods, a first coarse recovery on the scale of a second and settled recovery over seconds in this room. These are design targets for the trial. If the reference room repeatedly waits through a long full sweep, identify face submission, shading, filtering or transfer as the actual cost before increasing sample counts. Prefer reusing LF5 escape and cached direct-hit data or the surface pivot before scaling a dense volume. A quality tier or background worker cannot excuse a failed sealed-room comparison. No scheduled profiling matrix or new global timing gate follows from this plan. The existing [measurement policy](../../reference/rendering.md#measurement-policy) governs any `perf:spot` run.
+
+### LF6 implementation and Responsive exit
+
+The bounce runs after each settled LF5 publication in the same cancellable producer
+job and over the same sparse sites. Capture variants come from the MaterialStore.
+Each is a content-keyed Lambert from the same Finish descriptors, with remapped albedo
+and coverage. Every light participates, with its own shadow, and the variants read
+the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
+with LF5's quadrature. Charts reuse LF5's escape bitsets and retained closest hits,
+taking hit radiance from a nearby site that witnesses the same face, at the same
+depth, from the receiver's side. The result is installed in a separate display bank
+on both receivers. Captures never read the display bank, so the bounce cannot
+recurse. LF3 specular captures wait for the bounce, which is the only arrow from
+diffuse to specular. A radiance-only edit keeps LF5 visibility, detaches the display
+back to LF5 at once and re-bounces. A geometry edit follows LF5 retirement. Under
+one bounce a ceiling's light is almost all reflected, which the 2 m lattice cannot
+resolve, so LF6 charts horizontal static receivers too. LF5's qualification still
+passes, with more chart work recorded in the LF6 README.
+[Qualification, reference, measurements and limits](../../../apps/editor/tests/e2e/lf6-qualification/README.md).
 
 ## Reference images and decisions about quality
 

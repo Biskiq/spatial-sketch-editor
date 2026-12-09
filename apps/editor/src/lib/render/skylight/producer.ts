@@ -1,5 +1,5 @@
 import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
-import type { Object3D } from 'three';
+import type { Object3D, Scene } from 'three';
 import type { CanvasRendererState } from '../renderer-context';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import { createGpuRetirement } from '../resources/reflection-retirement';
@@ -22,6 +22,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
+import { createBounceStage } from './bounce-stage';
 
 type Tier = { grid: SiteGrid; sites: Site[] };
 type Level = 'coarse' | 'settled';
@@ -40,7 +41,9 @@ function pack(
 ) {
 	const { sample: _sample, ...field } = product.field;
 	return runOpticalWorker<OpticalAtlasRequest, AtlasResult & { surface?: SurfaceLight }>(
-		new Worker(new URL('./atlas.worker.ts', import.meta.url), { type: 'module' }),
+		new Worker(new URL('./atlas.worker.ts', import.meta.url), {
+			type: 'module',
+		}),
 		{ ...tier, surface, sky: { field, ground: product.groundRadiance } },
 		signal,
 	);
@@ -158,10 +161,114 @@ function makeTiers(
 	};
 }
 
+function producerStats<Bounce>(
+	stats: ReturnType<typeof newStats>,
+	state: {
+		installed: { level: Level; key: string } | null;
+		failed: string | null;
+		suspended: boolean;
+		animating: boolean;
+		visibility: ReturnType<typeof createVisibilityScene> | null;
+		tiers: Record<Level, Tier> | null;
+	},
+	parts: {
+		surfaces: ReturnType<typeof createSurfaceEpoch>;
+		retire: { pending(): number };
+		jobs: { busy(): boolean };
+		bounce: { stats(): Bounce };
+	},
+) {
+	const uncertainParticipants = state.visibility?.uncertainParticipants ?? 0;
+	return {
+		...stats,
+		installed: state.installed,
+		failed: state.failed,
+		provisional:
+			state.suspended ||
+			state.animating ||
+			uncertainParticipants > 0 ||
+			parts.surfaces.isProvisional(),
+		uncertainParticipants,
+		retiring: parts.retire.pending(),
+		work: parts.jobs.busy(),
+		tiers: tierStats(state.tiers),
+		surface: parts.surfaces.stats(),
+		bounce: parts.bounce.stats(),
+	};
+}
+
+/** Capture one tier (and, when settled, its surface charts) and pack it. */
+async function integrateTier(
+	tier: Tier,
+	level: Level,
+	scene: {
+		scratch: ReturnType<typeof createVisibilityCapture>;
+		visibility: ReturnType<typeof createVisibilityScene>;
+		surfaces: ReturnType<typeof createSurfaceEpoch>;
+		roots: readonly Object3D[];
+	},
+	owner: CanvasRendererState,
+	product: GeographicOpticalProduct,
+	signal: AbortSignal,
+	stats: ReturnType<typeof newStats>,
+) {
+	const { scratch, visibility, surfaces } = scene;
+	const settled = level === 'settled';
+	const work = await Promise.allSettled([
+		captureTier(tier, level, scratch, visibility, owner, signal, stats),
+		settled ? surfaces.prepare(scene.roots, signal) : undefined,
+	]);
+	for (const result of work) if (result.status === 'rejected') throw result.reason;
+	const start = performance.now();
+	const atlas = await pack(tier, product, settled ? surfaces.visibility() : undefined, signal);
+	stats.integrationMs += performance.now() - start;
+	signal.throwIfAborted();
+	return atlas;
+}
+
+/** One cancellable job at a time; requests made while it runs coalesce into
+ * one rerun. */
+function createJobQueue(
+	run: (signal: AbortSignal) => Promise<void>,
+	settled: (error: unknown, aborted: boolean) => void,
+) {
+	let job: AbortController | null = null;
+	let requested = false;
+	let running: Promise<void> | null = null;
+	async function drain(): Promise<void> {
+		try {
+			while (requested) {
+				requested = false;
+				const controller = new AbortController();
+				job = controller;
+				try {
+					await run(controller.signal);
+				} catch (error) {
+					settled(error, controller.signal.aborted);
+				} finally {
+					job = null;
+				}
+			}
+		} finally {
+			running = null;
+		}
+	}
+	return {
+		request() {
+			requested = true;
+			running ??= Promise.resolve().then(drain);
+		},
+		abort: () => job?.abort(),
+		busy: () => running !== null,
+		settled: () => running,
+	};
+}
+
 export function createSpatialSkylight(
 	owner: CanvasRendererState,
 	receiver: ReturnType<typeof createSkylightReceiver>,
 	roots: () => readonly Object3D[],
+	scene: () => Scene | null,
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
 ) {
@@ -182,50 +289,52 @@ export function createSpatialSkylight(
 	let lastCoverage: string | null = null;
 	let pendingGeometryCheck = false;
 	let animating = false;
-	let job: AbortController | null = null;
-	let requested = false;
-	let running: Promise<void> | null = null;
 	let installed: { level: Level; key: string } | null = null;
 	let failed: string | null = null;
 	let acceptedAt = performance.now();
 	const stats = newStats();
+	function publish(): void {
+		notifyOpticalChange();
+		invalidate();
+	}
+	const bounce = createBounceStage({
+		owner,
+		renderer,
+		receiver,
+		roots,
+		scene,
+		surface: () => surfaces.visibility(),
+		current: (direct) => installed?.level === 'settled' && installed.key === direct,
+		acceptedAt: () => acceptedAt,
+		publish,
+		request: () => request(),
+	});
+
 	function detach(): void {
+		bounce.forget();
 		if (installed === null) return;
 		receiver.detach();
 		stats.atlasBytes = 0;
 		installed = null;
-		notifyOpticalChange();
-		invalidate();
+		publish();
 	}
 
-	function request(): void {
-		if (disposed) return;
-		requested = true;
-		running ??= Promise.resolve().then(drain);
-	}
-
-	async function drain(): Promise<void> {
-		try {
-			while (requested && !disposed) {
-				requested = false;
-				if (!active || suspended || animating || input === null) continue;
-				const controller = new AbortController();
-				job = controller;
-				try {
-					await build(input, controller.signal);
-				} catch (error) {
-					if (controller.signal.aborted) stats.cancellations += 1;
-					else {
-						failed = error instanceof Error ? error.message : String(error);
-						notifyOpticalChange();
-					}
-				} finally {
-					job = null;
-				}
+	const jobs = createJobQueue(
+		async (signal) => {
+			if (!disposed && active && !suspended && !animating && input !== null)
+				await build(input, signal);
+		},
+		(error, aborted) => {
+			if (aborted) {
+				if (!bounce.running()) stats.cancellations += 1;
+				return;
 			}
-		} finally {
-			running = null;
-		}
+			failed = error instanceof Error ? error.message : String(error);
+			notifyOpticalChange();
+		},
+	);
+	function request(): void {
+		if (!disposed) jobs.request();
 	}
 
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
@@ -245,7 +354,11 @@ export function createSpatialSkylight(
 			tiers = makeTiers(visibility.occupied);
 			surfaces.reset();
 		}
-		if (!tiers || !visibility || (installed?.key === key && installed.level === 'settled')) return;
+		if (!tiers || !visibility) return;
+		if (installed?.key === key && installed.level === 'settled') {
+			await bounce.run(key, revision, tiers.settled, product, signal);
+			return;
+		}
 		failed = null;
 		scratch ??= createVisibilityCapture(renderer);
 		const levels: readonly Level[] =
@@ -253,21 +366,10 @@ export function createSpatialSkylight(
 		for (const level of levels) {
 			const tier = tiers[level];
 			if (installed?.key === key && installed.level === level) continue;
-			const work = await Promise.allSettled([
-				captureTier(tier, level, scratch, visibility, owner, signal, stats),
-				level === 'settled' ? surfaces.prepare(roots(), signal) : undefined,
-			]);
-			for (const result of work) if (result.status === 'rejected') throw result.reason;
-			const start = performance.now();
-			const atlas = await pack(
-				tier,
-				product,
-				level === 'settled' ? surfaces.visibility() : undefined,
-				signal,
-			);
-			stats.integrationMs += performance.now() - start;
-			signal.throwIfAborted();
+			const scene = { scratch, visibility, surfaces, roots: roots() };
+			const atlas = await integrateTier(tier, level, scene, owner, product, signal, stats);
 			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
+			bounce.forget();
 			installed = { level, key };
 			recordPublication(stats, tier, atlas, {
 				level,
@@ -275,9 +377,9 @@ export function createSpatialSkylight(
 				elapsed: performance.now() - acceptedAt,
 				first: level === 'coarse' || levels.length === 1,
 			});
-			notifyOpticalChange();
-			invalidate();
+			publish();
 		}
+		await bounce.run(key, revision, tiers.settled, product, signal);
 	}
 
 	function checkGeometry() {
@@ -286,13 +388,20 @@ export function createSpatialSkylight(
 		queueMicrotask(() => {
 			pendingGeometryCheck = false;
 			if (disposed || !active || suspended || animating) return;
-			const key = coverageKey(participants(roots()));
-			if (key === lastCoverage) return;
+			const entries = participants(roots());
+			const key = coverageKey(entries);
+			if (key === lastCoverage) {
+				// Diffuse response or a punctual source changed with LF5 coverage intact.
+				if (!bounce.radianceChanged(entries)) return;
+				acceptedAt = performance.now();
+				if (bounce.running()) jobs.abort();
+				return request();
+			}
 			lastCoverage = key;
 			revision += 1;
 			acceptedAt = performance.now();
 			detach();
-			job?.abort();
+			jobs.abort();
 			request();
 		});
 	}
@@ -309,7 +418,7 @@ export function createSpatialSkylight(
 			if (active && !paused) checkGeometry();
 			if (sourceChanged) acceptedAt = performance.now();
 			if (!active || (!paused && (product === null || key !== installed?.key))) detach();
-			job?.abort();
+			jobs.abort();
 			request();
 		},
 		geometryChanged: checkGeometry,
@@ -319,38 +428,32 @@ export function createSpatialSkylight(
 			if (playing) {
 				lastCoverage = null;
 				detach();
-				job?.abort();
+				jobs.abort();
 			} else {
 				checkGeometry();
 			}
 		},
+		// LF3 waits for the settled diffuse product with its bounce (see bounce-stage).
 		blocksReflectionCapture: () =>
-			active && !animating && failed === null && installed?.level !== 'settled',
-		stats() {
-			return {
-				...stats,
-				installed,
-				failed,
-				provisional:
-					suspended ||
-					animating ||
-					(visibility?.uncertainParticipants ?? 0) > 0 ||
-					surfaces.isProvisional(),
-				uncertainParticipants: visibility?.uncertainParticipants ?? 0,
-				retiring: retire.pending(),
-				work: running !== null,
-				tiers: tierStats(tiers),
-				surface: surfaces.stats(),
-			};
-		},
+			active &&
+			!animating &&
+			failed === null &&
+			(installed?.level !== 'settled' || bounce.pending()),
+		stats: () =>
+			producerStats(
+				stats,
+				{ installed, failed, suspended, animating, visibility, tiers },
+				{ surfaces, retire, jobs, bounce },
+			),
 		async dispose() {
 			disposed = true;
-			job?.abort();
+			jobs.abort();
 			detach();
-			await running;
+			await jobs.settled();
 			retire.retire(() => {
 				visibility?.dispose();
 				scratch?.dispose();
+				bounce.dispose();
 			});
 			await retire.settled();
 			tiers = null;

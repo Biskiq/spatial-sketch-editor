@@ -58,7 +58,9 @@ sky. Exact segment rejection changed which site had weight, leaving no way for
 normalized sparse weights to recover the aperture's directional attenuation.
 The surface-cache control for every orientation met the room thresholds and
 required more samples and visibility work. The hybrid preserves the measured
-horizontal solution and corrects the measured side receivers.
+horizontal solution and corrects the measured side receivers. LF6 later charted horizontal
+static receivers too, because one bounce needs them; this specimen's results and
+costs with that change are recorded in the [LF6 README](../lf6-qualification/README.md).
 
 The coarse sparse publication uses at most 12 sites and 72 faces. The settled
 specimen uses 120 sparse sites at 2 m over occupied extents about 8.53 × 5.13 ×

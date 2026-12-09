@@ -63,8 +63,8 @@ function meshPlanes(mesh: SurfaceMesh, triangles: readonly SurfaceTriangle[]) {
 		const n = cross(edgeU, edgeV);
 		if (dot(n, n) < 1e-12) continue;
 		const normal = unit(linear(n, entry.side, n, 0));
-		// Horizontal receivers continue to use the qualified sparse representation.
-		if (Math.abs(normal[1]) > 0.999) continue;
+		// Every static orientation is charted. With one bounce a ceiling's light is
+		// almost all reflected, and the sparse lattice cannot resolve it (LF6).
 		const plane: Plane = {
 			anchor: a,
 			normal,
