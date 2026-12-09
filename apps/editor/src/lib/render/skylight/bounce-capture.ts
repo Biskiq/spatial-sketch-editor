@@ -34,8 +34,6 @@ export type BounceParticipant = {
 	readonly mesh: Mesh;
 	/** Capture material per display material slot. */
 	readonly variants: readonly Material[];
-	/** A black stand-in replaced at least one slot; its shadow may differ. */
-	readonly substituted: boolean;
 };
 
 export type BounceCaptureOptions = {
@@ -52,7 +50,14 @@ type Unfill = {
 	isAmbientLight?: boolean;
 	isHemisphereLight?: boolean;
 	isLightProbe?: boolean;
+	isLight?: boolean;
 };
+
+/**
+ * World-space receiver offset for capture shadows, the Stage Sun's own value.
+ * Walls at least this thick stay opaque to the capture.
+ */
+export const CAPTURE_NORMAL_BIAS = 0.02;
 
 /** Swap participants to their variants and reveal presentation-hidden walls. */
 export function beginBounceScene(options: BounceCaptureOptions): () => void {
@@ -60,9 +65,8 @@ export function beginBounceScene(options: BounceCaptureOptions): () => void {
 	const materials: [Mesh, Mesh['material']][] = [];
 	const shown: Object3D[] = [];
 	const fills: [Object3D, number][] = [];
-	let altered = false;
-	for (const { mesh, variants, substituted } of options.participants) {
-		altered ||= substituted;
+	const biases: [{ normalBias: number }, number][] = [];
+	for (const { mesh, variants } of options.participants) {
 		materials.push([mesh, mesh.material]);
 		mesh.material = Array.isArray(mesh.material) ? [...variants] : variants[0]!;
 		for (let node: Object3D | null = mesh; node !== null; node = node.parent) {
@@ -80,16 +84,23 @@ export function beginBounceScene(options: BounceCaptureOptions): () => void {
 			fills.push([object, object.layers.mask]);
 			object.layers.disable(CAPTURE_RENDER_LAYER);
 		}
+		// Capture casters draw both faces (see captureVariant), so a lit face
+		// also stores its own depth; a normal offset keeps it from shadowing itself.
+		const { shadow } = object as Object3D & { shadow?: { normalBias: number } };
+		if (light.isLight && shadow && shadow.normalBias < CAPTURE_NORMAL_BIAS) {
+			biases.push([shadow, shadow.normalBias]);
+			shadow.normalBias = CAPTURE_NORMAL_BIAS;
+		}
 	});
-	altered ||= shown.length > 0;
 	return () => {
+		for (const [shadow, normalBias] of biases) shadow.normalBias = normalBias;
 		for (const [object, mask] of fills) object.layers.mask = mask;
 		for (const node of shown) node.visible = false;
 		for (const [mesh, material] of materials) mesh.material = material;
 		restoreScene();
-		// The unit's shadow maps saw revealed walls or black stand-ins; the
-		// display must redraw its own before it samples them again.
-		if (altered) refreshShadows(options.scene);
+		// The unit's shadow maps hold two-sided capture casters, revealed walls
+		// and black stand-ins; the display must redraw its own before sampling.
+		refreshShadows(options.scene);
 	};
 }
 

@@ -80,11 +80,15 @@ Use ordinary Study interaction and bounded counters to choose the representation
 The bounce runs after each settled LF5 publication in the same cancellable producer
 job and over the same sparse sites. Each MaterialStore material (shared by content
 key) gets one cached capture variant cloned from it. The variant keeps the same
-maps, remapped albedo and coverage, but has a Lambert lighting model. Every light participates, with its own shadow, and the variants read
-the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
+maps, remapped albedo and coverage, but has a view-independent Lambert lobe. For
+PBR hits the lobe carries the display's Fresnel transmission averaged over the
+outgoing flux, so it leaves the display's diffuse exitance. Every light participates
+with its own shadow, cast by both faces so a single-leaf wall is opaque, and the
+variants read the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
 with LF5's quadrature. Charts reuse LF5's escape bitsets and retained closest hits,
-taking hit radiance from a nearby site that witnesses the same face, at the same
-depth, from the receiver's side. The result is installed in a separate display bank
+taking hit radiance from a nearby site whose texels land on the same plane within
+reach of the hit point. Unwitnessed directions borrow from witnessed neighbours on
+the same plane before any sample-wide mean. The result is installed in a separate display bank
 on both receivers. Captures never read the display bank, so the bounce cannot
 recurse. LF3 specular captures wait for the bounce, which is the only arrow from
 diffuse to specular. A radiance-only edit keeps LF5 visibility, detaches the display
@@ -92,7 +96,8 @@ back to LF5 at once and re-bounces. A geometry edit follows LF5 retirement. Unde
 one bounce a ceiling's light is almost all reflected, which the 2 m lattice cannot
 resolve, so LF6 also charts horizontal static receivers, but only from the chart
 budget that sides leave. LF5's qualification still passes, with more chart work
-recorded in the LF6 README.
+recorded in the LF6 README. LF6 qualifies on WebGPU, the primary qualification backend.
+WebGL2 withholds the bounce and displays LF5 only.
 [Qualification, reference, measurements and limits](../../../apps/editor/tests/e2e/lf6-qualification/README.md).
 
 ## Reference images and decisions about quality

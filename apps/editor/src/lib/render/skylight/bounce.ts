@@ -11,9 +11,11 @@
  *
  * A sparse site reads `L_hit` from its own capture. A chart sample traces its
  * blocked directions to their nearest hit and gathers that point's radiance
- * from a nearby site that resolves the same face at the same depth. Directions
- * with no such witness take the sample's mean resolved bounce radiance; they
- * never borrow across a face.
+ * from a nearby site whose bilinear taps each show the same face of the hit's
+ * own plane within about two texels of the hit. A direction with no such
+ * witness takes the nearest witnessed hits on its own plane (neighbouring
+ * directions, then the plane's mean over the sample), and otherwise the
+ * sample's mean; it never borrows across a face.
  */
 import { DataUtils } from 'three';
 import type { Vec3 } from '../atmosphere/types';
@@ -68,17 +70,28 @@ export type BounceResult = {
 	readonly stats: BounceStats;
 };
 
-/** Absolute depth tolerance of a site witness, in metres plus a range share. */
-const WITNESS_ABSOLUTE = 0.02;
-const WITNESS_RELATIVE = 0.03;
 /** Minimum sine between the witness ray and the hit plane. */
 const WITNESS_GRAZING = 0.02;
+/** How far a tap's surface point may lie off the hit plane (m plus a range
+ * share): depth precision, far thinner than any wall. */
+const WITNESS_PLANE = 0.005;
+const WITNESS_PLANE_RELATIVE = 0.002;
+/** How far a tap's surface point may lie from the hit (m plus a range share,
+ * about two texels): a grazing view stretches texels across other surface. */
+const WITNESS_REACH = 0.02;
+const WITNESS_REACH_RELATIVE = 0.25;
+/** Minimum bilinear weight on taps that show the hit; the rest renormalize. */
+const WITNESS_SUPPORT = 0.5;
+/** Rings of neighbouring directions searched for a witnessed coplanar hit. */
+const FILL_RINGS = 3;
+/** Plane offsets are binned at this spacing (m); facings are exact 8-bit codes. */
+const PLANE_BIN = 0.01;
 
 /** One accepted witness; reused across hits so the gather allocates nothing. */
 const witnessTaps = new Int32Array(4);
 const witnessWeights = new Float64Array(4);
 
-/** Whether `site` saw the same face at `point`; fills the witness taps. */
+/** Whether `site` saw the hit's own surface at `point`; fills the witness taps. */
 function witness(
 	grid: SiteGrid,
 	sites: readonly Site[],
@@ -116,16 +129,29 @@ function witness(
 	witnessWeights[1] = tx * (1 - ty);
 	witnessWeights[2] = (1 - tx) * ty;
 	witnessWeights[3] = tx * ty;
-	let depth = 0;
+	// Each tap must show the same face of the hit's own plane near the hit;
+	// taps on other surfaces drop out and the rest renormalize.
+	const plane = WITNESS_PLANE + WITNESS_PLANE_RELATIVE * range;
+	const reach = WITNESS_REACH + WITNESS_REACH_RELATIVE * range;
+	let accepted = 0;
 	for (let k = 0; k < 4; k++) {
 		const weight = witnessWeights[k]!;
-		if (weight <= 1e-4) continue;
 		const tap = witnessTaps[k]!;
-		// Every contributing texel must show the same face of a surface.
-		if (candidate.hit[tap] !== code) return false;
-		depth += weight * candidate.depth[tap]! * grid.far;
+		witnessWeights[k] = 0;
+		if (weight <= 1e-4 || candidate.hit[tap] !== code) continue;
+		const d = candidate.depth[tap]! * grid.far;
+		const ray = directions[tap]!.direction;
+		const ex = candidate.origin[0] + d * ray[0] - point[0];
+		const ey = candidate.origin[1] + d * ray[1] - point[1];
+		const ez = candidate.origin[2] + d * ray[2] - point[2];
+		if (Math.abs(ex * facing[0] + ey * facing[1] + ez * facing[2]) > plane) continue;
+		if (ex * ex + ey * ey + ez * ez > reach * reach) continue;
+		witnessWeights[k] = weight;
+		accepted += weight;
 	}
-	return Math.abs(depth - range) <= WITNESS_ABSOLUTE + WITNESS_RELATIVE * range;
+	if (accepted < WITNESS_SUPPORT) return false;
+	for (let k = 0; k < 4; k++) witnessWeights[k] = witnessWeights[k]! / accepted;
+	return true;
 }
 
 const neighbourOrder = new Int32Array(64);
@@ -230,7 +256,13 @@ function integrateCharts(
 	const { grid, sites, radiance } = request;
 	const values = new Uint16Array(4 * SURFACE_NORMALS * surface.samples);
 	const incoming = new Float32Array(3 * DIRECTION_COUNT);
-	const resolvedMask = new Uint8Array(DIRECTION_COUNT);
+	// Per blocked direction of the current sample (its stamp): hit plane id,
+	// hit point and whether a site witnessed it.
+	const stamps = new Uint32Array(DIRECTION_COUNT);
+	const planeOf = new Float64Array(DIRECTION_COUNT);
+	const hitPoints = new Float32Array(3 * DIRECTION_COUNT);
+	const witnessed = new Uint8Array(DIRECTION_COUNT);
+	const planeSums = new Map<number, number[]>();
 	const facing: [number, number, number] = [0, 0, 0];
 	const point: [number, number, number] = [0, 0, 0];
 	let hits = 0;
@@ -270,19 +302,13 @@ function integrateCharts(
 				values[offset + 2] = toHalf(b * scale);
 			}
 		};
-		/** Blocked directions take `fill`; escapes take sky. */
-		const fillBlocked = (sample: number, fill: readonly number[], skip: Uint8Array | null) => {
+		/** Unwitnessed hits of the sample take `fill`. */
+		const fillRest = (stamp: number, fill: readonly number[]) => {
 			for (const j of hemisphere) {
-				const escaped = (surface.escaped[sample * WORDS + (j >>> 5)]! >>> (j & 31)) & 1;
-				if (escaped) {
-					incoming[3 * j] = sky[j]![0]!;
-					incoming[3 * j + 1] = sky[j]![1]!;
-					incoming[3 * j + 2] = sky[j]![2]!;
-				} else if (!skip?.[j]) {
-					incoming[3 * j] = fill[0]!;
-					incoming[3 * j + 1] = fill[1]!;
-					incoming[3 * j + 2] = fill[2]!;
-				}
+				if (stamps[j] !== stamp || witnessed[j]) continue;
+				incoming[3 * j] = fill[0]!;
+				incoming[3 * j + 1] = fill[1]!;
+				incoming[3 * j + 2] = fill[2]!;
 			}
 		};
 		// The chart's witnessed radiance stands in for samples with no witness.
@@ -292,7 +318,9 @@ function integrateCharts(
 			for (let x = 0; x < chart.width; x++) {
 				const origin = chartPosition(chart, x, y);
 				const sample = chart.offset + y * chart.width + x;
+				const stamp = sample + 1;
 				let cursor = surface.hitOffsets[sample]!;
+				planeSums.clear();
 				let sum0 = 0;
 				let sum1 = 0;
 				let sum2 = 0;
@@ -307,16 +335,24 @@ function integrateCharts(
 						continue;
 					}
 					hits++;
-					const signed = surface.hits[cursor++]!;
+					const signed = surface.hits[cursor]!;
+					const f = 3 * cursor++;
 					const distance = Math.abs(signed);
 					const ray = directions[j]!.direction;
 					point[0] = origin[0] + distance * ray[0];
 					point[1] = origin[1] + distance * ray[1];
 					point[2] = origin[2] + distance * ray[2];
-					const f = 3 * (cursor - 1);
-					facing[0] = surface.facings[f]! / 127;
-					facing[1] = surface.facings[f + 1]! / 127;
-					facing[2] = surface.facings[f + 2]! / 127;
+					const fx = surface.facings[f]!;
+					const fy = surface.facings[f + 1]!;
+					const fz = surface.facings[f + 2]!;
+					facing[0] = fx / 127;
+					facing[1] = fy / 127;
+					facing[2] = fz / 127;
+					stamps[j] = stamp;
+					planeOf[j] = planeKey(fx, fy, fz, dot(facing, point));
+					hitPoints[3 * j] = point[0];
+					hitPoints[3 * j + 1] = point[1];
+					hitPoints[3 * j + 2] = point[2];
 					const code = signed > 0 ? 1 : 2;
 					const count = neighbours(grid, point);
 					let match = -1;
@@ -324,7 +360,7 @@ function integrateCharts(
 						const site = neighbourOrder[n]!;
 						if (witness(grid, sites, radiance, site, point, code, facing)) match = site;
 					}
-					resolvedMask[j] = match >= 0 ? 1 : 0;
+					witnessed[j] = match >= 0 ? 1 : 0;
 					if (match < 0) {
 						missing++;
 						continue;
@@ -347,6 +383,13 @@ function integrateCharts(
 					sum1 += g;
 					sum2 += b;
 					found++;
+					const own = planeSums.get(planeOf[j]!);
+					if (own) {
+						own[0]! += r;
+						own[1]! += g;
+						own[2]! += b;
+						own[3]! += 1;
+					} else planeSums.set(planeOf[j]!, [r, g, b, 1]);
 				}
 				resolved += found;
 				filled += missing;
@@ -359,20 +402,98 @@ function integrateCharts(
 					unwitnessed.push(sample);
 					continue;
 				}
-				// Unresolved hits take this sample's own mean.
-				if (missing > 0)
-					fillBlocked(sample, [sum0 / found, sum1 / found, sum2 / found], resolvedMask);
+				if (missing > 0) {
+					// Nearest witnessed hits on the same plane first, then this
+					// sample's own mean.
+					for (const j of hemisphere) {
+						if (stamps[j] !== stamp || witnessed[j]) continue;
+						if (fillFromNeighbours(j, stamp, stamps, witnessed, planeOf, hitPoints, incoming)) {
+							witnessed[j] = 2;
+							continue;
+						}
+						const own = planeSums.get(planeOf[j]!);
+						if (!own) continue;
+						incoming[3 * j] = own[0]! / own[3]!;
+						incoming[3 * j + 1] = own[1]! / own[3]!;
+						incoming[3 * j + 2] = own[2]! / own[3]!;
+						witnessed[j] = 2;
+					}
+					fillRest(stamp, [sum0 / found, sum1 / found, sum2 / found]);
+				}
 				write(sample);
 			}
 		}
 		const count = Math.max(chartSum[3]!, 1);
 		const chartMean = [chartSum[0]! / count, chartSum[1]! / count, chartSum[2]! / count];
 		for (const sample of unwitnessed) {
-			fillBlocked(sample, chartMean, null);
+			// The hemisphere still holds a later sample; rebuild this one's sky.
+			for (const j of hemisphere) {
+				const escaped = (surface.escaped[sample * WORDS + (j >>> 5)]! >>> (j & 31)) & 1;
+				const source = escaped ? sky[j]! : chartMean;
+				incoming[3 * j] = source[0]!;
+				incoming[3 * j + 1] = source[1]!;
+				incoming[3 * j + 2] = source[2]!;
+			}
 			write(sample);
 		}
 	}
 	return { values, hits, resolved, filled, unresolvedSamples };
+}
+
+/** A plane's id: exact facing code and offset binned at PLANE_BIN. */
+function planeKey(fx: number, fy: number, fz: number, offset: number): number {
+	return (
+		((fx + 128) * 65536 + (fy + 128) * 256 + (fz + 128)) * 2 ** 24 +
+		Math.round(offset / PLANE_BIN) +
+		2 ** 23
+	);
+}
+
+/** Inverse-square-distance mean of witnessed hits on `j`'s plane among
+ * neighbouring directions on its cube face, nearest ring first. */
+function fillFromNeighbours(
+	j: number,
+	stamp: number,
+	stamps: Uint32Array,
+	witnessed: Uint8Array,
+	planeOf: Float64Array,
+	points: Float32Array,
+	incoming: Float32Array,
+): boolean {
+	const face = Math.floor(j / FACE_SIZE ** 2);
+	const row = Math.floor((j % FACE_SIZE ** 2) / FACE_SIZE);
+	const column = j % FACE_SIZE;
+	for (let ring = 1; ring <= FILL_RINGS; ring++) {
+		let r = 0;
+		let g = 0;
+		let b = 0;
+		let total = 0;
+		for (let dy = -ring; dy <= ring; dy++) {
+			for (let dx = -ring; dx <= ring; dx++) {
+				if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+				const y = row + dy;
+				const x = column + dx;
+				if (x < 0 || y < 0 || x >= FACE_SIZE || y >= FACE_SIZE) continue;
+				const k = face * FACE_SIZE ** 2 + y * FACE_SIZE + x;
+				if (stamps[k] !== stamp || witnessed[k] !== 1 || planeOf[k] !== planeOf[j]) continue;
+				const ex = points[3 * k]! - points[3 * j]!;
+				const ey = points[3 * k + 1]! - points[3 * j + 1]!;
+				const ez = points[3 * k + 2]! - points[3 * j + 2]!;
+				const weight = 1 / (ex * ex + ey * ey + ez * ez + 1e-4);
+				r += weight * incoming[3 * k]!;
+				g += weight * incoming[3 * k + 1]!;
+				b += weight * incoming[3 * k + 2]!;
+				total += weight;
+			}
+		}
+		if (total > 0) {
+			incoming[3 * j] = r / total;
+			incoming[3 * j + 1] = g / total;
+			incoming[3 * j + 2] = b / total;
+			return true;
+		}
+	}
+	return false;
 }
 
 export function integrateBounce(request: BounceRequest): BounceResult {

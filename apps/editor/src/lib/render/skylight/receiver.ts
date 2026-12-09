@@ -274,7 +274,7 @@ export function createSkylightReceiver() {
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
 	const contentKeys = new WeakMap<Material, string>();
-	const variants = new WeakMap<Material, Material>();
+	const variants = new WeakMap<Material, Material | null>();
 
 	return {
 		/** Keep a stable node across publication and source edits. `content` is

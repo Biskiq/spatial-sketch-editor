@@ -20,7 +20,7 @@ const failures = [];
 const references = new Map();
 const reports = {};
 try {
-	for (const backend of ['webgpu', 'webgl2']) {
+	for (const backend of (process.env.LF6_BACKENDS ?? 'webgpu,webgl2').split(',')) {
 		const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
 		const errors = [];
 		const error = (message) => {
@@ -46,7 +46,7 @@ try {
 			page.waitForFunction(() => {
 				const s = window.lf6.stats();
 				if (s?.failed || s?.bounce?.failed) return true;
-				return !s?.work && s?.installed?.level === 'settled' && s.bounce.installed;
+				return !s?.work && s?.installed?.level === 'settled' && (s.bounce.installed || s.bounce.withheld);
 			}, null, { timeout: 180_000 });
 		const set = (partial) => page.evaluate((next) => window.lf6.set(next), partial);
 		/** Settled readings with the matched reference for the same frozen state. */
@@ -102,6 +102,36 @@ try {
 		// 1 · Cold first epoch: west skylight open, neutral finishes, day.
 		await open('');
 		assert.equal(await page.evaluate(() => window.lf6.backend), backend);
+		// 0 · The capture lobe on representative physical finishes, this backend.
+		const pbr = await page.evaluate(() => window.lf6.pbr());
+		for (const [name, rows] of Object.entries(pbr.finishes)) {
+			for (const { mu, measured, expected } of rows)
+				expect(Math.abs(measured - expected) <= 0.005, `pbr: ${name} at μ ${mu}: ${measured.toFixed(4)} vs ${expected.toFixed(4)}`);
+		}
+		for (const [name, black] of Object.entries(pbr.unqualified)) expect(black, `pbr: ${name} is unqualified`);
+		if (backend === 'webgl2') {
+			// LF6 qualifies on WebGPU only. WebGL2 withholds the bounce and its
+			// display must be exactly LF5's direct-sky field, never a partial bounce.
+			const degraded = {};
+			for (const [name, state] of [['open-west', {}], ['sealed', { opening: 'sealed' }], ['vivid', { opening: 'west', vivid: true }]]) {
+				if (Object.keys(state).length) await set(state);
+				const scenario = await measure(name, { reference: false });
+				const direct = await page.evaluate(() => window.lf6.readDirect());
+				const worst = Math.max(...PATCHES.map((patch) => Math.abs(scenario.reading[patch].mean - direct[patch].mean)));
+				expect(scenario.stats.bounce.withheld && !scenario.stats.bounce.installed && scenario.stats.bounce.faces === 0,
+					`${name}: bounce withheld with no capture work`);
+				expect(worst <= 1e-3 * Math.max(direct.exposed.mean, 1), `${name}: display equals LF5 (${worst.toFixed(3)} lx)`);
+				degraded[name] = { reading: scenario.reading, bounce: scenario.stats.bounce };
+			}
+			await page.screenshot({ path: join(output, `${backend}-withheld.png`) });
+			expect(!errors.length, 'no browser or GPU validation errors');
+			const report = { backend, withheld: degraded, pbr, errors, failures: failures.filter((m) => m.startsWith(backend)) };
+			reports[backend] = report;
+			await writeFile(join(output, `${backend}.json`), JSON.stringify(report, null, 2));
+			console.log(backend, JSON.stringify({ failures: report.failures }));
+			await page.close();
+			continue;
+		}
 		const initial = await measure('open-west');
 		matches(initial);
 		await page.screenshot({ path: join(output, `${backend}-open-west.png`) });
@@ -265,6 +295,7 @@ try {
 				{ state, reading, reference, bounce: s.bounce, lf5: { tiers: s.tiers, surface: s.surface, faces: s.faces } },
 			])),
 			bleed,
+			pbr,
 			lamp,
 			idleWork,
 			viewport: { orbit: orbitGaps, duringBounce: bounceGaps },
@@ -277,8 +308,8 @@ try {
 		console.log(backend, JSON.stringify({ failures: report.failures, bleed, viewport: report.viewport.duringBounce }));
 		await page.close();
 	}
-	// The same complete epochs on native WebGPU and on WebGL2.
-	const backends = Object.values(reports);
+	// Cross-backend parity applies only where both backends run the bounce.
+	const backends = Object.values(reports).filter((report) => report.scenarios);
 	if (backends.length === 2) {
 		const [a, b] = backends;
 		const parity = {};

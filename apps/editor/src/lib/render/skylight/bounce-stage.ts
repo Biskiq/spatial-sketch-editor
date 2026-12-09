@@ -46,6 +46,8 @@ function newStats() {
 		publications: 0,
 		cancellations: 0,
 		superseded: 0,
+		/** The backend is unqualified for LF6; the display shows LF5 only. */
+		withheld: false,
 		participants: 0,
 		unsupportedParticipants: 0,
 		siteHits: 0,
@@ -90,6 +92,11 @@ export function createBounceStage(options: BounceStageOptions) {
 	let lastRadiance: string | null = null;
 	let running = false;
 	const stats = newStats();
+	/**
+	 * LF6 qualifies on WebGPU only. WebGL2 captures light sealed interiors at
+	 * some sites, so the bounce is withheld there and the display keeps LF5.
+	 */
+	const qualified = () => owner.backend === 'webgpu';
 
 	function radianceKey(entries: Entries = participants(roots())): string | null {
 		const world = scene();
@@ -108,7 +115,6 @@ export function createBounceStage(options: BounceStageOptions) {
 			return {
 				mesh,
 				variants: twins.map((twin) => twin ?? black!),
-				substituted: twins.some((twin) => twin === null),
 			};
 		});
 	}
@@ -170,6 +176,10 @@ export function createBounceStage(options: BounceStageOptions) {
 		): Promise<void> {
 			const world = scene();
 			if (world === null || !options.current(direct)) return;
+			if (!qualified()) {
+				stats.withheld = true;
+				return;
+			}
 			const entries = participants(roots());
 			const radiance = radianceKey(entries)!;
 			const key = `${direct}#${revision}#${radiance}`;
@@ -252,7 +262,7 @@ export function createBounceStage(options: BounceStageOptions) {
 			return value;
 		},
 		/** LF3 waits for this: the only arrow is diffuse to specular. */
-		pending: () => installed === null && failed === null && scene() !== null,
+		pending: () => qualified() && installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, failed }),
 		dispose() {
 			capture?.dispose();

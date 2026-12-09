@@ -82,11 +82,6 @@ export function createSpecimen(resources: RenderResources) {
 	const north = box([2.5, 1.5, -0.05], [5.2, 3.2, 0.1]);
 	box([2.5, 1.5, 4.05], [5.2, 3.2, 0.1]);
 	box([5.05, 1.5, 2], [0.1, 3.2, 4.2]);
-	// The Sun-side walls are double leaves with a 0.1 m cavity. The shadow map
-	// then stores the outer leaf's depth, so no interior receiver lies within the
-	// Stage Sun's normal-bias contact band (see README).
-	box([2.6, 1.5, 4.25], [5.4, 3.2, 0.1]);
-	box([5.25, 1.5, 2.05], [0.1, 3.2, 4.3]);
 	// Roof around the two skylights.
 	const [w0, w1] = SKYLIGHTS.west;
 	const [e0, e1] = SKYLIGHTS.east;

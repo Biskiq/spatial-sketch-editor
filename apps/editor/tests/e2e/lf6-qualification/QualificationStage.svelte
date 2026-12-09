@@ -9,6 +9,7 @@
 	import { createQualificationFixture } from '../lf3-qualification/qualification-fixture';
 	import { createSpecimen, INITIAL, readPatches, type State } from './specimen';
 	import { referencePatches } from './reference';
+	import { probePbr } from './pbr-probe';
 
 	// Toronto local noon at the March equinox; night is twelve hours later.
 	const NOON = 1742486400;
@@ -117,6 +118,7 @@
 				},
 				reference: (options?: Parameters<typeof referencePatches>[3]) =>
 					referencePatches(specimen, scene, sky, options),
+				pbr: () => probePbr(owner.renderer!),
 				preview(active: boolean) {
 					previewing = active;
 				},
