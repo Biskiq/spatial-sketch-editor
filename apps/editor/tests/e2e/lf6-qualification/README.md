@@ -51,7 +51,7 @@ each reference's repeat range to stay below 1% of the exposed reference.
 
 Every scenario is measured after the complete epoch settles and is compared
 with its own matched reference. Magnitude errors are absolute lux differences,
-as a share of the exposed grey reference (or of the brightest lamp-lit patch at
+as a share of the scenario's own exposed grey reference (or of the brightest lamp-lit patch at
 night). The limit is 10%.
 
 | Control | Requirement |
@@ -59,7 +59,7 @@ night). The limit is 10%.
 | Opening open, moved, closed | all patches within 10%; moving the opening changes each patch with the reference's sign; closed interior median and p95 ≤ 1% of the open exposed median |
 | Vivid Finish | the plinth face's r/g rises more than 1.5× in both reading and reference; chroma within 10% of the reference |
 | Practical at night | lamp-lit patches within 10% of the brightest reference patch; practical off ≤ 1% at median and p95 |
-| Imported occluder | late import republishes with zero unsupported participants; moving it into the beam removes > 20% of the plinth face's light in both reading and reference; re-importing it as an alpha-MASK cutout (late texture decode) republishes and admits part of the beam back in both |
+| Imported occluder | late import republishes with zero unsupported participants; moving it into the beam removes > 20% of the plinth face's light in both reading and reference; when its alpha decodes in place (same mesh, material and texture; new image and `source.version`) the bounce republishes and admits part of the beam back in both |
 | Remote blocker | moving it republishes the bounce; readings match the new reference |
 | Orbit | six camera steps issue zero faces and publications; readings identical |
 | Cyclic Undo/Redo | returns the same products within 1% |
@@ -84,15 +84,16 @@ with zero browser or GPU errors. Evidence: [`evidence/`](./evidence/).
 | Vivid north wall | 0.64% / 0.62% |
 | Practical on at night | 0.55% / 0.78% of the brightest lamp patch |
 | Practical off at night | 0 lx everywhere |
-| Occluder clear / in beam | 0.64% / 1.68% (both backends within 0.01 pp) |
-| Occluder re-imported as cutout | 0.64% / 0.62% |
-| Remote blocker moved | 0.59% / 0.57% |
+| Occluder clear | 0.64% / 0.62% |
+| Occluder in beam | 1.98% / 1.98% |
+| Occluder alpha decoded in place | 0.64% / 0.62% |
+| Remote blocker moved | 0.54% / 0.53% |
 
 - **Bleed.** The plinth face's r/g goes from 1.04 to 21.9. The reference goes
   from 1.04 to 23.4.
 - **Occluder in the beam.** The plinth face drops from 1,027 to 281 lx; the
-  reference drops from 1,004 to 303 lx. As a late-decoding cutout it recovers to
-  617 lx (reference 586 lx).
+  reference drops from 1,004 to 303 lx. When its alpha decodes in place it
+  recovers to 617 lx (reference 586 lx).
 - **Backend parity.** WebGPU and WebGL2 differ by at most 0.02% of the exposed
   reference in any scenario.
 - **Orbit and idle.** Orbit, idle and paused Preview issued zero LF5, chart and
@@ -100,19 +101,19 @@ with zero browser or GPU errors. Evidence: [`evidence/`](./evidence/).
 - **Cancellation.** Undo during a bounce cancelled it (1 cancellation) with no
   stale install and exactly one publication.
 - **Fresh Preview.** The fresh Preview installed coarse, settled and bounce at
-  0.8 / 4.3 / 5.5 s on WebGPU and 1.1 / 4.2 / 6.3 s on WebGL2.
+  1.1 / 2.2 / 3.5 s on WebGPU and 1.1 / 4.2 / 6.3 s on WebGL2.
 
 **Elapsed convergence** is measured from the accepted edit to the installed
 bounce. It is reported separately from viewport responsiveness.
 
 | | WebGPU | WebGL2 |
 | --- | ---: | ---: |
-| Cold load: accepted to installed bounce | 8.1 s | 10.2 s |
-| Bounce capture (720 faces) / worker integration | 0.17 / 3.41 s | 2.06 / 3.45 s |
-| Summed / worst face CPU submission | 88 / 28.3 ms | 348 / 42.7 ms |
-| Radiance-only edit (Undo/Redo of a Finish) | 3.5–3.6 s | 5.4 s |
-| Geometry edit (occluder, cutout, blocker) | 7.5–8.7 s | 9.6–10.6 s |
-| Frame gaps during bounce work: mean / p95 / max | 16.5 / 16.8 / 16.8 ms | 16.6 / 16.7 / 16.8 ms |
+| Cold load: accepted to installed bounce | 5.6 s | 8.2 s |
+| Bounce capture (720 faces) / worker integration | 0.18 / 3.83 s | 2.08 / 3.48 s |
+| Summed / worst face CPU submission | 81 / 25.5 ms | 337 / 43.4 ms |
+| Radiance-only edit (Undo/Redo of a Finish) | 3.7–4.0 s | 5.9–6.2 s |
+| Geometry or coverage edit (occluder, alpha decode, blocker) | 5.2–5.4 s | 8.1–8.3 s |
+| Frame gaps during bounce work: mean / p95 / max | 16.5 / 16.8 / 16.8 ms | 16.5 / 16.7 / 16.8 ms |
 | Frame gaps while orbiting: max | 16.8 ms | 16.8 ms |
 
 Capture and integration run in cancellable steps and a worker, so the 60 Hz
@@ -120,19 +121,28 @@ viewport never missed a frame. Worker integration is the measured bottleneck: 2.
 chart hits, of which 49% are filled from the sample mean (266 of 6,340
 samples had no witness at all and take their chart's mean). Making the witness
 search allocation-free and precomputing per-chart cosine weights cut it from
-8.4 s to 4.5 s with identical readings; the final run measured 3.4 s. One
-WebGL2 face submission took 244 ms on the main thread when the cutout re-import
-first compiled its capture variant; the frame-gap probe does not cover that
-moment. Resources added by LF6:
+8.4 s to 4.5 s with identical readings; the final run measured 3.5–3.8 s.
+LF5's surface acquisition also traces LF6's nearest hits. A binned
+surface-area BVH (replacing the median split) and a front-to-back, allocation-free
+traversal cut a synthetic 5,616-triangle nearest-hit benchmark from 3.85 s to
+about 1.0 s (any-hit: 1.4 s to 0.58 s). Resources added by LF6:
 
 - **GPU.** 720,896 bytes of display banks, plus LF6's own 30,720-byte 16²
   capture target (separate from LF5's).
 - **CPU, retained.** The chart visibility the bounce reads (escape bits, hit
   distances and the snorm8 hit-plane normals LF6 adds, 3 bytes per hit) is
-  18,084,018 bytes here. It lives with LF5's surface epoch.
+  18,084,018 bytes here. It lives with LF5's surface epoch. LF5's own
+  `surface.retainedBytes` still counts only the escape bits.
+- **Worst case.** At the 8,192-sample chart cap, with about 768 hemisphere
+  directions per sample all blocked, retained hits and normals reach about
+  44 MB (7 bytes each), plus 1.5 MB of escape bits. The bounce's worker clone
+  doubles that transiently, and the surface worker's growing hit buffer and
+  final copy can briefly hold about as much again: on the order of 100 MB at
+  the cap. This room is well under it.
 - **CPU, transient.** 2,211,840 bytes of site hit radiance per epoch. The
   worker receives a structured clone of the visibility, so one bounce peaks at
-  20,817,874 transient bytes (`peakTransientBytes`).
+  20,817,874 transient bytes (`peakTransientBytes`), not counting the worker's
+  copy of the site radiance and hit offsets.
 
 ## Architecture
 
@@ -178,9 +188,13 @@ run (not committed evidence) the 2 m lattice alone read the open-west ceiling
 at 38.5 lx against its 258 lx reference, and charting it read 299.9 lx. The
 committed evidence uses a 4096-sample reference. Floor patches also
 moved within the reference tolerance. On the LF5 qualification room this raised
-charts from 52 to 81 and retained chart masks from 760,320 to 1,304,832 bytes.
-Settled time rose from 4.2 s to 5.9 s. The fixed GPU allocation is unchanged,
-and LF5's gate passes unchanged on both backends. Horizontal receivers keep the
+charts from 52 to 81, samples from 3,960 to 6,796 and retained chart masks from
+760,320 to 1,304,832 bytes. With nearest-hit tracing, surface acquisition went
+from 0.78 s to 1.37 s and WebGPU open settled install from 1.0 s to 1.6 s
+(WebGL2 2.6 s, unchanged). The fixed GPU allocation is unchanged, and LF5's
+gate and its continuous-slab adversary pass unchanged on both backends. This
+reverses LF5's recorded "retain the hybrid" sample economy and needs owner
+acknowledgement. Horizontal receivers keep the
 sparse field until their chart installs, so coarse recovery is unchanged.
 
 ## Limits and deviations
@@ -204,9 +218,14 @@ sparse field until their chart installs, so coarse recovery is unchanged.
   receiver loses its bounce. The reference agrees within the stated errors here; rooms whose
   reflectors are far from every site rely more on that fill. The sparse lattice
   density, not the integral, limits this.
-- **Convergence time.** About 3.4 s of worker integration per epoch exceeds the
+- **Convergence time.** About 3.5–3.8 s of worker integration per epoch exceeds the
   plan's "seconds" design target in spirit. It is measured, bounded and off the
   viewport, but not yet optimized beyond allocation removal.
+- **Shadow refresh during capture.** When a bounce unit reveals a
+  presentation-hidden wall or draws a black stand-in, every shadow-casting
+  light redraws its map on the next display frame. With such participants this
+  can repeat for most of the ~360 units of a bounce. The specimen has neither,
+  so the frame-gap evidence does not cover that cost.
 - **PBR capture lobe.** Capture variants omit the (1 − F) Fresnel weight that
   the display applies to the diffuse lobe. For dielectric F0 0.04 at normal
   incidence this overstates hit radiance by about 4%, more at grazing view. The

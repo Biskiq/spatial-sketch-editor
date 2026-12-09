@@ -83,7 +83,8 @@ joining contiguous collinear spans. Chart overflow is provisional. CPU acquisiti
 cancellation. Sparse capture yields after at most two faces and transfers one
 24,576-byte scratch readback per site. The fixed GPU payload is 2,762,752 bytes,
 including 761,856 bytes for surfaces and 30,720 bytes for sparse scratch. CPU
-visibility bitsets use 192 bytes per surface sample. Shader bindings use stable
+visibility bitsets use 192 bytes per surface sample. (LF6 adds a 4-byte hit
+distance and a 3-byte hit-plane normal per blocked direction; see the LF6 README.) Shader bindings use stable
 texture identities. Allocation bookkeeping, object overhead and borrowed scene
 geometry sit outside the payload totals.
 
@@ -123,6 +124,17 @@ bytes of retained sparse visibility. Relight and exposure submitted zero
 sparse faces and started zero surface acquisitions. Worst measured face
 submission durations were 3.2 ms and 14.9 ms. Opening added 852 faces and
 45.6 / 143.5 ms of summed face submission time. Install times include scheduling and worker setup.
+
+**Since LF6.** The table and paragraph above record LF5 as it landed. LF6
+charts horizontal static receivers from leftover budget and traces nearest hits
+(with a surface-area BVH) instead of any hit. The regenerated
+[`evidence/webgpu.json`](evidence/webgpu.json) and
+[`webgl2.json`](evidence/webgl2.json) pass the same gate with 81 charts, 6,796
+samples and 1,304,832 bytes of retained masks. Surface acquisition takes
+1.37 / 1.28 s (WebGPU / WebGL2; 0.78 s before), and open first and settled
+install take 62 / 1,632 ms (WebGPU) and 270 / 2,621 ms (WebGL2). The open-state
+relight took 203 / 255 ms. The continuous-surface adversary below was rerun
+with charted horizontals and still reads zero sealed median and p95.
 They are elapsed-time observations rather than frame pacing guarantees.
 
 ## Matched-camera draw cost
@@ -167,13 +179,19 @@ the 1,659.4 lx exposed reference. The guard adds 128 KiB of fixed GPU storage an
 reuses cut addresses across relights. There were no chart omissions in the tested
 adversary. [Before and after browser readings](evidence/continuous-surfaces.json).
 
+With LF6's horizontal charts (`afterLf6HorizontalCharts` in the same file) the
+slab is charted and cut by the dividing wall. Both backends read zero sealed
+median and p95 on both continuous seams, sealed and resealed. With the window
+open the floor reads 63.2 lx against the 69.0 lx reference (the sparse floor
+read 186.3 lx), and the wall still reads 108.4 lx against 145.1 lx.
+
 ## Independent specialist disposition
 
 | Recommendation | Disposition | Reason |
 | --- | --- | --- |
 | Receiver-local directional visibility and CPU hierarchy | Adopted in LF5 | Both browser backends clear the same magnitude bounds. Both products share one geometry invalidation, LF4 quadrature and optical publication. |
 | Cross-wall support rejection | Adopted in LF5 | The continuous vertical wall reproduced 569.6 lx sealed p95 against zero in the reference, over 31% of the exposed reading. A bounded plane slice of the same opaque blocker snapshot produces finite cuts. The receiver discards only taps whose segment crosses a cut and renormalizes the rest. |
-| Make the surface cache primary for every orientation | Retain the hybrid | Primary passed the original room. The hybrid used 42% fewer open-state chart samples and settled faster on WebGPU. Primary did have a lower fenced draw median in one WebGPU comparison. The horizontal sparse path also passes the sealed unsplit slab adversary. LF6 later added horizontal charts from leftover budget only; this README's gate passes unchanged and the regenerated `evidence/webgpu.json` and `webgl2.json` record it. |
+| Make the surface cache primary for every orientation | Retain the hybrid | Primary passed the original room. The hybrid used 42% fewer open-state chart samples and settled faster on WebGPU. Primary did have a lower fenced draw median in one WebGPU comparison. The horizontal sparse path also passes the sealed unsplit slab adversary. **Revisited by LF6 (owner acknowledgement pending):** a one-bounce ceiling needs charts, so horizontal receivers now take leftover chart budget and this room retains the 6,796 samples this row rejected. Sides keep priority, the gate and the slab adversary still pass, and settled install is 1.6 s against 1.0 s (WebGPU). |
 | Adaptive oriented surfels and fractional bins | Defer | LF5 is already UV-free. Its local chart count can still vary with tessellation and its current vertex-based domains are revision-local. Area-driven placement is a candidate for dense curved imports or a measured chart-cap failure. Surfels on the same geometric plane also need explicit blocker separation. Compact bins need a matched relight and fine-cutout test because averaged sky and transmittance can lose within-bin correlation. |
 | Scalar AO, bent normals, probe weighting and further lattice tuning | Reject for this aperture | All eligible exterior sites had the same directional input. A scalar fit under the first sky would still miss the relit reference by about 18% of the exposed reference, over the existing 10% bound. |
 | Directional shadow bank or radiance cascades | Defer outside LF5 | A shadow bank is a separate producer with unresolved grazing, cutout, bandwidth and per-pixel cost. Cascades do not supply receiver-local aperture visibility by themselves. Neither has matching Biskiq evidence that warrants replacing the qualified field. The report's simulated error and timing claims are hypotheses for this renderer. |

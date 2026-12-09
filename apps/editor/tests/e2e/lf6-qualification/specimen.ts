@@ -5,7 +5,8 @@
  */
 import {
 	BoxGeometry, Color, FloatType, Group, Mesh, NoToneMapping, OrthographicCamera,
-	PlaneGeometry, PointLight, RenderTarget, type Material, type Object3D, type Scene, Vector3,
+	PlaneGeometry, PointLight, RenderTarget, type Material, type MeshStandardMaterial, type Object3D, type Scene,
+	type Texture, Vector3,
 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { saveRenderer, restoreRenderer } from '$lib/render/resources/local-reflection-capture-basis';
@@ -28,7 +29,7 @@ export type State = {
 	night: boolean;
 	occluder: 'none' | 'near' | 'far';
 	remote: 0 | 1;
-	/** The imported occluder's base colour has a cutoff mask over its −x half. */
+	/** The imported occluder's alpha has decoded: its cutoff mask clears the −x half. */
 	cutout: boolean;
 };
 
@@ -164,21 +165,26 @@ export function createSpecimen(resources: RenderResources) {
 		root.updateMatrixWorld(true);
 	}
 
-	/** The imported matte occluder arrives late, through the real import path.
-	 * Loading it again with a cutout replaces it with an alpha-MASK import whose
-	 * coverage decodes after the current epoch. */
-	async function loadOccluder(cutout = state.cutout) {
-		const imported = await importScreen(resources, cutout, [0, 0, 0], OCCLUDER_SIZE, OCCLUDER_SIZE, true);
+	/** The imported matte occluder arrives late, through the real import path,
+	 * as an alpha-MASK card. Until `decodeCutout` its base-colour texture holds
+	 * an opaque placeholder, like an image whose alpha has not decoded yet. */
+	let decoded: { map: Texture; image: unknown } | null = null;
+	async function loadOccluder() {
+		const imported = await importScreen(resources, true, [0, 0, 0], OCCLUDER_SIZE, OCCLUDER_SIZE, true);
 		if (disposed) {
 			imported.release();
 			return;
 		}
-		if (occluder) {
-			root.remove(occluder.root);
-			occluder.release();
-			parts.splice(parts.indexOf(occluderPart!), 1);
-		}
 		occluder = imported;
+		const map = (meshesOf(imported.root)[0]!.material as MeshStandardMaterial).map!;
+		decoded = { map, image: map.image };
+		const placeholder = document.createElement('canvas');
+		placeholder.width = placeholder.height = 32;
+		const pixels = placeholder.getContext('2d')!;
+		pixels.fillStyle = 'white';
+		pixels.fillRect(0, 0, 32, 32);
+		map.image = placeholder;
+		map.needsUpdate = true;
 		for (const mesh of meshesOf(imported.root)) mesh.castShadow = mesh.receiveShadow = true;
 		root.add(imported.root);
 		occluderPart = {
@@ -188,7 +194,17 @@ export function createSpecimen(resources: RenderResources) {
 			albedo: () => linear(meshesOf(imported.root)[0]!.material),
 		};
 		parts.push(occluderPart);
-		apply({ ...state, cutout });
+		if (state.cutout) decodeCutout();
+		else apply(state);
+	}
+
+	/** The occluder's alpha decodes in place: same mesh, material and texture,
+	 * new image and source version. */
+	function decodeCutout() {
+		if (!decoded) throw new Error('The occluder has not arrived.');
+		decoded.map.image = decoded.image;
+		decoded.map.needsUpdate = true;
+		apply({ ...state, cutout: true });
 	}
 
 	apply(state);
@@ -197,6 +213,7 @@ export function createSpecimen(resources: RenderResources) {
 		state: () => ({ ...state }),
 		apply,
 		loadOccluder,
+		decodeCutout,
 		dispose() {
 			disposed = true;
 			occluder?.release();

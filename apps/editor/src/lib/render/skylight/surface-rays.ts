@@ -25,19 +25,111 @@ function tree(triangles: Triangle[]): Node {
 	}
 	const node = { min: min as unknown as Vec3, max: max as unknown as Vec3 };
 	if (triangles.length <= 8) return { ...node, triangles };
-	const spans = max.map((hi, axis) => hi - min[axis]!);
-	const axis = spans.indexOf(Math.max(...spans));
-	triangles.sort((a, b) => a.centre[axis]! - b.centre[axis]!);
-	const half = triangles.length >> 1;
-	return {
-		...node,
-		low: tree(triangles.slice(0, half)),
-		high: tree(triangles.slice(half)),
-	};
+	const split = surfaceAreaSplit(triangles);
+	if (split === null) {
+		const spans = max.map((hi, axis) => hi - min[axis]!);
+		const axis = spans.indexOf(Math.max(...spans));
+		triangles.sort((a, b) => a.centre[axis]! - b.centre[axis]!);
+		const half = triangles.length >> 1;
+		return { ...node, low: tree(triangles.slice(0, half)), high: tree(triangles.slice(half)) };
+	}
+	return { ...node, low: tree(split[0]), high: tree(split[1]) };
 }
 
-/** Ray distance to a covered triangle point, or -1. */
-function intersect(triangle: Triangle, origin: Vec3, ray: Vec3): number {
+const BINS = 16;
+
+function area(min: number[], max: number[]): number {
+	const x = max[0]! - min[0]!;
+	const y = max[1]! - min[1]!;
+	const z = max[2]! - min[2]!;
+	return x < 0 ? 0 : x * y + y * z + z * x;
+}
+
+/** Binned surface-area split over triangle centres, which keeps the nearest-hit
+ * search from descending into wide nodes that merely overlap a wall. */
+function surfaceAreaSplit(triangles: Triangle[]): [Triangle[], Triangle[]] | null {
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	for (const { centre } of triangles) {
+		for (let axis = 0; axis < 3; axis++) {
+			lo[axis] = Math.min(lo[axis]!, centre[axis]!);
+			hi[axis] = Math.max(hi[axis]!, centre[axis]!);
+		}
+	}
+	let best = Infinity;
+	let bestAxis = -1;
+	let bestBin = 0;
+	for (let axis = 0; axis < 3; axis++) {
+		const extent = hi[axis]! - lo[axis]!;
+		if (extent < 1e-9) continue;
+		const counts = new Array<number>(BINS).fill(0);
+		const boxes = Array.from({ length: BINS }, () => ({
+			min: [Infinity, Infinity, Infinity],
+			max: [-Infinity, -Infinity, -Infinity],
+		}));
+		for (const triangle of triangles) {
+			const bin = Math.min(
+				BINS - 1,
+				Math.floor(((triangle.centre[axis]! - lo[axis]!) / extent) * BINS),
+			);
+			counts[bin]!++;
+			const box = boxes[bin]!;
+			for (const point of [triangle.a, triangle.b, triangle.c]) {
+				for (let k = 0; k < 3; k++) {
+					box.min[k] = Math.min(box.min[k]!, point[k]!);
+					box.max[k] = Math.max(box.max[k]!, point[k]!);
+				}
+			}
+		}
+		const rightArea = new Array<number>(BINS).fill(0);
+		const rightCount = new Array<number>(BINS).fill(0);
+		const accMin = [Infinity, Infinity, Infinity];
+		const accMax = [-Infinity, -Infinity, -Infinity];
+		let count = 0;
+		for (let bin = BINS - 1; bin > 0; bin--) {
+			count += counts[bin]!;
+			for (let k = 0; k < 3; k++) {
+				accMin[k] = Math.min(accMin[k]!, boxes[bin]!.min[k]!);
+				accMax[k] = Math.max(accMax[k]!, boxes[bin]!.max[k]!);
+			}
+			rightArea[bin] = area(accMin, accMax);
+			rightCount[bin] = count;
+		}
+		accMin.fill(Infinity);
+		accMax.fill(-Infinity);
+		count = 0;
+		for (let bin = 0; bin < BINS - 1; bin++) {
+			count += counts[bin]!;
+			for (let k = 0; k < 3; k++) {
+				accMin[k] = Math.min(accMin[k]!, boxes[bin]!.min[k]!);
+				accMax[k] = Math.max(accMax[k]!, boxes[bin]!.max[k]!);
+			}
+			if (count === 0 || rightCount[bin + 1] === 0) continue;
+			const cost = area(accMin, accMax) * count + rightArea[bin + 1]! * rightCount[bin + 1]!;
+			if (cost < best) {
+				best = cost;
+				bestAxis = axis;
+				bestBin = bin;
+			}
+		}
+	}
+	if (bestAxis < 0) return null;
+	const extent = hi[bestAxis]! - lo[bestAxis]!;
+	const low: Triangle[] = [];
+	const high: Triangle[] = [];
+	for (const triangle of triangles) {
+		const bin = Math.min(
+			BINS - 1,
+			Math.floor(((triangle.centre[bestAxis]! - lo[bestAxis]!) / extent) * BINS),
+		);
+		(bin <= bestBin ? low : high).push(triangle);
+	}
+	return low.length === 0 || high.length === 0 ? null : [low, high];
+}
+
+/** Ray distance to a covered triangle point, or -1. Coverage is not read for
+ * a point at or beyond `limit`. */
+function intersect(triangle: Triangle, origin: Vec3, ray: Vec3, limit = Infinity): number {
 	const { a, u, v } = triangle;
 	const px = ray[1] * v[2] - ray[2] * v[1];
 	const py = ray[2] * v[0] - ray[0] * v[2];
@@ -56,7 +148,7 @@ function intersect(triangle: Triangle, origin: Vec3, ray: Vec3): number {
 	const t = (ray[0] * qx + ray[1] * qy + ray[2] * qz) * inv;
 	if (t < -1e-9 || s + t > 1 + 1e-9) return -1;
 	const distance = (v[0] * qx + v[1] * qy + v[2] * qz) * inv;
-	if (distance <= EPSILON) return -1;
+	if (distance <= EPSILON || distance >= limit) return -1;
 	const { coverage, mapUv, alphaUv, vertexAlpha } = triangle;
 	if (coverage === null) return distance;
 	const r = 1 - s - t;
@@ -100,31 +192,57 @@ function entry(node: Node, origin: Vec3, ray: Vec3, inverse: Vec3, limit: number
 	return near;
 }
 
-/** Nearest covered hit as a signed distance: positive for the triangle's front
- * (the side LF5's capture reports as front-facing), negative for its back. */
+/** Traversal stack of nodes and their entry distances, reused across rays. */
+const stackNodes: Node[] = [];
+let stackEntries = new Float64Array(64);
+
+/** Nearest covered hit, front to back: a node is skipped once its entry lies
+ * beyond the best hit found so far. */
 function nearest(
-	node: Node,
+	root: Node,
 	origin: Vec3,
 	ray: Vec3,
 	inverse: Vec3,
 	best: { t: number; triangle: Triangle | null },
 ) {
-	if (entry(node, origin, ray, inverse, best.t) === Infinity) return;
-	if (node.triangles) {
-		for (const triangle of node.triangles) {
-			const t = intersect(triangle, origin, ray);
-			if (t > 0 && t < best.t) {
-				best.t = t;
-				best.triangle = triangle;
+	let top = 0;
+	const rootEntry = entry(root, origin, ray, inverse, Infinity);
+	if (rootEntry === Infinity) return;
+	stackNodes[top] = root;
+	stackEntries[top++] = rootEntry;
+	while (top > 0) {
+		const node = stackNodes[--top]!;
+		if (stackEntries[top]! >= best.t) continue;
+		if (node.triangles) {
+			for (const triangle of node.triangles) {
+				const t = intersect(triangle, origin, ray, best.t);
+				if (t > 0 && t < best.t) {
+					best.t = t;
+					best.triangle = triangle;
+				}
 			}
+			continue;
 		}
-		return;
+		const low = entry(node.low!, origin, ray, inverse, best.t);
+		const high = entry(node.high!, origin, ray, inverse, best.t);
+		if (top + 2 > stackEntries.length) {
+			const grown = new Float64Array(2 * stackEntries.length);
+			grown.set(stackEntries);
+			stackEntries = grown;
+		}
+		// Push the farther child first so the nearer one is visited next.
+		const lowFirst = low <= high;
+		const farEntry = lowFirst ? high : low;
+		const nearEntry = lowFirst ? low : high;
+		if (farEntry !== Infinity) {
+			stackNodes[top] = lowFirst ? node.high! : node.low!;
+			stackEntries[top++] = farEntry;
+		}
+		if (nearEntry !== Infinity) {
+			stackNodes[top] = lowFirst ? node.low! : node.high!;
+			stackEntries[top++] = nearEntry;
+		}
 	}
-	const low = entry(node.low!, origin, ray, inverse, best.t);
-	const high = entry(node.high!, origin, ray, inverse, best.t);
-	const [first, second] = low <= high ? [node.low!, node.high!] : [node.high!, node.low!];
-	nearest(first, origin, ray, inverse, best);
-	nearest(second, origin, ray, inverse, best);
 }
 
 function trace(node: Node, origin: Vec3, ray: Vec3, inverse: Vec3): boolean {

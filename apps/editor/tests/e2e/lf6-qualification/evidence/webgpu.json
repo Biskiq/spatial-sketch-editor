@@ -170,11 +170,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 62.699999928474426,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 155,
-        "integrationMs": 3398.5,
-        "settledMs": 7823.300000011921,
+        "faceCpuMs": 68.299999833107,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 251.10000002384186,
+        "integrationMs": 3756.599999964237,
+        "settledMs": 5610,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -263,7 +263,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3981.7999999523163,
+          "captureMs": 1280.2999999523163,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -444,11 +444,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 62.699999928474426,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 155,
-        "integrationMs": 3398.5,
-        "settledMs": 7823.300000011921,
+        "faceCpuMs": 68.299999833107,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 251.10000002384186,
+        "integrationMs": 3756.599999964237,
+        "settledMs": 5610,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -537,7 +537,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3981.7999999523163,
+          "captureMs": 1280.2999999523163,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -718,11 +718,11 @@
       "bounce": {
         "sites": 120,
         "faces": 1440,
-        "faceCpuMs": 105.79999977350235,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 276,
-        "integrationMs": 6837.5,
-        "settledMs": 7843.600000023842,
+        "faceCpuMs": 112.20000040531158,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 389.10000002384186,
+        "integrationMs": 7538.399999976158,
+        "settledMs": 5495.600000023842,
         "publications": 2,
         "cancellations": 0,
         "superseded": 0,
@@ -811,7 +811,7 @@
         },
         "surface": {
           "captures": 2,
-          "captureMs": 4034.5,
+          "captureMs": 1293.1000000238419,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -992,11 +992,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2160,
-        "faceCpuMs": 148.19999915361404,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 395.89999997615814,
-        "integrationMs": 10431.300000011921,
-        "settledMs": 8066.800000011921,
+        "faceCpuMs": 155.099999666214,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 544.6999999880791,
+        "integrationMs": 11587.699999988079,
+        "settledMs": 5957.5,
         "publications": 3,
         "cancellations": 0,
         "superseded": 0,
@@ -1085,7 +1085,7 @@
         },
         "surface": {
           "captures": 3,
-          "captureMs": 4106.399999976158,
+          "captureMs": 1442.800000011921,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -1266,11 +1266,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2880,
-        "faceCpuMs": 198.4999989271164,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 525.9999999403954,
-        "integrationMs": 13818.800000011921,
-        "settledMs": 7698.899999976158,
+        "faceCpuMs": 206.69999998807907,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 679.3999999761581,
+        "integrationMs": 15184.5,
+        "settledMs": 5279.900000035763,
         "publications": 4,
         "cancellations": 0,
         "superseded": 0,
@@ -1359,7 +1359,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 3944.300000011921,
+          "captureMs": 1262.699999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1540,11 +1540,11 @@
       "bounce": {
         "sites": 120,
         "faces": 3600,
-        "faceCpuMs": 238.59999877214432,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 648.6999999284744,
-        "integrationMs": 17289.600000023842,
-        "settledMs": 3593.800000011921,
+        "faceCpuMs": 245.20000034570694,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 808.3999999761581,
+        "integrationMs": 18784.399999976158,
+        "settledMs": 3729.2999999523163,
         "publications": 5,
         "cancellations": 0,
         "superseded": 0,
@@ -1633,7 +1633,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 3944.300000011921,
+          "captureMs": 1262.699999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1814,11 +1814,11 @@
       "bounce": {
         "sites": 120,
         "faces": 4320,
-        "faceCpuMs": 279.59999883174896,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 767.7999998927116,
-        "integrationMs": 20696.500000059605,
-        "settledMs": 3526.2999999523163,
+        "faceCpuMs": 281.8000006079674,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 926.3999999761581,
+        "integrationMs": 22621.80000001192,
+        "settledMs": 3955.599999964237,
         "publications": 6,
         "cancellations": 0,
         "superseded": 0,
@@ -1907,7 +1907,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 3944.300000011921,
+          "captureMs": 1262.699999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -2087,12 +2087,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 5058,
-        "faceCpuMs": 320.09999907016754,
-        "maxFaceCpuMs": 18.899999976158142,
-        "captureMs": 885.1999999284744,
-        "integrationMs": 24126.400000095367,
-        "settledMs": 3548.300000011921,
+        "faces": 5060,
+        "faceCpuMs": 325.1000010371208,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 1071.4999999403954,
+        "integrationMs": 26260.200000047684,
+        "settledMs": 3784.400000035763,
         "publications": 7,
         "cancellations": 1,
         "superseded": 0,
@@ -2181,7 +2181,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 3944.300000011921,
+          "captureMs": 1262.699999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -2361,12 +2361,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 5778,
-        "faceCpuMs": 385.9999992251396,
-        "maxFaceCpuMs": 19.30000001192093,
-        "captureMs": 1048.4999999403954,
-        "integrationMs": 27810.60000014305,
-        "settledMs": 8252.099999964237,
+        "faces": 5780,
+        "faceCpuMs": 391.10000091791153,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 1235.5999999642372,
+        "integrationMs": 30048.200000047684,
+        "settledMs": 5526.399999976158,
         "publications": 8,
         "cancellations": 1,
         "superseded": 0,
@@ -2455,7 +2455,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4141.299999952316,
+          "captureMs": 1274.1000000238419,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2635,12 +2635,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 6498,
-        "faceCpuMs": 437.3999988436699,
-        "maxFaceCpuMs": 19.30000001192093,
-        "captureMs": 1197.7999999523163,
-        "integrationMs": 31409.60000014305,
-        "settledMs": 3748.5,
+        "faces": 6500,
+        "faceCpuMs": 442.7000005841255,
+        "maxFaceCpuMs": 23.19999998807907,
+        "captureMs": 1405.3999999761581,
+        "integrationMs": 33842.200000047684,
+        "settledMs": 3964.199999988079,
         "publications": 9,
         "cancellations": 1,
         "superseded": 0,
@@ -2729,7 +2729,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4141.299999952316,
+          "captureMs": 1274.1000000238419,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2763,13 +2763,13 @@
           ]
         },
         "ceiling": {
-          "mean": 123.96958858724595,
-          "median": 124.40004055595698,
-          "p95": 132.3329823074197,
+          "mean": 123.7168740207327,
+          "median": 124.08087858976138,
+          "p95": 132.09155705031134,
           "rgb": [
-            406.5100169719341,
-            46.02374900549252,
-            64.1187491729154
+            406.3400156858065,
+            45.767498973112914,
+            63.657498896949974
           ]
         },
         "floor-recess": {
@@ -2783,13 +2783,13 @@
           ]
         },
         "floor-east": {
-          "mean": 181.3184732345977,
-          "median": 181.85941987324395,
-          "p95": 218.2356549148891,
+          "mean": 178.95865085600462,
+          "median": 179.5966340080567,
+          "p95": 215.40544363365896,
           "rgb": [
-            395.50001058790076,
-            119.1812355817813,
-            166.15999024265852
+            394.1900099076514,
+            116.73498642936511,
+            161.5649924564539
           ]
         },
         "plinth-face": {
@@ -2813,23 +2813,23 @@
           ]
         },
         "west-wall": {
-          "mean": 358.409039336262,
-          "median": 348.9786730014278,
-          "p95": 467.05789546745166,
+          "mean": 358.27634643969395,
+          "median": 348.76148873697605,
+          "p95": 466.86370597768035,
           "rgb": [
-            883.6200527984008,
-            207.59750937367934,
-            305.7850056408086
+            883.5400522922979,
+            207.46250965485626,
+            305.5200057783632
           ]
         },
         "east-wall": {
-          "mean": 190.77417605873745,
-          "median": 188.532509159776,
-          "p95": 218.45362369067158,
+          "mean": 190.150546160624,
+          "median": 187.96311205830534,
+          "p95": 217.6997344489984,
           "rgb": [
-            372.18744720094145,
-            137.72251550462744,
-            182.10500962476328
+            371.8449477903288,
+            137.0750161423658,
+            180.8900099083138
           ]
         }
       },
@@ -2909,26 +2909,26 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 7938,
-        "faceCpuMs": 555.7999987006187,
-        "maxFaceCpuMs": 23,
-        "captureMs": 1486.1999999284744,
-        "integrationMs": 38313.90000015497,
-        "settledMs": 8111.599999964237,
+        "faces": 7940,
+        "faceCpuMs": 557.8999997377396,
+        "maxFaceCpuMs": 25.19999998807907,
+        "captureMs": 1697.2999999523163,
+        "integrationMs": 41096.80000001192,
+        "settledMs": 5414.299999952316,
         "publications": 11,
         "cancellations": 1,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
         "siteHits": 34016,
-        "chartHits": 2463714,
-        "resolved": 1273691,
-        "filled": 1190023,
+        "chartHits": 2408819,
+        "resolved": 1221019,
+        "filled": 1187800,
         "unresolvedSamples": 270,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
-        "visibilityBytes": 18477102,
+        "visibilityBytes": 18079013,
         "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
@@ -3003,13 +3003,13 @@
         },
         "surface": {
           "captures": 7,
-          "captureMs": 4199,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captureMs": 1311.0999999642372,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
         "faces": 5850
@@ -3037,33 +3037,33 @@
           ]
         },
         "ceiling": {
-          "mean": 335.4296098013274,
-          "median": 331.2394792077861,
-          "p95": 411.55775946098646,
+          "mean": 330.0087847805244,
+          "median": 325.67430539054084,
+          "p95": 404.47038582351286,
           "rgb": [
-            357.0000348455587,
-            333.3700459489184,
-            292.31503504840896
+            353.4000335114873,
+            327.8500450143798,
+            282.5150340955358
           ]
         },
         "floor-recess": {
-          "mean": 718.843794771201,
-          "median": 717.5926442267942,
-          "p95": 795.2057123532718,
+          "mean": 706.6669587078187,
+          "median": 705.3179371550008,
+          "p95": 780.8743109143912,
           "rgb": [
-            881.2399671940991,
-            681.2499583091106,
-            613.0499662473617
+            873.3599655608128,
+            668.72996102753,
+            591.619970951525
           ]
         },
         "floor-east": {
-          "mean": 441.7897419929286,
-          "median": 451.98252786173987,
-          "p95": 527.7832612420721,
+          "mean": 435.6946768668324,
+          "median": 446.3175627027977,
+          "p95": 520.2411508260628,
           "rgb": [
-            553.4399736396497,
-            413.25496158035065,
-            395.68497333618166
+            549.4299729653346,
+            407.00496302622906,
+            384.98497310309153
           ]
         },
         "plinth-face": {
@@ -3077,33 +3077,33 @@
           ]
         },
         "back-wall": {
-          "mean": 1110.6307552075227,
-          "median": 1132.6047697653423,
-          "p95": 1243.1779179530092,
+          "mean": 1093.5033739344183,
+          "median": 1113.4711937152465,
+          "p95": 1226.1235933807873,
           "rgb": [
-            1253.6800074950252,
-            1085.6200126289539,
-            937.1600080589109
+            1242.3000204682712,
+            1068.120007015134,
+            906.8000078343534
           ]
         },
         "west-wall": {
-          "mean": 1286.9743770319174,
-          "median": 1280.7639273408965,
-          "p95": 1526.040832495982,
+          "mean": 1266.913429454111,
+          "median": 1260.4300911296307,
+          "p95": 1502.5183592590517,
           "rgb": [
-            1542.399995750093,
-            1229.0799665613781,
-            1108.3399702319844
+            1528.9999994552618,
+            1208.6399706703965,
+            1072.4199798677942
           ]
         },
         "east-wall": {
-          "mean": 160.73827367900014,
-          "median": 162.21368615297504,
-          "p95": 200.81699798603427,
+          "mean": 160.69206168411176,
+          "median": 162.1525682549871,
+          "p95": 200.7843845382215,
           "rgb": [
             276.12874634808026,
-            125.43751803614339,
-            170.64251116272146
+            125.38501807266928,
+            170.52251087170197
           ]
         }
       },
@@ -3183,26 +3183,26 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 8658,
-        "faceCpuMs": 598.5999984741211,
-        "maxFaceCpuMs": 23,
-        "captureMs": 1604.1999999284744,
-        "integrationMs": 41800.40000015497,
-        "settledMs": 7741.699999988079,
+        "faces": 8660,
+        "faceCpuMs": 600.8999992012978,
+        "maxFaceCpuMs": 25.19999998807907,
+        "captureMs": 1822.5,
+        "integrationMs": 44722.39999997616,
+        "settledMs": 5247.099999964237,
         "publications": 12,
         "cancellations": 1,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
         "siteHits": 34022,
-        "chartHits": 2459628,
-        "resolved": 1282595,
-        "filled": 1177033,
+        "chartHits": 2410127,
+        "resolved": 1234015,
+        "filled": 1176112,
         "unresolvedSamples": 266,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
-        "visibilityBytes": 18448500,
+        "visibilityBytes": 18088169,
         "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
@@ -3277,13 +3277,13 @@
         },
         "surface": {
           "captures": 8,
-          "captureMs": 3902.100000023842,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captureMs": 1225,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
         "faces": 6684
@@ -3457,12 +3457,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 9378,
-        "faceCpuMs": 649.5999984145164,
-        "maxFaceCpuMs": 23,
-        "captureMs": 2074.7999998927116,
-        "integrationMs": 45218.40000015497,
-        "settledMs": 8682.899999976158,
+        "faces": 9380,
+        "faceCpuMs": 645.4999992847443,
+        "maxFaceCpuMs": 25.19999998807907,
+        "captureMs": 1947,
+        "integrationMs": 48318.799999952316,
+        "settledMs": 5215.899999976158,
         "publications": 13,
         "cancellations": 1,
         "superseded": 0,
@@ -3551,7 +3551,7 @@
         },
         "surface": {
           "captures": 9,
-          "captureMs": 3851.100000023842,
+          "captureMs": 1238.2000000476837,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -3731,12 +3731,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 10098,
-        "faceCpuMs": 692.6999982595444,
-        "maxFaceCpuMs": 23,
-        "captureMs": 2198.4999998807907,
-        "integrationMs": 48624.60000014305,
-        "settledMs": 7537.800000011921,
+        "faces": 10100,
+        "faceCpuMs": 687.2999991178513,
+        "maxFaceCpuMs": 25.19999998807907,
+        "captureMs": 2071,
+        "integrationMs": 51986.499999940395,
+        "settledMs": 5277.099999964237,
         "publications": 14,
         "cancellations": 1,
         "superseded": 0,
@@ -3825,7 +3825,7 @@
         },
         "surface": {
           "captures": 10,
-          "captureMs": 3770,
+          "captureMs": 1226,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4005,12 +4005,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 10818,
-        "faceCpuMs": 734.8999980688095,
-        "maxFaceCpuMs": 23,
-        "captureMs": 2320.2999998927116,
-        "integrationMs": 52047.20000010729,
-        "settledMs": 7970.5,
+        "faces": 10820,
+        "faceCpuMs": 730.7999990582466,
+        "maxFaceCpuMs": 25.19999998807907,
+        "captureMs": 2196.600000023842,
+        "integrationMs": 55730.09999996424,
+        "settledMs": 5669.600000023842,
         "publications": 15,
         "cancellations": 1,
         "superseded": 0,
@@ -4099,7 +4099,7 @@
         },
         "surface": {
           "captures": 11,
-          "captureMs": 3850.699999988079,
+          "captureMs": 1235.199999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4280,11 +4280,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 87.69999969005585,
-        "maxFaceCpuMs": 28.30000001192093,
-        "captureMs": 174.39999997615814,
-        "integrationMs": 3414.100000023842,
-        "settledMs": 8091.699999988079,
+        "faceCpuMs": 81.00000035762787,
+        "maxFaceCpuMs": 25.5,
+        "captureMs": 175,
+        "integrationMs": 3825.7000000476837,
+        "settledMs": 5573.199999988079,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -4373,7 +4373,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3851.600000023842,
+          "captureMs": 1258.199999988079,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4400,54 +4400,54 @@
   "viewport": {
     "orbit": [
       {
-        "frames": 11,
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 15.099999998807835
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 15.979999997615959
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 16.019999996423575
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 16.139999996423647
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 16.309999998808053
+      },
+      {
+        "frames": 10,
         "max": 16.799999999999272,
         "p95": 16.799999999999272,
-        "mean": 15.11818181601451
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.999999997615669
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.829999996423794
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.820000001192238
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.85
-      },
-      {
-        "frames": 10,
-        "max": 16.799999999999272,
-        "p95": 16.799999999999272,
-        "mean": 15.809999997615886
+        "mean": 16.049999997615668
       }
     ],
     "duringBounce": {
       "frames": 91,
       "max": 16.80000000000291,
-      "p95": 16.79999999998836,
-      "mean": 16.523076923207956
+      "p95": 16.80000000000291,
+      "mean": 16.491208790815776
     }
   },
   "preview": [
     {
       "kind": "result",
       "name": "skylight:coarse",
-      "time": 766.5,
+      "time": 1103.8999999761581,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -4458,7 +4458,7 @@
     {
       "kind": "result",
       "name": "skylight:settled",
-      "time": 4319.600000023842,
+      "time": 2167.5,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -4469,7 +4469,7 @@
     {
       "kind": "result",
       "name": "skylight:bounce",
-      "time": 5463.100000023842,
+      "time": 3453.699999988079,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",

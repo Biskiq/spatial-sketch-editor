@@ -554,5 +554,505 @@
       ],
       "surfaceSamples": 3786
     }
+  },
+  "afterLf6HorizontalCharts": {
+    "webgpu": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1359
+        }
+      },
+      "cutout": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 14.46049669823311,
+            "median": 14.0507743926856,
+            "p95": 24.417615376856165
+          },
+          "continuous-wall-seam": {
+            "mean": 56.25029260101656,
+            "median": 52.30191540466932,
+            "p95": 103.876221866739
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 14.441277606854149,
+            "repeatRange": 0.7555406944754459
+          },
+          "continuous-wall-seam": {
+            "mean": 55.40230571210839,
+            "repeatRange": 1.4999633619495683
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1454
+        }
+      },
+      "open": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 63.153579077951115,
+            "median": 58.8851714266719,
+            "p95": 97.61579808646887
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43685885053411,
+            "median": 100.93019238631136,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1402.8999999761581
+        }
+      },
+      "relit": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 90.23000535070975,
+            "median": 84.30409738184031,
+            "p95": 137.11161421919994
+          },
+          "continuous-wall-seam": {
+            "mean": 259.29209650272884,
+            "median": 241.7714165743813,
+            "p95": 381.6869641905592
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.9112127674935,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 98.34981249493701,
+            "repeatRange": 1.0370209594424296
+          },
+          "continuous-wall-seam": {
+            "mean": 329.32579906015445,
+            "repeatRange": 4.34623477909571
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1402.8999999761581
+        }
+      },
+      "resealed": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.9112127674935,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1443.800000011921
+        }
+      }
+    },
+    "webgl2": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1375.5
+        }
+      },
+      "cutout": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 14.460496325562922,
+            "median": 14.0507743926856,
+            "p95": 24.41761505837539
+          },
+          "continuous-wall-seam": {
+            "mean": 56.25030078504727,
+            "median": 52.30191326188991,
+            "p95": 103.876221866739
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 14.441277606854149,
+            "repeatRange": 0.7555406944754459
+          },
+          "continuous-wall-seam": {
+            "mean": 55.40230571210839,
+            "repeatRange": 1.4999633619495683
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1368.800000011921
+        }
+      },
+      "open": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 63.15357223973599,
+            "median": 58.88517056141086,
+            "p95": 97.61579380091004
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43687319156685,
+            "median": 100.93019195368085,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1318.5999999642372
+        }
+      },
+      "relit": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 90.22999676626434,
+            "median": 84.30408365990279,
+            "p95": 137.11161421919994
+          },
+          "continuous-wall-seam": {
+            "mean": 259.2921264252319,
+            "median": 241.77141147868886,
+            "p95": 381.6869641905592
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.911215021427,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 98.34981249493701,
+            "repeatRange": 1.0370209594424296
+          },
+          "continuous-wall-seam": {
+            "mean": 329.32579906015445,
+            "repeatRange": 4.34623477909571
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1318.5999999642372
+        }
+      },
+      "resealed": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.911215021427,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1320
+        }
+      }
+    }
   }
 }

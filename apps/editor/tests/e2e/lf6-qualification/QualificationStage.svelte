@@ -75,7 +75,7 @@
 		camera.current.position.set(-3, 5.5, -4);
 		camera.current.lookAt(2.5, 1, 2);
 		invalidate();
-		const loaded = initial.occluder !== 'none' ? specimen.loadOccluder(initial.cutout) : Promise.resolve();
+		const loaded = initial.occluder !== 'none' ? specimen.loadOccluder() : Promise.resolve();
 		void loaded.then(() => {
 			optics.markWorldChanged();
 			ready = true;
@@ -87,9 +87,15 @@
 				ready: () => ready,
 				state: () => specimen.state(),
 				set,
-				async loadOccluder(position: 'near' | 'far', cutout = false) {
-					await specimen.loadOccluder(cutout);
+				async loadOccluder(position: 'near' | 'far') {
+					await specimen.loadOccluder();
 					set({ occluder: position });
+				},
+				/** A decode raises the same World notification as any other edit. */
+				decodeCutout() {
+					specimen.decodeCutout();
+					optics.markWorldChanged();
+					invalidate();
 				},
 				orbit(step = 0) {
 					const angle = 0.6 + step * 0.35;

@@ -206,9 +206,10 @@ try {
 			'the occluder in the beam removes reflected light from the plinth');
 		await page.screenshot({ path: join(output, `${backend}-occluder.png`) });
 
-		// 9b · Late alpha decode: the same occluder re-imported with a cutoff mask.
+		// 9b · Late alpha decode: the occluder's texture decodes in place (same
+		// mesh, material and texture; new image and source version).
 		const solid = await stats();
-		await page.evaluate(() => window.lf6.loadOccluder('near', true));
+		await page.evaluate(() => window.lf6.decodeCutout());
 		const cutout = await measure('occluder-cutout');
 		expect(cutout.stats.bounce.publications > solid.bounce.publications, 'late alpha coverage republishes the bounce');
 		matches(cutout);

@@ -170,11 +170,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 291.19999980926514,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 2034,
-        "integrationMs": 3439,
-        "settledMs": 9925.799999952316,
+        "faceCpuMs": 282.4000004529953,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 2055.899999976158,
+        "integrationMs": 3702.2999999523163,
+        "settledMs": 8398.599999964237,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -263,7 +263,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3952,
+          "captureMs": 1273.4000000357628,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -444,11 +444,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 291.19999980926514,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 2034,
-        "integrationMs": 3439,
-        "settledMs": 9925.799999952316,
+        "faceCpuMs": 282.4000004529953,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 2055.899999976158,
+        "integrationMs": 3702.2999999523163,
+        "settledMs": 8398.599999964237,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -537,7 +537,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3952,
+          "captureMs": 1273.4000000357628,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -718,11 +718,11 @@
       "bounce": {
         "sites": 120,
         "faces": 1440,
-        "faceCpuMs": 545.8999996781349,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 4038.100000023842,
-        "integrationMs": 6945.199999988079,
-        "settledMs": 10069.300000011921,
+        "faceCpuMs": 505.19999998807907,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 4048.099999964237,
+        "integrationMs": 7469.699999928474,
+        "settledMs": 8312.700000047684,
         "publications": 2,
         "cancellations": 0,
         "superseded": 0,
@@ -811,7 +811,7 @@
         },
         "surface": {
           "captures": 2,
-          "captureMs": 4119.300000011921,
+          "captureMs": 1225.800000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -992,11 +992,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2160,
-        "faceCpuMs": 786.1999998688698,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 6035.600000023842,
-        "integrationMs": 10527.899999976158,
-        "settledMs": 10131.200000047684,
+        "faceCpuMs": 724.8999999761581,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 6054.899999976158,
+        "integrationMs": 11376.999999940395,
+        "settledMs": 8489.5,
         "publications": 3,
         "cancellations": 0,
         "superseded": 0,
@@ -1085,7 +1085,7 @@
         },
         "surface": {
           "captures": 3,
-          "captureMs": 4107,
+          "captureMs": 1283.7999999523163,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -1266,11 +1266,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2880,
-        "faceCpuMs": 1045.0999992489815,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 8033.600000023842,
-        "integrationMs": 13958.299999952316,
-        "settledMs": 9998.800000011921,
+        "faceCpuMs": 952.6999999284744,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 8060.300000011921,
+        "integrationMs": 15109.299999952316,
+        "settledMs": 8321.199999988079,
         "publications": 4,
         "cancellations": 0,
         "superseded": 0,
@@ -1359,7 +1359,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4082.599999964237,
+          "captureMs": 1310.8999999761581,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1540,11 +1540,11 @@
       "bounce": {
         "sites": 120,
         "faces": 3600,
-        "faceCpuMs": 1311.0999993681908,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 10034.300000011921,
-        "integrationMs": 17403.19999998808,
-        "settledMs": 5446.100000023842,
+        "faceCpuMs": 1187.3999998569489,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 10066.300000011921,
+        "integrationMs": 19071.299999952316,
+        "settledMs": 5968.5,
         "publications": 5,
         "cancellations": 0,
         "superseded": 0,
@@ -1633,7 +1633,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4082.599999964237,
+          "captureMs": 1310.8999999761581,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1814,11 +1814,11 @@
       "bounce": {
         "sites": 120,
         "faces": 4320,
-        "faceCpuMs": 1574.4999992251396,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 12032.400000035763,
-        "integrationMs": 20852.69999998808,
-        "settledMs": 5448,
+        "faceCpuMs": 1421.399999499321,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 12063.800000011921,
+        "integrationMs": 23240,
+        "settledMs": 6166.699999988079,
         "publications": 6,
         "cancellations": 0,
         "superseded": 0,
@@ -1907,7 +1907,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4082.599999964237,
+          "captureMs": 1310.8999999761581,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -2088,11 +2088,11 @@
       "bounce": {
         "sites": 120,
         "faces": 5046,
-        "faceCpuMs": 1842.100000500679,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 14031.200000047684,
-        "integrationMs": 24276.999999940395,
-        "settledMs": 5434.5,
+        "faceCpuMs": 1642.599998831749,
+        "maxFaceCpuMs": 49.90000003576279,
+        "captureMs": 14063.199999988079,
+        "integrationMs": 27110.400000035763,
+        "settledMs": 5877.599999964237,
         "publications": 7,
         "cancellations": 1,
         "superseded": 0,
@@ -2181,7 +2181,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4082.599999964237,
+          "captureMs": 1310.8999999761581,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -2362,11 +2362,11 @@
       "bounce": {
         "sites": 120,
         "faces": 5766,
-        "faceCpuMs": 2180.0000005960464,
-        "maxFaceCpuMs": 42.80000001192093,
-        "captureMs": 16061.800000011921,
-        "integrationMs": 27869.999999940395,
-        "settledMs": 10284.5,
+        "faceCpuMs": 1975.2999988794327,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 16130.800000011921,
+        "integrationMs": 31227.900000035763,
+        "settledMs": 8848.400000035763,
         "publications": 8,
         "cancellations": 1,
         "superseded": 0,
@@ -2455,7 +2455,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4189.200000047684,
+          "captureMs": 1361,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2636,11 +2636,11 @@
       "bounce": {
         "sites": 120,
         "faces": 6486,
-        "faceCpuMs": 2430.199999809265,
-        "maxFaceCpuMs": 44,
-        "captureMs": 18133.19999998808,
-        "integrationMs": 31471.29999989271,
-        "settledMs": 5673.100000023842,
+        "faceCpuMs": 2200.8999986052513,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 18188.69999998808,
+        "integrationMs": 35276.700000047684,
+        "settledMs": 6107.400000035763,
         "publications": 9,
         "cancellations": 1,
         "superseded": 0,
@@ -2729,7 +2729,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4189.200000047684,
+          "captureMs": 1361,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2763,13 +2763,13 @@
           ]
         },
         "ceiling": {
-          "mean": 124.20114636633073,
-          "median": 124.636749024676,
-          "p95": 132.6636161705091,
+          "mean": 123.94569732634852,
+          "median": 124.3090926925981,
+          "p95": 132.38507020699006,
           "rgb": [
-            406.6200080008621,
-            46.26749895294189,
-            64.58749881168221
+            406.4300081330506,
+            46.01374883689964,
+            64.1224990181629
           ]
         },
         "floor-recess": {
@@ -2783,13 +2783,13 @@
           ]
         },
         "floor-east": {
-          "mean": 181.374893261829,
-          "median": 181.9452802078271,
-          "p95": 218.3283241132175,
+          "mean": 179.01975530338535,
+          "median": 179.6737165186795,
+          "p95": 215.49282839280903,
           "rgb": [
-            395.5000114305415,
-            119.24624122438449,
-            166.29749457085984
+            394.1900116865597,
+            116.80124184873496,
+            161.754995133068
           ]
         },
         "plinth-face": {
@@ -2813,23 +2813,23 @@
           ]
         },
         "west-wall": {
-          "mean": 359.1452260058139,
-          "median": 349.4203896626256,
-          "p95": 467.81824802452286,
+          "mean": 359.00004610788733,
+          "median": 349.2301446941954,
+          "p95": 467.62965508628963,
           "rgb": [
-            884.1400337112701,
-            208.33499249930307,
-            307.14498896532143
+            884.0400335935893,
+            208.18999255337056,
+            306.8649901900201
           ]
         },
         "east-wall": {
-          "mean": 190.79222727986192,
-          "median": 188.53251946141572,
-          "p95": 218.45364429395102,
+          "mean": 190.1584264597097,
+          "median": 187.96314447323687,
+          "p95": 217.69976524366277,
           "rgb": [
-            372.19995564205965,
-            137.74252157645196,
-            182.1200177130419
+            371.8449556549768,
+            137.08502179982716,
+            180.90001795325773
           ]
         }
       },
@@ -2910,25 +2910,25 @@
       "bounce": {
         "sites": 120,
         "faces": 7926,
-        "faceCpuMs": 3010.3999999165535,
-        "maxFaceCpuMs": 44,
-        "captureMs": 22194.100000023842,
-        "integrationMs": 38430.19999986887,
-        "settledMs": 10224.899999976158,
+        "faceCpuMs": 2762.399999499321,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 22262.599999964237,
+        "integrationMs": 42605.200000047684,
+        "settledMs": 8250.599999964237,
         "publications": 11,
         "cancellations": 1,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
         "siteHits": 34024,
-        "chartHits": 2463714,
-        "resolved": 1270342,
-        "filled": 1193372,
+        "chartHits": 2408819,
+        "resolved": 1217670,
+        "filled": 1191149,
         "unresolvedSamples": 271,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
-        "visibilityBytes": 18477102,
+        "visibilityBytes": 18079013,
         "peakTransientBytes": 21640709,
         "peak": 23664.822265625,
         "installed": true,
@@ -3003,13 +3003,13 @@
         },
         "surface": {
           "captures": 7,
-          "captureMs": 4179.699999988079,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captureMs": 1367.6000000238419,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
         "faces": 5850
@@ -3037,33 +3037,33 @@
           ]
         },
         "ceiling": {
-          "mean": 335.65482073717266,
-          "median": 331.52810735710574,
-          "p95": 411.86559278132387,
+          "mean": 330.2186372431544,
+          "median": 325.7524748607752,
+          "p95": 404.74288411691094,
           "rgb": [
-            357.1600212519889,
-            333.60003015323224,
-            292.6850229003913
+            353.57002122173486,
+            328.0500296140725,
+            282.94002148793237
           ]
         },
         "floor-recess": {
-          "mean": 719.0691199432247,
-          "median": 717.8033823060989,
-          "p95": 795.6397882178155,
+          "mean": 706.8797689051116,
+          "median": 705.4160174417964,
+          "p95": 781.0556249795627,
           "rgb": [
-            881.3599714174428,
-            681.4899663812909,
-            613.4399731852876
+            873.3599700548973,
+            668.969970597738,
+            592.1899764534446
           ]
         },
         "floor-east": {
-          "mean": 441.8038413709308,
-          "median": 451.99871945080065,
-          "p95": 527.8004314821135,
+          "mean": 435.7659259561951,
+          "median": 446.4391392753237,
+          "p95": 520.4188431913562,
           "rgb": [
-            553.4399916159869,
-            413.254983301758,
-            395.879987478595
+            549.4299929078337,
+            407.09498646393,
+            385.07998815771896
           ]
         },
         "plinth-face": {
@@ -3077,33 +3077,33 @@
           ]
         },
         "back-wall": {
-          "mean": 1111.1215745983102,
-          "median": 1133.0329286920796,
-          "p95": 1243.5532053556776,
+          "mean": 1094.1396009387406,
+          "median": 1114.1618101778483,
+          "p95": 1226.805513648778,
           "rgb": [
-            1253.8400317266662,
-            1086.1799740396286,
-            937.9399781174399
+            1242.7600248295728,
+            1068.7799741610947,
+            907.7199742376638
           ]
         },
         "west-wall": {
-          "mean": 1287.5952786623113,
-          "median": 1280.9397960139554,
-          "p95": 1526.4199221960046,
+          "mean": 1267.331373366617,
+          "median": 1260.7087377234877,
+          "p95": 1503.1536378632743,
           "rgb": [
-            1542.639912817065,
-            1229.7798932327516,
-            1109.2999107664796
+            1529.1599154543712,
+            1209.0799014549827,
+            1073.3799144101781
           ]
         },
         "east-wall": {
-          "mean": 160.7567940396766,
-          "median": 162.21448296251742,
-          "p95": 200.8692717034086,
+          "mean": 160.70093730630373,
+          "median": 162.15337277038606,
+          "p95": 200.79748168056955,
           "rgb": [
             276.1325034494013,
-            125.46002431688893,
-            170.66501959688242
+            125.39252466813765,
+            170.56001981037397
           ]
         }
       },
@@ -3184,25 +3184,25 @@
       "bounce": {
         "sites": 120,
         "faces": 8646,
-        "faceCpuMs": 3285.9000004529953,
-        "maxFaceCpuMs": 44,
-        "captureMs": 24195.100000023842,
-        "integrationMs": 41916.09999984503,
-        "settledMs": 9917.300000011921,
+        "faceCpuMs": 3006.2999995350838,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 24251.299999952316,
+        "integrationMs": 46330.700000047684,
+        "settledMs": 8290.200000047684,
         "publications": 12,
         "cancellations": 1,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
         "siteHits": 34030,
-        "chartHits": 2459628,
-        "resolved": 1279259,
-        "filled": 1180369,
+        "chartHits": 2410127,
+        "resolved": 1230664,
+        "filled": 1179463,
         "unresolvedSamples": 267,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
-        "visibilityBytes": 18448500,
+        "visibilityBytes": 18088169,
         "peakTransientBytes": 21640709,
         "peak": 23664.822265625,
         "installed": true,
@@ -3277,13 +3277,13 @@
         },
         "surface": {
           "captures": 8,
-          "captureMs": 3995.5,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captureMs": 1246.5,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
         "faces": 6684
@@ -3458,11 +3458,11 @@
       "bounce": {
         "sites": 120,
         "faces": 9366,
-        "faceCpuMs": 3806.4000002741814,
-        "maxFaceCpuMs": 244.29999995231628,
-        "captureMs": 26581.900000035763,
-        "integrationMs": 45377.199999809265,
-        "settledMs": 10561.600000023842,
+        "faceCpuMs": 3266.5999989509583,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 26246.099999964237,
+        "integrationMs": 49933.60000002384,
+        "settledMs": 8201.899999976158,
         "publications": 13,
         "cancellations": 1,
         "superseded": 0,
@@ -3551,7 +3551,7 @@
         },
         "surface": {
           "captures": 9,
-          "captureMs": 3813.2999999523163,
+          "captureMs": 1276.5,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -3732,11 +3732,11 @@
       "bounce": {
         "sites": 120,
         "faces": 10086,
-        "faceCpuMs": 4081.8999997377396,
-        "maxFaceCpuMs": 244.29999995231628,
-        "captureMs": 28573.300000071526,
-        "integrationMs": 48835.499999821186,
-        "settledMs": 9622.300000011921,
+        "faceCpuMs": 3550.6999987363815,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 28249.699999928474,
+        "integrationMs": 53475.60000002384,
+        "settledMs": 8121.800000011921,
         "publications": 14,
         "cancellations": 1,
         "superseded": 0,
@@ -3825,7 +3825,7 @@
         },
         "surface": {
           "captures": 10,
-          "captureMs": 3734.2999999523163,
+          "captureMs": 1244.5,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4006,11 +4006,11 @@
       "bounce": {
         "sites": 120,
         "faces": 10806,
-        "faceCpuMs": 4366.3999999165535,
-        "maxFaceCpuMs": 244.29999995231628,
-        "captureMs": 30570.100000023842,
-        "integrationMs": 52311.399999797344,
-        "settledMs": 10107.800000011921,
+        "faceCpuMs": 3814.199998855591,
+        "maxFaceCpuMs": 59.40000003576279,
+        "captureMs": 30238.599999904633,
+        "integrationMs": 56954.69999998808,
+        "settledMs": 8377.5,
         "publications": 15,
         "cancellations": 1,
         "superseded": 0,
@@ -4099,7 +4099,7 @@
         },
         "surface": {
           "captures": 11,
-          "captureMs": 3875.100000023842,
+          "captureMs": 1205.7000000476837,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4280,11 +4280,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 348.09999990463257,
-        "maxFaceCpuMs": 42.69999998807907,
-        "captureMs": 2059.100000023842,
-        "integrationMs": 3447.5,
-        "settledMs": 10221.200000047684,
+        "faceCpuMs": 337.09999960660934,
+        "maxFaceCpuMs": 43.39999997615814,
+        "captureMs": 2083.5,
+        "integrationMs": 3476.099999964237,
+        "settledMs": 8241.100000023842,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -4373,7 +4373,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 3817.899999976158,
+          "captureMs": 1199.300000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -4401,53 +4401,53 @@
     "orbit": [
       {
         "frames": 10,
-        "max": 16.799999999999272,
-        "p95": 16.799999999999272,
-        "mean": 16.0000000047683
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.920000001192056
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.89000000119213
-      },
-      {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.950000001192166
-      },
-      {
-        "frames": 10,
         "max": 16.80000000000109,
         "p95": 16.80000000000109,
-        "mean": 15.900000004768298
+        "mean": 16.25
       },
       {
         "frames": 10,
         "max": 16.700000000000728,
         "p95": 16.700000000000728,
-        "mean": 15.980000001192092
+        "mean": 16.04999999761585
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 16.079999999999927
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 16.139999997615813
+      },
+      {
+        "frames": 10,
+        "max": 16.799999999999272,
+        "p95": 16.799999999999272,
+        "mean": 16.010000000000037
+      },
+      {
+        "frames": 10,
+        "max": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "mean": 15.849999998807835
       }
     ],
     "duringBounce": {
       "frames": 91,
       "max": 16.80000000000291,
-      "p95": 16.700000000004366,
-      "mean": 16.59780219793318
+      "p95": 16.700000000000728,
+      "mean": 16.48571428545228
     }
   },
   "preview": [
     {
       "kind": "result",
       "name": "skylight:coarse",
-      "time": 1070.5,
+      "time": 1068.5,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
@@ -4458,7 +4458,7 @@
     {
       "kind": "result",
       "name": "skylight:settled",
-      "time": 4232.899999976158,
+      "time": 4229.399999976158,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
@@ -4469,7 +4469,7 @@
     {
       "kind": "result",
       "name": "skylight:bounce",
-      "time": 6325.399999976158,
+      "time": 6339.899999976158,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",

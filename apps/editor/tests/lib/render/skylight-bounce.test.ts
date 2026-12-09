@@ -118,6 +118,77 @@ describe('LF6 one diffuse bounce', () => {
 		expect(facing[0]).toBe(-1);
 	});
 
+	it('finds the same nearest hit as an exhaustive search', () => {
+		let seed = 7;
+		const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 4 - 2;
+		const point = (): Vec3 => [random(), random(), random()];
+		const triangles: SurfaceTriangle[] = Array.from({ length: 300 }, () => {
+			const a = point();
+			const at = (): Vec3 => [a[0] + random() / 4, a[1] + random() / 4, a[2] + random() / 4];
+			return { a, b: at(), c: at(), coverage: null };
+		});
+		const { closest } = createSurfaceOcclusion(triangles);
+		const exhaustive = createSurfaceOcclusion;
+		let hits = 0;
+		for (let ray = 0; ray < 400; ray++) {
+			const origin = point();
+			const raw = point();
+			const length = Math.hypot(...raw);
+			const direction: Vec3 = [raw[0] / length, raw[1] / length, raw[2] / length];
+			const inverse: Vec3 = [1 / direction[0], 1 / direction[1], 1 / direction[2]];
+			let best = Infinity;
+			for (const triangle of triangles) {
+				const t = Math.abs(exhaustive([triangle]).closest(origin, direction, inverse));
+				if (t > 0 && t < best) best = t;
+			}
+			const found = Math.abs(closest(origin, direction, inverse));
+			expect(found).toBeCloseTo(best === Infinity ? 0 : best, 9);
+			if (found > 0) hits++;
+		}
+		expect(hits).toBeGreaterThan(40);
+	});
+
+	it('gives a chart sample with no witness its chart\'s mean radiance', () => {
+		const receiver = quad([0, 0, 1], [0, 0, 0], [0, 1, 0], [0, 1, 1]);
+		const wall = quad([3, -1, -24], [3, -1, 2], [3, 2, 2], [3, 2, -24]);
+		const snapshot: SurfaceSnapshot = {
+			// A lintel hides the far wall from the chart's upper samples.
+			triangles: [...receiver, ...wall, ...quad([0, 0.4, -0.2], [2.9, 0.4, -0.2], [2.9, 2, -0.2], [0, 2, -0.2])],
+			provisional: 0,
+			meshes: [{ index: 0, charts: receiver.map((_, triangle) => ({ triangle, side: 1 })) }],
+		};
+		const surface = acquireSurfaceVisibility(snapshot);
+		const chart = surface.charts[0]!;
+		const { closest } = createSurfaceOcclusion(snapshot.triangles);
+		const grid = siteGrid({ min: [-0.5, -1, -24], max: [3.5, 2, 2] }, 256);
+		const sites: Site[] = [];
+		const radiance: (Float32Array | null)[] = [];
+		for (let index = 0; index < grid.count; index++) {
+			const origin = sitePosition(grid, index);
+			// Only sites far down the wall's -z end can witness it.
+			const active = origin[0] > 0.05 && origin[0] < 2.95 && origin[2] < -12;
+			const depth = new Float32Array(DIRECTION_COUNT).fill(1);
+			const hit = new Uint8Array(DIRECTION_COUNT);
+			const captured = new Float32Array(3 * DIRECTION_COUNT);
+			for (const [j, { direction }] of directions.entries()) {
+				const t = closest(origin, direction, [1 / direction[0], 1 / direction[1], 1 / direction[2]]);
+				if (t === 0) continue;
+				depth[j] = Math.abs(t) / grid.far;
+				hit[j] = t > 0 ? 1 : 2;
+				captured.set([1, 1, 1], 3 * j);
+			}
+			sites.push({ origin, active, depth, hit });
+			radiance.push(active ? captured : null);
+		}
+		const result = integrateBounce({ grid, sites, radiance, sky: sky(0), surface });
+		expect(result.stats.resolved).toBeGreaterThan(0);
+		expect(result.stats.unresolvedSamples).toBeGreaterThan(0);
+		for (let sample = chart.offset; sample < chart.offset + chart.width * chart.height; sample++) {
+			const red = half(result.surface!.values[4 * (SURFACE_NORMALS * sample + 4)]!);
+			expect(red).toBeGreaterThan(0);
+		}
+	});
+
 	// The thin case adds the wall's sunlit outer leaf 0.1 m behind it, seen by
 	// sites outside; its radiance must never cross the wall into the chart.
 	it.each([
