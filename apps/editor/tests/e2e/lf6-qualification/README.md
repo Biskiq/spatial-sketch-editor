@@ -116,8 +116,10 @@ bounce. It is reported separately from viewport responsiveness.
 | Frame gaps during bounce work: mean / p95 / max | 16.5 / 16.8 / 16.8 ms | 16.5 / 16.7 / 16.8 ms |
 | Frame gaps while orbiting: max | 16.8 ms | 16.8 ms |
 
-Capture and integration run in cancellable steps and a worker, so the 60 Hz
-viewport never missed a frame. Worker integration is the measured bottleneck: 2.4 M
+Capture and integration run in cancellable steps and a worker. The frame-gap
+probe, which spans the vivid edit's bounce, saw no missed 60 Hz frame. Single
+face submissions outside it reached 25.5 ms on WebGPU and 59.4 ms on WebGL2,
+which can each cost a frame. Worker integration is the measured bottleneck: 2.4 M
 chart hits, of which 49% are filled from the sample mean (266 of 6,340
 samples had no witness at all and take their chart's mean). Making the witness
 search allocation-free and precomputing per-chart cosine weights cut it from
@@ -125,7 +127,9 @@ search allocation-free and precomputing per-chart cosine weights cut it from
 LF5's surface acquisition also traces LF6's nearest hits. A binned
 surface-area BVH (replacing the median split) and a front-to-back, allocation-free
 traversal cut a synthetic 5,616-triangle nearest-hit benchmark from 3.85 s to
-about 1.0 s (any-hit: 1.4 s to 0.58 s). Resources added by LF6:
+about 1.0 s (any-hit: 1.4 s to 0.58 s). That benchmark was a development
+measurement and is not committed; the LF5 evidence carries the browser result.
+Past depth 40 the tree falls back to median splits, bounding its depth. Resources added by LF6:
 
 - **GPU.** 720,896 bytes of display banks, plus LF6's own 30,720-byte 16²
   capture target (separate from LF5's).
@@ -226,6 +230,10 @@ sparse field until their chart installs, so coarse recovery is unchanged.
   light redraws its map on the next display frame. With such participants this
   can repeat for most of the ~360 units of a bounce. The specimen has neither,
   so the frame-gap evidence does not cover that cost.
+- **Undecoded images.** The alpha-decode control swaps one decoded image for
+  another. An image with no dimensions yet (read as no coverage) is not
+  witnessed separately. Bounce abort accounting (`takeAborted`) is covered by
+  the browser cancellation step only.
 - **PBR capture lobe.** Capture variants omit the (1 − F) Fresnel weight that
   the display applies to the diffuse lobe. For dielectric F0 0.04 at normal
   incidence this overstates hit radiance by about 4%, more at grazing view. The

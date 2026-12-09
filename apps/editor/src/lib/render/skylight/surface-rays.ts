@@ -14,7 +14,10 @@ type Node = {
 const difference = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const EPSILON = 0.0001;
 
-function tree(triangles: Triangle[]): Node {
+/** Beyond this depth splits fall back to the median, bounding recursion. */
+const SAH_DEPTH = 40;
+
+function tree(triangles: Triangle[], depth = 0): Node {
 	const min = [Infinity, Infinity, Infinity];
 	const max = [-Infinity, -Infinity, -Infinity];
 	for (const { a, b, c } of triangles) {
@@ -25,15 +28,19 @@ function tree(triangles: Triangle[]): Node {
 	}
 	const node = { min: min as unknown as Vec3, max: max as unknown as Vec3 };
 	if (triangles.length <= 8) return { ...node, triangles };
-	const split = surfaceAreaSplit(triangles);
+	const split = depth < SAH_DEPTH ? surfaceAreaSplit(triangles) : null;
 	if (split === null) {
 		const spans = max.map((hi, axis) => hi - min[axis]!);
 		const axis = spans.indexOf(Math.max(...spans));
 		triangles.sort((a, b) => a.centre[axis]! - b.centre[axis]!);
 		const half = triangles.length >> 1;
-		return { ...node, low: tree(triangles.slice(0, half)), high: tree(triangles.slice(half)) };
+		return {
+			...node,
+			low: tree(triangles.slice(0, half), depth + 1),
+			high: tree(triangles.slice(half), depth + 1),
+		};
 	}
-	return { ...node, low: tree(split[0]), high: tree(split[1]) };
+	return { ...node, low: tree(split[0], depth + 1), high: tree(split[1], depth + 1) };
 }
 
 const BINS = 16;
