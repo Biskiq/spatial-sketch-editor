@@ -586,26 +586,31 @@ const LESSONS = [
 // ---------------------------------------------------------------------------
 // Lifecycle & Drawer Rendering
 
+// NOTE: the guided journeys are archived from the normal workspace. They remain a
+// development entry point only (`?learn=vase|panel|table|shelf|assembly`); some steps
+// still reference retired rail buttons and are not a qualification target.
 export function initLearn() {
 	hooks.learn = onEvent;
 	hooks.lessons = () => LESSONS;
 	hooks.openLesson = openLesson;
-
 	const toggle = $('learn-toggle');
-	toggle.onclick = () => {
-		const el = $('learn');
-		const open = el.hidden;
-		el.hidden = !open;
-		toggle.setAttribute('aria-expanded', String(open));
-		if (open) render();
-		else clearHighlights();
-	};
+	if (toggle) {
+		toggle.onclick = () => {
+			const el = $('learn');
+			const open = el.hidden;
+			el.hidden = !open;
+			toggle.setAttribute('aria-expanded', String(open));
+			if (open) render();
+			else clearHighlights();
+		};
+	}
 }
 
 export function openLesson(id) {
 	const el = $('learn');
+	if (!el) return;
 	el.hidden = false;
-	$('learn-toggle').setAttribute('aria-expanded', 'true');
+	$('learn-toggle')?.setAttribute('aria-expanded', 'true');
 	if (!id) {
 		lesson = null;
 		render();
@@ -693,7 +698,7 @@ function render() {
 				</div>
 			`).join('')}
 		`;
-		$('learn-close').onclick = () => $('learn-toggle').click();
+		$('learn-close').onclick = () => closeDrawer();
 		el.querySelectorAll('[data-start]').forEach((b) => (b.onclick = () => openLesson(b.dataset.start)));
 		return;
 	}
@@ -733,9 +738,16 @@ function render() {
 	`;
 	$('learn-back').onclick = () => ((lesson = null), clearHighlights(), render());
 	$('learn-restart').onclick = () => openLesson(def.id);
-	$('learn-close').onclick = () => $('learn-toggle').click();
+	$('learn-close').onclick = () => closeDrawer();
 	if ($('learn-show')) $('learn-show').onclick = () => runCurrentShowMe();
 	if ($('learn-check')) $('learn-check').onclick = () => checkAdvance();
 	if ($('learn-more')) $('learn-more').onclick = () => ((lesson = null), clearHighlights(), render());
-	if ($('learn-keep')) $('learn-keep').onclick = () => $('learn-toggle').click();
+	if ($('learn-keep')) $('learn-keep').onclick = () => closeDrawer();
+}
+
+function closeDrawer() {
+	lesson = null;
+	clearHighlights();
+	const el = $('learn');
+	if (el) el.hidden = true;
 }

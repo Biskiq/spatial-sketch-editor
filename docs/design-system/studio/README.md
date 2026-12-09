@@ -2,9 +2,9 @@
 
 This directory holds the specialist design authority and executable specimen for **Object Studio** under the endorsed direction **Graduated Composable Construction** — built on Forest Atelier's unified visual language and shared spatial interaction system. It contains:
 
-- an interactive WebGL2 specimen (`index.html`) sharing `../shared-spatial.js` with World/Experience (`../interaction.html`), retaining 5 working guided journeys (`Learn`) and deterministic model-level checks (`?verify`);
+- an interactive WebGL2 specimen (`index.html`) sharing `../shared-spatial.js` with World/Experience (`../interaction.html`) and deterministic model-level checks (`?verify`);
 - three operational guides:
-  - [Interaction](./interaction.md): shared spatial parity, docked viewport header, keymap, composable operations, parametrics and truthful refusal/repair.
+  - [Interaction](./interaction.md): shared spatial parity, docked viewport header, keymap, the Draw family, composable operations, parametrics and truthful refusal/repair.
   - [Implementation](./implementation.md): reconciliation with landed Scene/Layout/Camera contracts, separating immediate UX work from geometry/domain extensions while respecting existing dependency licensing constraints.
   - [Handoff](./handoff.md): shared shell and visual system reconciliation with T1 World, T2 Surface & Light, T3 Experience and the art director.
 - [Studies of future construction](./studies.html): eight future construction families expressed in the composable grammar (studies, not authorized implementation).
@@ -19,30 +19,39 @@ Until owner approval for production integration:
 python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
 ```
 
-Open <http://127.0.0.1:8861/studio/index.html> (`?verify` runs deterministic model-level invariant checks; `?learn=vase|panel|table|shelf|assembly` opens a guided journey).
+Open <http://127.0.0.1:8861/studio/index.html> (`?verify` runs deterministic model-level invariant checks). Guided journeys are retired from the normal workspace and load only through the development entry `?learn=vase|panel|table|shelf|assembly`; they are not a qualification gate.
+
+## Consolidation pass · what this revision changes
+
+This pass consolidates the instruments rather than adding to them:
+
+1. **One Draw family.** `D` starts Draw, and `1 / 2 / 3` choose **Line / Curve**, **Rectangle** or **Circle**. Inset (`I`) is the boundary-derived Draw method: it previews and accepts an inner region on an eligible face instead of recessing it. Outline and 3D Path are no longer separate workflows — a planar drawing keeps its plane, and the same drawing lifts into a spatial curve only when the creator presses the axis that leaves the plane. `path3d` is retired as a method.
+2. **One grid, no drawing sheets.** The Stage's grid is the spatial reference. It reorients to the view that owns it — Top/Bottom draw XZ, Front/Back draw XY, Left/Right draw YZ — and perspective keeps the ground. Compulsory localized drawing sheets, sheet placement ceremony and forced camera/Split View transitions on Draw are removed.
+3. **Selection-first invocation.** With an eligible selection, `P / I / B / H` begin the adjustment immediately under the pointer; capture, Enter/finish and Reset remain in the shared contract. With nothing eligible, the same keys acquire a target directly.
+4. **A seven-instrument rail.** Select, Move, Rotate, Scale, Draw, Push/Pull, Measure. Turn, Bevel, Shell, Repeat, bevel style and advanced references live in the `Add` menu groups (**Draw · Generate · Refine · Compose**), the contextual right-click menu and `⌘K` search.
+5. **Three-endpoint navigator, synchronized captions.** X, Y and Z endpoints only; clicking aligns, clicking the aligned axis turns to the opposite. Caption, projection and navigator state are re-derived from the camera on every tween step, so an oblique view can no longer display a cardinal caption.
+6. **Restrained feedback and honest cursors.** Hover is a champagne contour and tint; floating hint labels and generator pills are gone. Renaming is inline in Hierarchy, values edit in place, `Enter` accepts and `Esc` restores, and only genuinely editable chrome shows a text cursor.
+7. **Learn retired from the workspace, Verify retained.** The incomplete journeys were weakening the specimen; tutorial fixtures stay behind `?learn=` for a future onboarding slice built on production instruments.
 
 ## Central idea · Graduated Composable Construction
 
 Creative ambition should grow naturally without switching into incompatible silos or accumulating permanent UI chrome:
 
-1. **Independent references and drawings.** Draw on inferred ground/face planes, locked standing planes (`Shift+X/Y/Z`), explicit Reference Planes/Axes, or 3D spatial paths (`D → 4`) — without compulsory camera or Split View transitions.
-2. **Unified composable operations.** Drawings become solids through Push/Pull (`P`) or direction-agnostic Turn (`T`). Refinements — face Inset (`I`), universal Shell (`H`), and universal Bevel (`B`) — compose in meaningful authored order (`part.ops[]`) across both extruded and turned bodies. The separate `Vessel` silo is retired.
-3. **Shared spatial fluency.** Object Studio reuses the canonical Forest Atelier spatial interaction module (`../shared-spatial.js`) for `Q / G / R / S`, `X / Y / Z` and `Shift+X/Y/Z` axis/plane locks, `Adjust Last Operation`, `Shift+Tab` Snap, and the Brass-and-Vellum Astrolabe XYZ Navigator.
-4. **Coherent hierarchy and reusable assemblies.** Multi-level selection (`Q` + empty-Stage marquee), nested Groups (`⌘G` / `⇧⌘G`), drill-in scope, drag-and-drop pose-preserving reparenting, independent ordinary duplication (`⌘D`), explicit Linked Copies, and detached **My Objects** library save/insert.
-5. **Values-first parametrics that scale.** Ordinary editable dimensions (`Width ↔`, `Depth ↔`, `Height ↔`, `Diameter ↔` — distinct from geometric Scale `S`) graduate smoothly into named drivers, multi-term affine expressions (`= Width - 2 * Wall`), explicit multi-driver selection when driven manipulation is ambiguous, and `Span` / `Spacing` Repeats.
-6. **Quiet Stage, docked command architecture.** Eliminate floating contextual pill bars that obscure the object. Command surfaces divide cleanly across four structural zones reconciled with World and Experience:
-   - **Application Menu Bar (Pine):** `File · Edit · Add · Select · View · Window · Help` + right-aligned Save state, Undo/Redo icons, and Save (`⌘S`).
-   - **Workspace Ribbon (Forest):** Project identity, `World | Studio | Experience` workspace tabs, Scope breadcrumb, and `Find command (⌘K)`.
-   - **Docked 3-Zone Viewport Header (Parchment):** Left = active Draw/Turn controls OR compact `Select: Auto ▾` precision filter + contextual selection actions; Center = shared `Orientation | Pivot | Snap`; Right = `3D | Split | 2D`, `Peek (C)`, and `Overlays` popover.
-   - **Inspector (Ivory):** Two tabs (`Hierarchy | Values`) — the permanent `Recipe` tab is retired in favor of inline Hierarchy disclosure, inline clickable/removable construction pills in Properties, and scoped `C` Peek.
+1. **Draw, constrain, construct.** Draw infers a useful plane from the view, the mat, the hovered face or an explicit `Shift+X/Y/Z` lock. `X / Y / Z` constrain the next segment inside that plane; pressing the axis that leaves the plane lifts the drawing into a spatial curve, deliberately. Closed planar regions become solids through Push/Pull; open and spatial curves remain construction geometry for future Sweep/Loft.
+2. **Unified composable operations.** Drawings become solids through Push/Pull (`P`) or direction-agnostic Turn (`T`). Refinements — Inset (`I`), Shell (`H`) and Bevel (`B`) — compose in meaningful authored order (`part.ops[]`) across extruded and turned bodies. There is no `Vessel` silo and no separate Extrude instrument.
+3. **Shared spatial fluency.** Object Studio reuses the canonical Forest Atelier spatial module (`../shared-spatial.js`) for `Q / G / R / S`, `X / Y / Z` and `Shift+X/Y/Z` axis/plane locks, `Adjust Last Operation`, `Shift+Tab` Snap and the XYZ navigator.
+4. **Coherent hierarchy and reusable assemblies.** Multi-level selection, nested Groups (`⌘G` / `⇧⌘G`), drill-in scope, drag-and-drop pose-preserving reparenting, independent duplication (`⌘D`), explicit Linked Copies and the detached **My Objects** library.
+5. **Values-first parametrics that scale.** Editable dimensions (`Width ↔ / Depth ↔ / Height ↔ / Diameter ↔`, distinct from geometric Scale `S`) graduate into named drivers, multi-term affine expressions, explicit multi-driver selection, and `Spacing` / `Span` Repeats.
+6. **Quiet Stage, docked command architecture.** Application menu bar (Pine), workspace ribbon (Forest), docked 3-zone viewport header (Parchment), and a two-tab inspector (Hierarchy | Values) with contextual Properties. No floating contextual pill bars obscure the object.
 
 ## Core principles
 
-- **Live by default, accepted at natural completion, recoverable by Undo.** No modal Accept/Apply walls for ordinary modelling; every accepted change is one chronological Undo entry shared across Studio and World.
-- **Direct acquisition without mandatory mode traps.** `P / I / B / H` acquire eligible faces, edges, and bodies directly on hover/drag; `1 / 2 / 3 / 4` precision selection filters assist precision without forcing mode switches.
-- **Resize versus Scale.** Editable `Width / Depth / Height` fields and face-stretch handles perform region-preserving resizing (keeping walls, openings, and bevels their authored thickness); `S` performs uniform, axis, or plane geometric scaling.
-- **Truthful limits and validated repairs.** Geometric refusals are held locally on the affected part with a localized amber locus and plain-language domain cause. The UI offers a numeric max or one-click fix **only** when genuinely verified against the part validator (`verifiedMaxParam`); otherwise it guides manual recovery honestly. Zero synthetic derived-anchor errors ever surface.
-- **Visual craft as an acceptance standard.** Refined Forest Atelier visual language: Brass-and-Vellum Astrolabe XYZ Navigator + unified frosted Navigation Capsule, architectural inline SVG iconography, anti-aliased typography with tabular figures, and quiet-paper rest-vs-edit Properties fields (`../panels.md`).
+- **Live by default, accepted at natural completion, recoverable by Undo.** No modal Accept/Apply walls for ordinary modelling; every accepted change is one chronological Undo entry.
+- **Selection first, acquisition second.** An unambiguous eligible selection starts the operation immediately; an empty selection falls back to direct acquisition on hover.
+- **Direct acquisition without mode traps.** `P / I / B / H` acquire eligible faces, edges and bodies directly; `1 / 2 / 3 / 4` precision filters assist without forcing modes.
+- **Resize versus Scale.** `Width / Depth / Height` fields and face-stretch handles resize regions while keeping authored thickness; `S` scales the transform basis.
+- **Truthful limits and validated repairs.** Refusals are held locally with a localized amber locus, plain-language cause, and a numeric max or one-click fix **only** when `verifiedMaxParam` confirms it against the part validator.
+- **Restrained craft.** Forest Atelier palette, architectural inline icons, tabular numerals, quiet-paper fields, and no decoration over geometry.
 
 ## Capability ledger
 
@@ -51,30 +60,31 @@ Legend: `●` **works in specimen** · `◐` **production extension required** �
 | Capability | Status | Notes & owning authority |
 | --- | --- | --- |
 | Shared `Q/G/R/S`, `X/Y/Z`, `Shift+X/Y/Z`, Adjust Last Op, `Shift+Tab` Snap | ● | Reuses `../shared-spatial.js`; production shares one spatial controller across World, Studio, Experience. |
-| Brass-and-Vellum Astrolabe XYZ Navigator & Navigation Capsule | ● | Reconciled in `../shared-spatial.js`, `../interaction.css`, and `studio.css`. |
-| Docked 3-Zone Viewport Header (zero floating context/bottom pills) | ● | Reconciled across `../interaction.html` (World) and `studio/index.html` (Studio). |
-| Empty-Stage marquee select + Right/Middle/Alt-drag/Orbit/Pan nav | ● | Reliable mouse and trackpad alternatives; no middle-button-only trap. |
-| Immediate hover drawing-plane preview & `Shift+X/Y/Z` standing planes | ● | Standing XY/YZ extrude upright along plane normal; independent of Turn. |
-| Independent Reference Planes & Axes + 3D spatial paths (`D → 4`) | ● / ◐ | Works in specimen (`refs[]`, `spatial` drawings); requires Scene unit extension for persistence (`docs/reference/scene.md`). |
-| On-curve smooth anchors + optional cubic Bezier tangent handles (`V` 2D View) | ● / ◐ | Works in specimen (symmetric + `Alt`-broken tangents); requires geometry-core spline extension. |
-| Extrude, Join, Recess, Cut through, Face Inset | ● / ◐ | Extrude & through-holes landed in Scene; Face Inset & arbitrary face features need geometry-core extension. |
-| Direction-agnostic Turn + Universal Shell (`H`) + Universal Bevel (`B`) | ● / ◐ | Both work on extruded AND turned bodies in specimen (Vessel silo retired); production needs geometry-core Shell/Bevel & revolve extensions. |
-| Ordered construction ops (`part.ops[]`) & inline lineage (no Recipe tab) | ● / ◐ | Works in specimen; preserves meaningful authored order without mandating a universal B-rep kernel. |
-| Multi-level selection, nested Groups (`⌘G`), drill-in, DnD reparent | ● / ◐ | Works in specimen with pose-preserving reparenting; requires Scene hierarchy extension. |
-| Independent Duplicate (`⌘D`) vs explicit Linked Copy & My Objects library | ● / ◐ | Works in specimen; requires T1 World/Library reconciliation (`handoff.md`). |
-| Multi-term affine `=` expressions (`= Width - 2 * Wall`) & explicit Driver Chooser | ● | Landed Scene contract (`docs/reference/scene.md`) already supports multi-term affine sums; driver chooser is pure editor UX. |
-| Repeat `Spacing` & `Span` distribution (reserving `Fit` for fitted construction) | ● | Works in specimen with parametric `=` ties. |
-| Truthful geometric limits, localized amber locus & verified-only repairs | ● | Validated binary-search fixes (`verifiedMaxParam`) with zero synthetic derived-anchor key leaks. |
-| Continuous live `Measure` (`M`) with ΔX/ΔY/ΔZ + Values Copy | ● | Works in specimen; session-only measurement overlay. |
-| Sweep, Loft, general Booleans, Deformation, Fitted construction, Imported meshes | ○ | Documented in [Studies of future construction](./studies.html); not implemented in specimen. |
+| Three-endpoint XYZ navigator with opposite-view toggle and synced caption | ● | `../shared-spatial.js` + `camBasis`; caption is derived from the camera, never from a stored label. |
+| Docked 3-zone viewport header (zero floating context/bottom pills) | ● | Reconciled across `../interaction.html` and `studio/index.html`. |
+| One adaptive grid, reoriented per cardinal view; no drawing sheets | ● | Grid frame is uploaded per view (`gridFrameForView`); perspective keeps the ground. |
+| Draw family: Line/Curve, Rectangle, Circle + Inset/Offset | ● / ◐ | Works in specimen; Inset is a hosted offset drawing, production needs a boundary-region primitive. |
+| Planar drawings, intentional spatial curves, on-curve smooth anchors + Bezier tangents | ● / ◐ | Works in specimen (`spatial` drawings); requires geometry-core spline extension. |
+| Extrude, Join, Recess, Cut through, Inset region | ● / ◐ | Extrude & through-holes landed in Scene; arbitrary face features need geometry-core extension. |
+| Direction-agnostic Turn + universal Shell + universal Bevel (Round/Chamfer) | ● / ◐ | Works on extruded and turned bodies in specimen; production needs geometry-core Shell/Bevel/revolve. |
+| Ordered construction ops (`part.ops[]`) & inline lineage (no Recipe tab) | ● / ◐ | Preserves authored order without mandating a universal B-rep kernel. |
+| Multi-level selection, nested Groups, drill-in, DnD reparent | ● / ◐ | Pose-preserving reparenting; requires Scene hierarchy extension. |
+| Independent Duplicate vs explicit Linked Copy, My Objects library | ● / ◐ | Requires T1 World/Library reconciliation (`handoff.md`). |
+| Multi-term affine `=` expressions & explicit Driver Chooser | ● | Landed Scene contract already supports multi-term affine sums; chooser is editor UX. |
+| Repeat `Spacing` & `Span` distribution | ● | Works in specimen with parametric `=` ties. |
+| Truthful geometric limits, localized amber locus & verified-only repairs | ● | Validated binary-search fixes; zero synthetic derived-anchor key leaks. |
+| Continuous live `Measure` (`M`) with ΔX/ΔY/ΔZ + Values Copy | ● | Session-only measurement overlay. |
+| General-purpose geometric Bevel/Chamfer, controlled Shell/hollow, generalized region refinement | ○ | Requested future capability; specimen evaluators are approximate and demonstrated only on representative cases. |
+| Independent face removal, open-surface construction, Solidify/surface thickness | ○ | Not implemented; must not be constrained to solid-only or mesh-only authoring. |
+| Generalized face/body operations across generator types, Sweep, Loft, Booleans | ○ | Documented in [Studies of future construction](./studies.html). |
 
 ## Verification & acceptance gates
 
-The specimen is verified against six acceptance gates (retaining `?verify` model-level invariant checks alongside independent real-input browser testing):
+The specimen is qualified by `?verify` (14 deterministic model-level invariant checks) plus targeted real-input browser checks. Current gates:
 
-1. **Shared interaction parity:** `interaction.html` and `studio/index.html` share `../shared-spatial.js` and pass real-input `Q/G/R/S`, `X/Y/Z`, `Shift+X/Y/Z`, `Adjust Last Operation`, `Shift+Tab`, compass alignment, marquee, Right-drag orbit, and Undo/Redo checks.
-2. **Real-input E2E workflows:** All core modelling, standing/3D drawing, universal Shell/Bevel/Inset, 2D View curves, multi-term `=` & Driver Chooser, Repeat `Span`, live Measure, Groups, and Library flows tested via real pointer & keyboard events.
-3. **Visual craft, contrast & responsive layout:** Visually verified across `1440×900`, `1280×800`, `1024×768`, and Split 2D — zero floating pills obscuring geometry, zero header overflow, quiet-paper field legibility, crisp workshop grid contrast.
-4. **Diagnostic truthfulness & stress-testing:** Excessive Shell wall/floor and Bevel on thin/shelled bodies refuse truthfully with localized loci, amber attempted-vs-accepted fields, zero synthetic key leaks, and verified-only repairs.
-5. **Working Learn journeys (preserved, deprioritized):** All 5 from-scratch journeys (`vase`, `panel`, `table`, `shelf`, `assembly`) complete end-to-end via real DOM/Canvas events.
-6. **Unscripted freeform creation:** Multi-part objects (e.g., *Lidded Ceramic Canister* and *Slatted Lounge Chair*) constructed from an empty Stage via ordinary pointer/keyboard inputs and visually audited.
+1. **Shared interaction parity:** `interaction.html` and `studio/index.html` share `../shared-spatial.js` and pass real-input `Q/G/R/S`, axis/plane locks, Adjust Last Operation, Snap, navigator alignment and opposite-view toggle, marquee, right-drag orbit and Undo/Redo.
+2. **Draw & plane behaviour:** rectangle/line/circle creation, `Shift+X/Y/Z` locks, in-plane axis constraints, intentional lift into a spatial curve, near-edge-on guard and no forced camera or Split View change.
+3. **Composability:** Inset preview (valid and invalid), accepted region selection, Push/Pull join/recess/through on that region, and re-invocation of the offset relationship.
+4. **Refinement truthfulness:** Shell and Bevel live preview, verified maxima, refusal wording and localized held repair; excessive values never commit.
+5. **Editing & chrome:** inline rename (`Enter` accept / `Esc` restore), in-place numeric editing, contextual right-click versus right-drag orbit, search coverage, and cursor semantics on non-editable labels.
+6. **Learn is not a gate.** `?learn=` fixtures remain for a future onboarding slice; incomplete journeys are no longer claimed as qualified.

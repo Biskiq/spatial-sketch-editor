@@ -15,7 +15,7 @@ export const S = {
 	selFilter: 'auto', // 'auto' | 'anchor' | 'edge' | 'face' | 'body'
 	hover: null,
 	tool: 'select', // 'select' | 'move' | 'rotate' | 'scale' | 'orbit' | 'pan' | 'draw' | 'push' | 'inset' | 'turn' | 'bevel' | 'shell' | 'measure'
-	drawShape: 'rect', // 'rect' | 'circle' | 'outline' | 'path3d'
+	drawShape: 'rect', // 'line' | 'rect' | 'circle' | 'outline' (outline is the model kind of a Line/Curve)
 	orientation: 'Global', // 'Global' | 'Local' | 'Plane'
 	pivotMode: 'origin', // 'origin' | 'center' | 'active'
 	snap: true,
@@ -49,7 +49,7 @@ export const S = {
 };
 S.objectId = S.doc.activeObject;
 
-export const hooks = { panels() {}, render() {}, learn() {}, dview() {}, compass() {} };
+export const hooks = { panels() {}, render() {}, learn() {}, dview() {}, compass() {}, caption() {} };
 
 export const obj = (id = S.objectId) => S.doc.objects[id];
 
@@ -430,6 +430,8 @@ export function stepTween(now) {
 		S.cam.aligned = t.to.aligned;
 	}
 	hooks.compass();
+	// The camera has moved, so the caption must be re-derived — never left at its pre-tween value.
+	hooks.caption();
 	return true;
 }
 

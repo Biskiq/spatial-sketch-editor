@@ -140,12 +140,12 @@ export function drawShape(sheet, shape, name) {
 	return drw.id;
 }
 
-export function drawSpatialPath(pts3d, name = '3D Path') {
+export function drawSpatialPath(pts3d, name = 'Spatial curve') {
 	if (pts3d.length < 2) return null;
 	const origin = [...pts3d[0]];
 	const local = pts3d.map((p, i) => ({ key: i + 1, x: p[0] - origin[0], y: p[1] - origin[1], z: p[2] - origin[2], smooth: !!p[3] }));
 	const drw = D.newDrawing(name, { pos: origin, rot: [0, 0, 0], spatial: true, standalone: true, loops: [], pts3d: local });
-	if (commit(D.addDrawing(obj(), drw, 'Draw 3D path'), { last: null })) select('drawing', drw.id);
+	if (commit(D.addDrawing(obj(), drw, 'Draw spatial curve'), { last: null })) select('drawing', drw.id);
 	emit('draw-3d');
 	return drw.id;
 }
@@ -229,9 +229,30 @@ export function adjustLast(tk, run) {
 // ---------------------------------------------------------------------------
 // Inset, Universal Shell, Universal Bevel, Turn
 
-export function applyInset(partId, amount, depth = 0, meta = {}) {
-	const okd = commit(D.addOrUpdateInset(obj(), partId, amount, depth), { partId, ...meta });
-	if (okd) emit('inset');
+export function insetRegionOf(partId) {
+	return D.offsetRegionOf(obj(), partId);
+}
+
+/** Live, non-mutating inset preview: world-space boundary plus an honest reason when invalid. */
+export function previewInset(partId, amount) {
+	const o = obj();
+	const b = D.insetBoundary(o, partId, amount);
+	if (!b.ok) return { ok: false, message: b.message };
+	const host = D.partOf(o, partId);
+	const gen = D.genOp(host);
+	const wm = D.entityWorldMatrix(o, host);
+	const ring = b.points.map(([u, v]) => M.transformPoint(wm, [u, gen.extent + 0.0002, v]).slice(0, 3));
+	return { ok: true, ring };
+}
+
+/** Accept an inset boundary as a selectable region; it recesses nothing by itself. */
+export function applyInsetRegion(partId, amount, meta = {}) {
+	const r = D.insetRegion(obj(), partId, amount);
+	const okd = commit(r, { partId, ...meta });
+	if (okd) {
+		if (r.drawingId) select('drawing', r.drawingId);
+		emit('inset');
+	}
 	return okd;
 }
 
@@ -451,18 +472,8 @@ export function verifiedFixFor(key) {
 	if (issue.code === 'recess-too-deep') {
 		const gen = D.genOp(h.part);
 		const maxD = Math.max(0.001, Math.floor((gen.extent - 0.0015) * 1000) / 1000);
-		if (issue.opId) {
-			return { label: `Use max depth (${D.fmtLen(maxD)})`, run: () => applyInset(h.part.id, D.findOp(h.part, 'inset').amount, -maxD) };
-		}
 		const feat = (h.part.ops || []).find((x) => x.id === issue.keys?.[0]);
 		if (feat) return { label: `Use max depth (${D.fmtLen(maxD)})`, run: () => commitFeature(h.part.id, feat.id, maxD) };
-	}
-	if (issue.code === 'inset-too-large') {
-		const ins = D.findOp(h.part, 'inset');
-		if (!ins) return null;
-		const maxI = D.verifiedMaxParam(tmpObj, h.part, (p, v) => (D.findOp(p, 'inset').amount = v), ins.amount);
-		if (maxI === null) return null;
-		return { label: `Use max inset (${D.fmtLen(maxI)})`, run: () => applyInset(h.part.id, maxI, ins.depth) };
 	}
 	return null;
 }

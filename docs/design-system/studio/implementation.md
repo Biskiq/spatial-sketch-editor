@@ -42,7 +42,24 @@ Each item below requires an explicit schema version bump (`unsupported_format_ve
 ### 3. Future Research (out of current production scope)
 
 Documented in [Studies of future construction](./studies.html) only:
-- Sweep along 3D spine, multi-section Loft with anchor-key correspondence, general Boolean solid operations, non-rigid Deformation, face-to-face Fitted construction (`Fit`), and Imported external meshes.
+- Sweep along a 3D spine, multi-section Loft with anchor-key correspondence, general Boolean operations, non-rigid Deformation, face-to-face fitted construction (`Fit`) and imported external meshes.
+- Capabilities this pass deliberately did **not** implement, and must not be closed off by the specimen's simplifications: general-purpose geometric Bevel/Chamfer, controlled Shell/hollow construction, boundary-derived regions and generalized region refinement, open-surface construction alongside solids, independent face removal, surface thickness/solidify, generalized face and body operations across generator types, and more expressive composable solid *and* surface operations. Biskiq's creative model must not be constrained to exclusively solid-based or mesh-based authoring.
+
+## Decisions and mechanisms from the consolidation pass
+
+- **Inset is a hosted offset drawing, not a boolean.** `A.applyInsetRegion` creates a standalone drawing carrying `offsetOf: { partId, amount }`, positioned at the host top face with a small epsilon. This is why the accepted region is selectable and why the existing `regionInside` / `regionToFeature` Push/Pull paths work unchanged (join, recess, through). The offset is editable on the region while the parent keeps its own shape; a legacy `addOrUpdateInset` op is still evaluated for older documents but is no longer created by the UI. After a join/recess the region is consumed by `regionToFeature`, so re-invoking Inset is the way to recreate it.
+- **Planar to spatial is an explicit axis gesture.** `X/Y/Z` inside the plane constrain the next segment; pressing the axis that leaves the plane calls `releasePlane`, lifts the existing points into `pts3d` and locks subsequent segments. Finishing uses `finishOutline`, so a planar closed region stays closed and a spatial curve stays open. There is one drawing model and one draft overlay.
+- **One grid frame.** `gridFrameForView()` returns an identity frame for perspective and a cardinal rotation for aligned orthographic views; the renderer uploads it as `uModel` and colours the in-plane axes with the shared mineral pigments. The ground is a single adaptive grid — no per-drawing sheets.
+- **Selection-first is one code path.** `selectionTargetFor(kind)` resolves an eligible selection and `beginSelectionAdjust` arms the same drag the pointer path would create, so `P/I/B/H` with a selection behaves identically to a drag that started on that geometry. Cancelling an armed drag restores the accepted state and clears previews.
+- **Caption honesty is positional.** `effectiveAligned()` only reports a cardinal view when the camera actually sits on it, and the camera tween notifies the caption on every step, so the header caption, projection and navigator cannot drift apart.
+- **Offset validity is a distance test, not an area test.** A large inward offset can invert a narrow face through its centre and still land inside it, so `offsetStaysInside` requires every offset vertex to stay inside the source ring *and* keep its promised distance from it. The same test now bounds Face Inset and the plan-based Shell wall, which is why a 180 mm-deep board reports a truthful ~89.5 mm maximum wall.
+
+### Known specimen limitations
+
+- Shell, Bevel and Turn evaluate representative geometry with approximate meshes: no general offset-surface solver, no exact feature evaluation order for stacked ops, and no arbitrary turned-body refinement. Preview and refusal are honest about these limits but are not production geometry.
+- Insets are computed on the host's top-face outline; they do not follow curved or multi-face boundaries in general.
+- An in-place numeric edit is validated against the current part; values that depend on other pending edits are not re-solved as a system.
+- Learn fixtures are retained but incomplete and are excluded from qualification; the tutorial shell must be rebuilt on production instruments.
 
 ## Specimen vs Production Renderer
 

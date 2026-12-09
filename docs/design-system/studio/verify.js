@@ -95,11 +95,11 @@ const CHECKS = [
 			const did = A.drawShape(sheet, { kind: 'rect', u0: -0.1, v0: -0.08, u1: 0.1, v1: 0.08 }, 'Tray');
 			assert(A.pushPull('drawing', did, 0.08), 'Extruded');
 			const p = obj().parts[0];
-			assert(A.applyInset(p.id, 0.015, -0.01), 'Inset applied');
+			assert(A.applyInsetRegion(p.id, 0.015), 'Inset region created');
 			assert(A.applyShell(p.id, { wall: 0.01, floor: 0.012, openTop: true }), 'Universal Shell applied to extruded box');
 			assert(A.applyBevel(p.id, { top: 0.004, style: 'chamfer' }), 'Universal Bevel applied to shelled box');
 			const steps = D.constructionSteps(obj(), D.partOf(obj(), p.id));
-			assert(steps.length === 5, `Expected 5 ordered construction steps, got ${steps.length}`);
+			assert(steps.length === 4, `Expected 4 ordered construction steps, got ${steps.length}`);
 			const mesh = D.partMesh(obj(), D.partOf(obj(), p.id));
 			assert(mesh && mesh.positions.length > 60, 'Extruded + Inset + Shell + Bevel mesh generated');
 		},
@@ -133,6 +133,59 @@ const CHECKS = [
 			assert(S.held[fk].issues[0].code === 'shell-floor-too-thick', 'Exact floor issue reported');
 			const floorFix = A.verifiedFixFor(fk);
 			assert(floorFix && floorFix.run(), 'Verified floor repair succeeds cleanly');
+		},
+	},
+	{
+		name: 'Inset is a boundary-derived Draw region (no recess) and composes with Push/Pull',
+		run() {
+			A.resetWorkspace('Inset region');
+			const sheet = { pos: [0, 0, 0], rot: [0, 0, 0], standing: false };
+			const did = A.drawShape(sheet, { kind: 'rect', u0: -0.2, v0: -0.12, u1: 0.2, v1: 0.12 }, 'Board');
+			assert(A.pushPull('drawing', did, 0.05), 'Extruded host board');
+			const host = obj().parts[0];
+
+			// Invalid offsets report a local reason and change nothing.
+			const bad = A.previewInset(host.id, 0.4);
+			assert(!bad.ok && typeof bad.message === 'string' && bad.message.length > 0, 'Too-large offset reports a local reason');
+			assert(!obj().drawings.some((d) => d.offsetOf), 'No region created for an invalid offset');
+
+			// Accepting an inset creates a selectable region, not a recess.
+			assert(A.applyInsetRegion(host.id, 0.03), 'Inset accepted');
+			const region = A.insetRegionOf(host.id);
+			assert(region && region.offsetOf.amount > 0.029, 'Region keeps its editable offset relationship');
+			assert(!(D.partOf(obj(), host.id).ops || []).some((op) => op.kind === 'inset'), 'Inset created no recess op');
+			assert(D.drawingOf(obj(), region.id)?.standalone, 'Region is a selectable standalone drawing');
+			assert(Math.abs(D.findOp(D.partOf(obj(), host.id), 'extrude').extent - 0.05) < 1e-6, 'Host extent unchanged by Inset');
+
+			// Adjusting the offset rebuilds the same region (no duplicate drawings).
+			const before = obj().drawings.length;
+			assert(A.applyInsetRegion(host.id, 0.05), 'Offset adjusted');
+			assert(A.insetRegionOf(host.id).offsetOf.amount > 0.049 && obj().drawings.length === before, 'Same region rebuilt at the new offset');
+
+			// The derived region composes with Push/Pull exactly like a drawn region.
+			assert(A.pushPull('drawing', region.id, 0.01), 'Region pulled out as added material');
+			const boss = (D.partOf(obj(), host.id).ops || []).filter((op) => op.subkind === 'boss');
+			assert(boss.length === 1, 'Pull created a joined boss feature');
+			assert(!A.insetRegionOf(host.id), 'The consumed region leaves no stale drawing behind');
+		},
+	},
+	{
+		name: 'Derived region pushes inward and through a body like a drawn region',
+		run() {
+			A.resetWorkspace('Inset cut');
+			const sheet = { pos: [0, 0, 0], rot: [0, 0, 0], standing: false };
+			const did = A.drawShape(sheet, { kind: 'rect', u0: -0.2, v0: -0.12, u1: 0.2, v1: 0.12 }, 'Panel');
+			assert(A.pushPull('drawing', did, 0.04), 'Extruded panel');
+			const host = obj().parts[0];
+			assert(A.applyInsetRegion(host.id, 0.03), 'Inset region accepted');
+			const regionId = A.insetRegionOf(host.id).id;
+			assert(A.pushPull('drawing', regionId, -0.015), 'Region pushed inward');
+			assert((D.partOf(obj(), host.id).ops || []).some((op) => op.subkind === 'recess'), 'Recess created from the region');
+			undo();
+			assert(A.insetRegionOf(host.id), 'Undo restored the accepted region');
+			assert(A.pushPull('drawing', A.insetRegionOf(host.id).id, -0.04), 'Region pushed through the body');
+			const hd = D.partDrawing(obj(), D.partOf(obj(), host.id));
+			assert(hd.loops.length === 2 && hd.loops[1].through, 'Through opening created from the region');
 		},
 	},
 	{

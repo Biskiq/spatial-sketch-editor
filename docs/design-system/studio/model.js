@@ -610,10 +610,30 @@ export function verifiedMaxParam(obj, part, mutator, currentValue) {
 	return clean >= 0.0005 && test(clean) ? clean : null;
 }
 
+/** Plain-language recovery guidance for a refused change. Never invents a limit. */
+export function issueRemedy(i) {
+	if (!i) return '';
+	if (i.code === 'shell-wall-too-thick') {
+		if (i.why === 'axis' || i.why === 'fold') return 'Reduce the wall, or widen the narrowest part of the silhouette.';
+		return 'Reduce the wall, or give the outline more room.';
+	}
+	if (i.code === 'shell-floor-too-thick') return 'Reduce the floor thickness.';
+	if (i.code === 'bevel-too-large') {
+		if (i.why === 'wall') return 'Reduce the bevel, or thicken the shell wall first.';
+		if (i.why === 'hole') return 'Reduce the bevel, or move the opening away from the edge.';
+		return 'Reduce the bevel amount.';
+	}
+	if (i.code === 'inset-too-large') return 'Reduce the offset until the inner boundary stays inside the face.';
+	if (i.code === 'recess-too-deep') return 'Reduce the depth so it stays short of the far face.';
+	if (i.code === 'crosses-centre-line') return 'Keep every silhouette point on one side of the centre line.';
+	if (i.code === 'open-outline') return 'Close the outline before making a solid.';
+	return '';
+}
+
 export function issueWords(i) {
 	if (!i) return 'invalid geometry';
 	if (i.code === 'shell-wall-too-thick') {
-		if (i.why === 'axis') return i.neckRadius ? `wall exceeds the narrowest radius (${fmtLen(i.neckRadius)})` : 'wall collapses across the centre line';
+		if (i.why === 'axis') return i.neckRadius ? `the wall is wider than the narrowest part of this body (${fmtLen(i.neckRadius)} radius)` : 'the wall is wider than the narrowest part of this body';
 		if (i.why === 'fold') return 'wall folds into itself along a tight curve';
 		return 'wall is thicker than the body allows';
 	}
@@ -959,6 +979,81 @@ export function setExtrudeExtent(obj, partId, extent, label) {
 	}
 	gen.extent = Math.max(LIMITS.minSpacing, extent);
 	return validateAndCommitPart(o, p, label || `Push/Pull ${fmtLen(extent)}`);
+}
+
+/** The inset-derived region owned by this body, if any (an editable offset relationship). */
+export function offsetRegionOf(obj, partId) {
+	return (obj.drawings || []).find((d) => d.offsetOf?.partId === partId) || null;
+}
+
+/**
+ * Compute the boundary derived from a host body's top outline at `amount` offset.
+ * Never mutates; invalid offsets report a local reason instead of disappearing.
+ */
+export function insetBoundary(obj, partId, amount) {
+	const p = partOf(obj, partId);
+	if (!p) return { ok: false, message: 'Part not found.' };
+	if (genOp(p)?.kind !== 'extrude') return { ok: false, message: 'Inset needs a planar face of an extruded body.' };
+	const hd = drawingOf(obj, p.drawingId);
+	if (!hd?.loops?.length) return { ok: false, message: 'This body has no drawing to offset.' };
+	if (!(amount >= 0)) return { ok: false, message: 'The offset must be zero or greater.' };
+	const outer = G.ringOf(hd.loops[0].anchors).points;
+	const off = G.offsetRing(outer, -amount).points;
+	const cross = G.ringCrossing(off, true);
+	// An oversized offset can invert a narrow face and still yield a simple ring that
+	// lands inside it, so the boundary must also keep its distance from the outer ring.
+	const outside = off.find((q) => !G.pointInRing(q, outer) || G.ringDistance(q, outer) < amount * 0.9);
+	if (cross || outside || G.signedArea(off) <= 1e-6) {
+		return {
+			ok: false,
+			message: amount <= 1e-4 ? 'Increase the offset to create an inner boundary.' : 'The face is too small for this offset — decrease it.',
+			at: cross ? G.intersectionPoint(off, cross) : outside || off[0],
+		};
+	}
+	return { ok: true, points: off, host: p, outline: hd.loops[0] };
+}
+
+/**
+ * Inset accepts an inner boundary derived from a body's face and leaves it as a
+ * selectable region. It creates no recess and no volume of its own.
+ */
+export function insetRegion(obj, partId, amount, label) {
+	const o = clone(obj);
+	const b = insetBoundary(o, partId, amount);
+	if (!b.ok) return refuse('inset-too-large', b.message, b.at ? { at: b.at } : {});
+	const host = b.host;
+	const us = b.points.map((q) => q[0]);
+	const vs = b.points.map((q) => q[1]);
+	const cu = (Math.min(...us) + Math.max(...us)) / 2;
+	const cv = (Math.min(...vs) + Math.max(...vs)) / 2;
+	const anchors = b.points.map((q, i) => A(i + 1, q[0] - cu, q[1] - cv, false));
+	const gen = genOp(host);
+	const origin = M.transformPoint(entityWorldMatrix(o, host), [cu, gen.extent + 0.0002, cv]).slice(0, 3);
+	const existing = offsetRegionOf(o, partId);
+	if (existing) {
+		existing.pos = origin;
+		existing.rot = [...host.rot];
+		existing.standing = false;
+		existing.spatial = false;
+		existing.host = { partId, face: 'top' };
+		existing.loops = [{ key: 100, closed: true, anchors }];
+		existing.nextKey = 101 + anchors.length;
+		existing.offsetOf = { partId, amount };
+		existing.name = `${host.name} inset`;
+		return ok(o, label || `Inset ${fmtLen(amount)}`, { drawingId: existing.id, partId });
+	}
+	const d = newDrawing(`${host.name} inset`, {
+		pos: origin,
+		rot: [...host.rot],
+		standing: false,
+		host: { partId, face: 'top' },
+		standalone: true,
+		loops: [{ key: 100, closed: true, anchors }],
+	});
+	d.offsetOf = { partId, amount };
+	d.insetRegion = true;
+	o.drawings.push(d);
+	return ok(o, label || `Inset ${fmtLen(amount)}`, { drawingId: d.id, partId });
 }
 
 export function addOrUpdateInset(obj, partId, amount, depth = 0, label) {

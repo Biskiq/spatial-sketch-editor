@@ -56,17 +56,25 @@ export const SHARED_TOOLS = [
 	{ id: 'scale', name: 'Scale', key: 'S' },
 ];
 
+// Foundational, frequently used instruments stay on the permanent rail.
 export const STUDIO_TOOLS = [
 	{ id: 'draw', name: 'Draw', key: 'D' },
 	{ id: 'push', name: 'Push/Pull', key: 'P' },
+	{ id: 'measure', name: 'Measure', key: 'M' },
+];
+
+// Specialised capabilities keep their shortcuts but live in menus, contextual commands and search.
+export const SPECIAL_TOOLS = [
 	{ id: 'inset', name: 'Inset', key: 'I' },
 	{ id: 'turn', name: 'Turn', key: 'T' },
 	{ id: 'bevel', name: 'Bevel / Edges', key: 'B' },
 	{ id: 'shell', name: 'Shell', key: 'H' },
-	{ id: 'measure', name: 'Measure', key: 'M' },
 ];
 
-export const TOOLS = [...SHARED_TOOLS, ...STUDIO_TOOLS, { id: 'orbit', name: 'Orbit', key: '' }, { id: 'pan', name: 'Pan', key: '' }];
+export const TOOLS = [...SHARED_TOOLS, ...STUDIO_TOOLS, ...SPECIAL_TOOLS, { id: 'orbit', name: 'Orbit', key: '' }, { id: 'pan', name: 'Pan', key: '' }];
+
+/** Operations that adjust an eligible target immediately when one is selected (selection-first). */
+const ADJUSTABLE = ['push', 'inset', 'bevel', 'shell'];
 
 export function setTool(id, opts = {}) {
 	if (S.modalOp) finishModal(false);
@@ -76,10 +84,18 @@ export function setTool(id, opts = {}) {
 	S.tool = id;
 	S.inPlace = null;
 	S.measureDraft = null;
-	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape, locked: false, origin: [0, 0], offset: 0 };
+	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape, locked: false, origin: [0, 0], offset: 0, spatial: false, axisLock: null, pts3d: [], planeAxis: null };
 	if (id === 'turn') {
 		S.draft = { kind: 'turn', axis: null, pts: [] };
 		toast('Turn · click the mat or an axis to place the centre line.');
+	}
+	if (ADJUSTABLE.includes(id) && opts.invoke !== false) {
+		if (beginSelectionAdjust(id)) {
+			emit(`tool-${id}`);
+			hooks.panels();
+			requestRender();
+			return;
+		}
 	}
 	emit(`tool-${id}`);
 	hooks.panels();
@@ -98,15 +114,74 @@ export function endDraft() {
 
 export function setShape(shape) {
 	S.drawShape = shape;
+	if (shape === 'inset') {
+		setTool('inset');
+		return;
+	}
 	if (S.tool !== 'draw') setTool('draw', { shape });
 	else if (S.draft) {
 		S.draft.shape = shape;
 		S.draft.pts = [];
 		S.draft.pts3d = [];
 		S.draft.axisLock = null;
+		S.draft.spatial = false;
+		S.draft.planeAxis = null;
 	}
 	hooks.panels();
 	requestRender();
+}
+
+// ---------------------------------------------------------------------------
+// Selection-first invocation: an eligible selection starts its adjustment at once.
+
+function shapeHitOf(item) {
+	if (!item) return null;
+	if (item.kind === 'drawing') return { item, face: 'top', hit: null };
+	return { item, face: 'top', hit: { localPoint: [0, 0, 0], normal: [0, 1, 0], t: 0 } };
+}
+
+/** Resolve the current selection to a target for `tool`, or null when it is not eligible. */
+export function selectionTargetFor(tool) {
+	const sel = primarySel();
+	if (!sel) return null;
+	const o = obj();
+	const items = currentItems();
+	if (sel.kind === 'drawing') {
+		const item = items.find((x) => x.key === sel.id);
+		const drw = D.drawingOf(o, sel.id);
+		if (!item || !drw) return null;
+		if (tool === 'push') return shapeHitOf(item);
+		if (tool === 'inset') {
+			if (drw.offsetOf) {
+				const host = items.find((x) => x.kind === 'part' && x.id === drw.offsetOf.partId);
+				if (host) return shapeHitOf(host);
+			}
+			return drw.host ? shapeHitOf(item) : null;
+		}
+		return null;
+	}
+	if (sel.kind !== 'part') return null;
+	const item = items.find((x) => x.key === sel.id);
+	const part = D.partOf(o, sel.id);
+	if (!item || !part) return null;
+	if (tool === 'turn') return null;
+	if (tool === 'inset' && D.genOp(part)?.kind !== 'extrude') return null;
+	if (tool === 'push' && D.genOp(part)?.kind !== 'extrude') return null;
+	return shapeHitOf(item);
+}
+
+function beginSelectionAdjust(tool) {
+	const h = selectionTargetFor(tool);
+	if (!h) return false;
+	const anchor = S.cursorXY ? { x: S.cursorXY[0], y: S.cursorXY[1] } : { x: V.w / 2, y: V.h / 2 };
+	const e = { ctrlKey: false, shiftKey: false };
+	const start = { push: startPushDrag, inset: startInsetDrag, bevel: startBevelDrag, shell: startShellDrag }[tool];
+	if (!start) return false;
+	start(h, e, anchor);
+	if (!S.drag) return false;
+	S.drag.armed = tool;
+	marks().dataset.cursor = 'ns';
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -565,6 +640,18 @@ function onDown(e) {
 		else if (e.button === 0 && !S.modalOp.dragging) finishModal(true);
 		return;
 	}
+	// Selection-first adjustment (invoked by key or menu): the first click accepts it.
+	if (S.drag?.armed) {
+		if (e.button === 2) return cancelDrag();
+		if (e.button !== 0) return;
+		S.drag.end(x, y, e);
+		S.drag = null;
+		S.preview = null;
+		hideReadout();
+		marks().dataset.cursor = 'default';
+		requestRender();
+		return;
+	}
 
 	down = { x, y, button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, moved: false };
 	// Reliable mouse & trackpad navigation alternatives: Middle-drag, Right-drag, Alt+Left-drag, or Orbit/Pan tool!
@@ -661,6 +748,8 @@ function onUp(e) {
 	}
 	if (d?.cam) {
 		marks().dataset.gesture = '';
+		// A right-press that did not orbit opens the contextual command menu.
+		if (d.button === 2 && !d.moved) hooks.contextMenu?.(x, y);
 		return;
 	}
 	if (S.marquee) {
@@ -690,12 +779,17 @@ function cancelDrag() {
 	S.drag = null;
 	S.preview = null;
 	S.marquee = null;
+	S.insetPreview = null;
+	S.typeTarget = null;
+	marks().dataset.cursor = 'default';
 	hideReadout();
 	requestRender();
 }
 
 export function cameraDrag(kind, dx, dy) {
 	if (kind === 'orbit') {
+		// A real orbit owns the camera again: stop any pending alignment tween and clear the caption.
+		S.tween = null;
 		S.cam.yaw -= dx * 0.007;
 		S.cam.pitch = M.clamp(S.cam.pitch + dy * 0.006, -Math.PI / 2 + 0.02, Math.PI / 2 - 0.02);
 		S.cam.aligned = '';
@@ -854,8 +948,15 @@ const DOWN = {
 	},
 	inset(x, y, e) {
 		const h = hitTest(x, y);
-		if (!h || h.item.kind !== 'part' || D.genOp(h.item.part)?.kind !== 'extrude') {
-			toast('Inset acquires any planar top face of an extruded body.');
+		if (!h) return toast('Inset needs a planar face or an existing region.');
+		if (h.item.kind === 'drawing') {
+			const drw = h.item.drawing;
+			const host = drw.offsetOf ? currentItems().find((x) => x.kind === 'part' && x.id === drw.offsetOf.partId) : null;
+			if (!host) return toast('Choose a face of an extruded body, or an inset region with a parent body.');
+			return startInsetDrag(shapeHitOf(host), e);
+		}
+		if (h.item.kind !== 'part' || D.genOp(h.item.part)?.kind !== 'extrude' || h.face !== 'top') {
+			toast('Inset needs the planar top face of an extruded body.');
 			return;
 		}
 		startInsetDrag(h, e);
@@ -1030,11 +1131,30 @@ function sheetModel(sh) {
 	return off ? M.multiply(m, M.translation(shift)) : m;
 }
 
-function sheetUV(x, y, sh) {
+/** The plane's own world directions: u across, v up-or-depth, n its normal. */
+function sheetBasis(sh) {
 	const m = sheetModel(sh);
-	const p0 = [m[12], m[13], m[14]];
-	const n = M.v3.norm(M.transformDir(m, sh.standing ? [0, 0, 1] : [0, 1, 0]));
-	const p = onPlane(x, y, p0, n);
+	return {
+		u: M.v3.norm(M.transformDir(m, [1, 0, 0])),
+		v: M.v3.norm(M.transformDir(m, sh.standing ? [0, 1, 0] : [0, 0, 1])),
+		n: M.v3.norm(M.transformDir(m, sh.standing ? [0, 0, 1] : [0, 1, 0])),
+	};
+}
+
+/**
+ * Plane-local drawing coordinates. A nearly edge-on plane refuses instead of
+ * projecting an enormous, unusable world distance from a tiny pointer move.
+ */
+function sheetUV(x, y, sh) {
+	const { n } = sheetBasis(sh);
+	const ray = screenRay(V, x, y);
+	if (Math.abs(M.v3.dot(ray.dir, n)) < 0.14) {
+		if (S.draft) S.draft.edgeOn = true;
+		return null;
+	}
+	if (S.draft) S.draft.edgeOn = false;
+	const m = sheetModel(sh);
+	const p = M.rayPlane(ray.origin, ray.dir, [m[12], m[13], m[14]], n);
 	if (!p) return null;
 	const l = M.transformPoint(M.invert(m), p);
 	const u = l[0] - (S.draft?.origin?.[0] || 0);
@@ -1074,29 +1194,102 @@ export function lockCardinalSheet(planeKey) {
 	if (!S.draft || S.draft.kind !== 'draw') return;
 	const k = { xz: 'y', xy: 'z', yz: 'x', y: 'y', z: 'z', x: 'x' }[planeKey] || 'y';
 	const map = {
-		y: { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Ground (XZ)', label: 'Ground (XZ)' },
-		z: { pos: [0, 0, 0], rot: [0, 0, 0], standing: true, host: null, where: 'Standing Front (XY)', label: 'Standing (XY)' },
-		x: { pos: [0, 0, 0], rot: [0, Math.PI / 2, 0], standing: true, host: null, where: 'Standing Right (YZ)', label: 'Standing (YZ)' },
+		y: { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Ground (XZ)', label: 'Ground XZ' },
+		z: { pos: [0, 0, 0], rot: [0, 0, 0], standing: true, host: null, where: 'Front plane (XY)', label: 'Front XY' },
+		x: { pos: [0, 0, 0], rot: [0, Math.PI / 2, 0], standing: true, host: null, where: 'Side plane (YZ)', label: 'Side YZ' },
 	};
 	S.draft.sheet = map[k];
 	S.draft.locked = true;
 	S.draft.origin = [0, 0];
 	S.draft.offset = 0;
 	S.draft.pts = [];
+	S.draft.pts3d = [];
+	S.draft.spatial = false;
+	S.draft.planeAxis = null;
 	emit('sheet-locked', { standing: S.draft.sheet.standing });
 	hooks.panels();
 	requestRender();
 }
 
+function axisInPlane(sh, idx) {
+	const { n } = sheetBasis(sh);
+	return Math.abs(M.v3.dot(AXES[idx], n)) < 0.5;
+}
+
+/**
+ * One predictable planar-to-spatial transition: pressing the axis that leaves the
+ * locked plane raises the drawing into space from its existing points. Pressing an
+ * in-plane axis simply constrains the next segment. Nothing happens by accident.
+ */
+export function drawAxisConstraint(idx) {
+	const d = S.draft;
+	if (!d || d.kind !== 'draw') return;
+	if (d.spatial) {
+		d.axisLock = idx;
+		toast(`Spatial segment along ${AXIS_NAMES[idx]} · Enter finishes, Backspace removes the last point.`);
+		hooks.panels();
+		requestRender();
+		return;
+	}
+	if (!d.sheet) {
+		toast('Place the first point, or lock a plane with Shift+X / Y / Z.');
+		return;
+	}
+	if (axisInPlane(d.sheet, idx)) {
+		d.planeAxis = d.planeAxis === idx ? null : idx;
+		toast(d.planeAxis === null ? 'Free within the plane.' : `Next segment follows ${AXIS_NAMES[idx]} in the plane.`);
+		hooks.panels();
+		requestRender();
+		return;
+	}
+	releasePlane(idx);
+}
+
+/** Lift the current drawing off its plane along an out-of-plane axis. */
+function releasePlane(idx) {
+	const d = S.draft;
+	if (!d.pts.length) {
+		toast('Place a point on the plane first, then press the axis that leaves it.');
+		return;
+	}
+	const world = d.pts.map((p) => sheetToWorld(p[0], p[1], d.sheet));
+	d.pts3d = world.map((p, i) => [p[0], p[1], p[2], !!d.pts[i][2]]);
+	d.pts = [];
+	d.spatial = true;
+	d.axisLock = idx;
+	d.planeAxis = null;
+	toast(`Leaving ${d.sheet.label || 'the plane'} along ${AXIS_NAMES[idx]} · X / Y / Z change axis · Enter finishes.`);
+	hooks.panels();
+	requestRender();
+}
+
+/** Constrain a plane point to the active in-plane axis through the previous point. */
+function applyPlaneAxis(uv, sh) {
+	const d = S.draft;
+	if (d.planeAxis === null || d.planeAxis === undefined) return uv;
+	const last = d.pts[d.pts.length - 1];
+	if (!last) return uv;
+	const dirWorld = AXES[d.planeAxis];
+	const local = M.transformDir(M.invert(sheetModel(sh)), dirWorld);
+	const dir = sh.standing ? [local[0], local[1]] : [local[0], local[2]];
+	const len = Math.hypot(dir[0], dir[1]) || 1;
+	const du = dir[0] / len;
+	const dv = dir[1] / len;
+	const t = (uv[0] - last[0]) * du + (uv[1] - last[1]) * dv;
+	return [last[0] + du * t, last[1] + dv * t];
+}
+
 function drawDown(x, y, e) {
 	const d = S.draft;
-	// 3D Spatial Path mode!
-	if (d.shape === 'path3d') {
-		const pt = d.cursor3 || onPlane(x, y, [0, 0, 0], [0, 1, 0]);
-		if (!pt) return;
-		d.pts3d = d.pts3d || [];
-		d.pts3d.push([pt[0], pt[1], pt[2], false]);
-		d.axisLock = null;
+	// Spatial continuation: every further point follows the active world axis from the previous point.
+	if (d.spatial) {
+		const last = d.pts3d[d.pts3d.length - 1];
+		if (!last) return;
+		const idx = d.axisLock ?? 1;
+		const dir = AXES[idx];
+		const t = snapLen(axisDrag(last, dir, x, y), e, 0.001);
+		if (Math.abs(t) < 1e-4) return;
+		d.pts3d.push([last[0] + dir[0] * t, last[1] + dir[1] * t, last[2] + dir[2] * t, false]);
 		hooks.panels();
 		requestRender();
 		return;
@@ -1121,14 +1314,17 @@ function drawDown(x, y, e) {
 		return;
 	}
 	const uv0 = sheetUV(x, y, d.sheet);
-	if (!uv0) return;
-	const uv = snapUV(uv0, e);
-	if (d.shape === 'outline') {
+	if (!uv0) {
+		if (d.edgeOn) toast('This plane is nearly edge-on. Orbit slightly, or lock another plane with Shift+X / Y / Z.', 'refused');
+		return;
+	}
+	const uv = applyPlaneAxis(snapUV(uv0, e), d.sheet);
+	if (d.shape === 'line') {
 		if (d.pts.length >= 3) {
 			const f = project(V, sheetToWorld(d.pts[0][0], d.pts[0][1]));
 			if (f && Math.hypot(f[0] - x, f[1] - y) < 11) return finishOutline(true);
 		}
-		// Click = corner, Drag = on-curve smooth point!
+		// Click = corner, drag = on-curve smooth point.
 		down.click = () => {
 			d.pts.push([uv[0], uv[1], false]);
 			requestRender();
@@ -1146,17 +1342,17 @@ function drawDown(x, y, e) {
 		};
 		return;
 	}
-	// Click-Move-Click (hands-free typing!) OR Drag-Release for Rectangle & Circle!
+	// Click-move-click with hands-free typing, or drag-release, for Rectangle & Circle.
 	if (!d.pts.length) {
 		d.pts = [uv];
 		d.cursor = uv;
 		down.click = () => {
-			// Stay open so user can move pointer and click OR type "300, 200" + Enter hands-free!
 			drawReadout(x, y);
 		};
 		S.drag = {
 			move(mx, my, ev) {
-				d.cursor = snapUV(sheetUV(mx, my, d.sheet) || d.cursor, ev);
+				const raw = sheetUV(mx, my, d.sheet);
+				d.cursor = raw ? applyPlaneAxis(snapUV(raw, ev), d.sheet) : d.cursor;
 				drawReadout(mx, my);
 			},
 			end() {
@@ -1195,21 +1391,14 @@ function drawReadout(x, y) {
 function draftHover(x, y, e) {
 	const d = S.draft;
 	if (d.kind === 'draw') {
-		if (d.shape === 'path3d') {
-			const prev = d.pts3d?.[d.pts3d.length - 1];
-			let pt;
-			if (prev && d.axisLock !== null) {
-				const dir = AXES[d.axisLock];
-				const t = snapLen(axisDrag(prev, dir, x, y), e);
-				pt = M.v3.add(prev, M.v3.scale(dir, t));
-			} else {
-				const p0 = prev || [0, 0, 0];
-				const raw = onPlane(x, y, p0, [0, 1, 0]);
-				pt = raw ? [snapLen(raw[0], e), p0[1], snapLen(raw[2], e)] : null;
-			}
-			d.cursor3 = pt;
-			if (pt && prev) {
-				readout(x, y, `<em>3D Path${d.axisLock !== null ? ` · ${AXIS_NAMES[d.axisLock]}` : ''}</em> <b>${D.fmtLen(M.v3.len(M.v3.sub(pt, prev)))}</b> <em>· X/Y/Z locks axis · Enter finishes</em>`);
+		if (d.spatial) {
+			const prev = d.pts3d[d.pts3d.length - 1];
+			const idx = d.axisLock ?? 1;
+			const dir = AXES[idx];
+			const t = prev ? snapLen(axisDrag(prev, dir, x, y), e, 0.001) : 0;
+			d.cursor3 = prev ? [prev[0] + dir[0] * t, prev[1] + dir[1] * t, prev[2] + dir[2] * t] : null;
+			if (d.cursor3 && prev) {
+				readout(x, y, `<em>Spatial · along ${AXIS_NAMES[idx]}</em> <b>${D.fmtLen(Math.abs(t))}</b> <em>· Enter finishes</em>`);
 			}
 			return;
 		}
@@ -1220,8 +1409,9 @@ function draftHover(x, y, e) {
 			return;
 		}
 		const uv = sheetUV(x, y, d.sheet);
-		if (uv) d.cursor = snapUV(uv, e);
+		if (uv) d.cursor = applyPlaneAxis(snapUV(uv, e), d.sheet);
 		if (d.pts.length) drawReadout(x, y);
+		else if (d.edgeOn && S.cursorXY) hideReadout();
 		else hideReadout();
 	} else if (d.kind === 'turn') turnHover(x, y, e);
 }
@@ -1251,20 +1441,29 @@ function finishShape() {
 export function finishOutline(closed = true) {
 	const d = S.draft;
 	if (!d) return;
-	if (d.shape === 'path3d') {
+	if (d.spatial) {
 		if ((d.pts3d?.length || 0) >= 2) A.drawSpatialPath(d.pts3d);
 		d.pts3d = [];
+		d.spatial = false;
+		d.axisLock = null;
+		d.sheet = null;
+		d.locked = false;
 		hideReadout();
+		hooks.panels();
 		requestRender();
 		return;
 	}
 	const minPts = closed ? 3 : 2;
-	if (d.pts.length < minPts) return;
+	if (d.pts.length < minPts) {
+		toast(closed ? 'A closed outline needs at least three points.' : 'A curve needs at least two points.');
+		return;
+	}
 	const o = d.origin || [0, 0];
 	const sm = sheetModel(d.sheet);
 	const sheet = { pos: [sm[12], sm[13], sm[14]], rot: [...d.sheet.rot], standing: !!d.sheet.standing, host: d.sheet.host, finish: d.sheet.finish };
 	A.drawShape(sheet, { kind: 'outline', closed, pts: d.pts.map((p) => [p[0] + o[0], p[1] + o[1], !!p[2]]) }, closed ? 'Outline' : 'Curve');
 	d.pts = [];
+	d.planeAxis = null;
 	hideReadout();
 	requestRender();
 }
@@ -1272,8 +1471,11 @@ export function finishOutline(closed = true) {
 // ---------------------------------------------------------------------------
 // Push/Pull, Inset, Bevel, Shell (Direct Face/Edge/Region Acquisition!)
 
-function startPushDrag(h, e) {
+const anchorPoint = (anchor) => anchor || { x: down?.x ?? V.w / 2, y: down?.y ?? V.h / 2 };
+
+function startPushDrag(h, e, anchorArg) {
 	const o = obj();
+	const anchor = anchorPoint(anchorArg);
 	const it = h.item;
 	if (it.member) return toast('Push the source part itself; repeat members follow.');
 	if (it.kind === 'part') {
@@ -1281,7 +1483,7 @@ function startPushDrag(h, e) {
 		if (gen?.kind !== 'extrude') return toast('Push/Pull acts on planar faces or drawings; edit a turned body via its silhouette (V) or Shell (H).');
 		if (h.face !== 'top' && h.face !== 'bottom' && FACE_PORT[h.face]) return startStretchDrag({ item: it, face: h.face, frame: faceFrame(it, h.face) }, e);
 		const fr = faceFrame(it, 'top');
-		const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+		const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 		const start = gen.extent * (it.part.scale?.[1] || 1);
 		let amt = start;
 		S.drag = {
@@ -1309,7 +1511,7 @@ function startPushDrag(h, e) {
 	// Drawing region Push/Pull!
 	const drw = it.drawing;
 	const fr = flatFrame(it);
-	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 	const hosted = A.regionInside(drw.id);
 	const host = hosted ? D.partOf(o, drw.host.partId) : null;
 	const hostH = host ? D.genOp(host).extent : 0;
@@ -1355,37 +1557,48 @@ function startPushDrag(h, e) {
 	};
 }
 
-function startInsetDrag(h) {
-	const o = obj();
-	const part = h.item.part;
-	const existing = D.findOp(part, 'inset');
-	const startAmt = existing?.amount || 0;
-	const depth = existing?.depth ?? -0.006;
-	const x0 = down.x;
+/**
+ * Inset is a boundary-derived Draw method: it previews an inner boundary at a controlled
+ * offset and accepts it as a selectable region. It never recesses the body on its own.
+ * Dragging one way increases the offset, dragging back decreases it (never "distance from start").
+ */
+function startInsetDrag(h, e, anchorArg) {
+	const anchor = anchorPoint(anchorArg);
+	const it = h.item;
+	if (it.kind !== 'part') return toast('Inset needs a planar face of an extruded body.');
+	const part = it.part;
+	if (D.genOp(part)?.kind !== 'extrude') return toast('Inset needs a planar face of an extruded body.');
+	const region = A.insetRegionOf(part.id);
+	const startAmt = region?.offsetOf?.amount || 0;
+	const x0 = anchor.x;
 	let amt = startAmt;
+	S.insetPreview = { item: it, amount: startAmt, ok: true, note: '' };
 	S.drag = {
 		move(x, y, ev) {
-			amt = Math.max(0.002, snapLen(startAmt + Math.abs(x - x0) * V.mpp * 1.4, ev, 0.001));
-			const r = D.addOrUpdateInset(o, part.id, amt, depth);
-			S.preview = r.ok ? { obj: r.obj } : null;
-			readout(x, y, `<em>Inset</em> <b>${D.fmtLen(amt)}</b>${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
+			amt = Math.max(0, snapLen(startAmt + (x - x0) * V.mpp, ev, 0.001));
+			const preview = A.previewInset(part.id, amt);
+			S.insetPreview = { item: it, amount: amt, ok: preview.ok, note: preview.ok ? '' : preview.message };
+			S.preview = null;
+			readout(x, y, `<em>Inset</em> <b>${D.fmtLen(amt)}</b>${preview.ok ? '' : ` <em style="color:#ffcf8a">· ${preview.message}</em>`}`);
 			S.typeTarget = (text) => {
 				const v = D.parseLen(text, 'mm');
 				if (v === null) return;
 				S.drag = null;
-				S.preview = null;
+				S.insetPreview = null;
 				hideReadout();
-				A.applyInset(part.id, v, depth);
+				if (A.applyInsetRegion(part.id, v)) A.select('drawing', A.insetRegionOf(part.id)?.id);
 			};
 		},
 		end() {
 			S.typeTarget = null;
-			if (amt > 0.001) A.applyInset(part.id, amt, depth);
+			S.insetPreview = null;
+			if (amt > 0.0005 && A.applyInsetRegion(part.id, amt)) A.select('drawing', A.insetRegionOf(part.id)?.id);
 		},
 	};
 }
 
-function startBevelDrag(h) {
+function startBevelDrag(h, e, anchorArg) {
+	const anchor = anchorPoint(anchorArg);
 	const o = obj();
 	const part = A.working(h.item.partId).part;
 	const gen = D.genOp(part);
@@ -1394,7 +1607,7 @@ function startBevelDrag(h) {
 	const cur = D.findOp(part, 'bevel');
 	const start = cur?.[which] || 0;
 	const fr = faceFrame(h.item, top ? 'top' : 'bottom');
-	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 	// Compute soft limit tick once at drag start (only displayed when genuinely verified!)
 	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'bevel', style: 'round', top: 0.2, bottom: 0 }] }, (p, v) => (D.findOp(p, 'bevel')[which] = v), 0.2);
 	let rv = start;
@@ -1421,22 +1634,26 @@ function startBevelDrag(h) {
 	};
 }
 
-function startShellDrag(h) {
+function startShellDrag(h, e, anchorArg) {
+	const anchor = anchorPoint(anchorArg);
 	const o = obj();
 	const part = A.working(h.item.partId).part;
 	const cur = D.findOp(part, 'shell');
 	const start = cur?.wall || 0.004;
 	const floor = cur?.floor || 0.008;
-	const x0 = down.x;
+	const opening = (cur?.openFaces?.length ? cur.openFaces : ['top']).join(' + ');
+	// Drag along the opening face normal, 1:1 with world distance, so the wall tracks the pointer.
+	const fr = faceFrame(h.item, 'top');
+	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'shell', openFaces: ['top'], wall: 0.2, floor }] }, (p, v) => (D.findOp(p, 'shell').wall = v), 0.2);
 	let wv = start;
 	S.drag = {
 		move(x, y, ev) {
-			wv = Math.max(0.001, snapLen(start + (x - x0) * V.mpp * 0.8, ev, 0.001));
+			wv = Math.max(0.001, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
 			const r = D.setShell(o, part.id, { wall: wv, floor });
 			S.preview = r.ok ? { obj: r.obj } : null;
 			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
-			readout(x, y, `<em>Shell wall</em> <b>${D.fmtLen(wv)}</b>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
+			readout(x, y, `<em>Shell wall</em> <b>${D.fmtLen(wv)}</b> · <em>opening the ${opening}</em>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
 			S.typeTarget = (text) => {
 				const v = D.parseLen(text, 'mm');
 				if (v === null) return;
@@ -1672,7 +1889,8 @@ function onDbl(e) {
 		return;
 	}
 	if (S.tool === 'turn' && S.draft?.pts.length >= 2) return finishTurn();
-	if (S.tool === 'draw' && (S.draft?.shape === 'outline' || S.draft?.shape === 'path3d')) return finishOutline(true);
+	if (S.tool === 'draw' && S.draft?.spatial) return finishOutline(true);
+	if (S.tool === 'draw' && (S.draft?.shape === 'line' || S.draft?.shape === 'outline')) return finishOutline(true);
 	if (S.tool !== 'select') return;
 	if (S.inPlace) {
 		const a = anchorAt(x, y);
@@ -1856,20 +2074,14 @@ function onKey(e) {
 		return;
 	}
 
-	// Draw mode: Shift+X / Shift+Y / Shift+Z locks standing/horizontal drawing plane; X/Y/Z locks 3D Path axis!
+	// Draw: Shift+X/Y/Z locks the construction plane; X/Y/Z constrains in the plane or
+	// intentionally lifts the drawing off it along the axis that leaves the plane.
 	if (S.draft?.kind === 'draw' && ['x', 'y', 'z'].includes(kl) && !e.repeat) {
-		if (S.draft.shape === 'path3d') {
-			e.preventDefault();
-			const idx = AXIS_NAMES.indexOf(kl.toUpperCase());
-			S.draft.axisLock = S.draft.axisLock === idx ? null : idx;
-			requestRender();
-			return;
-		}
-		if (e.shiftKey) {
-			e.preventDefault();
-			lockCardinalSheet(kl);
-			return;
-		}
+		e.preventDefault();
+		const idx = AXIS_NAMES.indexOf(kl.toUpperCase());
+		if (e.shiftKey) lockCardinalSheet(kl);
+		else drawAxisConstraint(idx);
+		return;
 	}
 
 	// Direct numeric type-in during Draw / Push / Inset / Bevel / Shell
@@ -1893,11 +2105,17 @@ function onKey(e) {
 			hooks.panels();
 			return;
 		}
-		if (S.draft?.kind === 'turn' && S.draft.pts.length >= 2) return finishTurn();
-		if (S.draft && ((S.draft.pts?.length || 0) > 0 || (S.draft.pts3d?.length || 0) > 0)) {
+		// Escape cancels; it never commits a partially constructed object.
+		if (S.draft && ((S.draft.pts?.length || 0) > 0 || (S.draft.pts3d?.length || 0) > 0 || S.draft.spatial)) {
 			S.draft.pts = [];
 			S.draft.pts3d = [];
+			S.draft.spatial = false;
+			S.draft.axisLock = null;
+			S.draft.planeAxis = null;
+			S.ghosts = null;
+			if (S.draft.kind === 'turn') S.draft.axis = null;
 			hideReadout();
+			hooks.panels();
 			requestRender();
 			return;
 		}
@@ -1926,18 +2144,21 @@ function onKey(e) {
 
 	if (k === 'Enter') {
 		if (S.draft?.kind === 'turn') return e.preventDefault(), finishTurn();
-		if (S.draft?.kind === 'draw' && (S.draft.shape === 'outline' || S.draft.shape === 'path3d')) return e.preventDefault(), finishOutline(S.draft.shape === 'outline');
+		if (S.draft?.kind === 'draw' && S.draft.spatial) return e.preventDefault(), finishOutline(true);
+		if (S.draft?.kind === 'draw' && (S.draft.shape === 'line' || S.draft.shape === 'outline')) return e.preventDefault(), finishOutline(false);
 	}
 
 	if (k === 'Backspace' || k === 'Delete') {
-		if (S.draft?.pts?.length) {
-			S.draft.pts.pop();
-			if (S.draft.kind === 'turn') updateTurnGhost();
+		if (S.draft?.pts3d?.length) {
+			S.draft.pts3d.pop();
+			hooks.panels();
 			requestRender();
 			return e.preventDefault();
 		}
-		if (S.draft?.pts3d?.length) {
-			S.draft.pts3d.pop();
+		if (S.draft?.pts?.length) {
+			S.draft.pts.pop();
+			if (S.draft.kind === 'turn') updateTurnGhost();
+			hooks.panels();
 			requestRender();
 			return e.preventDefault();
 		}
@@ -1979,7 +2200,7 @@ function onKey(e) {
 	// Optional sub-element precision filter (1/2/3/4) or Draw shape sub-tools when in Draw
 	if (['1', '2', '3', '4'].includes(k) && !e.repeat) {
 		if (S.tool === 'draw') {
-			setShape({ 1: 'outline', 2: 'rect', 3: 'circle', 4: 'path3d' }[k]);
+			setShape({ 1: 'line', 2: 'rect', 3: 'circle' }[k] || S.drawShape);
 		} else {
 			const fMap = { 1: 'anchor', 2: 'edge', 3: 'face', 4: 'body' };
 			S.selFilter = S.selFilter === fMap[k] ? 'auto' : fMap[k];
@@ -2009,66 +2230,79 @@ function onKey(e) {
 // ---------------------------------------------------------------------------
 // Draft Overlay (IMMEDIATE hover drawing grid BEFORE click 1 + standing planes + 3D paths!)
 
-function drawGridOnSheet(ctx, V, h, sh, origin, isPreview) {
+const axisPigment = (vec) => AXIS_COLORS[[0, 1, 2].reduce((best, i) => (Math.abs(vec[i]) > Math.abs(vec[best]) ? i : best), 0)];
+
+/**
+ * A locked construction plane is communicated by its origin and two infinite axis
+ * guides over the shared Stage grid — never by a small rectangular sheet that would
+ * imply a finite drawing boundary.
+ */
+function drawPlaneGuide(h, sh, origin, isPreview) {
+	const { u, v, n } = sheetBasis(sh);
 	const sm = sheetModel(sh);
-	const P = (u, v) => {
-		const pt = sh.standing ? [u, v, 0] : [u, 0, v];
-		return h.project(V, M.transformPoint(sm, pt).slice(0, 3));
-	};
-	const ext = isPreview ? 0.22 : 0.4;
-	const step = isPreview ? 0.05 : 0.02;
-	ctx.save();
-	ctx.globalAlpha = isPreview ? 0.42 : 0.55;
-	for (let g = -ext; g <= ext + 1e-9; g += step) {
-		const major = Math.abs(Math.round(g / 0.1) * 0.1 - g) < 1e-6;
-		h.line(P(g, -ext), P(g, ext), major ? '#425d49' : '#859883', major ? 0.9 : 0.45);
-		h.line(P(-ext, g), P(ext, g), major ? '#425d49' : '#859883', major ? 0.9 : 0.45);
+	const O = [sm[12], sm[13], sm[14]];
+	const reach = Math.max(0.6, V.mpp * 300);
+	const alpha = isPreview ? 0.5 : 0.85;
+	void n;
+	h.worldLine(M.v3.sub(O, M.v3.scale(u, reach)), M.v3.add(O, M.v3.scale(u, reach)), '#7d8f80', 1, [8, 6]);
+	h.worldLine(M.v3.sub(O, M.v3.scale(v, reach)), M.v3.add(O, M.v3.scale(v, reach)), '#7d8f80', 1, [8, 6]);
+	const O2 = h.project(V, O);
+	if (!O2) return;
+	const tip = (dir) => h.project(V, M.v3.add(O, M.v3.scale(dir, 0.09)));
+	h.line(O2, tip(u), axisPigment(u), 2);
+	h.line(O2, tip(v), axisPigment(v), 2);
+	h.dot(O2, 3, alpha > 0.6 ? '#1f3026' : '#6c7d70');
+	if (origin && (origin[0] || origin[1])) {
+		const op = h.project(V, M.transformPoint(sm, sh.standing ? [origin[0], origin[1], 0] : [origin[0], 0, origin[1]]).slice(0, 3));
+		if (op) h.dot(op, 2.4, '#1f3026');
 	}
-	ctx.restore();
-	h.poly([P(-ext, -ext), P(ext, -ext), P(ext, ext), P(-ext, ext)], isPreview ? '#55705a' : '#2d4d38', isPreview ? 1 : 1.3, [6, 4]);
-	const O = P(origin[0], origin[1]);
-	h.line(O, P(origin[0] + 0.06, origin[1]), AXIS_COLORS[0], 2);
-	h.line(O, P(origin[0], origin[1] + 0.06), sh.standing ? AXIS_COLORS[1] : AXIS_COLORS[2], 2);
-	h.dot(O, 3, '#1f3026');
 }
 
 function draftOverlay(ctx, V, h) {
 	const d = S.draft;
+	// Inset preview stays visible for the whole adjustment and turns amber when invalid.
+	if (S.insetPreview && S.insetPreview.ring?.length) {
+		const tint = S.insetPreview.ok ? '#e6c78d' : '#c46d12';
+		h.poly(S.insetPreview.ring.map((p) => h.project(V, p)), tint, 2, S.insetPreview.ok ? null : [5, 4], true, S.insetPreview.ok ? 'rgba(230, 199, 141, 0.22)' : 'rgba(196, 109, 18, 0.16)');
+	}
 	if (!d) return;
 	if (d.kind === 'draw') {
-		if (d.shape === 'path3d') {
+		if (d.spatial) {
 			const pts = [...(d.pts3d || [])];
 			if (d.cursor3) pts.push([...d.cursor3, false]);
 			if (pts.length >= 2) {
 				const sp = pts.map((q) => h.project(V, q));
 				h.poly(sp, '#1f3026', 2, null, false);
-				for (const q of d.pts3d || []) h.dot(h.project(V, q), 4, '#1f3026');
+				for (const q of d.pts3d) h.dot(h.project(V, q), 4, '#1f3026');
 			}
 			if (d.cursor3) {
-				const c = h.project(V, d.cursor3);
-				h.dot(c, 4, '#e6c78d', '#1f3026');
-				if (d.axisLock !== null && d.pts3d?.length) {
+				h.dot(h.project(V, d.cursor3), 4, '#e6c78d', '#1f3026');
+				if (d.pts3d.length) {
 					const last = d.pts3d[d.pts3d.length - 1];
-					const dir = AXES[d.axisLock];
-					h.worldLine(M.v3.sub(last, M.v3.scale(dir, 1.2)), M.v3.add(last, M.v3.scale(dir, 1.2)), AXIS_COLORS[d.axisLock], 1.2, [5, 4]);
+					const idx = d.axisLock ?? 1;
+					const dir = AXES[idx];
+					h.worldLine(M.v3.sub(last, M.v3.scale(dir, 1.2)), M.v3.add(last, M.v3.scale(dir, 1.2)), AXIS_COLORS[idx], 1.2, [5, 4]);
 				}
 			}
 			return;
 		}
-		// Immediate hover grid preview BEFORE first click!
+		// Plane inference preview before the first click; a short name, no sheet rectangle.
 		if (!d.sheet) {
 			if (d.hoverSheet) {
-				drawGridOnSheet(ctx, V, h, d.hoverSheet, [0, 0], true);
-				if (S.cursorXY) h.label([S.cursorXY[0], S.cursorXY[1] - 24], `Plane · ${d.hoverSheet.where}  (⇧X/Y/Z locks cardinal)`, { mono: false, size: 10 });
+				if (S.cursorXY) {
+					const probe = { ...d.hoverSheet, pos: M.transformPoint(M.compose(d.hoverSheet.pos, d.hoverSheet.rot), [0, 0, 0]).slice(0, 3) };
+					drawPlaneGuide(h, probe, null, true);
+				}
+				if (S.cursorXY) h.label([S.cursorXY[0], S.cursorXY[1] - 24], `Plane · ${d.hoverSheet.where}`, { mono: false, size: 10 });
 			} else if (d.hoverRefused && S.cursorXY) {
 				h.label([S.cursorXY[0], S.cursorXY[1] - 24], d.hoverRefused, { mono: false, color: '#c46d12', size: 10 });
 			}
 			return;
 		}
-		drawGridOnSheet(ctx, V, h, d.sheet, d.origin || [0, 0], false);
+		drawPlaneGuide(h, d.sheet, d.origin || [0, 0], false);
 		const S2 = (p) => h.project(V, sheetToWorld(p[0], p[1]));
 		const c = d.cursor;
-		if (d.shape === 'outline') {
+		if (d.shape === 'line' || d.shape === 'outline') {
 			const pts = d.pts.map(S2);
 			if (c) pts.push(S2(c));
 			h.poly(pts, '#1f3026', 1.8, null, false);

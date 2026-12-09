@@ -259,6 +259,22 @@ export function pointSegmentDistance(p, a, b) {
 	return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
 }
 
+/** Smallest distance from a point to the edges of a closed ring. */
+export function ringDistance(p, ring) {
+	let best = Infinity;
+	for (let i = 0; i < ring.length; i += 1) best = Math.min(best, pointSegmentDistance(p, ring[i], ring[(i + 1) % ring.length]));
+	return best;
+}
+
+/**
+ * An inward offset is only real if every offset vertex stays inside the source ring
+ * AND keeps its promised distance from it. A large offset can invert a narrow ring
+ * through its centre yet still land inside, so the distance test is the honest one.
+ */
+export function offsetStaysInside(outer, off, w) {
+	return off.every((p) => pointInRing(p, outer) && ringDistance(p, outer) >= w * 0.9);
+}
+
 export function loopDistance(r1, r2) {
 	let best = Infinity;
 	let at = r1[0] || [0, 0];
@@ -701,8 +717,9 @@ export function validatePushOps(spec) {
 		if (cross || signedArea(off) <= 1e-8) {
 			return [{ code: 'shell-wall-too-thick', opId: spec.shell.id, at: cross ? intersectionPoint(off, cross) : outerPts[0], why: 'outline' }];
 		}
-		if (off.some((p) => !pointInRing(p, outerPts))) {
-			return [{ code: 'shell-wall-too-thick', opId: spec.shell.id, at: off.find((p) => !pointInRing(p, outerPts)), why: 'outline' }];
+		if (!offsetStaysInside(outerPts, off, w)) {
+			const bad = off.find((p) => !pointInRing(p, outerPts) || ringDistance(p, outerPts) < w * 0.9) || off[0];
+			return [{ code: 'shell-wall-too-thick', opId: spec.shell.id, at: bad, why: 'outline' }];
 		}
 	}
 	// Validate Bevel (Round / Chamfer) — report the TIGHTEST failing constraint honestly!

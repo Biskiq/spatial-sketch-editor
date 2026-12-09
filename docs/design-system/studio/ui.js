@@ -8,7 +8,7 @@
 import * as D from './model.js';
 import * as M from './math.js';
 import * as A from './actions.js';
-import { createOrientationCompass, viewTitle } from '../shared-spatial.js';
+import { createOrientationCompass, viewTitle, VIEW_ANGLES } from '../shared-spatial.js';
 import {
 	S, obj, primarySel, primaryPart, primaryDrawing, isSelected,
 	hooks, undo, redo, save, isDirty, project, frameBox, tweenCam,
@@ -20,6 +20,7 @@ import {
 	openInStudio, finishTurn, finishOutline, alignView, oppositeView,
 	zoomCamera, frameSelection, applyModal, finishModal,
 	reviseLastTransform, modalDetailText, lockCardinalSheet, cameraDrag,
+	selectionTargetFor,
 } from './tools.js';
 
 const $ = (id) => document.getElementById(id);
@@ -51,7 +52,7 @@ const TREE_ICONS = {
 	extrude: '<svg viewBox="0 0 16 16"><path d="M8 2.2l5.2 2.8v6L8 13.8 2.8 11V5z"/><path d="M8 7.8v6M8 7.8l5.2-2.8M8 7.8L2.8 5"/></svg>',
 	revolve: '<svg viewBox="0 0 16 16"><path d="M8 2v12" stroke-dasharray="1.8 1.5" opacity=".55"/><path d="M5.2 3.2h5.6c-.8 2.4.8 4.4 1.2 6.8.2 1.4-.6 2.6-1.8 3H5.8c-1.2-.4-2-1.6-1.8-3 .4-2.4 2-4.4 1.2-6.8z"/></svg>',
 	drawing: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.2"/><circle cx="3" cy="3" r="1.1" fill="currentColor"/><circle cx="13" cy="13" r="1.1" fill="currentColor"/></svg>',
-	path3d: '<svg viewBox="0 0 16 16"><path d="M3 12.5C5 6 7.5 10.5 10 5.5c1-2 2-2.5 3-2.5"/><circle cx="3" cy="12.5" r="1.2" fill="currentColor"/><circle cx="13" cy="3" r="1.2" fill="currentColor"/></svg>',
+	spatial: '<svg viewBox="0 0 16 16"><path d="M3 12.5C5 6 7.5 10.5 10 5.5c1-2 2-2.5 3-2.5"/><circle cx="3" cy="12.5" r="1.2" fill="currentColor"/><circle cx="13" cy="3" r="1.2" fill="currentColor"/></svg>',
 	plane: '<svg viewBox="0 0 16 16"><path d="M2.5 11.2L5.5 4.8h8l-3 6.4z"/></svg>',
 	axis: '<svg viewBox="0 0 16 16"><path d="M8 2v12" stroke-dasharray="2.5 1.8"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>',
 	lib: '<svg viewBox="0 0 16 16"><path d="M8 2.2l5 3v5.6l-5 3-5-3V5.2z"/><circle cx="8" cy="8" r="1.6"/></svg>',
@@ -65,6 +66,7 @@ export function initUI() {
 	hooks.save = save;
 	hooks.hudType = hudType;
 	hooks.openSearch = openSearch;
+	hooks.contextMenu = openContextMenu;
 
 	$('ws-world').onclick = () => setWorkspace('world');
 	$('ws-studio').onclick = () => setWorkspace('studio');
@@ -83,6 +85,7 @@ export function initUI() {
 	initDivider();
 
 	document.addEventListener('click', (e) => {
+		if (ctxMenu && !ctxMenu.contains(e.target)) closeContextMenu();
 		for (const d of document.querySelectorAll('.menus details[open]')) {
 			if (!d.contains(e.target)) d.open = false;
 		}
@@ -94,6 +97,9 @@ export function initUI() {
 		if (ovPop && !ovPop.hidden && ovWrap && !ovWrap.contains(e.target)) ovPop.hidden = true;
 	});
 	window.addEventListener('resize', () => render());
+	window.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape') closeContextMenu();
+	}, true);
 	render();
 }
 
@@ -110,6 +116,7 @@ function initCompassAndNav() {
 			},
 		});
 		hooks.compass = () => compass?.draw();
+		hooks.caption = updateViewCaption;
 	}
 	$('zoom-in').onclick = () => zoomCamera(0.84);
 	$('zoom-out').onclick = () => zoomCamera(1 / 0.84);
@@ -167,6 +174,83 @@ function initCommandSearch() {
 	});
 }
 
+// ---------------------------------------------------------------------------
+// Contextual commands (right-click). Complements the menus and search; it never
+// replaces them. Right-drag still orbits — a right-press that does not move opens this.
+
+let ctxMenu = null;
+
+function closeContextMenu() {
+	if (ctxMenu) {
+		ctxMenu.remove();
+		ctxMenu = null;
+	}
+}
+
+function contextCommands(kind, id) {
+	const o = obj();
+	const part = kind === 'part' ? D.partOf(o, id) : null;
+	const drw = kind === 'drawing' ? D.drawingOf(o, id) : null;
+	const group = kind === 'group' ? D.groupOf(o, id) : null;
+	const planar = part && D.genOp(part)?.kind === 'extrude';
+	const items = [];
+	if (part) {
+		if (planar) items.push({ label: 'Push/Pull', key: 'P', run: () => setTool('push') }, { label: 'Inset', key: 'I', run: () => setTool('inset') });
+		items.push({ label: 'Shell', key: 'H', run: () => setTool('shell') }, { label: 'Bevel', key: 'B', run: () => setTool('bevel') });
+		items.push('-', { label: '2D Drawing View', key: 'V', run: () => setViewMode(S.view.mode === '3d' ? 'split' : '3d') });
+		items.push({ label: 'Duplicate', key: '⌘D', run: () => A.duplicate(id) }, { label: 'Repeat…', run: () => A.repeatStart(id, 'x', Math.max(0.08, D.portValue(o, part, 'width') + 0.04), 3) });
+		items.push('-', { label: 'Group', key: '⌘G', run: () => A.groupSelection() }, { label: 'Delete', key: 'Del', run: () => A.deleteSelection() });
+	} else if (drw) {
+		if (!drw.spatial) items.push({ label: 'Push/Pull', key: 'P', run: () => setTool('push') }, { label: drw.offsetOf ? 'Adjust offset' : 'Inset', key: 'I', run: () => setTool('inset') });
+		if (!drw.spatial && !drw.standing) items.push({ label: 'Turn', key: 'T', run: () => A.turnDrawing(id) });
+		items.push({ label: '2D Drawing View', key: 'V', run: () => setViewMode(S.view.mode === '3d' ? 'split' : '3d') });
+		items.push('-', { label: 'Delete', key: 'Del', run: () => A.deleteSelection() });
+	} else if (group) {
+		items.push({ label: 'Open group', run: () => A.enterGroup(id) }, { label: 'Ungroup', key: '⇧⌘G', run: () => A.ungroupSelection() });
+		items.push('-', { label: 'Save to My Objects', run: () => A.saveToLibrary(id) });
+	} else {
+		items.push({ label: 'Line / Curve', key: 'D', run: () => setShape('line') }, { label: 'Rectangle', key: 'D 2', run: () => setShape('rect') }, { label: 'Circle', key: 'D 3', run: () => setShape('circle') });
+		items.push('-', { label: 'Frame all', key: 'Home', run: () => frameSelection(true) }, { label: 'Find command…', key: '⌘K', run: openSearch });
+	}
+	return items.filter(Boolean);
+}
+
+function openContextMenu(x, y) {
+	closeContextMenu();
+	if (S.workspace === 'world') return;
+	const hit = S.hover?.item;
+	let kind = null;
+	let id = null;
+	if (hit?.kind === 'part' && !hit.member) [kind, id] = ['part', hit.partId];
+	else if (hit?.kind === 'drawing') [kind, id] = ['drawing', hit.drawingId];
+	if (kind && id) A.select(kind, id);
+	else {
+		const prim = primarySel();
+		if (prim) [kind, id] = [prim.kind, prim.id];
+	}
+	const items = contextCommands(kind, id);
+	if (!items.length) return;
+	const menu = document.createElement('div');
+	menu.className = 'ctx-menu';
+	menu.setAttribute('role', 'menu');
+	menu.innerHTML = items
+		.map((it, i) => (it === '-' ? '<div class="sep"></div>' : `<button type="button" role="menuitem" data-ctx="${i}"><span>${esc(it.label)}</span>${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`))
+		.join('');
+	const stage = $('stage').getBoundingClientRect();
+	menu.style.left = `${M.clamp(x, 8, Math.max(8, stage.width - 214))}px`;
+	menu.style.top = `${M.clamp(y, 8, Math.max(8, stage.height - 40 - items.length * 27))}px`;
+	$('stage').appendChild(menu);
+	ctxMenu = menu;
+	menu.querySelectorAll('[data-ctx]').forEach((b) => {
+		b.onclick = () => {
+			const it = items[+b.dataset.ctx];
+			closeContextMenu();
+			it?.run?.();
+			$('marks')?.focus();
+		};
+	});
+}
+
 function openSearch() {
 	const pop = $('search-pop');
 	const input = $('command-query');
@@ -185,19 +269,19 @@ function allCommands() {
 		{ name: 'Move', key: 'G', run: () => setTool('move') },
 		{ name: 'Rotate', key: 'R', run: () => setTool('rotate') },
 		{ name: 'Scale', key: 'S', run: () => setTool('scale') },
-		{ name: 'Draw Rectangle', key: 'D', run: () => setShape('rect') },
+		{ name: 'Draw Line / Curve', key: 'D → 1', run: () => setShape('line') },
+		{ name: 'Draw Rectangle', key: 'D → 2', run: () => setShape('rect') },
 		{ name: 'Draw Circle', key: 'D → 3', run: () => setShape('circle') },
-		{ name: 'Draw Outline', key: 'D → 1', run: () => setShape('outline') },
-		{ name: 'Draw 3D Path', key: 'D → 4', run: () => setShape('path3d') },
 		{ name: 'Push/Pull', key: 'P', run: () => setTool('push') },
-		{ name: 'Inset face', key: 'I', run: () => setTool('inset') },
+		{ name: 'Inset / Offset', key: 'I', run: () => setTool('inset') },
 		{ name: 'Turn (revolve)', key: 'T', run: () => setTool('turn') },
 		{ name: 'Bevel / Edges', key: 'B', run: () => setTool('bevel') },
 		{ name: 'Shell (hollow)', key: 'H', run: () => setTool('shell') },
+		{ name: 'Resize (region-preserving)', key: '', run: () => (S.sel.items.length ? toast('Hover a face of the selected part and drag the double-ended handle, or edit Width / Depth / Height in Properties.') : toast('Select a part first.')) },
 		{ name: 'Measure', key: 'M', run: () => setTool('measure') },
-		{ name: 'Add Reference Plane (XY Standing)', key: '', run: () => A.addRefPlane({ name: 'Standing XY', rot: [0, 0, 0] }) },
-		{ name: 'Add Reference Plane (YZ Standing)', key: '', run: () => A.addRefPlane({ name: 'Standing YZ', rot: [0, Math.PI / 2, 0] }) },
-		{ name: 'Add Reference Plane (XZ Ground)', key: '', run: () => A.addRefPlane({ name: 'Ground XZ', rot: [-Math.PI / 2, 0, 0] }) },
+		{ name: 'Add Reference Plane (Front XY)', key: '', run: () => A.addRefPlane({ name: 'Front XY', rot: [0, 0, 0] }) },
+		{ name: 'Add Reference Plane (Side YZ)', key: '', run: () => A.addRefPlane({ name: 'Side YZ', rot: [0, Math.PI / 2, 0] }) },
+		{ name: 'Add Reference Plane (Ground XZ)', key: '', run: () => A.addRefPlane({ name: 'Ground XZ', rot: [-Math.PI / 2, 0, 0] }) },
 		{ name: 'Add Reference Axis', key: '', run: () => A.addRefAxis({ name: 'Centre line' }) },
 		{ name: 'Group selection', key: '⌘G', disabled: S.sel.items.length < 1, run: () => A.groupSelection() },
 		{ name: 'Ungroup', key: '⇧⌘G', disabled: primarySel()?.kind !== 'group', run: () => A.ungroupSelection() },
@@ -303,30 +387,58 @@ function placementsNote() {
 	return `<p class="note" style="color:var(--relate)">Shared by ${n} placements in the World · every change here appears in all of them. Duplicate in the World for an independent object.</p>`;
 }
 
-function inlineForm(anchor, fields, apply) {
-	const row = anchor.closest('.field') || anchor.parentElement;
-	const box = document.createElement('div');
-	box.className = 'inline-form';
-	box.innerHTML = fields.map((f) => `<label>${esc(f.label)}<input data-k="${f.key}" value="${esc(f.value)}"${f.wide ? ' class="wide"' : ''}></label>`).join('') + '<div class="row"><button type="button" class="primary" data-ok>Apply</button><button type="button" data-no>Cancel</button></div>';
-	row.after(box);
-	anchor.disabled = true;
-	const inputs = [...box.querySelectorAll('input')];
-	const done = (ok) => {
-		const v = Object.fromEntries(inputs.map((i) => [i.dataset.k, i.value]));
-		box.remove();
-		anchor.disabled = false;
-		if (ok) apply(v);
-		render();
-	};
-	box.querySelector('[data-ok]').onclick = () => done(true);
-	box.querySelector('[data-no]').onclick = () => done(false);
-	inputs.forEach((i) => (i.onkeydown = (e) => {
+/**
+ * In-place field keys: Enter accepts the ordinary edit, Escape restores the value the
+ * field held when it gained focus. No Apply / Cancel controls, no layout jump.
+ */
+function inlineKeys(inp) {
+	inp.addEventListener('focus', () => {
+		inp.dataset.orig = inp.value;
+	});
+	inp.addEventListener('keydown', (e) => {
 		e.stopPropagation();
-		if (e.key === 'Enter') done(true);
-		if (e.key === 'Escape') done(false);
-	}));
-	inputs[0].focus();
-	inputs[0].select();
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			inp.blur();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			if (inp.dataset.orig !== undefined) inp.value = inp.dataset.orig;
+			inp.blur();
+			$('marks')?.focus();
+		}
+	});
+}
+
+/** Replace a Name affordance in place with a quiet text input; Enter names, Escape cancels. */
+function nameInPlace(button, label, apply) {
+	const row = button.closest('.field') || button.parentElement;
+	const input = document.createElement('input');
+	input.className = 'name-input';
+	input.value = label;
+	input.setAttribute('aria-label', 'Value name');
+	button.replaceWith(input);
+	input.focus();
+	input.select();
+	let done = false;
+	const finish = (ok) => {
+		if (done) return;
+		done = true;
+		const v = input.value.trim();
+		if (ok && v) apply(v);
+		else render();
+	};
+	input.addEventListener('keydown', (e) => {
+		e.stopPropagation();
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			finish(true);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			finish(false);
+		}
+	});
+	input.addEventListener('blur', () => finish(true));
+	void row;
 }
 
 export const LESSON_ITEMS = () => hooks.lessons?.() || [];
@@ -352,7 +464,6 @@ export function render() {
 	stageHead();
 	viewportHeader();
 	modalHUD();
-	lastChips();
 	heldChips();
 	hud();
 	updateViewCaption();
@@ -401,31 +512,31 @@ function menus() {
 			'-',
 			item('Group selection', () => A.groupSelection(), { key: '⌘G', disabled: !S.sel.items.length }),
 			item('Ungroup', () => A.ungroupSelection(), { key: '⇧⌘G', disabled: sel?.kind !== 'group' }),
-			item('Duplicate (Independent)', () => part && A.duplicate(part.id), { key: '⌘D', disabled: !part }),
-			item('Linked copy', () => part && A.linkedCopy(part.id), { disabled: !part }),
-			item('Repeat…', () => part && A.repeatStart(part.id, 'x', Math.max(0.08, D.portValue(o, part, 'width') + 0.04), 3), { disabled: !part }),
-			'-',
 			item('Delete', () => A.deleteSelection(), { key: 'Del', disabled: !S.sel.items.length }),
 		],
 		Add: [
-			{ group: 'Drawings' },
+			{ group: 'Draw' },
+			item('Line / Curve', () => setShape('line'), { key: 'D 1' }),
 			item('Rectangle', () => setShape('rect'), { key: 'D 2' }),
 			item('Circle', () => setShape('circle'), { key: 'D 3' }),
-			item('Outline (freeform)', () => setShape('outline'), { key: 'D 1' }),
-			item('3D Spatial Path', () => setShape('path3d'), { key: 'D 4' }),
-			'-',
-			{ group: 'Construction' },
+			item('Inset / Offset', () => setTool('inset'), { key: 'I', disabled: !selectionTargetFor('inset') && !primaryPart() }),
+			{ group: 'Generate' },
+			item('Turn (revolve a silhouette)', () => setTool('turn'), { key: 'T' }),
+			{ group: 'Refine' },
 			item('Push/Pull', () => setTool('push'), { key: 'P' }),
-			item('Inset', () => setTool('inset'), { key: 'I' }),
-			item('Turn (revolve)', () => setTool('turn'), { key: 'T' }),
 			item('Bevel / Edges', () => setTool('bevel'), { key: 'B' }),
 			item('Shell (hollow)', () => setTool('shell'), { key: 'H' }),
+			{ group: 'Compose' },
+			item('Duplicate (independent)', () => part && A.duplicate(part.id), { key: '⌘D', disabled: !part }),
+			item('Linked copy', () => part && A.linkedCopy(part.id), { disabled: !part }),
+			item('Repeat…', () => part && A.repeatStart(part.id, 'x', Math.max(0.08, D.portValue(o, part, 'width') + 0.04), 3), { disabled: !part }),
+			item('Group selection', () => A.groupSelection(), { key: '⌘G', disabled: !S.sel.items.length }),
 			'-',
-			{ group: 'Independent References' },
-			item('Reference Plane · Ground (XZ)', () => A.addRefPlane({ name: 'Ground plane', rot: [-Math.PI / 2, 0, 0] })),
-			item('Reference Plane · Standing (XY)', () => A.addRefPlane({ name: 'Standing XY', rot: [0, 0, 0] })),
-			item('Reference Plane · Standing (YZ)', () => A.addRefPlane({ name: 'Standing YZ', rot: [0, Math.PI / 2, 0] })),
-			item('Reference Axis (Centre line)', () => A.addRefAxis({ name: 'Centre line' })),
+			{ group: 'Construction references (advanced)' },
+			item('Reference plane · Ground (XZ)', () => A.addRefPlane({ name: 'Ground plane', rot: [-Math.PI / 2, 0, 0] })),
+			item('Reference plane · Front (XY)', () => A.addRefPlane({ name: 'Front XY', rot: [0, 0, 0] })),
+			item('Reference plane · Side (YZ)', () => A.addRefPlane({ name: 'Side YZ', rot: [0, Math.PI / 2, 0] })),
+			item('Reference axis (Centre line)', () => A.addRefAxis({ name: 'Centre line' })),
 		],
 		Select: [
 			item('All in scope', () => {
@@ -472,14 +583,11 @@ function menus() {
 		Window: [
 			item('Hierarchy panel', () => ((tab = 'hierarchy'), render()), { check: tab === 'hierarchy' }),
 			item('Values panel', () => ((tab = 'values'), render()), { check: tab === 'values' }),
-			item('Learn drawer', () => $('learn-toggle').click(), { check: !$('learn').hidden }),
 			'-',
 			item('Find command…', openSearch, { key: '⌘K' }),
 		],
 		Help: [
-			{ group: 'Interactive Learn Journeys' },
-			...LESSON_ITEMS().map((l) => item(l.title, () => hooks.openLesson?.(l.id))),
-			'-',
+			item('Interaction guide', () => window.open('./interaction.md', '_blank')),
 			item('Shared spatial instrument', () => window.open('../interaction.html', '_blank')),
 			item('Studies of future construction', () => window.open('./studies.html', '_blank')),
 			item('Run Verify checks', () => (location.search = '?verify')),
@@ -607,11 +715,21 @@ function saveState() {
 	}
 }
 
+/** Only report an aligned view when the camera actually sits on it. */
+function effectiveAligned() {
+	const a = (S.cam.aligned || '').toLowerCase();
+	const ang = VIEW_ANGLES[a];
+	if (!a || !ang) return '';
+	const norm = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+	return Math.abs(norm(S.cam.yaw - ang[0])) < 0.02 && Math.abs(S.cam.pitch - ang[1]) < 0.02 ? a : '';
+}
+
 function stageHead() {
 	const o = obj();
 	const el = $('stage-head');
 	const projName = S.cam.ortho ? 'Orthographic' : 'Perspective';
-	const al = S.cam.aligned ? `${viewTitle(S.cam.aligned)} · ` : '';
+	const aligned = effectiveAligned();
+	const al = aligned ? `${viewTitle(aligned)} · ` : '';
 	if (S.workspace === 'world') {
 		el.innerHTML = `<small>World</small><strong>Garden room</strong><span class="view-sub" id="view-label">${esc(al + projName)}</span>`;
 		return;
@@ -743,39 +861,39 @@ function viewportHeader() {
 		return;
 	}
 
-	// Active Draw or Turn Draft controls (ALL docked cleanly in Viewport Header — zero floating flyout!)
+	// Active Draw or Turn controls (docked; nothing floats over the Stage)
 	if (S.draft) {
 		if (S.draft.kind === 'draw') {
 			const d = S.draft;
-			const is3d = d.shape === 'path3d';
-			const shapes = [['outline', 'Outline'], ['rect', 'Rect'], ['circle', 'Circle'], ['path3d', '3D Path']];
+			const shapes = [['line', 'Line'], ['rect', 'Rect'], ['circle', 'Circle']];
 			left.innerHTML = `
-				<div class="vh-seg" id="draw-flyout" role="group" aria-label="Draw shape">
-					${shapes.map(([k, l]) => `<button type="button" data-sh="${k}" aria-pressed="${S.drawShape === k}">${l}</button>`).join('')}
+				<div class="vh-seg" id="draw-flyout" role="group" aria-label="Draw method">
+					${shapes.map(([k, l]) => `<button type="button" data-sh="${k}" title="${k === 'line' ? 'Line / Curve' : l}" aria-pressed="${d.shape === k || (d.shape === 'outline' && k === 'line')}">${l}</button>`).join('')}
 				</div>
 				<span class="vh-sep"></span>
-				${!is3d ? `
-					<div class="vh-seg" role="group" aria-label="Drawing plane">
-						<button type="button" id="sh-xz" aria-pressed="${d.locked && d.sheet?.label === 'Ground (XZ)'}" title="Ground XZ (Shift+Y)">XZ</button>
-						<button type="button" id="sh-xy" aria-pressed="${d.locked && d.sheet?.label === 'Standing (XY)'}" title="Standing XY (Shift+Z)">XY</button>
-						<button type="button" id="sh-yz" aria-pressed="${d.locked && d.sheet?.label === 'Standing (YZ)'}" title="Standing YZ (Shift+X)">YZ</button>
+				${d.spatial ? `
+					<div class="vh-seg" role="group" aria-label="Spatial axis">
+						${['X', 'Y', 'Z'].map((a, i) => `<button type="button" data-spax="${i}" aria-pressed="${(d.axisLock ?? 1) === i}">${a}</button>`).join('')}
 					</div>
-					${d.sheet ? `<label class="vh-muted" title="Plane offset">Off <input class="vh-input" id="sh-off" value="${Math.round((d.offset || 0) * 1000)}">mm</label>` : ''}
-				` : `<span class="vh-muted">${d.axisLock !== null && d.axisLock !== undefined ? `Axis ${['X', 'Y', 'Z'][d.axisLock]}` : 'X/Y/Z locks axis'}</span>`}
-				${(d.shape === 'outline' && d.pts.length >= 3) || (is3d && (d.pts3d?.length || 0) >= 2) ? `<button type="button" class="vh-btn primary" id="sh-finish">Finish</button>` : ''}
+					<span class="vh-muted">Spatial · Enter finishes</span>
+				` : `
+					<div class="vh-seg" role="group" aria-label="Construction plane">
+						<button type="button" id="sh-xz" aria-pressed="${d.locked && d.sheet?.label === 'Ground XZ'}" title="Ground XZ (Shift+Y)">XZ</button>
+						<button type="button" id="sh-xy" aria-pressed="${d.locked && d.sheet?.label === 'Front XY'}" title="Front plane XY (Shift+Z)">XY</button>
+						<button type="button" id="sh-yz" aria-pressed="${d.locked && d.sheet?.label === 'Side YZ'}" title="Side plane YZ (Shift+X)">YZ</button>
+					</div>
+					${d.sheet ? '' : '<span class="vh-muted">Plane inferred on hover</span>'}
+					${d.planeAxis !== null && d.planeAxis !== undefined ? `<span class="vh-muted">along ${['X', 'Y', 'Z'][d.planeAxis]}</span>` : ''}
+				`}
+				${(d.pts.length >= 2 || (d.pts3d?.length || 0) >= 2) ? `<button type="button" class="vh-btn primary" id="sh-finish">Finish</button>` : ''}
 				<button type="button" class="vh-btn" id="sh-done">Done</button>
 			`;
 			left.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => { setShape(b.dataset.sh); $('marks')?.focus(); }));
+			left.querySelectorAll('[data-spax]').forEach((b) => (b.onclick = () => { S.draft.axisLock = +b.dataset.spax; render(); requestRender(); $('marks')?.focus(); }));
 			if ($('sh-xz')) $('sh-xz').onclick = () => { lockCardinalSheet('xz'); $('marks')?.focus(); };
 			if ($('sh-xy')) $('sh-xy').onclick = () => { lockCardinalSheet('xy'); $('marks')?.focus(); };
 			if ($('sh-yz')) $('sh-yz').onclick = () => { lockCardinalSheet('yz'); $('marks')?.focus(); };
-			if ($('sh-off')) {
-				$('sh-off').onchange = (e) => {
-					const v = D.parseLen(e.target.value, 'mm');
-					if (Number.isFinite(v) && d.sheet) { d.offset = v; d.locked = true; render(); }
-				};
-			}
-			if ($('sh-finish')) $('sh-finish').onclick = () => finishOutline(true);
+			if ($('sh-finish')) $('sh-finish').onclick = () => finishOutline(!d.spatial);
 			$('sh-done').onclick = () => setTool('select');
 			return;
 		}
@@ -811,9 +929,12 @@ function viewportHeader() {
 			<button type="button" class="vh-btn" id="cx-savelib">Save to My Objects</button>
 		`;
 	} else if (prim?.kind === 'drawing') {
+		const drw = D.drawingOf(o, prim.id);
+		const adjustable = !!selectionTargetFor('inset') && !!drw?.offsetOf;
 		ctxHtml = `
 			<span class="vh-sep"></span>
 			<button type="button" class="vh-btn primary" id="cx-push">Push/Pull</button>
+			${adjustable ? '<button type="button" class="vh-btn" id="cx-inset">Adjust offset</button>' : ''}
 			<button type="button" class="vh-btn" id="cx-turn">Turn</button>
 			<button type="button" class="vh-btn" id="cx-2d">2D View</button>
 		`;
@@ -827,13 +948,14 @@ function viewportHeader() {
 		if (part) {
 			const hasShell = !!D.findOp(part, 'shell');
 			const hasBevel = !!D.findOp(part, 'bevel');
+			const planar = D.genOp(part)?.kind === 'extrude';
 			ctxHtml = `
 				<span class="vh-sep"></span>
 				<button type="button" class="vh-btn" id="cx-2d" title="Toggle 2D Drawing View (V)">2D</button>
+				${planar ? '<button type="button" class="vh-btn" id="cx-push">Push/Pull</button><button type="button" class="vh-btn" id="cx-inset">Inset</button>' : ''}
 				<button type="button" class="vh-btn" id="cx-shell">${hasShell ? 'Shell' : '+ Shell'}</button>
 				<button type="button" class="vh-btn" id="cx-bevel">${hasBevel ? 'Bevel' : '+ Bevel'}</button>
 				<button type="button" class="vh-btn vh-secondary" id="cx-dup" title="Independent duplicate (⌘D)">Duplicate</button>
-				<button type="button" class="vh-btn vh-secondary" id="cx-repeat">Repeat</button>
 			`;
 		}
 	}
@@ -851,32 +973,15 @@ function viewportHeader() {
 	if ($('cx-enter')) $('cx-enter').onclick = () => A.enterGroup(prim.id);
 	if ($('cx-ungroup')) $('cx-ungroup').onclick = () => A.ungroupSelection();
 	if ($('cx-savelib')) $('cx-savelib').onclick = () => A.saveToLibrary(prim.id);
-	if ($('cx-push')) $('cx-push').onclick = () => A.pushPull('drawing', prim.id, 0.08);
-	if ($('cx-turn')) $('cx-turn').onclick = () => A.turnDrawing(prim.id);
+	// Contextual commands start the adjustment at once (selection-first).
+	if ($('cx-push')) $('cx-push').onclick = () => setTool('push');
+	if ($('cx-inset')) $('cx-inset').onclick = () => setTool('inset');
+	if ($('cx-turn') && prim?.kind === 'drawing') $('cx-turn').onclick = () => A.turnDrawing(prim.id);
 	if ($('cx-drawref')) $('cx-drawref').onclick = () => setTool('draw');
 	if ($('cx-2d')) $('cx-2d').onclick = () => setViewMode(S.view.mode === '3d' ? 'split' : '3d');
-	if ($('cx-shell') && prim?.kind === 'part') {
-		const part = D.partOf(o, prim.id);
-		const hasShell = !!D.findOp(part, 'shell');
-		$('cx-shell').onclick = () => {
-			if (!hasShell) A.applyShell(part.id, { wall: 0.008, floor: 0.012, openTop: true });
-			else setTool('shell');
-		};
-	}
-	if ($('cx-bevel') && prim?.kind === 'part') {
-		const part = D.partOf(o, prim.id);
-		const hasBevel = !!D.findOp(part, 'bevel');
-		$('cx-bevel').onclick = () => {
-			if (!hasBevel) {
-				const sh = D.findOp(part, 'shell');
-				const h = D.portValue(o, part, 'height') || 0.04;
-				const safeR = Math.max(0.001, Math.min(0.006, sh ? sh.wall * 0.35 : 0.006, h * 0.25));
-				A.applyBevel(part.id, { top: +safeR.toFixed(4), style: 'round' });
-			} else setTool('bevel');
-		};
-	}
+	if ($('cx-shell')) $('cx-shell').onclick = () => setTool('shell');
+	if ($('cx-bevel')) $('cx-bevel').onclick = () => setTool('bevel');
 	if ($('cx-dup') && prim?.kind === 'part') $('cx-dup').onclick = () => A.duplicate(prim.id);
-	if ($('cx-repeat') && prim?.kind === 'part') $('cx-repeat').onclick = () => A.repeatStart(prim.id, 'x', Math.max(0.08, D.portValue(o, D.partOf(o, prim.id), 'width') + 0.04), 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -925,24 +1030,6 @@ function modalHUD() {
 	} else {
 		lastEl.hidden = true;
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Contextual Last Chips (Push/Pull reading or Bevel Round/Chamfer)
-
-function lastChips() {
-	const el = $('last');
-	if (!S.last || S.modalOp || S.repeatHud || S.workspace === 'world') {
-		el.hidden = true;
-		return;
-	}
-	el.hidden = false;
-	el.innerHTML = `<span>${esc(S.last.label)}</span>` + S.last.chips
-		.map((c, i) => `<button type="button" data-li="${i}" aria-pressed="${!!c.on}">${esc(c.label)}</button>`)
-		.join('');
-	el.querySelectorAll('[data-li]').forEach((b) => {
-		b.onclick = () => S.last.chips[+b.dataset.li].run();
-	});
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,8 +1164,10 @@ function updateViewCaption() {
 	const cap = $('view-label');
 	if (!cap) return;
 	const projName = S.cam.ortho ? 'Orthographic' : 'Perspective';
-	const al = S.cam.aligned ? `${viewTitle(S.cam.aligned)} · ` : '';
-	cap.textContent = `${al}${projName}`;
+	const aligned = effectiveAligned();
+	const al = aligned ? `${viewTitle(aligned)} · ` : '';
+	const text = `${al}${projName}`;
+	if (cap.textContent !== text) cap.textContent = text;
 }
 
 // ---------------------------------------------------------------------------
@@ -1129,7 +1218,7 @@ function renderHierarchy() {
 			<button type="button" class="twisty" data-exp="part:${p.id}" aria-label="Toggle construction steps">${expanded ? '▾' : '▸'}</button>
 			<span class="ticon" aria-hidden="true">${isRev ? TREE_ICONS.revolve : TREE_ICONS.extrude}</span>
 			<span class="sw" style="background:${rgb(fin.color)}"></span>
-			<span class="name">${esc(p.name)}</span>
+			<span class="name" data-rename-kind="part" data-rename-id="${p.id}" title="Double-click to rename">${esc(p.name)}</span>
 			${p.link ? '<span class="link" title="Linked copy">∞</span>' : ''}
 			${rep ? `<small>×${D.effectiveRepeat(o, rep).count}</small>` : ''}
 			${held ? '<span class="heldmark" title="Held change">●</span>' : ''}
@@ -1152,7 +1241,7 @@ function renderHierarchy() {
 		html.push(`<div class="row" draggable="true" data-kind="group" data-id="${g.id}" data-drop-group="${g.id}" style="padding-left:${pad}px" aria-selected="${sel}">
 			<button type="button" class="twisty" data-col="collapse:${g.id}" aria-label="Toggle group">${expanded ? '▾' : '▸'}</button>
 			<span class="ticon" aria-hidden="true">${TREE_ICONS.group}</span>
-			<span class="name">${esc(g.name)}</span>
+			<span class="name" data-rename-kind="group" data-rename-id="${g.id}" title="Double-click to rename">${esc(g.name)}</span>
 			<small>${childGroups.length + childParts.length}</small>
 		</div>`);
 		if (expanded) {
@@ -1162,7 +1251,7 @@ function renderHierarchy() {
 	};
 
 	if (!rootGroups.length && !rootParts.length && !(o.drawings || []).some((d) => d.standalone) && !(o.refs || []).length) {
-		html.push(`<div class="empty">Empty object. Press <b>D</b> to draw, <b>T</b> to turn a silhouette, or use <b>Learn</b> for a guided build.</div>`);
+		html.push(`<div class="empty">Empty object. Press <b>D</b> to draw, then <b>P</b> to give it depth. <b>Shift+X / Y / Z</b> locks a plane; <b>X / Y / Z</b> constrains a direction or lifts a drawing into space.</div>`);
 	} else {
 		html.push(`<div class="tree-section" data-drop-root="1"><span>Parts &amp; Groups</span><small>${o.parts.length} part${o.parts.length === 1 ? '' : 's'}</small></div>`);
 		for (const g of rootGroups) renderGroupRow(g, 0);
@@ -1173,8 +1262,8 @@ function renderHierarchy() {
 	if (standaloneDrawings.length) {
 		html.push(`<div class="tree-section"><span>Drawings</span><small>${standaloneDrawings.length}</small></div>`);
 		for (const d of standaloneDrawings) {
-			html.push(`<div class="row" data-kind="drawing" data-id="${d.id}" aria-selected="${isSelected('drawing', d.id)}">
-				<span class="ticon" aria-hidden="true">${d.spatial ? TREE_ICONS.path3d : TREE_ICONS.drawing}</span><span class="name">${esc(d.name)}</span><small>${d.spatial ? '3D path' : d.standing ? 'Standing' : '2D'}</small>
+							html.push(`<div class="row" data-kind="drawing" data-id="${d.id}" aria-selected="${isSelected('drawing', d.id)}">
+				<span class="ticon" aria-hidden="true">${d.spatial ? TREE_ICONS.spatial : TREE_ICONS.drawing}</span><span class="name" data-rename-kind="drawing" data-rename-id="${d.id}" title="Double-click to rename">${esc(d.name)}</span><small>${d.spatial ? 'Spatial' : d.offsetOf ? 'Inset region' : d.standing ? 'Standing' : '2D'}</small>
 			</div>`);
 		}
 	}
@@ -1182,8 +1271,8 @@ function renderHierarchy() {
 	if ((o.refs || []).length) {
 		html.push(`<div class="tree-section"><span>References</span><small>${o.refs.length}</small></div>`);
 		for (const r of o.refs) {
-			html.push(`<div class="row" data-kind="ref" data-id="${r.id}" aria-selected="${isSelected('ref', r.id)}">
-				<span class="ticon" aria-hidden="true">${r.kind === 'axis' ? TREE_ICONS.axis : TREE_ICONS.plane}</span><span class="name">${esc(r.name)}</span><small>${r.kind}</small>
+							html.push(`<div class="row" data-kind="ref" data-id="${r.id}" aria-selected="${isSelected('ref', r.id)}">
+				<span class="ticon" aria-hidden="true">${r.kind === 'axis' ? TREE_ICONS.axis : TREE_ICONS.plane}</span><span class="name" data-rename-kind="ref" data-rename-id="${r.id}" title="Double-click to rename">${esc(r.name)}</span><small>${r.kind}</small>
 			</div>`);
 		}
 	}
@@ -1263,6 +1352,12 @@ function renderHierarchy() {
 	el.querySelectorAll('[data-step-part]').forEach((r) => {
 		r.onclick = () => A.select('part', r.dataset.stepPart);
 	});
+	el.querySelectorAll('[data-rename-kind]').forEach((sp) => {
+		sp.addEventListener('dblclick', (e) => {
+			e.stopPropagation();
+			startRenameNode(sp);
+		});
+	});
 	if ($('lib-save')) {
 		$('lib-save').onclick = () => {
 			const sel = primarySel();
@@ -1275,6 +1370,38 @@ function renderHierarchy() {
 			A.insertFromLibrary(b.dataset.libIns);
 		};
 	});
+}
+
+/** Double-click a Hierarchy name to rename it in place; Enter accepts, Escape restores. */
+function startRenameNode(span) {
+	const kind = span.dataset.renameKind;
+	const id = span.dataset.renameId;
+	const input = document.createElement('input');
+	input.className = 'rename-input';
+	input.value = span.textContent;
+	input.setAttribute('aria-label', 'Name');
+	span.replaceWith(input);
+	input.focus();
+	input.select();
+	let done = false;
+	const finish = (ok) => {
+		if (done) return;
+		done = true;
+		const v = input.value.trim();
+		if (ok && v && v !== span.textContent) A.rename(kind, id, v);
+		else render();
+	};
+	input.addEventListener('keydown', (e) => {
+		e.stopPropagation();
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			finish(true);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			finish(false);
+		}
+	});
+	input.addEventListener('blur', () => finish(true));
 }
 
 function renderValues() {
@@ -1331,7 +1458,7 @@ function renderValues() {
 			if (Number.isFinite(v)) A.setParam(inp.dataset.param, v);
 			else render();
 		};
-		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+		inlineKeys(inp);
 	});
 	el.querySelectorAll('[data-unb]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unb)));
 	if ($('clr-m')) $('clr-m').onclick = () => ((S.measures = []), render(), requestRender());
@@ -1386,7 +1513,9 @@ function renderProperties() {
 				${placementsNote()}
 			</div>
 		`;
-		$('obj-name').onchange = (e) => { if (e.target.value.trim()) { o.name = e.target.value.trim(); render(); } };
+		const objName = $('obj-name');
+		objName.onchange = (e) => { if (e.target.value.trim()) { o.name = e.target.value.trim(); render(); } };
+		inlineKeys(objName);
 		return;
 	}
 
@@ -1475,6 +1604,7 @@ function renderGroupProperties(el, ctx, o, g) {
 		</div>
 	`;
 	$('g-name').onchange = (e) => A.rename('group', g.id, e.target.value);
+	inlineKeys($('g-name'));
 	$('g-enter').onclick = () => A.enterGroup(g.id);
 	$('g-ungroup').onclick = () => A.ungroupSelection();
 	$('g-lib').onclick = () => A.saveToLibrary(g.id);
@@ -1484,19 +1614,34 @@ function renderGroupProperties(el, ctx, o, g) {
 function renderDrawingProperties(el, ctx, o, d) {
 	if (!d) return;
 	ctx.textContent = d.name;
+	const derived = d.offsetOf ? D.partOf(o, d.offsetOf.partId) : null;
+	const kindWord = d.spatial ? 'Spatial curve' : d.offsetOf ? 'Inset region' : d.standing ? 'Standing' : d.host ? 'Region on a face' : 'Plan';
 	el.innerHTML = `
 		<div class="prop-group">
-			<h3>Drawing <small>${d.spatial ? '3D Path' : d.standing ? 'Standing' : 'Plan'}</small></h3>
+			<h3>Drawing <small>${kindWord}</small></h3>
 			<div class="field"><label for="d-name">Name</label><input id="d-name" value="${esc(d.name)}"><span></span></div>
 			<div class="chips" style="margin-top:6px">
-				${!d.spatial ? '<button type="button" id="d-push">Push/Pull</button><button type="button" id="d-turn">Turn</button><button type="button" id="d-2d">Open 2D View</button>' : ''}
+				${!d.spatial ? '<button type="button" id="d-push">Push/Pull</button><button type="button" id="d-inset">Inset</button><button type="button" id="d-turn">Turn</button><button type="button" id="d-2d">Open 2D View</button>' : ''}
 				<button type="button" id="d-del">Delete</button>
 			</div>
-			${d.spatial ? '<p class="note">3D spatial path · ready for future Sweep &amp; Loft studies. Editable via G / R / S.</p>' : ''}
+			${d.offsetOf ? `<div class="field"><label for="d-offset">Offset</label><input id="d-offset" value="${esc(D.fmtLen(d.offsetOf.amount))}"><span></span></div>
+				<p class="note">Derived from ${esc(derived?.name || 'its parent body')} · dragging the offset rebuilds this region; the parent keeps its own shape.</p>` : ''}
+			${d.spatial ? '<p class="note">Spatial curve · construction geometry for future Sweep &amp; Loft. Editable via G / R / S.</p>' : ''}
 		</div>
 	`;
+	if ($('d-offset')) {
+		const off = $('d-offset');
+		off.onchange = () => {
+			const v = D.parseLen(off.value, 'mm');
+			if (Number.isFinite(v)) A.applyInsetRegion(d.offsetOf.partId, v);
+			else render();
+		};
+		inlineKeys(off);
+	}
 	$('d-name').onchange = (e) => A.rename('drawing', d.id, e.target.value);
-	if ($('d-push')) $('d-push').onclick = () => A.pushPull('drawing', d.id, 0.08);
+	inlineKeys($('d-name'));
+	if ($('d-push')) $('d-push').onclick = () => setTool('push');
+	if ($('d-inset')) $('d-inset').onclick = () => setTool('inset');
 	if ($('d-turn')) $('d-turn').onclick = () => A.turnDrawing(d.id);
 	if ($('d-2d')) $('d-2d').onclick = () => setViewMode('split');
 	$('d-del').onclick = () => A.deleteSelection();
@@ -1516,6 +1661,7 @@ function renderRefProperties(el, ctx, o, r) {
 		</div>
 	`;
 	$('r-name').onchange = (e) => A.rename('ref', r.id, e.target.value);
+	inlineKeys($('r-name'));
 	$('r-draw').onclick = () => setTool('draw');
 	$('r-del').onclick = () => A.deleteSelection();
 }
@@ -1530,7 +1676,7 @@ function renderPartProperties(el, ctx, o, part) {
 	const eff = D.partOf(effObj, part.id) || part;
 	const drw = D.partDrawing(effObj, eff);
 	const gen = D.genOp(eff);
-	const inset = D.findOp(eff, 'inset');
+	const insetRegion = gen?.kind === 'extrude' ? A.insetRegionOf(part.id) : null;
 	const shell = D.findOp(eff, 'shell');
 	const bevel = D.findOp(eff, 'bevel');
 	const steps = D.constructionSteps(effObj, eff);
@@ -1621,10 +1767,10 @@ function renderPartProperties(el, ctx, o, part) {
 
 		<div class="prop-group">
 			<h3>Refinements <small>Ordered ops</small></h3>
-			${gen?.kind === 'extrude' ? (inset ? `
-				<div class="field"><label for="finset">Inset</label><input id="finset" value="${esc(D.fmtLen(inset.amount))}"><button type="button" class="unbind" data-rm-op="${inset.id}">×</button></div>
-				<div class="field"><label for="finsetd">Step</label><input id="finsetd" value="${esc(D.fmtLen(inset.depth || 0))}"><span></span></div>
-			` : `<div class="chips" style="margin-bottom:6px"><button type="button" id="add-inset">+ Inset face</button></div>`) : ''}
+			${gen?.kind === 'extrude' ? (insetRegion ? `
+				<div class="field"><label for="finset">Inset offset</label><input id="finset" value="${esc(D.fmtLen(insetRegion.offsetOf.amount))}"><span></span></div>
+				<div class="chips" style="margin:2px 0 6px"><button type="button" id="pick-inset">Select region</button></div>
+			` : `<div class="chips" style="margin-bottom:6px"><button type="button" id="add-inset">Inset…</button></div>`) : ''}
 
 			${shell ? `
 				${valField('fwall', 'Shell wall', 'wall', shell.wall, { heldAttempt: heldShell ? D.findOp(heldShell.part, 'shell')?.wall : undefined })}
@@ -1672,6 +1818,7 @@ function renderPartProperties(el, ctx, o, part) {
 
 	// Wire Part inputs
 	$('p-name').onchange = (e) => A.rename('part', part.id, e.target.value);
+	inlineKeys($('p-name'));
 	$('open-2d').onclick = () => setViewMode(S.view.mode === '3d' ? 'split' : '3d');
 	if ($('btn-promote')) $('btn-promote').onclick = () => A.promoteDrawing(part.id);
 
@@ -1713,30 +1860,31 @@ function renderPartProperties(el, ctx, o, part) {
 				}
 			}
 		};
-		inp.onkeydown = (e) => {
-			e.stopPropagation();
-			if (e.key === 'Enter') inp.blur();
-			if (e.key === 'Escape') render();
-		};
+		inlineKeys(inp);
 	});
 
-	// Wire Name buttons
+	// Wire Name buttons (edited in place — no Apply / Cancel card)
 	el.querySelectorAll('[data-name-port]').forEach((b) => {
 		b.onclick = () => {
 			const port = b.dataset.namePort;
-			inlineForm(b, [{ key: 'name', label: 'Value name', value: b.dataset.nameLabel, wide: true }], (vals) => {
-				if (vals.name.trim()) A.nameValue({ scope: 'part', id: part.id, port }, vals.name.trim());
-			});
+			nameInPlace(b, b.dataset.nameLabel, (name) => A.nameValue({ scope: 'part', id: part.id, port }, name));
 		};
 	});
 
 	// Wire Unbind buttons
 	el.querySelectorAll('[data-unb]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unb)));
 
-	// Wire Inset / Shell / Bevel add & edit
-	if ($('add-inset')) $('add-inset').onclick = () => A.applyInset(part.id, 0.015, 0);
-	if ($('finset')) $('finset').onchange = (e) => { const v = D.parseLen(e.target.value, 'mm'); if (Number.isFinite(v)) A.applyInset(part.id, v, inset.depth || 0); };
-	if ($('finsetd')) $('finsetd').onchange = (e) => { const v = D.parseLen(e.target.value, 'mm'); if (Number.isFinite(v)) A.applyInset(part.id, inset.amount, v); };
+	// Inset belongs to Draw: it starts its adjustment at once for the selected body.
+	if ($('add-inset')) $('add-inset').onclick = () => setTool('inset');
+	if ($('finset')) {
+		$('finset').onchange = (e) => {
+			const v = D.parseLen(e.target.value, 'mm');
+			if (Number.isFinite(v)) A.applyInsetRegion(part.id, v);
+			else render();
+		};
+		inlineKeys($('finset'));
+	}
+	if ($('pick-inset')) $('pick-inset').onclick = () => insetRegion && A.select('drawing', insetRegion.id);
 
 	if ($('add-shell')) $('add-shell').onclick = () => A.applyShell(part.id, { wall: 0.008, floor: 0.012, openTop: true });
 	if ($('sh-otop')) $('sh-otop').onclick = () => A.applyShell(part.id, { openTop: shell.openTop === false });
@@ -1776,21 +1924,21 @@ function wireTransformVec3(el, kind, ent, pAttr, rAttr, sAttr) {
 			const v = D.parseLen(inp.value, 'mm');
 			if (Number.isFinite(v)) applyVec('pos', +inp.dataset[pAttr], v);
 		};
-		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+		inlineKeys(inp);
 	});
 	el.querySelectorAll(`[data-${rAttr}]`).forEach((inp) => {
 		inp.onchange = () => {
 			const v = parseFloat(inp.value);
 			if (Number.isFinite(v)) applyVec('rot', +inp.dataset[rAttr], (v * Math.PI) / 180);
 		};
-		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+		inlineKeys(inp);
 	});
 	el.querySelectorAll(`[data-${sAttr}]`).forEach((inp) => {
 		inp.onchange = () => {
 			const v = parseFloat(inp.value);
 			if (Number.isFinite(v) && Math.abs(v) > 1e-4) applyVec('scale', +inp.dataset[sAttr], v);
 		};
-		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+		inlineKeys(inp);
 	});
 }
 
@@ -1830,14 +1978,12 @@ function status() {
 		move: 'Move · drag handles or press G, then X / Y / Z or Shift+X/Y/Z, type mm, Enter to accept',
 		rotate: 'Rotate · drag rings or press R, then X / Y / Z, type degrees, Enter to accept',
 		scale: 'Scale (distinct from Resize ↔) · drag squares or press S, then X / Y / Z or Shift+X/Y/Z',
-		draw: S.drawShape === 'path3d'
-			? '3D Path · click points in space · X / Y / Z locks axis · Enter finishes'
-			: 'Draw · hover mat or face, Shift+X/Y/Z locks standing plane · click, move, type exact size, Enter',
-		push: 'Push/Pull · drag any drawing, face or top rim directly · type exact mm',
-		inset: 'Inset · drag inward on a face to inset a bordered region',
+		draw: 'Draw · hover a face or the mat to place the plane · Shift+X/Y/Z locks it · X/Y/Z constrains, or lifts into space · Enter finishes',
+		push: 'Push/Pull · drag any region or top face directly · type an exact distance',
+		inset: 'Inset · drag to set the offset, drag back to reduce it · click to accept the region · Esc cancels',
 		turn: 'Turn · click mat or axis for centre line, plot silhouette (bottom-up or top-down), Enter to finish',
-		bevel: 'Bevel / Edges · drag any top or bottom rim to round or chamfer (works on extruded & turned bodies)',
-		shell: 'Shell · drag any body to hollow it with wall & floor thickness (works on extruded & turned bodies)',
+		bevel: 'Bevel / Edges · drag a top or bottom rim to round or chamfer it · click to accept · Esc cancels',
+		shell: 'Shell · drag in from the opening face to set the wall · click to accept · Esc cancels',
 		measure: 'Measure · click start point, move for live ΔX / ΔY / ΔZ feedback, click to pin',
 		orbit: 'Orbit · drag anywhere to orbit camera',
 		pan: 'Pan · drag anywhere to pan camera',

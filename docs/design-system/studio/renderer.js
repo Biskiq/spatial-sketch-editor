@@ -66,17 +66,21 @@ void main(){
 
 const GROUND_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
-uniform mat4 uViewProj, uLight;
-out vec3 vW; out vec4 vL;
-void main(){ vW = aPos; vL = uLight * vec4(aPos,1.0); gl_Position = uViewProj * vec4(aPos,1.0); }`;
+uniform mat4 uViewProj, uLight, uModel;
+out vec3 vW; out vec3 vG; out vec4 vL;
+void main(){
+  vec4 w = uModel * vec4(aPos,1.0);
+  vW = w.xyz; vG = aPos; vL = uLight * w;
+  gl_Position = uViewProj * w;
+}`;
 
 const GROUND_FS = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
-in vec3 vW; in vec4 vL;
+in vec3 vW; in vec3 vG; in vec4 vL;
 uniform sampler2DShadow uShadow; uniform float uShadowTexel;
 uniform int uMode; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uSunDir; uniform vec3 uFog; uniform float uExposure;
-uniform float uGrid;
+uniform float uGrid; uniform vec3 uGridAxisX; uniform vec3 uGridAxisZ;
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oId;
 float shadowAt(vec4 l){
@@ -89,24 +93,34 @@ float shadowAt(vec4 l){
 }
 float line(float c, float w){ float d = abs(fract(c - 0.5) - 0.5) / fwidth(c); return 1.0 - clamp(d - w, 0.0, 1.0); }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+// Screen-space adaptive grid: a level fades out before its cells become too dense to read.
+float gridLine(vec2 p, float spacing, float width){
+  vec2 q = p / spacing;
+  vec2 fw = max(fwidth(q), vec2(1e-5));
+  vec2 d = abs(fract(q - 0.5) - 0.5) / fw;
+  return 1.0 - clamp(min(d.x, d.y) - width, 0.0, 1.0);
+}
+float levelFade(vec2 p, float spacing){
+  float px = spacing / max(fwidth(p.x), 1e-6);
+  return smoothstep(4.0, 14.0, px);
+}
 void main(){
   float sh = shadowAt(vL);
-  vec3 base; float r = length(vW.xz);
+  vec3 base;
   if (uMode == 0) {
-    // Calm neutral workshop mat with genuinely readable adaptive grid & crisp axis lines
+    // Calm neutral workshop surface: crisp adaptive grid, readable at every zoom level.
     base = pow(vec3(0.75, 0.77, 0.72), vec3(2.2));
-    float fine = line(vW.x * 100.0, 0.0) + line(vW.z * 100.0, 0.0);
-    float minor = line(vW.x * 10.0, 0.15) + line(vW.z * 10.0, 0.15);
-    float major = line(vW.x * 2.0, 0.55) + line(vW.z * 2.0, 0.55);
-    float axisX = 1.0 - clamp(abs(vW.z) / fwidth(vW.z) - 0.85, 0.0, 1.0);
-    float axisZ = 1.0 - clamp(abs(vW.x) / fwidth(vW.x) - 0.85, 0.0, 1.0);
-    float fade = 1.0 - smoothstep(2.0, 5.2, r);
-    float fineFade = 1.0 - smoothstep(0.45, 1.1, r);
-    base = mix(base, base * 0.88, clamp(fine, 0.0, 1.0) * 0.35 * fineFade * uGrid);
-    base = mix(base, base * 0.76, clamp(minor, 0.0, 1.0) * 0.65 * fade * uGrid);
-    base = mix(base, base * 0.58, clamp(major, 0.0, 1.0) * 0.82 * fade * uGrid);
-    base = mix(base, pow(vec3(0.85, 0.38, 0.34), vec3(2.2)), axisX * 0.78 * fade * uGrid);
-    base = mix(base, pow(vec3(0.46, 0.62, 0.89), vec3(2.2)), axisZ * 0.78 * fade * uGrid);
+    vec2 gp = vG.xz;
+    float fine = gridLine(gp, 0.01, 0.0) * levelFade(gp, 0.01);
+    float minor = gridLine(gp, 0.1, 0.22) * levelFade(gp, 0.1);
+    float major = gridLine(gp, 1.0, 0.55) * levelFade(gp, 1.0);
+    base = mix(base, base * 0.90, clamp(fine, 0.0, 1.0) * 0.42 * uGrid);
+    base = mix(base, base * 0.78, clamp(minor, 0.0, 1.0) * 0.62 * uGrid);
+    base = mix(base, base * 0.58, clamp(major, 0.0, 1.0) * 0.86 * uGrid);
+    float axisX = 1.0 - clamp(abs(gp.y) / max(fwidth(gp.y), 1e-6) - 0.9, 0.0, 1.0);
+    float axisZ = 1.0 - clamp(abs(gp.x) / max(fwidth(gp.x), 1e-6) - 0.9, 0.0, 1.0);
+    base = mix(base, pow(uGridAxisX, vec3(2.2)), axisX * 0.8 * uGrid);
+    base = mix(base, pow(uGridAxisZ, vec3(2.2)), axisZ * 0.8 * uGrid);
   } else {
     float board = floor(vW.x * 7.0);
     float tone = fract(sin(board * 12.9898) * 43758.5453);
@@ -116,9 +130,7 @@ void main(){
   float ndl = max(normalize(uSunDir).y, 0.0);
   vec3 c = base * (uSky * 0.95 + uSunCol * ndl * mix(0.35, 1.0, sh));
   c = aces(c * uExposure);
-  c = pow(c, vec3(1.0/2.2));
-  float far = smoothstep(2.2, 6.0, r);
-  oColor = vec4(mix(c, uFog, far), 1.0);
+  oColor = vec4(pow(c, vec3(1.0/2.2)), 1.0);
   oId = vec4(0.0);
 }`;
 
@@ -362,6 +374,9 @@ export class Renderer {
 			gl.uniform3fv(g.u.uFog, L.fog.map((x) => Math.pow(x, 1)));
 			gl.uniform1f(g.u.uExposure, L.exposure);
 			gl.uniform1f(g.u.uGrid, frame.grid ?? 1);
+			gl.uniformMatrix4fv(g.u.uModel, false, frame.gridFrame?.model || M.identity());
+			gl.uniform3fv(g.u.uGridAxisX, frame.gridFrame?.axisX || [0.85, 0.38, 0.34]);
+			gl.uniform3fv(g.u.uGridAxisZ, frame.gridFrame?.axisZ || [0.46, 0.62, 0.89]);
 			gl.bindVertexArray(this.groundVao);
 			gl.enable(gl.POLYGON_OFFSET_FILL);
 			gl.polygonOffset(1, 1);

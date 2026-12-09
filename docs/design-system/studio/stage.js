@@ -306,12 +306,45 @@ function frame() {
 		items: frameItems,
 		ground: S.workspace === 'world' ? 'world' : S.context === 'none' ? null : 'mat',
 		grid: S.overlays.grid ? 1 : 0,
+		gridFrame: gridFrameForView(),
 		light: S.workspace === 'world' ? 'world' : S.light,
 		edges: 1,
 	});
 	drawMarks(items, o, dpr);
 	hooks.compass();
 	hooks.dview();
+}
+
+const GRID_PIGMENTS = {
+	x: [0.79, 0.35, 0.3],
+	y: [0.36, 0.58, 0.31],
+	z: [0.34, 0.52, 0.77],
+};
+
+/**
+ * One grid, oriented to the cardinal view that owns it:
+ * Top/Bottom draw XZ, Front/Back draw XY, Left/Right draw YZ. Perspective keeps the ground.
+ */
+export function gridFrameForView() {
+	const view = (S.cam.aligned || '').toLowerCase();
+	if (!S.cam.ortho || !view) {
+		return { model: M.identity(), axisX: GRID_PIGMENTS.x, axisZ: GRID_PIGMENTS.z };
+	}
+	if (view === 'front' || view === 'back') {
+		return {
+			model: M.axisAngle([1, 0, 0], Math.PI / 2),
+			axisX: GRID_PIGMENTS.x,
+			axisZ: GRID_PIGMENTS.y,
+		};
+	}
+	if (view === 'left' || view === 'right') {
+		return {
+			model: M.axisAngle([0, 0, 1], Math.PI / 2),
+			axisX: GRID_PIGMENTS.y,
+			axisZ: GRID_PIGMENTS.z,
+		};
+	}
+	return { model: M.identity(), axisX: GRID_PIGMENTS.x, axisZ: GRID_PIGMENTS.z };
 }
 
 // ---------------------------------------------------------------------------
@@ -601,14 +634,13 @@ function drawStandaloneDrawing(it) {
 	}
 }
 
+/** Restrained acquisition highlight: one champagne contour and a quiet tint, no labels or badges. */
 function drawFaceHighlight(hv, tool) {
 	const it = hv.item;
 	if (it.kind === 'drawing') {
-		if (tool !== 'push') return;
+		if (tool !== 'push' && tool !== 'inset') return;
 		const l = it.drawing.loops[0];
-		poly(loopScreen(it.model, it.drawing, l.anchors, l.closed !== false, 0.0015), SEL, 2.4, null, l.closed !== false, 'rgba(230, 199, 141, 0.34)');
-		const fr = flatFrame(it);
-		label(project(V, fr.p), 'Drag to Push / Pull', { mono: false, size: 10, dy: -16 });
+		poly(loopScreen(it.model, it.drawing, l.anchors, l.closed !== false, 0.0015), SEL, 2, null, l.closed !== false, 'rgba(230, 199, 141, 0.26)');
 		return;
 	}
 	const gen = D.genOp(it.part);
@@ -619,21 +651,16 @@ function drawFaceHighlight(hv, tool) {
 		const l = it.drawing.loops[0];
 		const y = gen.extent * (it.part.scale?.[1] || 1) + 0.0006;
 		const mNoScale = M.multiply(it.part.parentId ? D.groupWorldMatrix(shownObject(), it.part.parentId) : M.identity(), M.compose(it.part.pos, it.part.rot, [it.part.scale[0], 1, it.part.scale[2]]));
-		poly(loopScreen(mNoScale, it.drawing, l.anchors, true, y), SEL, 2.4, null, true, 'rgba(230, 199, 141, 0.28)');
-		const fr = faceFrame(it, 'top');
-		const hint = tool === 'inset' ? 'Drag inward to Inset' : tool === 'shell' ? 'Drag inward to Shell (open top)' : 'Drag to Push / Pull';
-		label(project(V, fr.p), hint, { mono: false, size: 10, dy: -16 });
+		poly(loopScreen(mNoScale, it.drawing, l.anchors, true, y), SEL, 2, null, true, 'rgba(230, 199, 141, 0.24)');
 	} else if (gen?.kind === 'revolve' && tool === 'shell') {
 		const b = it.mesh.bounds;
-		const r = Math.max(Math.abs(b.max[0]), Math.abs(b.min[0]));
+		const topR = Math.max(0.01, it.drawing.loops[0].anchors[it.drawing.loops[0].anchors.length - 1]?.u || 0.05);
 		const ring = [];
-		const topR = Math.max(0.01, it.drawing.loops[0].anchors[it.drawing.loops[0].anchors.length - 1]?.u || r);
 		for (let i = 0; i < 36; i += 1) {
 			const th = (i / 36) * Math.PI * 2;
 			ring.push(project(V, M.transformPoint(it.model, [Math.cos(th) * topR, b.max[1], Math.sin(th) * topR]).slice(0, 3)));
 		}
-		poly(ring, SEL, 2.4, null, true, 'rgba(230, 199, 141, 0.28)');
-		label(project(V, M.transformPoint(it.model, [0, b.max[1], 0]).slice(0, 3)), 'Drag inward to Shell', { mono: false, size: 10, dy: -16 });
+		poly(ring, SEL, 2, null, true, 'rgba(230, 199, 141, 0.24)');
 	}
 }
 

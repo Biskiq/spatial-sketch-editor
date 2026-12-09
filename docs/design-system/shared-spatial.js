@@ -476,7 +476,8 @@ export function drawTransformFeedback(ctx, { op, pivotWorld, getAxis, projectFn,
 
 const COMPASS_SIZE = 110;
 const COMPASS_CENTER = COMPASS_SIZE / 2;
-const COMPASS_HINT = 'Drag to orbit · select a signed axis to align';
+const COMPASS_HINT = 'Drag to orbit · click an axis to align (click again for the opposite)';
+const COMPASS_REACH = 34;
 
 /**
  * Mounts the shared interactive XYZ orientation compass on `canvas`.
@@ -512,11 +513,12 @@ export function createOrientationCompass(canvas, adapter) {
 		return closest;
 	}
 
+	/** Three visible endpoints: clicking an axis aligns to it; clicking the aligned axis again turns to the opposite view. */
 	function actionFor(end) {
 		const st = adapter.getState();
-		return st.ortho && st.aligned.toLowerCase() === end.view
-			? VIEW_NAMES[end.axis][end.sign > 0 ? 0 : 1]
-			: end.view;
+		const forward = VIEW_NAMES[end.axis][1];
+		const backward = VIEW_NAMES[end.axis][0];
+		return st.ortho && st.aligned && st.aligned.toLowerCase() === forward ? backward : forward;
 	}
 
 	function draw() {
@@ -532,17 +534,15 @@ export function createOrientationCompass(canvas, adapter) {
 		octx.clearRect(0, 0, COMPASS_SIZE, COMPASS_SIZE);
 		const { right, up, forward } = adapter.getBasis();
 		const st = adapter.getState();
-		const ends = AXES.flatMap((axis, i) =>
-			[-1, 1].map((sign) => ({
-				axis: i,
-				sign,
-				view: VIEW_NAMES[i][sign > 0 ? 1 : 0],
-				depth: V.dot(axis, forward) * sign,
-				x: COMPASS_CENTER + V.dot(axis, right) * sign * 33,
-				y: COMPASS_CENTER - V.dot(axis, up) * sign * 33,
-				radius: sign > 0 ? 8.5 : 7.5,
-			})),
-		).sort((a, b) => a.depth - b.depth);
+		// Plain, restrained navigator: only the three positive axis endpoints are displayed.
+		const ends = AXES.map((axis, i) => ({
+			axis: i,
+			view: VIEW_NAMES[i][1],
+			depth: V.dot(axis, forward),
+			x: COMPASS_CENTER + V.dot(axis, right) * COMPASS_REACH,
+			y: COMPASS_CENTER - V.dot(axis, up) * COMPASS_REACH,
+			radius: 9.5,
+		})).sort((a, b) => a.depth - b.depth);
 
 		hits = [];
 		for (const end of ends) {
@@ -577,91 +577,52 @@ export function createOrientationCompass(canvas, adapter) {
 			octx.restore();
 		};
 		const center = { x: COMPASS_CENTER, y: COMPASS_CENTER };
-		// Forest Atelier astrolabe orbital disc & cardinal hairline ticks
-		const dialR = 45.5;
+		// One quiet orbital disc; no ticks, halo rings or decorative depth treatment.
+		const dialR = COMPASS_REACH + 12;
 		octx.save();
 		octx.beginPath();
 		octx.arc(center.x, center.y, dialR, 0, Math.PI * 2);
-		octx.fillStyle = hovered || drag ? 'rgba(244, 241, 231, 0.80)' : 'rgba(244, 241, 231, 0.36)';
+		octx.fillStyle = 'rgba(244, 241, 231, 0.34)';
 		octx.fill();
-		octx.strokeStyle = hovered || drag ? 'rgba(22, 46, 34, 0.30)' : 'rgba(22, 46, 34, 0.14)';
+		octx.strokeStyle = 'rgba(22, 46, 34, 0.14)';
 		octx.lineWidth = 1;
 		octx.stroke();
-		for (let t = 0; t < 4; t += 1) {
-			const ang = (t * Math.PI) / 2;
-			octx.beginPath();
-			octx.moveTo(center.x + Math.cos(ang) * (dialR - 2.5), center.y + Math.sin(ang) * (dialR - 2.5));
-			octx.lineTo(center.x + Math.cos(ang) * (dialR + 0.5), center.y + Math.sin(ang) * (dialR + 0.5));
-			octx.strokeStyle = 'rgba(22, 46, 34, 0.22)';
-			octx.lineWidth = 1;
-			octx.stroke();
-		}
 		octx.restore();
 
 		// Depth-cued spokes (draw back-to-front)
 		for (const end of ends) {
 			const anchor = { x: end.anchorX, y: end.anchorY };
 			const colour = AXIS_COLORS[end.axis];
-			if (end.sign > 0) {
-				stroke(center, anchor, 'rgba(244, 241, 231, 0.82)', 3.0);
-				stroke(center, anchor, colour, 1.55);
-			} else {
-				stroke(center, anchor, colour, 1.0, 0.48);
-			}
-			if (end.x !== end.anchorX || end.y !== end.anchorY) {
-				stroke(anchor, end, 'rgba(22, 46, 34, 0.35)', 1.2, 0.7);
-			}
+			stroke(center, anchor, 'rgba(244, 241, 231, 0.82)', 3.0);
+			stroke(center, anchor, colour, 1.5);
+			if (end.x !== end.anchorX || end.y !== end.anchorY) stroke(anchor, end, 'rgba(22, 46, 34, 0.35)', 1.2, 0.7);
 		}
 
-		// Warm-brass center pivot hub
+		// Small graphite pivot hub
 		octx.beginPath();
-		octx.arc(center.x, center.y, 2.7, 0, Math.PI * 2);
-		octx.fillStyle = '#bf9662';
+		octx.arc(center.x, center.y, 2.2, 0, Math.PI * 2);
+		octx.fillStyle = '#2a3d30';
 		octx.fill();
-		octx.strokeStyle = '#162e22';
-		octx.lineWidth = 0.9;
-		octx.stroke();
 
-		// Axis endpoints (drawn back-to-front so foreground tips sit cleanly on top)
+		// Three axis endpoints (drawn back-to-front so foreground tips sit cleanly on top)
 		for (const end of ends) {
-			const current = st.aligned.toLowerCase() === end.view;
-			const isHover = hoverEnd?.view === end.view;
+			const view = actionFor(end);
+			const current = st.ortho && st.aligned && st.aligned.toLowerCase() === view;
+			const isHover = hoverEnd?.axis === end.axis;
 			const colour = AXIS_COLORS[end.axis];
-			if (current) {
-				octx.beginPath();
-				octx.arc(end.x, end.y, end.radius + 3.2, 0, Math.PI * 2);
-				octx.strokeStyle = '#162e22';
-				octx.lineWidth = 2.4;
-				octx.stroke();
-				octx.strokeStyle = '#e6c78d';
-				octx.lineWidth = 1.3;
-				octx.stroke();
-			}
 			octx.save();
 			octx.beginPath();
 			octx.arc(end.x, end.y, end.radius, 0, Math.PI * 2);
-			if (end.sign > 0) {
-				octx.shadowColor = 'rgba(22, 46, 34, 0.22)';
-				octx.shadowBlur = 4;
-				octx.shadowOffsetY = 1;
-				octx.fillStyle = colour;
-				octx.fill();
-				octx.shadowColor = 'transparent';
-				octx.strokeStyle = isHover ? '#e6c78d' : 'rgba(244, 241, 231, 0.9)';
-				octx.lineWidth = isHover ? 1.5 : 1.1;
-				octx.stroke();
-			} else {
-				octx.fillStyle = isHover || current ? '#162e22' : 'rgba(244, 241, 231, 0.88)';
-				octx.fill();
-				octx.strokeStyle = isHover || current ? '#e6c78d' : colour;
-				octx.lineWidth = isHover || current ? 1.3 : 1.2;
-				octx.stroke();
-			}
-			octx.fillStyle = end.sign > 0 ? '#f8f6ef' : isHover || current ? '#f4f1e7' : '#2a3d30';
-			octx.font = `600 ${end.sign > 0 ? 9.5 : 7.8}px Inter, -apple-system, system-ui, sans-serif`;
+			octx.fillStyle = colour;
+			octx.fill();
+			octx.strokeStyle = isHover || current ? '#162e22' : 'rgba(244, 241, 231, 0.9)';
+			octx.lineWidth = isHover || current ? 1.8 : 1.1;
+			octx.stroke();
+		octx.fillStyle = '#f8f6ef';
+			octx.font = '600 10px Inter, -apple-system, system-ui, sans-serif';
 			octx.textAlign = 'center';
 			octx.textBaseline = 'middle';
-			octx.fillText((end.sign < 0 ? '−' : '') + AXIS_NAMES[end.axis], end.x, end.y + 0.45);
+			octx.fillText(AXIS_NAMES[end.axis], end.x, end.y + 0.45);
 			octx.restore();
 		}
 	}
@@ -671,7 +632,7 @@ export function createOrientationCompass(canvas, adapter) {
 		hoverEnd = hovered ? hit(e) : null;
 		canvas.style.cursor = hoverEnd ? 'pointer' : 'grab';
 		canvas.title = hoverEnd
-			? `${hoverEnd.sign > 0 ? '+' : '−'}${AXIS_NAMES[hoverEnd.axis]} · Align ${viewTitle(actionFor(hoverEnd))}`
+			? `${AXIS_NAMES[hoverEnd.axis]} axis · Align ${viewTitle(actionFor(hoverEnd))}`
 			: COMPASS_HINT;
 		draw();
 	}
