@@ -43,6 +43,25 @@ The geographic source is in `SceneGeographicSky` and `SceneSkySource` (format 21
 
 **Decision boundary.** Isolate sky only. In a sealed box compare median interior irradiance with an equally oriented exposed patch, target ≤1% of exposed signal, including thin shared wall, ceiling over an upper room and an off-camera imported screen. On the exposed and window patches require valid support and error ≤10% of the exposed reference irradiance. On every designated sealed patch check its upper 95th percentile as well as median against the 1% bound to catch a bright seam. Reject a solution that substitutes direct-only across the test. With the opening exposed, require the near-window witness to brighten more than a remote recess and its dominant incident hemisphere to agree with the matched reference. Check the sign at multiple camera positions and keep direct sun off for these reads. Exercise an uncharted imported object, a Form, cutout coverage, a real open edge and two simultaneous storeys. If leakage persists under the site count/spacing ceiling, qualify receiver-local sky visibility on the troublesome shell: capture a cosine hemisphere at interior face samples and interpolate only within a connected oriented surface chart, stopping at real discontinuities. Use the same sky/source units. A wall-specific correction must also pass the furnishing test. If most receivers need correction, select the surface cache as primary for static shells and retain sparse sites for mobile objects. Record which representation met the same error and recovery targets. Keep unqualified geometry on a declared direct-only path until it has reliable support.
 
+### LF5 implementation and Living exit
+
+The qualified hybrid retains the world-space lattice for horizontal receivers and the
+existing sparse path for instances. Static non-horizontal receivers use local
+visibility on oriented triangle charts or rectangles formed from connected coplanar
+pairs. The original vertical window witness reproduced a sparse representation limit
+even with exact angular visibility and exact site-to-receiver segments. The surface
+cache captures the receiver-side hemisphere from the registered as-built triangles,
+including cutout coverage, and interpolates within the receiving chart. The matched
+shell, native Form furnishing and imported furnishing meet the same magnitude and
+sealed-room criteria.
+
+Both representations contribute to one complete geographic diffuse epoch, using
+the same accepted LF4 radiance and ground. The producer publishes the coarse sparse
+epoch first, then publishes settled sparse and surface data together. It retains both
+visibility products for relight. A static side awaiting trustworthy local support
+uses the provisional direct-only path. The settled hybrid is the input for dependent
+captures. [Qualification, representation comparison and limits](../../../apps/editor/tests/e2e/lf5-qualification/README.md).
+
 ## LF6 · One diffuse bounce that survives an orbit
 
 The LF5 field represents direct diffuse sky. For each sample direction capture disc-free sky radiance on escape. At a first surface hit capture the diffuse outgoing response to direct bodies, local fixture lights and the **previous complete LF5 direct-sky field** at the hit. This is `L_hit ≈ ρ_hit (E_bodies + E_practicals + E_sky)/π` for a diffuse material. Use the qualified diffuse lobe for PBR hits. It falls to zero for pure metals. Omit view-dependent glossy highlights and linked Glow emission. Preserve remapped albedo, coverage and direct shadows. Build a dedicated capture material variant from the same Finish/texture descriptors and MaterialStore. A normal consumer gets `E = Σ [miss ? L_sky : L_hit] max(n·ωⱼ,0) ΔΩⱼ`. Replace LF5's summed result, which is already included. Captures may never sample the LF6 target being built. Once this diffuse epoch is ready LF3 specular captures may include it, with one dependency arrow from diffuse to specular. Their result never feeds the diffuse gather.

@@ -90,7 +90,7 @@
 		sky?: SceneSkySource | null;
 	} = $props();
 
-	const resources = provideRenderResources();
+	const resources = provideRenderResources({ spatialSkylight: true });
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
 

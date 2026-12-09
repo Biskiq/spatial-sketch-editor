@@ -41,6 +41,7 @@ import {
 	type LocalVec3,
 } from './reflection/local-reflection-geometry';
 import { onGeographicProductInstalled } from './geographic-environment';
+import { provideSpatialSkylight } from './skylight/world-skylight.svelte';
 import {
 	reflectionAt,
 	reflectionForSurface,
@@ -122,14 +123,12 @@ export function provideWorldReflections(
 	let appliedSourcesKey: string | null | undefined;
 	const registrations: Registration[] = [];
 	let selection: SelectedLocal | null = null;
-	/** Bumped only when the selected Room (and therefore receiver membership) changes. */
 	let selectionRevision = $state(0);
 	let pendingPlan: LocalCapturePlan | null = null;
 	let captureRequestedKey: string | null = null;
 	let installedLocal: InstalledReflection | null = null;
 	let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 	let refreshQueued = false;
-	/** DEV evidence switch: keep the local binding but compare its analytic fallback. */
 	let localEnabled = true;
 	let disposed = false;
 	const stageLifetime = new AbortController();
@@ -145,6 +144,20 @@ export function provideWorldReflections(
 		local: store.createHandle('local'),
 	};
 
+	const skylight = provideSpatialSkylight(
+		() => {
+			void geographicProductRevision;
+			return acceptedSky;
+		},
+		() => captureSuspended,
+		() => registrations.map(({ object }) => object),
+		invalidate,
+		() => {
+			epoch += 1;
+			scheduleRefresh();
+		},
+	);
+
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
 		backend: () => rendererState?.backend ?? 'webgpu',
@@ -158,7 +171,6 @@ export function provideWorldReflections(
 		},
 	});
 
-	/** The room owner of a surface, when the compiled identity names one. */
 	function localSurfaceOwner(
 		geometry: CompiledLayoutGeometry,
 		surface: LayoutSurfaceRef,
@@ -190,7 +202,6 @@ export function provideWorldReflections(
 		});
 	}
 
-	/** Describe the World in which the next capture would be made. */
 	function contentKey(room: LocalReflectionRoom, origin: LocalVec3, far: number): string {
 		return [
 			boxKey(room.box),
@@ -211,11 +222,11 @@ export function provideWorldReflections(
 		fallbackTimer = null;
 	}
 
-	/** Start the capture once the accepted fallback is installed (or has waited long enough). */
 	function requestCapture(): void {
 		if (
 			disposed ||
 			captureSuspended ||
+			skylight?.blocksReflectionCapture() ||
 			pendingPlan === null ||
 			captureRequestedKey === pendingPlan.key
 		)
@@ -226,7 +237,6 @@ export function provideWorldReflections(
 		handles.local.request(capture.request(pendingPlan));
 	}
 
-	/** The local binding's installs drive the fallback-then-capture sequence. */
 	const unsubscribeLocal = handles.local.binding.subscribe((installed) => {
 		installedLocal = installed;
 		if (installed !== null && installed.local !== undefined) {
@@ -238,7 +248,6 @@ export function provideWorldReflections(
 		publish();
 	});
 
-	/** The local handle always holds P5's accepted interior field until a cube is installed. */
 	function requestFallback(): void {
 		const renderer = rendererState?.renderer ?? null;
 		const currentSources = sources;
@@ -310,8 +319,6 @@ export function provideWorldReflections(
 		// The fallback is requested first and the capture follows its install, so an
 		// already-admitted metal keeps P5's field instead of blinking to none.
 		requestFallback();
-		// If the fallback was already the accepted payload, the capture can start
-		// now; otherwise its install (or the bounded wait) starts it.
 		if (installedLocal !== null && installedLocal.local === undefined) requestCapture();
 		clearFallbackTimer();
 		fallbackTimer = setTimeout(() => {
@@ -340,11 +347,11 @@ export function provideWorldReflections(
 		}
 	});
 
-	// Accepted layout and Sky identity bump the epoch so an in-flight capture cannot publish into a newer world.
 	$effect(() => {
 		const next = geometry;
 		if (layoutIdentity === next) return;
 		layoutIdentity = next;
+		skylight?.geometryChanged();
 		epoch += 1;
 		scheduleRefresh();
 	});
@@ -370,7 +377,6 @@ export function provideWorldReflections(
 					: worldReflectionRequest(renderer, next[choice], key),
 			);
 		}
-		// Request P5 interior fallback and advance epoch/refresh once ready (including async geographic arrival).
 		if (next !== null && renderer !== null) {
 			requestFallback();
 			epoch += 1;
@@ -400,23 +406,28 @@ export function provideWorldReflections(
 			const category = reflectionAt(compiled, anchor);
 			return category === null ? null : handles[category].binding;
 		},
-		/** Register a world root whose meshes the capture camera may see. */
 		registerCaptureRoot(object: Object3D, role: CaptureRole) {
 			const registration = { object, role };
 			registrations.push(registration);
+			skylight?.geometryChanged();
 			scheduleRefresh();
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
+				skylight?.geometryChanged();
 				scheduleRefresh();
 			};
 		},
-		/** An accepted content or texture arrival: a new capture source identity. */
 		markWorldChanged() {
+			skylight?.geometryChanged();
 			epoch += 1;
 			scheduleRefresh();
 		},
 		refresh: refreshLocal,
+		get spatialSkylight() {
+			return skylight !== null && acceptedSky !== null;
+		},
+		skylightStats: () => skylight?.stats(),
 		get revision() {
 			return revision;
 		},

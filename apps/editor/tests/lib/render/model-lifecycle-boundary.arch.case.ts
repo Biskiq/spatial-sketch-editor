@@ -85,11 +85,11 @@ describe('model arrival: one caster channel (E8/G4)', () => {
 		expect(publishers.sort()).toEqual([HOST, RELEASE].sort());
 	});
 
-	it('only the Stage shadow wiring subscribes to caster events and sets the per-frame mode', () => {
+	it('only shadow wiring and LF5 subscribe to caster events; shadow wiring owns per-frame mode', () => {
 		const subscribers = listSourceFiles(EDITOR_SRC)
 			.filter((file) => /casters\.subscribe\(/.test(withoutComments(readFileSync(file, 'utf8'))))
 			.map(srcRel);
-		expect(subscribers.sort()).toEqual([TRIGGERS]);
+		expect(subscribers.sort()).toEqual([TRIGGERS, 'src/lib/render/skylight/world-skylight.svelte.ts']);
 		const perFrame = listSourceFiles(EDITOR_SRC)
 			.filter((file) => /setAlwaysUpdate\(/.test(withoutComments(readFileSync(file, 'utf8'))))
 			.map(srcRel)

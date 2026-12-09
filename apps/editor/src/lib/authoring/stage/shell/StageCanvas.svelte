@@ -261,9 +261,9 @@ import StageMatGround from './StageMatGround.svelte';
 		repairAffectedTargets?: ReadonlySet<string>;
 	} = $props();
 
-	// The Canvas clip and leases share one lifetime and one clipping array.
 	const stageClip = setStageClip(createStageClip());
 	const resources = provideRenderResources({
+		spatialSkylight: true,
 		clippingPlanes: stageClip.planes as Plane[],
 		clipMasks: (cutaway) => stageClip.clipMasks(cutaway)
 	});
@@ -437,7 +437,7 @@ import StageMatGround from './StageMatGround.svelte';
 
 <CanvasHost surface="stage" {capturedPointers} response={displayResponse} inkLayer={STAGE_OVERLAY_LAYER}>
 	{#snippet children()}
-	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} previewing={sky !== acceptedSky} transfer>
+	<WorldReflectionScope layout={geometry} sky={environmentShown && studio === null ? acceptedSky : null} {exposureHold} previewing={sky !== acceptedSky || artworkGhost !== null || artworkTrimPreview !== null || ghosts.length > 0 || (capturedPointers?.().length ?? 0) > 0} transfer>
 	<StagePerfBridge />
 	<!-- The one writer of the shared planes, and the frame request that follows. -->
 	<StageClipPlanes clip={stageClip} reading={resolvedSlice ?? null} />
