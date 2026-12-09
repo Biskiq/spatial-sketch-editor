@@ -8,7 +8,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -169,11 +170,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 70.99999994039536,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 190.29999995231628,
-        "integrationMs": 4474.5,
-        "settledMs": 11860.899999976158,
+        "faceCpuMs": 62.699999928474426,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 155,
+        "integrationMs": 3398.5,
+        "settledMs": 7823.300000011921,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -187,6 +188,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 20811959,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -260,7 +263,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 6819,
+          "captureMs": 3981.7999999523163,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -279,7 +282,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -440,11 +444,11 @@
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 70.99999994039536,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 190.29999995231628,
-        "integrationMs": 4474.5,
-        "settledMs": 11860.899999976158,
+        "faceCpuMs": 62.699999928474426,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 155,
+        "integrationMs": 3398.5,
+        "settledMs": 7823.300000011921,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
@@ -458,6 +462,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 20811959,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -531,7 +537,7 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 6819,
+          "captureMs": 3981.7999999523163,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -550,7 +556,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -711,11 +718,11 @@
       "bounce": {
         "sites": 120,
         "faces": 1440,
-        "faceCpuMs": 112.99999964237213,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 334.19999998807907,
-        "integrationMs": 8202.699999988079,
-        "settledMs": 8363.600000023842,
+        "faceCpuMs": 105.79999977350235,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 276,
+        "integrationMs": 6837.5,
+        "settledMs": 7843.600000023842,
         "publications": 2,
         "cancellations": 0,
         "superseded": 0,
@@ -729,6 +736,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078824,
+        "peakTransientBytes": 20812680,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -802,7 +811,7 @@
         },
         "surface": {
           "captures": 2,
-          "captureMs": 4209.599999964237,
+          "captureMs": 4034.5,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -821,7 +830,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -982,11 +992,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2160,
-        "faceCpuMs": 166.9999998807907,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 519.6999999880791,
-        "integrationMs": 13650.599999964237,
-        "settledMs": 12393.800000011921,
+        "faceCpuMs": 148.19999915361404,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 395.89999997615814,
+        "integrationMs": 10431.300000011921,
+        "settledMs": 8066.800000011921,
         "publications": 3,
         "cancellations": 0,
         "superseded": 0,
@@ -1000,6 +1010,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18896485,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -1073,7 +1085,7 @@
         },
         "surface": {
           "captures": 3,
-          "captureMs": 6369.5,
+          "captureMs": 4106.399999976158,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -1092,7 +1104,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -1253,11 +1266,11 @@
       "bounce": {
         "sites": 120,
         "faces": 2880,
-        "faceCpuMs": 220.59999984502792,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 659.7999999523163,
-        "integrationMs": 17072.5,
-        "settledMs": 8264.699999988079,
+        "faceCpuMs": 198.4999989271164,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 525.9999999403954,
+        "integrationMs": 13818.800000011921,
+        "settledMs": 7698.899999976158,
         "publications": 4,
         "cancellations": 0,
         "superseded": 0,
@@ -1271,6 +1284,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -1344,7 +1359,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4383,
+          "captureMs": 3944.300000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1363,7 +1378,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -1524,11 +1540,11 @@
       "bounce": {
         "sites": 120,
         "faces": 3600,
-        "faceCpuMs": 261.9999997615814,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 807.3999999165535,
-        "integrationMs": 20603.30000001192,
-        "settledMs": 3679.099999964237,
+        "faceCpuMs": 238.59999877214432,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 648.6999999284744,
+        "integrationMs": 17289.600000023842,
+        "settledMs": 3593.800000011921,
         "publications": 5,
         "cancellations": 0,
         "superseded": 0,
@@ -1542,6 +1558,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -1615,7 +1633,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4383,
+          "captureMs": 3944.300000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1634,7 +1652,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -1795,11 +1814,11 @@
       "bounce": {
         "sites": 120,
         "faces": 4320,
-        "faceCpuMs": 301.4999997615814,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 934.9999999403954,
-        "integrationMs": 24370.100000023842,
-        "settledMs": 3894.599999964237,
+        "faceCpuMs": 279.59999883174896,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 767.7999998927116,
+        "integrationMs": 20696.500000059605,
+        "settledMs": 3526.2999999523163,
         "publications": 6,
         "cancellations": 0,
         "superseded": 0,
@@ -1813,6 +1832,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -1886,7 +1907,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4383,
+          "captureMs": 3944.300000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -1905,7 +1926,8 @@
         "practical": false,
         "night": false,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -2065,12 +2087,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 5060,
-        "faceCpuMs": 342.0000001192093,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 1056.5999999642372,
-        "integrationMs": 28115.899999976158,
-        "settledMs": 3868.899999976158,
+        "faces": 5058,
+        "faceCpuMs": 320.09999907016754,
+        "maxFaceCpuMs": 18.899999976158142,
+        "captureMs": 885.1999999284744,
+        "integrationMs": 24126.400000095367,
+        "settledMs": 3548.300000011921,
         "publications": 7,
         "cancellations": 1,
         "superseded": 0,
@@ -2084,6 +2106,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18078103,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -2157,7 +2181,7 @@
         },
         "surface": {
           "captures": 4,
-          "captureMs": 4383,
+          "captureMs": 3944.300000011921,
           "charts": 98,
           "samples": 6340,
           "retainedBytes": 1217280,
@@ -2176,7 +2200,8 @@
         "practical": true,
         "night": true,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -2336,12 +2361,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 5780,
-        "faceCpuMs": 411.8000006079674,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 1239.4999999403954,
-        "integrationMs": 31738.599999964237,
-        "settledMs": 8535,
+        "faces": 5778,
+        "faceCpuMs": 385.9999992251396,
+        "maxFaceCpuMs": 19.30000001192093,
+        "captureMs": 1048.4999999403954,
+        "integrationMs": 27810.60000014305,
+        "settledMs": 8252.099999964237,
         "publications": 8,
         "cancellations": 1,
         "superseded": 0,
@@ -2355,6 +2380,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18896485,
+        "peakTransientBytes": 21640709,
         "peak": 14.837926864624023,
         "installed": true,
         "failed": null
@@ -2428,7 +2455,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4421.800000011921,
+          "captureMs": 4141.299999952316,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2447,7 +2474,8 @@
         "practical": false,
         "night": true,
         "occluder": "none",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -2607,12 +2635,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 6500,
-        "faceCpuMs": 464.40000063180923,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 1410.7999999523163,
-        "integrationMs": 35326.89999997616,
-        "settledMs": 3760,
+        "faces": 6498,
+        "faceCpuMs": 437.3999988436699,
+        "maxFaceCpuMs": 19.30000001192093,
+        "captureMs": 1197.7999999523163,
+        "integrationMs": 31409.60000014305,
+        "settledMs": 3748.5,
         "publications": 9,
         "cancellations": 1,
         "superseded": 0,
@@ -2626,6 +2654,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18896485,
+        "peakTransientBytes": 21640709,
         "peak": 0,
         "installed": true,
         "failed": null
@@ -2699,7 +2729,7 @@
         },
         "surface": {
           "captures": 5,
-          "captureMs": 4421.800000011921,
+          "captureMs": 4141.299999952316,
           "charts": 104,
           "samples": 6484,
           "retainedBytes": 1244928,
@@ -2718,7 +2748,8 @@
         "practical": false,
         "night": false,
         "occluder": "far",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -2878,12 +2909,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 7940,
-        "faceCpuMs": 589.9000002741814,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 1747.4999999403954,
-        "integrationMs": 42832.80000001192,
-        "settledMs": 8296.099999964237,
+        "faces": 7938,
+        "faceCpuMs": 555.7999987006187,
+        "maxFaceCpuMs": 23,
+        "captureMs": 1486.1999999284744,
+        "integrationMs": 38313.90000015497,
+        "settledMs": 8111.599999964237,
         "publications": 11,
         "cancellations": 1,
         "superseded": 0,
@@ -2897,6 +2928,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18477102,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -2970,7 +3003,7 @@
         },
         "surface": {
           "captures": 7,
-          "captureMs": 4189.5,
+          "captureMs": 4199,
           "charts": 100,
           "samples": 6412,
           "retainedBytes": 1231104,
@@ -2989,7 +3022,8 @@
         "practical": false,
         "night": false,
         "occluder": "near",
-        "remote": 0
+        "remote": 0,
+        "cutout": false
       },
       "reading": {
         "exposed": {
@@ -3149,12 +3183,12 @@
       },
       "bounce": {
         "sites": 120,
-        "faces": 8660,
-        "faceCpuMs": 634.2000004649162,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 1884.1999999284744,
-        "integrationMs": 46414.000000059605,
-        "settledMs": 8180.5,
+        "faces": 8658,
+        "faceCpuMs": 598.5999984741211,
+        "maxFaceCpuMs": 23,
+        "captureMs": 1604.1999999284744,
+        "integrationMs": 41800.40000015497,
+        "settledMs": 7741.699999988079,
         "publications": 12,
         "cancellations": 1,
         "superseded": 0,
@@ -3168,6 +3202,8 @@
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18448500,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -3241,7 +3277,7 @@
         },
         "surface": {
           "captures": 8,
-          "captureMs": 4214.399999976158,
+          "captureMs": 3902.100000023842,
           "charts": 100,
           "samples": 6412,
           "retainedBytes": 1231104,
@@ -3253,285 +3289,15 @@
         "faces": 6684
       }
     },
-    "remote-blocker": {
+    "occluder-cutout": {
       "state": {
         "opening": "west",
         "vivid": true,
         "practical": false,
         "night": false,
         "occluder": "near",
-        "remote": 1
-      },
-      "reading": {
-        "exposed": {
-          "mean": 7298.7837091955225,
-          "median": 7286.688030427195,
-          "p95": 7543.737337164862,
-          "rgb": [
-            5793.919838406364,
-            7443.9997689775,
-            10291.519622958685
-          ]
-        },
-        "ceiling": {
-          "mean": 335.4296098013274,
-          "median": 331.2394792077861,
-          "p95": 411.55775946098646,
-          "rgb": [
-            357.0000348455587,
-            333.3700459489184,
-            292.31503504840896
-          ]
-        },
-        "floor-recess": {
-          "mean": 718.843794771201,
-          "median": 717.5926442267942,
-          "p95": 795.2057123532718,
-          "rgb": [
-            881.2399671940991,
-            681.2499583091106,
-            613.0499662473617
-          ]
-        },
-        "floor-east": {
-          "mean": 441.7897419929286,
-          "median": 451.98252786173987,
-          "p95": 527.7832612420721,
-          "rgb": [
-            553.4399736396497,
-            413.25496158035065,
-            395.68497333618166
-          ]
-        },
-        "plinth-face": {
-          "mean": 280.9234817451176,
-          "median": 269.3164661913534,
-          "p95": 374.0332351797224,
-          "rgb": [
-            943.2598894030644,
-            102.82624178755668,
-            94.80749489703084
-          ]
-        },
-        "back-wall": {
-          "mean": 1110.6307552075227,
-          "median": 1132.6047697653423,
-          "p95": 1243.1779179530092,
-          "rgb": [
-            1253.6800074950252,
-            1085.6200126289539,
-            937.1600080589109
-          ]
-        },
-        "west-wall": {
-          "mean": 1286.9743770319174,
-          "median": 1280.7639273408965,
-          "p95": 1526.040832495982,
-          "rgb": [
-            1542.399995750093,
-            1229.0799665613781,
-            1108.3399702319844
-          ]
-        },
-        "east-wall": {
-          "mean": 160.73827367900014,
-          "median": 162.21368615297504,
-          "p95": 200.81699798603427,
-          "rgb": [
-            276.12874634808026,
-            125.43751803614339,
-            170.64251116272146
-          ]
-        }
-      },
-      "reference": {
-        "exposed": {
-          "mean": 7259.55559068481,
-          "rgb": [
-            5748.248786734167,
-            7404.707806145544,
-            10271.895784900742
-          ],
-          "repeatRange": 10.875652645286209
-        },
-        "ceiling": {
-          "mean": 401.4840527814065,
-          "rgb": [
-            425.5875994787539,
-            400.14603745869016,
-            343.76292440122234
-          ],
-          "repeatRange": 7.695424900117757
-        },
-        "floor-recess": {
-          "mean": 738.4727693387864,
-          "rgb": [
-            915.1595088238406,
-            697.2366237882479,
-            626.6790087186012
-          ],
-          "repeatRange": 16.014266447140358
-        },
-        "floor-east": {
-          "mean": 459.07356195585976,
-          "rgb": [
-            571.0538246963105,
-            431.05842270220916,
-            406.84951397235704
-          ],
-          "repeatRange": 32.287501395071956
-        },
-        "plinth-face": {
-          "mean": 303.4354719024501,
-          "rgb": [
-            1088.7304447527342,
-            92.38557586159203,
-            81.67888492809173
-          ],
-          "repeatRange": 6.043747900440053
-        },
-        "back-wall": {
-          "mean": 1194.0289553829605,
-          "rgb": [
-            1366.8893121270096,
-            1162.040210933291,
-            1001.8992903776815
-          ],
-          "repeatRange": 22.08654139246164
-        },
-        "west-wall": {
-          "mean": 1399.5821472166585,
-          "rgb": [
-            1671.6603464143798,
-            1340.5757406994567,
-            1182.927809151109
-          ],
-          "repeatRange": 10.895069038271004
-        },
-        "east-wall": {
-          "mean": 173.95412739279624,
-          "rgb": [
-            259.08178606492237,
-            148.21530313744847,
-            178.25145251372047
-          ],
-          "repeatRange": 7.790768984686423
-        }
-      },
-      "bounce": {
-        "sites": 120,
-        "faces": 9380,
-        "faceCpuMs": 677.9000003933907,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 2012.7999999523163,
-        "integrationMs": 49935.10000008345,
-        "settledMs": 7932,
-        "publications": 13,
-        "cancellations": 1,
-        "superseded": 0,
-        "participants": 24,
-        "unsupportedParticipants": 0,
-        "siteHits": 33951,
-        "chartHits": 2460927,
-        "resolved": 1282638,
-        "filled": 1178289,
-        "unresolvedSamples": 266,
-        "radianceBytes": 2211840,
-        "scratchBytes": 30720,
-        "displayBytes": 720896,
-        "peak": 23643.7109375,
-        "installed": true,
-        "failed": null
-      },
-      "lf5": {
-        "tiers": {
-          "coarse": {
-            "grid": {
-              "bounds": {
-                "min": [
-                  -0.10000004768371573,
-                  -0.10000002384185791,
-                  -0.10000009536743182
-                ],
-                "max": [
-                  8.600000023841858,
-                  3.100000023841858,
-                  5.44999999875
-                ]
-              },
-              "origin": [
-                -1,
-                -1,
-                -1
-              ],
-              "dimensions": [
-                3,
-                2,
-                2
-              ],
-              "spacing": 7,
-              "count": 12,
-              "far": 29.861739379323623
-            },
-            "captured": 12,
-            "active": 12,
-            "bytes": 92160
-          },
-          "settled": {
-            "grid": {
-              "bounds": {
-                "min": [
-                  -0.10000004768371573,
-                  -0.10000002384185791,
-                  -0.10000009536743182
-                ],
-                "max": [
-                  8.600000023841858,
-                  3.100000023841858,
-                  5.44999999875
-                ]
-              },
-              "origin": [
-                -1,
-                -1,
-                -1
-              ],
-              "dimensions": [
-                6,
-                4,
-                5
-              ],
-              "spacing": 2,
-              "count": 120,
-              "far": 18.549928774784245
-            },
-            "captured": 120,
-            "active": 120,
-            "bytes": 921600
-          }
-        },
-        "surface": {
-          "captures": 9,
-          "captureMs": 4022.400000035763,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
-          "gpuBytes": 1351680,
-          "omitted": 0,
-          "provisional": 0,
-          "overBudget": false
-        },
-        "faces": 7518
-      }
-    },
-    "resumed": {
-      "state": {
-        "opening": "west",
-        "vivid": true,
-        "practical": false,
-        "night": false,
-        "occluder": "near",
-        "remote": 0
+        "remote": 0,
+        "cutout": true
       },
       "reading": {
         "exposed": {
@@ -3545,73 +3311,73 @@
           ]
         },
         "ceiling": {
-          "mean": 335.4296098013274,
-          "median": 331.2394792077861,
-          "p95": 411.55775946098646,
+          "mean": 250.34982990372535,
+          "median": 249.53778719183316,
+          "p95": 309.65618436116665,
           "rgb": [
-            357.0000348455587,
-            333.3700459489184,
-            292.31503504840896
+            341.70001468701474,
+            227.7550450887295,
+            205.18003509427493
           ]
         },
         "floor-recess": {
-          "mean": 718.843794771201,
-          "median": 717.5926442267942,
-          "p95": 795.2057123532718,
+          "mean": 465.3612172103164,
+          "median": 462.8780436840278,
+          "p95": 503.6111792496074,
           "rgb": [
-            881.2399671940991,
-            681.2499583091106,
-            613.0499662473617
+            736.1199838942624,
+            393.28997224046407,
+            382.0099790583968
           ]
         },
         "floor-east": {
-          "mean": 441.7897419929286,
-          "median": 451.98252786173987,
-          "p95": 527.7832612420721,
+          "mean": 316.7554296833783,
+          "median": 323.68223175218975,
+          "p95": 364.53842622866136,
           "rgb": [
-            553.4399736396497,
-            413.25496158035065,
-            395.68497333618166
+            469.5000170588909,
+            274.9399974677121,
+            281.1999981682912
           ]
         },
         "plinth-face": {
-          "mean": 280.9234817451176,
-          "median": 269.3164661913534,
-          "p95": 374.0332351797224,
+          "mean": 616.5335831979743,
+          "median": 598.4026727485375,
+          "p95": 829.5718857345885,
           "rgb": [
-            943.2598894030644,
-            102.82624178755668,
-            94.80749489703084
+            2382.7597511393506,
+            141.8674890034797,
+            117.6624926656428
           ]
         },
         "back-wall": {
-          "mean": 1110.6307552075227,
-          "median": 1132.6047697653423,
-          "p95": 1243.1779179530092,
+          "mean": 847.5361063752958,
+          "median": 862.9004922236637,
+          "p95": 997.5543596202047,
           "rgb": [
-            1253.6800074950252,
-            1085.6200126289539,
-            937.1600080589109
+            1197.4800113913557,
+            761.6100155014219,
+            668.2600120065982
           ]
         },
         "west-wall": {
-          "mean": 1286.9743770319174,
-          "median": 1280.7639273408965,
-          "p95": 1526.040832495982,
+          "mean": 816.1560545304399,
+          "median": 812.7966397803409,
+          "p95": 963.5265919137731,
           "rgb": [
-            1542.399995750093,
-            1229.0799665613781,
-            1108.3399702319844
+            1168.7200108026443,
+            722.9599902412584,
+            701.1799891031876
           ]
         },
         "east-wall": {
-          "mean": 160.73827367900014,
-          "median": 162.21368615297504,
-          "p95": 200.81699798603427,
+          "mean": 177.92476220351966,
+          "median": 174.96089481909246,
+          "p95": 221.14134360676985,
           "rgb": [
-            276.12874634808026,
-            125.43751803614339,
-            170.64251116272146
+            330.25745221717006,
+            132.73501881073076,
+            177.0075125860764
           ]
         }
       },
@@ -3626,90 +3392,92 @@
           "repeatRange": 4.266429244754363
         },
         "ceiling": {
-          "mean": 401.4840527814065,
+          "mean": 278.5073249481843,
           "rgb": [
-            425.5875994787539,
-            400.14603745869016,
-            343.76292440122234
+            369.39156812506116,
+            256.32317557586606,
+            230.64186139801802
           ],
-          "repeatRange": 7.695424900117757
+          "repeatRange": 6.192606715384841
         },
         "floor-recess": {
-          "mean": 738.4727693387864,
+          "mean": 464.5997880121861,
           "rgb": [
-            915.1595088238406,
-            697.2366237882479,
-            626.6790087186012
+            724.2634160146782,
+            394.9416407794561,
+            390.01557177283195
           ],
-          "repeatRange": 16.014266447140358
+          "repeatRange": 5.785592171854546
         },
         "floor-east": {
-          "mean": 459.07356195585976,
+          "mean": 338.2348349586173,
           "rgb": [
-            571.0538246963105,
-            431.05842270220916,
-            406.84951397235704
+            481.2630882890697,
+            299.2385553341812,
+            303.36409436779314
           ],
-          "repeatRange": 32.287501395071956
+          "repeatRange": 26.919218939934467
         },
         "plinth-face": {
-          "mean": 303.4354719024501,
+          "mean": 586.2199543674847,
           "rgb": [
-            1088.7304447527342,
-            92.38557586159203,
-            81.67888492809173
+            2297.374258644894,
+            126.3485426851829,
+            102.9599619271096
           ],
-          "repeatRange": 6.043747900440053
+          "repeatRange": 6.590025738755116
         },
         "back-wall": {
-          "mean": 1194.0289553829605,
+          "mean": 821.8550072510893,
           "rgb": [
-            1366.8893121270096,
-            1162.040210933291,
-            1001.8992903776815
+            1167.7169932658794,
+            734.8844818448666,
+            664.9445023173799
           ],
-          "repeatRange": 22.08654139246164
+          "repeatRange": 30.351281432157407
         },
         "west-wall": {
-          "mean": 1399.5821472166585,
+          "mean": 818.2704223947169,
           "rgb": [
-            1671.6603464143798,
-            1340.5757406994567,
-            1182.927809151109
+            1176.5204031613664,
+            723.7507072561413,
+            699.6631420085636
           ],
-          "repeatRange": 10.895069038271004
+          "repeatRange": 15.009972654158219
         },
         "east-wall": {
-          "mean": 173.95412739279624,
+          "mean": 173.9432440680569,
           "rgb": [
-            259.08178606492237,
-            148.21530313744847,
-            178.25145251372047
+            301.71490692642504,
+            136.40226085482993,
+            169.58113423995232
           ],
-          "repeatRange": 7.790768984686423
+          "repeatRange": 6.519295929443388
         }
       },
       "bounce": {
         "sites": 120,
-        "faces": 10100,
-        "faceCpuMs": 720.8000005483627,
-        "maxFaceCpuMs": 25.80000001192093,
-        "captureMs": 2141,
-        "integrationMs": 53576.90000003576,
-        "settledMs": 8722.5,
-        "publications": 14,
+        "faces": 9378,
+        "faceCpuMs": 649.5999984145164,
+        "maxFaceCpuMs": 23,
+        "captureMs": 2074.7999998927116,
+        "integrationMs": 45218.40000015497,
+        "settledMs": 8682.899999976158,
+        "publications": 13,
         "cancellations": 1,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
-        "siteHits": 34022,
-        "chartHits": 2459628,
-        "resolved": 1282595,
-        "filled": 1177033,
+        "siteHits": 34021,
+        "chartHits": 2409534,
+        "resolved": 1237903,
+        "filled": 1171631,
         "unresolvedSamples": 266,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18084018,
+        "peakTransientBytes": 21640709,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -3782,27 +3550,302 @@
           }
         },
         "surface": {
-          "captures": 10,
-          "captureMs": 4330.199999988079,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captures": 9,
+          "captureMs": 3851.100000023842,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
-        "faces": 8358
+        "faces": 7518
       }
     },
-    "cold-load": {
+    "remote-blocker": {
       "state": {
         "opening": "west",
         "vivid": true,
         "practical": false,
         "night": false,
         "occluder": "near",
-        "remote": 0
+        "remote": 1,
+        "cutout": true
+      },
+      "reading": {
+        "exposed": {
+          "mean": 7298.7837091955225,
+          "median": 7286.688030427195,
+          "p95": 7543.737337164862,
+          "rgb": [
+            5793.919838406364,
+            7443.9997689775,
+            10291.519622958685
+          ]
+        },
+        "ceiling": {
+          "mean": 250.34982990372535,
+          "median": 249.53778719183316,
+          "p95": 309.65618436116665,
+          "rgb": [
+            341.70001468701474,
+            227.7550450887295,
+            205.18003509427493
+          ]
+        },
+        "floor-recess": {
+          "mean": 465.3612172103164,
+          "median": 462.8780436840278,
+          "p95": 503.6111792496074,
+          "rgb": [
+            736.1199838942624,
+            393.28997224046407,
+            382.0099790583968
+          ]
+        },
+        "floor-east": {
+          "mean": 316.7554296833783,
+          "median": 323.68223175218975,
+          "p95": 364.53842622866136,
+          "rgb": [
+            469.5000170588909,
+            274.9399974677121,
+            281.1999981682912
+          ]
+        },
+        "plinth-face": {
+          "mean": 616.5335831979743,
+          "median": 598.4026727485375,
+          "p95": 829.5718857345885,
+          "rgb": [
+            2382.7597511393506,
+            141.8674890034797,
+            117.6624926656428
+          ]
+        },
+        "back-wall": {
+          "mean": 847.5361063752958,
+          "median": 862.9004922236637,
+          "p95": 997.5543596202047,
+          "rgb": [
+            1197.4800113913557,
+            761.6100155014219,
+            668.2600120065982
+          ]
+        },
+        "west-wall": {
+          "mean": 816.1560545304399,
+          "median": 812.7966397803409,
+          "p95": 963.5265919137731,
+          "rgb": [
+            1168.7200108026443,
+            722.9599902412584,
+            701.1799891031876
+          ]
+        },
+        "east-wall": {
+          "mean": 177.92476220351966,
+          "median": 174.96089481909246,
+          "p95": 221.14134360676985,
+          "rgb": [
+            330.25745221717006,
+            132.73501881073076,
+            177.0075125860764
+          ]
+        }
+      },
+      "reference": {
+        "exposed": {
+          "mean": 7259.55559068481,
+          "rgb": [
+            5748.248786734167,
+            7404.707806145544,
+            10271.895784900742
+          ],
+          "repeatRange": 10.875652645286209
+        },
+        "ceiling": {
+          "mean": 278.5073249481843,
+          "rgb": [
+            369.39156812506116,
+            256.32317557586606,
+            230.64186139801802
+          ],
+          "repeatRange": 6.192606715384841
+        },
+        "floor-recess": {
+          "mean": 464.5997880121861,
+          "rgb": [
+            724.2634160146782,
+            394.9416407794561,
+            390.01557177283195
+          ],
+          "repeatRange": 5.785592171854546
+        },
+        "floor-east": {
+          "mean": 338.2348349586173,
+          "rgb": [
+            481.2630882890697,
+            299.2385553341812,
+            303.36409436779314
+          ],
+          "repeatRange": 26.919218939934467
+        },
+        "plinth-face": {
+          "mean": 586.2199543674847,
+          "rgb": [
+            2297.374258644894,
+            126.3485426851829,
+            102.9599619271096
+          ],
+          "repeatRange": 6.590025738755116
+        },
+        "back-wall": {
+          "mean": 821.8550072510893,
+          "rgb": [
+            1167.7169932658794,
+            734.8844818448666,
+            664.9445023173799
+          ],
+          "repeatRange": 30.351281432157407
+        },
+        "west-wall": {
+          "mean": 818.2704223947169,
+          "rgb": [
+            1176.5204031613664,
+            723.7507072561413,
+            699.6631420085636
+          ],
+          "repeatRange": 15.009972654158219
+        },
+        "east-wall": {
+          "mean": 173.9432440680569,
+          "rgb": [
+            301.71490692642504,
+            136.40226085482993,
+            169.58113423995232
+          ],
+          "repeatRange": 6.519295929443388
+        }
+      },
+      "bounce": {
+        "sites": 120,
+        "faces": 10098,
+        "faceCpuMs": 692.6999982595444,
+        "maxFaceCpuMs": 23,
+        "captureMs": 2198.4999998807907,
+        "integrationMs": 48624.60000014305,
+        "settledMs": 7537.800000011921,
+        "publications": 14,
+        "cancellations": 1,
+        "superseded": 0,
+        "participants": 24,
+        "unsupportedParticipants": 0,
+        "siteHits": 33950,
+        "chartHits": 2410833,
+        "resolved": 1237946,
+        "filled": 1172887,
+        "unresolvedSamples": 266,
+        "radianceBytes": 2211840,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 18093111,
+        "peakTransientBytes": 21640709,
+        "peak": 23643.7109375,
+        "installed": true,
+        "failed": null
+      },
+      "lf5": {
+        "tiers": {
+          "coarse": {
+            "grid": {
+              "bounds": {
+                "min": [
+                  -0.10000004768371573,
+                  -0.10000002384185791,
+                  -0.10000009536743182
+                ],
+                "max": [
+                  8.600000023841858,
+                  3.100000023841858,
+                  5.44999999875
+                ]
+              },
+              "origin": [
+                -1,
+                -1,
+                -1
+              ],
+              "dimensions": [
+                3,
+                2,
+                2
+              ],
+              "spacing": 7,
+              "count": 12,
+              "far": 29.861739379323623
+            },
+            "captured": 12,
+            "active": 12,
+            "bytes": 92160
+          },
+          "settled": {
+            "grid": {
+              "bounds": {
+                "min": [
+                  -0.10000004768371573,
+                  -0.10000002384185791,
+                  -0.10000009536743182
+                ],
+                "max": [
+                  8.600000023841858,
+                  3.100000023841858,
+                  5.44999999875
+                ]
+              },
+              "origin": [
+                -1,
+                -1,
+                -1
+              ],
+              "dimensions": [
+                6,
+                4,
+                5
+              ],
+              "spacing": 2,
+              "count": 120,
+              "far": 18.549928774784245
+            },
+            "captured": 120,
+            "active": 120,
+            "bytes": 921600
+          }
+        },
+        "surface": {
+          "captures": 10,
+          "captureMs": 3770,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
+          "gpuBytes": 1351680,
+          "omitted": 0,
+          "provisional": 1,
+          "overBudget": false
+        },
+        "faces": 8352
+      }
+    },
+    "resumed": {
+      "state": {
+        "opening": "west",
+        "vivid": true,
+        "practical": false,
+        "night": false,
+        "occluder": "near",
+        "remote": 0,
+        "cutout": true
       },
       "reading": {
         "exposed": {
@@ -3816,73 +3859,73 @@
           ]
         },
         "ceiling": {
-          "mean": 335.4296098013274,
-          "median": 331.2394792077861,
-          "p95": 411.55775946098646,
+          "mean": 250.34982990372535,
+          "median": 249.53778719183316,
+          "p95": 309.65618436116665,
           "rgb": [
-            357.0000348455587,
-            333.3700459489184,
-            292.31503504840896
+            341.70001468701474,
+            227.7550450887295,
+            205.18003509427493
           ]
         },
         "floor-recess": {
-          "mean": 718.843794771201,
-          "median": 717.5926442267942,
-          "p95": 795.2057123532718,
+          "mean": 465.3612172103164,
+          "median": 462.8780436840278,
+          "p95": 503.6111792496074,
           "rgb": [
-            881.2399671940991,
-            681.2499583091106,
-            613.0499662473617
+            736.1199838942624,
+            393.28997224046407,
+            382.0099790583968
           ]
         },
         "floor-east": {
-          "mean": 441.7897419929286,
-          "median": 451.98252786173987,
-          "p95": 527.7832612420721,
+          "mean": 316.7554296833783,
+          "median": 323.68223175218975,
+          "p95": 364.53842622866136,
           "rgb": [
-            553.4399736396497,
-            413.25496158035065,
-            395.68497333618166
+            469.5000170588909,
+            274.9399974677121,
+            281.1999981682912
           ]
         },
         "plinth-face": {
-          "mean": 280.9234817451176,
-          "median": 269.3164661913534,
-          "p95": 374.0332351797224,
+          "mean": 616.5335831979743,
+          "median": 598.4026727485375,
+          "p95": 829.5718857345885,
           "rgb": [
-            943.2598894030644,
-            102.82624178755668,
-            94.80749489703084
+            2382.7597511393506,
+            141.8674890034797,
+            117.6624926656428
           ]
         },
         "back-wall": {
-          "mean": 1110.6307552075227,
-          "median": 1132.6047697653423,
-          "p95": 1243.1779179530092,
+          "mean": 847.5361063752958,
+          "median": 862.9004922236637,
+          "p95": 997.5543596202047,
           "rgb": [
-            1253.6800074950252,
-            1085.6200126289539,
-            937.1600080589109
+            1197.4800113913557,
+            761.6100155014219,
+            668.2600120065982
           ]
         },
         "west-wall": {
-          "mean": 1286.9743770319174,
-          "median": 1280.7639273408965,
-          "p95": 1526.040832495982,
+          "mean": 816.1560545304399,
+          "median": 812.7966397803409,
+          "p95": 963.5265919137731,
           "rgb": [
-            1542.399995750093,
-            1229.0799665613781,
-            1108.3399702319844
+            1168.7200108026443,
+            722.9599902412584,
+            701.1799891031876
           ]
         },
         "east-wall": {
-          "mean": 160.73827367900014,
-          "median": 162.21368615297504,
-          "p95": 200.81699798603427,
+          "mean": 177.92476220351966,
+          "median": 174.96089481909246,
+          "p95": 221.14134360676985,
           "rgb": [
-            276.12874634808026,
-            125.43751803614339,
-            170.64251116272146
+            330.25745221717006,
+            132.73501881073076,
+            177.0075125860764
           ]
         }
       },
@@ -3897,90 +3940,366 @@
           "repeatRange": 4.266429244754363
         },
         "ceiling": {
-          "mean": 401.4840527814065,
+          "mean": 278.5073249481843,
           "rgb": [
-            425.5875994787539,
-            400.14603745869016,
-            343.76292440122234
+            369.39156812506116,
+            256.32317557586606,
+            230.64186139801802
           ],
-          "repeatRange": 7.695424900117757
+          "repeatRange": 6.192606715384841
         },
         "floor-recess": {
-          "mean": 738.4727693387864,
+          "mean": 464.5997880121861,
           "rgb": [
-            915.1595088238406,
-            697.2366237882479,
-            626.6790087186012
+            724.2634160146782,
+            394.9416407794561,
+            390.01557177283195
           ],
-          "repeatRange": 16.014266447140358
+          "repeatRange": 5.785592171854546
         },
         "floor-east": {
-          "mean": 459.07356195585976,
+          "mean": 338.2348349586173,
           "rgb": [
-            571.0538246963105,
-            431.05842270220916,
-            406.84951397235704
+            481.2630882890697,
+            299.2385553341812,
+            303.36409436779314
           ],
-          "repeatRange": 32.287501395071956
+          "repeatRange": 26.919218939934467
         },
         "plinth-face": {
-          "mean": 303.4354719024501,
+          "mean": 586.2199543674847,
           "rgb": [
-            1088.7304447527342,
-            92.38557586159203,
-            81.67888492809173
+            2297.374258644894,
+            126.3485426851829,
+            102.9599619271096
           ],
-          "repeatRange": 6.043747900440053
+          "repeatRange": 6.590025738755116
         },
         "back-wall": {
-          "mean": 1194.0289553829605,
+          "mean": 821.8550072510893,
           "rgb": [
-            1366.8893121270096,
-            1162.040210933291,
-            1001.8992903776815
+            1167.7169932658794,
+            734.8844818448666,
+            664.9445023173799
           ],
-          "repeatRange": 22.08654139246164
+          "repeatRange": 30.351281432157407
         },
         "west-wall": {
-          "mean": 1399.5821472166585,
+          "mean": 818.2704223947169,
           "rgb": [
-            1671.6603464143798,
-            1340.5757406994567,
-            1182.927809151109
+            1176.5204031613664,
+            723.7507072561413,
+            699.6631420085636
           ],
-          "repeatRange": 10.895069038271004
+          "repeatRange": 15.009972654158219
         },
         "east-wall": {
-          "mean": 173.95412739279624,
+          "mean": 173.9432440680569,
           "rgb": [
-            259.08178606492237,
-            148.21530313744847,
-            178.25145251372047
+            301.71490692642504,
+            136.40226085482993,
+            169.58113423995232
           ],
-          "repeatRange": 7.790768984686423
+          "repeatRange": 6.519295929443388
+        }
+      },
+      "bounce": {
+        "sites": 120,
+        "faces": 10818,
+        "faceCpuMs": 734.8999980688095,
+        "maxFaceCpuMs": 23,
+        "captureMs": 2320.2999998927116,
+        "integrationMs": 52047.20000010729,
+        "settledMs": 7970.5,
+        "publications": 15,
+        "cancellations": 1,
+        "superseded": 0,
+        "participants": 24,
+        "unsupportedParticipants": 0,
+        "siteHits": 34021,
+        "chartHits": 2409534,
+        "resolved": 1237903,
+        "filled": 1171631,
+        "unresolvedSamples": 266,
+        "radianceBytes": 2211840,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 18084018,
+        "peakTransientBytes": 21640709,
+        "peak": 23664.82421875,
+        "installed": true,
+        "failed": null
+      },
+      "lf5": {
+        "tiers": {
+          "coarse": {
+            "grid": {
+              "bounds": {
+                "min": [
+                  -0.10000004768371573,
+                  -0.10000002384185791,
+                  -0.10000009536743182
+                ],
+                "max": [
+                  8.600000023841858,
+                  3.100000023841858,
+                  5.44999999875
+                ]
+              },
+              "origin": [
+                -1,
+                -1,
+                -1
+              ],
+              "dimensions": [
+                3,
+                2,
+                2
+              ],
+              "spacing": 7,
+              "count": 12,
+              "far": 29.861739379323623
+            },
+            "captured": 12,
+            "active": 12,
+            "bytes": 92160
+          },
+          "settled": {
+            "grid": {
+              "bounds": {
+                "min": [
+                  -0.10000004768371573,
+                  -0.10000002384185791,
+                  -0.10000009536743182
+                ],
+                "max": [
+                  8.600000023841858,
+                  3.100000023841858,
+                  5.44999999875
+                ]
+              },
+              "origin": [
+                -1,
+                -1,
+                -1
+              ],
+              "dimensions": [
+                6,
+                4,
+                5
+              ],
+              "spacing": 2,
+              "count": 120,
+              "far": 18.549928774784245
+            },
+            "captured": 120,
+            "active": 120,
+            "bytes": 921600
+          }
+        },
+        "surface": {
+          "captures": 11,
+          "captureMs": 3850.699999988079,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
+          "gpuBytes": 1351680,
+          "omitted": 0,
+          "provisional": 1,
+          "overBudget": false
+        },
+        "faces": 9192
+      }
+    },
+    "cold-load": {
+      "state": {
+        "opening": "west",
+        "vivid": true,
+        "practical": false,
+        "night": false,
+        "occluder": "near",
+        "remote": 0,
+        "cutout": true
+      },
+      "reading": {
+        "exposed": {
+          "mean": 6730.626939192517,
+          "median": 6692.866280622632,
+          "p95": 6994.422607949735,
+          "rgb": [
+            5152.6397932104655,
+            6877.599737598629,
+            9921.279595920174
+          ]
+        },
+        "ceiling": {
+          "mean": 250.34982990372535,
+          "median": 249.53778719183316,
+          "p95": 309.65618436116665,
+          "rgb": [
+            341.70001468701474,
+            227.7550450887295,
+            205.18003509427493
+          ]
+        },
+        "floor-recess": {
+          "mean": 465.3612172103164,
+          "median": 462.8780436840278,
+          "p95": 503.6111792496074,
+          "rgb": [
+            736.1199838942624,
+            393.28997224046407,
+            382.0099790583968
+          ]
+        },
+        "floor-east": {
+          "mean": 316.7554296833783,
+          "median": 323.68223175218975,
+          "p95": 364.53842622866136,
+          "rgb": [
+            469.5000170588909,
+            274.9399974677121,
+            281.1999981682912
+          ]
+        },
+        "plinth-face": {
+          "mean": 616.5335831979743,
+          "median": 598.4026727485375,
+          "p95": 829.5718857345885,
+          "rgb": [
+            2382.7597511393506,
+            141.8674890034797,
+            117.6624926656428
+          ]
+        },
+        "back-wall": {
+          "mean": 847.5361063752958,
+          "median": 862.9004922236637,
+          "p95": 997.5543596202047,
+          "rgb": [
+            1197.4800113913557,
+            761.6100155014219,
+            668.2600120065982
+          ]
+        },
+        "west-wall": {
+          "mean": 816.1560545304399,
+          "median": 812.7966397803409,
+          "p95": 963.5265919137731,
+          "rgb": [
+            1168.7200108026443,
+            722.9599902412584,
+            701.1799891031876
+          ]
+        },
+        "east-wall": {
+          "mean": 177.92476220351966,
+          "median": 174.96089481909246,
+          "p95": 221.14134360676985,
+          "rgb": [
+            330.25745221717006,
+            132.73501881073076,
+            177.0075125860764
+          ]
+        }
+      },
+      "reference": {
+        "exposed": {
+          "mean": 6687.602547217654,
+          "rgb": [
+            5107.244390432536,
+            6833.92331351261,
+            9891.695789300275
+          ],
+          "repeatRange": 4.266429244754363
+        },
+        "ceiling": {
+          "mean": 278.5073249481843,
+          "rgb": [
+            369.39156812506116,
+            256.32317557586606,
+            230.64186139801802
+          ],
+          "repeatRange": 6.192606715384841
+        },
+        "floor-recess": {
+          "mean": 464.5997880121861,
+          "rgb": [
+            724.2634160146782,
+            394.9416407794561,
+            390.01557177283195
+          ],
+          "repeatRange": 5.785592171854546
+        },
+        "floor-east": {
+          "mean": 338.2348349586173,
+          "rgb": [
+            481.2630882890697,
+            299.2385553341812,
+            303.36409436779314
+          ],
+          "repeatRange": 26.919218939934467
+        },
+        "plinth-face": {
+          "mean": 586.2199543674847,
+          "rgb": [
+            2297.374258644894,
+            126.3485426851829,
+            102.9599619271096
+          ],
+          "repeatRange": 6.590025738755116
+        },
+        "back-wall": {
+          "mean": 821.8550072510893,
+          "rgb": [
+            1167.7169932658794,
+            734.8844818448666,
+            664.9445023173799
+          ],
+          "repeatRange": 30.351281432157407
+        },
+        "west-wall": {
+          "mean": 818.2704223947169,
+          "rgb": [
+            1176.5204031613664,
+            723.7507072561413,
+            699.6631420085636
+          ],
+          "repeatRange": 15.009972654158219
+        },
+        "east-wall": {
+          "mean": 173.9432440680569,
+          "rgb": [
+            301.71490692642504,
+            136.40226085482993,
+            169.58113423995232
+          ],
+          "repeatRange": 6.519295929443388
         }
       },
       "bounce": {
         "sites": 120,
         "faces": 720,
-        "faceCpuMs": 82.20000100135803,
-        "maxFaceCpuMs": 26.19999998807907,
-        "captureMs": 181.39999997615814,
-        "integrationMs": 3692.7000000476837,
-        "settledMs": 8421.5,
+        "faceCpuMs": 87.69999969005585,
+        "maxFaceCpuMs": 28.30000001192093,
+        "captureMs": 174.39999997615814,
+        "integrationMs": 3414.100000023842,
+        "settledMs": 8091.699999988079,
         "publications": 1,
         "cancellations": 0,
         "superseded": 0,
         "participants": 24,
         "unsupportedParticipants": 0,
-        "siteHits": 34022,
-        "chartHits": 2459628,
-        "resolved": 1282595,
-        "filled": 1177033,
+        "siteHits": 34021,
+        "chartHits": 2409534,
+        "resolved": 1237903,
+        "filled": 1171631,
         "unresolvedSamples": 266,
         "radianceBytes": 2211840,
         "scratchBytes": 30720,
         "displayBytes": 720896,
+        "visibilityBytes": 18084018,
+        "peakTransientBytes": 20817874,
         "peak": 23664.82421875,
         "installed": true,
         "failed": null
@@ -4054,13 +4373,13 @@
         },
         "surface": {
           "captures": 1,
-          "captureMs": 4219.199999988079,
-          "charts": 100,
-          "samples": 6412,
-          "retainedBytes": 1231104,
+          "captureMs": 3851.600000023842,
+          "charts": 98,
+          "samples": 6340,
+          "retainedBytes": 1217280,
           "gpuBytes": 1351680,
           "omitted": 0,
-          "provisional": 0,
+          "provisional": 1,
           "overBudget": false
         },
         "faces": 834
@@ -4081,54 +4400,54 @@
   "viewport": {
     "orbit": [
       {
-        "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.940000000000145
+        "frames": 11,
+        "max": 16.799999999999272,
+        "p95": 16.799999999999272,
+        "mean": 15.11818181601451
       },
       {
         "frames": 10,
         "max": 16.700000000000728,
         "p95": 16.700000000000728,
-        "mean": 15.910000002384185
+        "mean": 15.999999997615669
       },
       {
         "frames": 10,
         "max": 16.700000000000728,
         "p95": 16.700000000000728,
-        "mean": 16.270000000000074
+        "mean": 15.829999996423794
       },
       {
         "frames": 10,
         "max": 16.700000000000728,
         "p95": 16.700000000000728,
-        "mean": 15.240000002384113
+        "mean": 15.820000001192238
       },
       {
         "frames": 10,
         "max": 16.700000000000728,
         "p95": 16.700000000000728,
-        "mean": 15.770000004768372
+        "mean": 15.85
       },
       {
         "frames": 10,
-        "max": 16.700000000000728,
-        "p95": 16.700000000000728,
-        "mean": 15.760000003576351
+        "max": 16.799999999999272,
+        "p95": 16.799999999999272,
+        "mean": 15.809999997615886
       }
     ],
     "duringBounce": {
       "frames": 91,
       "max": 16.80000000000291,
-      "p95": 16.80000000000291,
-      "mean": 16.568131868655865
+      "p95": 16.79999999998836,
+      "mean": 16.523076923207956
     }
   },
   "preview": [
     {
       "kind": "result",
       "name": "skylight:coarse",
-      "time": 1022.8000000119209,
+      "time": 766.5,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -4139,7 +4458,7 @@
     {
       "kind": "result",
       "name": "skylight:settled",
-      "time": 2067.100000023842,
+      "time": 4319.600000023842,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",
@@ -4150,7 +4469,7 @@
     {
       "kind": "result",
       "name": "skylight:bounce",
-      "time": 2577.300000011921,
+      "time": 5463.100000023842,
       "sequence": 0,
       "detail": {
         "backend": "webgpu",

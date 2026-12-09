@@ -34,6 +34,8 @@ export type BounceParticipant = {
 	readonly mesh: Mesh;
 	/** Capture material per display material slot. */
 	readonly variants: readonly Material[];
+	/** A black stand-in replaced at least one slot; its shadow may differ. */
+	readonly substituted: boolean;
 };
 
 export type BounceCaptureOptions = {
@@ -53,12 +55,14 @@ type Unfill = {
 };
 
 /** Swap participants to their variants and reveal presentation-hidden walls. */
-function beginBounceScene(options: BounceCaptureOptions): () => void {
+export function beginBounceScene(options: BounceCaptureOptions): () => void {
 	const restoreScene = beginCaptureScene(options.scene, options.roots);
 	const materials: [Mesh, Mesh['material']][] = [];
 	const shown: Object3D[] = [];
 	const fills: [Object3D, number][] = [];
-	for (const { mesh, variants } of options.participants) {
+	let altered = false;
+	for (const { mesh, variants, substituted } of options.participants) {
+		altered ||= substituted;
 		materials.push([mesh, mesh.material]);
 		mesh.material = Array.isArray(mesh.material) ? [...variants] : variants[0]!;
 		for (let node: Object3D | null = mesh; node !== null; node = node.parent) {
@@ -77,12 +81,23 @@ function beginBounceScene(options: BounceCaptureOptions): () => void {
 			object.layers.disable(CAPTURE_RENDER_LAYER);
 		}
 	});
+	altered ||= shown.length > 0;
 	return () => {
 		for (const [object, mask] of fills) object.layers.mask = mask;
 		for (const node of shown) node.visible = false;
 		for (const [mesh, material] of materials) mesh.material = material;
 		restoreScene();
+		// The unit's shadow maps saw revealed walls or black stand-ins; the
+		// display must redraw its own before it samples them again.
+		if (altered) refreshShadows(options.scene);
 	};
+}
+
+function refreshShadows(scene: Scene) {
+	scene.traverse((object) => {
+		const { shadow } = object as Object3D & { shadow?: { needsUpdate: boolean } };
+		if ((object as { isLight?: boolean }).isLight && shadow) shadow.needsUpdate = true;
+	});
 }
 
 export function createBounceCapture(renderer: WebGPURenderer) {

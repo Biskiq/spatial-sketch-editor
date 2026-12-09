@@ -42,7 +42,8 @@ solid-angle closure, constant irradiance, chart adjacency and alpha cutoff.
 ## Representation
 
 The retained hybrid uses the sparse field on horizontal receivers and available
-instance support. Static non-horizontal surfaces use triangle charts and exact
+instance support. (Since LF6, horizontal static receivers are also charted from
+the budget the sides leave; see the end of this section.) Static non-horizontal surfaces use triangle charts and exact
 rectangles formed by connected coplanar pairs. Lookup stays inside the drawable
 and oriented chart. Finite cuts from opaque blockers reject interpolation across
 physical wall intersections, including where the receiving mesh is unsplit. A worker traces the geometric hemisphere against a bounded
@@ -172,7 +173,7 @@ adversary. [Before and after browser readings](evidence/continuous-surfaces.json
 | --- | --- | --- |
 | Receiver-local directional visibility and CPU hierarchy | Adopted in LF5 | Both browser backends clear the same magnitude bounds. Both products share one geometry invalidation, LF4 quadrature and optical publication. |
 | Cross-wall support rejection | Adopted in LF5 | The continuous vertical wall reproduced 569.6 lx sealed p95 against zero in the reference, over 31% of the exposed reading. A bounded plane slice of the same opaque blocker snapshot produces finite cuts. The receiver discards only taps whose segment crosses a cut and renormalizes the rest. |
-| Make the surface cache primary for every orientation | Retain the hybrid | Primary passed the original room. The hybrid used 42% fewer open-state chart samples and settled faster on WebGPU. Primary did have a lower fenced draw median in one WebGPU comparison. The horizontal sparse path also passes the sealed unsplit slab adversary. |
+| Make the surface cache primary for every orientation | Retain the hybrid | Primary passed the original room. The hybrid used 42% fewer open-state chart samples and settled faster on WebGPU. Primary did have a lower fenced draw median in one WebGPU comparison. The horizontal sparse path also passes the sealed unsplit slab adversary. LF6 later added horizontal charts from leftover budget only; this README's gate passes unchanged and the regenerated `evidence/webgpu.json` and `webgl2.json` record it. |
 | Adaptive oriented surfels and fractional bins | Defer | LF5 is already UV-free. Its local chart count can still vary with tessellation and its current vertex-based domains are revision-local. Area-driven placement is a candidate for dense curved imports or a measured chart-cap failure. Surfels on the same geometric plane also need explicit blocker separation. Compact bins need a matched relight and fine-cutout test because averaged sky and transmittance can lose within-bin correlation. |
 | Scalar AO, bent normals, probe weighting and further lattice tuning | Reject for this aperture | All eligible exterior sites had the same directional input. A scalar fit under the first sky would still miss the relit reference by about 18% of the exposed reference, over the existing 10% bound. |
 | Directional shadow bank or radiance cascades | Defer outside LF5 | A shadow bank is a separate producer with unresolved grazing, cutout, bandwidth and per-pixel cost. Cascades do not supply receiver-local aperture visibility by themselves. Neither has matching Biskiq evidence that warrants replacing the qualified field. The report's simulated error and timing claims are hypotheses for this renderer. |

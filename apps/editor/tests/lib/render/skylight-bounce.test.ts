@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DataUtils } from 'three';
+import {
+	BoxGeometry,
+	DataUtils,
+	DirectionalLight,
+	Group,
+	Mesh,
+	MeshBasicMaterial,
+	Scene,
+} from 'three';
+import { beginBounceScene } from '$lib/render/skylight/bounce-capture';
 import { integrateAtlas, type Site } from '$lib/render/skylight/atlas';
 import { integrateBounce } from '$lib/render/skylight/bounce';
 import {
@@ -169,5 +178,46 @@ describe('LF6 one diffuse bounce', () => {
 		expect(expected).toBeGreaterThan(1);
 		expect(Math.abs(red - L[0]! * expected)).toBeLessThan(0.03 * L[0]! * expected);
 		expect(red / green).toBeCloseTo(L[0]! / L[1]!, 1);
+	});
+});
+
+describe('LF6 capture scene', () => {
+	const setup = (hidden: boolean, substituted: boolean) => {
+		const scene = new Scene();
+		const sun = new DirectionalLight();
+		sun.castShadow = true;
+		sun.shadow.autoUpdate = false;
+		sun.shadow.needsUpdate = false;
+		const room = new Group();
+		room.visible = !hidden;
+		const mesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+		room.add(mesh);
+		scene.add(sun, room);
+		const restore = beginBounceScene({
+			owner: null,
+			scene,
+			roots: [room],
+			participants: [{ mesh, variants: [new MeshBasicMaterial()], substituted }],
+			yieldChunk: async () => {},
+			signal: new AbortController().signal,
+			onFace: () => {},
+		});
+		expect(room.visible).toBe(true);
+		restore();
+		return { sun, room };
+	};
+
+	it('redraws display shadows after a unit revealed a presentation-hidden wall', () => {
+		const { sun, room } = setup(true, false);
+		expect(room.visible).toBe(false);
+		expect(sun.shadow.needsUpdate).toBe(true);
+	});
+
+	it('redraws display shadows after a black stand-in drew in place of a participant', () => {
+		expect(setup(false, true).sun.shadow.needsUpdate).toBe(true);
+	});
+
+	it('restores the Stage shadow policy when the unit drew the display scene', () => {
+		expect(setup(false, false).sun.shadow.needsUpdate).toBe(false);
 	});
 });

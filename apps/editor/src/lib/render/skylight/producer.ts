@@ -326,7 +326,7 @@ export function createSpatialSkylight(
 		},
 		(error, aborted) => {
 			if (aborted) {
-				if (!bounce.running()) stats.cancellations += 1;
+				if (!bounce.takeAborted()) stats.cancellations += 1;
 				return;
 			}
 			failed = error instanceof Error ? error.message : String(error);

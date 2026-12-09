@@ -74,7 +74,7 @@ export async function importScreen(
 		samplers: [{ magFilter: 9728, minFilter: 9728 }],
 		textures: [{ source: 0, sampler: 0 }],
 		materials: [{
-			alphaMode: matteWitness ? 'OPAQUE' : 'MASK', alphaCutoff: 0.5, doubleSided: true,
+			alphaMode: matteWitness && !cutout ? 'OPAQUE' : 'MASK', alphaCutoff: 0.5, doubleSided: true,
 			pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 1 },
 			extensions: matteWitness ? { KHR_materials_specular: { specularFactor: 0 } } : undefined,
 		}],
@@ -86,7 +86,9 @@ export async function importScreen(
 	source.dispose();
 	const gltf = await new GLTFLoader().parseAsync(JSON.stringify(data), '');
 	const instance = realizeModel(gltf.scene, {
-		asset: matteWitness ? 'lf5-imported-furnishing' : cutout ? 'lf5-screen-cutout' : 'lf5-screen-opaque',
+		asset: matteWitness
+			? cutout ? 'lf6-matte-cutout' : 'lf5-imported-furnishing'
+			: cutout ? 'lf5-screen-cutout' : 'lf5-screen-opaque',
 		store: resources.materials, look: null, wireframe: false, castShadow: true, receiveShadow: true,
 	});
 	return {

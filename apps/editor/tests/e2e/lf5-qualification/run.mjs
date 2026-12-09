@@ -136,7 +136,7 @@ try {
 		await page.goto(`http://localhost:${port}/tests/e2e/lf5-qualification/index.html?preview`);
 		await page.waitForFunction(() => window.__BISKIQ_PERF_RECORDS__?.some((record) => record.name === 'skylight:settled'),
 			null, { timeout: 45_000 });
-		const preview = await page.evaluate(() => window.__BISKIQ_PERF_RECORDS__.filter((record) => record.name.startsWith('skylight:')));
+		const preview = await page.evaluate(() => window.__BISKIQ_PERF_RECORDS__.filter((record) => record.name === 'skylight:coarse' || record.name === 'skylight:settled'));
 		expect(preview.length === 2 && preview.every((record) => record.detail.backend === backend), 'fresh detached Preview installs its own coarse and settled epochs');
 		await page.screenshot({ path: join(output, `${backend}-preview.png`) });
 		expect(!errors.length, 'no Preview browser or GPU validation errors');

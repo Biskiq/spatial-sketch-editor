@@ -78,9 +78,9 @@ Use ordinary Study interaction and bounded counters to choose the representation
 ### LF6 implementation and Responsive exit
 
 The bounce runs after each settled LF5 publication in the same cancellable producer
-job and over the same sparse sites. Capture variants come from the MaterialStore.
-Each is a content-keyed Lambert from the same Finish descriptors, with remapped albedo
-and coverage. Every light participates, with its own shadow, and the variants read
+job and over the same sparse sites. Each MaterialStore material (shared by content
+key) gets one cached capture variant cloned from it. The variant keeps the same
+maps, remapped albedo and coverage, but has a Lambert lighting model. Every light participates, with its own shadow, and the variants read
 the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
 with LF5's quadrature. Charts reuse LF5's escape bitsets and retained closest hits,
 taking hit radiance from a nearby site that witnesses the same face, at the same
@@ -90,8 +90,9 @@ recurse. LF3 specular captures wait for the bounce, which is the only arrow from
 diffuse to specular. A radiance-only edit keeps LF5 visibility, detaches the display
 back to LF5 at once and re-bounces. A geometry edit follows LF5 retirement. Under
 one bounce a ceiling's light is almost all reflected, which the 2 m lattice cannot
-resolve, so LF6 charts horizontal static receivers too. LF5's qualification still
-passes, with more chart work recorded in the LF6 README.
+resolve, so LF6 also charts horizontal static receivers, but only from the chart
+budget that sides leave. LF5's qualification still passes, with more chart work
+recorded in the LF6 README.
 [Qualification, reference, measurements and limits](../../../apps/editor/tests/e2e/lf6-qualification/README.md).
 
 ## Reference images and decisions about quality

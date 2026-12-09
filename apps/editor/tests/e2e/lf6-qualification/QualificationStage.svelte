@@ -75,7 +75,7 @@
 		camera.current.position.set(-3, 5.5, -4);
 		camera.current.lookAt(2.5, 1, 2);
 		invalidate();
-		const loaded = initial.occluder !== 'none' ? specimen.loadOccluder() : Promise.resolve();
+		const loaded = initial.occluder !== 'none' ? specimen.loadOccluder(initial.cutout) : Promise.resolve();
 		void loaded.then(() => {
 			optics.markWorldChanged();
 			ready = true;
@@ -87,8 +87,8 @@
 				ready: () => ready,
 				state: () => specimen.state(),
 				set,
-				async loadOccluder(position: 'near' | 'far') {
-					await specimen.loadOccluder();
+				async loadOccluder(position: 'near' | 'far', cutout = false) {
+					await specimen.loadOccluder(cutout);
 					set({ occluder: position });
 				},
 				orbit(step = 0) {

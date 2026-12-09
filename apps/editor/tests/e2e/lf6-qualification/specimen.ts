@@ -28,9 +28,11 @@ export type State = {
 	night: boolean;
 	occluder: 'none' | 'near' | 'far';
 	remote: 0 | 1;
+	/** The imported occluder's base colour has a cutoff mask over its −x half. */
+	cutout: boolean;
 };
 
-export const INITIAL: State = { opening: 'west', vivid: false, practical: false, night: false, occluder: 'none', remote: 0 };
+export const INITIAL: State = { opening: 'west', vivid: false, practical: false, night: false, occluder: 'none', remote: 0, cutout: false };
 
 const NEUTRAL = 0xbcbcbc;
 const VIVID = 0xd8241a;
@@ -154,19 +156,27 @@ export function createSpecimen(resources: RenderResources) {
 			if (state.occluder !== 'none') {
 				const [ox, oy, oz] = OCCLUDER[state.occluder];
 				occluder.root.position.set(ox, oy, oz);
-				occluderPart.min = [ox - OCCLUDER_SIZE / 2, oy - OCCLUDER_SIZE / 2, oz - 1e-6];
+				// The cutoff mask clears texture u < 0.5, i.e. the card's −x half.
+				occluderPart.min = [ox - (state.cutout ? 0 : OCCLUDER_SIZE / 2), oy - OCCLUDER_SIZE / 2, oz - 1e-6];
 				occluderPart.max = [ox + OCCLUDER_SIZE / 2, oy + OCCLUDER_SIZE / 2, oz + 1e-6];
 			}
 		}
 		root.updateMatrixWorld(true);
 	}
 
-	/** The imported matte occluder arrives late, through the real import path. */
-	async function loadOccluder() {
-		const imported = await importScreen(resources, false, [0, 0, 0], OCCLUDER_SIZE, OCCLUDER_SIZE, true);
+	/** The imported matte occluder arrives late, through the real import path.
+	 * Loading it again with a cutout replaces it with an alpha-MASK import whose
+	 * coverage decodes after the current epoch. */
+	async function loadOccluder(cutout = state.cutout) {
+		const imported = await importScreen(resources, cutout, [0, 0, 0], OCCLUDER_SIZE, OCCLUDER_SIZE, true);
 		if (disposed) {
 			imported.release();
 			return;
+		}
+		if (occluder) {
+			root.remove(occluder.root);
+			occluder.release();
+			parts.splice(parts.indexOf(occluderPart!), 1);
 		}
 		occluder = imported;
 		for (const mesh of meshesOf(imported.root)) mesh.castShadow = mesh.receiveShadow = true;
@@ -178,7 +188,7 @@ export function createSpecimen(resources: RenderResources) {
 			albedo: () => linear(meshesOf(imported.root)[0]!.material),
 		};
 		parts.push(occluderPart);
-		apply(state);
+		apply({ ...state, cutout });
 	}
 
 	apply(state);

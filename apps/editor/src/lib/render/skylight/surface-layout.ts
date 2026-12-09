@@ -63,8 +63,6 @@ function meshPlanes(mesh: SurfaceMesh, triangles: readonly SurfaceTriangle[]) {
 		const n = cross(edgeU, edgeV);
 		if (dot(n, n) < 1e-12) continue;
 		const normal = unit(linear(n, entry.side, n, 0));
-		// Every static orientation is charted. With one bounce a ceiling's light is
-		// almost all reflected, and the sparse lattice cannot resolve it (LF6).
 		const plane: Plane = {
 			anchor: a,
 			normal,
@@ -129,32 +127,70 @@ function chartOf(plane: Plane, offset: number): SurfaceChart {
 	};
 }
 
+const horizontal = (plane: Plane) => Math.abs(plane.normal[1]) > 0.999;
+
+/**
+ * Sides are admitted first under LF5's whole-mesh rule. Horizontal charts then
+ * take what budget remains, per mesh in order: with one bounce a ceiling's light
+ * is almost all reflected and the sparse lattice cannot resolve it (LF6), but a
+ * horizontal surface never displaces a side's qualified chart.
+ */
 export function makeSurfaceLayout(snapshot: SurfaceSnapshot): SurfaceLayout {
-	const charts: SurfaceChart[] = [];
-	const ranges = new Int32Array(2 * snapshot.meshes.length);
+	const size = (planes: readonly Plane[]) =>
+		planes.reduce((sum, plane) => {
+			const chart = chartOf(plane, 0);
+			return sum + chart.width * chart.height;
+		}, 0);
+	const plans = snapshot.meshes.map((mesh) => {
+		const planes = meshPlanes(mesh, snapshot.triangles);
+		const sides = planes.filter((plane) => !horizontal(plane));
+		const flats = planes.filter(horizontal);
+		return { mesh, sides, flats, admitted: null as Plane[] | null };
+	});
+	let count = 0;
 	let samples = 0;
 	let omitted = 0;
-	for (const mesh of snapshot.meshes) {
-		let end = samples;
-		const next = meshPlanes(mesh, snapshot.triangles).map((plane) => {
-			const chart = chartOf(plane, end);
-			end += chart.width * chart.height;
-			return chart;
-		});
+	for (const plan of plans) {
+		const cost = size(plan.sides);
 		if (
-			next.length > MAX_MESH_CHARTS ||
-			charts.length + next.length > MAX_SURFACE_CHARTS ||
-			end > SURFACE_COLUMNS * SURFACE_ROWS
+			plan.sides.length > MAX_MESH_CHARTS ||
+			count + plan.sides.length > MAX_SURFACE_CHARTS ||
+			samples + cost > SURFACE_COLUMNS * SURFACE_ROWS
 		) {
 			omitted++;
 			continue;
 		}
-		ranges[2 * mesh.index] = charts.length;
-		ranges[2 * mesh.index + 1] = next.length;
-		charts.push(...next);
-		samples = end;
+		plan.admitted = [...plan.sides];
+		count += plan.sides.length;
+		samples += cost;
 	}
-	return { charts, ranges, samples, omitted };
+	for (const plan of plans) {
+		if (plan.admitted === null || plan.flats.length === 0) continue;
+		const cost = size(plan.flats);
+		if (
+			plan.admitted.length + plan.flats.length > MAX_MESH_CHARTS ||
+			count + plan.flats.length > MAX_SURFACE_CHARTS ||
+			samples + cost > SURFACE_COLUMNS * SURFACE_ROWS
+		)
+			continue;
+		plan.admitted.push(...plan.flats);
+		count += plan.flats.length;
+		samples += cost;
+	}
+	const charts: SurfaceChart[] = [];
+	const ranges = new Int32Array(2 * snapshot.meshes.length);
+	let end = 0;
+	for (const { mesh, admitted } of plans) {
+		if (admitted === null || admitted.length === 0) continue;
+		ranges[2 * mesh.index] = charts.length;
+		ranges[2 * mesh.index + 1] = admitted.length;
+		for (const plane of admitted) {
+			const chart = chartOf(plane, end);
+			end += chart.width * chart.height;
+			charts.push(chart);
+		}
+	}
+	return { charts, ranges, samples: end, omitted };
 }
 
 export function chartPosition(chart: SurfaceChart, x: number, y: number): Vec3 {

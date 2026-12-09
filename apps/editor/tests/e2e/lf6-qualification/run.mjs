@@ -175,6 +175,8 @@ try {
 		const recovered = await measure('cancelled', { reference: false });
 		expect(recovered.stats.bounce.cancellations + recovered.stats.bounce.superseded
 			> before.bounce.cancellations + before.bounce.superseded, 'the superseded bounce was cancelled');
+		expect(recovered.stats.bounce.publications === before.bounce.publications + 1,
+			'only the final accepted state was published');
 		same(recovered, vivid, 0.01, scale(initial), 'after cancellation');
 
 		// 8 · Practical at night: its reflected light appears and disappears.
@@ -204,6 +206,15 @@ try {
 			'the occluder in the beam removes reflected light from the plinth');
 		await page.screenshot({ path: join(output, `${backend}-occluder.png`) });
 
+		// 9b · Late alpha decode: the same occluder re-imported with a cutoff mask.
+		const solid = await stats();
+		await page.evaluate(() => window.lf6.loadOccluder('near', true));
+		const cutout = await measure('occluder-cutout');
+		expect(cutout.stats.bounce.publications > solid.bounce.publications, 'late alpha coverage republishes the bounce');
+		matches(cutout);
+		expect(drop(cutout.reading) > drop(near.reading) && drop(cutout.reading) < drop(far.reading)
+			&& drop(cutout.reference) > drop(near.reference), 'the cutout admits part of the beam back');
+
 		// 10 · A blocker moved in another space still invalidates the whole product.
 		const remoteBefore = await stats();
 		await set({ remote: 1 });
@@ -223,7 +234,7 @@ try {
 		expect(paused.faces === quiet.faces && paused.bounce.faces === quiet.bounce.faces, 'Preview pauses optical work');
 		await page.evaluate(() => window.lf6.preview(false));
 		const resumed = await measure('resumed', { reference: false });
-		same(resumed, near, 0.01, scale(initial), 'resume');
+		same(resumed, cutout, 0.01, scale(initial), 'resume');
 
 		// 12 · Cold Save/Load of the authored state reproduces the epoch.
 		const saved = await page.evaluate(() => window.lf6.state());
@@ -245,7 +256,7 @@ try {
 		await page.screenshot({ path: join(output, `${backend}-preview.png`) });
 		expect(!errors.length, 'no Preview browser or GPU validation errors');
 
-		const scenarios = [initial, orbited, moved, closed, vivid, undone, redone, recovered, lit, dark, far, near, remote, resumed, cold];
+		const scenarios = [initial, orbited, moved, closed, vivid, undone, redone, recovered, lit, dark, far, near, cutout, remote, resumed, cold];
 		const report = {
 			backend,
 			scenarios: Object.fromEntries(scenarios.map(({ name, state, stats: s, reading, reference }) => [

@@ -251,6 +251,43 @@ function integrateCharts(
 				weights[normalIndex * hemisphere.length + k] = Math.max(0, dot(normal, direction)) * omega;
 			}
 		}
+		const write = (sample: number) => {
+			for (let normalIndex = 0; normalIndex < normals.length; normalIndex++) {
+				let r = 0;
+				let g = 0;
+				let b = 0;
+				const row = normalIndex * hemisphere.length;
+				for (let k = 0; k < hemisphere.length; k++) {
+					const j = hemisphere[k]!;
+					const weight = weights[row + k]!;
+					r += incoming[3 * j]! * weight;
+					g += incoming[3 * j + 1]! * weight;
+					b += incoming[3 * j + 2]! * weight;
+				}
+				const offset = 4 * (SURFACE_NORMALS * sample + normalIndex);
+				values[offset] = toHalf(r * scale);
+				values[offset + 1] = toHalf(g * scale);
+				values[offset + 2] = toHalf(b * scale);
+			}
+		};
+		/** Blocked directions take `fill`; escapes take sky. */
+		const fillBlocked = (sample: number, fill: readonly number[], skip: Uint8Array | null) => {
+			for (const j of hemisphere) {
+				const escaped = (surface.escaped[sample * WORDS + (j >>> 5)]! >>> (j & 31)) & 1;
+				if (escaped) {
+					incoming[3 * j] = sky[j]![0]!;
+					incoming[3 * j + 1] = sky[j]![1]!;
+					incoming[3 * j + 2] = sky[j]![2]!;
+				} else if (!skip?.[j]) {
+					incoming[3 * j] = fill[0]!;
+					incoming[3 * j + 1] = fill[1]!;
+					incoming[3 * j + 2] = fill[2]!;
+				}
+			}
+		};
+		// The chart's witnessed radiance stands in for samples with no witness.
+		const chartSum = [0, 0, 0, 0];
+		const unwitnessed: number[] = [];
 		for (let y = 0; y < chart.height; y++) {
 			for (let x = 0; x < chart.width; x++) {
 				const origin = chartPosition(chart, x, y);
@@ -313,36 +350,26 @@ function integrateCharts(
 				}
 				resolved += found;
 				filled += missing;
-				if (missing > 0) {
-					if (found === 0) unresolvedSamples++;
-					const mean = found > 0 ? [sum0 / found, sum1 / found, sum2 / found] : [0, 0, 0];
-					// Re-walk the blocked set: unresolved hits take this sample's own mean.
-					for (const j of hemisphere) {
-						const escaped = (surface.escaped[sample * WORDS + (j >>> 5)]! >>> (j & 31)) & 1;
-						if (escaped || resolvedMask[j]) continue;
-						incoming[3 * j] = mean[0]!;
-						incoming[3 * j + 1] = mean[1]!;
-						incoming[3 * j + 2] = mean[2]!;
-					}
+				chartSum[0]! += sum0;
+				chartSum[1]! += sum1;
+				chartSum[2]! += sum2;
+				chartSum[3]! += found;
+				if (missing > 0 && found === 0) {
+					unresolvedSamples++;
+					unwitnessed.push(sample);
+					continue;
 				}
-				for (let normalIndex = 0; normalIndex < normals.length; normalIndex++) {
-					let r = 0;
-					let g = 0;
-					let b = 0;
-					const row = normalIndex * hemisphere.length;
-					for (let k = 0; k < hemisphere.length; k++) {
-						const j = hemisphere[k]!;
-						const weight = weights[row + k]!;
-						r += incoming[3 * j]! * weight;
-						g += incoming[3 * j + 1]! * weight;
-						b += incoming[3 * j + 2]! * weight;
-					}
-					const offset = 4 * (SURFACE_NORMALS * sample + normalIndex);
-					values[offset] = toHalf(r * scale);
-					values[offset + 1] = toHalf(g * scale);
-					values[offset + 2] = toHalf(b * scale);
-				}
+				// Unresolved hits take this sample's own mean.
+				if (missing > 0)
+					fillBlocked(sample, [sum0 / found, sum1 / found, sum2 / found], resolvedMask);
+				write(sample);
 			}
+		}
+		const count = Math.max(chartSum[3]!, 1);
+		const chartMean = [chartSum[0]! / count, chartSum[1]! / count, chartSum[2]! / count];
+		for (const sample of unwitnessed) {
+			fillBlocked(sample, chartMean, null);
+			write(sample);
 		}
 	}
 	return { values, hits, resolved, filled, unresolvedSamples };

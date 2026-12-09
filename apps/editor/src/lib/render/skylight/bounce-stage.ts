@@ -57,6 +57,12 @@ function newStats() {
 		scratchBytes: BOUNCE_TARGET_BYTES,
 		/** GPU bytes LF6 adds: the display banks of both receivers. */
 		displayBytes: 0,
+		/** Main-thread chart visibility the bounce reads: escape bits, hit
+		 * distances and hit-plane normals (retained with LF5's surface epoch). */
+		visibilityBytes: 0,
+		/** Peak transient bytes of one bounce: site radiance, the worker's
+		 * structured clone of the visibility and the CPU display payload. */
+		peakTransientBytes: 0,
 	};
 }
 
@@ -78,6 +84,7 @@ export function createBounceStage(options: BounceStageOptions) {
 	const { owner, receiver, roots, scene } = options;
 	let capture: ReturnType<typeof createBounceCapture> | null = null;
 	let black: Material | null = null;
+	let aborted = false;
 	let installed: string | null = null;
 	let failed: string | null = null;
 	let lastRadiance: string | null = null;
@@ -98,7 +105,11 @@ export function createBounceStage(options: BounceStageOptions) {
 				uncertain ? null : receiver.captureVariant(material),
 			);
 			if (twins.some((twin) => twin === null)) stats.unsupportedParticipants += 1;
-			return { mesh, variants: twins.map((twin) => twin ?? black!) };
+			return {
+				mesh,
+				variants: twins.map((twin) => twin ?? black!),
+				substituted: twins.some((twin) => twin === null),
+			};
 		});
 	}
 
@@ -170,15 +181,26 @@ export function createBounceStage(options: BounceStageOptions) {
 				const captured = await captureSites(world, tier, entries, signal);
 				const start = performance.now();
 				const { sample: _sample, ...field } = product.field;
+				const surface = options.surface();
 				const result = await integrate(
 					{
 						grid: tier.grid,
 						sites: tier.sites,
 						radiance: captured,
 						sky: { field, ground: product.groundRadiance },
-						surface: options.surface(),
+						surface,
 					},
 					signal,
+				);
+				stats.visibilityBytes = surface
+					? surface.escaped.byteLength + surface.hits.byteLength + surface.facings.byteLength
+					: 0;
+				stats.peakTransientBytes = Math.max(
+					stats.peakTransientBytes,
+					stats.radianceBytes +
+						stats.visibilityBytes +
+						result.irradiance.byteLength +
+						(result.surface?.values.byteLength ?? 0),
 				);
 				stats.integrationMs += performance.now() - start;
 				signal.throwIfAborted();
@@ -195,6 +217,7 @@ export function createBounceStage(options: BounceStageOptions) {
 			} catch (error) {
 				if (signal.aborted) {
 					stats.cancellations += 1;
+					aborted = true;
 					throw error;
 				}
 				// LF5 stays valid; LF3 may proceed on it.
@@ -222,6 +245,12 @@ export function createBounceStage(options: BounceStageOptions) {
 			installed = null;
 		},
 		running: () => running,
+		/** Whether the job's last abort landed in the bounce, not in LF5; clears it. */
+		takeAborted() {
+			const value = aborted;
+			aborted = false;
+			return value;
+		},
 		/** LF3 waits for this: the only arrow is diffuse to specular. */
 		pending: () => installed === null && failed === null && scene() !== null,
 		stats: () => ({ ...stats, installed: installed !== null, failed }),
