@@ -284,7 +284,8 @@ section clip leave optical coverage intact.
 The hybrid retains sparse directional depth and escape visibility for horizontal
 receivers and instances. Static non-horizontal surfaces use worker-traced visibility
 in connected oriented charts. The material binding selects a chart by drawable,
-position, plane and geometric side. Shading normals select a local irradiance lobe
+position, plane and geometric side. Finite opaque cuts reject interpolation
+through penetrating walls on continuous receivers. Shading normals select a local irradiance lobe
 within that chart. Unsupported static sides are provisional and use direct lighting
 until a matching chart is available. Unknown blocker coverage is conservative.
 

@@ -35,8 +35,24 @@ describe('receiver-local sky charts', () => {
 		expect(sample(5)).toBeCloseTo(Math.PI * (1 + Math.SQRT1_2) / 2, 2);
 	});
 
+	it('joins collinear blocker triangles while preserving a real gap in their intersection', () => {
+		const input = snapshot([first, second]);
+		for (const [lo, hi] of [[0, 0.4], [0.6, 1]] as const) {
+			const a = [0.48, lo, -0.1] as const;
+			const b = [0.48, hi, -0.1] as const;
+			const c = [0.48, hi, 0.1] as const;
+			const d = [0.48, lo, 0.1] as const;
+			input.triangles.push({ a, b, c, coverage: null }, { a, b: c, c: d, coverage: null });
+		}
+		const [chart] = acquireSurfaceVisibility(input).charts;
+		expect(chart?.cuts).toHaveLength(2);
+		for (const [a, b, c, d] of chart?.cuts ?? []) {
+			expect(Math.hypot(c - a, d - b)).toBeCloseTo(0.4, 6);
+		}
+	});
+
 	it('checks the actual alpha cutoff on both sides of a triangle', () => {
-		const trace = createSurfaceOcclusion([{
+		const { blocked: trace } = createSurfaceOcclusion([{
 			...first,
 			mapUv: [[0,0], [1,0], [0,1]],
 			coverage: {

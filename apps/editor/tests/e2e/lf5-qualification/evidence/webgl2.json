@@ -7,11 +7,11 @@
     ],
     "cpu": {
       "median": 1.199999988079071,
-      "p95": 1.800000011920929
+      "p95": 2.199999988079071
     },
     "fenced": {
-      "median": 1.199999988079071,
-      "p95": 1.800000011920929
+      "median": 1.300000011920929,
+      "p95": 2.199999988079071
     },
     "frames": 18
   },
@@ -19,7 +19,7 @@
     {
       "kind": "result",
       "name": "skylight:coarse",
-      "time": 1165.300000011921,
+      "time": 1196.8999999761581,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
@@ -30,7 +30,7 @@
     {
       "kind": "result",
       "name": "skylight:settled",
-      "time": 4316.400000035763,
+      "time": 4364.099999964237,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
@@ -42,12 +42,12 @@
   "sealed": {
     "stats": {
       "faces": 858,
-      "faceCpuMs": 225.5000001192093,
-      "maxFaceCpuMs": 117.30000001192093,
-      "captureMs": 3041.2999999523163,
-      "integrationMs": 225.30000001192093,
-      "firstMs": 937.5,
-      "settledMs": 3268.699999988079,
+      "faceCpuMs": 168.99999970197678,
+      "maxFaceCpuMs": 14.899999976158142,
+      "captureMs": 2559.099999964237,
+      "integrationMs": 235,
+      "firstMs": 441.9000000357628,
+      "settledMs": 2797.300000011921,
       "publications": 2,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -131,11 +131,11 @@
       },
       "surface": {
         "captures": 1,
-        "captureMs": 779.5,
+        "captureMs": 792.1000000238419,
         "charts": 52,
         "samples": 3960,
         "retainedBytes": 760320,
-        "gpuBytes": 630784,
+        "gpuBytes": 761856,
         "omitted": 0,
         "provisional": 1,
         "overBudget": false
@@ -246,12 +246,12 @@
   "cutout": {
     "stats": {
       "faces": 1710,
-      "faceCpuMs": 344.80000042915344,
-      "maxFaceCpuMs": 117.30000001192093,
-      "captureMs": 5403.5,
-      "integrationMs": 446.19999998807907,
-      "firstMs": 265.5,
-      "settledMs": 2584.400000035763,
+      "faceCpuMs": 320.9999997615814,
+      "maxFaceCpuMs": 14.899999976158142,
+      "captureMs": 4918.099999904633,
+      "integrationMs": 481.6000000834465,
+      "firstMs": 270.60000002384186,
+      "settledMs": 2606.699999988079,
       "publications": 4,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -335,11 +335,11 @@
       },
       "surface": {
         "captures": 2,
-        "captureMs": 785.8000000119209,
+        "captureMs": 810,
         "charts": 52,
         "samples": 3960,
         "retainedBytes": 760320,
-        "gpuBytes": 630784,
+        "gpuBytes": 761856,
         "omitted": 0,
         "provisional": 1,
         "overBudget": false
@@ -373,7 +373,7 @@
           "p95": 0
         },
         "to-window": {
-          "mean": 854.5196770820013,
+          "mean": 854.5196772719698,
           "median": 838.1891053363056,
           "p95": 1210.7194812765745
         },
@@ -383,18 +383,18 @@
           "p95": 0
         },
         "native-shell": {
-          "mean": 147.97068477662418,
-          "median": 148.408419257407,
-          "p95": 176.12401707768748
+          "mean": 147.97068480658473,
+          "median": 148.40842521836046,
+          "p95": 176.12401621242645
         },
         "native-furnishing": {
-          "mean": 213.3614795665431,
-          "median": 215.80948562124516,
+          "mean": 213.36147970723601,
+          "median": 215.80950276348045,
           "p95": 260.7680133077168
         },
         "imported-furnishing": {
-          "mean": 955.990095502941,
-          "median": 947.5812349562763,
+          "mean": 955.9900979317679,
+          "median": 947.5811663873351,
           "p95": 1095.1730826604935
         }
       },
@@ -450,12 +450,12 @@
   "open": {
     "stats": {
       "faces": 2562,
-      "faceCpuMs": 448.20000076293945,
-      "maxFaceCpuMs": 117.30000001192093,
-      "captureMs": 7771.100000023842,
-      "integrationMs": 670.3999999761581,
-      "firstMs": 270,
-      "settledMs": 2592.899999976158,
+      "faceCpuMs": 464.4999997019768,
+      "maxFaceCpuMs": 14.899999976158142,
+      "captureMs": 7278.69999986887,
+      "integrationMs": 726.0000000596046,
+      "firstMs": 269,
+      "settledMs": 2605.899999976158,
       "publications": 6,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -539,11 +539,11 @@
       },
       "surface": {
         "captures": 3,
-        "captureMs": 760.8999999761581,
+        "captureMs": 772.9000000357628,
         "charts": 52,
         "samples": 3960,
         "retainedBytes": 760320,
-        "gpuBytes": 630784,
+        "gpuBytes": 761856,
         "omitted": 0,
         "provisional": 0,
         "overBudget": false
@@ -577,9 +577,9 @@
           "p95": 0
         },
         "to-window": {
-          "mean": 1693.895966181299,
+          "mean": 1693.895975408889,
           "median": 1839.8619144946385,
-          "p95": 1971.911932175721
+          "p95": 1971.9119867854367
         },
         "away-from-window": {
           "mean": 0,
@@ -587,18 +587,18 @@
           "p95": 0
         },
         "native-shell": {
-          "mean": 314.17518020117495,
-          "median": 312.8335942916995,
-          "p95": 363.92482937388274
+          "mean": 314.1751794413097,
+          "median": 312.8335960222216,
+          "p95": 363.92483446957516
         },
         "native-furnishing": {
-          "mean": 863.7575588189275,
-          "median": 892.0565874564203,
+          "mean": 863.7575630875967,
+          "median": 892.0565943785085,
           "p95": 1014.7451271623919
         },
         "imported-furnishing": {
-          "mean": 1163.7320915588725,
-          "median": 1153.614710079743,
+          "mean": 1163.732091608906,
+          "median": 1153.614778648684,
           "p95": 1388.3018070909066
         }
       },
@@ -751,12 +751,12 @@
   ],
   "exposed": {
     "faces": 2562,
-    "faceCpuMs": 448.20000076293945,
-    "maxFaceCpuMs": 117.30000001192093,
-    "captureMs": 7771.100000023842,
-    "integrationMs": 670.3999999761581,
-    "firstMs": 270,
-    "settledMs": 2592.899999976158,
+    "faceCpuMs": 464.4999997019768,
+    "maxFaceCpuMs": 14.899999976158142,
+    "captureMs": 7278.69999986887,
+    "integrationMs": 726.0000000596046,
+    "firstMs": 269,
+    "settledMs": 2605.899999976158,
     "publications": 6,
     "cancellations": 0,
     "atlasBytes": 935808,
@@ -840,11 +840,11 @@
     },
     "surface": {
       "captures": 3,
-      "captureMs": 760.8999999761581,
+      "captureMs": 772.9000000357628,
       "charts": 52,
       "samples": 3960,
       "retainedBytes": 760320,
-      "gpuBytes": 630784,
+      "gpuBytes": 761856,
       "omitted": 0,
       "provisional": 0,
       "overBudget": false
@@ -853,12 +853,12 @@
   "relit": {
     "stats": {
       "faces": 2562,
-      "faceCpuMs": 448.20000076293945,
-      "maxFaceCpuMs": 117.30000001192093,
-      "captureMs": 7771.100000023842,
-      "integrationMs": 1383.7999999523163,
-      "firstMs": 713.6999999880791,
-      "settledMs": 713.6999999880791,
+      "faceCpuMs": 464.4999997019768,
+      "maxFaceCpuMs": 14.899999976158142,
+      "captureMs": 7278.69999986887,
+      "integrationMs": 986.8000000715256,
+      "firstMs": 261.2999999523163,
+      "settledMs": 261.2999999523163,
       "publications": 7,
       "cancellations": 0,
       "atlasBytes": 935808,
@@ -942,11 +942,11 @@
       },
       "surface": {
         "captures": 3,
-        "captureMs": 760.8999999761581,
+        "captureMs": 772.9000000357628,
         "charts": 52,
         "samples": 3960,
         "retainedBytes": 760320,
-        "gpuBytes": 630784,
+        "gpuBytes": 761856,
         "omitted": 0,
         "provisional": 0,
         "overBudget": false
@@ -980,8 +980,8 @@
           "p95": 0
         },
         "to-window": {
-          "mean": 2665.8731069595246,
-          "median": 2860.805071357179,
+          "mean": 2665.8731163021266,
+          "median": 2860.8054010096503,
           "p95": 3496.7426321936778
         },
         "away-from-window": {
@@ -990,19 +990,19 @@
           "p95": 0
         },
         "native-shell": {
-          "mean": 543.5469775723957,
-          "median": 543.4959313287337,
+          "mean": 543.5469800023849,
+          "median": 543.4959278676895,
           "p95": 634.3522777964777
         },
         "native-furnishing": {
-          "mean": 1386.1948565201849,
-          "median": 1439.7676655634123,
-          "p95": 1718.7010526220683
+          "mean": 1386.1948669799428,
+          "median": 1439.7677341323533,
+          "p95": 1718.7011897599507
         },
         "imported-furnishing": {
-          "mean": 2195.042537485977,
-          "median": 2210.609180457966,
-          "p95": 2597.382524285713
+          "mean": 2195.042530611526,
+          "median": 2210.609043320083,
+          "p95": 2597.3824965973595
         }
       },
       "openSky": [
@@ -1056,12 +1056,12 @@
   },
   "paused": {
     "faces": 2568,
-    "faceCpuMs": 454.500000834465,
-    "maxFaceCpuMs": 117.30000001192093,
-    "captureMs": 7771.100000023842,
-    "integrationMs": 1383.7999999523163,
-    "firstMs": 713.6999999880791,
-    "settledMs": 713.6999999880791,
+    "faceCpuMs": 470.99999964237213,
+    "maxFaceCpuMs": 14.899999976158142,
+    "captureMs": 7278.69999986887,
+    "integrationMs": 986.8000000715256,
+    "firstMs": 261.2999999523163,
+    "settledMs": 261.2999999523163,
     "publications": 7,
     "cancellations": 1,
     "atlasBytes": 0,
@@ -1142,7 +1142,7 @@
     },
     "surface": {
       "captures": 3,
-      "captureMs": 760.8999999761581,
+      "captureMs": 772.9000000357628,
       "charts": 0,
       "samples": 0,
       "retainedBytes": 0,
@@ -1155,12 +1155,12 @@
   "resealed": {
     "stats": {
       "faces": 3426,
-      "faceCpuMs": 559.7000011205673,
-      "maxFaceCpuMs": 117.30000001192093,
-      "captureMs": 10139.599999964237,
-      "integrationMs": 1610.699999988079,
-      "firstMs": 719.1000000238419,
-      "settledMs": 3052.300000011921,
+      "faceCpuMs": 623.6999992728233,
+      "maxFaceCpuMs": 14.899999976158142,
+      "captureMs": 9647.49999988079,
+      "integrationMs": 1233.1000000834465,
+      "firstMs": 381.10000002384186,
+      "settledMs": 2719,
       "publications": 9,
       "cancellations": 1,
       "atlasBytes": 935808,
@@ -1244,11 +1244,11 @@
       },
       "surface": {
         "captures": 4,
-        "captureMs": 788.7999999523163,
+        "captureMs": 797.1999999880791,
         "charts": 52,
         "samples": 3960,
         "retainedBytes": 760320,
-        "gpuBytes": 630784,
+        "gpuBytes": 761856,
         "omitted": 0,
         "provisional": 1,
         "overBudget": false

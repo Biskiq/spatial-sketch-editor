@@ -96,8 +96,27 @@ function trace(node: Node, origin: Vec3, ray: Vec3, inverse: Vec3): boolean {
 	return trace(node.low!, origin, ray, inverse) || trace(node.high!, origin, ray, inverse);
 }
 
+export type TriangleVisit = (
+	min: Vec3,
+	max: Vec3,
+	visitor: (triangle: SurfaceTriangle) => boolean,
+) => void;
+
+function visitBounds(
+	node: Node,
+	min: Vec3,
+	max: Vec3,
+	visitor: Parameters<TriangleVisit>[2],
+): boolean {
+	for (let axis = 0; axis < 3; axis++) {
+		if (node.min[axis]! > max[axis]! || node.max[axis]! < min[axis]!) return true;
+	}
+	if (node.triangles) return node.triangles.every(visitor);
+	return visitBounds(node.low!, min, max, visitor) && visitBounds(node.high!, min, max, visitor);
+}
+
 export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
-	if (source.length === 0) return () => false;
+	if (source.length === 0) return { blocked: () => false, visit: (() => {}) as TriangleVisit };
 	const root = tree(
 		source.map((triangle) => {
 			const { a, b, c } = triangle;
@@ -109,5 +128,10 @@ export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 			};
 		}),
 	);
-	return (origin: Vec3, ray: Vec3, inverse: Vec3) => trace(root, origin, ray, inverse);
+	return {
+		blocked: (origin: Vec3, ray: Vec3, inverse: Vec3) => trace(root, origin, ray, inverse),
+		visit: ((min, max, visitor) => {
+			visitBounds(root, min, max, visitor);
+		}) as TriangleVisit,
+	};
 }

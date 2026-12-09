@@ -1,10 +1,13 @@
 import type { Vec3 } from '../atmosphere/types';
 import { dot, unit } from './sampling';
+import type { ChartCut } from './surface-cuts';
 import type { SurfaceMesh, SurfaceSnapshot, SurfaceTriangle } from './surface-meshes';
 
 export const SURFACE_COLUMNS = 128;
 export const SURFACE_ROWS = 64;
 export const SURFACE_NORMALS = 9;
+export const SURFACE_ORIGIN_OFFSET = 0.002;
+export const MAX_CHART_CUTS = 16;
 export const MAX_SURFACE_CHARTS = 512;
 export const MAX_MESH_CHARTS = 48;
 const MAX_SUBDIVISIONS = 18;
@@ -24,6 +27,7 @@ export type SurfaceChart = Plane & {
 	width: number;
 	height: number;
 	offset: number;
+	cuts: ChartCut[] | null;
 };
 export type SurfaceLayout = {
 	charts: SurfaceChart[];
@@ -115,6 +119,7 @@ function chartOf(plane: Plane, offset: number): SurfaceChart {
 	return {
 		...plane,
 		offset,
+		cuts: [],
 		inverseU: linear(edgeU, vv * inv, edgeV, -uv * inv),
 		inverseV: linear(edgeV, uu * inv, edgeU, -uv * inv),
 		width: size(Math.sqrt(uu)),
@@ -159,9 +164,9 @@ export function chartPosition(chart: SurfaceChart, x: number, y: number): Vec3 {
 	const d = linear(chart.edgeU, u, chart.edgeV, v);
 	const { anchor, normal } = chart;
 	return [
-		anchor[0] + d[0] + 0.002 * normal[0],
-		anchor[1] + d[1] + 0.002 * normal[1],
-		anchor[2] + d[2] + 0.002 * normal[2],
+		anchor[0] + d[0] + SURFACE_ORIGIN_OFFSET * normal[0],
+		anchor[1] + d[1] + SURFACE_ORIGIN_OFFSET * normal[1],
+		anchor[2] + d[2] + SURFACE_ORIGIN_OFFSET * normal[2],
 	];
 }
 
@@ -179,7 +184,7 @@ export function packSurfaceCharts(charts: readonly SurfaceChart[]) {
 				...chart.inverseV,
 				chart.rectangle ? 1 : 0,
 				...chart.tangent,
-				0,
+				chart.cuts?.length ?? -1,
 			],
 			index * 20,
 		);

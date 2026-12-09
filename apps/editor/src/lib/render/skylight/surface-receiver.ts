@@ -19,15 +19,18 @@ import {
 } from 'three/tsl';
 import type { SurfaceLight, SurfaceVisibility } from './surface-field';
 import {
+	MAX_CHART_CUTS,
 	MAX_SURFACE_CHARTS,
 	packSurfaceCharts,
 	SURFACE_COLUMNS,
 	SURFACE_NORMALS,
 	SURFACE_ROWS,
 } from './surface-layout';
+import { chartTapWeights } from './surface-taps';
 
 export const SURFACE_GPU_BYTES =
-	MAX_SURFACE_CHARTS * 20 * 4 + SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
+	MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4 +
+	SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
 
 export type SurfacePublication = {
 	light: SurfaceLight;
@@ -40,6 +43,7 @@ export function createSurfaceReceiver() {
 	empty.needsUpdate = true;
 	const meta = uniformTexture(empty);
 	const values = uniformTexture(empty);
+	const cuts = uniformTexture(empty);
 	const decode = uniform(1);
 	let candidates = new WeakSet<Object3D>();
 	const objectRanges = new Map<Object3D, Vector3>();
@@ -50,7 +54,7 @@ export function createSurfaceReceiver() {
 		if (!object || !candidates.has(object)) return noCharts;
 		return objectRanges.get(object) ?? pending;
 	});
-	let storage: { meta: DataTexture; values: DataTexture } | null = null;
+	let storage: { meta: DataTexture; values: DataTexture; cuts: DataTexture } | null = null;
 
 	const read = Fn(([position, geometric, shading]: Node<'vec3'>[]) => {
 		const value = vec4(0).toVar();
@@ -77,64 +81,66 @@ export function createSurfaceReceiver() {
 									.and(c.greaterThanEqual(-1e-4))
 									.and(inside.lessThanEqual(1.0001)),
 								() => {
+									const tangent = textureLoad(meta, ivec2(4, row)).toVar();
 									const width = int(second.w);
-									const p = vec2(
-										select(fourth.w.greaterThan(0), b, b.div(c.oneMinus().max(1e-5))),
-										c,
-									)
+									const extent = vec2(second.w, third.w).sub(1);
+									const rectangle = fourth.w.greaterThan(0);
+									const p = vec2(select(rectangle, b, b.div(c.oneMinus().max(1e-5))), c)
 										.clamp(0, 1)
-										.mul(vec2(second.w, third.w).sub(1))
+										.mul(extent)
 										.toVar();
 									const a = ivec2(p.floor()).toVar();
 									const z = ivec2(p.ceil()).toVar();
-									const f = p.fract().toVar();
-									const spatial = (normalIndex: Node<'int'>) => {
-										const tap = (x: Node<'int'>, y: Node<'int'>) => {
-											const index = int(first.w)
-												.add(y.mul(width))
-												.add(x)
-												.mul(int(SURFACE_NORMALS))
-												.add(normalIndex)
-												.toVar();
-											return textureLoad(
-												values,
-												ivec2(index.mod(int(SURFACE_COLUMNS)), index.div(int(SURFACE_COLUMNS))),
-											).rgb;
+									const w = chartTapWeights(cuts, row, tangent.w, rectangle, vec2(b, c), extent, p);
+									const sum = w.x.add(w.y, w.z, w.w).toVar();
+									If(sum.greaterThan(0).and(tangent.w.greaterThanEqual(0)), () => {
+										const spatial = (normalIndex: Node<'int'>) => {
+											const tap = (x: Node<'int'>, y: Node<'int'>) => {
+												const index = int(first.w)
+													.add(y.mul(width))
+													.add(x)
+													.mul(int(SURFACE_NORMALS))
+													.add(normalIndex)
+													.toVar();
+												return textureLoad(
+													values,
+													ivec2(index.mod(int(SURFACE_COLUMNS)), index.div(int(SURFACE_COLUMNS))),
+												).rgb;
+											};
+											return tap(a.x, a.y)
+												.mul(w.x)
+												.add(tap(z.x, a.y).mul(w.y), tap(a.x, z.y).mul(w.z), tap(z.x, z.y).mul(w.w))
+												.div(sum);
 										};
-										return mix(
-											mix(tap(a.x, a.y), tap(z.x, a.y), f.x),
-											mix(tap(a.x, z.y), tap(z.x, z.y), f.x),
-											f.y,
-										);
-									};
-									const light = vec3(0).toVar();
-									If(dot(second.xyz, shading!).greaterThan(0.99999), () => {
-										light.assign(spatial(int(4)));
-									}).Else(() => {
-										const tangent = textureLoad(meta, ivec2(4, row)).xyz.toVar();
-										const azimuth = vec2(
-											dot(tangent, shading!),
-											dot(second.xyz.cross(tangent), shading!),
-										);
-										const uv = azimuth
-											.div(dot(second.xyz, shading!).max(1e-5))
-											.clamp(-1, 1)
-											.add(1)
-											.toVar();
-										const lo = ivec2(uv.floor()).toVar();
-										const hi = ivec2(uv.ceil()).toVar();
-										const blend = uv.fract().toVar();
-										const angular = (x: Node<'int'>, y: Node<'int'>) =>
-											spatial(y.mul(int(3)).add(x));
-										light.assign(
-											mix(
-												mix(angular(lo.x, lo.y), angular(hi.x, lo.y), blend.x),
-												mix(angular(lo.x, hi.y), angular(hi.x, hi.y), blend.x),
-												blend.y,
-											),
-										);
+										const light = vec3(0).toVar();
+										If(dot(second.xyz, shading!).greaterThan(0.99999), () => {
+											light.assign(spatial(int(4)));
+										}).Else(() => {
+											const axis = tangent.xyz;
+											const azimuth = vec2(
+												dot(axis, shading!),
+												dot(second.xyz.cross(axis), shading!),
+											);
+											const uv = azimuth
+												.div(dot(second.xyz, shading!).max(1e-5))
+												.clamp(-1, 1)
+												.add(1)
+												.toVar();
+											const lo = ivec2(uv.floor()).toVar();
+											const hi = ivec2(uv.ceil()).toVar();
+											const blend = uv.fract().toVar();
+											const angular = (x: Node<'int'>, y: Node<'int'>) =>
+												spatial(y.mul(int(3)).add(x));
+											light.assign(
+												mix(
+													mix(angular(lo.x, lo.y), angular(hi.x, lo.y), blend.x),
+													mix(angular(lo.x, hi.y), angular(hi.x, hi.y), blend.x),
+													blend.y,
+												),
+											);
+										});
+										value.assign(vec4(vec3(light).mul(decode), float(1)));
 									});
-									value.assign(vec4(vec3(light).mul(decode), float(1)));
 								},
 							);
 						},
@@ -168,6 +174,13 @@ export function createSurfaceReceiver() {
 						RGBAFormat,
 						FloatType,
 					),
+					cuts: new DataTexture(
+						new Float32Array(4 * MAX_CHART_CUTS * MAX_SURFACE_CHARTS),
+						MAX_CHART_CUTS,
+						MAX_SURFACE_CHARTS,
+						RGBAFormat,
+						FloatType,
+					),
 					values: new DataTexture(
 						new Uint16Array(4 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS),
 						SURFACE_COLUMNS,
@@ -178,6 +191,7 @@ export function createSurfaceReceiver() {
 				};
 				meta.value = storage.meta;
 				values.value = storage.values;
+				cuts.value = storage.cuts;
 			}
 			if (installedVisibility !== visibility) {
 				objectRanges.clear();
@@ -189,6 +203,13 @@ export function createSurfaceReceiver() {
 				}
 				(storage.meta.image.data as Float32Array).set(packSurfaceCharts(visibility.charts));
 				storage.meta.needsUpdate = true;
+				const cutData = storage.cuts.image.data as Float32Array;
+				for (const [chartIndex, chart] of visibility.charts.entries()) {
+					for (const [cutIndex, segment] of (chart.cuts ?? []).entries()) {
+						cutData.set(segment, 4 * (chartIndex * MAX_CHART_CUTS + cutIndex));
+					}
+				}
+				storage.cuts.needsUpdate = true;
 				installedVisibility = visibility;
 			}
 			(storage.values.image.data as Uint16Array).set(light.values);
@@ -198,6 +219,7 @@ export function createSurfaceReceiver() {
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();
+			storage?.cuts.dispose();
 			storage?.values.dispose();
 			empty.dispose();
 		},

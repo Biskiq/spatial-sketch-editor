@@ -19,6 +19,7 @@ Canvas, renderer and optical scope.
 cd apps/editor
 npx vite --config tests/e2e/lf4-qualification/vite.config.ts --port 5355 --strictPort
 node tests/e2e/lf5-qualification/run.mjs /tmp/lf5-proof
+LF5_PENETRATION=1 node tests/e2e/lf5-qualification/run.mjs /tmp/lf5-penetration
 ```
 
 The runner verifies the backend and forces fallback by removing WebGPU availability
@@ -43,10 +44,11 @@ solid-angle closure, constant irradiance, chart adjacency and alpha cutoff.
 The retained hybrid uses the sparse field on horizontal receivers and available
 instance support. Static non-horizontal surfaces use triangle charts and exact
 rectangles formed by connected coplanar pairs. Lookup stays inside the drawable
-and oriented chart. A worker traces the geometric hemisphere against a bounded
+and oriented chart. Finite cuts from opaque blockers reject interpolation across
+physical wall intersections, including where the receiving mesh is unsplit. A worker traces the geometric hemisphere against a bounded
 triangle hierarchy built from the same registered as-built participants. The
-chart stores the geometric-normal irradiance and eight nearby exact cosine
-integrals of the same visibility. Shading normals interpolate within that stencil.
+chart stores the geometric-normal irradiance and eight nearby cosine
+quadratures of the same visibility. Shading normals interpolate within that stencil.
 The apertures, occluders and cutout textures are evaluated at the local sample.
 
 A sparse-only control reproduced the original vertical overestimate. The exact
@@ -73,10 +75,11 @@ direct-sky epoch under the existing one-way dependency.
 Surface work has fixed caps of 1,024 mesh participants, 32,768 blocker triangles,
 512 charts, 48 charts per mesh, 8,192 chart samples and 1,048,576 retained alpha
 pixels during acquisition. World-space charts target 0.27 m spacing and cap each
-axis at 18 samples. CPU acquisition and integration workers terminate on
+axis at 18 samples. Each chart admits up to 16 finite cut segments after
+joining contiguous collinear spans. Chart overflow is provisional. CPU acquisition and integration workers terminate on
 cancellation. Sparse capture yields after at most two faces and transfers one
-24,576-byte scratch readback per site. The fixed GPU payload is 2,631,680 bytes,
-including 630,784 bytes for surfaces and 30,720 bytes for sparse scratch. CPU
+24,576-byte scratch readback per site. The fixed GPU payload is 2,762,752 bytes,
+including 761,856 bytes for surfaces and 30,720 bytes for sparse scratch. CPU
 visibility bitsets use 192 bytes per surface sample. Shader bindings use stable
 texture identities. Allocation bookkeeping, object overhead and borrowed scene
 geometry sit outside the payload totals.
@@ -105,9 +108,9 @@ was 5.4 mm, with no hit/miss disagreements in the direction witnesses.
 | Native shell worst error | 2.11% | 2.11% |
 | Native Form furnishing worst error | 1.58% | 1.58% |
 | glTF furnishing worst error | 1.29% | 1.29% |
-| Open, first and settled install | 65 / 966 ms | 270 / 2,593 ms |
-| Cold, first and settled install | 914 / 1,861 ms | 938 / 3,269 ms |
-| Same-geometry relight | 172 ms | 714 ms |
+| Open, first and settled install | 86 / 1,001 ms | 269 / 2,606 ms |
+| Cold, first and settled install | 192 / 1,168 ms | 442 / 2,797 ms |
+| Same-geometry relight | 180 ms | 261 ms |
 
 Magnitude errors are absolute lux differences as a percentage of the matched
 exposed reference. Near and recess had positive support and the expected
@@ -115,14 +118,14 @@ recovery order. The chart path recorded 52 active charts and 3,960 samples in
 the open state. Their retained masks use 760,320 bytes, alongside 1,013,760
 bytes of retained sparse visibility. Relight and exposure submitted zero
 sparse faces and started zero surface acquisitions. Worst measured face
-submission durations were 4.4 ms and 117.3 ms. The WebGL2 high value occurred
-during the first sealed build. Opening added 852 faces and 103.4 ms of summed
-face submission time. Install times include scheduling and worker setup.
+submission durations were 3.2 ms and 14.9 ms. Opening added 852 faces and
+45.6 / 143.5 ms of summed face submission time. Install times include scheduling and worker setup.
 They are elapsed-time observations rather than frame pacing guarantees.
 
 ## Matched-camera draw cost
 
-This comparison draws the same settled, open 960 × 600 view. After six warm draws
+The retained representation comparison was measured at `18618f737` before
+the penetrating-wall correction. It draws the same settled, open 960 × 600 view. After six warm draws
 it records 18 single draws and synchronizes the WebGPU queue or WebGL2 context.
 CPU submission and fenced wall time are lightweight samples. They include driver
 and browser scheduling and do not establish isolated GPU timings.
@@ -142,4 +145,44 @@ settled install took 1.36 s and 1.58 s. The hybrid took 0.77 s and 0.97 s. The
 controls were local qualification variants. The production threshold runner uses
 the actual hybrid, with no variant override. The JSON contains both control
 results, the raw production readings and timing counters. Screenshots are visual
-witnesses for the sealed, cutout, open and cold Preview cases.
+witnesses for the sealed, cutout, open and cold Preview cases. After the cut
+guard the standard hybrid measured 0.6 / 1.7 ms (WebGPU) and 1.2 / 1.3 ms
+(WebGL2) CPU / fenced medians. These independent browser runs have noticeable
+timing variation.
+
+
+## Continuous-surface adversary
+
+One unbroken floor slab and one vertical wall extend from the sealed room through
+a 60 mm dividing wall into the courtyard. The sparse floor showed zero sealed
+median and p95 before and after. Before the correction the vertical chart had
+0 lx sealed median and 569.6 lx p95 on both backends. After the correction both
+medians and p95s are zero. The exterior face keeps 1,431.7 lx against a 1,449.6 lx
+reference. With the window open the interior wall reads 108.4 lx against 145.1 lx,
+and the floor reads 186.3 lx against 69.0 lx. Both differences stay within 10% of
+the 1,659.4 lx exposed reference. The guard adds 128 KiB of fixed GPU storage and
+reuses cut addresses across relights. There were no chart omissions in the tested
+adversary. [Before and after browser readings](evidence/continuous-surfaces.json).
+
+## Independent specialist disposition
+
+| Recommendation | Disposition | Reason |
+| --- | --- | --- |
+| Receiver-local directional visibility and CPU hierarchy | Adopted in LF5 | Both browser backends clear the same magnitude bounds. Both products share one geometry invalidation, LF4 quadrature and optical publication. |
+| Cross-wall support rejection | Adopted in LF5 | The continuous vertical wall reproduced 569.6 lx sealed p95 against zero in the reference, over 31% of the exposed reading. A bounded plane slice of the same opaque blocker snapshot produces finite cuts. The receiver discards only taps whose segment crosses a cut and renormalizes the rest. |
+| Make the surface cache primary for every orientation | Retain the hybrid | Primary passed the original room. The hybrid used 42% fewer open-state chart samples and settled faster on WebGPU. Primary did have a lower fenced draw median in one WebGPU comparison. The horizontal sparse path also passes the sealed unsplit slab adversary. |
+| Adaptive oriented surfels and fractional bins | Defer | LF5 is already UV-free. Its local chart count can still vary with tessellation and its current vertex-based domains are revision-local. Area-driven placement is a candidate for dense curved imports or a measured chart-cap failure. Surfels on the same geometric plane also need explicit blocker separation. Compact bins need a matched relight and fine-cutout test because averaged sky and transmittance can lose within-bin correlation. |
+| Scalar AO, bent normals, probe weighting and further lattice tuning | Reject for this aperture | All eligible exterior sites had the same directional input. A scalar fit under the first sky would still miss the relit reference by about 18% of the exposed reference, over the existing 10% bound. |
+| Directional shadow bank or radiance cascades | Defer outside LF5 | A shadow bank is a separate producer with unresolved grazing, cutout, bandwidth and per-pixel cost. Cascades do not supply receiver-local aperture visibility by themselves. Neither has matching Biskiq evidence that warrants replacing the qualified field. The report's simulated error and timing claims are hypotheses for this renderer. |
+
+The LF5 charts are disposable products, with no authored UV requirement and no
+surface identity that survives a mesh revision. LF6 consumes the complete
+physical irradiance at the actual covered hit. It does not need a new surfel
+lookup. S1 owns oriented surface correspondence and real coverage domains.
+V1 owns ordered first-covered-hit queries, parity, alpha footprints, finite
+segments and uncertainty. LF5's any-hit worker and raster verification do not
+claim that query contract. D1 owns finite-area receiver patches, reciprocal
+exchange, covered area and residual checks. A positive direct mask alone does
+not establish a conservative or contractive transport operator. Those contracts
+provide a clear consolidation point if experiments justify adaptive surfels or
+shared visibility queries later.

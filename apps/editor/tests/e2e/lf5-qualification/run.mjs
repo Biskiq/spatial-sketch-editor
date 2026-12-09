@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const port = process.env.LF5_PORT ?? '5355';
+const penetrating = process.env.LF5_PENETRATION === '1';
 const output = process.argv[2];
 if (!output) throw new Error('Provide a directory for the qualification evidence');
 await mkdir(output, { recursive: true });
@@ -28,7 +29,7 @@ try {
 		if (backend === 'webgl2') {
 			await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
 		}
-		await page.goto(`http://localhost:${port}/tests/e2e/lf5-qualification/index.html`);
+		await page.goto(`http://localhost:${port}/tests/e2e/lf5-qualification/index.html${penetrating ? '?penetration' : ''}`);
 		await page.waitForFunction(() => window.lf5?.ready(), null, { timeout: 45_000 });
 		assert.equal(await page.evaluate(() => window.lf5.backend), backend);
 		const settle = () => page.waitForFunction(() => {
@@ -94,7 +95,9 @@ try {
 			}
 		}
 		for (const scenario of [sealed, resealed]) {
-			for (const name of ['near', 'recess', 'to-window', 'away-from-window', 'native-shell', 'native-furnishing', 'imported-furnishing']) {
+			const patches = ['near', 'recess', 'to-window', 'away-from-window', 'native-shell', 'native-furnishing', 'imported-furnishing'];
+			if (penetrating) patches.push('continuous-floor-seam', 'continuous-wall-seam');
+			for (const name of patches) {
 				expect(scenario.reading.result[name].median <= 0.01 * scenario.reading.result.exposed.median, `${name} sealed median ≤1%`);
 				expect(scenario.reading.result[name].p95 <= 0.01 * scenario.reading.result.exposed.median, `${name} sealed p95 ≤1%`);
 			}
@@ -109,6 +112,15 @@ try {
 			expect(result.near.mean > result.recess.mean && result.recess.mean > 0, 'near window brightens more than recess, with support at both');
 			expect(result['to-window'].mean > result['away-from-window'].mean
 				&& reference['to-window'].mean > reference['away-from-window'].mean, 'dominant incident hemisphere');
+		}
+		if (penetrating) {
+			for (const [scenario, name] of [
+				[sealed, 'continuous-wall-outside'], [open, 'continuous-wall-seam'], [open, 'continuous-floor-seam'],
+			]) {
+				const { result, reference } = scenario.reading;
+				expect(result[name].mean > 0 && Math.abs(result[name].mean - reference[name].mean) <= 0.10 * reference.exposed.mean,
+					`${name} retains accurate positive support when lit`);
+			}
 		}
 		expect(cutout.reading.result.near.mean < open.reading.result.near.mean, 'cutout blocks more than real open edge');
 		expect(open.stats.faces === exposed.faces && open.stats.publications === exposed.publications, 'display exposure issues zero optical work');

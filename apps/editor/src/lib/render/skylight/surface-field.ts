@@ -11,6 +11,7 @@ import {
 } from './surface-layout';
 import type { SurfaceSnapshot } from './surface-meshes';
 import { createSurfaceOcclusion } from './surface-rays';
+import { chartCuts } from './surface-cuts';
 
 const WORDS = DIRECTION_COUNT / 32;
 const inverse = directions.map(({ direction: [x, y, z] }): Vec3 => [1 / x, 1 / y, 1 / z]);
@@ -19,9 +20,14 @@ export type SurfaceLight = { values: Uint16Array; decode: number };
 
 export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisibility {
 	const layout = makeSurfaceLayout(snapshot);
-	const occluded = createSurfaceOcclusion(snapshot.triangles);
+	const { blocked, visit } = createSurfaceOcclusion(snapshot.triangles);
 	const escaped = new Uint32Array(WORDS * layout.samples);
 	for (const chart of layout.charts) {
+		chart.cuts = chartCuts(chart, visit);
+		if (chart.cuts === null) {
+			layout.omitted++;
+			continue;
+		}
 		const hemisphere = directions.flatMap(({ direction }, index) =>
 			dot(chart.normal, direction) > 0 ? [index] : [],
 		);
@@ -30,7 +36,7 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 				const origin = chartPosition(chart, x, y);
 				const sample = chart.offset + y * chart.width + x;
 				for (const i of hemisphere) {
-					if (!occluded(origin, directions[i]!.direction, inverse[i]!)) {
+					if (!blocked(origin, directions[i]!.direction, inverse[i]!)) {
 						const address = WORDS * sample + (i >>> 5);
 						escaped[address] = escaped[address]! | (1 << (i & 31));
 					}

@@ -25,7 +25,7 @@
 	const optics = provideWorldReflections(() => geometry, () => sky, { previewing: () => previewing });
 	const { scene, invalidate, camera } = useThrelte();
 	const owner = useCanvasRendererState();
-	const specimen = createSpecimen(resources);
+	const specimen = createSpecimen(resources, new URLSearchParams(location.search).has('penetration'));
 	onDestroy(() => {
 		specimen.dispose();
 		resources.dispose();

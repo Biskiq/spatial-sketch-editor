@@ -17,7 +17,7 @@ const PIXELS = 16;
 
 export type Patch = { name: string; point: Vec3; level: number; normal?: Vec3; built?: boolean };
 
-export function createSpecimen(resources: RenderResources) {
+export function createSpecimen(resources: RenderResources, penetrating = false) {
 	const root = new Group();
 	const finish = resources.materials.acquire({ kind: 'lambert', color: 0xffffff });
 	const blockers: { part: Object3D; min: Vec3; max: Vec3 }[] = [];
@@ -35,14 +35,20 @@ export function createSpecimen(resources: RenderResources) {
 	};
 	// Thin exterior envelope and middle plate. The off-camera north window
 	// has a removable panel on the same surface as the three opening strips.
-	box([2.5, -0.05, 2], [5, 0.1, 4]);
+	if (penetrating) {
+		const slab = box([4.25, -0.05, 2], [8.5, 0.1, 4]);
+		slab.layers.enable(PATCH_LAYER);
+	} else {
+		box([2.5, -0.05, 2], [5, 0.1, 4]);
+		box([7, -0.05, 2], [3, 0.1, 4]);
+	}
 	const form = createForm(resources);
 	root.add(form.mesh);
 	blockers.push({ part: form.mesh, min: [0, 2.47, 0], max: [5, 2.53, 4] });
 	box([2.5, 5, 2], [5, 0.06, 4]);
 	box([0, 2.5, 2], [0.06, 5, 4]);
 	box([5, 2.5, 2], [0.06, 5, 4]);
-	const rear = box([2.5, 2.5, 4], [5, 5, 0.06]);
+	const rear = box(penetrating ? [4.45, 2.5, 4] : [2.5, 2.5, 4], penetrating ? [8.9, 5, 0.06] : [5, 5, 0.06]);
 	rear.layers.enable(PATCH_LAYER);
 	const cabinet = createForm(resources, [0.64, 0.66, 0.24], [3.48, 0.43, 1.35]);
 	root.add(cabinet.mesh);
@@ -88,7 +94,6 @@ export function createSpecimen(resources: RenderResources) {
 		blockers.push({ part: cutout.root, min: [x, min[1], min[2]], max });
 		setMode(mode);
 	}
-	box([7, -0.05, 2], [3, 0.1, 4]);
 
 	const patches: Patch[] = [
 		{ name: 'exposed', point: [7, 0.005, 2], level: 0 },
@@ -102,6 +107,13 @@ export function createSpecimen(resources: RenderResources) {
 		{ name: 'native-furnishing', point: [3.8, 0.76, 1.35], level: 0, normal: [0, 0, -1], built: true },
 		{ name: 'imported-furnishing', point: witness, level: 0, normal: [0, 0, -1], built: true },
 	];
+	if (penetrating) {
+		patches.push(
+			{ name: 'continuous-floor-seam', point: [4.65, 0, 2.1], level: 0, built: true },
+			{ name: 'continuous-wall-seam', point: [4.65, 1.65, 3.97], level: 0, normal: [0, 0, -1], built: true },
+			{ name: 'continuous-wall-outside', point: [5.38, 1.65, 3.97], level: 0, normal: [0, 0, -1], built: true },
+		);
+	}
 	for (const patch of patches) {
 		if (patch.built) continue;
 		const shape = new PlaneGeometry(PATCH_SIZE, PATCH_SIZE);
