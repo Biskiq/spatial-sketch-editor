@@ -1,6 +1,6 @@
 // Forest Atelier · Object Studio · Studies of future construction families.
-// Each plate is drawn by a tiny painter's renderer so the same Reading dial can
-// show or hide its construction layers. These are studies (○), not designs of
+// Each plate is drawn by a tiny painter's renderer so the same overlays as the
+// specimen can show or hide its construction layers. These are studies (○), not designs of
 // capabilities, and they write nothing.
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -180,17 +180,17 @@ const PLATES = {
 		for (const i of [0, 20, rings.length - 1]) p.poly(rings[i], { stroke: '#8a6a2f', 'stroke-width': 1.2 }, 'shape', true);
 		p.chip([-0.06, 0, 0.06], 'Profile sheet', { layer: 'shape', anchor: 'end', dx: -4, dy: 6 });
 		// Measure.
-		p.dim([0, 0, 0], [0, 0.45, 0], 'Height 0.450', { off: [-30, 0] });
-		p.dim([0, 0, 0], [0.4, 0, 0], 'Span 0.400', { off: [10, 16] });
-		p.chip([0.2, 0.65, 0], 'r 0.200', { dy: -14 });
-		p.chip([0.4, 0.2, 0], 'Path 1.528', { derived: true, anchor: 'start', dx: 16 });
-		p.chip([0.06, 0, 0.06], 'Ø 0.044', { anchor: 'start', dx: 8, dy: 10 });
+		p.dim([0, 0, 0], [0, 0.45, 0], 'Height 450 mm', { off: [-30, 0] });
+		p.dim([0, 0, 0], [0.4, 0, 0], 'Span 400 mm', { off: [10, 16] });
+		p.chip([0.2, 0.65, 0], 'r 200 mm', { dy: -14 });
+		p.chip([0.4, 0.2, 0], 'Path 1528 mm', { derived: true, anchor: 'start', dx: 16 });
+		p.chip([0.06, 0, 0.06], 'Ø 44 mm', { anchor: 'start', dx: 8, dy: 10 });
 		// Relate.
 		p.tie([250, 36], [0.2, 0, 0], 'Back width → Span');
 		p.tie([250, 70], [0.4, 0.3, 0], 'Rail Ø → Profile');
 		// Held: a bend tighter than the profile.
 		p.poly([[0.12, 0.6, 0], [0.2, 0.66, 0], [0.28, 0.6, 0]], { stroke: REFUSE, 'stroke-width': 1.6 }, 'held');
-		p.held([0.2, 0.65, 0], 'the profile (Ø 0.044) is wider than the bend (r 0.015 at anchor 3).');
+		p.held([0.2, 0.65, 0], 'the profile (Ø 44 mm) is wider than the bend (r 15 mm at anchor 3).');
 	},
 
 	loft(host) {
@@ -230,10 +230,10 @@ const PLATES = {
 		p.chip([0.19, 0.22, 0.19], 'B', { layer: 'shape', dx: 14 });
 		p.chip([0.24, 0, 0.24], 'A', { layer: 'shape', dx: 12 });
 		// Measure.
-		p.dim([0.28, 0, -0.04], [0.28, 0.42, -0.04], '0.420', { off: [24, 0] });
-		p.chip([0.0, 0.22, 0.24], 'B at 0.220', { anchor: 'end', dx: -8 });
-		p.chip([0, 0, 0.24], 'Base 0.240', { anchor: 'end', dx: -6, dy: 6 });
-		p.chip([0.12, 0.42, 0.0], 'Mouth Ø 0.240', { dy: -22 });
+		p.dim([0.28, 0, -0.04], [0.28, 0.42, -0.04], '420 mm', { off: [24, 0] });
+		p.chip([0.0, 0.22, 0.24], 'B at 220 mm', { anchor: 'end', dx: -8 });
+		p.chip([0, 0, 0.24], 'Base 240 mm', { anchor: 'end', dx: -6, dy: 6 });
+		p.chip([0.12, 0.42, 0.0], 'Mouth Ø 240 mm', { dy: -22 });
 		// Relate.
 		p.tie([16, 40], [0.0, 0.42, 0.12], 'Base → Mouth Ø');
 		// Held: section B with fewer anchors leaves two unpaired.
@@ -263,9 +263,9 @@ const PLATES = {
 		}
 		p.chip([T, 0.23, 0.27], 'Fit', { layer: 'shape', anchor: 'end', dx: -10 });
 		// Measure.
-		p.chip([0.21, 0.24, 0.27], 'Shelf 0.380', { derived: true, dy: 16 });
-		p.chip([0.4, 0.23, 0.27], 'Clear 0.001 × 2', { anchor: 'start', dx: 14, dy: 4 });
-		p.dim([0.4 + T, 0, 0.28], [0.4 + T, 0.22, 0.28], 'Lift 0.220', { off: [18, 0] });
+		p.chip([0.21, 0.24, 0.27], 'Shelf 380 mm', { derived: true, dy: 16 });
+		p.chip([0.4, 0.23, 0.27], 'Clear 1 mm × 2', { anchor: 'start', dx: 14, dy: 4 });
+		p.dim([0.4 + T, 0, 0.28], [0.4 + T, 0.22, 0.28], 'Lift 220 mm', { off: [18, 0] });
 		// Relate: the fit is a relationship between faces, not a value tie.
 		const a = p.P([T, 0.3, 0.14]);
 		const b = p.P([0.4, 0.3, 0.14]);
@@ -307,14 +307,14 @@ const PLATES = {
 		}
 		p.chip(cp(3, 0), 'Control net 4 × 4', { layer: 'shape', anchor: 'end', dx: -8, dy: -14 });
 		// Measure.
-		p.dim([0, 0, D], [W, 0, D], 'Seat 0.380', { off: [0, 18] });
-		p.chip(top(5, 5), 'Dish 0.015', { dy: 26 });
+		p.dim([0, 0, D], [W, 0, D], 'Seat 380 mm', { off: [0, 18] });
+		p.chip(top(5, 5), 'Dish 15 mm', { dy: 26 });
 		// Relate.
 		p.tie([16, 210], top(5, 6), 'Seat depth → Dish');
 		// Held: a control pushed through the underside.
 		const low = [W * 0.66, -0.03, D * 0.33];
 		p.line(cp(2, 1), low, { stroke: REFUSE, 'stroke-width': 1.4, 'stroke-dasharray': '3 2' }, 'held');
-		p.held(low, 'control (3,2) sinks 0.070 into a 0.040 seat: it would fold through.');
+		p.held(low, 'control (3,2) sinks 70 mm into a 40 mm seat: it would fold through.');
 	},
 
 	deform(host) {
@@ -349,12 +349,12 @@ const PLATES = {
 		p.chip([S + 0.04, reg, -0.04], 'Taper region', { layer: 'shape', anchor: 'start', dx: 8 });
 		// Measure.
 		p.chip([S + 0.04, 0, S + 0.04], 'Taper 60 %', { anchor: 'start', dx: 10, dy: 2 });
-		p.dim([-0.04, 0, S + 0.04], [-0.04, reg, S + 0.04], '0.000–0.350', { off: [-26, 0] });
+		p.dim([-0.04, 0, S + 0.04], [-0.04, reg, S + 0.04], '0–350 mm', { off: [-26, 0] });
 		// Relate.
 		p.tie([258, 40], [S + 0.04, 0, S + 0.04], 'Leg taper → 4 legs');
 		// Held: a region that leaves the part.
 		p.poly(band(0.65), { stroke: REFUSE, 'stroke-width': 1.4 }, 'held', true);
-		p.held([S + 0.04, 0.65, S + 0.04], 'the region ends at 0.650; Leg 1 ends at 0.600.');
+		p.held([S + 0.04, 0.65, S + 0.04], 'the region ends at 650 mm; Leg 1 ends at 600 mm.');
 	},
 
 	solid(host) {
@@ -376,8 +376,8 @@ const PLATES = {
 		p.poly(c, { 'stroke-dasharray': '4 3' }, 'shape', true);
 		p.chip([0.05, 0.45, 0.01], 'Cutter · Leg 1', { layer: 'shape', anchor: 'end', dx: -8 });
 		// Measure.
-		p.chip([0.095, rail[1], 0.022], 'Housing 0.010', { anchor: 'start', dx: 10, dy: -12 });
-		p.dim([0.095, rail[0], 0.022], [0.5, rail[0], 0.022], 'Rail 0.405', { off: [0, 16] });
+		p.chip([0.095, rail[1], 0.022], 'Housing 10 mm', { anchor: 'start', dx: 10, dy: -12 });
+		p.dim([0.095, rail[0], 0.022], [0.5, rail[0], 0.022], 'Rail 405 mm', { off: [0, 16] });
 		// Relate.
 		p.tie([230, 40], [0.072, rail[1], 0.01], 'Cut by Leg 1 · follows it');
 		// Held: a cutter that would split the rail.
@@ -407,15 +407,15 @@ const PLATES = {
 		for (let i = 0; i < nx; i++) p.anchor([x0 + i * pitch, T, z0 - 0.025]);
 		for (let j = 0; j < nz; j++) p.anchor([x0 - 0.025, T, z0 + j * pitch]);
 		// Measure.
-		p.chip([x0 + pitch / 2, T, z0 - 0.025], 'Pitch 0.050', { anchor: 'end', dx: -10, dy: -14 });
+		p.chip([x0 + pitch / 2, T, z0 - 0.025], 'Pitch 50 mm', { anchor: 'end', dx: -10, dy: -14 });
 		p.chip([W, T, D / 2], 'Count 9 × 5', { derived: true, anchor: 'start', dx: 12 });
-		p.chip([x0 + pitch * 2, T, D - m + 0.02], 'Ø 0.024', { dy: 14 });
-		p.chip([W - m, T, D - m], 'Margin 0.040', { anchor: 'start', dx: 10, dy: 16 });
+		p.chip([x0 + pitch * 2, T, D - m + 0.02], 'Ø 24 mm', { dy: 14 });
+		p.chip([W - m, T, D - m], 'Margin 40 mm', { anchor: 'start', dx: 10, dy: 16 });
 		// Relate.
 		p.tie([250, 24], [x0 + pitch / 2, T, z0 - 0.025], 'Hole pitch → Pitch');
 		// Held: a pitch that leaves too thin a web.
 		hole(x0 + 3 * pitch + 0.013, z0 + 2 * pitch, 0.012, 'held', { fill: 'none', stroke: REFUSE, 'stroke-width': 1.5 });
-		p.held([x0 + 3 * pitch + 0.006, T, z0 + 2 * pitch], 'pitch 0.026 leaves a 0.002 web; this panel needs 0.006.');
+		p.held([x0 + 3 * pitch + 0.006, T, z0 + 2 * pitch], 'pitch 26 mm leaves a 2 mm web; this panel needs 6 mm.');
 	},
 
 	treatment(host) {
@@ -454,13 +454,13 @@ const PLATES = {
 		p.el('path', { d: `M${mx - 20},${my + 20} L${mx - 20},${my - 8} A 18 18 0 0 1 ${mx - 2},${my - 26} L${mx + 22},${my - 26}`, fill: 'none', stroke: INK, 'stroke-width': 1.4 }, 'shape');
 		p.chip([mx, my + 38], 'Edge profile · round-over', { layer: 'shape' });
 		// Measure.
-		p.chip([mx, my], 'r 0.008', { dy: 2 });
-		p.dim(at(W, [D, 0]), at(W, [D, H]), '0.030', { off: [16, 0] });
+		p.chip([mx, my], 'r 8 mm', { dy: 2 });
+		p.dim(at(W, [D, 0]), at(W, [D, H]), '30 mm', { off: [16, 0] });
 		// Relate: finish regions follow face identities.
 		p.tie([16, 26], [0.25, H, 0.15], 'Top face · Oiled oak');
 		p.tie([16, 200], at(W, [0.15, 0.015]), 'End grain · Dark oil');
 		// Held.
-		p.held(at(W, [D - r, H - r]), 'a round-over of r 0.018 exceeds half the 0.030 thickness.');
+		p.held(at(W, [D - r, H - r]), 'a round-over of r 18 mm exceeds half the 30 mm thickness.');
 	},
 };
 
@@ -486,15 +486,13 @@ for (const host of document.querySelectorAll('[data-plate]')) {
 	PLATES[name](host);
 }
 
-// The page-wide Reading dial and the held toggle.
+// The page-wide overlays (as View › Overlays in the specimen) and the held toggle.
 const plates = document.getElementById('plates');
-const dial = document.getElementById('dial');
-dial.addEventListener('click', (e) => {
-	const b = e.target.closest('button[data-reading]');
-	if (!b) return;
-	plates.dataset.reading = b.dataset.reading;
-	for (const x of dial.querySelectorAll('button')) x.setAttribute('aria-checked', String(x === b));
-});
+for (const box of document.querySelectorAll('#overlays input[data-overlay]')) {
+	box.addEventListener('change', () => {
+		plates.dataset[box.dataset.overlay] = String(box.checked);
+	});
+}
 document.getElementById('held-toggle').addEventListener('change', (e) => {
 	plates.dataset.held = String(e.target.checked);
 });

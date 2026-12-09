@@ -8,143 +8,130 @@ neighbour should rely on).
 
 ## T1 World
 
-- **Record · entry.** Studio opens on a World object by double-click, by Enter on a selected
-  object, or from the workspace tab.
-  - It never moves, replaces or duplicates the object on entry.
-  - The scope path starts at World, so the way back is always one click.
-- **Record · return.** Back to World restores the prior World view and selects the placement that
-  was edited.
-  - A new object made in Studio is placed where Studio was entered from, as one World entry.
-  - Studio does not choose support. It hands T1 the placement, and T1's support rules apply.
-- **Record · Place a copy.** The landed place-copy journey is unchanged: Save, capture into My
-  Objects, then a destination chooser that may name this project or another. Each act can fail on
-  its own. The copy is placed at a World point and yaw with fresh identities, its height is
-  resolved from what is beneath it by T1's support rules, and it does not follow later edits.
-- **Record · World duplicate shares.** Duplicating a placement in World keeps its definition, so the
-  two placements share it and Studio will refuse edits to either until one is made independent.
-  Studio's own duplicate-object mints a fresh definition.
-- **Request · shared placements.** When a definition is used by several placements, World should
-  show the same reach Studio shows (`Shared ×N`).
-  - *Make this placement independent* needs a new planner op (no landed op detaches one
-    placement). Studio would use it to switch one placement to a detached copy in one entry.
-  - T1 decides whether World offers the same command on the placement's card, and whether World's
-    duplicate should offer "duplicate as independent".
-- **Request · World context reading.** Studio's Context toggle (Mat or World) shows the
-  surroundings without moving anything. World's cutaway and level visibility should apply
-  unchanged, and Studio adds no second visibility model.
-- **Record · Undo.** One F4 chronology crosses Studio and World. F4 stores source only. Studio
-  proposes a session record keyed by each entry's `operationId` to restore the workspace, scope and
-  framing on Undo and Redo; without a record, Undo restores source and Studio frames the object it
-  lands in. T1 may share the record for World framing, or keep its own.
+- **Record · entry.** Studio opens on a World placement by double-click or the context bar's Open
+  in Studio.
+  - It never moves, replaces or duplicates the placement on entry.
+  - The scope path starts at the project, so the way back is always one click.
+- **Record · Studio stays a dedicated workspace.** In-place editing in World may complement it
+  later. Nothing in this proposal depends on it.
+- **Request · Duplicate is independent; Linked copy shares.** Today World's duplicate keeps the
+  `definitionId`, which creates a shared use that both object-definition planners then refuse to
+  edit. The Studio proposes:
+  - **World › Duplicate** mints a fresh definition, so the copy is independent.
+  - **World › Linked copy** keeps the definition. Studio then edits every placement that shares
+    it, and says so before any edit ("Shared by N placements in the World · every change here
+    appears in all of them").
+
+  Copies are placed beside the original along its own width and clear of other placements. T1
+  decides whether this replaces the landed duplicate, and how shared uses that already exist are
+  presented.
+- **Request · Make this placement independent.** This needs a new planner op that switches one
+  placement to a detached copy in one entry (no landed op does). T1 decides whether World offers it
+  on the placement's context bar.
+- **Record · Place in World.** Object › Place in World places the open object in the World as one
+  entry. The landed place-copy journey (Save, capture into My Objects, destination chooser) is
+  unchanged for copies.
+- **Record · support.** Studio does not choose support. It hands T1 a placement, and T1's support
+  rules apply.
+- **Record · Undo.** One F4 chronology crosses Studio and World, and F4 stores source only. Studio
+  proposes a session record keyed by each entry's `operationId` to restore workspace, scope and
+  framing.
 - **Record · the mat.** The Studio mat is a render filter over the same scene. The object never
   leaves its World placement while it is edited.
 
 ## T2 Surface and Light
 
 - **Record · Studio owns no material and no light.**
-  - The Appearance section in Properties shows the selected part's Finish and opens T2's shared
-    Finish context.
-  - Studio's Make tiles never create materials, and its renderer is a specimen stand-in.
-- **Request · two reading lights.** Studio's Light toggle asks T2 for two presets:
-  - **Workshop:** steady, neutral and shadowed enough to judge form.
-  - **World:** the room's own light at the object's placement.
-
-  Studio needs only to choose between them. T2 owns what they are, and they are never stored in the
-  object.
-- **Record · finish, inspect, return.** Studio's craft loop is create → Finish → inspect →
-  return. *Inspect appearance* sets the Look reading, the World light and a whole-object framing,
-  and *Return to construction* restores the exact construction state. Studio designs no material or
-  light instrument; T2 owns what appears inside Appearance.
+  - Properties › Finish offers preview swatches, and the context bar shows the part's swatch.
+  - Studio creates no materials, and its renderer is a specimen stand-in.
+- **Request · two reading lights.** View offers **Workshop light** (steady, neutral, shadowed enough
+  to judge form) and **Daylight** (the room's light at the placement). Studio only chooses between
+  them. T2 owns what they are, and they are never stored in the object.
 - **Record · geometry is upstream of material.**
-  - Push, Size and span slide change the evaluated body. The Finish follows the part.
-  - A hole adds side faces. A turn adds a seam that T2 may use for mapping. The seam's angle is
-    authored source (the seam diamond), not a render setting.
-  - Studio exposes no UV or mapping control.
-- **Request · face roles for future mapping.** Turned and pushed parts have stable faces: cap,
-  side and hole side, and for turns, the seam. T2 should name the face roles it needs for per-face
-  appearance. Studio will show them in the Shape reading when they exist, and will not invent them
-  earlier.
-- **Request · grain and edge treatment.** The [treatment study](./studies.html) shows grain
-  direction as a Shape mark and per-face finish regions as Relate ties to face identities. If T2
-  admits grain or per-face finishes, Studio would read them this way. These are studies, not
-  requests for capability.
+  - Push/Pull, resize, scale, recess, join, cut through, edges and Vessel all change the evaluated
+    body. The finish follows the part.
+  - A linked copy shares its finish with its group. An independent duplicate copies the finish
+    once.
+  - Recesses, cut-through sides, rounded and chamfered rims, and a vessel's inner wall add faces.
+    The Studio exposes no UV or mapping control.
+- **Request · face roles.** Pushed parts have cap, side, opening-side, recess-floor, recess-wall
+  and rim faces. Turned parts have outer, inner (Vessel), floor and seam. T2 should name the face
+  roles it needs for per-face appearance. Studio will read them, and will not invent them earlier.
+- **Request · grain and per-face finish.** The [treatment study](./studies.html) draws grain
+  direction and per-face finish regions. They are studies, not requests for capability.
 - **Record · Light & Form is undisturbed.** This commission touches no render, light or material
-  module, and the specimen's renderer shares no code with the product Stage.
+  module.
 
 ## T3 Experience
 
-- **Correction · Experience does not reference parts today.** The first proposal implied that an
-  Experience stop could reference a part or repeat member. It cannot: a Presentation subject is a
-  whole Scene entity or a Layout element, and a `componentId` subject is refused as
-  `component-not-admitted`. An Experience stop that references a Studio object references the whole
-  placement, and keeps that reference through every Studio revision.
-- **Record · identities are stable across revision.**
-  - Anchor keys, hole keys, part ids, repeat ids and member ids survive every Studio gesture.
+- **Record · Experience does not reference parts today.** A Presentation subject is a whole Scene
+  entity or a Layout element. A `componentId` subject is refused as `component-not-admitted`. An
+  Experience stop that references a Studio object references the whole placement, and keeps that
+  reference through every Studio revision.
+- **Record · identities are stable.**
+  - Anchor keys, opening keys, feature ids, part ids, repeat ids and member ids survive every
+    gesture.
   - New ones are minted fresh, and retired ones are never reused.
-  - This leaves room for T3 to admit part or member subjects later without any Studio change. If
-    it does, a reference to a retired repeat member should become a missing subject, never be
-    redirected to another member.
-- **Record · Make independent changes the placement's definition.** An Experience reference to the
-  placement survives; the placement now points at a fresh definition with fresh part identities.
-- **Record · Studio authors no views.**
-  - Face the sheet, Stand back and every framing are Camera requests in session.
-  - Studio writes no View, route or presentation.
-  - Experience remains the only author of sequenced viewing.
-- **Request · Experience in the workspace strip.** The specimen shows Experience as disabled. When
-  T3 lands its workspace, the scope path should hand over at World, and Studio should not be
-  reachable from inside an Experience edit.
+  - If T3 later admits part or member subjects, a reference to a retired member should become a
+    missing subject, never be redirected to another member.
+- **Record · World duplicates.** Under the [T1 proposal](#t1-world), a World Duplicate is a new
+  placement of a new definition, and a Linked copy is a new placement of the same definition. An
+  Experience reference to the original placement is unaffected by either.
+- **Record · Studio authors no views.** Frame, Top, Front and the Drawing View are session
+  presentations. Studio writes no View, route or presentation.
 
 ## Art director
 
 - **Accepted.** Refusal copy names the responsible ties. The wording itself stays open.
-- **Proposals for reconciliation.** These are the specimen's answers, offered for art direction,
-  not settled conventions:
-  - the Studio menu line (Object, Edit, Make, View, Insert) against the foundation's File · Edit ·
-    Add · Select;
-  - snapping as a status-bar toggle, with ⌘/Ctrl to invert it during a drag and Shift to refine;
-  - the lift tag above the Reading dial;
-  - the stick's sheaf, loupe and chip list, and knots at Relate;
-  - the studies' translucent cutter and hollow, dashed marks for derived values.
+- **The quiet Stage.** Selection is an outline only. Instruments appear for the gesture in hand.
+  Construction is on demand (hold C, or View › Overlays). Tune these:
+  - the outline weight on dark and light finishes;
+  - the context bar's position and density;
+  - the held card's tone, so it reads as "needs attention" without alarm.
+- **Proposals for reconciliation.** These are the specimen's answers, not settled conventions:
+  - the menu line Object · Edit · View · Learn;
+  - the six-tool rail with a Draw flyout;
+  - the floating context bar;
+  - across / along in place of u / v;
+  - snapping with ⌘ to invert and Shift to refine;
+  - grey italic for measured values, violet for tied ones;
+  - Learn's animated cursor, ghost geometry and pulsing target ring.
 - **Marks palette.** These are proposals for refinement, not final values.
 
   | Role | Value |
   | --- | --- |
-  | Accepted source | forest ink |
+  | Accepted source, selection outline | forest ink |
   | Axes | `--axis-x` `#d86157` · `--axis-y` `#71a957` · `--axis-z` `#769fe2` |
-  | Relationships | violet `--relate` `#7d5fa8` |
+  | Relationships (tied fields, linked notes, shared use) | violet `--relate` `#7d5fa8` |
   | Held and refused | amber `--refuse` `#c46d12` |
-  | Lifted reading, lift tag and active chips | champagne `#e6c78d` |
+  | Gesture in hand, readouts, active chips | champagne `#e6c78d` |
 
-  Strings are the one place violet is a line rather than a fill. Keep them hairline and dashed, so
-  they read as relations, not geometry.
-- **Typography.**
-  - The serif carries names: the object title and the Properties subject.
-  - The sans carries acts.
-  - Mono carries ids and typed values: the Properties caption, Reveal identities, and value entry.
-- **Icons.** Family 07 in the [icon catalogue](../icons/index.html) proposes eight Studio glyphs:
-  `#sheet`, `#turn`, `#part-add`, `#assembly`, `#repeat`, `#tie`, `#sweep` and `#loft`. The Make
-  tiles in the specimen use larger pictorial variants of the same subjects. Unify the two at the
-  final sizes.
-- **The mat.** A measured workshop mat with a faint 0.1 m grid, 0.5 m major lines, and a fade
-  beyond about 1.2 m. It is a reading surface and should
-  never compete with the object. Tune its tone together with T2's Workshop light.
-- **Motion.** Camera framings ease over about 400 ms. Readings and marks appear without animation,
-  so construction feels exact. The held banner pulses only when something is blocked.
-- **Not settled.** Final Stage materials, shadows and anti-aliasing, and the Make tile artwork, are
-  the art director's to settle on the product Stage, not in this specimen.
+- **Typography.** The serif carries names: the object title and the Properties subject. The sans
+  carries acts. Mono carries typed values and fields.
+- **Icons.** Family 07 in the [icon catalogue](../icons/index.html) proposes eight Studio glyphs.
+  The revised rail draws its six tools (Select, Draw, Push/Pull, Turn, Edges, Measure) as inline
+  glyphs in the same 24-unit grammar. Unify them with Family 07 at final sizes. `#sweep` and `#loft`
+  stay with the studies, because future families never appear in the rail.
+- **The mat.** A measured workshop mat with a 0.1 m grid, 0.5 m major lines and a fade beyond about
+  1.2 m. The revision raises the grid's contrast slightly so an empty Studio reads as a place to
+  draw. It still never competes with the object. Tune its tone with T2's Workshop light.
+- **Motion.** Camera framings ease over about 400 ms. Instruments appear without animation, so
+  construction feels exact. Learn's cursor moves at a readable pace and never hides the control it
+  presses.
+- **Not settled.** Final Stage materials, shadows and anti-aliasing are the art director's to settle
+  on the product Stage, not in this specimen.
 
 ## Consolidated authority
 
 This commission adds or updates the following:
 
-- [Object Studio design authority](./README.md), plus its interaction, implementation and handoff
-  guides, and the [studies of future construction](./studies.html).
-- Pointers from the [Forest Atelier entry point](../README.md), the
+- the [Object Studio design authority](./README.md), its interaction, implementation and handoff
+  guides, and the [studies of future construction](./studies.html);
+- pointers from the [Forest Atelier entry point](../README.md), the
   [Object Studio discipline](../disciplines/object-studio.md), the
   [Object Studio pointer](../object-studio.md) and the
-  [T5 programme](../../plans/t5-expressive-geometry/README.md).
-- The [command index](../commands.md#contextual-depth-not-a-permanent-specialist-menu) Studio row, updated for
-  landed revolve, holes and parametric assemblies.
+  [T5 programme](../../plans/t5-expressive-geometry/README.md);
+- the [command index](../commands.md#contextual-depth-not-a-permanent-specialist-menu) Studio row;
 - Family 07 (Object Studio) in the shared [icon family](../icons/README.md).
 
 Once the owner approves this proposal, it becomes the Studio target that production works backward

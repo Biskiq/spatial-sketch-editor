@@ -99,8 +99,8 @@ void main(){
     float axisX = 1.0 - clamp(abs(vW.z) / fwidth(vW.z) - 0.6, 0.0, 1.0);
     float axisZ = 1.0 - clamp(abs(vW.x) / fwidth(vW.x) - 0.6, 0.0, 1.0);
     float fade = 1.0 - smoothstep(1.2, 3.6, r);
-    base = mix(base, base * 0.82, clamp(minor, 0.0, 1.0) * 0.32 * fade * uGrid);
-    base = mix(base, base * 0.7, clamp(major, 0.0, 1.0) * 0.42 * fade * uGrid);
+    base = mix(base, base * 0.82, clamp(minor, 0.0, 1.0) * 0.46 * fade * uGrid);
+    base = mix(base, base * 0.7, clamp(major, 0.0, 1.0) * 0.6 * fade * uGrid);
     base = mix(base, pow(vec3(0.85,0.38,0.34),vec3(2.2)), axisX * 0.55 * fade * uGrid);
     base = mix(base, pow(vec3(0.46,0.62,0.89),vec3(2.2)), axisZ * 0.55 * fade * uGrid);
   } else {

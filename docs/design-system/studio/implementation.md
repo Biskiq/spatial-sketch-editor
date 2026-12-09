@@ -1,343 +1,313 @@
 # Object Studio · frontend implementation guidance
 
 This guide explains how production can work backward from the [specimen](./index.html) to the
-definitive Studio. It does not authorize implementation. Each step below still needs its own
+definitive Studio. It does not authorize implementation, and each step below still needs its own
 approved scope. The [T5 programme](../../plans/t5-expressive-geometry/README.md) owns delivery
 sequencing.
 
-The guide is grounded in the code as of this branch's base. It changes no contract. Where the
-creative design reaches past what landed code admits, this guide names the extension it would need
-and leaves the decision to its owner. It does not narrow the design to fit today's code.
+The guide is grounded in the code as of this branch's base, and it changes no contract. Where the
+design reaches past what landed code admits, it names the extension needed and leaves the decision
+to that extension's owner. It does not narrow the design to fit today's code.
 
 ## Boundaries that do not move
 
 - **One authority per concern.**
-  - The Camera authority (`@portfolio/camera-core`) owns framing, including Face the sheet and Stand
-    back.
+  - The Camera authority (`@portfolio/camera-core`) owns framing.
   - The F4 history owns chronology.
   - The selection facade owns selection.
   - Scene and object-definition planners own source.
-- **Studio state is session state.** Reading, lift, held attempt, reveal, facing, inspect, Make
-  arming, sheet choice, stick mode and Measures hover are never serialized and never enter history
-  (Studio's posture is already designed this way).
-- **No new geometry or engines.** No new geometry algorithms, material engine or constraint solver.
-  Every act produces source the existing codecs admit, through the existing planners or a named
-  extension of one.
-- **No universal modifier stack.** The Recipe is a reading of source, not a reorderable stack. This
-  guidance authorizes none, and does not assume that future families need one.
-- **Light & Form stays untouched.** No edits to its render, light or material modules. Appearance in
-  Studio reads T2's surfaces as they are.
+  - geometry-core evaluates native forms.
+- **Studio state is session state.** These are never serialized and never enter history: the
+  tool, the locked sheet, overlays and the peek, view mode and split, the Drawing View's pan and
+  zoom, held attempts, the Repeat HUD, previews, Learn progress and session measures.
+- **No engines without approval.** No new material engine and no constraint solver. Every geometry
+  extension named below is a contained change to geometry-core or a planner, decided by its owner.
+- **No universal modifier stack.** The Recipe is a reading of source, not a reorderable stack.
+- **Light & Form stays untouched.** Studio reads T2's surfaces as they are.
 - **Visitor isolation holds.** Nothing in Studio is reachable from `/p/[publicationId]` or visitor
   Preview (`npm run test:arch`).
+- **One admitted format version.** Any extension that changes source shape bumps its codec version
+  and regenerates fixtures in the same change.
 
 ## State ownership
 
 | Specimen state (`state.js`) | Production owner | Notes |
 | --- | --- | --- |
-| `doc` (objects, world, library) | `ProjectEnvelope` through planners: `create-form`, `set-form-size`, `edit-object-definition`, `edit-object-parametric`, `place-object-definition-copy` | The specimen's `model.js` mirrors the [parametric source](../../../packages/project-model/src/object-definition-parametric.ts) and its limits. |
-| `workspace`, `objectId`, `worldSel`, `context` | [studio-controller](../../../apps/editor/src/lib/authoring/studio/studio-controller.svelte.ts) and [studio-model](../../../apps/editor/src/lib/authoring/studio/studio-model.ts) (`StudioPhase`, `StudioContext`, `StudioOrigin`) | Already landed. Studio extends this; it does not replace it. The mat is a render filter over the same scene; the object stays at its World placement. |
-| `sel` (object, part, repeat or member) | Selection facade ([selection-pick](../../../apps/editor/src/lib/authoring/stage/facade/selection-pick.ts)) with part references from [assembly-commands](../../../apps/editor/src/lib/authoring/adapters/scene/assembly-commands.ts) | A repeat member is selected by its member id, never by a mesh name. |
-| `drawing` (with `visitFrom`), `draft`, `held`, `preview`, `drag` | Task sessions: [profile-revision-session](../../../apps/editor/src/lib/authoring/adapters/scene/profile-revision-session.ts), [revolve-revision](../../../apps/editor/src/lib/authoring/adapters/scene/revolve-revision.ts), [draw-session](../../../apps/editor/src/lib/authoring/adapters/scene/shape/draw-session.ts) | The held attempt is a registered proposal (`stage.session.registerProposal`). The drawing is a persistent context; see [S3](#s3--live-revision-in-a-persistent-context). |
-| `make`, `sheet`, `faceSheet` | Armed tile ([armed-tile](../../../apps/editor/src/lib/authoring/adapters/scene/shape/armed-tile.ts)) plus a sheet choice in the draw session | The Standing sheet reuses [upright-sheet](../../../apps/editor/src/lib/authoring/adapters/scene/shape/upright-sheet.ts). |
-| `modal`, `last` | [SceneTransformInstrument](../../../apps/editor/src/lib/authoring/adapters/scene/SceneTransformInstrument.svelte) and the [stage keyboard](../../../apps/editor/src/lib/authoring/stage/route/stage-keyboard.ts) | `last` (Adjust last) waits for the shared interaction proposal. |
-| `reading`, `lift()`, `reveal`, `facing`, `light`, `inspect` | Studio session view state in the controller | `lift()` is derived from the operation in hand and never stored. `light` only selects which T2 preset Studio reads under. |
-| `leftView`, `stickMode`, `openSheaf`, `measure`, `measureHover` | Studio panels; [parametric-session](../../../apps/editor/src/lib/authoring/adapters/scene/parametric-session.ts) focus (`requestParametricFocus`) for the measure | |
-| `history`, `savedCursor` | [F4 history](../../../apps/editor/src/lib/authoring/f4/history.ts) (100 entries) and Save | One entry per accepted operation. F4 stores source states keyed by `operationId`, and nothing else. |
-| `cam`, `camReturn`, `tween`, per-entry scope | Camera authority; [studio-view](../../../apps/editor/src/lib/authoring/studio/studio-view.ts) and `reviewReturnView`; a Studio session record for Undo framing | Studio requests framings; it never evaluates poses. |
-| `events` | Tests | The journey steps name the assertions each acceptance test should make. |
+| `doc` (objects, world) | `ProjectEnvelope` through planners: `create-form`, `set-form-profile`, `set-form-size`, `edit-object-definition`, `edit-object-parametric`, `place-object-definition-copy` | `model.js` mirrors the [parametric source](../../../packages/project-model/src/object-definition-parametric.ts), its limits (16 values, 128 ties) and refusal codes. |
+| `workspace`, `objectId` | [studio-controller](../../../apps/editor/src/lib/authoring/studio/studio-controller.svelte.ts), [studio-model](../../../apps/editor/src/lib/authoring/studio/studio-model.ts) | Already landed. The mat is a render filter over the same scene. |
+| `sel` | Selection facade ([selection-pick](../../../apps/editor/src/lib/authoring/stage/facade/selection-pick.ts)) with part references from [assembly-commands](../../../apps/editor/src/lib/authoring/adapters/scene/assembly-commands.ts) | A repeat member is selected by member id, never by mesh name. |
+| `tool`, `draft` (with its locked `sheet`, origin and offset) | [draw-session](../../../apps/editor/src/lib/authoring/adapters/scene/shape/draw-session.ts) and [armed-tile](../../../apps/editor/src/lib/authoring/adapters/scene/shape/armed-tile.ts) | The sheet lock lasts the whole session; see [S2](#s2--drawing-session-and-sheet-lock). |
+| `held` (per part or value) | Per-part proposals registered with the Stage session | Never written; see [held attempts](#held-attempts). |
+| `preview`, `drag` | Task sessions and [candidate-ghost](../../../apps/editor/src/lib/authoring/adapters/scene/candidate-ghost.ts) | A preview is evaluated, never stored. |
+| `view` (mode, split), Drawing View pan and zoom | Studio session view state | Split, maximised and 3D inset are presentation only. |
+| `overlays`, `peek` | Studio session view state | Read from source and evaluation, drawing nothing that cannot be derived. |
+| `last` (Adjust chips) | The session that made the last change | Each chip replaces that change's entry; see [S4](#s4--pushpull-regions-and-interpretations). |
+| `repeatHud`, `repeatHandle` | The Repeat instrument | Creation is one entry (`replaceLast`) however many adjustments it takes. |
+| `history`, `savedCursor` | [F4 history](../../../apps/editor/src/lib/authoring/f4/history.ts) and Save | One entry per accepted act. F4 stores source states keyed by `operationId` and nothing else. |
+| `cam`, framing | Camera authority, [studio-view](../../../apps/editor/src/lib/authoring/studio/studio-view.ts) | Studio requests framings, and never evaluates poses. |
+| `learnOverlay`, lesson progress | A Learn surface outside the authoring core | Lessons call the same actions as gestures. |
+| `measures` | Studio session | Session distances are never saved and never tie. |
 
 ## What exists, and what each piece needs
-
-Every piece of the design falls in one of four classes.
 
 | Class | Meaning | Who decides |
 | --- | --- | --- |
 | **Existing** | Landed semantics and tests. Studio needs wiring or a surface. | Studio scope |
-| **Frontend** | New interface work over existing semantics: a reading, a gesture that produces the same source, copy, an entry point, a session-side record. | Studio scope |
-| **Domain extension** | A contained change to one domain owner: a planner option, or a new planner op within the current contract. No new format or codec version. | The owning contract |
+| **Frontend** | New interface work over existing semantics. | Studio scope |
+| **Domain extension** | A contained change to one domain owner: a planner option, a planner op, a geometry-core admission, or a new source field with a codec bump. | The owning contract |
 | **Future** | Room is left. Nothing is simulated, and the studies are drawings only. | T5 |
 
-| Piece | Class | Detail |
+| Piece | Class | Owner and detail |
 | --- | --- | --- |
-| Posture, entry, return | Existing | [studio-controller](../../../apps/editor/src/lib/authoring/studio/studio-controller.svelte.ts), [studio-entry-session](../../../apps/editor/src/lib/authoring/studio/studio-entry-session.svelte.ts) |
-| Place copy (Save, capture, destination) | Existing | [place-copy-journey](../../../apps/editor/src/lib/authoring/studio/place-copy-journey.ts); the destination may be another project |
-| My Objects snapshot | Existing | [object-definition-library](../../../packages/project-model/src/library/object-definition-library.ts) |
-| Planners and geometry-core evaluators | Existing | Unchanged |
-| Candidate ghosting | Existing | [candidate-ghost](../../../apps/editor/src/lib/authoring/adapters/scene/candidate-ghost.ts) |
-| Holes: pierce, move, type | Existing semantics, frontend surface | [profile-holes](../../../packages/geometry-core/src/profile-holes.ts); new holes and hole removal are admitted by `planSetFormProfile` |
-| Standing sheet | Existing semantics, frontend surface | `SceneFormPlane` `elevation` and upright-sheet arithmetic |
-| Repeat rail, count, hide, release, remove | Existing semantics, frontend surface | [assembly-parametric-commands](../../../apps/editor/src/lib/authoring/adapters/scene/assembly-parametric-commands.ts) |
-| Measures and ties | Existing semantics, frontend surface | [SceneParametersInstrument](../../../apps/editor/src/lib/authoring/adapters/scene/SceneParametersInstrument.svelte) and the parametric session |
-| Shared-definition refusal | Existing semantics, frontend surface | Banner with reach and choices |
-| Turn and seam | Existing semantics, frontend surface | [SceneRevolveRevisionInstrument](../../../apps/editor/src/lib/authoring/adapters/scene/SceneRevolveRevisionInstrument.svelte) |
-| Live revision accepted at natural completion | Frontend | Restructure of the profile and revolve sessions; see S3 |
-| Readings and lifts, Recipe, Reveal identities, stick crowding, knots | Frontend | Readings of source and evaluation |
-| Anchor guides, span slide, typed segment dimensions, Face the sheet | Frontend | Same keyed source |
-| Insert and delete meridian anchors | Frontend | `planRevolveMeridianRevision` already admits them with fresh keys; the session has no gesture |
-| Insert and delete outline anchors on a pushed drawing | **Domain extension** | `planSetFormProfile` fixes the outline's count and keys ("adding or removing anchors is later work") |
-| Face sheet on level and upright faces | Frontend | Resolves to `plan`, or `elevation` plus a part yaw |
-| Face sheet on a leaning face | **Domain extension**, parts only | Needs the part's full rotation (component rotation is a Vec3 in source); an object's root admits yaw only |
-| `tie-owns-size` pre-check on Push | Frontend | Studio refuses before the planner, which would absorb the Push |
-| Refusal copy that names ties | Frontend (accepted) | Same refusal paths |
-| Make this placement independent | **Domain extension** | A new planner op; no landed op detaches one placement |
-| Undo restores scope and framing | Frontend | A session record keyed by `operationId`; F4 is unchanged |
-| Adjust last | Frontend | Waits for the shared proposal |
-| Experience references to parts | Outside Studio | Presentation subjects refuse `componentId` (`component-not-admitted`); see [handoff](./handoff.md#t3-experience) |
-| Sweep, loft, fitted parts, controlled surfaces, deform, solid cuts, patterns, edge treatment, linked definitions, bounded stretch | Future | See the [studies](./studies.html) and T5 |
+| Posture, entry, return, Place in World | Existing | [studio-controller](../../../apps/editor/src/lib/authoring/studio/studio-controller.svelte.ts), [place-copy-journey](../../../apps/editor/src/lib/authoring/studio/place-copy-journey.ts) |
+| Quiet selection, peek, overlays, context bar | Frontend | Readings of source and evaluation |
+| Session-long sheet lock, Move origin, Offset | Frontend | Draw session state; source still records the resolved plane only |
+| Sheet on a part's top or side | Frontend | Resolves to `plan` or `elevation` plus yaw. A leaning side needs part rotation (domain extension, parts only), and curved faces refuse |
+| Drawing View (split, maximised, 3D inset) | Frontend | The profile and revolve sessions, presented flat |
+| Live acceptance at release; held attempts | Frontend restructure | Profile and revolve sessions; see [S3](#s3--live-revision-and-held-attempts) |
+| Insert and delete meridian anchors | Frontend | `planRevolveMeridianRevision` already admits them with fresh keys |
+| Insert and delete outline anchors on pushed drawings | **Domain extension** | `planSetFormProfile` fixes the outline's count and keys |
+| Collinear anchors admitted | **Domain extension** | geometry-core [profile](../../../packages/geometry-core/src/profile.ts) refuses `collinear` |
+| Curved (smooth) openings | **Domain extension** | geometry-core [profile-holes](../../../packages/geometry-core/src/profile-holes.ts) refuses `curved-hole` |
+| Push/Pull to a new part | Existing | `create-form` |
+| Cut through (an opening) with kept through intent | Existing | Profile holes are through by construction |
+| Recess and Join (boss) | **Domain extension** | A new feature kind on pushed forms: a keyed loop, a depth or height, and its own validity (`recess-too-deep`) |
+| Repeat of an opening or recess within a part | **Domain extension** | An in-part linear pattern (count, step) on a hole loop or feature |
+| Edge round and chamfer | **Domain extension** | A rim treatment on pushed forms (kind, top, bottom) with `edge-too-large` validity |
+| Turn Solid | Existing | Landed full-turn revolve with axis and seam |
+| Turn Custom | Existing | An authored closed meridian |
+| Turn Vessel (wall, floor) | **Domain extension** | A shell option on revolve, with thinned derived samples and `wall-too-thick` validity |
+| Independent duplicate (part) | Existing | `duplicate-part` (drops ties, fresh identity) |
+| Linked copy (part group sharing drawing, volume, finish) | **Domain extension** | A linked-part group in the object definition, with Make independent as its exit |
+| Repeat count, direction, spacing | Existing | Linear repeats with keyed members |
+| Repeat Fit (fit length, tie-able) | **Domain extension** | A fit mode on linear repeats |
+| Name a value, `=` with one name | Existing | Parameters and single-driver affine bindings |
+| `=` with two names | Future, refused | Needs confirmation that multi-term bindings are admitted end to end |
+| Driven manipulation | Frontend | Solve through the single driver: value = (target − c) ÷ k |
+| Region-preserving stretch for size ports | **Domain extension** | The landed size port scales (effective scale = target ÷ base) |
+| World Duplicate as an independent definition, Linked copy as shared | **T1 decision** | See [shared definitions](#shared-definitions-world-duplicates-and-linked-copies) |
+| Make a World placement independent | **Domain extension** | A planner op; none detaches one placement today |
+| Learn | Frontend | Content over the same actions; see [S9](#s9--learn-and-verify) |
+| Sweep, loft, fitted parts, controlled surfaces, deform, solid combine, linked definitions | Future | See the [studies](./studies.html) and T5 |
 
 ## Reconciliation
 
-These are the places where the creative design and landed code meet, and how each is resolved.
-
 ### Persistent context and transactions
 
-The landed `ProfileRevisionSessionController` is one transaction per open. `open()` captures the
-accepted revision and the scene unit revision, `staleReason` compares them, and `apply()` sends one
-`set-form-profile` with `expectedRevision` set to the capture, then closes. Its registered proposal
-says "Apply or discard".
+The landed `ProfileRevisionSessionController` is one transaction per open: `open()` captures the
+revision, `apply()` sends one `set-form-profile` with `expectedRevision`, then closes.
 
-Studio keeps the drawing open across many accepted changes. That needs four rules.
+The Studio keeps a drawing open across many accepted changes. That needs four rules.
 
 - **Own-acceptance rebase.** Each valid release sends one intent with `expectedRevision` set to the
-  current capture. When the intent is accepted, the session refreshes its capture to the revision
-  that intent produced, but only for an `operationId` it issued itself.
-- **Stale protection stays.** Any other revision change (another writer, a World edit, Undo or Redo)
-  makes the capture stale. The session then re-reads source: if the form still exists it re-captures
-  and redraws, keeping the drawing open; if not, it closes with words. A held attempt does not
-  survive a foreign change. It is discarded with words, and nothing is written.
-- **Ordering.** Gestures are serialized. A new gesture does not start until the previous intent has
-  been accepted or refused, so every intent is based on the capture before it.
-- **Cancel, Undo and Redo.** Esc during a drag restores the capture and writes nothing. ⌘Z with a
-  held attempt discards it. ⌘Z otherwise undoes the session's last accepted change through F4, which
-  is a foreign change to the session, so it re-captures. Redo works the same way.
+  current capture. Once it is accepted, the session refreshes its capture, but only for an
+  `operationId` it issued itself.
+- **Stale protection stays.** Any other revision change (another writer, a World edit, Undo or
+  Redo) makes the capture stale. The session re-reads source. If the form still exists, it
+  re-captures and keeps the drawing open; if not, it closes with words.
+- **Ordering.** Gestures are serialized, so every intent is based on the capture before it.
+- **Cancel.** Esc during a drag restores the capture and writes nothing.
 
-**Identity.** Anchor keys survive every gesture. Inserted anchors take fresh keys from `nextKey`, and
-deleted keys are not reused within any accepted state. Undoing an insertion rolls `nextKey` back with
-the source, which is safe because the next change drops the redo branch.
+**Identity.** Anchor keys survive every gesture. Inserted anchors take fresh keys from `nextKey`,
+and deleted keys are never reused within any accepted state.
 
-### Anchor insertion and deletion
+### Held attempts
 
-Pulling an anchor out of an edge and deleting anchors are one gesture for the person, and two cases
-for the code:
+A held attempt is a session proposal attached to one part or one named value. It is never written.
 
-- **Meridians:** `planRevolveMeridianRevision` already admits inserted and deleted anchors with
-  fresh keys at or above `nextKey`. Studio needs only the gesture.
-- **Pushed outlines:** `planSetFormProfile` fixes the outer outline's anchor count and keys, and the
-  anchor count of existing holes. The extension admits keys at or above `form.nextKey` as
-  insertions, missing keys as deletions, advances `nextKey`, and keeps the three-anchor minimum and
-  every existing validation. The source shape and format version do not change.
+- **Local.** It blocks nothing: selection, other edits, Save and duplication all proceed. Save writes
+  accepted source only, and a duplicate copies accepted source.
+- **Repair.** A repairing change, whether a gesture, a typed value or a fix, is accepted as one
+  intent labelled "(repaired)", against the current capture.
+- **Undo.** ⌘Z discards the newest held attempt if it is newer than the last accepted entry, and
+  otherwise undoes history. Discard drops a specific attempt.
+- **Foreign change.** *The specimen keeps an attempt unchanged when its part's accepted source
+  changes by another route, for example a named value or a linked group.* Production must instead
+  re-validate the attempt against the new capture: rebase it if it is a pure gesture delta, and
+  otherwise discard it with words. It must never write a stale attempt.
+- **Removal.** Removing the part discards its attempt.
+- **Creation is refused, not held.** A creation has no accepted state to fall back to (for example,
+  a Turn silhouette crossing its centre line), so it is refused and the draft stays open.
 
-### Face-sheet envelope
+### Shared definitions, World duplicates and linked copies
 
-A face sheet resolves once to a part pose and a sheet plane, and records no face link.
+Landed:
 
-| Face | Resolves to | Class |
+- Both object-definition planners refuse mutation when another assembly shares the `definitionId`
+  (`shared-definition`).
+- World's duplicate keeps the `definitionId`, so it creates a shared use.
+- Studio's duplicate-object mints a fresh definition.
+
+Proposed (T1 reconciliation):
+
+- **World › Duplicate** makes an independent object, minting a fresh definition (as Studio's
+  duplicate-object does today), placed beside the original clear of other placements.
+- **World › Linked copy** keeps the `definitionId`. Studio then edits *all* of its placements, and
+  says so before any edit ("Shared by N placements in the World"). This replaces today's refusal for
+  linked uses with an explicit, stated reach. Unlinked shared uses created before the change keep
+  the landed refusal until they are made independent.
+- **Make this placement independent** needs a new planner op. It composes the copy remap with a
+  switch of this placement's `definitionId`, in one intent.
+
+The specimen implements the first two; Verify checks "2 definitions for 3 placements".
+
+### Size ports, stretch and scale
+
+`port-bound` refuses changes only to bound positions and bound sizes. A tied size resolves its
+effective scale as target ÷ base dimension, so production today *scales* a tied size.
+
+The Studio proposes **region-preserving stretch** for size ports. Anchors beyond the middle of the
+axis move by the change, whole openings and features move with their side, and nothing inside is
+resized. Scale remains a distinct act (Shift while dragging a face arrow), and it scales everything
+about the base, including openings, depths, edges and walls. This is a domain extension of the size
+port's evaluation. Verify checks that a resize keeps an opening its size and that a scale grows
+it.
+
+### Multi-parameter expressions
+
+The landed binding is affine with a terms array, but the Studio's driven manipulation, refusals
+and copy assume a **single driver**. The specimen refuses `=` expressions that name two values, in
+words. Admitting them needs:
+
+- confirmation that every planner and evaluator accepts multi-term affine bindings end to end;
+- a rule for driven manipulation when two drivers could absorb a change (the Studio proposes
+  refusing it and naming both);
+- copy for a value driven by two names.
+
+### Collinear anchors and curved openings
+
+- **Collinear.** geometry-core refuses `collinear` triples today. The Studio proposes admitting them:
+  they are valid geometry, they keep authored identities for later edits, and snapping can produce
+  them legitimately. Triangulation and side generation must tolerate them without merging anchors.
+- **Curved openings.** profile-holes refuses smooth hole anchors (`curved-hole`). Circles and slots
+  are the most common openings in craft objects. Admitting them needs the same sampling as smooth
+  outlines and the same separation checks.
+
+### Features, edges and vessels
+
+These three are the largest domain extensions. Each adds source to the native form:
+
+| Extension | Source | Validity |
 | --- | --- | --- |
-| Level (top or bottom) | `plan` sheet at the face height | Frontend |
-| Upright | `elevation` sheet, with the part's yaw set to the face's exact yaw | Frontend |
-| Leaning | A part with full rotation and a `plan` or `elevation` sheet | Domain extension, parts only; an object's root admits yaw only (`invalid_rotation`) |
-| Curved (turned) | None | Refused in words |
+| Recess / Join | `features: [{ id, kind: 'recess' or 'boss', loop, depth or height, pattern? }]` on a pushed form | Inside the outline, clear of openings, a recess shallower than the part (`recess-too-deep`) |
+| In-part pattern | `pattern: { count, step: [across, along] }` on a hole loop or feature | Every repeated ring valid, at most eight openings and recesses per drawing (`too-many-holes`) |
+| Edge | `edge: { kind: 'round' or 'chamfer', top, bottom }` on a pushed form | Top + bottom thinner than the part; the inset outline still simple; clear of openings (`edge-too-large` with a reason) |
+| Vessel | `mode: 'vessel', wall, floor` on a revolve | Wall and floor fit the silhouette (`wall-too-thick`); derived samples thinned before validation |
 
-The specimen demonstrates the first two and refuses the last two in words (`face-leaning`,
-`face-curved`). Those codes are Studio proposals.
+Each needs a codec bump in its own change, version-refusal coverage, and fixtures.
 
-### Shared definitions and independent placements
+### Lifecycle and framing
 
-- Both the object-definition planner and the parametric planner refuse every mutation when another
-  assembly shares the `definitionId` (`shared-definition`). Studio never weakens this.
-- World's duplicate keeps the `definitionId`, so it creates a shared use. Studio's duplicate-object
-  mints a fresh definition. `place-object-definition-copy` places a library item with fresh ids.
-- **Make this placement independent** has no landed op. It needs one planner op that composes the
-  existing copy remap with a switch of this placement's `definitionId`, in one intent and one entry.
-  Other placements are unchanged. Studio then follows the copy's fresh identities (selection, open
-  drawing, measure).
-- **Edit all linked uses** stays future work (linked definition instances).
-
-### Scope of driven-port refusals
-
-`port-bound` is narrower than its name suggests:
-
-- revise refuses changes only to bound `position-x/y/z` and bound sizes (`size-x/y/z`, through
-  scale);
-- repeat update refuses bound origin, spacing, count and template size;
-- create-repeat refuses a part with ties (`part-has-bindings`).
-
-Outline, extent, rotation and Finish are **not** refused on a tied part. A tied size resolves its
-effective scale as target ÷ base dimension, so:
-
-- **Push on a tied axis is absorbed.** The extent changes and the tie rescales it back, and nothing
-  visible happens. Studio pre-checks this as `tie-owns-size` and names the tie.
-- **A drawing edit on a size-tied part is admitted.** The outline changes, and the tie keeps the
-  bound size, so the drawing's proportions change inside it. This is truthful and needs no refusal.
-
-### Lifecycle, support and cross-project copy
-
-- `place-copy-journey` is three acts, not one transaction: Save, capture into My Objects, then a
-  destination chooser, which may name another project. Each act can fail on its own and says so.
-- `place-object-definition-copy` places at a World XZ point and yaw, with fresh identities, and
-  resolves the support height from what is beneath. Studio does not choose support.
-- Back to World for a new object arms placement in the same project.
-- The specimen shows the chooser with this project live and another project stated, not simulated.
-
-### Framing restoration and F4
-
-F4 `AuthoringHistory` stores source states keyed by `operationId`, with no scope, framing or
-selection. Studio proposes a **session record** keyed by the same `operationId`: the workspace, the
-scoped object and the framing at the time of the change. Undo and Redo look it up and request that
-framing from the Camera authority. When there is no record (another session, or after reload), Undo
-still restores source and Studio frames the object it lands in. F4 does not change.
+- `place-copy-journey` is unchanged: Save, capture into My Objects, then a destination chooser.
+- F4 stores source only. A Studio session record keyed by `operationId` restores workspace, scope
+  and framing on Undo and Redo. Without a record, Undo restores source and Studio frames the object
+  it lands in.
 
 ### Experience references
 
 Presentation subjects are a whole Scene entity or a Layout element. A `componentId` subject is
-refused as `component-not-admitted`. Studio does not claim part-level Experience references. Its
-stable part, repeat and member identities would let T3 admit them later without Studio changes.
+refused (`component-not-admitted`). The Studio's stable part, repeat and member identities would let
+T3 admit them later without Studio changes.
 
 ## Sequence
 
-Each step depends only on the steps before it. Each step names its acceptance, and each acceptance
-is the specimen's journey events made into tests. Verify with focused, sequential Vitest runs of the
-touched contract, `npm run test:arch`, and browser QA of the live Stage against the specimen.
+Each step depends only on the steps before it. Each names its acceptance, and the Verify checks
+name the assertions its tests should make. Verify locally with focused, sequential Vitest runs of
+the touched contract, `npm run test:arch`, and browser QA of the live Stage against the specimen.
 
-### S1 · Posture and scope path
+### S1 · Quiet Stage and context bar
 
-Rework the Studio strip into the scope path. Move Context and Light to Stage toggles. Add the
-Enter-steps-in and Esc-steps-out levels: object, part, drawing.
+Selection outline only. Add the context bar, hold-C peek, View › Overlays, and the status hints.
+Retire any persistent reading control.
 
-- Entering from World by double-click, Enter or the workspace tab keeps the subject in place. The
-  standalone `/studio` entry is unchanged.
-- Each crumb steps out to its level. Stepping out never writes.
-- Return restores the prior World view, as `reviewReturnView` does today.
-- Extend `studio-controller.test.ts` and `studio-model.test.ts`. No source changes.
+- Selecting writes nothing and adds no marks beyond the outline.
+- The peek and overlays draw only what can be derived from source and evaluation.
 
-### S2 · Readings, lifts and the marks layer
+### S2 · Drawing session and sheet lock
 
-Add the Reading dial (Look, Shape, Measure, Relate) as Studio view state, and the lift derived from
-the operation in hand. Marks read the evaluated scene and source, and they draw nothing that is not
-derivable from them.
+Lock the sheet when the drawing session starts, on the mat, a part's top or an upright side. Add
+the sheet bar with across/along, Move origin, Offset, New sheet and Done. Add typed rectangle and
+circle sizes that follow the pointer's direction.
 
-- Changing the reading writes nothing and adds no history entry.
-- An operation lifts the effective reading for its own duration and names itself; the resting
-  reading is unchanged when it ends. Choosing a reading mid-lift changes only the resting reading.
-- Marks follow the art director's palette. Relationships are violet, refusal is amber and
-  selection is ink (see [handoff](./handoff.md#art-director)).
+- Every stroke in one session lands on the same sheet.
+- Moving the origin or offsetting the sheet moves no authored anchor.
+- Curved faces refuse in words.
 
-### S3 · Live revision in a persistent context
+### S3 · Live revision and held attempts
 
-Restructure the profile and revolve sessions as [above](#persistent-context-and-transactions). Keep
-capture, keyed identity, validation and `candidate-ghost`. Replace Apply with **accept on valid
-release**, and hold an invalid release as a registered proposal.
+Restructure the profile and revolve sessions [as above](#persistent-context-and-transactions). Add
+the Drawing View: split, maximised with 3D inset, anchor fields, insert, delete and smooth, with
+live 3D preview while dragging.
 
-- Each valid gesture produces exactly one F4 entry. Undo restores the previous source exactly.
-- After its own acceptance the session's capture equals the accepted revision. A foreign change
-  re-captures or closes, never writes.
-- An invalid release never reaches the document. The held proposal blocks selection change,
-  leaving and Save with the reason in words.
-- The release or typed value that makes a held attempt valid is accepted as one entry. Discard
-  restores the capture exactly, and leaves no history entry.
-- Profile and revolve validation codes reach the user as the copy in [interaction](./interaction.md#live-and-held).
-- A property-based test: no sequence of gestures, including interleaved Undo, produces an accepted
-  invalid source or a stale write.
+- Each valid release is exactly one F4 entry, and Undo restores the previous source exactly.
+- An invalid release is held on its part, never written, and blocks nothing.
+- The repair is one entry labelled "(repaired)". Undo discards the newest attempt first.
+- A property-based test: no sequence of gestures, including interleaved Undo and foreign changes,
+  produces an accepted invalid source or a stale write.
 
-### S4 · Drawing gestures
+### S4 · Push/Pull, regions and interpretations
 
-Add anchor guides, the smooth toggle, span slide, typed segment and hole dimensions, keyboard nudge,
-Face the sheet with Stand back, and meridian anchor insertion and deletion. These depend on S3.
+Push/Pull a drawn region to a new part, or a region on a host's top to Cut through. Add Adjust
+chips (New part, Cut) that replace the last entry. Recess and Join follow their domain extension.
 
-- Existing anchor keys survive every gesture, and new anchors get fresh keys.
-- A pulled anchor does not exist until it leaves the edge line, so insertion never produces
-  `collinear`. A snap that lands an anchor on the line is held, not corrected.
-- A span slide moves exactly the anchors beyond the split, as one entry.
-- Face the sheet is a Camera framing request, and Stand back restores the captured view.
-- Outline anchor insertion and deletion on pushed drawings follows once its domain extension is
-  approved.
+- Cut through is stored as an opening and stays through when the host thickens.
+- Switching interpretation never adds a second entry.
 
-### S5 · Make and sheets
+### S5 · Turn
 
-Add the Ground, Standing and On a face sheets, and the Pierce and Turn tiles. Part and Repeat come
-later, in S6 and S8. This step depends on S3 and S4.
+Axis-first Turn: place the centre line, draw the silhouette on the Stage or in the Drawing View,
+and Finish. Add Solid and Custom, then Vessel after its extension.
 
-- A Standing drawing stores the `elevation` plane.
-- A face sheet follows the [envelope](#face-sheet-envelope). No new plane kind and no live face link
-  are introduced, and the source records no relation to the face.
-- Pierce adds a straight hole loop. Hole validity matches [profile-holes](../../../packages/geometry-core/src/profile-holes.ts).
-  Holes are not offered on turned parts (`revolve-unsupported-topology`).
-- Turn draws on the Standing sheet beside the axis. A new turned part on an existing axis records
-  that axis explicitly.
+- A new silhouette crossing the centre line is refused and the draft stays open. It is never
+  clamped.
+- Dragging an anchor of an existing turned part across the line is held, and repairable.
 
-### S6 · Parts, Properties and Recipe
+### S6 · Copies and Repeat
 
-Turn the instruments into Properties sections, and add the Recipe beside Parts. Add a part, so a form
-becomes an assembly in one entry. Add Size by axis, duplicate, body drag on the mat, and the
-Finish, inspect and return loop.
+Add Duplicate (⌘D, Alt-drag), Repeat with its HUD and spacing handle, and member identities. Add
+Linked copy and Fit after their extensions.
 
-- Size writes through `set-form-size`, so a drag is one entry and the Card remains the one writer.
-- A driven value shows its driver. Typing into it is refused as `port-bound`. Push on a tied axis
-  is refused first as `tie-owns-size`, naming the tie.
-- Duplicate places the copy by hand, without ties.
-- Parts lists actual components and repeats only, with no hierarchy inferred from meshes.
-- Every Recipe row is derived from source and returns to its construction. Undo updates it.
-- Inspect appearance and Return to construction restore reading, light, drawing, selection and
-  view exactly, and write nothing.
+- Duplicate has a fresh identity, carries no ties and copies accepted source only.
+- Repeat creation is one entry. Raising the count mints identities, and lowering it retires the
+  highest.
+- Snapping and moving never create a tie, a link or a repeat.
 
-### S7 · Measures stick and ties
+### S7 · Values and ties
 
-Add the Measures stick with its crowding rules, strings on hover, knots at Relate, carry-to-tie with
-Follow, Match and Formula, name a value, and untie.
+Add Name… on every value, `=` in every field (including the Repeat HUD), the Values tab with Make
+independent, and driven manipulation through a single driver.
 
-- Dragging a measure is one `edit-object-parametric` entry. Everything it drives updates in one
-  evaluation.
-- Follow, Match and Formula each produce the affine `ObjectBinding` described in
-  [interaction](./interaction.md#measures-and-ties). Re-tying replaces the earlier tie.
-- Untie writes `make-binding-independent`, and the value is unchanged.
-- A count and length mismatch is refused in words. Limits (16 parameters, 128 bindings) are refused
-  before they are reached in the interface.
-- At 14 measures and 31 ties (the shelving wall), every measure is reachable and draggable in Scale
-  and in List, at 1024 px and wider.
+- `= Name` and `= Name ± c` and `= k × Name` produce single-driver affine bindings.
+- An expression naming two values is refused in words.
+- Make independent keeps the evaluated value.
+- A driven change that would invalidate a dependant is held; one with no single driver is refused,
+  naming the tie.
 
-### S8 · Repeat rail
+### S8 · Edges, stretch and scale
 
-Add the rail, slots, the ×count handle, hide, release, Reveal identities and create-repeat. This
-depends on S6 and S7.
+Add the Edges tool with Round and Chamfer, after its extension. Add face arrows with resize
+(stretch) and Shift-scale, and the scale-driver chooser for tied sizes.
 
-- Raising the count mints fresh member ids, and lowering it retires the highest. Hidden and
-  released state follows the identity.
-- The `part-has-bindings` refusal names each tie and offers Untie or Repeat an untied part.
-- A released member becomes its own part with a fresh id. Its slot stays, hidden.
+- A round too large is held with its reason and a fit fix.
+- Resize keeps openings and features their size. Scale changes everything together.
 
-### S9 · Shared definitions
+### S9 · Learn and Verify
 
-Add the shared banner and the `shared-definition` refusal surface. Add *Make this placement
-independent* once its planner op is approved.
+Learn ships as content over the same actions: four journeys, each from an empty workspace. Each
+step has a target, a completion condition on the model, Show me and Next. Verify's checks become
+the acceptance tests of S1–S8, and the end-to-end build of each Learn journey becomes a browser QA
+lane.
 
-- Every edit on a shared definition is refused with its reach (`Shared ×N`).
-- Make independent is one entry. Only this placement switches to a detached copy with fresh
-  identities, and other placements are unchanged. Studio follows the copy, and Undo returns both.
-
-### S10 · Leave or keep
-
-Consolidate Save, snapshot, Place a copy, Back to World and Open editable copy, each with its
-sentence.
-
-- The semantics of `place-copy-journey` are unchanged: three separate acts ending in a destination
-  chooser, each able to fail on its own.
-- A snapshot is immutable, and an editable copy is detached.
-- A held attempt blocks every act in the popover, with the reason given.
-
-### S11 · Undo framing and Adjust last
-
-Add the session record that restores scope and framing on Undo and Redo. Add Adjust last after the
-shared [Adjust Last Operation](../interaction.md#adjust-last-operation) lands in World; Studio
-inherits it unchanged.
+- No journey loads a prebuilt result.
+- Every step's condition is observable in source, not in UI state.
 
 ## Risks
 
-- **History granularity.** Accepting at natural completion yields more history entries than Apply
-  does. Today's cap of 100 holds about a session of fine drawing work. Measure this in browser QA
-  before raising the limit; do not merge gestures.
-- **Rebase correctness.** The own-acceptance rebase is the one new piece of session logic. Test it
-  with interleaved Undo, Redo and World edits, not only with single gestures.
-- **Marks performance.** Relate draws strings, rails, knots and dimensions every frame. Keep marks
-  derived from the evaluated read, and draw them only for the scoped object.
-- **Copy drift.** Refusal sentences in the specimen are proposals, apart from the accepted decision
-  to name ties. Keep them in one table per owner, next to the refusal codes.
+- **History granularity.** Live acceptance produces more history entries than Apply. Measure this
+  against the 100-entry cap in browser QA before raising the limit, and do not merge gestures.
+- **Rebase correctness.** The own-acceptance rebase and the held-attempt rebase are the new session
+  logic. Test them with interleaved Undo, Redo, value changes and World edits.
+- **Extension creep.** Features, edges, vessels, linked copies and Fit are five separate domain
+  extensions. Each needs its own owner decision, and none should ride along with another.
+- **Copy drift.** Refusal and held sentences are proposals, apart from the accepted decision to
+  name ties. Keep them in one table per owner, next to the codes.

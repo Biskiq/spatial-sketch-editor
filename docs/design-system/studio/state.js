@@ -1,167 +1,111 @@
-// Object Studio specimen · shared state, chronological history and Camera.
+// Object Studio specimen · shared state, chronological history, held attempts, Camera.
 
 import * as D from './model.js';
 import * as M from './math.js';
 
 export const S = {
-	doc: D.witnessDocument(),
+	doc: D.freshDocument(),
+	objectId: null,
 	workspace: 'studio',
-	objectId: 'obj-side-table',
-	worldSel: 'ent-table',
-	sel: null,
-	hover: null,
-	drawing: null,
+	worldSel: null,
+	sel: null, // { partId, repeatId?, member? }
+	hover: null, // { partId, face, hit }
 	tool: 'select',
-	make: null,
-	sheet: 'ground',
-	draft: null,
-	reading: 2,
-	context: 'mat',
-	light: 'workshop',
-	snap: true,
-	held: null,
-	preview: null,
-	modal: null,
-	drag: null,
-	last: null,
-	reveal: false,
-	measure: null,
-	measureHover: null,
+	drawShape: 'rect',
+	draft: null, // the open drawing session (locked sheet + strokes)
+	held: {}, // key → { kind, partId, part?, paramId?, issues, seq, label }
+	overlays: { dims: false, relations: false, construction: false, grid: true },
+	peek: false,
+	view: { mode: '3d', split: 0.52 },
 	history: { entries: [], cursor: 0 },
+	seq: 0,
 	savedCursor: 0,
-	savedVersion: 0,
-	cam: { yaw: 0.72, pitch: 0.42, dist: 2.1, target: [0, 0.32, 0], ortho: false, fov: (34 * Math.PI) / 180 },
-	camReturn: null,
-	facing: false,
+	cam: { yaw: 0.62, pitch: 0.5, dist: 1.6, target: [0, 0.12, 0], ortho: false, fov: (34 * Math.PI) / 180 },
 	tween: null,
-	events: new Set(),
 	viewport: { w: 800, h: 600 },
+	light: 'workshop',
+	context: 'mat',
+	last: null, // Adjust last: { label, chips:[{label, run}] }
+	gesture: null, // live gesture readout { text, at:[x,y], sub }
+	measures: [], // session-only measured distances
+	repeatHud: null,
+	learn: null,
+	events: new Set(),
 };
+S.objectId = S.doc.activeObject;
 
-/** Late-bound hooks so modules can refresh each other without import cycles. */
-export const hooks = { panels() {}, render() {}, journeys() {}, marks() {} };
+/** Late-bound hooks so modules refresh each other without import cycles. */
+export const hooks = { panels() {}, render() {}, learn() {}, dview() {} };
 
-export const READINGS = ['Look', 'Shape', 'Measure', 'Relate'];
+export const obj = (id = S.objectId) => S.doc.objects[id];
+export const selPart = () => (S.sel ? D.partOf(obj(), S.sel.partId) : null);
 
-export function obj(id = S.objectId) {
-	return S.doc.objects[id];
+export function snapshot() {
+	return structuredClone({ doc: S.doc });
 }
-export function shownObj() {
-	return S.preview?.obj ?? obj();
-}
-
-const evCache = new WeakMap();
-export function evalOf(o) {
-	let ev = evCache.get(o);
-	if (!ev) {
-		ev = D.evaluate(o);
-		evCache.set(o, ev);
-	}
-	return ev;
-}
-
-/**
- * The Reading dial sets a resting depth. An operation in hand lifts the depth
- * of its own subject for as long as it lasts, and the dial shows the lift and
- * names it. A lift never changes the resting reading, and choosing a reading
- * during a lift changes only the resting depth: the operation keeps its marks.
- */
-export function lift() {
-	if (S.tieDrag) return { level: 4, by: 'tying a measure' };
-	if (S.measureDrag || S.drag?.measure) return { level: 4, by: 'the measure in hand' };
-	if (S.modal) return { level: 3, by: { move: 'Move', rotate: 'Rotate', scale: 'Size', push: 'Push' }[S.modal.kind] || 'the gesture' };
-	if (S.drag) return { level: 3, by: S.drag.label || 'the gesture' };
-	if (S.drawing) return { level: 3, by: S.drawing.ref.kind === 'template' ? 'the open repeat drawing' : 'the open drawing' };
-	return null;
-}
-
-export function effectiveReading() {
-	return Math.max(S.reading, lift()?.level ?? 0);
-}
-
-// ---------------------------------------------------------------------------
-// History: one entry per accepted operation, chronological across Studio and
-// World, capped at 100 like the landed history. Held attempts never enter it.
-
-function snapshot() {
-	return { doc: D.clone(S.doc), objectId: S.objectId, workspace: S.workspace };
-}
-
-function restore(snap) {
-	const moved = S.objectId !== snap.objectId || S.workspace !== snap.workspace;
-	const from = S.workspace;
-	S.doc = D.clone(snap.doc);
-	S.objectId = snap.objectId;
-	S.workspace = snap.workspace;
-	// Undo or Redo that crosses objects or workspaces reframes what it lands on.
-	if (moved) hooks.reframe?.(from);
-	S.preview = null;
-	S.held = null;
+function restore(s) {
+	S.doc = structuredClone(s.doc);
+	if (!S.doc.objects[S.objectId]) S.objectId = Object.keys(S.doc.objects)[0];
 	validateSelection();
 }
 
 export function validateSelection() {
 	const o = obj();
-	if (!o) {
-		S.sel = null;
-		S.drawing = null;
-		return;
-	}
-	const s = S.sel;
-	if (s?.kind === 'part' && !D.partOf(o, s.id)) S.sel = null;
-	if ((s?.kind === 'repeat' || s?.kind === 'member') && !D.repeatOf(o, s.repeatId)) S.sel = null;
-	if (s?.kind === 'member' && D.repeatOf(o, s.repeatId)?.members.length <= s.index) S.sel = { kind: 'repeat', repeatId: s.repeatId };
-	if (S.drawing) {
-		const r = S.drawing.ref;
-		if ((r.kind === 'part' && !D.partOf(o, r.id)) || (r.kind === 'template' && !D.repeatOf(o, r.repeatId))) S.drawing = null;
-	}
-	if (S.measure && !o.params.some((p) => p.id === S.measure)) S.measure = null;
+	if (S.sel && (!o || !D.partOf(o, S.sel.partId))) S.sel = null;
+	for (const [k, h] of Object.entries(S.held)) if (h.partId && o && !D.partOf(o, h.partId)) delete S.held[k];
 }
 
-/**
- * Accept a model result as one history entry. Refusals never mutate: they
- * report the landed code and plain reason and return false.
- */
+// ---------------------------------------------------------------------------
+// Natural acceptance: a valid result is one history entry; an invalid result
+// is held locally on its part; a refusal names its ties and changes nothing.
+
 export function commit(result, meta = {}) {
+	if (result.held) return hold(result, meta);
 	if (!result.ok) {
 		refusal(result);
 		return false;
 	}
 	const before = snapshot();
-	if (meta.newObject) S.doc.objects[result.obj.id] = result.obj;
-	else S.doc.objects[meta.objectId || S.objectId] = result.obj;
+	const objectId = meta.objectId || S.objectId;
+	let label = result.label;
+	const heldKey = meta.partId && S.held[meta.partId] ? meta.partId : null;
+	if (heldKey) {
+		label = `${label} (repaired)`;
+		delete S.held[heldKey];
+	}
+	if (meta.paramHeld && S.held[meta.paramHeld]) delete S.held[meta.paramHeld];
+	S.doc.objects[objectId] = result.obj;
 	if (meta.apply) meta.apply(S.doc);
 	const h = S.history;
-	if (meta.replaceLast && h.cursor > 0) {
-		h.entries[h.cursor - 1] = { ...h.entries[h.cursor - 1], label: result.label, after: snapshot() };
+	S.seq += 1;
+	if (meta.replaceLast && h.cursor > 0 && h.entries[h.cursor - 1].open === meta.replaceLast) {
+		const e = h.entries[h.cursor - 1];
+		h.entries[h.cursor - 1] = { ...e, label, after: snapshot(), seq: S.seq };
 	} else {
 		h.entries.splice(h.cursor);
-		h.entries.push({ label: result.label, before, after: snapshot(), scope: S.workspace === 'world' ? 'World' : 'Studio', at: Date.now() });
+		h.entries.push({ label, before, after: snapshot(), seq: S.seq, open: meta.session || null, at: Date.now() });
 		if (h.entries.length > 100) {
 			h.entries.shift();
 			S.savedCursor -= 1;
 		}
 		h.cursor = h.entries.length;
 	}
-	S.preview = null;
-	S.held = null;
 	S.last = meta.last || null;
 	validateSelection();
-	emit('commit', { label: result.label, result });
-	// The open drawing is one editing context across many accepted changes.
-	if (S.drawing && S.drawing.visitFrom !== undefined) emit(`visit-${h.cursor - S.drawing.visitFrom}`);
+	emit('commit', { label });
 	hooks.panels();
 	hooks.render();
 	return true;
 }
 
-/** A World or lifecycle change that is not an object edit (still one entry). */
+/** Commit a document-level change (World, lifecycle) as one entry. */
 export function commitDoc(label, mutate) {
 	const before = snapshot();
 	mutate(S.doc);
 	const h = S.history;
+	S.seq += 1;
 	h.entries.splice(h.cursor);
-	h.entries.push({ label, before, after: snapshot(), scope: S.workspace === 'world' ? 'World' : 'Studio', at: Date.now() });
+	h.entries.push({ label, before, after: snapshot(), seq: S.seq, at: Date.now() });
 	h.cursor = h.entries.length;
 	S.last = null;
 	validateSelection();
@@ -170,12 +114,51 @@ export function commitDoc(label, mutate) {
 	hooks.render();
 }
 
+function hold(result, meta) {
+	S.seq += 1;
+	if (result.param) {
+		const key = `param:${result.part.id}`;
+		S.held[key] = { kind: 'param', partId: result.part.id, issues: result.issues, seq: S.seq, label: result.label, retry: meta.retry };
+	} else {
+		const partId = result.region || result.part.id;
+		S.held[partId] = { kind: 'part', partId, hostId: result.region ? result.part.id : null, part: result.part, issues: result.issues, seq: S.seq, label: result.label, retry: meta.retry };
+	}
+	emit('held', { code: result.issues[0]?.code });
+	hooks.panels();
+	hooks.render();
+	return false;
+}
+
+export function heldOn(partId) {
+	return S.held[partId] || S.held[`param:${partId}`] || null;
+}
+
+export function discardHeld(key, silent = false) {
+	if (!S.held[key]) return;
+	delete S.held[key];
+	if (!silent) toast('Held attempt discarded · the accepted source is unchanged.');
+	emit('discard');
+	hooks.panels();
+	hooks.render();
+}
+
+function newestHeld() {
+	let best = null;
+	for (const [k, h] of Object.entries(S.held)) if (!best || h.seq > best[1].seq) best = [k, h];
+	return best;
+}
+
+/** Undo discards the newest held attempt first when it is newer than history. */
 export function undo() {
-	if (S.held) {
-		discardHeld();
+	const h = S.history;
+	const top = h.cursor > 0 ? h.entries[h.cursor - 1].seq : 0;
+	const nh = newestHeld();
+	if (nh && nh[1].seq > top) {
+		discardHeld(nh[0], true);
+		toast('Undid the held attempt.');
+		emit('undo-held');
 		return;
 	}
-	const h = S.history;
 	if (h.cursor === 0) {
 		toast('Nothing to undo.');
 		return;
@@ -205,18 +188,15 @@ export function redo() {
 	hooks.render();
 }
 
-export function isDirty() {
-	return S.history.cursor !== S.savedCursor;
-}
+export const isDirty = () => S.history.cursor !== S.savedCursor;
 
-export function discardHeld(silent = false) {
-	if (!S.held) return;
-	S.held = null;
-	S.preview = null;
-	if (!silent) toast('Held attempt discarded · the accepted drawing is unchanged.');
-	emit('discard');
+/** Save writes accepted source only; held attempts stay in this session. */
+export function save() {
+	S.savedCursor = S.history.cursor;
+	const n = Object.keys(S.held).length;
+	toast(n ? `Saved accepted source · ${n} unfinished ${n === 1 ? 'change stays' : 'changes stay'} in this session.` : 'Saved.');
+	emit('save', { held: n });
 	hooks.panels();
-	hooks.render();
 }
 
 // ---------------------------------------------------------------------------
@@ -229,52 +209,24 @@ export function toast(message, kind = '') {
 	el.textContent = message;
 	el.className = `toast show ${kind}`;
 	clearTimeout(toastTimer);
-	toastTimer = setTimeout(() => (el.className = 'toast'), kind === 'refused' ? 4200 : 2400);
+	toastTimer = setTimeout(() => (el.className = 'toast'), kind === 'refused' ? 4600 : 2600);
 }
 
 export function refusal(result) {
-	toast(`${result.message}`, 'refused');
+	S.refused = { message: result.message, ties: result.ties || [], at: Date.now() };
+	toast(result.message, 'refused');
 	emit('refused', { code: result.code });
+	hooks.panels();
 }
 
 export function emit(name, data = {}) {
 	S.events.add(name);
-	if (data.code) S.events.add(`refused:${data.code}`);
-	hooks.journeys(name, data);
+	if (data.code) S.events.add(`${name}:${data.code}`);
+	hooks.learn(name, data);
 }
 
 // ---------------------------------------------------------------------------
-// Selection helpers
-
-export function selRef() {
-	const s = S.sel;
-	if (!s) return null;
-	if (s.kind === 'part') return { kind: 'part', id: s.id };
-	if (s.kind === 'member' || s.kind === 'repeat') return { kind: 'template', repeatId: s.repeatId };
-	return null;
-}
-
-export function itemKeyOfSel(ev) {
-	const s = S.sel;
-	if (!s) return null;
-	if (s.kind === 'part') return s.id;
-	if (s.kind === 'member') return ev.items.find((it) => it.ref.repeatId === s.repeatId && it.ref.index === s.index)?.key ?? null;
-	return null;
-}
-
-export function isSelectedItem(item) {
-	const s = S.sel;
-	if (!s) return false;
-	if (s.kind === 'part') return item.key === s.id;
-	if (s.kind === 'repeat') return item.ref.repeatId === s.repeatId;
-	if (s.kind === 'member') return item.ref.repeatId === s.repeatId && item.ref.index === s.index;
-	if (s.kind === 'object') return true;
-	return false;
-}
-
-// ---------------------------------------------------------------------------
-// Camera: one authority for this specimen's views, framing and the sheet-facing
-// orthographic view. "Stand back" returns to the captured view.
+// Camera: one authority for this specimen's views and framing.
 
 export function camEye(c = S.cam) {
 	return [
@@ -290,11 +242,7 @@ export function viewMatrices(w = S.viewport.w, h = S.viewport.h, c = S.cam) {
 	const view = M.lookAt(eye, c.target, up);
 	const aspect = w / Math.max(1, h);
 	const halfH = c.dist * Math.tan(c.fov / 2);
-	const lens = c.ortho ? M.ortho(-halfH * aspect, halfH * aspect, -halfH, halfH, -50, 50) : M.perspective(c.fov, aspect, 0.01, 60);
-	// Lens shift: the framed target sits slightly below centre, clear of the
-	// title, banners and compass that share the top of the Stage.
-	const shift = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1, 0, 1];
-	const proj = M.multiply(shift, lens);
+	const proj = c.ortho ? M.ortho(-halfH * aspect, halfH * aspect, -halfH, halfH, -50, 50) : M.perspective(c.fov, aspect, 0.01, 60);
 	const viewProj = M.multiply(proj, view);
 	return { view, proj, viewProj, inv: M.invert(viewProj), eye, mpp: (2 * halfH) / h, w, h };
 }
@@ -339,24 +287,20 @@ export function stepTween(now) {
 	return true;
 }
 
-/** Frame a world-space box with a comfortable margin. */
 export function frameBox(min, max, extra = {}) {
 	const center = M.v3.scale(M.v3.add(min, max), 0.5);
-	const radius = Math.max(0.08, M.v3.len(M.v3.sub(max, min)) / 2);
+	const radius = Math.max(0.12, M.v3.len(M.v3.sub(max, min)) / 2);
 	const aspect = S.viewport.w / Math.max(1, S.viewport.h);
 	const fit = radius / Math.tan(S.cam.fov / 2) / Math.min(1, aspect);
-	tweenCam({ target: center, dist: fit * 1.5, ...extra });
+	tweenCam({ target: center, dist: fit * 1.35, ...extra });
 }
 
 // ---------------------------------------------------------------------------
-// Snapping: visible persistent setting, Ctrl inverts, Shift is fine.
+// Snapping: Ctrl/⌘ inverts, Shift refines. Snapping never creates a tie.
 
-export function snapStep(e, base) {
-	const on = S.snap !== !!(e && (e.ctrlKey || e.metaKey));
-	if (!on) return 0;
-	return e && e.shiftKey ? base / 5 : base;
-}
-
-export function snapped(x, step) {
-	return step ? Math.round(x / step) * step : x;
+export const snapOn = (e) => !(e && (e.ctrlKey || e.metaKey));
+export function snapLen(x, e, step = 0.005) {
+	if (!snapOn(e)) return x;
+	const s = e && e.shiftKey ? step / 5 : step;
+	return Math.round(x / s) * s;
 }

@@ -1,391 +1,300 @@
 # Object Studio · interaction guidance
 
-This guidance describes how each act in Object Studio behaves, and the reason for that behaviour.
-The [specimen](./index.html) demonstrates every section, and the [design authority](./README.md)
-states the central idea, capability levels and departures.
+This guide describes how each act in Object Studio behaves, and why. The [specimen](./index.html)
+demonstrates every section. The [design authority](./README.md) states the central idea, the
+capability ledger and the departures.
 
-Studio inherits the [shared spatial interaction](../interaction.md):
-
-- Y-up navigation;
-- G/R/S modal transforms with axis keys and typed values;
-- Enter and Esc;
-- refusal in words.
-
-Studio adds nothing that contradicts these. Where Studio's domain differs, the section below says so.
+Studio inherits the [shared spatial interaction](../interaction.md): Y-up navigation, Enter and
+Esc, typed values, and refusal in words. Where Studio's domain differs, the section says so.
 
 Every act follows one principle: **live by default, intentional by invocation, accepted at natural
-completion, recoverable by Undo.** A gesture shows its result as you make it. A relationship exists
-only when an act names it. The release or typed value that leaves the source valid is the
-acceptance, so there is no Accept or Apply button. Undo recovers every accepted change, so nothing
-asks for confirmation because it is sophisticated.
+completion, recoverable by Undo.**
 
-## Posture and scope
+## A quiet Stage
 
-Studio is a **posture over the same Stage**. It is not a second application. There are three ways
-to enter it, and each keeps the subject where it is:
+The Stage shows the object, the mat and the selection outline. Nothing else stays on screen
+unless an act asks for it.
 
-- double-click a World object;
-- press Enter on a selected World object;
-- choose Studio in the workspace strip.
-
-The **scope path** is the only place depth is shown, for example World › Side table › Shelf slat ×6
-› 3 › Drawing.
-
-- **Enter** steps in one level: object, then part, then drawing.
-- **Esc** steps out one level.
-- Selecting a crumb steps out to that level.
-
-The Stage never hides the way back, and stepping out never discards anything.
-
-**Context** is a reading, never a mutation. *Mat* isolates the object on a measured workshop mat.
-*World* shows its surroundings. Neither moves the object nor rewrites its support.
-
-**Light** has two settings, *Workshop* (steady and neutral, for judging form) and *World* (a preview
-of the room's light). T2 owns the light itself. Studio only chooses which light it reads under (see
-[handoff](./handoff.md#t2-surface-and-light)).
-
-**Leave or keep…** gathers the four lifecycle acts in one place, each with the sentence that says
-what it does:
-
-| Act | Effect |
+| Situation | What appears |
 | --- | --- |
-| Save project | Writes every accepted change. Undo still reaches back through the session. |
-| Save snapshot to My Objects | Adds an immutable copy to My Objects. Later edits do not change it. |
-| Place a copy… | Saves, captures a snapshot into My Objects, then asks where the copy goes: this project or another. The copy gets fresh identities, rests on what is beneath its point and does not follow later edits. |
-| Back to World | Opens World with this placement selected. A new object is placed where Studio was entered from. |
-| Open editable copy (from My Objects) | Opens a detached copy in Studio. The snapshot stays as it was saved. |
+| Nothing selected | The object on the mat. The grid is faint, with 0.1 m minor and 0.5 m major lines. |
+| A part selected | Its outline in ink, and the context bar above it. No dimensions, construction or ties. |
+| Hovering a face of the selection | That face's arrow: drag it to resize, or hold Shift to scale. |
+| A gesture in hand | That gesture's instrument and a live readout, with its value and any warning ("will be held: …"). |
+| Holding **C** | A temporary peek at construction: sheets, origins, dimensions and ties. Release to hide it. |
+| View › Overlays | Dimensions, Relationships, Construction or Grid kept on until turned off. |
 
-Leaving never discards. The only thing that blocks leaving, saving or changing the selection is a
-held attempt, and its banner pulses to say why.
+The **context bar** offers what a selected part is ready for: Drawing (opens the Drawing View),
+Push/Pull, Copy ▾ (Duplicate, Alt-drag to copy, Linked copy, Make independent), Repeat, its finish
+swatch, and ✕. In World it offers Open in Studio, Duplicate and Linked copy. The bar always fits the
+Stage, wrapping on a narrow one.
 
-## Reading dial
+The **status bar** says what the pointer will do next for the active tool.
 
-The dial at the bottom of the Stage (Alt+1 to Alt+4) sets how much of the recipe the Stage draws.
-Each step adds to the one before it.
+## Workspaces and scope
 
-| Reading | Adds |
+- **World and Studio** are tabs in the header. Studio is a dedicated workspace. In-place editing in
+  World may complement it later, but does not replace it.
+- **Entering Studio.** Double-click a placement in World, or choose Open in Studio from its context
+  bar. The **scope path** (Garden room › Side table › Leg) shows where you are, and selecting a
+  crumb steps out.
+- **Object › Place in World** places the current object in the World and says so.
+- **Shared use is stated before you edit.** When the open definition is shared by several World
+  placements, Properties says "Shared by N placements in the World · every change here appears in
+  all of them".
+
+## Drawing
+
+Choose **Draw** (D) and a shape: Rectangle (R), Circle (O) or Line/Outline (L).
+
+- **The sheet locks for the session.** The first click chooses the sheet:
+  - the mat (a plan sheet);
+  - the top of a pushed part (the sheet sits on that face);
+  - the side of a part (an upright sheet facing out).
+
+  Curved faces refuse, in words: drawing on them needs projection, which is a future study. The
+  sheet then stays put for every stroke until **Done**, **New sheet** or Esc. The pointer never
+  re-picks a plane mid-session.
+- **The sheet bar** names the sheet ("the top of Panel") and its two directions, *across* and
+  *along*, in place of u and v. **Move origin** and **Offset** reposition the sheet explicitly, and
+  the shapes already drawn stay where they are.
+- **Exact values.** While drawing, type `300, 200` (or `300 x 200`) and Enter. A typed rectangle
+  grows in the direction the pointer is heading. A circle takes its diameter (`60`).
+- **Outline.** Click for a corner, drag for a curve, and click the first point or press Enter to
+  close. Backspace removes the last point.
+- **Snapping** to the grid, anchors and edges places values. It never creates a tie or alignment
+  that outlives the gesture. ⌘ inverts snap; Shift refines it.
+- **A drawing is only a shape.** A drawn region is not yet volume. Push/Pull or Turn decides how
+  it becomes one, and a part can keep its drawing with no volume at all.
+
+## The Drawing View
+
+The Drawing View is the drawing of the selected part, editable in its own flat view. It shares
+source, selection and Undo with the Stage.
+
+- **Open it** from the drawing thumbnail in Properties, a Drawing step in the Recipe, the context
+  bar's Drawing button, or **G**.
+- **Presentations:**
+  - **Split**: the view beside the Stage, with a resizable divider;
+  - **Drawing** (Shift+G): maximised, with a live 3D inset;
+  - **3D**: closed.
+- **Edit anchors:**
+  - drag an anchor, and the 3D object follows live;
+  - double-click a segment to add an anchor;
+  - double-click an anchor to make it smooth or a corner;
+  - Delete removes an anchor (never below the minimum);
+  - the footer offers exact fields for the selected anchor (*across/along*, or *radius/height* on a
+    turned part).
+- **It shows the construction honestly:**
+  - a Turn's centre line, closure and Vessel wall;
+  - recesses and joins with their depths;
+  - openings marked "cut through ×N", with ghosts for repeats;
+  - held issues on the anchors involved, in amber.
+- **Pan and zoom** with a drag on empty space and the wheel. **Fit** reframes.
+
+## Push/Pull
+
+Choose **Push/Pull** (P), or the context bar button, and drag a drawn region or a face.
+
+- **A free region becomes a part.** Drag it up or down; type a value for an exact depth.
+- **A region drawn on a pushed part's top** has three readings, all one Push/Pull:
+  - **pulled out**: a **Join** (a boss);
+  - **pushed in**: a **Recess**;
+  - **pushed to the far side**: **Cut through**. The drag snaps to "through" near the part's
+    thickness.
+- **Through intent is kept.** Cut through is stored as an opening, not a depth. When the host
+  thickens later, the opening stays through.
+- **Adjust chips** after a Push/Pull let you reinterpret the same change in place without a second
+  entry: Join, Cut and New part. New part keeps the region as its own part rather than adding to the
+  host.
+- **Typed depths** of recesses and joins are editable in Properties. A recess as deep as the part is
+  held, never clipped.
+
+## Turn
+
+Choose **Turn** (T). Turn is axis-first:
+
+1. **Place the centre line.** Click the mat. The view splits so the silhouette can be drawn flat in
+   the Drawing View, and the Stage shows the half-sheet and the centre line.
+2. **Draw the silhouette** from the base upward, on either view: click for a corner, drag for a
+   curve. The live solid turns as you draw. The closure (back to the centre line at the base and
+   top) is drawn dashed: it is derived, not authored.
+3. **Finish** with Enter, double-click or the sheet bar's Finish.
+
+**Interpretations**, offered as chips after Finish and in Properties:
+
+- **Solid**: the silhouette turned about the centre line.
+- **Vessel**: a hollow body with a **Wall** and a **Floor** thickness. A wall too thick for the
+  silhouette is held, and its fix offers the thickest wall that fits.
+- **Custom**: the closed meridian becomes an authored, keyed loop that you can shape freely.
+
+**No silent distortion.** A new silhouette that crosses the centre line is refused at Finish. The
+amber point is named, the draft stays open, and Backspace removes the last point. Dragging an
+anchor of an existing turned part across the line is held on the part, and its fix moves it onto
+the line.
+
+## Edges
+
+Choose **Edges** (E) and drag down from a rim of a pushed part to round it. The amount is live and
+typed values are exact.
+
+- **Round** and **Chamfer** are chips after the drag and buttons in Properties.
+- Top and bottom edges are separate fields.
+- A round too large for the part is held. The card says why: the part is too thin for both edges,
+  the outline is too tight, or the round reaches an opening. Its fix offers the largest round that
+  fits.
+
+## Size, stretch and scale
+
+These are different acts with different results.
+
+| Act | Gesture | What changes |
+| --- | --- | --- |
+| **Resize** (stretch) | Drag a face arrow; type Width, Depth or Height | Anchors beyond the middle move with the face; openings, recesses and joins keep their size and move with their side |
+| **Scale** | Shift while dragging a face arrow | Everything grows together about the base, including openings, depths and edges |
+| **Push/Pull** | Push/Pull tool | Thickness only (Height of a pushed part) |
+| **Edit the drawing** | Drawing View | The anchors you move, and nothing else |
+
+When a size is tied, resizing it drives the named value through its tie (see
+[driven manipulation](#driven-manipulation)). Scaling a part whose sizes are tied would change named
+values, so a chooser on the context bar asks which tied size drives the scale. Nothing is guessed.
+
+## Copies and Repeat
+
+Three acts, three results. **None of them is created by snapping.**
+
+| Act | How | Result |
+| --- | --- | --- |
+| **Duplicate** | ⌘D, Copy ▾ › Duplicate, or Alt-drag | An independent part with a fresh identity and the accepted source. It drops ties. |
+| **Linked copy** | Copy ▾ › Linked copy | A part that shares drawing, volume and finish with its group. Change one, and all follow. Properties says "Linked with N other parts". **Make independent** keeps the current shape and leaves the group. |
+| **Repeat** | Repeat in the context bar | A persistent repeat with a count, a direction, and spacing or fit. Members are identities, minted and retired, never re-derived from slots. |
+
+**Repeat is discoverable during creation.** Choosing Repeat starts with two members and opens a HUD
+above the Stage:
+
+- **− / +** or digits for the count;
+- **X / Y / Z** for direction;
+- **Spacing** or **Fit**: spacing is the gap between members, fit spreads them across a length;
+- a value field, which accepts `=` to tie the value to a name;
+- **Done**.
+
+The Stage shows the spacing **handle** at the end of the repeat, labelled "every 350 mm · drag".
+Drag it to set spacing (or fit length) directly. The whole creation is one entry, however many
+adjustments it takes.
+
+**Repeats inside one part.** An opening or a recess can repeat within its part from Properties ›
+Repeat…. An inline form asks how many and the step across and along. The pattern stays one feature
+with one count.
+
+## Values, names and `=`
+
+**Values first, names on demand.**
+
+- Every size and position is just a value until it matters. Measured values read grey and italic
+  ("300 mm measured").
+- **Name…** beside any value creates a named value holding it, tied to it. Names live in the
+  **Values** tab and *drive* what is tied to them.
+- **`=` ties.** Type `= Height` or `= Width − 18 mm` or `= 2 × Gap` into any value field, including
+  the Repeat HUD. The field turns violet and shows its expression. Ties are listed in Values, each
+  with **Make independent**.
+- **One name per expression.** `= Width − Gap` names two values and is refused in words. The
+  current binding model is a single-driver affine form, and the specimen does not pretend
+  otherwise.
+- **Make independent** keeps the evaluated value as an ordinary value, so nothing jumps.
+- **Measure** (M) takes a session distance between two points. It is listed in Values under
+  "Measured · this session", is never saved, and never ties.
+
+### Driven manipulation
+
+A tied value can be changed where you see it:
+
+- Type it in Properties, or drag the face arrow of a part whose size is tied.
+- The change solves through its **single driver**: the named value changes, and everything tied to
+  it moves together, previewed live.
+- If an affected part would become invalid, the change is held. Nothing is clamped or detached.
+- A change that would need two drivers, or that targets a value with no driver path, is refused
+  with the tie named.
+
+## Held attempts
+
+A held attempt is an edit the evaluator would refuse, kept so it can be repaired.
+
+| Situation | Behaviour |
 | --- | --- |
-| **Look** | Nothing: the object as it will be seen, with selection outline only. |
-| **Shape** | The selected part's drawing, Push arrow, Turn axis and seam, and hole loops. |
-| **Measure** | Sizes and spans: segment dimensions, hole dimensions and Size by axis. |
-| **Relate** | Measures, violet strings to what they drive, repeat rails with slots, and tie glyphs in Parts. |
+| Appearance | The part shows an amber dashed outline with the proposed shape. A card above the context bar says, for example, "Held · Round top edge 50 mm: the round is wider than the outline allows. The accepted drawing is unchanged." The save state counts held attempts. |
+| Repair | Keep adjusting, type a valid value, or use the card's fix ("Use the largest round that fits"). The repairing change is one accepted entry, labelled "(repaired)". |
+| Discard | Discard on the card, or Undo, which discards the newest held attempt before it undoes history. |
+| Selection | Select other parts freely. The held part shows a small "● held" marker; click it to return. |
+| Save | Writes accepted source only. Held attempts stay in the session. |
+| Duplicate | A duplicate copies the accepted source, never the attempt. |
+| Other edits | Other parts and values remain editable. A named value change that would make a dependant invalid is itself held. |
+| Creation | A creation that has nothing accepted to fall back to (a new Turn crossing its centre line) is refused instead, and the drawing stays open. |
 
-The dial sets a **resting** depth. An operation in hand **lifts** the depth of its own subject for
-as long as it lasts:
-
-| In hand | Lifts to | Dial says |
-| --- | --- | --- |
-| An open drawing | Measure | ↑ Measure · the open drawing |
-| G, R, S or E, or a drag | Measure | ↑ Measure · Move (or Rotate, Size, Push) |
-| A measure dragged on the stick, or carried to tie | Relate | ↑ Relate · the measure in hand |
-
-The lifted level is drawn in champagne on the dial with a small tag above it that names the
-operation. When the operation ends, the lift falls away by itself. Choosing a reading during a lift
-changes only the resting depth; the operation keeps its marks. This resolves *preferred depth*
-against *operation-revealed controls* without any manual mode switch. A reading is never stored in
-the project.
-
-## Making
-
-The **Make** tiles arm one act at a time. When the act needs a sheet, the **sheet bar** asks where
-to draw:
-
-| Sheet | Badge | Meaning |
-| --- | --- | --- |
-| Ground | ● | The plan plane at the object's base. |
-| Standing | ● | An elevation plane through the object, facing the view. |
-| On a face | ◐ | Click a flat face of a part. The sheet is captured there **once** and does not stay linked to the face. A level face gives a plan sheet and an upright face an elevation sheet at its exact yaw. A leaning face is refused (`face-leaning`): it would need a full part rotation, which source admits for a part but not for an object's root. A turned face is curved and refused (`face-curved`). |
-
-The drawing gestures are these:
-
-- **Outline.** Click anchors. Close the outline by clicking the first anchor, or press Enter. Use
-  Backspace to remove the last anchor and Esc to drop the draft.
-- **Rectangle.** Press and drag from corner to corner.
-- **Round.** Press at the centre and drag out the radius.
-- **Turn.** Turn draws on the Standing sheet beside a dashed axis. Draw a half-profile that starts
-  and ends on the axis. It becomes a full-turn solid with a seam.
-- **Pierce.** Press and drag on a part to cut a straight-sided hole into its drawing.
-- **Part.** This adds a block or turned part. A single form becomes an assembly in **one** accepted
-  change, so one Undo returns it to a form.
-- **Repeat.** This repeats the selected part along a rail (see [Repeat](#repeat)).
-
-Closing a drawing accepts it. Studio then shows the **Push** arrow, and dragging the arrow up gives
-the drawing depth, as one change on release.
-
-**Snap** (5 mm and 15°) is a status-bar toggle. ⌘ or Ctrl inverts it for the current drag, and Shift
-refines it to 1 mm. Snapping places a value; it never creates a tie, a fit or an alignment that
-outlives the gesture. There is no Shift+Tab toggle, because reverse focus order needs that key. The
-toggle and its modifiers are a proposal for art-direction reconciliation.
-
-## Revising a drawing
-
-Double-click a part, or press Enter on a selected part, to open its drawing. The drawing sits on its
-sheet with keyed anchors.
-
-| Gesture | Result |
-| --- | --- |
-| Drag an anchor | It moves live. Violet guides align it with its neighbours' horizontals and verticals. |
-| Press the **+** at an edge's midpoint and drag | A new anchor is pulled out of the edge. It appears only once it leaves the line, so a near-collinear corner is never created. A meridian admits this in landed source; a pushed outline needs a domain extension (see [implementation](./implementation.md#s4--drawing-gestures)). |
-| Double-click an anchor | Toggles smooth: the corner becomes a curve through its neighbours. |
-| Drag the end of a **span dimension** | Every anchor beyond the split line slides, so the parts of the drawing keep their own shapes. |
-| Click a dimension | Type an exact value. Enter accepts it, Esc cancels. |
-| Arrow keys | Nudge the selected anchors 5 mm, or 1 mm with Shift. |
-| Delete | Removes the selected anchors. If that would leave fewer than three, it is refused in words. |
-| ⇧ Num 7 | **Face the sheet**: the Camera frames the sheet square-on, in orthographic. Esc or ⇧ Num 7 **Stands back** to the prior view. |
-
-A turned part opens its **meridian** instead. Its anchors live on one side of the axis. Drag the
-**seam diamond** around the base to rotate the seam.
-
-**One context, many changes.** An open drawing stays open across every gesture you make in it. Each
-valid release is accepted as its own change and its own Undo step, and the Drawing section counts
-them: "3 changes in this visit · each one Undo step". The drawing closes only when you step out
-(Esc, a crumb, or another subject).
-
-### Four ways to change a size
-
-These are different operations and must look different.
-
-| Operation | Where | What it changes |
-| --- | --- | --- |
-| **Size** (by axis) | Size dimension or Properties, on a selected part | Scales the whole drawing along that axis. Every anchor moves proportionally. |
-| **Span slide** | Span dimension, inside a drawing | Moves only the anchors beyond a split, so a leg stays a leg. |
-| **Push** (E) | Push arrow or E | Changes depth (extent) only. |
-| **Stretch** | Future (T5 bounded stretch) | Stretches across a declared boundary with fixed regions. It is not offered until it lands. |
-
-## Live and held
-
-A valid gesture is accepted **on release** as one F4 history entry. Studio has no Apply step.
-
-An invalid release is **held**:
-
-- the amber banner names the issue in words, for example "The outline crosses itself";
-- amber marks point at the offending anchors or the crossing point;
-- the accepted drawing is drawn dashed beneath, so you can see what you would return to.
-
-While an attempt is held:
-
-- **Keep adjusting.** Each further gesture revalidates. The release, or typed value, that makes the
-  attempt valid **is** its acceptance: one change, labelled with the gesture that started it. There
-  is no Accept button. Enter only repeats what still blocks it.
-- **Discard** (Esc, or ⌘Z) returns to the accepted drawing. Nothing was written.
-- Selection change, leaving, Save and new gestures elsewhere are blocked. The banner pulses and says
-  why.
-
-**Held** and **refused** are different states:
-
-- *Held* means the geometry is invalid but repairable on the spot.
-- *Refused* means the operation itself is not admitted here (a shared definition, a bound port, a
-  tied part or a kind mismatch). A refusal is a toast and never a pending state, and its copy names
-  the cause and the way forward. For example: "Height drives this height. Untie it to push by hand,
-  or change Height." Naming the responsible ties is an accepted owner decision.
-
-## Parts and transforms
-
-Selecting a part in Parts or on the Stage gives its Properties:
-
-- **In words**: how the part is made, in sentences;
-- **Placement**;
-- **Size** by axis;
-- **Drawing**;
-- **Ties**;
-- **Appearance** (T2).
-
-- **G, R, S** and **E** (Push) start the shared modal transforms. Axis keys constrain them. Typing a
-  value shows the typed number, Enter accepts and Esc cancels. Each transform is one entry.
-- **Adjust last** (bottom left) revises the last transform's amount against its original state, as
-  the shared [Adjust Last Operation](../interaction.md#adjust-last-operation) proposes. This is a ◐
-  proposal; the editor does not offer it yet.
-- **Body drag** slides a part on the mat. The drag plane is horizontal at the height of the grabbed
-  point, so the place under the pointer stays under the pointer.
-- **⇧D** duplicates a part. The copy is placed by hand and does not inherit ties.
-- A driven value in Properties shows its driver, for example "Height drives this". Typing into it is
-  refused as the landed `port-bound`, with the way forward.
-- **E** (Push) on a part whose size along the Push axis is tied is refused first as `tie-owns-size`
-  (a Studio pre-check). The landed planner would accept the Push and the tie would rescale it back,
-  so nothing would visibly happen.
-
-Parts lists the object's **actual parts and repeats**. It is not a construction history and not an
-invented hierarchy. History stays in the History list and Undo.
+**Collinear anchors are admitted.** An anchor exactly on its neighbours' line is legitimate (for
+example, kept for a later edit). It keeps its key, and nothing is merged.
 
 ## Recipe, History and Adjust last
 
-Three things that other tools blur are kept apart.
+- **Recipe** (Inspector) lists each part's steps in words, for example: "Drawing · rectangle
+  300 × 200 mm", "Push 24 mm", "Recess · circle Ø 60 mm · 8 mm", "Cut through · ×5",
+  "Edges · round 4 mm", "Finish · Sage". Clicking a step selects its part and opens what it names:
+  the Drawing View for a drawing, the field for a value.
+- **History** sits under the Recipe: what you did, for Undo and Redo, in words.
+- **Adjust chips** appear at the bottom left after a change that has interpretations. Choosing one
+  revises that change in place.
 
-| | Recipe | History | Adjust last |
-| --- | --- | --- | --- |
-| Is | What the object is made of | What you did, in time order | The most recent transform's amount |
-| Saved | Yes, it is the source | No, session only | No |
-| Where | **Recipe** tab beside Parts | Properties › History | Bottom left of the Stage |
-| Acts | Each row returns to its construction | Undo, Redo | Retype the amount; the change is replaced, not added |
+## Learn and Verify
 
-**The Recipe** lists measures first (each with "drives N"), then each part's steps in order: its
-sheet and anchor count, Push or Turn, Pierce, tied sizes, placement ("Placed by hand" or "Placed by
-measures") and Finish, then each repeat with its template's steps and its rail. A tied step carries
-the tie glyph and its measure's name. The last line says what it evaluates to and that the body is
-never stored.
+**Learn** (header button or Learn menu) offers four journeys: Vase, Decorative panel, Side table and
+Parametric bookshelf. Each starts from an empty Studio.
 
-**Returning.** Choosing a step returns to the construction it names:
+- A step card says what to do and why.
+- The control it needs is highlighted. Ghost geometry shows where, and a pulsing ring marks the
+  point.
+- **Show me** performs the step with an animated cursor and the real operation.
+- **Next** moves on once the step's condition is met in the model. **Restart** and **All lessons**
+  are always there. **Watch all** builds the whole object.
 
-- a sheet step opens the drawing where it was made; a Pierce step opens it with Pierce armed;
-- a measure step selects the measure and shows its strings;
-- a repeat step shows its rail;
-- a Finish step selects the part and brings Appearance into view.
-
-The resting reading is kept; the construction lifts what it needs. Undo while the Recipe is open
-updates it to the source as it now is. The Recipe never shows a step that is not in source, and it
-is never reordered: there is no modifier stack.
-
-## Appearance · finish, inspect, return
-
-The craft loop is create → Finish → inspect → return.
-
-1. **Finish.** Appearance in Properties offers T2's finishes for the selected part. Choosing one is
-   one change.
-2. **Inspect appearance.** One act sets the Look reading, World light and frames the whole object,
-   and remembers the construction state: the reading, light, open drawing, selection and view.
-3. **Compare.** The Light toggle switches Workshop and World while inspecting.
-4. **Return to construction** (Esc, or the same button) restores exactly what was remembered. Opening
-   a drawing or choosing a Recipe step also returns.
-
-Geometry stays upstream of appearance. A hole pierced after the Finish gets side faces in the same
-Finish. Material and light instruments belong to T2 and are not designed here.
-
-## Measures and ties
-
-The **Measures stick** is a ruler holding the object's named measures. Lengths sit along the ruler
-and counts sit on a rail beside it. When labels would collide, they rise to lanes with leaders, and
-the heads stay on the baseline.
-
-- **Hover** a measure to see violet strings to everything it drives.
-- **Drag** a measure to change it. Everything it drives follows, as **one** change.
-- **+ name** beside any dimension in Properties turns that value into a measure. Nothing moves.
-- **Carry** a measure up onto a dimension on the Stage to tie that dimension. A small menu then asks
-  for the intent:
-
-  | Intent | Binding | Effect now |
-  | --- | --- | --- |
-  | **Follow** | target = measure + current offset | Nothing moves. Future changes carry the offset. |
-  | **Match** | target = measure | The target jumps to the measure's value. |
-  | **Formula** | target = k × measure + c | Typed coefficients. Shown in the Recipe as a sentence. |
-
-- A count measure ties only to a repeat count, and a length measure never ties to a count. A mismatch
-  is refused in words.
-- **Untie** keeps the current value. The target is then placed by hand.
-- Tying a dimension that is already tied replaces the earlier tie, and the toast says so.
-
-There is no constraint solver. Ties are one-way affine bindings evaluated in order, exactly as the
-model stores them.
-
-### When the stick is crowded
-
-| Pressure | Answer |
-| --- | --- |
-| Heads within 18 px | They gather into a **sheaf** labelled with its first name and a count ("Gap +3"). Equal counts gather the same way. |
-| A sheaf needs reading | Hover or focus it: a **loupe** opens below the stick and spreads its members. Values that span more than 4× get a proportional loupe (1 · 2 · 5 ticks). Dragging on the loupe moves in 1 mm steps. |
-| Loupe labels collide | Labels take up to three lanes; past that they fan out on slanted leaders. |
-| Ruler numbers collide | They thin to every 0.2, 0.5 or 1 m. A mark's "drives N" line takes precedence over a ruler number. |
-| The stick is narrow or full | **Auto** folds it to a list of chips when it is under 280 px wide or holds more heads than its width can label. Chips scrub sideways and carry up onto a dimension to tie. **Scale** and **List** pin either form. |
-| Relate has many ties | Above 12 ties, each tied port wears a **knot** instead of a string. Strings appear only for the measure under the pointer or in hand. |
-| Mixed types | Lengths on the ruler, counts on their rail; a count never ties to a length. |
-
-## Repeat
-
-Select a part, then choose **Repeat**. The part becomes the template of a linear repeat, with a
-**rail** along its axis.
-
-- The rail shows numbered **slots**, a spacing label and a **×count** handle. Dragging the handle
-  changes the count, or the driving measure when the count is tied (Slats).
-- **Double-click a slot** to hide that member (it is suppressed, and its identity is kept). Double-
-  click it again to show the member.
-- **Release** a member in Properties. It becomes its own part with a fresh identity and is placed by
-  hand. Its slot stays, hidden, so the rail keeps counting.
-- **Reveal identities** (View menu) labels each slot with its member id. Raising the count mints
-  fresh ids, and lowering it retires the highest ones. Hidden and released state follows the
-  identity, not the slot number.
-- A part with ties cannot be repeated. The refusal names each tie and offers both ways forward:
-  untie it, or repeat an untied part.
-
-Repeats have no fit. A count that overruns the shelf overruns it visibly, and Studio does not invent
-a fit relation.
-
-## Shared definitions
-
-An object used by several placements is **shared**:
-
-- The scope path shows `Shared ×N`.
-- A violet banner states the reach.
-- Any edit is refused as `shared-definition`, with two choices:
-  - **Make this placement independent** (◐, a domain extension: no landed op does this) switches
-    only this placement to a detached copy with fresh identities, in one change, and Studio follows
-    the copy.
-  - **Edit all linked uses** is future work (linked definitions) and is shown disabled.
-
-Studio never silently edits every use. Sharing usually comes from World: duplicating a placement
-there keeps its definition, so both placements share it. Studio's own duplicate-object mints a
-fresh definition and shares nothing.
-
-## Inspection and recovery
-
-- **Source and evaluated.** The Recipe states source in sentences. The Stage shows the evaluated
-  body. In a drawing the accepted source stays visible beneath a held attempt.
-- **Candidate states.** There are three, each with its own mark:
-  - live drag: solid;
-  - held: amber, with the dashed accepted drawing beneath;
-  - refused: a toast and no candidate.
-
-  A valid attempt is never left waiting: it is accepted at the release that makes it valid.
-- **Invalid geometry** is named in words, and its marks point at the anchors involved. It never
-  leaves a broken body on the Stage.
-- **Undo** walks one F4 chronology across Studio and World. Undo into another object or workspace
-  restores that scope and its framing. F4 stores source only; Studio keeps the scope and framing
-  in a session record keyed by each entry's operation (a proposal).
+**Verify** (`?verify`) is a reviewer's instrument, not a tutorial. It runs acceptance checks on a
+fresh workspace and reports each one in words.
 
 ## Keyboard
 
 | Keys | Act |
 | --- | --- |
-| Q · G · R · S · E | Select · Move · Rotate · Scale · Push |
-| X · Y · Z (during a transform) | Constrain to an axis |
-| digits, `.`, `-`, Enter, Esc | Type a value, accept, cancel |
-| Enter · Esc | Step in · step out (Esc discards a held attempt; Enter says what still blocks it) |
-| ⇧D · Delete | Duplicate · remove (in a drawing: remove anchors) |
-| Arrows | Nudge anchors (5 mm, or 1 mm with Shift); otherwise orbit when the Stage has focus |
-| Num 1 · 3 · 7 (Ctrl for opposite) · Num 5 · Num . · Home · F | Front · right · top · ortho · frame selected · frame all · frame |
-| ⇧ Num 7 | Face the sheet · Stand back |
-| Alt+1 to Alt+4 | Look · Shape · Measure · Relate |
-| ⌘Z · ⇧⌘Z (⌘Y) · ⌘S · ⌘K | Undo · Redo · Save project · Search |
+| V · D · P · T · E · M | Select · Draw · Push/Pull · Turn · Edges · Measure |
+| R · O · L (with Draw) | Rectangle · Circle · Line/Outline |
+| digits, `.`, `-` during a gesture | Type an exact value; Enter accepts, Esc cancels |
+| Enter | Finish a Turn silhouette or an outline |
+| Esc | Cancel a drag, clear draft points, close the Repeat HUD, leave the drawing, deselect |
+| Backspace · Delete | Remove the last draft point, the hovered anchor, or the selected part |
+| hold C | Peek at construction |
+| F | Frame |
+| G · Shift+G | Split Drawing View · maximised Drawing View |
+| Arrows | Orbit (Shift for larger steps) |
+| ⌘D · ⌘Z · ⇧⌘Z (⌘Y) · ⌘S | Duplicate · Undo · Redo · Save |
 
-## Visual grammar of marks
+## Visual grammar
 
 | Colour or mark | Meaning |
 | --- | --- |
-| Ink (forest) | Accepted source: anchors, drawing loop and dimensions |
-| X red · Y green · Z blue | Axes and Size by axis |
-| Violet (`--relate`) | Relationships: guides, strings, tie glyphs, shared banner |
-| Amber (`--refuse`) | Invalid or refused: held banner, issue marks |
-| Champagne | Lifted reading and its tag; dimension chips under the pointer |
-| Dashed | The accepted drawing beneath a held attempt; the turn axis |
-| Hollow diamond | The seam of a turned part |
-| Knot | A tied port, when Relate has more ties than strings can carry |
-| Hollow triangle, dashed chip | A derived value you cannot drag (studies; proposal) |
-
-Dimension chips de-overlap: a chip that would cover another moves to the next free line.
+| Ink (forest) | Accepted source and the selection outline |
+| X red · Y green · Z blue | Axes |
+| Violet (`--relate`) | Relationships: tied fields, ties, linked notes, shared use |
+| Amber (`--refuse`) | Held or refused: dashed outline, held card, issue anchors |
+| Champagne | The gesture in hand: readouts, hover anchors, active chips |
+| Grey italic | A measured value that nothing drives |
+| Dashed | Derived closure of a Turn, a held proposal, repeat ghosts, the centre line |
 
 ## Devices and accessibility
 
-- **Supported devices.** Desktop and iPad (tablet portrait or wider). On a coarse pointer, Studio
-  enlarges the rail tools and navigation buttons to 44 px, and pads the Reading dial and toggle
-  targets. From 1001 px to 1180 px wide
-  (iPad landscape) the Make tiles fold into two rows, so the Measures stick keeps its length. Below
-  1000 px the workbench stacks (Make above Measures) and the Make tiles scroll. The Light and Context
-  toggles wrap or rise above the Reading dial rather than cover it. The editor does not support
-  phones.
-- **Keyboard and focus.** The Stage is a focusable `application` region with instructions, and
-  arrow keys orbit it. Focus moves into panels without scrolling the page. Every Stage act has a
-  panel or menu equivalent:
-  - Size, Placement, hole dimensions and measures can be typed;
-  - Release, Untie and Make independent are buttons;
-  - Reveal and Face the sheet are menu items.
-- **Spoken feedback.** Toasts are a polite live region, and the held banner is an alert.
-- **Production work.** Production must add spoken descriptions for Stage marks. The specimen does
-  not demonstrate them.
+- **Devices.** Desktop and iPad, tablet portrait or wider. Below 1000 px the inspector stacks under
+  the Stage. The context bar and held card shrink and stack to fit a narrow Stage. The editor does
+  not support phones.
+- **Keyboard and focus.** The Stage is a focusable region with instructions, and every Stage act
+  has a field, button or menu equivalent:
+  - sizes, positions, depths, edges, walls and anchors can be typed;
+  - Linked copy, Make independent, Repeat and Discard are buttons;
+  - overlays and view modes are menu items.
+- **Spoken feedback.** Toasts are a polite live region. Production must add spoken descriptions of
+  held cards and Stage instruments; the specimen does not demonstrate them.
