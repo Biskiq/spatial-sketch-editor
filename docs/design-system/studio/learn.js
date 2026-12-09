@@ -1,15 +1,14 @@
-// Object Studio specimen · Learn. Four guided constructions that start from an
-// empty workspace and use the real operations (actions.js): nothing is loaded
-// prebuilt. Each step highlights where to act, shows ghost geometry, can be
-// demonstrated with an animated gesture (Show me), and completes when the
-// workspace actually satisfies it, whether the visitor or the demo did it.
+// Object Studio specimen · Learn.
+// Five complete from-scratch journeys. Every "Show me" replays REAL synthetic
+// pointer, keyboard, and input events against the live UI — never bypassing
+// controls by calling model/action functions directly.
 
 import * as D from './model.js';
 import * as M from './math.js';
 import * as A from './actions.js';
-import { S, obj, hooks, project, toast, frameBox } from './state.js';
+import { pathOf } from './geometry.js';
+import { S, obj, hooks, project, toast, tweenCam } from './state.js';
 import { V, requestRender } from './stage.js';
-import { setTool, placeTurnAxis, addTurnPoint, finishTurn } from './tools.js';
 import { dviewPoint } from './dview.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,902 +16,726 @@ let lesson = null; // { def, i, playing }
 let glyph = null;
 
 // ---------------------------------------------------------------------------
-// Finders: steps refer to parts by what they are, not by prebuilt ids, so a
-// visitor's own construction is recognised as well as the demonstration's.
+// Real model finders (verify genuine construction outcomes, not canned IDs)
 
-const parts = () => obj().parts;
-const turned = () => parts().find((p) => p.op.kind === 'turn');
-const flatOnMat = () => parts().find((p) => p.op.kind === 'none' && !p.host);
-const pushedRoot = () => parts().find((p) => p.op.kind === 'push' && !p.host);
-const hostedOn = (host) => host && parts().find((p) => p.host?.partId === host.id && p.op.kind === 'none');
-const tall = () => parts().filter((p) => p.op.kind === 'push' && D.effectivePart(obj(), p).op.extent > 0.3);
-const linkedGroup = () => {
-	const counts = {};
-	for (const p of parts()) if (p.link) counts[p.link] = (counts[p.link] || 0) + 1;
-	const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-	return best ? parts().filter((p) => p.link === best[0]) : [];
-};
-const param = (name) => obj().params.find((p) => p.name.toLowerCase() === name.toLowerCase());
-const near = (a, b, tol) => Math.abs(a - b) <= tol;
-const outlineSize = (p) => {
-	const b = D.drawingBounds(p);
-	return [b.u1 - b.u0, b.v1 - b.v0];
-};
+const parts = () => obj().parts || [];
+const drawings = () => (obj().drawings || []).filter((d) => d.standalone);
+const groups = () => obj().groups || [];
+const turnedPart = () => parts().find((p) => D.genOp(p)?.kind === 'revolve');
+const extrudedParts = () => parts().filter((p) => D.genOp(p)?.kind === 'extrude');
+const standingPart = () => parts().find((p) => D.partDrawing(obj(), p)?.standing);
+const paramByName = (name) => (obj().params || []).find((p) => p.name.toLowerCase() === name.toLowerCase());
+const hasHole = (p) => p && (D.partDrawing(obj(), p)?.loops?.length || 0) > 1;
 
 // ---------------------------------------------------------------------------
-// Ghosts: world-space hints drawn on the Stage while a step is current.
+// Ghosts for spatial guidance
 
-const rectGhost = (y, u0, v0, u1, v1) => ({ pts: [[u0, y, v0], [u1, y, v0], [u1, y, v1], [u0, y, v1]], closed: true });
-const circleGhost = (y, cu, cv, r) => ({ pts: Array.from({ length: 40 }, (_, i) => [cu + Math.cos((i / 40) * Math.PI * 2) * r, y, cv + Math.sin((i / 40) * Math.PI * 2) * r]), closed: true });
-
-const VASE = [
-	[0.04, 0, false],
-	[0.075, 0.08, true],
-	[0.03, 0.19, true],
-	[0.042, 0.24, false],
+const VASE_PTS = [
+	[0.042, 0.0, false],
+	[0.078, 0.085, true],
+	[0.032, 0.185, true],
+	[0.046, 0.24, false],
 ];
 
-function vaseGhost() {
+function vaseWorld(pt) {
 	const d = S.draft;
 	const yaw = d?.yaw ?? S.cam.yaw;
 	const u = [Math.cos(yaw), 0, -Math.sin(yaw)];
-	const W = (r, h) => [u[0] * r, h, u[2] * r];
-	const anchors = VASE.map((p, i) => D.A(i + 1, p[0], p[1], p[2]));
-	const pts = pathPoints(anchors).map((p) => W(p[0], p[1]));
-	return [{ pts, closed: false }, ...VASE.map((p) => ({ dot: W(p[0], p[1]), smooth: p[2] }))];
+	const base = d?.axis || [0, 0, 0];
+	return [base[0] + u[0] * pt[0], base[1] + pt[1], base[2] + u[2] * pt[0]];
 }
 
-import { pathOf } from './geometry.js';
-const pathPoints = (anchors) => pathOf(anchors).points;
-
-// ---------------------------------------------------------------------------
-// The four lessons
-
-const LESSONS = [
-	{
-		id: 'vase',
-		title: 'Vase',
-		blurb: 'Turn: a centre line, a silhouette, a vessel wall, a reshaped neck.',
-		cam: { yaw: 0.5, pitch: 0.32, dist: 0.85, target: [0, 0.12, 0] },
-		steps: [
-			{
-				text: 'Choose <b>Turn</b> in the tool rail (T).',
-				why: 'Turn starts from a centre line, so the shape is round by construction.',
-				target: '#tool-turn',
-				done: () => S.tool === 'turn' || !!turned(),
-				async show() {
-					await clickEl('#tool-turn');
-					setTool('turn');
-				},
-			},
-			{
-				text: 'Click the origin on the mat to place the <b>centre line</b>.',
-				why: 'The centre line snaps to the origin and to part centres.',
-				ghost: () => [{ pts: [[0, -0.02, 0], [0, 0.3, 0]], closed: false, dash: true }],
-				stagePoint: () => [0, 0, 0],
-				done: () => !!S.draft?.axis || !!turned(),
-				async show() {
-					if (S.tool !== 'turn') setTool('turn');
-					await clickStage([0, 0, 0]);
-					placeTurnAxis([0, 0, 0]);
-				},
-			},
-			{
-				text: 'Draw the silhouette from the foot up: <b>click</b> the foot, <b>drag</b> the belly and the neck so they curve, <b>click</b> the lip.',
-				why: 'Click makes a corner; drag makes a smooth anchor. The dashed lines show how the silhouette closes to the centre line.',
-				ghost: vaseGhost,
-				done: () => (S.draft?.kind === 'turn' && S.draft.pts.length >= 4) || !!turned(),
-				async show() {
-					const d = S.draft;
-					if (!d?.axis) return needEarlier();
-					for (const p of VASE.slice(d.pts.length)) {
-						const w = vaseWorld(p);
-						if (p[2]) await dragStage(w, M.v3.add(w, [0, 0.012, 0]));
-						else await clickStage(w);
-						addTurnPoint([p[0], p[1]], p[2]);
-					}
-				},
-			},
-			{
-				text: 'Press <b>Enter</b> (or <b>Finish</b> on the sheet bar) to turn it.',
-				why: 'A Solid fills to the centre line. Nothing is clamped: a point across the line would be held, not moved.',
-				target: '#turn-finish',
-				done: () => !!turned(),
-				async show() {
-					await clickEl('#turn-finish');
-					finishTurn();
-				},
-			},
-			{
-				text: 'Choose <b>Vessel</b> in the Adjust chips or Properties. Then set its wall to <b>6 mm</b>.',
-				why: 'Vessel offsets an inside wall and a floor from the same silhouette.',
-				target: '#last button:nth-of-type(2), [data-turnmode=vessel]',
-				done: () => turned()?.op.mode === 'vessel',
-				async show() {
-					const p = turned();
-					if (!p) return needEarlier();
-					await clickEl('#last button:nth-of-type(2)') || (await clickEl('[data-turnmode=vessel]'));
-					A.setTurnMode(p.id, 'vessel');
-					if (!near(p.op.wall, 0.006, 1e-4)) A.setWall(p.id, { wall: 0.006 });
-				},
-			},
-			{
-				text: 'Open the <b>Drawing View</b> (G) and drag the neck anchor in to about <b>25 mm</b>.',
-				why: 'The Drawing View edits the same source: the 3D view follows the drag, and one Undo reverts it.',
-				target: '[data-vm=split]',
-				done: () => {
-					const p = turned();
-					const a = p?.drawing.loops[0].anchors[2];
-					return !!a && a.u < 0.028;
-				},
-				async show() {
-					const p = turned();
-					if (!p) return needEarlier();
-					A.select(p.id);
-					if (S.view.mode === '3d') {
-						await clickEl('[data-vm=split]');
-						hooks.setViewMode('split');
-						await wait(350);
-					}
-					const a = p.drawing.loops[0].anchors[2];
-					const from = dviewPoint(a.u, a.v);
-					const to = dviewPoint(0.025, a.v);
-					if (from && to) await dragPage(from, to);
-					A.moveAnchor(p.id, p.drawing.loops[0].key, a.key, 0.025, a.v);
-				},
-			},
-			{
-				text: 'Give it a glaze: choose <b>Ivory</b> in Properties → Finish.',
-				why: 'Finish is how the part looks; full materials arrive with the production material library.',
-				target: '[data-finish=ivory]',
-				done: () => turned()?.finish === 'ivory',
-				async show() {
-					const p = turned();
-					if (!p) return needEarlier();
-					A.select(p.id);
-					await clickEl('.finishes [data-finish=ivory]');
-					A.setFinish(p.id, 'ivory');
-				},
-			},
-		],
-		complete: 'A vessel from one silhouette: Recipe shows Drawing → Turn (Vessel, 6 mm wall) → Finish. Undo walks back through each step.',
-	},
-	{
-		id: 'panel',
-		title: 'Decorative panel',
-		blurb: 'Push, a recess, a through cut repeated ×5, a rounded edge.',
-		cam: { yaw: 0.55, pitch: 0.75, dist: 0.85, target: [0, 0.02, 0] },
-		steps: [
-			{
-				text: 'Choose <b>Draw</b> (D); <b>Rectangle</b> is the default shape.',
-				target: '#tool-draw',
-				done: () => S.tool === 'draw' || parts().length > 0,
-				async show() {
-					await clickEl('#tool-draw');
-					setTool('draw', { shape: 'rect' });
-				},
-			},
-			{
-				text: 'Click the mat to lock the sheet, then draw a <b>300 × 200 mm</b> rectangle centred on the origin. Type <b>300, 200</b> while drawing for exact sizes.',
-				why: 'The sheet locks for the whole drawing session; it never shifts under the drawing.',
-				ghost: () => [rectGhost(0, -0.15, -0.1, 0.15, 0.1)],
-				done: () => !!flatOnMat() || !!pushedRoot(),
-				async show() {
-					await dragStage([-0.15, 0, -0.1], [0.15, 0, 0.1]);
-					A.drawShape({ pos: [0, 0, 0], rot: [0, 0, 0], host: null, finish: 'oak' }, { kind: 'rect', u0: -0.15, v0: -0.1, u1: 0.15, v1: 0.1 }, 'Panel');
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Choose <b>Push/Pull</b> (P) and drag the rectangle up <b>24 mm</b>.',
-				why: 'Outward from the mat makes a new solid. Type 24 during the drag for an exact value.',
-				target: '#tool-push',
-				ghost: () => (flatOnMat() ? [{ arrow: [[0, 0, 0], [0, 0.06, 0]] }] : []),
-				done: () => !!pushedRoot(),
-				async show() {
-					const p = flatOnMat();
-					if (!p) return needEarlier();
-					await clickEl('#tool-push');
-					setTool('push');
-					await dragStage([0, 0, 0], [0, 0.024, 0]);
-					A.pushPull(p.id, 0.024);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'With <b>Draw → Circle</b> (O), click the panel’s top and draw a <b>Ø 60 mm</b> circle on its left side.',
-				why: 'Drawing on a face makes a region of that face; Push/Pull reads it next.',
-				ghost: () => (pushedRoot() ? [circleGhost(0.024, -0.08, 0, 0.03)] : []),
-				done: () => !!pushedRoot()?.op.features.length || parts().some((p) => p.host && p.op.kind === 'none'),
-				async show() {
-					const host = pushedRoot();
-					if (!host) return needEarlier();
-					await clickEl('#tool-draw');
-					setTool('draw', { shape: 'circle' });
-					await dragStage([-0.08, host.op.extent, 0], [-0.05, host.op.extent, 0]);
-					A.drawShape({ pos: [0, host.op.extent, 0], rot: [0, 0, 0], host: { partId: host.id, face: 'top' }, finish: host.finish }, { kind: 'circle', cu: -0.08, cv: 0, r: 0.03 }, 'Circle');
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'With <b>Push/Pull</b>, push the circle <b>down 8 mm</b>: it reads as a recess.',
-				why: 'Inward makes a recess; past the far face cuts through. Adjust chips switch the reading afterwards.',
-				ghost: () => [{ arrow: [[-0.08, 0.024, 0], [-0.08, 0.0, 0]] }],
-				done: () => !!pushedRoot()?.op.features.some((f) => f.kind === 'recess'),
-				async show() {
-					const host = pushedRoot();
-					const c = hostedOn(host);
-					if (!c) return needEarlier();
-					setTool('push');
-					await dragStage([-0.08, host.op.extent, 0], [-0.08, host.op.extent - 0.008, 0]);
-					A.pushPull(c.id, -0.008);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Draw a <b>12 × 70 mm</b> rectangle on the top to the right, then push it <b>through</b> the panel.',
-				why: 'A through cut keeps its through intent: thicken the panel later and it still goes through.',
-				ghost: () => [rectGhost(0.024, 0.01, -0.035, 0.022, 0.035)],
-				done: () => (pushedRoot()?.drawing.loops.length || 0) > 1,
-				async show() {
-					const host = pushedRoot();
-					if (!host) return needEarlier();
-					setTool('draw', { shape: 'rect' });
-					await dragStage([0.01, host.op.extent, -0.035], [0.022, host.op.extent, 0.035]);
-					const id = A.drawShape({ pos: [0, host.op.extent, 0], rot: [0, 0, 0], host: { partId: host.id, face: 'top' }, finish: host.finish }, { kind: 'rect', u0: 0.01, v0: -0.035, u1: 0.022, v1: 0.035 }, 'Slot');
-					setTool('push');
-					await dragStage([0.016, host.op.extent, 0], [0.016, -0.01, 0]);
-					A.pushPull(id, -host.op.extent);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Repeat the cut <b>×5</b>, every <b>22 mm</b> across: Properties → Cut through → <b>Repeat…</b>',
-				why: 'A pattern inside one part: the five openings stay one feature with one count.',
-				target: '[data-pattern-hole]',
-				done: () => (pushedRoot()?.drawing.loops[1]?.pattern?.count || 0) >= 2,
-				async show() {
-					const host = pushedRoot();
-					const hole = host?.drawing.loops[1];
-					if (!hole) return needEarlier();
-					A.select(host.id);
-					await clickEl('[data-pattern-hole]');
-					document.querySelector('[data-pattern-hole]')?.click();
-					const form = document.querySelector('.inline-form');
-					if (form) {
-						const set = (k, v) => (form.querySelector(`[data-k="${k}"]`).value = v);
-						set('n', '5');
-						set('u', '22 mm');
-						set('v', '0 mm');
-						await clickEl('.inline-form [data-ok]');
-						form.querySelector('[data-ok]').click();
-					} else A.pattern(host.id, { hole: hole.key }, 5, [0.022, 0]);
-				},
-			},
-			{
-				text: 'Choose <b>Edges</b> (E) and drag down from the top rim to round it <b>4 mm</b>.',
-				why: 'Edges round or chamfer the rims of a pushed part. Too large is held, never clipped.',
-				target: '#tool-edges',
-				done: () => (pushedRoot()?.op.edge.top || 0) > 0,
-				async show() {
-					const host = pushedRoot();
-					if (!host) return needEarlier();
-					await clickEl('#tool-edges');
-					setTool('edges');
-					await dragStage([0.15, host.op.extent, 0], [0.15, host.op.extent - 0.004, 0]);
-					A.setEdge(host.id, { kind: 'round', top: 0.004 });
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Choose <b>Sage</b> in Properties → Finish.',
-				target: '.finishes [data-finish=sage]',
-				done: () => pushedRoot()?.finish === 'sage',
-				async show() {
-					const host = pushedRoot();
-					if (!host) return needEarlier();
-					A.select(host.id);
-					await clickEl('.finishes [data-finish=sage]');
-					A.setFinish(host.id, 'sage');
-				},
-			},
-		],
-		complete: 'One part, read in its Recipe: Drawing → Push 24 mm → Recess 8 mm → Cut through ×5 → Round top edge 4 mm → Finish.',
-	},
-	{
-		id: 'table',
-		title: 'Side table',
-		blurb: 'Linked legs: change one and all four follow. A top drawn on the legs.',
-		cam: { yaw: 0.65, pitch: 0.45, dist: 2.0, target: [0, 0.3, 0] },
-		steps: [
-			{
-				text: 'Draw a <b>36 × 36 mm</b> square on the mat at the back-left corner (Draw → Rectangle).',
-				ghost: () => [rectGhost(0, -0.218, -0.218, -0.182, -0.182)],
-				done: () => parts().some((p) => p.op.kind !== 'turn'),
-				async show() {
-					await clickEl('#tool-draw');
-					setTool('draw', { shape: 'rect' });
-					await dragStage([-0.218, 0, -0.218], [-0.182, 0, -0.182]);
-					A.drawShape({ pos: [-0.2, 0, -0.2], rot: [0, 0, 0], host: null, finish: 'oak' }, { kind: 'rect', u0: -0.018, v0: -0.018, u1: 0.018, v1: 0.018 }, 'Leg');
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Push it up <b>600 mm</b> (Push/Pull, type 600).',
-				done: () => tall().length >= 1,
-				async show() {
-					const p = parts()[0];
-					if (!p) return needEarlier();
-					setTool('push');
-					await dragStage([-0.2, 0, -0.2], [-0.2, 0.6, -0.2]);
-					A.pushPull(p.id, 0.6);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Make three <b>linked copies</b> (Copy ▾ → Linked copy) and move them to the other corners, <b>400 mm</b> apart.',
-				why: 'A linked copy shares its drawing, volume and finish. Snapping places it; it never creates a tie.',
-				target: '#ctx details',
-				ghost: () => [rectGhost(0, 0.182, -0.218, 0.218, -0.182), rectGhost(0, -0.218, 0.182, -0.182, 0.218), rectGhost(0, 0.182, 0.182, 0.218, 0.218)],
-				done: () => linkedGroup().length >= 4,
-				async show() {
-					const leg = tall()[0];
-					if (!leg) return needEarlier();
-					A.select(leg.id);
-					for (const off of [[0.4, 0, 0], [0, 0, 0.4], [0.4, 0, 0.4]].slice(Math.max(0, linkedGroup().length - 1))) {
-						await clickEl('#ctx details');
-						A.linkedCopy(leg.id, off);
-						A.select(leg.id);
-						await wait(200);
-					}
-				},
-			},
-			{
-				text: 'Draw the top on the legs: a <b>480 × 480 mm</b> rectangle starting on a leg top, then push it up <b>22 mm</b> as a <b>New part</b>.',
-				why: 'A drawing larger than the face it starts on reads as a new part.',
-				ghost: () => [rectGhost(0.6, -0.24, -0.24, 0.24, 0.24)],
-				done: () => parts().some((p) => p.op.kind === 'push' && D.effectivePart(obj(), p).pos[1] >= 0.59),
-				async show() {
-					const leg = tall()[0];
-					if (!leg) return needEarlier();
-					setTool('draw', { shape: 'rect' });
-					await dragStage([-0.24, 0.6, -0.24], [0.24, 0.6, 0.24]);
-					const id = A.drawShape({ pos: [0, 0.6, 0], rot: [0, 0, 0], host: { partId: leg.id, face: 'top' }, finish: 'oak' }, { kind: 'rect', u0: -0.24, v0: -0.24, u1: 0.24, v1: 0.24 }, 'Top');
-					setTool('push');
-					await dragStage([0, 0.6, 0], [0, 0.622, 0]);
-					A.pushPull(id, 0.022, 'new');
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Round the top’s edges <b>6 mm</b> (Edges, or Properties → Top edge).',
-				done: () => parts().some((p) => p.op.kind === 'push' && p.pos[1] >= 0.59 && p.op.edge.top > 0),
-				async show() {
-					const top = parts().find((p) => p.op.kind === 'push' && p.pos[1] >= 0.59);
-					if (!top) return needEarlier();
-					setTool('edges');
-					await dragStage([0.24, 0.622, 0], [0.24, 0.616, 0]);
-					A.setEdge(top.id, { kind: 'round', top: 0.006 });
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Change one leg: set its <b>Width</b> to <b>45 mm</b> in Properties. Every linked leg follows.',
-				why: 'Width is measured from the drawing; typing it stretches the drawing. The other legs share it.',
-				target: '#fwidth',
-				done: () => linkedGroup().length >= 4 && linkedGroup().every((p) => near(D.portValue(D.effectivePart(obj(), p), 'width'), 0.045, 0.002)),
-				async show() {
-					const leg = linkedGroup()[1];
-					if (!leg) return needEarlier();
-					A.select(leg.id);
-					await clickEl('#fwidth');
-					A.setPort({ scope: 'part', id: leg.id, port: 'width' }, 0.045);
-				},
-			},
-			{
-				text: 'Give the legs <b>Walnut</b>: one finish change, all four follow.',
-				target: '.finishes [data-finish=walnut]',
-				done: () => linkedGroup().length >= 4 && linkedGroup().every((p) => p.finish === 'walnut'),
-				async show() {
-					const leg = linkedGroup()[0];
-					if (!leg) return needEarlier();
-					A.select(leg.id);
-					await clickEl('.finishes [data-finish=walnut]');
-					A.setFinish(leg.id, 'walnut');
-				},
-			},
-		],
-		complete: 'Four linked legs and a top. Select a leg and choose Copy ▾ → Make independent to let one leg differ.',
-	},
-	{
-		id: 'shelf',
-		title: 'Parametric bookshelf',
-		blurb: 'Values first, names on demand, = to tie. Drive Height and Width.',
-		cam: { yaw: 0.45, pitch: 0.3, dist: 3.0, target: [0.4, 0.6, 0.14] },
-		steps: [
-			{
-				text: 'Draw the side panel: an <b>18 × 280 mm</b> rectangle on the mat at the origin.',
-				ghost: () => [rectGhost(0, 0, 0, 0.018, 0.28)],
-				done: () => parts().length >= 1,
-				async show() {
-					setTool('draw', { shape: 'rect' });
-					await dragStage([0, 0, 0], [0.018, 0, 0.28]);
-					A.drawShape({ pos: [0, 0, 0], rot: [0, 0, 0], host: null, finish: 'oak' }, { kind: 'rect', u0: 0, v0: 0, u1: 0.018, v1: 0.28 }, 'Side');
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Push it up <b>1.2 m</b>.',
-				done: () => tall().length >= 1,
-				async show() {
-					const p = parts()[0];
-					if (!p) return needEarlier();
-					setTool('push');
-					await dragStage([0.009, 0, 0.14], [0.009, 1.2, 0.14]);
-					A.pushPull(p.id, 1.2);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Name its height: Properties → Height → <b>Name…</b> → “Height”.',
-				why: 'Values come first. A name is given only when the value matters elsewhere.',
-				target: '#fheight + .name-it, #fheight ~ .name-it',
-				done: () => !!param('Height'),
-				async show() {
-					const p = tall()[0];
-					if (!p) return needEarlier();
-					A.select(p.id);
-					await clickEl('#fheight ~ .name-it');
-					A.nameValue({ scope: 'part', id: p.id, port: 'height' }, 'Height');
-				},
-			},
-			{
-				text: '<b>Duplicate</b> the side (⌘D) and move it <b>800 mm</b> along X. Then type <b>= Height</b> in the copy’s Height field.',
-				why: 'A duplicate is independent: it copies values, not ties. = makes the tie explicitly.',
-				done: () => obj().bindings.filter((b) => b.target.port === 'height').length >= 2,
-				async show() {
-					const side = tall()[0];
-					if (!side || !param('Height')) return needEarlier();
-					let copy = tall()[1];
-					if (!copy) {
-						A.select(side.id);
-						await clickEl('#ctx details');
-						const id = A.duplicate(side.id, [0.8, 0, 0]);
-						copy = D.partOf(obj(), id);
-					}
-					A.select(copy.id);
-					await clickEl('#fheight');
-					A.setExpr({ scope: 'part', id: copy.id, port: 'height' }, '= Height');
-				},
-			},
-			{
-				text: 'Name the copy’s <b>X</b> position “Width”: it is the spacing between the sides.',
-				target: '#fx ~ .name-it',
-				done: () => !!param('Width'),
-				async show() {
-					const copy = tall()[1];
-					if (!copy) return needEarlier();
-					A.select(copy.id);
-					await clickEl('#fx ~ .name-it');
-					A.nameValue({ scope: 'part', id: copy.id, port: 'x' }, 'Width');
-				},
-			},
-			{
-				text: 'Draw a shelf between the sides (<b>782 × 280 mm</b>, from X 18 mm) and push it up <b>18 mm</b>.',
-				ghost: () => [rectGhost(0, 0.018, 0, 0.8, 0.28)],
-				done: () => parts().some((p) => p.op.kind === 'push' && near(D.effectivePart(obj(), p).op.extent, 0.018, 0.003)),
-				async show() {
-					setTool('draw', { shape: 'rect' });
-					await dragStage([0.018, 0, 0], [0.8, 0, 0.28]);
-					const id = A.drawShape({ pos: [0.018, 0, 0], rot: [0, 0, 0], host: null, finish: 'oak' }, { kind: 'rect', u0: 0, v0: 0, u1: 0.782, v1: 0.28 }, 'Shelf');
-					setTool('push');
-					await dragStage([0.4, 0, 0.14], [0.4, 0.018, 0.14]);
-					A.pushPull(id, 0.018);
-					setTool('select', { force: true });
-				},
-			},
-			{
-				text: 'Tie the shelf’s Width: type <b>= Width − 18 mm</b> in its Width field.',
-				why: 'One name with a constant is supported here. Several names in one expression need production confirmation and are refused.',
-				target: '#fwidth',
-				done: () => obj().bindings.some((b) => b.target.port === 'width'),
-				async show() {
-					const shelf = shelfPart();
-					if (!shelf || !param('Width')) return needEarlier();
-					A.select(shelf.id);
-					await clickEl('#fwidth');
-					A.setExpr({ scope: 'part', id: shelf.id, port: 'width' }, '= Width - 18 mm');
-				},
-			},
-			{
-				text: '<b>Repeat</b> the shelf up the sides: direction <b>Y</b>, <b>Fit</b>, <b>×4</b>, and tie the fit length <b>= Height − 18 mm</b>.',
-				why: 'Repeat keeps count and spacing as one persistent relationship; Fit spreads the members over a length.',
-				target: '#ctx-repeat, #hud',
-				done: () => obj().repeats.some((r) => D.effectiveRepeat(obj(), r).count >= 3 && D.bindingFor(obj(), 'repeat', r.id, 'length')),
-				async show() {
-					const shelf = shelfPart();
-					if (!shelf || !param('Height')) return needEarlier();
-					A.select(shelf.id);
-					let r = obj().repeats.find((x) => x.partId === shelf.id);
-					if (!r) {
-						await clickEl('#ctx-repeat');
-						A.repeatStart(shelf.id, 'y', 0.3, 2);
-						r = obj().repeats.find((x) => x.partId === shelf.id);
-					}
-					await clickEl('[data-axis=y]');
-					A.repeatUpdate(r.id, { axis: 'y' });
-					await clickEl('[data-mode=fit]');
-					A.repeatUpdate(r.id, { mode: 'fit', length: 1.182 });
-					await clickEl('#hud-plus');
-					A.repeatUpdate(r.id, { count: 4 });
-					await clickEl('#hud-value');
-					A.setExpr({ scope: 'repeat', id: r.id, port: 'length' }, '= Height - 18 mm');
-					A.repeatClose();
-				},
-			},
-			{
-				text: 'Drive it: in <b>Values</b>, set <b>Height</b> to <b>1.6 m</b> and <b>Width</b> to <b>1.0 m</b>.',
-				why: 'Every tied part and the repeat follow. Snapping never created any of these ties; you named and tied each one.',
-				target: '#tab-values',
-				done: () => near(param('Height')?.value || 0, 1.6, 0.01) && near(param('Width')?.value || 0, 1.0, 0.01),
-				async show() {
-					const h = param('Height');
-					const w = param('Width');
-					if (!h || !w) return needEarlier();
-					await clickEl('#tab-values');
-					$('tab-values').click();
-					await wait(150);
-					await clickEl(`[data-param="${h.id}"]`);
-					A.setParam(h.id, 1.6);
-					await clickEl(`[data-param="${w.id}"]`);
-					A.setParam(w.id, 1.0);
-					const b = D.objectBounds(obj());
-					frameBox(b.min, b.max);
-				},
-			},
-		],
-		complete: 'A bookshelf driven by two names. Values shows Height and Width; Ties lists every reference and Make independent keeps a part’s current value.',
-	},
-];
-
-function shelfPart() {
-	return parts().find((p) => p.op.kind === 'push' && D.effectivePart(obj(), p).op.extent < 0.05 && !p.host);
-}
-
-function vaseWorld(p) {
-	const d = S.draft;
-	const yaw = d?.yaw ?? 0;
-	const axis = d?.axis || [0, 0, 0];
-	return [axis[0] + Math.cos(yaw) * p[0], axis[1] + p[1], axis[2] - Math.sin(yaw) * p[0]];
-}
-
-function needEarlier() {
-	toast('This demonstration needs the earlier steps. Use Restart to begin the lesson again.', 'refused');
-	throw new Error('needs-earlier');
+function vaseGhost() {
+	const anchors = VASE_PTS.map((p, i) => D.A(i + 1, p[0], p[1], p[2]));
+	const pts = pathOf(anchors).points.map((p) => vaseWorld([p[0], p[1]]));
+	return [{ pts, closed: false }, ...VASE_PTS.map((p) => ({ dot: vaseWorld(p), smooth: p[2] }))];
 }
 
 // ---------------------------------------------------------------------------
-// Gestures · an animated cursor glyph over real targets.
+// Real synthetic input replay (animated cursor + genuine DOM/Canvas events)
 
-let fast = false;
-const wait = (ms) => new Promise((r) => setTimeout(r, fast ? 0 : ms));
-let glyphAt = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
 function ensureGlyph() {
 	if (glyph) return glyph;
 	glyph = document.createElement('div');
 	glyph.className = 'cursor-glyph';
-	glyph.innerHTML = '<svg viewBox="0 0 22 22" width="22" height="22"><path d="M3 2l14 9-6 1.6L8 19z" fill="#1f3026" stroke="#f4f1e7" stroke-width="1.4"/></svg>';
+	glyph.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 3l13 9-6 1.6L8.2 20z" fill="#162e22" stroke="#f4f1e7" stroke-width="1.6"/></svg>';
 	glyph.style.opacity = '0';
-	document.body.append(glyph);
+	document.body.appendChild(glyph);
 	return glyph;
 }
 
-async function moveTo(pt, ms = 520) {
-	if (fast) return;
+let curX = 320, curY = 260;
+
+async function moveCursor(x, y, ms = 220) {
 	const g = ensureGlyph();
 	g.style.opacity = '1';
-	const from = glyphAt || [pt[0] - 80, pt[1] + 60];
-	const t0 = performance.now();
-	S.learnAnim = true;
-	await new Promise((res) => {
-		const step = (now) => {
-			let k = Math.min(1, (now - t0) / ms);
-			k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-			const x = from[0] + (pt[0] - from[0]) * k;
-			const y = from[1] + (pt[1] - from[1]) * k;
-			g.style.left = `${x}px`;
-			g.style.top = `${y}px`;
-			if (k < 1) requestAnimationFrame(step);
-			else res();
-		};
-		requestAnimationFrame(step);
-	});
-	glyphAt = pt;
+	const x0 = curX, y0 = curY;
+	const steps = Math.max(4, Math.round(ms / 24));
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		const e = t * t * (3 - 2 * t);
+		curX = x0 + (x - x0) * e;
+		curY = y0 + (y - y0) * e;
+		g.style.left = `${curX}px`;
+		g.style.top = `${curY}px`;
+		await sleep(ms / steps);
+	}
 }
 
-async function press() {
-	if (fast) return;
+function pulseGlyph() {
 	const g = ensureGlyph();
 	g.classList.remove('press');
 	void g.offsetWidth;
 	g.classList.add('press');
-	await wait(220);
-}
-
-async function clickEl(sel) {
-	const el = [...document.querySelectorAll(sel)].find((e) => e.offsetParent !== null);
-	if (!el) return false;
-	const r = el.getBoundingClientRect();
-	await moveTo([r.left + r.width / 2, r.top + r.height / 2]);
-	await press();
-	return true;
-}
-
-function stagePage(p) {
-	const canvas = $('marks');
-	if (!V || !canvas) return null;
-	const s = project(V, p);
-	if (!s) return null;
-	const r = canvas.getBoundingClientRect();
-	return [r.left + s[0], r.top + s[1]];
-}
-
-async function clickStage(p) {
-	const pt = stagePage(p);
-	if (!pt) return;
-	await moveTo(pt);
-	await press();
-}
-
-async function dragPage(a, b) {
-	await moveTo(a);
-	await press();
-	await moveTo(b, 700);
-	await wait(120);
-}
-
-async function dragStage(a, b) {
-	const pa = stagePage(a);
-	const pb = stagePage(b);
-	if (!pa || !pb) return;
-	await dragPage(pa, pb);
 }
 
 function hideGlyph() {
 	if (glyph) glyph.style.opacity = '0';
-	glyphAt = null;
-	S.learnAnim = false;
+}
+
+function stageClient(worldPt) {
+	if (!V) return null;
+	const sp = project(V, worldPt);
+	if (!sp) return null;
+	const r = $('marks').getBoundingClientRect();
+	return [r.left + sp[0], r.top + sp[1]];
+}
+
+function firePointer(el, type, x, y, opts = {}) {
+	el.dispatchEvent(new PointerEvent(type, {
+		bubbles: true,
+		cancelable: true,
+		pointerId: 1,
+		pointerType: 'mouse',
+		isPrimary: true,
+		button: opts.button ?? 0,
+		buttons: type === 'pointerup' ? 0 : (opts.buttons ?? 1),
+		clientX: x,
+		clientY: y,
+		shiftKey: !!opts.shiftKey,
+		altKey: !!opts.altKey,
+		ctrlKey: !!opts.ctrlKey,
+		metaKey: !!opts.metaKey,
+	}));
+}
+
+async function clickEl(selector) {
+	const el = typeof selector === 'string' ? document.querySelector(selector) : selector;
+	if (!el) throw new Error(`Missing UI element: ${selector}`);
+	el.scrollIntoView({ block: 'nearest' });
+	const r = el.getBoundingClientRect();
+	await moveCursor(r.left + r.width / 2, r.top + r.height / 2, 200);
+	pulseGlyph();
+	el.focus();
+	el.click();
+	await nextFrame();
+}
+
+async function clickStage(worldPt, opts = {}) {
+	const pt = stageClient(worldPt);
+	if (!pt) throw new Error('Target point outside camera view');
+	const cv = $('marks');
+	await moveCursor(pt[0], pt[1], 220);
+	firePointer(cv, 'pointermove', pt[0], pt[1], { buttons: 0, ...opts });
+	await sleep(40);
+	pulseGlyph();
+	firePointer(cv, 'pointerdown', pt[0], pt[1], { buttons: 1, ...opts });
+	await sleep(30);
+	firePointer(cv, 'pointerup', pt[0], pt[1], { buttons: 0, ...opts });
+	await nextFrame();
+}
+
+async function dragStage(worldA, worldB, opts = {}) {
+	const a = stageClient(worldA);
+	const b = stageClient(worldB);
+	if (!a || !b) throw new Error('Drag points outside camera view');
+	const cv = $('marks');
+	await moveCursor(a[0], a[1], 200);
+	firePointer(cv, 'pointermove', a[0], a[1], { buttons: 0, ...opts });
+	await sleep(35);
+	pulseGlyph();
+	firePointer(cv, 'pointerdown', a[0], a[1], { buttons: 1, ...opts });
+	const steps = opts.steps || 10;
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		const x = a[0] + (b[0] - a[0]) * t;
+		const y = a[1] + (b[1] - a[1]) * t;
+		curX = x; curY = y;
+		ensureGlyph().style.left = `${x}px`;
+		ensureGlyph().style.top = `${y}px`;
+		firePointer(cv, 'pointermove', x, y, { buttons: 1, ...opts });
+		await sleep(24);
+	}
+	firePointer(cv, 'pointerup', b[0], b[1], { buttons: 0, ...opts });
+	await nextFrame();
+}
+
+async function pressKey(key, opts = {}) {
+	const target = opts.target || $('marks');
+	const code = opts.code || (key.length === 1 ? `Key${key.toUpperCase()}` : key);
+	target.dispatchEvent(new KeyboardEvent('keydown', {
+		key,
+		code,
+		bubbles: true,
+		cancelable: true,
+		shiftKey: !!opts.shiftKey,
+		ctrlKey: !!opts.ctrlKey,
+		metaKey: !!opts.metaKey,
+		altKey: !!opts.altKey,
+	}));
+	await nextFrame();
+}
+
+async function typeExactOnStage(text) {
+	for (const ch of text) {
+		await pressKey(ch, { code: '' });
+		await sleep(45);
+	}
+	const tin = $('type-input');
+	if (tin && !$('type-in').hidden) {
+		tin.value = text;
+		tin.dispatchEvent(new Event('input', { bubbles: true }));
+		await sleep(60);
+		tin.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+	} else {
+		await pressKey('Enter', { code: 'Enter' });
+	}
+	await nextFrame();
+}
+
+async function setInputValue(selector, val) {
+	const el = document.querySelector(selector);
+	if (!el) throw new Error(`Missing input: ${selector}`);
+	el.scrollIntoView({ block: 'nearest' });
+	const r = el.getBoundingClientRect();
+	await moveCursor(r.left + r.width / 2, r.top + r.height / 2, 200);
+	pulseGlyph();
+	el.focus();
+	el.value = val;
+	el.dispatchEvent(new Event('input', { bubbles: true }));
+	el.dispatchEvent(new Event('change', { bubbles: true }));
+	el.blur();
+	await nextFrame();
+}
+
+async function dragDViewAnchor(u0, v0, u1, v1) {
+	const cv = $('dcanvas');
+	const a = dviewPoint(u0, v0);
+	const b = dviewPoint(u1, v1);
+	if (!cv || !a || !b) throw new Error('2D Drawing View anchor not visible');
+	const ax = a[0], ay = a[1];
+	const bx = b[0], by = b[1];
+	await moveCursor(ax, ay, 220);
+	pulseGlyph();
+	firePointer(cv, 'pointerdown', ax, ay, { buttons: 1 });
+	for (let i = 1; i <= 8; i++) {
+		const t = i / 8;
+		const x = ax + (bx - ax) * t;
+		const y = ay + (by - ay) * t;
+		ensureGlyph().style.left = `${x}px`;
+		ensureGlyph().style.top = `${y}px`;
+		firePointer(cv, 'pointermove', x, y, { buttons: 1 });
+		await sleep(26);
+	}
+	firePointer(cv, 'pointerup', bx, by, { buttons: 0 });
+	await nextFrame();
 }
 
 // ---------------------------------------------------------------------------
-// Panel
+// Five Complete Guided Construction Journeys
 
-export function lessons() {
-	return LESSONS.map((l) => ({ id: l.id, title: l.title, blurb: l.blurb }));
-}
+const LESSONS = [
+	{
+		id: 'vase',
+		title: 'Vase (Turn + Shell + Bevel + 2D)',
+		blurb: 'Turn a silhouette without forced view switching, hollow it with universal Shell, bevel the rim, and sculpt curves in 2D View.',
+		cam: { yaw: 0.52, pitch: 0.32, dist: 0.86, target: [0, 0.12, 0] },
+		steps: [
+			{
+				text: 'Choose <b>Turn</b> in the tool rail (<code>T</code>).',
+				why: 'Turn stays on the 3D Stage — no compulsory Split View.',
+				target: '#tool-turn',
+				done: () => S.tool === 'turn' || !!turnedPart(),
+				async show() { await clickEl('#tool-turn'); },
+			},
+			{
+				text: 'Click the origin on the mat to place the <b>centre line</b>.',
+				why: 'You can draw the silhouette bottom-up or top-down.',
+				ghost: () => [{ pts: [[0, -0.02, 0], [0, 0.28, 0]], closed: false, dash: true }],
+				done: () => !!S.draft?.axis || !!turnedPart(),
+				async show() {
+					if (S.tool !== 'turn') await clickEl('#tool-turn');
+					await clickStage([0, 0, 0]);
+				},
+			},
+			{
+				text: 'Plot the silhouette (click foot, drag belly &amp; neck for smooth on-curve points, click lip), then press <b>Enter</b>.',
+				why: 'Click makes a corner; drag makes an on-curve smooth point with Bezier handles.',
+				ghost: vaseGhost,
+				done: () => !!turnedPart(),
+				async show() {
+					if (!S.draft?.axis) {
+						if (S.tool !== 'turn') await clickEl('#tool-turn');
+						await clickStage([0, 0, 0]);
+					}
+					for (const p of VASE_PTS.slice(S.draft?.pts?.length || 0)) {
+						const w = vaseWorld(p);
+						if (p[2]) await dragStage(w, [w[0], w[1] + 0.015, w[2]], { steps: 6 });
+						else await clickStage(w);
+					}
+					await pressKey('Enter', { code: 'Enter' });
+				},
+			},
+			{
+				text: 'Hollow the turned body with universal <b>Shell</b>: click <b>+ Shell (hollow)</b> in Properties (or press <code>H</code>).',
+				why: 'No Vessel silo — Shell works identically on turned and extruded bodies.',
+				target: '#add-shell',
+				done: () => { const p = turnedPart(); return !!(p && D.findOp(p, 'shell')); },
+				async show() { await clickEl('#add-shell'); },
+			},
+			{
+				text: 'Soften the vase rim with universal <b>Bevel</b>: click <b>+ Bevel / Edges</b> in Properties (or press <code>B</code>).',
+				why: 'Operations compose in order in the inline lineage strip.',
+				target: '#add-bevel',
+				done: () => { const p = turnedPart(); return !!(p && D.findOp(p, 'bevel')); },
+				async show() { await clickEl('#add-bevel'); },
+			},
+			{
+				text: 'Press <b>V</b> (or click <b>Split</b>) to open 2D Drawing View and drag an on-curve smooth anchor.',
+				why: 'On-curve smooth anchors and cubic tangent handles stay live in 2D View.',
+				target: '[data-vm="split"]',
+				done: () => S.view.mode !== '3d' && (S.events.has('dview-edit') || S.events.has('dview-tangent')),
+				async show() {
+					if (S.view.mode === '3d') await clickEl('[data-vm="split"]');
+					await sleep(120);
+					const p = turnedPart();
+					const drw = p && D.partDrawing(obj(), p);
+					const anc = drw?.loops?.[0]?.anchors?.[2];
+					if (anc) await dragDViewAnchor(anc.u, anc.v, anc.u + 0.014, anc.v);
+				},
+			},
+		],
+	},
+	{
+		id: 'panel',
+		title: 'Decorative Panel (Draw + Cut + Bevel)',
+		blurb: 'Draw a rectangle with hands-free exact typing, Push/Pull it, sketch a circle on top, cut it through, and bevel the rim.',
+		cam: { yaw: 0.62, pitch: 0.56, dist: 1.05, target: [0, 0.04, 0] },
+		steps: [
+			{
+				text: 'Choose <b>Draw</b> (<code>D</code>) and sketch a rectangle on the mat (click, move, then type <code>320, 220</code> and press <b>Enter</b>).',
+				why: 'Click-move-type-Enter lets you type exact dimensions without holding the mouse button.',
+				target: '#tool-draw',
+				done: () => drawings().length > 0 || extrudedParts().length > 0,
+				async show() {
+					await clickEl('#tool-draw');
+					await clickStage([-0.14, 0, -0.09]);
+					const pt = stageClient([0.14, 0, 0.09]);
+					if (pt) {
+						await moveCursor(pt[0], pt[1], 180);
+						firePointer($('marks'), 'pointermove', pt[0], pt[1], { buttons: 0 });
+					}
+					await typeExactOnStage('320, 220');
+				},
+			},
+			{
+				text: 'Choose <b>Push/Pull</b> (<code>P</code>) and drag the drawing upward into a board.',
+				why: 'Push/Pull acquires drawings and faces directly.',
+				target: '#tool-push',
+				done: () => extrudedParts().length > 0,
+				async show() {
+					await clickEl('#tool-push');
+					const d = drawings()[0];
+					const c = d ? d.pos : [0, 0, 0];
+					await dragStage([c[0], c[1], c[2]], [c[0], c[1] + 0.055, c[2]]);
+				},
+			},
+			{
+				text: 'Switch to <b>Draw → Circle</b> (<code>D</code> then <code>3</code>) and draw a circle on the top face.',
+				why: 'Hovering the top face infers its drawing plane automatically.',
+				target: '#tool-draw',
+				done: () => drawings().some((d) => d.host) || extrudedParts().some(hasHole),
+				async show() {
+					await clickEl('#tool-draw');
+					await pressKey('3', { code: 'Digit3' });
+					const p = extrudedParts()[0];
+					const c = p ? p.pos : [0, 0, 0];
+					const h = p ? D.portValue(obj(), p, 'height') : 0.04;
+					await dragStage([c[0], h, c[2]], [c[0] + 0.04, h, c[2]]);
+				},
+			},
+			{
+				text: 'Choose <b>Push/Pull</b> (<code>P</code>) and push the circle downward through the board to cut an opening.',
+				why: 'Pushing down through a host creates a clean through-cut with reversible Adjust chips.',
+				target: '#tool-push',
+				done: () => extrudedParts().some(hasHole),
+				async show() {
+					await clickEl('#tool-push');
+					const d = drawings().find((x) => x.host);
+					const p = extrudedParts()[0];
+					const c = d ? d.pos : [p?.pos[0] || 0, p ? D.portValue(obj(), p, 'height') : 0.04, p?.pos[2] || 0];
+					await dragStage([c[0], c[1], c[2]], [c[0], -0.08, c[2]]);
+				},
+			},
+			{
+				text: 'Click <b>+ Bevel / Edges</b> in Properties to round the panel edges.',
+				why: 'Bevel adapts truthfully to both thickness and openings.',
+				target: '#add-bevel',
+				done: () => extrudedParts().some((p) => !!D.findOp(p, 'bevel')),
+				async show() { await clickEl('#add-bevel'); },
+			},
+		],
+	},
+	{
+		id: 'table',
+		title: 'Side Table (G/Y Move + Linked Copy + Group)',
+		blurb: 'Build a tabletop, lift it vertically with G → Y, make a leg, create a Linked Copy, resize Width together, and Group (⌘G).',
+		cam: { yaw: 0.68, pitch: 0.44, dist: 1.45, target: [0, 0.22, 0] },
+		steps: [
+			{
+				text: 'Draw a tabletop rectangle on the mat and <b>Push/Pull</b> it into a slab.',
+				why: 'Start flat, then give it thickness.',
+				target: '#tool-draw',
+				done: () => extrudedParts().length >= 1,
+				async show() {
+					await clickEl('#tool-draw');
+					await dragStage([-0.18, 0, -0.14], [0.18, 0, 0.14]);
+					await clickEl('#tool-push');
+					await dragStage([0, 0, 0], [0, 0.04, 0]);
+				},
+			},
+			{
+				text: 'Lift the tabletop vertically: press <code>G</code>, then <code>Y</code>, type <code>320</code>, and press <b>Enter</b>.',
+				why: 'Shared G/R/S + X/Y/Z axis-lock semantics work identically to Forest Atelier.',
+				target: '#tool-move',
+				done: () => extrudedParts().some((p) => (p.pos?.[1] || 0) > 0.2),
+				async show() {
+					await pressKey('g', { code: 'KeyG' });
+					await pressKey('y', { code: 'KeyY' });
+					await setInputValue('#exact-value', '320');
+					await pressKey('Enter', { code: 'Enter', target: $('exact-value') });
+				},
+			},
+			{
+				text: 'Draw a leg on the mat and <b>Push/Pull</b> it upward.',
+				why: 'Each new part gets a clean base-center origin.',
+				target: '#tool-draw',
+				done: () => extrudedParts().length >= 2,
+				async show() {
+					await clickEl('#tool-draw');
+					await dragStage([-0.14, 0, -0.10], [-0.10, 0, -0.06]);
+					await clickEl('#tool-push');
+					await dragStage([-0.12, 0, -0.08], [-0.12, 0.30, -0.08]);
+				},
+			},
+			{
+				text: 'Create an explicit <b>Linked copy</b> of the leg in Properties.',
+				why: 'Ordinary Duplicate (⌘D) is independent; Linked Copy shares geometry explicitly.',
+				target: '#p-link',
+				done: () => parts().some((p) => !!p.link),
+				async show() { await clickEl('#p-link'); },
+			},
+			{
+				text: 'Edit <b>Width</b> (<code>#fwidth</code>) in Properties to <code>50mm</code> and watch both linked legs resize together.',
+				why: 'Dimensions resize region-preserving extents cleanly — distinct from Scale (S).',
+				target: '#fwidth',
+				done: () => {
+					const linked = parts().filter((p) => p.link);
+					return linked.length > 0 && Math.abs(D.portValue(obj(), linked[0], 'width') - 0.05) < 0.004;
+				},
+				async show() { await setInputValue('#fwidth', '50mm'); },
+			},
+			{
+				text: 'Select all (<code>⌘A</code>) and <b>Group</b> them (<code>⌘G</code>) into a table assembly.',
+				why: 'Groups transform as a unit and can be opened, nested, or saved to My Objects.',
+				target: '#mp-group',
+				done: () => groups().length >= 1,
+				async show() {
+					await pressKey('a', { code: 'KeyA', metaKey: true });
+					await clickEl('#mp-group');
+				},
+			},
+		],
+	},
+	{
+		id: 'shelf',
+		title: 'Parametric Bookshelf (Multi-term = + Span)',
+		blurb: 'Name Width and Wall, tie a shelf with a multi-term expression (= Width - 2 * Wall), and Repeat shelves across a Span.',
+		cam: { yaw: 0.65, pitch: 0.42, dist: 1.5, target: [0, 0.16, 0] },
+		steps: [
+			{
+				text: 'Draw a base panel and <b>Push/Pull</b> it into a board.',
+				why: 'Values start as ordinary numbers and only become named drivers when you choose.',
+				target: '#tool-draw',
+				done: () => extrudedParts().length >= 1,
+				async show() {
+					await clickEl('#tool-draw');
+					await dragStage([-0.24, 0, -0.10], [0.24, 0, 0.10]);
+					await clickEl('#tool-push');
+					await dragStage([0, 0, 0], [0, 0.03, 0]);
+				},
+			},
+			{
+				text: 'Click <b>Name</b> next to <b>Width</b> and name it <code>Width</code>; then click <b>Name</b> next to <b>Height</b> and name it <code>Wall</code>.',
+				why: 'Named values appear in the Values tab and can be referenced in any formula.',
+				target: '[data-name-port="width"]',
+				done: () => !!paramByName('Width') && !!paramByName('Wall'),
+				async show() {
+					if (!paramByName('Width')) {
+						await clickEl('[data-name-port="width"]');
+						await setInputValue('.inline-form input[data-k="name"]', 'Width');
+						await clickEl('.inline-form [data-ok]');
+					}
+					if (!paramByName('Wall')) {
+						await clickEl('[data-name-port="height"]');
+						await setInputValue('.inline-form input[data-k="name"]', 'Wall');
+						await clickEl('.inline-form [data-ok]');
+					}
+				},
+			},
+			{
+				text: 'Draw a second board (an interior shelf) and <b>Push/Pull</b> it.',
+				why: 'We will tie this shelf’s width to both Width and Wall.',
+				target: '#tool-draw',
+				done: () => extrudedParts().length >= 2,
+				async show() {
+					await clickEl('#tool-draw');
+					await dragStage([-0.15, 0, 0.18], [0.15, 0, 0.28]);
+					await clickEl('#tool-push');
+					await dragStage([0, 0, 0.23], [0, 0.025, 0.23]);
+				},
+			},
+			{
+				text: 'In Properties, type <code>= Width - 2 * Wall</code> into <b>Width</b> (<code>#fwidth</code>) and press Enter.',
+				why: 'Multi-term affine formulas evaluate live — and editing the shelf later asks which driver to adjust.',
+				target: '#fwidth',
+				done: () => (obj().bindings || []).some((b) => b.expr.terms.length >= 2),
+				async show() { await setInputValue('#fwidth', '= Width - 2 * Wall'); },
+			},
+			{
+				text: 'Click <b>Repeat…</b>, switch to <b>Span</b>, and set 4 shelves across a vertical <b>Y</b> span.',
+				why: 'Span distributes copies evenly from first to last, reserving Fit for face-to-face construction.',
+				target: '#p-rep',
+				done: () => (obj().repeats || []).some((r) => r.mode === 'span' && r.count >= 3),
+				async show() {
+					await clickEl('#p-rep');
+					await clickEl('#hud [data-ax="y"]');
+					await clickEl('#hud [data-mode="span"]');
+					await clickEl('#hud-plus');
+					await setInputValue('#hud-val', '420mm');
+					await clickEl('#hud-done');
+				},
+			},
+		],
+	},
+	{
+		id: 'assembly',
+		title: 'Standing Drawing & My Objects Library',
+		blurb: 'Lock a Standing XY plane directly in 3D, draw and extrude a vertical fin, group it, save to My Objects, and insert a reusable copy.',
+		cam: { yaw: 0.58, pitch: 0.40, dist: 1.35, target: [0, 0.15, 0] },
+		steps: [
+			{
+				text: 'Choose <b>Draw</b> (<code>D</code>) and click <b>Standing XY</b> in the sheet bar (or press <code>Shift+Z</code>).',
+				why: 'Standing drawing planes work independently of Turn — draw vertically anytime.',
+				target: '#sh-xy',
+				done: () => !!(S.draft?.sheet?.standing) || !!standingPart(),
+				async show() {
+					await clickEl('#tool-draw');
+					await clickEl('#sh-xy');
+				},
+			},
+			{
+				text: 'Draw a rectangle on the Standing XY plane and <b>Push/Pull</b> it forward into a vertical panel.',
+				why: 'Standing drawings extrude cleanly along their plane normal.',
+				target: '#tool-push',
+				done: () => !!standingPart(),
+				async show() {
+					if (!S.draft?.sheet?.standing) {
+						await clickEl('#tool-draw');
+						await clickEl('#sh-xy');
+					}
+					await dragStage([-0.14, 0.02, 0], [0.14, 0.24, 0]);
+					await clickEl('#tool-push');
+					await dragStage([0, 0.12, 0], [0, 0.12, 0.05]);
+				},
+			},
+			{
+				text: 'Press <code>⌘G</code> (or click <b>Group</b> in the Edit menu) to wrap it in a reusable Group.',
+				why: 'Groups preserve local hierarchy and can be saved as reusable objects.',
+				target: '#tool-select',
+				done: () => groups().length >= 1,
+				async show() { await pressKey('g', { code: 'KeyG', metaKey: true }); },
+			},
+			{
+				text: 'Click <b>Save to My Objects</b> in Properties (or Hierarchy) and then click <b>Insert</b> to place a detached copy.',
+				why: 'Saved assemblies stay decoupled from the source so editing one does not silently mutate the library.',
+				target: '#g-lib',
+				done: () => (S.doc.library || []).length >= 1 && groups().length >= 2,
+				async show() {
+					if ((S.doc.library || []).length === 0) await clickEl('#g-lib');
+					await clickEl('[data-lib-ins]');
+				},
+			},
+		],
+	},
+];
+
+// ---------------------------------------------------------------------------
+// Lifecycle & Drawer Rendering
 
 export function initLearn() {
 	hooks.learn = onEvent;
-	hooks.lessons = lessons;
+	hooks.lessons = () => LESSONS;
 	hooks.openLesson = openLesson;
-	$('learn-toggle').onclick = () => {
+
+	const toggle = $('learn-toggle');
+	toggle.onclick = () => {
 		const el = $('learn');
-		if (!el.hidden) return closeLearn();
-		el.hidden = false;
-		$('learn-toggle').setAttribute('aria-expanded', 'true');
-		renderPanel();
+		const open = el.hidden;
+		el.hidden = !open;
+		toggle.setAttribute('aria-expanded', String(open));
+		if (open) render();
+		else clearHighlights();
 	};
-	S.learnOverlay = overlay;
 }
 
 export function openLesson(id) {
-	const def = LESSONS.find((l) => l.id === id);
-	if (!def) return;
-	A.resetWorkspace(def.title);
-	setTool('select', { force: true });
-	lesson = { def, i: 0, playing: false };
-	$('learn').hidden = false;
-	$('learn-toggle').setAttribute('aria-expanded', 'true');
-	Object.assign(S.cam, def.cam, { target: [...def.cam.target] });
-	requestRender();
-	renderPanel();
-}
-
-function closeLearn() {
-	lesson = null;
-	clearHighlight();
-	hideGlyph();
-	$('learn').hidden = true;
-	$('learn-toggle').setAttribute('aria-expanded', 'false');
-	requestRender();
-}
-
-let pending = false;
-function onEvent() {
-	if (!lesson || pending) return;
-	pending = true;
-	queueMicrotask(() => {
-		pending = false;
-		if (!lesson) return;
-		const step = lesson.def.steps[lesson.i];
-		if (step && !lesson.playing) {
-			try {
-				if (step.done()) step._met = true;
-			} catch {
-				/* a finder may be momentarily undefined */
-			}
-		}
-		renderPanel();
-	});
-}
-
-function stepMet(step) {
-	try {
-		return step.done();
-	} catch {
-		return false;
-	}
-}
-
-function renderPanel() {
 	const el = $('learn');
-	if (el.hidden) return;
-	clearHighlight();
-	if (!lesson) {
-		el.innerHTML = `<div class="learn-top"><h2>Learn</h2><span class="grow"></span><button type="button" id="learn-close">Close</button></div>
-			<p>Four objects built from an empty workspace with the real tools. Each step can be shown, then done by you.</p>
-			${LESSONS.map((l) => `<div class="lesson"><b>${l.title}</b><small>${l.blurb}</small><button type="button" class="primary" data-lesson="${l.id}">Start</button></div>`).join('')}
-			<p style="margin-top:8px">Acceptance checks for engineering live in <a href="?verify">Verify</a>.</p>`;
-		el.querySelectorAll('[data-lesson]').forEach((b) => (b.onclick = () => openLesson(b.dataset.lesson)));
-		$('learn-close').onclick = closeLearn;
+	el.hidden = false;
+	$('learn-toggle').setAttribute('aria-expanded', 'true');
+	if (!id) {
+		lesson = null;
+		render();
 		return;
 	}
-	const { def } = lesson;
-	if (lesson.i >= def.steps.length) {
-		if (!lesson.framed) {
-			lesson.framed = true;
-			hooks.frame?.();
-		}
-		el.innerHTML = `<div class="learn-top"><h2>${def.title}</h2><span class="grow"></span><button type="button" id="learn-all">All lessons</button></div>
-			<div class="step-card done"><div class="n">Complete</div><p>${def.complete}</p><div class="row"><button type="button" id="learn-recipe">Read the Recipe</button><button type="button" id="learn-restart">Build it again</button></div></div>`;
-		$('learn-all').onclick = () => ((lesson = null), renderPanel());
-		$('learn-recipe').onclick = () => document.getElementById('tab-recipe').click();
-		$('learn-restart').onclick = () => openLesson(def.id);
-		return;
+	const def = LESSONS.find((l) => l.id === id) || LESSONS[0];
+	A.resetWorkspace(def.title.split(' (')[0]);
+	tweenCam({ ...def.cam, ortho: false, aligned: '' }, 80);
+	lesson = { def, i: 0, playing: false };
+	render();
+	syncStepVisuals();
+}
+
+function onEvent() {
+	if (!lesson) return;
+	checkAdvance();
+}
+
+function checkAdvance() {
+	if (!lesson) return;
+	const steps = lesson.def.steps;
+	while (lesson.i < steps.length && steps[lesson.i].done()) {
+		lesson.i++;
 	}
-	const step = def.steps[lesson.i];
-	const met = stepMet(step);
-	el.innerHTML = `<div class="learn-top"><h2>${def.title}</h2><span class="grow"></span><button type="button" id="learn-play" ${lesson.playing ? 'disabled' : ''}>Watch all</button><button type="button" id="learn-all">All lessons</button></div>
-		<p>${def.blurb}</p>
-		<ol class="steps">${def.steps.map((s, i) => `<li class="${i < lesson.i ? 'done' : i === lesson.i ? 'now' : ''}">${i + 1}</li>`).join('')}</ol>
-		<div class="step-card${met ? ' done' : ''}"><div class="n">Step ${lesson.i + 1} of ${def.steps.length}${met ? ' · done' : ' · your turn'}</div><p>${step.text}</p>${step.why ? `<p class="why">${step.why}</p>` : ''}
-		<div class="row"><button type="button" id="learn-show" ${lesson.playing || met ? 'disabled' : ''}>Show me</button><button type="button" class="primary" id="learn-next" ${met && !lesson.playing ? '' : 'disabled'}>${lesson.i === def.steps.length - 1 ? 'Finish' : 'Next'} →</button><span class="grow"></span><button type="button" id="learn-restart">Restart</button></div></div>`;
-	$('learn-play').onclick = playAll;
-	$('learn-all').onclick = () => ((lesson = null), renderPanel());
-	$('learn-show').onclick = () => showStep();
-	$('learn-next').onclick = () => {
-		lesson.i += 1;
-		renderPanel();
-		requestRender();
-	};
-	$('learn-restart').onclick = () => openLesson(def.id);
-	if (!met && step.target && !lesson.playing) {
-		for (const sel of step.target.split(',')) {
-			const t = [...document.querySelectorAll(sel.trim())].find((e) => e.offsetParent !== null);
-			if (t) {
-				t.classList.add('highlight');
-				break;
-			}
-		}
-	}
+	render();
+	syncStepVisuals();
+}
+
+function clearHighlights() {
+	document.querySelectorAll('.highlight').forEach((e) => e.classList.remove('highlight'));
+	S.learn = null;
 	requestRender();
 }
 
-function clearHighlight() {
-	document.querySelectorAll('.highlight').forEach((e) => e.classList.remove('highlight'));
+function syncStepVisuals() {
+	clearHighlights();
+	if (!lesson || lesson.i >= lesson.def.steps.length) return;
+	const st = lesson.def.steps[lesson.i];
+	if (st.target) {
+		const el = document.querySelector(st.target);
+		if (el) el.classList.add('highlight');
+	}
+	if (st.ghost) {
+		S.learn = { ghost: st.ghost() };
+		requestRender();
+	}
 }
 
-async function showStep() {
-	const step = lesson.def.steps[lesson.i];
+export async function runCurrentShowMe() {
+	if (!lesson || lesson.playing || lesson.i >= lesson.def.steps.length) return false;
+	const st = lesson.def.steps[lesson.i];
 	lesson.playing = true;
-	renderPanel();
+	render();
 	try {
-		await step.show();
+		await st.show();
+		await sleep(80);
+		checkAdvance();
 	} catch (err) {
-		if (err.message !== 'needs-earlier') throw err;
+		toast(`Show me paused: ${err.message}`, 'refused');
 	} finally {
 		hideGlyph();
-		if (lesson) {
-			lesson.playing = false;
-			renderPanel();
-		}
+		if (lesson) lesson.playing = false;
+		render();
+		syncStepVisuals();
 	}
+	return true;
 }
 
-async function playAll() {
-	if (!lesson) return;
-	const def = lesson.def;
-	lesson.playing = true;
-	renderPanel();
-	try {
-		while (lesson && lesson.def === def && lesson.i < def.steps.length) {
-			const step = def.steps[lesson.i];
-			if (!stepMet(step)) await step.show();
-			await wait(250);
-			if (!stepMet(step)) break;
-			lesson.i += 1;
-			renderPanel();
-		}
-	} catch (err) {
-		if (err.message !== 'needs-earlier') throw err;
-	} finally {
-		hideGlyph();
-		if (lesson) {
-			lesson.playing = false;
-			renderPanel();
-		}
+function render() {
+	const el = $('learn');
+	if (!el || el.hidden) return;
+	if (!lesson) {
+		el.innerHTML = `
+			<div class="learn-top">
+				<h2>Learn Object Studio</h2>
+				<span class="grow"></span>
+				<button type="button" id="learn-close">Close</button>
+			</div>
+			<p>Every journey starts from an empty Stage and uses real pointer &amp; keyboard interactions. Click <b>Show me</b> on any step to watch live UI input.</p>
+			${LESSONS.map((l) => `
+				<div class="lesson">
+					<b>${l.title}</b>
+					<small>${l.blurb}</small>
+					<button type="button" class="primary" data-start="${l.id}">Start</button>
+				</div>
+			`).join('')}
+		`;
+		$('learn-close').onclick = () => $('learn-toggle').click();
+		el.querySelectorAll('[data-start]').forEach((b) => (b.onclick = () => openLesson(b.dataset.start)));
+		return;
 	}
-}
 
-// ---------------------------------------------------------------------------
-// Overlay: ghost geometry for the current step.
-
-function overlay(ctx, V2, h) {
-	if (!lesson || S.workspace !== 'studio') return;
-	const step = lesson.def.steps[lesson.i];
-	if (!step || stepMet(step)) return;
-	let ghosts = [];
-	try {
-		ghosts = step.ghost ? step.ghost() : [];
-	} catch {
-		ghosts = [];
-	}
-	ctx.save();
-	const t = performance.now() / 1000;
-	ctx.globalAlpha = 0.55 + 0.3 * Math.sin(t * 3);
-	S.learnAnim = true;
-	for (const gh of ghosts) {
-		if (gh.pts) {
-			const pts = gh.pts.map((p) => h.project(V2, p));
-			if (pts.some((p) => !p)) continue;
-			h.poly(pts, '#b08a3e', 2, gh.dash ? [10, 4, 2, 4] : [6, 4], gh.closed);
-		} else if (gh.dot) {
-			const p = h.project(V2, gh.dot);
-			if (p) h.dot(p, gh.smooth ? 5 : 4, gh.smooth ? '#fff' : '#b08a3e', '#b08a3e');
-		} else if (gh.arrow) {
-			h.arrow(gh.arrow[0], M.v3.norm(M.v3.sub(gh.arrow[1], gh.arrow[0])), '#b08a3e', 46);
-		}
-	}
-	if (step.stagePoint) {
-		const p = h.project(V2, step.stagePoint());
-		if (p) {
-			ctx.beginPath();
-			ctx.arc(p[0], p[1], 8 + 4 * Math.sin(t * 4), 0, Math.PI * 2);
-			ctx.strokeStyle = '#b08a3e';
-			ctx.lineWidth = 2;
-			ctx.stroke();
-		}
-	}
-	ctx.restore();
-}
-
-/** Verify: build a lesson end to end through its demonstrations, without animation. */
-export async function runLesson(id) {
-	const def = LESSONS.find((l) => l.id === id);
-	openLesson(id);
-	fast = true;
-	const failed = [];
-	try {
-		for (let i = 0; i < def.steps.length; i += 1) {
-			lesson.i = i;
-			const step = def.steps[i];
-			if (!stepMet(step)) await step.show();
-			if (!stepMet(step)) failed.push(i + 1);
-		}
-	} finally {
-		fast = false;
-		closeLearn();
-	}
-	return { failed, parts: obj().parts.length, entries: S.history.entries.length };
+	const { def, i, playing } = lesson;
+	const finished = i >= def.steps.length;
+	const st = !finished ? def.steps[i] : null;
+	el.innerHTML = `
+		<div class="learn-top">
+			<button type="button" id="learn-back">← Lessons</button>
+			<span class="grow"></span>
+			<button type="button" id="learn-restart">Restart</button>
+			<button type="button" id="learn-close">Close</button>
+		</div>
+		<h2>${def.title}</h2>
+		<ul class="steps">${def.steps.map((_, k) => `<li class="${k < i ? 'done' : k === i ? 'now' : ''}">${k + 1}</li>`).join('')}</ul>
+		${finished ? `
+			<div class="step-card done">
+				<div class="n">Complete · ${def.steps.length} / ${def.steps.length}</div>
+				<p>You built <b>${def.title}</b> from scratch using real Studio gestures.</p>
+				<div class="row">
+					<button type="button" class="primary" id="learn-more">Choose another lesson</button>
+					<button type="button" id="learn-keep">Keep building</button>
+				</div>
+			</div>
+		` : `
+			<div class="step-card">
+				<div class="n">Step ${i + 1} of ${def.steps.length}</div>
+				<p>${st.text}</p>
+				${st.why ? `<p class="why">${st.why}</p>` : ''}
+				<div class="row">
+					<button type="button" class="primary" id="learn-show" ${playing ? 'disabled' : ''}>${playing ? 'Demonstrating…' : 'Show me'}</button>
+					<button type="button" id="learn-check">Check</button>
+				</div>
+			</div>
+		`}
+	`;
+	$('learn-back').onclick = () => ((lesson = null), clearHighlights(), render());
+	$('learn-restart').onclick = () => openLesson(def.id);
+	$('learn-close').onclick = () => $('learn-toggle').click();
+	if ($('learn-show')) $('learn-show').onclick = () => runCurrentShowMe();
+	if ($('learn-check')) $('learn-check').onclick = () => checkAdvance();
+	if ($('learn-more')) $('learn-more').onclick = () => ((lesson = null), clearHighlights(), render());
+	if ($('learn-keep')) $('learn-keep').onclick = () => $('learn-toggle').click();
 }

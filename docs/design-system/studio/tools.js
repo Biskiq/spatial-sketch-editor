@@ -1,38 +1,85 @@
-// Object Studio specimen · Stage gestures for every tool.
+// Object Studio specimen · unified pointer & keyboard interaction controller.
 //
-// One gesture is one history entry. Live previews evaluate the same operation
-// the release will commit; an invalid release is held on its part. Typing
-// during a gesture sets the value exactly.
+// Reuses ../shared-spatial.js for G/R/S modal transforms, X/Y/Z axis and
+// Shift+X/Y/Z plane constraint cycling, gizmo picking, edge-on fallbacks and
+// Adjust Last Operation. Adds empty-Stage marquee selection, direct tool
+// acquisition (Draw, Push/Pull, Inset, Turn, Bevel, Shell, Measure), standing
+// plane locks, 3D spatial paths and hands-free click-move-type-Enter precision.
 
 import * as D from './model.js';
 import * as G from './geometry.js';
 import * as M from './math.js';
 import * as A from './actions.js';
-import { S, obj, commit, toast, hooks, undo, redo, project, screenRay, snapLen, snapOn, frameBox, tweenCam, heldOn, emit } from './state.js';
-import { V, requestRender, hitTest, FACE_PORT, faceFrame, flatFrame, axisDrag, onPlane, sheetWorld, currentItems } from './stage.js';
+import {
+	AXES,
+	AXIS_NAMES,
+	AXIS_COLORS,
+	VIEW_ANGLES,
+	VIEW_NAMES,
+	viewTitle,
+	exactNumber,
+	cycleConstraint,
+	solveModalMove,
+	solveModalRotate,
+	solveModalScale,
+	hitTransformHandle,
+} from '../shared-spatial.js';
+import {
+	S,
+	obj,
+	commit,
+	toast,
+	clearToast,
+	hooks,
+	undo,
+	redo,
+	project,
+	projectSpatial,
+	screenVector,
+	screenRay,
+	snapLen,
+	snapOn,
+	frameBox,
+	tweenCam,
+	emit,
+	primarySel,
+} from './state.js';
+import { V, requestRender, hitTest, FACE_PORT, faceFrame, flatFrame, axisDrag, onPlane, sheetWorld, currentItems, selectionFrame } from './stage.js';
 
 const marks = () => document.getElementById('marks');
-const PX = 6;
+const PX = 5;
 
-export const TOOLS = [
-	{ id: 'select', name: 'Select', key: 'V' },
+export const SHARED_TOOLS = [
+	{ id: 'select', name: 'Select', key: 'Q' },
+	{ id: 'move', name: 'Move', key: 'G' },
+	{ id: 'rotate', name: 'Rotate', key: 'R' },
+	{ id: 'scale', name: 'Scale', key: 'S' },
+];
+
+export const STUDIO_TOOLS = [
 	{ id: 'draw', name: 'Draw', key: 'D' },
 	{ id: 'push', name: 'Push/Pull', key: 'P' },
+	{ id: 'inset', name: 'Inset', key: 'I' },
 	{ id: 'turn', name: 'Turn', key: 'T' },
-	{ id: 'edges', name: 'Edges', key: 'E' },
+	{ id: 'bevel', name: 'Bevel / Edges', key: 'B' },
+	{ id: 'shell', name: 'Shell', key: 'H' },
 	{ id: 'measure', name: 'Measure', key: 'M' },
 ];
 
+export const TOOLS = [...SHARED_TOOLS, ...STUDIO_TOOLS, { id: 'orbit', name: 'Orbit', key: '' }, { id: 'pan', name: 'Pan', key: '' }];
+
 export function setTool(id, opts = {}) {
+	if (S.modalOp) finishModal(false);
 	if (S.tool === id && !opts.force) return;
 	endDraft();
+	clearToast();
 	S.tool = id;
 	S.inPlace = null;
-	S.measureA = null;
-	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape };
+	S.measureDraft = null;
+	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape, locked: false, origin: [0, 0], offset: 0 };
 	if (id === 'turn') {
 		S.draft = { kind: 'turn', axis: null, pts: [] };
-		toast('Turn · place the centre line on the mat.');
+		toast('Turn · click the mat or an axis to place the centre line.');
 	}
 	emit(`tool-${id}`);
 	hooks.panels();
@@ -43,20 +90,35 @@ export function endDraft() {
 	S.draft = null;
 	S.ghosts = null;
 	S.preview = null;
+	S.typeTarget = null;
 	hideReadout();
 	hooks.panels();
 	requestRender();
 }
 
+export function setShape(shape) {
+	S.drawShape = shape;
+	if (S.tool !== 'draw') setTool('draw', { shape });
+	else if (S.draft) {
+		S.draft.shape = shape;
+		S.draft.pts = [];
+		S.draft.pts3d = [];
+		S.draft.axisLock = null;
+	}
+	hooks.panels();
+	requestRender();
+}
+
 // ---------------------------------------------------------------------------
-// Readout and type-in
+// Readout & inline type-in
 
 export function readout(x, y, html) {
 	const el = document.getElementById('readout');
+	if (!el) return;
 	el.hidden = false;
 	el.innerHTML = html;
-	el.style.left = `${x}px`;
-	el.style.top = `${y}px`;
+	el.style.left = `${M.clamp(x, 12, Math.max(12, S.viewport.w - 220))}px`;
+	el.style.top = `${M.clamp(y, 44, Math.max(44, S.viewport.h - 24))}px`;
 }
 export function hideReadout() {
 	const el = document.getElementById('readout');
@@ -68,21 +130,359 @@ function openTypeIn(x, y, first, unit, apply) {
 	const box = document.getElementById('type-in');
 	const input = document.getElementById('type-input');
 	box.hidden = false;
-	box.style.left = `${x}px`;
-	box.style.top = `${y}px`;
+	box.style.left = `${M.clamp(x, 12, Math.max(12, S.viewport.w - 150))}px`;
+	box.style.top = `${M.clamp(y, 24, Math.max(24, S.viewport.h - 44))}px`;
 	document.getElementById('type-unit').textContent = unit;
 	input.value = first;
 	input.focus();
 	typed = { apply, unit };
 }
 function closeTypeIn() {
-	document.getElementById('type-in').hidden = true;
+	const box = document.getElementById('type-in');
+	if (box) box.hidden = true;
 	typed = null;
-	marks().focus();
+	marks()?.focus();
 }
 
 // ---------------------------------------------------------------------------
-// Pointer plumbing
+// Shared Camera View Alignment (matching shared-spatial.js & interaction.md)
+
+export function alignView(viewName) {
+	if (S.modalOp) finishModal(false);
+	const ang = VIEW_ANGLES[viewName];
+	if (!ang) return;
+	tweenCam({ yaw: ang[0], pitch: ang[1], ortho: true, aligned: viewTitle(viewName) });
+	hooks.panels();
+}
+
+export function oppositeView() {
+	if (S.modalOp) finishModal(false);
+	const cur = (S.cam.aligned || '').toLowerCase();
+	const pair = VIEW_NAMES.find((n) => n.includes(cur));
+	if (pair) {
+		const next = pair.find((n) => n !== cur);
+		alignView(next);
+	} else {
+		tweenCam({ yaw: S.cam.yaw + Math.PI, pitch: -S.cam.pitch, aligned: '' });
+	}
+}
+
+export function zoomCamera(factor) {
+	S.cam.dist = M.clamp(S.cam.dist * factor, 0.14, 40);
+	requestRender();
+}
+
+export function frameSelection(all = false) {
+	if (S.workspace === 'world') return tweenCam({ yaw: 0.7, pitch: 0.55, dist: 5.0, target: [0, 0.3, 0], aligned: '' });
+	const o = obj();
+	if (!all && S.sel.items.length) {
+		const items = currentItems();
+		let min = [Infinity, Infinity, Infinity];
+		let max = [-Infinity, -Infinity, -Infinity];
+		for (const s of S.sel.items) {
+			let b = null;
+			if (s.kind === 'group') b = D.groupBounds(o, s.id);
+			else {
+				const it = items.find((x) => x.key === s.id);
+				b = it && D.itemBounds(it);
+			}
+			if (!b) continue;
+			for (let k = 0; k < 3; k += 1) {
+				min[k] = Math.min(min[k], b.min[k]);
+				max[k] = Math.max(max[k], b.max[k]);
+			}
+		}
+		if (Number.isFinite(min[0])) return frameBox(min, max);
+	}
+	const b = D.objectBounds(o);
+	frameBox(b.min, b.max);
+}
+
+// ---------------------------------------------------------------------------
+// Shared Modal G / R / S Transform Lifecycle (reusing shared-spatial.js!)
+
+export function startModalTransform(type, pointer = null, constraint = null, dragging = false) {
+	if (S.workspace !== 'studio') return false;
+	if (!S.sel.items.length) {
+		toast('Select a part, group, drawing or reference first.');
+		return false;
+	}
+	const o = obj();
+	const items = currentItems();
+	const sf = selectionFrame(o, items);
+	if (!sf) return false;
+	// Capture start state for every selected entity
+	const targets = S.sel.items
+		.map((s) => {
+			const ent = s.kind === 'part' ? D.partOf(o, s.id) : s.kind === 'group' ? D.groupOf(o, s.id) : s.kind === 'drawing' ? D.drawingOf(o, s.id) : D.refOf(o, s.id);
+			if (!ent) return null;
+			const parentM = ent.parentId ? D.groupWorldMatrix(o, ent.parentId) : M.identity();
+			const parentInv = M.invert(parentM);
+			const worldM = M.multiply(parentM, M.compose(ent.pos, ent.rot, ent.scale || [1, 1, 1]));
+			return {
+				kind: s.kind,
+				id: s.id,
+				name: ent.name,
+				parentM,
+				parentInv,
+				beforePos: [...ent.pos],
+				beforeRot: [...(ent.rot || [0, 0, 0])],
+				beforeScale: [...(ent.scale || [1, 1, 1])],
+				beforeWorldM: worldM,
+			};
+		})
+		.filter(Boolean);
+	if (!targets.length) return false;
+
+	const startPt = pointer || (S.cursorXY ? { x: S.cursorXY[0], y: S.cursorXY[1] } : { x: V.w / 2 + 80, y: V.h / 2 });
+	S.modalOp = {
+		type,
+		pivot: [...sf.pivot],
+		localBasis: sf.localBasis,
+		targets,
+		start: { ...startPt },
+		pointer: { ...startPt },
+		physical: { ...startPt },
+		awaitPointer: !pointer && !S.cursorXY,
+		axis: constraint ? constraint.axis : null,
+		plane: constraint ? !!constraint.plane : false,
+		constraint: constraint !== null,
+		frame: S.orientation,
+		cycle: 0,
+		numeric: '',
+		display: { move: '0 mm', rotate: '0.0°', scale: '1.00×' }[type],
+		dragging,
+		ctrl: false,
+		error: '',
+		direction: null,
+		axisMapping: null,
+		axisFallback: false,
+		rotationSample: null,
+		recipe: null,
+		entries: [],
+	};
+	marks().dataset.gesture = type;
+	emit(`modal-${type}`);
+	applyModal();
+	hooks.panels();
+	requestRender();
+	return true;
+}
+
+function rotationRayOnStage(pt, pivotWorld, axis) {
+	const ray = screenRay(V, pt.x, pt.y);
+	const denom = M.v3.dot(ray.dir, axis);
+	if (Math.abs(denom) < 0.12) return null;
+	const t = M.v3.dot(M.v3.sub(pivotWorld, ray.origin), axis) / denom;
+	if (t <= 0) return null;
+	const hit = M.v3.add(ray.origin, M.v3.scale(ray.dir, t));
+	const radial = M.v3.sub(hit, pivotWorld);
+	return M.v3.len(radial) > 0.015 ? M.v3.norm(radial) : null;
+}
+
+function parseModalNumber(type, str) {
+	if (!str) return null;
+	if (type === 'move') return D.parseLen(str, 'mm');
+	return exactNumber(str);
+}
+
+function computeEntriesForRecipe(op, recipe) {
+	const entries = [];
+	const piv = op.pivot;
+	for (const t of op.targets) {
+		if (op.type === 'move') {
+			const deltaW = M.v3.scale(recipe.axis, recipe.amount);
+			const newWorldPos = M.v3.add([t.beforeWorldM[12], t.beforeWorldM[13], t.beforeWorldM[14]], deltaW);
+			const localPos = M.transformPoint(t.parentInv, newWorldPos).slice(0, 3);
+			entries.push({ kind: t.kind, id: t.id, patch: { pos: localPos } });
+		} else if (op.type === 'rotate') {
+			const rad = (recipe.amount * Math.PI) / 180;
+			const rotM = M.axisAngle(recipe.axis, rad);
+			const toPiv = M.translation(M.v3.scale(piv, -1));
+			const fromPiv = M.translation(piv);
+			const newWorldM = M.multiply(fromPiv, M.multiply(rotM, M.multiply(toPiv, t.beforeWorldM)));
+			const localM = M.multiply(t.parentInv, newWorldM);
+			const trs = M.decomposeTRS(localM);
+			entries.push({ kind: t.kind, id: t.id, patch: { pos: trs.pos, rot: trs.rot } });
+		} else {
+			// Scale (uniform, single-axis, or plane!)
+			const s = recipe.amount;
+			const affect = recipe.affect;
+			const sc = [...t.beforeScale];
+			for (const i of affect) sc[i] = M.clamp(sc[i] * s, G.LIMITS.minScale, G.LIMITS.maxScale);
+			// If multi-selection around shared pivot, also scale offset from pivot!
+			let newPos = t.beforePos;
+			if (op.targets.length > 1) {
+				const wp = [t.beforeWorldM[12], t.beforeWorldM[13], t.beforeWorldM[14]];
+				const off = M.v3.sub(wp, piv);
+				const scaledOff = [...off];
+				for (const i of affect) scaledOff[i] *= s;
+				newPos = M.transformPoint(t.parentInv, M.v3.add(piv, scaledOff)).slice(0, 3);
+			}
+			entries.push({ kind: t.kind, id: t.id, patch: { pos: newPos, scale: sc } });
+		}
+	}
+	return entries;
+}
+
+export function applyModal() {
+	const op = S.modalOp;
+	if (!op) return;
+	const dx = op.pointer.x - op.start.x;
+	const dy = op.pointer.y - op.start.y;
+	const effSnap = S.snap !== op.ctrl;
+	const numeric = op.numeric === '' ? null : parseModalNumber(op.type, op.numeric);
+	op.error = op.numeric !== '' && numeric === null ? 'Enter a complete number or clear it.' : '';
+	if (op.error) {
+		hooks.panels();
+		requestRender();
+		return;
+	}
+	const pivotScreen = projectSpatial(V, op.pivot);
+	const units = V.ortho ? (2 * V.halfH) / V.h : Math.max(pivotScreen.depth, 0.05) / V.factor;
+	const getAxis = (idx, frame) => (frame === 'Local' ? op.localBasis[idx] : AXES[idx]);
+	const screenVecFn = (vec, at) => screenVector(V, vec, at);
+
+	if (op.type === 'move') {
+		const res = solveModalMove({
+			op,
+			pivot: op.pivot,
+			dx,
+			dy,
+			units,
+			viewBasis: V.basis,
+			getAxis,
+			screenVecFn,
+			snap: effSnap,
+			snapStep: S.snapStep,
+			numeric,
+		});
+		op.error = res.error;
+		op.recipe = { amount: res.amount, axis: res.axis };
+		op.display = D.fmtLen(res.amount);
+	} else if (op.type === 'rotate') {
+		const res = solveModalRotate({
+			op,
+			pivotWorld: op.pivot,
+			pivotScreen,
+			startScreen: op.start,
+			pointerScreen: op.pointer,
+			dx,
+			viewBasis: V.basis,
+			getAxis,
+			rotationRayFn: rotationRayOnStage,
+			snap: effSnap,
+			snapStep: 15,
+			numeric,
+		});
+		op.error = res.error;
+		op.recipe = { amount: res.angle, axis: res.axis };
+		op.display = `${res.angle.toFixed(1)}°`;
+	} else {
+		const res = solveModalScale({
+			op,
+			pivotWorld: op.pivot,
+			pivotScreen,
+			startScreen: op.start,
+			pointerScreen: op.pointer,
+			dx,
+			dy,
+			units,
+			getAxis,
+			screenVecFn,
+			snap: effSnap,
+			snapStep: 0.1,
+			numeric,
+		});
+		op.error = res.error;
+		op.recipe = { amount: res.scale, affect: res.affect };
+		op.display = `${res.scale.toFixed(2)}×`;
+	}
+	if (!op.error && op.recipe) {
+		op.entries = computeEntriesForRecipe(op, op.recipe);
+		let previewObj = obj();
+		let failed = null;
+		for (const e of op.entries) {
+			const r = D.setEntityTransform(previewObj, e.kind, e.id, e.patch);
+			if (!r.ok) {
+				failed = r.message;
+				break;
+			}
+			previewObj = r.obj;
+		}
+		if (failed) op.error = failed;
+		else S.preview = { obj: previewObj };
+	}
+	hooks.panels();
+	requestRender();
+}
+
+export function finishModal(accept) {
+	const op = S.modalOp;
+	if (!op) return;
+	if (accept && op.error) return;
+	S.modalOp = null;
+	S.preview = null;
+	marks().dataset.gesture = '';
+	if (accept && op.entries.length && op.recipe) {
+		const changed = op.type === 'scale' ? Math.abs(op.recipe.amount - 1) > 1e-6 : Math.abs(op.recipe.amount) > 1e-6;
+		if (changed) {
+			const lbl = `${op.type === 'move' ? 'Move' : op.type === 'rotate' ? 'Rotate' : 'Scale'} ${op.display}`;
+			const context = modalDetailText(op);
+			const lastTransform = {
+				type: op.type,
+				amount: op.recipe.amount,
+				axis: op.recipe.axis,
+				affect: op.recipe.affect,
+				pivot: op.pivot,
+				targets: op.targets,
+				context,
+				unit: op.type === 'move' ? 'mm' : op.type === 'rotate' ? '°' : '×',
+				session: `tr${Date.now()}`,
+			};
+			A.commitTransforms(op.entries, lbl, lastTransform, { session: lastTransform.session });
+		}
+	}
+	hooks.panels();
+	requestRender();
+}
+
+export function reviseLastTransform(rawStr) {
+	const lt = S.lastTransform;
+	if (!lt || S.modalOp) return { error: 'No eligible transform to adjust.' };
+	const val = lt.type === 'move' ? D.parseLen(rawStr, 'mm') : exactNumber(rawStr);
+	if (val === null || (lt.type === 'scale' && val <= 0)) {
+		return { error: lt.type === 'scale' ? 'Enter a positive multiplier.' : 'Enter a valid number.' };
+	}
+	const recipe = lt.type === 'scale' ? { amount: val, affect: lt.affect } : { amount: val, axis: lt.axis };
+	const entries = computeEntriesForRecipe({ type: lt.type, pivot: lt.pivot, targets: lt.targets }, recipe);
+	const display = lt.type === 'move' ? D.fmtLen(val) : lt.type === 'rotate' ? `${val.toFixed(1)}°` : `${val.toFixed(2)}×`;
+	const nextLT = { ...lt, amount: val };
+	const okd = A.commitTransforms(entries, `${lt.type === 'move' ? 'Move' : lt.type === 'rotate' ? 'Rotate' : 'Scale'} ${display}`, nextLT, { replaceLast: lt.session });
+	return okd ? { ok: true } : { error: 'Could not apply value.' };
+}
+
+export function modalDetailText(op) {
+	if (!op) return '';
+	const base = op.constraint
+		? `${op.frame} ${op.plane ? AXIS_NAMES.filter((_, i) => i !== op.axis).join('') + ' plane' : AXIS_NAMES[op.axis]}`
+		: op.type === 'rotate'
+			? 'View axis'
+			: op.type === 'move'
+				? 'View plane'
+				: 'Uniform';
+	const fb = op.axisFallback
+		? ' · horizontal drag'
+		: op.type === 'rotate' && op.rotationFallback
+			? ` · ${op.rotationFallback}`
+			: op.type === 'scale' && op.scaleReference?.fallback
+				? ' · diagonal drag'
+				: '';
+	return base + fb;
+}
+
+// ---------------------------------------------------------------------------
+// Pointer Plumbing
 
 let down = null;
 let lastXY = [0, 0];
@@ -94,8 +494,10 @@ export function initTools() {
 	el.addEventListener('pointermove', onMove);
 	el.addEventListener('pointerup', onUp);
 	el.addEventListener('pointercancel', () => {
+		if (S.modalOp) finishModal(false);
 		down = null;
 		S.drag = null;
+		S.marquee = null;
 		S.preview = null;
 		requestRender();
 	});
@@ -109,6 +511,14 @@ export function initTools() {
 			requestRender();
 			hooks.panels();
 		}
+		if (S.modalOp && (e.key === 'Shift' || e.key === 'Control')) {
+			S.modalOp.ctrl = e.ctrlKey;
+			applyModal();
+		}
+	});
+	window.addEventListener('blur', () => {
+		if (S.modalOp) finishModal(false);
+		S.peek = false;
 	});
 	const input = document.getElementById('type-input');
 	input.addEventListener('keydown', (e) => {
@@ -133,21 +543,56 @@ const pos = (e) => {
 
 function onWheel(e) {
 	e.preventDefault();
-	const k = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
-	S.cam.dist = M.clamp(S.cam.dist * k, 0.15, 30);
-	requestRender();
+	if (S.modalOp) return;
+	// Support trackpad horizontal/vertical pan if Shift held on wheel, otherwise zoom
+	if (e.shiftKey && !e.ctrlKey) {
+		cameraDrag('pan', -e.deltaX * 0.6, -e.deltaY * 0.6);
+		return;
+	}
+	const k = Math.exp(e.deltaY * (e.ctrlKey ? 0.008 : 0.0014));
+	zoomCamera(k);
 }
 
 function onDown(e) {
 	marks().focus();
 	const [x, y] = pos(e);
-	marks().setPointerCapture(e.pointerId);
-	down = { x, y, button: e.button, shift: e.shiftKey, alt: e.altKey, moved: false, t: performance.now() };
-	if (e.button === 2 || e.button === 1) {
-		down.cam = e.shiftKey || e.button === 1 ? 'pan' : 'orbit';
+	S.cursorXY = [x, y];
+	try { marks().setPointerCapture(e.pointerId); } catch {}
+
+	// Active modal G/R/S transform: click accepts, right-click cancels
+	if (S.modalOp) {
+		if (e.button === 2) finishModal(false);
+		else if (e.button === 0 && !S.modalOp.dragging) finishModal(true);
 		return;
 	}
-	if (S.workspace === 'world') return worldDown(x, y, e);
+
+	down = { x, y, button: e.button, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, moved: false };
+	// Reliable mouse & trackpad navigation alternatives: Middle-drag, Right-drag, Alt+Left-drag, or Orbit/Pan tool!
+	if (e.button === 1 || e.button === 2 || (e.button === 0 && (S.tool === 'orbit' || S.tool === 'pan' || (e.altKey && S.tool !== 'select')))) {
+		down.cam = S.tool === 'pan' || e.shiftKey ? 'pan' : 'orbit';
+		marks().dataset.gesture = 'navigation';
+		return;
+	}
+	if (e.button !== 0) return;
+	if (S.workspace === 'world') return worldDown(x, y);
+
+	// Shared Move / Rotate / Scale pointer tools: drag 3D handle or subject!
+	if (['move', 'rotate', 'scale'].includes(S.tool)) {
+		const hh = hitTransformHandle({ x, y }, S.drawnHandles);
+		if (hh && S.sel.items.length) {
+			startModalTransform(S.tool, { x, y }, hh, true);
+			return;
+		}
+		const h = hitTest(x, y);
+		if (h) {
+			selectHit(h, e);
+			startModalTransform(S.tool, { x, y }, null, true);
+		} else {
+			startMarquee(x, y, e);
+		}
+		return;
+	}
+
 	const handler = DOWN[S.tool];
 	if (handler) handler(x, y, e);
 }
@@ -158,20 +603,49 @@ function onMove(e) {
 	const dx = x - lastXY[0];
 	const dy = y - lastXY[1];
 	lastXY = [x, y];
+
+	if (S.modalOp) {
+		const op = S.modalOp;
+		if (document.activeElement === document.getElementById('exact-value')) {
+			op.reanchor = true;
+			return;
+		}
+		if (op.reanchor) {
+			op.physical = { x, y };
+			op.reanchor = false;
+			return;
+		}
+		if (op.awaitPointer) {
+			op.start = { x, y };
+			op.pointer = { x, y };
+			op.physical = { x, y };
+			op.awaitPointer = false;
+			applyModal();
+			return;
+		}
+		const fine = e.shiftKey ? 0.1 : 1;
+		op.pointer = { x: op.pointer.x + (x - op.physical.x) * fine, y: op.pointer.y + (y - op.physical.y) * fine };
+		op.physical = { x, y };
+		op.ctrl = e.ctrlKey;
+		applyModal();
+		return;
+	}
+
 	if (down && !down.moved && Math.hypot(x - down.x, y - down.y) > PX) down.moved = true;
 	if (down?.cam) {
 		cameraDrag(down.cam, dx, dy);
+		return;
+	}
+	if (S.marquee && down) {
+		S.marquee.x1 = x;
+		S.marquee.y1 = y;
+		requestRender();
 		return;
 	}
 	if (S.drag) {
 		if (down && !down.moved) return;
 		S.drag.move(x, y, e);
 		requestRender();
-		return;
-	}
-	if (down && down.moved && !down.cam && down.orbitable) {
-		down.cam = down.shift ? 'pan' : 'orbit';
-		cameraDrag(down.cam, dx, dy);
 		return;
 	}
 	hover(x, y, e);
@@ -181,7 +655,18 @@ function onUp(e) {
 	const [x, y] = pos(e);
 	const d = down;
 	down = null;
-	if (d?.cam) return;
+	if (S.modalOp?.dragging) {
+		finishModal(true);
+		return;
+	}
+	if (d?.cam) {
+		marks().dataset.gesture = '';
+		return;
+	}
+	if (S.marquee) {
+		finishMarquee(e);
+		return;
+	}
 	if (S.drag) {
 		const drag = S.drag;
 		if (!d || !d.moved) {
@@ -199,64 +684,53 @@ function onUp(e) {
 		return;
 	}
 	if (d && !d.moved && d.click) d.click(x, y, e);
-	else if (d && !d.moved && UPCLICK[S.tool]) UPCLICK[S.tool](x, y, e, d);
 }
 
 function cancelDrag() {
 	S.drag = null;
 	S.preview = null;
+	S.marquee = null;
 	hideReadout();
 	requestRender();
 }
 
-function cameraDrag(kind, dx, dy) {
+export function cameraDrag(kind, dx, dy) {
 	if (kind === 'orbit') {
-		S.cam.yaw -= dx * 0.006;
-		S.cam.pitch = M.clamp(S.cam.pitch + dy * 0.005, -0.2, 1.45);
-		S.cam.ortho = false;
+		S.cam.yaw -= dx * 0.007;
+		S.cam.pitch = M.clamp(S.cam.pitch + dy * 0.006, -Math.PI / 2 + 0.02, Math.PI / 2 - 0.02);
+		S.cam.aligned = '';
 	} else {
-		const right = [Math.cos(S.cam.yaw), 0, -Math.sin(S.cam.yaw)];
-		const up = [0, 1, 0];
 		const k = V.mpp;
-		S.cam.target = M.v3.add(S.cam.target, M.v3.add(M.v3.scale(right, -dx * k), M.v3.scale(up, dy * k)));
+		S.cam.target = M.v3.add(S.cam.target, M.v3.add(M.v3.scale(V.basis.right, -dx * k), M.v3.scale(V.basis.up, dy * k)));
 	}
+	hooks.compass();
 	requestRender();
 }
 
-function hover(x, y) {
+function hover(x, y, e) {
+	if (['move', 'rotate', 'scale'].includes(S.tool)) {
+		const hh = hitTransformHandle({ x, y }, S.drawnHandles);
+		if (hh) {
+			marks().dataset.cursor = 'grab';
+			return;
+		}
+	}
 	const h = hitTest(x, y);
-	const prev = S.hover?.item?.key + (S.hover?.face || '');
 	S.hover = h ? { item: h.item, face: h.face, hit: h.hit } : null;
-	const cur = S.hover?.item?.key + (S.hover?.face || '');
 	const el = marks();
 	let cursor = 'default';
-	if (S.tool === 'select') {
+	if (S.tool === 'orbit' || S.tool === 'pan') cursor = 'grab';
+	else if (S.tool === 'select') {
 		if (S.faceArrow && nearArrow(x, y)) cursor = 'grab';
 		else if (S.inPlace && anchorAt(x, y)) cursor = 'grab';
 		else if (h) cursor = 'pointer';
 	} else if (S.tool === 'draw' || S.tool === 'turn' || S.tool === 'measure') cursor = 'crosshair';
-	else if (S.tool === 'push' || S.tool === 'edges') cursor = h ? 'ns' : 'default';
+	else if (['push', 'inset', 'bevel', 'shell'].includes(S.tool)) cursor = h ? 'ns' : 'default';
+	else if (['move', 'rotate', 'scale'].includes(S.tool)) cursor = h ? 'pointer' : 'default';
 	el.dataset.cursor = cursor;
-	if (S.draft) draftHover(x, y);
-	if (prev !== cur || S.tool === 'select' || S.inPlace) requestRender();
-}
-
-function startRepeatHandleDrag(hd) {
-	S.drag = {
-		move(mx, my, ev) {
-			const r = D.repeatOf(obj(), hd.repeatId);
-			if (!r) return;
-			const e = D.effectiveRepeat(obj(), r);
-			const t = Math.abs(axisDrag(hd.origin, hd.dir, mx, my));
-			const patch = e.mode === 'fit' ? { length: Math.max(0.002, snapLen(t, ev)) } : { spacing: Math.max(0.002, snapLen(t / Math.max(1, e.count - 1), ev)) };
-			A.repeatUpdate(hd.repeatId, patch);
-			readout(mx, my, e.mode === 'fit' ? `<em>Fit</em> <b>${D.fmtLen(patch.length)}</b>` : `<em>Every</em> <b>${D.fmtLen(patch.spacing)}</b> <em>· snapping sets a value, never a tie</em>`);
-		},
-		end() {
-			hideReadout();
-		},
-		click() {},
-	};
+	if (S.draft) draftHover(x, y, e);
+	if (S.tool === 'measure') measureHover(x, y, e);
+	requestRender();
 }
 
 function nearArrow(x, y) {
@@ -266,94 +740,169 @@ function nearArrow(x, y) {
 }
 
 // ---------------------------------------------------------------------------
-// Select: click to select, drag to move (Alt-drag copies), face arrows size.
+// Selection & Empty-Stage Marquee Box Select
+
+/** Resolve which entity a click targets, respecting current drilled-in Group scope. */
+function resolveHitTarget(h) {
+	const it = h.item;
+	if (it.kind === 'drawing') return { kind: 'drawing', id: it.drawingId };
+	const o = obj();
+	// Walk up parent groups to stop right beneath S.scopeGroupId
+	let curKind = 'part';
+	let curId = it.partId;
+	let pid = it.part?.parentId || null;
+	while (pid && pid !== S.scopeGroupId) {
+		curKind = 'group';
+		curId = pid;
+		pid = D.groupOf(o, pid)?.parentId || null;
+	}
+	return { kind: curKind, id: curId, ...(it.member ? { repeatId: it.repeatId, member: it.member } : {}) };
+}
+
+function selectHit(h, e) {
+	const tgt = resolveHitTarget(h);
+	if (e.shiftKey) A.toggleSelect(tgt.kind, tgt.id, tgt);
+	else A.select(tgt.kind, tgt.id, tgt);
+}
+
+function startMarquee(x, y, e) {
+	S.marquee = { x0: x, y0: y, x1: x, y1: y, additive: e.shiftKey };
+	down.click = () => {
+		S.marquee = null;
+		if (S.repeatHud) A.repeatClose();
+		S.inPlace = null;
+		if (!e.shiftKey) A.select(null, null);
+	};
+}
+
+function finishMarquee(e) {
+	const mq = S.marquee;
+	S.marquee = null;
+	if (Math.hypot(mq.x1 - mq.x0, mq.y1 - mq.y0) < PX) {
+		if (!e.shiftKey) {
+			if (S.repeatHud) A.repeatClose();
+			S.inPlace = null;
+			A.select(null, null);
+		}
+		requestRender();
+		return;
+	}
+	const minX = Math.min(mq.x0, mq.x1);
+	const maxX = Math.max(mq.x0, mq.x1);
+	const minY = Math.min(mq.y0, mq.y1);
+	const maxY = Math.max(mq.y0, mq.y1);
+	const found = [];
+	const seen = new Set();
+	for (const it of currentItems()) {
+		if (it.member) continue;
+		const b = D.itemBounds(it);
+		if (!b) continue;
+		const c = M.v3.scale(M.v3.add(b.min, b.max), 0.5);
+		const p = project(V, c);
+		if (p && p[0] >= minX && p[0] <= maxX && p[1] >= minY && p[1] <= maxY) {
+			const tgt = resolveHitTarget({ item: it });
+			const k = `${tgt.kind}:${tgt.id}`;
+			if (!seen.has(k)) {
+				seen.add(k);
+				found.push(tgt);
+			}
+		}
+	}
+	if (mq.additive) {
+		const merged = [...S.sel.items];
+		for (const f of found) if (!merged.some((m) => m.kind === f.kind && m.id === f.id)) merged.push(f);
+		A.selectMany(merged);
+	} else {
+		A.selectMany(found);
+	}
+	requestRender();
+}
+
+// ---------------------------------------------------------------------------
+// Tool Pointer Handlers
 
 const DOWN = {
 	select(x, y, e) {
 		if (S.inPlace) {
 			const a = anchorAt(x, y);
-			if (a) return startAnchorDrag(a, x, y);
+			if (a) return startAnchorDrag(a);
 		}
-		if (S.faceArrow && nearArrow(x, y)) return startSizeDrag(S.faceArrow, e);
-		if (S.repeatHandle && Math.hypot(x - S.repeatHandle.at[0], y - S.repeatHandle.at[1]) < 14) return startRepeatHandleDrag(S.repeatHandle);
+		if (S.faceArrow && nearArrow(x, y)) return startStretchDrag(S.faceArrow, e);
+		if (S.repeatHandle && Math.hypot(x - S.repeatHandle.at[0], y - S.repeatHandle.at[1]) < 15) return startRepeatHandleDrag(S.repeatHandle);
 		const h = hitTest(x, y);
 		if (!h) {
-			down.orbitable = true;
-			down.click = () => {
-				if (S.repeatHud) A.repeatClose();
-				S.inPlace = null;
-				A.select(null);
-			};
+			startMarquee(x, y, e);
 			return;
 		}
-		const pid = h.item.partId;
-		if (S.sel?.partId !== pid || h.item.member) {
+		const tgt = resolveHitTarget(h);
+		const already = S.sel.items.some((s) => s.kind === tgt.kind && s.id === tgt.id);
+		if (!already || e.shiftKey) {
 			down.click = () => {
-				S.inPlace = S.inPlace?.partId === pid ? S.inPlace : null;
-				A.select(pid, h.item.member ? { repeatId: h.item.repeatId, member: h.item.member } : {});
+				S.inPlace = null;
+				selectHit(h, e);
 			};
 		}
-		startMoveDrag(h, x, y, e);
+		if (tgt.kind === 'part' && !h.item.member) startQuickMoveDrag(h, x, y, e);
 	},
 	draw(x, y, e) {
 		drawDown(x, y, e);
 	},
 	push(x, y, e) {
 		const h = hitTest(x, y);
-		if (!h) {
-			down.orbitable = true;
+		if (!h) return;
+		startPushDrag(h, e);
+	},
+	inset(x, y, e) {
+		const h = hitTest(x, y);
+		if (!h || h.item.kind !== 'part' || D.genOp(h.item.part)?.kind !== 'extrude') {
+			toast('Inset acquires any planar top face of an extruded body.');
 			return;
 		}
-		startPushDrag(h, e);
+		startInsetDrag(h, e);
 	},
 	turn(x, y, e) {
 		turnDown(x, y, e);
 	},
-	edges(x, y, e) {
+	bevel(x, y, e) {
 		const h = hitTest(x, y);
-		if (!h) {
-			down.orbitable = true;
+		if (!h || h.item.kind !== 'part') {
+			toast('Bevel acquires the rims of extruded or turned bodies.');
 			return;
 		}
-		if (h.item.part.op.kind === 'turn') {
-			S.inPlace = { partId: h.item.partId };
-			const a = anchorAt(x, y);
-			if (a) down.click = () => A.toggleSmooth(a.partId, a.loop, a.key);
-			requestRender();
-			return;
-		}
-		if (h.item.part.op.kind !== 'push') {
-			toast('Edges round the rims of a pushed part.');
-			return;
-		}
-		startEdgeDrag(h, e);
+		startBevelDrag(h, e);
 	},
-	measure(x, y) {
-		const p = measurePoint(x, y);
-		if (!p) {
-			down.orbitable = true;
+	shell(x, y, e) {
+		const h = hitTest(x, y);
+		if (!h || h.item.kind !== 'part') {
+			toast('Shell hollows any extruded or turned body from its open face.');
 			return;
 		}
+		startShellDrag(h, e);
+	},
+	measure(x, y, e) {
+		const { point, snapKind } = measureSnapPoint(x, y, e);
+		if (!point) return;
 		down.click = () => {
-			if (!S.measureA) {
-				S.measureA = p;
-				toast('Measure · click the second point.');
+			if (!S.measureDraft?.a) {
+				S.measureDraft = { a: point, cur: point, snapKind };
 			} else {
-				S.measures.push({ a: S.measureA, b: p });
-				S.measureA = null;
+				S.measures.push({ a: S.measureDraft.a, b: point });
+				S.measureDraft = null;
 				emit('measure');
+				hooks.panels();
 			}
 			requestRender();
 		};
 	},
 };
-const UPCLICK = {};
 
-function startMoveDrag(h, x, y, e) {
+// Quick XZ drag in Select tool (with Alt-drag independent duplicate!). Full 3D Move is G!
+function startQuickMoveDrag(h, x, y, e) {
 	const o = obj();
 	const part = D.partOf(o, h.item.partId);
-	if (h.item.member) return;
-	const plane = [0, part.pos[1], 0];
+	if (!part) return;
+	const wm = D.entityWorldMatrix(o, part);
+	const plane = [0, wm[13], 0];
 	const start = onPlane(x, y, plane, [0, 1, 0]) || [0, 0, 0];
 	const alt = e.altKey;
 	let r = null;
@@ -363,113 +912,59 @@ function startMoveDrag(h, x, y, e) {
 			if (!p) return;
 			let d = M.v3.sub(p, start);
 			d = [snapLen(d[0], ev), 0, snapLen(d[2], ev)];
-			const guide = alignSnap(part, d, ev);
-			if (guide) d = guide.d;
-			S.guide = guide;
-			r = alt ? D.duplicatePart(o, part.id, d) : D.setPose(o, part.id, M.v3.add(part.pos, d), part.rot);
+			r = alt
+				? D.duplicatePart(o, part.id, d)
+				: D.setEntityTransform(o, 'part', part.id, { pos: M.v3.add(part.pos, d) }, 'Move part');
 			S.preview = r.ok ? { obj: r.obj } : null;
-			readout(mx, my, `<em>${alt ? 'Copy' : 'Move'}</em> <b>${D.fmtLen(d[0])}, ${D.fmtLen(d[2])}</b>${guide ? ' <em>· aligned</em>' : ''}`);
+			readout(mx, my, `<em>${alt ? 'Duplicate' : 'Move XZ'}</em> <b>${D.fmtLen(d[0])}, ${D.fmtLen(d[2])}</b> <em>· press G for 3D / Y</em>`);
 		},
 		end() {
-			S.guide = null;
 			if (!r) return;
 			if (alt && r.ok) {
 				if (commit(r)) {
-					A.select(r.partId);
+					A.select('part', r.partId);
 					emit('duplicate');
 				}
-			} else commit(r, { label: 'Move part' });
+			} else commit(r);
 		},
 	};
 }
 
-/** Align the moving part's bounds with another part's edges (value only). */
-function alignSnap(part, d, ev) {
-	if (!snapOn(ev)) return null;
-	const items = D.evaluate(obj()).items;
-	const me = items.find((i) => i.key === part.id);
-	const mb = me && D.itemBounds(me);
-	if (!mb) return null;
-	const tol = V.mpp * 8;
-	let best = null;
-	for (const it of items) {
-		if (it.partId === part.id) continue;
-		const b = D.itemBounds(it);
-		if (!b) continue;
-		for (const k of [0, 2]) {
-			for (const mine of [mb.min[k], mb.max[k]]) {
-				for (const theirs of [b.min[k], b.max[k]]) {
-					const gap = theirs - (mine + d[k]);
-					if (Math.abs(gap) < tol && (!best || Math.abs(gap) < Math.abs(best.gap))) best = { k, gap, at: theirs };
-				}
-			}
-		}
-	}
-	if (!best) return null;
-	const nd = [...d];
-	nd[best.k] += best.gap;
-	return { d: nd, axis: best.k, at: best.at };
-}
-
-/** Face arrow: Stretch (side), Push (cap) or Scale (Shift). Driven when tied. */
-function startSizeDrag(arrowInfo, e) {
+// Region-preserving Face Stretch handle (Shift scales proportionally instead)
+function startStretchDrag(arrowInfo, e) {
 	const o = obj();
-	const it = arrowInfo.item;
-	const part = D.partOf(o, it.partId);
-	const eff = D.effectivePart(o, part);
+	const part = D.partOf(o, arrowInfo.item.partId);
+	const eo = D.effectiveObject(o);
+	const eff = D.partOf(eo, part.id);
 	const [port, side] = FACE_PORT[arrowInfo.face];
 	const fr = arrowInfo.frame;
 	const scale = e.shiftKey;
-	const startV = D.portValue(eff, port);
+	const startV = D.portValue(eo, eff, port);
 	const k = arrowInfo.face === 'curved' ? 2 : 1;
-	const drivers = D.driversOf(o, 'part', part.id, port);
-	if (scale) {
-		const tied = ['width', 'depth', 'height'].filter((p) => D.bindingFor(o, 'part', part.id, p));
-		if (tied.length && !(S.driveChoice && S.driveChoice.partId === part.id)) {
-			S.chooser = { partId: part.id, ports: tied };
-			hooks.panels();
-			return;
-		}
-	}
-	const words = scale ? 'Scale' : port === 'height' && part.op.kind === 'push' ? 'Push' : part.op.kind === 'none' && port === 'height' ? 'Push' : 'Stretch';
-	let r = null;
-	let value = startV;
 	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
-	const apply = (v, ev) => {
-		value = v;
+	let val = startV;
+	let res = null;
+	const evalVal = (v) => {
+		val = Math.max(0.002, v);
 		if (scale) {
-			const s = Math.max(0.05, v / startV);
-			const choice = S.driveChoice?.partId === part.id ? S.driveChoice.port : null;
-			if (choice) {
-				const cv = D.portValue(eff, choice) * s;
-				r = D.setPortValue(o, 'part', part.id, choice, cv);
-				return `<em>Scale drives</em> <b>${D.portWords(choice)} ${D.fmtLen(cv)}</b>`;
-			}
-			r = D.changePart(o, D.scalePart(part, s), `Scale ×${s.toFixed(2)}`);
+			const s = Math.max(0.05, val / Math.max(0.002, startV));
+			const ns = part.scale.map((c) => c * s);
+			res = D.setEntityTransform(o, 'part', part.id, { scale: ns }, `Scale ×${s.toFixed(2)}`);
 			return `<em>Scale</em> <b>×${s.toFixed(2)}</b>`;
 		}
-		if (drivers.length === 1) {
-			r = D.setPortValue(o, 'part', part.id, port, v);
-			const param = o.params.find((p) => p.id === drivers[0].param);
-			const deps = D.dependantsOf(o, param.id).length;
-			S.preview = r.ok ? { obj: r.obj, dependants: D.dependantsOf(o, param.id) } : null;
-			return `<em>${D.portWords(port)}</em> <b>${D.fmtLen(v)}</b> <span class="drive">drives ${param.name} → ${D.fmtLen(r.ok ? D.paramValues(r.obj)[param.id] : NaN)} · ${deps} part${deps === 1 ? '' : 's'}</span>`;
-		}
-		if (port === 'height' && part.op.kind !== 'turn') r = D.push(o, part.id, Math.max(0.001, v));
-		else r = D.changePart(o, D.applyPort(part, port, Math.max(0.002, v), side), `${words} ${D.portWords(port)} ${D.fmtLen(v)}`);
-		return `<em>${words} · ${D.portWords(port)}</em> <b>${D.fmtLen(v)}</b>`;
+		res = D.setPortValue(o, 'part', part.id, port, val, { side });
+		return `<em>Resize · ${D.portWords(port)}</em> <b>${D.fmtLen(val)}</b>`;
 	};
 	S.drag = {
 		move(x, y, ev) {
 			const t = axisDrag(fr.p, fr.n, x, y) - t0;
-			const v = snapLen(startV + t * k, ev);
-			const html = apply(v, ev);
-			if (!S.preview?.dependants) S.preview = r?.ok ? { obj: r.obj } : r?.held ? { obj: { ...o, parts: o.parts.map((p) => (p.id === part.id ? r.part : p)) } } : null;
-			readout(x, y, html + (r && !r.ok ? ` <em style="color:#ffcf8a">· ${r.held ? `will be held: ${D.issueWords(r.issues[0])}` : 'refused'}</em>` : ''));
+			const html = evalVal(snapLen(startV + t * k, ev));
+			S.preview = res?.ok ? { obj: res.obj } : null;
+			readout(x, y, html + (res && !res.ok && res.held ? ` <em style="color:#ffcf8a">· ${D.issueWords(res.issues[0])}</em>` : ''));
 			S.typeTarget = (text) => {
 				const tv = D.parseLen(text, D.unitOf(startV));
 				if (tv === null) return;
-				apply(tv);
+				evalVal(tv);
 				finish();
 			};
 		},
@@ -479,168 +974,79 @@ function startSizeDrag(arrowInfo, e) {
 	};
 	const finish = () => {
 		S.typeTarget = null;
-		if (!r) return;
-		const okd = commit(r, { partId: part.id, label: r.label });
-		if (okd && drivers.length) emit('driven');
-		if (okd) emit(scale ? 'scale' : words === 'Push' ? 'push-cap' : 'stretch');
-		S.driveChoice = null;
+		if (!res) return;
+		commit(res, { partId: part.id });
 		S.preview = null;
 	};
 }
 
-// ---------------------------------------------------------------------------
-// In-place anchors (double-click a part); the Drawing View edits the same source.
-
-export function anchorAt(x, y) {
-	if (!S.inPlace || !S.inPlace.model) return null;
-	const part = A.working(S.inPlace.partId);
-	let best = null;
-	for (const l of part.drawing.loops) {
-		for (const a of l.anchors) {
-			const p = project(V, sheetWorld(S.inPlace.model, part, a.u, a.v, S.inPlace.w));
-			if (!p) continue;
-			const d = Math.hypot(p[0] - x, p[1] - y);
-			if (d < 9 && (!best || d < best.d)) best = { d, partId: part.id, loop: l.key, key: a.key, a };
-		}
-	}
-	if (S.inPlace.hot?.key !== best?.key) {
-		S.inPlace.hot = best ? { key: best.key, loop: best.loop } : null;
-		requestRender();
-	}
-	return best;
-}
-
-function sheetPlane(model, part, w) {
-	const p0 = M.transformPoint(model, part.drawing.up ? [0, 0, w] : [0, w, 0]).slice(0, 3);
-	const n = M.v3.norm(M.transformDir(model, part.drawing.up ? [0, 0, 1] : [0, 1, 0]));
-	return { p0, n };
-}
-function toSheet(model, part, p) {
-	const l = M.transformPoint(M.invert(model), p);
-	return part.drawing.up ? [l[0], l[1]] : [l[0], l[2]];
-}
-
-function startAnchorDrag(a, x, y) {
-	const model = S.inPlace.model;
-	const base = A.working(a.partId);
-	const pl = sheetPlane(model, base, S.inPlace.w);
-	const o = obj();
-	let uv = [a.a.u, a.a.v];
+function startRepeatHandleDrag(hd) {
 	S.drag = {
 		move(mx, my, ev) {
-			const p = onPlane(mx, my, pl.p0, pl.n);
-			if (!p) return;
-			uv = toSheet(model, base, p).map((c) => snapLen(c, ev, 0.001));
-			const d = structuredClone(base.drawing);
-			const t = d.loops.find((l) => l.key === a.loop).anchors.find((q) => q.key === a.key);
-			t.u = uv[0];
-			t.v = uv[1];
-			const r = D.setDrawing(o, a.partId, d);
-			S.preview = r.ok ? { obj: r.obj } : null;
-			readout(mx, my, `<em>Anchor ${a.key}</em> <b>${D.fmtLen(uv[0])}, ${D.fmtLen(uv[1])}</b>${r.ok ? '' : ` <em style="color:#ffcf8a">· ${r.held ? `held: ${D.issueWords(r.issues[0])}` : r.message}</em>`}`);
+			const r = D.repeatOf(obj(), hd.repeatId);
+			if (!r) return;
+			const e = D.effectiveRepeat(obj(), r);
+			const t = Math.abs(axisDrag(hd.origin, hd.dir, mx, my));
+			const patch = e.mode === 'span' ? { length: Math.max(0.002, snapLen(t, ev)) } : { spacing: Math.max(0.002, snapLen(t / Math.max(1, e.count - 1), ev)) };
+			A.repeatUpdate(hd.repeatId, patch);
+			readout(mx, my, e.mode === 'span' ? `<em>Span</em> <b>${D.fmtLen(patch.length)}</b>` : `<em>Every</em> <b>${D.fmtLen(patch.spacing)}</b>`);
 		},
 		end() {
-			A.moveAnchor(a.partId, a.loop, a.key, uv[0], uv[1]);
+			hideReadout();
 		},
+		click() {},
 	};
 }
 
-function onDbl(e) {
-	const [x, y] = pos(e);
-	if (S.workspace === 'world') {
-		const h = hitTest(x, y);
-		if (h?.item.entId) openInStudio(h.item.entId);
-		return;
-	}
-	if (S.tool === 'turn' && S.draft?.pts.length >= 2) return finishTurn();
-	if (S.tool === 'draw' && S.draft?.shape === 'outline' && S.draft.pts.length >= 3) return finishOutline();
-	if (S.tool !== 'select') return;
-	if (S.inPlace) {
-		const a = anchorAt(x, y);
-		if (a) {
-			A.toggleSmooth(a.partId, a.loop, a.key);
-			return;
-		}
-		const seg = segmentAt(x, y);
-		if (seg) {
-			A.insertAnchor(seg.partId, seg.loop, seg.after, seg.uv[0], seg.uv[1]);
-			return;
-		}
-	}
-	const h = hitTest(x, y);
-	if (h && !h.item.member) {
-		A.select(h.item.partId);
-		S.inPlace = { partId: h.item.partId };
-		emit('in-place');
-		toast('Editing the drawing in place · drag anchors, double-click an edge to add one, double-click an anchor to smooth it. Esc to finish.');
-		requestRender();
-	}
-}
-
-function segmentAt(x, y) {
-	if (!S.inPlace?.model) return null;
-	const part = A.working(S.inPlace.partId);
-	for (const l of part.drawing.loops) {
-		const n = l.anchors.length;
-		for (let i = 0; i < (l.closed ? n : n - 1); i += 1) {
-			const a = l.anchors[i];
-			const b = l.anchors[(i + 1) % n];
-			const pa = project(V, sheetWorld(S.inPlace.model, part, a.u, a.v, S.inPlace.w));
-			const pb = project(V, sheetWorld(S.inPlace.model, part, b.u, b.v, S.inPlace.w));
-			if (pa && pb && G.pointSegmentDistance([x, y], pa, pb) < 7) {
-				const pl = sheetPlane(S.inPlace.model, part, S.inPlace.w);
-				const p = onPlane(x, y, pl.p0, pl.n);
-				return { partId: part.id, loop: l.key, after: a.key, uv: toSheet(S.inPlace.model, part, p) };
-			}
-		}
-	}
-	return null;
-}
-
 // ---------------------------------------------------------------------------
-// Draw: the sheet locks on the first click for the whole drawing session.
+// Drawing (Immediate hover plane preview, Standing XY/YZ via Shift+Z/X, 3D Spatial Path, Click-Move-Type-Enter!)
 
 export function inferSheet(x, y) {
 	const h = hitTest(x, y);
-	if (!h) return { pos: [0, 0, 0], rot: [0, 0, 0], host: null, where: 'the mat' };
+	if (!h) return { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Mat (XZ)' };
+	if (h.item.kind === 'drawing') return { pos: [...h.item.drawing.pos], rot: [...h.item.drawing.rot], standing: !!h.item.drawing.standing, host: h.item.drawing.host, where: h.item.drawing.name };
 	const part = h.item.part;
-	if (h.item.member) return { refused: 'Draw on the repeated part itself, not one of its members.' };
-	if (h.face === 'top' && part.op.kind === 'push' && !part.drawing.up) {
-		const p = M.transformPoint(h.item.model, [0, part.op.extent, 0]).slice(0, 3);
-		return { pos: p, rot: [...part.rot], host: { partId: part.id, face: 'top' }, where: `the top of ${part.name}`, finish: part.finish };
+	if (h.item.member) return { refused: 'Draw on the source part, not a repeat member.' };
+	const gen = D.genOp(part);
+	if (h.face === 'top' && gen?.kind === 'extrude') {
+		const wm = h.item.model;
+		const p = M.transformPoint(wm, [0, gen.extent * (part.scale?.[1] || 1), 0]).slice(0, 3);
+		return { pos: p, rot: [...part.rot], standing: false, host: { partId: part.id, face: 'top' }, where: `Top of ${part.name}`, finish: part.finish };
 	}
-	if (h.face === 'curved' || h.face === 'edge') return { refused: 'Drawing on curved faces needs projection · a future study, not simulated.' };
+	if (h.face === 'curved' || h.face === 'edge') return { refused: 'Drawing on curved faces requires surface projection (future study).' };
 	const n = h.hit.normal;
-	if (Math.abs(n[1]) > 0.9) return { pos: [...h.hit.point], rot: [0, 0, 0], host: null, where: `a level face of ${part.name}` };
-	if (Math.abs(n[1]) < 0.02) {
-		// Upright face: local y along the face normal (part rotation carries the sheet).
-		const a = -Math.asin(M.clamp(n[0], -1, 1));
-		const c = Math.atan2(n[2], n[1]);
-		return { pos: h.hit.point.map((v) => Math.round(v * 1000) / 1000), rot: [c, 0, a], host: { partId: part.id, face: 'side' }, where: `the side of ${part.name}`, finish: part.finish };
+	if (Math.abs(n[1]) > 0.9) return { pos: [h.hit.point[0], h.hit.point[1], h.hit.point[2]], rot: [0, 0, 0], standing: false, host: null, where: `Level face of ${part.name}` };
+	if (Math.abs(n[1]) < 0.05) {
+		const yaw = Math.atan2(n[0], n[2]);
+		return { pos: [...h.hit.point], rot: [0, yaw, 0], standing: true, host: { partId: part.id, face: 'side' }, where: `Side of ${part.name}`, finish: part.finish };
 	}
-	return { refused: 'Leaning faces take a sheet through a part rotation · needs a production extension for face-attached sheets.' };
+	return { refused: 'Place a Reference Plane to draw on an angled face.' };
 }
 
 function sheetModel(sh) {
 	const off = S.draft?.offset || 0;
 	const m = M.compose(sh.pos, sh.rot);
-	return off ? M.multiply(m, M.compose([0, off, 0], [0, 0, 0])) : m;
+	const shift = sh.standing ? [0, 0, off] : [0, off, 0];
+	return off ? M.multiply(m, M.translation(shift)) : m;
 }
 
 function sheetUV(x, y, sh) {
 	const m = sheetModel(sh);
-	const p0 = M.transformPoint(m, [0, 0, 0]).slice(0, 3);
-	const n = M.v3.norm(M.transformDir(m, [0, 1, 0]));
+	const p0 = [m[12], m[13], m[14]];
+	const n = M.v3.norm(M.transformDir(m, sh.standing ? [0, 0, 1] : [0, 1, 0]));
 	const p = onPlane(x, y, p0, n);
 	if (!p) return null;
 	const l = M.transformPoint(M.invert(m), p);
-	return [l[0] - (S.draft.origin?.[0] || 0), l[2] - (S.draft.origin?.[1] || 0)];
+	const u = l[0] - (S.draft?.origin?.[0] || 0);
+	const v = (sh.standing ? l[1] : l[2]) - (S.draft?.origin?.[1] || 0);
+	return [u, v];
 }
 
-const fakePart = { drawing: { up: false } };
-export function sheetToWorld(u, v) {
-	const d = S.draft;
-	return sheetWorld(sheetModel(d.sheet), fakePart, u + (d.origin?.[0] || 0), v + (d.origin?.[1] || 0));
+export function sheetToWorld(u, v, sh = S.draft?.sheet) {
+	if (!sh) return [0, 0, 0];
+	const o = S.draft?.origin || [0, 0];
+	const pt = sh.standing ? [u + o[0], v + o[1], 0] : [u + o[0], 0, v + o[1]];
+	return M.transformPoint(sheetModel(sh), pt).slice(0, 3);
 }
 
 function snapUV(uv, ev) {
@@ -649,16 +1055,10 @@ function snapUV(uv, ev) {
 	d.snapNote = null;
 	if (!snapOn(ev)) return [u, v];
 	const tol = V.mpp * 9;
-	const targets = [];
-	for (const p of d.pts) targets.push(p);
-	if (d.sheet.host) {
-		const host = D.partOf(obj(), d.sheet.host.partId);
-		if (host && d.sheet.host.face === 'top') for (const a of host.drawing.loops[0].anchors) targets.push([a.u - (d.origin?.[0] || 0), a.v - (d.origin?.[1] || 0)]);
-	}
-	targets.push([-(d.origin?.[0] || 0), -(d.origin?.[1] || 0)]);
+	const targets = [[-(d.origin?.[0] || 0), -(d.origin?.[1] || 0)], ...d.pts];
 	for (const t of targets) {
 		if (Math.hypot(uv[0] - t[0], uv[1] - t[1]) < tol) {
-			d.snapNote = 'on anchor';
+			d.snapNote = 'snap';
 			return [t[0], t[1]];
 		}
 	}
@@ -670,24 +1070,52 @@ function snapUV(uv, ev) {
 	return [u, v];
 }
 
+export function lockCardinalSheet(planeKey) {
+	if (!S.draft || S.draft.kind !== 'draw') return;
+	const k = { xz: 'y', xy: 'z', yz: 'x', y: 'y', z: 'z', x: 'x' }[planeKey] || 'y';
+	const map = {
+		y: { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Ground (XZ)', label: 'Ground (XZ)' },
+		z: { pos: [0, 0, 0], rot: [0, 0, 0], standing: true, host: null, where: 'Standing Front (XY)', label: 'Standing (XY)' },
+		x: { pos: [0, 0, 0], rot: [0, Math.PI / 2, 0], standing: true, host: null, where: 'Standing Right (YZ)', label: 'Standing (YZ)' },
+	};
+	S.draft.sheet = map[k];
+	S.draft.locked = true;
+	S.draft.origin = [0, 0];
+	S.draft.offset = 0;
+	S.draft.pts = [];
+	emit('sheet-locked', { standing: S.draft.sheet.standing });
+	hooks.panels();
+	requestRender();
+}
+
 function drawDown(x, y, e) {
 	const d = S.draft;
+	// 3D Spatial Path mode!
+	if (d.shape === 'path3d') {
+		const pt = d.cursor3 || onPlane(x, y, [0, 0, 0], [0, 1, 0]);
+		if (!pt) return;
+		d.pts3d = d.pts3d || [];
+		d.pts3d.push([pt[0], pt[1], pt[2], false]);
+		d.axisLock = null;
+		hooks.panels();
+		requestRender();
+		return;
+	}
 	if (!d.sheet) {
 		const sh = inferSheet(x, y);
 		if (sh.refused) {
 			toast(sh.refused, 'refused');
-			emit('sheet-refused');
 			return;
 		}
 		d.sheet = sh;
-		emit('sheet-locked', { host: !!sh.host });
+		d.locked = true;
+		emit('sheet-locked', { host: !!sh.host, standing: !!sh.standing });
 		hooks.panels();
 	}
 	if (d.reZero) {
 		const uv = sheetUV(x, y, d.sheet);
-		d.origin = [(d.origin?.[0] || 0) + snapLen(uv[0], e), (d.origin?.[1] || 0) + snapLen(uv[1], e)];
+		if (uv) d.origin = [(d.origin?.[0] || 0) + snapLen(uv[0], e), (d.origin?.[1] || 0) + snapLen(uv[1], e)];
 		d.reZero = false;
-		toast('Origin moved · new strokes measure from here. Existing drawings are unchanged.');
 		hooks.panels();
 		requestRender();
 		return;
@@ -697,16 +1125,35 @@ function drawDown(x, y, e) {
 	const uv = snapUV(uv0, e);
 	if (d.shape === 'outline') {
 		if (d.pts.length >= 3) {
-			const f = project(V, sheetToWorld(...d.pts[0]));
-			if (f && Math.hypot(f[0] - x, f[1] - y) < 10) return finishOutline();
+			const f = project(V, sheetToWorld(d.pts[0][0], d.pts[0][1]));
+			if (f && Math.hypot(f[0] - x, f[1] - y) < 11) return finishOutline(true);
 		}
-		d.pts.push(uv);
-		requestRender();
+		// Click = corner, Drag = on-curve smooth point!
+		down.click = () => {
+			d.pts.push([uv[0], uv[1], false]);
+			requestRender();
+		};
+		S.drag = {
+			move() {},
+			end() {
+				d.pts.push([uv[0], uv[1], true]);
+				requestRender();
+			},
+			click() {
+				d.pts.push([uv[0], uv[1], false]);
+				requestRender();
+			},
+		};
 		return;
 	}
+	// Click-Move-Click (hands-free typing!) OR Drag-Release for Rectangle & Circle!
 	if (!d.pts.length) {
 		d.pts = [uv];
-		down.click = () => {};
+		d.cursor = uv;
+		down.click = () => {
+			// Stay open so user can move pointer and click OR type "300, 200" + Enter hands-free!
+			drawReadout(x, y);
+		};
 		S.drag = {
 			move(mx, my, ev) {
 				d.cursor = snapUV(sheetUV(mx, my, d.sheet) || d.cursor, ev);
@@ -715,7 +1162,9 @@ function drawDown(x, y, e) {
 			end() {
 				finishShape();
 			},
-			click() {},
+			click() {
+				drawReadout(x, y);
+			},
 		};
 		return;
 	}
@@ -728,14 +1177,13 @@ function drawReadout(x, y) {
 	if (!d.pts.length || !d.cursor) return;
 	const [a, c] = [d.pts[0], d.cursor];
 	let html;
-	if (d.shape === 'rect') html = `<em>Rectangle</em> <b>${D.fmtLen(Math.abs(c[0] - a[0]))} × ${D.fmtLen(Math.abs(c[1] - a[1]))}</b>`;
-	else if (d.shape === 'circle') html = `<em>Circle</em> <b>Ø ${D.fmtLen(2 * Math.hypot(c[0] - a[0], c[1] - a[1]))}</b>`;
-	else html = `<em>Edge</em> <b>${D.fmtLen(Math.hypot(c[0] - a[0], c[1] - a[1]))}</b>`;
+	if (d.shape === 'rect') html = `<em>Rectangle</em> <b>${D.fmtLen(Math.abs(c[0] - a[0]))} × ${D.fmtLen(Math.abs(c[1] - a[1]))}</b> <em>· type W, D</em>`;
+	else if (d.shape === 'circle') html = `<em>Circle</em> <b>Ø ${D.fmtLen(2 * Math.hypot(c[0] - a[0], c[1] - a[1]))}</b> <em>· type Ø</em>`;
+	else html = `<em>Segment</em> <b>${D.fmtLen(Math.hypot(c[0] - a[0], c[1] - a[1]))}</b>`;
 	readout(x, y, html + (d.snapNote ? ` <em>· ${d.snapNote}</em>` : ''));
 	S.typeTarget = (text) => {
 		const nums = text.split(/[x×,\s]+/).filter(Boolean).map((t) => D.parseLen(t, 'mm'));
 		if (nums.some((n) => n === null) || !nums.length) return;
-		// Typed sizes follow the direction the pointer has already shown.
 		const su = Math.sign((d.cursor?.[0] ?? a[0] + 1) - a[0]) || 1;
 		const sv = Math.sign((d.cursor?.[1] ?? a[1] + 1) - a[1]) || 1;
 		if (d.shape === 'rect') d.cursor = [a[0] + su * nums[0], a[1] + sv * (nums[1] ?? nums[0])];
@@ -744,9 +1192,27 @@ function drawReadout(x, y) {
 	};
 }
 
-function draftHover(x, y) {
+function draftHover(x, y, e) {
 	const d = S.draft;
 	if (d.kind === 'draw') {
+		if (d.shape === 'path3d') {
+			const prev = d.pts3d?.[d.pts3d.length - 1];
+			let pt;
+			if (prev && d.axisLock !== null) {
+				const dir = AXES[d.axisLock];
+				const t = snapLen(axisDrag(prev, dir, x, y), e);
+				pt = M.v3.add(prev, M.v3.scale(dir, t));
+			} else {
+				const p0 = prev || [0, 0, 0];
+				const raw = onPlane(x, y, p0, [0, 1, 0]);
+				pt = raw ? [snapLen(raw[0], e), p0[1], snapLen(raw[2], e)] : null;
+			}
+			d.cursor3 = pt;
+			if (pt && prev) {
+				readout(x, y, `<em>3D Path${d.axisLock !== null ? ` · ${AXIS_NAMES[d.axisLock]}` : ''}</em> <b>${D.fmtLen(M.v3.len(M.v3.sub(pt, prev)))}</b> <em>· X/Y/Z locks axis · Enter finishes</em>`);
+			}
+			return;
+		}
 		if (!d.sheet) {
 			const sh = inferSheet(x, y);
 			d.hoverSheet = sh.refused ? null : sh;
@@ -754,10 +1220,10 @@ function draftHover(x, y) {
 			return;
 		}
 		const uv = sheetUV(x, y, d.sheet);
-		if (uv) d.cursor = snapUV(uv, null);
+		if (uv) d.cursor = snapUV(uv, e);
 		if (d.pts.length) drawReadout(x, y);
 		else hideReadout();
-	} else if (d.kind === 'turn') turnHover(x, y);
+	} else if (d.kind === 'turn') turnHover(x, y, e);
 }
 
 function finishShape() {
@@ -769,72 +1235,109 @@ function finishShape() {
 	hideReadout();
 	if (!a || !c) return;
 	const o = d.origin || [0, 0];
-	const sheet = { pos: M.transformPoint(sheetModel(d.sheet), [0, 0, 0]).slice(0, 3), rot: d.sheet.rot, host: d.sheet.host, finish: d.sheet.finish };
+	const sm = sheetModel(d.sheet);
+	const sheet = { pos: [sm[12], sm[13], sm[14]], rot: [...d.sheet.rot], standing: !!d.sheet.standing, host: d.sheet.host, finish: d.sheet.finish };
 	if (d.shape === 'rect') {
-		if (Math.abs(c[0] - a[0]) < 0.002 || Math.abs(c[1] - a[1]) < 0.002) return toast('Drag or click a second corner to draw a rectangle.');
+		if (Math.abs(c[0] - a[0]) < 0.002 || Math.abs(c[1] - a[1]) < 0.002) return toast('Click or drag a second corner (or type W, D).');
 		A.drawShape(sheet, { kind: 'rect', u0: a[0] + o[0], v0: a[1] + o[1], u1: c[0] + o[0], v1: c[1] + o[1] }, 'Rectangle');
 	} else if (d.shape === 'circle') {
 		const r = Math.hypot(c[0] - a[0], c[1] - a[1]);
-		if (r < 0.002) return toast('Drag or click to set the radius.');
+		if (r < 0.002) return toast('Click or drag to set the diameter (or type Ø).');
 		A.drawShape(sheet, { kind: 'circle', cu: a[0] + o[0], cv: a[1] + o[1], r }, 'Circle');
 	}
 	requestRender();
 }
 
-function finishOutline() {
+export function finishOutline(closed = true) {
 	const d = S.draft;
-	if (d.pts.length < 3) return;
+	if (!d) return;
+	if (d.shape === 'path3d') {
+		if ((d.pts3d?.length || 0) >= 2) A.drawSpatialPath(d.pts3d);
+		d.pts3d = [];
+		hideReadout();
+		requestRender();
+		return;
+	}
+	const minPts = closed ? 3 : 2;
+	if (d.pts.length < minPts) return;
 	const o = d.origin || [0, 0];
-	const sheet = { pos: M.transformPoint(sheetModel(d.sheet), [0, 0, 0]).slice(0, 3), rot: d.sheet.rot, host: d.sheet.host, finish: d.sheet.finish };
-	A.drawShape(sheet, { kind: 'outline', pts: d.pts.map((p) => [p[0] + o[0], p[1] + o[1]]) }, 'Outline');
+	const sm = sheetModel(d.sheet);
+	const sheet = { pos: [sm[12], sm[13], sm[14]], rot: [...d.sheet.rot], standing: !!d.sheet.standing, host: d.sheet.host, finish: d.sheet.finish };
+	A.drawShape(sheet, { kind: 'outline', closed, pts: d.pts.map((p) => [p[0] + o[0], p[1] + o[1], !!p[2]]) }, closed ? 'Outline' : 'Curve');
 	d.pts = [];
+	hideReadout();
 	requestRender();
 }
 
 // ---------------------------------------------------------------------------
-// Push/Pull: regions and caps. Join, Recess, Cut through or New part.
+// Push/Pull, Inset, Bevel, Shell (Direct Face/Edge/Region Acquisition!)
 
 function startPushDrag(h, e) {
 	const o = obj();
 	const it = h.item;
-	const part = D.partOf(o, it.partId);
-	if (it.member) return toast('Push the repeated part itself; members follow.');
-	if (part.op.kind === 'turn') return toast('A turned part changes through its silhouette: double-click it, or open its drawing.');
-	if (part.op.kind === 'push' && h.face !== 'top' && h.face !== 'bottom') {
-		if (FACE_PORT[h.face]) return startSizeDrag({ item: it, face: h.face, frame: faceFrame(it, h.face) }, e);
+	if (it.member) return toast('Push the source part itself; repeat members follow.');
+	if (it.kind === 'part') {
+		const gen = D.genOp(it.part);
+		if (gen?.kind !== 'extrude') return toast('Push/Pull acts on planar faces or drawings; edit a turned body via its silhouette (V) or Shell (H).');
+		if (h.face !== 'top' && h.face !== 'bottom' && FACE_PORT[h.face]) return startStretchDrag({ item: it, face: h.face, frame: faceFrame(it, h.face) }, e);
+		const fr = faceFrame(it, 'top');
+		const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+		const start = gen.extent * (it.part.scale?.[1] || 1);
+		let amt = start;
+		S.drag = {
+			move(x, y, ev) {
+				amt = Math.max(0.001, snapLen(start + axisDrag(fr.p, fr.n, x, y) - t0, ev, 0.001));
+				const r = D.setExtrudeExtent(o, it.partId, amt / (it.part.scale?.[1] || 1));
+				S.preview = r.ok ? { obj: r.obj } : null;
+				readout(x, y, `<em>Push/Pull</em> <b>${D.fmtLen(amt)}</b>`);
+				S.typeTarget = (text) => {
+					const v = D.parseLen(text, 'mm');
+					if (v === null) return;
+					S.drag = null;
+					S.preview = null;
+					hideReadout();
+					A.pushPull('part', it.partId, v / (it.part.scale?.[1] || 1));
+				};
+			},
+			end() {
+				S.typeTarget = null;
+				if (Math.abs(amt - start) > 1e-6) A.pushPull('part', it.partId, amt / (it.part.scale?.[1] || 1));
+			},
+		};
 		return;
 	}
-	const fr = part.op.kind === 'none' ? flatFrame(it) : faceFrame(it, 'top');
+	// Drawing region Push/Pull!
+	const drw = it.drawing;
+	const fr = flatFrame(it);
 	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
-	const start = part.op.kind === 'push' ? part.op.extent : 0;
-	const hosted = part.op.kind === 'none' && A.regionInside(part.id);
-	const host = hosted ? D.partOf(o, part.host.partId) : null;
-	let amount = start;
+	const hosted = A.regionInside(drw.id);
+	const host = hosted ? D.partOf(o, drw.host.partId) : null;
+	const hostH = host ? D.genOp(host).extent : 0;
+	let amount = 0;
 	let r = null;
 	const evalAt = (a) => {
 		amount = a;
-		if (part.op.kind === 'push') {
-			r = D.tiesOn(o, part.id, ['height']).length ? D.setPortValue(o, 'part', part.id, 'height', Math.max(0.001, a)) : D.push(o, part.id, Math.max(0.001, a));
-			return `<em>Push</em> <b>${D.fmtLen(Math.max(0.001, a))}</b>`;
-		}
 		if (!hosted) {
-			r = D.push(o, part.id, Math.max(0.001, Math.abs(a)));
-			return `<em>Push</em> <b>${D.fmtLen(Math.abs(a))}</b>`;
+			r = D.extrudeDrawing(o, drw.id, Math.max(0.001, Math.abs(a)), { name: drw.name });
+			return `<em>Push/Pull</em> <b>${D.fmtLen(Math.abs(a))}</b>`;
 		}
-		const through = -a >= host.op.extent - 1e-6;
+		const through = -a >= hostH - 1e-5;
 		const reading = a >= 0 ? 'boss' : through ? 'through' : 'recess';
-		r = D.regionToFeature(o, part.id, host.id, reading, Math.abs(a));
-		return reading === 'boss' ? `<em>Join</em> <b>${D.fmtLen(a)}</b> <em>· drag inward to recess</em>` : reading === 'through' ? `<em>Cut through</em> <b>${host.name}</b> <em>· stays through if it thickens</em>` : `<em>Recess</em> <b>${D.fmtLen(-a)}</b>`;
+		r = D.regionToFeature(o, drw.id, host.id, reading, Math.abs(a));
+		return reading === 'boss'
+			? `<em>Join</em> <b>${D.fmtLen(a)}</b> <em>· drag inward to recess</em>`
+			: reading === 'through'
+				? `<em>Cut through</em> <b>${host.name}</b>`
+				: `<em>Recess</em> <b>${D.fmtLen(-a)}</b>`;
 	};
 	S.drag = {
 		move(x, y, ev) {
-			let a = start + axisDrag(fr.p, fr.n, x, y) - t0;
-			a = snapLen(a, ev, 0.001);
-			if (hosted && a < 0 && Math.abs(-a - host.op.extent) < V.mpp * 10) a = -host.op.extent;
-			if (hosted && a < -host.op.extent) a = -host.op.extent;
+			let a = snapLen(axisDrag(fr.p, fr.n, x, y) - t0, ev, 0.001);
+			if (hosted && a < 0 && Math.abs(-a - hostH) < V.mpp * 10) a = -hostH;
+			if (hosted && a < -hostH) a = -hostH;
 			const html = evalAt(a);
 			S.preview = r?.ok ? { obj: r.obj } : null;
-			readout(x, y, html + (r && !r.ok && r.held ? ` <em style="color:#ffcf8a">· will be held: ${D.issueWords(r.issues[0])}</em>` : ''));
+			readout(x, y, html + (r && !r.ok && r.held ? ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>` : ''));
 			S.typeTarget = (text) => {
 				const v = D.parseLen(text.replace(/^-/, ''), 'mm');
 				if (v === null) return;
@@ -842,76 +1345,129 @@ function startPushDrag(h, e) {
 				S.drag = null;
 				S.preview = null;
 				hideReadout();
-				A.pushPull(part.id, neg && hosted ? -v : v);
+				A.pushPull('drawing', drw.id, neg && hosted ? -v : v);
 			};
 		},
 		end() {
 			S.typeTarget = null;
-			if (Math.abs(amount - start) < 1e-6) return;
-			A.pushPull(part.id, amount);
+			if (Math.abs(amount) > 1e-6) A.pushPull('drawing', drw.id, amount);
 		},
 	};
 }
 
-// ---------------------------------------------------------------------------
-// Edges: drag down from a rim to round it; chips switch Round / Chamfer.
-
-function startEdgeDrag(h, e) {
+function startInsetDrag(h) {
 	const o = obj();
-	const part = A.working(h.item.partId);
-	const top = h.face === 'top' || (h.face !== 'bottom' && h.hit.localPoint[1] > part.op.extent / 2);
-	const fr = faceFrame(h.item, top ? 'top' : 'bottom');
-	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
-	const which = top ? 'top' : 'bottom';
-	const start = part.op.edge[which] || 0;
-	let rv = start;
-	let r = null;
+	const part = h.item.part;
+	const existing = D.findOp(part, 'inset');
+	const startAmt = existing?.amount || 0;
+	const depth = existing?.depth ?? -0.006;
+	const x0 = down.x;
+	let amt = startAmt;
 	S.drag = {
 		move(x, y, ev) {
-			rv = Math.max(0, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
-			r = D.setEdge({ ...o, parts: o.parts.map((p) => (p.id === part.id ? part : p)) }, part.id, { [which]: rv }, '');
+			amt = Math.max(0.002, snapLen(startAmt + Math.abs(x - x0) * V.mpp * 1.4, ev, 0.001));
+			const r = D.addOrUpdateInset(o, part.id, amt, depth);
 			S.preview = r.ok ? { obj: r.obj } : null;
-			readout(x, y, `<em>${part.op.edge.kind === 'chamfer' ? 'Chamfer' : 'Round'} ${which} edge</em> <b>${D.fmtLen(rv)}</b>${r.ok ? '' : ` <em style="color:#ffcf8a">· too large, will be held</em>`}`);
+			readout(x, y, `<em>Inset</em> <b>${D.fmtLen(amt)}</b>${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
 			S.typeTarget = (text) => {
 				const v = D.parseLen(text, 'mm');
 				if (v === null) return;
-				rv = v;
 				S.drag = null;
 				S.preview = null;
 				hideReadout();
-				finish();
+				A.applyInset(part.id, v, depth);
 			};
 		},
 		end() {
-			finish();
+			S.typeTarget = null;
+			if (amt > 0.001) A.applyInset(part.id, amt, depth);
 		},
 	};
-	const finish = () => {
-		S.typeTarget = null;
-		const tk = `edge${Date.now()}`;
-		const chips = (kind) => ({
-			label: 'Edges',
-			chips: ['round', 'chamfer'].map((k) => ({ label: k === 'round' ? 'Round' : 'Chamfer', on: k === kind, run: () => A.adjustLast(tk, () => A.setEdge(part.id, { [which]: rv, kind: k }, { session: tk, replaceLast: tk, last: chips(k) })) })),
-		});
-		if (A.setEdge(part.id, { [which]: rv }, { session: tk, last: chips(part.op.edge.kind) })) emit('edge');
+}
+
+function startBevelDrag(h) {
+	const o = obj();
+	const part = A.working(h.item.partId).part;
+	const gen = D.genOp(part);
+	const top = gen.kind === 'revolve' || h.face === 'top' || (h.face !== 'bottom' && h.hit.localPoint[1] > (gen.extent * (part.scale?.[1] || 1)) / 2);
+	const which = top ? 'top' : 'bottom';
+	const cur = D.findOp(part, 'bevel');
+	const start = cur?.[which] || 0;
+	const fr = faceFrame(h.item, top ? 'top' : 'bottom');
+	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+	// Compute soft limit tick once at drag start (only displayed when genuinely verified!)
+	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'bevel', style: 'round', top: 0.2, bottom: 0 }] }, (p, v) => (D.findOp(p, 'bevel')[which] = v), 0.2);
+	let rv = start;
+	S.drag = {
+		move(x, y, ev) {
+			rv = Math.max(0, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
+			const r = D.setBevel(o, part.id, { [which]: rv });
+			S.preview = r.ok ? { obj: r.obj } : null;
+			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
+			readout(x, y, `<em>${(cur?.style || 'round') === 'chamfer' ? 'Chamfer' : 'Round'} ${which}</em> <b>${D.fmtLen(rv)}</b>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
+			S.typeTarget = (text) => {
+				const v = D.parseLen(text, 'mm');
+				if (v === null) return;
+				S.drag = null;
+				S.preview = null;
+				hideReadout();
+				A.applyBevel(part.id, { [which]: v });
+			};
+		},
+		end() {
+			S.typeTarget = null;
+			A.applyBevel(part.id, { [which]: rv });
+		},
+	};
+}
+
+function startShellDrag(h) {
+	const o = obj();
+	const part = A.working(h.item.partId).part;
+	const cur = D.findOp(part, 'shell');
+	const start = cur?.wall || 0.004;
+	const floor = cur?.floor || 0.008;
+	const x0 = down.x;
+	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'shell', openFaces: ['top'], wall: 0.2, floor }] }, (p, v) => (D.findOp(p, 'shell').wall = v), 0.2);
+	let wv = start;
+	S.drag = {
+		move(x, y, ev) {
+			wv = Math.max(0.001, snapLen(start + (x - x0) * V.mpp * 0.8, ev, 0.001));
+			const r = D.setShell(o, part.id, { wall: wv, floor });
+			S.preview = r.ok ? { obj: r.obj } : null;
+			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
+			readout(x, y, `<em>Shell wall</em> <b>${D.fmtLen(wv)}</b>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
+			S.typeTarget = (text) => {
+				const v = D.parseLen(text, 'mm');
+				if (v === null) return;
+				S.drag = null;
+				S.preview = null;
+				hideReadout();
+				A.applyShell(part.id, { wall: v, floor });
+			};
+		},
+		end() {
+			S.typeTarget = null;
+			A.applyShell(part.id, { wall: wv, floor });
+		},
 	};
 }
 
 // ---------------------------------------------------------------------------
-// Turn: centre line first, then an open silhouette; closure is visible.
+// Turn (No forced Split View! No prescribed top-down/bottom-up direction!)
 
 function turnPlane(d) {
 	const n = [Math.sin(d.yaw), 0, Math.cos(d.yaw)];
 	const u = [Math.cos(d.yaw), 0, -Math.sin(d.yaw)];
 	return { n, u };
 }
+
 function turnUV(x, y, d, ev) {
 	const { n, u } = turnPlane(d);
 	const p = onPlane(x, y, d.axis, n);
 	if (!p) return null;
 	const rel = M.v3.sub(p, d.axis);
-	let uv = [M.v3.dot(rel, u), rel[1]];
-	uv = [snapLen(uv[0], ev, 0.001), Math.max(0, snapLen(uv[1], ev, 0.001))];
+	let uv = [snapLen(M.v3.dot(rel, u), ev, 0.001), Math.max(0, snapLen(rel[1], ev, 0.001))];
 	d.onAxis = false;
 	if (snapOn(ev) && Math.abs(uv[0]) < V.mpp * 10) {
 		uv[0] = 0;
@@ -926,13 +1482,10 @@ function turnDown(x, y, e) {
 		let p = onPlane(x, y, [0, 0, 0], [0, 1, 0]);
 		if (!p) return;
 		p = [snapLen(p[0], e), 0, snapLen(p[2], e)];
-		const targets = [[0, 0, 0], ...D.evaluate(obj()).items.filter((i) => !i.member && i.mesh).map((i) => {
-			const b = D.itemBounds(i);
-			return [(b.min[0] + b.max[0]) / 2, 0, (b.min[2] + b.max[2]) / 2];
-		})];
+		const targets = [[0, 0, 0], ...(obj().refs || []).filter((r) => r.kind === 'axis').map((r) => r.pos)];
 		for (const t of targets) {
 			const s = project(V, t);
-			if (s && Math.hypot(s[0] - x, s[1] - y) < 14) p = t;
+			if (s && Math.hypot(s[0] - x, s[1] - y) < 15) p = t;
 		}
 		return placeTurnAxis(p);
 	}
@@ -940,7 +1493,6 @@ function turnDown(x, y, e) {
 	if (!uv) return;
 	const last = d.pts[d.pts.length - 1];
 	if (last && Math.hypot(last[0] - uv[0], last[1] - uv[1]) < V.mpp * 6) return finishTurn();
-	d.pending = uv;
 	down.click = () => addTurnPoint(uv, false);
 	S.drag = {
 		move() {},
@@ -953,15 +1505,14 @@ function turnDown(x, y, e) {
 	};
 }
 
-/** Place the Turn centre line (the first act of a Turn session). */
 export function placeTurnAxis(p, yaw = S.cam.yaw) {
 	const d = S.draft;
 	if (!d || d.kind !== 'turn') return;
 	d.axis = p;
 	d.yaw = yaw;
 	emit('turn-axis');
-	toast('Draw the silhouette from the base upward · click for a corner, drag for a curve, Enter or double-click to finish.');
-	if (S.viewport.w > 900 && S.view.mode === '3d') hooks.setViewMode?.('split');
+	// NEVER force Split View! User can press V anytime if they want a 2D flat view.
+	toast('Draw the silhouette (top-down or bottom-up) · click = corner, drag = smooth · Enter finishes · V toggles 2D View.');
 	hooks.panels();
 	requestRender();
 }
@@ -970,36 +1521,48 @@ export function addTurnPoint(uv, smooth) {
 	const d = S.draft;
 	if (!d || d.kind !== 'turn') return;
 	d.pts.push([uv[0], uv[1], smooth]);
-	d.pending = null;
 	emit('turn-point', { n: d.pts.length });
 	updateTurnGhost();
 	hooks.panels();
 	requestRender();
 }
 
-function turnHover(x, y) {
+function turnHover(x, y, e) {
 	const d = S.draft;
 	if (!d.axis) {
 		d.cursor3 = onPlane(x, y, [0, 0, 0], [0, 1, 0]);
 		requestRender();
 		return;
 	}
-	d.cursor = turnUV(x, y, d, null);
+	d.cursor = turnUV(x, y, d, e);
 	updateTurnGhost();
-	if (d.cursor) readout(x, y, `<em>${d.onAxis ? 'On the centre line' : d.cursor[0] < 0 ? 'Across the centre line' : 'Radius'}</em> <b>${D.fmtLen(Math.abs(d.cursor[0]))}</b> <em>· height</em> <b>${D.fmtLen(d.cursor[1])}</b>`);
+	if (d.cursor) {
+		const side = d.pts.find((p) => Math.abs(p[0]) > 1e-4)?.[0] ?? 1;
+		const crosses = d.pts.length > 0 && d.cursor[0] * side < -1e-4;
+		readout(x, y, `<em>${d.onAxis ? 'On axis' : crosses ? 'Crosses axis' : 'Radius'}</em> <b>${D.fmtLen(Math.abs(d.cursor[0]))}</b> <em>· height</em> <b>${D.fmtLen(d.cursor[1])}</b>`);
+	}
 	requestRender();
 }
 
 function updateTurnGhost() {
 	const d = S.draft;
 	const pts = [...d.pts];
-	if (d.cursor) pts.push([d.cursor[0], d.cursor[1], false]);
+	// Include cursor only when clearly separated from last point so ghost never vanishes!
+	const last = pts[pts.length - 1];
+	if (d.cursor && (!last || Math.hypot(d.cursor[0] - last[0], d.cursor[1] - last[1]) > 0.002)) {
+		pts.push([d.cursor[0], d.cursor[1], false]);
+	}
 	S.ghosts = null;
-	if (pts.length < 2 || pts.some((p) => p[0] < 0)) return;
-	const anchors = pts.map((p, i) => D.A(i + 1, p[0], p[1], p[2]));
-	const t = G.turnMeridian(anchors, { mode: 'solid' });
-	if (t.issues.length || G.validateMeridian(t.meridian).filter((i) => i.code !== 'clockwise').length) return;
-	const mesh = G.turnedMesh(t.meridian);
+	if (pts.length < 2) return;
+	const hasPos = pts.some((p) => p[0] > 1e-6);
+	const hasNeg = pts.some((p) => p[0] < -1e-6);
+	if (hasPos && hasNeg) return;
+	const flip = hasNeg && !hasPos;
+	const anchors = pts.map((p, i) => D.A(i + 1, flip ? -p[0] : p[0], p[1], !!p[2]));
+	const ev = G.evaluateTurn(anchors, { closed: false });
+	if (ev.issues.length || ev.meridian.length < 3) return;
+	const mesh = G.turnedMesh(ev.meridian);
+	if (!mesh) return;
 	const f = D.finishById('clay');
 	S.ghosts = [{ mesh, model: M.compose(d.axis, [0, d.yaw, 0]), color: f.color, rough: f.rough, metal: 0 }];
 }
@@ -1007,45 +1570,134 @@ function updateTurnGhost() {
 export function finishTurn() {
 	const d = S.draft;
 	if (!d || d.pts.length < 2) return toast('A silhouette needs at least two points.');
-	const id = A.turnSilhouette(d.axis, d.pts, 'Turned part', 'solid', 'clay', d.yaw);
+	const id = A.turnSilhouette(d.axis, d.yaw, d.pts, { name: 'Turned body', finish: 'clay' });
 	if (!id) return requestRender();
 	S.draft = null;
 	S.ghosts = null;
 	hideReadout();
 	setTool('select', { force: true });
-	A.select(id);
+	A.select('part', id);
 }
 
 // ---------------------------------------------------------------------------
-// Measure (session-only, read-only distances)
+// Measure (Continuous Live Snap + Rubber-Band Distance + ΔX/ΔY/ΔZ)
 
-function measurePoint(x, y) {
+function measureSnapPoint(x, y, e) {
 	const h = hitTest(x, y);
-	if (h) {
-		// Snap to the nearest mesh corner of the hit part within 10 px.
+	if (h && h.item.mesh) {
 		const b = h.item.mesh.bounds;
 		let best = h.hit.point;
-		let bd = 10;
+		let snapKind = 'Surface';
+		let bd = 12;
+		const corners = [];
 		for (let i = 0; i < 8; i += 1) {
-			const c = M.transformPoint(h.item.model, [i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]]).slice(0, 3);
+			corners.push(M.transformPoint(h.item.model, [i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]]).slice(0, 3));
+		}
+		for (const c of corners) {
 			const s = project(V, c);
 			if (s && Math.hypot(s[0] - x, s[1] - y) < bd) {
 				bd = Math.hypot(s[0] - x, s[1] - y);
 				best = c;
+				snapKind = 'Corner';
 			}
 		}
-		return best;
+		// Top center
+		const tc = M.transformPoint(h.item.model, [(b.min[0] + b.max[0]) / 2, b.max[1], (b.min[2] + b.max[2]) / 2]).slice(0, 3);
+		const stc = project(V, tc);
+		if (stc && Math.hypot(stc[0] - x, stc[1] - y) < bd) {
+			best = tc;
+			snapKind = 'Face center';
+		}
+		return { point: best, snapKind };
 	}
-	return onPlane(x, y, [0, 0, 0], [0, 1, 0]);
+	const p = onPlane(x, y, [0, 0, 0], [0, 1, 0]);
+	if (!p) return { point: null, snapKind: '' };
+	const snapped = [snapLen(p[0], e), 0, snapLen(p[2], e)];
+	const isOrig = Math.hypot(snapped[0], snapped[2]) < 1e-4;
+	return { point: snapped, snapKind: isOrig ? 'Origin' : 'Mat grid' };
+}
+
+function measureHover(x, y, e) {
+	const { point, snapKind } = measureSnapPoint(x, y, e);
+	if (!point) return;
+	if (!S.measureDraft) S.measureDraft = { a: null, cur: point, snapKind };
+	else {
+		S.measureDraft.cur = point;
+		S.measureDraft.snapKind = snapKind;
+	}
 }
 
 // ---------------------------------------------------------------------------
-// World: minimal placements.
+// In-Place Anchors (Double-Click Group drills in; Double-Click Part enters anchor edit)
+
+function anchorAt(x, y) {
+	if (!S.inPlace?.model || !S.inPlace.drawing) return null;
+	let best = null;
+	for (const l of S.inPlace.drawing.loops) {
+		for (const a of l.anchors) {
+			const p = project(V, sheetWorld(S.inPlace.model, S.inPlace.drawing, a.u, a.v, S.inPlace.w));
+			if (!p) continue;
+			const d = Math.hypot(p[0] - x, p[1] - y);
+			if (d < 9 && (!best || d < best.d)) best = { d, kind: S.inPlace.kind, id: S.inPlace.id, loop: l.key, key: a.key, a };
+		}
+	}
+	S.inPlace.hot = best ? { key: best.key, loop: best.loop } : null;
+	return best;
+}
+
+function startAnchorDrag(a) {
+	const { model, w, drawing } = S.inPlace;
+	const p0 = M.transformPoint(model, drawing.standing ? [0, 0, w] : [0, w, 0]).slice(0, 3);
+	const n = M.v3.norm(M.transformDir(model, drawing.standing ? [0, 0, 1] : [0, 1, 0]));
+	let uv = [a.a.u, a.a.v];
+	S.drag = {
+		move(mx, my, ev) {
+			const p = onPlane(mx, my, p0, n);
+			if (!p) return;
+			const l = M.transformPoint(M.invert(model), p);
+			uv = [snapLen(l[0], ev, 0.001), snapLen(drawing.standing ? l[1] : l[2], ev, 0.001)];
+			readout(mx, my, `<em>Anchor ${a.key}</em> <b>${D.fmtLen(uv[0])}, ${D.fmtLen(uv[1])}</b>`);
+		},
+		end() {
+			A.moveAnchor(a.kind, a.id, a.loop, a.key, uv[0], uv[1]);
+		},
+	};
+}
+
+function onDbl(e) {
+	const [x, y] = pos(e);
+	if (S.workspace === 'world') {
+		const h = hitTest(x, y);
+		if (h?.item.entId) openInStudio(h.item.entId);
+		return;
+	}
+	if (S.tool === 'turn' && S.draft?.pts.length >= 2) return finishTurn();
+	if (S.tool === 'draw' && (S.draft?.shape === 'outline' || S.draft?.shape === 'path3d')) return finishOutline(true);
+	if (S.tool !== 'select') return;
+	if (S.inPlace) {
+		const a = anchorAt(x, y);
+		if (a) return A.toggleSmooth(a.kind, a.id, a.loop, a.key);
+	}
+	const h = hitTest(x, y);
+	if (!h || h.item.member) return;
+	const tgt = resolveHitTarget(h);
+	if (tgt.kind === 'group') {
+		A.enterGroup(tgt.id);
+		return;
+	}
+	A.select(tgt.kind, tgt.id);
+	S.inPlace = { kind: tgt.kind, id: tgt.id };
+	toast('Editing drawing in place · drag anchors, double-click an anchor to toggle smooth, or press V for 2D Drawing View. Esc exits.');
+	requestRender();
+}
+
+// ---------------------------------------------------------------------------
+// World
 
 function worldDown(x, y) {
 	const h = hitTest(x, y);
 	if (!h) {
-		down.orbitable = true;
+		down.cam = down.shift ? 'pan' : 'orbit';
 		down.click = () => {
 			S.worldSel = null;
 			hooks.panels();
@@ -1065,62 +1717,186 @@ export function openInStudio(entId) {
 	if (!e) return;
 	S.objectId = e.objectId;
 	S.workspace = 'studio';
-	S.sel = null;
+	S.sel = { items: [], sub: null };
+	S.scopeGroupId = null;
 	emit('open-studio');
 	hooks.panels();
-	const b = D.objectBounds(obj());
-	frameBox(b.min, b.max);
+	frameSelection(true);
 	requestRender();
 }
 
 // ---------------------------------------------------------------------------
-// Keyboard
+// Unified Conflict-Free Keyboard Handler
 
 function onKey(e) {
+	if (e.isComposing) return;
 	const t = e.target;
-	if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+	if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
+		if (t.id === 'exact-value' && S.modalOp && e.key === 'Enter') {
+			e.preventDefault();
+			finishModal(true);
+		} else if (t.id === 'exact-value' && S.modalOp && e.key === 'Escape') {
+			e.preventDefault();
+			finishModal(false);
+		}
+		return;
+	}
+	const k = e.key;
+	const kl = k.toLowerCase();
 	const mod = e.metaKey || e.ctrlKey;
-	if (mod && e.key.toLowerCase() === 'z') {
+
+	// Shared shortcuts with Cmd/Ctrl
+	if (mod && kl === 'z') {
 		e.preventDefault();
 		if (e.shiftKey) redo();
 		else undo();
 		return;
 	}
-	if (mod && e.key.toLowerCase() === 'y') {
+	if (mod && kl === 'y') {
 		e.preventDefault();
 		redo();
 		return;
 	}
-	if (mod && e.key.toLowerCase() === 'd') {
+	if (mod && kl === 'a') {
 		e.preventDefault();
-		if (S.workspace === 'world' && S.worldSel) A.worldDuplicate(S.worldSel, false);
-		else if (S.sel) A.duplicate(S.sel.partId);
+		if (S.workspace === 'studio') {
+			const o = obj();
+			const all = [
+				...(o.groups || []).filter((g) => (g.parentId || null) === (S.scopeGroupId || null)).map((g) => ({ kind: 'group', id: g.id })),
+				...(o.parts || []).filter((p) => (p.parentId || null) === (S.scopeGroupId || null)).map((p) => ({ kind: 'part', id: p.id })),
+			];
+			A.selectMany(all);
+		}
 		return;
 	}
-	if (mod && e.key.toLowerCase() === 's') {
+	if (mod && kl === 'd') {
+		e.preventDefault();
+		if (S.workspace === 'world' && S.worldSel) A.worldDuplicate(S.worldSel, false);
+		else {
+			const p = primarySel();
+			if (p?.kind === 'part') A.duplicate(p.id);
+		}
+		return;
+	}
+	if (mod && kl === 'g') {
+		e.preventDefault();
+		if (e.shiftKey) A.ungroupSelection();
+		else A.groupSelection();
+		return;
+	}
+	if (mod && kl === 's') {
 		e.preventDefault();
 		hooks.save?.();
 		return;
 	}
+	if (mod && kl === 'k') {
+		e.preventDefault();
+		hooks.openSearch?.();
+		return;
+	}
+
+	// Active Shared Modal Transform (G / R / S) owns X/Y/Z, Shift+X/Y/Z, digits, Enter, Esc!
+	if (S.modalOp) {
+		if (k === 'Shift' || k === 'Control') {
+			S.modalOp.ctrl = e.ctrlKey;
+			applyModal();
+			return;
+		}
+		if (k === 'Escape') {
+			e.preventDefault();
+			finishModal(false);
+			return;
+		}
+		if (k === 'Enter') {
+			e.preventDefault();
+			finishModal(true);
+			return;
+		}
+		if (['x', 'y', 'z'].includes(kl) && !e.repeat) {
+			if (cycleConstraint(S.modalOp, AXIS_NAMES.indexOf(kl.toUpperCase()), e.shiftKey, S.orientation)) {
+				e.preventDefault();
+				applyModal();
+			}
+			return;
+		}
+		if (k === 'Backspace' && S.modalOp.numeric !== '') {
+			e.preventDefault();
+			S.modalOp.numeric = S.modalOp.numeric.slice(0, -1);
+			applyModal();
+			return;
+		}
+		if (/^[0-9.+\-]$/.test(k)) {
+			e.preventDefault();
+			S.modalOp.numeric += k;
+			applyModal();
+			return;
+		}
+		return;
+	}
+
+	// Numpad Viewpoints (matching interaction.md verbatim!)
+	if (!e.repeat) {
+		if (e.code === 'Numpad1' && !e.metaKey && !e.altKey) return e.preventDefault(), alignView(e.ctrlKey ? 'back' : 'front');
+		if (e.code === 'Numpad3' && !e.metaKey && !e.altKey) return e.preventDefault(), alignView(e.ctrlKey ? 'left' : 'right');
+		if (e.code === 'Numpad7' && !e.metaKey && !e.altKey) return e.preventDefault(), alignView(e.ctrlKey ? 'bottom' : 'top');
+		if (e.code === 'Numpad5') return e.preventDefault(), ((S.cam.ortho = !S.cam.ortho), hooks.panels(), requestRender());
+		if (e.code === 'NumpadDecimal') return e.preventDefault(), frameSelection(false);
+		if (e.code === 'Numpad9') return e.preventDefault(), oppositeView();
+		if (k === 'Home') return e.preventDefault(), frameSelection(true);
+	}
+
 	if (mod) return;
-	// Typing during a gesture (or with a HUD open) sets the value exactly.
-	if ((S.drag || S.draft) && S.typeTarget && /^[0-9.\-]$/.test(e.key)) {
+
+	// Persistent Snap toggle (Shift+Tab, matching interaction.md!)
+	if (e.shiftKey && k === 'Tab' && !e.repeat) {
+		e.preventDefault();
+		S.snap = !S.snap;
+		toast(`Snap ${S.snap ? 'On' : 'Off'}`);
+		hooks.panels();
+		return;
+	}
+
+	// Draw mode: Shift+X / Shift+Y / Shift+Z locks standing/horizontal drawing plane; X/Y/Z locks 3D Path axis!
+	if (S.draft?.kind === 'draw' && ['x', 'y', 'z'].includes(kl) && !e.repeat) {
+		if (S.draft.shape === 'path3d') {
+			e.preventDefault();
+			const idx = AXIS_NAMES.indexOf(kl.toUpperCase());
+			S.draft.axisLock = S.draft.axisLock === idx ? null : idx;
+			requestRender();
+			return;
+		}
+		if (e.shiftKey) {
+			e.preventDefault();
+			lockCardinalSheet(kl);
+			return;
+		}
+	}
+
+	// Direct numeric type-in during Draw / Push / Inset / Bevel / Shell
+	if ((S.drag || S.draft) && S.typeTarget && /^[0-9.\-]$/.test(k)) {
 		const fn = S.typeTarget;
-		openTypeIn(lastXY[0], lastXY[1], e.key, 'mm', (text) => fn(text));
+		openTypeIn(lastXY[0], lastXY[1], k, 'mm', (text) => fn(text));
 		e.preventDefault();
 		return;
 	}
-	if (S.repeatHud && /^[0-9]$/.test(e.key)) {
-		hooks.hudType?.(e.key);
+	if (S.repeatHud && /^[0-9]$/.test(k)) {
+		hooks.hudType?.(k);
 		e.preventDefault();
 		return;
 	}
-	const k = e.key;
+
+	// Escape unwinds innermost transient state cleanly
 	if (k === 'Escape') {
 		if (S.drag) return cancelDrag();
+		if (S.driverChooser) {
+			S.driverChooser = null;
+			hooks.panels();
+			return;
+		}
 		if (S.draft?.kind === 'turn' && S.draft.pts.length >= 2) return finishTurn();
-		if (S.draft && (S.draft.pts?.length || 0) > 0) {
+		if (S.draft && ((S.draft.pts?.length || 0) > 0 || (S.draft.pts3d?.length || 0) > 0)) {
 			S.draft.pts = [];
+			S.draft.pts3d = [];
 			hideReadout();
 			requestRender();
 			return;
@@ -1132,173 +1908,213 @@ function onKey(e) {
 			requestRender();
 			return;
 		}
-		if (S.measures.length) {
-			S.measures = [];
+		if (S.measureDraft?.a) {
+			S.measureDraft = null;
 			requestRender();
 			return;
 		}
-		A.select(null);
+		if (S.measures.length) {
+			S.measures = [];
+			hooks.panels();
+			requestRender();
+			return;
+		}
+		if (S.sel.items.length) return A.select(null, null);
+		if (S.scopeGroupId) return A.exitGroup();
 		return;
 	}
+
 	if (k === 'Enter') {
-		if (S.draft?.kind === 'turn') return finishTurn();
-		if (S.draft?.shape === 'outline') return finishOutline();
+		if (S.draft?.kind === 'turn') return e.preventDefault(), finishTurn();
+		if (S.draft?.kind === 'draw' && (S.draft.shape === 'outline' || S.draft.shape === 'path3d')) return e.preventDefault(), finishOutline(S.draft.shape === 'outline');
 	}
+
 	if (k === 'Backspace' || k === 'Delete') {
 		if (S.draft?.pts?.length) {
 			S.draft.pts.pop();
 			if (S.draft.kind === 'turn') updateTurnGhost();
 			requestRender();
-			e.preventDefault();
-			return;
+			return e.preventDefault();
 		}
-		if (S.inPlace?.hot) {
-			A.removeAnchor(S.inPlace.partId, S.inPlace.hot.loop, S.inPlace.hot.key);
-			return;
+		if (S.draft?.pts3d?.length) {
+			S.draft.pts3d.pop();
+			requestRender();
+			return e.preventDefault();
 		}
-		if (S.sel) A.removePart(S.sel.partId);
-		e.preventDefault();
+		if (S.inPlace?.hot) return e.preventDefault(), A.removeAnchor(S.inPlace.kind, S.inPlace.id, S.inPlace.hot.loop, S.inPlace.hot.key);
+		if (S.sel.items.length) return e.preventDefault(), A.deleteSelection();
 		return;
 	}
-	if (k === 'c' || k === 'C') {
-		if (!S.peek) {
-			S.peek = true;
+
+	// Construction Peek: hold C (scoped) / Shift+C (whole object)
+	if (kl === 'c') {
+		const mode = e.shiftKey ? 'all' : 'scoped';
+		if (S.peek !== mode) {
+			S.peek = mode;
 			emit('peek');
 			requestRender();
 			hooks.panels();
 		}
 		return;
 	}
-	if (k === 'f' || k === 'F') return hooks.frame?.();
-	if (k === 'g' || k === 'G') return hooks.setViewMode?.(e.shiftKey ? 'max' : S.view.mode === 'split' ? '3d' : 'split');
-	const tool = TOOLS.find((x) => x.key.toLowerCase() === k.toLowerCase());
-	if (tool) return setTool(tool.id);
-	if (k === 'r' && S.tool === 'draw') return setShape('rect');
-	if (k === 'o' && S.tool === 'draw') return setShape('circle');
-	if (k === 'l' && S.tool === 'draw') return setShape('outline');
+
+	// Frame selected (F)
+	if (kl === 'f' && !e.repeat) return frameSelection(false);
+
+	// 2D Drawing View: V (Split) / Shift+V (Maximized with 3D inset) — zero collision with G!
+	if (kl === 'v' && !e.repeat) return hooks.setViewMode?.(e.shiftKey ? 'max' : S.view.mode === 'split' ? '3d' : 'split');
+
+	// Shared Modal G / R / S (or switches tool if nothing selected!)
+	if (['g', 'r', 's'].includes(kl) && !e.repeat) {
+		const map = { g: 'move', r: 'rotate', s: 'scale' };
+		if (S.sel.items.length && !S.draft) {
+			e.preventDefault();
+			startModalTransform(map[kl]);
+		} else {
+			setTool(map[kl]);
+		}
+		return;
+	}
+
+	// Optional sub-element precision filter (1/2/3/4) or Draw shape sub-tools when in Draw
+	if (['1', '2', '3', '4'].includes(k) && !e.repeat) {
+		if (S.tool === 'draw') {
+			setShape({ 1: 'outline', 2: 'rect', 3: 'circle', 4: 'path3d' }[k]);
+		} else {
+			const fMap = { 1: 'anchor', 2: 'edge', 3: 'face', 4: 'body' };
+			S.selFilter = S.selFilter === fMap[k] ? 'auto' : fMap[k];
+			hooks.panels();
+		}
+		return;
+	}
+
+	// Select (Q) & Studio Construction Tools (D, P, I, T, B, H, M)
+	if (!e.repeat) {
+		const tool = TOOLS.find((x) => x.key && x.key.toLowerCase() === kl);
+		if (tool) return setTool(tool.id);
+	}
+
+	// Incremental orbit via Arrow keys
 	const step = e.shiftKey ? 0.2 : 0.06;
-	if (k === 'ArrowLeft') S.cam.yaw += step;
-	else if (k === 'ArrowRight') S.cam.yaw -= step;
-	else if (k === 'ArrowUp') S.cam.pitch = M.clamp(S.cam.pitch + step, -0.2, 1.45);
-	else if (k === 'ArrowDown') S.cam.pitch = M.clamp(S.cam.pitch - step, -0.2, 1.45);
+	if (k === 'ArrowLeft') (S.cam.yaw += step), (S.cam.aligned = '');
+	else if (k === 'ArrowRight') (S.cam.yaw -= step), (S.cam.aligned = '');
+	else if (k === 'ArrowUp') (S.cam.pitch = M.clamp(S.cam.pitch + step, -1.48, 1.48)), (S.cam.aligned = '');
+	else if (k === 'ArrowDown') (S.cam.pitch = M.clamp(S.cam.pitch - step, -1.48, 1.48)), (S.cam.aligned = '');
 	else return;
 	e.preventDefault();
+	hooks.compass();
 	requestRender();
 }
-
-export function setShape(shape) {
-	S.drawShape = shape;
-	if (S.tool !== 'draw') setTool('draw', { shape });
-	else {
-		S.draft.shape = shape;
-		S.draft.pts = [];
-	}
-	hooks.panels();
-	requestRender();
-}
-
-export { tweenCam, currentItems };
 
 // ---------------------------------------------------------------------------
-// Draft overlay: the locked sheet, strokes in progress, the Turn half-sheet.
+// Draft Overlay (IMMEDIATE hover drawing grid BEFORE click 1 + standing planes + 3D paths!)
+
+function drawGridOnSheet(ctx, V, h, sh, origin, isPreview) {
+	const sm = sheetModel(sh);
+	const P = (u, v) => {
+		const pt = sh.standing ? [u, v, 0] : [u, 0, v];
+		return h.project(V, M.transformPoint(sm, pt).slice(0, 3));
+	};
+	const ext = isPreview ? 0.22 : 0.4;
+	const step = isPreview ? 0.05 : 0.02;
+	ctx.save();
+	ctx.globalAlpha = isPreview ? 0.42 : 0.55;
+	for (let g = -ext; g <= ext + 1e-9; g += step) {
+		const major = Math.abs(Math.round(g / 0.1) * 0.1 - g) < 1e-6;
+		h.line(P(g, -ext), P(g, ext), major ? '#425d49' : '#859883', major ? 0.9 : 0.45);
+		h.line(P(-ext, g), P(ext, g), major ? '#425d49' : '#859883', major ? 0.9 : 0.45);
+	}
+	ctx.restore();
+	h.poly([P(-ext, -ext), P(ext, -ext), P(ext, ext), P(-ext, ext)], isPreview ? '#55705a' : '#2d4d38', isPreview ? 1 : 1.3, [6, 4]);
+	const O = P(origin[0], origin[1]);
+	h.line(O, P(origin[0] + 0.06, origin[1]), AXIS_COLORS[0], 2);
+	h.line(O, P(origin[0], origin[1] + 0.06), sh.standing ? AXIS_COLORS[1] : AXIS_COLORS[2], 2);
+	h.dot(O, 3, '#1f3026');
+}
 
 function draftOverlay(ctx, V, h) {
-	if (S.guide) {
-		const it = D.evaluate(obj()).items;
-		const at = S.guide.at;
-		const a = S.guide.axis === 0 ? [at, 0.001, -2] : [-2, 0.001, at];
-		const b = S.guide.axis === 0 ? [at, 0.001, 2] : [2, 0.001, at];
-		h.line(h.project(V, a), h.project(V, b), '#7d5fa8', 1, [3, 3]);
-		void it;
-	}
 	const d = S.draft;
 	if (!d) return;
-	if (d.kind === 'draw') return drawOverlay(ctx, V, h, d);
-	if (d.kind === 'turn') return turnOverlay(ctx, V, h, d);
-}
-
-function drawOverlay(ctx, V, h, d) {
-	if (!d.sheet) {
-		if (d.hoverSheet && S.cursorXY) h.label([S.cursorXY[0], S.cursorXY[1] - 22], `Sheet · ${d.hoverSheet.where}`, { mono: false });
-		else if (d.hoverRefused && S.cursorXY) h.label([S.cursorXY[0], S.cursorXY[1] - 22], 'No sheet here', { mono: false, color: '#c46d12' });
-		return;
-	}
-	const o = d.origin || [0, 0];
-	const host = d.sheet.host && D.partOf(obj(), d.sheet.host.partId);
-	let ext = 0.3;
-	if (host) {
-		const b = D.drawingBounds(host);
-		ext = Math.max(0.12, Math.abs(b.u0), Math.abs(b.u1), Math.abs(b.v0), Math.abs(b.v1)) + 0.05;
-	}
-	const P = (u, v) => h.project(V, sheetToWorld(u - o[0], v - o[1]));
-	const step = ext > 0.6 ? 0.05 : 0.01;
-	ctx.save();
-	ctx.globalAlpha = 0.5;
-	for (let g = -ext; g <= ext + 1e-9; g += step) {
-		const major = Math.abs(Math.round(g / 0.05) * 0.05 - g) < 1e-9;
-		h.line(P(g, -ext), P(g, ext), major ? '#5f7a66' : '#9fb09a', major ? 0.8 : 0.4);
-		h.line(P(-ext, g), P(ext, g), major ? '#5f7a66' : '#9fb09a', major ? 0.8 : 0.4);
-	}
-	ctx.restore();
-	h.poly([P(-ext, -ext), P(ext, -ext), P(ext, ext), P(-ext, ext)], '#2d4d38', 1.2, [6, 4]);
-	const O = P(o[0], o[1]);
-	h.line(O, P(o[0] + 0.05, o[1]), '#d86157', 2);
-	h.line(O, P(o[0], o[1] + 0.05), '#769fe2', 2);
-	h.dot(O, 3, '#1f3026');
-	const S2 = (p) => h.project(V, sheetToWorld(p[0], p[1]));
-	const c = d.cursor;
-	if (d.shape === 'outline') {
-		const pts = d.pts.map(S2);
-		if (c) pts.push(S2(c));
-		h.poly(pts, '#1f3026', 1.6, null, false);
-		for (const p of d.pts) h.dot(S2(p), 3.5, '#1f3026');
-		if (d.pts.length >= 3) h.dot(S2(d.pts[0]), 6, '#e6c78d', '#1f3026');
-	} else if (d.pts.length && c) {
-		const a = d.pts[0];
-		if (d.shape === 'rect') h.poly([S2(a), S2([c[0], a[1]]), S2(c), S2([a[0], c[1]])], '#1f3026', 1.6);
-		else {
-			const r = Math.hypot(c[0] - a[0], c[1] - a[1]);
-			const ring = [];
-			for (let i = 0; i < 48; i += 1) ring.push(S2([a[0] + Math.cos((i / 48) * Math.PI * 2) * r, a[1] + Math.sin((i / 48) * Math.PI * 2) * r]));
-			h.poly(ring, '#1f3026', 1.6);
-			h.line(S2(a), S2(c), '#1f3026', 1, [3, 3]);
+	if (d.kind === 'draw') {
+		if (d.shape === 'path3d') {
+			const pts = [...(d.pts3d || [])];
+			if (d.cursor3) pts.push([...d.cursor3, false]);
+			if (pts.length >= 2) {
+				const sp = pts.map((q) => h.project(V, q));
+				h.poly(sp, '#1f3026', 2, null, false);
+				for (const q of d.pts3d || []) h.dot(h.project(V, q), 4, '#1f3026');
+			}
+			if (d.cursor3) {
+				const c = h.project(V, d.cursor3);
+				h.dot(c, 4, '#e6c78d', '#1f3026');
+				if (d.axisLock !== null && d.pts3d?.length) {
+					const last = d.pts3d[d.pts3d.length - 1];
+					const dir = AXES[d.axisLock];
+					h.worldLine(M.v3.sub(last, M.v3.scale(dir, 1.2)), M.v3.add(last, M.v3.scale(dir, 1.2)), AXIS_COLORS[d.axisLock], 1.2, [5, 4]);
+				}
+			}
+			return;
 		}
+		// Immediate hover grid preview BEFORE first click!
+		if (!d.sheet) {
+			if (d.hoverSheet) {
+				drawGridOnSheet(ctx, V, h, d.hoverSheet, [0, 0], true);
+				if (S.cursorXY) h.label([S.cursorXY[0], S.cursorXY[1] - 24], `Plane · ${d.hoverSheet.where}  (⇧X/Y/Z locks cardinal)`, { mono: false, size: 10 });
+			} else if (d.hoverRefused && S.cursorXY) {
+				h.label([S.cursorXY[0], S.cursorXY[1] - 24], d.hoverRefused, { mono: false, color: '#c46d12', size: 10 });
+			}
+			return;
+		}
+		drawGridOnSheet(ctx, V, h, d.sheet, d.origin || [0, 0], false);
+		const S2 = (p) => h.project(V, sheetToWorld(p[0], p[1]));
+		const c = d.cursor;
+		if (d.shape === 'outline') {
+			const pts = d.pts.map(S2);
+			if (c) pts.push(S2(c));
+			h.poly(pts, '#1f3026', 1.8, null, false);
+			for (const p of d.pts) h.dot(S2(p), p[2] ? 4.5 : 3.5, p[2] ? '#fff' : '#1f3026', '#1f3026');
+			if (d.pts.length >= 3) h.dot(S2(d.pts[0]), 6.5, '#e6c78d', '#1f3026');
+		} else if (d.pts.length && c) {
+			const a = d.pts[0];
+			if (d.shape === 'rect') h.poly([S2(a), S2([c[0], a[1]]), S2(c), S2([a[0], c[1]])], '#1f3026', 1.8, null, true, 'rgba(230,199,141,0.18)');
+			else {
+				const r = Math.hypot(c[0] - a[0], c[1] - a[1]);
+				const ring = Array.from({ length: 48 }, (_, i) => S2([a[0] + Math.cos((i / 48) * Math.PI * 2) * r, a[1] + Math.sin((i / 48) * Math.PI * 2) * r]));
+				h.poly(ring, '#1f3026', 1.8, null, true, 'rgba(230,199,141,0.18)');
+				h.line(S2(a), S2(c), '#1f3026', 1, [3, 3]);
+			}
+		}
+		if (c) h.dot(S2(c), 3.5, '#e6c78d', '#1f3026');
+	} else if (d.kind === 'turn') {
+		if (!d.axis) {
+			if (d.cursor3) {
+				h.worldLine(d.cursor3, M.v3.add(d.cursor3, [0, 0.32, 0]), '#1f3026', 1.6, [10, 4, 2, 4]);
+				h.dot(h.project(V, d.cursor3), 4, '#e6c78d', '#1f3026');
+			}
+			return;
+		}
+		const { u } = turnPlane(d);
+		const W = (uu, vv) => h.project(V, M.v3.add(M.v3.add(d.axis, M.v3.scale(u, uu)), [0, vv, 0]));
+		const pts = [...d.pts];
+		const all = d.cursor ? [...pts, [d.cursor[0], d.cursor[1]]] : pts;
+		const side = pts.find((p) => Math.abs(p[0]) > 1e-4)?.[0] ?? 1;
+		const sign = side >= 0 ? 1 : -1;
+		const umax = Math.max(0.16, ...all.map((p) => Math.abs(p[0]) + 0.05));
+		const vmax = Math.max(0.26, ...all.map((p) => p[1] + 0.05));
+		ctx.save();
+		ctx.globalAlpha = 0.42;
+		for (let g = 0; g <= umax + 1e-9; g += 0.02) h.line(W(sign * g, 0), W(sign * g, vmax), '#859883', Math.abs(Math.round(g / 0.1) * 0.1 - g) < 1e-6 ? 0.9 : 0.4);
+		for (let g = 0; g <= vmax + 1e-9; g += 0.02) h.line(W(0, g), W(sign * umax, g), '#859883', Math.abs(Math.round(g / 0.1) * 0.1 - g) < 1e-6 ? 0.9 : 0.4);
+		ctx.restore();
+		h.line(W(0, -0.02), W(0, vmax + 0.05), '#1f3026', 1.8, [12, 4, 2, 4]);
+		h.label(W(0, vmax + 0.06), 'centre line', { mono: false, size: 10 });
+		for (let i = 1; i < all.length; i += 1) {
+			const a = all[i - 1];
+			const b = all[i];
+			const bad = a[0] * sign < -1e-5 || b[0] * sign < -1e-5;
+			h.line(W(a[0], a[1]), W(b[0], b[1]), bad ? '#c46d12' : '#1f3026', bad ? 2.4 : 1.9, i === all.length - 1 && d.cursor ? [5, 3] : null);
+		}
+		for (const p of pts) h.dot(W(p[0], p[1]), p[2] ? 4.8 : 3.6, p[0] * sign < -1e-5 ? '#c46d12' : p[2] ? '#fff' : '#1f3026', '#1f3026');
+		if (d.cursor) h.dot(W(d.cursor[0], d.cursor[1]), 3.5, d.onAxis ? AXIS_COLORS[1] : '#e6c78d', '#1f3026');
 	}
-	if (c) h.dot(S2(c), 3, '#e6c78d', '#1f3026');
-}
-
-function turnOverlay(ctx, V, h, d) {
-	if (!d.axis) {
-		if (d.cursor3) h.line(h.project(V, d.cursor3), h.project(V, M.v3.add(d.cursor3, [0, 0.3, 0])), '#1f3026', 1.4, [10, 4, 2, 4]);
-		return;
-	}
-	const { u } = turnPlane(d);
-	const W = (uu, vv) => h.project(V, M.v3.add(M.v3.add(d.axis, M.v3.scale(u, uu)), [0, vv, 0]));
-	const pts = [...d.pts];
-	const all = d.cursor ? [...pts, [d.cursor[0], d.cursor[1]]] : pts;
-	const umax = Math.max(0.15, ...all.map((p) => p[0] + 0.05));
-	const vmax = Math.max(0.25, ...all.map((p) => p[1] + 0.05));
-	ctx.save();
-	ctx.globalAlpha = 0.45;
-	for (let g = 0; g <= umax + 1e-9; g += 0.01) h.line(W(g, 0), W(g, vmax), '#9fb09a', Math.abs(Math.round(g / 0.05) * 0.05 - g) < 1e-9 ? 0.9 : 0.35);
-	for (let g = 0; g <= vmax + 1e-9; g += 0.01) h.line(W(0, g), W(umax, g), '#9fb09a', Math.abs(Math.round(g / 0.05) * 0.05 - g) < 1e-9 ? 0.9 : 0.35);
-	ctx.restore();
-	h.poly([W(0, 0), W(umax, 0), W(umax, vmax), W(0, vmax)], '#2d4d38', 1.1, [6, 4]);
-	h.line(W(0, -0.03), W(0, vmax + 0.05), '#1f3026', 1.8, [12, 4, 2, 4]);
-	h.label(W(0, vmax + 0.06), 'centre line', { mono: false, size: 10 });
-	for (let i = 1; i < all.length; i += 1) {
-		const a = all[i - 1];
-		const b = all[i];
-		const bad = a[0] < 0 || b[0] < 0;
-		h.line(W(a[0], a[1]), W(b[0], b[1]), bad ? '#c46d12' : '#1f3026', bad ? 2.4 : 1.8, i === all.length - 1 && d.cursor ? [5, 3] : null);
-	}
-	for (const p of pts) h.dot(W(p[0], p[1]), p[2] ? 4.5 : 3.5, p[0] < 0 ? '#c46d12' : p[2] ? '#fff' : '#1f3026', '#1f3026');
-	if (all.length >= 1) {
-		const f = all[0];
-		const l = all[all.length - 1];
-		if (f[0] > 0) h.line(W(0, f[1]), W(f[0], f[1]), '#2d4d38', 1.4, [3, 3]);
-		if (l[0] > 0 && all.length >= 2) h.line(W(l[0], l[1]), W(0, l[1]), '#2d4d38', 1.4, [3, 3]);
-		if (all.length >= 2) h.label(W(Math.max(f[0], l[0]) / 2, Math.min(f[1], l[1]) - 0.015), 'closes to the centre line', { mono: false, size: 10, color: '#2d4d38' });
-	}
-	if (d.cursor) h.dot(W(d.cursor[0], d.cursor[1]), 3, d.onAxis ? '#71a957' : '#e6c78d', '#1f3026');
 }

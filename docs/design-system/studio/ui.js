@@ -1,54 +1,251 @@
-// Object Studio specimen · command surfaces: menus, tool rail, context bar,
-// Parts / Recipe / Values, Properties, held chips, Repeat HUD, status.
+// Object Studio specimen · command surfaces: Forest Atelier menus, Find command,
+// shared + Studio tool rail, XYZ orientation compass, modal/last-op HUDs,
+// 2-tab Hierarchy | Values inspector (permanent Recipe tab retired),
+// contextual Properties (editable Width/Depth/Height, inline lineage,
+// multi-driver chooser, truthful held attempts, universal Shell/Bevel/Inset),
+// Repeat HUD (Spacing | Span), sheet bar, context bar and status.
 
 import * as D from './model.js';
 import * as M from './math.js';
 import * as A from './actions.js';
-import { S, obj, hooks, undo, redo, save, isDirty, project, frameBox, tweenCam, toast, emit, discardHeld, heldOn } from './state.js';
+import { createOrientationCompass, viewTitle } from '../shared-spatial.js';
+import {
+	S, obj, primarySel, primaryPart, primaryDrawing, isSelected,
+	hooks, undo, redo, save, isDirty, project, frameBox, tweenCam,
+	toast, emit, discardHeld, heldOn, camBasis,
+} from './state.js';
 import { V, requestRender, currentItems } from './stage.js';
-import { TOOLS, setTool, setShape, openInStudio, finishTurn } from './tools.js';
+import {
+	SHARED_TOOLS, STUDIO_TOOLS, setTool, setShape, endDraft,
+	openInStudio, finishTurn, finishOutline, alignView, oppositeView,
+	zoomCamera, frameSelection, applyModal, finishModal,
+	reviseLastTransform, modalDetailText, lockCardinalSheet, cameraDrag,
+} from './tools.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const rgb = (c) => `rgb(${c.map((x) => Math.round(Math.min(1, x) * 255)).join(',')})`;
 
-let tab = 'parts';
+let tab = 'hierarchy';
+let compass = null;
+let dragPayload = null;
 
 const ICONS = {
-	select: '<path d="M6 4l11 7-5 1.5L9.5 18z"/>',
-	draw: '<path d="M4 20l3.5-1 11-11-2.5-2.5-11 11z"/><path d="M14 6.5l2.5 2.5"/>',
-	push: '<rect x="5" y="12" width="14" height="7" rx="1"/><path d="M12 10V3M9 6l3-3 3 3"/>',
-	turn: '<path d="M12 3v18" stroke-dasharray="3 2"/><path d="M12 5c4 0 5 3 3 6s-1 7 2 8"/><ellipse cx="12" cy="19" rx="6" ry="1.6"/>',
-	edges: '<path d="M4 19V9a5 5 0 015-5h10"/><path d="M4 19h15V4" stroke-dasharray="2 2"/>',
-	measure: '<path d="M3 16l13-13 5 5-13 13z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/>',
+	select: '<path d="M5.5 4l12 7.2-5.2 1.5L9.5 18.5z"/>',
+	move: '<path d="M12 3.5v17M3.5 12h17M9.2 6.2L12 3.5l2.8 2.7M9.2 17.8L12 20.5l2.8-2.7M6.2 9.2L3.5 12l2.7 2.8M17.8 9.2L20.5 12l-2.7 2.8"/>',
+	rotate: '<path d="M4.8 13.2a7.4 7.4 0 1 1 13.8-3.4M15.2 9.4l3.6 1.1 1.1-3.6"/>',
+	scale: '<rect x="4" y="10.5" width="9" height="9" rx="1.2"/><path d="M13 10.5l6.5-6.5M14.5 4h5v5"/>',
+	draw: '<path d="M4.5 19.5l3.6-.9 10.8-10.8-2.7-2.7L5.4 15.9z"/><path d="M13.6 7.7l2.7 2.7"/>',
+	push: '<rect x="4.5" y="13.5" width="15" height="6" rx="1.2"/><path d="M12 11.5V3.5M9.2 6.2L12 3.5l2.8 2.7M9.2 9.2L12 11.5l2.8-2.3"/>',
+	inset: '<rect x="4" y="4" width="16" height="16" rx="1.8"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+	turn: '<path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="M12 5c3.8 0 5 2.8 3.2 5.8s-1 6.8 2 8.2"/><ellipse cx="12" cy="19" rx="6.2" ry="1.6"/>',
+	bevel: '<path d="M4.5 19.5V10a5.5 5.5 0 0 1 5.5-5.5h9.5"/><path d="M4.5 19.5h15v-15" stroke-dasharray="2 2.2" opacity=".55"/>',
+	shell: '<path d="M5 5.5h14v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-12z"/><path d="M8.5 5.5v9.8a.8.8 0 0 0 .8.8h5.4a.8.8 0 0 0 .8-.8V5.5"/>',
+	measure: '<path d="M3.5 16.5l13-13 4 4-13 13z"/><path d="M7.5 12.5l2 2M10.5 9.5l1.5 1.5M13.5 6.5l2 2"/>',
+	orbit: '<circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="7.5" ry="2.8"/><path d="M12 4.5v15"/>',
+	pan: '<path d="M12 4.5v15M4.5 12h15"/><circle cx="12" cy="12" r="2"/>',
+};
+
+const TREE_ICONS = {
+	group: '<svg viewBox="0 0 16 16"><path d="M2.5 5a1.5 1.5 0 0 1 1.5-1.5h2.6l1.3 1.4H12a1.5 1.5 0 0 1 1.5 1.5v5.1A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg>',
+	extrude: '<svg viewBox="0 0 16 16"><path d="M8 2.2l5.2 2.8v6L8 13.8 2.8 11V5z"/><path d="M8 7.8v6M8 7.8l5.2-2.8M8 7.8L2.8 5"/></svg>',
+	revolve: '<svg viewBox="0 0 16 16"><path d="M8 2v12" stroke-dasharray="1.8 1.5" opacity=".55"/><path d="M5.2 3.2h5.6c-.8 2.4.8 4.4 1.2 6.8.2 1.4-.6 2.6-1.8 3H5.8c-1.2-.4-2-1.6-1.8-3 .4-2.4 2-4.4 1.2-6.8z"/></svg>',
+	drawing: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.2"/><circle cx="3" cy="3" r="1.1" fill="currentColor"/><circle cx="13" cy="13" r="1.1" fill="currentColor"/></svg>',
+	path3d: '<svg viewBox="0 0 16 16"><path d="M3 12.5C5 6 7.5 10.5 10 5.5c1-2 2-2.5 3-2.5"/><circle cx="3" cy="12.5" r="1.2" fill="currentColor"/><circle cx="13" cy="3" r="1.2" fill="currentColor"/></svg>',
+	plane: '<svg viewBox="0 0 16 16"><path d="M2.5 11.2L5.5 4.8h8l-3 6.4z"/></svg>',
+	axis: '<svg viewBox="0 0 16 16"><path d="M8 2v12" stroke-dasharray="2.5 1.8"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>',
+	lib: '<svg viewBox="0 0 16 16"><path d="M8 2.2l5 3v5.6l-5 3-5-3V5.2z"/><circle cx="8" cy="8" r="1.6"/></svg>',
+	measure: '<svg viewBox="0 0 16 16"><path d="M2.8 11.2l8.4-8.4 2 2-8.4 8.4z"/><path d="M6.2 7.8l1.2 1.2M8.8 5.2l1.2 1.2"/></svg>',
 };
 
 export function initUI() {
 	hooks.panels = render;
 	hooks.setViewMode = setViewMode;
-	hooks.frame = frameAll;
+	hooks.frame = () => frameSelection(true);
 	hooks.save = save;
 	hooks.hudType = hudType;
+	hooks.openSearch = openSearch;
+
 	$('ws-world').onclick = () => setWorkspace('world');
 	$('ws-studio').onclick = () => setWorkspace('studio');
+	$('ws-experience').onclick = () => toast('Experience shares this Forest Atelier shell and Viewport Header (Camera-owned sequence authoring).');
+	$('btn-undo').onclick = undo;
+	$('btn-redo').onclick = redo;
 	$('save-button').onclick = save;
-	for (const t of ['parts', 'recipe', 'values']) $(`tab-${t}`).onclick = () => ((tab = t), render());
+	$('tab-hierarchy').onclick = () => ((tab = 'hierarchy'), render());
+	$('tab-values').onclick = () => ((tab = 'values'), render());
+
+	initCompassAndNav();
+	initModalHUD();
+	initCommandSearch();
+	initRail();
+	initViewportHeader();
 	initDivider();
+
 	document.addEventListener('click', (e) => {
-		for (const d of document.querySelectorAll('details[open]')) if (!d.contains(e.target)) d.open = false;
+		for (const d of document.querySelectorAll('.menus details[open]')) {
+			if (!d.contains(e.target)) d.open = false;
+		}
+		const pop = $('search-pop');
+		const wrap = $('search-wrap');
+		if (pop && !pop.hidden && wrap && !wrap.contains(e.target)) pop.hidden = true;
+		const ovPop = $('vh-ov-pop');
+		const ovWrap = $('vh-ov-wrap');
+		if (ovPop && !ovPop.hidden && ovWrap && !ovWrap.contains(e.target)) ovPop.hidden = true;
 	});
 	window.addEventListener('resize', () => render());
 	render();
+}
+
+function initCompassAndNav() {
+	const canvas = $('orientation');
+	if (canvas) {
+		compass = createOrientationCompass(canvas, {
+			getBasis: () => camBasis(),
+			getState: () => ({ ortho: S.cam.ortho, aligned: S.cam.aligned || '' }),
+			onAlign: (view) => alignView(view),
+			onOrbit: (dx, dy) => {
+				cameraDrag('orbit', dx, dy);
+				updateViewCaption();
+			},
+		});
+		hooks.compass = () => compass?.draw();
+	}
+	$('zoom-in').onclick = () => zoomCamera(0.84);
+	$('zoom-out').onclick = () => zoomCamera(1 / 0.84);
+	$('projection').onclick = () => {
+		S.cam.ortho = !S.cam.ortho;
+		render();
+		requestRender();
+	};
+	$('frame').onclick = () => frameSelection(false);
+}
+
+function initModalHUD() {
+	const exact = $('exact-value');
+	exact.addEventListener('input', () => {
+		if (!S.modalOp) return;
+		S.modalOp.numeric = exact.value;
+		applyModal();
+	});
+	exact.addEventListener('keydown', (e) => {
+		if (!S.modalOp) return;
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			e.stopPropagation();
+			finishModal(true);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			finishModal(false);
+		}
+	});
+	const form = $('revise-operation');
+	form.addEventListener('submit', (e) => {
+		e.preventDefault();
+		const res = reviseLastTransform($('last-value').value);
+		const err = $('last-error');
+		err.textContent = res.ok ? '' : res.error || 'Enter a valid number.';
+	});
+}
+
+function initCommandSearch() {
+	const trigger = $('search-trigger');
+	const pop = $('search-pop');
+	const input = $('command-query');
+	trigger.onclick = () => openSearch();
+	input.addEventListener('input', () => renderSearchResults(input.value));
+	input.addEventListener('keydown', (e) => {
+		e.stopPropagation();
+		if (e.key === 'Escape') {
+			pop.hidden = true;
+			$('marks').focus();
+		} else if (e.key === 'Enter') {
+			const first = $('command-results').querySelector('button');
+			if (first) first.click();
+		}
+	});
+}
+
+function openSearch() {
+	const pop = $('search-pop');
+	const input = $('command-query');
+	pop.hidden = false;
+	input.value = '';
+	renderSearchResults('');
+	input.focus();
+}
+
+function allCommands() {
+	const o = obj();
+	const part = primaryPart();
+	const hasSel = S.sel.items.length > 0;
+	return [
+		{ name: 'Select', key: 'Q', run: () => setTool('select') },
+		{ name: 'Move', key: 'G', run: () => setTool('move') },
+		{ name: 'Rotate', key: 'R', run: () => setTool('rotate') },
+		{ name: 'Scale', key: 'S', run: () => setTool('scale') },
+		{ name: 'Draw Rectangle', key: 'D', run: () => setShape('rect') },
+		{ name: 'Draw Circle', key: 'D → 3', run: () => setShape('circle') },
+		{ name: 'Draw Outline', key: 'D → 1', run: () => setShape('outline') },
+		{ name: 'Draw 3D Path', key: 'D → 4', run: () => setShape('path3d') },
+		{ name: 'Push/Pull', key: 'P', run: () => setTool('push') },
+		{ name: 'Inset face', key: 'I', run: () => setTool('inset') },
+		{ name: 'Turn (revolve)', key: 'T', run: () => setTool('turn') },
+		{ name: 'Bevel / Edges', key: 'B', run: () => setTool('bevel') },
+		{ name: 'Shell (hollow)', key: 'H', run: () => setTool('shell') },
+		{ name: 'Measure', key: 'M', run: () => setTool('measure') },
+		{ name: 'Add Reference Plane (XY Standing)', key: '', run: () => A.addRefPlane({ name: 'Standing XY', rot: [0, 0, 0] }) },
+		{ name: 'Add Reference Plane (YZ Standing)', key: '', run: () => A.addRefPlane({ name: 'Standing YZ', rot: [0, Math.PI / 2, 0] }) },
+		{ name: 'Add Reference Plane (XZ Ground)', key: '', run: () => A.addRefPlane({ name: 'Ground XZ', rot: [-Math.PI / 2, 0, 0] }) },
+		{ name: 'Add Reference Axis', key: '', run: () => A.addRefAxis({ name: 'Centre line' }) },
+		{ name: 'Group selection', key: '⌘G', disabled: S.sel.items.length < 1, run: () => A.groupSelection() },
+		{ name: 'Ungroup', key: '⇧⌘G', disabled: primarySel()?.kind !== 'group', run: () => A.ungroupSelection() },
+		{ name: 'Duplicate (Independent)', key: '⌘D', disabled: !part, run: () => part && A.duplicate(part.id) },
+		{ name: 'Linked copy', key: '', disabled: !part, run: () => part && A.linkedCopy(part.id) },
+		{ name: 'Repeat part', key: '', disabled: !part, run: () => part && A.repeatStart(part.id, 'x', Math.max(0.08, D.portValue(o, part, 'width') + 0.04), 3) },
+		{ name: 'Save to My Objects', key: '', run: () => A.saveToLibrary(primarySel()?.kind === 'group' ? primarySel().id : null) },
+		{ name: 'Delete selection', key: 'Del', disabled: !hasSel, run: () => A.deleteSelection() },
+		{ name: 'Toggle 2D Drawing View', key: 'V', run: () => setViewMode(S.view.mode === 'split' ? '3d' : 'split') },
+		{ name: 'Maximize 2D Drawing View', key: '⇧V', run: () => setViewMode(S.view.mode === 'max' ? '3d' : 'max') },
+		{ name: 'Toggle Snap', key: '⇧Tab', run: () => ((S.snap = !S.snap), render()) },
+		{ name: 'Frame Selected', key: 'F', run: () => frameSelection(false) },
+		{ name: 'Frame All', key: 'Home', run: () => frameSelection(true) },
+		{ name: 'Toggle Orthographic / Perspective', key: 'Num 5', run: () => ((S.cam.ortho = !S.cam.ortho), render(), requestRender()) },
+		{ name: 'View: Front', key: 'Num 1', run: () => alignView('front') },
+		{ name: 'View: Right', key: 'Num 3', run: () => alignView('right') },
+		{ name: 'View: Top', key: 'Num 7', run: () => alignView('top') },
+		{ name: 'View: Isometric', key: '', run: () => alignView('iso') },
+		{ name: 'Undo', key: '⌘Z', disabled: S.history.cursor === 0, run: undo },
+		{ name: 'Redo', key: '⇧⌘Z', disabled: S.history.cursor >= S.history.entries.length, run: redo },
+		{ name: 'Save', key: '⌘S', run: save },
+	];
+}
+
+function renderSearchResults(q) {
+	const box = $('command-results');
+	const norm = q.trim().toLowerCase();
+	const items = allCommands().filter((c) => !c.disabled && (!norm || c.name.toLowerCase().includes(norm)));
+	box.innerHTML = items.length
+		? items.map((c, i) => `<button type="button" data-ci="${i}"><span>${esc(c.name)}</span>${c.key ? `<kbd>${esc(c.key)}</kbd>` : ''}</button>`).join('')
+		: '<div class="empty">No matching commands.</div>';
+	box.querySelectorAll('[data-ci]').forEach((b) => {
+		b.onclick = () => {
+			$('search-pop').hidden = true;
+			items[+b.dataset.ci].run();
+			$('marks').focus();
+		};
+	});
 }
 
 export function setWorkspace(ws) {
 	if (S.workspace === ws) return;
 	setTool('select', { force: true });
 	S.workspace = ws;
-	S.sel = null;
+	S.sel = { items: [], sub: null };
 	if (ws === 'world') {
 		S.view.mode = '3d';
-		tweenCam({ yaw: 0.7, pitch: 0.55, dist: 5.2, target: [0, 0.3, 0] });
+		tweenCam({ yaw: 0.7, pitch: 0.55, dist: 5.2, target: [0, 0.3, 0], aligned: '' });
 	} else frameAll();
 	emit(`workspace-${ws}`);
 	render();
@@ -57,9 +254,10 @@ export function setWorkspace(ws) {
 
 export function setViewMode(mode) {
 	S.view.mode = mode;
-	if (mode !== '3d' && !S.sel) {
-		const p = obj().parts[0];
-		if (p && !S.draft) A.select(p.id);
+	if (mode !== '3d' && !primaryDrawing() && !S.draft) {
+		const o = obj();
+		if (o.parts[0]) A.select('part', o.parts[0].id);
+		else if (o.drawings[0]) A.select('drawing', o.drawings[0].id);
 	}
 	emit(`view-${mode}`);
 	render();
@@ -67,7 +265,7 @@ export function setViewMode(mode) {
 }
 
 export function frameAll() {
-	if (S.workspace === 'world') return tweenCam({ yaw: 0.7, pitch: 0.55, dist: 5.2, target: [0, 0.3, 0] });
+	if (S.workspace === 'world') return tweenCam({ yaw: 0.7, pitch: 0.55, dist: 5.2, target: [0, 0.3, 0], aligned: '' });
 	const b = D.objectBounds(obj());
 	frameBox(b.min, b.max);
 }
@@ -77,7 +275,7 @@ function initDivider() {
 	let drag = false;
 	div.addEventListener('pointerdown', (e) => {
 		drag = true;
-		div.setPointerCapture(e.pointerId);
+		try { div.setPointerCapture(e.pointerId); } catch {}
 	});
 	div.addEventListener('pointermove', (e) => {
 		if (!drag) return;
@@ -97,15 +295,14 @@ function initDivider() {
 }
 
 // ---------------------------------------------------------------------------
+// Helpers
 
-/** How many World placements share this definition (T1: linked placements share it). */
 function placementsNote() {
 	const n = (S.doc.world || []).filter((w) => w.objectId === S.objectId).length;
 	if (n < 2) return n ? '<p class="note">Placed once in the World.</p>' : '';
 	return `<p class="note" style="color:var(--relate)">Shared by ${n} placements in the World · every change here appears in all of them. Duplicate in the World for an independent object.</p>`;
 }
 
-/** Inline form in Properties, in place of a browser prompt: Enter applies, Esc cancels. */
 function inlineForm(anchor, fields, apply) {
 	const row = anchor.closest('.field') || anchor.parentElement;
 	const box = document.createElement('div');
@@ -123,10 +320,19 @@ function inlineForm(anchor, fields, apply) {
 	};
 	box.querySelector('[data-ok]').onclick = () => done(true);
 	box.querySelector('[data-no]').onclick = () => done(false);
-	inputs.forEach((i) => (i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }));
+	inputs.forEach((i) => (i.onkeydown = (e) => {
+		e.stopPropagation();
+		if (e.key === 'Enter') done(true);
+		if (e.key === 'Escape') done(false);
+	}));
 	inputs[0].focus();
 	inputs[0].select();
 }
+
+export const LESSON_ITEMS = () => hooks.lessons?.() || [];
+
+// ---------------------------------------------------------------------------
+// Main render pass
 
 export function render() {
 	const o = obj();
@@ -138,784 +344,1509 @@ export function render() {
 	$('dview').hidden = S.workspace === 'world' || S.view.mode === '3d';
 	$('inset-swap').hidden = S.view.mode !== 'max';
 	$('inset-swap').onclick = () => setViewMode('3d');
+
 	menus();
 	rail();
 	scope();
 	saveState();
 	stageHead();
-	sheetBar();
-	ctxBar();
+	viewportHeader();
+	modalHUD();
 	lastChips();
 	heldChips();
 	hud();
-	nav();
-	viewModes();
+	updateViewCaption();
 	inspector();
 	status();
+	compass?.draw();
 	requestRender();
 	hooks.dview();
 }
 
+// ---------------------------------------------------------------------------
+// Forest Atelier top menus (File · Edit · Add · Select · View · Window · Help)
+
 function menus() {
 	const o = obj();
-	const sel = S.sel && D.partOf(o, S.sel.partId);
+	const part = primaryPart();
+	const sel = primarySel();
 	const item = (label, run, opts = {}) => ({ label, run, ...opts });
+	const hist = S.history.entries.slice(Math.max(0, S.history.cursor - 6), S.history.cursor).reverse();
+
 	const groups = {
-		Object: [
-			item('New object', () => {
-				A.newObject();
-				toast('A new, empty object.');
-			}),
+		File: [
+			item('New empty object', () => { A.newObject(); toast('Started a new, empty object.'); }),
 			item('Rename object…', () => {
 				const n = prompt('Object name', o.name);
-				if (n) {
-					o.name = n;
-					render();
-				}
+				if (n && n.trim()) { o.name = n.trim(); render(); }
 			}),
+			'-',
+			item('Save', save, { key: '⌘S' }),
+			item('Save to My Objects', () => A.saveToLibrary(sel?.kind === 'group' ? sel.id : null)),
+			...(S.doc.library || []).map((l) => item(`Insert "${l.name}" from My Objects`, () => A.insertFromLibrary(l.id))),
 			'-',
 			item('Place in World', () => {
-				A.placeInWorld(S.objectId, [Math.random() * 1.2 - 0.6, 0, Math.random() * 1.2 - 0.6], 0);
-				toast('Placed in the World. Switch to World to see it.');
+				A.placeInWorld(S.objectId, [+(Math.random() * 1.2 - 0.6).toFixed(2), 0, +(Math.random() * 1.2 - 0.6).toFixed(2)], 0);
+				toast('Placed in World. Switch to World to see it.');
 			}),
-			item('Save', save, { kbd: '⌘S' }),
 		],
 		Edit: [
-			item('Undo', undo, { kbd: '⌘Z' }),
-			item('Redo', redo, { kbd: '⇧⌘Z' }),
+			item('Undo', undo, { key: '⌘Z', disabled: S.history.cursor === 0 }),
+			item('Redo', redo, { key: '⇧⌘Z', disabled: S.history.cursor >= S.history.entries.length }),
+			...(hist.length ? [{ group: 'Recent history' }, ...hist.map((e) => item(`· ${e.label}`, () => {}, { disabled: true }))] : []),
 			'-',
-			item('Duplicate', () => sel && A.duplicate(sel.id), { kbd: '⌘D', disabled: !sel }),
-			item('Linked copy', () => sel && A.linkedCopy(sel.id), { disabled: !sel }),
-			item('Repeat…', () => sel && startRepeat(sel.id), { disabled: !sel }),
-			item('Make independent', () => sel && A.makeIndependent(sel.id), { disabled: !sel?.link }),
+			item('Move', () => setTool('move'), { key: 'G', disabled: !S.sel.items.length }),
+			item('Rotate', () => setTool('rotate'), { key: 'R', disabled: !S.sel.items.length }),
+			item('Scale', () => setTool('scale'), { key: 'S', disabled: !S.sel.items.length }),
 			'-',
-			item('Delete', () => sel && A.removePart(sel.id), { kbd: '⌫', disabled: !sel }),
+			item('Group selection', () => A.groupSelection(), { key: '⌘G', disabled: !S.sel.items.length }),
+			item('Ungroup', () => A.ungroupSelection(), { key: '⇧⌘G', disabled: sel?.kind !== 'group' }),
+			item('Duplicate (Independent)', () => part && A.duplicate(part.id), { key: '⌘D', disabled: !part }),
+			item('Linked copy', () => part && A.linkedCopy(part.id), { disabled: !part }),
+			item('Repeat…', () => part && A.repeatStart(part.id, 'x', Math.max(0.08, D.portValue(o, part, 'width') + 0.04), 3), { disabled: !part }),
+			'-',
+			item('Delete', () => A.deleteSelection(), { key: 'Del', disabled: !S.sel.items.length }),
+		],
+		Add: [
+			{ group: 'Drawings' },
+			item('Rectangle', () => setShape('rect'), { key: 'D 2' }),
+			item('Circle', () => setShape('circle'), { key: 'D 3' }),
+			item('Outline (freeform)', () => setShape('outline'), { key: 'D 1' }),
+			item('3D Spatial Path', () => setShape('path3d'), { key: 'D 4' }),
+			'-',
+			{ group: 'Construction' },
+			item('Push/Pull', () => setTool('push'), { key: 'P' }),
+			item('Inset', () => setTool('inset'), { key: 'I' }),
+			item('Turn (revolve)', () => setTool('turn'), { key: 'T' }),
+			item('Bevel / Edges', () => setTool('bevel'), { key: 'B' }),
+			item('Shell (hollow)', () => setTool('shell'), { key: 'H' }),
+			'-',
+			{ group: 'Independent References' },
+			item('Reference Plane · Ground (XZ)', () => A.addRefPlane({ name: 'Ground plane', rot: [-Math.PI / 2, 0, 0] })),
+			item('Reference Plane · Standing (XY)', () => A.addRefPlane({ name: 'Standing XY', rot: [0, 0, 0] })),
+			item('Reference Plane · Standing (YZ)', () => A.addRefPlane({ name: 'Standing YZ', rot: [0, Math.PI / 2, 0] })),
+			item('Reference Axis (Centre line)', () => A.addRefAxis({ name: 'Centre line' })),
+		],
+		Select: [
+			item('All in scope', () => {
+				const all = o.parts.filter((p) => (p.parentId || null) === (S.scopeGroupId || null)).map((p) => ({ kind: 'part', id: p.id }));
+				A.selectMany(all);
+			}, { key: '⌘A' }),
+			item('Clear selection', () => A.selectMany([])),
+			'-',
+			{ group: 'Precision Filter (optional)' },
+			...[['auto', 'Auto (direct acquisition)', ''], ['anchor', 'Anchors / Points', '1'], ['edge', 'Edges / Rims', '2'], ['face', 'Faces', '3'], ['body', 'Bodies / Groups', '4']].map(
+				([k, l, key]) => item(l, () => ((S.selFilter = k), render()), { check: S.selFilter === k, key }),
+			),
 		],
 		View: [
-			{ group: 'Overlays' },
-			item('Dimensions', () => toggleOverlay('dims'), { check: S.overlays.dims }),
-			item('Relationships', () => toggleOverlay('relations'), { check: S.overlays.relations }),
-			item('Construction', () => toggleOverlay('construction'), { check: S.overlays.construction, kbd: 'hold C' }),
-			item('Grid', () => toggleOverlay('grid'), { check: S.overlays.grid }),
-			{ group: 'Drawing View' },
-			item('3D only', () => setViewMode('3d'), { check: S.view.mode === '3d' }),
-			item('Split', () => setViewMode('split'), { check: S.view.mode === 'split', kbd: 'G' }),
-			item('Drawing with 3D inset', () => setViewMode('max'), { check: S.view.mode === 'max', kbd: '⇧G' }),
-			{ group: 'Stage' },
-			item('Workshop light', () => ((S.light = 'workshop'), render()), { check: S.light === 'workshop' }),
-			item('Daylight', () => ((S.light = 'world'), render()), { check: S.light === 'world' }),
-			item('Drafting mat', () => ((S.context = S.context === 'mat' ? 'none' : 'mat'), render()), { check: S.context === 'mat' }),
-			item('Frame object', frameAll, { kbd: 'F' }),
+			item('3D Stage', () => setViewMode('3d'), { check: S.view.mode === '3d' }),
+			item('Split · 3D + 2D Drawing View', () => setViewMode('split'), { key: 'V', check: S.view.mode === 'split' }),
+			item('Maximized 2D Drawing View', () => setViewMode('max'), { key: '⇧V', check: S.view.mode === 'max' }),
+			'-',
+			item('Frame Selected', () => frameSelection(false), { key: 'F' }),
+			item('Frame All', () => frameSelection(true), { key: 'Home' }),
+			item('Orthographic projection', () => ((S.cam.ortho = !S.cam.ortho), render(), requestRender()), { key: 'Num 5', check: S.cam.ortho }),
+			'-',
+			{ group: 'Aligned Views' },
+			item('Front (+Z)', () => alignView('front'), { key: 'Num 1', check: S.cam.aligned === 'front' }),
+			item('Back (−Z)', () => alignView('back'), { key: '⌃Num 1', check: S.cam.aligned === 'back' }),
+			item('Right (+X)', () => alignView('right'), { key: 'Num 3', check: S.cam.aligned === 'right' }),
+			item('Left (−X)', () => alignView('left'), { key: '⌃Num 3', check: S.cam.aligned === 'left' }),
+			item('Top (+Y)', () => alignView('top'), { key: 'Num 7', check: S.cam.aligned === 'top' }),
+			item('Bottom (−Y)', () => alignView('bottom'), { key: '⌃Num 7', check: S.cam.aligned === 'bottom' }),
+			item('Isometric', () => alignView('iso'), { check: S.cam.aligned === 'iso' }),
+			item('Opposite view', () => oppositeView(), { key: 'Num 9' }),
+			'-',
+			{ group: 'Stage Overlays' },
+			item('Snap to increments', () => ((S.snap = !S.snap), render()), { key: '⇧Tab', check: S.snap }),
+			item('Workspace grid', () => ((S.overlays.grid = !S.overlays.grid), render()), { check: S.overlays.grid }),
+			item('Reference planes & axes', () => ((S.overlays.refs = !S.overlays.refs), render()), { check: S.overlays.refs }),
+			item('Selected dimensions', () => ((S.overlays.dims = !S.overlays.dims), render()), { check: S.overlays.dims }),
+			item('Relations & ties', () => ((S.overlays.relations = !S.overlays.relations), render()), { check: S.overlays.relations }),
+			item('All construction marks', () => ((S.overlays.construction = !S.overlays.construction), render()), { check: S.overlays.construction }),
+			'-',
+			item('Light · Workshop', () => ((S.light = 'workshop'), render()), { check: S.light === 'workshop' }),
+			item('Light · Daylight', () => ((S.light = 'daylight'), render()), { check: S.light === 'daylight' }),
 		],
-		Learn: [
+		Window: [
+			item('Hierarchy panel', () => ((tab = 'hierarchy'), render()), { check: tab === 'hierarchy' }),
+			item('Values panel', () => ((tab = 'values'), render()), { check: tab === 'values' }),
+			item('Learn drawer', () => $('learn-toggle').click(), { check: !$('learn').hidden }),
+			'-',
+			item('Find command…', openSearch, { key: '⌘K' }),
+		],
+		Help: [
+			{ group: 'Interactive Learn Journeys' },
 			...LESSON_ITEMS().map((l) => item(l.title, () => hooks.openLesson?.(l.id))),
 			'-',
-			item('Verify (acceptance checks)', () => (location.search = '?verify')),
-			item('Studies of future construction', () => (location.href = './studies.html')),
+			item('Shared spatial instrument', () => window.open('../interaction.html', '_blank')),
+			item('Studies of future construction', () => window.open('./studies.html', '_blank')),
+			item('Run Verify checks', () => (location.search = '?verify')),
 		],
 	};
-	const nav = $('menus');
-	const open = [...nav.querySelectorAll('details[open]')].map((d) => d.dataset.menu);
-	nav.innerHTML = '';
-	for (const [name, items] of Object.entries(groups)) {
-		const d = document.createElement('details');
-		d.dataset.menu = name;
-		d.open = open.includes(name);
-		d.innerHTML = `<summary>${name}</summary>`;
-		const m = document.createElement('div');
-		m.className = 'menu';
-		for (const it of items) {
-			if (it === '-') {
-				m.insertAdjacentHTML('beforeend', '<div class="sep"></div>');
-				continue;
-			}
-			if (it.group) {
-				m.insertAdjacentHTML('beforeend', `<div class="group">${it.group}</div>`);
-				continue;
-			}
-			const b = document.createElement('button');
-			b.type = 'button';
-			b.disabled = !!it.disabled;
-			b.innerHTML = `${it.check !== undefined ? `<span class="check">${it.check ? '✓' : ''}</span>` : ''}<span>${esc(it.label)}</span>${it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}`;
-			b.onclick = () => {
-				d.open = false;
-				it.run();
-			};
-			m.append(b);
-		}
-		d.append(m);
-		nav.append(d);
-	}
+
+	const el = $('menus');
+	const openName = [...el.querySelectorAll('details[open]')].map((d) => d.dataset.m);
+	el.innerHTML = Object.entries(groups)
+		.map(([name, items]) => {
+			const rows = items
+				.map((it, i) => {
+					if (it === '-') return '<div class="sep"></div>';
+					if (it.group) return `<div class="group">${esc(it.group)}</div>`;
+					return `<button type="button" data-m="${name}" data-i="${i}" ${it.disabled ? 'disabled' : ''}><span class="check">${it.check ? '✓' : ''}</span>${esc(it.label)}${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}</button>`;
+				})
+				.join('');
+			return `<details data-m="${name}" ${openName.includes(name) ? 'open' : ''}><summary>${name}</summary><div class="menu">${rows}</div></details>`;
+		})
+		.join('');
+	el.querySelectorAll('button[data-m]').forEach((b) => {
+		b.onclick = () => {
+			const it = groups[b.dataset.m][+b.dataset.i];
+			b.closest('details').open = false;
+			it.run();
+		};
+	});
 }
 
-export const LESSON_ITEMS = () => hooks.lessons?.() || [];
+// ---------------------------------------------------------------------------
+// Left Tool Rail: Shared (Q/G/R/S) | Studio (D/P/I/T/B/H/M) | Nav (Orbit/Pan)
 
-export function toggleOverlay(k) {
-	S.overlays[k] = !S.overlays[k];
-	emit(`overlay-${k}`);
-	render();
+function initRail() {
+	const el = $('rail');
+	const mk = (t, extraCls = '') =>
+		`<button type="button" class="tool${extraCls}" id="tool-${t.id}" data-tool="${t.id}" title="${t.name}${t.key ? ` (${t.key})` : ''}" aria-pressed="false">
+			<svg viewBox="0 0 24 24">${ICONS[t.id] || ''}</svg>${t.key ? `<kbd>${t.key}</kbd>` : ''}
+		</button>`;
+	const navTools = [
+		{ id: 'orbit', name: 'Orbit camera (or Right-drag)', key: '' },
+		{ id: 'pan', name: 'Pan camera (or Shift+Right-drag)', key: '' },
+	];
+	el.innerHTML =
+		SHARED_TOOLS.map((t) => mk(t)).join('') +
+		'<div class="rule studio-only"></div>' +
+		STUDIO_TOOLS.map((t) => mk(t, ' studio-only')).join('') +
+		'<div class="spacer"></div><div class="rule"></div>' +
+		navTools.map((t) => mk(t)).join('');
+	el.querySelectorAll('[data-tool]').forEach((b) => {
+		b.onclick = () => {
+			setTool(b.dataset.tool);
+			$('marks')?.focus();
+		};
+	});
 }
 
 function rail() {
 	const el = $('rail');
-	el.innerHTML = '';
-	const world = S.workspace === 'world';
-	for (const t of TOOLS) {
-		if (world && t.id !== 'select' && t.id !== 'measure') continue;
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.className = `tool${S.tool === t.id ? ' active' : ''}`;
-		b.id = `tool-${t.id}`;
-		b.title = `${t.name} (${t.key})`;
-		b.setAttribute('aria-label', t.name);
-		b.setAttribute('aria-pressed', S.tool === t.id);
-		b.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[t.id]}</svg><kbd>${t.key}</kbd>`;
-		b.onclick = () => setTool(t.id);
-		const wrap = document.createElement('div');
-		wrap.style.position = 'relative';
-		wrap.append(b);
-		if (t.id === 'draw' && S.tool === 'draw') {
-			const f = document.createElement('div');
-			f.className = 'flyout';
-			f.setAttribute('role', 'group');
-			f.setAttribute('aria-label', 'Shape');
-			for (const [id, name, k] of [['rect', 'Rectangle', 'R'], ['circle', 'Circle', 'O'], ['outline', 'Line / Outline', 'L']]) {
-				const s = document.createElement('button');
-				s.type = 'button';
-				s.id = `shape-${id}`;
-				s.setAttribute('aria-pressed', S.drawShape === id);
-				s.innerHTML = `${name} <kbd>${k}</kbd>`;
-				s.onclick = () => setShape(id);
-				f.append(s);
-			}
-			wrap.append(f);
-		}
-		el.append(wrap);
-		if (t.id === 'select' || t.id === 'turn') el.insertAdjacentHTML('beforeend', '<div class="rule"></div>');
-	}
+	const isWorld = S.workspace === 'world';
+	el.querySelectorAll('.studio-only').forEach((n) => (n.hidden = isWorld));
+	el.querySelectorAll('[data-tool]').forEach((b) => {
+		const active = S.tool === b.dataset.tool;
+		b.classList.toggle('active', active);
+		b.setAttribute('aria-pressed', String(active));
+	});
 }
+
+// ---------------------------------------------------------------------------
+// Workspace bar scope breadcrumb & save status
 
 function scope() {
 	const o = obj();
 	const el = $('scope-path');
-	el.innerHTML = '';
-	const add = (label, current, run) => {
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.textContent = label;
-		if (current) b.setAttribute('aria-current', 'true');
-		if (run) b.onclick = run;
-		el.append(b);
-	};
-	add(S.doc.project, S.workspace === 'world', () => setWorkspace('world'));
-	if (S.workspace === 'studio') {
-		el.insertAdjacentHTML('beforeend', '<span class="sep">›</span>');
-		add(o.name, !S.sel, () => A.select(null));
-		const p = S.sel && D.partOf(o, S.sel.partId);
-		if (p) {
-			el.insertAdjacentHTML('beforeend', '<span class="sep">›</span>');
-			add(p.name, true);
-		}
+	if (S.workspace === 'world') {
+		el.innerHTML = `<button type="button" aria-current="true">Garden room</button><span class="sep">›</span><span style="color:#b7c8b5">${S.doc.world.length} placement${S.doc.world.length === 1 ? '' : 's'}</span>`;
+		return;
 	}
+	const crumbs = [`<button type="button" id="crumb-world">Garden room</button>`, `<span class="sep">›</span>`, `<button type="button" id="crumb-root" ${!S.scopeGroupId ? 'aria-current="true"' : ''}>${esc(o.name)}</button>`];
+	// Build ancestor group chain if drilled in
+	const chain = [];
+	let gId = S.scopeGroupId;
+	while (gId) {
+		const g = D.groupOf(o, gId);
+		if (!g) break;
+		chain.unshift(g);
+		gId = g.parentId;
+	}
+	for (let i = 0; i < chain.length; i++) {
+		const g = chain[i];
+		const isCur = i === chain.length - 1;
+		crumbs.push(`<span class="sep">›</span><button type="button" data-scope-g="${g.id}" ${isCur ? 'aria-current="true"' : ''}>${esc(g.name)}</button>`);
+	}
+	el.innerHTML = crumbs.join('');
+	$('crumb-world').onclick = () => setWorkspace('world');
+	$('crumb-root').onclick = () => {
+		S.scopeGroupId = null;
+		render();
+		requestRender();
+	};
+	el.querySelectorAll('[data-scope-g]').forEach((b) => {
+		b.onclick = () => {
+			S.scopeGroupId = b.dataset.scopeG;
+			render();
+			requestRender();
+		};
+	});
 }
 
 function saveState() {
 	const el = $('save-state');
-	const n = Object.keys(S.held).length;
-	el.className = `save-state${isDirty() ? ' dirty' : ''}`;
-	el.innerHTML = `${isDirty() ? 'Unsaved changes' : 'Saved'}${n ? `<span class="held-note">· ${n} held</span>` : ''}`;
+	const heldN = Object.keys(S.held).length;
+	el.className = 'save-state' + (isDirty() ? ' dirty' : '');
+	el.innerHTML = (isDirty() ? 'Unsaved' : 'Saved') + (heldN ? `<span class="held-note">· ${heldN} held</span>` : '');
+	const u = $('btn-undo');
+	const r = $('btn-redo');
+	if (u) {
+		u.disabled = S.history.cursor === 0;
+		const last = S.history.entries[S.history.cursor - 1];
+		u.title = last ? `Undo ${last.label} (⌘Z)` : 'Undo (⌘Z)';
+	}
+	if (r) {
+		r.disabled = S.history.cursor >= S.history.entries.length;
+		const next = S.history.entries[S.history.cursor];
+		r.title = next ? `Redo ${next.label} (⇧⌘Z)` : 'Redo (⇧⌘Z)';
+	}
 }
 
 function stageHead() {
 	const o = obj();
 	const el = $('stage-head');
+	const projName = S.cam.ortho ? 'Orthographic' : 'Perspective';
+	const al = S.cam.aligned ? `${viewTitle(S.cam.aligned)} · ` : '';
 	if (S.workspace === 'world') {
-		el.innerHTML = `<small>World</small><strong>${esc(S.doc.project)}</strong>`;
+		el.innerHTML = `<small>World</small><strong>Garden room</strong><span class="view-sub" id="view-label">${esc(al + projName)}</span>`;
 		return;
 	}
-	el.innerHTML = `<small>Studio</small><strong>${esc(o.name)}</strong>`;
-}
-
-function sheetBar() {
-	const el = $('sheet-bar');
-	const d = S.draft;
-	if (!d || S.workspace === 'world') {
-		el.hidden = true;
-		return;
-	}
-	el.hidden = false;
-	if (d.kind === 'turn') {
-		el.innerHTML = d.axis
-			? `<b>Turn</b><small>silhouette · ${d.pts.length} point${d.pts.length === 1 ? '' : 's'}</small><small>click = corner · drag = curve · the centre line snaps</small><button type="button" id="turn-finish" ${d.pts.length < 2 ? 'disabled' : ''}>Finish ↵</button><button type="button" id="sheet-done">Cancel</button>`
-			: `<b>Turn</b><small>Place the centre line on the mat · it snaps to the origin and part centres</small><button type="button" id="sheet-done">Cancel</button>`;
-		$('sheet-done').onclick = () => setTool('select');
-		if ($('turn-finish')) $('turn-finish').onclick = () => finishTurn();
-		return;
-	}
-	if (!d.sheet) {
-		el.innerHTML = `<b>Draw</b><small>Click on the mat or a flat face · the sheet locks there for this drawing session</small><button type="button" id="sheet-done">Done</button>`;
-		$('sheet-done').onclick = () => setTool('select');
-		return;
-	}
-	el.innerHTML = `<b>Sheet</b><small>on ${esc(d.sheet.where)}</small><span class="sw" style="background:#d86157"></span><small>across</small><span class="sw" style="background:#769fe2"></span><small>along</small>
-		<button type="button" id="sheet-origin" aria-pressed="${!!d.reZero}">Move origin</button>
-		<label>Offset <input id="sheet-offset" value="${Math.round((d.offset || 0) * 1000)}" aria-label="Sheet offset in millimetres"> mm</label>
-		<button type="button" id="sheet-new">New sheet</button><button type="button" id="sheet-done">Done</button>`;
-	$('sheet-origin').onclick = () => {
-		d.reZero = !d.reZero;
-		toast(d.reZero ? 'Click where the origin should be · existing drawings stay where they are.' : 'Origin unchanged.');
-		render();
-	};
-	$('sheet-offset').onchange = (e) => {
-		const v = D.parseLen(e.target.value, 'mm');
-		if (v !== null) d.offset = v;
-		toast('New strokes go on the offset sheet · drawn shapes keep their own sheets.');
-		requestRender();
-	};
-	$('sheet-new').onclick = () => {
-		d.sheet = null;
-		d.origin = null;
-		d.offset = 0;
-		render();
-	};
-	$('sheet-done').onclick = () => setTool('select');
+	const sub = S.scopeGroupId ? `Inside ${D.groupOf(o, S.scopeGroupId)?.name || 'group'}` : 'Object Studio';
+	el.innerHTML = `<small>${esc(sub)}</small><strong>${esc(o.name)}</strong><span class="view-sub" id="view-label">${esc(al + projName)}</span>`;
 }
 
 // ---------------------------------------------------------------------------
-// Context bar · a small set of next acts near the selection.
+// Docked 3-Zone Viewport Header (replaces floating Context Bar, Sheet Bar & Bottom Pills!)
+// Zone A (Left): Active Draft Plane / Precision Filter + Contextual Selection Actions
+// Zone B (Center): Shared Transform Orientation, Pivot & Snap (World + Studio)
+// Zone C (Right): 3D / Split / 2D View Modes, Construction Peek & Overlays Popover
 
-function selItem() {
-	if (!S.sel) return null;
-	return currentItems().find((i) => i.key === S.sel.partId);
-}
+function initViewportHeader() {
+	// Zone B (Center) — stable DOM nodes, shared across World, Studio & Experience!
+	const mid = $('vh-center');
+	mid.innerHTML = `
+		<select class="vh-select" id="vh-ori" title="Transform Orientation" aria-label="Transform Orientation">
+			<option value="Global">Global</option>
+			<option value="Local">Local</option>
+		</select>
+		<span class="vh-sep" aria-hidden="true"></span>
+		<select class="vh-select" id="vh-piv" title="Transform Pivot" aria-label="Transform Pivot">
+			<option value="origin">Origin</option>
+			<option value="center">Center</option>
+			<option value="active">Active</option>
+		</select>
+		<span class="vh-sep" aria-hidden="true"></span>
+		<button type="button" class="vh-btn" id="vh-snap" aria-pressed="true" title="Toggle Snap (⇧Tab)">
+			<svg viewBox="0 0 16 16"><path d="M4 3v5a4 4 0 0 0 8 0V3M4 6h2.5M9.5 6H12"/></svg><span>Snap</span>
+		</button>
+	`;
+	$('vh-ori').onchange = (e) => { S.orientation = e.target.value; render(); $('marks')?.focus(); };
+	$('vh-piv').onchange = (e) => { S.pivotMode = e.target.value; render(); $('marks')?.focus(); };
+	$('vh-snap').onclick = () => { S.snap = !S.snap; render(); $('marks')?.focus(); };
 
-function ctxBar() {
-	const el = $('ctx');
-	if (S.workspace === 'world') return worldCtx(el);
-	const it = selItem();
-	if (!it || S.draft || S.drag || S.repeatHud || S.tool !== 'select' || !V) {
-		el.hidden = true;
-		return;
-	}
-	const o = obj();
-	const part = D.partOf(o, it.partId);
-	const b = D.itemBounds(it);
-	if (!b) {
-		el.hidden = true;
-		return;
-	}
-	const p = project(V, [(b.min[0] + b.max[0]) / 2, b.max[1], (b.min[2] + b.max[2]) / 2]);
-	if (!p) {
-		el.hidden = true;
-		return;
-	}
-	el.hidden = false;
-	el.style.left = `${M.clamp(p[0], 160, V.w - 160)}px`;
-	el.style.top = `${M.clamp(p[1] - 64, 46, V.h - 120)}px`;
-	const f = D.finishById(part.finish);
-	if (S.chooser && S.chooser.partId === part.id) {
-		el.innerHTML = `<span style="color:#d9c8f2;padding:0 6px;font-size:11px">Scaling changes named values · drive</span>${S.chooser.ports.map((pt) => `<button type="button" data-port="${pt}">${D.portWords(pt)}</button>`).join('')}<button type="button" data-port="">Cancel</button>`;
-		el.querySelectorAll('[data-port]').forEach((bt) => {
-			bt.onclick = () => {
-				S.driveChoice = bt.dataset.port ? { partId: part.id, port: bt.dataset.port } : null;
-				S.chooser = null;
-				if (S.driveChoice) toast(`Shift-drag again: the scale will drive ${D.portWords(bt.dataset.port)}.`);
-				emit('driver-chosen');
-				render();
-			};
-		});
-		return;
-	}
-	el.innerHTML = `
-		<button type="button" id="ctx-drawing">Drawing</button>
-		${part.op.kind !== 'turn' ? '<button type="button" id="ctx-push">Push/Pull</button>' : ''}
-		<span class="sep"></span>
-		<details class="ctxmenu"><summary style="list-style:none"><button type="button" tabindex="-1" style="pointer-events:none">Copy ▾</button></summary><div class="menu">
-			<button type="button" id="ctx-dup">Duplicate <kbd>⌘D</kbd></button>
-			<button type="button" id="ctx-dup-alt">… or Alt-drag the part</button>
-			<button type="button" id="ctx-link">Linked copy · shares its drawing and finish</button>
-			${part.link ? '<button type="button" id="ctx-indep">Make independent</button>' : ''}
-		</div></details>
-		<button type="button" id="ctx-repeat">Repeat</button>
-		<span class="sep"></span>
-		<details class="ctxmenu"><summary style="list-style:none"><button type="button" tabindex="-1" style="pointer-events:none"><span class="sw" style="background:${rgb(f.color)}"></span>${esc(f.name)}</button></summary><div class="menu">${D.FINISHES.map((x) => `<button type="button" data-finish="${x.id}"><span class="sw" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${rgb(x.color)}"></span>${x.name}</button>`).join('')}</div></details>
-		<button type="button" id="ctx-del" title="Delete" aria-label="Delete part">✕</button>`;
-	el.style.maxWidth = `${Math.max(160, V.w - 16)}px`;
-	const half = el.offsetWidth / 2 + 8;
-	el.style.left = `${M.clamp(p[0], half, Math.max(half, V.w - half))}px`;
-	$('ctx-drawing').onclick = () => {
-		S.inPlace = null;
-		setViewMode(S.viewport.w > 900 ? 'split' : 'max');
+	// Zone C (Right) — stable DOM nodes for View Modes, Peek & Overlays popover!
+	const right = $('vh-right');
+	right.innerHTML = `
+		<div class="vh-seg" id="view-modes" role="group" aria-label="2D Drawing View">
+			<button type="button" data-vm="3d" aria-pressed="true">3D</button>
+			<button type="button" data-vm="split" aria-pressed="false" title="Split 2D Drawing View (V)">Split</button>
+			<button type="button" data-vm="max" aria-pressed="false" title="Maximized 2D Drawing View (Shift+V)">2D</button>
+		</div>
+		<button type="button" class="vh-btn peek" id="vm-peek" aria-pressed="false" title="Hold C for scoped construction peek, Shift+C for all">Peek <kbd>C</kbd></button>
+		<div class="vh-pop-wrap" id="vh-ov-wrap">
+			<button type="button" class="vh-btn" id="vh-ov-btn" title="Viewport overlays & lighting">
+				<svg viewBox="0 0 16 16"><circle cx="6.2" cy="8" r="4"/><circle cx="9.8" cy="8" r="4"/></svg><span class="vh-txt">Overlays</span>
+			</button>
+			<div class="vh-pop" id="vh-ov-pop" hidden></div>
+		</div>
+	`;
+	right.querySelectorAll('[data-vm]').forEach((b) => (b.onclick = () => { setViewMode(b.dataset.vm); $('marks')?.focus(); }));
+	const pk = $('vm-peek');
+	pk.onpointerdown = () => { S.peek = 'scoped'; render(); requestRender(); };
+	pk.onpointerup = pk.onpointerleave = () => { if (S.peek) { S.peek = false; render(); requestRender(); } };
+	$('vh-ov-btn').onclick = (e) => {
+		e.stopPropagation();
+		const pop = $('vh-ov-pop');
+		pop.hidden = !pop.hidden;
+		if (!pop.hidden) renderOverlaysPopover();
 	};
-	if ($('ctx-push')) $('ctx-push').onclick = () => setTool('push');
-	$('ctx-dup').onclick = () => A.duplicate(part.id);
-	$('ctx-dup-alt').onclick = () => toast('Hold Alt (Option) and drag the part to drop an independent copy.');
-	$('ctx-link').onclick = () => A.linkedCopy(part.id);
-	if ($('ctx-indep')) $('ctx-indep').onclick = () => A.makeIndependent(part.id);
-	$('ctx-repeat').onclick = () => startRepeat(part.id);
-	$('ctx-del').onclick = () => A.removePart(part.id);
-	el.querySelectorAll('[data-finish]').forEach((bt) => (bt.onclick = () => A.setFinish(part.id, bt.dataset.finish)));
-	el.querySelectorAll('details summary').forEach((s) => s.addEventListener('click', (e) => e.stopPropagation()));
 }
 
-function worldCtx(el) {
-	const e = S.worldSel && S.doc.world.find((w) => w.id === S.worldSel);
-	if (!e || !V) {
-		el.hidden = true;
-		return;
-	}
-	const p = project(V, M.v3.add(e.pos, [0, 0.9, 0]));
-	if (!p) {
-		el.hidden = true;
-		return;
-	}
-	const sharing = S.doc.world.filter((w) => w.objectId === e.objectId).length;
-	el.hidden = false;
-	el.style.left = `${M.clamp(p[0], 160, V.w - 160)}px`;
-	el.style.top = `${M.clamp(p[1] - 40, 46, V.h - 120)}px`;
-	el.innerHTML = `<button type="button" id="w-open">Open in Studio</button><span class="sep"></span><button type="button" id="w-dup">Duplicate</button><button type="button" id="w-link">Linked copy</button>${sharing > 1 ? `<span style="color:#d9c8f2;padding:0 6px;font-size:11px">shares its object with ${sharing - 1} other</span>` : ''}`;
-	$('w-open').onclick = () => openInStudio(e.id);
-	$('w-dup').onclick = () => A.worldDuplicate(e.id, false);
-	$('w-link').onclick = () => A.worldDuplicate(e.id, true);
+function renderOverlaysPopover() {
+	const pop = $('vh-ov-pop');
+	if (!pop) return;
+	const items = [
+		{ k: 'grid', label: 'Workspace grid', on: S.overlays.grid, run: () => (S.overlays.grid = !S.overlays.grid) },
+		{ k: 'refs', label: 'Reference planes & axes', on: S.overlays.refs, run: () => (S.overlays.refs = !S.overlays.refs) },
+		{ k: 'dims', label: 'Selected dimensions', on: S.overlays.dims, run: () => (S.overlays.dims = !S.overlays.dims) },
+		{ k: 'rel', label: 'Relations & ties', on: S.overlays.relations, run: () => (S.overlays.relations = !S.overlays.relations) },
+		{ k: 'con', label: 'All construction marks', on: S.overlays.construction, run: () => (S.overlays.construction = !S.overlays.construction) },
+		'-',
+		{ k: 'ws', label: 'Workshop light', on: S.light === 'workshop', run: () => (S.light = 'workshop') },
+		{ k: 'dl', label: 'Daylight', on: S.light === 'daylight', run: () => (S.light = 'daylight') },
+	];
+	pop.innerHTML = items.map((it, i) => it === '-' ? '<div class="sep"></div>' : `<button type="button" data-ov="${i}"><span class="check">${it.on ? '✓' : ''}</span>${esc(it.label)}</button>`).join('');
+	pop.querySelectorAll('[data-ov]').forEach((b) => {
+		b.onclick = () => {
+			items[+b.dataset.ov].run();
+			renderOverlaysPopover();
+			render();
+		};
+	});
 }
+
+function viewportHeader() {
+	// Sync Zone B (Center)
+	const ori = $('vh-ori');
+	const piv = $('vh-piv');
+	const snap = $('vh-snap');
+	if (ori) ori.value = S.orientation;
+	if (piv) piv.value = S.pivotMode;
+	if (snap) snap.setAttribute('aria-pressed', String(S.snap));
+
+	// Sync Zone C (Right)
+	const vm = $('view-modes');
+	const pk = $('vm-peek');
+	if (vm) {
+		vm.hidden = S.workspace === 'world';
+		vm.querySelectorAll('[data-vm]').forEach((b) => b.setAttribute('aria-pressed', String(S.view.mode === b.dataset.vm)));
+	}
+	if (pk) {
+		pk.hidden = S.workspace === 'world';
+		pk.setAttribute('aria-pressed', String(!!S.peek));
+	}
+
+	// Render Zone A (Left): Active Draft Plane OR Contextual Selection Actions
+	const left = $('vh-left');
+	if (!left) return;
+
+	if (S.workspace === 'world') {
+		const w = S.doc.world.find((x) => x.id === S.worldSel);
+		if (!w) {
+			left.innerHTML = `<span class="vh-muted">World · select a placed object to edit or copy</span>`;
+			return;
+		}
+		left.innerHTML = `
+			<button type="button" class="vh-btn primary" id="cx-edit">Edit in Studio</button>
+			<span class="vh-sep"></span>
+			<button type="button" class="vh-btn" id="cx-dup">Duplicate</button>
+			<button type="button" class="vh-btn" id="cx-link">Linked copy</button>
+		`;
+		$('cx-edit').onclick = () => openInStudio(w.id);
+		$('cx-dup').onclick = () => A.worldDuplicate(w.id, false);
+		$('cx-link').onclick = () => A.worldDuplicate(w.id, true);
+		return;
+	}
+
+	// Active Draw or Turn Draft controls (ALL docked cleanly in Viewport Header — zero floating flyout!)
+	if (S.draft) {
+		if (S.draft.kind === 'draw') {
+			const d = S.draft;
+			const is3d = d.shape === 'path3d';
+			const shapes = [['outline', 'Outline'], ['rect', 'Rect'], ['circle', 'Circle'], ['path3d', '3D Path']];
+			left.innerHTML = `
+				<div class="vh-seg" id="draw-flyout" role="group" aria-label="Draw shape">
+					${shapes.map(([k, l]) => `<button type="button" data-sh="${k}" aria-pressed="${S.drawShape === k}">${l}</button>`).join('')}
+				</div>
+				<span class="vh-sep"></span>
+				${!is3d ? `
+					<div class="vh-seg" role="group" aria-label="Drawing plane">
+						<button type="button" id="sh-xz" aria-pressed="${d.locked && d.sheet?.label === 'Ground (XZ)'}" title="Ground XZ (Shift+Y)">XZ</button>
+						<button type="button" id="sh-xy" aria-pressed="${d.locked && d.sheet?.label === 'Standing (XY)'}" title="Standing XY (Shift+Z)">XY</button>
+						<button type="button" id="sh-yz" aria-pressed="${d.locked && d.sheet?.label === 'Standing (YZ)'}" title="Standing YZ (Shift+X)">YZ</button>
+					</div>
+					${d.sheet ? `<label class="vh-muted" title="Plane offset">Off <input class="vh-input" id="sh-off" value="${Math.round((d.offset || 0) * 1000)}">mm</label>` : ''}
+				` : `<span class="vh-muted">${d.axisLock !== null && d.axisLock !== undefined ? `Axis ${['X', 'Y', 'Z'][d.axisLock]}` : 'X/Y/Z locks axis'}</span>`}
+				${(d.shape === 'outline' && d.pts.length >= 3) || (is3d && (d.pts3d?.length || 0) >= 2) ? `<button type="button" class="vh-btn primary" id="sh-finish">Finish</button>` : ''}
+				<button type="button" class="vh-btn" id="sh-done">Done</button>
+			`;
+			left.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => { setShape(b.dataset.sh); $('marks')?.focus(); }));
+			if ($('sh-xz')) $('sh-xz').onclick = () => { lockCardinalSheet('xz'); $('marks')?.focus(); };
+			if ($('sh-xy')) $('sh-xy').onclick = () => { lockCardinalSheet('xy'); $('marks')?.focus(); };
+			if ($('sh-yz')) $('sh-yz').onclick = () => { lockCardinalSheet('yz'); $('marks')?.focus(); };
+			if ($('sh-off')) {
+				$('sh-off').onchange = (e) => {
+					const v = D.parseLen(e.target.value, 'mm');
+					if (Number.isFinite(v) && d.sheet) { d.offset = v; d.locked = true; render(); }
+				};
+			}
+			if ($('sh-finish')) $('sh-finish').onclick = () => finishOutline(true);
+			$('sh-done').onclick = () => setTool('select');
+			return;
+		}
+		if (S.draft.kind === 'turn') {
+			const d = S.draft;
+			left.innerHTML = !d.axis
+				? `<span class="vh-label">Turn</span><span class="vh-muted">Click mat or axis for centre line</span><button type="button" class="vh-btn" id="sh-cancel">Cancel</button>`
+				: `<span class="vh-label">Turn silhouette</span><span class="vh-muted">${d.pts.length} pt${d.pts.length === 1 ? '' : 's'} · click sharp, drag smooth</span>
+				   ${d.pts.length >= 2 ? `<button type="button" class="vh-btn primary" id="sh-turn-ok">Finish Turn</button>` : ''}
+				   <button type="button" class="vh-btn" id="sh-cancel">Cancel</button>`;
+			if ($('sh-turn-ok')) $('sh-turn-ok').onclick = () => finishTurn();
+			$('sh-cancel').onclick = () => setTool('select');
+			return;
+		}
+	}
+
+	// Standard Studio Viewport Header Left: Compact Precision Filter Dropdown + Contextual Actions
+	const filterOpts = [['auto', 'Select: Auto'], ['anchor', 'Select: Points (1)'], ['edge', 'Select: Edges (2)'], ['face', 'Select: Faces (3)'], ['body', 'Select: Bodies (4)']];
+	let ctxHtml = '';
+	const o = obj();
+	const prim = primarySel();
+	if (S.sel.items.length > 1) {
+		ctxHtml = `
+			<span class="vh-sep"></span>
+			<button type="button" class="vh-btn primary" id="cx-group">Group <kbd>⌘G</kbd></button>
+			<button type="button" class="vh-btn" id="cx-del">Delete</button>
+		`;
+	} else if (prim?.kind === 'group') {
+		ctxHtml = `
+			<span class="vh-sep"></span>
+			<button type="button" class="vh-btn" id="cx-enter">Open group</button>
+			<button type="button" class="vh-btn" id="cx-ungroup">Ungroup</button>
+			<button type="button" class="vh-btn" id="cx-savelib">Save to My Objects</button>
+		`;
+	} else if (prim?.kind === 'drawing') {
+		ctxHtml = `
+			<span class="vh-sep"></span>
+			<button type="button" class="vh-btn primary" id="cx-push">Push/Pull</button>
+			<button type="button" class="vh-btn" id="cx-turn">Turn</button>
+			<button type="button" class="vh-btn" id="cx-2d">2D View</button>
+		`;
+	} else if (prim?.kind === 'ref') {
+		ctxHtml = `
+			<span class="vh-sep"></span>
+			<button type="button" class="vh-btn primary" id="cx-drawref">Draw on plane</button>
+		`;
+	} else if (prim?.kind === 'part') {
+		const part = D.partOf(o, prim.id);
+		if (part) {
+			const hasShell = !!D.findOp(part, 'shell');
+			const hasBevel = !!D.findOp(part, 'bevel');
+			ctxHtml = `
+				<span class="vh-sep"></span>
+				<button type="button" class="vh-btn" id="cx-2d" title="Toggle 2D Drawing View (V)">2D</button>
+				<button type="button" class="vh-btn" id="cx-shell">${hasShell ? 'Shell' : '+ Shell'}</button>
+				<button type="button" class="vh-btn" id="cx-bevel">${hasBevel ? 'Bevel' : '+ Bevel'}</button>
+				<button type="button" class="vh-btn vh-secondary" id="cx-dup" title="Independent duplicate (⌘D)">Duplicate</button>
+				<button type="button" class="vh-btn vh-secondary" id="cx-repeat">Repeat</button>
+			`;
+		}
+	}
+
+	left.innerHTML = `
+		<select class="vh-select" id="scope-pills" title="Optional precision selection filter (1–4)" aria-label="Selection filter">
+			${filterOpts.map(([k, l]) => `<option value="${k}" ${S.selFilter === k ? 'selected' : ''}>${l}</option>`).join('')}
+		</select>
+		${ctxHtml}
+	`;
+
+	$('scope-pills').onchange = (e) => { S.selFilter = e.target.value; render(); requestRender(); $('marks')?.focus(); };
+	if ($('cx-group')) $('cx-group').onclick = () => A.groupSelection();
+	if ($('cx-del')) $('cx-del').onclick = () => A.deleteSelection();
+	if ($('cx-enter')) $('cx-enter').onclick = () => A.enterGroup(prim.id);
+	if ($('cx-ungroup')) $('cx-ungroup').onclick = () => A.ungroupSelection();
+	if ($('cx-savelib')) $('cx-savelib').onclick = () => A.saveToLibrary(prim.id);
+	if ($('cx-push')) $('cx-push').onclick = () => A.pushPull('drawing', prim.id, 0.08);
+	if ($('cx-turn')) $('cx-turn').onclick = () => A.turnDrawing(prim.id);
+	if ($('cx-drawref')) $('cx-drawref').onclick = () => setTool('draw');
+	if ($('cx-2d')) $('cx-2d').onclick = () => setViewMode(S.view.mode === '3d' ? 'split' : '3d');
+	if ($('cx-shell') && prim?.kind === 'part') {
+		const part = D.partOf(o, prim.id);
+		const hasShell = !!D.findOp(part, 'shell');
+		$('cx-shell').onclick = () => {
+			if (!hasShell) A.applyShell(part.id, { wall: 0.008, floor: 0.012, openTop: true });
+			else setTool('shell');
+		};
+	}
+	if ($('cx-bevel') && prim?.kind === 'part') {
+		const part = D.partOf(o, prim.id);
+		const hasBevel = !!D.findOp(part, 'bevel');
+		$('cx-bevel').onclick = () => {
+			if (!hasBevel) {
+				const sh = D.findOp(part, 'shell');
+				const h = D.portValue(o, part, 'height') || 0.04;
+				const safeR = Math.max(0.001, Math.min(0.006, sh ? sh.wall * 0.35 : 0.006, h * 0.25));
+				A.applyBevel(part.id, { top: +safeR.toFixed(4), style: 'round' });
+			} else setTool('bevel');
+		};
+	}
+	if ($('cx-dup') && prim?.kind === 'part') $('cx-dup').onclick = () => A.duplicate(prim.id);
+	if ($('cx-repeat') && prim?.kind === 'part') $('cx-repeat').onclick = () => A.repeatStart(prim.id, 'x', Math.max(0.08, D.portValue(o, D.partOf(o, prim.id), 'width') + 0.04), 3);
+}
+
+// ---------------------------------------------------------------------------
+// Shared Forest Atelier Modal Operation HUD & Adjust Last Operation
+
+function modalHUD() {
+	const opEl = $('operation');
+	const lastEl = $('last-operation');
+
+	if (S.modalOp) {
+		const op = S.modalOp;
+		opEl.hidden = false;
+		lastEl.hidden = true;
+		const names = { move: 'Move', rotate: 'Rotate', scale: 'Scale' };
+		const units = { move: 'mm', rotate: '°', scale: '×' };
+		$('operation-name').textContent = names[op.type] || op.type;
+		$('operation-unit').textContent = units[op.type] || '';
+		const exact = $('exact-value');
+		if (document.activeElement !== exact) {
+			if (op.numeric) exact.value = op.numeric;
+			else if (op.type === 'move') exact.value = String(Math.round((op.amount || 0) * 1000));
+			else if (op.type === 'rotate') exact.value = String(Math.round(op.amount || 0));
+			else exact.value = Number(op.amount || 1).toFixed(2);
+		}
+		$('operation-detail').textContent = modalDetailText(op);
+		const err = $('operation-error');
+		err.hidden = !op.error;
+		err.textContent = op.error || '';
+		return;
+	}
+
+	opEl.hidden = true;
+	if (S.lastTransform && !S.draft && !S.repeatHud && !S.last) {
+		lastEl.hidden = false;
+		const lt = S.lastTransform;
+		const units = { move: 'mm', rotate: '°', scale: '×' };
+		const names = { move: 'Move', rotate: 'Rotate', scale: 'Scale' };
+		$('last-context').textContent = `${names[lt.type]} · ${lt.context || ''}`;
+		$('last-unit').textContent = units[lt.type] || '';
+		const valIn = $('last-value');
+		if (document.activeElement !== valIn) {
+			valIn.value = lt.type === 'move' ? String(Math.round(lt.amount * 1000))
+				: lt.type === 'rotate' ? String(Math.round(lt.amount))
+				: Number(lt.amount).toFixed(2);
+		}
+	} else {
+		lastEl.hidden = true;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Contextual Last Chips (Push/Pull reading or Bevel Round/Chamfer)
 
 function lastChips() {
 	const el = $('last');
-	const l = S.last;
-	if (!l || !l.chips?.length || S.workspace === 'world') {
+	if (!S.last || S.modalOp || S.repeatHud || S.workspace === 'world') {
 		el.hidden = true;
 		return;
 	}
 	el.hidden = false;
-	el.innerHTML = `<span>${esc(l.label)} · adjust</span>`;
-	for (const c of l.chips) {
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.textContent = c.label;
-		b.setAttribute('aria-pressed', !!c.on);
-		b.onclick = c.run;
-		el.append(b);
-	}
+	el.innerHTML = `<span>${esc(S.last.label)}</span>` + S.last.chips
+		.map((c, i) => `<button type="button" data-li="${i}" aria-pressed="${!!c.on}">${esc(c.label)}</button>`)
+		.join('');
+	el.querySelectorAll('[data-li]').forEach((b) => {
+		b.onclick = () => S.last.chips[+b.dataset.li].run();
+	});
 }
 
+// ---------------------------------------------------------------------------
+// Truthful Held Attempt Chips (only verified fixes offered!)
+
 function heldChips() {
-	const layer = $('held-layer');
-	layer.innerHTML = '';
+	const el = $('held-layer');
+	el.innerHTML = '';
 	if (S.workspace === 'world' || !V) return;
+	const entries = Object.entries(S.held);
+	if (!entries.length) return;
+	const o = obj();
 	const items = currentItems();
-	for (const [key, h] of Object.entries(S.held)) {
-		const it = items.find((i) => i.key === (h.hostId || h.partId));
-		const b = it && D.itemBounds(it);
-		const p = b ? project(V, [(b.min[0] + b.max[0]) / 2, b.max[1], (b.min[2] + b.max[2]) / 2]) : [V.w / 2, V.h / 2];
-		if (!p) continue;
-		const active = S.sel?.partId === (h.hostId || h.partId) || S.sel?.partId === h.partId;
-		const issue = h.issues[0];
-		const fix = issue && A.FIX_WORDS[issue.code];
+	for (const [key, h] of entries) {
+		const iss = h.issues?.[0];
+		if (!iss) continue;
+		const detail = D.issueWords(iss);
+		let wp = [0, 0.16, 0];
+		const it = items.find((x) => x.kind === 'part' && x.id === h.partId);
+		if (it) {
+			const b = D.itemBounds(it);
+			wp = [(b.min[0] + b.max[0]) / 2, b.max[1], (b.min[2] + b.max[2]) / 2];
+			if (iss.at && Array.isArray(iss.at)) {
+				const p = D.partOf(o, h.partId);
+				if (p) {
+					const drw = D.partDrawing(o, p);
+					const local = drw?.standing ? [iss.at[0], iss.at[1], 0] : [iss.at[0], 0, iss.at[1]];
+					wp = M.transformPoint(D.entityWorldMatrix(o, p), local).slice(0, 3);
+				}
+			}
+		}
+		const sp = project(V, wp);
+		if (!sp) continue;
+		const verifiedFix = A.verifiedFixFor(key);
 		const div = document.createElement('div');
-		div.className = `held-chip${active ? '' : ' mini'}`;
-		const cw = Math.min(300, V.w - 24);
-		div.style.maxWidth = `${cw}px`;
-		div.style.left = `${M.clamp(p[0], cw / 2 + 8, Math.max(cw / 2 + 8, V.w - cw / 2 - 8))}px`;
-		if (active) {
-			// The selected part also carries the ctx bar: stack the card above it, or below near the top edge.
-			const ctxTop = M.clamp(p[1] - 64, 46, V.h - 120);
-			if (ctxTop > 120) div.style.top = `${ctxTop - 6}px`;
-			else (div.style.top = `${ctxTop + 40}px`), (div.style.transform = 'translate(-50%, 0)');
-		} else div.style.top = `${M.clamp(p[1] - 18, 70, V.h - 40)}px`;
-		const name = D.partOf(obj(), h.partId)?.name || 'Part';
-		div.innerHTML = `<b>${active ? `Held · ${esc(h.label)}` : `● held · ${esc(name)}`}</b><p>${esc(name)}: ${esc(D.issueWords(issue || { code: '' }))}. The accepted ${h.kind === 'param' ? 'value' : 'drawing'} is unchanged; repair it and it is accepted.</p><div class="row">${fix && h.kind === 'part' ? `<button type="button" class="primary" data-fix="${fix.fix}">${fix.label}</button>` : ''}<button type="button" data-discard>Discard</button></div>`;
-		div.onclick = (e) => {
-			if (!active) A.select(h.hostId || h.partId);
-			e.stopPropagation();
-		};
-		const fb = div.querySelector('[data-fix]');
-		if (fb) fb.onclick = (e) => (e.stopPropagation(), A.fixHeld(key, fb.dataset.fix));
-		div.querySelector('[data-discard]').onclick = (e) => (e.stopPropagation(), discardHeld(key));
-		layer.append(div);
+		div.className = 'held-chip';
+		div.style.left = `${M.clamp(sp[0], 165, S.viewport.w - 165)}px`;
+		div.style.top = `${M.clamp(sp[1] - 14, 72, S.viewport.h - 110)}px`;
+		div.innerHTML = `
+			<b>${esc(h.label || 'Held change')}</b>
+			<p>${esc(detail)}</p>
+			<div class="row">
+				${verifiedFix ? `<button type="button" class="primary" data-fix>${esc(verifiedFix.label)}</button>` : ''}
+				<button type="button" data-keep>Keep previous</button>
+			</div>
+		`;
+		if (verifiedFix) div.querySelector('[data-fix]').onclick = () => { verifiedFix.run(); $('marks')?.focus(); };
+		div.querySelector('[data-keep]').onclick = () => { discardHeld(key); $('marks')?.focus(); };
+		el.appendChild(div);
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Repeat HUD · count, direction, spacing or fit, discoverable while creating.
-
-export function startRepeat(partId) {
-	const o = obj();
-	const existing = o.repeats.find((r) => r.partId === partId);
-	if (existing) {
-		S.repeatHud = { repeatId: existing.id, partId, token: null };
-		render();
-		return;
-	}
-	const it = D.evaluate(o).items.find((i) => i.key === partId);
-	const b = D.itemBounds(it);
-	const w = b.max[0] - b.min[0];
-	const d = b.max[2] - b.min[2];
-	const h = b.max[1] - b.min[1];
-	const axis = h > Math.max(w, d) * 3 ? 'x' : w <= d ? 'x' : 'z';
-	const size = axis === 'x' ? w : d;
-	A.repeatStart(partId, axis, Math.round((size + 0.03) * 1000) / 1000, 2);
-	toast('Repeat · type a count, drag the handle for spacing, or choose Fit. Done keeps it.');
-}
-
-function hudType(k) {
-	const r = D.repeatOf(obj(), S.repeatHud.repeatId);
-	if (!r) return;
-	const now = performance.now();
-	const typedCount = S.repeatHud.typedAt && now - S.repeatHud.typedAt < 900 ? Number(`${S.repeatHud.typed}${k}`) : Number(k);
-	S.repeatHud.typed = String(typedCount);
-	S.repeatHud.typedAt = now;
-	if (typedCount >= 1) A.repeatUpdate(r.id, { count: Math.min(128, typedCount) });
-}
+// Repeat HUD (Spacing | Span + multi-term =)
 
 function hud() {
 	const el = $('hud');
-	const h = S.repeatHud;
-	const r = h && D.repeatOf(obj(), h.repeatId);
-	if (!r || S.workspace === 'world') {
+	if (!S.repeatHud || S.workspace === 'world') {
 		el.hidden = true;
-		if (h && !r) S.repeatHud = null;
 		return;
 	}
 	const o = obj();
-	const e = D.effectiveRepeat(o, r);
-	const part = D.partOf(o, r.partId);
-	const tie = (port) => D.bindingFor(o, 'repeat', r.id, port);
+	const r = D.repeatOf(o, S.repeatHud.repeatId);
+	if (!r) {
+		S.repeatHud = null;
+		el.hidden = true;
+		return;
+	}
+	const eff = D.effectiveRepeat(o, r);
+	const mode = r.mode || 'spacing';
+	const tie = D.bindingFor(o, 'repeat', r.id, mode === 'span' ? 'length' : 'spacing');
+	const val = mode === 'span' ? (eff.length || eff.spacing * Math.max(1, eff.count - 1)) : eff.spacing;
 	el.hidden = false;
-	const valuePort = e.mode === 'fit' ? 'length' : 'spacing';
-	el.innerHTML = `<b>Repeat ${esc(part.name)}</b>
-		<span class="count"><button type="button" id="hud-minus" aria-label="Fewer">−</button><output id="hud-count">×${e.count}</output><button type="button" id="hud-plus" aria-label="More">+</button></span>
-		<span class="seg" role="group" aria-label="Direction">${['x', 'y', 'z'].map((a) => `<button type="button" data-axis="${a}" aria-pressed="${e.axis === a}">${a.toUpperCase()}</button>`).join('')}</span>
-		<span class="seg" role="group" aria-label="Distribution"><button type="button" data-mode="spacing" aria-pressed="${e.mode === 'spacing'}">Spacing</button><button type="button" data-mode="fit" aria-pressed="${e.mode === 'fit'}">Fit</button></span>
-		<label>${e.mode === 'fit' ? 'Fit' : 'Every'} <input id="hud-value" value="${tie(valuePort) ? esc(D.exprWords(o, tie(valuePort).expr)) : D.fmtLen(e[valuePort])}" aria-label="${valuePort}"></label>
-		${tie(valuePort) ? '' : `<button type="button" class="tie" id="hud-tie" title="Snapping sets a value only. Tie it to keep it.">= tie…</button>`}
-		<button type="button" class="done" id="hud-done">Done</button>`;
-	$('hud-minus').onclick = () => A.repeatUpdate(r.id, { count: Math.max(1, e.count - 1) });
-	$('hud-plus').onclick = () => A.repeatUpdate(r.id, { count: e.count + 1 });
-	el.querySelectorAll('[data-axis]').forEach((b) => (b.onclick = () => A.repeatUpdate(r.id, { axis: b.dataset.axis })));
-	el.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => A.repeatUpdate(r.id, { mode: b.dataset.mode })));
-	$('hud-value').onchange = (ev) => {
-		const t = ev.target.value.trim();
-		if (t.startsWith('=')) A.setExpr({ scope: 'repeat', id: r.id, port: valuePort }, t);
-		else {
-			const v = D.parseLen(t, D.unitOf(e[valuePort]));
-			if (v !== null) A.repeatUpdate(r.id, { [valuePort]: v });
+	el.innerHTML = `
+		<b>Repeat</b>
+		<div class="seg" role="group" aria-label="Repeat axis">
+			${['x', 'y', 'z'].map((ax) => `<button type="button" data-ax="${ax}" aria-pressed="${r.axis === ax}">${ax.toUpperCase()}</button>`).join('')}
+		</div>
+		<div class="count">
+			<button type="button" id="hud-minus" aria-label="Fewer">−</button>
+			<output id="hud-count">${eff.count}</output>
+			<button type="button" id="hud-plus" aria-label="More">+</button>
+		</div>
+		<div class="seg" role="group" aria-label="Distribution mode">
+			<button type="button" data-mode="spacing" aria-pressed="${mode === 'spacing'}">Spacing</button>
+			<button type="button" data-mode="span" aria-pressed="${mode === 'span'}">Span</button>
+		</div>
+		<input id="hud-val" value="${esc(tie ? D.exprWords(o, tie.expr) : D.fmtLen(val))}" aria-label="${mode === 'span' ? 'Span' : 'Spacing'}">
+		<button type="button" class="done" id="hud-done">Done</button>
+	`;
+	el.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => A.repeatUpdate(r.id, { axis: b.dataset.ax })));
+	el.querySelectorAll('[data-mode]').forEach((b) => {
+		b.onclick = () => {
+			const nextMode = b.dataset.mode;
+			if (nextMode === 'span') {
+				A.repeatUpdate(r.id, { mode: 'span', length: eff.spacing * Math.max(1, eff.count - 1) });
+			} else {
+				A.repeatUpdate(r.id, { mode: 'spacing', spacing: D.repeatSpacing(eff) });
+			}
+		};
+	});
+	$('hud-minus').onclick = () => A.repeatUpdate(r.id, { count: Math.max(2, eff.count - 1) });
+	$('hud-plus').onclick = () => A.repeatUpdate(r.id, { count: Math.min(D.LIMITS.repeatCount, eff.count + 1) });
+	$('hud-val').onchange = (e) => {
+		const raw = e.target.value.trim();
+		const port = mode === 'span' ? 'length' : 'spacing';
+		if (raw.startsWith('=')) {
+			A.setExpr({ scope: 'repeat', id: r.id, port }, raw);
+		} else {
+			const n = D.parseLen(raw, 'mm');
+			if (Number.isFinite(n) && n > 0) A.repeatUpdate(r.id, { [port]: n });
 		}
 	};
-	if ($('hud-tie')) $('hud-tie').onclick = () => {
-		const inp = $('hud-value');
-		inp.value = '= ';
-		inp.focus();
-		toast(o.params.length ? `Type = and a name, e.g. = ${o.params[0].name}` : 'Name a value first (Properties → Name…), then tie to it with =.');
+	$('hud-val').onkeydown = (e) => {
+		e.stopPropagation();
+		if (e.key === 'Enter') e.target.blur();
+		if (e.key === 'Escape') A.repeatClose();
 	};
 	$('hud-done').onclick = () => A.repeatClose();
 }
 
-// ---------------------------------------------------------------------------
-
-function nav() {
-	const el = $('nav');
-	el.innerHTML = `<button type="button" id="nav-frame" title="Frame (F)" aria-label="Frame"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
-		<button type="button" id="nav-top" title="Top view" aria-label="Top view">Top</button>
-		<button type="button" id="nav-front" title="Front view" aria-label="Front view">Frt</button>
-		<button type="button" id="nav-ortho" aria-pressed="${S.cam.ortho}" title="Parallel projection" aria-label="Parallel projection">∥</button>`;
-	$('nav-frame').onclick = frameAll;
-	$('nav-top').onclick = () => tweenCam({ yaw: 0, pitch: 1.45 });
-	$('nav-front').onclick = () => tweenCam({ yaw: 0, pitch: 0.02 });
-	$('nav-ortho').onclick = () => {
-		S.cam.ortho = !S.cam.ortho;
-		render();
-	};
+function hudType(ch) {
+	const el = $('hud-val');
+	if (!el || $('hud').hidden) return;
+	el.focus();
+	el.value = ch;
 }
 
-function viewModes() {
-	const el = $('view-modes');
-	if (S.workspace === 'world') {
-		el.innerHTML = '';
-		return;
-	}
-	el.innerHTML = `${[['3d', '3D'], ['split', 'Split'], ['max', 'Drawing']].map(([m, l]) => `<button type="button" data-vm="${m}" aria-pressed="${S.view.mode === m}">${l}</button>`).join('')}<button type="button" class="peek" id="vm-construction" aria-pressed="${S.overlays.construction || S.peek}" title="Construction overlay · hold C to peek">Construction</button>`;
-	el.querySelectorAll('[data-vm]').forEach((b) => (b.onclick = () => setViewMode(b.dataset.vm)));
-	$('vm-construction').onclick = () => toggleOverlay('construction');
+function updateViewCaption() {
+	const proj = $('projection');
+	if (proj) proj.dataset.projection = S.cam.ortho ? 'orthographic' : 'perspective';
+	const cap = $('view-label');
+	if (!cap) return;
+	const projName = S.cam.ortho ? 'Orthographic' : 'Perspective';
+	const al = S.cam.aligned ? `${viewTitle(S.cam.aligned)} · ` : '';
+	cap.textContent = `${al}${projName}`;
 }
 
 // ---------------------------------------------------------------------------
-// Inspector
+// Inspector: 2 tabs ONLY (Hierarchy | Values) + Contextual Properties
 
 function inspector() {
-	for (const t of ['parts', 'recipe', 'values']) $(`tab-${t}`).setAttribute('aria-selected', tab === t);
-	const tree = $('tree');
+	$('tab-hierarchy').setAttribute('aria-selected', tab === 'hierarchy');
+	$('tab-values').setAttribute('aria-selected', tab === 'values');
+	if (tab === 'hierarchy') renderHierarchy();
+	else renderValues();
+	renderProperties();
+}
+
+function renderHierarchy() {
 	const o = obj();
+	const el = $('tree');
 	if (S.workspace === 'world') {
-		tree.innerHTML = (S.doc.world || []).length
-			? S.doc.world.map((e) => `<div class="row" data-ent="${e.id}" aria-selected="${S.worldSel === e.id}"><span class="name">${esc(S.doc.objects[e.objectId]?.name || '?')}</span><small>${S.doc.world.filter((w) => w.objectId === e.objectId).length > 1 ? 'shared object' : ''}</small></div>`).join('')
-			: '<div class="empty">Nothing placed yet. In Studio, use <b>Object → Place in World</b>.</div>';
-		tree.querySelectorAll('[data-ent]').forEach((r) => {
-			r.onclick = () => ((S.worldSel = r.dataset.ent), render());
-			r.ondblclick = () => openInStudio(r.dataset.ent);
+		el.innerHTML = `<div class="tree-section"><span>World placements (${S.doc.world.length})</span></div>` +
+			S.doc.world.map((w) => {
+				const ob = S.doc.objects[w.objectId];
+				return `<div class="row" data-world="${w.id}" aria-selected="${S.worldSel === w.id}">
+					<span class="sw" style="background:#8aa18a"></span>
+					<span class="name">${esc(ob?.name || 'Object')}</span>
+					<small>${w.pos.map((n) => n.toFixed(1)).join(', ')}</small>
+				</div>`;
+			}).join('');
+		el.querySelectorAll('[data-world]').forEach((r) => {
+			r.onclick = () => { S.worldSel = r.dataset.world; render(); requestRender(); };
+			r.ondblclick = () => openInStudio(r.dataset.world);
 		});
-		$('properties').innerHTML = '<p class="note">World is minimal in this specimen: placements, open in Studio, Duplicate (independent object) and Linked copy (shared object).</p>';
-		$('props-context').textContent = '';
 		return;
 	}
-	if (tab === 'parts') partsTab(tree, o);
-	else if (tab === 'recipe') recipeTab(tree, o);
-	else valuesTab(tree, o);
-	properties(o);
-}
 
-function partsTab(tree, o) {
-	if (!o.parts.length) {
-		tree.innerHTML = `<div class="empty">An empty object. Choose <b>Draw</b> (D) and click the mat, or <b>Turn</b> (T) to start from a centre line. <b>Learn</b> walks through four objects.</div>`;
-		return;
-	}
-	tree.innerHTML = '';
-	for (const p of o.parts) {
-		const f = D.finishById(p.finish);
-		const kind = p.op.kind === 'push' ? `pushed ${D.fmtLen(p.op.extent)}` : p.op.kind === 'turn' ? `turned · ${D.modeWords(p.op.mode).toLowerCase()}` : 'drawing';
-		const reps = o.repeats.filter((r) => r.partId === p.id);
-		const row = document.createElement('div');
-		row.className = 'row';
-		row.setAttribute('role', 'treeitem');
-		row.setAttribute('aria-selected', S.sel?.partId === p.id);
-		row.innerHTML = `<span class="sw" style="background:${rgb(f.color)}"></span><span class="name">${esc(p.name)}</span>${p.link ? '<span class="link">linked</span>' : ''}${heldOn(p.id) ? '<span class="heldmark">● held</span>' : ''}<small>${kind}${reps.length ? ` · ×${D.effectiveRepeat(o, reps[0]).count}` : ''}</small>`;
-		row.onclick = () => A.select(p.id);
-		row.ondblclick = () => {
-			A.select(p.id);
-			setViewMode('split');
-		};
-		tree.append(row);
-	}
-}
+	const html = [];
+	const rootGroups = (o.groups || []).filter((g) => !g.parentId);
+	const rootParts = (o.parts || []).filter((p) => !p.parentId);
 
-function recipeTab(tree, o) {
-	const p = S.sel && D.partOf(o, S.sel.partId);
-	let html = '';
-	if (p) {
-		html += `<h4>${esc(p.name)} · recipe</h4><ol class="recipe">${D.recipe(o, p).map((s, i) => `<li data-step="${s.kind}"><i>${i + 1}</i><b>${s.label}</b><small>${esc(s.detail)}</small></li>`).join('')}</ol>`;
-	} else html += '<div class="empty">Select a part to read its recipe: its drawing, its volume operation, its features, its repeat and its finish.</div>';
-	const h = S.history;
-	html += `<div class="history"><h4>History · ${h.cursor} of ${h.entries.length}</h4><ol class="recipe">${h.entries
-		.map((e, i) => `<li style="${i >= h.cursor ? 'opacity:.45' : ''}"><i>${i + 1}</i><span>${esc(e.label)}</span></li>`)
-		.reverse()
-		.slice(0, 30)
-		.join('')}</ol></div>`;
-	tree.innerHTML = html;
-	tree.querySelectorAll('[data-step]').forEach((li) => {
-		li.onclick = () => {
-			const k = li.dataset.step;
-			if (k === 'drawing') setViewMode('split');
-			else if (k === 'push' || k === 'feature' || k === 'hole') setTool('push');
-			else if (k === 'turn') setViewMode('split');
-			else if (k === 'edge') setTool('edges');
-			else if (k === 'repeat') startRepeat(p.id);
-			emit('recipe-step', { kind: k });
-		};
-	});
-}
+	const renderPartRow = (p, depth) => {
+		const sel = isSelected('part', p.id);
+		const fin = D.finishById(p.finish);
+		const expanded = S.expanded.has(`part:${p.id}`);
+		const steps = D.constructionSteps(o, p);
+		const held = heldOn(p.id);
+		const rep = (o.repeats || []).find((r) => r.partId === p.id);
+		const pad = 10 + depth * 14;
+		const isRev = D.genOp(p)?.kind === 'revolve';
+		html.push(`<div class="row" draggable="true" data-kind="part" data-id="${p.id}" style="padding-left:${pad}px" aria-selected="${sel}">
+			<button type="button" class="twisty" data-exp="part:${p.id}" aria-label="Toggle construction steps">${expanded ? '▾' : '▸'}</button>
+			<span class="ticon" aria-hidden="true">${isRev ? TREE_ICONS.revolve : TREE_ICONS.extrude}</span>
+			<span class="sw" style="background:${rgb(fin.color)}"></span>
+			<span class="name">${esc(p.name)}</span>
+			${p.link ? '<span class="link" title="Linked copy">∞</span>' : ''}
+			${rep ? `<small>×${D.effectiveRepeat(o, rep).count}</small>` : ''}
+			${held ? '<span class="heldmark" title="Held change">●</span>' : ''}
+		</div>`);
+		if (expanded) {
+			for (const st of steps) {
+				html.push(`<div class="row op-row" data-step-part="${p.id}" style="padding-left:${pad + 22}px">
+					<span class="branch">└</span><span class="name">${esc(st.label)}</span><small>${esc(st.detail)}</small>
+				</div>`);
+			}
+		}
+	};
 
-function valuesTab(tree, o) {
-	let html = '<h4 style="margin:8px 12px 2px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7b887b">Named values · driving</h4>';
-	if (!o.params.length) html += '<div class="empty">No named values. Values come first: name one only when it matters (Properties → <b>Name…</b>), then reference it with <b>=</b>.</div>';
-	html += '<div style="padding:0 12px">';
-	for (const p of o.params) {
-		const deps = D.dependantsOf(o, p.id).length;
-		html += `<div class="param"><b>${esc(p.name)}</b><input data-param="${p.id}" value="${p.kind === 'count' ? p.value : D.fmtLen(p.value)}" aria-label="${esc(p.name)}"><small>${deps} part${deps === 1 ? '' : 's'}</small></div>`;
-	}
-	html += '</div><h4 style="margin:10px 12px 2px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7b887b">Ties</h4><div style="padding:0 12px">';
-	for (const b of o.bindings) {
-		const tgt = b.target.scope === 'repeat' ? `${D.partOf(o, D.repeatOf(o, b.target.id)?.partId)?.name || '?'} repeat` : D.partOf(o, b.target.id)?.name;
-		html += `<div class="tie">${esc(tgt)} · ${D.portWords(b.target.port)} ${esc(D.exprWords(o, b.expr))}<button type="button" class="unbind" data-unbind="${b.id}">Make independent</button></div>`;
-	}
-	if (!o.bindings.length) html += '<p class="note">Snapping never creates a tie. Ties are made only by Name… or =.</p>';
-	html += '</div>';
-	if (S.measures.length) html += `<h4 style="margin:10px 12px 2px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7b887b">Measured · this session</h4><div style="padding:0 12px">${S.measures.map((m) => `<div class="field"><label>Distance</label><span class="measured">${D.fmtLen(M.v3.len(M.v3.sub(m.b, m.a)))}</span></div>`).join('')}</div>`;
-	tree.innerHTML = html;
-	tree.querySelectorAll('[data-param]').forEach((inp) => {
-		inp.onchange = () => {
-			const p = o.params.find((x) => x.id === inp.dataset.param);
-			const v = p.kind === 'count' ? parseInt(inp.value, 10) : D.parseLen(inp.value, D.unitOf(p.value));
-			if (v !== null && !Number.isNaN(v)) A.setParam(p.id, v);
-		};
-	});
-	tree.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unbind)));
-}
+	const renderGroupRow = (g, depth) => {
+		const sel = isSelected('group', g.id);
+		const expanded = !S.expanded.has(`collapse:${g.id}`);
+		const childGroups = (o.groups || []).filter((c) => c.parentId === g.id);
+		const childParts = (o.parts || []).filter((p) => p.parentId === g.id);
+		const pad = 10 + depth * 14;
+		html.push(`<div class="row" draggable="true" data-kind="group" data-id="${g.id}" data-drop-group="${g.id}" style="padding-left:${pad}px" aria-selected="${sel}">
+			<button type="button" class="twisty" data-col="collapse:${g.id}" aria-label="Toggle group">${expanded ? '▾' : '▸'}</button>
+			<span class="ticon" aria-hidden="true">${TREE_ICONS.group}</span>
+			<span class="name">${esc(g.name)}</span>
+			<small>${childGroups.length + childParts.length}</small>
+		</div>`);
+		if (expanded) {
+			for (const cg of childGroups) renderGroupRow(cg, depth + 1);
+			for (const cp of childParts) renderPartRow(cp, depth + 1);
+		}
+	};
 
-/** One value field: driving (editable), tied (violet, = expression) or measured. */
-function field(o, label, target, value, opts = {}) {
-	const tie = target && D.bindingFor(o, target.scope, target.id, target.port);
-	const id = `f-${target ? `${target.port}` : label}`.replace(/\W/g, '');
-	if (opts.measured && !tie) {
-		return `<div class="field"><label>${label}</label><span class="measured" title="Measured from the drawing. Drag a face arrow to stretch, or name it to make it a driving value.">${opts.pre || ''}${D.fmtLen(value)}</span>${target ? `<button type="button" class="name-it" data-name='${JSON.stringify(target)}'>Name…</button>` : ''}</div>`;
-	}
-	const shown = tie ? `${opts.pre || ''}${D.fmtLen(value)}  ${D.exprWords(o, tie.expr)}` : opts.count ? String(value) : `${opts.pre || ''}${D.fmtLen(value)}`;
-	return `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="${tie ? 'bound' : ''}" value="${esc(shown)}" data-target='${JSON.stringify(target || {})}' data-count="${opts.count ? 1 : 0}" data-set="${opts.set || ''}">${tie ? `<button type="button" class="unbind" data-unbind="${tie.id}">Independent</button>` : target ? `<button type="button" class="name-it" data-name='${JSON.stringify(target)}'>Name…</button>` : ''}</div>`;
-}
-
-function properties(o) {
-	const el = $('properties');
-	const p = S.sel && D.partOf(o, S.sel.partId);
-	if (!p) {
-		$('props-context').textContent = o.name;
-		el.innerHTML = `<div class="prop-group"><h3>${esc(o.name)}</h3><p class="note">${o.parts.length} part${o.parts.length === 1 ? '' : 's'} · ${o.params.length} named value${o.params.length === 1 ? '' : 's'} · ${o.repeats.length} repeat${o.repeats.length === 1 ? '' : 's'}</p>${placementsNote()}<p class="note">Select a part to see its drawing, values and finish.</p></div>`;
-		return;
-	}
-	const eff = D.effectivePart(o, p);
-	const T = (port) => ({ scope: 'part', id: p.id, port });
-	$('props-context').textContent = p.name;
-	let html = `<div class="prop-group"><h3><input id="p-name" value="${esc(p.name)}" aria-label="Part name" style="border:0;background:transparent;font:600 13px var(--sans);width:100%"></h3>`;
-	if (p.link) {
-		const n = o.parts.filter((x) => x.link === p.link).length;
-		html += `<div class="tie">Linked with ${n - 1} other part${n === 2 ? '' : 's'} · drawing, volume and finish are shared<button type="button" class="unbind" id="p-indep">Make independent</button></div>`;
-	}
-	html += `<button type="button" class="thumb" id="p-thumb"><canvas id="thumb" width="144" height="108"></canvas><span><b>Drawing</b>${p.drawing.loops[0].anchors.length} anchors · ${p.drawing.loops.length > 1 ? `${p.drawing.loops.length - 1} opening${p.drawing.loops.length > 2 ? 's' : ''} · ` : ''}open the Drawing View</span></button></div>`;
-	const held = heldOn(p.id);
-	if (held) html += `<div class="prop-group"><h3 style="color:#7a3f05">Held attempt</h3><p class="note">${esc(D.issueWords(held.issues[0] || { code: '' }))}. It stays local to this part and does not block other work. Save writes accepted source only.</p></div>`;
-	html += '<div class="prop-group"><h3>Size</h3>';
-	if (p.op.kind === 'turn') {
-		html += field(o, 'Diameter', T('width'), D.portValue(eff, 'width'), { measured: true, pre: 'Ø ' });
-		html += field(o, 'Height', T('height'), D.portValue(eff, 'height'), { measured: true });
+	if (!rootGroups.length && !rootParts.length && !(o.drawings || []).some((d) => d.standalone) && !(o.refs || []).length) {
+		html.push(`<div class="empty">Empty object. Press <b>D</b> to draw, <b>T</b> to turn a silhouette, or use <b>Learn</b> for a guided build.</div>`);
 	} else {
-		html += field(o, 'Width', T('width'), D.portValue(eff, 'width'), { measured: true });
-		html += field(o, 'Depth', T('depth'), D.portValue(eff, 'depth'), { measured: true });
-		if (p.op.kind === 'push') html += field(o, 'Height', T('height'), eff.op.extent);
+		html.push(`<div class="tree-section" data-drop-root="1"><span>Parts &amp; Groups</span><small>${o.parts.length} part${o.parts.length === 1 ? '' : 's'}</small></div>`);
+		for (const g of rootGroups) renderGroupRow(g, 0);
+		for (const p of rootParts) renderPartRow(p, 0);
 	}
-	html += `<p class="note">Measured values come from the drawing. Drag a face arrow to stretch (Shift scales), or name one to drive it.</p></div>`;
-	html += '<div class="prop-group"><h3>Volume</h3>';
-	if (p.op.kind === 'none') {
-		html += `<p class="note">A flat drawing. Push it into a solid, or turn an open silhouette about a centre line.</p><div class="chips"><button type="button" id="p-push">Push/Pull…</button></div>`;
-		if (p.host) html += `<p class="note">Drawn on ${esc(D.partOf(o, p.host.partId)?.name || 'a part')}. Push outward to join it, inward to recess it, or through it to cut.</p>`;
-	} else if (p.op.kind === 'push') {
-		const e = p.op.edge;
-		html += `<div class="field"><label>Edges</label><span class="chips">${['round', 'chamfer'].map((k) => `<button type="button" data-edgekind="${k}" aria-pressed="${e.kind === k}">${k === 'round' ? 'Round' : 'Chamfer'}</button>`).join('')}</span><span></span></div>`;
-		html += field(o, 'Top edge', null, e.top || 0, { set: 'edge-top' });
-		html += field(o, 'Bottom edge', null, e.bottom || 0, { set: 'edge-bottom' });
-		for (const f of p.op.features) html += field(o, f.kind === 'recess' ? 'Recess' : 'Join', null, f.depth ?? f.height, { set: `feat-${f.id}` }) + `<div class="field"><label></label><span class="note">${f.pattern ? `×${f.pattern.count} pattern` : 'single'}</span><button type="button" class="name-it" data-pattern-feat="${f.id}">Repeat…</button></div>`;
-		for (const h of p.drawing.loops.slice(1)) html += `<div class="field"><label>Cut through</label><span class="note">${h.pattern ? `×${h.pattern.count} · every ${D.fmtLen(Math.hypot(...h.pattern.step))}` : 'one opening'} · stays through</span><button type="button" class="name-it" data-pattern-hole="${h.key}">Repeat…</button></div>`;
-	} else if (p.op.kind === 'turn') {
-		html += `<div class="chips" role="group" aria-label="Turn interpretation">${['solid', 'vessel', 'custom'].map((m) => `<button type="button" data-turnmode="${m}" aria-pressed="${p.op.mode === m}">${D.modeWords(m)}</button>`).join('')}</div>`;
-		if (p.op.mode === 'vessel') html += field(o, 'Wall', null, p.op.wall, { set: 'wall' }) + field(o, 'Floor', null, p.op.floor, { set: 'floor' });
-		if (p.op.mode === 'custom') html += '<p class="note ext">A closed, authored profile. A ring clear of the centre line needs a production extension and is not simulated.</p>';
-		else html += '<p class="note">The silhouette closes to the centre line; closure is derived, never stored.</p>';
+
+	const standaloneDrawings = (o.drawings || []).filter((d) => d.standalone);
+	if (standaloneDrawings.length) {
+		html.push(`<div class="tree-section"><span>Drawings</span><small>${standaloneDrawings.length}</small></div>`);
+		for (const d of standaloneDrawings) {
+			html.push(`<div class="row" data-kind="drawing" data-id="${d.id}" aria-selected="${isSelected('drawing', d.id)}">
+				<span class="ticon" aria-hidden="true">${d.spatial ? TREE_ICONS.path3d : TREE_ICONS.drawing}</span><span class="name">${esc(d.name)}</span><small>${d.spatial ? '3D path' : d.standing ? 'Standing' : '2D'}</small>
+			</div>`);
+		}
 	}
-	html += '</div>';
-	html += '<div class="prop-group"><h3>Position</h3>';
-	html += field(o, 'X', T('x'), eff.pos[0]) + field(o, 'Y', T('y'), eff.pos[1]) + field(o, 'Z', T('z'), eff.pos[2]);
-	html += '</div>';
-	const reps = o.repeats.filter((r) => r.partId === p.id);
-	html += '<div class="prop-group"><h3>Copies</h3><div class="chips"><button type="button" id="p-dup">Duplicate</button><button type="button" id="p-link">Linked copy</button><button type="button" id="p-rep">Repeat…</button></div>';
-	for (const r of reps) {
-		const e = D.effectiveRepeat(o, r);
-		const R = (port) => ({ scope: 'repeat', id: r.id, port });
-		html += field(o, 'Count', R('count'), e.count, { count: true }) + field(o, e.mode === 'fit' ? 'Fit length' : 'Spacing', R(e.mode === 'fit' ? 'length' : 'spacing'), e.mode === 'fit' ? e.length : e.spacing);
-		html += `<div class="field"><label></label><span class="note">along ${e.axis.toUpperCase()} · ${e.mode === 'fit' ? 'fit' : 'spacing'}</span><button type="button" class="unbind" data-rmrep="${r.id}">Remove</button></div>`;
+
+	if ((o.refs || []).length) {
+		html.push(`<div class="tree-section"><span>References</span><small>${o.refs.length}</small></div>`);
+		for (const r of o.refs) {
+			html.push(`<div class="row" data-kind="ref" data-id="${r.id}" aria-selected="${isSelected('ref', r.id)}">
+				<span class="ticon" aria-hidden="true">${r.kind === 'axis' ? TREE_ICONS.axis : TREE_ICONS.plane}</span><span class="name">${esc(r.name)}</span><small>${r.kind}</small>
+			</div>`);
+		}
 	}
-	html += '</div>';
-	html += `<div class="prop-group"><h3>Finish <small>preview swatches</small></h3><div class="finishes">${D.FINISHES.map((f) => `<button type="button" data-finish="${f.id}" title="${f.name}" aria-label="${f.name}" aria-pressed="${p.finish === f.id}" style="background:${rgb(f.color)}"></button>`).join('')}</div></div>`;
-	el.innerHTML = html;
-	drawThumb(p);
-	$('p-name').onchange = (e) => A.rename(p.id, e.target.value);
-	if ($('p-indep')) $('p-indep').onclick = () => A.makeIndependent(p.id);
-	$('p-thumb').onclick = () => setViewMode(S.viewport.w > 900 ? 'split' : 'max');
-	if ($('p-push')) $('p-push').onclick = () => setTool('push');
-	$('p-dup').onclick = () => A.duplicate(p.id);
-	$('p-link').onclick = () => A.linkedCopy(p.id);
-	$('p-rep').onclick = () => startRepeat(p.id);
-	el.querySelectorAll('[data-finish]').forEach((b) => (b.onclick = () => A.setFinish(p.id, b.dataset.finish)));
-	el.querySelectorAll('[data-turnmode]').forEach((b) => (b.onclick = () => A.setTurnMode(p.id, b.dataset.turnmode)));
-	el.querySelectorAll('[data-edgekind]').forEach((b) => (b.onclick = () => A.setEdge(p.id, { kind: b.dataset.edgekind, top: p.op.edge.top })));
-	el.querySelectorAll('[data-rmrep]').forEach((b) => (b.onclick = () => A.removeRepeat?.(b.dataset.rmrep)));
-	el.querySelectorAll('[data-unbind]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unbind)));
-	el.querySelectorAll('[data-name]').forEach((b) => {
-		b.onclick = () => {
-			const t = JSON.parse(b.dataset.name);
-			inlineForm(b, [{ key: 'name', label: 'Name', value: D.portWords(t.port), wide: true }], (v) => v.name.trim() && A.nameValue(t, v.name.trim()));
+
+	const lib = S.doc.library || [];
+	html.push(`<div class="tree-section"><span>My Objects (${lib.length})</span><button type="button" id="lib-save">Save current</button></div>`);
+	for (const item of lib) {
+		html.push(`<div class="row" data-lib-id="${item.id}">
+			<span class="ticon" aria-hidden="true">${TREE_ICONS.lib}</span><span class="name">${esc(item.name)}</span>
+			<button type="button" data-lib-ins="${item.id}" style="border:1px solid #c6d0c0;background:#fff;border-radius:4px;font-size:10.5px;padding:1.5px 7px">Insert</button>
+		</div>`);
+	}
+
+	el.innerHTML = html.join('');
+
+	el.querySelectorAll('[data-exp]').forEach((b) => {
+		b.onclick = (e) => {
+			e.stopPropagation();
+			const k = b.dataset.exp;
+			if (S.expanded.has(k)) S.expanded.delete(k); else S.expanded.add(k);
+			render();
 		};
 	});
-	el.querySelectorAll('[data-pattern-feat],[data-pattern-hole]').forEach((b) => {
+	el.querySelectorAll('[data-col]').forEach((b) => {
+		b.onclick = (e) => {
+			e.stopPropagation();
+			const k = b.dataset.col;
+			if (S.expanded.has(k)) S.expanded.delete(k); else S.expanded.add(k);
+			render();
+		};
+	});
+	el.querySelectorAll('[data-kind]').forEach((row) => {
+		row.onclick = (e) => {
+			if (e.shiftKey) A.toggleSelect(row.dataset.kind, row.dataset.id);
+			else A.select(row.dataset.kind, row.dataset.id);
+		};
+		if (row.dataset.kind === 'group') {
+			row.ondblclick = () => A.enterGroup(row.dataset.id);
+		}
+		// HTML5 Drag & Drop Reparenting
+		row.addEventListener('dragstart', (e) => {
+			dragPayload = { kind: row.dataset.kind, id: row.dataset.id };
+			e.dataTransfer.effectAllowed = 'move';
+		});
+	});
+	el.querySelectorAll('[data-drop-group]').forEach((row) => {
+		row.addEventListener('dragover', (e) => {
+			if (!dragPayload || dragPayload.id === row.dataset.dropGroup) return;
+			e.preventDefault();
+			row.classList.add('drag-over');
+		});
+		row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+		row.addEventListener('drop', (e) => {
+			e.preventDefault();
+			row.classList.remove('drag-over');
+			if (dragPayload && dragPayload.id !== row.dataset.dropGroup) {
+				A.reparentItem(dragPayload.kind, dragPayload.id, row.dataset.dropGroup);
+			}
+			dragPayload = null;
+		});
+	});
+	const dropRoot = el.querySelector('[data-drop-root]');
+	if (dropRoot) {
+		dropRoot.addEventListener('dragover', (e) => {
+			if (!dragPayload) return;
+			e.preventDefault();
+			dropRoot.style.background = '#dce8d4';
+		});
+		dropRoot.addEventListener('dragleave', () => (dropRoot.style.background = ''));
+		dropRoot.addEventListener('drop', (e) => {
+			e.preventDefault();
+			dropRoot.style.background = '';
+			if (dragPayload) A.reparentItem(dragPayload.kind, dragPayload.id, null);
+			dragPayload = null;
+		});
+	}
+	el.querySelectorAll('[data-step-part]').forEach((r) => {
+		r.onclick = () => A.select('part', r.dataset.stepPart);
+	});
+	if ($('lib-save')) {
+		$('lib-save').onclick = () => {
+			const sel = primarySel();
+			A.saveToLibrary(sel?.kind === 'group' ? sel.id : null);
+		};
+	}
+	el.querySelectorAll('[data-lib-ins]').forEach((b) => {
+		b.onclick = (e) => {
+			e.stopPropagation();
+			A.insertFromLibrary(b.dataset.libIns);
+		};
+	});
+}
+
+function renderValues() {
+	const o = obj();
+	const el = $('tree');
+	const html = [];
+	const params = o.params || [];
+	html.push(`<div class="tree-section"><span>Named values (${params.length})</span></div>`);
+	if (!params.length) {
+		html.push(`<div class="empty">Click <b>Name</b> beside any Width, Depth, Height or Shell value to make it a named driver, then type <code>= Name</code> or <code>= Width - 2 * Wall</code> in another field.</div>`);
+	} else {
+		for (const p of params) {
+			const deps = D.dependantsOf(o, p.id).length;
+			html.push(`<div class="param" style="padding:0 10px">
+				<b>${esc(p.name)}</b>
+				<input data-param="${p.id}" value="${esc(D.fmtLen(p.value))}" aria-label="${esc(p.name)}">
+				<small>${deps} tied</small>
+			</div>`);
+		}
+	}
+
+	const ties = o.bindings || [];
+	if (ties.length) {
+		html.push(`<div class="tree-section"><span>Ties (${ties.length})</span></div>`);
+		for (const t of ties) {
+			const targetName = t.scope === 'part' ? (D.partOf(o, t.id)?.name || t.id) : 'Repeat';
+			html.push(`<div class="tie" style="padding:2px 10px">
+				<span>${esc(targetName)} · ${esc(D.portWords(t.port))} <b>${esc(D.exprWords(o, t.expr))}</b></span>
+				<button type="button" class="unbind" data-unb="${t.id}">Unbind</button>
+			</div>`);
+		}
+	}
+
+	const ms = S.measures || [];
+	html.push(`<div class="tree-section"><span>Measurements (${ms.length})</span>${ms.length ? '<button type="button" id="clr-m" style="border:0;background:transparent;font-size:10px;color:#6d7b6e">Clear</button>' : ''}</div>`);
+	if (!ms.length) {
+		html.push(`<div class="empty">Press <b>M</b> and click two points on the Stage to measure live distances with ΔX / ΔY / ΔZ.</div>`);
+	} else {
+		for (const m of ms) {
+			const d = M.v3.len(M.v3.sub(m.b, m.a));
+			const label = D.fmtLen(d);
+			html.push(`<div class="row">
+				<span class="ticon" aria-hidden="true">${TREE_ICONS.measure}</span><span class="name">${esc(label)}</span>
+				<small>ΔY ${D.fmtLen(Math.abs(m.b[1] - m.a[1]))}</small>
+				<button type="button" data-copy-m="${esc(label)}" style="border:1px solid #c6d0c0;background:#fff;border-radius:4px;font-size:10px;padding:1.5px 7px">Copy</button>
+			</div>`);
+		}
+	}
+
+	el.innerHTML = html.join('');
+	el.querySelectorAll('[data-param]').forEach((inp) => {
+		inp.onchange = () => {
+			const v = D.parseLen(inp.value, 'mm');
+			if (Number.isFinite(v)) A.setParam(inp.dataset.param, v);
+			else render();
+		};
+		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+	});
+	el.querySelectorAll('[data-unb]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unb)));
+	if ($('clr-m')) $('clr-m').onclick = () => ((S.measures = []), render(), requestRender());
+	el.querySelectorAll('[data-copy-m]').forEach((b) => {
 		b.onclick = () => {
-			const target = b.dataset.patternFeat ? { feature: b.dataset.patternFeat } : { hole: Number(b.dataset.patternHole) };
-			inlineForm(b, [
-				{ key: 'n', label: 'How many', value: '4' },
-				{ key: 'u', label: 'Step across', value: '30 mm' },
-				{ key: 'v', label: 'Step along', value: '0 mm' },
-			], (v) => {
-				const n = parseInt(v.n, 10);
-				const st = [D.parseLen(v.u, 'mm'), D.parseLen(v.v, 'mm')];
-				if (!(n >= 1) || st.some((x) => x === null)) return toast('Type a count and two steps, for example 4, 30 mm, 0 mm.', 'refused');
-				A.pattern(p.id, target, n, st);
+			navigator.clipboard?.writeText(b.dataset.copyM).catch(() => {});
+			toast(`Copied ${b.dataset.copyM}`);
+		};
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Contextual Properties Panel
+
+function renderProperties() {
+	const el = $('properties');
+	const ctx = $('props-context');
+	const o = obj();
+
+	if (S.workspace === 'world') {
+		const w = S.doc.world.find((x) => x.id === S.worldSel);
+		ctx.textContent = w ? (S.doc.objects[w.objectId]?.name || 'Placement') : 'Garden room';
+		if (!w) {
+			el.innerHTML = `<p class="note">Click an object in the World to inspect or open it in Object Studio.</p>`;
+			return;
+		}
+		el.innerHTML = `<div class="prop-group">
+			<h3>World placement</h3>
+			<p class="note">Double-click or press Edit in Studio to modify this object.</p>
+			<div class="chips">
+				<button type="button" id="pw-edit">Edit in Studio</button>
+				<button type="button" id="pw-dup">Duplicate (independent)</button>
+				<button type="button" id="pw-link">Linked copy</button>
+			</div>
+		</div>`;
+		$('pw-edit').onclick = () => openInStudio(w.id);
+		$('pw-dup').onclick = () => A.worldDuplicate(w.id, false);
+		$('pw-link').onclick = () => A.worldDuplicate(w.id, true);
+		return;
+	}
+
+	if (!S.sel.items.length) {
+		ctx.textContent = o.name;
+		const b = D.objectBounds(o);
+		const sz = M.v3.sub(b.max, b.min);
+		el.innerHTML = `
+			<div class="prop-group">
+				<h3>Object</h3>
+				<div class="field"><label for="obj-name">Name</label><input id="obj-name" value="${esc(o.name)}"><span></span></div>
+				<div class="field"><label>Contents</label><span class="measured">${o.parts.length} parts · ${(o.groups || []).length} groups</span><span></span></div>
+				${o.parts.length ? `<div class="field"><label>Overall</label><span class="measured">${D.fmtLen(sz[0])} × ${D.fmtLen(sz[2])} × ${D.fmtLen(sz[1])}</span><span></span></div>` : ''}
+				${placementsNote()}
+			</div>
+		`;
+		$('obj-name').onchange = (e) => { if (e.target.value.trim()) { o.name = e.target.value.trim(); render(); } };
+		return;
+	}
+
+	// Multi-selection
+	if (S.sel.items.length > 1) {
+		ctx.textContent = `${S.sel.items.length} selected`;
+		el.innerHTML = `
+			<div class="prop-group">
+				<h3>Selection (${S.sel.items.length} items)</h3>
+				<div class="chips">
+					<button type="button" id="mp-group">Group (⌘G)</button>
+					<button type="button" id="mp-del">Delete</button>
+				</div>
+			</div>
+			<div class="prop-group">
+				<h3>Shared Finish</h3>
+				<div class="finishes">${D.FINISHES.map((f) => `<button type="button" data-mfin="${f.id}" title="${f.name}" style="background:${rgb(f.color)}"></button>`).join('')}</div>
+			</div>
+		`;
+		$('mp-group').onclick = () => A.groupSelection();
+		$('mp-del').onclick = () => A.deleteSelection();
+		el.querySelectorAll('[data-mfin]').forEach((b) => {
+			b.onclick = () => {
+				for (const item of S.sel.items) if (item.kind === 'part') A.setFinish(item.id, b.dataset.mfin);
+			};
+		});
+		return;
+	}
+
+	const prim = primarySel();
+	if (prim.kind === 'group') return renderGroupProperties(el, ctx, o, D.groupOf(o, prim.id));
+	if (prim.kind === 'drawing') return renderDrawingProperties(el, ctx, o, D.drawingOf(o, prim.id));
+	if (prim.kind === 'ref') return renderRefProperties(el, ctx, o, D.refOf(o, prim.id));
+	if (prim.kind === 'part') return renderPartProperties(el, ctx, o, D.partOf(o, prim.id));
+}
+
+function sharedSpatialControlsHtml() {
+	return `
+		<div class="field"><label>Orient</label>
+			<div class="chips">
+				<button type="button" data-ori="Global" aria-pressed="${S.orientation === 'Global'}">Global</button>
+				<button type="button" data-ori="Local" aria-pressed="${S.orientation === 'Local'}">Local</button>
+			</div><span></span>
+		</div>
+		<div class="field"><label>Pivot</label>
+			<div class="chips">
+				<button type="button" data-piv="origin" aria-pressed="${S.pivotMode === 'origin'}">Origin</button>
+				<button type="button" data-piv="center" aria-pressed="${S.pivotMode === 'center'}">Center</button>
+				<button type="button" data-piv="active" aria-pressed="${S.pivotMode === 'active'}">Active</button>
+			</div><span></span>
+		</div>
+		<div class="field"><label>Snap</label>
+			<div class="chips">
+				<button type="button" data-snap-tog aria-pressed="${S.snap}">${S.snap ? 'On (5 mm)' : 'Off'} · ⇧Tab</button>
+			</div><span></span>
+		</div>
+	`;
+}
+
+function wireSharedSpatialControls(el) {
+	el.querySelectorAll('[data-ori]').forEach((b) => (b.onclick = () => ((S.orientation = b.dataset.ori), render())));
+	el.querySelectorAll('[data-piv]').forEach((b) => (b.onclick = () => ((S.pivotMode = b.dataset.piv), render())));
+	const st = el.querySelector('[data-snap-tog]');
+	if (st) st.onclick = () => ((S.snap = !S.snap), render());
+}
+
+function renderGroupProperties(el, ctx, o, g) {
+	if (!g) return;
+	ctx.textContent = g.name;
+	const deg = (r) => Math.round((r * 180) / Math.PI);
+	el.innerHTML = `
+		<div class="prop-group">
+			<h3>Group</h3>
+			<div class="field"><label for="g-name">Name</label><input id="g-name" value="${esc(g.name)}"><span></span></div>
+			<div class="chips" style="margin-top:6px">
+				<button type="button" id="g-enter">Open group</button>
+				<button type="button" id="g-ungroup">Ungroup (⇧⌘G)</button>
+				<button type="button" id="g-lib">Save to My Objects</button>
+			</div>
+		</div>
+		<div class="prop-group">
+			<h3>Transform <small>G / R / S</small></h3>
+			<div class="vec3-row">${['X', 'Y', 'Z'].map((a, i) => `<label class="ax-${a.toLowerCase()}">${a}<input data-gp="${i}" value="${Math.round(g.pos[i] * 1000)}"></label>`).join('')}</div>
+			<div class="vec3-row">${['RX', 'RY', 'RZ'].map((a, i) => `<label class="ax-${['x', 'y', 'z'][i]}">${a}<input data-gr="${i}" value="${deg(g.rot[i])}"></label>`).join('')}</div>
+			<div class="vec3-row">${['SX', 'SY', 'SZ'].map((a, i) => `<label class="ax-${['x', 'y', 'z'][i]}">${a}<input data-gs="${i}" value="${(g.scale?.[i] ?? 1).toFixed(2)}"></label>`).join('')}</div>
+		</div>
+	`;
+	$('g-name').onchange = (e) => A.rename('group', g.id, e.target.value);
+	$('g-enter').onclick = () => A.enterGroup(g.id);
+	$('g-ungroup').onclick = () => A.ungroupSelection();
+	$('g-lib').onclick = () => A.saveToLibrary(g.id);
+	wireTransformVec3(el, 'group', g, 'gp', 'gr', 'gs');
+}
+
+function renderDrawingProperties(el, ctx, o, d) {
+	if (!d) return;
+	ctx.textContent = d.name;
+	el.innerHTML = `
+		<div class="prop-group">
+			<h3>Drawing <small>${d.spatial ? '3D Path' : d.standing ? 'Standing' : 'Plan'}</small></h3>
+			<div class="field"><label for="d-name">Name</label><input id="d-name" value="${esc(d.name)}"><span></span></div>
+			<div class="chips" style="margin-top:6px">
+				${!d.spatial ? '<button type="button" id="d-push">Push/Pull</button><button type="button" id="d-turn">Turn</button><button type="button" id="d-2d">Open 2D View</button>' : ''}
+				<button type="button" id="d-del">Delete</button>
+			</div>
+			${d.spatial ? '<p class="note">3D spatial path · ready for future Sweep &amp; Loft studies. Editable via G / R / S.</p>' : ''}
+		</div>
+	`;
+	$('d-name').onchange = (e) => A.rename('drawing', d.id, e.target.value);
+	if ($('d-push')) $('d-push').onclick = () => A.pushPull('drawing', d.id, 0.08);
+	if ($('d-turn')) $('d-turn').onclick = () => A.turnDrawing(d.id);
+	if ($('d-2d')) $('d-2d').onclick = () => setViewMode('split');
+	$('d-del').onclick = () => A.deleteSelection();
+}
+
+function renderRefProperties(el, ctx, o, r) {
+	if (!r) return;
+	ctx.textContent = r.name;
+	el.innerHTML = `
+		<div class="prop-group">
+			<h3>Reference ${r.kind === 'axis' ? 'Axis' : 'Plane'}</h3>
+			<div class="field"><label for="r-name">Name</label><input id="r-name" value="${esc(r.name)}"><span></span></div>
+			<div class="chips" style="margin-top:6px">
+				<button type="button" id="r-draw">Draw on plane</button>
+				<button type="button" id="r-del">Delete</button>
+			</div>
+		</div>
+	`;
+	$('r-name').onchange = (e) => A.rename('ref', r.id, e.target.value);
+	$('r-draw').onclick = () => setTool('draw');
+	$('r-del').onclick = () => A.deleteSelection();
+}
+
+// ---------------------------------------------------------------------------
+// Part Properties (Editable Width/Depth/Height, Inline Lineage, Multi-Driver Chooser,
+// Truthful Held Attempt inputs, Universal Shell/Bevel/Inset, Transform + Scale)
+
+function renderPartProperties(el, ctx, o, part) {
+	if (!part) return;
+	const effObj = D.effectiveObject(o);
+	const eff = D.partOf(effObj, part.id) || part;
+	const drw = D.partDrawing(effObj, eff);
+	const gen = D.genOp(eff);
+	const inset = D.findOp(eff, 'inset');
+	const shell = D.findOp(eff, 'shell');
+	const bevel = D.findOp(eff, 'bevel');
+	const steps = D.constructionSteps(effObj, eff);
+	const rep = (o.repeats || []).find((r) => r.partId === part.id);
+	const heldEntries = Object.entries(S.held).filter(([, h]) => h.partId === part.id);
+	const heldList = heldEntries.map(([key, h]) => ({ key, ...h }));
+
+	ctx.textContent = part.name;
+
+	// Helper to build a value field that supports:
+	// - Direct editing (and '=' multi-term affine expressions)
+	// - Named driver badge & Unbind
+	// - Full expression subtitle (.expr-sub) so narrow panels never clip
+	// - Truthful held-attempt highlighting (.held-input + .held-sub)
+	const valField = (idAttr, label, port, currentVal, opts = {}) => {
+		const tie = D.bindingFor(o, 'part', part.id, port);
+		const matchingHeld = heldList.find((h) => {
+			const codes = (h.issues || []).map((i) => i.code || '');
+			if (port === 'wall' || port === 'floor') return codes.some((c) => c.startsWith('shell-'));
+			if (port === 'bevelTop' || port === 'bevelBottom') return codes.some((c) => c.startsWith('bevel-'));
+			return false;
+		});
+		const isHeld = !!matchingHeld && opts.heldAttempt !== undefined && Math.abs(opts.heldAttempt - currentVal) > 1e-6;
+		const displayVal = isHeld ? D.fmtLen(opts.heldAttempt) : D.fmtLen(currentVal);
+		const exprLine = tie ? `<div class="expr-sub" title="${esc(D.exprWords(o, tie.expr))}">${esc(D.exprWords(o, tie.expr))}</div>` : '';
+		const heldLine = isHeld ? `<div class="held-sub">Held attempt · kept ${D.fmtLen(currentVal)}</div>` : '';
+		const cue = opts.resizeCue ? '<span class="ext-cue" title="Resizes region-preserving extent (distinct from Scale)">↔</span>' : '';
+		return `
+			<div class="field">
+				<label for="${idAttr}">${esc(label)}${cue}</label>
+				<input id="${idAttr}" data-port="${port}" class="${tie ? 'bound' : ''}${isHeld ? ' held-input' : ''}" value="${esc(displayVal)}" autocomplete="off">
+				${tie ? `<button type="button" class="unbind" data-unb="${tie.id}" title="Break tie">Unbind</button>`
+					: `<button type="button" class="name-it" data-name-port="${port}" data-name-label="${esc(label)}">Name</button>`}
+				${exprLine}${heldLine}
+			</div>
+		`;
+	};
+
+	const driverHtml = S.driverChooser && S.driverChooser.target?.id === part.id
+		? `<div class="driver-box" id="driver-chooser">
+			<b>Which value should adjust?</b>
+			<span>${esc(D.portWords(S.driverChooser.target.port))} depends on multiple named values. Pick which driver to solve for ${D.fmtLen(S.driverChooser.value)}:</span>
+			<div class="chips">
+				${S.driverChooser.drivers.map((d) => `<button type="button" data-pick-driver="${d.id}">${esc(d.name)} (${D.fmtLen(d.value)})</button>`).join('')}
+				<button type="button" data-cancel-driver>Cancel</button>
+			</div>
+		</div>`
+		: '';
+
+	const lineageHtml = `<div class="lineage" aria-label="Construction steps">` + steps.map((st, idx) =>
+		`${idx > 0 ? '<span class="arr">→</span>' : ''}<span class="pill" data-lin="${st.id}">${esc(st.label)}${st.removable ? `<button type="button" class="rm" data-rm-op="${st.id}" title="Remove ${esc(st.label)}">×</button>` : ''}</span>`,
+	).join('') + `</div>`;
+
+	const deg = (r) => Math.round((r * 180) / Math.PI);
+
+	// Check held attempts for shell/bevel
+	const heldShell = heldList.find((h) => h.part && D.findOp(h.part, 'shell'));
+	const heldBevel = heldList.find((h) => h.part && D.findOp(h.part, 'bevel'));
+
+	el.innerHTML = `
+		<div class="prop-group">
+			<h3>Part <small>${gen?.kind === 'revolve' ? 'Turned' : 'Extruded'}</small></h3>
+			<div class="field"><label for="p-name">Name</label><input id="p-name" value="${esc(part.name)}"><span></span></div>
+			${lineageHtml}
+			${driverHtml}
+		</div>
+
+		<div class="prop-group">
+			<h3>Drawing</h3>
+			<button type="button" class="thumb" id="open-2d">
+				<canvas id="thumb-canvas" width="136" height="100"></canvas>
+				<span><b>${esc(drw?.name || 'Drawing')}</b>Edit anchors &amp; curves in 2D (V)</span>
+			</button>
+			${drw && !drw.standalone ? `<div class="chips" style="margin-top:5px"><button type="button" id="btn-promote">Share drawing</button></div>` : ''}
+		</div>
+
+		<div class="prop-group">
+			<h3>Dimensions <small>Resize ↔ (not Scale)</small></h3>
+			${gen?.kind === 'extrude' ? `
+				${valField('fwidth', 'Width', 'width', D.portValue(effObj, eff, 'width'), { resizeCue: true })}
+				${valField('fdepth', 'Depth', 'depth', D.portValue(effObj, eff, 'depth'), { resizeCue: true })}
+				${valField('fheight', 'Height', 'height', D.portValue(effObj, eff, 'height'), { resizeCue: true })}
+			` : `
+				${valField('fwidth', 'Diameter', 'diameter', D.portValue(effObj, eff, 'diameter'), { resizeCue: true })}
+				${valField('fheight', 'Height', 'height', D.portValue(effObj, eff, 'height'), { resizeCue: true })}
+			`}
+		</div>
+
+		<div class="prop-group">
+			<h3>Refinements <small>Ordered ops</small></h3>
+			${gen?.kind === 'extrude' ? (inset ? `
+				<div class="field"><label for="finset">Inset</label><input id="finset" value="${esc(D.fmtLen(inset.amount))}"><button type="button" class="unbind" data-rm-op="${inset.id}">×</button></div>
+				<div class="field"><label for="finsetd">Step</label><input id="finsetd" value="${esc(D.fmtLen(inset.depth || 0))}"><span></span></div>
+			` : `<div class="chips" style="margin-bottom:6px"><button type="button" id="add-inset">+ Inset face</button></div>`) : ''}
+
+			${shell ? `
+				${valField('fwall', 'Shell wall', 'wall', shell.wall, { heldAttempt: heldShell ? D.findOp(heldShell.part, 'shell')?.wall : undefined })}
+				${valField('ffloor', 'Shell floor', 'floor', shell.floor, { heldAttempt: heldShell ? D.findOp(heldShell.part, 'shell')?.floor : undefined })}
+				<div class="chips" style="margin:4px 0 6px">
+					<button type="button" id="sh-otop" aria-pressed="${shell.openTop !== false}">Open top</button>
+					<button type="button" id="sh-obot" aria-pressed="${!!shell.openBottom}">Open bottom</button>
+					<button type="button" data-rm-op="${shell.id}">Remove Shell</button>
+				</div>
+			` : `<div class="chips" style="margin-bottom:6px"><button type="button" id="add-shell">+ Shell (hollow)</button></div>`}
+
+			${bevel ? `
+				<div class="chips" style="margin-bottom:4px">
+					<button type="button" id="bv-round" aria-pressed="${bevel.style !== 'chamfer'}">Round</button>
+					<button type="button" id="bv-chamfer" aria-pressed="${bevel.style === 'chamfer'}">Chamfer</button>
+					<button type="button" data-rm-op="${bevel.id}">Remove Bevel</button>
+				</div>
+				${valField('fbevel', 'Top edge', 'bevelTop', bevel.top || 0, { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.top : undefined })}
+				${valField('fbevelb', 'Bottom', 'bevelBottom', bevel.bottom || 0, { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.bottom : undefined })}
+			` : `<div class="chips"><button type="button" id="add-bevel">+ Bevel / Edges</button></div>`}
+		</div>
+
+		<div class="prop-group">
+			<h3>Transform <small>G / R / S</small></h3>
+			<div class="vec3-row">${['X', 'Y', 'Z'].map((a, i) => `<label class="ax-${a.toLowerCase()}">${a}<input data-pp="${i}" value="${Math.round((part.pos?.[i] || 0) * 1000)}"></label>`).join('')}</div>
+			<div class="vec3-row">${['RX', 'RY', 'RZ'].map((a, i) => `<label class="ax-${['x', 'y', 'z'][i]}">${a}<input data-pr="${i}" value="${deg(part.rot?.[i] || 0)}"></label>`).join('')}</div>
+			<div class="vec3-row">${['SX', 'SY', 'SZ'].map((a, i) => `<label class="ax-${['x', 'y', 'z'][i]}">${a}<input data-ps="${i}" value="${(part.scale?.[i] ?? 1).toFixed(2)}"></label>`).join('')}</div>
+		</div>
+
+		<div class="prop-group">
+			<h3>Copies &amp; Repeat</h3>
+			<div class="chips">
+				<button type="button" id="p-dup">Duplicate</button>
+				<button type="button" id="p-link">Linked copy</button>
+				${part.link ? '<button type="button" id="p-indep">Make independent</button>' : ''}
+				${!rep ? '<button type="button" id="p-rep">Repeat…</button>' : `<button type="button" id="p-rep-open">Edit Repeat (×${D.effectiveRepeat(o, rep).count})</button><button type="button" id="p-rep-rm">Remove Repeat</button>`}
+			</div>
+		</div>
+
+		<div class="prop-group">
+			<h3>Finish</h3>
+			<div class="finishes">${D.FINISHES.map((f) => `<button type="button" data-fin="${f.id}" title="${f.name}" aria-pressed="${part.finish === f.id}" style="background:${rgb(f.color)}"></button>`).join('')}</div>
+		</div>
+	`;
+
+	// Wire Part inputs
+	$('p-name').onchange = (e) => A.rename('part', part.id, e.target.value);
+	$('open-2d').onclick = () => setViewMode(S.view.mode === '3d' ? 'split' : '3d');
+	if ($('btn-promote')) $('btn-promote').onclick = () => A.promoteDrawing(part.id);
+
+	// Draw 2D thumbnail
+	drawThumbnail($('thumb-canvas'), drw);
+
+	// Wire removable ops (both in lineage pills and refinements)
+	el.querySelectorAll('[data-rm-op]').forEach((b) => {
+		b.onclick = (e) => {
+			e.stopPropagation();
+			A.removeOp(part.id, b.dataset.rmOp);
+		};
+	});
+
+	// Wire Multi-Driver Chooser
+	el.querySelectorAll('[data-pick-driver]').forEach((b) => {
+		b.onclick = () => A.chooseDriver(b.dataset.pickDriver);
+	});
+	const cancelDrv = el.querySelector('[data-cancel-driver]');
+	if (cancelDrv) cancelDrv.onclick = () => ((S.driverChooser = null), render());
+
+	// Wire Value fields (Width/Depth/Height/Diameter/Shell/Bevel)
+	el.querySelectorAll('input[data-port]').forEach((inp) => {
+		inp.onchange = () => {
+			const port = inp.dataset.port;
+			const raw = inp.value.trim();
+			const target = { scope: 'part', id: part.id, port };
+			if (raw.startsWith('=')) {
+				A.setExpr(target, raw);
+			} else {
+				const v = D.parseLen(raw, 'mm');
+				if (!Number.isFinite(v)) return render();
+				if (port === 'wall' || port === 'floor') {
+					A.applyShell(part.id, { [port]: v });
+				} else if (port === 'bevelTop' || port === 'bevelBottom') {
+					A.applyBevel(part.id, { [port === 'bevelTop' ? 'top' : 'bottom']: v });
+				} else {
+					A.setPort(target, v);
+				}
+			}
+		};
+		inp.onkeydown = (e) => {
+			e.stopPropagation();
+			if (e.key === 'Enter') inp.blur();
+			if (e.key === 'Escape') render();
+		};
+	});
+
+	// Wire Name buttons
+	el.querySelectorAll('[data-name-port]').forEach((b) => {
+		b.onclick = () => {
+			const port = b.dataset.namePort;
+			inlineForm(b, [{ key: 'name', label: 'Value name', value: b.dataset.nameLabel, wide: true }], (vals) => {
+				if (vals.name.trim()) A.nameValue({ scope: 'part', id: part.id, port }, vals.name.trim());
 			});
 		};
 	});
-	el.querySelectorAll('input[data-target]').forEach((inp) => {
-		inp.onfocus = () => inp.select();
+
+	// Wire Unbind buttons
+	el.querySelectorAll('[data-unb]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unb)));
+
+	// Wire Inset / Shell / Bevel add & edit
+	if ($('add-inset')) $('add-inset').onclick = () => A.applyInset(part.id, 0.015, 0);
+	if ($('finset')) $('finset').onchange = (e) => { const v = D.parseLen(e.target.value, 'mm'); if (Number.isFinite(v)) A.applyInset(part.id, v, inset.depth || 0); };
+	if ($('finsetd')) $('finsetd').onchange = (e) => { const v = D.parseLen(e.target.value, 'mm'); if (Number.isFinite(v)) A.applyInset(part.id, inset.amount, v); };
+
+	if ($('add-shell')) $('add-shell').onclick = () => A.applyShell(part.id, { wall: 0.008, floor: 0.012, openTop: true });
+	if ($('sh-otop')) $('sh-otop').onclick = () => A.applyShell(part.id, { openTop: shell.openTop === false });
+	if ($('sh-obot')) $('sh-obot').onclick = () => A.applyShell(part.id, { openBottom: !shell.openBottom });
+
+	if ($('add-bevel')) $('add-bevel').onclick = () => {
+		const h = D.portValue(effObj, eff, 'height') || 0.04;
+		const safeR = Math.max(0.001, Math.min(0.006, shell ? shell.wall * 0.35 : 0.006, h * 0.25));
+		A.applyBevel(part.id, { top: +safeR.toFixed(4), style: 'round' });
+	};
+	if ($('bv-round')) $('bv-round').onclick = () => A.applyBevel(part.id, { style: 'round' });
+	if ($('bv-chamfer')) $('bv-chamfer').onclick = () => A.applyBevel(part.id, { style: 'chamfer' });
+
+	// Transform
+	wireTransformVec3(el, 'part', part, 'pp', 'pr', 'ps');
+
+	// Copies & Repeat
+	$('p-dup').onclick = () => A.duplicate(part.id);
+	$('p-link').onclick = () => A.linkedCopy(part.id);
+	if ($('p-indep')) $('p-indep').onclick = () => A.makeIndependent(part.id);
+	if ($('p-rep')) $('p-rep').onclick = () => A.repeatStart(part.id, 'x', Math.max(0.08, D.portValue(effObj, eff, 'width') + 0.04), 3);
+	if ($('p-rep-open')) $('p-rep-open').onclick = () => ((S.repeatHud = { repeatId: rep.id, partId: part.id, token: 'edit' }), render());
+	if ($('p-rep-rm')) $('p-rep-rm').onclick = () => A.removeRepeat(rep.id);
+
+	// Finishes
+	el.querySelectorAll('[data-fin]').forEach((b) => (b.onclick = () => A.setFinish(part.id, b.dataset.fin)));
+}
+
+function wireTransformVec3(el, kind, ent, pAttr, rAttr, sAttr) {
+	const applyVec = (field, idx, val) => {
+		const next = [...(ent[field] || (field === 'scale' ? [1, 1, 1] : [0, 0, 0]))];
+		next[idx] = val;
+		A.commitTransforms([{ kind, id: ent.id, patch: { [field]: next } }], `Edit ${field}`);
+	};
+	el.querySelectorAll(`[data-${pAttr}]`).forEach((inp) => {
 		inp.onchange = () => {
-			const t = JSON.parse(inp.dataset.target);
-			const text = inp.value.trim();
-			const set = inp.dataset.set;
-			if (text.startsWith('=') && t.port) return A.setExpr(t, text);
-			if (set) {
-				const v = D.parseLen(text, 'mm');
-				if (v === null) return render();
-				if (set === 'edge-top') A.setEdge(p.id, { top: v });
-				else if (set === 'edge-bottom') A.setEdge(p.id, { bottom: v });
-				else if (set === 'wall') A.setWall(p.id, { wall: v });
-				else if (set === 'floor') A.setWall(p.id, { floor: v });
-				else if (set.startsWith('feat-')) {
-					const f = p.op.features.find((x) => x.id === set.slice(5));
-					A.commitFeature?.(p.id, f, v);
-				}
-				return;
-			}
-			const v = inp.dataset.count === '1' ? parseInt(text, 10) : D.parseLen(text.replace(/=.*$/, ''), D.unitOf(D.portValue(eff, t.port) || 0.5));
-			if (v === null || Number.isNaN(v)) return render();
-			A.setPort(t, v);
+			const v = D.parseLen(inp.value, 'mm');
+			if (Number.isFinite(v)) applyVec('pos', +inp.dataset[pAttr], v);
 		};
+		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+	});
+	el.querySelectorAll(`[data-${rAttr}]`).forEach((inp) => {
+		inp.onchange = () => {
+			const v = parseFloat(inp.value);
+			if (Number.isFinite(v)) applyVec('rot', +inp.dataset[rAttr], (v * Math.PI) / 180);
+		};
+		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+	});
+	el.querySelectorAll(`[data-${sAttr}]`).forEach((inp) => {
+		inp.onchange = () => {
+			const v = parseFloat(inp.value);
+			if (Number.isFinite(v) && Math.abs(v) > 1e-4) applyVec('scale', +inp.dataset[sAttr], v);
+		};
+		inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
 	});
 }
 
-function drawThumb(p) {
-	const c = $('thumb');
-	if (!c) return;
-	const g = c.getContext('2d');
-	g.clearRect(0, 0, c.width, c.height);
-	const b = D.drawingBounds(p);
-	const pad = 12;
-	const s = Math.min((c.width - pad * 2) / Math.max(1e-3, b.u1 - b.u0), (c.height - pad * 2) / Math.max(1e-3, b.v1 - b.v0));
-	const X = (u) => pad + (u - b.u0) * s + (c.width - pad * 2 - (b.u1 - b.u0) * s) / 2;
-	const Y = (v) => (p.drawing.up ? c.height - pad - (v - b.v0) * s - (c.height - pad * 2 - (b.v1 - b.v0) * s) / 2 : pad + (v - b.v0) * s + (c.height - pad * 2 - (b.v1 - b.v0) * s) / 2);
-	g.lineWidth = 1.6;
-	g.strokeStyle = '#1f3026';
-	for (const l of p.drawing.loops) {
-		const pts = l.closed ? ringPts(l.anchors) : pathPts(l.anchors);
-		g.beginPath();
-		pts.forEach((q, i) => (i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))));
-		if (l.closed) g.closePath();
-		g.stroke();
-	}
-	if (p.op.kind === 'turn') {
-		g.setLineDash([6, 3, 2, 3]);
-		g.strokeStyle = '#55705a';
-		g.beginPath();
-		g.moveTo(X(0), 4);
-		g.lineTo(X(0), c.height - 4);
-		g.stroke();
-		g.setLineDash([]);
+function drawThumbnail(canvas, drw) {
+	if (!canvas || !drw || !drw.loops?.length) return;
+	const ctx = canvas.getContext('2d');
+	const w = canvas.width, h = canvas.height;
+	ctx.clearRect(0, 0, w, h);
+	const b = D.drawingBoundsOf(drw);
+	const spanU = Math.max(0.02, b.u1 - b.u0);
+	const spanV = Math.max(0.02, b.v1 - b.v0);
+	const sc = Math.min((w - 20) / spanU, (h - 20) / spanV);
+	const cu = (b.u0 + b.u1) / 2, cv = (b.v0 + b.v1) / 2;
+	const toP = (u, v) => [w / 2 + (u - cu) * sc, h / 2 - (v - cv) * sc];
+	ctx.strokeStyle = '#2d4d38';
+	ctx.lineWidth = 2;
+	ctx.fillStyle = 'rgba(45,77,56,0.12)';
+	for (const lp of drw.loops) {
+		if (!lp.anchors.length) continue;
+		ctx.beginPath();
+		lp.anchors.forEach((a, i) => {
+			const [x, y] = toP(a.u, a.v);
+			if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+		});
+		if (lp.kind !== 'meridian') { ctx.closePath(); ctx.fill(); }
+		ctx.stroke();
 	}
 }
 
-import { ringOf, pathOf } from './geometry.js';
-const ringPts = (a) => ringOf(a).points;
-const pathPts = (a) => pathOf(a).points;
+// ---------------------------------------------------------------------------
+// Bottom status bar (contextual hints + honest keymap cues)
 
 function status() {
 	const el = $('status');
 	const hints = {
-		select: 'Click a part · drag to move · Alt-drag copies · hover a face of the selection for its arrow (Shift scales) · double-click to edit its drawing in place',
-		draw: S.draft?.sheet ? 'Draw on the locked sheet · R rectangle · O circle · L outline · type a size while drawing · Esc ends' : 'Click the mat or a flat face: the sheet locks there',
-		push: 'Drag a drawing or a cap · outward joins, inward recesses, past the far face cuts through · type a value while dragging',
-		turn: S.draft?.axis ? 'Click corners, drag curves · the centre line snaps · Enter finishes' : 'Click to place the centre line',
-		edges: 'Drag down from a rim to round it · chips switch Round / Chamfer · on a turned part, click an anchor to smooth it',
-		measure: 'Click two points · measured values are read-only · Esc clears',
+		select: 'Click to select · Drag empty Stage for marquee · Right-drag orbit · Shift+Right-drag pan · G Move · R Rotate · S Scale',
+		move: 'Move · drag handles or press G, then X / Y / Z or Shift+X/Y/Z, type mm, Enter to accept',
+		rotate: 'Rotate · drag rings or press R, then X / Y / Z, type degrees, Enter to accept',
+		scale: 'Scale (distinct from Resize ↔) · drag squares or press S, then X / Y / Z or Shift+X/Y/Z',
+		draw: S.drawShape === 'path3d'
+			? '3D Path · click points in space · X / Y / Z locks axis · Enter finishes'
+			: 'Draw · hover mat or face, Shift+X/Y/Z locks standing plane · click, move, type exact size, Enter',
+		push: 'Push/Pull · drag any drawing, face or top rim directly · type exact mm',
+		inset: 'Inset · drag inward on a face to inset a bordered region',
+		turn: 'Turn · click mat or axis for centre line, plot silhouette (bottom-up or top-down), Enter to finish',
+		bevel: 'Bevel / Edges · drag any top or bottom rim to round or chamfer (works on extruded & turned bodies)',
+		shell: 'Shell · drag any body to hollow it with wall & floor thickness (works on extruded & turned bodies)',
+		measure: 'Measure · click start point, move for live ΔX / ΔY / ΔZ feedback, click to pin',
+		orbit: 'Orbit · drag anywhere to orbit camera',
+		pan: 'Pan · drag anywhere to pan camera',
 	};
-	el.innerHTML = `<b>${esc(TOOLS.find((t) => t.id === S.tool)?.name || '')}</b><span>${S.workspace === 'world' ? 'World · click a placement · double-click opens it in Studio' : hints[S.tool] || ''}</span><span class="grow"></span><span>Snap 5 mm · ⌘ inverts · ⇧ fine</span><span>History ${S.history.cursor}</span>`;
+	const selCount = S.sel.items.length;
+	el.innerHTML = `
+		<b>${esc(S.tool.toUpperCase())}</b>
+		<span>${esc(hints[S.tool] || '')}</span>
+		<span class="grow"></span>
+		<span>${S.orientation} · ${S.snap ? 'Snap On' : 'Snap Off'} (⇧Tab)${selCount ? ` · ${selCount} sel` : ''} · Hold <b>C</b> Peek</span>
+	`;
 }

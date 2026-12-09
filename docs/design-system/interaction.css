@@ -22,9 +22,22 @@ summary:focus-visible{outline:2px solid #d9c692;outline-offset:2px}
 @media(max-width:740px){}
 @media(pointer:coarse){}
 
-.operation,.last-operation{position:absolute;left:20px;bottom:47px;max-width:calc(100% - 40px);border-radius:4px;background:#1b2624f2;color:#f5f2e8;font-size:12px}
-.operation{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px;padding:5px 8px}
-#exact-value,#last-value{width:6ch;padding:1px 2px;border:0;border-bottom:1px solid #e6c78d79;border-radius:0;background:transparent;color:#e6c78d;font:12px var(--mono);text-align:right}
+/* Shared Forest Atelier Docked 3-Zone Viewport Header (reconciled across World, Studio & Experience) */
+.viewport-col{display:grid;grid-template-rows:34px minmax(0,1fr);min-width:0;min-height:0;border-radius:7px;overflow:hidden;background:#e6e2d5}
+.viewport-col .stage{border-radius:0}
+.stage-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px;background:#ebe7db;border-bottom:1px solid #d5dacd;color:var(--ink);font-size:11.5px;position:relative;z-index:10}
+.vh-left,.vh-center,.vh-right{display:flex;align-items:center;gap:6px}
+.vh-sep{width:1px;height:15px;background:#cdd3c5;margin:0 2px}
+.vh-label{font-weight:600;color:#1d3426}
+.vh-muted{font-size:11px;color:#627164}
+.vh-select{border:1px solid transparent;background:transparent;color:#263c2e;border-radius:4px;padding:2px 5px;font-size:11px;font-weight:500;cursor:pointer}
+.vh-select:hover,.vh-select:focus{background:rgba(45,77,56,.08);border-color:rgba(45,77,56,.18)}
+.vh-btn{border:1px solid transparent;background:transparent;color:#273d30;border-radius:4.5px;padding:3px 8px;font-size:11px;font-weight:500}
+.vh-btn:hover{background:rgba(45,77,56,.09);border-color:rgba(45,77,56,.16)}
+.vh-btn[aria-pressed=true]{background:#d7e2ce;border-color:#98b095;color:#183021;font-weight:600}
+.operation,.last-operation{position:absolute;left:20px;bottom:16px;max-width:calc(100% - 40px);border-radius:8px;background:rgba(22,46,34,.91);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(230,199,141,.24);color:#f5f2e8;font-size:12px;box-shadow:0 10px 26px rgba(14,28,20,.26)}
+.operation{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;padding:6px 11px}
+#exact-value,#last-value{width:6ch;padding:1px 3px;border:0;border-bottom:1px solid #e6c78d79;border-radius:0;background:transparent;color:#e6c78d;font:12px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
 #exact-value:focus,#last-value:focus{border-color:#e6c78d;outline:1px solid #e6c78d;outline-offset:2px}
 #operation-unit,#last-unit{color:#e6c78d;font:12px var(--mono)}
 #operation-detail,#last-context{color:#ccd3ca;font-size:11px}
@@ -48,23 +61,31 @@ summary:focus-visible{outline:2px solid #d9c692;outline-offset:2px}
 #scene[data-gesture="rotate"]{cursor:url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22 viewBox=%220 0 20 20%22%3E%3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 12.7a5.7 5.7 0 1 1 10.4-1.9m-3-1 3.1 1.4 1.6-3.1%22 stroke=%22%23292b29%22 stroke-width=%222.6%22/%3E%3Cpath d=%22M5 12.7a5.7 5.7 0 1 1 10.4-1.9m-3-1 3.1 1.4 1.6-3.1%22 stroke=%22%23f7f3e8%22 stroke-width=%221%22/%3E%3C/g%3E%3C/svg%3E") 10 10,crosshair}
 #scene[data-gesture="scale"]{cursor:url("data:image/svg+xml,%3Csvg xmlns=%22http%3A//www.w3.org/2000/svg%22 width=%2220%22 height=%2220%22 viewBox=%220 0 20 20%22%3E%3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 7a6 6 0 0 1 2-2m6 0a6 6 0 0 1 2 2m0 6a6 6 0 0 1-2 2m-6 0a6 6 0 0 1-2-2%22 stroke=%22%23292b29%22 stroke-width=%222.6%22/%3E%3Cpath d=%22M5 7a6 6 0 0 1 2-2m6 0a6 6 0 0 1 2 2m0 6a6 6 0 0 1-2 2m-6 0a6 6 0 0 1-2-2%22 stroke=%22%23f7f3e8%22 stroke-width=%221%22/%3E%3C/g%3E%3C/svg%3E") 10 10,crosshair}
 
-/* Signed tips keep their own contrast. The compass surface appears on interaction. */
+/* Forest Atelier Astrolabe Navigator & unified vertical Navigation Capsule (shared across World, Experience, Studio) */
 .orientation{
-  --compass-edge:110px;
-  position:absolute;right:16px;top:16px;
-  display:grid;justify-items:end;gap:5px;
+  --compass-edge:108px;
+  position:absolute;right:14px;top:14px;
+  display:grid;justify-items:center;gap:8px;
 }
 #orientation{
   display:block;width:var(--compass-edge);height:var(--compass-edge);touch-action:none;cursor:grab;
 }
-.navigation-tools{display:grid;justify-items:center;gap:5px}
-.navigation-tools button{
-  display:grid;place-items:center;width:27px;height:27px;padding:0;
-  border:1px solid #f4f1e75c;border-radius:50%;background:#162e22a8;color:var(--ivory);
+.navigation-tools{
+  display:grid;justify-items:center;gap:0;
+  background:rgba(22,46,34,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid rgba(244,241,231,.24);border-radius:16px;padding:3px;
+  box-shadow:0 6px 18px rgba(14,28,20,.18);
 }
-.navigation-tools button:hover,.navigation-tools button:focus-visible{background:#162e22db;border-color:#f4f1e7a8}
-.navigation-tools button:active{background:#162e22ef;color:#e6c78d;border-color:#e6c78d}
-.navigation-tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.navigation-tools button{
+  display:grid;place-items:center;width:28px;height:28px;padding:0;
+  border:0;border-radius:12px;background:transparent;color:var(--ivory);
+  transition:background .14s ease,color .14s ease;
+}
+.navigation-tools button+button{position:relative}
+.navigation-tools button+button::before{content:"";position:absolute;top:0;left:6px;right:6px;height:1px;background:rgba(244,241,231,.14)}
+.navigation-tools button:hover,.navigation-tools button:focus-visible{background:rgba(244,241,231,.14);color:#fff}
+.navigation-tools button:active{background:rgba(230,199,141,.22);color:#e6c78d}
+.navigation-tools svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
 #projection[data-projection="perspective"] .orthographic-icon,
 #projection[data-projection="orthographic"] .perspective-icon{display:none}
 @media(max-width:740px){.orientation{--compass-edge:100px;right:8px;top:47px}}

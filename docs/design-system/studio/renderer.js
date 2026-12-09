@@ -93,16 +93,20 @@ void main(){
   float sh = shadowAt(vL);
   vec3 base; float r = length(vW.xz);
   if (uMode == 0) {
-    base = pow(vec3(0.80, 0.82, 0.75), vec3(2.2));
-    float minor = line(vW.x * 10.0, 0.0) + line(vW.z * 10.0, 0.0);
-    float major = line(vW.x * 2.0, 0.3) + line(vW.z * 2.0, 0.3);
-    float axisX = 1.0 - clamp(abs(vW.z) / fwidth(vW.z) - 0.6, 0.0, 1.0);
-    float axisZ = 1.0 - clamp(abs(vW.x) / fwidth(vW.x) - 0.6, 0.0, 1.0);
-    float fade = 1.0 - smoothstep(1.2, 3.6, r);
-    base = mix(base, base * 0.82, clamp(minor, 0.0, 1.0) * 0.46 * fade * uGrid);
-    base = mix(base, base * 0.7, clamp(major, 0.0, 1.0) * 0.6 * fade * uGrid);
-    base = mix(base, pow(vec3(0.85,0.38,0.34),vec3(2.2)), axisX * 0.55 * fade * uGrid);
-    base = mix(base, pow(vec3(0.46,0.62,0.89),vec3(2.2)), axisZ * 0.55 * fade * uGrid);
+    // Calm neutral workshop mat with genuinely readable adaptive grid & crisp axis lines
+    base = pow(vec3(0.75, 0.77, 0.72), vec3(2.2));
+    float fine = line(vW.x * 100.0, 0.0) + line(vW.z * 100.0, 0.0);
+    float minor = line(vW.x * 10.0, 0.15) + line(vW.z * 10.0, 0.15);
+    float major = line(vW.x * 2.0, 0.55) + line(vW.z * 2.0, 0.55);
+    float axisX = 1.0 - clamp(abs(vW.z) / fwidth(vW.z) - 0.85, 0.0, 1.0);
+    float axisZ = 1.0 - clamp(abs(vW.x) / fwidth(vW.x) - 0.85, 0.0, 1.0);
+    float fade = 1.0 - smoothstep(2.0, 5.2, r);
+    float fineFade = 1.0 - smoothstep(0.45, 1.1, r);
+    base = mix(base, base * 0.88, clamp(fine, 0.0, 1.0) * 0.35 * fineFade * uGrid);
+    base = mix(base, base * 0.76, clamp(minor, 0.0, 1.0) * 0.65 * fade * uGrid);
+    base = mix(base, base * 0.58, clamp(major, 0.0, 1.0) * 0.82 * fade * uGrid);
+    base = mix(base, pow(vec3(0.85, 0.38, 0.34), vec3(2.2)), axisX * 0.78 * fade * uGrid);
+    base = mix(base, pow(vec3(0.46, 0.62, 0.89), vec3(2.2)), axisZ * 0.78 * fade * uGrid);
   } else {
     float board = floor(vW.x * 7.0);
     float tone = fract(sin(board * 12.9898) * 43758.5453);
@@ -159,9 +163,10 @@ void main(){
     if (d <= 1.0 && (abs(n.r - id.r) + abs(n.g - id.g)) > 0.001) partEdge = 1.0;
   }
   vec3 col = c.rgb;
-  col = mix(col, vec3(0.13, 0.17, 0.15), partEdge * 0.42 * uEdges);
-  col = mix(col, uHover, hovEdge * 0.95);
-  col = mix(col, uSelect, selEdge);
+  col = mix(col, vec3(0.13, 0.17, 0.15), partEdge * 0.48 * uEdges);
+  col = mix(col, uHover, hovEdge * 0.92);
+  // Forest Atelier Champagne contour with subtle dark graphite halo for contrast on pale finishes
+  if (selEdge > 0.5) col = uSelect;
   col = mix(col, uRefuseInk, refEdge);
   o = vec4(col, 1.0);
 }`;
@@ -190,7 +195,7 @@ function compile(gl, vs, fs) {
 }
 
 export const LIGHTS = {
-	workshop: { sun: M.v3.norm([-0.5, 0.95, 0.55]), sunCol: [2.3, 2.22, 2.08], sky: [0.62, 0.66, 0.62], ground: [0.36, 0.33, 0.28], exposure: 1.0, fog: [0.77, 0.8, 0.72] },
+	workshop: { sun: M.v3.norm([-0.5, 0.95, 0.55]), sunCol: [2.2, 2.15, 2.02], sky: [0.60, 0.64, 0.60], ground: [0.35, 0.32, 0.27], exposure: 0.98, fog: [0.73, 0.76, 0.70] },
 	world: { sun: M.v3.norm([0.75, 0.48, 0.42]), sunCol: [3.1, 2.4, 1.6], sky: [0.42, 0.5, 0.62], ground: [0.38, 0.3, 0.22], exposure: 0.95, fog: [0.82, 0.78, 0.7] },
 };
 

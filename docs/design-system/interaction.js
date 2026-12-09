@@ -1,18 +1,26 @@
+import {
+  AXES as axes,
+  AXIS_NAMES as names,
+  AXIS_COLORS as colours,
+  VIEW_NAMES as viewNames,
+  VIEW_ANGLES as viewAngles,
+  viewTitle,
+  V,
+  rotateVector,
+  exactNumber,
+  segmentDistance2D as segmentDistance,
+  cycleConstraint,
+  createOrientationCompass,
+} from './shared-spatial.js';
+
 (() => {
   'use strict';
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
-  const canvas = $('#scene'), ctx = canvas.getContext('2d'), orientCanvas = $('#orientation'), octx = orientCanvas.getContext('2d');
+  const canvas = $('#scene'), ctx = canvas.getContext('2d'), orientCanvas = $('#orientation');
   const minDistance=.35, defaultZoomLimit=100;
-  const V = {
-    add: (a,b) => a.map((n,i) => n+b[i]), sub: (a,b) => a.map((n,i) => n-b[i]), mul: (a,s) => a.map(n => n*s),
-    dot: (a,b) => a.reduce((n,x,i) => n+x*b[i],0), cross: (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
-    norm: a => { const l=Math.hypot(...a); return l>1e-8 ? V.mul(a,1/l) : [0,0,0]; }
-  };
-  const axes = [[1,0,0],[0,1,0],[0,0,1]], names = ['X','Y','Z'], colours = ['#d86157','#71a957','#769fe2'];
   const clone = o => ({...o, pos:[...o.pos], matrix:o.matrix.map(v=>[...v]), frame:o.frame.map(v=>[...v])});
   const transform = (m,p) => V.add(V.add(V.mul(m[0],p[0]),V.mul(m[1],p[1])),V.mul(m[2],p[2]));
-  const rotateVector = (v, axis, a) => V.add(V.add(V.mul(v,Math.cos(a)),V.mul(V.cross(axis,v),Math.sin(a))),V.mul(axis,V.dot(axis,v)*(1-Math.cos(a))));
   const initial = () => [
     {id:'table',name:'Oak table',pos:[-.75,.63,0],matrix:[[1,0,0],[0,1,0],[0,0,1]],frame:[[1,0,0],[0,1,0],[0,0,1]],shape:'table'},
     {id:'vase',name:'Clay vessel',pos:[1.25,.48,.15],matrix:[[1,0,0],[0,1,0],[0,0,1]],frame:[[1,0,0],[0,1,0],[0,0,1]],shape:'vase'},
@@ -20,8 +28,8 @@
   ];
   let objects=initial(), selected='table', tool='select', operation=null, drag=null, snap=false, orientation='Global', camera={target:[0,.55,0],yaw:.72,pitch:.56,distance:7.7,projection:'Perspective',aligned:''};
   let lastOperation=null;
-  let width=0,height=0,lastPointer=null, drawnHandles=[], orientationHits=[], orientationHover=null;
-  let hoverSubject=null, compassHovered=false;
+  let width=0,height=0,lastPointer=null, drawnHandles=[];
+  let hoverSubject=null;
   const champagne='#E6C78D', ivory='#f7f3e8', graphite='#292b29';
   const mask=document.createElement('canvas'), maskCtx=mask.getContext('2d'), edgeCanvas=document.createElement('canvas'), edgeCtx=edgeCanvas.getContext('2d');
   const object = () => objects.find(o=>o.id===selected);
@@ -122,7 +130,6 @@
       worldLine([-7,0,i],[7,0,i],'#54575032');
     }
   }
-  function segmentDistance(p,a,b){const x=b.x-a.x,y=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1)));return Math.hypot(p.x-a.x-t*x,p.y-a.y-t*y);}
   function inkPath(points,color,weight=1){
     ctx.beginPath();
     points.forEach((p,i)=>{
@@ -257,89 +264,14 @@
       if(end.depth>.05)dot(end,2.1,color);
     }
   }
-  const viewNames=[['left','right'],['bottom','top'],['back','front']];
-  const compassSize=110, compassCenter=compassSize/2;
-  const compassHint='Drag to orbit · select a signed axis to align';
-  function drawOrientation(){
-    const rect=orientCanvas.getBoundingClientRect(),density=window.devicePixelRatio||1;
-    const pixels=Math.round(rect.width*density);
-    if(!pixels)return;
-    if(orientCanvas.width!==pixels||orientCanvas.height!==pixels)orientCanvas.width=orientCanvas.height=pixels;
-    octx.setTransform(pixels/compassSize,0,0,pixels/compassSize,0,0);
-    octx.clearRect(0,0,compassSize,compassSize);
-    const {right,up,forward}=basis();
-    const ends=axes.flatMap((axis,i)=>[-1,1].map(sign=>({
-      axis:i,sign,view:viewNames[i][sign>0?1:0],depth:V.dot(axis,forward)*sign,
-      x:compassCenter+V.dot(axis,right)*sign*34,
-      y:compassCenter-V.dot(axis,up)*sign*34,
-      radius:sign>0?8:9
-    }))).sort((a,b)=>a.depth-b.depth);
-    orientationHits=[];
-    for(const end of ends){
-      // Anchor every spoke to its true projection. Fan out only labels whose targets collide.
-      end.anchorX=end.x;end.anchorY=end.y;
-      const clear=(x,y)=>orientationHits.every(p=>Math.hypot(x-p.x,y-p.y)>=end.radius+p.radius+6);
-      const radial=Math.atan2(end.y-compassCenter,end.x-compassCenter);
-      for(let offset=4;!clear(end.x,end.y)&&offset<=44;offset+=4){
-        for(const turn of [0,1,-1,2,-2,3,-3,4]){
-          const angle=radial+turn*Math.PI/4;
-          const x=end.anchorX+Math.cos(angle)*offset,y=end.anchorY+Math.sin(angle)*offset;
-          if(x<11||x>99||y<11||y>99||!clear(x,y))continue;
-          end.x=x;end.y=y;break;
-        }
-      }
-      orientationHits.push(end);
-    }
-    const stroke=(a,b,color,weight)=>{
-      octx.beginPath();octx.moveTo(a.x,a.y);octx.lineTo(b.x,b.y);
-      octx.strokeStyle=color;octx.lineWidth=weight;octx.stroke();
-    };
-    const center={x:compassCenter,y:compassCenter};
-    if(compassHovered||orientationDrag){
-      const radius=Math.max(...ends.map(end=>{
-        const aligned=camera.aligned.toLowerCase()===end.view;
-        return Math.hypot(end.x-center.x,end.y-center.y)+end.radius+(aligned?5:2);
-      }));
-      octx.beginPath();octx.arc(center.x,center.y,radius,0,Math.PI*2);
-      octx.fillStyle='#b7c4a34d';octx.fill();
-    }
-    for(const end of [...ends].reverse()){
-      const anchor={x:end.anchorX,y:end.anchorY},colour=colours[end.axis];
-      stroke(center,anchor,'#232723b8',2.8);
-      stroke(center,anchor,colour,1.2);
-      if(end.x!==end.anchorX||end.y!==end.anchorY){
-        stroke(anchor,end,'#252822cb',2);
-        stroke(anchor,end,'#f3f0e4',.85);
-      }
-    }
-    for(const end of [...ends].reverse()){
-      const current=camera.aligned.toLowerCase()===end.view;
-      const hover=orientationHover?.view===end.view;
-      if(current){
-        octx.beginPath();octx.arc(end.x,end.y,end.radius+2.8,0,Math.PI*2);
-        octx.strokeStyle='#252822';octx.lineWidth=2.5;octx.stroke();
-        octx.strokeStyle='#f4f1e7';octx.lineWidth=1.1;octx.stroke();
-      }
-      octx.beginPath();octx.arc(end.x,end.y,end.radius,0,Math.PI*2);
-      octx.fillStyle=end.sign>0?colours[end.axis]:'#262a25';octx.fill();
-      octx.strokeStyle=end.sign>0?'#262a25':colours[end.axis];octx.lineWidth=1.15;octx.stroke();
-      if(hover&&!current){octx.strokeStyle='#f4f1e7';octx.lineWidth=1.1;octx.stroke();}
-      octx.fillStyle=end.sign>0?'#1a1d18':'#f4f1e7';
-      octx.font=`700 ${end.sign>0?10:8}px system-ui`;
-      octx.textAlign='center';octx.textBaseline='middle';
-      octx.fillText((end.sign<0?'−':'')+names[end.axis],end.x,end.y+.4);
-    }
-  }
-  function hitOrientation(e){
-    const {left,top,width:edge}=orientCanvas.getBoundingClientRect();
-    const x=(e.clientX-left)*compassSize/edge,y=(e.clientY-top)*compassSize/edge;
-    let closest=null,distance=Infinity;
-    for(const end of orientationHits){
-      const d=Math.hypot(x-end.x,y-end.y);
-      if(d<distance&&d<=end.radius+4){closest=end;distance=d;}
-    }
-    return closest;
-  }
+  const compass = createOrientationCompass(orientCanvas, {
+    getBasis: basis,
+    getState: () => ({ aligned: camera.aligned, ortho: camera.projection === 'Orthographic' }),
+    onOrbit: (dx, dy) => navigate(dx, dy, 'orbit'),
+    onAlign: (view) => aligned(view),
+    onBeforeInteract: () => { if (operation) finish(false); },
+  });
+  const drawOrientation = () => compass.draw();
   function selectionOutline(faces,subject,active){
     if(mask.width!==Math.ceil(width)||mask.height!==Math.ceil(height)){mask.width=edgeCanvas.width=Math.ceil(width);mask.height=edgeCanvas.height=Math.ceil(height);}const m=maskCtx;m.clearRect(0,0,mask.width,mask.height);m.globalCompositeOperation='source-over';
     for(const f of faces){if(f.points.some(p=>p.depth<=.05))continue;m.beginPath();f.points.forEach((p,i)=>i?m.lineTo(p.x,p.y):m.moveTo(p.x,p.y));m.closePath();m.globalCompositeOperation=f.id===subject?'source-over':'destination-out';m.fillStyle='#fff';m.fill();}
@@ -521,10 +453,6 @@
     render();
   }
 
-  function exactNumber(value) {
-    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)
-      && Number.isFinite(Number(value)) ? Number(value) : null;
-  }
   function finiteTransform(o) {
     return [...o.pos,...o.matrix.flat()].every(Number.isFinite);
   }
@@ -595,8 +523,6 @@
     $('#last-operation summary').focus({preventScroll:true});
     render();
   });
-  const viewAngles={front:[0,0],back:[Math.PI,0],left:[-Math.PI/2,0],right:[Math.PI/2,0],top:[0,Math.PI/2],bottom:[0,-Math.PI/2],iso:[Math.PI/4,Math.atan(1/Math.sqrt(2))]};
-  const viewTitle=view=>view==='iso'?'Isometric':view[0].toUpperCase()+view.slice(1);
   function aligned(view){
     if(operation)finish(false);
     [camera.yaw,camera.pitch]=viewAngles[view];
@@ -660,48 +586,6 @@
   });
   canvas.addEventListener('pointerup',()=>{if(drag?.kind==='transform'){finish(true);if(operation)operation.dragging=false;}drag=null;});canvas.addEventListener('pointercancel',()=>{if(operation)finish(false);drag=null;});window.addEventListener('blur',()=>{if(operation)finish(false);drag=null;});canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('auxclick',e=>e.preventDefault());canvas.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();if(operation)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?height:1);zoom(Math.exp(pixels*.001));},{passive:false});
   $$('[data-tool]').forEach(b=>b.addEventListener('click',e=>{if(operation)finish(false);tool=b.dataset.tool;render();if(e.detail)canvas.focus();}));$$('[data-object]').forEach(b=>b.addEventListener('click',()=>{if(operation)finish(false);select(b.dataset.object);render();canvas.focus();}));
-  let orientationDrag=null;
-  function compassAction(end){
-    return camera.projection==='Orthographic'&&camera.aligned.toLowerCase()===end.view
-      ?viewNames[end.axis][end.sign>0?0:1]:end.view;
-  }
-  function compassHover(e){
-    compassHovered=!!e&&e.pointerType!=='touch'&&orientCanvas.matches(':hover');
-    orientationHover=compassHovered?hitOrientation(e):null;
-    orientCanvas.style.cursor=orientationHover?'pointer':'grab';
-    const end=orientationHover;
-    orientCanvas.title=end?`${end.sign>0?'+':'−'}${names[end.axis]} · Align ${viewTitle(compassAction(end))}`:compassHint;
-    drawOrientation();
-  }
-  orientCanvas.addEventListener('pointerdown',e=>{
-    if(e.button!==0||orientationDrag)return;
-    if(operation)finish(false);
-    orientationDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
-    orientCanvas.setPointerCapture(e.pointerId);
-    drawOrientation();
-  });
-  orientCanvas.addEventListener('pointermove',e=>{
-    const gesture=orientationDrag;
-    if(!gesture){compassHover(e);return;}
-    if(e.pointerId!==gesture.id)return;
-    const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
-    if(!gesture.moved&&Math.hypot(dx,dy)<4)return;
-    gesture.moved=true;gesture.x=e.clientX;gesture.y=e.clientY;
-    orientationHover=null;orientCanvas.style.cursor='grabbing';navigate(dx,dy,'orbit');
-  });
-  orientCanvas.addEventListener('pointerenter',e=>{if(!orientationDrag)compassHover(e);});
-  orientCanvas.addEventListener('pointerleave',()=>{if(!orientationDrag)compassHover(null);});
-  function endOrientationDrag(e){
-    const gesture=orientationDrag;
-    if(!gesture||e.pointerId!==gesture.id)return;
-    orientationDrag=null;
-    if(e.type==='pointerup'&&!gesture.moved){
-      const end=hitOrientation(e);
-      if(end)aligned(compassAction(end));
-    }
-    compassHover(e.type==='pointerup'&&e.pointerType!=='touch'?e:null);
-  }
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])orientCanvas.addEventListener(event,endOrientationDrag);
   $('#frame').addEventListener('click',()=>frame());
   for(const [id,factor] of [['zoom-in',.8],['zoom-out',1.25]])$('#'+id).addEventListener('click',()=>{if(operation)finish(false);zoom(factor);});
   $('#projection').addEventListener('click',()=>{if(operation)finish(false);camera.projection=camera.projection==='Perspective'?'Orthographic':'Perspective';render();});
@@ -720,13 +604,8 @@
       if(e.ctrlKey||e.metaKey||e.altKey)return;
       if(k==='enter'){e.preventDefault();finish(true);return;}
       if(['x','y','z'].includes(k)&&!e.repeat){
-        if(e.shiftKey&&operation.type==='rotate')return;
-        e.preventDefault();const op=operation,a=names.indexOf(k.toUpperCase()),plane=e.shiftKey;
-        if(op.constraint&&op.axis===a&&op.plane===plane){
-          if(op.cycle===0){op.cycle=1;op.frame=orientation==='Global'?'Local':'Global';}
-          else{op.constraint=false;op.axis=null;op.plane=false;op.cycle=0;op.frame=orientation;}
-        }else{op.axis=a;op.constraint=true;op.plane=plane;op.cycle=0;op.frame=orientation;}
-        op.direction=null;op.axisMapping=null;apply();return;
+        if(cycleConstraint(operation,names.indexOf(k.toUpperCase()),e.shiftKey,orientation)){e.preventDefault();apply();}
+        return;
       }
       if(k==='backspace'&&operation.numeric!==''){e.preventDefault();operation.numeric=operation.numeric.slice(0,-1);apply();return;}
       if(/^[0-9.+\-]$/.test(k)){e.preventDefault();operation.numeric+=k;apply();return;}
@@ -750,6 +629,5 @@
   $$('[data-command]').forEach(button=>button.addEventListener('click',()=>{const command=button.dataset.command;button.closest('details').open=false;canvas.focus();if(['move','rotate','scale'].includes(command)){if(operation)finish(false);start(command,null,null,false,true);}else if(command==='frame')frame();else if(command==='frame-all')frame(true);else if(command==='projection')$('#projection').click();else if(command==='zoom-in'||command==='zoom-out')$('#'+command).click();else if(command==='opposite')opposite();else aligned(command);}));
   document.addEventListener('keyup',e=>{if(operation&&(e.key==='Shift'||e.key==='Control')){operation.ctrl=e.ctrlKey;apply();}});
   new ResizeObserver(resize).observe(canvas);
-  new ResizeObserver(drawOrientation).observe(orientCanvas,{box:'device-pixel-content-box'});
   window.addEventListener('resize',resize);resize();
 })();

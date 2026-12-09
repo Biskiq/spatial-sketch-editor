@@ -1,4 +1,4 @@
-// Object Studio specimen · small column-major matrix helpers (Y-up, metres).
+// Object Studio specimen · column-major 4x4 matrix & 3D transform helpers (Y-up, metres).
 
 export const v3 = {
 	add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -22,7 +22,11 @@ export function multiply(a, b) {
 	const o = new Array(16);
 	for (let c = 0; c < 4; c += 1) {
 		for (let r = 0; r < 4; r += 1) {
-			o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+			o[c * 4 + r] =
+				a[r] * b[c * 4] +
+				a[4 + r] * b[c * 4 + 1] +
+				a[8 + r] * b[c * 4 + 2] +
+				a[12 + r] * b[c * 4 + 3];
 		}
 	}
 	return o;
@@ -35,7 +39,12 @@ export function perspective(fovy, aspect, near, far) {
 }
 
 export function ortho(l, r, b, t, n, f) {
-	return [2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1];
+	return [
+		2 / (r - l), 0, 0, 0,
+		0, 2 / (t - b), 0, 0,
+		0, 0, -2 / (f - n), 0,
+		-(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1,
+	];
 }
 
 export function lookAt(eye, target, up) {
@@ -44,16 +53,26 @@ export function lookAt(eye, target, up) {
 	if (v3.len(x) < 1e-6) x = v3.cross([0, 0, 1], z);
 	x = v3.norm(x);
 	const y = v3.cross(z, x);
-	return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -v3.dot(x, eye), -v3.dot(y, eye), -v3.dot(z, eye), 1];
+	return [
+		x[0], y[0], z[0], 0,
+		x[1], y[1], z[1], 0,
+		x[2], y[2], z[2], 0,
+		-v3.dot(x, eye), -v3.dot(y, eye), -v3.dot(z, eye), 1,
+	];
 }
 
 export function translation(t) {
 	return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
 }
 
-/** Euler XYZ (pitch about X, yaw about Y, roll about Z), applied as Rx·Ry·Rz. */
+export function scaleMat(s) {
+	const [sx, sy, sz] = Array.isArray(s) ? s : [s, s, s];
+	return [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1];
+}
+
+/** Euler XYZ applied as Rx·Ry·Rz (column-major). */
 export function rotation(r) {
-	const [x, y, z] = r;
+	const [x, y, z] = r || [0, 0, 0];
 	const cx = Math.cos(x);
 	const sx = Math.sin(x);
 	const cy = Math.cos(y);
@@ -66,8 +85,66 @@ export function rotation(r) {
 	return multiply(multiply(rx, ry), rz);
 }
 
-export function compose(pos, rot) {
-	return multiply(translation(pos), rotation(rot));
+/** Rodrigues axis-angle rotation matrix (unit axis, radians). */
+export function axisAngle(axis, rad) {
+	const [x, y, z] = v3.norm(axis);
+	const c = Math.cos(rad);
+	const s = Math.sin(rad);
+	const t = 1 - c;
+	return [
+		t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0,
+		t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0,
+		t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0,
+		0, 0, 0, 1,
+	];
+}
+
+/** Extract Euler XYZ [rx, ry, rz] from a pure rotation matrix matching Rx·Ry·Rz. */
+export function matToEuler(m) {
+	// For M = Rx·Ry·Rz:
+	// M[8] = m02 = sin(y), M[4] = m01 = -cos(y)sin(z), M[0] = m00 = cos(y)cos(z)
+	// M[9] = m12 = -sin(x)cos(y), M[10] = m22 = cos(x)cos(y)
+	const sy = clamp(m[8], -1, 1);
+	const y = Math.asin(sy);
+	let x;
+	let z;
+	if (Math.abs(sy) < 0.99999) {
+		x = Math.atan2(-m[9], m[10]);
+		z = Math.atan2(-m[4], m[0]);
+	} else {
+		x = Math.atan2(m[6], m[5]);
+		z = 0;
+	}
+	return [x, y, z];
+}
+
+export function compose(pos, rot, scale = null) {
+	const tr = multiply(translation(pos || [0, 0, 0]), rotation(rot || [0, 0, 0]));
+	return scale ? multiply(tr, scaleMat(scale)) : tr;
+}
+
+/** Decompose an affine TRS matrix (assuming positive scale, negligible shear). */
+export function decomposeTRS(m) {
+	const pos = [m[12], m[13], m[14]];
+	const sx = Math.hypot(m[0], m[1], m[2]) || 1;
+	const sy = Math.hypot(m[4], m[5], m[6]) || 1;
+	const sz = Math.hypot(m[8], m[9], m[10]) || 1;
+	const rm = [
+		m[0] / sx, m[1] / sx, m[2] / sx, 0,
+		m[4] / sy, m[5] / sy, m[6] / sy, 0,
+		m[8] / sz, m[9] / sz, m[10] / sz, 0,
+		0, 0, 0, 1,
+	];
+	return { pos, rot: matToEuler(rm), scale: [sx, sy, sz] };
+}
+
+/** Extract orthonormal [xAxis, yAxis, zAxis] columns from a transform matrix. */
+export function basisOf(m) {
+	return [
+		v3.norm([m[0], m[1], m[2]]),
+		v3.norm([m[4], m[5], m[6]]),
+		v3.norm([m[8], m[9], m[10]]),
+	];
 }
 
 export function transformPoint(m, p) {
@@ -79,7 +156,11 @@ export function transformPoint(m, p) {
 }
 
 export function transformDir(m, d) {
-	return [m[0] * d[0] + m[4] * d[1] + m[8] * d[2], m[1] * d[0] + m[5] * d[1] + m[9] * d[2], m[2] * d[0] + m[6] * d[1] + m[10] * d[2]];
+	return [
+		m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+		m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+		m[2] * d[0] + m[6] * d[1] + m[10] * d[2],
+	];
 }
 
 export function invert(m) {
@@ -119,7 +200,6 @@ export function invert(m) {
 	return o;
 }
 
-/** Intersect a ray with a plane (point p0, normal n). Returns the hit point or null. */
 export function rayPlane(origin, dir, p0, n) {
 	const d = v3.dot(dir, n);
 	if (Math.abs(d) < 1e-9) return null;
@@ -130,7 +210,4 @@ export function rayPlane(origin, dir, p0, n) {
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const round = (x, step) => Math.round(x / step) * step;
-export const fmt = (x, d = 3) => {
-	const s = (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d);
-	return s;
-};
+export const fmt = (x, d = 3) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d);

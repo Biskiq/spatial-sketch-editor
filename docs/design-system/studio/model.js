@@ -1,12 +1,12 @@
-// Object Studio specimen · source, evaluation and operations (Quiet Stage revision).
+// Object Studio specimen · Graduated Composable Construction source model.
 //
-// A part owns a DRAWING (keyed loops on its own sheet) and, separately, a VOLUME
-// OPERATION (none, Push, Turn). Features (recess, boss) and through cuts belong to
-// the pushed part; a through cut is a hole loop, so it stays through when the
-// part changes thickness. Parameters, single-driver affine bindings and linear
-// repeats mirror the landed parametric source. Operations are pure: each returns
-// { ok, obj, label } or a refusal { ok:false, code, message } or a held attempt
-// { ok:false, held:true, part, issues }. Nothing here writes project data.
+// Independent references (planes, axes), reusable drawings (2D plane or 3D
+// spatial paths), nested groups, unified bodies with ordered construction ops
+// (extrude, revolve, inset, recess/boss/through features, universal Shell,
+// universal Bevel), multi-term affine parameter bindings, linear Repeats
+// (Spacing / Span), and explicit Linked Copies.
+// Pure operations return { ok, obj, label } | { ok:false, code, message } |
+// { ok:false, held:true, part, issues, label }.
 
 import * as G from './geometry.js';
 import * as M from './math.js';
@@ -22,6 +22,7 @@ export const FINISHES = [
 ];
 export const finishById = (id) => FINISHES.find((f) => f.id === id) || FINISHES[0];
 export const LIMITS = { parts: 128, params: 16, bindings: 128, repeats: 16, repeatCount: 128, minSpacing: 0.001 };
+export const AXES = ['x', 'y', 'z'];
 
 let sequence = 0x5a0;
 export function freshId(kind) {
@@ -29,10 +30,20 @@ export function freshId(kind) {
 	return `${kind}-${sequence.toString(36)}`;
 }
 export const clone = (x) => structuredClone(x);
-export const A = (key, u, v, smooth = false) => ({ key, u, v, smooth });
+
+/** On-curve anchor. When smooth=true, curve passes THROUGH (u, v); hIn/hOut are optional cubic handles. */
+export const A = (key, u, v, smooth = false, hIn = null, hOut = null, broken = false) => ({
+	key,
+	u,
+	v,
+	smooth: !!smooth,
+	...(hIn ? { hIn } : {}),
+	...(hOut ? { hOut } : {}),
+	...(broken ? { broken: true } : {}),
+});
 
 // ---------------------------------------------------------------------------
-// Units: lengths are metres; under one metre they read in millimetres.
+// Units
 
 export function fmtLen(x) {
 	if (!Number.isFinite(x)) return '—';
@@ -44,7 +55,6 @@ export function fmtLen(x) {
 	return `${x.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')} m`;
 }
 
-/** Parse "24", "24 mm", "0.6 m", "1.2m"; a bare number uses `unit`. */
 export function parseLen(text, unit = 'mm') {
 	const m = String(text).trim().match(/^(-?\d*\.?\d+)\s*(mm|cm|m)?$/i);
 	if (!m) return null;
@@ -55,30 +65,55 @@ export function parseLen(text, unit = 'mm') {
 export const unitOf = (x) => (Math.abs(x) < 1 ? 'mm' : 'm');
 
 // ---------------------------------------------------------------------------
-// Shapes
+// On-curve shape builders (normalized around local origin!)
 
 export function rectLoop(key0, u0, v0, u1, v1) {
 	const [a, b] = [Math.min(u0, u1), Math.max(u0, u1)];
 	const [c, d] = [Math.min(v0, v1), Math.max(v0, v1)];
 	return [A(key0, a, c), A(key0 + 1, b, c), A(key0 + 2, b, d), A(key0 + 3, a, d)];
 }
-/** A circle is four smooth anchors on the square that encloses it. */
+
+/** Exact on-curve circular loop using 4 cubic Bezier anchors on the circle itself. */
 export function circleLoop(key0, cu, cv, r) {
-	return [A(key0, cu - r, cv - r, true), A(key0 + 1, cu + r, cv - r, true), A(key0 + 2, cu + r, cv + r, true), A(key0 + 3, cu - r, cv + r, true)];
+	const k = 0.5522847498 * r;
+	return [
+		A(key0, cu + r, cv, true, [0, -k], [0, k]),
+		A(key0 + 1, cu, cv + r, true, [k, 0], [-k, 0]),
+		A(key0 + 2, cu - r, cv, true, [0, k], [0, -k]),
+		A(key0 + 3, cu, cv - r, true, [-k, 0], [k, 0]),
+	];
 }
-/** A slot of overall length len and width w: smooth corners give round ends. */
+
 export function slotLoop(key0, cu, cv, len, w) {
-	const h = w / 2;
-	const e = Math.max(len / 2, 2 * h + 0.002);
-	const s = e - 2 * h;
-	return [A(key0, cu - e, cv - h, true), A(key0 + 1, cu - s, cv - h), A(key0 + 2, cu + s, cv - h), A(key0 + 3, cu + e, cv - h, true), A(key0 + 4, cu + e, cv + h, true), A(key0 + 5, cu + s, cv + h), A(key0 + 6, cu - s, cv + h), A(key0 + 7, cu - e, cv + h, true)];
+	const r = w / 2;
+	const halfStraight = Math.max(0.001, len / 2 - r);
+	const k = 0.5522847498 * r;
+	return [
+		A(key0, cu - halfStraight, cv - r, false, null, null),
+		A(key0 + 1, cu + halfStraight, cv - r, true, [-0.0001, 0], [k, 0], true),
+		A(key0 + 2, cu + halfStraight + r, cv, true, [0, -k], [0, k]),
+		A(key0 + 3, cu + halfStraight, cv + r, true, [k, 0], [-0.0001, 0], true),
+		A(key0 + 4, cu - halfStraight, cv + r, true, [0.0001, 0], [-k, 0], true),
+		A(key0 + 5, cu - halfStraight - r, cv, true, [0, k], [0, -k]),
+	];
 }
 
 // ---------------------------------------------------------------------------
-// Documents
+// Documents & Lookups
 
 export function emptyObject(name = 'Untitled object') {
-	return { id: freshId('obj'), name, parts: [], params: [], bindings: [], repeats: [], links: [] };
+	return {
+		id: freshId('obj'),
+		name,
+		refs: [],
+		drawings: [],
+		groups: [],
+		parts: [],
+		params: [],
+		bindings: [],
+		repeats: [],
+		links: [],
+	};
 }
 
 export function freshDocument() {
@@ -86,67 +121,162 @@ export function freshDocument() {
 	return { project: 'Garden room', objects: { [o.id]: o }, world: [], library: [], activeObject: o.id };
 }
 
-// ---------------------------------------------------------------------------
-// Parts
+export const refOf = (obj, id) => (obj.refs || []).find((r) => r.id === id) || null;
+export const drawingOf = (obj, id) => (obj.drawings || []).find((d) => d.id === id) || null;
+export const groupOf = (obj, id) => (obj.groups || []).find((g) => g.id === id) || null;
+export const partOf = (obj, id) => (obj.parts || []).find((p) => p.id === id) || null;
+export const repeatOf = (obj, id) => (obj.repeats || []).find((r) => r.id === id) || null;
 
-export const partOf = (obj, id) => obj.parts.find((p) => p.id === id);
-export const repeatOf = (obj, id) => obj.repeats.find((r) => r.id === id);
-export const outlineOf = (part) => part.drawing.loops[0];
-export const holesOf = (part) => part.drawing.loops.slice(1);
+export function partDrawing(obj, part) {
+	if (!part) return null;
+	return part.drawing || drawingOf(obj, part.drawingId);
+}
 
-function nextKeyOf(drawing) {
+export function genOp(part) {
+	return (part?.ops || [])[0] || null;
+}
+
+export function findOp(part, kind) {
+	return (part?.ops || []).find((o) => o.kind === kind) || null;
+}
+
+export function nextKeyOf(drawing) {
 	let k = drawing.nextKey || 1;
-	for (const l of drawing.loops) {
+	for (const l of drawing.loops || []) {
 		k = Math.max(k, (l.key || 0) + 1);
-		for (const a of l.anchors) k = Math.max(k, a.key + 1);
+		for (const a of l.anchors || []) k = Math.max(k, a.key + 1);
 	}
 	return k;
 }
 
-export function newPart(name, { pos = [0, 0, 0], rot = [0, 0, 0], loops, up = false, host = null, finish = 'oak' }) {
-	const drawing = { loops: loops.map((l, i) => ({ key: l.key ?? 100 + i, closed: l.closed !== false, anchors: l.anchors })), up };
-	drawing.nextKey = nextKeyOf(drawing);
-	return { id: freshId('part'), name, finish, pos, rot, link: null, host, drawing, op: { kind: 'none' } };
+/** Create an independent Drawing (2D plane or 3D spatial path). */
+export function newDrawing(name, { pos = [0, 0, 0], rot = [0, 0, 0], loops = [], standing = false, spatial = false, pts3d = null, host = null, standalone = true } = {}) {
+	const d = {
+		id: freshId('drw'),
+		name,
+		pos: [...pos],
+		rot: [...rot],
+		scale: [1, 1, 1],
+		standing: !!standing,
+		spatial: !!spatial,
+		host: host || null,
+		standalone: !!standalone,
+		loops: loops.map((l, i) => ({ key: l.key ?? 100 + i, closed: l.closed !== false, anchors: l.anchors, ...(l.through ? { through: true } : {}), ...(l.pattern ? { pattern: l.pattern } : {}) })),
+		...(pts3d ? { pts3d } : {}),
+	};
+	d.nextKey = nextKeyOf(d);
+	return d;
 }
 
-/** The part as evaluated: bound ports applied (region-preserving for sizes). */
-export function effectivePart(obj, part, values = paramValues(obj)) {
-	let p = part;
-	for (const b of obj.bindings) {
-		if (b.target.scope !== 'part' || b.target.id !== part.id) continue;
-		const v = exprValue(b.expr, values);
-		p = applyPort(p, b.target.port, v, 'max');
+export function newPart(name, { parentId = null, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], finish = 'oak', drawingId = null, ops = [] }) {
+	return {
+		id: freshId('part'),
+		name,
+		parentId,
+		pos: [...pos],
+		rot: [...rot],
+		scale: [...scale],
+		finish,
+		link: null,
+		drawingId,
+		ops,
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Group Hierarchy & World Transforms
+
+export function groupWorldMatrix(obj, groupId) {
+	const chain = [];
+	let cur = groupOf(obj, groupId);
+	const guard = new Set();
+	while (cur && !guard.has(cur.id)) {
+		guard.add(cur.id);
+		chain.unshift(cur);
+		cur = cur.parentId ? groupOf(obj, cur.parentId) : null;
 	}
-	return p;
+	let m = M.identity();
+	for (const g of chain) m = M.multiply(m, M.compose(g.pos, g.rot, g.scale));
+	return m;
 }
 
-/** Bounds of the drawing in its sheet (all loops, smooth curves sampled). */
-export function drawingBounds(part) {
-	const rings = part.drawing.loops.map((l) => (l.closed ? G.ringOf(l.anchors).points : G.pathOf(l.anchors).points));
+export function entityWorldMatrix(obj, entity) {
+	const parentM = entity.parentId ? groupWorldMatrix(obj, entity.parentId) : M.identity();
+	return M.multiply(parentM, M.compose(entity.pos, entity.rot, entity.scale));
+}
+
+export function isDescendantGroup(obj, maybeChildId, ancestorId) {
+	let cur = groupOf(obj, maybeChildId);
+	const guard = new Set();
+	while (cur && !guard.has(cur.id)) {
+		if (cur.id === ancestorId) return true;
+		guard.add(cur.id);
+		cur = cur.parentId ? groupOf(obj, cur.parentId) : null;
+	}
+	return false;
+}
+
+export function partsInGroup(obj, groupId) {
+	const out = [];
+	const walk = (gid) => {
+		for (const p of obj.parts) if (p.parentId === gid) out.push(p);
+		for (const g of obj.groups) if (g.parentId === gid) walk(g.id);
+	};
+	walk(groupId);
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing Bounds & Port Values
+
+export function drawingBoundsOf(drawing) {
+	if (!drawing) return { u0: 0, u1: 0, v0: 0, v1: 0 };
+	if (drawing.spatial && drawing.pts3d?.length) {
+		const pts = G.path3DOf(drawing.pts3d, false);
+		return {
+			u0: Math.min(...pts.map((p) => p[0])),
+			u1: Math.max(...pts.map((p) => p[0])),
+			v0: Math.min(...pts.map((p) => p[2])),
+			v1: Math.max(...pts.map((p) => p[2])),
+		};
+	}
+	const rings = (drawing.loops || []).map((l) => (l.closed !== false ? G.ringOf(l.anchors).points : G.pathOf(l.anchors).points)).filter((r) => r.length);
 	return G.ringBounds(rings.length ? rings : [[[0, 0]]]);
 }
 
-/** Port values read from a part (sizes are measured from its evaluated source). */
-export function portValue(part, port) {
+export function drawingBounds(obj, part) {
+	return drawingBoundsOf(partDrawing(obj, part));
+}
+
+export function portValue(obj, part, port) {
+	if (!part) return 0;
 	if (port === 'x' || port === 'y' || port === 'z') return part.pos['xyz'.indexOf(port)];
-	const b = drawingBounds(part);
-	if (part.op.kind === 'turn') {
-		const r = Math.max(b.u1, 0);
-		if (port === 'height') return b.v1 - b.v0;
-		return 2 * r;
+	const d = partDrawing(obj, part);
+	const b = drawingBoundsOf(d);
+	const gen = genOp(part);
+	const [sx, sy, sz] = part.scale || [1, 1, 1];
+	if (gen?.kind === 'revolve') {
+		if (port === 'height') return (b.v1 - b.v0) * sy;
+		return 2 * Math.max(b.u1, 0) * Math.max(sx, sz);
 	}
-	if (port === 'width') return b.u1 - b.u0;
-	if (port === 'depth') return b.v1 - b.v0;
-	if (port === 'height') return part.op.kind === 'push' ? part.op.extent : 0;
+	if (port === 'width') return (b.u1 - b.u0) * sx;
+	if (port === 'depth') return (b.v1 - b.v0) * sz;
+	if (port === 'height') return gen?.kind === 'extrude' ? gen.extent * sy : 0;
+	if (port === 'wall') return findOp(part, 'shell')?.wall ?? 0;
+	if (port === 'floor') return findOp(part, 'shell')?.floor ?? 0;
+	if (port === 'bevelTop') return findOp(part, 'bevel')?.top ?? findOp(part, 'bevel')?.radius ?? 0;
+	if (port === 'bevelBottom') return findOp(part, 'bevel')?.bottom ?? 0;
 	return 0;
 }
 
-/** Region-preserving stretch: anchors (and whole loops) on one side move. */
+// ---------------------------------------------------------------------------
+// Region-Preserving Stretch (Resize) vs Geometric Scale
+
 function stretchLoops(loops, axis, mid, delta, side) {
 	const k = axis === 'u' ? 'u' : 'v';
 	const moves = (c) => (side === 'max' ? c > mid + 1e-9 : c < mid - 1e-9);
 	return loops.map((l, i) => {
-		if (i > 0 && l.closed) {
+		if (i > 0 && l.closed !== false) {
 			const c = l.anchors.reduce((s, a) => s + a[k], 0) / l.anchors.length;
 			if (!moves(c)) return l;
 			return { ...l, anchors: l.anchors.map((a) => ({ ...a, [k]: a[k] + delta })) };
@@ -155,160 +285,423 @@ function stretchLoops(loops, axis, mid, delta, side) {
 	});
 }
 
-function stretchFeatures(op, axis, mid, delta, side) {
-	if (op.kind !== 'push' || !op.features.length) return op;
+function stretchOps(obj, ops, axis, mid, delta, side) {
 	const k = axis === 'u' ? 'u' : 'v';
-	return {
-		...op,
-		features: op.features.map((f) => {
-			const c = f.loop.anchors.reduce((s, a) => s + a[k], 0) / f.loop.anchors.length;
-			const moves = side === 'max' ? c > mid : c < mid;
-			return moves ? { ...f, loop: { ...f.loop, anchors: f.loop.anchors.map((a) => ({ ...a, [k]: a[k] + delta })) } } : f;
-		}),
-	};
+	return ops.map((op) => {
+		if (op.kind !== 'feature' || !op.loop) return op;
+		const c = op.loop.anchors.reduce((s, a) => s + a[k], 0) / op.loop.anchors.length;
+		const moves = side === 'max' ? c > mid : c < mid;
+		if (!moves) return op;
+		return { ...op, loop: { ...op.loop, anchors: op.loop.anchors.map((a) => ({ ...a, [k]: a[k] + delta })) } };
+	});
 }
 
-/** Set one port on a part (pure). side picks which face moves for a stretch. */
-export function applyPort(part, port, value, side = 'max') {
-	const p = { ...part };
+/**
+ * Apply a port change to a cloned (obj, part) pair using region-preserving stretch
+ * for Width / Depth / Height (keeping openings, recesses, walls & bevels their authored size).
+ */
+export function applyPortInObject(obj, partId, port, value, side = 'max') {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (!p) return o;
 	if (port === 'x' || port === 'y' || port === 'z') {
-		p.pos = [...part.pos];
 		p.pos['xyz'.indexOf(port)] = value;
-		return p;
+		return o;
 	}
-	if (port === 'height' && part.op.kind === 'push') {
-		p.op = { ...part.op, extent: value };
-		return p;
+	const gen = genOp(p);
+	const [sx, sy, sz] = p.scale || [1, 1, 1];
+	if (port === 'height' && gen?.kind === 'extrude') {
+		gen.extent = value / sy;
+		return o;
 	}
-	const b = drawingBounds(part);
-	if (part.op.kind === 'turn') {
+	if (port === 'wall') {
+		const sh = findOp(p, 'shell');
+		if (sh) sh.wall = value;
+		return o;
+	}
+	if (port === 'floor') {
+		const sh = findOp(p, 'shell');
+		if (sh) sh.floor = value;
+		return o;
+	}
+	const d = drawingOf(o, p.drawingId);
+	if (!d) return o;
+	const b = drawingBoundsOf(d);
+	if (gen?.kind === 'revolve') {
 		if (port === 'height') {
+			const target = value / sy;
 			const mid = (b.v0 + b.v1) / 2;
-			const d = value - (b.v1 - b.v0);
-			p.drawing = { ...part.drawing, loops: stretchLoops(part.drawing.loops, 'v', mid, side === 'max' ? d : -d, side) };
-			return p;
+			const delta = target - (b.v1 - b.v0);
+			d.loops = stretchLoops(d.loops, 'v', mid, side === 'max' ? delta : -delta, side);
+			return o;
 		}
-		const r = Math.max(b.u1, 1e-6);
-		const s = value / 2 / r;
-		p.drawing = { ...part.drawing, loops: part.drawing.loops.map((l) => ({ ...l, anchors: l.anchors.map((a) => ({ ...a, u: a.u * s })) })) };
-		return p;
+		const targetR = value / (2 * Math.max(sx, sz));
+		const curR = Math.max(b.u1, 1e-6);
+		const factor = targetR / curR;
+		d.loops = d.loops.map((l) => ({
+			...l,
+			anchors: l.anchors.map((a) => ({
+				...a,
+				u: a.u * factor,
+				...(a.hIn ? { hIn: [a.hIn[0] * factor, a.hIn[1]] } : {}),
+				...(a.hOut ? { hOut: [a.hOut[0] * factor, a.hOut[1]] } : {}),
+			})),
+		}));
+		return o;
 	}
 	const axis = port === 'width' ? 'u' : 'v';
+	const sc = axis === 'u' ? sx : sz;
+	const target = value / sc;
 	const lo = axis === 'u' ? b.u0 : b.v0;
 	const hi = axis === 'u' ? b.u1 : b.v1;
 	const mid = (lo + hi) / 2;
-	const d = value - (hi - lo);
-	const delta = side === 'max' ? d : -d;
-	p.drawing = { ...part.drawing, loops: stretchLoops(part.drawing.loops, axis, mid, delta, side) };
-	p.op = stretchFeatures(part.op, axis, mid, delta, side);
-	return p;
-}
-
-/** Scale: everything grows together about the drawing's base (features too). */
-export function scalePart(part, s) {
-	const b = drawingBounds(part);
-	const cu = part.op.kind === 'turn' ? 0 : (b.u0 + b.u1) / 2;
-	const cv = part.op.kind === 'turn' ? b.v0 : (b.v0 + b.v1) / 2;
-	const sc = (a) => ({ ...a, u: cu + (a.u - cu) * s, v: cv + (a.v - cv) * s });
-	const p = { ...part, drawing: { ...part.drawing, loops: part.drawing.loops.map((l) => ({ ...l, anchors: l.anchors.map(sc), ...(l.pattern ? { pattern: { ...l.pattern, step: l.pattern.step.map((x) => x * s) } } : {}) })) } };
-	if (part.op.kind === 'push') {
-		const e = part.op.edge;
-		p.op = { ...part.op, extent: part.op.extent * s, edge: { ...e, top: e.top * s, bottom: e.bottom * s }, features: part.op.features.map((f) => ({ ...f, loop: { ...f.loop, anchors: f.loop.anchors.map(sc) }, ...(f.depth ? { depth: f.depth * s } : {}), ...(f.height ? { height: f.height * s } : {}) })) };
-	} else if (part.op.kind === 'turn') p.op = { ...part.op, wall: part.op.wall * s, floor: part.op.floor * s };
-	return p;
+	const diff = target - (hi - lo);
+	const delta = side === 'max' ? diff : -diff;
+	d.loops = stretchLoops(d.loops, axis, mid, delta, side);
+	p.ops = stretchOps(o, p.ops, axis, mid, delta, side);
+	return o;
 }
 
 // ---------------------------------------------------------------------------
-// Validation (what the evaluator would admit) · issues are held, never fixed.
+// Multi-Term Affine Parameters & Bindings
 
-export function validatePart(part) {
-	const loops = part.drawing.loops;
-	if (!loops.length) return [{ code: 'too-few-anchors', keys: [] }];
-	const outline = loops[0];
-	if (part.op.kind === 'turn') {
-		const t = G.turnMeridian(outline.anchors, part.op);
-		const issues = [...t.issues];
-		if (!issues.length && t.meridian.length) issues.push(...G.validateMeridian(t.meridian).filter((i) => i.code !== 'clockwise'));
-		return issues;
+export const PORT_WORDS = {
+	x: 'Position X',
+	y: 'Position Y',
+	z: 'Position Z',
+	width: 'Width',
+	depth: 'Depth',
+	height: 'Height',
+	wall: 'Shell wall',
+	floor: 'Shell floor',
+	count: 'Count',
+	spacing: 'Spacing',
+	length: 'Span length',
+};
+export const portWords = (p) => PORT_WORDS[p] || p;
+
+export function paramValues(obj) {
+	return Object.fromEntries((obj.params || []).map((p) => [p.id, p.value]));
+}
+
+export function exprValue(expr, values) {
+	if (!expr) return 0;
+	if (expr.kind === 'integer') return Math.round(values[expr.param] ?? 0);
+	return (expr.c || 0) + (expr.terms || []).reduce((s, t) => s + t.k * (values[t.param] ?? 0), 0);
+}
+
+export function exprWords(obj, expr) {
+	if (!expr) return '';
+	const name = (id) => obj.params.find((p) => p.id === id)?.name || '?';
+	if (expr.kind === 'integer') return `= ${name(expr.param)}`;
+	const parts = [];
+	for (const t of expr.terms || []) {
+		const neg = t.k < 0;
+		const ak = Math.abs(t.k);
+		const term = Math.abs(ak - 1) < 1e-6 ? name(t.param) : `${+ak.toFixed(4)} × ${name(t.param)}`;
+		if (!parts.length) parts.push(neg ? `−${term}` : term);
+		else parts.push(`${neg ? '−' : '+'} ${term}`);
 	}
-	if (!outline.closed) return [{ code: 'open-outline', keys: [] }];
-	const holes = [];
-	for (const h of loops.slice(1)) {
-		const rings = G.patternRings(h.anchors.map((a) => [a.u, a.v]), h.pattern);
-		rings.forEach((r, i) => holes.push({ key: i ? `${h.key}.${i}` : h.key, outline: i ? h.anchors.map((a, j) => ({ ...a, u: r[j][0], v: r[j][1] })) : h.anchors }));
+	if (Math.abs(expr.c || 0) > 1e-9) {
+		const cStr = fmtLen(Math.abs(expr.c));
+		if (!parts.length) parts.push(expr.c < 0 ? `−${cStr}` : cStr);
+		else parts.push(`${expr.c > 0 ? '+' : '−'} ${cStr}`);
 	}
-	const feats = part.op.kind === 'push' ? part.op.features : [];
-	for (const f of feats) {
-		const rings = G.patternRings(f.loop.anchors.map((a) => [a.u, a.v]), f.pattern);
-		if (f.kind === 'recess') rings.forEach((r, i) => holes.push({ key: i ? `${f.id}.${i}` : f.id, outline: f.loop.anchors.map((a, j) => ({ ...a, u: r[j][0], v: r[j][1] })) }));
+	return `= ${parts.join(' ')}`;
+}
+
+/**
+ * Parse arbitrary multi-term affine expressions:
+ *   = Height
+ *   = Width - 18 mm
+ *   = Width - 2 * Wall
+ *   = 0.5 * Height + Gap - 10 mm
+ *   = Height / 2
+ */
+export function parseExpr(obj, text, integer = false) {
+	const raw = String(text).replace(/^\s*=\s*/, '').replace(/[−–]/g, '-').replace(/×/g, '*').trim();
+	if (!raw) return { error: 'empty', message: 'Type = followed by a named value, e.g. = Width − 18 mm.' };
+	const paramsByLen = [...obj.params].sort((a, b) => b.name.length - a.name.length);
+	if (integer) {
+		const p = paramsByLen.find((x) => x.name.toLowerCase() === raw.toLowerCase());
+		if (!p) return { error: 'unknown', message: `No named count “${raw}”.` };
+		return { expr: { kind: 'integer', param: p.id } };
 	}
-	const issues = G.validateDrawing(outline.anchors, holes);
-	if (issues.length) return issues;
-	if (part.op.kind === 'push') {
-		const op = part.op;
-		if (op.extent < G.LIMITS.minExtent) return [{ code: 'extent-too-small', keys: [] }];
-		for (const f of feats) {
-			if (f.kind === 'recess' && f.depth >= op.extent - G.LIMITS.minEdge) return [{ code: 'recess-too-deep', keys: [f.id] }];
+	// Tokenize signed additive terms: split on + / - outside leading sign
+	// First replace parameter names with safe tokens @P{index}@
+	let s = raw;
+	const idByToken = {};
+	paramsByLen.forEach((p, idx) => {
+		const tok = `@P${idx}@`;
+		const re = new RegExp(`(^|[^\\w@])(${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=$|[^\\w@])`, 'gi');
+		s = s.replace(re, (_, pre) => {
+			idByToken[tok] = p.id;
+			return `${pre}${tok}`;
+		});
+	});
+	// Split additive clauses
+	const clauses = s.replace(/\s+/g, '').match(/[+-]?[^+-]+/g);
+	if (!clauses || !clauses.length) return { error: 'form', message: 'Write a linear expression like = Width − 2 × Wall or = Height − 18 mm.' };
+	const termMap = new Map();
+	let c = 0;
+	for (const cl of clauses) {
+		const sign = cl.startsWith('-') ? -1 : 1;
+		const body = cl.replace(/^[+-]/, '');
+		const pMatch = body.match(/@P\d+@/);
+		if (pMatch) {
+			const tok = pMatch[0];
+			const pid = idByToken[tok];
+			// Support k*P, P*k, P/k, P
+			const m = body.match(/^(?:(\d*\.?\d+)\*)?(@P\d+@)(?:\*(\d*\.?\d+)|\/(\d*\.?\d+))?$/);
+			if (!m) return { error: 'form', message: `Could not read “${cl}”. Multiply or divide a named value by a number, e.g. 2 × Wall.` };
+			let k = sign;
+			if (m[1]) k *= parseFloat(m[1]);
+			if (m[3]) k *= parseFloat(m[3]);
+			if (m[4]) {
+				const div = parseFloat(m[4]);
+				if (!div) return { error: 'div0', message: 'Cannot divide by zero.' };
+				k /= div;
+			}
+			termMap.set(pid, (termMap.get(pid) || 0) + k);
+		} else {
+			const lv = parseLen(body, 'mm');
+			if (lv === null) return { error: 'unknown', message: `Unknown value or unit “${body}”. Name a value first, or include mm / m.` };
+			c += sign * lv;
 		}
-		const e = G.validateEdge(pushSpec(part));
-		if (e.length) return e;
 	}
-	return [];
+	const terms = [...termMap.entries()].filter(([, k]) => Math.abs(k) > 1e-9).map(([param, k]) => ({ param, k }));
+	if (!terms.length) return { error: 'noparam', message: 'An = expression should reference at least one named value.' };
+	return { expr: { kind: 'affine', c, terms } };
 }
 
-export const ISSUE_WORDS = {
-	'too-few-anchors': 'needs at least three anchors',
-	'edge-too-short': 'two anchors sit closer than 1 mm',
-	'self-intersecting': 'the outline crosses itself',
-	clockwise: 'the outline runs the wrong way round',
-	'hole-outside': 'an opening leaves the outline',
-	'hole-touching': 'two openings or an opening and the edge touch',
-	'hole-nesting': 'an opening sits inside another',
-	'too-many-holes': 'more than eight openings and recesses on one drawing',
-	'too-many-vertices': 'more than 256 anchors',
-	'out-of-range': 'an anchor is too far from the sheet origin',
-	'revolve-negative-radius': 'the silhouette crosses the centre line',
-	'crosses-centre-line': 'the silhouette crosses the centre line',
-	'revolve-unsupported-topology': 'a closed profile must touch the centre line along one run',
-	'wall-too-thick': 'the wall or floor is thicker than the silhouette allows',
-	'edge-too-large': 'the round is larger than the part allows',
-	'recess-too-deep': 'the recess is as deep as the part',
-	'extent-too-small': 'the push is thinner than 1 mm',
-	'open-outline': 'the outline is open',
-};
-const WHY_WORDS = {
-	'edge-too-large': { thickness: 'the top and bottom edges together are thicker than the part', outline: 'the round is wider than the outline allows', hole: 'the round reaches an opening' },
-};
-export const issueWords = (i) => WHY_WORDS[i.code]?.[i.why] || ISSUE_WORDS[i.code] || i.code;
+export function bindingFor(obj, scope, id, port) {
+	return (obj.bindings || []).find((b) => b.target.scope === scope && b.target.id === id && b.target.port === port) || null;
+}
+
+export function driversOf(obj, scope, id, port) {
+	const t = bindingFor(obj, scope, id, port);
+	if (!t) return [];
+	if (t.expr.kind === 'integer') return [{ tie: t, param: t.expr.param, k: 1, c: 0 }];
+	return (t.expr.terms || []).map((term) => ({ tie: t, param: term.param, k: term.k, c: t.expr.c }));
+}
+
+export function dependantsOf(obj, paramId) {
+	const ids = new Set();
+	for (const b of obj.bindings || []) {
+		const uses = b.expr.kind === 'integer' ? b.expr.param === paramId : (b.expr.terms || []).some((t) => t.param === paramId);
+		if (uses) ids.add(b.target.scope === 'repeat' ? repeatOf(obj, b.target.id)?.partId : b.target.id);
+	}
+	return [...ids].filter(Boolean);
+}
+
+/** Apply all bound ports across the object to produce an evaluated snapshot (non-mutating). */
+export function effectiveObject(obj) {
+	if (!obj.bindings?.length) return obj;
+	const values = paramValues(obj);
+	let cur = obj;
+	for (const b of obj.bindings) {
+		if (b.target.scope !== 'part') continue;
+		const v = exprValue(b.expr, values);
+		cur = applyPortInObject(cur, b.target.id, b.target.port, v, 'max');
+	}
+	return cur;
+}
+
+export function effectivePart(obj, part) {
+	const eo = effectiveObject(obj);
+	return partOf(eo, part.id) || part;
+}
+
+export function repeatSpacing(r) {
+	return r.mode === 'span' ? (r.count > 1 ? (r.length ?? r.span ?? 0) / (r.count - 1) : 0) : r.spacing;
+}
+
+export function effectiveRepeat(obj, r, values = paramValues(obj)) {
+	let e = r;
+	for (const b of obj.bindings || []) {
+		if (b.target.scope !== 'repeat' || b.target.id !== r.id) continue;
+		const v = exprValue(b.expr, values);
+		e = { ...e, [b.target.port]: b.target.port === 'count' ? Math.max(1, Math.round(v)) : v };
+	}
+	return e;
+}
 
 // ---------------------------------------------------------------------------
-// Evaluation
+// Spec Construction & Truthful Validation
 
-export function pushSpec(part) {
-	const op = part.op;
+export function pushSpec(obj, part) {
+	const d = partDrawing(obj, part);
+	const gen = genOp(part);
+	const ops = part.ops || [];
+	const insets = ops.filter((x) => x.kind === 'inset');
+	const recesses = ops.filter((x) => x.kind === 'feature' && x.subkind === 'recess').map((f) => ({ id: f.id, outline: f.loop.anchors, depth: f.depth, pattern: f.pattern }));
+	const bosses = ops.filter((x) => x.kind === 'feature' && x.subkind === 'boss').map((f) => ({ id: f.id, outline: f.loop.anchors, height: f.height, pattern: f.pattern }));
+	const shell = findOp(part, 'shell');
+	const bevelOp = findOp(part, 'bevel');
+	const bevel = bevelOp ? { style: bevelOp.style || 'round', top: bevelOp.top || 0, bottom: bevelOp.bottom || 0 } : null;
 	return {
-		outline: part.drawing.loops[0].anchors,
-		holes: part.drawing.loops.slice(1).map((l) => ({ key: l.key, outline: l.anchors, pattern: l.pattern })),
-		extent: op.extent,
-		recesses: op.features.filter((f) => f.kind === 'recess').map((f) => ({ outline: f.loop.anchors, depth: f.depth, pattern: f.pattern })),
-		bosses: op.features.filter((f) => f.kind === 'boss').map((f) => ({ outline: f.loop.anchors, height: f.height, pattern: f.pattern })),
-		edge: op.edge,
+		outline: d.loops[0].anchors,
+		holes: d.loops.slice(1).map((l) => ({ key: l.key, outline: l.anchors, pattern: l.pattern })),
+		extent: gen.extent,
+		insets,
+		recesses,
+		bosses,
+		shell,
+		bevel,
+		scale: part.scale || [1, 1, 1],
 	};
 }
 
+export function validatePart(obj, part) {
+	const d = partDrawing(obj, part);
+	if (!d || !d.loops?.length) return [{ code: 'too-few-anchors', keys: [] }];
+	const gen = genOp(part);
+	if (gen?.kind === 'revolve') {
+		const shell = findOp(part, 'shell');
+		const bevelOp = findOp(part, 'bevel');
+		const bevel = bevelOp ? { style: bevelOp.style || 'round', radius: bevelOp.top ?? bevelOp.radius ?? 0 } : null;
+		const res = G.evaluateTurn(d.loops[0].anchors, { closed: d.loops[0].closed !== false, shell, bevel });
+		return res.issues;
+	}
+	const outline = d.loops[0];
+	if (outline.closed === false) return [{ code: 'open-outline', keys: [] }];
+	const holes = [];
+	for (const h of d.loops.slice(1)) {
+		const rings = G.patternRings(h.anchors.map((a) => [a.u, a.v]), h.pattern);
+		rings.forEach((r, i) => holes.push({ key: i ? `${h.key}.${i}` : h.key, outline: i ? h.anchors.map((a, j) => ({ ...a, u: r[j][0], v: r[j][1] })) : h.anchors }));
+	}
+	for (const f of (part.ops || []).filter((x) => x.kind === 'feature' && x.subkind === 'recess')) {
+		const rings = G.patternRings(f.loop.anchors.map((a) => [a.u, a.v]), f.pattern);
+		rings.forEach((r, i) => holes.push({ key: i ? `${f.id}.${i}` : f.id, outline: f.loop.anchors.map((a, j) => ({ ...a, u: r[j][0], v: r[j][1] })) }));
+	}
+	const drawIssues = G.validateDrawing(outline.anchors, holes);
+	if (drawIssues.length) return drawIssues;
+	if (gen?.kind === 'extrude') return G.validatePushOps(pushSpec(obj, part));
+	return [];
+}
+
+/**
+ * Compute a VERIFIED maximum valid value for a numeric op parameter by binary search.
+ * Returns null if no strictly positive valid value can be verified (never promises a bogus fix!).
+ */
+export function verifiedMaxParam(obj, part, mutator, currentValue) {
+	if (!(currentValue > 0)) return null;
+	const test = (v) => {
+		const copy = clone(part);
+		mutator(copy, v);
+		return validatePart(obj, copy).length === 0;
+	};
+	// Find a verified valid lower bracket (handles parts with existing bevels/ops that fail at 0.5 mm)
+	let lo = null;
+	for (const seed of [0.0005, 0.002, 0.004, 0.006, 0.008, 0.012, 0.02, currentValue * 0.25, currentValue * 0.5]) {
+		if (seed < currentValue && test(seed)) {
+			lo = seed;
+			break;
+		}
+	}
+	if (lo === null) return null;
+	let hi = currentValue;
+	for (let i = 0; i < 24; i += 1) {
+		const mid = (lo + hi) / 2;
+		if (test(mid)) lo = mid;
+		else hi = mid;
+	}
+	const clean = Math.floor(lo * 2000) / 2000;
+	return clean >= 0.0005 && test(clean) ? clean : null;
+}
+
+export function issueWords(i) {
+	if (!i) return 'invalid geometry';
+	if (i.code === 'shell-wall-too-thick') {
+		if (i.why === 'axis') return i.neckRadius ? `wall exceeds the narrowest radius (${fmtLen(i.neckRadius)})` : 'wall collapses across the centre line';
+		if (i.why === 'fold') return 'wall folds into itself along a tight curve';
+		return 'wall is thicker than the body allows';
+	}
+	if (i.code === 'shell-floor-too-thick') return i.limit ? `floor exceeds body height (max ${fmtLen(i.limit)})` : 'floor is thicker than the body height';
+	if (i.code === 'shell-wall-too-thin') return 'wall must be greater than 0 mm';
+	if (i.code === 'shell-floor-too-thin') return 'floor must be greater than 0 mm';
+	if (i.code === 'bevel-too-large') {
+		if (i.why === 'wall') return i.limit ? `bevel exceeds the shell wall (max ${fmtLen(i.limit)})` : 'bevel exceeds the shell wall thickness';
+		if (i.why === 'both-thickness') return 'top and bottom bevels together exceed part thickness';
+		if (i.why === 'thickness') return i.limit ? `bevel exceeds part height (max ${fmtLen(i.limit)})` : 'bevel exceeds part height';
+		if (i.why === 'hole') return 'bevel reaches an opening or recess';
+		return 'bevel is wider than the outline allows';
+	}
+	if (i.code === 'inset-too-large') return 'inset is wider than the face allows';
+	const map = {
+		'too-few-anchors': 'needs at least three anchors',
+		'edge-too-short': 'two anchors sit closer than 1 mm',
+		'self-intersecting': 'the outline crosses itself',
+		'zero-area': 'the outline has zero area',
+		'hole-outside': 'an opening leaves the outline',
+		'hole-touching': 'an opening touches another opening or the outer edge',
+		'hole-nesting': 'an opening sits inside another opening',
+		'too-many-holes': 'at most eight openings and recesses per drawing',
+		'too-many-vertices': 'at most 256 anchors per drawing',
+		'out-of-range': 'an anchor is outside the ±50 m working limit',
+		'crosses-centre-line': 'the silhouette crosses the centre line',
+		'recess-too-deep': 'the recess reaches or passes through the far face',
+		'extent-too-small': 'thickness must be at least 1 mm',
+		'open-outline': 'a solid extrusion needs a closed outline',
+	};
+	return map[i.code] || i.code;
+}
+
+// ---------------------------------------------------------------------------
+// Mesh Evaluation & Caching
+
 const meshCache = new Map();
-export function partMesh(part) {
-	const key = JSON.stringify([part.drawing.loops, part.op]);
+
+function standUpMesh(mesh) {
+	if (!mesh) return null;
+	const pos = new Float32Array(mesh.positions.length);
+	const nor = new Float32Array(mesh.normals.length);
+	for (let i = 0; i < mesh.positions.length; i += 3) {
+		pos[i] = mesh.positions[i];
+		pos[i + 1] = mesh.positions[i + 2];
+		pos[i + 2] = mesh.positions[i + 1];
+		nor[i] = mesh.normals[i];
+		nor[i + 1] = mesh.normals[i + 2];
+		nor[i + 2] = mesh.normals[i + 1];
+	}
+	const idx = new Uint32Array(mesh.indices.length);
+	for (let i = 0; i < mesh.indices.length; i += 3) {
+		idx[i] = mesh.indices[i];
+		idx[i + 1] = mesh.indices[i + 2];
+		idx[i + 2] = mesh.indices[i + 1];
+	}
+	const b = mesh.bounds;
+	return {
+		positions: pos,
+		normals: nor,
+		indices: idx,
+		bounds: {
+			min: [b.min[0], b.min[2], b.min[1]],
+			max: [b.max[0], b.max[2], b.max[1]],
+		},
+	};
+}
+
+export function partMesh(obj, part) {
+	const d = partDrawing(obj, part);
+	if (!d || !d.loops?.length) return null;
+	const key = JSON.stringify([d.loops, d.standing, part.ops, part.scale]);
 	let mesh = meshCache.get(key);
-	if (mesh) return mesh;
-	const outline = part.drawing.loops[0];
+	if (mesh !== undefined) return mesh;
+	const gen = genOp(part);
 	try {
-		if (part.op.kind === 'push') mesh = G.pushedMesh(pushSpec(part));
-		else if (part.op.kind === 'turn') {
-			const t = G.turnMeridian(outline.anchors, part.op);
-			mesh = t.meridian.length >= 3 ? G.turnedMesh(t.meridian) : null;
-		} else if (outline.closed && outline.anchors.length >= 3) mesh = G.flatMesh(outline.anchors, part.drawing.loops.slice(1).map((l) => ({ outline: l.anchors })));
-		else mesh = null;
+		if (gen?.kind === 'extrude') {
+			mesh = G.pushedMesh(pushSpec(obj, part));
+			if (mesh && d.standing) mesh = standUpMesh(mesh);
+		} else if (gen?.kind === 'revolve') {
+			const shell = findOp(part, 'shell');
+			const bevelOp = findOp(part, 'bevel');
+			const bevel = bevelOp ? { style: bevelOp.style || 'round', radius: bevelOp.top ?? bevelOp.radius ?? 0 } : null;
+			const t = G.evaluateTurn(d.loops[0].anchors, { closed: d.loops[0].closed !== false, shell, bevel });
+			mesh = t.meridian.length >= 3 && !t.issues.length ? G.turnedMesh(t.meridian, part.scale || [1, 1, 1]) : null;
+		} else {
+			mesh = null;
+		}
 	} catch {
 		mesh = null;
 	}
@@ -317,61 +710,80 @@ export function partMesh(part) {
 	return mesh;
 }
 
-export const AXES = ['x', 'y', 'z'];
-export function paramValues(obj) {
-	return Object.fromEntries(obj.params.map((p) => [p.id, p.value]));
-}
-export function exprValue(expr, values) {
-	if (expr.kind === 'integer') return Math.round(values[expr.param] ?? 0);
-	return expr.c + expr.terms.reduce((s, t) => s + t.k * (values[t.param] ?? 0), 0);
-}
-export function bindingFor(obj, scope, id, port) {
-	return obj.bindings.find((b) => b.target.scope === scope && b.target.id === id && b.target.port === port) || null;
-}
-
-export function repeatSpacing(r) {
-	return r.mode === 'fit' ? (r.count > 1 ? r.length / (r.count - 1) : 0) : r.spacing;
-}
-
-/** Repeat with bound ports applied. */
-export function effectiveRepeat(obj, r, values = paramValues(obj)) {
-	let e = r;
-	for (const b of obj.bindings) {
-		if (b.target.scope !== 'repeat' || b.target.id !== r.id) continue;
-		const v = exprValue(b.expr, values);
-		e = { ...e, [b.target.port]: b.target.port === 'count' ? Math.max(1, Math.round(v)) : v };
+export function drawingMesh(d) {
+	if (!d || d.spatial || !d.loops?.length || d.loops[0].closed === false || d.loops[0].anchors.length < 3) return null;
+	const key = 'flat:' + JSON.stringify([d.loops, d.standing]);
+	let mesh = meshCache.get(key);
+	if (mesh !== undefined) return mesh;
+	try {
+		mesh = G.flatMesh(d.loops[0].anchors, d.loops.slice(1).map((l) => ({ outline: l.anchors })));
+		if (mesh && d.standing) mesh = standUpMesh(mesh);
+	} catch {
+		mesh = null;
 	}
-	return e;
+	meshCache.set(key, mesh);
+	return mesh;
 }
 
-/** Evaluate every part and repeat member into renderable items. */
+/**
+ * Evaluate the complete ObjectDef into renderable items:
+ *  - Parts (and Repeat members), composed through nested Group world matrices
+ *  - Standalone Drawings (pickable flat cards or 3D spatial paths)
+ */
 export function evaluate(obj) {
-	const values = paramValues(obj);
+	const eo = effectiveObject(obj);
+	const values = paramValues(eo);
 	const items = [];
-	for (const part of obj.parts) {
-		const eff = effectivePart(obj, part, values);
-		const mesh = partMesh(eff);
-		const model = M.compose(eff.pos, eff.rot);
-		items.push({ key: part.id, partId: part.id, member: null, part: eff, mesh, model });
-		for (const r0 of obj.repeats.filter((r) => r.partId === part.id)) {
-			const r = effectiveRepeat(obj, r0, values);
+	for (const part of eo.parts) {
+		const mesh = partMesh(eo, part);
+		const model = entityWorldMatrix(eo, part);
+		const draw = partDrawing(eo, part);
+		items.push({ kind: 'part', key: part.id, partId: part.id, member: null, part, drawing: draw, mesh, model });
+		for (const r0 of eo.repeats.filter((r) => r.partId === part.id)) {
+			const r = effectiveRepeat(eo, r0, values);
 			const step = repeatSpacing(r);
 			const ax = AXES.indexOf(r.axis);
+			const parentM = part.parentId ? groupWorldMatrix(eo, part.parentId) : M.identity();
 			for (let i = 1; i < r.count; i += 1) {
-				const id = r.members[i - 1];
-				if (r.suppressed.includes(id)) continue;
-				const pos = [...eff.pos];
+				const mid = r.members[i - 1];
+				if (r.suppressed.includes(mid)) continue;
+				const pos = [...part.pos];
 				pos[ax] += step * i * (r.dir || 1);
-				items.push({ key: `${r.id}:${id}`, partId: part.id, repeatId: r.id, member: id, index: i, part: { ...eff, pos }, mesh, model: M.compose(pos, eff.rot) });
+				const mModel = M.multiply(parentM, M.compose(pos, part.rot, part.scale));
+				items.push({ kind: 'part', key: `${r.id}:${mid}`, partId: part.id, repeatId: r.id, member: mid, index: i, part: { ...part, pos }, drawing: draw, mesh, model: mModel });
 			}
 		}
 	}
-	return { items, values };
+	for (const d of eo.drawings) {
+		if (!d.standalone) continue;
+		const mesh = drawingMesh(d);
+		const model = M.compose(d.pos, d.rot, d.scale);
+		items.push({ kind: 'drawing', key: d.id, drawingId: d.id, drawing: d, mesh, model });
+	}
+	return { items, values, effective: eo };
 }
 
-/** World-space bounds of an item (from mesh bounds and model). */
 export function itemBounds(it) {
-	if (!it.mesh) return null;
+	if (!it.mesh) {
+		if (it.kind === 'drawing' && it.drawing) {
+			const b = drawingBoundsOf(it.drawing);
+			const pts = it.drawing.spatial && it.drawing.pts3d?.length
+				? G.path3DOf(it.drawing.pts3d, false)
+				: it.drawing.standing
+					? [[b.u0, b.v0, 0], [b.u1, b.v1, 0]]
+					: [[b.u0, 0, b.v0], [b.u1, 0, b.v1]];
+			const out = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+			for (const q of pts) {
+				const p = M.transformPoint(it.model, q);
+				for (let k = 0; k < 3; k += 1) {
+					out.min[k] = Math.min(out.min[k], p[k]);
+					out.max[k] = Math.max(out.max[k], p[k]);
+				}
+			}
+			return Number.isFinite(out.min[0]) ? out : null;
+		}
+		return null;
+	}
 	const { min, max } = it.mesh.bounds;
 	const out = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
 	for (let i = 0; i < 8; i += 1) {
@@ -396,177 +808,509 @@ export function objectBounds(obj) {
 			b.max[k] = Math.max(b.max[k], ib.max[k]);
 		}
 	}
-	return b || { min: [-0.2, 0, -0.2], max: [0.2, 0.2, 0.2] };
+	return b || { min: [-0.25, 0, -0.25], max: [0.25, 0.25, 0.25] };
+}
+
+export function groupBounds(obj, groupId) {
+	const ev = evaluate(obj);
+	const memberIds = new Set(partsInGroup(obj, groupId).map((p) => p.id));
+	let b = null;
+	for (const it of ev.items) {
+		if (!memberIds.has(it.partId)) continue;
+		const ib = itemBounds(it);
+		if (!ib) continue;
+		if (!b) b = { min: [...ib.min], max: [...ib.max] };
+		else for (let k = 0; k < 3; k += 1) {
+			b.min[k] = Math.min(b.min[k], ib.min[k]);
+			b.max[k] = Math.max(b.max[k], ib.max[k]);
+		}
+	}
+	return b;
 }
 
 // ---------------------------------------------------------------------------
-// Operations · each returns a whole new object.
+// Pure Operations
 
 const ok = (obj, label, extra = {}) => ({ ok: true, obj, label, ...extra });
 const refuse = (code, message, extra = {}) => ({ ok: false, code, message, ...extra });
 
-function replacePart(obj, part) {
-	const o = clone(obj);
-	o.parts = o.parts.map((p) => (p.id === part.id ? clone(part) : p));
-	// Linked copies share drawing, volume operation and finish.
-	if (part.link) for (const p of o.parts) if (p.link === part.link && p.id !== part.id) Object.assign(p, { drawing: clone(part.drawing), op: clone(part.op), finish: part.finish });
-	return o;
+function syncLinked(o, part) {
+	if (!part.link) return;
+	const srcDraw = drawingOf(o, part.drawingId);
+	for (const other of o.parts) {
+		if (other.link !== part.link || other.id === part.id) continue;
+		other.ops = clone(part.ops);
+		other.finish = part.finish;
+		const od = drawingOf(o, other.drawingId);
+		if (od && srcDraw && od.id !== srcDraw.id) {
+			od.loops = clone(srcDraw.loops);
+			od.nextKey = srcDraw.nextKey;
+		}
+	}
 }
 
-/** Ties that own a port, named for refusals and driven drags. */
 export function tiesOn(obj, partId, ports) {
-	return obj.bindings.filter((b) => b.target.scope === 'part' && b.target.id === partId && ports.includes(b.target.port));
+	return (obj.bindings || []).filter((b) => b.target.scope === 'part' && b.target.id === partId && ports.includes(b.target.port));
 }
 
-/** Accept a part change, or hold it when the evaluator would refuse it. */
-export function changePart(obj, part, label) {
-	const issues = validatePart(effectivePart(obj, part));
-	if (issues.length) return { ok: false, held: true, part, issues, label };
-	return ok(replacePart(obj, part), label);
-}
-
-export function addPart(obj, part, label) {
-	if (obj.parts.length >= LIMITS.parts) return refuse('too-many-parts', 'An object holds at most 128 parts.');
-	const o = clone(obj);
-	o.parts.push(clone(part));
+export function validateAndCommitPart(o, part, label) {
+	const eo = effectiveObject(o);
+	const ep = partOf(eo, part.id);
+	const issues = validatePart(eo, ep);
+	if (issues.length) return { ok: false, held: true, part: clone(part), drawing: clone(drawingOf(o, part.drawingId)), issues, label };
+	syncLinked(o, part);
 	return ok(o, label, { partId: part.id });
 }
 
-export function setDrawing(obj, partId, drawing, label = 'Edit drawing') {
-	const part = partOf(obj, partId);
-	const sizeTies = tiesOn(obj, partId, ['width', 'depth', ...(part.op.kind === 'turn' ? ['height'] : [])]);
-	if (sizeTies.length) return refuse('tie-owns-size', `${portWords(sizeTies[0].target.port)} of ${part.name} is set by ${exprWords(obj, sizeTies[0].expr)}. Change the tie or make it independent first.`, { ties: sizeTies.map((t) => t.id) });
-	return changePart(obj, { ...part, drawing }, label);
+// --- References ---
+
+export function addRef(obj, ref, label) {
+	const o = clone(obj);
+	o.refs.push(ref);
+	return ok(o, label || `Add ${ref.kind === 'axis' ? 'axis' : 'plane'}`, { refId: ref.id });
 }
 
-export function push(obj, partId, extent, label) {
-	const part = partOf(obj, partId);
-	if (tiesOn(obj, partId, ['height']).length && part.op.kind === 'push') return drivenRefusal(obj, part, 'height');
-	const op = part.op.kind === 'push' ? { ...part.op, extent } : { kind: 'push', extent, features: [], edge: { kind: 'round', top: 0, bottom: 0 } };
-	return changePart(obj, { ...part, op }, label || `Push ${fmtLen(extent)}`);
+export function removeRef(obj, refId) {
+	const o = clone(obj);
+	o.refs = o.refs.filter((r) => r.id !== refId);
+	return ok(o, 'Delete reference');
 }
 
-export function drivenRefusal(obj, part, port) {
-	const t = tiesOn(obj, part.id, [port])[0];
-	return refuse('tie-owns-size', `${portWords(port)} of ${part.name} is set by ${exprWords(obj, t.expr)}.`, { ties: [t.id] });
+// --- Drawings ---
+
+export function addDrawing(obj, drawing, label = 'Draw') {
+	const o = clone(obj);
+	o.drawings.push(clone(drawing));
+	return ok(o, label, { drawingId: drawing.id });
 }
 
-/** A region drawn on a host's cap becomes a feature of the host (Join or Cut). */
-export function regionToFeature(obj, regionId, hostId, kind, amount) {
-	const region = partOf(obj, regionId);
-	const host = partOf(obj, hostId);
-	if (!host || host.op.kind !== 'push') return refuse('host-not-pushed', 'Only a pushed part takes a recess, boss or through cut.');
-	const loop = { key: region.drawing.loops[0].key, anchors: clone(region.drawing.loops[0].anchors) };
-	const h = clone(host);
+export function removeDrawing(obj, drawingId) {
+	const usedBy = obj.parts.filter((p) => p.drawingId === drawingId);
+	if (usedBy.length) return refuse('drawing-in-use', `Used by ${usedBy.map((p) => p.name).join(', ')}. Delete the body first, or detach its drawing.`);
+	const o = clone(obj);
+	o.drawings = o.drawings.filter((d) => d.id !== drawingId);
+	return ok(o, 'Delete drawing');
+}
+
+export function setDrawingLoops(obj, targetId, isPart, newLoops, nextKey, label = 'Edit drawing') {
+	const o = clone(obj);
+	if (!isPart) {
+		const d = drawingOf(o, targetId);
+		if (!d) return refuse('missing', 'Drawing not found.');
+		d.loops = clone(newLoops);
+		if (nextKey) d.nextKey = nextKey;
+		return ok(o, label, { drawingId: d.id });
+	}
+	const p = partOf(o, targetId);
+	if (!p) return refuse('missing', 'Part not found.');
+	const gen = genOp(p);
+	const sizeTies = tiesOn(obj, p.id, ['width', 'depth', ...(gen?.kind === 'revolve' ? ['height'] : [])]);
+	if (sizeTies.length) {
+		return refuse('tie-owns-size', `${portWords(sizeTies[0].target.port)} of ${p.name} is driven by ${exprWords(obj, sizeTies[0].expr)}. Change the tie or make it independent first.`, { ties: sizeTies.map((t) => t.id) });
+	}
+	const d = drawingOf(o, p.drawingId);
+	d.loops = clone(newLoops);
+	if (nextKey) d.nextKey = nextKey;
+	return validateAndCommitPart(o, p, label);
+}
+
+/** Promote an implicitly-owned part drawing to standalone so it can be reused by other ops. */
+export function promoteDrawing(obj, partId) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	const d = p && drawingOf(o, p.drawingId);
+	if (!d) return refuse('missing', 'Drawing not found.');
+	d.standalone = true;
+	d.pos = [...p.pos];
+	d.rot = [...p.rot];
+	return ok(o, `Share drawing of ${p.name}`, { drawingId: d.id });
+}
+
+// --- Extrude / Push-Pull / Inset / Features ---
+
+export function extrudeDrawing(obj, drawingId, extent, { keepStandalone = false, name = null, finish = 'oak' } = {}) {
+	if (obj.parts.length >= LIMITS.parts) return refuse('too-many-parts', 'An object holds at most 128 parts.');
+	const o = clone(obj);
+	const d = drawingOf(o, drawingId);
+	if (!d) return refuse('missing', 'Drawing not found.');
+	if (d.loops[0].closed === false) return refuse('open-outline', 'Close the outline before extruding it into a solid.');
+	const useId = keepStandalone ? (() => { const copy = clone(d); copy.id = freshId('drw'); copy.standalone = false; o.drawings.push(copy); return copy.id; })() : d.id;
+	if (!keepStandalone) d.standalone = false;
+	const part = newPart(name || d.name || 'Part', {
+		pos: [...d.pos],
+		rot: [...d.rot],
+		scale: [...(d.scale || [1, 1, 1])],
+		finish,
+		drawingId: useId,
+		ops: [{ id: freshId('op'), kind: 'extrude', drawingId: useId, extent }],
+	});
+	o.parts.push(part);
+	return validateAndCommitPart(o, part, `Push/Pull ${fmtLen(extent)}`);
+}
+
+export function setExtrudeExtent(obj, partId, extent, label) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	const gen = genOp(p);
+	if (!gen || gen.kind !== 'extrude') return refuse('wrong-kind', 'This body is not extruded.');
+	if (tiesOn(obj, partId, ['height']).length) {
+		const t = tiesOn(obj, partId, ['height'])[0];
+		return refuse('tie-owns-size', `Height of ${p.name} is driven by ${exprWords(obj, t.expr)}.`, { ties: [t.id] });
+	}
+	gen.extent = Math.max(LIMITS.minSpacing, extent);
+	return validateAndCommitPart(o, p, label || `Push/Pull ${fmtLen(extent)}`);
+}
+
+export function addOrUpdateInset(obj, partId, amount, depth = 0, label) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (genOp(p)?.kind !== 'extrude') return refuse('wrong-kind', 'Inset applies to planar extruded faces.');
+	let op = findOp(p, 'inset');
+	if (!op) {
+		op = { id: freshId('op'), kind: 'inset', face: 'top', amount, depth };
+		p.ops.push(op);
+	} else {
+		op.amount = amount;
+		if (depth !== undefined) op.depth = depth;
+	}
+	return validateAndCommitPart(o, p, label || `Inset ${fmtLen(amount)}`);
+}
+
+export function regionToFeature(obj, drawingId, hostId, subkind, amount) {
+	const o = clone(obj);
+	const drw = drawingOf(o, drawingId);
+	const host = partOf(o, hostId);
+	if (!drw || !host || genOp(host)?.kind !== 'extrude') return refuse('host-not-pushed', 'Only an extruded body accepts a hosted recess, join or through cut.');
+	const hd = drawingOf(o, host.drawingId);
+	// Convert drawing's anchors from drawing-local frame into host-local frame
+	const hmInv = M.invert(entityWorldMatrix(o, host));
+	const dm = M.compose(drw.pos, drw.rot, drw.scale);
+	const toHost = M.multiply(hmInv, dm);
+	const mapped = drw.loops[0].anchors.map((a) => {
+		const p3 = M.transformPoint(toHost, [a.u, 0, a.v]);
+		const hIn = a.hIn ? (() => { const q = M.transformDir(toHost, [a.hIn[0], 0, a.hIn[1]]); return [q[0], q[2]]; })() : null;
+		const hOut = a.hOut ? (() => { const q = M.transformDir(toHost, [a.hOut[0], 0, a.hOut[1]]); return [q[0], q[2]]; })() : null;
+		return A(a.key, p3[0], p3[2], a.smooth, hIn, hOut, a.broken);
+	});
 	let label;
-	if (kind === 'through') {
-		const key = nextKeyOf(h.drawing);
-		h.drawing.loops.push({ key, closed: true, anchors: loop.anchors.map((a, i) => ({ ...a, key: key + 1 + i })), through: true });
-		h.drawing.nextKey = key + 1 + loop.anchors.length;
+	if (subkind === 'through') {
+		const key = nextKeyOf(hd);
+		hd.loops.push({ key, closed: true, through: true, anchors: mapped.map((a, i) => ({ ...a, key: key + 1 + i })) });
+		hd.nextKey = key + 1 + mapped.length;
 		label = 'Cut through';
 	} else {
-		const f = { id: freshId('feat'), kind, loop, ...(kind === 'recess' ? { depth: amount } : { height: amount }) };
-		h.op.features.push(f);
-		label = kind === 'recess' ? `Recess ${fmtLen(amount)}` : `Join ${fmtLen(amount)}`;
+		const f = { id: freshId('feat'), kind: 'feature', subkind, face: 'top', loop: { key: nextKeyOf(hd), anchors: mapped }, ...(subkind === 'recess' ? { depth: amount } : { height: amount }) };
+		host.ops.push(f);
+		label = subkind === 'recess' ? `Recess ${fmtLen(amount)}` : `Join ${fmtLen(amount)}`;
 	}
-	const issues = validatePart(h);
-	if (issues.length) return { ok: false, held: true, part: h, issues, label, region: regionId };
-	const o = replacePart(obj, h);
-	o.parts = o.parts.filter((p) => p.id !== regionId);
-	o.bindings = o.bindings.filter((b) => b.target.id !== regionId);
-	return ok(o, label);
+	o.drawings = o.drawings.filter((d) => d.id !== drawingId);
+	return validateAndCommitPart(o, host, label);
 }
 
-export function setFeature(obj, partId, featureId, patch, label) {
-	const part = clone(partOf(obj, partId));
-	const f = part.op.features.find((x) => x.id === featureId);
-	Object.assign(f, patch);
-	return changePart(obj, part, label);
+export function setFeatureAmount(obj, partId, featId, value, label) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	const f = (p.ops || []).find((x) => x.id === featId);
+	if (!f) return refuse('missing', 'Feature not found.');
+	if (f.subkind === 'recess') f.depth = value;
+	else f.height = value;
+	return validateAndCommitPart(o, p, label || `${f.subkind === 'recess' ? 'Recess' : 'Join'} ${fmtLen(value)}`);
 }
 
 export function setHolePattern(obj, partId, loopKey, pattern, label) {
-	const part = clone(partOf(obj, partId));
-	const l = part.drawing.loops.find((x) => x.key === loopKey);
-	l.pattern = pattern;
-	return changePart(obj, part, label);
-}
-
-export function setFeaturePattern(obj, partId, featureId, pattern, label) {
-	return setFeature(obj, partId, featureId, { pattern }, label);
-}
-
-export function turn(obj, partId, mode = 'solid', label) {
-	const part = partOf(obj, partId);
-	const prev = part.op.kind === 'turn' ? part.op : { wall: 0.006, floor: 0.008 };
-	let drawing = part.drawing;
-	if (mode === 'custom' && part.op.mode !== 'custom') {
-		// Custom materializes the closed meridian as an authored, keyed loop.
-		const t = G.turnMeridian(part.drawing.loops[0].anchors, { ...prev, mode: part.op.mode || 'solid' });
-		let k = nextKeyOf(part.drawing);
-		const anchors = t.meridian.map((a) => (a.derived ? { key: k++, u: a.u, v: a.v, smooth: false } : { ...a }));
-		drawing = { ...part.drawing, loops: [{ key: part.drawing.loops[0].key, closed: true, anchors }], nextKey: k };
-	}
-	const op = { kind: 'turn', mode, wall: prev.wall ?? 0.006, floor: prev.floor ?? 0.008 };
-	return changePart(obj, { ...part, drawing, op }, label || `Turn · ${modeWords(mode)}`);
-}
-export const modeWords = (m) => ({ solid: 'Solid', vessel: 'Vessel', custom: 'Custom profile' })[m] || m;
-
-export function setTurnWall(obj, partId, patch, label) {
-	const part = partOf(obj, partId);
-	return changePart(obj, { ...part, op: { ...part.op, ...patch } }, label);
-}
-
-export function setEdge(obj, partId, edge, label) {
-	const part = partOf(obj, partId);
-	return changePart(obj, { ...part, op: { ...part.op, edge: { ...part.op.edge, ...edge } } }, label);
-}
-
-export function toggleSmooth(obj, partId, loopKey, key) {
-	const part = clone(partOf(obj, partId));
-	const l = part.drawing.loops.find((x) => x.key === loopKey);
-	const a = l.anchors.find((x) => x.key === key);
-	a.smooth = !a.smooth;
-	return changePart(obj, part, a.smooth ? 'Smooth anchor' : 'Sharpen anchor');
-}
-
-export function setPose(obj, partId, pos, rot, label = 'Move part') {
-	const part = partOf(obj, partId);
-	const tied = tiesOn(obj, partId, ['x', 'y', 'z']).filter((b) => Math.abs(pos['xyz'.indexOf(b.target.port)] - part.pos['xyz'.indexOf(b.target.port)]) > 1e-9);
-	if (tied.length) return refuse('port-bound', `Position ${tied[0].target.port.toUpperCase()} of ${part.name} is set by ${exprWords(obj, tied[0].expr)}.`, { ties: tied.map((t) => t.id) });
 	const o = clone(obj);
 	const p = partOf(o, partId);
-	p.pos = pos;
-	p.rot = rot || p.rot;
-	return ok(o, label);
+	const d = drawingOf(o, p.drawingId);
+	const l = d.loops.find((x) => x.key === loopKey);
+	if (!l) return refuse('missing', 'Opening not found.');
+	l.pattern = pattern;
+	return validateAndCommitPart(o, p, label);
 }
 
-export function setFinish(obj, partId, finish) {
-	const part = partOf(obj, partId);
-	return ok(replacePart(obj, { ...part, finish }), `Finish · ${finishById(finish).name}`);
-}
-
-export function renamePart(obj, partId, name) {
+export function setFeaturePattern(obj, partId, featId, pattern, label) {
 	const o = clone(obj);
-	partOf(o, partId).name = name;
-	return ok(o, `Rename to ${name}`);
+	const p = partOf(o, partId);
+	const f = (p.ops || []).find((x) => x.id === featId);
+	if (!f) return refuse('missing', 'Feature not found.');
+	f.pattern = pattern;
+	return validateAndCommitPart(o, p, label);
 }
 
-/** Independent duplicate: fresh identity, accepted source only, no link. */
+// --- Turn (Revolve) ---
+
+export function revolveSilhouette(obj, axisPos, yaw, pts, { name = 'Turned body', finish = 'clay', closed = false } = {}) {
+	if (obj.parts.length >= LIMITS.parts) return refuse('too-many-parts', 'An object holds at most 128 parts.');
+	// Allow user to draw on either side of centre line; only refuse if points span BOTH sides!
+	const hasPos = pts.some((p) => p[0] > 1e-6);
+	const hasNeg = pts.some((p) => p[0] < -1e-6);
+	if (hasPos && hasNeg) {
+		const negPt = pts.find((p) => p[0] < -1e-6);
+		return refuse('crosses-centre-line', 'The silhouette crosses the centre line. Keep every point on one side of the axis.', { at: [negPt[0], negPt[1]] });
+	}
+	const flipSide = hasNeg && !hasPos;
+	const anchors = pts.map((p, i) => A(i + 1, flipSide ? -p[0] : p[0], p[1], !!p[2]));
+	const o = clone(obj);
+	const drw = newDrawing(`${name} silhouette`, {
+		pos: [...axisPos],
+		rot: [0, yaw, 0],
+		standing: true,
+		standalone: false,
+		loops: [{ key: 100, closed, anchors }],
+	});
+	o.drawings.push(drw);
+	const part = newPart(name, {
+		pos: [...axisPos],
+		rot: [0, yaw, 0],
+		finish,
+		drawingId: drw.id,
+		ops: [{ id: freshId('op'), kind: 'revolve', drawingId: drw.id }],
+	});
+	o.parts.push(part);
+	const issues = validatePart(o, part);
+	if (issues.length) return refuse(issues[0].code, issueWords(issues[0]), { issues });
+	return ok(o, `Turn · ${name}`, { partId: part.id });
+}
+
+/** Drawing-first Turn: revolve an existing standalone standing drawing about its local Y axis (or given axis). */
+export function revolveDrawing(obj, drawingId, { name = null, finish = 'clay' } = {}) {
+	const d = drawingOf(obj, drawingId);
+	if (!d) return refuse('missing', 'Drawing not found.');
+	const pts = d.loops[0].anchors.map((a) => [a.u, a.v, a.smooth]);
+	const res = revolveSilhouette(obj, d.pos, d.rot[1] || 0, pts, { name: name || d.name, finish, closed: d.loops[0].closed !== false });
+	if (res.ok) res.obj.drawings = res.obj.drawings.filter((x) => x.id !== drawingId);
+	return res;
+}
+
+// --- Universal Shell (works on BOTH pushed bodies AND turned bodies!) ---
+
+export function setShell(obj, partId, patch, label) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (!p) return refuse('missing', 'Part not found.');
+	let sh = findOp(p, 'shell');
+	if (patch === null) {
+		p.ops = p.ops.filter((x) => x.kind !== 'shell');
+		return validateAndCommitPart(o, p, 'Remove shell');
+	}
+	if (!sh) {
+		sh = { id: freshId('op'), kind: 'shell', openFaces: ['top'], wall: 0.006, floor: 0.008, ...patch };
+		p.ops.push(sh);
+	} else {
+		Object.assign(sh, patch);
+	}
+	return validateAndCommitPart(o, p, label || `Shell · wall ${fmtLen(sh.wall)}`);
+}
+
+// --- Universal Bevel (Round / Chamfer on BOTH pushed AND turned/shelled bodies!) ---
+
+export function setBevel(obj, partId, patch, label) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (!p) return refuse('missing', 'Part not found.');
+	if (patch === null) {
+		p.ops = p.ops.filter((x) => x.kind !== 'bevel');
+		return validateAndCommitPart(o, p, 'Remove bevel');
+	}
+	let be = findOp(p, 'bevel');
+	if (!be) {
+		be = { id: freshId('op'), kind: 'bevel', style: 'round', top: 0, bottom: 0, ...patch };
+		p.ops.push(be);
+	} else {
+		Object.assign(be, patch);
+	}
+	if ((be.top || 0) <= 0 && (be.bottom || 0) <= 0) p.ops = p.ops.filter((x) => x.id !== be.id);
+	const which = patch.bottom !== undefined ? 'bottom' : 'top';
+	const val = which === 'bottom' ? be.bottom : be.top;
+	return validateAndCommitPart(o, p, label || `${be.style === 'chamfer' ? 'Chamfer' : 'Round'} ${which} ${fmtLen(val || 0)}`);
+}
+
+export function removeOp(obj, partId, opId) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (!p) return refuse('missing', 'Part not found.');
+	const idx = p.ops.findIndex((x) => x.id === opId);
+	if (idx <= 0) return refuse('cannot-remove-gen', 'Cannot remove the base generator; delete the part instead.');
+	const removed = p.ops[idx];
+	p.ops.splice(idx, 1);
+	return validateAndCommitPart(o, p, `Remove ${removed.kind}`);
+}
+
+// --- Transforms (Move, Rotate, Scale on Parts, Groups, Drawings, Refs) ---
+
+export function setEntityTransform(obj, kind, id, { pos, rot, scale }, label = 'Transform') {
+	const o = clone(obj);
+	if (kind === 'part') {
+		const p = partOf(o, id);
+		if (!p) return refuse('missing', 'Part not found.');
+		if (pos) {
+			const tied = tiesOn(obj, id, ['x', 'y', 'z']).filter((b) => Math.abs(pos['xyz'.indexOf(b.target.port)] - p.pos['xyz'.indexOf(b.target.port)]) > 1e-6);
+			if (tied.length) return refuse('port-bound', `${portWords(tied[0].target.port)} of ${p.name} is driven by ${exprWords(obj, tied[0].expr)}.`, { ties: tied.map((t) => t.id) });
+			p.pos = [...pos];
+		}
+		if (rot) p.rot = [...rot];
+		if (scale) p.scale = scale.map((s) => M.clamp(s, G.LIMITS.minScale, G.LIMITS.maxScale));
+		return ok(o, label);
+	}
+	if (kind === 'group') {
+		const g = groupOf(o, id);
+		if (!g) return refuse('missing', 'Group not found.');
+		if (pos) g.pos = [...pos];
+		if (rot) g.rot = [...rot];
+		if (scale) g.scale = scale.map((s) => M.clamp(s, G.LIMITS.minScale, G.LIMITS.maxScale));
+		return ok(o, label);
+	}
+	if (kind === 'drawing') {
+		const d = drawingOf(o, id);
+		if (!d) return refuse('missing', 'Drawing not found.');
+		if (pos) d.pos = [...pos];
+		if (rot) d.rot = [...rot];
+		if (scale) d.scale = [...scale];
+		return ok(o, label);
+	}
+	if (kind === 'ref') {
+		const r = refOf(o, id);
+		if (!r) return refuse('missing', 'Reference not found.');
+		if (pos) r.pos = [...pos];
+		if (rot) r.rot = [...rot];
+		return ok(o, label);
+	}
+	return refuse('unknown-kind', 'Unsupported selection.');
+}
+
+// --- Nested Grouping & Reparenting ---
+
+export function groupItems(obj, items, name = 'Group') {
+	// items: [{ kind: 'part'|'group', id }]
+	const valid = items.filter((x) => (x.kind === 'part' ? partOf(obj, x.id) : groupOf(obj, x.id)));
+	if (!valid.length) return refuse('empty-group', 'Select one or more parts or groups to group.');
+	const o = clone(obj);
+	// Common parent = parent of first item
+	const firstEnt = valid[0].kind === 'part' ? partOf(o, valid[0].id) : groupOf(o, valid[0].id);
+	const commonParent = firstEnt.parentId || null;
+	// Compute meaningful pivot = base-center of all selected items in world space
+	const ev = evaluate(o);
+	let min = [Infinity, Infinity, Infinity];
+	let max = [-Infinity, -Infinity, -Infinity];
+	const allPartIds = new Set();
+	for (const x of valid) {
+		if (x.kind === 'part') allPartIds.add(x.id);
+		else for (const p of partsInGroup(o, x.id)) allPartIds.add(p.id);
+	}
+	for (const it of ev.items) {
+		if (!allPartIds.has(it.partId)) continue;
+		const ib = itemBounds(it);
+		if (!ib) continue;
+		for (let k = 0; k < 3; k += 1) {
+			min[k] = Math.min(min[k], ib.min[k]);
+			max[k] = Math.max(max[k], ib.max[k]);
+		}
+	}
+	const worldPivot = Number.isFinite(min[0]) ? [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2] : [...firstEnt.pos];
+	const parentM = commonParent ? groupWorldMatrix(o, commonParent) : M.identity();
+	const localPivot = M.transformPoint(M.invert(parentM), worldPivot).slice(0, 3);
+	const grp = { id: freshId('grp'), name, parentId: commonParent, pos: localPivot, rot: [0, 0, 0], scale: [1, 1, 1] };
+	o.groups.push(grp);
+	const grpWorldM = M.multiply(parentM, M.compose(grp.pos, grp.rot, grp.scale));
+	const grpWorldInv = M.invert(grpWorldM);
+	// Reparent every item preserving exact world pose!
+	for (const x of valid) {
+		const ent = x.kind === 'part' ? partOf(o, x.id) : groupOf(o, x.id);
+		const wm = entityWorldMatrix(obj, x.kind === 'part' ? partOf(obj, x.id) : groupOf(obj, x.id));
+		const rel = M.decomposeTRS(M.multiply(grpWorldInv, wm));
+		ent.parentId = grp.id;
+		ent.pos = rel.pos;
+		ent.rot = rel.rot;
+		ent.scale = rel.scale;
+	}
+	return ok(o, `Group ${name}`, { groupId: grp.id });
+}
+
+export function ungroup(obj, groupId) {
+	const g = groupOf(obj, groupId);
+	if (!g) return refuse('missing', 'Group not found.');
+	const o = clone(obj);
+	const newParent = g.parentId || null;
+	const newParentInv = newParent ? M.invert(groupWorldMatrix(obj, newParent)) : M.identity();
+	for (const p of o.parts.filter((x) => x.parentId === groupId)) {
+		const wm = entityWorldMatrix(obj, partOf(obj, p.id));
+		const rel = M.decomposeTRS(M.multiply(newParentInv, wm));
+		p.parentId = newParent;
+		p.pos = rel.pos;
+		p.rot = rel.rot;
+		p.scale = rel.scale;
+	}
+	for (const cg of o.groups.filter((x) => x.parentId === groupId)) {
+		const wm = entityWorldMatrix(obj, groupOf(obj, cg.id));
+		const rel = M.decomposeTRS(M.multiply(newParentInv, wm));
+		cg.parentId = newParent;
+		cg.pos = rel.pos;
+		cg.rot = rel.rot;
+		cg.scale = rel.scale;
+	}
+	o.groups = o.groups.filter((x) => x.id !== groupId);
+	return ok(o, `Ungroup ${g.name}`);
+}
+
+export function reparent(obj, kind, id, newParentId) {
+	if (kind === 'group' && (id === newParentId || isDescendantGroup(obj, newParentId, id))) {
+		return refuse('cycle', 'Cannot move a group inside itself.');
+	}
+	const o = clone(obj);
+	const ent = kind === 'part' ? partOf(o, id) : groupOf(o, id);
+	if (!ent) return refuse('missing', 'Item not found.');
+	if (ent.parentId === newParentId) return ok(o, 'No change');
+	const origEnt = kind === 'part' ? partOf(obj, id) : groupOf(obj, id);
+	const wm = entityWorldMatrix(obj, origEnt);
+	const parentInv = newParentId ? M.invert(groupWorldMatrix(obj, newParentId)) : M.identity();
+	const rel = M.decomposeTRS(M.multiply(parentInv, wm));
+	ent.parentId = newParentId || null;
+	ent.pos = rel.pos;
+	ent.rot = rel.rot;
+	ent.scale = rel.scale;
+	return ok(o, `Move ${ent.name} in hierarchy`);
+}
+
+// --- Parts Lifecycle: Duplicate, Linked Copy, Make Independent, Delete, Finish, Rename ---
+
 export function duplicatePart(obj, partId, offset = [0.1, 0, 0]) {
 	const src = partOf(obj, partId);
-	const copy = { ...clone(src), id: freshId('part'), name: `${src.name} copy`, link: null, pos: M.v3.add(src.pos, offset) };
-	return addPart(obj, copy, `Duplicate ${src.name}`);
+	if (!src) return refuse('missing', 'Part not found.');
+	const o = clone(obj);
+	const srcDraw = drawingOf(o, src.drawingId);
+	const newDraw = clone(srcDraw);
+	newDraw.id = freshId('drw');
+	newDraw.standalone = false;
+	o.drawings.push(newDraw);
+	const copy = clone(src);
+	copy.id = freshId('part');
+	copy.name = `${src.name} copy`;
+	copy.link = null;
+	copy.drawingId = newDraw.id;
+	copy.ops = copy.ops.map((op) => ({ ...op, id: freshId('op'), ...(op.drawingId ? { drawingId: newDraw.id } : {}) }));
+	copy.pos = M.v3.add(src.pos, offset);
+	o.parts.push(copy);
+	return ok(o, `Duplicate ${src.name}`, { partId: copy.id });
 }
 
-/** Linked copy: an explicit group sharing drawing, volume operation and finish. */
 export function linkedCopy(obj, partId, offset = [0.1, 0, 0]) {
 	const o = clone(obj);
 	const src = partOf(o, partId);
+	if (!src) return refuse('missing', 'Part not found.');
 	if (!src.link) {
 		src.link = freshId('link');
 		o.links.push({ id: src.link, name: src.name });
 	}
-	const copy = { ...clone(src), id: freshId('part'), name: `${src.name.replace(/ \d+$/, '')} ${o.parts.filter((p) => p.link === src.link).length + 1}`, pos: M.v3.add(src.pos, offset) };
+	const srcDraw = drawingOf(o, src.drawingId);
+	const newDraw = clone(srcDraw);
+	newDraw.id = freshId('drw');
+	newDraw.standalone = false;
+	o.drawings.push(newDraw);
+	const copy = clone(src);
+	copy.id = freshId('part');
+	copy.name = `${src.name.replace(/ \d+$/, '')} ${o.parts.filter((p) => p.link === src.link).length + 1}`;
+	copy.drawingId = newDraw.id;
+	copy.ops = copy.ops.map((op) => ({ ...op, id: freshId('op'), ...(op.drawingId ? { drawingId: newDraw.id } : {}) }));
+	copy.pos = M.v3.add(src.pos, offset);
 	o.parts.push(copy);
 	return ok(o, `Linked copy of ${src.name}`, { partId: copy.id });
 }
@@ -574,21 +1318,30 @@ export function linkedCopy(obj, partId, offset = [0.1, 0, 0]) {
 export function makeIndependent(obj, partId) {
 	const o = clone(obj);
 	const p = partOf(o, partId);
+	if (!p) return refuse('missing', 'Part not found.');
 	const link = p.link;
 	p.link = null;
 	const rest = o.parts.filter((x) => x.link === link);
-	if (rest.length === 1) rest[0].link = null;
-	if (rest.length <= 1) o.links = o.links.filter((l) => l.id !== link);
+	if (rest.length <= 1) {
+		for (const r of rest) r.link = null;
+		o.links = o.links.filter((l) => l.id !== link);
+	}
 	return ok(o, `Make ${p.name} independent`);
 }
 
 export function removePart(obj, partId) {
+	const p = partOf(obj, partId);
+	if (!p) return refuse('missing', 'Part not found.');
 	const o = clone(obj);
-	const p = partOf(o, partId);
 	o.parts = o.parts.filter((x) => x.id !== partId);
 	o.repeats = o.repeats.filter((r) => r.partId !== partId);
 	const gone = new Set([partId, ...obj.repeats.filter((r) => r.partId === partId).map((r) => r.id)]);
 	o.bindings = o.bindings.filter((b) => !gone.has(b.target.id));
+	// Remove owned non-standalone drawing if unused
+	const d = drawingOf(o, p.drawingId);
+	if (d && !d.standalone && !o.parts.some((x) => x.drawingId === d.id)) {
+		o.drawings = o.drawings.filter((x) => x.id !== d.id);
+	}
 	if (p.link && o.parts.filter((x) => x.link === p.link).length <= 1) {
 		for (const x of o.parts) if (x.link === p.link) x.link = null;
 		o.links = o.links.filter((l) => l.id !== p.link);
@@ -596,8 +1349,43 @@ export function removePart(obj, partId) {
 	return ok(o, `Delete ${p.name}`);
 }
 
-// ---------------------------------------------------------------------------
-// Repeats · member identities are minted and retired, never re-derived.
+export function removeGroup(obj, groupId) {
+	const g = groupOf(obj, groupId);
+	if (!g) return refuse('missing', 'Group not found.');
+	let cur = obj;
+	for (const p of partsInGroup(obj, groupId)) {
+		const r = removePart(cur, p.id);
+		if (r.ok) cur = r.obj;
+	}
+	const o = clone(cur);
+	const gone = new Set([groupId]);
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const x of o.groups) if (gone.has(x.parentId) && !gone.has(x.id)) (gone.add(x.id), (changed = true));
+	}
+	o.groups = o.groups.filter((x) => !gone.has(x.id));
+	return ok(o, `Delete group ${g.name}`);
+}
+
+export function setFinish(obj, partId, finish) {
+	const o = clone(obj);
+	const p = partOf(o, partId);
+	if (!p) return refuse('missing', 'Part not found.');
+	p.finish = finish;
+	syncLinked(o, p);
+	return ok(o, `Finish · ${finishById(finish).name}`);
+}
+
+export function renameEntity(obj, kind, id, name) {
+	const o = clone(obj);
+	const ent = kind === 'part' ? partOf(o, id) : kind === 'group' ? groupOf(o, id) : kind === 'drawing' ? drawingOf(o, id) : refOf(o, id);
+	if (!ent) return refuse('missing', 'Not found.');
+	ent.name = name;
+	return ok(o, `Rename to ${name}`);
+}
+
+// --- Repeats (Spacing / Span) ---
 
 function reconcile(r) {
 	const want = Math.max(0, r.count - 1);
@@ -618,26 +1406,24 @@ export function createRepeat(obj, partId, axis, spacing, count = 2) {
 export function updateRepeat(obj, repeatId, patch, label) {
 	const o = clone(obj);
 	const i = o.repeats.findIndex((r) => r.id === repeatId);
-	let r = { ...o.repeats[i], ...patch };
+	if (i < 0) return refuse('missing', 'Repeat not found.');
+	const normPatch = { ...patch };
+	if (normPatch.span !== undefined && normPatch.length === undefined) {
+		normPatch.length = normPatch.span;
+		delete normPatch.span;
+	}
+	let r = { ...o.repeats[i], ...normPatch };
 	if (r.count < 1 || r.count > LIMITS.repeatCount) return refuse('repeat-count', 'A repeat holds 1 to 128 members.');
 	if (repeatSpacing(r) < LIMITS.minSpacing && r.count > 1) return refuse('repeat-spacing', 'Members must be at least 1 mm apart.');
-	for (const port of Object.keys(patch)) {
+	for (const port of Object.keys(normPatch)) {
 		const t = bindingFor(obj, 'repeat', repeatId, port);
-		if (t) return refuse('port-bound', `The repeat's ${port} is set by ${exprWords(obj, t.expr)}.`, { ties: [t.id] });
+		if (t) return refuse('port-bound', `The repeat's ${port} is driven by ${exprWords(obj, t.expr)}.`, { ties: [t.id] });
 	}
-	if (r.mode === 'fit' && patch.mode === 'fit' && !patch.length) r.length = r.spacing * (r.count - 1);
-	if (r.mode === 'spacing' && patch.mode === 'spacing' && !patch.spacing) r.spacing = r.count > 1 ? r.length / (r.count - 1) : r.spacing;
+	if (r.mode === 'span' && normPatch.mode === 'span' && normPatch.length === undefined) r.length = r.spacing * (r.count - 1);
+	if (r.mode === 'spacing' && normPatch.mode === 'spacing' && normPatch.spacing === undefined) r.spacing = r.count > 1 ? r.length / (r.count - 1) : r.spacing;
 	r = reconcile(r);
 	o.repeats[i] = r;
-	const part = partOf(o, r.partId);
-	return ok(o, label || `Repeat ${part.name} ×${r.count}`);
-}
-
-export function setMemberSuppressed(obj, repeatId, memberId, on) {
-	const o = clone(obj);
-	const r = repeatOf(o, repeatId);
-	r.suppressed = on ? [...r.suppressed, memberId] : r.suppressed.filter((x) => x !== memberId);
-	return ok(o, on ? 'Skip one member' : 'Restore member');
+	return ok(o, label || `Repeat ${partOf(o, r.partId).name} ×${r.count}`);
 }
 
 export function removeRepeat(obj, repeatId) {
@@ -647,52 +1433,8 @@ export function removeRepeat(obj, repeatId) {
 	return ok(o, 'Remove repeat');
 }
 
-// ---------------------------------------------------------------------------
-// Parameters · values first, names on demand, `=` to reference.
+// --- Parameters, Ties & Driven Manipulation (including Explicit Multi-Driver Solve!) ---
 
-export const PORT_WORDS = { x: 'Position X', y: 'Position Y', z: 'Position Z', width: 'Width', depth: 'Depth', height: 'Height', count: 'Count', spacing: 'Spacing', length: 'Fit length' };
-export const portWords = (p) => PORT_WORDS[p] || p;
-
-export function exprWords(obj, expr) {
-	if (!expr) return '';
-	const name = (id) => obj.params.find((p) => p.id === id)?.name || '?';
-	if (expr.kind === 'integer') return `= ${name(expr.param)}`;
-	const t = expr.terms[0];
-	if (!t) return `= ${fmtLen(expr.c)}`;
-	let s = t.k === 1 ? name(t.param) : `${+t.k.toFixed(4)} × ${name(t.param)}`;
-	if (Math.abs(expr.c) > 1e-9) s += ` ${expr.c > 0 ? '+' : '−'} ${fmtLen(Math.abs(expr.c))}`;
-	return `= ${s}`;
-}
-
-/**
- * Parse "= Name", "= Name + 18 mm", "= 2*Name", "= Name - 0.018". Expressions
- * that name two parameters are not simulated: they need production confirmation.
- */
-export function parseExpr(obj, text, integer = false) {
-	const body = text.replace(/^\s*=\s*/, '').replace(/[−–]/g, '-').replace(/×/g, '*');
-	const names = obj.params.map((p) => p.name).sort((a, b) => b.length - a.length);
-	const used = names.filter((n) => new RegExp(`(^|[^\\w])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w])`, 'i').test(body));
-	if (used.length > 1) return { error: 'multi', message: 'Two names in one expression need production confirmation; the specimen does not simulate them.' };
-	if (!used.length) return { error: 'unknown', message: `No parameter named in “${body.trim()}”.` };
-	const p = obj.params.find((x) => x.name.toLowerCase() === used[0].toLowerCase());
-	if (integer) return { expr: { kind: 'integer', param: p.id } };
-	const rest = body.replace(new RegExp(used[0], 'i'), 'X').replace(/\s+/g, '');
-	const m = rest.match(/^(?:(-?\d*\.?\d+)\*)?X(?:\*(-?\d*\.?\d+))?(?:([+-])(\d*\.?\d+)(mm|cm|m)?)?$/i);
-	if (!m) return { error: 'form', message: 'Write = Name, = Name + 18 mm or = 2 × Name.' };
-	const k = parseFloat(m[1] || m[2] || '1');
-	const c = m[3] ? (m[3] === '-' ? -1 : 1) * (parseLen(`${m[4]}${m[5] || ''}`, Math.abs(p.value) < 1 ? 'mm' : 'm') ?? 0) : 0;
-	return { expr: { kind: 'affine', c, terms: [{ param: p.id, k }] } };
-}
-
-export function bind(obj, target, expr, label) {
-	const o = clone(obj);
-	if (o.bindings.length >= LIMITS.bindings) return refuse('too-many-bindings', 'An object holds at most 128 ties.');
-	o.bindings = o.bindings.filter((b) => !(b.target.scope === target.scope && b.target.id === target.id && b.target.port === target.port));
-	o.bindings.push({ id: freshId('tie'), target, expr });
-	return ok(o, label || `Tie ${portWords(target.port)} ${exprWords(o, expr)}`);
-}
-
-/** Name a value: a parameter holding the current value, tied to its port. */
 export function nameValue(obj, target, name, value) {
 	if (obj.params.length >= LIMITS.params) return refuse('too-many-params', 'An object holds at most 16 named values.');
 	if (obj.params.some((p) => p.name.toLowerCase() === name.toLowerCase())) return refuse('name-taken', `“${name}” already names a value.`);
@@ -705,14 +1447,29 @@ export function nameValue(obj, target, name, value) {
 	return ok(o, `Name ${name}`, { paramId: id });
 }
 
+export function bind(obj, target, expr, label) {
+	const o = clone(obj);
+	if (o.bindings.length >= LIMITS.bindings) return refuse('too-many-bindings', 'An object holds at most 128 ties.');
+	o.bindings = o.bindings.filter((b) => !(b.target.scope === target.scope && b.target.id === target.id && b.target.port === target.port));
+	o.bindings.push({ id: freshId('tie'), target, expr });
+	// Validate dependants right away
+	const eo = effectiveObject(o);
+	for (const part of eo.parts) {
+		const issues = validatePart(eo, part);
+		if (issues.length) return { ok: false, held: true, param: true, part, issues, label: label || `Tie ${portWords(target.port)}` };
+	}
+	return ok(o, label || `Tie ${portWords(target.port)} ${exprWords(o, expr)}`);
+}
+
 export function setParam(obj, paramId, value, label) {
 	const o = clone(obj);
 	const p = o.params.find((x) => x.id === paramId);
+	if (!p) return refuse('missing', 'Parameter not found.');
 	p.value = p.kind === 'count' ? Math.max(1, Math.round(value)) : value;
-	// Every dependant must still evaluate: an invalid result is held, not clamped.
-	for (const part of o.parts) {
-		const issues = validatePart(effectivePart(o, part));
-		if (issues.length) return { ok: false, held: true, param: true, part, issues, label: label || `${p.name} = ${fmtLen(value)}` };
+	const eo = effectiveObject(o);
+	for (const part of eo.parts) {
+		const issues = validatePart(eo, part);
+		if (issues.length) return { ok: false, held: true, param: true, paramId, attemptedValue: p.value, part, drawing: drawingOf(eo, part.drawingId), issues, label: label || `${p.name} = ${fmtLen(value)}` };
 	}
 	return ok(o, label || `${p.name} = ${p.kind === 'count' ? p.value : fmtLen(p.value)}`);
 }
@@ -720,85 +1477,168 @@ export function setParam(obj, paramId, value, label) {
 export function unbind(obj, tieId) {
 	const o = clone(obj);
 	const t = o.bindings.find((b) => b.id === tieId);
-	const values = paramValues(o);
-	const v = exprValue(t.expr, values);
+	if (!t) return refuse('missing', 'Tie not found.');
+	const v = exprValue(t.expr, paramValues(o));
 	o.bindings = o.bindings.filter((b) => b.id !== tieId);
-	// Keep the evaluated value as an ordinary value: nothing jumps.
 	if (t.target.scope === 'part') {
-		const i = o.parts.findIndex((p) => p.id === t.target.id);
-		o.parts[i] = applyPort(o.parts[i], t.target.port, v, 'max');
-	} else {
-		const r = repeatOf(o, t.target.id);
+		const updated = applyPortInObject(o, t.target.id, t.target.port, v, 'max');
+		return ok(updated, `Make ${portWords(t.target.port)} independent`);
+	}
+	const r = repeatOf(o, t.target.id);
+	if (r) {
 		Object.assign(r, { [t.target.port]: t.target.port === 'count' ? Math.round(v) : v });
 		Object.assign(r, reconcile(r));
 	}
 	return ok(o, `Make ${portWords(t.target.port)} independent`);
 }
 
-/** Who drives a port: [{tie, param, k, c}] (one entry for a single-driver tie). */
-export function driversOf(obj, scope, id, port) {
-	const t = bindingFor(obj, scope, id, port);
-	if (!t) return [];
-	if (t.expr.kind === 'integer') return [{ tie: t, param: t.expr.param, k: 1, c: 0 }];
-	return t.expr.terms.map((term) => ({ tie: t, param: term.param, k: term.k, c: t.expr.c }));
-}
-
-/** Parts and repeats that depend on a parameter (for driven previews). */
-export function dependantsOf(obj, paramId) {
-	const ids = new Set();
-	for (const b of obj.bindings) {
-		const uses = b.expr.kind === 'integer' ? b.expr.param === paramId : b.expr.terms.some((t) => t.param === paramId);
-		if (uses) ids.add(b.target.scope === 'repeat' ? repeatOf(obj, b.target.id)?.partId : b.target.id);
-	}
-	return [...ids].filter(Boolean);
-}
-
-/** Set a port value directly, or through its single driver (driven drag). */
-export function setPortValue(obj, scope, id, port, value, label) {
+/**
+ * Set a port directly or solve through a driver parameter.
+ * For multi-term expressions (e.g. = Width - 2*Wall), if `chosenParamId` is not supplied,
+ * returns `{ ok: false, ambiguous: true, drivers, target, value }` so UI prompts explicit driver selection!
+ */
+export function setPortValue(obj, scope, id, port, value, { label, side = 'max', driverParamId = null } = {}) {
 	const drivers = driversOf(obj, scope, id, port);
 	if (drivers.length === 1) {
 		const d = drivers[0];
 		const pv = d.tie.expr.kind === 'integer' ? value : (value - d.c) / d.k;
 		return setParam(obj, d.param, pv, label);
 	}
-	if (scope === 'repeat') return updateRepeat(obj, id, { [port]: value }, label);
-	const part = partOf(obj, id);
-	if (port === 'height' && part.op.kind === 'push') return push(obj, id, value, label);
-	if (['x', 'y', 'z'].includes(port)) {
-		const pos = [...part.pos];
-		pos['xyz'.indexOf(port)] = value;
-		return setPose(obj, id, pos, part.rot, label);
+	if (drivers.length > 1) {
+		if (!driverParamId) {
+			const names = drivers.map((d) => obj.params.find((p) => p.id === d.param)?.name || '?');
+			return {
+				ok: false,
+				ambiguous: true,
+				code: 'multi-driver',
+				drivers: drivers.map((d) => ({ param: d.param, name: obj.params.find((p) => p.id === d.param)?.name || '?', k: d.k })),
+				target: { scope, id, port },
+				value,
+				message: `${portWords(port)} is driven by ${names.join(' and ')}. Choose which named value to adjust, or make it independent.`,
+			};
+		}
+		const chosen = drivers.find((d) => d.param === driverParamId);
+		if (!chosen) return refuse('unknown-driver', 'Selected driver does not drive this port.');
+		const vals = paramValues(obj);
+		const otherSum = chosen.c + drivers.filter((d) => d.param !== driverParamId).reduce((s, d) => s + d.k * (vals[d.param] ?? 0), 0);
+		const pv = (value - otherSum) / chosen.k;
+		return setParam(obj, chosen.param, pv, label);
 	}
-	return changePart(obj, applyPort(part, port, value, 'max'), label || `${portWords(port)} ${fmtLen(value)}`);
+	if (scope === 'repeat') return updateRepeat(obj, id, { [port]: value }, label);
+	const o = applyPortInObject(obj, id, port, value, side);
+	const p = partOf(o, id);
+	return validateAndCommitPart(o, p, label || `${portWords(port)} ${fmtLen(value)}`);
 }
 
-// ---------------------------------------------------------------------------
-// Recipe · the source read back, step by step.
+// --- Library Capture (My Objects: detached reusable definitions!) ---
 
-const shapeWords = (loop) => {
-	const n = loop.anchors.length;
-	const s = loop.anchors.filter((a) => a.smooth).length;
-	if (n === 4 && s === 4) return 'circle';
-	if (n === 4 && s === 0) return 'rectangle';
-	if (n === 8 && s === 4) return 'slot';
-	return `${n} anchors${s ? `, ${s} smooth` : ''}`;
-};
-
-export function recipe(obj, part) {
-	const steps = [];
-	const l0 = part.drawing.loops[0];
-	const b = drawingBounds(part);
-	steps.push({ kind: 'drawing', label: 'Drawing', detail: part.op.kind === 'turn' ? `${l0.closed ? 'closed profile' : 'silhouette'} · ${l0.anchors.length} anchors` : `${shapeWords(l0)} · ${fmtLen(b.u1 - b.u0)} × ${fmtLen(b.v1 - b.v0)}` });
-	if (part.op.kind === 'push') {
-		steps.push({ kind: 'push', label: 'Push', detail: fmtLen(part.op.extent) });
-		for (const f of part.op.features) steps.push({ kind: 'feature', id: f.id, label: f.kind === 'recess' ? 'Recess' : 'Join', detail: `${shapeWords(f.loop)} · ${fmtLen(f.depth ?? f.height)}${f.pattern ? ` · ×${f.pattern.count}` : ''}` });
-		for (const h of part.drawing.loops.slice(1)) steps.push({ kind: 'hole', id: h.key, label: 'Cut through', detail: `${shapeWords(h)}${h.pattern ? ` · ×${h.pattern.count}` : ''}` });
-		const e = part.op.edge;
-		if (e.top || e.bottom) steps.push({ kind: 'edge', label: e.kind === 'chamfer' ? 'Chamfer edges' : 'Round edges', detail: [e.top ? `top ${fmtLen(e.top)}` : '', e.bottom ? `bottom ${fmtLen(e.bottom)}` : ''].filter(Boolean).join(' · ') });
-	} else if (part.op.kind === 'turn') {
-		steps.push({ kind: 'turn', label: 'Turn', detail: part.op.mode === 'vessel' ? `Vessel · wall ${fmtLen(part.op.wall)} · floor ${fmtLen(part.op.floor)}` : modeWords(part.op.mode) });
+export function captureToLibrary(obj, groupId = null) {
+	const snap = emptyObject(groupId ? groupOf(obj, groupId)?.name || 'Saved group' : obj.name);
+	if (!groupId) {
+		const copy = clone(obj);
+		return { id: freshId('lib'), name: copy.name, savedAt: Date.now(), source: copy };
 	}
-	for (const r of obj.repeats.filter((x) => x.partId === part.id)) steps.push({ kind: 'repeat', id: r.id, label: 'Repeat', detail: `×${r.count} along ${r.axis.toUpperCase()} · ${r.mode === 'fit' ? `fit ${fmtLen(r.length)}` : `every ${fmtLen(r.spacing)}`}` });
-	steps.push({ kind: 'finish', label: 'Finish', detail: finishById(part.finish).name });
+	const g = groupOf(obj, groupId);
+	const subParts = partsInGroup(obj, groupId);
+	const subGroupIds = new Set([groupId]);
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const x of obj.groups) if (subGroupIds.has(x.parentId) && !subGroupIds.has(x.id)) (subGroupIds.add(x.id), (changed = true));
+	}
+	snap.groups = obj.groups.filter((x) => subGroupIds.has(x.id)).map((x) => {
+		const c = clone(x);
+		if (c.id === groupId) {
+			c.parentId = null;
+			c.pos = [0, 0, 0];
+		}
+		return c;
+	});
+	const drawIds = new Set();
+	snap.parts = subParts.map((p) => {
+		drawIds.add(p.drawingId);
+		return clone(p);
+	});
+	snap.drawings = obj.drawings.filter((d) => drawIds.has(d.id)).map((d) => clone(d));
+	return { id: freshId('lib'), name: g.name, savedAt: Date.now(), source: snap };
+}
+
+export function insertLibraryCopy(obj, libItem, offset = [0.25, 0, 0]) {
+	const src = clone(libItem.source);
+	const o = clone(obj);
+	const idMap = new Map();
+	for (const d of src.drawings) {
+		const nid = freshId('drw');
+		idMap.set(d.id, nid);
+		d.id = nid;
+		o.drawings.push(d);
+	}
+	const singleRoot = src.groups.length >= 1 && src.groups.filter((g) => !g.parentId).length === 1 && src.parts.every((p) => !!p.parentId);
+	let rootGrpId;
+	if (singleRoot) {
+		for (const g of src.groups) idMap.set(g.id, freshId('grp'));
+		for (const g of src.groups) {
+			const isRoot = !g.parentId;
+			g.id = idMap.get(g.id);
+			g.parentId = g.parentId ? idMap.get(g.parentId) : null;
+			if (isRoot) {
+				rootGrpId = g.id;
+				g.pos = [g.pos[0] + offset[0], g.pos[1] + offset[1], g.pos[2] + offset[2]];
+			}
+			o.groups.push(g);
+		}
+	} else {
+		const rootGrp = { id: freshId('grp'), name: libItem.name, parentId: null, pos: [...offset], rot: [0, 0, 0], scale: [1, 1, 1] };
+		rootGrpId = rootGrp.id;
+		o.groups.push(rootGrp);
+		for (const g of src.groups) idMap.set(g.id, freshId('grp'));
+		for (const g of src.groups) {
+			g.id = idMap.get(g.id);
+			g.parentId = g.parentId ? idMap.get(g.parentId) : rootGrp.id;
+			o.groups.push(g);
+		}
+	}
+	for (const p of src.parts) {
+		p.id = freshId('part');
+		p.parentId = p.parentId ? idMap.get(p.parentId) : rootGrpId;
+		p.drawingId = idMap.get(p.drawingId) || p.drawingId;
+		p.link = null;
+		p.ops = p.ops.map((op) => ({ ...op, id: freshId('op'), ...(op.drawingId ? { drawingId: idMap.get(op.drawingId) || op.drawingId } : {}) }));
+		o.parts.push(p);
+	}
+	return ok(o, `Insert ${libItem.name} (detached copy)`, { groupId: rootGrpId });
+}
+
+// --- Inline Construction Lineage (replaces permanent Recipe tab!) ---
+
+export function constructionSteps(obj, part) {
+	if (!part) return [];
+	const d = partDrawing(obj, part);
+	const steps = [];
+	if (d) {
+		const l0 = d.loops[0];
+		const b = drawingBoundsOf(d);
+		steps.push({
+			id: d.id,
+			kind: 'drawing',
+			label: d.standing ? 'Silhouette' : 'Drawing',
+			detail: `${l0.anchors.length} pts · ${fmtLen(b.u1 - b.u0)} × ${fmtLen(b.v1 - b.v0)}`,
+		});
+	}
+	for (const op of part.ops || []) {
+		if (op.kind === 'extrude') steps.push({ id: op.id, kind: 'extrude', label: 'Push/Pull', detail: fmtLen(op.extent) });
+		else if (op.kind === 'revolve') steps.push({ id: op.id, kind: 'revolve', label: 'Turn', detail: '360°' });
+		else if (op.kind === 'inset') steps.push({ id: op.id, kind: 'inset', label: 'Inset', detail: `${fmtLen(op.amount)}${op.depth ? ` · ${fmtLen(op.depth)}` : ''}` });
+		else if (op.kind === 'feature') steps.push({ id: op.id, kind: 'feature', label: op.subkind === 'recess' ? 'Recess' : 'Join', detail: `${fmtLen(op.depth ?? op.height)}${op.pattern ? ` · ×${op.pattern.count}` : ''}` });
+		else if (op.kind === 'shell') steps.push({ id: op.id, kind: 'shell', label: 'Shell', detail: `wall ${fmtLen(op.wall)} · floor ${fmtLen(op.floor)}` });
+		else if (op.kind === 'bevel') steps.push({ id: op.id, kind: 'bevel', label: op.style === 'chamfer' ? 'Chamfer' : 'Round', detail: [op.top ? `top ${fmtLen(op.top)}` : '', op.bottom ? `bot ${fmtLen(op.bottom)}` : ''].filter(Boolean).join(' · ') });
+	}
+	for (const h of (d?.loops || []).slice(1)) {
+		steps.push({ id: `hole:${h.key}`, kind: 'hole', loopKey: h.key, label: 'Cut through', detail: h.pattern ? `×${h.pattern.count}` : 'through' });
+	}
+	for (const r of (obj.repeats || []).filter((x) => x.partId === part.id)) {
+		const er = effectiveRepeat(obj, r);
+		steps.push({ id: r.id, kind: 'repeat', label: 'Repeat', detail: `×${er.count} · ${er.axis.toUpperCase()} · ${er.mode === 'span' ? `span ${fmtLen(er.length)}` : fmtLen(er.spacing)}` });
+	}
 	return steps;
 }
