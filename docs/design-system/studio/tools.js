@@ -162,6 +162,32 @@ function acquiredFaceFor(item, fallback = 'top') {
 	return hoveredHitFor(item)?.face || fallback;
 }
 
+/** Whether a Shell adjustment may start on this acquired face. */
+function shellFaceEligible(item, face) {
+	if (!item || item.kind !== 'part') return false;
+	const gen = D.genOp(item.part);
+	if (gen?.kind === 'revolve') return true;
+	if (gen?.kind !== 'extrude') return false;
+	return face === 'top' || face === 'bottom';
+}
+
+/** Plain reason why `item` on `face` cannot take Inset. */
+function insetRefusalReason(item, face) {
+	const gen = D.genOp(item?.part);
+	if (gen?.kind !== 'extrude') return 'Inset works on planar extruded bodies in this specimen — this body is turned.';
+	if (face !== 'top') return `Inset works on the top face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
+	return '';
+}
+
+/** Plain reason why `item` on `face` cannot take Shell. */
+function shellRefusalReason(item, face) {
+	const gen = D.genOp(item?.part);
+	if (gen?.kind === 'revolve') return '';
+	if (gen?.kind !== 'extrude') return 'Shell needs a planar or turned body in this specimen.';
+	if (face !== 'top' && face !== 'bottom') return `Shell opens the top or bottom face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
+	return '';
+}
+
 /** Resolve the current selection to a target for `tool`, or null when it is not eligible. */
 export function selectionTargetFor(tool) {
 	const sel = primarySel();
@@ -199,9 +225,9 @@ export function selectionTargetFor(tool) {
 		return hv || shapeHitOf(item);
 	}
 	if (tool === 'shell') {
-		if (gen?.kind === 'extrude') return face === 'top' || face === 'bottom' ? hv || shapeHitOf(item, face) : null;
 		if (gen?.kind === 'revolve') return shapeHitOf(item);
-		return null;
+		if (!shellFaceEligible(item, face)) return null;
+		return hv || shapeHitOf(item, face);
 	}
 	if (tool === 'bevel') return hv || shapeHitOf(item);
 	return null;
@@ -220,15 +246,8 @@ export function selectionTargetReason(tool) {
 	if (!hv) return '';
 	const gen = D.genOp(item.part);
 	const face = hv.face;
-	if (tool === 'inset') {
-		if (gen?.kind !== 'extrude') return 'Inset works on planar extruded bodies in this specimen — this body is turned.';
-		if (face !== 'top') return `Inset works on the top face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
-	}
-	if (tool === 'shell') {
-		if (gen?.kind === 'revolve') return '';
-		if (gen?.kind !== 'extrude') return 'Shell needs a planar or turned body in this specimen.';
-		if (face !== 'top' && face !== 'bottom') return `Shell opens the top or bottom face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
-	}
+	if (tool === 'inset') return insetRefusalReason(item, face);
+	if (tool === 'shell') return shellRefusalReason(item, face);
 	return '';
 }
 
@@ -1017,10 +1036,12 @@ const DOWN = {
 			if (!host) return toast('Choose a face of an extruded body, or an inset region with a parent body.');
 			return startInsetDrag(shapeHitOf(host), e);
 		}
-		if (h.item.kind !== 'part' || D.genOp(h.item.part)?.kind !== 'extrude' || h.face !== 'top') {
-			toast('Inset needs the planar top face of an extruded body.');
+		if (h.item.kind !== 'part') {
+			toast('Inset needs a planar face of an extruded body.');
 			return;
 		}
+		const why = insetRefusalReason(h.item, h.face);
+		if (why) { toast(why, 'refused'); return; }
 		startInsetDrag(h, e);
 	},
 	turn(x, y, e) {
@@ -1040,6 +1061,8 @@ const DOWN = {
 			toast('Shell hollows any extruded or turned body from its open face.');
 			return;
 		}
+		const why = shellRefusalReason(h.item, h.face);
+		if (why) { toast(why, 'refused'); return; }
 		startShellDrag(h, e);
 	},
 	measure(x, y, e) {
@@ -1197,6 +1220,21 @@ function samePlane(a, b) {
 	return M.v3.dot(na, nb) > 0.9999 && Math.abs(M.v3.dot(M.v3.sub(b.pos, a.pos), na)) < 1e-4;
 }
 
+/** Two sheets are the identical coordinate frame: same origin, orientation and standing flag. */
+function sameFrame(a, b) {
+	if (!a || !b) return false;
+	if (!!a.standing !== !!b.standing) return false;
+	const pa = a.pos || [0, 0, 0];
+	const pb = b.pos || [0, 0, 0];
+	const ra = a.rot || [0, 0, 0];
+	const rb = b.rot || [0, 0, 0];
+	for (let i = 0; i < 3; i += 1) {
+		if (Math.abs(pa[i] - pb[i]) > 1e-9) return false;
+		if (Math.abs(ra[i] - rb[i]) > 1e-9) return false;
+	}
+	return true;
+}
+
 export function inferSheet(x, y) {
 	const h = hitTest(x, y);
 	if (!h) return cameraSheet();
@@ -1299,22 +1337,23 @@ export function lockCardinalSheet(planeKey) {
 		toast('This drawing already left its plane — Enter finishes it, Esc starts a new one.');
 		return;
 	}
-	const same = samePlane(d.sheet, next);
+	const identical = sameFrame(d.sheet, next);
 	const world = d.sheet ? d.pts.map((p) => sheetToWorld(p[0], p[1], d.sheet)) : [];
 	const n = sheetNormalOf(next);
 	const offPlane = world.find((p) => Math.abs(M.v3.dot(M.v3.sub(p, next.pos), n)) > 1e-4);
-	if (d.pts.length && !same && offPlane) {
+	if (d.pts.length && !identical && offPlane) {
 		toast(`Those points are not on ${next.label}. Finish this drawing (Enter), or Esc to start a new one.`, 'refused');
 		return;
 	}
 	d.sheet = next;
 	d.locked = true;
-	if (!same) {
+	if (!identical) {
 		d.origin = [0, 0];
 		d.offset = 0;
 		d.planeAxis = null;
 		if (world.length) {
-			// Rebase the points into the new plane so their world positions are unchanged.
+			// Rebase the points into the new frame so their world positions are unchanged,
+			// even when the two frames are coplanar but differently originated or oriented.
 			const inv = M.invert(M.compose(next.pos, next.rot));
 			d.pts = world.map((p, i) => {
 				const l = M.transformPoint(inv, p);
@@ -1757,11 +1796,14 @@ function startShellDrag(h, e, anchorArg) {
 	const anchor = anchorPoint(anchorArg);
 	const o = obj();
 	const part = A.working(h.item.partId).part;
+	const why = shellRefusalReason(h.item, h.face);
+	if (why) { toast(why, 'refused'); return; }
 	const cur = D.findOp(part, 'shell');
 	const start = cur?.wall || 0.004;
 	const floor = cur?.floor || 0.008;
 	// The acquired face is the opening. Without one, keep the existing opening or default to the top.
-	const opening = h.face === 'bottom' ? 'bottom' : h.face === 'top' ? 'top' : cur?.openFaces?.[0] || 'top';
+	const gen = D.genOp(part);
+	const opening = gen?.kind === 'revolve' ? 'top' : (h.face === 'bottom' ? 'bottom' : 'top');
 	// Drag along the opening face normal, 1:1 with world distance, so the wall tracks the pointer.
 	const fr = faceFrame(h.item, opening);
 	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
