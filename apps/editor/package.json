@@ -34,7 +34,8 @@
     "astronomy-engine": "2.1.19",
     "draco3d": "^1.5.7",
     "meshoptimizer": "^1.1.1",
-    "three": "^0.187.0"
+    	"three": "^0.187.0",
+	"biskiq-optics-bvh": "npm:three-mesh-bvh@0.10.1"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.4.1",
