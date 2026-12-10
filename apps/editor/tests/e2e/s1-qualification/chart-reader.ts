@@ -13,6 +13,7 @@ import {
 	chartDomainPoint,
 	formSurfacePoint,
 	formSurfaceTransition,
+	locateFormPoint,
 	locateChartTriangle,
 	type Chart2,
 	type ChartDomain,
@@ -28,9 +29,20 @@ import {
 	layoutSurfaceTransition,
 	layoutWallChart,
 } from '$lib/render/correspondence/layout-correspondence';
+import { layoutWallAnswer } from '$lib/render/correspondence/layout-surface-answers';
+import { formSurfaceAnswer } from '$lib/render/correspondence/trace-participants';
+import { buildFormGeometry } from '$lib/render/entities/form-geometry';
 import { buildStudyProject, STUDY_IDS, STUDY_WINDOW } from '../lf1-study/study-recipe';
+import {
+	rayWitness,
+	reconstructMesh,
+	wallWitness,
+	type ClaimedPoint,
+	type MeshReconstruction,
+	type RayWitness,
+} from './chart-evidence';
 
-export const S1_READER_VERSION = 's1-chart-reader@1';
+export const S1_READER_VERSION = 's1-chart-reader@2';
 export const S1_WINDOW_MOVE = 0.5;
 const STEP = 0.02;
 
@@ -53,7 +65,22 @@ export type RemapTrace = {
 	readonly initialError: number;
 	/** Worst chart round-trip error new → old → new. */
 	readonly finalError: number;
-	readonly pieces: readonly { role: string; source: string | null; class: string; overlapArea: number; newArea: number }[];
+	/** Mapped samples whose inverse refused: counted, never folded into `finalError`. */
+	readonly missingInverse: number;
+	/** Every rendered vertex of both revisions rebuilt from its owner's chart. */
+	readonly meshReconstruction: { readonly before: MeshReconstruction; readonly after: MeshReconstruction };
+	/** Mapped samples checked by a real ray against the previous rendered mesh. */
+	readonly rayWitness: RayWitness;
+	readonly pieces: readonly {
+		role: string;
+		source: string | null;
+		class: string;
+		overlapArea: number;
+		newArea: number;
+		worstMetricError: number;
+		mapEligible: boolean;
+		inverseEligible: boolean;
+	}[];
 };
 
 function positionAt(domain: ChartDomain, point: Chart2) {
@@ -61,6 +88,19 @@ function positionAt(domain: ChartDomain, point: Chart2) {
 	if (triangle < 0) return null;
 	const [a, b, c] = domain.chart[triangle]!;
 	return chartDomainPoint(domain, triangle, chartBarycentric(point, a, b, c)!)?.position ?? null;
+}
+
+const MAX_RAY_CLAIMS = 4000;
+
+/** Position and frame at a chart point, located away from triangle edges (rays stay unambiguous). */
+function frameAt(domain: ChartDomain, point: Chart2) {
+	const triangle = locateChartTriangle(domain.chart, point);
+	if (triangle < 0) return null;
+	const [a, b, c] = domain.chart[triangle]!;
+	const weights = chartBarycentric(point, a, b, c)!;
+	if (Math.min(...weights) < 1e-3) return null;
+	const evaluated = chartDomainPoint(domain, triangle, weights);
+	return evaluated && { position: evaluated.position, normal: evaluated.normal, dPda: evaluated.dPda, dPdb: evaluated.dPdb };
 }
 
 function grid(domain: ChartDomain): Chart2[] {
@@ -106,11 +146,15 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 	const chartOf = (document: LayoutDocumentFields) => {
 		const chart = layoutWallChart(compileWallFirstLayoutGeometry(document).geometry, opening.wallId);
 		if ('kind' in chart) throw new Error(`${chart.code}: ${chart.message}`);
-		return chart.domains;
+		return chart;
 	};
-	const before = chartOf(layout);
-	const after = chartOf(moved.document);
+	const beforeChart = chartOf(layout);
+	const afterChart = chartOf(moved.document);
+	const before = beforeChart.domains;
+	const after = afterChart.domains;
 	const transition = layoutSurfaceTransition(before, after);
+	const claims: ClaimedPoint[] = [];
+	let missingInverse = 0;
 	const samples: ChartSample[] = [];
 	let initialError = 0;
 	let finalError = 0;
@@ -130,8 +174,11 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 			const moved = Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]);
 			initialError = Math.max(initialError, moved);
 			const back = transition.toNew(old.roleKey, old.point);
-			if (back !== null)
-				finalError = Math.max(finalError, Math.hypot(back.point[0] - point[0], back.point[1] - point[1]));
+			if (back === null) missingInverse += 1;
+			else finalError = Math.max(finalError, Math.hypot(back.point[0] - point[0], back.point[1] - point[1]));
+			const frame = frameAt(domain, point);
+			if (frame !== null && claims.length < MAX_RAY_CLAIMS && (samples.length % 5 === 0))
+				claims.push({ oldRole: old.roleKey, oldPoint: old.point, ...frame });
 			// Illegal: onto the other side, into the authored hole, or onto a different spot.
 			const fate: Fate =
 				landsOnOtherRole || insideWindowCore(point, newOffset) || moved > 1e-6 ? 'false-match' : 'mapped';
@@ -154,7 +201,19 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 		class: piece.class,
 		overlapArea: piece.overlapArea,
 		newArea: piece.newArea,
+		worstMetricError: piece.worstMetricError,
+		mapEligible: piece.mapEligible,
+		inverseEligible: piece.inverseEligible,
 	}));
+	const reconstruction = (chart: typeof beforeChart) =>
+		reconstructMesh(
+			chart.mesh.indices.length / 3,
+			(triangle, corner) => {
+				const vertex = chart.mesh.indices[triangle * 3 + corner]!;
+				return [chart.mesh.positions[vertex * 3]!, chart.mesh.positions[vertex * 3 + 1]!, chart.mesh.positions[vertex * 3 + 2]!];
+			},
+			(triangle, weights) => layoutWallAnswer(chart, triangle, weights),
+		);
 	const holeCore = samples.filter(
 		(sample) => sample.fate === 'refused' && insideWindowCore(sample.point, newOffset),
 	).length;
@@ -171,6 +230,9 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 		work: { chartTriangles: [...before, ...after].reduce((n, d) => n + d.chart.length, 0), milliseconds },
 		initialError,
 		finalError,
+		missingInverse,
+		meshReconstruction: { before: reconstruction(beforeChart), after: reconstruction(afterChart) },
+		rayWitness: rayWitness(wallWitness(beforeChart), claims),
 		pieces,
 	};
 	return { trace, before, after, samples, overlay: overlaySvg(before, after, samples, opening.wallId) };
@@ -254,12 +316,18 @@ export async function readStudySteleEdit(artworkAssetId: string) {
 	let worst = 0;
 	let mapped = 0;
 	let births = 0;
+	let missingInverse = 0;
+	/** The authored edit as a local map: x scales by 1.2, the extrusion axis by 1.5 on the far cap. */
+	const residual = { worst: 0 };
+	const metric = new Map<string, { a: [number, number]; b: [number, number] }>();
 	const probes = [
 		[1 / 3, 1 / 3, 1 / 3],
 		[0.8, 0.1, 0.1],
 		[0.1, 0.8, 0.1],
 		[0.1, 0.1, 0.8],
 	] as const;
+	const length = (v: readonly number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
+	const axis = before.frame.plane === 'plan' ? 1 : 2;
 	for (let index = 0; index < (after.mesh.indices.length / 3) * probes.length; index += 1) {
 		const triangle = Math.floor(index / probes.length);
 		const point = formSurfacePoint(after.mesh, after.frame, triangle, probes[index % probes.length]!);
@@ -271,14 +339,48 @@ export async function readStudySteleEdit(artworkAssetId: string) {
 		}
 		mapped += 1;
 		const back = transition.toNew(point.roleKey, old);
-		if (back) worst = Math.max(worst, Math.hypot(back[0] - point.intrinsic[0], back[1] - point.intrinsic[1]));
+		if (back === null) missingInverse += 1;
+		else worst = Math.max(worst, Math.hypot(back[0] - point.intrinsic[0], back[1] - point.intrinsic[1]));
+		// Independent: locate the claimed old point on the previous evaluated mesh.
+		const located = locateFormPoint(before.mesh, before.frame, point.roleKey, old);
+		if (located === null) throw new Error(`no previous point for ${point.roleKey}`);
+		const was = formSurfacePoint(before.mesh, before.frame, located.triangle, located.barycentric);
+		if ('kind' in was) throw new Error(was.message);
+		const expected = [...was.position];
+		expected[0] = expected[0]! * 1.2;
+		if (point.roleKey === 'cap:top') expected[axis] = expected[axis]! * 1.5;
+		residual.worst = Math.max(
+			residual.worst,
+			Math.hypot(...point.position.map((value, k) => value - expected[k]!)),
+		);
+		const entry = metric.get(point.roleKey) ?? { a: [Infinity, -Infinity], b: [Infinity, -Infinity] };
+		const ra = length(point.dPda) / length(was.dPda);
+		const rb = length(point.dPdb) / length(was.dPdb);
+		entry.a = [Math.min(entry.a[0], ra), Math.max(entry.a[1], ra)];
+		entry.b = [Math.min(entry.b[0], rb), Math.max(entry.b[1], rb)];
+		metric.set(point.roleKey, entry);
 	}
+	const rendered = buildFormGeometry(after.mesh, after.frame.plane).getAttribute('position');
+	const answer = formSurfaceAnswer(after.mesh, after.frame);
 	return {
 		reader: S1_READER_VERSION,
 		case: 'study-stele:extent×1.5,scale-x×1.2',
 		mapped,
 		births,
 		finalError: worst,
+		missingInverse,
+		/** Worst distance between a mapped point and the authored edit applied to its witnessed predecessor. */
+		authoredMapResidual: residual.worst,
+		/** Per role: [min, max] of |∂P/∂a| and |∂P/∂b| new/old over mapped samples. */
+		metricRatios: Object.fromEntries([...metric].sort(([a], [b]) => a.localeCompare(b))),
+		meshReconstruction: reconstructMesh(
+			after.mesh.indices.length / 3,
+			(triangle, corner) => {
+				const vertex = after.mesh.indices[triangle * 3 + corner]!;
+				return [rendered.getX(vertex), rendered.getY(vertex), rendered.getZ(vertex)];
+			},
+			(triangle, weights) => answer(triangle, weights, 0),
+		),
 		classes: Object.fromEntries(transition.pieces.map((piece) => [piece.roleKey, piece.class])),
 	};
 }

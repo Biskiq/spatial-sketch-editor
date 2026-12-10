@@ -25,13 +25,18 @@ import {
 	type LayoutDocumentFields,
 	type NodingIdAllocator,
 } from '@portfolio/layout-core/wall';
-import { compileWallFirstLayoutGeometry, type LayoutVec2 } from '@portfolio/layout-core/geometry';
+import {
+	compileLayoutDocumentFreshly,
+	compileWallFirstLayoutGeometry,
+	type LayoutVec2,
+} from '@portfolio/layout-core/geometry';
 import { mintLayoutIdCapture, surfaceKey } from '@portfolio/layout-core/plan';
 import {
 	layoutRoomCharts,
 	layoutSurfaceTransition,
 	layoutWallChart,
 } from '$lib/render/correspondence/layout-correspondence';
+import { layoutRegionAnswer, layoutRegionChart, layoutWallAnswer } from '$lib/render/correspondence/layout-surface-answers';
 
 const side = (wallId: string, which: 'left' | 'right') =>
 	surfaceKey({ kind: 'wall-side', wallId, side: which });
@@ -360,6 +365,120 @@ describe('S1 · Layout correspondence', () => {
 		expect(local.some((role) => role.kind === 'revision-local' && role.local.pick.kind === 'opening')).toBe(true);
 		expect(chart.domains.map((domain) => domain.roleKey).sort()).toEqual(
 			[side('w1a', 'left'), side('w1a', 'right')].sort(),
+		);
+	});
+
+	it('gives every reveal an evaluable revision-local chart whose identity names the revision', () => {
+		const { geometry } = compileWallFirstLayoutGeometry(roomSeed());
+		const chart = layoutWallChart(geometry, 'w1a');
+		if ('kind' in chart) throw new Error(chart.message);
+		chart.triangles.forEach((role, triangle) => {
+			if (role.kind !== 'revision-local') return;
+			const answer = layoutWallAnswer(chart, triangle, [0.2, 0.3, 0.5]);
+			expect(answer).toMatchObject({ kind: 'revision-local', chartKind: 'triangle-local', chartParity: 1 });
+			if (answer.kind === 'refused') return;
+			expect(answer.roleKey).toContain(`:${triangle}`);
+			expect(answer.intrinsic.every(Number.isFinite)).toBe(true);
+		});
+	});
+});
+
+describe('S1 · Layout Region correspondence', () => {
+	const slab = (voidCenter: LayoutVec2): LayoutDocumentFields => ({
+		units: 'meters',
+		formatVersion: LAYOUT_WALL_FIRST_FORMAT_VERSION,
+		levels: [
+			{ id: 'ground', name: 'Ground', elevation: 0 },
+			{ id: 'upper', name: 'Upper', elevation: 4 },
+		],
+		junctions: [],
+		walls: [],
+		rooms: [],
+		openings: [],
+		objects: [],
+		regions: [
+			{
+				id: 's1-slab',
+				levelId: 'upper',
+				role: 'floor',
+				footprint: {
+					kind: 'polygon',
+					points: [
+						[0, 0],
+						[12, 0],
+						[12, 8],
+						[0, 8],
+					],
+				},
+				elevation: 0,
+				thickness: 0.25,
+				form: { kind: 'flat' },
+				intendedGaps: [],
+			},
+		],
+		voids: [
+			{
+				id: 'V-s1',
+				levelId: 'upper',
+				contour: { kind: 'rectangle', center: voidCenter, width: 3, depth: 2, rotation: 0 },
+				cuts: ['s1-slab'],
+				span: { bottom: -0.3, top: 0.05 },
+			},
+		],
+	});
+	const region = (document: LayoutDocumentFields) => {
+		const { geometry, issues } = compileLayoutDocumentFreshly(document);
+		expect(issues).toEqual([]);
+		return layoutRegionChart(geometry.regions[0]!);
+	};
+	const inVoid = (center: LayoutVec2, point: Chart2) =>
+		Math.abs(point[0] - center[0]) < 1.5 - 1e-6 && Math.abs(-point[1] - center[1]) < 1 - 1e-6;
+
+	it('moves a Void: the slab faces map in place, nothing transfers into or out of either hole', () => {
+		const [from, to]: LayoutVec2[] = [
+			[6, 4],
+			[7.5, 4.5],
+		];
+		const before = region(slab(from));
+		const after = region(slab(to));
+		const transition = layoutSurfaceTransition(before.domains, after.domains, [], {
+			previousIdentity: 'slab@1',
+			nextIdentity: 'slab@2',
+		});
+		expect(transition.pieces.map((piece) => piece.class)).toEqual(['isometry', 'isometry']);
+		expect(transition.touchedRoleKeys.length).toBe(2);
+		expect(transition.oldBounds).not.toBeNull();
+		const report = audit(
+			transition,
+			before.domains,
+			after.domains,
+			after.domains.map((domain) => domain.roleKey),
+		);
+		expect(report.mapped).toBeGreaterThan(0);
+		expect(report.births).toBeGreaterThan(0);
+		expect(report.worstPosition).toBeLessThan(1e-5);
+		for (const domain of after.domains) {
+			const previous = before.domains.find((candidate) => candidate.roleKey === domain.roleKey)!;
+			for (const point of samples(domain))
+				if (inVoid(from, point)) expect(transition.toOld(domain.roleKey, point)).toBeNull();
+			for (const point of samples(previous))
+				if (inVoid(to, point)) expect(transition.toNew(previous.roleKey, point)).toBeNull();
+		}
+	});
+
+	it('charts top and underside in X/−Z with opposite parity; edges stay revision-local', () => {
+		const chart = region(slab([6, 4]));
+		const parities = new Map<string, Set<number>>();
+		chart.triangles.forEach((role, triangle) => {
+			const answer = layoutRegionAnswer(chart, triangle, [1 / 3, 1 / 3, 1 / 3]);
+			if (answer.kind === 'refused') throw new Error(answer.code);
+			parities.set(role.face, (parities.get(role.face) ?? new Set()).add(answer.chartParity));
+			expect(answer.kind).toBe(role.face === 'edge' ? 'revision-local' : 'persistent');
+		});
+		expect(parities.get('top')).toEqual(new Set([1]));
+		expect(parities.get('underside')).toEqual(new Set([-1]));
+		expect(chart.domains.map((domain) => domain.roleKey).sort()).toEqual(
+			(['top', 'underside'] as const).map((face) => surfaceKey({ kind: 'region-face', regionId: 's1-slab', face })).sort(),
 		);
 	});
 });

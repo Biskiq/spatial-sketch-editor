@@ -61,7 +61,11 @@ export function ringContains(ring: readonly Chart2[], p: Chart2, tolerance: numb
 }
 
 /** Strict interior with the same band: a point on or near the edge is not inside. */
-export function ringStrictlyContains(ring: readonly Chart2[], p: Chart2, tolerance: number): boolean {
+export function ringStrictlyContains(
+	ring: readonly Chart2[],
+	p: Chart2,
+	tolerance: number,
+): boolean {
 	for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
 		if (segmentDistance(p, ring[index]!, ring[previous]!) <= tolerance) return false;
 	}

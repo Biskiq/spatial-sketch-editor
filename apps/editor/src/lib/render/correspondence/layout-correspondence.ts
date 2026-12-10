@@ -25,6 +25,7 @@ import {
 	type ChartDomain,
 	type ChartSource,
 	type ChartTransition,
+	type ChartTransitionOptions,
 	type ChartTriangle,
 } from '@portfolio/geometry-core';
 import { legJoinsByWall } from '@portfolio/layout-core/wall';
@@ -221,7 +222,7 @@ export function layoutSurfaceTransition(
 	previous: readonly ChartDomain[],
 	next: readonly ChartDomain[],
 	lineage: LayoutSurfaceLineage = [],
-	options: { readonly metricTolerance?: number } = {},
+	options: ChartTransitionOptions = {},
 ): ChartTransition {
 	return chartDomainTransition(previous, next, layoutLineageRelations(lineage), options);
 }

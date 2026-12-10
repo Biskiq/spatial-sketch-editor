@@ -11,15 +11,26 @@
  * a rigid occurrence motion is an isometry, a non-rigid one a deformation and
  * a change of handedness is refused. Any other pin (a re-export, a replaced
  * GLB) has no point correspondence: every old role dies and every new role is
- * born, whatever the positions say.
+ * born, whatever the positions say. An invalid (singular or nonfinite)
+ * occurrence transform on either side is refused.
+ *
+ * Each point answers a revision-local triangle chart of its local triangle;
+ * the persistent coordinate is the address itself under the pin.
  */
-import type { TransitionClass } from '@portfolio/geometry-core';
-import type { Matrix4Elements } from './trace-correspondence';
+import { validBarycentric, type TransitionClass, type WorldBounds } from '@portfolio/geometry-core';
+import type { Matrix4Elements, SurfaceAnswer } from './trace-correspondence';
+import { determinant3, validTransform } from './trace-primitive';
+import { triangleLocalDomain, type World3 } from './triangle-local-chart';
+import { chartDomainPoint } from '@portfolio/geometry-core';
+
+export const IMPORT_EVALUATOR = 'import/oriented-island/1';
 
 export type ImportedPrimitive = {
 	readonly mesh: number;
 	readonly primitive: number;
 	readonly indices: ArrayLike<number>;
+	/** Local vertex positions, XYZ. */
+	readonly positions: ArrayLike<number>;
 	/** Material group per local triangle. */
 	readonly materialGroups: ArrayLike<number>;
 };
@@ -121,7 +132,13 @@ export function importedSurfaceAddress(
 	const source = occurrence.primitives.find(
 		(candidate) => candidate.mesh === mesh && candidate.primitive === primitive,
 	);
-	if (source === undefined || triangle < 0 || triangle * 3 + 2 >= source.indices.length)
+	if (
+		source === undefined ||
+		!Number.isInteger(triangle) ||
+		triangle < 0 ||
+		triangle * 3 + 2 >= source.indices.length ||
+		!validBarycentric(barycentric)
+	)
 		return null;
 	return {
 		pin: occurrence.pin,
@@ -133,9 +150,80 @@ export function importedSurfaceAddress(
 	};
 }
 
+/** Answer one imported surface point: its island role and a triangle-local frame. */
+export function importedSurfaceAnswer(
+	occurrence: ImportedOccurrence,
+	mesh: number,
+	primitive: number,
+	triangle: number,
+	barycentric: readonly [number, number, number],
+): SurfaceAnswer {
+	const address = importedSurfaceAddress(occurrence, mesh, primitive, triangle, barycentric);
+	const roleKey = importedIslands(occurrence).roleKey(mesh, primitive, triangle);
+	if (address === null || roleKey === null)
+		return { kind: 'refused', owner: 'import', code: 'bad-address' };
+	const source = occurrence.primitives.find(
+		(candidate) => candidate.mesh === mesh && candidate.primitive === primitive,
+	)!;
+	const corner = (k: number): World3 => {
+		const vertex = source.indices[triangle * 3 + k]!;
+		return [
+			source.positions[vertex * 3]!,
+			source.positions[vertex * 3 + 1]!,
+			source.positions[vertex * 3 + 2]!,
+		];
+	};
+	const domain = triangleLocalDomain(roleKey, [corner(0), corner(1), corner(2)]);
+	const point = domain ? chartDomainPoint(domain, 0, barycentric) : null;
+	if (point === null) return { kind: 'refused', owner: 'import', code: 'degenerate' };
+	return {
+		kind: 'persistent',
+		owner: 'import',
+		roleKey,
+		chartKind: 'triangle-local',
+		orientedSide: 'front',
+		intrinsic: point.intrinsic,
+		position: point.position,
+		normal: point.normal,
+		dPda: point.dPda,
+		dPdb: point.dPdb,
+		chartParity: point.parity,
+		hints: { defined: [], provenance: `${mesh}:${primitive}:material-${address.materialGroup}` },
+	};
+}
+
+/** World bounds of every imported vertex under the occurrence transform. */
+export function importedBounds(occurrence: ImportedOccurrence): WorldBounds | null {
+	const m = occurrence.matrixWorld;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const primitive of occurrence.primitives)
+		for (let at = 0; at + 2 < primitive.positions.length; at += 3) {
+			const [x, y, z] = [
+				primitive.positions[at]!,
+				primitive.positions[at + 1]!,
+				primitive.positions[at + 2]!,
+			];
+			for (let axis = 0; axis < 3; axis += 1) {
+				const value = m[axis]! * x + m[axis + 4]! * y + m[axis + 8]! * z + m[axis + 12]!;
+				min[axis] = Math.min(min[axis]!, value);
+				max[axis] = Math.max(max[axis]!, value);
+			}
+		}
+	return min[0] === Infinity
+		? null
+		: { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] };
+}
+
 export type ImportedTransition = {
+	/** Accepted content identities: the two pins. */
+	readonly from: string;
+	readonly to: string;
 	readonly class: TransitionClass;
 	readonly reason: string;
+	readonly touchedRoleKeys: readonly string[];
+	readonly oldBounds: WorldBounds | null;
+	readonly newBounds: WorldBounds | null;
 	readonly births: readonly string[];
 	readonly deaths: readonly string[];
 	readonly toNew: (address: ImportedSurfaceAddress) => ImportedSurfaceAddress | null;
@@ -147,13 +235,9 @@ function linearPart(m: Matrix4Elements): number[] {
 
 /** Classify an occurrence motion `next ∘ previous⁻¹` by its linear part. */
 function motionClass(previous: Matrix4Elements, next: Matrix4Elements): TransitionClass {
-	const det = (l: number[]) =>
-		l[0]! * (l[4]! * l[8]! - l[5]! * l[7]!) -
-		l[3]! * (l[1]! * l[8]! - l[2]! * l[7]!) +
-		l[6]! * (l[1]! * l[5]! - l[2]! * l[4]!);
 	const a = linearPart(previous);
 	const b = linearPart(next);
-	if (Math.sign(det(a)) !== Math.sign(det(b))) return 'ambiguous';
+	if (Math.sign(determinant3(previous)) !== Math.sign(determinant3(next))) return 'ambiguous';
 	// Same metric iff the Gram matrices of the column frames agree.
 	const gram = (l: number[]) =>
 		[0, 1, 2].flatMap((i) =>
@@ -176,26 +260,36 @@ export function importedTransition(
 ): ImportedTransition {
 	const oldRoles = [...importedIslands(previous).roles.keys()];
 	const newRoles = [...importedIslands(next).roles.keys()];
+	const frame = {
+		from: previous.pin,
+		to: next.pin,
+		oldBounds: importedBounds(previous),
+		newBounds: importedBounds(next),
+	};
+	const refused = (reason: string, touched: readonly string[]) => ({
+		...frame,
+		class: 'ambiguous' as const,
+		reason,
+		touchedRoleKeys: touched,
+		births: [],
+		deaths: [],
+		toNew: () => null,
+	});
+	if (!validTransform(previous.matrixWorld) || !validTransform(next.matrixWorld))
+		return refused('invalid-transform', [...new Set([...oldRoles, ...newRoles])].sort());
 	if (previous.pin !== next.pin) {
 		return {
-			class: 'ambiguous',
-			reason: 'source-replaced',
+			...refused('source-replaced', [...oldRoles, ...newRoles].sort()),
 			births: newRoles,
 			deaths: oldRoles,
-			toNew: () => null,
 		};
 	}
 	const motion = motionClass(previous.matrixWorld, next.matrixWorld);
-	if (motion === 'ambiguous') {
-		return {
-			class: 'ambiguous',
-			reason: 'handedness-changed',
-			births: [],
-			deaths: [],
-			toNew: () => null,
-		};
-	}
+	if (motion === 'ambiguous') return refused('handedness-changed', [...oldRoles].sort());
+	const moved = previous.matrixWorld.some((value, index) => value !== next.matrixWorld[index]);
 	return {
+		...frame,
+		touchedRoleKeys: moved ? [...oldRoles].sort() : [],
 		class: motion,
 		reason: motion === 'isometry' ? 'same pin, rigid motion' : 'same pin, non-rigid transform',
 		births: [],

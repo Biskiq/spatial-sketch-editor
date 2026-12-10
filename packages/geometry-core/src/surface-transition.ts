@@ -15,20 +15,11 @@
  * unchanged; a scale change or a moved control is a deformation, whose area
  * ratio callers read from both meshes' Jacobians.
  */
-import {
-	polygonArea,
-	ringContains,
-	ringStrictlyContains,
-	triangleSetOverlap,
-	type Chart2,
-} from './chart-geometry';
+import { polygonArea, ringContains, ringStrictlyContains, type Chart2 } from './chart-geometry';
+import { chartDomainDefect, interiorOverlap, type ChartDomainDefect } from './chart-validity';
+import type { WorldBounds } from './chart-transition';
 import type { FormMesh } from './extrude';
-import {
-	formTriangleChart,
-	frameScales,
-	sideRun,
-	type FormChartFrame,
-} from './surface-chart';
+import { formTriangleChart, frameScales, sideRun, type FormChartFrame } from './surface-chart';
 
 export type FormEvaluation = {
 	readonly mesh: FormMesh;
@@ -48,7 +39,13 @@ export type FormTransitionPiece = {
 	readonly overlapArea: number;
 	/** True when the overlap map is a bijection (identity on the intersection). */
 	readonly bijective: boolean;
+	/** `toOld` and `toNew` answer on this piece; always equal to `bijective` here. */
+	readonly mapEligible: boolean;
+	readonly inverseEligible: boolean;
 	readonly reason: string;
+	/** Evaluated local bounds of the role's old and new covered pieces. */
+	readonly oldBounds: WorldBounds | null;
+	readonly newBounds: WorldBounds | null;
 };
 
 export type FormTransition = {
@@ -71,6 +68,8 @@ type RoleDomain = {
 	readonly metric: string;
 	readonly contains: (point: Chart2) => boolean;
 	readonly reversed: boolean;
+	readonly defect: ChartDomainDefect | null;
+	readonly bounds: WorldBounds | null;
 };
 
 const BOUNDARY = 1e-9;
@@ -78,12 +77,22 @@ const BOUNDARY = 1e-9;
 function roleDomains(evaluation: FormEvaluation): Map<string, RoleDomain> | null {
 	const { mesh, frame } = evaluation;
 	const byRole = new Map<string, (readonly [Chart2, Chart2, Chart2])[]>();
+	const worldByRole = new Map<string, number[][][]>();
 	for (let triangle = 0; triangle < mesh.indices.length / 3; triangle += 1) {
 		const chart = formTriangleChart(mesh, frame, triangle);
 		if ('kind' in chart) return null;
 		const list = byRole.get(chart.roleKey) ?? [];
 		list.push(chart.intrinsic);
 		byRole.set(chart.roleKey, list);
+		const world = worldByRole.get(chart.roleKey) ?? [];
+		world.push(
+			chart.vertices.map((vertex) => [
+				mesh.positions[vertex * 3]!,
+				mesh.positions[vertex * 3 + 1]!,
+				mesh.positions[vertex * 3 + 2]!,
+			]),
+		);
+		worldByRole.set(chart.roleKey, world);
 	}
 	const scales = frameScales(frame);
 	const rings = capRings(mesh, frame);
@@ -91,8 +100,11 @@ function roleDomains(evaluation: FormEvaluation): Map<string, RoleDomain> | null
 	for (const [roleKey, triangles] of byRole) {
 		let area = 0;
 		for (const triangle of triangles) area += Math.abs(polygonArea(triangle));
+		const world = worldByRole.get(roleKey)!;
+		const checked = { defect: chartDomainDefect(triangles, world), bounds: boundsOf(world) };
 		if (roleKey.startsWith('cap:')) {
 			domains.set(roleKey, {
+				...checked,
 				triangles,
 				area,
 				metric: `cap|${scales.u}|${scales.v}`,
@@ -105,6 +117,7 @@ function roleDomains(evaluation: FormEvaluation): Map<string, RoleDomain> | null
 		}
 		const segment = sideSegment(mesh, frame, roleKey);
 		domains.set(roleKey, {
+			...checked,
 			triangles,
 			area,
 			metric: `${segment.points.join(';')}|${scales.axis}`,
@@ -117,6 +130,19 @@ function roleDomains(evaluation: FormEvaluation): Map<string, RoleDomain> | null
 		});
 	}
 	return domains;
+}
+
+function boundsOf(world: readonly (readonly (readonly number[])[])[]): WorldBounds | null {
+	if (world.length === 0) return null;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const triangle of world)
+		for (const corner of triangle)
+			for (let axis = 0; axis < 3; axis += 1) {
+				min[axis] = Math.min(min[axis]!, corner[axis]!);
+				max[axis] = Math.max(max[axis]!, corner[axis]!);
+			}
+	return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] };
 }
 
 /** Authored cap rings: the outer ring, then each hole, read through the inverse scale. */
@@ -172,58 +198,94 @@ export function formSurfaceTransition(
 	const newDomains = roleDomains(next);
 	const planeChanged = previous.frame.plane !== next.frame.plane;
 	const pieces: FormTransitionPiece[] = [];
+	const push = (
+		piece: Omit<FormTransitionPiece, 'mapEligible' | 'inverseEligible' | 'oldBounds' | 'newBounds'>,
+		before: RoleDomain | undefined,
+		after: RoleDomain | undefined,
+	) =>
+		pieces.push({
+			...piece,
+			mapEligible: piece.bijective,
+			inverseEligible: piece.bijective,
+			oldBounds: before?.bounds ?? null,
+			newBounds: after?.bounds ?? null,
+		});
 	const mapped = new Map<string, { bijective: boolean }>();
 	const keys = new Set<string>([...(oldDomains?.keys() ?? []), ...(newDomains?.keys() ?? [])]);
 	for (const roleKey of [...keys].sort()) {
 		const before = oldDomains?.get(roleKey);
 		const after = newDomains?.get(roleKey);
 		if (oldDomains === null || newDomains === null || planeChanged) {
-			pieces.push({
-				roleKey,
-				class: 'ambiguous',
-				oldArea: before?.area ?? 0,
-				newArea: after?.area ?? 0,
-				overlapArea: 0,
-				bijective: false,
-				reason: planeChanged ? 'plane-changed' : 'chart-refused',
-			});
+			push(
+				{
+					roleKey,
+					class: 'ambiguous',
+					oldArea: before?.area ?? 0,
+					newArea: after?.area ?? 0,
+					overlapArea: 0,
+					bijective: false,
+					reason: planeChanged ? 'plane-changed' : 'chart-refused',
+				},
+				before,
+				after,
+			);
 			continue;
 		}
 		if (before === undefined || after === undefined) {
-			pieces.push({
-				roleKey,
-				class: before === undefined ? 'birth' : 'death',
-				oldArea: before?.area ?? 0,
-				newArea: after?.area ?? 0,
-				overlapArea: 0,
-				bijective: false,
-				reason: before === undefined ? 'new-key' : 'retired-key',
-			});
+			push(
+				{
+					roleKey,
+					class: before === undefined ? 'birth' : 'death',
+					oldArea: before?.area ?? 0,
+					newArea: after?.area ?? 0,
+					overlapArea: 0,
+					bijective: false,
+					reason: before === undefined ? 'new-key' : 'retired-key',
+				},
+				before,
+				after,
+			);
 			continue;
 		}
-		if (before.reversed !== after.reversed) {
-			pieces.push({
+		const refusal =
+			before.reversed !== after.reversed
+				? 'segment-reversed'
+				: after.defect !== null
+					? `successor-${after.defect}`
+					: before.defect !== null
+						? `predecessor-${before.defect}`
+						: null;
+		if (refusal !== null) {
+			push(
+				{
+					roleKey,
+					class: 'ambiguous',
+					oldArea: before.area,
+					newArea: after.area,
+					overlapArea: 0,
+					bijective: false,
+					reason: refusal,
+				},
+				before,
+				after,
+			);
+			continue;
+		}
+		const overlap = interiorOverlap(after.triangles, before.triangles);
+		const unchanged = before.metric === after.metric;
+		push(
+			{
 				roleKey,
-				class: 'ambiguous',
+				class: overlap > 0 ? (unchanged ? 'isometry' : 'deformation') : 'death',
 				oldArea: before.area,
 				newArea: after.area,
-				overlapArea: 0,
-				bijective: false,
-				reason: 'segment-reversed',
-			});
-			continue;
-		}
-		const overlap = triangleSetOverlap(after.triangles, before.triangles).area;
-		const unchanged = before.metric === after.metric;
-		pieces.push({
-			roleKey,
-			class: overlap > 0 ? (unchanged ? 'isometry' : 'deformation') : 'death',
-			oldArea: before.area,
-			newArea: after.area,
-			overlapArea: overlap,
-			bijective: overlap > 0,
-			reason: unchanged ? 'same-key-same-metric' : 'same-key-new-metric',
-		});
+				overlapArea: overlap,
+				bijective: overlap > 0,
+				reason: unchanged ? 'same-key-same-metric' : 'same-key-new-metric',
+			},
+			before,
+			after,
+		);
 		if (overlap > 0) mapped.set(roleKey, { bijective: true });
 	}
 	const touched = pieces

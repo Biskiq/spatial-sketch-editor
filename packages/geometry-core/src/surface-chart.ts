@@ -17,6 +17,7 @@
  * Revolved bodies belong to S2 and refuse here.
  */
 import { chartBarycentric, type Chart2 } from './chart-geometry';
+import { degenerateChartTriangle, validBarycentric } from './chart-validity';
 import type { FormMesh } from './extrude';
 
 export const FORM_SURFACE_CHART_VERSION = 'geometry-core/form-chart/1';
@@ -81,7 +82,12 @@ export type FormConstructionHints = {
 
 export type FormChartRefusal = {
 	readonly kind: 'refused';
-	readonly code: 'revolved' | 'missing-provenance' | 'out-of-range' | 'degenerate';
+	readonly code:
+		| 'revolved'
+		| 'missing-provenance'
+		| 'out-of-range'
+		| 'degenerate'
+		| 'bad-barycentric';
 	readonly message: string;
 };
 
@@ -256,6 +262,13 @@ export function formSurfacePoint(
 	triangle: number,
 	barycentric: readonly [number, number, number],
 ): FormSurfacePoint | FormChartRefusal {
+	if (!validBarycentric(barycentric)) {
+		return {
+			kind: 'refused',
+			code: 'bad-barycentric',
+			message: `Barycentric ${barycentric.join(',')} leaves triangle ${triangle}.`,
+		};
+	}
 	const chart = formTriangleChart(mesh, frame, triangle);
 	if ('kind' in chart) return chart;
 	const [wa, wb, wc] = barycentric;
@@ -316,6 +329,7 @@ export function locateFormPoint(
 	for (let triangle = 0; triangle < mesh.indices.length / 3; triangle += 1) {
 		const chart = formTriangleChart(mesh, frame, triangle);
 		if ('kind' in chart || chart.roleKey !== roleKey) continue;
+		if (degenerateChartTriangle(chart.intrinsic)) continue;
 		const weights = chartBarycentric(intrinsic, ...chart.intrinsic);
 		if (weights === null) continue;
 		const slack = Math.min(...weights);
