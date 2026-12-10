@@ -319,6 +319,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		indices: new Uint32Array(indices),
 		regions: new Uint32Array(regions),
 		segmentKeys: new Float64Array(profile.pointEdgeKeys),
+		segmentParams: new Float64Array(profile.pointEdgeParams ?? []),
 		profilePointCount: count,
 		capVertexCount: 0,
 		loops: [

@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 120,
+		"filesOver600": 119,
 		"filesOver1000": 12,
 		"filesOver1500": 0,
 		"functionsOver200": 92,
@@ -349,11 +349,6 @@
 			"path": "apps/editor/src/lib/authoring/adapters/layout/opening-gesture-session.ts",
 			"lines": 716,
 			"reason": "One claimed Opening mark: slide and width share the captured Opening and one planner."
-		},
-		{
-			"path": "packages/geometry-core/src/profile.ts",
-			"lines": 674,
-			"reason": "One profile evaluator: its limits, anchors, bounds and issue vocabulary are a single geometry contract."
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/adapters/layout/junction-gesture-session.ts",

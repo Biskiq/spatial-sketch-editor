@@ -36,6 +36,18 @@ export function buildOpticalMeshBVH(
 	});
 }
 
+/**
+ * S1 · the traversal-slot → original-triangle order of one indirect optical
+ * tree, resolved exactly once per slot through the library's public resolver.
+ * A packed hit's `indices.w` is a slot; the side table reads this order and
+ * must never resolve a second time (that corrupts any non-identity order).
+ */
+export function opticalBvhSlotOrder(bvh: MeshBVH, triangleCount: number): Uint32Array {
+	const order = new Uint32Array(triangleCount);
+	for (let slot = 0; slot < triangleCount; slot += 1) order[slot] = bvh.resolveTriangleIndex(slot);
+	return order;
+}
+
 type OpticsWebgpu = typeof import('biskiq-optics-bvh/webgpu');
 type ComputeData = InstanceType<OpticsWebgpu['BVHComputeData']>;
 type ComputeDataObjects = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[0];

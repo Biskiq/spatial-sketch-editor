@@ -45,6 +45,8 @@ export type EvaluatedHole = {
 	readonly key: number;
 	readonly points: Float64Array;
 	readonly pointEdgeKeys: Float64Array;
+	/** Two per point: the leaving edge's source parameter interval (see `EvaluatedProfile`). */
+	readonly pointEdgeParams: Float64Array;
 	readonly pointCreases: Uint8Array;
 };
 
@@ -150,6 +152,7 @@ export function evaluatePiercedProfile(input: {
 			key: hole.key,
 			points: profile.points,
 			pointEdgeKeys: profile.pointEdgeKeys,
+			pointEdgeParams: profile.pointEdgeParams,
 			pointCreases: profile.pointCreases,
 		});
 	}
@@ -161,15 +164,18 @@ export function evaluatePiercedProfile(input: {
 	const totalPoints = pointCount + holesPointCount;
 	const points = new Float64Array(totalPoints * 2);
 	const pointEdgeKeys = new Float64Array(totalPoints);
+	const pointEdgeParams = new Float64Array(totalPoints * 2);
 	const pointCreases = new Uint8Array(totalPoints);
 	points.set(outer.points, 0);
 	pointEdgeKeys.set(outer.pointEdgeKeys, 0);
+	pointEdgeParams.set(outer.pointEdgeParams, 0);
 	pointCreases.set(outer.pointCreases, 0);
 	const loopList: EvaluatedLoop[] = [{ kind: 'outer', key: 0, pointStart: 0, pointCount }];
 	let cursor = pointCount;
 	for (const hole of evaluated) {
 		points.set(hole.points, cursor * 2);
 		pointEdgeKeys.set(hole.pointEdgeKeys, cursor);
+		pointEdgeParams.set(hole.pointEdgeParams, cursor * 2);
 		pointCreases.set(hole.pointCreases, cursor);
 		const count = hole.points.length / 2;
 		loopList.push({ kind: 'hole', key: hole.key, pointStart: cursor, pointCount: count });
@@ -206,6 +212,7 @@ export function evaluatePiercedProfile(input: {
 	return {
 		points,
 		pointEdgeKeys,
+		pointEdgeParams,
 		pointCreases,
 		triangles,
 		bounds: outer.bounds,

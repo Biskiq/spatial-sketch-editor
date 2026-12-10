@@ -1,0 +1,154 @@
+{
+	"reader": "s1-chart-reader@2",
+	"case": "study-stele:extent×1.5,scale-x×1.2",
+	"mapped": 465,
+	"births": 111,
+	"finalError": 0,
+	"missingInverse": 0,
+	"authoredMapResidual": 6.341404989338363e-16,
+	"metricRatios": {
+		"cap:base": {
+			"a": [
+				1.1999999999999729,
+				1.2000000000000062
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"cap:top": {
+			"a": [
+				1.1999999999999729,
+				1.2000000000000062
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:1": {
+			"a": [
+				1.2000000000000002,
+				1.2000000000000002
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:2": {
+			"a": [
+				1.0000000000000002,
+				1.0056957467799483
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:3": {
+			"a": [
+				1.00752247501632,
+				1.029067871521737
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:4": {
+			"a": [
+				1.0000157987979998,
+				1.0090252922975822
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:5": {
+			"a": [
+				1.0245846747126897,
+				1.198734965387003
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:6": {
+			"a": [
+				1.0166420915441399,
+				1.1862978751122157
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:7": {
+			"a": [
+				1.0000138564260128,
+				1.005603884591931
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:8": {
+			"a": [
+				1.0085680997483237,
+				1.0460141569987964
+			],
+			"b": [
+				1,
+				1
+			]
+		},
+		"side:0:9": {
+			"a": [
+				1,
+				1.009293683747724
+			],
+			"b": [
+				1,
+				1
+			]
+		}
+	},
+	"meshReconstruction": {
+		"triangles": 144,
+		"persistent": 144,
+		"revisionLocal": 0,
+		"refused": 0,
+		"worstVertexError": 1.580036708264312e-8
+	},
+	"classes": {
+		"cap:base": "deformation",
+		"cap:top": "deformation",
+		"side:0:1": "deformation",
+		"side:0:2": "deformation",
+		"side:0:3": "deformation",
+		"side:0:4": "deformation",
+		"side:0:5": "deformation",
+		"side:0:6": "deformation",
+		"side:0:7": "deformation",
+		"side:0:8": "deformation",
+		"side:0:9": "deformation"
+	},
+	"touchedRoleKeys": [
+		"cap:base",
+		"cap:top",
+		"side:0:1",
+		"side:0:2",
+		"side:0:3",
+		"side:0:4",
+		"side:0:5",
+		"side:0:6",
+		"side:0:7",
+		"side:0:8",
+		"side:0:9"
+	]
+}

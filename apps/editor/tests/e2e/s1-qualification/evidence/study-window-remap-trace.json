@@ -1,0 +1,71 @@
+{
+	"reader": "s1-chart-reader@2",
+	"case": "study-window-move:+0.5m",
+	"samples": 68887,
+	"matchedArea": 23.242178369217264,
+	"bornArea": 1.883810250047718,
+	"falseMatches": 0,
+	"births": 4767,
+	"refusedOld": 4785,
+	"refusedInHoleCore": 3000,
+	"work": {
+		"chartTriangles": 576
+	},
+	"initialError": 1.9860273225978185e-15,
+	"finalError": 0,
+	"missingInverse": 0,
+	"meshReconstruction": {
+		"before": {
+			"triangles": 460,
+			"persistent": 288,
+			"revisionLocal": 172,
+			"refused": 0,
+			"worstVertexError": 1.466186045316411e-7
+		},
+		"after": {
+			"triangles": 460,
+			"persistent": 288,
+			"revisionLocal": 172,
+			"refused": 0,
+			"worstVertexError": 1.5148589778646803e-7
+		}
+	},
+	"rayWitness": {
+		"checked": 4000,
+		"mismatched": 0,
+		"worstPhase": 9.608289840225072e-8,
+		"worstPosition": 9.608289840225072e-8,
+		"worstNormal": 0,
+		"worstDerivative": 0
+	},
+	"pieces": [
+		{
+			"role": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+			"source": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+			"class": "isometry",
+			"overlapArea": 11.621089184608632,
+			"newArea": 12.562994309632494,
+			"worstMetricError": 0,
+			"mapEligible": true,
+			"inverseEligible": true,
+			"worstDisplacement": 3.3661480044030817e-16,
+			"physicallyUnchanged": false
+		},
+		{
+			"role": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]",
+			"source": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]",
+			"class": "isometry",
+			"overlapArea": 11.621089184608632,
+			"newArea": 12.562994309632488,
+			"worstMetricError": 0,
+			"mapEligible": true,
+			"inverseEligible": true,
+			"worstDisplacement": 3.0016831465719587e-16,
+			"physicallyUnchanged": false
+		}
+	],
+	"touchedRoleKeys": [
+		"[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+		"[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]"
+	]
+}

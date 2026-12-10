@@ -22,6 +22,7 @@ import { GeometryCoreError, type ProfileIssue, type ProfileIssueCode } from './e
 export type { ProfileIssue, ProfileIssueCode };
 import { orient2dExact } from './predicates';
 import { triangulate } from './profile-triangulation';
+import { findIntersection } from './profile-simplicity';
 import type { EvaluatedHole, EvaluatedLoop } from './profile-holes';
 
 /** The canonical evaluation contract this module implements. */
@@ -70,6 +71,16 @@ export type ProfileBounds = {
 export type EvaluatedProfile = {
 	readonly points: Float64Array;
 	readonly pointEdgeKeys: Float64Array;
+	/**
+	 * Two values per point: the source parameter interval `[s0, s1]` of the
+	 * evaluated edge leaving that point on its keyed segment
+	 * (`pointEdgeKeys`). A keyed segment runs from its anchor's effective point
+	 * (`s = 0`) to the next anchor's (`s = 1`); a smooth half-piece is the
+	 * quadratic's own parameter shifted onto `[0, 0.5]` or `[0.5, 1]`, read from
+	 * the very subdivision sample that generated the point. Never derived from a
+	 * position.
+	 */
+	readonly pointEdgeParams: Float64Array;
 	readonly pointCreases: Uint8Array;
 	readonly triangles: Uint32Array;
 	readonly bounds: ProfileBounds;
@@ -88,11 +99,13 @@ function copyProfile(profile: EvaluatedProfile): EvaluatedProfile {
 		key: hole.key,
 		points: hole.points.slice(),
 		pointEdgeKeys: hole.pointEdgeKeys.slice(),
+		pointEdgeParams: hole.pointEdgeParams.slice(),
 		pointCreases: hole.pointCreases.slice(),
 	});
 	return {
 		points: profile.points.slice(),
 		pointEdgeKeys: profile.pointEdgeKeys.slice(),
+		pointEdgeParams: profile.pointEdgeParams.slice(),
 		pointCreases: profile.pointCreases.slice(),
 		triangles: profile.triangles.slice(),
 		bounds: { ...profile.bounds },
@@ -139,11 +152,14 @@ type RingPoint = {
 	readonly u: number;
 	readonly v: number;
 	readonly crease: boolean;
+	/** The point's parameter on the keyed segment whose run emitted it. */
+	readonly s: number;
 };
 
 type Ring = {
 	readonly points: Float64Array;
 	readonly pointEdgeKeys: Float64Array;
+	readonly pointEdgeParams: Float64Array;
 	readonly pointCreases: Uint8Array;
 	readonly bounds: ProfileBounds;
 };
@@ -339,6 +355,7 @@ export function evaluateProfile(anchors: readonly ProfileAnchor[]): EvaluatedPro
 	const result = {
 		points: ring.points,
 		pointEdgeKeys: ring.pointEdgeKeys,
+		pointEdgeParams: ring.pointEdgeParams,
 		pointCreases: ring.pointCreases,
 		triangles,
 		bounds: ring.bounds,
@@ -421,6 +438,9 @@ function buildRing(
 ): Ring {
 	const pointList: RingPoint[] = [];
 	const incomingKeys: number[] = [];
+	// The parameter interval of the edge arriving at each ring point, on the
+	// keyed segment that emitted it.
+	const incomingParams: [number, number][] = [];
 
 	for (let index = 0; index < anchors.length; index += 1) {
 		const run = edgeRun(anchors, curves, effective, index);
@@ -431,32 +451,40 @@ function buildRing(
 			if (index === 0 && entry === 0) {
 				pointList.push(run[entry]!);
 				incomingKeys.push(0);
+				incomingParams.push([0, 0]);
 				continue;
 			}
 			pointList.push(run[entry]!);
 			incomingKeys.push(key);
+			incomingParams.push([run[entry - 1]!.s, run[entry]!.s]);
 		}
 	}
 
 	// The final run ends at the first point by construction; store its edge key
 	// (the closing segment) and drop the duplicate point.
 	const closingKey = incomingKeys.pop()!;
+	const closingParams = incomingParams.pop()!;
 	pointList.pop();
 
 	const count = pointList.length;
 	const points = new Float64Array(count * 2);
 	const pointEdgeKeys = new Float64Array(count);
+	const pointEdgeParams = new Float64Array(count * 2);
 	const pointCreases = new Uint8Array(count);
 	for (let index = 0; index < count; index += 1) {
 		const point = pointList[index]!;
 		points[index * 2] = point.u;
 		points[index * 2 + 1] = point.v;
 		pointEdgeKeys[index] = index === count - 1 ? closingKey : incomingKeys[index + 1]!;
+		const params = index === count - 1 ? closingParams : incomingParams[index + 1]!;
+		pointEdgeParams[index * 2] = params[0];
+		pointEdgeParams[index * 2 + 1] = params[1];
 		pointCreases[index] = point.crease ? 1 : 0;
 	}
 	return {
 		points,
 		pointEdgeKeys,
+		pointEdgeParams,
 		pointCreases,
 		bounds: boundsOf(points),
 	};
@@ -477,6 +505,7 @@ function edgeRun(
 			u: effective[index * 2]!,
 			v: effective[index * 2 + 1]!,
 			crease: !anchor.smooth,
+			s: 0,
 		},
 	];
 
@@ -487,12 +516,13 @@ function edgeRun(
 				u: curve.samples[sample * 2]!,
 				v: curve.samples[sample * 2 + 1]!,
 				crease: false,
+				s: (sample - curve.half) / curve.steps,
 			});
 		}
 	} else if (next.smooth) {
-		run.push({ u: (anchor.u + next.u) / 2, v: (anchor.v + next.v) / 2, crease: false });
+		run.push({ u: (anchor.u + next.u) / 2, v: (anchor.v + next.v) / 2, crease: false, s: 0.5 });
 	} else {
-		run.push({ u: next.u, v: next.v, crease: true });
+		run.push({ u: next.u, v: next.v, crease: true, s: 1 });
 	}
 
 	if (next.smooth) {
@@ -502,10 +532,11 @@ function edgeRun(
 				u: curve.samples[sample * 2]!,
 				v: curve.samples[sample * 2 + 1]!,
 				crease: false,
+				s: sample === curve.half ? 1 : 0.5 + sample / curve.steps,
 			});
 		}
 	} else if (anchor.smooth) {
-		run.push({ u: next.u, v: next.v, crease: true });
+		run.push({ u: next.u, v: next.v, crease: true, s: 1 });
 	}
 	return run;
 }
@@ -546,125 +577,6 @@ function ringWinding(ring: Ring): number {
 		ring.points[lowest * 2 + 1]!,
 		ring.points[next * 2]!,
 		ring.points[next * 2 + 1]!,
-	);
-}
-
-/**
- * Exact simplicity check with a bounded uniform-grid broad phase.
- *
- * Every candidate pair is decided by the same exact predicate; the grid only
- * limits how many pairs reach it. The worst admitted ring is 4,096 points.
- */
-function findIntersection(ring: Ring): readonly number[] | null {
-	const count = ring.points.length / 2;
-
-	// Adjacent segments may meet only at their shared point.
-	for (let index = 0; index < count; index += 1) {
-		const previous = (index + count - 1) % count;
-		const aU = ring.points[previous * 2]!;
-		const aV = ring.points[previous * 2 + 1]!;
-		const sharedU = ring.points[index * 2]!;
-		const sharedV = ring.points[index * 2 + 1]!;
-		const next = (index + 1) % count;
-		const bU = ring.points[next * 2]!;
-		const bV = ring.points[next * 2 + 1]!;
-		if (orient2dExact(aU, aV, sharedU, sharedV, bU, bV) !== 0) continue;
-		const dot = (aU - sharedU) * (bU - sharedU) + (aV - sharedV) * (bV - sharedV);
-		if (dot > 0) {
-			return [ring.pointEdgeKeys[previous]!, ring.pointEdgeKeys[index]!];
-		}
-	}
-
-	const bounds = ring.bounds;
-	const width = bounds.maxU - bounds.minU;
-	const height = bounds.maxV - bounds.minV;
-	const resolution = Math.max(1, Math.min(64, Math.ceil(Math.sqrt(count))));
-	const columns = resolution;
-	const rows = resolution;
-	const cellWidth = width === 0 ? 1 : width / columns;
-	const cellHeight = height === 0 ? 1 : height / rows;
-	const cells: number[][] = Array.from({ length: columns * rows }, () => []);
-
-	const cellRange = (minX: number, maxX: number, minY: number, maxY: number) => {
-		const startColumn = Math.max(
-			0,
-			Math.min(columns - 1, Math.floor((minX - bounds.minU) / cellWidth)),
-		);
-		const endColumn = Math.max(
-			0,
-			Math.min(columns - 1, Math.floor((maxX - bounds.minU) / cellWidth)),
-		);
-		const startRow = Math.max(0, Math.min(rows - 1, Math.floor((minY - bounds.minV) / cellHeight)));
-		const endRow = Math.max(0, Math.min(rows - 1, Math.floor((maxY - bounds.minV) / cellHeight)));
-		return { startColumn, endColumn, startRow, endRow };
-	};
-
-	for (let index = 0; index < count; index += 1) {
-		const next = (index + 1) % count;
-		const aU = ring.points[index * 2]!;
-		const aV = ring.points[index * 2 + 1]!;
-		const bU = ring.points[next * 2]!;
-		const bV = ring.points[next * 2 + 1]!;
-		const range = cellRange(Math.min(aU, bU), Math.max(aU, bU), Math.min(aV, bV), Math.max(aV, bV));
-		for (let row = range.startRow; row <= range.endRow; row += 1) {
-			for (let column = range.startColumn; column <= range.endColumn; column += 1) {
-				cells[row * columns + column]!.push(index);
-			}
-		}
-	}
-
-	const checked = new Set<number>();
-	for (const cell of cells) {
-		for (let first = 0; first < cell.length; first += 1) {
-			for (let second = first + 1; second < cell.length; second += 1) {
-				const i = cell[first]!;
-				const j = cell[second]!;
-				if (i > j) continue;
-				if (j === i + 1 || (i === 0 && j === count - 1)) continue;
-				const pair = i * count + j;
-				if (checked.has(pair)) continue;
-				checked.add(pair);
-				if (segmentsIntersect(ring, i, j)) {
-					return [ring.pointEdgeKeys[i]!, ring.pointEdgeKeys[j]!];
-				}
-			}
-		}
-	}
-	return null;
-}
-
-function segmentsIntersect(ring: Ring, first: number, second: number): boolean {
-	const aU = ring.points[first * 2]!;
-	const aV = ring.points[first * 2 + 1]!;
-	const bU = ring.points[((first + 1) % (ring.points.length / 2)) * 2]!;
-	const bV = ring.points[((first + 1) % (ring.points.length / 2)) * 2 + 1]!;
-	const cU = ring.points[second * 2]!;
-	const cV = ring.points[second * 2 + 1]!;
-	const dU = ring.points[((second + 1) % (ring.points.length / 2)) * 2]!;
-	const dV = ring.points[((second + 1) % (ring.points.length / 2)) * 2 + 1]!;
-
-	const firstC = orient2dExact(aU, aV, bU, bV, cU, cV);
-	const firstD = orient2dExact(aU, aV, bU, bV, dU, dV);
-	const secondA = orient2dExact(cU, cV, dU, dV, aU, aV);
-	const secondB = orient2dExact(cU, cV, dU, dV, bU, bV);
-
-	if (firstC === 0 && onSegment(cU, cV, aU, aV, bU, bV)) return true;
-	if (firstD === 0 && onSegment(dU, dV, aU, aV, bU, bV)) return true;
-	if (secondA === 0 && onSegment(aU, aV, cU, cV, dU, dV)) return true;
-	if (secondB === 0 && onSegment(bU, bV, cU, cV, dU, dV)) return true;
-	return (
-		firstC > 0 !== firstD > 0 &&
-		secondA > 0 !== secondB > 0 &&
-		firstC !== 0 &&
-		firstD !== 0 &&
-		secondA !== 0 &&
-		secondB !== 0
-	);
-}
-
-function onSegment(u: number, v: number, aU: number, aV: number, bU: number, bV: number): boolean {
-	return (
-		u >= Math.min(aU, bU) && u <= Math.max(aU, bU) && v >= Math.min(aV, bV) && v <= Math.max(aV, bV)
 	);
 }
 
