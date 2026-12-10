@@ -66,6 +66,7 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
  */
 const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
 	'lib/render/skylight/visibility-scene.ts': { count: 2, owner: 'LF5 depth and conservative coverage pass' },
+	'lib/render/skylight/bounce-material.ts': { count: 1, owner: 'LF6 black capture for unqualified participants' },
 };
 
 const STORE = 'lib/render/resources/material-store.ts';

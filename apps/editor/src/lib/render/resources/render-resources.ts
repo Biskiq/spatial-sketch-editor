@@ -66,7 +66,7 @@ export function provideRenderResources(
 			? materialOptions
 			: {
 					...materialOptions,
-					bindSkylight: (material) => bindSkylightMaterial(material, skylight),
+					bindSkylight: (material, content) => bindSkylightMaterial(material, skylight, content),
 				},
 	);
 	const geometry = createGeometryStore();

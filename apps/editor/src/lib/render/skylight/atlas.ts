@@ -44,14 +44,14 @@ export type AtlasResult = {
 	readonly exponent: number;
 };
 
-const cosineWeights = irradianceDirections.map((normal) =>
+export const cosineWeights = irradianceDirections.map((normal) =>
 	Float32Array.from(
 		directions,
 		({ direction, omega }) => Math.max(0, dot(normal, direction)) * omega,
 	),
 );
 
-function tileOffset(index: number, texel: number, stride: number): number {
+export function tileOffset(index: number, texel: number, stride: number): number {
 	const x = (index % ATLAS_COLUMNS) * stride + (texel % stride);
 	const y = Math.floor(index / ATLAS_COLUMNS) * stride + Math.floor(texel / stride);
 	return y * ATLAS_COLUMNS * stride + x;
@@ -113,10 +113,13 @@ export function prepareSkyQuadrature(sky: SkyInput) {
 	);
 	let peak = 0;
 	for (const rgb of samples) peak = Math.max(peak, ...rgb);
-	// Reserve a factor of four for the cosine integral and half-float headroom.
-	// The inverse power of two is applied after lookup, including night reads.
-	const exponent = peak > 0 ? Math.max(-64, Math.min(64, Math.floor(Math.log2(8192 / peak)))) : 0;
-	return { samples, exponent };
+	return { samples, exponent: radianceExponent(peak) };
+}
+
+/** Reserve a factor of four for the cosine integral and half-float headroom.
+ * The inverse power of two is applied after lookup, including night reads. */
+export function radianceExponent(peak: number): number {
+	return peak > 0 ? Math.max(-64, Math.min(64, Math.floor(Math.log2(8192 / peak)))) : 0;
 }
 
 export function integrateAtlas(

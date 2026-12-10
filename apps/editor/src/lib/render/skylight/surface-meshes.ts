@@ -5,6 +5,7 @@ import {
 	Matrix4,
 	Vector3,
 	type InstancedMesh,
+	type Mesh,
 	type Object3D,
 } from 'three';
 import type { Vec3 } from '../atmosphere/types';
@@ -35,7 +36,22 @@ export type SurfaceSnapshot = {
 	meshes: SurfaceMesh[];
 	provisional: number;
 };
-export type SurfaceGeometry = SurfaceSnapshot & { objects: Map<Object3D, number> };
+/** What a surface triangle is, for LF6 hit shading. Main thread only. */
+export type SurfaceSources = {
+	/** Per triangle: shading mesh, material slot and three vertex ids, or
+	 * `HIT_BLACK` (an uncertain participant's bounds, captured black) or
+	 * `HIT_UNSHADED` (no reconstructable primitive) in the first slot. */
+	readonly ids: Int32Array;
+	/** Shading meshes by index, each with its world (and instance) matrix. */
+	readonly meshes: readonly { mesh: Mesh; matrix: Matrix4 }[];
+};
+export const SOURCE_STRIDE = 5;
+export const HIT_BLACK = -2;
+export const HIT_UNSHADED = -1;
+export type SurfaceGeometry = SurfaceSnapshot & {
+	objects: Map<Object3D, number>;
+	sources: SurfaceSources;
+};
 
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -76,6 +92,11 @@ export async function snapshotSurfaces(
 	const matrix = new Matrix4();
 	const point = new Vector3();
 	let provisional = 0;
+	const sourceIds: number[] = [];
+	const shading: { mesh: Mesh; matrix: Matrix4 }[] = [];
+	const mark = (from: number, kind: number) => {
+		for (let t = from; t < triangles.length; t++) sourceIds.push(kind, 0, 0, 0, 0);
+	};
 
 	for (const { mesh, source, uncertain } of entries) {
 		await yieldTask();
@@ -89,7 +110,9 @@ export async function snapshotSurfaces(
 		if (!position || meshTriangles === 0) continue;
 		if (uncertain || meshTriangles + triangles.length > MAX_SURFACE_TRIANGLES) {
 			const bounds = new Box3().setFromObject(mesh);
+			const from = triangles.length;
 			if (!bounds.isEmpty()) appendBounds(triangles, bounds.expandByScalar(0.002));
+			mark(from, HIT_BLACK);
 			provisional++;
 			if (triangles.length > MAX_SURFACE_TRIANGLES) return null;
 			continue;
@@ -99,6 +122,19 @@ export async function snapshotSurfaces(
 			? geometry.groups
 			: [{ start: 0, count, materialIndex: 0 }];
 		const charts: ChartTriangle[] = [];
+		// Instance colour lives outside the vertex attributes a hit point can
+		// carry; those hits keep the site-witness reconstruction.
+		const copies = Array.from({ length: instances }, (_, copy) => {
+			const world = mesh.matrixWorld.clone();
+			if (instanced.isInstancedMesh) {
+				const instance = new Matrix4();
+				instanced.getMatrixAt(copy, instance);
+				world.multiply(instance);
+			}
+			const shadingIndex = instanced.instanceColor ? HIT_UNSHADED : shading.length;
+			if (shadingIndex >= 0) shading.push({ mesh, matrix: world });
+			return { world, shadingIndex };
+		});
 		for (const group of groups) {
 			const material = source[group.materialIndex ?? 0];
 			if (!material || !material.visible || material.isShadowMaterial) continue;
@@ -119,13 +155,8 @@ export async function snapshotSurfaces(
 			const color = coverage?.vertex ? geometry.getAttribute('color') : null;
 			const first = Math.max(group.start, range.start);
 			const end = Math.min(group.start + group.count, range.start + range.count, count) - 2;
-			for (let copy = 0; copy < instances; copy++) {
-				matrix.copy(mesh.matrixWorld);
-				if (instanced.isInstancedMesh) {
-					const instance = new Matrix4();
-					instanced.getMatrixAt(copy, instance);
-					matrix.multiply(instance);
-				}
+			for (const { world, shadingIndex } of copies) {
+				matrix.copy(world);
 				const reverse = matrix.determinant() < 0;
 				for (let i = first; i < end; i += 3) {
 					if (triangles.length >= MAX_SURFACE_TRIANGLES) return null;
@@ -144,6 +175,7 @@ export async function snapshotSurfaces(
 						attr.getY(id),
 					];
 					const index = triangles.length;
+					sourceIds.push(shadingIndex, group.materialIndex ?? 0, ids[0], ids[1], ids[2]);
 					triangles.push({
 						a: xyz(ids[0]),
 						b: xyz(ids[1]),
@@ -176,5 +208,11 @@ export async function snapshotSurfaces(
 			objects.set(mesh, index);
 		}
 	}
-	return { triangles, meshes, objects, provisional };
+	return {
+		triangles,
+		meshes,
+		objects,
+		provisional,
+		sources: { ids: Int32Array.from(sourceIds), meshes: shading },
+	};
 }

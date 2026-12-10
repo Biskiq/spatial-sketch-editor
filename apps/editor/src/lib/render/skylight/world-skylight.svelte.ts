@@ -1,6 +1,7 @@
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
+import { useThrelte } from '@threlte/core';
 import { onDestroy } from 'svelte';
-import type { Object3D } from 'three';
+import type { Object3D, Scene } from 'three';
 import { cachedGeographicOpticalProduct } from '../geographic-environment';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
@@ -17,10 +18,13 @@ export function provideSpatialSkylight(
 	const owner = tryUseCanvasRendererState();
 	const resources = tryUseRenderResources();
 	if (!owner || !resources?.skylight) return null;
+	const { scene: world } = useThrelte();
+	const scene = (): Scene => world;
 	const producer = createSpatialSkylight(
 		owner,
 		resources.skylight,
 		roots,
+		scene,
 		invalidate,
 		notifyOpticalChange,
 	);

@@ -1,6 +1,8 @@
 import { DataTexture, FloatType, HalfFloatType, RGBAFormat, Vector3, type Object3D } from 'three';
-import type { Node } from 'three/webgpu';
+import type { Node, NodeBuilder } from 'three/webgpu';
+import { HIT_CHARTS } from './bounce-material';
 import {
+	attribute,
 	Fn,
 	If,
 	Loop,
@@ -28,9 +30,24 @@ import {
 } from './surface-layout';
 import { chartTapWeights } from './surface-taps';
 
+/** Chart geometry is shared; the direct-sky and display value banks are not. */
 export const SURFACE_GPU_BYTES =
 	MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4 +
-	SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
+	2 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
+
+export const SURFACE_DISPLAY_BYTES = SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
+
+export type SurfaceBank = 'direct' | 'display';
+
+function makeValues() {
+	return new DataTexture(
+		new Uint16Array(4 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS),
+		SURFACE_COLUMNS,
+		SURFACE_ROWS * SURFACE_NORMALS,
+		RGBAFormat,
+		HalfFloatType,
+	);
+}
 
 export type SurfacePublication = {
 	light: SurfaceLight;
@@ -38,27 +55,28 @@ export type SurfacePublication = {
 	objects: ReadonlyMap<Object3D, number>;
 };
 
-export function createSurfaceReceiver() {
-	const empty = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
-	empty.needsUpdate = true;
-	const meta = uniformTexture(empty);
-	const values = uniformTexture(empty);
-	const cuts = uniformTexture(empty);
-	const decode = uniform(1);
-	let candidates = new WeakSet<Object3D>();
-	const objectRanges = new Map<Object3D, Vector3>();
-	let installedVisibility: SurfaceVisibility | undefined;
-	const noCharts = new Vector3();
-	const pending = new Vector3(0, 0, 1);
-	const range = uniform(new Vector3()).onObjectUpdate(({ object }) => {
-		if (!object || !candidates.has(object)) return noCharts;
-		return objectRanges.get(object) ?? pending;
-	});
-	let storage: { meta: DataTexture; values: DataTexture; cuts: DataTexture } | null = null;
+type ChartTextures = {
+	readonly range: Node<'vec3'>;
+	readonly meta: ReturnType<typeof uniformTexture>;
+	readonly cuts: ReturnType<typeof uniformTexture>;
+};
 
-	const read = Fn(([position, geometric, shading]: Node<'vec3'>[]) => {
+/** One bank's chart read; LF6 captures read only `direct`. */
+/** An LF6 hit point carries its mesh's chart range; any other draw reads its own. */
+function chartRange(range: ChartTextures['range'], builder: NodeBuilder): Node<'vec3'> {
+	return builder.geometry.hasAttribute(HIT_CHARTS) ? attribute(HIT_CHARTS, 'vec3') : range;
+}
+
+function chartRead(
+	textures: ChartTextures,
+	values: ReturnType<typeof uniformTexture>,
+	decode: Node<'float'>,
+) {
+	return Fn(([position, geometric, shading]: Node<'vec3'>[], builder: NodeBuilder) => {
+		const { meta, cuts } = textures;
+		const range = chartRange(textures.range, builder);
 		const value = vec4(0).toVar();
-		If(range.y.greaterThan(0).and(geometric!.y.abs().lessThanEqual(0.999)), () => {
+		If(range.y.greaterThan(0), () => {
 			Loop({ start: int(0), end: int(range.y) }, ({ i }) => {
 				If(value.a.equal(0), () => {
 					const row = int(range.x).add(i);
@@ -150,11 +168,50 @@ export function createSurfaceReceiver() {
 		});
 		return value;
 	});
+}
+
+export function createSurfaceReceiver() {
+	const empty = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
+	empty.needsUpdate = true;
+	const meta = uniformTexture(empty);
+	const cuts = uniformTexture(empty);
+	// LF6 captures read only the direct-sky bank, so a bounce can never sample itself.
+	const banks = {
+		direct: { values: uniformTexture(empty), decode: uniform(1) },
+		display: { values: uniformTexture(empty), decode: uniform(1) },
+	};
+	let candidates = new WeakSet<Object3D>();
+	const objectRanges = new Map<Object3D, Vector3>();
+	let installedVisibility: SurfaceVisibility | undefined;
+	const noCharts = new Vector3();
+	const pending = new Vector3(0, 0, 1);
+	const range = uniform(new Vector3()).onObjectUpdate(({ object }) => {
+		if (!object || !candidates.has(object)) return noCharts;
+		return objectRanges.get(object) ?? pending;
+	});
+	let storage: {
+		meta: DataTexture;
+		cuts: DataTexture;
+		direct: DataTexture;
+		display: DataTexture;
+	} | null = null;
+
+	const textures = { range, meta, cuts };
 
 	return {
-		read,
-		needsLocal: (geometric: Node<'vec3'>) =>
-			range.z.greaterThan(0).and(geometric.y.abs().lessThanEqual(0.999)),
+		read: {
+			direct: chartRead(textures, banks.direct.values, banks.direct.decode),
+			display: chartRead(textures, banks.display.values, banks.display.decode),
+		},
+		/** Sides wait for their chart; horizontal receivers keep the sparse
+		 * field until their chart installs, so coarse recovery is unchanged. */
+		needsLocal: (geometric: Node<'vec3'>, builder: NodeBuilder) =>
+			chartRange(range, builder).z.greaterThan(0).and(geometric.y.abs().lessThanEqual(0.999)),
+		/** What `range` resolves to for `object`'s own draws. */
+		rangeOf(object: Object3D): readonly [number, number, number] {
+			const value = !candidates.has(object) ? noCharts : (objectRanges.get(object) ?? pending);
+			return [value.x, value.y, value.z];
+		},
 		setCandidates(next: WeakSet<Object3D>) {
 			candidates = next;
 		},
@@ -181,16 +238,12 @@ export function createSurfaceReceiver() {
 						RGBAFormat,
 						FloatType,
 					),
-					values: new DataTexture(
-						new Uint16Array(4 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS),
-						SURFACE_COLUMNS,
-						SURFACE_ROWS * SURFACE_NORMALS,
-						RGBAFormat,
-						HalfFloatType,
-					),
+					direct: makeValues(),
+					display: makeValues(),
 				};
 				meta.value = storage.meta;
-				values.value = storage.values;
+				banks.direct.values.value = storage.direct;
+				banks.display.values.value = storage.display;
 				cuts.value = storage.cuts;
 			}
 			if (installedVisibility !== visibility) {
@@ -212,15 +265,26 @@ export function createSurfaceReceiver() {
 				storage.cuts.needsUpdate = true;
 				installedVisibility = visibility;
 			}
-			(storage.values.image.data as Uint16Array).set(light.values);
-			storage.values.needsUpdate = true;
-			decode.value = light.decode;
+			for (const bank of ['direct', 'display'] as const) {
+				(storage[bank].image.data as Uint16Array).set(light.values);
+				storage[bank].needsUpdate = true;
+				banks[bank].decode.value = light.decode;
+			}
+		},
+		/** Publish sky plus one diffuse bounce for display; `null` restores direct sky. */
+		installDisplay(light: SurfaceLight | null) {
+			if (storage === null) return;
+			const source = light?.values ?? (storage.direct.image.data as Uint16Array);
+			(storage.display.image.data as Uint16Array).set(source);
+			storage.display.needsUpdate = true;
+			banks.display.decode.value = light?.decode ?? banks.direct.decode.value;
 		},
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();
 			storage?.cuts.dispose();
-			storage?.values.dispose();
+			storage?.direct.dispose();
+			storage?.display.dispose();
 			empty.dispose();
 		},
 	};

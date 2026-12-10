@@ -402,7 +402,9 @@ function construct(
 }
 
 export type MaterialStoreOptions = {
-	readonly bindSkylight?: (material: Material) => Material;
+	/** `content` is the descriptor identity without per-scope reflection binding,
+	 * so LF6 can key reflected radiance by what a surface is, not which instance. */
+	readonly bindSkylight?: (material: Material, content: string) => Material;
 	/**
 	 * The Canvas's slice clipping planes, **shared by reference** by every colour
 	 * material.
@@ -505,7 +507,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 					}
 				}
 				if (options.bindSkylight && clipsWithStore(descriptor))
-					material = options.bindSkylight(material);
+					material = options.bindSkylight(material, variant);
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
 				// keep a detached copy that never follows the cut.

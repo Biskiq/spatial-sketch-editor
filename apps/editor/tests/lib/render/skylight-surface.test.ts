@@ -67,4 +67,19 @@ describe('receiver-local sky charts', () => {
 		expect(trace([0.75,0.2,1], [0,0,-1], [Infinity,Infinity,-1])).toBe(true);
 		expect(trace([0.75,0.2,-1], [0,0,1], [Infinity,Infinity,1])).toBe(true);
 	});
+
+	it('charts horizontal receivers only from budget the sides leave', () => {
+		// 40 separate vertical triangles and 20 horizontal ones: 60 exceed the
+		// 48-chart mesh cap, so the floor yields and the sides stay charted.
+		const side = (k: number): SurfaceTriangle => ({ a: [2 * k, 0, 0], b: [2 * k + 1, 0, 0], c: [2 * k, 1, 0], coverage: null });
+		const flat = (k: number): SurfaceTriangle => ({ a: [2 * k, 0, 5], b: [2 * k, 0, 6], c: [2 * k + 1, 0, 5], coverage: null });
+		const sides = Array.from({ length: 40 }, (_, k) => side(k));
+		const both = makeSurfaceLayout(snapshot([...sides, ...Array.from({ length: 20 }, (_, k) => flat(k))]));
+		expect(both.omitted).toBe(0);
+		expect(both.charts).toHaveLength(40);
+		expect(both.charts.every(({ normal }) => Math.abs(normal[1]) < 0.999)).toBe(true);
+		const fits = makeSurfaceLayout(snapshot([...sides.slice(0, 30), ...Array.from({ length: 10 }, (_, k) => flat(k))]));
+		expect(fits.charts.filter(({ normal }) => Math.abs(normal[1]) > 0.999)).toHaveLength(10);
+		expect(fits.samples).toBe(fits.charts.reduce((sum, chart) => sum + chart.width * chart.height, 0));
+	});
 });
