@@ -7,5 +7,5 @@
  ],
  "transfer": "srgb-oetf",
  "note": "Presentation only. Scene-linear values are in the raw files; this PNG is not a measurement.",
- "view": "plan, up-facing irradiance at y = 0 m, x -0.1..6.1, z -0.1..5.1, 160 × 134"
+ "view": "plan, production receiver read of up-facing irradiance at y = 0 m, x -0.1..6.1, z -0.1..5.1, 160 × 134; black = no receiver or dark"
 }

@@ -1,0 +1,274 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "84548801-b0a7-47bb-ac11-9f09b8520174",
+ "reference": "l0-mitsuba-reference",
+ "referenceEnvironment": {
+  "python": "3.12.12",
+  "mitsuba": "3.9.1",
+  "drjit": "1.5.0",
+  "variant": "scalar_rgb"
+ },
+ "gate": "fail",
+ "run": [
+  {
+   "code": "audit:closed-form",
+   "message": "plane-top: reference 6.2832 ± 0 disagrees with the closed form 3.1416 (band 0.314)"
+  },
+  {
+   "code": "audit:closed-form",
+   "message": "plane-top-outgoing: reference 1.9993 ± 0.0038 disagrees with the closed form 1 (band 0.1)"
+  },
+  {
+   "code": "audit:closed-form",
+   "message": "plane-centre: reference 6.2832 ± 0 disagrees with the closed form 3.1416 (band 0.314)"
+  }
+ ],
+ "comparisons": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 6.283201217651366,
+    "median": 6.283201217651366,
+    "p95": 6.283201217651366,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.20944004058837887
+   },
+   "verdict": "fail",
+   "absoluteError": -3.1386699676513663,
+   "relativeError": 0.49953357515177393,
+   "sign": -1,
+   "spatialMaxAbsError": 3.1386699676513663,
+   "tolerance": 0.6283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    },
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.139 > 10% of 6.283"
+    }
+   ]
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 1.000935384288873,
+    "median": 1.000935384288873,
+    "p95": 1.000935384288873,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 1.9992629680782557,
+    "median": 1.9984866082668304,
+    "p95": 2.0106791257858276,
+    "coverage": 1,
+    "halfWidth95": 0.0037548548901745974,
+    "target95": 0.06664209893594185
+   },
+   "verdict": "fail",
+   "absoluteError": -0.9983275837893826,
+   "relativeError": 0.4993478095325306,
+   "sign": -1,
+   "spatialMaxAbsError": 1.0097436904907227,
+   "tolerance": 0.1999262968078256,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    },
+    {
+     "code": "exposed-error",
+     "message": "|error| 0.9983 > 10% of 1.999"
+    }
+   ]
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 6.283201217651366,
+    "median": 6.283201217651366,
+    "p95": 6.283201217651366,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.20944004058837887
+   },
+   "verdict": "fail",
+   "absoluteError": -3.1386699676513663,
+   "relativeError": 0.49953357515177393,
+   "sign": -1,
+   "spatialMaxAbsError": 3.1386699676513663,
+   "tolerance": 0.6283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    },
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.139 > 10% of 6.283"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "fail",
+  "comparisons": [
+   {
+    "queryId": "plane-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 6.283201217651366,
+     "median": 6.283201217651366,
+     "p95": 6.283201217651366,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.20944004058837887
+    },
+    "verdict": "fail",
+    "absoluteError": -3.1386699676513663,
+    "relativeError": 0.49953357515177393,
+    "sign": -1,
+    "spatialMaxAbsError": 3.1386699676513663,
+    "tolerance": 0.6283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     },
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.139 > 10% of 6.283"
+     }
+    ]
+   },
+   {
+    "queryId": "plane-top-outgoing",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 1.000935384288873,
+     "median": 1.000935384288873,
+     "p95": 1.000935384288873,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 1.9992629680782557,
+     "median": 1.9984866082668304,
+     "p95": 2.0106791257858276,
+     "coverage": 1,
+     "halfWidth95": 0.0037548548901745974,
+     "target95": 0.06664209893594185
+    },
+    "verdict": "fail",
+    "absoluteError": -0.9983275837893826,
+    "relativeError": 0.4993478095325306,
+    "sign": -1,
+    "spatialMaxAbsError": 1.0097436904907227,
+    "tolerance": 0.1999262968078256,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     },
+     {
+      "code": "exposed-error",
+      "message": "|error| 0.9983 > 10% of 1.999"
+     }
+    ]
+   },
+   {
+    "queryId": "plane-centre",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 6.283201217651366,
+     "median": 6.283201217651366,
+     "p95": 6.283201217651366,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.20944004058837887
+    },
+    "verdict": "fail",
+    "absoluteError": -3.1386699676513663,
+    "relativeError": 0.49953357515177393,
+    "sign": -1,
+    "spatialMaxAbsError": 3.1386699676513663,
+    "tolerance": 0.6283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     },
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.139 > 10% of 6.283"
+     }
+    ]
+   }
+  ]
+ }
+}

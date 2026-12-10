@@ -1,10 +1,15 @@
 {
- "version": "l0-evaluated-world@1",
+ "version": "l0-evaluated-world@2",
+ "runId": "3efc7888-71b3-4ac7-8d3d-8ba7775bd0d1",
  "fixture": "lf1-study",
  "recipe": "l0-fixtures@1/lf1-study",
  "epoch": {
   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
   "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+ },
+ "revision": {
+  "ordinal": 9,
+  "step": "redo"
  },
  "frame": "world-m-y-up-right-handed",
  "lengthUnit": "m",
@@ -16,6 +21,7 @@
  "handedness": 1,
  "triangles": {
   "file": "world.f32",
+  "sha256": "4814d70d55ef9d7defdf804fcba94ff5c25f2842578cd73727f71df2f43f8098",
   "count": 1224,
   "stride": 10,
   "layout": "ax ay az bx by bz cx cy cz participant"
@@ -484,6 +490,29 @@
    "recipe": "lf1-study@1 Layout shell under the L0 control sky"
   }
  ],
+ "querySha256": {
+  "study-window-pool": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+  "study-door-pool": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+  "study-floor-centre": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+  "study-remote-corner": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+  "study-west-wall-inner": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+  "study-west-wall-outer": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+  "study-east-wall-outer": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+  "study-artwork-wall": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b"
+ },
+ "uncertainty": {
+  "exposed": {
+   "relative": 0.03333333333333333,
+   "absolute": 0
+  },
+  "sentinel": {
+   "relative": 0.03333333333333333,
+   "absolute": 0.002
+  },
+  "sealed": {
+   "normalizerFraction": 0.0033333333333333335
+  }
+ },
  "normalizers": {},
  "expectations": {
   "study-west-wall-outer": {

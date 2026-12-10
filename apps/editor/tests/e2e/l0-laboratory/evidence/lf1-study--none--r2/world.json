@@ -1,0 +1,554 @@
+{
+ "version": "l0-evaluated-world@2",
+ "runId": "f85fe42f-f5ff-409f-87cc-dba0acd56a5d",
+ "fixture": "lf1-study",
+ "recipe": "l0-fixtures@1/lf1-study",
+ "epoch": {
+  "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+  "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+ },
+ "revision": {
+  "ordinal": 2,
+  "step": "overhead → open-to-sky"
+ },
+ "frame": "world-m-y-up-right-handed",
+ "lengthUnit": "m",
+ "up": [
+  0,
+  1,
+  0
+ ],
+ "handedness": 1,
+ "triangles": {
+  "file": "world.f32",
+  "sha256": "e02796b4c089036a7ac4eb05bcad489a63fc362087a55181096074d8f63f7961",
+  "count": 1222,
+  "stride": 10,
+  "layout": "ax ay az bx by bz cx cy cz participant"
+ },
+ "participants": [
+  {
+   "index": 0,
+   "name": "VisitorFloor:room.5:4:face29:wall-chain-1.lf1-study-room-F29:wall-chain-2.lf1-study-room-F29:wall-chain-3.lf1-study-room-F29:wall-chain-4.lf1-study-room-F.lf1-study-room",
+   "material": {
+    "type": "MeshBasicMaterial",
+    "color": [
+     0.7835377915215659,
+     0.8069522576650873,
+     0.7529422167708612
+    ],
+    "side": 0
+   },
+   "sides": [
+    1
+   ],
+   "coverage": "opaque"
+  },
+  {
+   "index": 1,
+   "name": "VisitorPhysicalWall:wall-chain-1.lf1-study-room",
+   "material": {
+    "type": "MeshStandardMaterial",
+    "color": [
+     0.8796223968851662,
+     0.7912979403281551,
+     0.623960391667596
+    ],
+    "side": 0
+   },
+   "sides": [
+    1
+   ],
+   "coverage": "opaque"
+  },
+  {
+   "index": 2,
+   "name": "VisitorPhysicalWall:wall-chain-2.lf1-study-room",
+   "material": {
+    "type": "MeshStandardMaterial",
+    "color": [
+     0.8796223968851662,
+     0.7912979403281551,
+     0.623960391667596
+    ],
+    "side": 0
+   },
+   "sides": [
+    1
+   ],
+   "coverage": "opaque"
+  },
+  {
+   "index": 3,
+   "name": "VisitorPhysicalWall:wall-chain-3.lf1-study-room",
+   "material": {
+    "type": "MeshStandardMaterial",
+    "color": [
+     0.8796223968851662,
+     0.7912979403281551,
+     0.623960391667596
+    ],
+    "side": 0
+   },
+   "sides": [
+    1
+   ],
+   "coverage": "opaque"
+  },
+  {
+   "index": 4,
+   "name": "VisitorPhysicalWall:wall-chain-4.lf1-study-room",
+   "material": {
+    "type": "MeshStandardMaterial",
+    "color": [
+     0.8796223968851662,
+     0.7912979403281551,
+     0.623960391667596
+    ],
+    "side": 0
+   },
+   "sides": [
+    1
+   ],
+   "coverage": "opaque"
+  }
+ ],
+ "sources": [
+  {
+   "id": "l0-control-sky",
+   "kind": "constant-sky",
+   "radiance": [
+    1,
+    1,
+    1
+   ],
+   "calibration": "relative",
+   "up": [
+    0,
+    1,
+    0
+   ],
+   "ground": "sky",
+   "angularRadius": null,
+   "license": "analytic definition, no asset"
+  }
+ ],
+ "cameras": [
+  {
+   "id": "lf1-view-doorway",
+   "label": "Doorway",
+   "projection": "perspective",
+   "eye": [
+    1.65,
+    1.55,
+    4.7
+   ],
+   "target": [
+    4.6,
+    0.9,
+    1.5
+   ],
+   "fovDegrees": 50,
+   "fovAxis": "vertical"
+  },
+  {
+   "id": "lf1-view-grazing",
+   "label": "Brass and parquet",
+   "projection": "perspective",
+   "eye": [
+    3.4,
+    0.3,
+    3.7
+   ],
+   "target": [
+    0.6,
+    0.62,
+    2.45
+   ],
+   "fovDegrees": 55,
+   "fovAxis": "vertical"
+  },
+  {
+   "id": "lf1-view-artwork",
+   "label": "Artwork and lamp",
+   "projection": "perspective",
+   "eye": [
+    2.7,
+    1.6,
+    3.7
+   ],
+   "target": [
+    2.35,
+    2,
+    0.4
+   ],
+   "fovDegrees": 52,
+   "fovAxis": "vertical"
+  }
+ ],
+ "queries": [
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-window-pool",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     5.2,
+     0,
+     1.7
+    ],
+    "u": [
+     1,
+     0,
+     0
+    ],
+    "v": [
+     0,
+     0,
+     1
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    0,
+    1,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "exposed",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-door-pool",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     1.6,
+     0,
+     4.4
+    ],
+    "u": [
+     0.8,
+     0,
+     0
+    ],
+    "v": [
+     0,
+     0,
+     0.6
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    0,
+    1,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "exposed",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-floor-centre",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     3,
+     0,
+     2.5
+    ],
+    "u": [
+     1,
+     0,
+     0
+    ],
+    "v": [
+     0,
+     0,
+     1
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    0,
+    1,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "exposed",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-remote-corner",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     0.6,
+     0,
+     0.6
+    ],
+    "u": [
+     0.6,
+     0,
+     0
+    ],
+    "v": [
+     0,
+     0,
+     0.6
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    0,
+    1,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "sentinel",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-west-wall-inner",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     0.1,
+     1.5,
+     2.5
+    ],
+    "u": [
+     0,
+     0,
+     2
+    ],
+    "v": [
+     0,
+     1.6,
+     0
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    1,
+    0,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "exposed",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-west-wall-outer",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     -0.1,
+     1.5,
+     2.5
+    ],
+    "u": [
+     0,
+     0,
+     3
+    ],
+    "v": [
+     0,
+     2,
+     0
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    -1,
+    0,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "exposed",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-east-wall-outer",
+   "footprint": {
+    "kind": "area",
+    "center": [
+     6.1,
+     1.5,
+     3.8
+    ],
+    "u": [
+     0,
+     0,
+     1.4
+    ],
+    "v": [
+     0,
+     2,
+     0
+    ],
+    "grid": 4
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    1,
+    0,
+    0
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "sentinel",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  },
+  {
+   "version": "l0-optical-query@1",
+   "id": "study-artwork-wall",
+   "footprint": {
+    "kind": "point",
+    "position": [
+     3.1,
+     1.55,
+     0.1
+    ]
+   },
+   "frame": "world-m-y-up-right-handed",
+   "side": [
+    0,
+    0,
+    1
+   ],
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": "all",
+   "role": "sentinel",
+   "recipe": "lf1-study@1 Layout shell under the L0 control sky"
+  }
+ ],
+ "querySha256": {
+  "study-window-pool": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+  "study-door-pool": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+  "study-floor-centre": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+  "study-remote-corner": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+  "study-west-wall-inner": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+  "study-west-wall-outer": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+  "study-east-wall-outer": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+  "study-artwork-wall": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b"
+ },
+ "uncertainty": {
+  "exposed": {
+   "relative": 0.03333333333333333,
+   "absolute": 0
+  },
+  "sentinel": {
+   "relative": 0.03333333333333333,
+   "absolute": 0.002
+  },
+  "sealed": {
+   "normalizerFraction": 0.0033333333333333335
+  }
+ },
+ "normalizers": {},
+ "expectations": {
+  "study-west-wall-outer": {
+   "value": 3.141592653589793,
+   "derivation": "unobstructed outward hemisphere, E = πL"
+  }
+ },
+ "control": {
+  "boxes": [
+   {
+    "id": "study",
+    "min": [
+     -0.1,
+     0,
+     -0.1
+    ],
+    "max": [
+     6.1,
+     3,
+     5.1
+    ]
+   }
+  ],
+  "note": "Wall chain 6 × 5 m centred on its path, 0.2 m walls, 3 m Closed lid, floor at 0."
+ },
+ "unsupported": [
+  "scene-entity:primitive:lf1-cabinet-body",
+  "scene-entity:primitive:lf1-cabinet-top",
+  "scene-entity:primitive:lf1-cabinet-fitting",
+  "scene-entity:primitive:lf1-plinth",
+  "scene-entity:form:lf1-sculpture",
+  "scene-entity:primitive:lf1-drape",
+  "scene-entity:primitive:lf1-rail",
+  "scene-entity:primitive:lf1-shutter",
+  "scene-entity:primitive:lf1-exterior-patch",
+  "scene-entity:artwork:lf1-artwork",
+  "scene-entity:model:lf1-practical",
+  "scene-entity:light:lf1-practical-emitter",
+  "scene-sky: authored Sky replaced by the L0 control source table"
+ ],
+ "substitutions": [
+  "materials: Layout default materials; Scene surface finishes are not applied in the shell producer",
+  "sources: the authored Sky and every Scene light are replaced by the declared control source table"
+ ],
+ "licenses": [
+  {
+   "subject": "Layout shell",
+   "license": "generated by the accepted Layout planners from the LF1 recipe; redistributable"
+  },
+  {
+   "subject": "Scene entities, practical GLB and Artwork",
+   "license": "not exported: the beauty witness stays the LF1 Study (rights-cleared original Artwork, shipped catalogue GLB pins); the redistributable geometric control is the shell"
+  }
+ ],
+ "fault": "none"
+}

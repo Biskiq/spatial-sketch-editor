@@ -1,10 +1,15 @@
 {
- "version": "l0-evaluated-world@1",
+ "version": "l0-evaluated-world@2",
+ "runId": "20293c86-d5dd-4f7b-9efb-c486c8d0fcbf",
  "fixture": "sealed-room",
  "recipe": "l0-fixtures@1/sealed-room",
  "epoch": {
   "sourceContentId": "sha256-8d1f81d0fec652b3b86032b75990a79f2c5a3f94b3523c19fb805591f934eb3b",
   "revisionId": "revision-1"
+ },
+ "revision": {
+  "ordinal": 0,
+  "step": "baseline"
  },
  "frame": "world-m-y-up-right-handed",
  "lengthUnit": "m",
@@ -16,6 +21,7 @@
  "handedness": 1,
  "triangles": {
   "file": "world.f32",
+  "sha256": "d9341db35b73a81c61281768f82d5f92a08fd1252ffd782f96f0859733fb2348",
   "count": 464,
   "stride": 10,
   "layout": "ax ay az bx by bz cx cy cz participant"
@@ -386,6 +392,27 @@
    "recipe": "sealed-room: closed 4 × 3 × 3 m wall chain, 0.2 m walls, plus a remote exposed pad"
   }
  ],
+ "querySha256": {
+  "room-floor": "9071acaaa4e63828a83ea5b03dad390cea69b7add585621770e32a980907eb72",
+  "room-ceiling": "f11f747a43b207434f1a2c0b6be4433b9d941ded99a3fd139aa22a863351eccb",
+  "room-wall-south-inner": "eb42a6f47b1d2f7e927d8725e6974ab80e872def319fc6f96235c8fe7270e649",
+  "room-wall-east-inner": "21270b8edbdf6ea14317761ef2f3edef18046cf6725027a3c29482fdbb266462",
+  "pad-top": "bb3394e7ca79390a7cdd5847d5647f67f75638774507cb4f47b288caa98f7254",
+  "room-wall-south-outer": "00479c41673db41c41234e572f75da9de17a38bc14fd917713259dc5f5e99008"
+ },
+ "uncertainty": {
+  "exposed": {
+   "relative": 0.03333333333333333,
+   "absolute": 0
+  },
+  "sentinel": {
+   "relative": 0.03333333333333333,
+   "absolute": 0.002
+  },
+  "sealed": {
+   "normalizerFraction": 0.0033333333333333335
+  }
+ },
  "normalizers": {
   "room-floor": "pad-top",
   "room-ceiling": "pad-top",

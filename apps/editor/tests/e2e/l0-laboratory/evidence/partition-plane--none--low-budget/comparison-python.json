@@ -1,0 +1,297 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "25dd8413-3c05-4720-ba9e-6bbafe8e4779",
+ "reference": "l0-python-reference",
+ "referenceEnvironment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "gate": "inconclusive",
+ "run": [],
+ "comparisons": [
+  {
+   "queryId": "porch-face-strip",
+   "role": "sentinel",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0.5842928144666883,
+    "median": 0.576155488755968,
+    "p95": 0.5953183746337892,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0.5967185264875143,
+    "median": 0.5890486225480862,
+    "p95": 0.7363107781851076,
+    "coverage": 1,
+    "halfWidth95": 0.09967543121688291,
+    "target95": 0.019890617549583812
+   },
+   "verdict": "inconclusive",
+   "absoluteError": -0.012425712020825985,
+   "relativeError": 0.020823405792288533,
+   "sign": -1,
+   "spatialMaxAbsError": 0.1431100945913576,
+   "tolerance": 0.05967185264875144,
+   "diagnostics": [
+    {
+     "code": "reference-precision-insufficient",
+     "message": "reference 95% half-width 0.09968 missed its target 0.01989"
+    }
+   ]
+  },
+  {
+   "queryId": "open-face-strip",
+   "role": "sentinel",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 1.573257999420166,
+    "median": 1.572265625,
+    "p95": 1.5764175923665364,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 1.6122138080678086,
+    "median": 1.5707963267948963,
+    "p95": 1.8653206380689393,
+    "coverage": 1,
+    "halfWidth95": 0.11026738203513442,
+    "target95": 0.05374046026892696
+   },
+   "verdict": "inconclusive",
+   "absoluteError": -0.038955808647642476,
+   "relativeError": 0.02416292953992863,
+   "sign": -1,
+   "spatialMaxAbsError": 0.29305501306893933,
+   "tolerance": 0.16122138080678086,
+   "diagnostics": [
+    {
+     "code": "reference-precision-insufficient",
+     "message": "reference 95% half-width 0.1103 missed its target 0.05374"
+    }
+   ]
+  },
+  {
+   "queryId": "open-far",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 2.6630499945746524,
+    "median": 2.6403666178385414,
+    "p95": 2.7607757568359372,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 2.633845012799646,
+    "median": 2.650718801466388,
+    "p95": 2.8470683423157497,
+    "coverage": 1,
+    "halfWidth95": 0.037703874730652585,
+    "target95": 0.08779483375998819
+   },
+   "verdict": "pass",
+   "absoluteError": 0.029204981775006633,
+   "relativeError": 0.011088344846822704,
+   "sign": 1,
+   "spatialMaxAbsError": 0.25541435269211465,
+   "tolerance": 0.2633845012799646,
+   "diagnostics": []
+  },
+  {
+   "queryId": "porch-deep",
+   "role": "sentinel",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 1.0670987553066675,
+    "median": 1.032215881347656,
+    "p95": 1.2445826212565099,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 1.0645826667926348,
+    "median": 1.030835089459151,
+    "p95": 1.3008157081270235,
+    "coverage": 1,
+    "halfWidth95": 0.064015378720026,
+    "target95": 0.035486088893087825
+   },
+   "verdict": "inconclusive",
+   "absoluteError": 0.0025160885140327327,
+   "relativeError": 0.002363450573183933,
+   "sign": 1,
+   "spatialMaxAbsError": 0.3070523209238071,
+   "tolerance": 0.10645826667926349,
+   "diagnostics": [
+    {
+     "code": "reference-precision-insufficient",
+     "message": "reference 95% half-width 0.06402 missed its target 0.03549"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "inconclusive",
+  "comparisons": [
+   {
+    "queryId": "porch-face-strip",
+    "role": "sentinel",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0.6340887388716633,
+     "median": 0.6172737731328559,
+     "p95": 0.7006506188834747,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0.5967185264875143,
+     "median": 0.5890486225480862,
+     "p95": 0.7363107781851076,
+     "coverage": 1,
+     "halfWidth95": 0.09967543121688291,
+     "target95": 0.019890617549583812
+    },
+    "verdict": "inconclusive",
+    "absoluteError": 0.03737021238414895,
+    "relativeError": 0.062626197654902,
+    "sign": 1,
+    "spatialMaxAbsError": 0.1929490777357562,
+    "tolerance": 0.05967185264875144,
+    "diagnostics": [
+     {
+      "code": "reference-precision-insufficient",
+      "message": "reference 95% half-width 0.09968 missed its target 0.01989"
+     }
+    ]
+   },
+   {
+    "queryId": "open-face-strip",
+    "role": "sentinel",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 1.5236141847921956,
+     "median": 1.5066267944727965,
+     "p95": 1.5766720793831215,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 1.6122138080678086,
+     "median": 1.5707963267948963,
+     "p95": 1.8653206380689393,
+     "coverage": 1,
+     "halfWidth95": 0.11026738203513442,
+     "target95": 0.05374046026892696
+    },
+    "verdict": "inconclusive",
+    "absoluteError": -0.088599623275613,
+    "relativeError": 0.054955256450629875,
+    "sign": -1,
+    "spatialMaxAbsError": 0.4024543317640079,
+    "tolerance": 0.16122138080678086,
+    "diagnostics": [
+     {
+      "code": "reference-precision-insufficient",
+      "message": "reference 95% half-width 0.1103 missed its target 0.05374"
+     }
+    ]
+   },
+   {
+    "queryId": "open-far",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 2.664200791735955,
+     "median": 2.641602805749274,
+     "p95": 2.761881850316573,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 2.633845012799646,
+     "median": 2.650718801466388,
+     "p95": 2.8470683423157497,
+     "coverage": 1,
+     "halfWidth95": 0.037703874730652585,
+     "target95": 0.08779483375998819
+    },
+    "verdict": "pass",
+    "absoluteError": 0.030355778936309363,
+    "relativeError": 0.011525271528427061,
+    "sign": 1,
+    "spatialMaxAbsError": 0.2567540266880859,
+    "tolerance": 0.2633845012799646,
+    "diagnostics": []
+   },
+   {
+    "queryId": "porch-deep",
+    "role": "sentinel",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 1.0688320735415011,
+     "median": 1.0335479212628975,
+     "p95": 1.2479956344354122,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 1.0645826667926348,
+     "median": 1.030835089459151,
+     "p95": 1.3008157081270235,
+     "coverage": 1,
+     "halfWidth95": 0.064015378720026,
+     "target95": 0.035486088893087825
+    },
+    "verdict": "inconclusive",
+    "absoluteError": 0.004249406748866313,
+    "relativeError": 0.003991617449182118,
+    "sign": 1,
+    "spatialMaxAbsError": 0.3059421844148653,
+    "tolerance": 0.10645826667926349,
+    "diagnostics": [
+     {
+      "code": "reference-precision-insufficient",
+      "message": "reference 95% half-width 0.06402 missed its target 0.03549"
+     }
+    ]
+   }
+  ]
+ }
+}

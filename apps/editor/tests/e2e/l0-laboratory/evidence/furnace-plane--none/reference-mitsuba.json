@@ -1,0 +1,344 @@
+{
+ "version": "l0-reference-artifact@1",
+ "producer": "l0-mitsuba-reference",
+ "input": {
+  "runId": "746e636f-ef38-4e48-9b4c-e5fdca9dd4a4",
+  "epoch": {
+   "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
+   "revisionId": "revision-1"
+  },
+  "fixture": "furnace-plane",
+  "fault": "none",
+  "worldJsonSha256": "5fe6b3f83f9482d85f85ac5d3eed016fb2430acf6bf54da3b45ca288ce482d74",
+  "trianglesSha256": "48418278926f05f96737126456ad87af4ddf0b95d7a6bdecae2f5d90f5015cd8"
+ },
+ "environment": {
+  "python": "3.12.12",
+  "mitsuba": "3.9.1",
+  "drjit": "1.5.0",
+  "variant": "scalar_rgb"
+ },
+ "audit": {
+  "verdict": "pass",
+  "issues": [],
+  "geometry": {
+   "bounds": [
+    [
+     -2.0,
+     0.4000000059604645,
+     -2.0
+    ],
+    [
+     2.0,
+     0.5,
+     2.0
+    ]
+   ],
+   "control": [
+    [
+     -2,
+     0.4,
+     -2
+    ],
+    [
+     2,
+     0.5,
+     2
+    ]
+   ],
+   "boundsError": 5.960464455334602e-09
+  },
+  "analytic": [
+   {
+    "queryId": "plane-top",
+    "analytic": 3.141592653589793,
+    "reference": 3.141600608825683,
+    "halfWidth95": 0.0,
+    "band": 0.3141592653589793,
+    "derivation": "E = ∫ L cosθ dω over the open hemisphere = πL, L = 1",
+    "pass": true
+   },
+   {
+    "queryId": "plane-top-outgoing",
+    "analytic": 1,
+    "reference": 0.9996314840391278,
+    "halfWidth95": 0.0018774274450872987,
+    "band": 0.1,
+    "derivation": "L_o = ρE/π = L for ρ = 1 (single-surface furnace)",
+    "pass": true
+   },
+   {
+    "queryId": "plane-centre",
+    "analytic": 3.141592653589793,
+    "reference": 3.141600608825683,
+    "halfWidth95": 0.0,
+    "band": 0.3141592653589793,
+    "derivation": "E = πL at a point of the open plane",
+    "pass": true
+   }
+  ]
+ },
+ "readings": [
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "plane-top",
+   "querySha256": "9d5ca230f248cc4149a5bfeaf51775b7604df047de7b45c9a7d43e1d7199031c",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 9.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10472002029418943,
+    "precision": "met"
+   },
+   "rgb": [
+    3.1416006088256836,
+    3.1416006088256836,
+    3.1416006088256836
+   ],
+   "mean": 3.141600608825683,
+   "median": 3.141600608825683,
+   "p95": 3.141600608825683,
+   "min": 3.141600608825683,
+   "max": 3.141600608825683,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "plane-top-outgoing",
+   "querySha256": "db53e67a5719bebe46c85b394bc2157e75c2484b37a2364ddac9cec0f7b132e1",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
+    "revisionId": "revision-1"
+   },
+   "quantity": "outgoing-radiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative radiance (W·sr⁻¹·m⁻² per unit source)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "outgoing-after-declared-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 9.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0018774274450872987,
+    "target95": 0.033321049467970924,
+    "precision": "met"
+   },
+   "rgb": [
+    0.9996314840391278,
+    0.9996314840391278,
+    0.9996314840391278
+   ],
+   "mean": 0.9996314840391278,
+   "median": 0.9992433041334152,
+   "p95": 1.0053395628929138,
+   "min": 0.990230143070221,
+   "max": 1.0053395628929138,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "plane-centre",
+   "querySha256": "4d36db7f6472ceb2dd3f30edfd5863c752f9405f9ddd2c63c0092be52733f644",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "point",
+    "areaM2": 0.0,
+    "points": 1,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10472002029418943,
+    "precision": "met"
+   },
+   "rgb": [
+    3.1416006088256836,
+    3.1416006088256836,
+    3.1416006088256836
+   ],
+   "mean": 3.141600608825683,
+   "median": 3.141600608825683,
+   "p95": 3.141600608825683,
+   "min": 3.141600608825683,
+   "max": 3.141600608825683,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  }
+ ],
+ "points": {
+  "plane-top": [
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683
+  ],
+  "plane-top-outgoing": [
+   1.000237300992012,
+   1.0027683079242706,
+   1.0051821768283844,
+   0.9911971539258956,
+   1.0053395628929138,
+   0.9967211633920668,
+   0.990230143070221,
+   1.0007367581129074,
+   0.9992433041334152,
+   1.0034760683774948,
+   0.9988902509212494,
+   0.9990253597497939,
+   1.0032224208116531,
+   0.9983003884553909,
+   1.0021792203187943,
+   0.9973541647195816
+  ],
+  "plane-centre": [
+   3.141600608825683
+  ]
+ },
+ "seconds": 0.08
+}

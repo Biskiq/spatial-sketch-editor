@@ -1,0 +1,893 @@
+{
+ "version": "l0-reference-artifact@1",
+ "producer": "l0-mitsuba-reference",
+ "input": {
+  "runId": "f85fe42f-f5ff-409f-87cc-dba0acd56a5d",
+  "epoch": {
+   "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+   "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+  },
+  "fixture": "lf1-study",
+  "fault": "none",
+  "worldJsonSha256": "673e5cc8b01ed3dddefe8b91e6621264f6005404dbb190777d3bef5265d3f078",
+  "trianglesSha256": "e02796b4c089036a7ac4eb05bcad489a63fc362087a55181096074d8f63f7961"
+ },
+ "environment": {
+  "python": "3.12.12",
+  "mitsuba": "3.9.1",
+  "drjit": "1.5.0",
+  "variant": "scalar_rgb"
+ },
+ "audit": {
+  "verdict": "pass",
+  "issues": [],
+  "geometry": {
+   "bounds": [
+    [
+     -0.10000000149011612,
+     -1.1102230246251565e-15,
+     -0.10000000149011612
+    ],
+    [
+     6.099999904632568,
+     3.0,
+     5.099999904632568
+    ]
+   ],
+   "control": [
+    [
+     -0.1,
+     0,
+     -0.1
+    ],
+    [
+     6.1,
+     3,
+     5.1
+    ]
+   ],
+   "boundsError": 9.536743128535363e-08
+  },
+  "analytic": [
+   {
+    "queryId": "study-west-wall-outer",
+    "analytic": 3.141592653589793,
+    "reference": 3.141600608825683,
+    "halfWidth95": 0.0,
+    "band": 0.3141592653589793,
+    "derivation": "unobstructed outward hemisphere, E = πL",
+    "pass": true
+   }
+  ]
+ },
+ "readings": [
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-window-pool",
+   "querySha256": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.02124867737501475,
+    "target95": 0.04678012331326802,
+    "precision": "met"
+   },
+   "rgb": [
+    1.4034036993980408,
+    1.4034036993980408,
+    1.4034036993980408
+   ],
+   "mean": 1.4034036993980408,
+   "median": 1.4404110908508299,
+   "p95": 1.5646638870239258,
+   "min": 1.1850025653839111,
+   "max": 1.5646638870239258,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-door-pool",
+   "querySha256": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.48,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.01023088625708283,
+    "target95": 0.05076209306716919,
+    "precision": "met"
+   },
+   "rgb": [
+    1.5228627920150757,
+    1.5228627920150757,
+    1.5228627920150757
+   ],
+   "mean": 1.5228627920150757,
+   "median": 1.5293822288513184,
+   "p95": 1.7103924751281736,
+   "min": 1.3023524284362793,
+   "max": 1.7103924751281736,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-floor-centre",
+   "querySha256": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.011827169881239667,
+    "target95": 0.053635119398434954,
+    "precision": "met"
+   },
+   "rgb": [
+    1.6090535819530487,
+    1.6090535819530487,
+    1.6090535819530487
+   ],
+   "mean": 1.6090535819530485,
+   "median": 1.6099164485931396,
+   "p95": 1.6712758541107176,
+   "min": 1.547023057937622,
+   "max": 1.6712758541107176,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-remote-corner",
+   "querySha256": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.36,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.015362997830255411,
+    "target95": 0.029541965325673422,
+    "precision": "met"
+   },
+   "rgb": [
+    0.8862589597702026,
+    0.8862589597702026,
+    0.8862589597702026
+   ],
+   "mean": 0.8862589597702026,
+   "median": 0.8789725303649902,
+   "p95": 0.9894194602966309,
+   "min": 0.7761955261230468,
+   "max": 0.9894194602966309,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-inner",
+   "querySha256": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 3.2,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.011593712664256049,
+    "target95": 0.035168175399303434,
+    "precision": "met"
+   },
+   "rgb": [
+    1.055045261979103,
+    1.055045261979103,
+    1.055045261979103
+   ],
+   "mean": 1.055045261979103,
+   "median": 1.022400140762329,
+   "p95": 1.294682502746582,
+   "min": 0.8137781620025635,
+   "max": 1.294682502746582,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-outer",
+   "querySha256": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 6.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10472002029418943,
+    "precision": "met"
+   },
+   "rgb": [
+    3.1416006088256836,
+    3.1416006088256836,
+    3.1416006088256836
+   ],
+   "mean": 3.141600608825683,
+   "median": 3.141600608825683,
+   "p95": 3.141600608825683,
+   "min": 3.141600608825683,
+   "max": 3.141600608825683,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-east-wall-outer",
+   "querySha256": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 2.8,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10472002029418943,
+    "precision": "met"
+   },
+   "rgb": [
+    3.1416006088256836,
+    3.1416006088256836,
+    3.1416006088256836
+   ],
+   "mean": 3.141600608825683,
+   "median": 3.141600608825683,
+   "p95": 3.141600608825683,
+   "min": 3.141600608825683,
+   "max": 3.141600608825683,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-artwork-wall",
+   "querySha256": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b",
+   "producer": "l0-mitsuba-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+    "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "point",
+    "areaM2": 0.0,
+    "points": 1,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "mitsuba-scalar_rgb-path",
+    "version": "mitsuba 3.9.1",
+    "deterministic": false,
+    "notes": [
+     "irradiance: irradiancemeter, path max_depth 1, black occluders",
+     "outgoing radiance: radiancemeter, two-sided Lambert of the declared albedo, path max_depth 2",
+     "independent sample stream per seed, query, point and sample count"
+    ],
+    "samplesPerPoint": 8192,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.029082752260076027,
+    "target95": 0.03661109606424967,
+    "precision": "met"
+   },
+   "rgb": [
+    1.0983328819274902,
+    1.0983328819274902,
+    1.0983328819274902
+   ],
+   "mean": 1.0983328819274902,
+   "median": 1.0983328819274902,
+   "p95": 1.0983328819274902,
+   "min": 1.0983328819274902,
+   "max": 1.0983328819274902,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  }
+ ],
+ "points": {
+  "study-window-pool": [
+   1.4404110908508299,
+   1.3997604846954343,
+   1.3629448413848877,
+   1.1850025653839111,
+   1.494100570678711,
+   1.4457800388336182,
+   1.418168306350708,
+   1.2141482830047607,
+   1.5462560653686521,
+   1.4894986152648926,
+   1.4611198902130125,
+   1.2455949783325195,
+   1.5646638870239258,
+   1.5117413997650146,
+   1.464954853057861,
+   1.210313320159912
+  ],
+  "study-door-pool": [
+   1.5247802734375,
+   1.5293822288513184,
+   1.5201783180236816,
+   1.4365761280059814,
+   1.5109744071960447,
+   1.5715668201446533,
+   1.5562269687652588,
+   1.4120323657989502,
+   1.5853726863861084,
+   1.5761687755584717,
+   1.5761687755584717,
+   1.3836536407470703,
+   1.7103924751281736,
+   1.6275572776794431,
+   1.5424211025238037,
+   1.3023524284362793
+  ],
+  "study-floor-centre": [
+   1.5991785526275635,
+   1.5846056938171384,
+   1.547023057937622,
+   1.6283242702484129,
+   1.6099164485931396,
+   1.6712758541107176,
+   1.6229553222656248,
+   1.600712537765503,
+   1.5792367458343504,
+   1.613751411437988,
+   1.615285396575928,
+   1.6528680324554443,
+   1.6191203594207761,
+   1.6375281810760498,
+   1.5707998275756836,
+   1.592275619506836
+  ],
+  "study-remote-corner": [
+   0.7761955261230468,
+   0.8153121471405029,
+   0.8298850059509277,
+   0.9119532108306885,
+   0.8061082363128661,
+   0.8613317012786865,
+   0.8789725303649902,
+   0.9364969730377197,
+   0.8659336566925049,
+   0.888176441192627,
+   0.9035162925720215,
+   0.9648756980895996,
+   0.8728365898132323,
+   0.9096522331237792,
+   0.9694776535034179,
+   0.9894194602966309
+  ],
+  "study-west-wall-inner": [
+   0.8137781620025635,
+   0.8168461322784424,
+   0.8774385452270508,
+   0.8973803520202637,
+   0.9433999061584472,
+   0.9549047946929932,
+   1.022400140762329,
+   1.022400140762329,
+   1.0316040515899658,
+   1.1259441375732422,
+   1.1113712787628174,
+   1.1819345951080322,
+   1.2256531715393066,
+   1.2709057331085203,
+   1.2900805473327637,
+   1.294682502746582
+  ],
+  "study-west-wall-outer": [
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683
+  ],
+  "study-east-wall-outer": [
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683,
+   3.141600608825683
+  ],
+  "study-artwork-wall": [
+   1.0983328819274902
+  ]
+ },
+ "seconds": 0.36
+}

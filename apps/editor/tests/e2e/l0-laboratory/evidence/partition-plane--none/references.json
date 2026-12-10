@@ -1,0 +1,112 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "5a27e130-3aa7-47ae-ba56-ba5aaa78e40b",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "porch-face-strip",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.569921799599137,
+     "halfWidth95": 0.011998682799544424,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 0.5702100852504371,
+     "halfWidth95": 0.017568106620798985,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": -0.0002882856513001242,
+     "z": 0.02655941962853758,
+     "agree": true
+    }
+   ]
+  },
+  {
+   "queryId": "open-face-strip",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 1.6077077395033945,
+     "halfWidth95": 0.01579015778793261,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 1.6054103672504425,
+     "halfWidth95": 0.03234475147404192,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": 0.0022973722529520124,
+     "z": 0.12510271000871478,
+     "agree": true
+    }
+   ]
+  },
+  {
+   "queryId": "open-far",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 2.6779469604513575,
+     "halfWidth95": 0.015218907537223488,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 2.6823158711194988,
+     "halfWidth95": 0.014251270903464702,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": -0.004368910668141268,
+     "z": 0.4107026338922562,
+     "agree": true
+    }
+   ]
+  },
+  {
+   "queryId": "porch-deep",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 1.0905165294878265,
+     "halfWidth95": 0.02793505227620518,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 1.0868754535913467,
+     "halfWidth95": 0.02537583808473571,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": 0.003641075896479773,
+     "z": 0.18909716574114507,
+     "agree": true
+    }
+   ]
+  }
+ ]
+}

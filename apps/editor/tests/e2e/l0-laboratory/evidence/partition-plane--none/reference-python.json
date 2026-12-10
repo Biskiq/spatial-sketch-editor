@@ -1,0 +1,420 @@
+{
+ "version": "l0-reference-artifact@1",
+ "producer": "l0-python-reference",
+ "input": {
+  "runId": "5a27e130-3aa7-47ae-ba56-ba5aaa78e40b",
+  "epoch": {
+   "sourceContentId": "sha256-72d80f9530f64f23f7702ece21af8fb5bb39a85a7fc39ace73f799726b7a2b61",
+   "revisionId": "revision-1"
+  },
+  "fixture": "partition-plane",
+  "fault": "none",
+  "worldJsonSha256": "2de0bb4c5705e6bf9b3fb093e8d756ef2e5ec3a76949aba62f2677843774aff4",
+  "trianglesSha256": "2c5aadfe5d30faaca04a4fb119a49fa7914b3cfc1fdd34d930a88649c48cf36a"
+ },
+ "environment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "audit": {
+  "verdict": "pass",
+  "issues": [],
+  "geometry": {
+   "bounds": [
+    [
+     -3.0,
+     -0.10000000149011612,
+     -3.0
+    ],
+    [
+     3.0,
+     2.5,
+     3.0
+    ]
+   ],
+   "control": [
+    [
+     -3,
+     -0.1,
+     -3
+    ],
+    [
+     3,
+     2.5,
+     3
+    ]
+   ],
+   "boundsError": 1.4901161138336505e-09
+  },
+  "analytic": []
+ },
+ "readings": [
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "porch-face-strip",
+   "querySha256": "6a2a1875cb08e051b57219f92559806eb0a4a6264697a6269e51655d6dfe4334",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-72d80f9530f64f23f7702ece21af8fb5bb39a85a7fc39ace73f799726b7a2b61",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.12,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.011998682799544424,
+    "target95": 0.018997393319971235,
+    "precision": "met"
+   },
+   "rgb": [
+    0.5699217995991371,
+    0.5699217995991371,
+    0.5699217995991371
+   ],
+   "mean": 0.569921799599137,
+   "median": 0.5652719203358587,
+   "p95": 0.6204952286997418,
+   "min": 0.5177185159114039,
+   "max": 0.6204952286997418,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "open-face-strip",
+   "querySha256": "bffe23ae75bf383903e47ef2235f6c7182ee70a49be740be9cbc0f9ffa661e50",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-72d80f9530f64f23f7702ece21af8fb5bb39a85a7fc39ace73f799726b7a2b61",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.12,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.01579015778793261,
+    "target95": 0.05359025798344649,
+    "precision": "met"
+   },
+   "rgb": [
+    1.6077077395033947,
+    1.6077077395033947,
+    1.6077077395033947
+   ],
+   "mean": 1.6077077395033945,
+   "median": 1.602242932946552,
+   "p95": 1.658233231704378,
+   "min": 1.5830681730979816,
+   "max": 1.658233231704378,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "open-far",
+   "querySha256": "d72358055b5f158519a9a62c7f5870f41cec09b6c28560cd2d1ff289505cf3ab",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-72d80f9530f64f23f7702ece21af8fb5bb39a85a7fc39ace73f799726b7a2b61",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 2.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.015218907537223488,
+    "target95": 0.08926489868171193,
+    "precision": "met"
+   },
+   "rgb": [
+    2.677946960451358,
+    2.677946960451358,
+    2.677946960451358
+   ],
+   "mean": 2.6779469604513575,
+   "median": 2.6775634652543863,
+   "p95": 2.7772722164669537,
+   "min": 2.5548450022235354,
+   "max": 2.7772722164669537,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "porch-deep",
+   "querySha256": "24e55a5d42694afdd79763621ac8cb57a791bc4574b6ca9be2975097ea4b4a05",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-72d80f9530f64f23f7702ece21af8fb5bb39a85a7fc39ace73f799726b7a2b61",
+    "revisionId": "revision-1"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 2.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": []
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.02793505227620518,
+    "target95": 0.03635055098292755,
+    "precision": "met"
+   },
+   "rgb": [
+    1.0905165294878265,
+    1.0905165294878265,
+    1.0905165294878265
+   ],
+   "mean": 1.0905165294878265,
+   "median": 1.0791554842775484,
+   "p95": 1.2632331788238256,
+   "min": 0.8866408953979006,
+   "max": 1.2632331788238256,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  }
+ ],
+ "points": {
+  "porch-face-strip": [
+   0.6013204688511713,
+   0.5783107570328867,
+   0.5599029875782588,
+   0.5783107570328867,
+   0.5913495937299146,
+   0.5177185159114039,
+   0.5315243430023746,
+   0.581378718608658,
+   0.5652719203358587,
+   0.5568350260024877,
+   0.5652719203358587,
+   0.5783107570328867,
+   0.6204952286997418,
+   0.539194246941803,
+   0.5591359971843162,
+   0.594417555305686
+  ],
+  "open-face-strip": [
+   1.593039048219238,
+   1.5861361346737528,
+   1.6014759425526093,
+   1.658233231704378,
+   1.6045439041283807,
+   1.602242932946552,
+   1.5991749713707808,
+   1.6175827408254086,
+   1.58536914427981,
+   1.6275536159466653,
+   1.6198837120072374,
+   1.6290875967345506,
+   1.6183497312193513,
+   1.5830681730979816,
+   1.6106798272799234,
+   1.5869031250676957
+  ],
+  "open-far": [
+   2.7772722164669537,
+   2.7734372644972387,
+   2.7726702741032963,
+   2.7634663893759823,
+   2.7228158984970134,
+   2.6975052154968995,
+   2.7005731770726715,
+   2.749660562285012,
+   2.6660586093452445,
+   2.6775634652543863,
+   2.645349868708788,
+   2.6315440416178175,
+   2.5625149061629635,
+   2.591660541132791,
+   2.5548450022235354,
+   2.5602139349811353
+  ],
+  "porch-deep": [
+   0.9303593478526414,
+   0.9073496360343568,
+   0.8866408953979006,
+   0.9426311941557264,
+   1.039271983792522,
+   1.0415729549743504,
+   1.0231651855197226,
+   1.0791554842775484,
+   1.1719613219446297,
+   1.1481846197324022,
+   1.1589224852476017,
+   1.1489516101263453,
+   1.254796284490454,
+   1.2325535630661126,
+   1.2195147263690846,
+   1.2632331788238256
+  ]
+ },
+ "seconds": 5.82
+}

@@ -1,10 +1,15 @@
 {
- "version": "l0-evaluated-world@1",
+ "version": "l0-evaluated-world@2",
+ "runId": "746e636f-ef38-4e48-9b4c-e5fdca9dd4a4",
  "fixture": "furnace-plane",
  "recipe": "l0-fixtures@1/furnace-plane",
  "epoch": {
   "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
   "revisionId": "revision-1"
+ },
+ "revision": {
+  "ordinal": 0,
+  "step": "baseline"
  },
  "frame": "world-m-y-up-right-handed",
  "lengthUnit": "m",
@@ -16,6 +21,7 @@
  "handedness": 1,
  "triangles": {
   "file": "world.f32",
+  "sha256": "48418278926f05f96737126456ad87af4ddf0b95d7a6bdecae2f5d90f5015cd8",
   "count": 12,
   "stride": 10,
   "layout": "ax ay az bx by bz cx cy cz participant"
@@ -167,6 +173,24 @@
    "recipe": "furnace-plane: 4 × 4 m floor Region, top at 0.5 m"
   }
  ],
+ "querySha256": {
+  "plane-top": "9d5ca230f248cc4149a5bfeaf51775b7604df047de7b45c9a7d43e1d7199031c",
+  "plane-top-outgoing": "db53e67a5719bebe46c85b394bc2157e75c2484b37a2364ddac9cec0f7b132e1",
+  "plane-centre": "4d36db7f6472ceb2dd3f30edfd5863c752f9405f9ddd2c63c0092be52733f644"
+ },
+ "uncertainty": {
+  "exposed": {
+   "relative": 0.03333333333333333,
+   "absolute": 0
+  },
+  "sentinel": {
+   "relative": 0.03333333333333333,
+   "absolute": 0.002
+  },
+  "sealed": {
+   "normalizerFraction": 0.0033333333333333335
+  }
+ },
  "normalizers": {},
  "expectations": {
   "plane-top": {

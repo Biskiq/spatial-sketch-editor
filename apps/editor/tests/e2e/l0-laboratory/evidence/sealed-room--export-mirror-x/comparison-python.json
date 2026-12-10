@@ -1,0 +1,460 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "158c437c-fdaf-4d4a-bead-c388e68832de",
+ "reference": "l0-python-reference",
+ "referenceEnvironment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "gate": "fail",
+ "run": [
+  {
+   "code": "audit:control-bounds",
+   "message": "exported bounds (-34.000, -0.000, -0.100)..(0.100, 3.500, 4.000) differ from the declared control (-0.100, 0.000, -0.100)..(34.000, 3.500, 4.000) by 33.9 m"
+  },
+  {
+   "code": "audit:control-bounds",
+   "message": "368 triangles lie outside every declared control box"
+  }
+ ],
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "fail",
+  "comparisons": [
+   {
+    "queryId": "room-floor",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "room-ceiling",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-south-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-east-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "pad-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-south-outer",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   }
+  ]
+ }
+}

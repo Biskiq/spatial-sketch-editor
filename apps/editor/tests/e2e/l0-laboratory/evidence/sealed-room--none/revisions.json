@@ -1,6 +1,7 @@
 {
  "version": "l0-replay@1",
  "edits": "none",
+ "selected": 0,
  "identityIssues": [],
  "revisions": [
   {

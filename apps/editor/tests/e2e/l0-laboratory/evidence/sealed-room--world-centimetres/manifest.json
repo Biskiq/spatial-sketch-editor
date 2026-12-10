@@ -1,15 +1,20 @@
 {
- "version": "l0-run@1",
+ "version": "l0-run@2",
+ "runId": "3e641cb9-89aa-4abb-a66b-c1145b03403d",
  "command": [
   "run",
   "--fixture",
   "sealed-room",
   "--edits",
   "none",
+  "--revision",
+  "last",
   "--variant",
   "world-centimetres",
   "--budget",
   "1024",
+  "--max-rays",
+  "65536",
   "--seed",
   "11,23,37,51",
   "--backend",
@@ -27,6 +32,11 @@
   ]
  },
  "edits": "none",
+ "revision": {
+  "ordinal": 0,
+  "step": "baseline",
+  "of": 1
+ },
  "variant": "world-centimetres",
  "faults": {
   "world": "centimetres",
@@ -34,12 +44,26 @@
   "export": "none"
  },
  "budget": 1024,
+ "maxRays": 65536,
  "seeds": [
   11,
   23,
   37,
   51
  ],
+ "uncertainty": {
+  "exposed": {
+   "relative": 0.03333333333333333,
+   "absolute": 0
+  },
+  "sentinel": {
+   "relative": 0.03333333333333333,
+   "absolute": 0.002
+  },
+  "sealed": {
+   "normalizerFraction": 0.0033333333333333335
+  }
+ },
  "backend": "node-cpu",
  "candidate": {
   "producer": "lf5-surface-skylight",
@@ -48,6 +72,7 @@
    "surface-layout",
    "surface-field"
   ],
+  "reader": "CPU mirror of surface-receiver chartRead + surface-taps chartTapWeights",
   "state": "cold per distinct content, warm reuse for repeated content"
  },
  "renderer": {
@@ -56,8 +81,8 @@
   "platform": "darwin-arm64"
  },
  "repository": {
-  "head": "39b6ba009e1417e3e5a4c05c228e72ae5c8ae565",
-  "dirty": true
+  "head": "6e09e203cec429684f3e2cd4fd91cc328814b183",
+  "dirty": false
  },
  "sources": [
   {
@@ -85,10 +110,18 @@
   "materials: Layout default materials; Scene surface finishes are not applied in the shell producer",
   "sources: the authored Sky and every Scene light are replaced by the declared control source table"
  ],
- "finalEpoch": {
+ "epoch": {
   "sourceContentId": "sha256-8d1f81d0fec652b3b86032b75990a79f2c5a3f94b3523c19fb805591f934eb3b",
   "revisionId": "revision-1"
  },
- "worldSha256": "5c2872e6b1c305ac431be066d18be710441ec92e1c3a0cdcee0f0d4db2d20efd",
- "seconds": 2.2856559590000107
+ "artifacts": {
+  "world.json": "baadf77c589e299e49cb42dd19df2cec6e4c09c5c93ee89d15ac83b9fae0c8ac",
+  "world.f32": "5c2872e6b1c305ac431be066d18be710441ec92e1c3a0cdcee0f0d4db2d20efd",
+  "candidate.json": "527b8f9a79f027059e12dd24c8fac665f663108a8a10696496866edc3fdde7b8",
+  "candidate-points.f32": "75398c6e0a253e7ece35a9ced26b82026da5c690228dbdaacd6e6672f946a50d",
+  "revisions.json": "d6547c3b5d3d94ed9408ffe78a7de5643509283aa4e1cdd58b25f8ccd132baf8",
+  "timeseries.csv": "b3dd9fe122f3cb565af256ef77cde533946f8a8e38b61ad998f5a686e887fa2b",
+  "comparison-closed-form.json": "62f29cb97177dcd9f1da1ce1c6503c90bb920ef3c59623f8d8767a4b32cf6696"
+ },
+ "seconds": 2.2362454169999983
 }
