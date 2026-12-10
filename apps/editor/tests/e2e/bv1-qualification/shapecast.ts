@@ -1,15 +1,12 @@
 // @ts-nocheck — adapted from the pinned upstream WebGPU fixture; validated by the runner.
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, InterleavedBuffer, InterleavedBufferAttribute, Mesh, Vector3 } from 'three';
 import { WebGPURenderer, StorageBufferAttribute } from 'three/webgpu';
 import { storage } from 'three/tsl';
 import {
-	NOT_INTERSECTED,
-	INTERSECTED,
-	STOP_TRAVERSAL,
-	MeshBVH,
 	buildOpticalMeshBVH,
 	createOpticalBvhComputeData,
 	getOpticalBvhRefusal,
+	installOpticalBvhComputeData,
 	loadOpticsBvhWebgpu,
 } from '../../../src/lib/render/bvh-adapter';
 
@@ -39,16 +36,6 @@ async function init() {
 		pointQueryResultStruct,
 	} = await loadOpticsBvhWebgpu();
 
-	const geometry = new BoxGeometry();
-	geometry.clearGroups();
-	geometry.boundsTree = buildOpticalMeshBVH( geometry, { targetLeafSize: 1 } );
-	const meshes = [ new Mesh( geometry ), new Mesh( geometry ) ];
-	meshes[ 0 ].scale.set( 2, 3, 4 );
-	meshes[ 1 ].position.z = - 5;
-	meshes.forEach( mesh => mesh.updateMatrixWorld( true ) );
-	const data = await createOpticalBvhComputeData( meshes );
-	await data.update();
-
 	const adapter = await navigator.gpu?.requestAdapter();
 	if ( ! adapter ) throw new Error( 'A hardware WebGPU adapter is required.' );
 	window.adapterInfo = { vendor: adapter.info.vendor, architecture: adapter.info.architecture, device: adapter.info.device, description: adapter.info.description };
@@ -62,6 +49,30 @@ async function init() {
 	const device = await adapter.requestDevice();
 	const renderer = new WebGPURenderer( { device } );
 	await renderer.init();
+
+	// Every compute data below is admitted through the adapter against the real device limits.
+	const limits = {
+		maxBufferSize: device.limits.maxBufferSize,
+		maxStorageBufferBindingSize: device.limits.maxStorageBufferBindingSize,
+	};
+	const budget = { maxPrimitives: 4096, maxNodes: 4096 };
+	async function install( computeData, installBudget = budget ) {
+
+		const result = await installOpticalBvhComputeData( computeData, limits, installBudget );
+		if ( result.status !== 'installed' ) throw new Error( `install ${ result.status }: ${ result.reason ?? '' }` );
+		return result.layout;
+
+	}
+
+	const geometry = new BoxGeometry();
+	geometry.clearGroups();
+	geometry.boundsTree = buildOpticalMeshBVH( geometry, { targetLeafSize: 1 } );
+	const meshes = [ new Mesh( geometry ), new Mesh( geometry ) ];
+	meshes[ 0 ].scale.set( 2, 3, 4 );
+	meshes[ 1 ].position.z = - 5;
+	meshes.forEach( mesh => mesh.updateMatrixWorld( true ) );
+	const data = await createOpticalBvhComputeData( meshes );
+	await install( data );
 
 	async function readCompute( fn, count ) {
 
@@ -102,16 +113,6 @@ async function init() {
 
 	}
 
-	function bytesOf( computeData ) {
-
-		return {
-			geometry: computeData.storage.geometry.value.array.byteLength,
-			nodes: computeData.storage.nodes.value.array.byteLength,
-			objects: computeData.storage.objects.value.array.byteLength,
-		};
-
-	}
-
 	window.testRays = async () => readCompute( output => wgslTagFn`
 		fn rays() -> void {
 			var ray: ${ rayStruct };
@@ -129,11 +130,8 @@ async function init() {
 			${ output }[ 5 ] = u32( ${ data.fns.raycastAnyHit }( ray ) );
 			ray.origin.x = 10.0;
 			${ output }[ 6 ] = u32( ${ data.fns.raycastAnyHit }( ray ) );
-			${ output }[ 7 ] = ${ NOT_INTERSECTED }u;
-			${ output }[ 8 ] = ${ INTERSECTED }u;
-			${ output }[ 9 ] = ${ STOP_TRAVERSAL }u;
 		}
-	`(), 10 );
+	`(), 7 );
 
 	// A layout with members smaller than vec4f. Returns every vertex read through getVertex, a
 	// sampleTrianglePoint at each triangle's first corner, the raycast and closest point results and
@@ -146,7 +144,7 @@ async function init() {
 		uv1.array.forEach( ( v, i, arr ) => arr[ i ] = v + 100 );
 		vertexGeometry.setAttribute( 'uv1', uv1 );
 		const vertexData = await createOpticalBvhComputeData( new Mesh( vertexGeometry ), { attributes: { uv: 'vec2f', position: 'vec3f', uv1: 'vec2f', normal: 'vec3f' } } );
-		await vertexData.update();
+		await install( vertexData );
 
 		const { position, uv, normal } = vertexGeometry.attributes;
 		const count = position.count;
@@ -221,7 +219,7 @@ async function init() {
 		triMeshes[ 1 ].position.x = 5;
 		triMeshes.forEach( mesh => mesh.updateMatrixWorld( true ) );
 		const triData = await createOpticalBvhComputeData( triMeshes, { attributes: { position: 'vec3f' } } );
-		await triData.update();
+		await install( triData );
 
 		// both boxes have the same triangle count, so the objects can be read in either order
 		const objectTriCount = indexed.index.count / 3;
@@ -300,32 +298,52 @@ async function init() {
 	};
 
 	// Occurrence, original-triangle and material-group identity over shared index
-	// storage, interleaved attributes and a disjoint draw range.
+	// storage, interleaved source geometry and a disjoint draw range.
 	window.testIdentity = async () => {
 
-		const geometry = new BufferGeometry();
-		const positions = [];
-		const uvs = [];
-		const uv1s = [];
+		// One interleaved source buffer, stride 8, in an order and stride that differ from the
+		// packed layout: [ uv1.x, uv1.y, sentinel, position.xyz, uv.xy ]. A packer that read the
+		// source as if it were contiguous, or ignored the member offset, would read the wrong words.
+		const SOURCE_STRIDE = 8;
+		const SENTINEL = - 777;
+		const interleaved = [];
 		const indices = [];
 		for ( let t = 0; t < 9; t ++ ) {
 
 			const cx = t - 3;
 			for ( let k = 0; k < 3; k ++ ) {
 
-				indices.push( positions.length / 3 );
-				positions.push( cx + ( k === 1 ? 0.1 : k === 2 ? - 0.1 : 0 ), k === 2 ? 0.1 : - 0.1, 0 );
-				uvs.push( cx + k * 0.1, t + k * 0.01 );
-				uv1s.push( cx + k * 0.1 + 100, t + k * 0.01 + 100 );
+				indices.push( interleaved.length / SOURCE_STRIDE );
+				interleaved.push(
+					cx + k * 0.1 + 100, t + k * 0.01 + 100,
+					SENTINEL,
+					cx + ( k === 1 ? 0.1 : k === 2 ? - 0.1 : 0 ), k === 2 ? 0.1 : - 0.1, 0,
+					cx + k * 0.1, t + k * 0.01,
+				);
 
 			}
 
 		}
 
-		geometry.setAttribute( 'position', new Float32BufferAttribute( positions, 3 ) );
-		geometry.setAttribute( 'uv', new Float32BufferAttribute( uvs, 2 ) );
-		geometry.setAttribute( 'uv1', new Float32BufferAttribute( uv1s, 2 ) );
+		const source = new InterleavedBuffer( new Float32Array( interleaved ), SOURCE_STRIDE );
+		const geometry = new BufferGeometry();
+		geometry.setAttribute( 'uv1', new InterleavedBufferAttribute( source, 2, 0 ) );
+		geometry.setAttribute( 'position', new InterleavedBufferAttribute( source, 3, 3 ) );
+		geometry.setAttribute( 'uv', new InterleavedBufferAttribute( source, 2, 6 ) );
 		geometry.setIndex( indices );
+		const sourceLayout = [ 'position', 'uv', 'uv1' ].map( name => {
+
+			const attribute = geometry.attributes[ name ];
+			return {
+				name,
+				interleaved: attribute.isInterleavedBufferAttribute === true,
+				sharedSource: attribute.data === source,
+				offset: attribute.offset,
+				itemSize: attribute.itemSize,
+				stride: attribute.data.stride,
+			};
+
+		} );
 		geometry.addGroup( 0, 6, 0 );
 		geometry.addGroup( 9, 6, 1 );
 		geometry.addGroup( 18, 6, 2 );
@@ -343,7 +361,34 @@ async function init() {
 		[ a, b ].forEach( mesh => mesh.updateMatrixWorld( true ) );
 
 		const data = await createOpticalBvhComputeData( [ a, b ], { attributes: { position: 'vec3f', uv: 'vec2f', uv1: 'vec2f' } } );
-		await data.update();
+		await install( data );
+
+		// Read every packed vertex back and compare it word for word with the interleaved source.
+		const vertexCount = geometry.attributes.position.count;
+		const readback = new Float32Array( new Uint32Array( await readCompute( output => wgslTagFn`
+			fn readback() -> void {
+				for ( var i = 0u; i < ${ vertexCount }u; i ++ ) {
+					let v = ${ data.fns.getVertex }( i, ${ data.storage.objects }[ 0 ].attributesOffset );
+					let values = array<f32, 7>( v.position.x, v.position.y, v.position.z, v.uv.x, v.uv.y, v.uv1.x, v.uv1.y );
+					for ( var j = 0u; j < 7u; j ++ ) {
+						${ output }[ i * 7u + j ] = bitcast<u32>( values[ j ] );
+					}
+				}
+			}
+		`(), vertexCount * 7 ) ).buffer );
+		const vertexMismatches = [];
+		for ( let i = 0; i < vertexCount; i ++ ) {
+
+			const { position, uv, uv1 } = geometry.attributes;
+			const expected = [ position.getX( i ), position.getY( i ), position.getZ( i ), uv.getX( i ), uv.getY( i ), uv1.getX( i ), uv1.getY( i ) ];
+			expected.forEach( ( value, j ) => {
+
+				if ( readback[ i * 7 + j ] !== Math.fround( value ) ) vertexMismatches.push( `vertex ${ i }[${ j }]: ${ readback[ i * 7 + j ] } != ${ value }` );
+
+			} );
+
+		}
+		const sentinelReads = Array.from( readback ).filter( value => value === SENTINEL ).length;
 
 		const recordA = data.getObjectInfo( a );
 		const recordB = data.getObjectInfo( b );
@@ -520,6 +565,10 @@ async function init() {
 		} );
 
 		return {
+			sourceLayout,
+			vertexCount,
+			vertexMismatches,
+			sentinelReads,
 			layout: data.attributeLayout,
 			records: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, group: info.group, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
 			active,
@@ -566,7 +615,7 @@ async function init() {
 		meshes.forEach( m => m.updateMatrixWorld( true ) );
 
 		const data = await createOpticalBvhComputeData( meshes, { attributes: { position: 'vec3f', uv: 'vec2f', uv1: 'vec2f' } } );
-		await data.update();
+		await install( data );
 
 		const rays = [
 			{ origin: [ - 1.5, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 0 },
@@ -735,12 +784,13 @@ async function init() {
 
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 1 ) );
 		a.updateMatrixWorld( true );
-		await data.update();
+		await install( data );
 		const rebuild = { gpu: await dispatch(), cpu: brute() };
 		rebuild.mismatches = compare( rebuild.gpu, rebuild.cpu );
 
-		// Controlled stale completion: hold the first update's BVH promise, let the
-		// latest update install, then release the stale one. The stale write must drop.
+		// Controlled stale completion: hold the first install's BVH promise, let the
+		// latest install complete, then release the stale one. The adapter must report
+		// it superseded and its write must drop.
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.5 ) );
 		a.updateMatrixWorld( true );
 		const originalGetBVH = data.getBVH.bind( data );
@@ -759,72 +809,90 @@ async function init() {
 
 		};
 		let releaseGate;
-		const gatePromise = new Promise( resolve => releaseGate = resolve );
-		gate = { promise: gatePromise };
-		const stale = data.update();
+		gate = { promise: new Promise( resolve => releaseGate = resolve ) };
+		const stale = installOpticalBvhComputeData( data, limits, budget );
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 1.5 ) );
 		a.updateMatrixWorld( true );
-		const latest = data.update();
-		await latest;
+		const latest = await installOpticalBvhComputeData( data, limits, budget );
 		const installed = data.storage.geometry.value;
 		const during = { gpu: await dispatch(), cpu: brute() };
 		during.mismatches = compare( during.gpu, during.cpu );
 		releaseGate();
-		let staleResolved = false;
-		await stale.then( () => staleResolved = true );
-		const staleCompletion = {
-			resolved: staleResolved,
-			during,
-			storageUnchanged: data.storage.geometry.value === installed,
-		};
+		const staleResult = await stale;
 		data.getBVH = originalGetBVH;
 		const ordered = { gpu: await dispatch(), cpu: brute() };
 		ordered.mismatches = compare( ordered.gpu, ordered.cpu );
-
-		const bytes = {
-			geometry: data.storage.geometry.value.array.byteLength,
-			nodes: data.storage.nodes.value.array.byteLength,
-			objects: data.storage.objects.value.array.byteLength,
-			attributeStride: data.attributeLayout.stride,
+		const staleCompletion = {
+			latest: latest.status,
+			stale: staleResult.status,
+			during,
+			storageUnchanged: data.storage.geometry.value === installed,
 		};
 
-		// Refusal checks against the real device limits and a fixed generation budget.
-		const layout = {
-			...bytes,
-			primitiveCount: data.getAllObjectInfo().reduce( ( total, info ) => total + info.primitiveCount, 0 ),
-			nodeCount: bytes.nodes / 64,
+		// Packed-byte accounting: the adapter's measured layout against an independent
+		// count of what the packer must write for these geometries.
+		const stride = data.attributeLayout.stride;
+		const uniqueGeometries = [ ...new Set( meshes.map( mesh => mesh.geometry ) ) ];
+		const expectedGeometryWords = uniqueGeometries.reduce( ( total, geo ) => {
+
+			const vertices = geo.attributes.position.count;
+			return total + ( geo.index ? geo.index.count : vertices ) + vertices * stride;
+
+		}, 0 );
+		const records = data.getAllObjectInfo().length;
+		const accounting = {
+			layout: latest.layout,
+			attributeStride: stride,
+			expectedGeometryBytes: expectedGeometryWords * 4,
+			expectedObjectsBytes: data.structs.objectRecord.getLength() * Math.max( records, 2 ) * 4,
+			// one record per mesh (no groups), each holding all of its geometry's triangles
+			expectedPrimitives: meshes.reduce( ( total, mesh ) => total + ( mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count ) / 3, 0 ),
+			records,
 		};
-		const limits = {
-			maxBufferSize: device.limits.maxBufferSize,
-			maxStorageBufferBindingSize: device.limits.maxStorageBufferBindingSize,
-		};
-		const budget = { maxPrimitives: 64, maxNodes: 4096 };
-		const limitsCheck = {
-			layout,
+
+		// Refusals: the measured layout, then one field over each limit. Every control
+		// starts from the measured layout, so a misnamed field cannot pass vacuously.
+		const measured = latest.layout;
+		const refusals = {
 			limits,
 			budget,
-			actual: getOpticalBvhRefusal( layout, limits, budget ),
-			binding: getOpticalBvhRefusal( { ...layout, geometryBytes: limits.maxStorageBufferBindingSize + 4 }, limits, budget ),
-			buffer: getOpticalBvhRefusal( { ...layout, nodesBytes: limits.maxBufferSize + 4 }, limits, budget ),
-			generationPrimitives: getOpticalBvhRefusal( layout, limits, { ...budget, maxPrimitives: layout.primitiveCount - 1 } ),
-			generationNodes: getOpticalBvhRefusal( layout, limits, { ...budget, maxNodes: layout.nodeCount - 1 } ),
+			measured: getOpticalBvhRefusal( measured, limits, budget ),
+			geometryBinding: getOpticalBvhRefusal( { ...measured, geometryBytes: limits.maxStorageBufferBindingSize + 4 }, limits, budget ),
+			nodesBuffer: getOpticalBvhRefusal( { ...measured, nodesBytes: limits.maxBufferSize + 4 }, limits, budget ),
+			objectsBinding: getOpticalBvhRefusal( { ...measured, objectsBytes: limits.maxStorageBufferBindingSize + 4 }, limits, budget ),
+			unmeasured: getOpticalBvhRefusal( { ...measured, geometryBytes: undefined }, limits, budget ),
+			primitives: getOpticalBvhRefusal( measured, limits, { ...budget, maxPrimitives: measured.primitiveCount - 1 } ),
+			nodes: getOpticalBvhRefusal( measured, limits, { ...budget, maxNodes: measured.nodeCount - 1 } ),
 		};
 
-		// Dispose during a pending update: the pending write is dropped and every
-		// packed attribute is observed disposing.
+		// Dispose during a pending install: the install reports superseded, its write
+		// is dropped and every packed attribute is observed disposing.
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.75 ) );
 		a.updateMatrixWorld( true );
 		const disposalReleased = trackRelease( data );
-		const pending = data.update();
+		const pending = installOpticalBvhComputeData( data, limits, budget );
 		const disposed = data.storage.geometry.value;
 		data.dispose();
-		let disposalResolved = false;
-		await pending.then( () => disposalResolved = true );
 		const disposal = {
-			resolved: disposalResolved,
+			status: ( await pending ).status,
 			released: disposalReleased.toSorted(),
 			storageUnchanged: data.storage.geometry.value === disposed,
 		};
+
+		// A real install over the generation budget is refused and released.
+		const overBudgetMesh = new Mesh( withUv1( new BoxGeometry() ) );
+		overBudgetMesh.updateMatrixWorld( true );
+		const overBudget = await createOpticalBvhComputeData( overBudgetMesh, { attributes: { position: 'vec3f' } } );
+		// observe the storage the refused update packed, so the release is the adapter's own
+		let overBudgetReleased = null;
+		const packOverBudget = overBudget.update.bind( overBudget );
+		overBudget.update = async () => {
+
+			await packOverBudget();
+			overBudgetReleased = trackRelease( overBudget );
+
+		};
+		const overBudgetResult = await installOpticalBvhComputeData( overBudget, limits, { maxPrimitives: 11, maxNodes: 4096 } );
 
 		return {
 			first,
@@ -833,98 +901,119 @@ async function init() {
 			ordered,
 			staleCompletion,
 			negative,
-			limits: limitsCheck,
+			accounting,
+			refusals,
+			overBudget: { status: overBudgetResult.status, reason: overBudgetResult.reason, layout: overBudgetResult.layout, released: overBudgetReleased?.toSorted() ?? null },
 			objects: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
-			bytes,
 			disposal,
 		};
 
 	};
 
-	// Failure paths: a real device loss and an over-depth rebuild refusal.
-	// Both must release the packed scratch they allocated.
+	// Failure paths: a real device loss and an over-depth build refusal.
 	window.testFailurePaths = async () => {
 
-		async function allocate( computeRenderer, computeData ) {
+		async function readFirstX( computeRenderer, computeData ) {
 
-			const attribute = new StorageBufferAttribute( 1, 1, Uint32Array );
-			const output = storage( attribute, 'uint', 1 );
+			const attribute = new StorageBufferAttribute( 2, 1, Float32Array );
+			const output = storage( attribute, 'float', 2 );
 			const kernel = wgslTagFn`
 				fn run() -> void {
 					let p = ${ computeData.fns.getVertexPosition }( 0u, ${ computeData.storage.objects }[ 0 ].attributesOffset );
-					${ output }[ 0 ] = bitcast<u32>( p.x );
+					${ output }[ 0 ] = p.x;
 				}
 			`().compute( 1 );
 			await computeRenderer.computeAsync( kernel );
+			return new Float32Array( await computeRenderer.getArrayBufferAsync( attribute ) )[ 0 ];
 
 		}
 
-		// 1 · A completed dispatch, then a real device loss.
+		function deepMesh() {
+
+			// 200 geometrically shrinking triangles: an unbalanced tree deeper than the 60-entry stack
+			const skew = [];
+			for ( let i = 0; i < 200; i ++ ) {
+
+				const x = Math.pow( 1.5, i );
+				skew.push( x, 0, 0, x + 0.001, 0, 0, x, 0.001, 0 );
+
+			}
+			const deep = new BufferGeometry();
+			deep.setAttribute( 'position', new Float32BufferAttribute( skew, 3 ) );
+			deep.boundsTree = buildOpticalMeshBVH( deep, { targetLeafSize: 1, maxDepth: 200 } );
+			const mesh = new Mesh( deep );
+			mesh.updateMatrixWorld( true );
+			return mesh;
+
+		}
+
+		const box = new BoxGeometry();
+		const expectedX = box.attributes.position.getX( 0 );
+
+		// 1 · Device loss. BVHComputeData holds CPU arrays and no device reference, so the
+		// generation owner disposes it when its device is lost. A pending install at that
+		// moment reports superseded and writes nothing.
 		const lossAdapter = await navigator.gpu.requestAdapter();
 		const lossDevice = await lossAdapter.requestDevice();
 		const lossRenderer = new WebGPURenderer( { device: lossDevice } );
 		await lossRenderer.init();
-		const lossData = await createOpticalBvhComputeData( new Mesh( new BoxGeometry() ) );
-		await lossData.update();
-		await allocate( lossRenderer, lossData );
-		const lossBytes = bytesOf( lossData );
+		const lossData = await createOpticalBvhComputeData( new Mesh( box ) );
+		const lossLayout = await install( lossData );
+		const lossRead = await readFirstX( lossRenderer, lossData );
 		const lossReleased = trackRelease( lossData );
 		const lost = lossDevice.lost;
 		lossDevice.destroy();
 		const lostInfo = await lost;
-		const lossPending = lossData.update();
+		const lossPending = installOpticalBvhComputeData( lossData, limits, budget );
+		const lossStorage = lossData.storage.geometry.value;
 		lossData.dispose();
-		const lossDisposed = lossData.storage.geometry.value;
-		let lossPendingResolved = false;
-		await lossPending.then( () => lossPendingResolved = true );
-		const lossPendingDropped = lossData.storage.geometry.value === lossDisposed;
+		const lossPendingStatus = ( await lossPending ).status;
+		const lossStorageUnchanged = lossData.storage.geometry.value === lossStorage;
 		try { lossRenderer.dispose(); } catch { /* device is already lost */ }
 
-		// 2 · A failed over-depth rebuild releases the previous packed scratch.
-		const deepData = await createOpticalBvhComputeData( new Mesh( new BoxGeometry() ) );
-		await deepData.update();
-		const deepBytes = bytesOf( deepData );
-		const deepReleased = trackRelease( deepData );
+		// 2 · Over-depth, as a new generation: the candidate is refused before it packs any
+		// storage, and the previous generation keeps dispatching untouched.
+		const valid = await createOpticalBvhComputeData( new Mesh( box ) );
+		await install( valid );
+		const validReleased = trackRelease( valid );
+		const candidate = await createOpticalBvhComputeData( deepMesh() );
+		const candidateResult = await installOpticalBvhComputeData( candidate, limits, budget );
+		const validAfter = await readFirstX( renderer, valid );
+		const validReleasedAfterRefusal = validReleased.toSorted();
 
-		const deepGeometry = new BufferGeometry();
-		const skew = [];
-		for ( let i = 0; i < 200; i ++ ) {
-
-			const x = Math.pow( 1.5, i );
-			skew.push( x, 0, 0, x + 0.001, 0, 0, x, 0.001, 0 );
-
-		}
-		deepGeometry.setAttribute( 'position', new Float32BufferAttribute( skew, 3 ) );
-		deepGeometry.boundsTree = new MeshBVH( deepGeometry, { maxDepth: 200, targetLeafSize: 1, indirect: true } );
-		deepData.objects[ 0 ].geometry = deepGeometry;
-		deepData.objects[ 0 ].updateMatrixWorld( true );
-
-		let depthError = null;
-		try {
-
-			await deepData.update();
-
-		} catch ( error ) {
-
-			depthError = String( error?.message ?? error );
-
-		}
-		deepData.dispose();
+		// 3 · Over-depth in place: the library disposes the previous storage before its depth
+		// check, so an in-place rebuild cannot keep the previous product. The adapter refuses it
+		// and the data must be discarded; this is why generations are separate compute data.
+		const inPlace = await createOpticalBvhComputeData( new Mesh( box ) );
+		await install( inPlace );
+		const inPlaceReleased = trackRelease( inPlace );
+		inPlace.objects[ 0 ] = deepMesh();
+		const inPlaceResult = await installOpticalBvhComputeData( inPlace, limits, budget );
+		valid.dispose();
 
 		return {
 			deviceLoss: {
 				reason: lostInfo.reason,
 				message: lostInfo.message,
-				bytes: lossBytes,
+				layout: lossLayout,
+				readBeforeLoss: lossRead,
+				expectedX,
+				pendingStatus: lossPendingStatus,
+				storageUnchanged: lossStorageUnchanged,
 				released: lossReleased.toSorted(),
-				pendingUpdateDropped: lossPendingDropped,
-				pendingResolved: lossPendingResolved,
 			},
-			depth: {
-				bytes: deepBytes,
-				error: depthError,
-				rejected: /depth|stack/i.test( depthError ?? '' ),
-				released: deepReleased.toSorted(),
+			newGeneration: {
+				status: candidateResult.status,
+				reason: candidateResult.reason,
+				candidateStorage: [ 'geometry', 'nodes', 'objects' ].filter( key => candidate.storage[ key ].value != null ),
+				validReleased: validReleasedAfterRefusal,
+				validRead: validAfter,
+				expectedX,
+			},
+			inPlace: {
+				status: inPlaceResult.status,
+				reason: inPlaceResult.reason,
+				released: inPlaceReleased.toSorted(),
 			},
 		};
 

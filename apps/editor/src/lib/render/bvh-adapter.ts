@@ -1,27 +1,70 @@
 // BV1 · isolated adapter for the pinned optical BVH dependency.
 //
-// This is the only module allowed to import `biskiq-optics-bvh`. Callers receive
-// plain records or the narrow factory functions below; library objects never
-// cross worker, Canvas or domain boundaries. The WebGPU subpath is loaded
-// lazily so the GPU adapter stays out of WebGL2 and ordinary startup.
+// This is the only module allowed to import `biskiq-optics-bvh`
+// (`tests/lib/render/optics-bvh-boundary.arch.case.ts`). Callers receive the
+// narrow functions and plain records below; library classes are not
+// re-exported. The WebGPU subpath is loaded lazily so the GPU adapter stays out
+// of WebGL2 and ordinary startup.
 
 import { MeshBVH, REVISION } from 'biskiq-optics-bvh';
 import type { BufferGeometry } from 'three';
 
 /** The revision reported by the installed optics package, not a copied literal. */
-export const OPTICS_BVH_REVISION = REVISION;
-
-export { MeshBVH, BVHHelper, REVISION } from 'biskiq-optics-bvh';
-export { NOT_INTERSECTED, INTERSECTED, STOP_TRAVERSAL } from 'biskiq-optics-bvh';
-export type { BVHOptions } from 'biskiq-optics-bvh';
+export const OPTICS_BVH_REVISION: string = REVISION;
 
 export interface OpticalMeshBVHOptions {
 	targetLeafSize?: number;
+	/** Upstream build depth cap (default 40). Deeper trees are refused at install. */
+	maxDepth?: number;
 }
 
 const DEFAULT_TARGET_LEAF_SIZE = 8;
 
-/** Bytes and counts of one packed optical BVH, before upload. */
+/**
+ * Build a worker-local optical `MeshBVH`. The tree is always indirect so it
+ * keeps original triangle indices; a non-identity index permutation must not
+ * be re-resolved.
+ */
+export function buildOpticalMeshBVH(
+	geometry: BufferGeometry,
+	options: OpticalMeshBVHOptions = {},
+): MeshBVH {
+	return new MeshBVH(geometry, {
+		indirect: true,
+		targetLeafSize: options.targetLeafSize ?? DEFAULT_TARGET_LEAF_SIZE,
+		...(options.maxDepth === undefined ? {} : { maxDepth: options.maxDepth }),
+	});
+}
+
+type OpticsWebgpu = typeof import('biskiq-optics-bvh/webgpu');
+type ComputeData = InstanceType<OpticsWebgpu['BVHComputeData']>;
+type ComputeDataObjects = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[0];
+type ComputeDataOptions = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[1];
+
+let webgpu: Promise<OpticsWebgpu> | null = null;
+
+/** Load the generation-local WebGPU module once. */
+export function loadOpticsBvhWebgpu(): Promise<OpticsWebgpu> {
+	webgpu ??= import('biskiq-optics-bvh/webgpu');
+	return webgpu;
+}
+
+/**
+ * Construct `BVHComputeData` over disposable snapshot meshes. It is not usable
+ * until {@link installOpticalBvhComputeData} reports `installed`.
+ */
+export async function createOpticalBvhComputeData(
+	meshes: ComputeDataObjects,
+	options?: ComputeDataOptions,
+): Promise<ComputeData> {
+	const { BVHComputeData } = await loadOpticsBvhWebgpu();
+	return new BVHComputeData(meshes, options);
+}
+
+/**
+ * Bytes and counts of one packed optical BVH, measured from the storage arrays
+ * `update()` produced, before any dispatch uploads them.
+ */
 export interface OpticalBvhPackedLayout {
 	geometryBytes: number;
 	nodesBytes: number;
@@ -40,10 +83,40 @@ export interface OpticalBvhGenerationBudget {
 	maxNodes: number;
 }
 
+/** Size of one packed GPU node in 0.10.1 (`GPU_BYTES_PER_NODE`, packBVHBufferUtils). */
+const PACKED_NODE_BYTES = 64;
+
+interface StorageNode {
+	value?: { array: { byteLength: number }; dispose(): void } | null;
+}
+
+function storageAttribute(data: ComputeData, key: 'geometry' | 'nodes' | 'objects') {
+	return (data.storage as unknown as Record<string, StorageNode>)[key].value ?? null;
+}
+
+/** Measure the layout `update()` packed. */
+export function measureOpticalBvhLayout(data: ComputeData): OpticalBvhPackedLayout {
+	const bytes = (key: 'geometry' | 'nodes' | 'objects') =>
+		storageAttribute(data, key)?.array.byteLength ?? 0;
+	const nodesBytes = bytes('nodes');
+	if (nodesBytes % PACKED_NODE_BYTES !== 0) {
+		throw new Error(
+			`Optical BVH node buffer (${nodesBytes} bytes) is not a whole number of ${PACKED_NODE_BYTES}-byte nodes.`,
+		);
+	}
+	return {
+		geometryBytes: bytes('geometry'),
+		nodesBytes,
+		objectsBytes: bytes('objects'),
+		primitiveCount: data.getAllObjectInfo().reduce((total, info) => total + info.primitiveCount, 0),
+		nodeCount: nodesBytes / PACKED_NODE_BYTES,
+	};
+}
+
 /**
  * Return why a packed optical BVH cannot be installed, or null when it fits.
  * Checks each storage buffer against the device limits and the build counts
- * against the qualification generation budget.
+ * against the generation budget.
  */
 export function getOpticalBvhRefusal(
 	layout: OpticalBvhPackedLayout,
@@ -56,6 +129,9 @@ export function getOpticalBvhRefusal(
 		['objects', layout.objectsBytes],
 	];
 	for (const [name, bytes] of buffers) {
+		if (!Number.isFinite(bytes) || bytes <= 0) {
+			return `Optical BVH ${name} buffer size (${bytes}) is not a measured byte count.`;
+		}
 		if (bytes > limits.maxBufferSize) {
 			return `Optical BVH ${name} buffer (${bytes} bytes) exceeds maxBufferSize (${limits.maxBufferSize}).`;
 		}
@@ -72,39 +148,53 @@ export function getOpticalBvhRefusal(
 	return null;
 }
 
+/** Latest install call per compute data; only that call may report `installed`. */
+const installTokens = new WeakMap<ComputeData, number>();
+
+export type OpticalBvhInstall =
+	| { status: 'installed'; layout: OpticalBvhPackedLayout }
+	| { status: 'superseded' }
+	| { status: 'refused'; reason: string; layout: OpticalBvhPackedLayout | null };
+
 /**
- * Build a worker-local optical `MeshBVH`. The tree is always indirect so it
- * keeps original triangle indices; a non-identity index permutation must not
- * be re-resolved.
+ * Pack the current snapshot and admit it for dispatch.
+ *
+ * - `superseded`: a later install or `dispose()` replaced this call; it wrote
+ *   nothing and the latest call owns the storage. Pack only through this
+ *   function so the latest call is known.
+ * - `refused`: the build overran the traversal stack or the packed layout
+ *   exceeds a device limit or the generation budget. The compute data is
+ *   disposed and must be discarded; nothing it packed may be dispatched.
+ * - `installed`: the packed storage fits and may be dispatched.
  */
-export function buildOpticalMeshBVH(
-	geometry: BufferGeometry,
-	options: OpticalMeshBVHOptions = {},
-): MeshBVH {
-	return new MeshBVH(geometry, {
-		indirect: true,
-		targetLeafSize: options.targetLeafSize ?? DEFAULT_TARGET_LEAF_SIZE,
-	});
-}
-
-type OpticsWebgpu = typeof import('biskiq-optics-bvh/webgpu');
-type ComputeData = InstanceType<OpticsWebgpu['BVHComputeData']>;
-type ComputeDataObjects = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[0];
-type ComputeDataOptions = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[1];
-
-let webgpu: Promise<OpticsWebgpu> | null = null;
-
-/** Load the generation-local WebGPU module once. */
-export function loadOpticsBvhWebgpu(): Promise<OpticsWebgpu> {
-	webgpu ??= import('biskiq-optics-bvh/webgpu');
-	return webgpu;
-}
-
-/** Construct `BVHComputeData` over disposable snapshot meshes. */
-export async function createOpticalBvhComputeData(
-	meshes: ComputeDataObjects,
-	options?: ComputeDataOptions,
-): Promise<ComputeData> {
-	const { BVHComputeData } = await loadOpticsBvhWebgpu();
-	return new BVHComputeData(meshes, options);
+export async function installOpticalBvhComputeData(
+	data: ComputeData,
+	limits: OpticalBvhDeviceLimits,
+	budget: OpticalBvhGenerationBudget,
+): Promise<OpticalBvhInstall> {
+	const token = (installTokens.get(data) ?? 0) + 1;
+	installTokens.set(data, token);
+	const before = storageAttribute(data, 'geometry');
+	try {
+		await data.update();
+	} catch (error) {
+		if (installTokens.get(data) !== token) return { status: 'superseded' };
+		data.dispose();
+		return {
+			status: 'refused',
+			reason: error instanceof Error ? error.message : String(error),
+			layout: null,
+		};
+	}
+	// A later install owns the storage, or dispose() dropped this write.
+	if (installTokens.get(data) !== token || storageAttribute(data, 'geometry') === before) {
+		return { status: 'superseded' };
+	}
+	const layout = measureOpticalBvhLayout(data);
+	const reason = getOpticalBvhRefusal(layout, limits, budget);
+	if (reason !== null) {
+		data.dispose();
+		return { status: 'refused', reason, layout };
+	}
+	return { status: 'installed', layout };
 }

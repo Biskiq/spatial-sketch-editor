@@ -23,9 +23,9 @@ try {
 	const initError = await page.evaluate(() => window.initError);
 	if (initError) throw new Error(initError);
 
-	// First/any hit, distance, exclusive endpoint, and traversal constants.
+	// First/any hit, distance and exclusive endpoint.
 	const rays = await page.evaluate(() => window.testRays());
-	assert.deepEqual(rays, [1, 1, 300, 0, 0, 1, 0, 0, 1, 3], `testRays ${JSON.stringify(rays)}`);
+	assert.deepEqual(rays, [1, 1, 300, 0, 0, 1, 0], `testRays ${JSON.stringify(rays)}`);
 
 	// Every vertex, UV1 and normal readback matches the CPU values.
 	const gv = await page.evaluate(() => window.testGetVertex());
@@ -41,9 +41,17 @@ try {
 	assert.deepEqual(ti.triangles, ti.expectedTriangles, 'triangle readback');
 	assert.deepEqual(ti.hits, [4.5, 1, 0.5, 0.5, 4, 1, 1, 1], `testTriangleIndices hits ${JSON.stringify(ti.hits)}`);
 
-	// Occurrence, original triangle, material group, interleaved attributes and
-	// a disjoint draw range all survive packing.
+	// Occurrence, original triangle, material group, interleaved source geometry
+	// and a disjoint draw range all survive packing.
 	const identity = await page.evaluate(() => window.testIdentity());
+	assert.deepEqual(
+		identity.sourceLayout.map((member) => [member.name, member.interleaved, member.sharedSource, member.offset, member.itemSize, member.stride]),
+		[['position', true, true, 3, 3, 8], ['uv', true, true, 6, 2, 8], ['uv1', true, true, 0, 2, 8]],
+		'identity: source attributes are one interleaved buffer, stride 8, in a non-packed order',
+	);
+	assert.equal(identity.vertexCount, 27, 'identity: every source vertex is read back');
+	assert.deepEqual(identity.vertexMismatches, [], 'identity: packed vertices equal the interleaved source word for word');
+	assert.equal(identity.sentinelReads, 0, 'identity: the source padding word is never packed');
 	assert.deepEqual(identity.mismatches, [], 'identity: GPU matches CPU brute force');
 	assert.equal(identity.excludedHits, 0, 'identity: draw-range and group gaps are excluded');
 	assert.equal(identity.occurrences, 2, 'identity: two occurrences are distinct records');
@@ -53,9 +61,9 @@ try {
 	assert.deepEqual(
 		identity.layout.members.map((member) => [member.name, member.offset, member.size]),
 		[['position', 0, 3], ['uv', 3, 2], ['uv1', 5, 2]],
-		'identity: interleaved attribute layout',
+		'identity: packed attribute layout',
 	);
-	assert.equal(identity.layout.stride, 7, 'identity: interleaved attribute stride');
+	assert.equal(identity.layout.stride, 7, 'identity: packed attribute stride');
 	assert.deepEqual(
 		identity.active,
 		[
@@ -86,32 +94,55 @@ try {
 	assert.ok(fixture.negative.wrongOccurrence.length > 0, 'a wrong occurrence identity fails');
 	assert.ok(fixture.negative.wrongTriangle.length > 0, 'a wrong original triangle fails');
 
-	// Controlled stale completion: latest installed, stale write dropped.
-	assert.equal(fixture.staleCompletion.resolved, true, 'stale update resolves');
-	assert.deepEqual(fixture.staleCompletion.during.mismatches, [], 'latest update is installed while stale is pending');
+	// Controlled stale completion: latest installed, stale reported superseded and dropped.
+	assert.equal(fixture.staleCompletion.latest, 'installed', 'latest install is admitted');
+	assert.equal(fixture.staleCompletion.stale, 'superseded', 'stale install is reported superseded');
+	assert.deepEqual(fixture.staleCompletion.during.mismatches, [], 'latest install dispatches while stale is pending');
 	assert.equal(fixture.staleCompletion.storageUnchanged, true, 'stale completion does not replace storage');
 
-	// Lifecycle and install refusal evidence.
-	assert.equal(fixture.disposal.resolved, true, 'pending update resolves after dispose');
+	// Packed-byte accounting against an independent count.
+	const { accounting } = fixture;
+	assert.equal(accounting.layout.geometryBytes, accounting.expectedGeometryBytes, 'geometry bytes match the packed index and vertex words');
+	assert.equal(accounting.layout.objectsBytes, accounting.expectedObjectsBytes, 'object bytes match one record per occurrence');
+	assert.equal(accounting.layout.primitiveCount, accounting.expectedPrimitives, 'primitive count matches the source triangles');
+	assert.equal(accounting.layout.nodesBytes, accounting.layout.nodeCount * 64, 'node bytes are whole packed nodes');
+	assert.ok(accounting.layout.nodeCount > 0, 'nodes were packed');
+
+	// Install refusal: the measured layout is admitted, each overrun is refused.
+	const { refusals } = fixture;
+	assert.equal(refusals.measured, null, 'measured layout fits the device limits and budget');
+	assert.match(refusals.geometryBinding ?? '', /geometry buffer .* maxStorageBufferBindingSize/, 'geometry binding overrun is refused');
+	assert.match(refusals.nodesBuffer ?? '', /nodes buffer .* maxBufferSize/, 'nodes buffer overrun is refused');
+	assert.match(refusals.objectsBinding ?? '', /objects buffer .* maxStorageBufferBindingSize/, 'objects binding overrun is refused');
+	assert.match(refusals.unmeasured ?? '', /not a measured byte count/, 'a missing byte count is refused, not admitted');
+	assert.match(refusals.primitives ?? '', /primitive count/, 'primitive budget overrun is refused');
+	assert.match(refusals.nodes ?? '', /node count/, 'node budget overrun is refused');
+	assert.equal(fixture.overBudget.status, 'refused', 'a real over-budget install is refused');
+	assert.match(fixture.overBudget.reason, /primitive count \(12\)/, 'the refusal names the measured primitive count');
+	assert.deepEqual(fixture.overBudget.released, ['geometry', 'nodes', 'objects'], 'the refused install releases what it packed');
+
+	// Dispose during a pending install.
+	assert.equal(fixture.disposal.status, 'superseded', 'a pending install after dispose is superseded');
 	assert.deepEqual(fixture.disposal.released, ['geometry', 'nodes', 'objects'], 'dispose releases every packed buffer');
 	assert.equal(fixture.disposal.storageUnchanged, true, 'pending write after dispose is dropped');
-	assert.equal(fixture.limits.actual, null, 'packed fixture fits the device limits and generation budget');
-	assert.match(fixture.limits.binding, /maxStorageBufferBindingSize/, 'binding overrun is refused');
-	assert.match(fixture.limits.buffer, /maxBufferSize/, 'buffer overrun is refused');
-	assert.match(fixture.limits.generationPrimitives, /primitive count/, 'primitive budget overrun is refused');
-	assert.match(fixture.limits.generationNodes, /node count/, 'node budget overrun is refused');
 
-	// Failure paths: real device loss and an over-depth rebuild release scratch.
+	// Failure paths.
 	const failure = await page.evaluate(() => window.testFailurePaths());
-	assert.ok(failure.deviceLoss.reason, 'a real device loss is observed');
-	assert.equal(failure.deviceLoss.message, 'Device was destroyed.', 'the loss reason is reported');
-	assert.deepEqual(failure.deviceLoss.released, ['geometry', 'nodes', 'objects'], 'device loss releases every packed buffer');
-	assert.ok(failure.deviceLoss.bytes.geometry > 0, 'the lost device had packed bytes');
-	assert.equal(failure.deviceLoss.pendingUpdateDropped, true, 'a pending update at device loss does not replace storage');
-	assert.equal(failure.deviceLoss.pendingResolved, true, 'a pending update at device loss resolves');
-	assert.equal(failure.depth.rejected, true, 'an over-depth build is refused');
-	assert.match(failure.depth.error, /depth|stack/i, 'the depth error names the traversal stack');
-	assert.deepEqual(failure.depth.released, ['geometry', 'nodes', 'objects'], 'the failed rebuild releases the previous scratch');
+	const { deviceLoss, newGeneration, inPlace } = failure;
+	assert.equal(deviceLoss.readBeforeLoss, deviceLoss.expectedX, 'the generation dispatched before loss');
+	assert.equal(deviceLoss.reason, 'destroyed', 'a real device loss is observed');
+	assert.equal(deviceLoss.message, 'Device was destroyed.', 'the loss message is reported');
+	assert.equal(deviceLoss.pendingStatus, 'superseded', 'a pending install at device loss is superseded');
+	assert.equal(deviceLoss.storageUnchanged, true, 'a pending install at device loss writes nothing');
+	assert.deepEqual(deviceLoss.released, ['geometry', 'nodes', 'objects'], 'the owner releases every packed buffer on loss');
+	assert.equal(newGeneration.status, 'refused', 'an over-depth generation is refused');
+	assert.match(newGeneration.reason, /compute stack depth/, 'the refusal names the traversal stack');
+	assert.deepEqual(newGeneration.candidateStorage, [], 'the refused generation packed no storage');
+	assert.deepEqual(newGeneration.validReleased, [], 'the previous generation is not released');
+	assert.equal(newGeneration.validRead, newGeneration.expectedX, 'the previous generation still dispatches');
+	assert.equal(inPlace.status, 'refused', 'an over-depth in-place rebuild is refused');
+	assert.match(inPlace.reason, /compute stack depth/, 'the in-place refusal names the traversal stack');
+	assert.deepEqual(inPlace.released, ['geometry', 'nodes', 'objects'], 'the refused in-place data is released');
 
 	assert.equal(errors.length, 0, `browser errors: ${errors.join('; ')}`);
 	await writeFile(join(output, 'bv1.json'), JSON.stringify({ rays, getVertex: true, triangleIndices: ti, identity, fixture, failure, errors }, null, 2));
