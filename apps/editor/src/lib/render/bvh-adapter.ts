@@ -1,74 +1,59 @@
 // BV1 · isolated adapter for the pinned optical BVH dependency.
 //
-// All references to the separately resolved `biskiq-optics-bvh` (three-mesh-bvh
-// 0.10.1) live here. Library objects never cross worker, Canvas or domain
-// boundaries: callers exchange plain query records. The WebGPU subpath is loaded
-// lazily so the GPU adapter stays out of WebGL2 and ordinary startup. Worker
-// BVH instances are always built with `indirect: true` so original triangle
-// identity is preserved through `resolveTriangleIndex`.
+// This is the only module allowed to import `biskiq-optics-bvh`. Callers receive
+// plain records or the narrow factory functions below; library objects never
+// cross worker, Canvas or domain boundaries. The WebGPU subpath is loaded
+// lazily so the GPU adapter stays out of WebGL2 and ordinary startup.
 
-import { MeshBVH as UpstreamMeshBVH } from 'biskiq-optics-bvh';
+import { MeshBVH, REVISION } from 'biskiq-optics-bvh';
 import type { BufferGeometry } from 'three';
 
-export const OPTICS_BVH_REVISION = '0.10.1' as const;
-export const OPTICAL_BVH_REVISION = OPTICS_BVH_REVISION;
+/** The revision reported by the installed optics package, not a copied literal. */
+export const OPTICS_BVH_REVISION = REVISION;
 
-// Re-export the upstream classes behind the boundary so callers cannot import
-// the alias directly. These are the only sanctioned surfaces.
-export { MeshBVH, BVHHelper } from 'biskiq-optics-bvh';
+export { MeshBVH, BVHHelper, REVISION } from 'biskiq-optics-bvh';
+export { NOT_INTERSECTED, INTERSECTED, STOP_TRAVERSAL } from 'biskiq-optics-bvh';
 export type { BVHOptions } from 'biskiq-optics-bvh';
-export type OpticalMeshBVHOptions = { indirect?: boolean; targetLeafSize?: number };
 
-export interface OpticalMeshBVHBuildOptions {
-	indirect?: boolean;
+export interface OpticalMeshBVHOptions {
 	targetLeafSize?: number;
 }
 
 const DEFAULT_TARGET_LEAF_SIZE = 8;
 
 /**
- * Build a worker-local indirect `MeshBVH` for an optical snapshot geometry.
- * `indirect` defaults to true so the BVH keeps original triangle indices; a
- * non-identity index permutation is preserved and must not be re-resolved.
+ * Build a worker-local optical `MeshBVH`. The tree is always indirect so it
+ * keeps original triangle indices; a non-identity index permutation must not
+ * be re-resolved.
  */
 export function buildOpticalMeshBVH(
 	geometry: BufferGeometry,
-	options: OpticalMeshBVHBuildOptions = {},
-): InstanceType<any> {
-	return new UpstreamMeshBVH(geometry, {
-		indirect: options.indirect ?? true,
+	options: OpticalMeshBVHOptions = {},
+): MeshBVH {
+	return new MeshBVH(geometry, {
+		indirect: true,
 		targetLeafSize: options.targetLeafSize ?? DEFAULT_TARGET_LEAF_SIZE,
 	});
 }
 
-/** Alias kept for callers that prefer a "create" verb. */
-export const createOpticalMeshBVH = buildOpticalMeshBVH;
-export const createMeshBVH = buildOpticalMeshBVH;
-export const buildOpticsBvh = buildOpticalMeshBVH;
-export const createOpticsBvh = buildOpticalMeshBVH;
+type OpticsWebgpu = typeof import('biskiq-optics-bvh/webgpu');
+type ComputeData = InstanceType<OpticsWebgpu['BVHComputeData']>;
+type ComputeDataObjects = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[0];
+type ComputeDataOptions = ConstructorParameters<OpticsWebgpu['BVHComputeData']>[1];
 
-/** Lazily load the WebGPU compute-data factory. */
-export async function loadOpticsBvhWebgpu() {
-	return await import('biskiq-optics-bvh/webgpu');
+let webgpu: Promise<OpticsWebgpu> | null = null;
+
+/** Load the generation-local WebGPU module once. */
+export function loadOpticsBvhWebgpu(): Promise<OpticsWebgpu> {
+	webgpu ??= import('biskiq-optics-bvh/webgpu');
+	return webgpu;
 }
-
-export const loadOpticalBvhWebgpu = loadOpticsBvhWebgpu;
 
 /** Construct `BVHComputeData` over disposable snapshot meshes. */
 export async function createOpticalBvhComputeData(
-	meshes: any,
-	options?: { attributes?: Record<string, string>; autogenerateBvh?: boolean },
-) {
-	const mod = await loadOpticsBvhWebgpu();
-	return new (mod as any).BVHComputeData(meshes, options);
+	meshes: ComputeDataObjects,
+	options?: ComputeDataOptions,
+): Promise<ComputeData> {
+	const { BVHComputeData } = await loadOpticsBvhWebgpu();
+	return new BVHComputeData(meshes, options);
 }
-
-export const createBvhComputeData = createOpticalBvhComputeData;
-export const buildBvhComputeData = createOpticalBvhComputeData;
-
-/** Indirect BVH records already carry original triangle indices; do not re-resolve. */
-export function resolveOpticalTriangleIndex(_bvh: any, index: number): number {
-	return index;
-}
-
-export { OPTICS_BVH_REVISION as BVH_REVISION };

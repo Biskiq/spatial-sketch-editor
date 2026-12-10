@@ -1,19 +1,53 @@
+// @ts-nocheck — adapted from the pinned upstream WebGPU fixture; validated by the runner.
 import { BoxGeometry, BufferAttribute, DataUtils, Mesh, OrthographicCamera, PerspectiveCamera, Ray, TorusKnotGeometry, Vector3 } from 'three';
 import { WebGPURenderer, StorageBufferAttribute, StructTypeNode } from 'three/webgpu';
 import { storage, uint, uniform } from 'three/tsl';
-import { MeshBVH, NOT_INTERSECTED, INTERSECTED, STOP_TRAVERSAL } from 'biskiq-optics-bvh';
-import { BVHComputeData, ndcToCameraRay, wgslTagFn, rayStruct, rayIntersectionResultStruct, pointQueryResultStruct, bvhNodeBoundsStruct } from 'biskiq-optics-bvh/webgpu';
+import {
+	NOT_INTERSECTED,
+	INTERSECTED,
+	STOP_TRAVERSAL,
+	buildOpticalMeshBVH,
+	createOpticalBvhComputeData,
+	loadOpticsBvhWebgpu,
+} from '../../../src/lib/render/bvh-adapter';
+
+declare global {
+	interface Navigator {
+		gpu?: any;
+	}
+	interface Window {
+		adapterInfo: Record<string, unknown>;
+		ready: boolean;
+		initError?: string;
+		testShapecast: (...args: any[]) => Promise<number[]>;
+		testRays: () => Promise<number[]>;
+		testCameraRay: (orthographic: boolean) => Promise<{ direction: number; origin: number; maxDist: number }>;
+		testGetVertex: () => Promise<{ values: number[]; expected: number[] }>;
+		testPackedAttributes: () => Promise<unknown>;
+		testTriangleIndices: () => Promise<unknown>;
+		testRefitRebuild: () => Promise<unknown>;
+	}
+}
 
 async function init() {
 
+	const {
+		ndcToCameraRay,
+		wgslTagFn,
+		rayStruct,
+		rayIntersectionResultStruct,
+		pointQueryResultStruct,
+		bvhNodeBoundsStruct,
+	} = await loadOpticsBvhWebgpu();
+
 	const geometry = new BoxGeometry();
 	geometry.clearGroups();
-	geometry.boundsTree = new MeshBVH( geometry, { targetLeafSize: 1 } );
+	geometry.boundsTree = buildOpticalMeshBVH( geometry, { targetLeafSize: 1 } );
 	const meshes = [ new Mesh( geometry ), new Mesh( geometry ) ];
 	meshes[ 0 ].scale.set( 2, 3, 4 );
 	meshes[ 1 ].position.z = - 5;
 	meshes.forEach( mesh => mesh.updateMatrixWorld( true ) );
-	const data = new BVHComputeData( meshes );
+	const data = await createOpticalBvhComputeData( meshes );
 	await data.update();
 
 	const adapter = await navigator.gpu?.requestAdapter();
@@ -179,7 +213,7 @@ async function init() {
 		const uv1 = vertexGeometry.attributes.uv.clone();
 		uv1.array.forEach( ( v, i, arr ) => arr[ i ] = v + 100 );
 		vertexGeometry.setAttribute( 'uv1', uv1 );
-		const vertexData = new BVHComputeData( new Mesh( vertexGeometry ), { attributes: { uv: 'vec2f', position: 'vec3f', uv1: 'vec2f', normal: 'vec3f' } } );
+		const vertexData = await createOpticalBvhComputeData( new Mesh( vertexGeometry ), { attributes: { uv: 'vec2f', position: 'vec3f', uv1: 'vec2f', normal: 'vec3f' } } );
 		await vertexData.update();
 
 		const { position, uv, normal } = vertexGeometry.attributes;
@@ -268,7 +302,7 @@ async function init() {
 
 		}
 
-		const packedData = new BVHComputeData( new Mesh( geometry ), { attributes: { position: 'vec3f', normal: 'oct16', tangent: 'oct16', color: '4x16float', uv: '2x16float' } } );
+		const packedData = await createOpticalBvhComputeData( new Mesh( geometry ), { attributes: { position: 'vec3f', normal: 'oct16', tangent: 'oct16', color: '4x16float', uv: '2x16float' } } );
 		await packedData.update();
 
 		const bits = await readCompute( output => wgslTagFn`
@@ -303,7 +337,7 @@ async function init() {
 
 		}
 
-		const hitDistance = new MeshBVH( geometry ).raycastFirst( new Ray( new Vector3( centroid.x, centroid.y, 5 ), new Vector3( 0, 0, - 1 ) ) ).distance;
+		const hitDistance = buildOpticalMeshBVH( geometry ).raycastFirst( new Ray( new Vector3( centroid.x, centroid.y, 5 ), new Vector3( 0, 0, - 1 ) ) ).distance;
 		return { values, expected, count, hitDistance };
 
 	};
@@ -321,7 +355,7 @@ async function init() {
 		const triMeshes = [ new Mesh( indexed ), new Mesh( nonIndexed ) ];
 		triMeshes[ 1 ].position.x = 5;
 		triMeshes.forEach( mesh => mesh.updateMatrixWorld( true ) );
-		const triData = new BVHComputeData( triMeshes, { attributes: { position: 'vec3f' } } );
+		const triData = await createOpticalBvhComputeData( triMeshes, { attributes: { position: 'vec3f' } } );
 		await triData.update();
 
 		// both boxes have the same triangle count, so the objects can be read in either order
@@ -396,6 +430,237 @@ async function init() {
 			expectedTriangles: expectedTriangles.sort(),
 			// distance, indices match getTriangleIndices, |x| and |z| of the hit triangle's first vertex
 			hits: [ hitValues[ 0 ], hits[ 1 ], hitValues[ 2 ], hitValues[ 3 ], hitValues[ 4 ], hits[ 5 ], hitValues[ 6 ], hitValues[ 7 ] ],
+		};
+
+	};
+
+	// Two-instance fixture: shared index storage, nonuniform and mirrored
+	// transforms, indexed/unindexed geometry, refit and topology rebuild.
+	window.testRefitRebuild = async () => {
+
+		function withUv1( geometry ) {
+
+			geometry.clearGroups();
+			const uv1 = geometry.attributes.uv.clone();
+			uv1.array.forEach( ( v, i, arr ) => arr[ i ] = v + 100 );
+			geometry.setAttribute( 'uv1', uv1 );
+			return geometry;
+
+		}
+
+		const shared = withUv1( new BoxGeometry( 1, 1, 1 ) );
+
+		const a = new Mesh( shared );
+		a.position.set( - 1.5, 0, 0 );
+		a.scale.set( 2, 1.5, 1 );
+		const b = new Mesh( shared );
+		b.position.set( 1.5, 0, 0 );
+		b.scale.set( - 1, 1, 1 );
+		const nonIndexed = withUv1( new BoxGeometry( 0.5, 0.5, 0.5 ).toNonIndexed() );
+		const c = new Mesh( nonIndexed );
+		c.position.set( 0, 0, - 3 );
+		a.name = 'a';
+		b.name = 'b';
+		c.name = 'c';
+		const meshes = [ a, b, c ];
+		meshes.forEach( m => m.updateMatrixWorld( true ) );
+
+		const data = await createOpticalBvhComputeData( meshes, { attributes: { position: 'vec3f', uv: 'vec2f', uv1: 'vec2f' } } );
+		await data.update();
+
+		const rays = [
+			{ origin: [ - 1.5, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 0 },
+			{ origin: [ 1.5, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 0 },
+			{ origin: [ 0, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 0 },
+			{ origin: [ - 1.5, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 4.5 },
+			{ origin: [ - 1.5, 0, 5 ], direction: [ 0, 0, - 1 ], maxDist: 4.51 },
+		];
+
+		function brute() {
+
+			return rays.map( ray => {
+
+				const o = new Vector3( ...ray.origin );
+				const d = new Vector3( ...ray.direction ).normalize();
+				let best = null;
+				for ( const mesh of meshes ) {
+
+					const position = mesh.geometry.attributes.position;
+					const index = mesh.geometry.index;
+					const count = index ? index.count : position.count;
+					for ( let i = 0; i < count; i += 3 ) {
+
+						const ids = [ 0, 1, 2 ].map( k => index ? index.getX( i + k ) : i + k );
+						const v = ids.map( id => new Vector3().fromBufferAttribute( position, id ).applyMatrix4( mesh.matrixWorld ) );
+						const e1 = v[ 1 ].clone().sub( v[ 0 ] );
+						const e2 = v[ 2 ].clone().sub( v[ 0 ] );
+						const p = d.clone().cross( e2 );
+						const det = e1.dot( p );
+						if ( Math.abs( det ) < 1e-12 ) continue;
+						const inv = 1 / det;
+						const tvec = o.clone().sub( v[ 0 ] );
+						const u = tvec.dot( p ) * inv;
+						if ( u < 0 || u > 1 ) continue;
+						const q = tvec.clone().cross( e1 );
+						const w = d.dot( q ) * inv;
+						if ( w < 0 || u + w > 1 ) continue;
+						const t = e2.dot( q ) * inv;
+						if ( t <= 1e-6 ) continue;
+						if ( ray.maxDist > 0 && t >= ray.maxDist ) continue;
+						if ( best === null || t < best.t ) best = { t, u, w, ids, mesh };
+
+					}
+
+				}
+
+				if ( best === null ) return { hit: 0, distance: - 1, indices: [ - 1, - 1, - 1 ], uv1: [ 0, 0 ] };
+				const uv1 = best.mesh.geometry.attributes.uv1;
+				const weights = [ 1 - best.u - best.w, best.u, best.w ];
+				let uvx = 0, uvy = 0;
+				best.ids.forEach( ( id, k ) => {
+
+					uvx += weights[ k ] * uv1.getX( id );
+					uvy += weights[ k ] * uv1.getY( id );
+
+				} );
+				return { hit: 1, distance: best.t, indices: best.ids.map( id => id ), uv1: [ uvx, uvy ] };
+
+			} );
+
+		}
+
+		async function dispatch() {
+
+			const stride = 8;
+			const f = ( v ) => v.toFixed( 6 );
+			const origins = rays.map( r => `vec3f( ${ r.origin.map( f ).join( ', ' ) } )` ).join( ', ' );
+			const directions = rays.map( r => `vec3f( ${ r.direction.map( f ).join( ', ' ) } )` ).join( ', ' );
+			const distances = rays.map( r => f( r.maxDist ) ).join( ', ' );
+			const bits = await readCompute( output => wgslTagFn`
+				fn fixture() -> void {
+					let origins = array<vec3f, ${ rays.length }>( ${ origins } );
+					let directions = array<vec3f, ${ rays.length }>( ${ directions } );
+					let distances = array<f32, ${ rays.length }>( ${ distances } );
+					var ray: ${ rayStruct };
+					var hit: ${ rayIntersectionResultStruct };
+					var found: bool;
+					var uvx: f32;
+					var uvy: f32;
+					for ( var i = 0u; i < ${ rays.length }u; i ++ ) {
+						ray.origin = origins[ i ];
+						ray.direction = directions[ i ];
+						ray.maxDist = distances[ i ];
+						hit.didHit = false;
+						found = ${ data.fns.raycastFirstHit }( ray, &hit );
+						uvx = 0.0;
+						uvy = 0.0;
+						if ( found ) {
+							let record = ${ data.storage.objects }[ hit.objectIndex ];
+							let sample = ${ data.fns.sampleTrianglePoint }( hit.barycoord, hit.indices.xyz, record.attributesOffset );
+							uvx = sample.uv1.x;
+							uvy = sample.uv1.y;
+						}
+						${ output }[ i * ${ stride }u + 0u ] = u32( found );
+						${ output }[ i * ${ stride }u + 1u ] = bitcast<u32>( select( - 1.0, hit.dist, found ) );
+						${ output }[ i * ${ stride }u + 2u ] = select( 0u, hit.objectIndex, found );
+						${ output }[ i * ${ stride }u + 3u ] = select( 0u, hit.indices.x, found );
+						${ output }[ i * ${ stride }u + 4u ] = select( 0u, hit.indices.y, found );
+						${ output }[ i * ${ stride }u + 5u ] = select( 0u, hit.indices.z, found );
+						${ output }[ i * ${ stride }u + 6u ] = bitcast<u32>( uvx );
+						${ output }[ i * ${ stride }u + 7u ] = bitcast<u32>( uvy );
+					}
+				}
+			`(), rays.length * stride );
+			const floats = new Float32Array( new Uint32Array( bits ).buffer );
+			const uints = new Uint32Array( bits );
+			const result = rays.map( ( _, i ) => ( {
+				hit: uints[ i * stride + 0 ],
+				distance: floats[ i * stride + 1 ],
+				indices: [ uints[ i * stride + 3 ], uints[ i * stride + 4 ], uints[ i * stride + 5 ] ],
+				uv1: [ floats[ i * stride + 6 ], floats[ i * stride + 7 ] ],
+			} ) );
+			return result;
+
+		}
+
+		function compare( gpu, cpu ) {
+
+			const mismatches = [];
+			gpu.forEach( ( g, i ) => {
+
+				const c = cpu[ i ];
+				if ( g.hit !== c.hit ) mismatches.push( `ray ${ i }: hit ${ g.hit } != ${ c.hit }` );
+				if ( c.hit === 1 ) {
+
+					if ( Math.abs( g.distance - c.distance ) > 1e-4 ) mismatches.push( `ray ${ i }: distance ${ g.distance } != ${ c.distance }` );
+					if ( g.indices.some( ( id, k ) => id !== c.indices[ k ] ) ) mismatches.push( `ray ${ i }: indices ${ g.indices } != ${ c.indices }` );
+					if ( Math.abs( g.uv1[ 0 ] - c.uv1[ 0 ] ) > 1e-3 || Math.abs( g.uv1[ 1 ] - c.uv1[ 1 ] ) > 1e-3 ) mismatches.push( `ray ${ i }: uv1 ${ g.uv1 } != ${ c.uv1 }` );
+
+				}
+
+			} );
+			return mismatches;
+
+		}
+
+		const first = { gpu: await dispatch(), cpu: brute() };
+		first.mismatches = compare( first.gpu, first.cpu );
+
+		// Negative controls: a wrong index mapping and an incorrect endpoint
+		// inequality must be detected by the same comparison.
+		const wrongMapping = first.gpu.map( hit => ( { ...hit, indices: [ hit.indices[ 0 ] + 1, hit.indices[ 1 ], hit.indices[ 2 ] ] } ) );
+		const wrongEndpoint = first.gpu.map( ( hit, i ) => i === 4 ? { ...hit, hit: 0 } : hit );
+		const negative = {
+			wrongMapping: compare( wrongMapping, first.cpu ),
+			wrongEndpoint: compare( wrongEndpoint, first.cpu ),
+		};
+
+		b.position.z -= 1;
+		b.updateMatrixWorld( true );
+		data.updateTransforms();
+		const refit = { gpu: await dispatch(), cpu: brute() };
+		refit.mismatches = compare( refit.gpu, refit.cpu );
+
+		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 1 ) );
+		a.updateMatrixWorld( true );
+		await data.update();
+		const rebuild = { gpu: await dispatch(), cpu: brute() };
+		rebuild.mismatches = compare( rebuild.gpu, rebuild.cpu );
+
+		// Out-of-order updates: only the latest write is installed.
+		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.5 ) );
+		a.updateMatrixWorld( true );
+		const stale = data.update();
+		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 1.5 ) );
+		a.updateMatrixWorld( true );
+		const latest = data.update();
+		await Promise.all( [ stale, latest ] );
+		const ordered = { gpu: await dispatch(), cpu: brute() };
+		ordered.mismatches = compare( ordered.gpu, ordered.cpu );
+
+		const bytes = {
+			geometry: data.storage.geometry.value.array.byteLength,
+			nodes: data.storage.nodes.value.array.byteLength,
+			objects: data.storage.objects.value.array.byteLength,
+			attributeStride: data.attributeLayout.stride,
+		};
+
+		// Dispose during a pending update: the pending write is dropped and no scratch survives.
+		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.75 ) );
+		a.updateMatrixWorld( true );
+		const pending = data.update();
+		data.dispose();
+		await pending;
+
+		return {
+			first,
+			refit,
+			rebuild,
+			ordered,
+			negative,
+			objects: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
+			bytes,
+			disposed: true,
 		};
 
 	};

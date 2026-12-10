@@ -13,7 +13,6 @@ const browser = await chromium.launch({
 	headless: true,
 	args: ['--enable-unsafe-webgpu', '--enable-features=Metal', '--use-angle=metal'],
 });
-const failures = [];
 try {
 	const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 1 });
 	const errors = [];
@@ -24,27 +23,41 @@ try {
 	const initError = await page.evaluate(() => window.initError);
 	if (initError) throw new Error(initError);
 
-	// testRays
+	// First/any hit, distance, exclusive endpoint, and traversal constants.
 	const rays = await page.evaluate(() => window.testRays());
-	console.log('testRays', rays);
-	const expectedRays = [1, 1, 400, 1, 0, 1, 0, 2, 3, 4]; // NOT_INTERSECTED/INTERSECTED/STOP_TRAVERSAL? upstream returns 10 values
-	// We'll just log; minimal assertion: no throw and 10 values
-	assert.equal(rays.length, 10, 'testRays returns 10 values');
+	assert.deepEqual(rays, [1, 1, 300, 0, 0, 1, 0, 0, 1, 3], `testRays ${JSON.stringify(rays)}`);
 
-	// testGetVertex
+	// Every vertex, UV1 and normal readback matches the CPU values.
 	const gv = await page.evaluate(() => window.testGetVertex());
-	console.log('testGetVertex length', gv.values.length, gv.expected.length);
-	assert.deepEqual(gv.values, gv.expected, 'testGetVertex matches CPU');
+	assert.equal(gv.values.length, gv.expected.length, 'testGetVertex length');
+	for (let i = 0; i < gv.expected.length; i += 1) {
+		if (gv.values[i] !== gv.expected[i]) {
+			throw new Error(`testGetVertex[${i}]: ${gv.values[i]} != ${gv.expected[i]}`);
+		}
+	}
 
-	// testTriangleIndices
+	// Shared index storage, indexed/unindexed readback and hit triangle identity.
 	const ti = await page.evaluate(() => window.testTriangleIndices());
-	console.log('testTriangleIndices hits', ti.hits);
-	assert.deepEqual(ti.triangles.sort(), ti.expectedTriangles.sort(), 'triangle indices match');
-	assert.equal(ti.hits[1], 1, 'hit indices match getTriangleIndices');
-	assert.equal(ti.hits[5], 1, 'second mesh hit indices match');
+	assert.deepEqual(ti.triangles, ti.expectedTriangles, 'triangle readback');
+	assert.deepEqual(ti.hits, [4.5, 1, 0.5, 0.5, 4, 1, 1, 1], `testTriangleIndices hits ${JSON.stringify(ti.hits)}`);
+
+	// Two instances: nonuniform and mirrored transforms, shared storage,
+	// indexed/unindexed geometry, refit, rebuild, out-of-order updates, dispose.
+	const fixture = await page.evaluate(() => window.testRefitRebuild());
+	for (const phase of ['first', 'refit', 'rebuild', 'ordered']) {
+		assert.deepEqual(fixture[phase].mismatches, [], `${phase}: GPU matches CPU brute force`);
+		assert.equal(fixture[phase].cpu[0].hit, 1, `${phase}: first ray hits`);
+		assert.equal(fixture[phase].cpu[1].hit, 1, `${phase}: mirrored ray hits`);
+		assert.equal(fixture[phase].cpu[2].hit, 1, `${phase}: unindexed ray hits`);
+	}
+	assert.equal(fixture.first.cpu[3].hit, 0, 'first: maxDist equal to the hit is excluded');
+	assert.equal(fixture.first.cpu[4].hit, 1, 'first: maxDist beyond the hit admits it');
+	assert.ok(fixture.negative.wrongMapping.length > 0, 'a wrong index mapping fails');
+	assert.ok(fixture.negative.wrongEndpoint.length > 0, 'an incorrect endpoint inequality fails');
+	assert.equal(fixture.disposed, true, 'pending update dropped and disposed');
 
 	assert.equal(errors.length, 0, `browser errors: ${errors.join('; ')}`);
-	await writeFile(join(output, 'bv1.json'), JSON.stringify({ rays, getVertexOk: true, triangleIndicesOk: true, errors }, null, 2));
+	await writeFile(join(output, 'bv1.json'), JSON.stringify({ rays, getVertex: true, triangleIndices: ti, fixture, errors }, null, 2));
 	await page.close();
 } finally {
 	await browser.close();

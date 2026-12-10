@@ -2,7 +2,7 @@
 
 The starting runtime is main at `178b323de58f`, with the four LF specifications on `ff226d680` and the source consolidation on `28b6e11e4`. The consolidation's lossless source archives, hashes, corrections and original numerical experiments remain the provenance record. This page records the additional decisions and small discriminators for dispatch. It establishes no measured Hall frame rate, convergence time or device certification. [Constructive Optics research](../../../broad-research/constructive-optics/README.md) · [Visual Depth implementation harvest](../t2-visual-depth/implementation-harvest.md).
 
-The post-LF6 [BV1 qualification](./bvh-migration.md) records the two upstream revisions, dependency resolution and hardware probe. Each subsequent [dispatch specification](./README.md#dispatch-graph) owns its reuse decision and differential. The earlier covered-hit result below remains the 0.9.10 control.
+The post-LF6 [BV1 qualification](./bvh-migration.md) records the two upstream revisions, dependency resolution and hardware probe. BV1 implementation evidence is the adapter, migration test and replayable browser fixture under [`apps/editor/tests/e2e/bv1-qualification/`](../../../apps/editor/tests/e2e/bv1-qualification/README.md): exact first/any-hit and endpoint checks, non-identity triangle identity, two-instance refit/rebuild/out-of-order lifecycle, negative controls, and the real Extras OrbitControls flow in dev and built Preview. The production client build contains no optics BVH or WebGPU compute text. Each subsequent [dispatch specification](./README.md#dispatch-graph) owns its reuse decision and differential. The earlier covered-hit result below remains the 0.9.10 control.
 
 ## Three discriminating probes
 
