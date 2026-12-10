@@ -12,6 +12,7 @@ import {
 	drawTransformFeedback,
 	drawInkDot,
 } from '../shared-spatial.js';
+import { elements, elementAtHit, resolveElement, sameElement } from './elements.js';
 import { Renderer } from './renderer.js';
 import {
 	S,
@@ -99,8 +100,64 @@ export function hitTest(x, y, items = currentItems()) {
 	return best;
 }
 
+export function selectedElement(items = currentItems()) {
+	const ref = S.sel.sub;
+	const item = ref && items.find((it) => it.key === ref.itemKey);
+	const element = resolveElement(item, ref);
+	return element ? { item, element } : null;
+}
+
+function closestOnPath(x, y, path, closed) {
+	const screen = path.map((p) => project(V, p));
+	let best = null;
+	for (let i = 0; i < (closed || path.length === 1 ? path.length : path.length - 1); i++) {
+		const j = (i + 1) % path.length;
+		const a = screen[i], b = screen[j];
+		if (!a || !b) continue;
+		const dx = b[0] - a[0], dy = b[1] - a[1];
+		const t = M.clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+		const sp = [a[0] + dx * t, a[1] + dy * t];
+		const distance = Math.hypot(x - sp[0], y - sp[1]);
+		if (best && best.distance <= distance) continue;
+		// Screen interpolation is perspective-correct only after weighting by depth.
+		const depthA = M.v3.dot(M.v3.sub(path[i], V.eye), V.basis.forward);
+		const depthB = M.v3.dot(M.v3.sub(path[j], V.eye), V.basis.forward);
+		const localT = V.ortho ? t : (t * depthA) / ((1 - t) * depthB + t * depthA);
+		const point = M.v3.add(path[i], M.v3.scale(M.v3.sub(path[j], path[i]), localT));
+		best = { sp, distance, point };
+	}
+	return best;
+}
+
+export function precisionHit(x, y, filter, inScope, items = currentItems()) {
+	if (!V) return null;
+	if (filter === 'face') {
+		const h = hitTest(x, y, items);
+		if (!h || !inScope(h.item)) return null;
+		const element = elementAtHit(h.item, h.hit, elements(h.item, filter));
+		return element ? { ...h, face: element.face, element } : null;
+	}
+	let best = null;
+	for (const item of items) {
+		if (!inScope(item)) continue;
+		for (const element of elements(item, filter)) {
+			for (const path of element.paths) {
+				const sample = closestOnPath(x, y, path, element.closed);
+				if (!sample || sample.distance > (filter === 'anchor' ? 9 : 7) || (best && sample.distance >= best.distance)) continue;
+				const occluder = hitTest(...sample.sp, items);
+				const depth = occluder ? M.v3.dot(M.v3.sub(sample.point, occluder.hit.point), V.basis.forward) : 0;
+				if (depth > Math.max(0.0012, V.mpp * 1.25)) continue;
+				best = { item, element, face: element.face, distance: sample.distance };
+			}
+		}
+	}
+	return best;
+}
+
 export function classify(item, hit) {
-	const n = hit.localNormal;
+	const n = item.drawing?.standing && D.genOp(item.part)?.kind === 'extrude'
+		? [hit.localNormal[0], hit.localNormal[2], hit.localNormal[1]]
+		: hit.localNormal;
 	if (item.kind === 'drawing') return 'top';
 	const gen = D.genOp(item.part);
 	if (gen?.kind === 'revolve') {
@@ -127,7 +184,9 @@ export const FACE_PORT = {
 };
 
 export function faceFrame(item, face, hit) {
-	const b = item.mesh.bounds;
+	const standing = item.drawing?.standing && D.genOp(item.part)?.kind === 'extrude';
+	const swap = (p) => standing ? [p[0], p[2], p[1]] : p;
+	const b = { min: swap(item.mesh.bounds.min), max: swap(item.mesh.bounds.max) };
 	const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
 	let p;
 	let n;
@@ -144,8 +203,8 @@ export function faceFrame(item, face, hit) {
 		p = [(lp[0] / d) * r, lp[1], (lp[2] / d) * r];
 		n = [lp[0] / d, 0, lp[2] / d];
 	}
-	const wp = M.transformPoint(item.model, p).slice(0, 3);
-	const wn = M.v3.norm(M.transformDir(item.model, n));
+	const wp = M.transformPoint(item.model, swap(p)).slice(0, 3);
+	const wn = M.v3.norm(M.transformDir(item.model, swap(n)));
 	return { p: wp, n: wn };
 }
 
@@ -231,6 +290,7 @@ const finishOf = (id) => D.finishById(id);
 
 function isItemSelected(it, o) {
 	if (S.workspace === 'world') return S.worldSel && it.entId === S.worldSel;
+	if (S.sel.sub?.itemKey === it.key) return false;
 	if (it.kind === 'drawing') return isSelected('drawing', it.drawingId);
 	if (it.member) return false;
 	if (isSelected('part', it.partId)) return true;
@@ -272,7 +332,7 @@ function frame() {
 		else if (S.workspace === 'studio') {
 			if (S.repeatHud && it.partId === S.repeatHud.partId) flags |= 2;
 			else if (dependants.has(it.partId)) flags |= 2;
-			else if (S.hover?.item?.key === it.key && !S.drag && !S.modalOp) flags |= 2;
+			else if (S.hover?.item?.key === it.key && !S.hover.element && !S.sel.sub && !S.drag && !S.modalOp) flags |= 2;
 		}
 		const held = S.workspace === 'studio' && it.kind === 'part' && heldOn(it.partId);
 		frameItems.push({
@@ -352,7 +412,7 @@ export function gridFrameForView() {
 
 const INK = '#1f3026';
 const SEL = '#e6c78d';
-const RELATE = '#7d5fa8';
+const RELATE = '#42634a';
 const REFUSE = '#c46d12';
 const MEASURED = '#4d5c52';
 
@@ -508,6 +568,12 @@ function drawMarks(items, o, dpr) {
 	// Held attempt amber overlays & localized failure loci
 	drawHeld(items, o);
 
+	const selected = selectedElement(items);
+	if (selected) drawElement(selected.element, true);
+	if (S.tool === 'select' && !S.drag && S.hover?.element && !sameElement(S.sel.sub, S.hover.element.ref)) {
+		drawElement(S.hover.element, false);
+	}
+
 	// Direct tool target acquisition previews (zero mandatory filter switching!)
 	if (!S.drag && !S.modalOp && S.hover?.item) {
 		if (S.tool === 'push' || S.tool === 'inset' || S.tool === 'shell') drawFaceHighlight(S.hover, S.tool);
@@ -523,6 +589,7 @@ function drawMarks(items, o, dpr) {
 		S.tool === 'select' &&
 		S.sel.items.length === 1 &&
 		pSel?.kind === 'part' &&
+		!S.sel.sub && ['auto', 'body'].includes(S.selFilter) &&
 		S.hover?.item?.partId === pSel.id &&
 		!S.hover.item.member &&
 		FACE_PORT[S.hover.face] &&
@@ -537,7 +604,7 @@ function drawMarks(items, o, dpr) {
 	// Shared Spatial Transform Gizmos (Move / Rotate / Scale) & Pivot Dot
 	const sf = selectionFrame(o, items);
 	S.drawnHandles = [];
-	if (sf && !S.draft && !S.inPlace) {
+	if (sf && !S.draft && !S.inPlace && !S.sel.sub) {
 		const pDot = projectSpatial(V, sf.pivot);
 		if (pDot.depth > 0.05) drawInkDot(ctx, pDot, S.modalOp ? 3.2 : 2.6, SINK.champagne);
 		if (['move', 'rotate', 'scale'].includes(S.tool) && !S.modalOp) {
@@ -617,12 +684,12 @@ function drawRefs(o) {
 
 function drawStandaloneDrawing(it) {
 	const d = it.drawing;
-	const sel = isSelected('drawing', d.id);
+	const sel = S.sel.sub?.itemKey !== it.key && isSelected('drawing', d.id);
 	const col = sel ? '#b88f3d' : INK;
 	if (d.spatial && d.pts3d?.length) {
 		const pts = G.path3DOf(d.pts3d, false).map((q) => project(V, M.transformPoint(it.model, q).slice(0, 3)));
 		poly(pts, col, sel ? 2.4 : 1.8, null, false);
-		for (const a of d.pts3d) dot(project(V, M.transformPoint(it.model, [a.x, a.y, a.z]).slice(0, 3)), a.smooth ? 4 : 3.2, a.smooth ? '#fff' : col, col);
+		if (sel) for (const a of d.pts3d) dot(project(V, M.transformPoint(it.model, [a.x, a.y, a.z]).slice(0, 3)), a.smooth ? 4 : 3.2, a.smooth ? '#fff' : col, col);
 		return;
 	}
 	for (const l of d.loops) {
@@ -632,6 +699,29 @@ function drawStandaloneDrawing(it) {
 			for (const a of l.anchors) dot(project(V, sheetWorld(it.model, d, a.u, a.v, 0.001)), a.smooth ? 4 : 3, a.smooth ? '#fff' : SEL, INK);
 		}
 	}
+}
+
+function drawElement(element, selected) {
+	const paths = element.paths.map((path) => path.map((p) => project(V, p)));
+	const color = selected ? SEL : '#f4e1b4';
+	if (element.ref.kind === 'anchor') {
+		dot(paths[0][0], selected ? 4.5 : 3.5, color, INK);
+		return;
+	}
+	if (element.ref.kind === 'face') {
+		ctx.save();
+		ctx.beginPath();
+		for (const path of paths) {
+			if (path.some((p) => !p)) continue;
+			ctx.moveTo(path[0][0], path[0][1]);
+			for (const p of path.slice(1)) ctx.lineTo(p[0], p[1]);
+			ctx.closePath();
+		}
+		ctx.fillStyle = selected ? '#e6c78d44' : '#e6c78d24';
+		ctx.fill('evenodd');
+		ctx.restore();
+	}
+	for (const path of paths) poly(path, color, selected ? 2.2 : 1.5, null, element.closed);
 }
 
 /** Restrained acquisition highlight: one champagne contour and a quiet tint, no labels or badges. */
@@ -650,9 +740,8 @@ function drawFaceHighlight(hv, tool) {
 	if (gen?.kind === 'extrude' && (hv.face === 'top' || (tool === 'shell' && hv.face === 'bottom'))) {
 		const l = it.drawing.loops[0];
 		const top = hv.face === 'top';
-		const y = top ? gen.extent * (it.part.scale?.[1] || 1) + 0.0006 : -0.0006;
-		const mNoScale = M.multiply(it.part.parentId ? D.groupWorldMatrix(shownObject(), it.part.parentId) : M.identity(), M.compose(it.part.pos, it.part.rot, [it.part.scale[0], 1, it.part.scale[2]]));
-		poly(loopScreen(mNoScale, it.drawing, l.anchors, true, y), SEL, 2, null, true, 'rgba(230, 199, 141, 0.24)');
+		const y = top ? gen.extent : 0;
+		poly(loopScreen(it.model, it.drawing, l.anchors, true, y), SEL, 2, null, true, 'rgba(230, 199, 141, 0.24)');
 	} else if (gen?.kind === 'revolve' && tool === 'shell') {
 		const b = it.mesh.bounds;
 		const topR = Math.max(0.01, it.drawing.loops[0].anchors[it.drawing.loops[0].anchors.length - 1]?.u || 0.05);
@@ -670,21 +759,13 @@ function drawRimHighlight(hv) {
 	if (it.kind !== 'part') return;
 	const gen = D.genOp(it.part);
 	if (gen?.kind === 'extrude') {
-		const top = hv.face !== 'bottom' && (hv.face === 'top' || hv.hit.localPoint[1] > (gen.extent * (it.part.scale?.[1] || 1)) / 2);
+		const wAxis = it.drawing.standing ? 2 : 1;
+		const top = hv.face !== 'bottom' && (hv.face === 'top' || hv.hit.localPoint[wAxis] > gen.extent / 2);
 		const l = it.drawing.loops[0];
-		const y = top ? gen.extent * (it.part.scale?.[1] || 1) : 0;
-		const mNoY = M.multiply(it.part.parentId ? D.groupWorldMatrix(shownObject(), it.part.parentId) : M.identity(), M.compose(it.part.pos, it.part.rot, [it.part.scale[0], 1, it.part.scale[2]]));
-		poly(loopScreen(mNoY, it.drawing, l.anchors, true, y), SEL, 3.2);
+		poly(loopScreen(it.model, it.drawing, l.anchors, true, top ? gen.extent : 0), SEL, 2.2);
 	} else if (gen?.kind === 'revolve') {
-		const b = it.mesh.bounds;
-		const topA = it.drawing.loops[0].anchors.reduce((best, a) => (a.v > best.v ? a : best), it.drawing.loops[0].anchors[0]);
-		const r = Math.max(0.008, topA.u);
-		const ring = [];
-		for (let i = 0; i < 40; i += 1) {
-			const th = (i / 40) * Math.PI * 2;
-			ring.push(project(V, M.transformPoint(it.model, [Math.cos(th) * r, b.max[1], Math.sin(th) * r]).slice(0, 3)));
-		}
-		poly(ring, SEL, 3.2);
+		const rim = elements(it, 'edge')[0];
+		if (rim) drawElement(rim, false);
 	}
 }
 
@@ -734,7 +815,7 @@ function drawRelations(items, o) {
 		if (!b) continue;
 		ties.forEach((t, k) => {
 			const p = project(V, [b.max[0], b.max[1], (b.min[2] + b.max[2]) / 2]);
-			label(p, `${D.portWords(t.target.port)} ${D.exprWords(o, t.expr)}`, { color: RELATE, border: '#c9b9e0', dx: 54, dy: k * 20, mono: false });
+			label(p, `${D.portWords(t.target.port)} ${D.exprWords(o, t.expr)}`, { color: RELATE, border: '#b7c4a3', dx: 54, dy: k * 20, mono: false });
 		});
 		if (it.part.link) {
 			const sibs = items.filter((x) => x.kind === 'part' && !x.member && x.part.link === it.part.link && x.partId !== it.partId);
@@ -773,7 +854,7 @@ export function drawDims(it, o = shownObject()) {
 		dot(d.a, 2, color, null);
 		dot(d.b, 2, color, null);
 		const mid = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
-		label(mid, `${d.pre || ''}${D.fmtLen(d.v)}${tie ? `  ${D.exprWords(o, tie.expr)}` : ''}`, { color, border: tie ? '#c9b9e0' : null });
+		label(mid, `${d.pre || ''}${D.fmtLen(d.v)}${tie ? `  ${D.exprWords(o, tie.expr)}` : ''}`, { color, border: tie ? '#b7c4a3' : null });
 	}
 }
 

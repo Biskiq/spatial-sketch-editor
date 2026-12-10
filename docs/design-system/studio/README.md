@@ -9,9 +9,9 @@ This directory holds the specialist design authority and executable specimen for
   - [Handoff](./handoff.md): shared shell and visual system reconciliation with T1 World, T2 Surface & Light, T3 Experience and the art director.
 - [Studies of future construction](./studies.html): eight future construction families expressed in the composable grammar (studies, not authorized implementation).
 
-Until owner approval for production integration:
+The executable specimen is the working Studio interaction reference submitted for owner acceptance. Production integration has its own approval:
 
-- the [Forest Atelier foundation](../README.md) and this Studio authority remain proposed specifications;
+- the [Forest Atelier foundation](../README.md) supplies the shared creative direction and visual language;
 - domain contracts and code retain semantic authority;
 - production implementation under `apps/` and `packages/` is not authorized.
 
@@ -21,9 +21,7 @@ python3 -m http.server 8861 --bind 127.0.0.1 --directory docs/design-system
 
 Open <http://127.0.0.1:8861/studio/index.html> (`?verify` runs deterministic model-level invariant checks). Guided journeys are retired from the normal workspace and load only through the development entry `?learn=vase|panel|table|shelf|assembly`; they are not a qualification gate.
 
-## Consolidation pass · what this revision changes
-
-This pass consolidates the instruments rather than adding to them:
+## The Studio instruments
 
 1. **One Draw family.** `D` starts Draw, and `1 / 2 / 3` choose **Line / Curve**, **Rectangle** or **Circle**. Inset (`I`) is the boundary-derived Draw method: it previews and accepts an inner region on an eligible face instead of recessing it. Outline and 3D Path are no longer separate workflows — a planar drawing keeps its plane, and the same drawing lifts into a spatial curve only when the creator presses the axis that leaves the plane. `path3d` is retired as a method.
 2. **One grid, no drawing sheets.** The Stage's grid is the spatial reference. It reorients to the view that owns it — Top/Bottom draw XZ, Front/Back draw XY, Left/Right draw YZ — and perspective keeps the ground. Compulsory localized drawing sheets, sheet placement ceremony and forced camera/Split View transitions on Draw are removed.
@@ -41,15 +39,17 @@ Creative ambition should grow naturally without switching into incompatible silo
 2. **Unified composable operations.** Drawings become solids through Push/Pull (`P`) or direction-agnostic Turn (`T`). Refinements — Inset (`I`), Shell (`H`) and Bevel (`B`) — compose in meaningful authored order (`part.ops[]`) across extruded and turned bodies. There is no `Vessel` silo and no separate Extrude instrument.
 3. **Shared spatial fluency.** Object Studio reuses the canonical Forest Atelier spatial module (`../shared-spatial.js`) for `Q / G / R / S`, `X / Y / Z` and `Shift+X/Y/Z` axis/plane locks, `Adjust Last Operation`, `Shift+Tab` Snap and the XYZ navigator.
 4. **Coherent hierarchy and reusable assemblies.** Multi-level selection, nested Groups (`⌘G` / `⇧⌘G`), drill-in scope, drag-and-drop pose-preserving reparenting, independent duplication (`⌘D`), explicit Linked Copies and the detached **My Objects** library.
-5. **Values-first parametrics that scale.** Editable dimensions (`Width ↔ / Depth ↔ / Height ↔ / Diameter ↔`, distinct from geometric Scale `S`) graduate into named drivers, multi-term affine expressions, explicit multi-driver selection, and `Spacing` / `Span` Repeats.
+5. **Progressive parametrics.** Edit dimensions directly. Open `ƒx` or type `=` to discover parameters, compose affine expressions, or create and bind a parameter from the current value. Values manages names, values and dependencies across the object.
 6. **Quiet Stage, docked command architecture.** Application menu bar (Pine), workspace ribbon (Forest), docked 3-zone viewport header (Parchment), and a two-tab inspector (Hierarchy | Values) with contextual Properties. No floating contextual pill bars obscure the object.
 
 ## Core principles
 
+Biskiq serves ordinary creation and technically ambitious modelling in one workspace. A learning curve is worthwhile when it unlocks creative control. Direct manipulation, clear entry points and transferable keyboard habits keep that depth accessible.
+
 - **Live by default, accepted at natural completion, recoverable by Undo.** No modal Accept/Apply walls for ordinary modelling; every accepted change is one chronological Undo entry.
 - **Selection first, acquisition second.** An unambiguous eligible selection starts the operation immediately; an empty selection falls back to direct acquisition on hover.
 - **Direct acquisition without mode traps.** `P / I / B / H` acquire eligible faces, edges and bodies directly; `1 / 2 / 3 / 4` precision filters assist without forcing modes.
-- **Resize versus Scale.** `Width / Depth / Height` fields and face-stretch handles resize regions while keeping authored thickness; `S` scales the transform basis.
+- **Transform, Resize and local refinement.** Body `S` scales the transform basis. Dimensions and whole-body face Resize preserve authored features. Precision selection gives `G`, `S` and Push/Pull local meaning on supported elements. See the [interaction mapping](./interaction.md#precision-selection-and-local-refinement).
 - **Truthful limits and validated repairs.** Refusals are held locally with a localized amber locus, plain-language cause, and a numeric max or one-click fix **only** when `verifiedMaxParam` confirms it against the part validator.
 - **Restrained craft.** Forest Atelier palette, architectural inline icons, tabular numerals, quiet-paper fields, and no decoration over geometry.
 
@@ -70,8 +70,9 @@ Legend: `●` **works in specimen** · `◐` **production extension required** �
 | Ordered construction ops (`part.ops[]`) & inline lineage (no Recipe tab) | ● / ◐ | Preserves authored order without mandating a universal B-rep kernel. |
 | Multi-level selection, nested Groups, drill-in, DnD reparent | ● / ◐ | Pose-preserving reparenting; requires Scene hierarchy extension. |
 | Independent Duplicate vs explicit Linked Copy, My Objects library | ● / ◐ | Requires T1 World/Library reconciliation (`handoff.md`). |
-| Multi-term affine `=` expressions & explicit Driver Chooser | ● | Landed Scene contract already supports multi-term affine sums; chooser is editor UX. |
-| Repeat `Spacing` & `Span` distribution | ● | Works in specimen with parametric `=` ties. |
+| Persistent semantic selection and local refinement | ● / ◐ | Anchors, drawing segments, plain extrusion edges/faces, turned caps and opening rims. Production needs evaluator-provided element identity and eligibility. |
+| Inline expressions and Values | ● / ◐ | `ƒx` / `=`, parameter discovery, create-and-bind, driver choice, rename and Unbind. Native Scene already supports affine bindings on admitted ports. Refinement bindings depend on native refinement operations. |
+| Repeat count, spacing and span | ● / ◐ | Shared expression workflow. Count uses a count parameter. Native Span distribution and its port require extension. |
 | Truthful geometric limits, localized amber locus & verified-only repairs | ● | Validated binary-search fixes; zero synthetic derived-anchor key leaks. |
 | Continuous live `Measure` (`M`) with ΔX/ΔY/ΔZ + Values Copy | ● | Session-only measurement overlay. |
 | General-purpose geometric Bevel/Chamfer, controlled Shell/hollow, generalized region refinement | ○ | Requested future capability; specimen evaluators are approximate and demonstrated only on representative cases. |
@@ -87,4 +88,5 @@ The specimen is qualified by `?verify` (14 deterministic model-level invariant c
 3. **Composability:** Inset preview (valid and invalid), accepted region selection, Push/Pull join/recess/through on that region, and re-invocation of the offset relationship.
 4. **Refinement truthfulness:** Shell and Bevel live preview, verified maxima, refusal wording and localized held repair; excessive values never commit.
 5. **Editing & chrome:** inline rename (`Enter` accept / `Esc` restore), in-place numeric editing, contextual right-click versus right-drag orbit, search coverage, and cursor semantics on non-editable labels.
-6. **Learn is not a gate.** `?learn=` fixtures remain for a future onboarding slice; incomplete journeys are no longer claimed as qualified.
+6. **Precision and relationships:** exercise real Stage hover, persistent selection and preview on an anchor, edge, planar face and shelled rim. Check cancellation and Undo. Exercise discovery, shared drivers, rename, explicit driver choice and Unbind in Properties and Values, including refinement and Repeat fields.
+7. **Learn stays outside qualification.** `?learn=` fixtures remain for a future onboarding slice; incomplete journeys are no longer claimed as qualified.

@@ -10,6 +10,7 @@ import * as D from './model.js';
 import * as G from './geometry.js';
 import * as M from './math.js';
 import * as A from './actions.js';
+import { sheetPoint, toWorld } from './elements.js';
 import {
 	AXES,
 	AXIS_NAMES,
@@ -44,7 +45,7 @@ import {
 	emit,
 	primarySel,
 } from './state.js';
-import { V, requestRender, hitTest, FACE_PORT, faceFrame, flatFrame, axisDrag, onPlane, sheetWorld, currentItems, selectionFrame } from './stage.js';
+import { V, requestRender, hitTest, FACE_PORT, faceFrame, flatFrame, axisDrag, onPlane, sheetWorld, currentItems, selectionFrame, selectedElement, precisionHit } from './stage.js';
 
 const marks = () => document.getElementById('marks');
 const PX = 5;
@@ -78,11 +79,18 @@ const ADJUSTABLE = ['push', 'inset', 'bevel', 'shell'];
 
 export function setTool(id, opts = {}) {
 	if (S.modalOp) finishModal(false);
-	if (S.tool === id && !opts.force) return;
+	if (S.tool === id && !opts.force && !S.sel.sub) return;
+	if (S.drag) cancelDrag();
+	if (S.sel.sub && ['move', 'rotate', 'scale'].includes(id)) return startModalTransform(id);
+	if (S.sel.sub && ADJUSTABLE.includes(id) && opts.invoke !== false && !selectionTargetFor(id)) {
+		toast(selectionTargetReason(id), 'refused');
+		return;
+	}
 	endDraft();
 	clearToast();
 	S.tool = id;
 	S.inPlace = null;
+	if (S.hover?.element) S.hover = null;
 	S.measureDraft = null;
 	S.insetPreview = null;
 	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape, locked: false, origin: [0, 0], offset: 0, spatial: false, axisLock: null, pts3d: [], planeAxis: null };
@@ -182,7 +190,7 @@ function insetRefusalReason(item, face) {
 /** Plain reason why `item` on `face` cannot take Shell. */
 function shellRefusalReason(item, face) {
 	const gen = D.genOp(item?.part);
-	if (gen?.kind === 'revolve') return '';
+	if (gen?.kind === 'revolve') return item.drawing.loops[0].closed === false ? '' : 'Shell needs an open turned silhouette.';
 	if (gen?.kind !== 'extrude') return 'Shell needs a planar or turned body in this specimen.';
 	if (face !== 'top' && face !== 'bottom') return `Shell opens the top or bottom face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
 	return '';
@@ -192,6 +200,21 @@ function shellRefusalReason(item, face) {
 export function selectionTargetFor(tool) {
 	const sel = primarySel();
 	if (!sel) return null;
+	if (S.sel.sub) {
+		const selected = selectedElement();
+		if (!selected) return null;
+		const { item, element } = selected;
+		const extrude = D.genOp(item.part)?.kind === 'extrude';
+		if (tool === 'push' && (element.face === 'side' || (element.ref.kind === 'face' && element.face === 'top' && (extrude || item.kind === 'drawing')))) return { ...selected, face: element.face };
+		if (tool === 'inset' && element.ref.kind === 'face' && element.face === 'top') {
+			if (extrude) return { ...selected, face: 'top' };
+			const host = item.drawing.offsetOf && currentItems().find((it) => it.key === item.drawing.offsetOf.partId);
+			if (host) return shapeHitOf(host);
+		}
+		if (tool === 'shell' && (element.lip || (extrude && element.ref.kind === 'face' && ['top', 'bottom'].includes(element.face)))) return { ...selected, face: element.face };
+		if (tool === 'bevel' && element.lip && element.ref.kind === 'edge') return { ...selected, face: 'top' };
+		return null;
+	}
 	const o = obj();
 	const items = currentItems();
 	if (sel.kind === 'drawing') {
@@ -225,7 +248,7 @@ export function selectionTargetFor(tool) {
 		return hv || shapeHitOf(item);
 	}
 	if (tool === 'shell') {
-		if (gen?.kind === 'revolve') return shapeHitOf(item);
+		if (gen?.kind === 'revolve') return shellRefusalReason(item, face) ? null : shapeHitOf(item);
 		if (!shellFaceEligible(item, face)) return null;
 		return hv || shapeHitOf(item, face);
 	}
@@ -238,6 +261,7 @@ export function selectionTargetFor(tool) {
  * so an invocation explains instead of operating on a different face.
  */
 export function selectionTargetReason(tool) {
+	if (S.sel.sub) return `${TOOLS.find((t) => t.id === tool)?.name || 'This operation'} is unavailable for the selected element. Choose a supported face, rim or body.`;
 	const sel = primarySel();
 	if (!sel || sel.kind !== 'part') return '';
 	const item = currentItems().find((x) => x.key === sel.id);
@@ -255,12 +279,14 @@ function beginSelectionAdjust(tool) {
 	const h = selectionTargetFor(tool);
 	if (!h) return false;
 	const anchor = S.cursorXY ? { x: S.cursorXY[0], y: S.cursorXY[1] } : { x: V.w / 2, y: V.h / 2 };
+	if (tool === 'push' && h.element && h.item.kind === 'part') return startElementAdjust('push', h, anchor);
 	const e = { ctrlKey: false, shiftKey: false };
 	const start = { push: startPushDrag, inset: startInsetDrag, bevel: startBevelDrag, shell: startShellDrag }[tool];
 	if (!start) return false;
 	start(h, e, anchor);
 	if (!S.drag) return false;
 	S.drag.armed = tool;
+	S.drag.move(anchor.x, anchor.y, e);
 	marks().dataset.cursor = 'ns';
 	return true;
 }
@@ -359,6 +385,7 @@ export function frameSelection(all = false) {
 
 export function startModalTransform(type, pointer = null, constraint = null, dragging = false) {
 	if (S.workspace !== 'studio') return false;
+	if (S.sel.sub) return startElementAdjust(type, selectedElement(), pointer, dragging);
 	if (!S.sel.items.length) {
 		toast('Select a part, group, drawing or reference first.');
 		return false;
@@ -648,14 +675,16 @@ export function initTools() {
 	const el = marks();
 	el.addEventListener('pointerdown', onDown);
 	el.addEventListener('pointermove', onMove);
+	el.addEventListener('pointerleave', () => {
+		S.hover = null;
+		el.dataset.cursor = 'default';
+		requestRender();
+	});
 	el.addEventListener('pointerup', onUp);
 	el.addEventListener('pointercancel', () => {
 		if (S.modalOp) finishModal(false);
 		down = null;
-		S.drag = null;
-		S.marquee = null;
-		S.preview = null;
-		requestRender();
+		cancelDrag();
 	});
 	el.addEventListener('dblclick', onDbl);
 	el.addEventListener('wheel', onWheel, { passive: false });
@@ -674,6 +703,7 @@ export function initTools() {
 	});
 	window.addEventListener('blur', () => {
 		if (S.modalOp) finishModal(false);
+		if (S.drag?.armed === 'element') cancelDrag();
 		S.peek = false;
 	});
 	const input = document.getElementById('type-input');
@@ -725,12 +755,9 @@ function onDown(e) {
 	if (S.drag?.armed) {
 		if (e.button === 2) return cancelDrag();
 		if (e.button !== 0) return;
-		S.drag.end(x, y, e);
-		S.drag = null;
-		S.preview = null;
-		hideReadout();
-		marks().dataset.cursor = 'default';
-		requestRender();
+		const active = S.drag;
+		cancelDrag();
+		active.end(x, y, e);
 		return;
 	}
 
@@ -751,7 +778,7 @@ function onDown(e) {
 			startModalTransform(S.tool, { x, y }, hh, true);
 			return;
 		}
-		const h = hitTest(x, y);
+		const h = selectAt(x, y);
 		if (h) {
 			selectHit(h, e);
 			startModalTransform(S.tool, { x, y }, null, true);
@@ -840,8 +867,7 @@ function onUp(e) {
 	if (S.drag) {
 		const drag = S.drag;
 		if (!d || !d.moved) {
-			S.drag = null;
-			S.preview = null;
+			cancelDrag();
 			if (drag.click) drag.click(x, y, e);
 			requestRender();
 			return;
@@ -890,8 +916,9 @@ function hover(x, y, e) {
 			return;
 		}
 	}
-	const h = hitTest(x, y);
-	S.hover = h ? { item: h.item, face: h.face, hit: h.hit } : null;
+	const isSelect = S.workspace === 'studio' && ['select', 'move', 'rotate', 'scale'].includes(S.tool);
+	const h = isSelect ? selectAt(x, y) : hitTest(x, y);
+	S.hover = h;
 	const el = marks();
 	let cursor = 'default';
 	if (S.tool === 'orbit' || S.tool === 'pan') cursor = 'grab';
@@ -900,7 +927,7 @@ function hover(x, y, e) {
 		else if (S.inPlace && anchorAt(x, y)) cursor = 'grab';
 		else if (h) cursor = 'pointer';
 	} else if (S.tool === 'draw' || S.tool === 'turn' || S.tool === 'measure') cursor = 'crosshair';
-	else if (['push', 'inset', 'bevel', 'shell'].includes(S.tool)) cursor = h ? 'ns' : 'default';
+	else if (ADJUSTABLE.includes(S.tool)) cursor = canAcquire(S.tool, h) ? 'ns' : 'default';
 	else if (['move', 'rotate', 'scale'].includes(S.tool)) cursor = h ? 'pointer' : 'default';
 	el.dataset.cursor = cursor;
 	if (S.draft) draftHover(x, y, e);
@@ -934,13 +961,54 @@ function resolveHitTarget(h) {
 	return { kind: curKind, id: curId, ...(it.member ? { repeatId: it.repeatId, member: it.member } : {}) };
 }
 
+export function setSelectionFilter(filter) {
+	S.selFilter = filter;
+	S.hover = null;
+	S.faceArrow = null;
+	marks().dataset.cursor = 'default';
+	hooks.panels();
+	requestRender();
+}
+
+const isPrecision = () => ['anchor', 'edge', 'face'].includes(S.selFilter);
+
+function selectAt(x, y) {
+	if (!isPrecision()) {
+		const hit = hitTest(x, y);
+		if (hit) return hit;
+		const curve = precisionHit(x, y, 'edge', (it) => it.kind === 'drawing' && !it.mesh);
+		return curve ? shapeHitOf(curve.item) : null;
+	}
+	return precisionHit(x, y, S.selFilter, (it) => {
+		if (it.kind === 'drawing') {
+			const host = D.partOf(obj(), it.drawing.host?.partId || it.drawing.offsetOf?.partId);
+			return (host?.parentId || null) === S.scopeGroupId;
+		}
+		return !it.member && (it.part.parentId || null) === S.scopeGroupId;
+	});
+}
+
+function canAcquire(tool, hit) {
+	if (!hit || hit.item.member) return false;
+	const { item, face } = hit;
+	if (tool === 'push') return item.kind === 'drawing' || D.genOp(item.part)?.kind === 'extrude';
+	if (tool === 'inset') return item.kind === 'drawing' ? !!item.drawing.offsetOf : !insetRefusalReason(item, face);
+	if (tool === 'shell') return item.kind === 'part' && !shellRefusalReason(item, face);
+	return item.kind === 'part';
+}
+
 function selectHit(h, e) {
 	const tgt = resolveHitTarget(h);
+	if (isPrecision() && h.element) return A.select(tgt.kind, tgt.id, { ...tgt, sub: h.element.ref });
 	if (e.shiftKey) A.toggleSelect(tgt.kind, tgt.id, tgt);
 	else A.select(tgt.kind, tgt.id, tgt);
 }
 
 function startMarquee(x, y, e) {
+	if (isPrecision()) {
+		down.click = () => A.select(null, null);
+		return;
+	}
 	S.marquee = { x0: x, y0: y, x1: x, y1: y, additive: e.shiftKey };
 	down.click = () => {
 		S.marquee = null;
@@ -998,26 +1066,31 @@ function finishMarquee(e) {
 
 const DOWN = {
 	select(x, y, e) {
+		if (isPrecision()) {
+			const h = selectAt(x, y);
+			down.click = () => h ? selectHit(h, e) : A.select(null, null);
+			return;
+		}
 		if (S.inPlace) {
 			const a = anchorAt(x, y);
 			if (a) return startAnchorDrag(a);
 		}
 		if (S.faceArrow && nearArrow(x, y)) return startStretchDrag(S.faceArrow, e);
 		if (S.repeatHandle && Math.hypot(x - S.repeatHandle.at[0], y - S.repeatHandle.at[1]) < 15) return startRepeatHandleDrag(S.repeatHandle);
-		const h = hitTest(x, y);
+		const h = selectAt(x, y);
 		if (!h) {
 			startMarquee(x, y, e);
 			return;
 		}
 		const tgt = resolveHitTarget(h);
 		const already = S.sel.items.some((s) => s.kind === tgt.kind && s.id === tgt.id);
-		if (!already || e.shiftKey) {
+		if (!already || S.sel.sub || e.shiftKey) {
 			down.click = () => {
 				S.inPlace = null;
 				selectHit(h, e);
 			};
 		}
-		if (tgt.kind === 'part' && !h.item.member) startQuickMoveDrag(h, x, y, e);
+		if (tgt.kind === 'part' && !h.item.member && !S.sel.sub) startQuickMoveDrag(h, x, y, e);
 	},
 	draw(x, y, e) {
 		drawDown(x, y, e);
@@ -1117,7 +1190,7 @@ function startQuickMoveDrag(h, x, y, e) {
 }
 
 // Region-preserving Face Stretch handle (Shift scales proportionally instead)
-function startStretchDrag(arrowInfo, e) {
+function startStretchDrag(arrowInfo, e, anchorArg) {
 	const o = obj();
 	const part = D.partOf(o, arrowInfo.item.partId);
 	const eo = D.effectiveObject(o);
@@ -1127,7 +1200,8 @@ function startStretchDrag(arrowInfo, e) {
 	const scale = e.shiftKey;
 	const startV = D.portValue(eo, eff, port);
 	const k = arrowInfo.face === 'curved' ? 2 : 1;
-	const t0 = axisDrag(fr.p, fr.n, down.x, down.y);
+	const anchor = anchorPoint(anchorArg);
+	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 	let val = startV;
 	let res = null;
 	const evalVal = (v) => {
@@ -1167,20 +1241,22 @@ function startStretchDrag(arrowInfo, e) {
 }
 
 function startRepeatHandleDrag(hd) {
+	const o = obj();
+	const r = D.effectiveRepeat(o, D.repeatOf(o, hd.repeatId));
+	const port = r.mode === 'span' ? 'length' : 'spacing';
+	let value = r[port];
 	S.drag = {
-		move(mx, my, ev) {
-			const r = D.repeatOf(obj(), hd.repeatId);
-			if (!r) return;
-			const e = D.effectiveRepeat(obj(), r);
-			const t = Math.abs(axisDrag(hd.origin, hd.dir, mx, my));
-			const patch = e.mode === 'span' ? { length: Math.max(0.002, snapLen(t, ev)) } : { spacing: Math.max(0.002, snapLen(t / Math.max(1, e.count - 1), ev)) };
-			A.repeatUpdate(hd.repeatId, patch);
-			readout(mx, my, e.mode === 'span' ? `<em>Span</em> <b>${D.fmtLen(patch.length)}</b>` : `<em>Every</em> <b>${D.fmtLen(patch.spacing)}</b>`);
+		move(x, y, ev) {
+			const span = Math.abs(axisDrag(hd.origin, hd.dir, x, y));
+			const scale = port === 'length' ? 1 : Math.max(1, r.count - 1);
+			value = Math.max(0.002, snapLen(span / scale, ev));
+			const result = D.setPortValue(o, 'repeat', r.id, port, value);
+			S.preview = result.ok ? { obj: result.obj } : null;
+			readout(x, y, `<em>${D.portWords(port)}</em> <b>${D.fmtLen(value)}</b>`);
 		},
 		end() {
-			hideReadout();
+			if (value !== r[port]) A.setPort({ scope: 'repeat', id: r.id, port }, value);
 		},
-		click() {},
 	};
 }
 
@@ -1244,8 +1320,8 @@ export function inferSheet(x, y) {
 	const gen = D.genOp(part);
 	if (h.face === 'top' && gen?.kind === 'extrude') {
 		const wm = h.item.model;
-		const p = M.transformPoint(wm, [0, gen.extent * (part.scale?.[1] || 1), 0]).slice(0, 3);
-		return { pos: p, rot: [...part.rot], standing: false, host: { partId: part.id, face: 'top' }, where: `Top of ${part.name}`, finish: part.finish };
+		const p = M.transformPoint(wm, sheetPoint(h.item.drawing, 0, 0, gen.extent)).slice(0, 3);
+		return { pos: p, rot: [...part.rot], standing: h.item.drawing.standing, host: { partId: part.id, face: 'top' }, where: `Top of ${part.name}`, finish: part.finish };
 	}
 	if (h.face === 'curved' || h.face === 'edge') return { refused: 'Drawing on curved faces requires surface projection (future study).' };
 	const n = h.hit.normal;
@@ -1625,6 +1701,134 @@ export function finishOutline(closed = true) {
 }
 
 // ---------------------------------------------------------------------------
+// A local operation owns one semantic selection and previews the same source
+// command that it will commit. Pointer and exact input never mutate accepted geometry.
+function startElementAdjust(type, target, pointer = null, dragging = false) {
+	if (!target) return false;
+	const { item, element } = target;
+	const o = obj();
+	const kind = item.kind;
+	const id = item.key;
+	const d = item.drawing;
+	const start = pointer || (S.cursorXY ? { x: S.cursorXY[0], y: S.cursorXY[1] } : { x: V.w / 2, y: V.h / 2 });
+	const origin = element.paths[0][0];
+	const spatial = !!element.spatialKeys;
+	const planeAxis = d.standing ? [0, 0, 1] : [0, 1, 0];
+	const inv = M.invert(item.model);
+	const planeNormal = spatial ? V.basis.forward : M.v3.norm(d.standing ? [inv[2], inv[6], inv[10]] : [inv[1], inv[5], inv[9]]);
+	const uv = (x, y) => {
+		const p = onPlane(x, y, origin, planeNormal);
+		return p ? M.transformPoint(inv, p).slice(0, 3) : null;
+	};
+	const startLocal = uv(start.x, start.y);
+	const changeProfile = (change, label) => {
+		const loops = D.clone(d.loops);
+		const loop = loops.find((l) => l.key === element.loop);
+		for (const a of loop.anchors) if ((element.keys || [element.lip.key]).includes(a.key)) change(a);
+		return D.setDrawingLoops(o, id, kind === 'part', loops, d.nextKey, label);
+	};
+	let evaluate;
+	let update;
+	let format;
+	let title;
+	let value;
+	if (type === 'scale' && element.lip) {
+		const shell = D.findOp(item.part, 'shell');
+		const wall = shell?.wall || 0;
+		const radialScale = Math.max(M.v3.len(M.transformDir(item.model, [1, 0, 0])), M.v3.len(M.transformDir(item.model, [0, 0, 1])));
+		const diameter = 2 * (element.lip.u - wall) * radialScale;
+		const mpp = 1 / projectSpatial(V, origin).factor;
+		value = diameter;
+		title = shell ? 'Opening diameter' : 'Top diameter';
+		format = D.fmtLen;
+		update = (x, y, event) => snapLen(diameter + 2 * (x - start.x) * mpp * (event.shiftKey ? 0.1 : 1), event, 0.001);
+		evaluate = (size) => {
+			if (size < 0.001) return { ok: false, message: 'Diameter must be at least 1 mm.' };
+			return changeProfile((a) => { a.u = wall + size / (2 * radialScale); }, `Resize ${shell ? 'opening' : 'top'} · ${D.fmtLen(size)}`);
+		};
+	} else if (type === 'push' && element.direction) {
+		const dir = sheetPoint(d, ...element.direction);
+		const worldDir = M.transformDir(item.model, dir);
+		const scale = M.v3.len(worldDir);
+		const axis = M.v3.norm(worldDir);
+		const offset = axisDrag(origin, axis, start.x, start.y);
+		value = 0;
+		title = 'Offset side face';
+		format = D.fmtLen;
+		update = (x, y, ev) => snapLen(axisDrag(origin, axis, x, y) - offset, ev, 0.001);
+		evaluate = (length) => changeProfile((a) => {
+			a.u += (length / scale) * element.direction[0];
+			a.v += (length / scale) * element.direction[1];
+		}, `Offset side face · ${D.fmtLen(length)}`);
+	} else if (type === 'push' && element.face === 'top') {
+		const axis = planeNormal;
+		const scale = M.v3.len(M.transformDir(item.model, planeAxis));
+		const offset = axisDrag(origin, axis, start.x, start.y);
+		const height = D.genOp(item.part).extent * scale;
+		value = height;
+		title = 'Extrusion extent';
+		format = D.fmtLen;
+		update = (x, y, ev) => snapLen(height + axisDrag(origin, axis, x, y) - offset, ev, 0.001);
+		evaluate = (length) => D.setPortValue(o, 'part', id, 'height', (length / scale) * item.part.scale[d.standing ? 2 : 1]);
+	} else if (type === 'move' && (element.keys || spatial) && element.ref.kind !== 'face') {
+		if (!startLocal) {
+			toast('Orbit to see the drawing plane before moving this element.', 'refused');
+			return false;
+		}
+		title = `Move ${element.label.toLowerCase()}`;
+		format = (delta) => delta.map(D.fmtLen).join(' · ');
+		value = spatial ? [0, 0, 0] : [0, 0];
+		update = (x, y, ev) => {
+			const p = uv(x, y);
+			if (!p) return value;
+			const delta = M.v3.sub(p, startLocal);
+			return (spatial ? delta : [delta[0], delta[d.standing ? 1 : 2]]).map((v) => snapLen(v, ev, 0.001));
+		};
+		evaluate = (delta) => {
+			if (spatial) {
+				const next = D.clone(o);
+				const drawing = D.drawingOf(next, id);
+				for (const a of drawing.pts3d) if (element.spatialKeys.includes(a.key)) [a.x, a.y, a.z] = M.v3.add([a.x, a.y, a.z], delta);
+				return { ok: true, obj: next, label: title };
+			}
+			return changeProfile((a) => { a.u += delta[0]; a.v += delta[1]; }, title);
+		};
+	} else {
+		toast(`${element.label} does not support this transform. Try G on an anchor or segment, S on a turned rim, or P on an extruded face.`, 'refused');
+		return false;
+	}
+	let result = null;
+	const initial = value;
+	const finish = () => {
+		S.typeTarget = null;
+		if (result) commit(result, { partId: kind === 'part' ? id : null });
+	};
+	const exact = (raw) => {
+		const length = D.parseLen(raw, 'mm');
+		if (!Number.isFinite(length)) return toast('Enter a length in mm or m.', 'refused');
+		cancelDrag();
+		result = length === initial ? null : evaluate(length);
+		finish();
+	};
+	S.drag = {
+		armed: dragging ? null : 'element',
+		move(x, y, event) {
+			value = update(x, y, event);
+			result = JSON.stringify(value) === JSON.stringify(initial) ? null : evaluate(value);
+			S.preview = result?.ok ? { obj: result.obj } : null;
+			const detail = result?.held ? D.issueWords(result.issues[0]) : result?.message;
+			const safe = detail?.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+			readout(x, y, `<em>${title}</em> <b>${format(value)}</b>${safe ? ` <em>· ${safe}</em>` : ''}`);
+		},
+		end: finish,
+	};
+	if (typeof value === 'number') S.typeTarget = exact;
+	readout(start.x, start.y, `<em>${title}</em> <b>${format(value)}</b>`);
+	marks()?.focus();
+	requestRender();
+	return true;
+}
+
 // Push/Pull, Inset, Bevel, Shell (Direct Face/Edge/Region Acquisition!)
 
 const anchorPoint = (anchor) => anchor || { x: down?.x ?? V.w / 2, y: down?.y ?? V.h / 2 };
@@ -1637,15 +1841,16 @@ function startPushDrag(h, e, anchorArg) {
 	if (it.kind === 'part') {
 		const gen = D.genOp(it.part);
 		if (gen?.kind !== 'extrude') return toast('Push/Pull acts on planar faces or drawings; edit a turned body via its silhouette (V) or Shell (H).');
-		if (h.face !== 'top' && h.face !== 'bottom' && FACE_PORT[h.face]) return startStretchDrag({ item: it, face: h.face, frame: faceFrame(it, h.face) }, e);
+		if (h.face !== 'top' && h.face !== 'bottom' && FACE_PORT[h.face]) return startStretchDrag({ item: it, face: h.face, frame: faceFrame(it, h.face) }, e, anchor);
 		const fr = faceFrame(it, 'top');
 		const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
-		const start = gen.extent * (it.part.scale?.[1] || 1);
+		const scale = it.part.scale[it.drawing.standing ? 2 : 1];
+		const start = gen.extent * scale;
 		let amt = start;
 		S.drag = {
 			move(x, y, ev) {
 				amt = Math.max(0.001, snapLen(start + axisDrag(fr.p, fr.n, x, y) - t0, ev, 0.001));
-				const r = D.setExtrudeExtent(o, it.partId, amt / (it.part.scale?.[1] || 1));
+				const r = D.setExtrudeExtent(o, it.partId, amt / scale);
 				S.preview = r.ok ? { obj: r.obj } : null;
 				readout(x, y, `<em>Push/Pull</em> <b>${D.fmtLen(amt)}</b>`);
 				S.typeTarget = (text) => {
@@ -1654,12 +1859,12 @@ function startPushDrag(h, e, anchorArg) {
 					S.drag = null;
 					S.preview = null;
 					hideReadout();
-					A.pushPull('part', it.partId, v / (it.part.scale?.[1] || 1));
+					A.pushPull('part', it.partId, v / scale);
 				};
 			},
 			end() {
 				S.typeTarget = null;
-				if (Math.abs(amt - start) > 1e-6) A.pushPull('part', it.partId, amt / (it.part.scale?.[1] || 1));
+				if (Math.abs(amt - start) > 1e-6) A.pushPull('part', it.partId, amt / scale);
 			},
 		};
 		return;
@@ -1760,10 +1965,14 @@ function startBevelDrag(h, e, anchorArg) {
 	const o = obj();
 	const part = A.working(h.item.partId).part;
 	const gen = D.genOp(part);
-	const top = gen.kind === 'revolve' || h.face === 'top' || (h.face !== 'bottom' && h.hit.localPoint[1] > (gen.extent * (part.scale?.[1] || 1)) / 2);
+	const top = gen.kind === 'revolve' || h.face === 'top' || (h.face !== 'bottom' && h.hit.localPoint[h.item.drawing.standing ? 2 : 1] > gen.extent / 2);
 	const which = top ? 'top' : 'bottom';
 	const cur = D.findOp(part, 'bevel');
-	const start = cur?.[which] || 0;
+	const port = top ? 'bevelTop' : 'bevelBottom';
+	const driven = D.bindingFor(o, 'part', part.id, port);
+	const start = (driven ? D.portValue(o, h.item.part, port) : cur?.[which]) || 0;
+	const plan = (value) => driven ? D.setPortValue(o, 'part', part.id, port, value) : D.setBevel(o, part.id, { [which]: value });
+	const accept = (value) => driven ? A.setPort({ scope: 'part', id: part.id, port }, value) : A.applyBevel(part.id, { [which]: value });
 	const fr = faceFrame(h.item, top ? 'top' : 'bottom');
 	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
 	// Compute soft limit tick once at drag start (only displayed when genuinely verified!)
@@ -1772,7 +1981,7 @@ function startBevelDrag(h, e, anchorArg) {
 	S.drag = {
 		move(x, y, ev) {
 			rv = Math.max(0, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
-			const r = D.setBevel(o, part.id, { [which]: rv });
+			const r = plan(rv);
 			S.preview = r.ok ? { obj: r.obj } : null;
 			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
 			readout(x, y, `<em>${(cur?.style || 'round') === 'chamfer' ? 'Chamfer' : 'Round'} ${which}</em> <b>${D.fmtLen(rv)}</b>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
@@ -1782,12 +1991,12 @@ function startBevelDrag(h, e, anchorArg) {
 				S.drag = null;
 				S.preview = null;
 				hideReadout();
-				A.applyBevel(part.id, { [which]: v });
+				accept(v);
 			};
 		},
 		end() {
 			S.typeTarget = null;
-			A.applyBevel(part.id, { [which]: rv });
+			if (rv !== start) accept(rv);
 		},
 	};
 }
@@ -1799,11 +2008,20 @@ function startShellDrag(h, e, anchorArg) {
 	const why = shellRefusalReason(h.item, h.face);
 	if (why) { toast(why, 'refused'); return; }
 	const cur = D.findOp(part, 'shell');
-	const start = cur?.wall || 0.004;
+	const driven = D.bindingFor(o, 'part', part.id, 'wall');
+	const evaluated = D.findOp(h.item.part, 'shell');
+	const start = evaluated?.wall || cur?.wall || 0.004;
 	const floor = cur?.floor || 0.008;
 	// The acquired face is the opening. Without one, keep the existing opening or default to the top.
 	const gen = D.genOp(part);
 	const opening = gen?.kind === 'revolve' ? 'top' : (h.face === 'bottom' ? 'bottom' : 'top');
+	if (driven && opening !== G.shellOpening(cur)) {
+		toast('Change the Shell opening in Properties before adjusting its driven wall.', 'refused');
+		return;
+	}
+	const patch = (wall) => ({ wall, floor, openFaces: [opening] });
+	const plan = (wall) => driven ? D.setPortValue(o, 'part', part.id, 'wall', wall) : D.setShell(o, part.id, patch(wall));
+	const accept = (wall) => driven ? A.setPort({ scope: 'part', id: part.id, port: 'wall' }, wall) : A.applyShell(part.id, patch(wall));
 	// Drag along the opening face normal, 1:1 with world distance, so the wall tracks the pointer.
 	const fr = faceFrame(h.item, opening);
 	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
@@ -1812,7 +2030,7 @@ function startShellDrag(h, e, anchorArg) {
 	S.drag = {
 		move(x, y, ev) {
 			wv = Math.max(0.001, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
-			const r = D.setShell(o, part.id, { wall: wv, floor, openFaces: [opening] });
+			const r = plan(wv);
 			S.preview = r.ok ? { obj: r.obj } : null;
 			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
 			readout(x, y, `<em>Shell wall</em> <b>${D.fmtLen(wv)}</b> · <em>opening the ${opening}</em>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
@@ -1822,12 +2040,12 @@ function startShellDrag(h, e, anchorArg) {
 				S.drag = null;
 				S.preview = null;
 				hideReadout();
-				A.applyShell(part.id, { wall: v, floor, openFaces: [opening] });
+				accept(v);
 			};
 		},
 		end() {
 			S.typeTarget = null;
-			A.applyShell(part.id, { wall: wv, floor, openFaces: [opening] });
+			if (wv !== start || !cur || G.shellOpening(cur) !== opening) accept(wv);
 		},
 	};
 }
@@ -2054,7 +2272,7 @@ function onDbl(e) {
 	if (S.tool === 'draw' && S.draft?.spatial) return finishOutline(true);
 	if (S.tool === 'draw' && (S.draft?.shape === 'line' || S.draft?.shape === 'outline')) return finishOutline(true);
 	if (S.tool !== 'select') return;
-	if (S.inPlace) {
+	if (S.inPlace && !isPrecision()) {
 		const a = anchorAt(x, y);
 		if (a) return A.toggleSmooth(a.kind, a.id, a.loop, a.key);
 	}
@@ -2065,6 +2283,7 @@ function onDbl(e) {
 		A.enterGroup(tgt.id);
 		return;
 	}
+	if (isPrecision()) return;
 	A.select(tgt.kind, tgt.id);
 	S.inPlace = { kind: tgt.kind, id: tgt.id };
 	toast('Editing drawing in place · drag anchors, double-click an anchor to toggle smooth, or press V for 2D Drawing View. Esc exits.');
@@ -2128,6 +2347,7 @@ function onKey(e) {
 	// Shared shortcuts with Cmd/Ctrl
 	if (mod && kl === 'z') {
 		e.preventDefault();
+		if (S.drag) cancelDrag();
 		if (e.shiftKey) redo();
 		else undo();
 		return;
@@ -2154,7 +2374,7 @@ function onKey(e) {
 		if (S.workspace === 'world' && S.worldSel) A.worldDuplicate(S.worldSel, false);
 		else {
 			const p = primarySel();
-			if (p?.kind === 'part') A.duplicate(p.id);
+			if (p?.kind === 'part' && !S.sel.sub) A.duplicate(p.id);
 		}
 		return;
 	}
@@ -2305,6 +2525,13 @@ function onKey(e) {
 	}
 
 	if (k === 'Enter') {
+		if (S.drag?.armed) {
+			const active = S.drag;
+			const [x, y] = S.cursorXY || lastXY;
+			cancelDrag();
+			e.preventDefault();
+			return active.end(x, y, e);
+		}
 		if (S.draft?.kind === 'turn') return e.preventDefault(), finishTurn();
 		if (S.draft?.kind === 'draw' && S.draft.spatial) return e.preventDefault(), finishOutline(true);
 		if (S.draft?.kind === 'draw' && (S.draft.shape === 'line' || S.draft.shape === 'outline')) return e.preventDefault(), finishOutline(false);
@@ -2325,6 +2552,7 @@ function onKey(e) {
 			return e.preventDefault();
 		}
 		if (S.inPlace?.hot) return e.preventDefault(), A.removeAnchor(S.inPlace.kind, S.inPlace.id, S.inPlace.hot.loop, S.inPlace.hot.key);
+		if (S.sel.sub) return e.preventDefault(), toast('Edit the element with its available operation. Select the body or drawing to delete it.');
 		if (S.sel.items.length) return e.preventDefault(), A.deleteSelection();
 		return;
 	}
@@ -2365,8 +2593,7 @@ function onKey(e) {
 			setShape({ 1: 'line', 2: 'rect', 3: 'circle' }[k] || S.drawShape);
 		} else {
 			const fMap = { 1: 'anchor', 2: 'edge', 3: 'face', 4: 'body' };
-			S.selFilter = S.selFilter === fMap[k] ? 'auto' : fMap[k];
-			hooks.panels();
+			setSelectionFilter(S.selFilter === fMap[k] ? 'auto' : fMap[k]);
 		}
 		return;
 	}

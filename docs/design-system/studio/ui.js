@@ -5,6 +5,8 @@
 // multi-driver chooser, truthful held attempts, universal Shell/Bevel/Inset),
 // Repeat HUD (Spacing | Span), sheet bar, context bar and status.
 
+import { closeExpression, driverChooser, expressionButton, parameterValue, wireDriverChooser, wireExpression } from './expressions.js';
+import { shellOpening } from './geometry.js';
 import * as D from './model.js';
 import * as M from './math.js';
 import * as A from './actions.js';
@@ -14,13 +16,13 @@ import {
 	hooks, undo, redo, save, isDirty, project, frameBox, tweenCam,
 	toast, emit, discardHeld, heldOn, camBasis,
 } from './state.js';
-import { V, requestRender, currentItems } from './stage.js';
+import { V, requestRender, currentItems, selectedElement } from './stage.js';
 import {
 	SHARED_TOOLS, STUDIO_TOOLS, setTool, setShape, endDraft,
 	openInStudio, finishTurn, finishOutline, alignView, oppositeView,
 	zoomCamera, frameSelection, applyModal, finishModal,
 	reviseLastTransform, modalDetailText, lockCardinalSheet, cameraDrag,
-	selectionTargetFor,
+	selectionTargetFor, setSelectionFilter, startModalTransform,
 } from './tools.js';
 
 const $ = (id) => document.getElementById(id);
@@ -409,44 +411,13 @@ function inlineKeys(inp) {
 	});
 }
 
-/** Replace a Name affordance in place with a quiet text input; Enter names, Escape cancels. */
-function nameInPlace(button, label, apply) {
-	const row = button.closest('.field') || button.parentElement;
-	const input = document.createElement('input');
-	input.className = 'name-input';
-	input.value = label;
-	input.setAttribute('aria-label', 'Value name');
-	button.replaceWith(input);
-	input.focus();
-	input.select();
-	let done = false;
-	const finish = (ok) => {
-		if (done) return;
-		done = true;
-		const v = input.value.trim();
-		if (ok && v) apply(v);
-		else render();
-	};
-	input.addEventListener('keydown', (e) => {
-		e.stopPropagation();
-		if (e.key === 'Enter') {
-			e.preventDefault();
-			finish(true);
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			finish(false);
-		}
-	});
-	input.addEventListener('blur', () => finish(true));
-	void row;
-}
-
 export const LESSON_ITEMS = () => hooks.lessons?.() || [];
 
 // ---------------------------------------------------------------------------
 // Main render pass
 
 export function render() {
+	closeExpression();
 	const o = obj();
 	if (!o) return;
 	$('ws-world').setAttribute('aria-selected', S.workspace === 'world');
@@ -547,7 +518,7 @@ function menus() {
 			'-',
 			{ group: 'Precision Filter (optional)' },
 			...[['auto', 'Auto (direct acquisition)', ''], ['anchor', 'Anchors / Points', '1'], ['edge', 'Edges / Rims', '2'], ['face', 'Faces', '3'], ['body', 'Bodies / Groups', '4']].map(
-				([k, l, key]) => item(l, () => ((S.selFilter = k), render()), { check: S.selFilter === k, key }),
+				([k, l, key]) => item(l, () => setSelectionFilter(k), { check: S.selFilter === k, key }),
 			),
 		],
 		View: [
@@ -911,11 +882,15 @@ function viewportHeader() {
 	}
 
 	// Standard Studio Viewport Header Left: Compact Precision Filter Dropdown + Contextual Actions
-	const filterOpts = [['auto', 'Select: Auto'], ['anchor', 'Select: Points (1)'], ['edge', 'Select: Edges (2)'], ['face', 'Select: Faces (3)'], ['body', 'Select: Bodies (4)']];
+	const filterOpts = [['auto', 'Auto'], ['anchor', 'Points (1)'], ['edge', 'Edges (2)'], ['face', 'Faces (3)'], ['body', 'Bodies (4)']];
 	let ctxHtml = '';
 	const o = obj();
 	const prim = primarySel();
-	if (S.sel.items.length > 1) {
+	if (S.sel.sub) {
+		ctxHtml = ['push', 'inset', 'shell', 'bevel'].filter((id) => selectionTargetFor(id))
+			.map((id) => `<button type="button" class="vh-btn" id="cx-${id}">${{ push: 'Push/Pull', inset: 'Inset', shell: 'Shell', bevel: 'Bevel' }[id]}</button>`).join('');
+		if (ctxHtml) ctxHtml = '<span class="vh-sep"></span>' + ctxHtml;
+	} else if (S.sel.items.length > 1) {
 		ctxHtml = `
 			<span class="vh-sep"></span>
 			<button type="button" class="vh-btn primary" id="cx-group">Group <kbd>⌘G</kbd></button>
@@ -967,7 +942,7 @@ function viewportHeader() {
 		${ctxHtml}
 	`;
 
-	$('scope-pills').onchange = (e) => { S.selFilter = e.target.value; render(); requestRender(); $('marks')?.focus(); };
+	$('scope-pills').onchange = (e) => { setSelectionFilter(e.target.value); $('marks')?.focus(); };
 	if ($('cx-group')) $('cx-group').onclick = () => A.groupSelection();
 	if ($('cx-del')) $('cx-del').onclick = () => A.deleteSelection();
 	if ($('cx-enter')) $('cx-enter').onclick = () => A.enterGroup(prim.id);
@@ -1100,8 +1075,14 @@ function hud() {
 	}
 	const eff = D.effectiveRepeat(o, r);
 	const mode = r.mode || 'spacing';
-	const tie = D.bindingFor(o, 'repeat', r.id, mode === 'span' ? 'length' : 'spacing');
-	const val = mode === 'span' ? (eff.length || eff.spacing * Math.max(1, eff.count - 1)) : eff.spacing;
+	const port = mode === 'span' ? 'length' : 'spacing';
+	const label = mode === 'span' ? 'Span' : 'Spacing';
+	const target = { scope: 'repeat', id: r.id, port };
+	const countTarget = { ...target, port: 'count' };
+	const tie = D.bindingFor(o, 'repeat', r.id, port);
+	const countTie = D.bindingFor(o, 'repeat', r.id, 'count');
+	const val = eff[port];
+	const driver = S.driverChooser?.target.id === r.id ? S.driverChooser : null;
 	el.hidden = false;
 	el.innerHTML = `
 		<b>Repeat</b>
@@ -1110,15 +1091,22 @@ function hud() {
 		</div>
 		<div class="count">
 			<button type="button" id="hud-minus" aria-label="Fewer">−</button>
-			<output id="hud-count">${eff.count}</output>
+			<div class="repeat-field">
+				<input id="hud-count" value="${eff.count}" aria-label="Count" inputmode="numeric">
+				${expressionButton('Count', countTie)}
+			</div>
 			<button type="button" id="hud-plus" aria-label="More">+</button>
 		</div>
 		<div class="seg" role="group" aria-label="Distribution mode">
-			<button type="button" data-mode="spacing" aria-pressed="${mode === 'spacing'}">Spacing</button>
-			<button type="button" data-mode="span" aria-pressed="${mode === 'span'}">Span</button>
+			<button type="button" data-mode="spacing" aria-pressed="${mode === 'spacing'}" ${mode === 'span' && tie ? 'disabled title="Unbind Span before changing distribution"' : ''}>Spacing</button>
+			<button type="button" data-mode="span" aria-pressed="${mode === 'span'}" ${mode === 'spacing' && tie ? 'disabled title="Unbind Spacing before changing distribution"' : ''}>Span</button>
 		</div>
-		<input id="hud-val" value="${esc(tie ? D.exprWords(o, tie.expr) : D.fmtLen(val))}" aria-label="${mode === 'span' ? 'Span' : 'Spacing'}">
+		<div class="repeat-field">
+			<input id="hud-val" value="${esc(D.fmtLen(val))}" aria-label="${label}">
+			${expressionButton(label, tie)}
+		</div>
 		<button type="button" class="done" id="hud-done">Done</button>
+		${driver ? driverChooser(driver) : ''}
 	`;
 	el.querySelectorAll('[data-ax]').forEach((b) => (b.onclick = () => A.repeatUpdate(r.id, { axis: b.dataset.ax })));
 	el.querySelectorAll('[data-mode]').forEach((b) => {
@@ -1131,23 +1119,15 @@ function hud() {
 			}
 		};
 	});
-	$('hud-minus').onclick = () => A.repeatUpdate(r.id, { count: Math.max(2, eff.count - 1) });
-	$('hud-plus').onclick = () => A.repeatUpdate(r.id, { count: Math.min(D.LIMITS.repeatCount, eff.count + 1) });
-	$('hud-val').onchange = (e) => {
-		const raw = e.target.value.trim();
-		const port = mode === 'span' ? 'length' : 'spacing';
-		if (raw.startsWith('=')) {
-			A.setExpr({ scope: 'repeat', id: r.id, port }, raw);
-		} else {
-			const n = D.parseLen(raw, 'mm');
-			if (Number.isFinite(n) && n > 0) A.repeatUpdate(r.id, { [port]: n });
-		}
-	};
-	$('hud-val').onkeydown = (e) => {
-		e.stopPropagation();
-		if (e.key === 'Enter') e.target.blur();
-		if (e.key === 'Escape') A.repeatClose();
-	};
+	$('hud-minus').disabled = eff.count <= 1;
+	$('hud-plus').disabled = eff.count >= D.LIMITS.repeatCount;
+	$('hud-minus').onclick = () => A.setPort(countTarget, eff.count - 1);
+	$('hud-plus').onclick = () => A.setPort(countTarget, eff.count + 1);
+	wireExpression($('hud-val'), o, target, label, render);
+	wireExpression($('hud-count'), o, countTarget, 'Count', render);
+	inlineKeys($('hud-val'));
+	inlineKeys($('hud-count'));
+	wireDriverChooser(el);
 	$('hud-done').onclick = () => A.repeatClose();
 }
 
@@ -1409,28 +1389,33 @@ function renderValues() {
 	const el = $('tree');
 	const html = [];
 	const params = o.params || [];
-	html.push(`<div class="tree-section"><span>Named values (${params.length})</span></div>`);
-	if (!params.length) {
-		html.push(`<div class="empty">Click <b>Name</b> beside any Width, Depth, Height or Shell value to make it a named driver, then type <code>= Name</code> or <code>= Width - 2 * Wall</code> in another field.</div>`);
-	} else {
-		for (const p of params) {
-			const deps = D.dependantsOf(o, p.id).length;
-			html.push(`<div class="param" style="padding:0 10px">
-				<b>${esc(p.name)}</b>
-				<input data-param="${p.id}" value="${esc(D.fmtLen(p.value))}" aria-label="${esc(p.name)}">
-				<small>${deps} tied</small>
-			</div>`);
-		}
+	html.push(`<div class="tree-section"><span>Parameters (${params.length})</span><button type="button" class="value-action" data-new-param>New</button></div>
+		<form class="parameter-create" aria-label="New parameter" hidden>
+			<label>Name<input name="name" required autocomplete="off"></label>
+			<label>Type<select name="kind"><option value="length">Length</option><option value="count">Count</option></select></label>
+			<label>Value<input name="value" required placeholder="mm"></label>
+			<div><button type="submit" class="value-action">Create</button><button type="button" class="value-action" data-cancel-param>Cancel</button></div>
+		</form>`);
+	for (const p of params) {
+		const deps = o.bindings.filter((b) => b.expr.kind === 'integer' ? b.expr.param === p.id : b.expr.terms.some((t) => t.param === p.id)).length;
+		html.push(`<div class="param">
+			<input data-param-name="${p.id}" value="${esc(p.name)}" aria-label="Rename ${esc(p.name)}" title="${esc(p.name)}">
+			<input data-param="${p.id}" value="${esc(parameterValue(p))}" aria-label="${esc(p.name)} value">
+			<small title="${deps} dependencies">${deps} used</small>
+		</div>`);
 	}
 
-	const ties = o.bindings || [];
-	if (ties.length) {
-		html.push(`<div class="tree-section"><span>Ties (${ties.length})</span></div>`);
-		for (const t of ties) {
-			const targetName = t.scope === 'part' ? (D.partOf(o, t.id)?.name || t.id) : 'Repeat';
-			html.push(`<div class="tie" style="padding:2px 10px">
-				<span>${esc(targetName)} · ${esc(D.portWords(t.port))} <b>${esc(D.exprWords(o, t.expr))}</b></span>
-				<button type="button" class="unbind" data-unb="${t.id}">Unbind</button>
+	const bindings = o.bindings || [];
+	if (bindings.length) {
+		html.push(`<div class="tree-section"><span>Expressions (${bindings.length})</span></div>`);
+		for (const b of bindings) {
+			const { scope, id, port } = b.target;
+			const repeat = scope === 'repeat' ? D.repeatOf(o, id) : null;
+			const part = D.partOf(o, repeat?.partId || id);
+			const targetName = `${part?.name || o.name}${repeat ? ' · Repeat' : ''} · ${D.portWords(port)}`;
+			html.push(`<div class="dependency">
+				<span>${esc(targetName)}<small>${esc(D.exprWords(o, b.expr))}</small></span>
+				<button type="button" class="value-action" data-unb="${b.id}" aria-label="Unbind ${esc(targetName)}" title="Keep the evaluated value">Unbind</button>
 			</div>`);
 		}
 	}
@@ -1452,10 +1437,27 @@ function renderValues() {
 	}
 
 	el.innerHTML = html.join('');
+	const form = el.querySelector('.parameter-create');
+	el.querySelector('[data-new-param]').onclick = () => { form.hidden = false; form.elements.name.focus(); };
+	form.querySelector('[data-cancel-param]').onclick = () => { form.hidden = true; };
+	form.elements.kind.onchange = () => { form.elements.value.placeholder = form.elements.kind.value === 'count' ? '1–128' : 'mm'; };
+	form.onsubmit = (event) => {
+		event.preventDefault();
+		const { name, value, kind } = form.elements;
+		const v = kind.value === 'count' ? Number(value.value) : D.parseLen(value.value, 'mm');
+		const result = D.addParam(o, name.value.trim(), v, kind.value);
+		if (!result.ok) return toast(result.message, 'refused');
+		A.acceptParameter(result);
+	};
+	el.querySelectorAll('[data-param-name]').forEach((inp) => {
+		inp.onchange = () => A.acceptParameter(D.renameParam(o, inp.dataset.paramName, inp.value.trim()));
+		inlineKeys(inp);
+	});
 	el.querySelectorAll('[data-param]').forEach((inp) => {
 		inp.onchange = () => {
-			const v = D.parseLen(inp.value, 'mm');
-			if (Number.isFinite(v)) A.setParam(inp.dataset.param, v);
+			const param = params.find((p) => p.id === inp.dataset.param);
+			const v = param.kind === 'count' ? Number(inp.value.trim()) : D.parseLen(inp.value, 'mm');
+			if (Number.isFinite(v)) A.setParam(param.id, v);
 			else render();
 		};
 		inlineKeys(inp);
@@ -1516,6 +1518,31 @@ function renderProperties() {
 		const objName = $('obj-name');
 		objName.onchange = (e) => { if (e.target.value.trim()) { o.name = e.target.value.trim(); render(); } };
 		inlineKeys(objName);
+		return;
+	}
+
+	const precision = S.sel.sub && selectedElement();
+	if (precision) {
+		const { element, item } = precision;
+		ctx.textContent = item.part?.name || item.drawing.name;
+		const move = (element.keys || element.spatialKeys) && element.ref.kind !== 'face';
+		const commands = [
+			...(move ? [['move', 'Move', 'G']] : []),
+			...(element.lip ? [['scale', 'Resize diameter', 'S']] : []),
+			...(selectionTargetFor('push') ? [['push', 'Push/Pull', 'P']] : []),
+		];
+		el.innerHTML = `<div class="prop-group">
+			<h3>${esc(element.label)}</h3>
+			<div class="chips">
+				${commands.map(([id, label, key]) => `<button type="button" data-element-action="${id}">${label} <kbd>${key}</kbd></button>`).join('')}
+				<button type="button" data-select-owner>Select ${item.kind === 'part' ? 'body' : 'drawing'}</button>
+			</div>
+		</div>${S.driverChooser?.target.id === item.key ? driverChooser(S.driverChooser) : ''}`;
+		wireDriverChooser(el);
+		el.querySelectorAll('[data-element-action]').forEach((button) => {
+			button.onclick = () => button.dataset.elementAction === 'push' ? setTool('push') : startModalTransform(button.dataset.elementAction);
+		});
+		el.querySelector('[data-select-owner]').onclick = () => A.select(item.kind, item.key);
 		return;
 	}
 
@@ -1686,45 +1713,24 @@ function renderPartProperties(el, ctx, o, part) {
 
 	ctx.textContent = part.name;
 
-	// Helper to build a value field that supports:
-	// - Direct editing (and '=' multi-term affine expressions)
-	// - Named driver badge & Unbind
-	// - Full expression subtitle (.expr-sub) so narrow panels never clip
-	// - Truthful held-attempt highlighting (.held-input + .held-sub)
 	const valField = (idAttr, label, port, currentVal, opts = {}) => {
 		const tie = D.bindingFor(o, 'part', part.id, port);
-		const matchingHeld = heldList.find((h) => {
-			const codes = (h.issues || []).map((i) => i.code || '');
-			if (port === 'wall' || port === 'floor') return codes.some((c) => c.startsWith('shell-'));
-			if (port === 'bevelTop' || port === 'bevelBottom') return codes.some((c) => c.startsWith('bevel-'));
-			return false;
-		});
-		const isHeld = !!matchingHeld && opts.heldAttempt !== undefined && Math.abs(opts.heldAttempt - currentVal) > 1e-6;
-		const displayVal = isHeld ? D.fmtLen(opts.heldAttempt) : D.fmtLen(currentVal);
-		const exprLine = tie ? `<div class="expr-sub" title="${esc(D.exprWords(o, tie.expr))}">${esc(D.exprWords(o, tie.expr))}</div>` : '';
+		const isHeld = opts.heldAttempt !== undefined && Math.abs(opts.heldAttempt - currentVal) > 1e-6;
+		const displayVal = isHeld ? opts.heldAttempt : currentVal;
+		const exprLine = tie ? `<div class="expr-sub">${esc(D.exprWords(o, tie.expr))}</div>` : '';
 		const heldLine = isHeld ? `<div class="held-sub">Held attempt · kept ${D.fmtLen(currentVal)}</div>` : '';
-		const cue = opts.resizeCue ? '<span class="ext-cue" title="Resizes region-preserving extent (distinct from Scale)">↔</span>' : '';
+		const cue = opts.resizeCue ? '<span class="ext-cue" title="Feature-preserving Resize">↔</span>' : '';
 		return `
 			<div class="field">
 				<label for="${idAttr}">${esc(label)}${cue}</label>
-				<input id="${idAttr}" data-port="${port}" class="${tie ? 'bound' : ''}${isHeld ? ' held-input' : ''}" value="${esc(displayVal)}" autocomplete="off">
-				${tie ? `<button type="button" class="unbind" data-unb="${tie.id}" title="Break tie">Unbind</button>`
-					: `<button type="button" class="name-it" data-name-port="${port}" data-name-label="${esc(label)}">Name</button>`}
+				<input id="${idAttr}" data-port="${port}" data-label="${esc(label)}" class="${isHeld ? 'held-input' : ''}" value="${esc(D.fmtLen(displayVal))}" autocomplete="off">
+				${expressionButton(label, tie)}
 				${exprLine}${heldLine}
 			</div>
 		`;
 	};
 
-	const driverHtml = S.driverChooser && S.driverChooser.target?.id === part.id
-		? `<div class="driver-box" id="driver-chooser">
-			<b>Which value should adjust?</b>
-			<span>${esc(D.portWords(S.driverChooser.target.port))} depends on multiple named values. Pick which driver to solve for ${D.fmtLen(S.driverChooser.value)}:</span>
-			<div class="chips">
-				${S.driverChooser.drivers.map((d) => `<button type="button" data-pick-driver="${d.id}">${esc(d.name)} (${D.fmtLen(d.value)})</button>`).join('')}
-				<button type="button" data-cancel-driver>Cancel</button>
-			</div>
-		</div>`
-		: '';
+	const driverHtml = S.driverChooser?.target.id === part.id ? driverChooser(S.driverChooser) : '';
 
 	const lineageHtml = `<div class="lineage" aria-label="Construction steps">` + steps.map((st, idx) =>
 		`${idx > 0 ? '<span class="arr">→</span>' : ''}<span class="pill" data-lin="${st.id}">${esc(st.label)}${st.removable ? `<button type="button" class="rm" data-rm-op="${st.id}" title="Remove ${esc(st.label)}">×</button>` : ''}</span>`,
@@ -1776,8 +1782,8 @@ function renderPartProperties(el, ctx, o, part) {
 				${valField('fwall', 'Shell wall', 'wall', shell.wall, { heldAttempt: heldShell ? D.findOp(heldShell.part, 'shell')?.wall : undefined })}
 				${valField('ffloor', 'Shell floor', 'floor', shell.floor, { heldAttempt: heldShell ? D.findOp(heldShell.part, 'shell')?.floor : undefined })}
 				<div class="chips" style="margin:4px 0 6px">
-					<button type="button" id="sh-otop" aria-pressed="${shell.openTop !== false}">Open top</button>
-					<button type="button" id="sh-obot" aria-pressed="${!!shell.openBottom}">Open bottom</button>
+					${gen?.kind === 'extrude' ? `<button type="button" id="sh-otop" aria-pressed="${shellOpening(shell) === 'top'}">Open top</button>
+					<button type="button" id="sh-obot" aria-pressed="${shellOpening(shell) === 'bottom'}">Open bottom</button>` : ''}
 					<button type="button" data-rm-op="${shell.id}">Remove Shell</button>
 				</div>
 			` : `<div class="chips" style="margin-bottom:6px"><button type="button" id="add-shell">+ Shell (hollow)</button></div>`}
@@ -1788,8 +1794,8 @@ function renderPartProperties(el, ctx, o, part) {
 					<button type="button" id="bv-chamfer" aria-pressed="${bevel.style === 'chamfer'}">Chamfer</button>
 					<button type="button" data-rm-op="${bevel.id}">Remove Bevel</button>
 				</div>
-				${valField('fbevel', 'Top edge', 'bevelTop', bevel.top || 0, { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.top : undefined })}
-				${valField('fbevelb', 'Bottom', 'bevelBottom', bevel.bottom || 0, { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.bottom : undefined })}
+				${valField('fbevel', 'Top edge', 'bevelTop', D.portValue(effObj, eff, 'bevelTop'), { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.top : undefined })}
+				${gen?.kind === 'extrude' ? valField('fbevelb', 'Bottom edge', 'bevelBottom', bevel.bottom || 0, { heldAttempt: heldBevel ? D.findOp(heldBevel.part, 'bevel')?.bottom : undefined }) : ''}
 			` : `<div class="chips"><button type="button" id="add-bevel">+ Bevel / Edges</button></div>`}
 		</div>
 
@@ -1833,46 +1839,11 @@ function renderPartProperties(el, ctx, o, part) {
 		};
 	});
 
-	// Wire Multi-Driver Chooser
-	el.querySelectorAll('[data-pick-driver]').forEach((b) => {
-		b.onclick = () => A.chooseDriver(b.dataset.pickDriver);
-	});
-	const cancelDrv = el.querySelector('[data-cancel-driver]');
-	if (cancelDrv) cancelDrv.onclick = () => ((S.driverChooser = null), render());
-
-	// Wire Value fields (Width/Depth/Height/Diameter/Shell/Bevel)
+	wireDriverChooser(el);
 	el.querySelectorAll('input[data-port]').forEach((inp) => {
-		inp.onchange = () => {
-			const port = inp.dataset.port;
-			const raw = inp.value.trim();
-			const target = { scope: 'part', id: part.id, port };
-			if (raw.startsWith('=')) {
-				A.setExpr(target, raw);
-			} else {
-				const v = D.parseLen(raw, 'mm');
-				if (!Number.isFinite(v)) return render();
-				if (port === 'wall' || port === 'floor') {
-					A.applyShell(part.id, { [port]: v });
-				} else if (port === 'bevelTop' || port === 'bevelBottom') {
-					A.applyBevel(part.id, { [port === 'bevelTop' ? 'top' : 'bottom']: v });
-				} else {
-					A.setPort(target, v);
-				}
-			}
-		};
+		wireExpression(inp, o, { scope: 'part', id: part.id, port: inp.dataset.port }, inp.dataset.label, render);
 		inlineKeys(inp);
 	});
-
-	// Wire Name buttons (edited in place — no Apply / Cancel card)
-	el.querySelectorAll('[data-name-port]').forEach((b) => {
-		b.onclick = () => {
-			const port = b.dataset.namePort;
-			nameInPlace(b, b.dataset.nameLabel, (name) => A.nameValue({ scope: 'part', id: part.id, port }, name));
-		};
-	});
-
-	// Wire Unbind buttons
-	el.querySelectorAll('[data-unb]').forEach((b) => (b.onclick = () => A.unbind(b.dataset.unb)));
 
 	// Inset belongs to Draw: it starts its adjustment at once for the selected body.
 	if ($('add-inset')) $('add-inset').onclick = () => setTool('inset');
@@ -1886,9 +1857,9 @@ function renderPartProperties(el, ctx, o, part) {
 	}
 	if ($('pick-inset')) $('pick-inset').onclick = () => insetRegion && A.select('drawing', insetRegion.id);
 
-	if ($('add-shell')) $('add-shell').onclick = () => A.applyShell(part.id, { wall: 0.008, floor: 0.012, openTop: true });
-	if ($('sh-otop')) $('sh-otop').onclick = () => A.applyShell(part.id, { openTop: shell.openTop === false });
-	if ($('sh-obot')) $('sh-obot').onclick = () => A.applyShell(part.id, { openBottom: !shell.openBottom });
+	if ($('add-shell')) $('add-shell').onclick = () => A.applyShell(part.id, { wall: 0.008, floor: 0.012, openFaces: ['top'] });
+	if ($('sh-otop')) $('sh-otop').onclick = () => A.applyShell(part.id, { openFaces: ['top'] });
+	if ($('sh-obot')) $('sh-obot').onclick = () => A.applyShell(part.id, { openFaces: ['bottom'] });
 
 	if ($('add-bevel')) $('add-bevel').onclick = () => {
 		const h = D.portValue(effObj, eff, 'height') || 0.04;
@@ -1989,6 +1960,9 @@ function status() {
 		pan: 'Pan · drag anywhere to pan camera',
 	};
 	const selCount = S.sel.items.length;
+	if (S.tool === 'select' && ['anchor', 'edge', 'face'].includes(S.selFilter)) {
+		hints.select = 'Click to select an element · Properties shows available operations · Right-drag to orbit';
+	}
 	el.innerHTML = `
 		<b>${esc(S.tool.toUpperCase())}</b>
 		<span>${esc(hints[S.tool] || '')}</span>

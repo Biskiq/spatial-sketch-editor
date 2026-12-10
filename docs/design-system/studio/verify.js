@@ -6,6 +6,7 @@ import * as D from './model.js';
 import * as G from './geometry.js';
 import * as M from './math.js';
 import * as A from './actions.js';
+import { elements, resolveElement } from './elements.js';
 import { S, obj, undo, redo, save, isDirty, hooks } from './state.js';
 
 const $ = (id) => document.getElementById(id);
@@ -85,6 +86,14 @@ const CHECKS = [
 			assert(A.applyBevel(pid, { top: 0.003, style: 'round' }), 'Universal Bevel applied to shelled turned body');
 			const mesh = D.partMesh(obj(), D.partOf(obj(), pid));
 			assert(mesh && mesh.positions.length > 100, 'Turned + Shelled + Beveled mesh generated');
+			const item = D.evaluate(obj()).items.find((it) => it.key === pid);
+			const [rim] = elements(item, 'edge');
+			assert(rim?.label === 'Opening rim' && rim.paths.length === 2, 'One rim carries the inner and outer boundary');
+			assert(elements(item, 'face').length === 0, 'Shelled opening has no cap');
+			assert(A.moveAnchor('part', pid, rim.loop, rim.lip.key, 0.05, rim.lip.v), 'Resize the source endpoint');
+			const edited = D.evaluate(obj()).items.find((it) => it.key === pid);
+			assert(near(resolveElement(edited, rim.ref)?.lip.u, 0.05), 'Rim identity survives the rebuild');
+			assert(near(D.portValue(obj(), edited.part, 'diameter'), D.portValue(obj(), item.part, 'diameter')), 'Lower silhouette still sets overall diameter');
 		},
 	},
 	{
@@ -95,6 +104,11 @@ const CHECKS = [
 			const did = A.drawShape(sheet, { kind: 'rect', u0: -0.1, v0: -0.08, u1: 0.1, v1: 0.08 }, 'Tray');
 			assert(A.pushPull('drawing', did, 0.08), 'Extruded');
 			const p = obj().parts[0];
+			assert(A.applyShell(p.id, { wall: 0.01, floor: 0.012, openFaces: ['bottom'] }), 'Bottom cavity accepted');
+			const bottomMesh = D.partMesh(obj(), D.partOf(obj(), p.id));
+			const bottomHit = G.raycast(bottomMesh, M.identity(), M.identity(), [0, -1, 0], [0, 1, 0]);
+			assert(near(bottomHit.localPoint[1], 0.068), 'Bottom ray enters the cavity and meets the retained floor');
+			undo();
 			assert(A.applyInsetRegion(p.id, 0.015), 'Inset region created');
 			assert(A.applyShell(p.id, { wall: 0.01, floor: 0.012, openTop: true }), 'Universal Shell applied to extruded box');
 			assert(A.applyBevel(p.id, { top: 0.004, style: 'chamfer' }), 'Universal Bevel applied to shelled box');
@@ -210,6 +224,15 @@ const CHECKS = [
 			const widthParam = obj().params.find((p) => p.name === 'Width');
 			assert(A.chooseDriver(widthParam.id), 'Choosing Width driver solves cleanly');
 			assert(near(obj().params.find((p) => p.name === 'Width').value, 0.60, 1e-3), 'Width updated to 600mm (600 - 40 = 560)');
+			assert(A.acceptParameter(D.renameParam(obj(), widthParam.id, 'shelf_width')), 'Rename parameter');
+			const binding = D.bindingFor(obj(), 'part', shelf.id, 'width');
+			assert(D.exprWords(obj(), binding.expr).includes('shelf_width'), 'Expression resolves the same parameter ID after rename');
+			assert(D.parseExpr(obj(), '= shelf_width +').error, 'Incomplete formula refuses');
+			assert(A.unbind(binding.id), 'Unbind one expression');
+			assert(near(D.portValue(obj(), D.partOf(obj(), shelf.id), 'width'), 0.56), 'Unbind retains the evaluated result');
+			assert(D.bindingFor(obj(), 'part', base.id, 'width') && obj().params.some((p) => p.id === widthParam.id), 'Other relationships survive');
+			undo();
+			assert(D.bindingFor(obj(), 'part', shelf.id, 'width'), 'Undo restores the expression');
 		},
 	},
 	{
@@ -243,6 +266,13 @@ const CHECKS = [
 			assert(A.repeatUpdate(rid, { mode: 'span', span: 0.6, count: 4 }), 'Switched to Span');
 			const r = D.effectiveRepeat(obj(), D.repeatOf(obj(), rid));
 			assert(near(D.repeatSpacing(r), 0.2, 1e-4), '4 items over 600mm span = 200mm spacing');
+			const target = { scope: 'repeat', id: rid, port: 'count' };
+			assert(A.nameValue(target, 'slat_count'), 'Name Repeat Count');
+			assert(A.setPort(target, 5), 'Solve the count driver');
+			const expanded = D.evaluate(obj()).items.filter((it) => it.repeatId === rid);
+			assert(expanded.length === 4 && expanded[0].member === r.members[0], 'Growing Count keeps existing identities and allocates a new member');
+			assert(A.setPort(target, 3) && A.setPort(target, 5), 'Shrink and regrow Count');
+			assert(D.evaluate(obj()).items.some((it) => it.key === expanded[3].key), 'Regrown members recover their keys');
 		},
 	},
 	{

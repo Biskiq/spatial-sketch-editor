@@ -706,6 +706,9 @@ export function validatePushOps(spec) {
 	}
 	// Validate Universal Shell on Pushed Body
 	if (spec.shell) {
+		if (shellOpening(spec.shell) === 'bottom' && (spec.holes?.length || spec.insets?.length || spec.recesses?.length)) {
+			return [{ code: 'shell-bottom-features' }];
+		}
 		const { wall: w, floor } = spec.shell;
 		if (!(w > 0)) return [{ code: 'shell-wall-too-thin', opId: spec.shell.id }];
 		if (!(floor > 0)) return [{ code: 'shell-floor-too-thin', opId: spec.shell.id }];
@@ -729,7 +732,7 @@ export function validatePushOps(spec) {
 	const rMax = Math.max(rt, rb);
 	if (rMax > 0) {
 		// Check shell wall constraint first when shelled
-		if (spec.shell && rt > spec.shell.wall - LIMITS.minEdge * 0.5) {
+		if (spec.shell && (shellOpening(spec.shell) === 'top' ? rt : rb) > spec.shell.wall - LIMITS.minEdge * 0.5) {
 			return [{ code: 'bevel-too-large', why: 'wall', limit: Math.max(0, spec.shell.wall - LIMITS.minEdge), at: outerPts[0] }];
 		}
 		if (rt + rb > H - LIMITS.minEdge) {
@@ -749,6 +752,10 @@ export function validatePushOps(spec) {
 		}
 	}
 	return [];
+}
+
+export function shellOpening(shell) {
+	return shell?.openFaces?.[0] === 'bottom' ? 'bottom' : 'top';
 }
 
 export function pushedMesh(spec) {
@@ -775,10 +782,12 @@ export function pushedMesh(spec) {
 		}
 	}
 	// Universal Shell on pushed body adds a full hollow cavity down to `floor`
+	let bottomCavity = null;
 	if (spec.shell) {
-		const cavity = offsetRing(outerPts, -spec.shell.wall).points;
-		const depth = Math.max(LIMITS.minEdge, H - spec.shell.floor);
-		pockets.push({ ring: cw(cavity), depth });
+		const cavity = cw(offsetRing(outerPts, -spec.shell.wall).points);
+		const depth = H - spec.shell.floor;
+		if (shellOpening(spec.shell) === 'bottom') bottomCavity = { ring: cavity, depth };
+		else pockets.push({ ring: cavity, depth });
 	}
 	const be = spec.bevel || {};
 	const rt = Math.max(0, be.top || 0);
@@ -787,7 +796,11 @@ export function pushedMesh(spec) {
 	const topRing = rt > 0 ? band(m, outerPts, rt, be.style || 'round', H - rt, true) : outerPts;
 	const botRing = rb > 0 ? band(m, outerPts, rb, be.style || 'round', rb, false) : outerPts;
 	cap(m, topRing, [...holeRings, ...pockets.map((p) => p.ring)], H, true);
-	cap(m, botRing, holeRings, 0, false);
+	cap(m, botRing, bottomCavity ? [...holeRings, bottomCavity.ring] : holeRings, 0, false);
+	if (bottomCavity) {
+		wall(m, bottomCavity.ring, null, 0, bottomCavity.depth, 1);
+		cap(m, ccw(bottomCavity.ring), [], bottomCavity.depth, false);
+	}
 	for (const h of holeRings) wall(m, h, null, 0, H, 1);
 	for (const p of pockets) {
 		const y0 = H - p.depth;

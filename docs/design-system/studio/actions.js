@@ -19,7 +19,7 @@ export function select(kind, id, extra = {}) {
 		S.lastTransform = null;
 	} else {
 		const prev = primarySel();
-		if (!prev || prev.id !== id || prev.kind !== kind) S.lastTransform = null;
+		if (!prev || prev.id !== id || prev.kind !== kind || extra.sub || S.sel.sub) S.lastTransform = null;
 		S.sel = { items: [{ kind, id, ...extra }], sub: extra.sub || null };
 	}
 	emit('select', { kind, id });
@@ -504,6 +504,7 @@ export function commitTransforms(entries, label, lastTransform = null, meta = {}
 }
 
 export function groupSelection(name = 'Group') {
+	if (S.sel.sub) { toast('Select the body before grouping it.'); return null; }
 	const elig = S.sel.items.filter((x) => x.kind === 'part' || x.kind === 'group');
 	const res = D.groupItems(obj(), elig, name);
 	if (commit(res)) {
@@ -561,6 +562,7 @@ export function makeIndependent(partId) {
 }
 
 export function deleteSelection() {
+	if (S.sel.sub) { toast('Select the body or drawing to delete it.'); return false; }
 	if (!S.sel.items.length) return false;
 	let cur = obj();
 	for (const item of S.sel.items) {
@@ -669,7 +671,15 @@ export function setExpr(target, text) {
 		emit('expr-refused', { code: parsed.error });
 		return false;
 	}
-	const okd = commit(D.bind(o, target, parsed.expr));
+	return acceptExpression(D.bind(o, target, parsed.expr));
+}
+
+export function acceptParameter(result) {
+	return commit(result);
+}
+
+export function acceptExpression(result) {
+	const okd = commit(result);
 	if (okd) emit('bind');
 	return okd;
 }

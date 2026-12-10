@@ -3,6 +3,7 @@
 
 import * as D from './model.js';
 import * as M from './math.js';
+import { resolveElement } from './elements.js';
 
 export const S = {
 	doc: D.freshDocument(),
@@ -97,7 +98,9 @@ export function validateSelection() {
 		if (x.kind === 'ref') return !!D.refOf(o, x.id);
 		return false;
 	});
-	if (!S.sel.items.length) S.sel.sub = null;
+	if (S.sel.sub && (!S.sel.items.length || !resolveElement(D.evaluate(o).items.find((it) => it.key === S.sel.sub.itemKey), S.sel.sub))) {
+		S.sel.sub = null;
+	}
 	if (S.scopeGroupId && !D.groupOf(o, S.scopeGroupId)) S.scopeGroupId = null;
 	for (const [k, h] of Object.entries(S.held)) {
 		if (h.partId && !D.partOf(o, h.partId)) delete S.held[k];

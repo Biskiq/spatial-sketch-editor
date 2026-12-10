@@ -252,9 +252,12 @@ export function portValue(obj, part, port) {
 	if (!part) return 0;
 	if (port === 'x' || port === 'y' || port === 'z') return part.pos['xyz'.indexOf(port)];
 	const d = partDrawing(obj, part);
-	const b = drawingBoundsOf(d);
 	const gen = genOp(part);
-	const [sx, sy, sz] = part.scale || [1, 1, 1];
+	if (port === 'wall' || port === 'floor') return findOp(part, 'shell')?.[port] ?? 0;
+	if (port === 'bevelTop') return findOp(part, 'bevel')?.top ?? findOp(part, 'bevel')?.radius ?? 0;
+	if (port === 'bevelBottom') return findOp(part, 'bevel')?.bottom ?? 0;
+	const b = drawingBoundsOf(d);
+	const [sx, sy, sz] = [part.scale[0], part.scale[d?.standing && gen?.kind === 'extrude' ? 2 : 1], part.scale[d?.standing && gen?.kind === 'extrude' ? 1 : 2]];
 	if (gen?.kind === 'revolve') {
 		if (port === 'height') return (b.v1 - b.v0) * sy;
 		return 2 * Math.max(b.u1, 0) * Math.max(sx, sz);
@@ -262,10 +265,7 @@ export function portValue(obj, part, port) {
 	if (port === 'width') return (b.u1 - b.u0) * sx;
 	if (port === 'depth') return (b.v1 - b.v0) * sz;
 	if (port === 'height') return gen?.kind === 'extrude' ? gen.extent * sy : 0;
-	if (port === 'wall') return findOp(part, 'shell')?.wall ?? 0;
-	if (port === 'floor') return findOp(part, 'shell')?.floor ?? 0;
-	if (port === 'bevelTop') return findOp(part, 'bevel')?.top ?? findOp(part, 'bevel')?.radius ?? 0;
-	if (port === 'bevelBottom') return findOp(part, 'bevel')?.bottom ?? 0;
+
 	return 0;
 }
 
@@ -309,7 +309,8 @@ export function applyPortInObject(obj, partId, port, value, side = 'max') {
 		return o;
 	}
 	const gen = genOp(p);
-	const [sx, sy, sz] = p.scale || [1, 1, 1];
+	const standing = gen?.kind === 'extrude' && partDrawing(o, p)?.standing;
+	const [sx, sy, sz] = [p.scale[0], p.scale[standing ? 2 : 1], p.scale[standing ? 1 : 2]];
 	if (port === 'height' && gen?.kind === 'extrude') {
 		gen.extent = value / sy;
 		return o;
@@ -322,6 +323,11 @@ export function applyPortInObject(obj, partId, port, value, side = 'max') {
 	if (port === 'floor') {
 		const sh = findOp(p, 'shell');
 		if (sh) sh.floor = value;
+		return o;
+	}
+	if (port === 'bevelTop' || port === 'bevelBottom') {
+		const bevel = findOp(p, 'bevel');
+		if (bevel) bevel[port === 'bevelTop' ? 'top' : 'bottom'] = value;
 		return o;
 	}
 	const d = drawingOf(o, p.drawingId);
@@ -370,10 +376,13 @@ export const PORT_WORDS = {
 	y: 'Position Y',
 	z: 'Position Z',
 	width: 'Width',
+	diameter: 'Diameter',
 	depth: 'Depth',
 	height: 'Height',
 	wall: 'Shell wall',
 	floor: 'Shell floor',
+	bevelTop: 'Top bevel',
+	bevelBottom: 'Bottom bevel',
 	count: 'Count',
 	spacing: 'Spacing',
 	length: 'Span length',
@@ -390,20 +399,21 @@ export function exprValue(expr, values) {
 	return (expr.c || 0) + (expr.terms || []).reduce((s, t) => s + t.k * (values[t.param] ?? 0), 0);
 }
 
-export function exprWords(obj, expr) {
+export function exprWords(obj, expr, exact = false) {
 	if (!expr) return '';
+	const decimal = (v) => v.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
 	const name = (id) => obj.params.find((p) => p.id === id)?.name || '?';
 	if (expr.kind === 'integer') return `= ${name(expr.param)}`;
 	const parts = [];
 	for (const t of expr.terms || []) {
 		const neg = t.k < 0;
 		const ak = Math.abs(t.k);
-		const term = Math.abs(ak - 1) < 1e-6 ? name(t.param) : `${+ak.toFixed(4)} × ${name(t.param)}`;
+		const term = (exact ? ak === 1 : Math.abs(ak - 1) < 1e-6) ? name(t.param) : `${exact ? decimal(ak) : +ak.toFixed(4)} × ${name(t.param)}`;
 		if (!parts.length) parts.push(neg ? `−${term}` : term);
 		else parts.push(`${neg ? '−' : '+'} ${term}`);
 	}
-	if (Math.abs(expr.c || 0) > 1e-9) {
-		const cStr = fmtLen(Math.abs(expr.c));
+	if (exact ? !!expr.c : Math.abs(expr.c || 0) > 1e-9) {
+		const cStr = exact ? `${decimal(Math.abs(expr.c))} m` : fmtLen(Math.abs(expr.c));
 		if (!parts.length) parts.push(expr.c < 0 ? `−${cStr}` : cStr);
 		else parts.push(`${expr.c > 0 ? '+' : '−'} ${cStr}`);
 	}
@@ -420,11 +430,11 @@ export function exprWords(obj, expr) {
  */
 export function parseExpr(obj, text, integer = false) {
 	const raw = String(text).replace(/^\s*=\s*/, '').replace(/[−–]/g, '-').replace(/×/g, '*').trim();
-	if (!raw) return { error: 'empty', message: 'Type = followed by a named value, e.g. = Width − 18 mm.' };
-	const paramsByLen = [...obj.params].sort((a, b) => b.name.length - a.name.length);
+	if (!raw) return { error: 'empty', message: 'Type = followed by a parameter, e.g. = Width − 18 mm.' };
+	const paramsByLen = obj.params.filter((p) => (p.kind === 'count') === integer).sort((a, b) => b.name.length - a.name.length);
 	if (integer) {
 		const p = paramsByLen.find((x) => x.name.toLowerCase() === raw.toLowerCase());
-		if (!p) return { error: 'unknown', message: `No named count “${raw}”.` };
+		if (!p) return { error: 'unknown', message: `No count parameter “${raw}”.` };
 		return { expr: { kind: 'integer', param: p.id } };
 	}
 	// Tokenize signed additive terms: split on + / - outside leading sign
@@ -440,8 +450,9 @@ export function parseExpr(obj, text, integer = false) {
 		});
 	});
 	// Split additive clauses
-	const clauses = s.replace(/\s+/g, '').match(/[+-]?[^+-]+/g);
-	if (!clauses || !clauses.length) return { error: 'form', message: 'Write a linear expression like = Width − 2 × Wall or = Height − 18 mm.' };
+	const compact = s.replace(/\s+/g, '');
+	const clauses = compact.match(/[+-]?[^+-]+/g);
+	if (!clauses || clauses.join('') !== compact) return { error: 'form', message: 'Write a linear expression like = Width − 2 × Wall or = Height − 18 mm.' };
 	const termMap = new Map();
 	let c = 0;
 	for (const cl of clauses) {
@@ -451,9 +462,10 @@ export function parseExpr(obj, text, integer = false) {
 		if (pMatch) {
 			const tok = pMatch[0];
 			const pid = idByToken[tok];
+			if (!pid) return { error: 'unknown', message: 'Choose an existing parameter.' };
 			// Support k*P, P*k, P/k, P
 			const m = body.match(/^(?:(\d*\.?\d+)\*)?(@P\d+@)(?:\*(\d*\.?\d+)|\/(\d*\.?\d+))?$/);
-			if (!m) return { error: 'form', message: `Could not read “${cl}”. Multiply or divide a named value by a number, e.g. 2 × Wall.` };
+			if (!m) return { error: 'form', message: `Could not read “${cl}”. Multiply or divide a parameter by a number, e.g. 2 × Wall.` };
 			let k = sign;
 			if (m[1]) k *= parseFloat(m[1]);
 			if (m[3]) k *= parseFloat(m[3]);
@@ -465,12 +477,12 @@ export function parseExpr(obj, text, integer = false) {
 			termMap.set(pid, (termMap.get(pid) || 0) + k);
 		} else {
 			const lv = parseLen(body, 'mm');
-			if (lv === null) return { error: 'unknown', message: `Unknown value or unit “${body}”. Name a value first, or include mm / m.` };
+			if (lv === null) return { error: 'unknown', message: `Unknown value or unit “${body}”. Choose a compatible parameter or include a length unit.` };
 			c += sign * lv;
 		}
 	}
 	const terms = [...termMap.entries()].filter(([, k]) => Math.abs(k) > 1e-9).map(([param, k]) => ({ param, k }));
-	if (!terms.length) return { error: 'noparam', message: 'An = expression should reference at least one named value.' };
+	if (!terms.length) return { error: 'noparam', message: 'An = expression should reference at least one parameter.' };
 	return { expr: { kind: 'affine', c, terms } };
 }
 
@@ -548,7 +560,6 @@ export function pushSpec(obj, part) {
 		bosses,
 		shell,
 		bevel,
-		scale: part.scale || [1, 1, 1],
 	};
 }
 
@@ -558,6 +569,7 @@ export function validatePart(obj, part) {
 	const gen = genOp(part);
 	if (gen?.kind === 'revolve') {
 		const shell = findOp(part, 'shell');
+		if (shell && d.loops[0].closed !== false) return [{ code: 'shell-closed-profile' }];
 		const bevelOp = findOp(part, 'bevel');
 		const bevel = bevelOp ? { style: bevelOp.style || 'round', radius: bevelOp.top ?? bevelOp.radius ?? 0 } : null;
 		const res = G.evaluateTurn(d.loops[0].anchors, { closed: d.loops[0].closed !== false, shell, bevel });
@@ -649,6 +661,8 @@ export function issueWords(i) {
 	}
 	if (i.code === 'inset-too-large') return 'inset is wider than the face allows';
 	const map = {
+		'shell-closed-profile': 'Shell needs an open turned silhouette',
+		'shell-bottom-features': 'bottom Shell needs a profile without through-holes, inset or recessed features',
 		'too-few-anchors': 'needs at least three anchors',
 		'edge-too-short': 'two anchors sit closer than 1 mm',
 		'self-intersecting': 'the outline crosses itself',
@@ -705,7 +719,7 @@ function standUpMesh(mesh) {
 export function partMesh(obj, part) {
 	const d = partDrawing(obj, part);
 	if (!d || !d.loops?.length) return null;
-	const key = JSON.stringify([d.loops, d.standing, part.ops, part.scale]);
+	const key = JSON.stringify([d.loops, d.standing, part.ops]);
 	let mesh = meshCache.get(key);
 	if (mesh !== undefined) return mesh;
 	const gen = genOp(part);
@@ -718,7 +732,7 @@ export function partMesh(obj, part) {
 			const bevelOp = findOp(part, 'bevel');
 			const bevel = bevelOp ? { style: bevelOp.style || 'round', radius: bevelOp.top ?? bevelOp.radius ?? 0 } : null;
 			const t = G.evaluateTurn(d.loops[0].anchors, { closed: d.loops[0].closed !== false, shell, bevel });
-			mesh = t.meridian.length >= 3 && !t.issues.length ? G.turnedMesh(t.meridian, part.scale || [1, 1, 1]) : null;
+			mesh = t.meridian.length >= 3 && !t.issues.length ? G.turnedMesh(t.meridian) : null;
 		} else {
 			mesh = null;
 		}
@@ -766,6 +780,7 @@ export function evaluate(obj) {
 			const parentM = part.parentId ? groupWorldMatrix(eo, part.parentId) : M.identity();
 			for (let i = 1; i < r.count; i += 1) {
 				const mid = r.members[i - 1];
+			if (mid === undefined) continue;
 				if (r.suppressed.includes(mid)) continue;
 				const pos = [...part.pos];
 				pos[ax] += step * i * (r.dir || 1);
@@ -924,7 +939,7 @@ export function setDrawingLoops(obj, targetId, isPart, newLoops, nextKey, label 
 	const p = partOf(o, targetId);
 	if (!p) return refuse('missing', 'Part not found.');
 	const gen = genOp(p);
-	const sizeTies = tiesOn(obj, p.id, ['width', 'depth', ...(gen?.kind === 'revolve' ? ['height'] : [])]);
+	const sizeTies = tiesOn(obj, p.id, ['width', 'depth', 'diameter', ...(gen?.kind === 'revolve' ? ['height'] : [])]);
 	if (sizeTies.length) {
 		return refuse('tie-owns-size', `${portWords(sizeTies[0].target.port)} of ${p.name} is driven by ${exprWords(obj, sizeTies[0].expr)}. Change the tie or make it independent first.`, { ties: sizeTies.map((t) => t.id) });
 	}
@@ -1227,6 +1242,8 @@ export function removeOp(obj, partId, opId) {
 	const idx = p.ops.findIndex((x) => x.id === opId);
 	if (idx <= 0) return refuse('cannot-remove-gen', 'Cannot remove the base generator; delete the part instead.');
 	const removed = p.ops[idx];
+	const ports = removed.kind === 'shell' ? ['wall', 'floor'] : removed.kind === 'bevel' ? ['bevelTop', 'bevelBottom'] : [];
+	o.bindings = o.bindings.filter((b) => b.target.scope !== 'part' || b.target.id !== partId || !ports.includes(b.target.port));
 	p.ops.splice(idx, 1);
 	return validateAndCommitPart(o, p, `Remove ${removed.kind}`);
 }
@@ -1510,16 +1527,19 @@ export function updateRepeat(obj, repeatId, patch, label) {
 	}
 	let r = { ...o.repeats[i], ...normPatch };
 	if (r.count < 1 || r.count > LIMITS.repeatCount) return refuse('repeat-count', 'A repeat holds 1 to 128 members.');
-	if (repeatSpacing(r) < LIMITS.minSpacing && r.count > 1) return refuse('repeat-spacing', 'Members must be at least 1 mm apart.');
 	for (const port of Object.keys(normPatch)) {
 		const t = bindingFor(obj, 'repeat', repeatId, port);
 		if (t) return refuse('port-bound', `The repeat's ${port} is driven by ${exprWords(obj, t.expr)}.`, { ties: [t.id] });
 	}
 	if (r.mode === 'span' && normPatch.mode === 'span' && normPatch.length === undefined) r.length = r.spacing * (r.count - 1);
 	if (r.mode === 'spacing' && normPatch.mode === 'spacing' && normPatch.spacing === undefined) r.spacing = r.count > 1 ? r.length / (r.count - 1) : r.spacing;
-	r = reconcile(r);
+	const effective = effectiveRepeat(o, r);
+	if ((effective.count > 1 || effective.mode !== 'span') && repeatSpacing(effective) < LIMITS.minSpacing) {
+		return refuse('repeat-spacing', 'Members must be at least 1 mm apart.');
+	}
+	if (!bindingFor(o, 'repeat', r.id, 'count')) r = reconcile(r);
 	o.repeats[i] = r;
-	return ok(o, label || `Repeat ${partOf(o, r.partId).name} ×${r.count}`);
+	return ok(o, label || `Repeat ${partOf(o, r.partId).name} ×${effective.count}`);
 }
 
 export function removeRepeat(obj, repeatId) {
@@ -1531,49 +1551,94 @@ export function removeRepeat(obj, repeatId) {
 
 // --- Parameters, Ties & Driven Manipulation (including Explicit Multi-Driver Solve!) ---
 
-export function nameValue(obj, target, name, value) {
-	if (obj.params.length >= LIMITS.params) return refuse('too-many-params', 'An object holds at most 16 named values.');
-	if (obj.params.some((p) => p.name.toLowerCase() === name.toLowerCase())) return refuse('name-taken', `“${name}” already names a value.`);
+function parameterNameError(obj, name, except) {
+	if (/^(mm|cm|m)$/i.test(name)) return refuse('reserved-name', 'Choose a name other than a length unit.');
+	if (!/^[a-z][a-z0-9_]*(?: +[a-z0-9_]+)*$/i.test(name) || name.length > 64) {
+		return refuse('invalid-name', 'Use up to 64 letters, digits, underscores or spaces. Start with a letter.');
+	}
+	if (obj.params.some((p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase())) {
+		return refuse('name-taken', `“${name}” already names a parameter.`);
+	}
+	return null;
+}
+
+export function renameParam(obj, id, name) {
+	const error = parameterNameError(obj, name, id);
+	if (error) return error;
+	const o = clone(obj);
+	const p = o.params.find((candidate) => candidate.id === id);
+	if (!p) return refuse('missing', 'Parameter not found.');
+	p.name = name;
+	return ok(o, `Rename parameter to ${name}`);
+}
+
+export function addParam(obj, name, value, kind = 'length') {
+	if (obj.params.length >= LIMITS.params) return refuse('too-many-params', 'An object holds at most 16 parameters.');
+	const error = parameterNameError(obj, name);
+	if (error) return error;
+	if (!Number.isFinite(value) || (kind === 'count' && (!Number.isInteger(value) || value < 1 || value > LIMITS.repeatCount))) {
+		return refuse('invalid-value', 'Enter a valid parameter value.');
+	}
 	const o = clone(obj);
 	const id = freshId('param');
+	o.params.push({ id, name, value, kind });
+	return ok(o, `Create parameter ${name}`, { paramId: id });
+}
+
+export function nameValue(obj, target, name, value) {
 	const integer = target.port === 'count';
-	o.params.push({ id, name, value, kind: integer ? 'count' : 'length' });
-	o.bindings = o.bindings.filter((b) => !(b.target.scope === target.scope && b.target.id === target.id && b.target.port === target.port));
-	o.bindings.push({ id: freshId('tie'), target, expr: integer ? { kind: 'integer', param: id } : { kind: 'affine', c: 0, terms: [{ param: id, k: 1 }] } });
-	return ok(o, `Name ${name}`, { paramId: id });
+	const added = addParam(obj, name, value, integer ? 'count' : 'length');
+	if (!added.ok) return added;
+	const id = added.paramId;
+	const expr = integer ? { kind: 'integer', param: id } : { kind: 'affine', c: 0, terms: [{ param: id, k: 1 }] };
+	return bind(added.obj, target, expr, `Create and bind ${name}`);
+}
+
+function validateRelationships(o, label, { paramId, attemptedValue } = {}) {
+	for (const r of o.repeats) {
+		const effective = effectiveRepeat(o, r);
+		const spacing = repeatSpacing(effective);
+		if (effective.count > LIMITS.repeatCount || !Number.isFinite(spacing) || ((effective.count > 1 || effective.mode !== 'span') && spacing < LIMITS.minSpacing)) {
+			return refuse('repeat-range', 'Repeat needs up to 128 members and at least 1 mm spacing.');
+		}
+		if (r.members.length < effective.count - 1) {
+			// Allocate new keys on acceptance. Retain inactive keys and suppressions
+			// while a driver temporarily lowers the count.
+			r.members = reconcile({ ...r, count: effective.count }).members;
+		}
+	}
+	const eo = effectiveObject(o);
+	for (const part of eo.parts) {
+		const issues = validatePart(eo, part);
+		if (issues.length) return { ok: false, held: true, param: true, paramId, attemptedValue, part, drawing: partDrawing(eo, part), issues, label };
+	}
+	return ok(o, label);
 }
 
 export function bind(obj, target, expr, label) {
 	const o = clone(obj);
-	if (o.bindings.length >= LIMITS.bindings) return refuse('too-many-bindings', 'An object holds at most 128 ties.');
-	o.bindings = o.bindings.filter((b) => !(b.target.scope === target.scope && b.target.id === target.id && b.target.port === target.port));
-	o.bindings.push({ id: freshId('tie'), target, expr });
-	// Validate dependants right away
-	const eo = effectiveObject(o);
-	for (const part of eo.parts) {
-		const issues = validatePart(eo, part);
-		if (issues.length) return { ok: false, held: true, param: true, part, issues, label: label || `Tie ${portWords(target.port)}` };
-	}
-	return ok(o, label || `Tie ${portWords(target.port)} ${exprWords(o, expr)}`);
+	const previous = bindingFor(o, target.scope, target.id, target.port);
+	if (!previous && o.bindings.length >= LIMITS.bindings) return refuse('too-many-bindings', 'An object holds at most 128 expressions.');
+	if (previous) previous.expr = expr;
+	else o.bindings.push({ id: freshId('tie'), target, expr });
+	return validateRelationships(o, label || `Bind ${portWords(target.port)} ${exprWords(o, expr)}`);
 }
 
 export function setParam(obj, paramId, value, label) {
 	const o = clone(obj);
 	const p = o.params.find((x) => x.id === paramId);
 	if (!p) return refuse('missing', 'Parameter not found.');
-	p.value = p.kind === 'count' ? Math.max(1, Math.round(value)) : value;
-	const eo = effectiveObject(o);
-	for (const part of eo.parts) {
-		const issues = validatePart(eo, part);
-		if (issues.length) return { ok: false, held: true, param: true, paramId, attemptedValue: p.value, part, drawing: drawingOf(eo, part.drawingId), issues, label: label || `${p.name} = ${fmtLen(value)}` };
+	if (!Number.isFinite(value) || (p.kind === 'count' && (value < 1 || value > LIMITS.repeatCount))) {
+		return refuse('invalid-value', 'Enter a valid parameter value.');
 	}
-	return ok(o, label || `${p.name} = ${p.kind === 'count' ? p.value : fmtLen(p.value)}`);
+	p.value = p.kind === 'count' ? Math.round(value) : value;
+	return validateRelationships(o, label || `${p.name} = ${p.kind === 'count' ? p.value : fmtLen(p.value)}`, { paramId, attemptedValue: p.value });
 }
 
 export function unbind(obj, tieId) {
 	const o = clone(obj);
 	const t = o.bindings.find((b) => b.id === tieId);
-	if (!t) return refuse('missing', 'Tie not found.');
+	if (!t) return refuse('missing', 'Expression not found.');
 	const v = exprValue(t.expr, paramValues(o));
 	o.bindings = o.bindings.filter((b) => b.id !== tieId);
 	if (t.target.scope === 'part') {
@@ -1607,10 +1672,10 @@ export function setPortValue(obj, scope, id, port, value, { label, side = 'max',
 				ok: false,
 				ambiguous: true,
 				code: 'multi-driver',
-				drivers: drivers.map((d) => ({ param: d.param, name: obj.params.find((p) => p.id === d.param)?.name || '?', k: d.k })),
+				drivers: drivers.map((d) => ({ ...obj.params.find((p) => p.id === d.param), k: d.k })),
 				target: { scope, id, port },
 				value,
-				message: `${portWords(port)} is driven by ${names.join(' and ')}. Choose which named value to adjust, or make it independent.`,
+				message: `${portWords(port)} is driven by ${names.join(' and ')}. Choose which parameter to adjust, or make it independent.`,
 			};
 		}
 		const chosen = drivers.find((d) => d.param === driverParamId);

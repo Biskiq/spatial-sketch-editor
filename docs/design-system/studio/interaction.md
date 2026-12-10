@@ -75,12 +75,32 @@ Turn (`T`), Bevel (`B`), Shell (`H`), Repeat, bevel style, linking, grouping and
 - **Properties:** values edit where they rest — no Apply/Cancel cards, no white overlay boxes, no layout jump. `Enter` accepts, `Esc` restores. Construction lineage is shown as inline pills; expanding a part in Hierarchy reveals its ordered construction steps.
 - **Read-only labels are not editable:** section headings, lineage pills and status text use the default cursor. Only real fields and triggers show a text or pointer cursor.
 
-## Parametrics, Repeat and driver selection
+## Precision selection and local refinement
 
-- **Values-first:** dimensions rest as right-aligned numbers; promoting one to a named driver happens from the `Values` tab.
-- **Multi-term affine formulas:** any numeric field accepts `=` expressions such as `= Width - 2 * Wall`.
-- **Explicit multi-driver disambiguation:** editing a port driven by several parameters opens the inline *Which value should adjust?* chooser rather than guessing.
-- **Repeat:** `Spacing` holds step distance; `Span` distributes `count` members across a total length.
+Auto is the default. Use the viewport filter or `1 / 2 / 3 / 4` for Points / Anchors, Edges / Rims, Faces and Bodies / Groups. A precision click keeps one semantic element selected after the pointer leaves. Group scope still governs picking. Double-click a group to drill in. Pick in Auto or Bodies / Groups, or use Select body in Properties when you want the whole subject. Multi-selection and marquee work on entities.
+
+Element identity follows the owner and its construction keys. An authored segment remains one segment through remeshing. A turned lip is one rim, and an extruded cap is one face with its holes. Rendering samples, internal triangulation and generated seams carry no selection identity. Unsupported surfaces produce no precision affordance. A compact point, contour or quiet face tint identifies selection. A lighter mark reports hover. The selected mark follows evaluated geometry during preview, while the readout shows the proposed edit.
+
+| Selection | Working action |
+| --- | --- |
+| Planar anchor or segment, including an extrusion’s profile edge | `G` moves the anchor or both segment endpoints in the drawing plane. The extrusion and connected profile update together. |
+| Spatial drawing point or segment | `G` moves the source points in the current view plane. |
+| Closed drawing region | Push/Pull extrudes the region or edits a hosted region through join, recess or cut-through. |
+| Plain extrusion top or straight side face | Push/Pull edits extent at the top or offsets the side by moving its two source endpoints. |
+| Plain extrusion bottom face | Shell can open this face. Independent movement of the bottom requires further support. |
+| Open turned rim, or solid turned upper rim/cap | `S` changes the radius at the upper silhouette endpoint. On a shelled vessel the readout gives the nominal inner diameter. Wall, floor, lower silhouette and part transform retain their authored values. An open centre has no selectable cap. |
+| Whole body or group | Shared `G / R / S` with axis and plane constraints. Feature-preserving dimensions and the whole-body Resize handle remain available. |
+
+Move the pointer to preview. Click or press Enter to accept. Type a length for the rim, extrusion extent or side offset. Escape cancels, and Undo reverses the accepted source edit. Properties shows operations for the selected element and unsupported commands explain the limitation. Refined extrusion boundaries, generalized surface edits and local rotation require additional production geometry support.
+
+## Parameters, expressions and dependencies
+
+- **Properties and Repeat:** the ordinary numeric field shows its evaluated value and accepts direct edits. The adjacent `ƒx` is muted for independent values and fern-accented for driven values. Click it or type `=` in the number field to open the same editor. Properties wraps long expression lines.
+- **Discover and compose:** the editor lists compatible parameters and current values. Type a prefix at the current operand, use arrow keys and Enter to insert a suggestion, or click one. Apply or press Enter with no active suggestion to accept. Escape dismisses the editor. Length expressions admit affine sums, coefficients, division by a number and length offsets. Repeat Count binds to a count parameter. Invalid expressions report their cause inline.
+- **Create and bind:** New parameter asks for an explicit name and uses the evaluated value. Creation and binding accept together in one Undo entry.
+- **Adjust, edit and Unbind:** changing a driven number solves its driver. Multiple drivers require explicit choice. Editing the expression changes the relationship. Unbind retains the evaluated value, parameter and other dependencies. Undo restores the binding.
+- **Values:** create independent parameters, edit names and values, inspect usage counts and named targets, and Unbind a specific expression. Renaming preserves parameter identity. Session Measurements and copyable readings remain in their own section.
+- **Repeat:** Spacing holds step distance. Span holds total distribution length. Count is an integer. Unbind a driven spacing or span before switching away from its distribution mode.
 
 ## Truthful limits, held attempts and Measure
 
