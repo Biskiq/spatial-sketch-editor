@@ -5,6 +5,7 @@ import '../lib/render/layout/wall-mesh-shell-boundary.arch.case';
 import '../lib/render/light-realizer-boundary.arch.case';
 import '../lib/render/material-factory-boundary.arch.case';
 import '../lib/render/model-lifecycle-boundary.arch.case';
+import '../lib/render/optics-bvh-boundary.arch.case';
 import '../lib/render/presentation-boundary.arch.case';
 import '../lib/render/render-identity-boundary.arch.case';
 import '../lib/render/render-layer-boundary.arch.case';
