@@ -2,6 +2,8 @@
 
 The starting runtime is main at `178b323de58f`, with the four LF specifications on `ff226d680` and the source consolidation on `28b6e11e4`. The consolidation's lossless source archives, hashes, corrections and original numerical experiments remain the provenance record. This page records the additional decisions and small discriminators for dispatch. It establishes no measured Hall frame rate, convergence time or device certification. [Constructive Optics research](../../../broad-research/constructive-optics/README.md) · [Visual Depth implementation harvest](../t2-visual-depth/implementation-harvest.md).
 
+The post-LF6 [BV1 qualification](./bvh-migration.md) records the two upstream revisions, dependency resolution and hardware probe. Each subsequent [dispatch specification](./README.md#dispatch-graph) owns its reuse decision and differential. The earlier covered-hit result below remains the 0.9.10 control.
+
 ## Three discriminating probes
 
 Run from the repository root. Python uses the standard library. The Node probe reads the versions already resolved by the repository lock. It does not add a product dependency.
