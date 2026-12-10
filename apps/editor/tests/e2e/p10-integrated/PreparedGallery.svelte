@@ -5,8 +5,9 @@
 	import { VISITOR_CAMERA_PROJECTION } from '@portfolio/camera-core/camera';
 	import { physicalGroundDatum } from '@portfolio/layout-core/geometry';
 	import {
+		isGeographicSky,
 		skyFromPreset,
-		type SceneSky,
+		type SceneSkySource,
 		type UnitRuntimeReady,
 	} from '@portfolio/project-model/units';
 	import CanvasHost from '$lib/render/CanvasHost.svelte';
@@ -32,7 +33,7 @@
 	}: {
 		runtime: UnitRuntimeReady;
 		camera: { position: [number, number, number]; target: [number, number, number]; fov: number };
-		sky: SceneSky;
+		sky: SceneSkySource;
 		projectId: string;
 		pins: ReadonlyMap<string, ProjectTexturePin>;
 	} = $props();
@@ -120,7 +121,7 @@
 				far={VISITOR_CAMERA_PROJECTION.far}
 				oncreate={setCamera}
 			/>
-			{#if resolvedSky === null || resolvedSky.preset === 'studio'}
+			{#if resolvedSky === null || (!isGeographicSky(resolvedSky) && resolvedSky.preset === 'studio')}
 				<T.Color attach="background" args={['#e9ebe6']} />
 				<T.AmbientLight intensity={0.45} />
 				<T.DirectionalLight position={[6, 12, 8]} intensity={1.1} />
@@ -147,7 +148,7 @@
 				modelUrls={new Map()}
 				{textureScope}
 				{artworkScope}
-				includeLights={resolvedSky !== null && resolvedSky.preset !== 'studio'}
+				includeLights={resolvedSky !== null && (isGeographicSky(resolvedSky) || resolvedSky.preset !== 'studio')}
 			/>
 			<Probe route={0} />
 		</WorldReflectionScope>

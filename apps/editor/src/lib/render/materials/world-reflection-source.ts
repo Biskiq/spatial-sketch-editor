@@ -23,6 +23,27 @@ export function worldReflectionTexture(source: WorldReflectionSource): DataTextu
 		return environmentTexture(pixels);
 	}
 	const pixels = new Float32Array(WIDTH * HEIGHT * 4);
+	if (source.recipe === 'exterior-sky/2') {
+		const clampHalf = (value: number) => Math.min(65_504, Math.max(0, value));
+		for (let row = 0; row < HEIGHT; row++) {
+			for (let column = 0; column < WIDTH; column++) {
+				const { x, y, z } = directionFor((column + 0.5) / WIDTH, (row + 0.5) / HEIGHT);
+				const offset = (row * WIDTH + column) * 4;
+				if (y < 0) {
+					pixels[offset] = clampHalf(source.ground[0]);
+					pixels[offset + 1] = clampHalf(source.ground[1]);
+					pixels[offset + 2] = clampHalf(source.ground[2]);
+				} else {
+					const radiance = source.field.sample([x, y, z]);
+					pixels[offset] = clampHalf(radiance[0]);
+					pixels[offset + 1] = clampHalf(radiance[1]);
+					pixels[offset + 2] = clampHalf(radiance[2]);
+				}
+				pixels[offset + 3] = 1;
+			}
+		}
+		return environmentTexture(pixels);
+	}
 	const sample = skyGradientSampler(source);
 	for (let row = 0; row < HEIGHT; row++) {
 		for (let column = 0; column < WIDTH; column++) {

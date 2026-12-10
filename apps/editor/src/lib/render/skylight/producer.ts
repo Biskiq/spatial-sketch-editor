@@ -1,0 +1,464 @@
+import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
+import type { Object3D, Scene } from 'three';
+import type { CanvasRendererState } from '../renderer-context';
+import type { GeographicOpticalProduct } from '../geographic-environment';
+import { createGpuRetirement } from '../resources/reflection-retirement';
+import type { AtlasResult, Site } from './atlas';
+import type { OpticalAtlasRequest } from './atlas.worker';
+import { runOpticalWorker } from './optical-worker';
+import type { SurfaceLight } from './surface-field';
+import { createSurfaceEpoch } from './surface-epoch';
+import {
+	COARSE_SITES,
+	MAX_SITES,
+	DIRECTION_COUNT,
+	IRRADIANCE_SIZE,
+	MOMENT_SIZE,
+	siteGrid,
+	type SiteGrid,
+} from './sampling';
+import { captureSite } from './site-capture';
+import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-capture';
+import { createVisibilityScene } from './visibility-scene';
+import { coverageKey, participants } from './participants';
+import type { createSkylightReceiver } from './receiver';
+import { createBounceStage } from './bounce-stage';
+
+type Tier = { grid: SiteGrid; sites: Site[] };
+type Level = 'coarse' | 'settled';
+
+function illuminationKey(product: GeographicOpticalProduct | null): string | undefined {
+	return product === null
+		? undefined
+		: ['lf5-sparse/v1', product.opticalKey, ...product.groundRadiance].join('|');
+}
+
+function pack(
+	tier: Tier,
+	product: GeographicOpticalProduct,
+	surface: OpticalAtlasRequest['surface'],
+	signal: AbortSignal,
+) {
+	const { sample: _sample, ...field } = product.field;
+	return runOpticalWorker<OpticalAtlasRequest, AtlasResult & { surface?: SurfaceLight }>(
+		new Worker(new URL('./atlas.worker.ts', import.meta.url), {
+			type: 'module',
+		}),
+		{ ...tier, surface, sky: { field, ground: product.groundRadiance } },
+		signal,
+	);
+}
+
+function newStats() {
+	return {
+		faces: 0,
+		faceCpuMs: 0,
+		maxFaceCpuMs: 0,
+		captureMs: 0,
+		integrationMs: 0,
+		firstMs: 0,
+		settledMs: 0,
+		publications: 0,
+		cancellations: 0,
+		atlasBytes: 0,
+		peakAtlasBytes: 0,
+		scratchBytes: VISIBILITY_TARGET_BYTES,
+		residentAtlasBytes: 0,
+	};
+}
+
+async function captureTier(
+	tier: Tier,
+	level: Level,
+	capture: ReturnType<typeof createVisibilityCapture>,
+	visibility: ReturnType<typeof createVisibilityScene>,
+	owner: CanvasRendererState,
+	signal: AbortSignal,
+	stats: ReturnType<typeof newStats>,
+) {
+	for (let site = tier.sites.length; site < tier.grid.count; site += 1) {
+		const start = performance.now();
+		const result = await captureSite(
+			tier.grid,
+			site,
+			(origin) =>
+				capture.capture(origin, tier.grid.far, {
+					owner,
+					visibility,
+					signal,
+					yieldChunk: () => new Promise((resolve) => setTimeout(resolve, 0)),
+					onFace(ms) {
+						stats.faces += 1;
+						stats.faceCpuMs += ms;
+						stats.maxFaceCpuMs = Math.max(stats.maxFaceCpuMs, ms);
+					},
+				}),
+			level === 'settled',
+		);
+		stats.captureMs += performance.now() - start;
+		signal.throwIfAborted();
+		tier.sites.push(result);
+	}
+}
+
+function tierStats(tiers: Record<Level, Tier> | null) {
+	if (tiers === null) return null;
+	return Object.fromEntries(
+		Object.entries(tiers).map(([key, tier]) => [
+			key,
+			{
+				grid: tier.grid,
+				captured: tier.sites.length,
+				active: tier.sites.filter((site) => site.active).length,
+				bytes: tier.sites.reduce(
+					(total, site) => total + site.depth.byteLength + site.hit.byteLength,
+					0,
+				),
+			},
+		]),
+	);
+}
+
+function recordPublication(
+	stats: ReturnType<typeof newStats>,
+	tier: Tier,
+	atlas: AtlasResult,
+	timing: {
+		level: Level;
+		backend: CanvasRendererState['backend'];
+		elapsed: number;
+		first: boolean;
+	},
+) {
+	const bytes =
+		atlas.irradiance.byteLength +
+		atlas.moments.byteLength +
+		atlas.depth.byteLength +
+		atlas.sites.byteLength;
+	stats.peakAtlasBytes = Math.max(stats.peakAtlasBytes, stats.atlasBytes + bytes);
+	stats.atlasBytes = bytes;
+	stats.residentAtlasBytes =
+		MAX_SITES *
+		(4 * DIRECTION_COUNT + 16 + 8 * (IRRADIANCE_SIZE + 2) ** 2 + 4 * (MOMENT_SIZE + 2) ** 2);
+	if (timing.first) stats.firstMs = timing.elapsed;
+	if (timing.level === 'settled') stats.settledMs = timing.elapsed;
+	stats.publications += 1;
+	if (perfMarksEnabled())
+		perfResult(`skylight:${timing.level}`, {
+			backend: timing.backend,
+			sites: tier.sites.length,
+			faces: stats.faces,
+		});
+}
+
+function makeTiers(
+	bounds: ReturnType<typeof createVisibilityScene>['occupied'],
+): Record<Level, Tier> | null {
+	if (bounds === null) return null;
+	return {
+		coarse: { grid: siteGrid(bounds, COARSE_SITES), sites: [] },
+		settled: { grid: siteGrid(bounds, MAX_SITES - COARSE_SITES), sites: [] },
+	};
+}
+
+function producerStats<Bounce>(
+	stats: ReturnType<typeof newStats>,
+	state: {
+		installed: { level: Level; key: string } | null;
+		failed: string | null;
+		suspended: boolean;
+		animating: boolean;
+		visibility: ReturnType<typeof createVisibilityScene> | null;
+		tiers: Record<Level, Tier> | null;
+	},
+	parts: {
+		surfaces: ReturnType<typeof createSurfaceEpoch>;
+		retire: { pending(): number };
+		jobs: { busy(): boolean };
+		bounce: { stats(): Bounce };
+	},
+) {
+	const uncertainParticipants = state.visibility?.uncertainParticipants ?? 0;
+	return {
+		...stats,
+		installed: state.installed,
+		failed: state.failed,
+		provisional:
+			state.suspended ||
+			state.animating ||
+			uncertainParticipants > 0 ||
+			parts.surfaces.isProvisional(),
+		uncertainParticipants,
+		retiring: parts.retire.pending(),
+		work: parts.jobs.busy(),
+		tiers: tierStats(state.tiers),
+		surface: parts.surfaces.stats(),
+		bounce: parts.bounce.stats(),
+	};
+}
+
+/** Capture one tier (and, when settled, its surface charts) and pack it. */
+async function integrateTier(
+	tier: Tier,
+	level: Level,
+	scene: {
+		scratch: ReturnType<typeof createVisibilityCapture>;
+		visibility: ReturnType<typeof createVisibilityScene>;
+		surfaces: ReturnType<typeof createSurfaceEpoch>;
+		roots: readonly Object3D[];
+	},
+	owner: CanvasRendererState,
+	product: GeographicOpticalProduct,
+	signal: AbortSignal,
+	stats: ReturnType<typeof newStats>,
+) {
+	const { scratch, visibility, surfaces } = scene;
+	const settled = level === 'settled';
+	const work = await Promise.allSettled([
+		captureTier(tier, level, scratch, visibility, owner, signal, stats),
+		settled ? surfaces.prepare(scene.roots, signal) : undefined,
+	]);
+	for (const result of work) if (result.status === 'rejected') throw result.reason;
+	const start = performance.now();
+	const atlas = await pack(tier, product, settled ? surfaces.visibility() : undefined, signal);
+	stats.integrationMs += performance.now() - start;
+	signal.throwIfAborted();
+	return atlas;
+}
+
+/** One cancellable job at a time; requests made while it runs coalesce into
+ * one rerun. */
+function createJobQueue(
+	run: (signal: AbortSignal) => Promise<void>,
+	settled: (error: unknown, aborted: boolean) => void,
+) {
+	let job: AbortController | null = null;
+	let requested = false;
+	let running: Promise<void> | null = null;
+	async function drain(): Promise<void> {
+		try {
+			while (requested) {
+				requested = false;
+				const controller = new AbortController();
+				job = controller;
+				try {
+					await run(controller.signal);
+				} catch (error) {
+					settled(error, controller.signal.aborted);
+				} finally {
+					job = null;
+				}
+			}
+		} finally {
+			running = null;
+		}
+	}
+	return {
+		request() {
+			requested = true;
+			running ??= Promise.resolve().then(drain);
+		},
+		abort: () => job?.abort(),
+		busy: () => running !== null,
+		settled: () => running,
+	};
+}
+
+export function createSpatialSkylight(
+	owner: CanvasRendererState,
+	receiver: ReturnType<typeof createSkylightReceiver>,
+	roots: () => readonly Object3D[],
+	scene: () => Scene | null,
+	invalidate: () => void,
+	notifyOpticalChange: () => void,
+) {
+	const readyRenderer = owner.renderer;
+	if (readyRenderer === null) return null;
+	const renderer = readyRenderer;
+	const retire = createGpuRetirement(renderer);
+	let scratch: ReturnType<typeof createVisibilityCapture> | null = null;
+	let visibility: ReturnType<typeof createVisibilityScene> | null = null;
+	let tiers: Record<Level, Tier> | null = null;
+	const surfaces = createSurfaceEpoch();
+	let input: GeographicOpticalProduct | null = null;
+	let active = false;
+	let suspended = false;
+	let disposed = false;
+	let revision = 0;
+	let builtRevision = -1;
+	let lastCoverage: string | null = null;
+	let pendingGeometryCheck = false;
+	let animating = false;
+	let installed: { level: Level; key: string } | null = null;
+	let failed: string | null = null;
+	let acceptedAt = performance.now();
+	const stats = newStats();
+	function publish(): void {
+		notifyOpticalChange();
+		invalidate();
+	}
+	const bounce = createBounceStage({
+		owner,
+		renderer,
+		receiver,
+		roots,
+		scene,
+		surface: () => surfaces.visibility(),
+		primitives: () => surfaces.primitives(),
+		current: (direct) => installed?.level === 'settled' && installed.key === direct,
+		acceptedAt: () => acceptedAt,
+		publish,
+		request: () => request(),
+	});
+
+	function detach(): void {
+		bounce.forget();
+		if (installed === null) return;
+		receiver.detach();
+		stats.atlasBytes = 0;
+		installed = null;
+		publish();
+	}
+
+	const jobs = createJobQueue(
+		async (signal) => {
+			if (!disposed && active && !suspended && !animating && input !== null)
+				await build(input, signal);
+		},
+		(error, aborted) => {
+			if (aborted) {
+				if (!bounce.takeAborted()) stats.cancellations += 1;
+				return;
+			}
+			failed = error instanceof Error ? error.message : String(error);
+			notifyOpticalChange();
+		},
+	);
+	function request(): void {
+		if (!disposed) jobs.request();
+	}
+
+	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
+		const key = illuminationKey(product)!;
+		signal.throwIfAborted();
+		if (builtRevision !== revision) {
+			const previous = visibility;
+			visibility = null;
+			if (previous !== null) {
+				retire.retire(() => previous.dispose());
+				await retire.settled();
+				signal.throwIfAborted();
+			}
+			visibility = createVisibilityScene(roots());
+			receiver.setSurfaceCandidates(visibility.surfaceCandidates);
+			builtRevision = revision;
+			tiers = makeTiers(visibility.occupied);
+			surfaces.reset();
+		}
+		if (!tiers || !visibility) return;
+		if (installed?.key === key && installed.level === 'settled') {
+			await bounce.run(key, revision, tiers.settled, product, signal);
+			return;
+		}
+		failed = null;
+		scratch ??= createVisibilityCapture(renderer);
+		const levels: readonly Level[] =
+			tiers.settled.grid.count === tiers.settled.sites.length ? ['settled'] : ['coarse', 'settled'];
+		for (const level of levels) {
+			const tier = tiers[level];
+			if (installed?.key === key && installed.level === level) continue;
+			const scene = { scratch, visibility, surfaces, roots: roots() };
+			const atlas = await integrateTier(tier, level, scene, owner, product, signal, stats);
+			receiver.install(tier.grid, atlas, surfaces.publication(atlas.surface));
+			bounce.forget();
+			installed = { level, key };
+			recordPublication(stats, tier, atlas, {
+				level,
+				backend: owner.backend,
+				elapsed: performance.now() - acceptedAt,
+				first: level === 'coarse' || levels.length === 1,
+			});
+			publish();
+		}
+		await bounce.run(key, revision, tiers.settled, product, signal);
+	}
+
+	function checkGeometry() {
+		if (disposed || pendingGeometryCheck) return;
+		pendingGeometryCheck = true;
+		queueMicrotask(() => {
+			pendingGeometryCheck = false;
+			if (disposed || !active || suspended || animating) return;
+			const entries = participants(roots());
+			const key = coverageKey(entries);
+			if (key === lastCoverage) {
+				// Diffuse response or a punctual source changed with LF5 coverage intact.
+				if (!bounce.radianceChanged(entries)) return;
+				acceptedAt = performance.now();
+				if (bounce.running()) jobs.abort();
+				return request();
+			}
+			lastCoverage = key;
+			revision += 1;
+			acceptedAt = performance.now();
+			detach();
+			jobs.abort();
+			request();
+		});
+	}
+
+	return {
+		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
+			const key = illuminationKey(product);
+			const sourceChanged = key !== illuminationKey(input);
+			if (nextActive === active && !sourceChanged && paused === suspended) return;
+			active = nextActive;
+			suspended = paused;
+			input = product;
+			receiver.setGeographic(active);
+			if (active && !paused) checkGeometry();
+			if (sourceChanged) acceptedAt = performance.now();
+			if (!active || (!paused && (product === null || key !== installed?.key))) detach();
+			jobs.abort();
+			request();
+		},
+		geometryChanged: checkGeometry,
+		setAnimating(playing: boolean) {
+			if (playing === animating) return;
+			animating = playing;
+			if (playing) {
+				lastCoverage = null;
+				detach();
+				jobs.abort();
+			} else {
+				checkGeometry();
+			}
+		},
+		// LF3 waits for the settled diffuse product with its bounce (see bounce-stage).
+		blocksReflectionCapture: () =>
+			active &&
+			!animating &&
+			failed === null &&
+			(installed?.level !== 'settled' || bounce.pending()),
+		stats: () =>
+			producerStats(
+				stats,
+				{ installed, failed, suspended, animating, visibility, tiers },
+				{ surfaces, retire, jobs, bounce },
+			),
+		async dispose() {
+			disposed = true;
+			jobs.abort();
+			detach();
+			await jobs.settled();
+			retire.retire(() => {
+				visibility?.dispose();
+				scratch?.dispose();
+				bounce.dispose();
+			});
+			await retire.settled();
+			tiers = null;
+			surfaces.reset();
+		},
+	};
+}

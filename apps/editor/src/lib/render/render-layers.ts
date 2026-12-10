@@ -37,3 +37,23 @@ export const LIFTED_RENDER_LAYER = 3;
  * a capture camera selects exactly this layer and the lifted layer.
  */
 export const CAPTURE_RENDER_LAYER = 1;
+
+const presentationHidden = new WeakSet<import('three').Object3D>();
+
+/** Hiding a Wall for the session leaves its physical triangles in the World. */
+export function setOpticalPresentationHidden(object: import('three').Object3D, hidden: boolean) {
+	object.visible = !hidden;
+	if (hidden) presentationHidden.add(object);
+	else presentationHidden.delete(object);
+}
+
+export function opticalVisibility(object: import('three').Object3D): boolean {
+	for (
+		let current: import('three').Object3D | null = object;
+		current !== null;
+		current = current.parent
+	) {
+		if (!current.visible && !presentationHidden.has(current)) return false;
+	}
+	return true;
+}

@@ -13,6 +13,17 @@ export type {
 export {
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_SKY_PRESETS,
+	SCENE_EXPOSURE_BASELINE_EV_MAX,
+	SCENE_EXPOSURE_BASELINE_EV_MIN,
+	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
+	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_HAZE_MAX,
+	SCENE_GEOGRAPHIC_HAZE_MIN,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
+	SCENE_GEOGRAPHIC_SKY_KIND,
+	SCENE_GEOGRAPHIC_UTC_MAX,
+	SCENE_GEOGRAPHIC_UTC_MIN,
 	SCENE_REPRODUCTION_EV_MAX,
 	SCENE_REPRODUCTION_EV_MIN,
 	SCENE_REPRODUCTION_KINDS,
@@ -20,10 +31,19 @@ export {
 } from '../scene';
 
 export type {
+	SceneArtisticSky,
 	SceneColor,
 	SceneEnvironment,
+	SceneExposureHold,
+	SceneGeographicAtmosphere,
+	SceneGeographicGround,
+	SceneGeographicInstant,
+	SceneGeographicSite,
+	SceneGeographicSky,
 	ScenePaletteSlot,
 	SceneSky,
+	SceneSkySource,
+	SceneSkyTriple,
 	SceneSkyPreset,
 	SceneReproduction,
 	SceneReproductionKind,
@@ -220,6 +240,18 @@ export {
 } from './sky-presets';
 
 export {
+	copyArtistic,
+	geographicSkyFrom,
+	isGeographicSky,
+	normalizeSkyDirection,
+	sameArtisticSky,
+	sameGeographicSky,
+	sameSkySource,
+} from './geographic-sky';
+
+export type { SceneGeographicSkyStart } from './geographic-sky';
+
+export {
 	UNIT_SOURCE_KIND,
 	UNIT_SOURCE_VERSION,
 } from './source';
@@ -308,8 +340,11 @@ export {
 	validateLayoutPayload,
 	validateProjectEnvelope,
 	validateResourcePayload,
+	validateSceneExposureHold,
+	validateSceneGeographicSky,
 	validateSceneReproduction,
 	validateSceneSky,
+	validateSceneSkySource,
 	validateUnitPayload,
 	validateUnresolvedBinding,
 } from './validate';

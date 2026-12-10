@@ -24,6 +24,14 @@ Use photometric-relative linear RGB calibrated so that Rec.709 Y of the incident
 
 **Exit at Living.** A single saved camera sees the arch's beam track a known site across morning, noon and dusk. Use a light-free exterior grey card and a shadow stick to check east/west, intensity and one direct disc contribution. Fix independent, dated topocentric Sun/Moon reference vectors for midlatitude, tropical near-zenith, polar summer/winter and a Moon near the horizon (for example JPL Horizons geometric observer tables). State timescale, elevation, refraction off and comparison frame. Require angular separation ≤0.1° for geometric directions. Check absence of a rise/set event, both down, both up, quarter/full flux ratio and mode round-trip. Use noon, low Sun, −3° and −6° matched sky/ground samples to judge horizon gradients and continuity without compensating by changing the meter. If single scattering produces implausibly dark twilight or discontinuous ground/sky against a matched reference, add a low-dimensional multiple-scattering table tied to the same coefficients before signing off. Thin overcast can follow using an optical-depth layer that attenuates direct and redistributes diffuse consistently. Dynamic cloud volumes, local fog and precipitation remain later developments.
 
+### LF4 landed
+
+The geographic source is in `SceneGeographicSky` and `SceneSkySource` (format 21), with planners for set/update and the held baseline. `apps/editor/src/lib/render/environment/ephemeris.ts` is the one Astronomy Engine boundary. `apps/editor/src/lib/render/geographic-environment.ts` separates the pure physical/optical product (`GeographicOpticalProduct`, `opticalKey`, `storageExponent`, physical `field`, `skyIrradiance`, `groundIrradiance`, `groundRadiance` and `fogColor`) from presentation exposure (`attachGeographicPresentation`), so exposure-only edits (`exposureHold` / display EV) issue zero optical, texture, light or reflection rebuilds. `FramePresenter.setViewGain` applies the deterministic view baseline gain (`π / max(E_meter, π)` or `2^baselineEV`) at presentation alongside user `exposureEV`, so both sky and practical lights (1 lx directional = 1 cd point at 1 m) pass through one shared gain. `apps/editor/src/lib/render/geographic-sky-scheduler.ts` provides bounded concurrency (1 in flight), coarse (`48 × 24 × 8`) latest-only scrub preview during dial drag, full (`128 × 64 × 16`) accepted evaluation on release, and monotonic token cancellation. `world-environment.ts` decorates the product for the existing lights, hemisphere fill, background, sprites and reflection scope; `sky-background.ts` installs a fresh equirectangular identity per accepted optical key and skips rebuilds on exposure-only edits. The stylized preset evaluator and single-lease route are unchanged, and LF5 consumers read physical `field` and exposure-free `opticalKey` directly.
+
+**Evidence.** The JPL DE441 airless topocentric fixture has seven cases: Toronto midlatitude, Singapore near-zenith, Tromsø polar summer and winter, a setting Moon, 1900 and 2100. Maximum Sun/Moon vector separation is **0.0225°** (2100 Moon), below the 0.1° requirement. Both bodies are up in polar summer and down in polar winter, and no apparent rise/set event is found in either 2-day window. The Moon illuminated fraction is within 1 percentage point of the topocentric JPL values (largest residual 0.642 pp, geocentric library value versus topocentric reference); quarter/full flux is 0.09098. Exposure independence and the practical-light bridge are pinned in `tests/lib/render/geographic-exposure-independence.test.ts`; bounded async coalescing, cancellation and coarse-vs-full responsiveness are pinned in `tests/lib/render/geographic-sky-scheduler.test.ts`. Twilight calibration verification (Paranal V-band knots) is separated from independent held-out validation (Toronto solstice off-knot depressions against Koomen 1952 / Rozenberg 1966 sea-level twilight) and matched noon / low-Sun / −3° / −6° horizon and Lambertian ground continuity in `tests/lib/render/twilight-reference.test.ts`. The browser witness renders the production `WorldEnvironment` on observed WebGPU and forced WebGL2 at one fixed camera and held EV 0, and the saved-project journey exercises the real signed-in route on both backends. Evidence: `apps/editor/tests/e2e/lf4-qualification/evidence/`.
+
+**Known limits for review.** The field is single-scattered RGB at 128 × 64 with 16 view steps plus a small, achromatic-shaped multiple-scattering twilight fill added below −6°. The fill is calibrated at ESO-Paranal's low-aerosol V-band mean law and has no azimuth structure, no night-sky emission after −18°, and no cloud, terrain, local fog, eclipse or opposition surge. Its absolute calibration is the Patat & Ugolnikov polynomial, so E1 still owns a spectral and converged-radiative-transfer comparison. The #361 annual-band dial is implemented in the Sky panel for geographic sources: a zenith-centred projection of the accepted day's path and the annual envelope, one preview drag, one instant write on release, Escape rollback, typed date/time as final say, coarse/fine keyboard time, no polar-night sunrise and no tropical azimuth snap. The Stage ground dial remains stylized-only because rooms can occlude the sky; the panel dial is the geographic control. The browser witness is a fixed diagnostic scene; the separate saved-project journey drives the real product route.
+
 ## LF5 · Spatial skylight
 
 **First output.** a sealed side room and the open courtyard receive different diffuse sky under the same panorama, including through a window hidden from the camera. Start with a bounded world-space sample lattice surrounding the Study's actual occupied bounds, one cell of padding, room-independent origin snapped to world metres, nominal spacing 1 m and at most 256 sites for the Study. Record spacing and occupied extents. Drop fully irrelevant cells using conservative built bounds, or coarsen to fit and report the achieved spacing. Walls do not terminate influence. Avoid a camera-following field in the first room.
@@ -35,6 +43,28 @@ Use photometric-relative linear RGB calibrated so that Rec.709 Y of the incident
 
 **Decision boundary.** Isolate sky only. In a sealed box compare median interior irradiance with an equally oriented exposed patch, target ≤1% of exposed signal, including thin shared wall, ceiling over an upper room and an off-camera imported screen. On the exposed and window patches require valid support and error ≤10% of the exposed reference irradiance. On every designated sealed patch check its upper 95th percentile as well as median against the 1% bound to catch a bright seam. Reject a solution that substitutes direct-only across the test. With the opening exposed, require the near-window witness to brighten more than a remote recess and its dominant incident hemisphere to agree with the matched reference. Check the sign at multiple camera positions and keep direct sun off for these reads. Exercise an uncharted imported object, a Form, cutout coverage, a real open edge and two simultaneous storeys. If leakage persists under the site count/spacing ceiling, qualify receiver-local sky visibility on the troublesome shell: capture a cosine hemisphere at interior face samples and interpolate only within a connected oriented surface chart, stopping at real discontinuities. Use the same sky/source units. A wall-specific correction must also pass the furnishing test. If most receivers need correction, select the surface cache as primary for static shells and retain sparse sites for mobile objects. Record which representation met the same error and recovery targets. Keep unqualified geometry on a declared direct-only path until it has reliable support.
 
+### LF5 implementation and Living exit
+
+The qualified hybrid retains the world-space lattice for horizontal receivers and the
+existing sparse path for instances. Static non-horizontal receivers use local
+visibility on oriented triangle charts or rectangles formed from connected coplanar
+pairs. The original vertical window witness reproduced a sparse representation limit
+even with exact angular visibility and exact site-to-receiver segments. The surface
+cache captures the receiver-side hemisphere from the registered as-built triangles,
+including cutout coverage, and interpolates within the receiving chart. The matched
+shell, native Form furnishing and imported furnishing meet the same magnitude and
+sealed-room criteria.
+
+Both representations contribute to one complete geographic diffuse epoch, using
+the same accepted LF4 radiance and ground. The producer publishes the coarse sparse
+epoch first, then publishes settled sparse and surface data together. It retains both
+visibility products for relight. A static side awaiting trustworthy local support
+uses the provisional direct-only path. The settled hybrid is the input for dependent
+captures. [Qualification, representation comparison and limits](../../../apps/editor/tests/e2e/lf5-qualification/README.md).
+
+LF6 later extended the surface charts to horizontal static receivers (see the
+LF6 implementation section below).
+
 ## LF6 · One diffuse bounce that survives an orbit
 
 The LF5 field represents direct diffuse sky. For each sample direction capture disc-free sky radiance on escape. At a first surface hit capture the diffuse outgoing response to direct bodies, local fixture lights and the **previous complete LF5 direct-sky field** at the hit. This is `L_hit ≈ ρ_hit (E_bodies + E_practicals + E_sky)/π` for a diffuse material. Use the qualified diffuse lobe for PBR hits. It falls to zero for pure metals. Omit view-dependent glossy highlights and linked Glow emission. Preserve remapped albedo, coverage and direct shadows. Build a dedicated capture material variant from the same Finish/texture descriptors and MaterialStore. A normal consumer gets `E = Σ [miss ? L_sky : L_hit] max(n·ωⱼ,0) ΔΩⱼ`. Replace LF5's summed result, which is already included. Captures may never sample the LF6 target being built. Once this diffuse epoch is ready LF3 specular captures may include it, with one dependency arrow from diffuse to specular. Their result never feeds the diffuse gather.
@@ -44,6 +74,34 @@ First implement one bounce from the complete direct pass. A fully converged syst
 **Exit at Responsive.** Under fixed presentation, capture four interventions at the same Views: close and move the opening, put a vivid Finish on the wall facing a neutral plinth, switch a practical on/off at night, and move the imported occluder. Demonstrate spatial falloff, colour bleed of the expected sign and disappearance of removed energy. Compare native and WebGL2 readings of the same complete epoch, then repeat with cold Save/Load and detached Preview. During drag scrub only the direct/approved preview, cancel without a new accepted bake, install no stale result after commit or Undo. Navigation consumes installed fields. Instrument time to first matching preview, accepted edit to first valid diffuse result and to final quality, peak bytes, face/triangle work and idle work **separately**. Record scene size, viewport, device/backend, presentation rate, active samples and unsupported participants.
 
 Use ordinary Study interaction and bounded counters to choose the representation. On a regular laptop aim for visible direct feedback by the next one or two display periods, a first coarse recovery on the scale of a second and settled recovery over seconds in this room. These are design targets for the trial. If the reference room repeatedly waits through a long full sweep, identify face submission, shading, filtering or transfer as the actual cost before increasing sample counts. Prefer reusing LF5 escape and cached direct-hit data or the surface pivot before scaling a dense volume. A quality tier or background worker cannot excuse a failed sealed-room comparison. No scheduled profiling matrix or new global timing gate follows from this plan. The existing [measurement policy](../../reference/rendering.md#measurement-policy) governs any `perf:spot` run.
+
+### LF6 implementation and Responsive exit
+
+The bounce runs after each settled LF5 publication in the same cancellable producer
+job and over the same sparse sites. Each MaterialStore material (shared by content
+key) gets one cached capture variant cloned from it. The variant keeps the same
+maps, remapped albedo and coverage, but has a view-independent Lambert lobe. For
+PBR hits the lobe carries the display's Fresnel transmission averaged over the
+outgoing flux, so it leaves the display's diffuse exitance. Every light participates
+with its own shadow, cast by both faces so a single-leaf wall is opaque, and the
+variants read the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
+with LF5's quadrature. Charts reuse LF5's escape bitsets and closest hits, which
+also retain the hit triangle. Each chart hit is rebuilt as a world-space point on
+that triangle with the mesh's interpolated attributes and is drawn once by its own
+material's capture variant, so `L_hit` is the capture lobe evaluated at the hit
+itself rather than read from a site near it. Site witnesses and same-plane fills
+remain only for hits with no reconstructable primitive (instance-coloured meshes).
+Sites still capture for their own irradiance tiles. The result is installed in a separate display bank
+on both receivers. Captures never read the display bank, so the bounce cannot
+recurse. LF3 specular captures wait for the bounce, which is the only arrow from
+diffuse to specular. A radiance-only edit keeps LF5 visibility, detaches the display
+back to LF5 at once and re-bounces. A geometry edit follows LF5 retirement. Under
+one bounce a ceiling's light is almost all reflected, which the 2 m lattice cannot
+resolve, so LF6 also charts horizontal static receivers, but only from the chart
+budget that sides leave. LF5's qualification still passes, with more chart work
+recorded in the LF6 README. LF6 qualifies on WebGPU, the primary qualification backend.
+WebGL2 withholds the bounce and displays LF5 only.
+[Qualification, reference, measurements and limits](../../../apps/editor/tests/e2e/lf6-qualification/README.md).
 
 ## Reference images and decisions about quality
 

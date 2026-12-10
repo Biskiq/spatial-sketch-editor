@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { DataUtils } from 'three';
+import { DIRECTION_COUNT } from '$lib/render/skylight/sampling';
+import { acquireSurfaceVisibility, integrateSurfaceField } from '$lib/render/skylight/surface-field';
+import { makeSurfaceLayout } from '$lib/render/skylight/surface-layout';
+import type { SurfaceSnapshot, SurfaceTriangle } from '$lib/render/skylight/surface-meshes';
+import { createSurfaceOcclusion } from '$lib/render/skylight/surface-rays';
+
+const first: SurfaceTriangle = { a: [0,0,0], b: [1,0,0], c: [0,1,0], coverage: null };
+const second: SurfaceTriangle = { a: [0,1,0], b: [1,0,0], c: [1,1,0], coverage: null };
+
+function snapshot(triangles: SurfaceTriangle[]): SurfaceSnapshot {
+	return {
+		triangles, provisional: 0,
+		meshes: [{ index: 0, charts: triangles.map((_, triangle) => ({ triangle, side: 1 })) }],
+	};
+}
+
+describe('receiver-local sky charts', () => {
+	it('joins an oriented coplanar rectangle and preserves a disconnected sheet', () => {
+		const disconnected: SurfaceTriangle = { a: [2,0,0], b: [3,0,0], c: [2,1,0], coverage: null };
+		const { charts } = makeSurfaceLayout(snapshot([first, second, disconnected]));
+		expect(charts).toHaveLength(2);
+		expect(charts.filter((chart) => chart.rectangle)).toHaveLength(1);
+	});
+
+	it('integrates constant radiance, including the clipped geometric hemisphere for shading normals', () => {
+		const surface = acquireSurfaceVisibility(snapshot([first, second]));
+		const field = integrateSurfaceField(surface, {
+			samples: Array.from({length:DIRECTION_COUNT}, () => [1,1,1]),
+			exponent: 10,
+		});
+		const sample = (angle: number) => DataUtils.fromHalfFloat(field.values[4 * angle]!) * field.decode;
+		expect(sample(4)).toBeCloseTo(Math.PI, 2);
+		expect(sample(5)).toBeCloseTo(Math.PI * (1 + Math.SQRT1_2) / 2, 2);
+	});
+
+	it('joins collinear blocker triangles while preserving a real gap in their intersection', () => {
+		const input = snapshot([first, second]);
+		for (const [lo, hi] of [[0, 0.4], [0.6, 1]] as const) {
+			const a = [0.48, lo, -0.1] as const;
+			const b = [0.48, hi, -0.1] as const;
+			const c = [0.48, hi, 0.1] as const;
+			const d = [0.48, lo, 0.1] as const;
+			input.triangles.push({ a, b, c, coverage: null }, { a, b: c, c: d, coverage: null });
+		}
+		const [chart] = acquireSurfaceVisibility(input).charts;
+		expect(chart?.cuts).toHaveLength(2);
+		for (const [a, b, c, d] of chart?.cuts ?? []) {
+			expect(Math.hypot(c - a, d - b)).toBeCloseTo(0.4, 6);
+		}
+	});
+
+	it('checks the actual alpha cutoff on both sides of a triangle', () => {
+		const { blocked: trace } = createSurfaceOcclusion([{
+			...first,
+			mapUv: [[0,0], [1,0], [0,1]],
+			coverage: {
+				cutoff: 0.5, opacity: 1, vertex: false, alpha: null,
+				map: {
+					width: 2, height: 1, pixels: new Uint8Array([0,255]), matrix: [1,0,0,0,1,0,0,0,1],
+					channel: 0, wrapS: 0, wrapT: 0, flipY: false, nearest: true,
+				},
+			},
+		}]);
+		expect(trace([0.25,0.2,1], [0,0,-1], [Infinity,Infinity,-1])).toBe(false);
+		expect(trace([0.75,0.2,1], [0,0,-1], [Infinity,Infinity,-1])).toBe(true);
+		expect(trace([0.75,0.2,-1], [0,0,1], [Infinity,Infinity,1])).toBe(true);
+	});
+
+	it('charts horizontal receivers only from budget the sides leave', () => {
+		// 40 separate vertical triangles and 20 horizontal ones: 60 exceed the
+		// 48-chart mesh cap, so the floor yields and the sides stay charted.
+		const side = (k: number): SurfaceTriangle => ({ a: [2 * k, 0, 0], b: [2 * k + 1, 0, 0], c: [2 * k, 1, 0], coverage: null });
+		const flat = (k: number): SurfaceTriangle => ({ a: [2 * k, 0, 5], b: [2 * k, 0, 6], c: [2 * k + 1, 0, 5], coverage: null });
+		const sides = Array.from({ length: 40 }, (_, k) => side(k));
+		const both = makeSurfaceLayout(snapshot([...sides, ...Array.from({ length: 20 }, (_, k) => flat(k))]));
+		expect(both.omitted).toBe(0);
+		expect(both.charts).toHaveLength(40);
+		expect(both.charts.every(({ normal }) => Math.abs(normal[1]) < 0.999)).toBe(true);
+		const fits = makeSurfaceLayout(snapshot([...sides.slice(0, 30), ...Array.from({ length: 10 }, (_, k) => flat(k))]));
+		expect(fits.charts.filter(({ normal }) => Math.abs(normal[1]) > 0.999)).toHaveLength(10);
+		expect(fits.samples).toBe(fits.charts.reduce((sum, chart) => sum + chart.width * chart.height, 0));
+	});
+});

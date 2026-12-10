@@ -1,0 +1,1058 @@
+{
+  "before": {
+    "webgpu": {
+      "failures": [
+        "webgpu: continuous-wall-seam sealed p95 \u22641%",
+        "webgpu: continuous-wall-seam sealed p95 \u22641%"
+      ],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 124.43099030636806,
+            "median": 0,
+            "p95": 569.6302589859567
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          }
+        },
+        "exposed": {
+          "mean": 1795.064301819829,
+          "median": 1799.3134746980206,
+          "p95": 2081.469199151416
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "open": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 186.3126716027854,
+            "median": 195.73794249591285,
+            "p95": 213.0273190617079
+          },
+          "continuous-wall-seam": {
+            "mean": 223.4507751234108,
+            "median": 164.96922840985818,
+            "p95": 619.4351171555137
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          }
+        },
+        "exposed": {
+          "mean": 1795.064301819829,
+          "median": 1799.3134746980206,
+          "p95": 2081.469199151416
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "resealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 201.59400532554858,
+            "median": 0,
+            "p95": 911.5788865483622
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          }
+        },
+        "exposed": {
+          "mean": 2571.4208843434885,
+          "median": 2578.71491106426,
+          "p95": 3021.6896118421664
+        },
+        "exposedReference": {
+          "mean": 2421.492368060021,
+          "repeatRange": 1.2565146911856573
+        }
+      },
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1,
+          "p95": 1.5
+        },
+        "fenced": {
+          "median": 3,
+          "p95": 10.900000035762787
+        },
+        "frames": 18
+      },
+      "openInstallMs": [
+        62,
+        993.6999999880791
+      ],
+      "surfaceSamples": 3786
+    },
+    "webgl2": {
+      "failures": [
+        "webgl2: continuous-wall-seam sealed p95 \u22641%",
+        "webgl2: continuous-wall-seam sealed p95 \u22641%"
+      ],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 124.43053931349326,
+            "median": 0,
+            "p95": 569.6302589859567
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          }
+        },
+        "exposed": {
+          "mean": 1804.1574941696147,
+          "median": 1803.3064672243293,
+          "p95": 2088.763953746446
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "open": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 126.32347949751303,
+            "median": 121.53487846323654,
+            "p95": 195.36964917797903
+          },
+          "continuous-wall-seam": {
+            "mean": 223.45036527734928,
+            "median": 164.96798296366595,
+            "p95": 619.4338126678391
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          }
+        },
+        "exposed": {
+          "mean": 1804.1574941696147,
+          "median": 1803.3064672243293,
+          "p95": 2088.763953746446
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "resealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 201.59327043217638,
+            "median": 0,
+            "p95": 911.5788865483622
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          }
+        },
+        "exposed": {
+          "mean": 2585.5533717218013,
+          "median": 2584.4104101539283,
+          "p95": 3033.06968834674
+        },
+        "exposedReference": {
+          "mean": 2421.492368060021,
+          "repeatRange": 1.2565146911856573
+        }
+      },
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 0.699999988079071,
+          "p95": 1.5999999642372131
+        },
+        "fenced": {
+          "median": 0.800000011920929,
+          "p95": 1.5999999642372131
+        },
+        "frames": 18
+      },
+      "openInstallMs": [
+        288.80000001192093,
+        2607.800000011921
+      ],
+      "surfaceSamples": 3786
+    }
+  },
+  "after": {
+    "webgpu": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "exposed": {
+          "mean": 1795.064301819829,
+          "median": 1799.3134746980206,
+          "p95": 2081.469199151416
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "open": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 186.3126716027854,
+            "median": 195.73794249591285,
+            "p95": 213.0273190617079
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43685885053411,
+            "median": 100.93019238631136,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "exposed": {
+          "mean": 1795.064301819829,
+          "median": 1799.3134746980206,
+          "p95": 2081.469199151416
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "resealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.9112127674935,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "exposed": {
+          "mean": 2571.4208843434885,
+          "median": 2578.71491106426,
+          "p95": 3021.6896118421664
+        },
+        "exposedReference": {
+          "mean": 2421.492368060021,
+          "repeatRange": 1.2565146911856573
+        }
+      },
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1.699999988079071,
+          "p95": 2.5
+        },
+        "fenced": {
+          "median": 3.100000023841858,
+          "p95": 4.5
+        },
+        "frames": 18
+      },
+      "openInstallMs": [
+        69,
+        985.8999999761581
+      ],
+      "surfaceSamples": 3786
+    },
+    "webgl2": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "exposed": {
+          "mean": 1804.1574941696147,
+          "median": 1803.3064672243293,
+          "p95": 2088.763953746446
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "open": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 126.32347949751303,
+            "median": 121.53487846323654,
+            "p95": 195.36964917797903
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43687319156685,
+            "median": 100.93019195368085,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "exposed": {
+          "mean": 1804.1574941696147,
+          "median": 1803.3064672243293,
+          "p95": 2088.763953746446
+        },
+        "exposedReference": {
+          "mean": 1659.3530006168096,
+          "repeatRange": 2.4022106795812306
+        }
+      },
+      "resealed": {
+        "result": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.911215021427,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "exposed": {
+          "mean": 2585.5533717218013,
+          "median": 2584.4104101539283,
+          "p95": 3033.06968834674
+        },
+        "exposedReference": {
+          "mean": 2421.492368060021,
+          "repeatRange": 1.2565146911856573
+        }
+      },
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 0.9000000357627869,
+          "p95": 1.600000023841858
+        },
+        "fenced": {
+          "median": 0.9000000357627869,
+          "p95": 1.699999988079071
+        },
+        "frames": 18
+      },
+      "openInstallMs": [
+        263.39999997615814,
+        2631.899999976158
+      ],
+      "surfaceSamples": 3786
+    }
+  },
+  "afterLf6HorizontalCharts": {
+    "webgpu": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1359
+        }
+      },
+      "cutout": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 14.46049669823311,
+            "median": 14.0507743926856,
+            "p95": 24.417615376856165
+          },
+          "continuous-wall-seam": {
+            "mean": 56.25029260101656,
+            "median": 52.30191540466932,
+            "p95": 103.876221866739
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 14.441277606854149,
+            "repeatRange": 0.7555406944754459
+          },
+          "continuous-wall-seam": {
+            "mean": 55.40230571210839,
+            "repeatRange": 1.4999633619495683
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1454
+        }
+      },
+      "open": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 63.153579077951115,
+            "median": 58.8851714266719,
+            "p95": 97.61579808646887
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43685885053411,
+            "median": 100.93019238631136,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.748957613753,
+            "median": 1425.676357457281,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1402.8999999761581
+        }
+      },
+      "relit": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 90.23000535070975,
+            "median": 84.30409738184031,
+            "p95": 137.11161421919994
+          },
+          "continuous-wall-seam": {
+            "mean": 259.29209650272884,
+            "median": 241.7714165743813,
+            "p95": 381.6869641905592
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.9112127674935,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 98.34981249493701,
+            "repeatRange": 1.0370209594424296
+          },
+          "continuous-wall-seam": {
+            "mean": 329.32579906015445,
+            "repeatRange": 4.34623477909571
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1402.8999999761581
+        }
+      },
+      "resealed": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.9112127674935,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1443.800000011921
+        }
+      }
+    },
+    "webgl2": {
+      "failures": [],
+      "errors": [],
+      "sealed": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1375.5
+        }
+      },
+      "cutout": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 14.460496325562922,
+            "median": 14.0507743926856,
+            "p95": 24.41761505837539
+          },
+          "continuous-wall-seam": {
+            "mean": 56.25030078504727,
+            "median": 52.30191326188991,
+            "p95": 103.876221866739
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 14.441277606854149,
+            "repeatRange": 0.7555406944754459
+          },
+          "continuous-wall-seam": {
+            "mean": 55.40230571210839,
+            "repeatRange": 1.4999633619495683
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1368.800000011921
+        }
+      },
+      "open": {
+        "result": {
+          "exposed": {
+            "mean": 1673.238988269734,
+            "median": 1670.5561826732855,
+            "p95": 1781.748445794564
+          },
+          "continuous-floor-seam": {
+            "mean": 63.15357223973599,
+            "median": 58.88517056141086,
+            "p95": 97.61579380091004
+          },
+          "continuous-wall-seam": {
+            "mean": 108.43687319156685,
+            "median": 100.93019195368085,
+            "p95": 194.27687829115055
+          },
+          "continuous-wall-outside": {
+            "mean": 1431.7489599611629,
+            "median": 1425.676227241487,
+            "p95": 1518.4946706641392
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 1659.3530006168096,
+            "repeatRange": 2.4022106795812306
+          },
+          "continuous-floor-seam": {
+            "mean": 69.0207281837433,
+            "repeatRange": 0.7216608598192238
+          },
+          "continuous-wall-seam": {
+            "mean": 145.13787418913083,
+            "repeatRange": 2.089935847696438
+          },
+          "continuous-wall-outside": {
+            "mean": 1449.5853187913365,
+            "repeatRange": 5.79998135957635
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1318.5999999642372
+        }
+      },
+      "relit": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 90.22999676626434,
+            "median": 84.30408365990279,
+            "p95": 137.11161421919994
+          },
+          "continuous-wall-seam": {
+            "mean": 259.2921264252319,
+            "median": 241.77141147868886,
+            "p95": 381.6869641905592
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.911215021427,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 98.34981249493701,
+            "repeatRange": 1.0370209594424296
+          },
+          "continuous-wall-seam": {
+            "mean": 329.32579906015445,
+            "repeatRange": 4.34623477909571
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1318.5999999642372
+        }
+      },
+      "resealed": {
+        "result": {
+          "exposed": {
+            "mean": 2435.877382424301,
+            "median": 2432.739658850008,
+            "p95": 2601.4913822542326
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "median": 0,
+            "p95": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2333.911215021427,
+            "median": 2324.254212361007,
+            "p95": 2533.146659402654
+          }
+        },
+        "reference": {
+          "exposed": {
+            "mean": 2421.492368060021,
+            "repeatRange": 1.2565146911856573
+          },
+          "continuous-floor-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-seam": {
+            "mean": 0,
+            "repeatRange": 0
+          },
+          "continuous-wall-outside": {
+            "mean": 2374.8077965746465,
+            "repeatRange": 3.9595986804438326
+          }
+        },
+        "surface": {
+          "charts": 75,
+          "samples": 6206,
+          "omitted": 0,
+          "retainedBytes": 1191552,
+          "captureMs": 1320
+        }
+      }
+    }
+  }
+}

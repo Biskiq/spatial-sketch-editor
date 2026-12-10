@@ -28,7 +28,7 @@
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
 	import type { LambertMaterialDescriptor } from '$lib/render/resources/material-descriptor';
-	import type { SceneSky } from '@portfolio/project-model/units';
+	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 
 	let {
 		scene,
@@ -87,10 +87,10 @@
 		viewLabels?: ReadonlyMap<string, string> | null;
 		onExit?: () => void;
 		/** The Scene's stored Sky; `null` is Paper, never black. */
-		sky?: SceneSky | null;
+		sky?: SceneSkySource | null;
 	} = $props();
 
-	const resources = provideRenderResources();
+	const resources = provideRenderResources({ spatialSkylight: true });
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
 
@@ -336,7 +336,7 @@
 	/** The World's accepted display response; Paper (no Sky or Studio) stays Calibrated. */
 	const displayResponse = $derived(
 		resolveDisplayResponse(scene.environment, {
-			worldShown: sky !== null && sky.preset !== 'studio'
+			worldShown: sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')
 		})
 	);
 
@@ -380,8 +380,8 @@
 	>
 		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6" response={displayResponse}>
 			{#snippet children()}
-			<WorldReflectionScope layout={geometry} {sky}>
-			{#if sky === null || sky.preset === 'studio'}
+			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold}>
+			{#if sky === null || (!isGeographicSky(sky) && sky.preset === 'studio')}
 				<!-- Paper: the Stage's own tone and neutral light, without the grid. Never a black void. -->
 				<T.Color attach="background" args={['#e9ebe6']} />
 				<T.AmbientLight intensity={0.45} />
@@ -392,7 +392,7 @@
 					<StoreMaterial descriptor={PAPER_GROUND} />
 				</T.Mesh>
 			{:else}
-				<WorldEnvironment {sky} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
+				<WorldEnvironment {sky} exposureHold={scene.environment?.exposureHold} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
 			{/if}
 			{#if visitorState}
 				<VisitorCameraDirector
@@ -421,7 +421,7 @@
 				{textureScope}
 				{artworkScope}
 				{modelUrls}
-				includeLights={sky !== null && sky.preset !== 'studio'}
+				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>

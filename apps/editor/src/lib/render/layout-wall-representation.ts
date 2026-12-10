@@ -28,6 +28,7 @@ import type { SurfaceReflection } from './reflection-bindings';
  * What it deliberately does not own: Room floors and ceilings
  * (`layout-room-representation.ts`), door portals and Scene entities.
  */
+import { setOpticalPresentationHidden } from './render-layers';
 import { BoxGeometry, Group, Mesh, type Material, type Object3D } from 'three';
 import { legJoinsByWall } from '@portfolio/layout-core/wall';
 import {
@@ -387,8 +388,7 @@ export function createWallRepresentation(
 				// Keep the attached mesh and its child-array slot. Mesh.copy(false)
 				// replaces buffers/material/transform without scanning or splicing N children.
 				previous.object.copy(next.object, false);
-				// `copy` resets visibility with the rest of the transform state.
-				previous.object.visible = !hidden.has(patch.wall.wallId);
+				setOpticalPresentationHidden(previous.object, hidden.has(patch.wall.wallId));
 				previous.release();
 				retained.set(patch.wall.wallId, {
 					key,
@@ -429,7 +429,7 @@ export function createWallRepresentation(
 				endsByWall.get(wall.wallId) ?? null,
 				cutaway.has(wall.wallId),
 			);
-			next.object.visible = !hidden.has(wall.wallId);
+			setOpticalPresentationHidden(next.object, hidden.has(wall.wallId));
 			const entry: RetainedWall = {
 				key,
 				object: next.object,
@@ -574,7 +574,7 @@ export function createWallRepresentation(
 			hidden = reconcileHidden(hidden, wallIds, (wallId, isHidden) => {
 				countWork('representation:visibility-write');
 				const entry = retained.get(wallId);
-				if (entry !== undefined) entry.object.visible = !isHidden;
+				if (entry !== undefined) setOpticalPresentationHidden(entry.object, isHidden);
 			});
 		},
 

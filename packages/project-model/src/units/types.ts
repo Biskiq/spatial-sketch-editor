@@ -12,10 +12,11 @@
  * imported by the project-model root barrel: an F.2 envelope is reached through
  * its own package subpath.
  *
- * The Scene unit is Camera-free Scene 19: the world-local record grammar
- * (textures, materials, entities, clusters), the authored Look (palette, Sky and
- * Treatment) with the navigation graph moved out to the Camera and Experience
- * units, and native forms admitted as entities. The Camera unit keeps the
+ * The Scene unit is Camera-free Scene 21: the world-local record grammar
+ * (textures, materials, entities, clusters), the authored Look (palette, the
+ * stylized or geographic Sky, Treatment, display response and meter hold) with
+ * the navigation graph moved out to the Camera and Experience units, and native
+ * forms admitted as entities. The Camera unit keeps the
  * spatial half of the landed navigation records — views (eye/target/fov and
  * connectivity) and connections (path, view tracks, framing envelope, directed
  * timing) — while editorial order, holds, cycle entry and detour policy move to
@@ -43,6 +44,17 @@ import type {
 } from '../scene';
 import type { SceneSurfaceFinish } from '../scene';
 import {
+	SCENE_EXPOSURE_BASELINE_EV_MAX,
+	SCENE_EXPOSURE_BASELINE_EV_MIN,
+	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
+	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_HAZE_MAX,
+	SCENE_GEOGRAPHIC_HAZE_MIN,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
+	SCENE_GEOGRAPHIC_SKY_KIND,
+	SCENE_GEOGRAPHIC_UTC_MAX,
+	SCENE_GEOGRAPHIC_UTC_MIN,
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_REPRODUCTION_EV_MAX,
 	SCENE_REPRODUCTION_EV_MIN,
@@ -52,6 +64,17 @@ import {
 } from '../scene';
 
 export {
+	SCENE_EXPOSURE_BASELINE_EV_MAX,
+	SCENE_EXPOSURE_BASELINE_EV_MIN,
+	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
+	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_HAZE_MAX,
+	SCENE_GEOGRAPHIC_HAZE_MIN,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
+	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
+	SCENE_GEOGRAPHIC_SKY_KIND,
+	SCENE_GEOGRAPHIC_UTC_MAX,
+	SCENE_GEOGRAPHIC_UTC_MIN,
 	SCENE_PALETTE_MAX_SLOTS,
 	SCENE_REPRODUCTION_EV_MAX,
 	SCENE_REPRODUCTION_EV_MIN,
@@ -60,10 +83,19 @@ export {
 	SCENE_TREATMENTS,
 };
 export type {
+	SceneArtisticSky,
 	SceneColor,
 	SceneEnvironment,
+	SceneExposureHold,
+	SceneGeographicAtmosphere,
+	SceneGeographicGround,
+	SceneGeographicInstant,
+	SceneGeographicSite,
+	SceneGeographicSky,
 	ScenePaletteSlot,
 	SceneSky,
+	SceneSkySource,
+	SceneSkyTriple,
 	SceneSkyPreset,
 	SceneReproduction,
 	SceneReproductionKind,
@@ -75,7 +107,7 @@ export const UNIT_ENVELOPE_FORMAT_VERSION = 1 as const;
 
 /** Admitted unit versions (AM-2). Layout tracks the landed wall-first format. */
 export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
-export const SCENE_UNIT_FORMAT_VERSION = 20 as const;
+export const SCENE_UNIT_FORMAT_VERSION = 21 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
 export const RESOURCE_UNIT_FORMAT_VERSION = 8 as const;
@@ -176,7 +208,7 @@ export type DependencyLock = {
 export type LayoutUnitPayload = LayoutDocumentFields;
 
 /**
- * Camera-free Scene 8: the world-local records without the navigation
+ * Camera-free Scene 21: the world-local records without the navigation
  * graph, carrying native forms and optional world presentation. `formatVersion: 8` is the payload's own
  * version and matches the unit header. A model names a catalogue asset or a
  * `model` resource of the same envelope; the fallback vocabulary includes the

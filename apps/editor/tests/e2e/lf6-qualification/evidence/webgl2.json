@@ -1,0 +1,460 @@
+{
+  "backend": "webgl2",
+  "withheld": {
+    "open-west": {
+      "reading": {
+        "exposed": {
+          "mean": 4532.608644909452,
+          "median": 4532.773502187247,
+          "p95": 4559.607153066976,
+          "rgb": [
+            2841.9998780449764,
+            4672.959792877659,
+            8120.479597936126
+          ]
+        },
+        "ceiling": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "floor-recess": {
+          "mean": 55.57961493343407,
+          "median": 54.794774638301746,
+          "p95": 64.77316679332417,
+          "rgb": [
+            31.43000000677734,
+            57.20749994362104,
+            110.56499961655726
+          ]
+        },
+        "floor-east": {
+          "mean": 50.10587022020124,
+          "median": 50.338028394849005,
+          "p95": 54.6887843166563,
+          "rgb": [
+            28.276251147632767,
+            51.57625127500778,
+            99.82000435358655
+          ]
+        },
+        "plinth-face": {
+          "mean": 3.0210940721742285,
+          "median": 3.053071048769283,
+          "p95": 3.3352710532451257,
+          "rgb": [
+            1.718671776458077,
+            3.1028123352395887,
+            6.04671842570482
+          ]
+        },
+        "back-wall": {
+          "mean": 54.20360175422682,
+          "median": 54.65746530594801,
+          "p95": 62.06540551290751,
+          "rgb": [
+            31.344375435004523,
+            56.09250089490944,
+            102.80375203193381
+          ]
+        },
+        "west-wall": {
+          "mean": 108.63255523735837,
+          "median": 109.09307506315692,
+          "p95": 122.20142175067981,
+          "rgb": [
+            62.21999775534884,
+            111.98249605562498,
+            212.1149935677031
+          ]
+        },
+        "east-wall": {
+          "mean": 54.427255413337974,
+          "median": 53.85604266032336,
+          "p95": 67.10011867279795,
+          "rgb": [
+            32.32249884163336,
+            56.52999828496887,
+            98.68749842378014
+          ]
+        }
+      },
+      "bounce": {
+        "sites": 0,
+        "faces": 0,
+        "faceCpuMs": 0,
+        "maxFaceCpuMs": 0,
+        "captureMs": 0,
+        "integrationMs": 0,
+        "settledMs": 0,
+        "publications": 0,
+        "cancellations": 0,
+        "superseded": 0,
+        "withheld": true,
+        "participants": 0,
+        "unsupportedParticipants": 0,
+        "siteHits": 0,
+        "chartHits": 0,
+        "shaded": 0,
+        "hitShading": null,
+        "hitMs": 0,
+        "resolved": 0,
+        "filled": 0,
+        "unresolvedSamples": 0,
+        "radianceBytes": 0,
+        "scratchBytes": 4225024,
+        "displayBytes": 0,
+        "visibilityBytes": 0,
+        "peakTransientBytes": 0,
+        "installed": false,
+        "failed": null
+      }
+    },
+    "sealed": {
+      "reading": {
+        "exposed": {
+          "mean": 4532.608644909452,
+          "median": 4532.773502187247,
+          "p95": 4559.607153066976,
+          "rgb": [
+            2841.9998780449764,
+            4672.959792877659,
+            8120.479597936126
+          ]
+        },
+        "ceiling": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "floor-recess": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "floor-east": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "plinth-face": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "back-wall": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "west-wall": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "east-wall": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "bounce": {
+        "sites": 0,
+        "faces": 0,
+        "faceCpuMs": 0,
+        "maxFaceCpuMs": 0,
+        "captureMs": 0,
+        "integrationMs": 0,
+        "settledMs": 0,
+        "publications": 0,
+        "cancellations": 0,
+        "superseded": 0,
+        "withheld": true,
+        "participants": 0,
+        "unsupportedParticipants": 0,
+        "siteHits": 0,
+        "chartHits": 0,
+        "shaded": 0,
+        "hitShading": null,
+        "hitMs": 0,
+        "resolved": 0,
+        "filled": 0,
+        "unresolvedSamples": 0,
+        "radianceBytes": 0,
+        "scratchBytes": 4225024,
+        "displayBytes": 0,
+        "visibilityBytes": 0,
+        "peakTransientBytes": 0,
+        "installed": false,
+        "failed": null
+      }
+    },
+    "vivid": {
+      "reading": {
+        "exposed": {
+          "mean": 4532.608644909452,
+          "median": 4532.773502187247,
+          "p95": 4559.607153066976,
+          "rgb": [
+            2841.9998780449764,
+            4672.959792877659,
+            8120.479597936126
+          ]
+        },
+        "ceiling": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "rgb": [
+            0,
+            0,
+            0
+          ]
+        },
+        "floor-recess": {
+          "mean": 55.57961493343407,
+          "median": 54.794774638301746,
+          "p95": 64.77316679332417,
+          "rgb": [
+            31.43000000677734,
+            57.20749994362104,
+            110.56499961655726
+          ]
+        },
+        "floor-east": {
+          "mean": 50.10587022020124,
+          "median": 50.338028394849005,
+          "p95": 54.6887843166563,
+          "rgb": [
+            28.276251147632767,
+            51.57625127500778,
+            99.82000435358655
+          ]
+        },
+        "plinth-face": {
+          "mean": 3.0210940721742285,
+          "median": 3.053071048769283,
+          "p95": 3.3352710532451257,
+          "rgb": [
+            1.718671776458077,
+            3.1028123352395887,
+            6.04671842570482
+          ]
+        },
+        "back-wall": {
+          "mean": 54.20360175422682,
+          "median": 54.65746530594801,
+          "p95": 62.06540551290751,
+          "rgb": [
+            31.344375435004523,
+            56.09250089490944,
+            102.80375203193381
+          ]
+        },
+        "west-wall": {
+          "mean": 108.63255523735837,
+          "median": 109.09307506315692,
+          "p95": 122.20142175067981,
+          "rgb": [
+            62.21999775534884,
+            111.98249605562498,
+            212.1149935677031
+          ]
+        },
+        "east-wall": {
+          "mean": 54.427255413337974,
+          "median": 53.85604266032336,
+          "p95": 67.10011867279795,
+          "rgb": [
+            32.32249884163336,
+            56.52999828496887,
+            98.68749842378014
+          ]
+        }
+      },
+      "bounce": {
+        "sites": 0,
+        "faces": 0,
+        "faceCpuMs": 0,
+        "maxFaceCpuMs": 0,
+        "captureMs": 0,
+        "integrationMs": 0,
+        "settledMs": 0,
+        "publications": 0,
+        "cancellations": 0,
+        "superseded": 0,
+        "withheld": true,
+        "participants": 0,
+        "unsupportedParticipants": 0,
+        "siteHits": 0,
+        "chartHits": 0,
+        "shaded": 0,
+        "hitShading": null,
+        "hitMs": 0,
+        "resolved": 0,
+        "filled": 0,
+        "unresolvedSamples": 0,
+        "radianceBytes": 0,
+        "scratchBytes": 4225024,
+        "displayBytes": 0,
+        "visibilityBytes": 0,
+        "peakTransientBytes": 0,
+        "installed": false,
+        "failed": null
+      }
+    }
+  },
+  "pbr": {
+    "finishes": {
+      "satin dielectric": [
+        {
+          "mu": 0.1,
+          "measured": 0.9393444909899461,
+          "expected": 0.9393445082882058
+        },
+        {
+          "mu": 0.5,
+          "measured": 0.955248280848824,
+          "expected": 0.9552482424304264
+        },
+        {
+          "mu": 1,
+          "measured": 0.9599999325887322,
+          "expected": 0.96
+        }
+      ],
+      "half metal": [
+        {
+          "mu": 0.1,
+          "measured": 0.46967224549497305,
+          "expected": 0.4696722541441029
+        },
+        {
+          "mu": 0.5,
+          "measured": 0.477624140424412,
+          "expected": 0.4776241212152132
+        },
+        {
+          "mu": 1,
+          "measured": 0.4799999662943661,
+          "expected": 0.48
+        }
+      ],
+      "metal": [
+        {
+          "mu": 0.1,
+          "measured": 0,
+          "expected": 0
+        },
+        {
+          "mu": 0.5,
+          "measured": 0,
+          "expected": 0
+        },
+        {
+          "mu": 1,
+          "measured": 0,
+          "expected": 0
+        }
+      ],
+      "ior 1.8 lacquer": [
+        {
+          "mu": 0.1,
+          "measured": 0.8986076648012316,
+          "expected": 0.8986076291022377
+        },
+        {
+          "mu": 0.5,
+          "measured": 0.9138217161092426,
+          "expected": 0.9138216604882905
+        },
+        {
+          "mu": 1,
+          "measured": 0.9183673889752804,
+          "expected": 0.9183673469387755
+        }
+      ],
+      "no specular": [
+        {
+          "mu": 0.1,
+          "measured": 1,
+          "expected": 1
+        },
+        {
+          "mu": 0.5,
+          "measured": 1,
+          "expected": 1
+        },
+        {
+          "mu": 1,
+          "measured": 1,
+          "expected": 1
+        }
+      ],
+      "clearcoat": [
+        {
+          "mu": 0.1,
+          "measured": 0.8588292254984045,
+          "expected": 0.8588292647206452
+        },
+        {
+          "mu": 0.5,
+          "measured": 0.8733698059501117,
+          "expected": 0.8733698216506756
+        },
+        {
+          "mu": 1,
+          "measured": 0.8777142749070824,
+          "expected": 0.8777142857142857
+        }
+      ]
+    },
+    "unqualified": {
+      "sheen": true,
+      "iridescence": true,
+      "rough diffuse": true
+    }
+  },
+  "errors": [],
+  "failures": []
+}

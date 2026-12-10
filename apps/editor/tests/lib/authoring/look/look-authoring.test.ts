@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { skyFromPreset, type SceneEnvironment, type SceneSky } from '@portfolio/project-model/units';
-import { SCENE_ENVIRONMENT_SET_KIND, SCENE_LOOK_APPLY_KIND, SCENE_LOOK_RESTORE_KIND, SCENE_TREATMENT_SET_KIND } from '@portfolio/project-model/units/planning';
+import {
+	geographicSkyFrom,
+	skyFromPreset,
+	type SceneEnvironment,
+	type SceneSky,
+	type SceneSkySource
+} from '@portfolio/project-model/units';
+import {
+	SCENE_ENVIRONMENT_SET_KIND,
+	SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+	SCENE_LOOK_APPLY_KIND,
+	SCENE_LOOK_RESTORE_KIND,
+	SCENE_TREATMENT_SET_KIND
+} from '@portfolio/project-model/units/planning';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
 import {
@@ -43,7 +55,7 @@ function services(accept: Accept): StageAdapterServices {
 }
 
 function harness(options: {
-	readonly sky?: SceneSky | null;
+	readonly sky?: SceneSkySource | null;
 	readonly scene?: LookScene | null;
 	readonly sessionKey?: string;
 	readonly admitted?: boolean;
@@ -73,7 +85,49 @@ function harness(options: {
 	};
 }
 
+const GEOGRAPHIC_SOURCE = geographicSkyFrom({
+	site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
+	instant: { utcSeconds: Date.UTC(2025, 5, 21, 16) / 1000, offsetMinutes: 0 },
+	atmosphere: { haze: 0.15 }
+});
+
 describe('T2 P0 — the Look authoring seam', () => {
+	it('previews a geographic instant without a write, then commits exactly one instant', async () => {
+		let settle: (outcome: unknown) => void = () => {};
+		const pending = new Promise<unknown>((resolve) => {
+			settle = resolve;
+		});
+		const host = harness({ sky: GEOGRAPHIC_SOURCE, accept: () => pending });
+		const next = {
+			...GEOGRAPHIC_SOURCE,
+			instant: { ...GEOGRAPHIC_SOURCE.instant, utcSeconds: GEOGRAPHIC_SOURCE.instant.utcSeconds + 900 }
+		};
+		host.look.previewGeographic(next);
+		expect(host.look.previewSky).toBe(next);
+		expect(host.look.shownSky).toBe(next);
+		expect(host.look.stageSky).toBe(next);
+		expect(host.look.geographicPreviewing).toBe(true);
+		expect(host.accept).not.toHaveBeenCalled();
+		host.look.clearGeographicPreview();
+		expect(host.look.previewSky).toBeNull();
+		expect(host.look.shownSky).toBe(GEOGRAPHIC_SOURCE);
+
+		const commit = host.look.commitGeographicInstant(next);
+		expect(host.look.geographicPreviewing).toBe(true);
+		expect(host.accept).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+				payload: {
+					instant: { utcSeconds: next.instant.utcSeconds, offsetMinutes: 0 }
+				}
+			})
+		);
+		settle({ kind: 'installed' });
+		await commit;
+		expect(host.look.geographicPreviewing).toBe(false);
+		expect(host.look.previewSky).toBeNull();
+	});
+
 	it('writes the chosen Sky preset through the one acceptance host', async () => {
 		const host = harness({ sky: null });
 		await host.look.setEnvironment('golden-hour');

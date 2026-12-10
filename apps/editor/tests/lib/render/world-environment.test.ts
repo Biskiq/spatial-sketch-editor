@@ -25,7 +25,7 @@ describe('shared Scene 9 environment', () => {
 		const night = skyFromPreset('moonlit', 90);
 		const look = worldEnvironmentLook(night)!;
 		expect(look.body.body).toBe('moon');
-		expect(colorHex(look.lightColor)).toBe(night.moon.color);
+		expect(colorHex(look.lightColor as readonly [number, number, number])).toBe(night.moon.color);
 		expect(resolveSkySun(worldEnvironmentLook({ ...night, sunShadows: false }), frame)?.castShadow).toBe(false);
 	});
 

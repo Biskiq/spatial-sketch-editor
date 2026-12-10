@@ -1,0 +1,1550 @@
+{
+  "backend": "webgpu",
+  "drawCost": {
+    "viewport": [
+      960,
+      600
+    ],
+    "cpu": {
+      "median": 0.800000011920929,
+      "p95": 1.899999976158142
+    },
+    "fenced": {
+      "median": 2.5,
+      "p95": 4.299999952316284
+    },
+    "frames": 18
+  },
+  "preview": [
+    {
+      "kind": "result",
+      "name": "skylight:coarse",
+      "time": 823.6999999880791,
+      "sequence": 0,
+      "detail": {
+        "backend": "webgpu",
+        "sites": 12,
+        "faces": 72
+      }
+    },
+    {
+      "kind": "result",
+      "name": "skylight:settled",
+      "time": 1759.5,
+      "sequence": 0,
+      "detail": {
+        "backend": "webgpu",
+        "sites": 120,
+        "faces": 1152
+      }
+    }
+  ],
+  "sealed": {
+    "stats": {
+      "faces": 858,
+      "faceCpuMs": 71.40000021457672,
+      "maxFaceCpuMs": 2.899999976158142,
+      "captureMs": 303.60000002384186,
+      "integrationMs": 214.30000001192093,
+      "firstMs": 164.60000002384186,
+      "settledMs": 1662.199999988079,
+      "publications": 2,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1034304,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:6.37010274:128547.094|lut:256x64|0.988294393045,0.110950363436,0.104710121431,142891.759648,125411.144255,117371.963287;-0.498377768332,0.214917624112,0.839898812285,0.0469147123087,0.0411754167456,0.0385359652948|148987342080|400351574.033|67.6652038481|exp:0|751.6667966615923|463.57922314221133|327.7140687143185"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 119,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 1,
+        "captureMs": 1336,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1351680,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "sites": 119,
+        "faces": 714,
+        "faceCpuMs": 72.10000020265579,
+        "maxFaceCpuMs": 27.600000023841858,
+        "captureMs": 189.69999998807907,
+        "integrationMs": 3104.2000000476837,
+        "settledMs": 4957.899999976158,
+        "publications": 1,
+        "cancellations": 0,
+        "superseded": 0,
+        "participants": 21,
+        "unsupportedParticipants": 0,
+        "siteHits": 48584,
+        "chartHits": 2924300,
+        "resolved": 1834263,
+        "filled": 1090037,
+        "unresolvedSamples": 1405,
+        "radianceBytes": 2193408,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 21774932,
+        "peakTransientBytes": 24523188,
+        "peak": 28720,
+        "installed": true,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2216.332474547274,
+          "median": 2214.315353551702,
+          "p95": 2290.474544839731
+        },
+        "near": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "recess": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        }
+      },
+      "openSky": [
+        2407.9990039367563,
+        2956.5476311425928,
+        3808.1362608132254
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2199.002428577451,
+          "repeatRange": 2.5029125499486327
+        },
+        "near": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "recess": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        }
+      }
+    }
+  },
+  "cutout": {
+    "stats": {
+      "faces": 1710,
+      "faceCpuMs": 119.60000014305115,
+      "maxFaceCpuMs": 2.899999976158142,
+      "captureMs": 444.5,
+      "integrationMs": 424.4000000357628,
+      "firstMs": 65.69999998807907,
+      "settledMs": 1496.8999999761581,
+      "publications": 4,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1034304,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:6.37010274:128547.094|lut:256x64|0.988294393045,0.110950363436,0.104710121431,142891.759648,125411.144255,117371.963287;-0.498377768332,0.214917624112,0.839898812285,0.0469147123087,0.0411754167456,0.0385359652948|148987342080|400351574.033|67.6652038481|exp:0|751.6667966615923|463.57922314221133|327.7140687143185"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 2,
+        "captureMs": 1270.0999999642372,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1351680,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "sites": 120,
+        "faces": 1434,
+        "faceCpuMs": 124.59999990463257,
+        "maxFaceCpuMs": 27.600000023841858,
+        "captureMs": 325.5999999642372,
+        "integrationMs": 5869.700000047684,
+        "settledMs": 4398.699999988079,
+        "publications": 2,
+        "cancellations": 0,
+        "superseded": 0,
+        "participants": 21,
+        "unsupportedParticipants": 0,
+        "siteHits": 48899,
+        "chartHits": 2900802,
+        "resolved": 1818065,
+        "filled": 1082737,
+        "unresolvedSamples": 1405,
+        "radianceBytes": 2211840,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 21610446,
+        "peakTransientBytes": 24523188,
+        "peak": 28720,
+        "installed": true,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2216.332474547274,
+          "median": 2214.315353551702,
+          "p95": 2290.474544839731
+        },
+        "near": {
+          "mean": 124.04575773722398,
+          "median": 128.45187516635667,
+          "p95": 155.74169152279418
+        },
+        "recess": {
+          "mean": 34.286189939308954,
+          "median": 34.1422402078001,
+          "p95": 39.36194701295108
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 854.5196772719698,
+          "median": 838.1891053363056,
+          "p95": 1210.7194812765745
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 147.9706851217184,
+          "median": 148.4084337894781,
+          "p95": 176.12407526828994
+        },
+        "native-furnishing": {
+          "mean": 213.36147639165975,
+          "median": 215.80950276348045,
+          "p95": 260.7680133077168
+        },
+        "imported-furnishing": {
+          "mean": 955.9901176870884,
+          "median": 947.5812418783646,
+          "p95": 1095.1730622777236
+        }
+      },
+      "openSky": [
+        2407.9990039367563,
+        2956.5476311425928,
+        3808.1362608132254
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2199.002428577451,
+          "repeatRange": 2.5029125499486327
+        },
+        "near": {
+          "mean": 125.80144798403641,
+          "repeatRange": 0.7394153164500494
+        },
+        "recess": {
+          "mean": 36.164397803494346,
+          "repeatRange": 0.4138988967151178
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 822.4652823708062,
+          "repeatRange": 1.0470868992612168
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 126.95191170178815,
+          "repeatRange": 1.127963337551364
+        },
+        "native-furnishing": {
+          "mean": 194.94329848274367,
+          "repeatRange": 1.8133559296039437
+        },
+        "imported-furnishing": {
+          "mean": 939.0044012456511,
+          "repeatRange": 1.7410863967846808
+        }
+      }
+    }
+  },
+  "open": {
+    "stats": {
+      "faces": 2562,
+      "faceCpuMs": 166.40000069141388,
+      "maxFaceCpuMs": 2.899999976158142,
+      "captureMs": 578.4999999403954,
+      "integrationMs": 669.3000000715256,
+      "firstMs": 61.69999998807907,
+      "settledMs": 1632.0999999642372,
+      "publications": 6,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1034304,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:6.37010274:128547.094|lut:256x64|0.988294393045,0.110950363436,0.104710121431,142891.759648,125411.144255,117371.963287;-0.498377768332,0.214917624112,0.839898812285,0.0469147123087,0.0411754167456,0.0385359652948|148987342080|400351574.033|67.6652038481|exp:0|751.6667966615923|463.57922314221133|327.7140687143185"
+      },
+      "failed": null,
+      "provisional": false,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 3,
+        "captureMs": 1373.199999988079,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1351680,
+        "omitted": 0,
+        "provisional": 0,
+        "overBudget": false
+      },
+      "bounce": {
+        "sites": 120,
+        "faces": 2154,
+        "faceCpuMs": 169.5000005364418,
+        "maxFaceCpuMs": 27.600000023841858,
+        "captureMs": 473.39999997615814,
+        "integrationMs": 8611.800000011921,
+        "settledMs": 4522.299999952316,
+        "publications": 3,
+        "cancellations": 0,
+        "superseded": 0,
+        "participants": 20,
+        "unsupportedParticipants": 0,
+        "siteHits": 48671,
+        "chartHits": 2877340,
+        "resolved": 1800745,
+        "filled": 1076595,
+        "unresolvedSamples": 1405,
+        "radianceBytes": 2211840,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 21446212,
+        "peakTransientBytes": 24523188,
+        "peak": 28720,
+        "installed": true,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2216.332474547274,
+          "median": 2214.315353551702,
+          "p95": 2290.474544839731
+        },
+        "near": {
+          "mean": 253.84910345747286,
+          "median": 271.8649163596353,
+          "p95": 300.1476007443962
+        },
+        "recess": {
+          "mean": 68.4889160035311,
+          "median": 68.17300517966616,
+          "p95": 74.11976322653052
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 1693.895975408889,
+          "median": 1839.8619144946385,
+          "p95": 1971.9119867854367
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 314.1751819460499,
+          "median": 312.8335942916995,
+          "p95": 363.9248242781903
+        },
+        "native-furnishing": {
+          "mean": 863.7575423575462,
+          "median": 892.0565943785085,
+          "p95": 1014.7451271623919
+        },
+        "imported-furnishing": {
+          "mean": 1163.732119804492,
+          "median": 1153.6146896969733,
+          "p95": 1388.3017936302251
+        }
+      },
+      "openSky": [
+        2407.9990039367563,
+        2956.5476311425928,
+        3808.1362608132254
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2199.002428577451,
+          "repeatRange": 2.5029125499486327
+        },
+        "near": {
+          "mean": 257.0774986046105,
+          "repeatRange": 1.6086878099872024
+        },
+        "recess": {
+          "mean": 72.66110012161299,
+          "repeatRange": 0.5388018440521449
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 1627.7309463452493,
+          "repeatRange": 3.592372236387291
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 273.87922403649947,
+          "repeatRange": 1.7518850963305113
+        },
+        "native-furnishing": {
+          "mean": 837.6819451337311,
+          "repeatRange": 1.8600202736294023
+        },
+        "imported-furnishing": {
+          "mean": 1135.6846653024004,
+          "repeatRange": 0.46194833489971643
+        }
+      }
+    }
+  },
+  "faces": [
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 3.1570383511592137e-7
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0027429230018389816
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.005283932202505781
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0003558417212302656
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0035318536693331737
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0053544146949526805
+      }
+    ],
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0020140996608715156
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00268823811769181
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0032220976417782765
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      }
+    ],
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0034505377577103147
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0000829382961684555
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.000935088214160551
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 2.0773479858515742e-7
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0037116061018265256
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00004809715813725024
+      }
+    ]
+  ],
+  "exposed": {
+    "faces": 2562,
+    "faceCpuMs": 166.40000069141388,
+    "maxFaceCpuMs": 2.899999976158142,
+    "captureMs": 578.4999999403954,
+    "integrationMs": 669.3000000715256,
+    "firstMs": 61.69999998807907,
+    "settledMs": 1632.0999999642372,
+    "publications": 6,
+    "cancellations": 0,
+    "atlasBytes": 935808,
+    "peakAtlasBytes": 1034304,
+    "scratchBytes": 30720,
+    "residentAtlasBytes": 1970176,
+    "installed": {
+      "level": "settled",
+      "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:6.37010274:128547.094|lut:256x64|0.988294393045,0.110950363436,0.104710121431,142891.759648,125411.144255,117371.963287;-0.498377768332,0.214917624112,0.839898812285,0.0469147123087,0.0411754167456,0.0385359652948|148987342080|400351574.033|67.6652038481|exp:0|751.6667966615923|463.57922314221133|327.7140687143185"
+    },
+    "failed": null,
+    "provisional": false,
+    "uncertainParticipants": 0,
+    "retiring": 0,
+    "work": false,
+    "tiers": {
+      "coarse": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            3,
+            2,
+            2
+          ],
+          "spacing": 7,
+          "count": 12,
+          "far": 29.861739379323623
+        },
+        "captured": 12,
+        "active": 12,
+        "bytes": 92160
+      },
+      "settled": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            6,
+            5,
+            4
+          ],
+          "spacing": 2,
+          "count": 120,
+          "far": 18.549928774784245
+        },
+        "captured": 120,
+        "active": 120,
+        "bytes": 921600
+      }
+    },
+    "surface": {
+      "captures": 3,
+      "captureMs": 1373.199999988079,
+      "charts": 81,
+      "samples": 6796,
+      "retainedBytes": 1304832,
+      "gpuBytes": 1351680,
+      "omitted": 0,
+      "provisional": 0,
+      "overBudget": false
+    },
+    "bounce": {
+      "sites": 120,
+      "faces": 2154,
+      "faceCpuMs": 169.5000005364418,
+      "maxFaceCpuMs": 27.600000023841858,
+      "captureMs": 473.39999997615814,
+      "integrationMs": 8611.800000011921,
+      "settledMs": 4522.299999952316,
+      "publications": 3,
+      "cancellations": 0,
+      "superseded": 0,
+      "participants": 20,
+      "unsupportedParticipants": 0,
+      "siteHits": 48671,
+      "chartHits": 2877340,
+      "resolved": 1800745,
+      "filled": 1076595,
+      "unresolvedSamples": 1405,
+      "radianceBytes": 2211840,
+      "scratchBytes": 30720,
+      "displayBytes": 720896,
+      "visibilityBytes": 21446212,
+      "peakTransientBytes": 24523188,
+      "peak": 28720,
+      "installed": true,
+      "failed": null
+    }
+  },
+  "relit": {
+    "stats": {
+      "faces": 2562,
+      "faceCpuMs": 166.40000069141388,
+      "maxFaceCpuMs": 2.899999976158142,
+      "captureMs": 578.4999999403954,
+      "integrationMs": 871.8000000715256,
+      "firstMs": 202.69999998807907,
+      "settledMs": 202.69999998807907,
+      "publications": 7,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1034304,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:17.0074720:128546.028|lut:256x64|0.915111614771,0.292496414872,0.277518611624,142890.574343,125410.103954,117370.989672;-0.667687054672,0.105864072841,0.736876377085,0.0461727134643,0.0405241900804,0.0379264839549|148987960018|400923450.050|68.1234649820|exp:0|2327.3050768726957|1709.891208081382|1291.7773477128935"
+      },
+      "failed": null,
+      "provisional": false,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 3,
+        "captureMs": 1373.199999988079,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1351680,
+        "omitted": 0,
+        "provisional": 0,
+        "overBudget": false
+      },
+      "bounce": {
+        "sites": 120,
+        "faces": 2874,
+        "faceCpuMs": 229.00000035762787,
+        "maxFaceCpuMs": 27.600000023841858,
+        "captureMs": 626.3999999761581,
+        "integrationMs": 11405.300000011921,
+        "settledMs": 3149.300000011921,
+        "publications": 4,
+        "cancellations": 0,
+        "superseded": 0,
+        "participants": 20,
+        "unsupportedParticipants": 0,
+        "siteHits": 48671,
+        "chartHits": 2877340,
+        "resolved": 1800745,
+        "filled": 1076595,
+        "unresolvedSamples": 1405,
+        "radianceBytes": 2211840,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 21446212,
+        "peakTransientBytes": 24523188,
+        "peak": 26806.25390625,
+        "installed": true,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 3269.736588701912,
+          "median": 3266.0773965177846,
+          "p95": 3365.316829184511
+        },
+        "near": {
+          "mean": 350.26749606279157,
+          "median": 374.5041478264126,
+          "p95": 414.13749083753686
+        },
+        "recess": {
+          "mean": 96.8656034817948,
+          "median": 96.2760594194751,
+          "p95": 104.77732922801474
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 2665.8731163021266,
+          "median": 2860.8054010096503,
+          "p95": 3496.7426321936778
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 543.5469646235347,
+          "median": 543.4959144070081,
+          "p95": 634.3524114157917
+        },
+        "native-furnishing": {
+          "mean": 1386.1948227151966,
+          "median": 1439.7676655634123,
+          "p95": 1718.7011897599507
+        },
+        "imported-furnishing": {
+          "mean": 2195.0425372429213,
+          "median": 2210.608975633181,
+          "p95": 2597.3824965973595
+        }
+      },
+      "openSky": [
+        2848.8624592089577,
+        4275.7811025296705,
+        6666.937700746676
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 3248.7062186932167,
+          "repeatRange": 1.8420413688222652
+        },
+        "near": {
+          "mean": 355.07472734910243,
+          "repeatRange": 2.226480601253286
+        },
+        "recess": {
+          "mean": 102.97012608468036,
+          "repeatRange": 0.8260565930469141
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 2551.1640805058355,
+          "repeatRange": 5.216290702482638
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 474.94004512783584,
+          "repeatRange": 3.6656266045503116
+        },
+        "native-furnishing": {
+          "mean": 1334.8462637361165,
+          "repeatRange": 2.939621263564959
+        },
+        "imported-furnishing": {
+          "mean": 2152.978910371219,
+          "repeatRange": 1.8458110694318748
+        }
+      }
+    }
+  },
+  "paused": {
+    "faces": 2628,
+    "faceCpuMs": 172.10000067949295,
+    "maxFaceCpuMs": 2.899999976158142,
+    "captureMs": 603.5999999642372,
+    "integrationMs": 871.8000000715256,
+    "firstMs": 202.69999998807907,
+    "settledMs": 202.69999998807907,
+    "publications": 7,
+    "cancellations": 1,
+    "atlasBytes": 0,
+    "peakAtlasBytes": 1034304,
+    "scratchBytes": 30720,
+    "residentAtlasBytes": 1970176,
+    "installed": null,
+    "failed": null,
+    "provisional": true,
+    "uncertainParticipants": 0,
+    "retiring": 0,
+    "work": false,
+    "tiers": {
+      "coarse": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            3,
+            2,
+            2
+          ],
+          "spacing": 7,
+          "count": 12,
+          "far": 29.861739379323623
+        },
+        "captured": 10,
+        "active": 10,
+        "bytes": 76800
+      },
+      "settled": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            6,
+            5,
+            4
+          ],
+          "spacing": 2,
+          "count": 120,
+          "far": 18.549928774784245
+        },
+        "captured": 0,
+        "active": 0,
+        "bytes": 0
+      }
+    },
+    "surface": {
+      "captures": 3,
+      "captureMs": 1373.199999988079,
+      "charts": 0,
+      "samples": 0,
+      "retainedBytes": 0,
+      "gpuBytes": 0,
+      "omitted": 0,
+      "provisional": 0,
+      "overBudget": false
+    },
+    "bounce": {
+      "sites": 120,
+      "faces": 2874,
+      "faceCpuMs": 229.00000035762787,
+      "maxFaceCpuMs": 27.600000023841858,
+      "captureMs": 626.3999999761581,
+      "integrationMs": 11405.300000011921,
+      "settledMs": 3149.300000011921,
+      "publications": 4,
+      "cancellations": 0,
+      "superseded": 0,
+      "participants": 20,
+      "unsupportedParticipants": 0,
+      "siteHits": 48671,
+      "chartHits": 2877340,
+      "resolved": 1800745,
+      "filled": 1076595,
+      "unresolvedSamples": 1405,
+      "radianceBytes": 2211840,
+      "scratchBytes": 30720,
+      "displayBytes": 720896,
+      "visibilityBytes": 21446212,
+      "peakTransientBytes": 24523188,
+      "peak": 26806.25390625,
+      "installed": false,
+      "failed": null
+    }
+  },
+  "resealed": {
+    "stats": {
+      "faces": 3426,
+      "faceCpuMs": 214.6000006198883,
+      "maxFaceCpuMs": 2.899999976158142,
+      "captureMs": 728.6000000238419,
+      "integrationMs": 1092.0000000596046,
+      "firstMs": 51.69999998807907,
+      "settledMs": 1496.300000011921,
+      "publications": 9,
+      "cancellations": 1,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1034304,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|lf4-atmosphere/v1|6360076.00000000|6460076.00000000|0.00000580200000000000|0.0000135580000000000|0.0000331000000000000|8000.00000000000|0.00000579420000000000|0.00000579420000000000|0.00000579420000000000|0.00000643800000000000|0.00000643800000000000|0.00000643800000000000|1200.00000000000|0.800000000000000|6.50000000000000e-7|0.00000188100000000000|8.50000000000000e-8|25000.0000000000|15000.0000000000|0.00000000000|128|64|16|1|1|1|1|ms:v1:17.0074720:128546.028|lut:256x64|0.915111614771,0.292496414872,0.277518611624,142890.574343,125410.103954,117370.989672;-0.667687054672,0.105864072841,0.736876377085,0.0461727134643,0.0405241900804,0.0379264839549|148987960018|400923450.050|68.1234649820|exp:0|2327.3050768726957|1709.891208081382|1291.7773477128935"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 119,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 4,
+        "captureMs": 1273.300000011921,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1351680,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "sites": 119,
+        "faces": 3588,
+        "faceCpuMs": 285.50000005960464,
+        "maxFaceCpuMs": 27.600000023841858,
+        "captureMs": 766.8999999761581,
+        "integrationMs": 14252.900000035763,
+        "settledMs": 4485,
+        "publications": 5,
+        "cancellations": 0,
+        "superseded": 0,
+        "participants": 21,
+        "unsupportedParticipants": 0,
+        "siteHits": 48584,
+        "chartHits": 2924300,
+        "resolved": 1834263,
+        "filled": 1090037,
+        "unresolvedSamples": 1405,
+        "radianceBytes": 2193408,
+        "scratchBytes": 30720,
+        "displayBytes": 720896,
+        "visibilityBytes": 21774932,
+        "peakTransientBytes": 24523188,
+        "peak": 26806.25390625,
+        "installed": true,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 3269.736588701912,
+          "median": 3266.0773965177846,
+          "p95": 3365.316829184511
+        },
+        "near": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "recess": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        }
+      },
+      "openSky": [
+        2848.8624592089577,
+        4275.7811025296705,
+        6666.937700746676
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 3248.7062186932167,
+          "repeatRange": 1.8420413688222652
+        },
+        "near": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "recess": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        }
+      }
+    }
+  },
+  "errors": [],
+  "failures": []
+}

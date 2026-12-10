@@ -1,0 +1,168 @@
+{
+  "sparseConsumer": {
+    "webgpu": {
+      "qualificationFailures": [
+        "webgpu: to-window has support and error \u226410% of exposed reference",
+        "webgpu: imported-furnishing has support and error \u226410% of exposed reference",
+        "webgpu: to-window has support and error \u226410% of exposed reference",
+        "webgpu: native-furnishing has support and error \u226410% of exposed reference",
+        "webgpu: imported-furnishing has support and error \u226410% of exposed reference",
+        "webgpu: to-window has support and error \u226410% of exposed reference",
+        "webgpu: native-furnishing has support and error \u226410% of exposed reference",
+        "webgpu: imported-furnishing has support and error \u226410% of exposed reference"
+      ],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1.399999976158142,
+          "p95": 1.800000011920929
+        },
+        "fenced": {
+          "median": 2.799999952316284,
+          "p95": 4.199999988079071
+        },
+        "frames": 18
+      },
+      "verticalLux": 3149.790441812364,
+      "referenceVerticalLux": 1627.7309463452493
+    },
+    "webgl2": {
+      "qualificationFailures": [
+        "webgl2: to-window has support and error \u226410% of exposed reference",
+        "webgl2: imported-furnishing has support and error \u226410% of exposed reference",
+        "webgl2: to-window has support and error \u226410% of exposed reference",
+        "webgl2: native-furnishing has support and error \u226410% of exposed reference",
+        "webgl2: imported-furnishing has support and error \u226410% of exposed reference",
+        "webgl2: to-window has support and error \u226410% of exposed reference",
+        "webgl2: native-furnishing has support and error \u226410% of exposed reference",
+        "webgl2: imported-furnishing has support and error \u226410% of exposed reference"
+      ],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 0.40000003576278687,
+          "p95": 1.300000011920929
+        },
+        "fenced": {
+          "median": 0.40000003576278687,
+          "p95": 1.300000011920929
+        },
+        "frames": 18
+      },
+      "verticalLux": 3149.790441812364,
+      "referenceVerticalLux": 1627.7309463452493
+    }
+  },
+  "hybrid": {
+    "webgpu": {
+      "qualificationFailures": [],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 0.8999999761581421,
+          "p95": 2.100000023841858
+        },
+        "fenced": {
+          "median": 3.399999976158142,
+          "p95": 5.800000011920929
+        },
+        "frames": 18
+      },
+      "verticalLux": 1693.895966181299,
+      "referenceVerticalLux": 1627.7309463452493,
+      "openSettledMs": 966.1000000238419,
+      "chartSamples": 3960,
+      "visibilityBytes": 760320,
+      "surfaceAcquisitionMs": 765.8000000119209
+    },
+    "webgl2": {
+      "qualificationFailures": [],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1.199999988079071,
+          "p95": 1.800000011920929
+        },
+        "fenced": {
+          "median": 1.199999988079071,
+          "p95": 1.800000011920929
+        },
+        "frames": 18
+      },
+      "verticalLux": 1693.895966181299,
+      "referenceVerticalLux": 1627.7309463452493,
+      "openSettledMs": 2592.899999976158,
+      "chartSamples": 3960,
+      "visibilityBytes": 760320,
+      "surfaceAcquisitionMs": 760.8999999761581
+    }
+  },
+  "allOrientationSurface": {
+    "webgpu": {
+      "qualificationFailures": [],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1.0999999642372131,
+          "p95": 1.9000000357627869
+        },
+        "fenced": {
+          "median": 2.400000035762787,
+          "p95": 4
+        },
+        "frames": 18
+      },
+      "verticalLux": 1693.895966181299,
+      "referenceVerticalLux": 1627.7309463452493,
+      "openSettledMs": 1575.8999999761581,
+      "chartSamples": 6796,
+      "visibilityBytes": 1304832,
+      "surfaceAcquisitionMs": 1355.4000000357628
+    },
+    "webgl2": {
+      "qualificationFailures": [],
+      "errors": [],
+      "drawCost": {
+        "viewport": [
+          960,
+          600
+        ],
+        "cpu": {
+          "median": 1.199999988079071,
+          "p95": 2
+        },
+        "fenced": {
+          "median": 1.199999988079071,
+          "p95": 2.099999964237213
+        },
+        "frames": 18
+      },
+      "verticalLux": 1693.895966181299,
+      "referenceVerticalLux": 1627.7309463452493,
+      "openSettledMs": 2622.400000035763,
+      "chartSamples": 6796,
+      "visibilityBytes": 1304832,
+      "surfaceAcquisitionMs": 1333.199999988079
+    }
+  }
+}
