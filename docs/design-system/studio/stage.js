@@ -646,10 +646,11 @@ function drawFaceHighlight(hv, tool) {
 	const gen = D.genOp(it.part);
 	if (tool === 'inset' && (gen?.kind !== 'extrude' || hv.face !== 'top')) return;
 	if (tool === 'push' && gen?.kind !== 'extrude') return;
-	if (tool === 'shell' && hv.face !== 'top' && gen?.kind !== 'revolve') return;
-	if (gen?.kind === 'extrude' && hv.face === 'top') {
+	if (tool === 'shell' && gen?.kind === 'extrude' && hv.face !== 'top' && hv.face !== 'bottom') return;
+	if (gen?.kind === 'extrude' && (hv.face === 'top' || (tool === 'shell' && hv.face === 'bottom'))) {
 		const l = it.drawing.loops[0];
-		const y = gen.extent * (it.part.scale?.[1] || 1) + 0.0006;
+		const top = hv.face === 'top';
+		const y = top ? gen.extent * (it.part.scale?.[1] || 1) + 0.0006 : -0.0006;
 		const mNoScale = M.multiply(it.part.parentId ? D.groupWorldMatrix(shownObject(), it.part.parentId) : M.identity(), M.compose(it.part.pos, it.part.rot, [it.part.scale[0], 1, it.part.scale[2]]));
 		poly(loopScreen(mNoScale, it.drawing, l.anchors, true, y), SEL, 2, null, true, 'rgba(230, 199, 141, 0.24)');
 	} else if (gen?.kind === 'revolve' && tool === 'shell') {

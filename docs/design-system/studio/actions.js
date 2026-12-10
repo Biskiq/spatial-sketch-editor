@@ -237,7 +237,17 @@ export function insetRegionOf(partId) {
 export function previewInset(partId, amount) {
 	const o = obj();
 	const b = D.insetBoundary(o, partId, amount);
-	if (!b.ok) return { ok: false, message: b.message };
+	if (!b.ok) {
+		// Keep the prospective (invalid) boundary visible so the preview does not vanish.
+		let invalidRing = null;
+		if (b.points) {
+			const host = D.partOf(o, partId);
+			const gen = D.genOp(host);
+			const wm = D.entityWorldMatrix(o, host);
+			invalidRing = b.points.map(([u, v]) => M.transformPoint(wm, [u, gen.extent + 0.0002, v]).slice(0, 3));
+		}
+		return { ok: false, message: b.message, ring: invalidRing };
+	}
 	const host = D.partOf(o, partId);
 	const gen = D.genOp(host);
 	const wm = D.entityWorldMatrix(o, host);

@@ -1008,6 +1008,7 @@ export function insetBoundary(obj, partId, amount) {
 			ok: false,
 			message: amount <= 1e-4 ? 'Increase the offset to create an inner boundary.' : 'The face is too small for this offset — decrease it.',
 			at: cross ? G.intersectionPoint(off, cross) : outside || off[0],
+			points: off,
 		};
 	}
 	return { ok: true, points: off, host: p, outline: hd.loops[0] };

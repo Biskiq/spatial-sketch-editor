@@ -54,6 +54,13 @@ Documented in [Studies of future construction](./studies.html) only:
 - **Caption honesty is positional.** `effectiveAligned()` only reports a cardinal view when the camera actually sits on it, and the camera tween notifies the caption on every step, so the header caption, projection and navigator cannot drift apart.
 - **Offset validity is a distance test, not an area test.** A large inward offset can invert a narrow face through its centre and still land inside it, so `offsetStaysInside` requires every offset vertex to stay inside the source ring *and* keep its promised distance from it. The same test now bounds Face Inset and the plan-based Shell wall, which is why a 180 mm-deep board reports a truthful ~89.5 mm maximum wall.
 
+### Qualification follow-up (bounded)
+
+- **Inset preview is a single pipeline.** `actions.previewInset` computes the world-space boundary ring; `tools.startInsetDrag` now stores that ring in `S.insetPreview.ring`, and the overlay in `tools.draftOverlay` renders it. The ring is present on both valid and invalid offsets, so the preview does not vanish when an offset becomes unsupported, and it clears on accept, cancel and tool switch.
+- **Shell opening follows the acquired face.** `startShellDrag` derives the opening from the hovered face (top or bottom) instead of a fabricated `top`, and threads `openFaces: [opening]` through the temporary `verifiedMaxParam` operation, the live `setShell` preview, typed entry and final apply. The highlight in `stage.drawFaceHighlight` also covers the bottom face for Shell.
+- **Constraint changes are non-destructive.** `lockCardinalSheet` no longer resets points: compatible rebases keep world positions, incompatible changes refuse with a reason, and spatial drawings are left untouched. `inferSheet` returns the cardinal view's plane (`cameraSheet`) for empty space, using the shared `CANONICAL_SHEETS` / `VIEW_SHEET_AXIS` table.
+- **Acquisition is truthful.** `selectionTargetFor` and `selectionTargetReason` resolve the real hovered face via `hoveredHitFor`; Inset/Shell/Push/Bevel refusal text names the unsupported face instead of substituting `top`. Bevel's rim highlight uses the same hovered hit.
+
 ### Known specimen limitations
 
 - Shell, Bevel and Turn evaluate representative geometry with approximate meshes: no general offset-surface solver, no exact feature evaluation order for stacked ops, and no arbitrary turned-body refinement. Preview and refusal are honest about these limits but are not production geometry.

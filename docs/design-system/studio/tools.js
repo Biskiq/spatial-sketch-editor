@@ -84,6 +84,7 @@ export function setTool(id, opts = {}) {
 	S.tool = id;
 	S.inPlace = null;
 	S.measureDraft = null;
+	S.insetPreview = null;
 	if (id === 'draw') S.draft = { kind: 'draw', sheet: null, pts: [], shape: opts.shape || S.drawShape, locked: false, origin: [0, 0], offset: 0, spatial: false, axisLock: null, pts3d: [], planeAxis: null };
 	if (id === 'turn') {
 		S.draft = { kind: 'turn', axis: null, pts: [] };
@@ -96,6 +97,8 @@ export function setTool(id, opts = {}) {
 			requestRender();
 			return;
 		}
+		const why = selectionTargetReason(id);
+		if (why) toast(why, 'refused');
 	}
 	emit(`tool-${id}`);
 	hooks.panels();
@@ -105,6 +108,7 @@ export function setTool(id, opts = {}) {
 export function endDraft() {
 	S.draft = null;
 	S.ghosts = null;
+	S.insetPreview = null;
 	S.preview = null;
 	S.typeTarget = null;
 	hideReadout();
@@ -134,10 +138,28 @@ export function setShape(shape) {
 // ---------------------------------------------------------------------------
 // Selection-first invocation: an eligible selection starts its adjustment at once.
 
-function shapeHitOf(item) {
+function shapeHitOf(item, face = 'top') {
 	if (!item) return null;
-	if (item.kind === 'drawing') return { item, face: 'top', hit: null };
-	return { item, face: 'top', hit: { localPoint: [0, 0, 0], normal: [0, 1, 0], t: 0 } };
+	if (item.kind === 'drawing') return { item, face, hit: null };
+	return { item, face, hit: { localPoint: [0, 0, 0], normal: [0, 1, 0], t: 0 } };
+}
+
+const FACE_WORDS = { top: 'top', bottom: 'bottom', side: 'side', curved: 'curved', edge: 'edge' };
+
+/** The face under the pointer, when it belongs to `item`. Acquisition context, not a guess. */
+function hoveredHitFor(item) {
+	const hv = S.hover;
+	if (!hv || !hv.item || !item || hv.item.key !== item.key) return null;
+	return { item: hv.item, face: hv.face, hit: hv.hit };
+}
+
+/**
+ * Face an operation would act on: what the pointer acquires when it is over the
+ * selected body, otherwise the body's declared default (a top face). It is never
+ * silently swapped for a face the creator did not indicate.
+ */
+function acquiredFaceFor(item, fallback = 'top') {
+	return hoveredHitFor(item)?.face || fallback;
 }
 
 /** Resolve the current selection to a target for `tool`, or null when it is not eligible. */
@@ -165,9 +187,49 @@ export function selectionTargetFor(tool) {
 	const part = D.partOf(o, sel.id);
 	if (!item || !part) return null;
 	if (tool === 'turn') return null;
-	if (tool === 'inset' && D.genOp(part)?.kind !== 'extrude') return null;
-	if (tool === 'push' && D.genOp(part)?.kind !== 'extrude') return null;
-	return shapeHitOf(item);
+	const gen = D.genOp(part);
+	const hv = hoveredHitFor(item);
+	const face = hv?.face || 'top';
+	if (tool === 'push') {
+		if (gen?.kind !== 'extrude') return null;
+		return shapeHitOf(item);
+	}
+	if (tool === 'inset') {
+		if (gen?.kind !== 'extrude' || face !== 'top') return null;
+		return hv || shapeHitOf(item);
+	}
+	if (tool === 'shell') {
+		if (gen?.kind === 'extrude') return face === 'top' || face === 'bottom' ? hv || shapeHitOf(item, face) : null;
+		if (gen?.kind === 'revolve') return shapeHitOf(item);
+		return null;
+	}
+	if (tool === 'bevel') return hv || shapeHitOf(item);
+	return null;
+}
+
+/**
+ * Plain reason why the selected body cannot take `tool` on the face it acquired,
+ * so an invocation explains instead of operating on a different face.
+ */
+export function selectionTargetReason(tool) {
+	const sel = primarySel();
+	if (!sel || sel.kind !== 'part') return '';
+	const item = currentItems().find((x) => x.key === sel.id);
+	if (!item || !item.part) return '';
+	const hv = hoveredHitFor(item);
+	if (!hv) return '';
+	const gen = D.genOp(item.part);
+	const face = hv.face;
+	if (tool === 'inset') {
+		if (gen?.kind !== 'extrude') return 'Inset works on planar extruded bodies in this specimen — this body is turned.';
+		if (face !== 'top') return `Inset works on the top face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
+	}
+	if (tool === 'shell') {
+		if (gen?.kind === 'revolve') return '';
+		if (gen?.kind !== 'extrude') return 'Shell needs a planar or turned body in this specimen.';
+		if (face !== 'top' && face !== 'bottom') return `Shell opens the top or bottom face in this specimen — the ${FACE_WORDS[face] || 'acquired'} face is not supported.`;
+	}
+	return '';
 }
 
 function beginSelectionAdjust(tool) {
@@ -1102,9 +1164,42 @@ function startRepeatHandleDrag(hd) {
 // ---------------------------------------------------------------------------
 // Drawing (Immediate hover plane preview, Standing XY/YZ via Shift+Z/X, 3D Spatial Path, Click-Move-Type-Enter!)
 
+/**
+ * The three cardinal construction planes at the world origin. The same table feeds
+ * plane locks and empty-space inference, so the drawn plane always agrees with the
+ * grid the view is showing.
+ */
+const CANONICAL_SHEETS = {
+	y: { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Ground (XZ)', label: 'Ground XZ' },
+	z: { pos: [0, 0, 0], rot: [0, 0, 0], standing: true, host: null, where: 'Front plane (XY)', label: 'Front XY' },
+	x: { pos: [0, 0, 0], rot: [0, Math.PI / 2, 0], standing: true, host: null, where: 'Side plane (YZ)', label: 'Side YZ' },
+};
+
+const VIEW_SHEET_AXIS = { top: 'y', bottom: 'y', front: 'z', back: 'z', left: 'x', right: 'x' };
+
+/** Plane the current cardinal view owns: Top/Bottom XZ, Front/Back XY, Left/Right YZ. Perspective keeps the ground. */
+function cameraSheet() {
+	const view = (S.cam.aligned || '').toLowerCase();
+	const axis = S.cam.ortho && view ? VIEW_SHEET_AXIS[view] || 'y' : 'y';
+	return { ...CANONICAL_SHEETS[axis], pos: [0, 0, 0] };
+}
+
+function sheetNormalOf(sh) {
+	const m = M.compose(sh.pos, sh.rot);
+	return M.v3.norm(M.transformDir(m, sh.standing ? [0, 0, 1] : [0, 1, 0]));
+}
+
+/** Two sheets describe the same plane: same normal direction and same position along it. */
+function samePlane(a, b) {
+	if (!a || !b) return false;
+	const na = sheetNormalOf(a);
+	const nb = sheetNormalOf(b);
+	return M.v3.dot(na, nb) > 0.9999 && Math.abs(M.v3.dot(M.v3.sub(b.pos, a.pos), na)) < 1e-4;
+}
+
 export function inferSheet(x, y) {
 	const h = hitTest(x, y);
-	if (!h) return { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Mat (XZ)' };
+	if (!h) return cameraSheet();
 	if (h.item.kind === 'drawing') return { pos: [...h.item.drawing.pos], rot: [...h.item.drawing.rot], standing: !!h.item.drawing.standing, host: h.item.drawing.host, where: h.item.drawing.name };
 	const part = h.item.part;
 	if (h.item.member) return { refused: 'Draw on the source part, not a repeat member.' };
@@ -1190,23 +1285,45 @@ function snapUV(uv, ev) {
 	return [u, v];
 }
 
+/**
+ * Lock a construction plane. A constraint change is never a destructive reset: the
+ * existing points are rebased when the new plane contains them, refused with a
+ * reason when it does not, and a spatial drawing is left untouched.
+ */
 export function lockCardinalSheet(planeKey) {
-	if (!S.draft || S.draft.kind !== 'draw') return;
+	const d = S.draft;
+	if (!d || d.kind !== 'draw') return;
 	const k = { xz: 'y', xy: 'z', yz: 'x', y: 'y', z: 'z', x: 'x' }[planeKey] || 'y';
-	const map = {
-		y: { pos: [0, 0, 0], rot: [0, 0, 0], standing: false, host: null, where: 'Ground (XZ)', label: 'Ground XZ' },
-		z: { pos: [0, 0, 0], rot: [0, 0, 0], standing: true, host: null, where: 'Front plane (XY)', label: 'Front XY' },
-		x: { pos: [0, 0, 0], rot: [0, Math.PI / 2, 0], standing: true, host: null, where: 'Side plane (YZ)', label: 'Side YZ' },
-	};
-	S.draft.sheet = map[k];
-	S.draft.locked = true;
-	S.draft.origin = [0, 0];
-	S.draft.offset = 0;
-	S.draft.pts = [];
-	S.draft.pts3d = [];
-	S.draft.spatial = false;
-	S.draft.planeAxis = null;
-	emit('sheet-locked', { standing: S.draft.sheet.standing });
+	const next = CANONICAL_SHEETS[k];
+	if (d.spatial) {
+		toast('This drawing already left its plane — Enter finishes it, Esc starts a new one.');
+		return;
+	}
+	const same = samePlane(d.sheet, next);
+	const world = d.sheet ? d.pts.map((p) => sheetToWorld(p[0], p[1], d.sheet)) : [];
+	const n = sheetNormalOf(next);
+	const offPlane = world.find((p) => Math.abs(M.v3.dot(M.v3.sub(p, next.pos), n)) > 1e-4);
+	if (d.pts.length && !same && offPlane) {
+		toast(`Those points are not on ${next.label}. Finish this drawing (Enter), or Esc to start a new one.`, 'refused');
+		return;
+	}
+	d.sheet = next;
+	d.locked = true;
+	if (!same) {
+		d.origin = [0, 0];
+		d.offset = 0;
+		d.planeAxis = null;
+		if (world.length) {
+			// Rebase the points into the new plane so their world positions are unchanged.
+			const inv = M.invert(M.compose(next.pos, next.rot));
+			d.pts = world.map((p, i) => {
+				const l = M.transformPoint(inv, p);
+				return [l[0], next.standing ? l[1] : l[2], !!d.pts[i][2]];
+			});
+			toast(`Drawing now on ${next.label} — points kept.`);
+		}
+	}
+	emit('sheet-locked', { standing: d.sheet.standing });
 	hooks.panels();
 	requestRender();
 }
@@ -1568,18 +1685,20 @@ function startInsetDrag(h, e, anchorArg) {
 	if (it.kind !== 'part') return toast('Inset needs a planar face of an extruded body.');
 	const part = it.part;
 	if (D.genOp(part)?.kind !== 'extrude') return toast('Inset needs a planar face of an extruded body.');
+	if (h.face && h.face !== 'top') return toast(`Inset works on the top face in this specimen — the ${FACE_WORDS[h.face] || 'acquired'} face is not supported.`, 'refused');
 	const region = A.insetRegionOf(part.id);
 	const startAmt = region?.offsetOf?.amount || 0;
 	const x0 = anchor.x;
 	let amt = startAmt;
-	S.insetPreview = { item: it, amount: startAmt, ok: true, note: '' };
+	const preview0 = A.previewInset(part.id, startAmt);
+	S.insetPreview = { item: it, amount: startAmt, ok: preview0.ok, note: preview0.ok ? '' : preview0.message, ring: preview0.ring };
 	S.drag = {
 		move(x, y, ev) {
 			amt = Math.max(0, snapLen(startAmt + (x - x0) * V.mpp, ev, 0.001));
 			const preview = A.previewInset(part.id, amt);
-			S.insetPreview = { item: it, amount: amt, ok: preview.ok, note: preview.ok ? '' : preview.message };
+			S.insetPreview = { item: it, amount: amt, ok: preview.ok, note: preview.ok ? '' : preview.message, ring: preview.ring };
 			S.preview = null;
-			readout(x, y, `<em>Inset</em> <b>${D.fmtLen(amt)}</b>${preview.ok ? '' : ` <em style="color:#ffcf8a">· ${preview.message}</em>`}`);
+			readout(x, y, `<em>Inset</em> <b>${D.fmtLen(amt)}</b> <em>· top face</em>${preview.ok ? '' : ` <em style="color:#ffcf8a">· ${preview.message}</em>`}`);
 			S.typeTarget = (text) => {
 				const v = D.parseLen(text, 'mm');
 				if (v === null) return;
@@ -1641,16 +1760,17 @@ function startShellDrag(h, e, anchorArg) {
 	const cur = D.findOp(part, 'shell');
 	const start = cur?.wall || 0.004;
 	const floor = cur?.floor || 0.008;
-	const opening = (cur?.openFaces?.length ? cur.openFaces : ['top']).join(' + ');
+	// The acquired face is the opening. Without one, keep the existing opening or default to the top.
+	const opening = h.face === 'bottom' ? 'bottom' : h.face === 'top' ? 'top' : cur?.openFaces?.[0] || 'top';
 	// Drag along the opening face normal, 1:1 with world distance, so the wall tracks the pointer.
-	const fr = faceFrame(h.item, 'top');
+	const fr = faceFrame(h.item, opening);
 	const t0 = axisDrag(fr.p, fr.n, anchor.x, anchor.y);
-	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'shell', openFaces: ['top'], wall: 0.2, floor }] }, (p, v) => (D.findOp(p, 'shell').wall = v), 0.2);
+	const maxFit = D.verifiedMaxParam(o, { ...part, ops: cur ? part.ops : [...part.ops, { id: 'tmp', kind: 'shell', openFaces: [opening], wall: 0.2, floor }] }, (p, v) => (D.findOp(p, 'shell').wall = v), 0.2);
 	let wv = start;
 	S.drag = {
 		move(x, y, ev) {
 			wv = Math.max(0.001, snapLen(start - (axisDrag(fr.p, fr.n, x, y) - t0), ev, 0.001));
-			const r = D.setShell(o, part.id, { wall: wv, floor });
+			const r = D.setShell(o, part.id, { wall: wv, floor, openFaces: [opening] });
 			S.preview = r.ok ? { obj: r.obj } : null;
 			const lim = maxFit !== null ? ` <em>(max ${D.fmtLen(maxFit)})</em>` : '';
 			readout(x, y, `<em>Shell wall</em> <b>${D.fmtLen(wv)}</b> · <em>opening the ${opening}</em>${lim}${r.ok ? '' : ` <em style="color:#ffcf8a">· ${D.issueWords(r.issues[0])}</em>`}`);
@@ -1660,12 +1780,12 @@ function startShellDrag(h, e, anchorArg) {
 				S.drag = null;
 				S.preview = null;
 				hideReadout();
-				A.applyShell(part.id, { wall: v, floor });
+				A.applyShell(part.id, { wall: v, floor, openFaces: [opening] });
 			};
 		},
 		end() {
 			S.typeTarget = null;
-			A.applyShell(part.id, { wall: wv, floor });
+			A.applyShell(part.id, { wall: wv, floor, openFaces: [opening] });
 		},
 	};
 }
