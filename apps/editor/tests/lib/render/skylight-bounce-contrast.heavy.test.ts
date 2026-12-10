@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { BoxGeometry, DataUtils, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Site } from '$lib/render/skylight/atlas';
 import { integrateBounce } from '$lib/render/skylight/bounce';
+import { assembleGroup, planHits } from '$lib/render/skylight/bounce-hits';
+import { HIT_FACING } from '$lib/render/skylight/bounce-material';
 import { directions, DIRECTION_COUNT, dot, siteGrid, sitePosition } from '$lib/render/skylight/sampling';
 import { acquireSurfaceVisibility } from '$lib/render/skylight/surface-field';
 import { chartNormals, chartPosition, SURFACE_NORMALS } from '$lib/render/skylight/surface-layout';
@@ -55,6 +57,16 @@ const ORACLES: Record<string, Oracle> = {
 			return [1500, 1500, 1500];
 		return [15, 15, 15];
 	},
+	/** A red north wall, and the plinth's north face 1 m from it, which no
+	 * lattice site sees, blue: captures cannot tell it from grey. */
+	'hidden plinth face': (p, f) => {
+		const towardRoom = inside([p[0] + 0.01 * f[0], p[1] + 0.01 * f[1], p[2] + 0.01 * f[2]]);
+		if (!towardRoom) return [400, 400, 400];
+		if (f[2] > 0.9 && Math.abs(p[2]) < 0.01) return [60, 3, 3];
+		if (f[2] < -0.9 && Math.abs(p[2] - 1) < 0.01 && p[0] > 0.6 && p[0] < 1.4 && p[1] < 0.9)
+			return [3, 3, 60];
+		return [10, 10, 10];
+	},
 	/** Red and green halves of the north wall at one depth and facing. */
 	'coplanar colour split': (p, f) => {
 		const towardRoom = inside([p[0] + 0.01 * f[0], p[1] + 0.01 * f[1], p[2] + 0.01 * f[2]]);
@@ -74,15 +86,45 @@ async function specimen() {
 		group.add(mesh);
 	}
 	const snapshot = (await snapshotSurfaces([group], new AbortController().signal))!;
-	const surface = acquireSurfaceVisibility(snapshot);
+	const { objects: _objects, sources, ...traced } = snapshot;
+	const surface = acquireSurfaceVisibility(traced);
 	const { closest } = createSurfaceOcclusion(snapshot.triangles);
 	const grid = siteGrid({ min: [-0.1, -0.1, -0.1], max: [5.1, 3.1, 4.1] });
 	const solid = (p: Vec3) =>
 		boxes.some(({ min, max }) => p.every((v, i) => v > min[i]! - 0.05 && v < max[i]! + 0.05));
-	return { surface, closest, grid, solid };
+	return { surface, closest, grid, solid, sources, triangles: snapshot.triangles };
 }
 
-function measure(world: Awaited<ReturnType<typeof specimen>>, oracle: Oracle) {
+type World = Awaited<ReturnType<typeof specimen>>;
+
+/** Production hit planning and primitive reconstruction, with the oracle
+ * standing in for the GPU lobe at each reconstructed hit point. */
+async function shadeAtHits(world: World, oracle: Oracle): Promise<Uint16Array> {
+	const input = {
+		visibility: world.surface,
+		sources: world.sources,
+		triangles: world.triangles,
+		variant: (mesh: Mesh) => mesh.material as MeshStandardMaterial,
+		range: () => [0, 0, 0] as const,
+	};
+	const plan = await planHits(input, new AbortController().signal, async () => {});
+	for (const [group, [from, to]] of plan.spans.entries()) {
+		const unit = assembleGroup(plan, input, group, from, to, 0, true);
+		const position = unit.arrays.position!;
+		const facing = unit.arrays[HIT_FACING]!;
+		for (let k = 0; k < unit.count; k++) {
+			const h = plan.order[from + k]!;
+			const p: Vec3 = [position[3 * k]!, position[3 * k + 1]!, position[3 * k + 2]!];
+			const n: Vec3 = [facing[3 * k]!, facing[3 * k + 1]!, facing[3 * k + 2]!];
+			// A back-face arrival sees the inside of a solid: no reflected light.
+			const L = world.surface.hits[h]! > 0 ? oracle(p, n) : [0, 0, 0];
+			for (let c = 0; c < 3; c++) plan.radiance[3 * h + c] = DataUtils.toHalfFloat(L[c]!);
+		}
+	}
+	return plan.radiance;
+}
+
+function measure(world: World, oracle: Oracle, hitRadiance?: Uint16Array) {
 	const { surface, closest, grid, solid } = world;
 	const facing: [number, number, number] = [0, 0, 0];
 	const sites: Site[] = [];
@@ -119,7 +161,7 @@ function measure(world: Awaited<ReturnType<typeof specimen>>, oracle: Oracle) {
 		},
 		ground: [0, 0, 0] as const,
 	};
-	const result = integrateBounce({ grid, sites, radiance, sky, surface });
+	const result = integrateBounce({ grid, sites, radiance, sky, surface, hitRadiance });
 	const rows: { truth: number[]; error: number[] }[] = [];
 	for (const chart of surface.charts) {
 		if (chart.cuts === null) continue;
@@ -166,6 +208,7 @@ function measure(world: Awaited<ReturnType<typeof specimen>>, oracle: Oracle) {
 	const chroma = lit.filter(({ truth }) => truth[0]! > 0 && truth[1]! > 0);
 	return {
 		samples: rows.length,
+		shadedShare: result.stats.shaded / result.stats.chartHits,
 		filledShare: result.stats.filled / result.stats.chartHits,
 		ofBrightest: quantiles(rows.map(({ error }) => Math.abs(mean(error)) / brightest)),
 		relative: quantiles(lit.map(({ truth, error }) => Math.abs(mean(error)) / mean(truth))),
@@ -184,6 +227,12 @@ function measure(world: Awaited<ReturnType<typeof specimen>>, oracle: Oracle) {
 }
 
 /**
+ * Site-witness reconstruction alone: what remains for a hit no primitive can
+ * shade. Oracle substitution traced its error to both halves: exact fills
+ * clear the unseen plinth face (max 15% → 3.7% of brightest), exact
+ * witnesses clear the sun-patch tail (relative p95 14.7% → 1.4%).
+ */
+/**
  * Measured limits with margin. The committed depth-and-facing witness read
  * the colour split at p95 8.0% / max 32% of the brightest sample and p95 14.5%
  * relative; the plane-identity witness reads 1.1% / 15% and 1.9%. What
@@ -193,10 +242,26 @@ function measure(world: Awaited<ReturnType<typeof specimen>>, oracle: Oracle) {
 const LIMITS: Record<string, { p95: number; max: number; relative: number; colour: number }> = {
 	'sun patch': { p95: 0.04, max: 0.18, relative: 0.16, colour: 0 },
 	'coplanar colour split': { p95: 0.015, max: 0.18, relative: 0.03, colour: 0.08 },
+	'hidden plinth face': { p95: 0.02, max: 0.12, relative: 0.04, colour: 0.04 },
 };
 
+/** Shading at the hit: the remaining error is half-float storage. */
+const SHADED = { p95: 0.001, max: 0.003, relative: 0.002, colour: 0.002 };
+
 describe('LF6 reconstruction under adversarial contrast', () => {
-	it.each(Object.keys(ORACLES))('%s', async (name) => {
+	it.each(Object.keys(ORACLES))('%s, shaded at each hit', async (name) => {
+		const world = await specimen();
+		const report = measure(world, ORACLES[name]!, await shadeAtHits(world, ORACLES[name]!));
+		expect(report.samples).toBeGreaterThan(1000);
+		expect(report.shadedShare).toBe(1);
+		expect(report.ofBrightest.p95).toBeLessThan(SHADED.p95);
+		expect(report.ofBrightest.max).toBeLessThan(SHADED.max);
+		expect(report.relative.p95).toBeLessThan(SHADED.relative);
+		expect(report.colour.p95).toBeLessThanOrEqual(SHADED.colour);
+		expect(Math.abs(report.bias)).toBeLessThan(0.001);
+	}, 120_000);
+
+	it.each(Object.keys(ORACLES))('%s, witness reconstruction', async (name) => {
 		const report = measure(await specimen(), ORACLES[name]!);
 		const limit = LIMITS[name]!;
 		expect(report.samples).toBeGreaterThan(1000);

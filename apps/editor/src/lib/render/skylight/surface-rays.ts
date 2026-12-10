@@ -2,7 +2,7 @@ import type { Vec3 } from '../atmosphere/types';
 import { readCoverage } from './surface-coverage';
 import type { SurfaceTriangle } from './surface-meshes';
 
-type Triangle = SurfaceTriangle & { u: Vec3; v: Vec3; centre: Vec3 };
+type Triangle = SurfaceTriangle & { u: Vec3; v: Vec3; centre: Vec3; index: number };
 type Node = {
 	min: Vec3;
 	max: Vec3;
@@ -299,14 +299,15 @@ export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 	if (source.length === 0)
 		return {
 			blocked: () => false,
-			closest: (_o: Vec3, _r: Vec3, _i: Vec3, _f?: Vec3) => 0,
+			closest: (_o: Vec3, _r: Vec3, _i: Vec3, _f?: Vec3, _p?: { index: number }) => 0,
 			visit: (() => {}) as TriangleVisit,
 		};
 	const root = tree(
-		source.map((triangle) => {
+		source.map((triangle, index) => {
 			const { a, b, c } = triangle;
 			return {
 				...triangle,
+				index,
 				u: difference(b, a),
 				v: difference(c, a),
 				centre: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3],
@@ -316,12 +317,20 @@ export function createSurfaceOcclusion(source: readonly SurfaceTriangle[]) {
 	return {
 		blocked: (origin: Vec3, ray: Vec3, inverse: Vec3) => trace(root, origin, ray, inverse),
 		/** Signed nearest distance (negative = back face, 0 = escape). `facing`
-		 * receives the hit plane's unit normal on the origin's side. */
-		closest(origin: Vec3, ray: Vec3, inverse: Vec3, facing?: [number, number, number]): number {
+		 * receives the hit plane's unit normal on the origin's side and
+		 * `primitive.index` the hit triangle's index in `source`. */
+		closest(
+			origin: Vec3,
+			ray: Vec3,
+			inverse: Vec3,
+			facing?: [number, number, number],
+			primitive?: { index: number },
+		): number {
 			const best = { t: Infinity, triangle: null as Triangle | null };
 			nearest(root, origin, ray, inverse, best);
 			const triangle = best.triangle;
 			if (triangle === null) return 0;
+			if (primitive) primitive.index = triangle.index;
 			const { u, v } = triangle;
 			const nx = u[1] * v[2] - u[2] * v[1];
 			const ny = u[2] * v[0] - u[0] * v[2];

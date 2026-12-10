@@ -85,10 +85,13 @@ PBR hits the lobe carries the display's Fresnel transmission averaged over the
 outgoing flux, so it leaves the display's diffuse exitance. Every light participates
 with its own shadow, cast by both faces so a single-leaf wall is opaque, and the
 variants read the LF5 direct bank only. A worker integrates escape sky and captured hit radiance
-with LF5's quadrature. Charts reuse LF5's escape bitsets and retained closest hits,
-taking hit radiance from a nearby site whose texels land on the same plane within
-reach of the hit point. Unwitnessed directions borrow from witnessed neighbours on
-the same plane before any sample-wide mean. The result is installed in a separate display bank
+with LF5's quadrature. Charts reuse LF5's escape bitsets and closest hits, which
+also retain the hit triangle. Each chart hit is rebuilt as a world-space point on
+that triangle with the mesh's interpolated attributes and is drawn once by its own
+material's capture variant, so `L_hit` is the capture lobe evaluated at the hit
+itself rather than read from a site near it. Site witnesses and same-plane fills
+remain only for hits with no reconstructable primitive (instance-coloured meshes).
+Sites still capture for their own irradiance tiles. The result is installed in a separate display bank
 on both receivers. Captures never read the display bank, so the bounce cannot
 recurse. LF3 specular captures wait for the bounce, which is the only arrow from
 diffuse to specular. A radiance-only edit keeps LF5 visibility, detaches the display

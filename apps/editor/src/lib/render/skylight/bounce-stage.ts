@@ -9,13 +9,24 @@
  * own captures.
  */
 import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
-import type { Material, Object3D, Scene } from 'three';
+import type { Material, Mesh, Object3D, Scene } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import type { CanvasRendererState } from '../renderer-context';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import type { Site } from './atlas';
 import type { BounceRequest, BounceResult } from './bounce';
-import { BOUNCE_TARGET_BYTES, createBounceCapture } from './bounce-capture';
+import {
+	BOUNCE_TARGET_BYTES,
+	createBounceCapture,
+	type BounceCaptureOptions,
+	type BounceParticipant,
+} from './bounce-capture';
+import {
+	createHitShader,
+	HIT_TARGET_BYTES,
+	type HitShadingInput,
+	type HitShadingStats,
+} from './bounce-hits';
 import { bounceKey } from './bounce-key';
 import { createBlackCapture } from './bounce-material';
 import { runOpticalWorker } from './optical-worker';
@@ -23,6 +34,7 @@ import { participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import type { SiteGrid } from './sampling';
 import type { SurfaceVisibility } from './surface-field';
+import type { SurfaceSources, SurfaceTriangle } from './surface-meshes';
 
 type Entries = ReturnType<typeof participants>;
 
@@ -52,11 +64,15 @@ function newStats() {
 		unsupportedParticipants: 0,
 		siteHits: 0,
 		chartHits: 0,
+		/** Chart hits shaded at the hit by their own primitive (bounce-hits). */
+		shaded: 0,
+		hitShading: null as HitShadingStats | null,
+		hitMs: 0,
 		resolved: 0,
 		filled: 0,
 		unresolvedSamples: 0,
 		radianceBytes: 0,
-		scratchBytes: BOUNCE_TARGET_BYTES,
+		scratchBytes: BOUNCE_TARGET_BYTES + HIT_TARGET_BYTES,
 		/** GPU bytes LF6 adds: the display banks of both receivers. */
 		displayBytes: 0,
 		/** Main-thread chart visibility the bounce reads: escape bits, hit
@@ -75,6 +91,11 @@ export type BounceStageOptions = {
 	readonly roots: () => readonly Object3D[];
 	readonly scene: () => Scene | null;
 	readonly surface: () => SurfaceVisibility | undefined;
+	/** The traced triangles behind `surface`'s hits and what each one is. */
+	readonly primitives: () => {
+		readonly sources: SurfaceSources;
+		readonly triangles: readonly SurfaceTriangle[];
+	} | null;
 	/** Whether this LF5 key is still the installed settled epoch. */
 	readonly current: (direct: string) => boolean;
 	readonly acceptedAt: () => number;
@@ -82,9 +103,62 @@ export type BounceStageOptions = {
 	readonly request: () => void;
 };
 
+type Stats = ReturnType<typeof newStats>;
+
+/** Each participant with its capture twin per slot; unqualified slots draw black. */
+function captureParticipants(
+	entries: Entries,
+	receiver: BounceStageOptions['receiver'],
+	black: Material,
+	stats: Stats,
+): BounceParticipant[] {
+	stats.participants = entries.length;
+	stats.unsupportedParticipants = 0;
+	return entries.map(({ mesh, source, uncertain }) => {
+		const twins = source.map((material) => (uncertain ? null : receiver.captureVariant(material)));
+		if (twins.some((twin) => twin === null)) stats.unsupportedParticipants += 1;
+		return { mesh, variants: twins.map((twin) => twin ?? black) };
+	});
+}
+
+function recordBytes(stats: Stats, surface: SurfaceVisibility | undefined, result: BounceResult) {
+	stats.visibilityBytes = surface
+		? surface.escaped.byteLength +
+			surface.hits.byteLength +
+			surface.facings.byteLength +
+			surface.primitives.byteLength
+		: 0;
+	stats.peakTransientBytes = Math.max(
+		stats.peakTransientBytes,
+		stats.radianceBytes +
+			stats.visibilityBytes +
+			(stats.hitShading?.peakBytes ?? 0) +
+			result.irradiance.byteLength +
+			(result.surface?.values.byteLength ?? 0),
+	);
+}
+
+/** The hit shader's view of the LF5 visibility and the display materials. */
+function hitInput(
+	receiver: BounceStageOptions['receiver'],
+	primitives: NonNullable<ReturnType<BounceStageOptions['primitives']>>,
+	visibility: SurfaceVisibility,
+): HitShadingInput {
+	return {
+		visibility,
+		...primitives,
+		variant(mesh: Mesh, slot: number) {
+			const material = Array.isArray(mesh.material) ? mesh.material[slot] : mesh.material;
+			return material ? receiver.hitVariant(material) : null;
+		},
+		range: (mesh: Mesh) => receiver.surfaceRange(mesh),
+	};
+}
+
 export function createBounceStage(options: BounceStageOptions) {
 	const { owner, receiver, roots, scene } = options;
 	let capture: ReturnType<typeof createBounceCapture> | null = null;
+	let hits: ReturnType<typeof createHitShader> | null = null;
 	let black: Material | null = null;
 	let aborted = false;
 	let installed: string | null = null;
@@ -103,29 +177,45 @@ export function createBounceStage(options: BounceStageOptions) {
 		return world === null ? null : bounceKey(entries, world, receiver.contentKey);
 	}
 
-	function variants(entries: Entries) {
-		black ??= createBlackCapture();
-		stats.participants = entries.length;
-		stats.unsupportedParticipants = 0;
-		return entries.map(({ mesh, source, uncertain }) => {
-			const twins = source.map((material) =>
-				uncertain ? null : receiver.captureVariant(material),
-			);
-			if (twins.some((twin) => twin === null)) stats.unsupportedParticipants += 1;
-			return {
-				mesh,
-				variants: twins.map((twin) => twin ?? black!),
-			};
-		});
+	const yieldChunk = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+	/** Every chart hit with a primitive, shaded by that primitive's own lobe. */
+	async function shadeHits(
+		world: Scene,
+		grid: SiteGrid,
+		drawn: readonly BounceParticipant[],
+		surface: SurfaceVisibility,
+		signal: AbortSignal,
+	): Promise<Uint16Array | undefined> {
+		const primitives = options.primitives();
+		if (primitives === null || surface.primitives === undefined) return undefined;
+		hits ??= createHitShader(options.renderer);
+		const start = performance.now();
+		const shaded = await hits.shade(
+			hitInput(receiver, primitives, surface),
+			captureOptions(world, drawn, signal, () => {}),
+			grid.origin,
+		);
+		stats.hitMs = performance.now() - start;
+		stats.hitShading = shaded.stats;
+		return shaded.radiance;
+	}
+
+	function captureOptions(
+		world: Scene,
+		participants: readonly BounceParticipant[],
+		signal: AbortSignal,
+		onFace: (ms: number) => void,
+	): BounceCaptureOptions {
+		return { owner, scene: world, roots: roots(), participants, signal, yieldChunk, onFace };
 	}
 
 	async function captureSites(
 		world: Scene,
 		tier: { grid: SiteGrid; sites: readonly Site[] },
-		entries: Entries,
+		drawn: readonly BounceParticipant[],
 		signal: AbortSignal,
 	) {
-		const drawn = variants(entries);
 		capture ??= createBounceCapture(options.renderer);
 		const start = performance.now();
 		const radiance: (Float32Array | null)[] = [];
@@ -135,19 +225,15 @@ export function createBounceStage(options: BounceStageOptions) {
 				continue;
 			}
 			radiance.push(
-				await capture.capture(site.origin, tier.grid.far, {
-					owner,
-					scene: world,
-					roots: roots(),
-					participants: drawn,
-					signal,
-					yieldChunk: () => new Promise((resolve) => setTimeout(resolve, 0)),
-					onFace(ms) {
+				await capture.capture(
+					site.origin,
+					tier.grid.far,
+					captureOptions(world, drawn, signal, (ms) => {
 						stats.faces += 1;
 						stats.faceCpuMs += ms;
 						stats.maxFaceCpuMs = Math.max(stats.maxFaceCpuMs, ms);
-					},
-				}),
+					}),
+				),
 			);
 		}
 		stats.captureMs += performance.now() - start;
@@ -188,10 +274,13 @@ export function createBounceStage(options: BounceStageOptions) {
 			failed = null;
 			lastRadiance = radiance;
 			try {
-				const captured = await captureSites(world, tier, entries, signal);
+				black ??= createBlackCapture();
+				const drawn = captureParticipants(entries, receiver, black, stats);
+				const captured = await captureSites(world, tier, drawn, signal);
+				const surface = options.surface();
+				const hitRadiance = surface && (await shadeHits(world, tier.grid, drawn, surface, signal));
 				const start = performance.now();
 				const { sample: _sample, ...field } = product.field;
-				const surface = options.surface();
 				const result = await integrate(
 					{
 						grid: tier.grid,
@@ -199,19 +288,11 @@ export function createBounceStage(options: BounceStageOptions) {
 						radiance: captured,
 						sky: { field, ground: product.groundRadiance },
 						surface,
+						hitRadiance,
 					},
 					signal,
 				);
-				stats.visibilityBytes = surface
-					? surface.escaped.byteLength + surface.hits.byteLength + surface.facings.byteLength
-					: 0;
-				stats.peakTransientBytes = Math.max(
-					stats.peakTransientBytes,
-					stats.radianceBytes +
-						stats.visibilityBytes +
-						result.irradiance.byteLength +
-						(result.surface?.values.byteLength ?? 0),
-				);
+				recordBytes(stats, surface, result);
 				stats.integrationMs += performance.now() - start;
 				signal.throwIfAborted();
 				// An edit accepted during the work supersedes it; the next job recomputes.
@@ -266,6 +347,7 @@ export function createBounceStage(options: BounceStageOptions) {
 		stats: () => ({ ...stats, installed: installed !== null, failed }),
 		dispose() {
 			capture?.dispose();
+			hits?.dispose();
 			black?.dispose();
 		},
 	};

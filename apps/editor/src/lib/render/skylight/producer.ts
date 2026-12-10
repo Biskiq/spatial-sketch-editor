@@ -304,6 +304,7 @@ export function createSpatialSkylight(
 		roots,
 		scene,
 		surface: () => surfaces.visibility(),
+		primitives: () => surfaces.primitives(),
 		current: (direct) => installed?.level === 'settled' && installed.key === direct,
 		acceptedAt: () => acceptedAt,
 		publish,

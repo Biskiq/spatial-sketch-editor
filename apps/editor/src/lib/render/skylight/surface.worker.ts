@@ -9,6 +9,7 @@ self.addEventListener('message', (event: MessageEvent<SurfaceSnapshot>) => {
 			result.ranges.buffer,
 			result.hits.buffer,
 			result.facings.buffer,
+			result.primitives.buffer,
 			result.hitOffsets.buffer,
 		],
 	});

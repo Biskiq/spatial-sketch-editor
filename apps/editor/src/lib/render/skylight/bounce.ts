@@ -41,6 +41,9 @@ import type { SurfaceLight, SurfaceVisibility } from './surface-field';
 import { chartNormals, chartPosition, SURFACE_NORMALS } from './surface-layout';
 
 const toHalf = DataUtils.toHalfFloat;
+const fromHalf = DataUtils.fromHalfFloat;
+/** Half-float NaN marking a chart hit left to reconstruction (bounce-hits). */
+const UNSHADED = 0x7e00;
 const WORDS = DIRECTION_COUNT / 32;
 
 export type BounceRequest = {
@@ -50,13 +53,18 @@ export type BounceRequest = {
 	readonly radiance: readonly (Float32Array | null)[];
 	readonly sky: SkyInput;
 	readonly surface?: SurfaceVisibility;
+	/** Shaded radiance of each chart hit (three halves, `UNSHADED` where the
+	 * hit has no primitive to shade); absent, every hit is reconstructed. */
+	readonly hitRadiance?: Uint16Array;
 };
 
 export type BounceStats = {
 	/** Hit directions over all active sites. */
 	readonly siteHits: number;
-	/** Blocked chart directions, and how many found a same-face site witness. */
+	/** Blocked chart directions; how many were shaded at the hit, and of the
+	 * rest how many found a same-face site witness or were filled. */
 	readonly chartHits: number;
+	readonly shaded: number;
 	readonly resolved: number;
 	readonly filled: number;
 	readonly unresolvedSamples: number;
@@ -247,13 +255,25 @@ function integrateSites(
 	return { irradiance, hits };
 }
 
+/** Cosine quadrature weights for a chart's normals, shared by every sample. */
+function chartCosineWeights(normals: readonly Vec3[], hemisphere: readonly number[]): Float64Array {
+	const weights = new Float64Array(normals.length * hemisphere.length);
+	for (const [normalIndex, normal] of normals.entries()) {
+		for (const [k, j] of hemisphere.entries()) {
+			const { direction, omega } = directions[j]!;
+			weights[normalIndex * hemisphere.length + k] = Math.max(0, dot(normal, direction)) * omega;
+		}
+	}
+	return weights;
+}
+
 function integrateCharts(
 	request: BounceRequest,
 	surface: SurfaceVisibility,
 	sky: readonly (readonly number[])[],
 	scale: number,
 ) {
-	const { grid, sites, radiance } = request;
+	const { grid, sites, radiance, hitRadiance } = request;
 	const values = new Uint16Array(4 * SURFACE_NORMALS * surface.samples);
 	const incoming = new Float32Array(3 * DIRECTION_COUNT);
 	// Per blocked direction of the current sample (its stamp): hit plane id,
@@ -266,6 +286,7 @@ function integrateCharts(
 	const facing: [number, number, number] = [0, 0, 0];
 	const point: [number, number, number] = [0, 0, 0];
 	let hits = 0;
+	let shaded = 0;
 	let resolved = 0;
 	let filled = 0;
 	let unresolvedSamples = 0;
@@ -275,14 +296,7 @@ function integrateCharts(
 			dot(chart.normal, direction) > 0 ? [index] : [],
 		);
 		const normals = chartNormals(chart);
-		// Cosine quadrature weights for the chart's normals, shared by every sample.
-		const weights = new Float64Array(normals.length * hemisphere.length);
-		for (const [normalIndex, normal] of normals.entries()) {
-			for (const [k, j] of hemisphere.entries()) {
-				const { direction, omega } = directions[j]!;
-				weights[normalIndex * hemisphere.length + k] = Math.max(0, dot(normal, direction)) * omega;
-			}
-		}
+		const weights = chartCosineWeights(normals, hemisphere);
 		const write = (sample: number) => {
 			for (let normalIndex = 0; normalIndex < normals.length; normalIndex++) {
 				let r = 0;
@@ -353,28 +367,38 @@ function integrateCharts(
 					hitPoints[3 * j] = point[0];
 					hitPoints[3 * j + 1] = point[1];
 					hitPoints[3 * j + 2] = point[2];
-					const code = signed > 0 ? 1 : 2;
-					const count = neighbours(grid, point);
-					let match = -1;
-					for (let n = 0; n < count && match < 0; n++) {
-						const site = neighbourOrder[n]!;
-						if (witness(grid, sites, radiance, site, point, code, facing)) match = site;
-					}
-					witnessed[j] = match >= 0 ? 1 : 0;
-					if (match < 0) {
-						missing++;
-						continue;
-					}
-					const captured = radiance[match]!;
 					let r = 0;
 					let g = 0;
 					let b = 0;
-					for (let k = 0; k < 4; k++) {
-						const w = witnessWeights[k]!;
-						const tap = witnessTaps[k]!;
-						r += w * captured[3 * tap]!;
-						g += w * captured[3 * tap + 1]!;
-						b += w * captured[3 * tap + 2]!;
+					const at = 3 * (cursor - 1);
+					if (hitRadiance && hitRadiance[at] !== UNSHADED) {
+						// Shaded at the hit itself: no witness needed.
+						r = fromHalf(hitRadiance[at]!);
+						g = fromHalf(hitRadiance[at + 1]!);
+						b = fromHalf(hitRadiance[at + 2]!);
+						witnessed[j] = 1;
+						shaded++;
+					} else {
+						const code = signed > 0 ? 1 : 2;
+						const count = neighbours(grid, point);
+						let match = -1;
+						for (let n = 0; n < count && match < 0; n++) {
+							const site = neighbourOrder[n]!;
+							if (witness(grid, sites, radiance, site, point, code, facing)) match = site;
+						}
+						witnessed[j] = match >= 0 ? 1 : 0;
+						if (match < 0) {
+							missing++;
+							continue;
+						}
+						const captured = radiance[match]!;
+						for (let k = 0; k < 4; k++) {
+							const w = witnessWeights[k]!;
+							const tap = witnessTaps[k]!;
+							r += w * captured[3 * tap]!;
+							g += w * captured[3 * tap + 1]!;
+							b += w * captured[3 * tap + 2]!;
+						}
 					}
 					incoming[3 * j] = r;
 					incoming[3 * j + 1] = g;
@@ -437,7 +461,7 @@ function integrateCharts(
 			write(sample);
 		}
 	}
-	return { values, hits, resolved, filled, unresolvedSamples };
+	return { values, hits, shaded, resolved: resolved - shaded, filled, unresolvedSamples };
 }
 
 /** A plane's id: exact facing code and offset binned at PLANE_BIN. */
@@ -515,6 +539,7 @@ export function integrateBounce(request: BounceRequest): BounceResult {
 		stats: {
 			siteHits: sparse.hits,
 			chartHits: charts?.hits ?? 0,
+			shaded: charts?.shaded ?? 0,
 			resolved: charts?.resolved ?? 0,
 			filled: charts?.filled ?? 0,
 			unresolvedSamples: charts?.unresolvedSamples ?? 0,

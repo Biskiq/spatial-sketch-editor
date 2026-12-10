@@ -21,8 +21,9 @@
  * Sheen, iridescence, retroreflection and rough-diffuse (EON) change the
  * diffuse lobe itself; those materials are unqualified and capture black.
  */
-import { DoubleSide, type Material } from 'three';
+import { DoubleSide, FrontSide, type Material } from 'three';
 import {
+	attribute,
 	BRDF_Lambert as lambert,
 	clearcoat,
 	DFGLUT,
@@ -34,6 +35,7 @@ import {
 	specularColor,
 	specularF90,
 	vec3,
+	vec4,
 } from 'three/tsl';
 import {
 	LightingModel,
@@ -69,6 +71,15 @@ export const CLEARCOAT_FLUX_FRESNEL = 0.04 + 0.96 / 21;
 /** S(μ) ≈ GRAZING_SCALE (1 − μ)^GRAZING_POWER, within 6e-4 of the integral. */
 export const GRAZING_SCALE = 0.028;
 export const GRAZING_POWER = 2.5;
+
+/**
+ * Hit-point attributes (see bounce-hits): the output texel in clip space, the
+ * geometric normal on the side the ray arrived from (a point has no
+ * derivatives), and the surface-chart range of the hit's mesh.
+ */
+export const HIT_CLIP = 'lf6HitClip';
+export const HIT_FACING = 'lf6HitFacing';
+export const HIT_CHARTS = 'lf6HitCharts';
 
 type Fresnel = { readonly physical: boolean; readonly clearcoat: boolean };
 
@@ -139,9 +150,15 @@ export function diffuseQualified(material: Material): boolean {
 	);
 }
 
+/**
+ * `hit` builds the same lobe for hit points: one point per output texel, its
+ * shading attributes interpolated from the hit primitive and its normal
+ * already on the arrival side, so neither face flip nor derivatives apply.
+ */
 export function createCaptureVariant(
 	material: Bindable,
 	environment: (prior: null, physical: boolean) => LightingNode,
+	hit = false,
 ): Material | null {
 	if (!diffuseQualified(material)) return null;
 	const physical = material instanceof MeshStandardNodeMaterial;
@@ -169,6 +186,20 @@ export function createCaptureVariant(
 	variant.lightsNode = null;
 	variant.setupEnvironment = () => environment(null, physical) as never;
 	variant.setupLightingModel = () => new DiffuseCaptureModel(fresnel) as never;
+	if (hit) {
+		variant.name = `${material.name}|lf6-hit`;
+		variant.side = FrontSide;
+		variant.flatShading = false;
+		// Each point writes its own output texel. The clip override replaces
+		// only the projection: a `vertexNode` would make three.js rebuild the
+		// fragment's view position from that synthetic clip, which breaks every
+		// positional light's vector.
+		const clip = vec4(attribute(HIT_CLIP, 'vec2'), 0, 1);
+		(variant as unknown as { setupModelViewProjection: () => unknown }).setupModelViewProjection =
+			() => clip;
+		const key = variant.customProgramCacheKey.bind(variant);
+		variant.customProgramCacheKey = () => `${key()}|lf6-hit`;
+	}
 	return variant;
 }
 

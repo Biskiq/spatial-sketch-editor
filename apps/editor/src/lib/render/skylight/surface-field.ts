@@ -19,11 +19,13 @@ const inverse = directions.map(({ direction: [x, y, z] }): Vec3 => [1 / x, 1 / y
  * hemisphere, the signed nearest-hit distance of each blocked direction
  * (negative = back face); `hitOffsets[sample]` indexes the first. `facings`
  * holds three snorm8 components per hit: the hit plane's normal on the side
- * the ray arrived from. LF6 resolves a reflected radiance at each hit point. */
+ * the ray arrived from, and `primitives` the hit triangle's snapshot index.
+ * LF6 shades each hit point from its primitive. */
 export type SurfaceVisibility = SurfaceLayout & {
 	escaped: Uint32Array;
 	hits: Float32Array;
 	facings: Int8Array;
+	primitives: Uint32Array;
 	hitOffsets: Uint32Array;
 	provisional: number;
 };
@@ -36,7 +38,9 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 	const hitOffsets = new Uint32Array(layout.samples + 1);
 	let hits = new Float32Array(Math.max(1024, layout.samples * 256));
 	let facings = new Int8Array(3 * hits.length);
+	let primitives = new Uint32Array(hits.length);
 	const facing: [number, number, number] = [0, 0, 0];
+	const primitive = { index: 0 };
 	let count = 0;
 	for (const chart of layout.charts) {
 		chart.cuts = chartCuts(chart, visit);
@@ -53,7 +57,13 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 				const sample = chart.offset + y * chart.width + x;
 				hitOffsets[sample] = count;
 				for (const i of hemisphere) {
-					const distance = closest(origin, directions[i]!.direction, inverse[i]!, facing);
+					const distance = closest(
+						origin,
+						directions[i]!.direction,
+						inverse[i]!,
+						facing,
+						primitive,
+					);
 					if (distance === 0) {
 						const address = WORDS * sample + (i >>> 5);
 						escaped[address] = escaped[address]! | (1 << (i & 31));
@@ -65,7 +75,11 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 							const wider = new Int8Array(3 * grown.length);
 							wider.set(facings);
 							facings = wider;
+							const ids = new Uint32Array(grown.length);
+							ids.set(primitives);
+							primitives = ids;
 						}
+						primitives[count] = primitive.index;
 						for (let k = 0; k < 3; k++) facings[3 * count + k] = Math.round(127 * facing[k]!);
 						hits[count++] = distance;
 					}
@@ -79,6 +93,7 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 		escaped,
 		hits: hits.slice(0, count),
 		facings: facings.slice(0, 3 * count),
+		primitives: primitives.slice(0, count),
 		hitOffsets,
 		provisional: snapshot.provisional,
 	};

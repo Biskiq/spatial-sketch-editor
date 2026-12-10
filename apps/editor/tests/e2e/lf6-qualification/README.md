@@ -72,87 +72,108 @@ night). The limit is 10%.
 
 ## Measured result
 
-Headless Chromium on an Apple M2 (16 GiB), 960 × 600, 21 participants, 120
-settled sites, 86 charts with 5,064 samples (single-leaf walls). WebGPU passed
-every check with zero browser or GPU errors; WebGL2 passed the withheld-bounce
-checks and the PBR probe with zero errors. Evidence: [`evidence/`](./evidence/).
+The run used headless Chromium on an Apple M2 (16 GiB) at 960 × 600, with 21
+participants, 120 settled sites, and 86 charts holding 5,064 samples
+(single-leaf walls).
+- **WebGPU** passed every check with zero browser or GPU errors. Every chart
+  hit (1,588,671) was shaded at the hit; none fell back to a witness.
+- **WebGL2** passed the withheld-bounce checks and the PBR probe with zero
+  errors.
+
+Evidence: [`evidence/`](./evidence/).
 
 | Scenario (WebGPU) | Worst patch error | Worst interior patch |
 | --- | ---: | ---: |
-| West open | 1.48% (exposed) | 0.50% (plinth-face) |
-| East open (moved) | 1.81% (east-wall) | 1.81% (east-wall) |
-| Sealed | 1.48% (exposed) | 0.01% (floor-recess) |
-| Vivid north wall | 1.53% (exposed) | 0.47% (back-wall) |
-| Practical on at night | 2.86% of the brightest lamp patch (west-wall) | |
+| West open | 1.47% (exposed) | 0.82% (back-wall) |
+| East open (moved) | 2.10% (east-wall) | 2.10% (east-wall) |
+| Sealed | 1.47% (exposed) | 0.01% (floor-recess) |
+| Vivid north wall | 1.54% (exposed) | 0.28% (plinth-face) |
+| Practical on at night | 0.86% of the brightest lamp patch (floor-recess) | |
 | Practical off at night | 0 lx everywhere | |
-| Occluder clear | 1.53% (exposed) | 0.40% (back-wall) |
-| Occluder in beam | 1.53% (exposed) | 1.23% (back-wall) |
-| Occluder alpha decoded in place | 1.53% (exposed) | 0.73% (west-wall) |
-| Remote blocker moved | 2.00% (exposed) | 0.67% (west-wall) |
+| Occluder clear | 1.54% (exposed) | 0.24% (plinth-face) |
+| Occluder in beam | 1.54% (exposed) | 0.95% (west-wall) |
+| Occluder alpha decoded in place | 1.54% (exposed) | 1.22% (back-wall) |
+| Remote blocker moved | 2.00% (exposed) | 1.16% (back-wall) |
+
+Against the witness reconstruction (previous evidence), the practical at night
+improved from 2.86% to 0.86%: lamp-lit hits no site saw are now shaded where
+they land. Every patch stays well inside 10%. Some walls moved by up to 0.5
+points in either direction. Their remaining error follows LF5's direct-bank
+charts at the hits (see the contrast experiment).
 
 The sealed room reads 0 lx at every interior patch's median and p95: no Sun
-light reaches the bounce through 0.1 m single-leaf walls. The first delivery's
-single-leaf run overestimated the plinth face about 18×.
+light reaches the bounce through 0.1 m single-leaf walls.
 
-- **Bleed.** The plinth face's r/g goes from 1.04 to 22.1. The reference goes
+- **Bleed.** The plinth face's r/g goes from 1.04 to 21.8. The reference goes
   from 1.04 to 23.4.
-- **Occluder in the beam.** The plinth face drops from 1,023 to 278 lx; the
+- **Occluder in the beam.** The plinth face drops from 1,020 to 298 lx; the
   reference drops from 1,004 to 303 lx. When its alpha decodes in place it
-  recovers to 613 lx (reference 586 lx).
+  recovers to 620 lx (reference 586 lx).
 - **PBR probe.** On both backends the six finishes match the flux-averaged
   diffuse share within 10⁻⁶ at μ 0.1, 0.5 and 1 (satin 0.939 / 0.955 / 0.960;
   clearcoat 0.859 / 0.873 / 0.878; metal 0). Sheen, iridescence and
   rough-diffuse variants are refused.
 - **Orbit and idle.** Orbit, idle and paused Preview issued zero LF5, chart and
   bounce faces.
-- **Cancellation.** Undo during a bounce cancelled it (1 cancellation) with no
-  stale install and exactly one publication.
+- **Cancellation.** Undo during a bounce cancelled it with no stale install and
+  exactly one publication.
 - **Fresh Preview.** The fresh WebGPU Preview installed coarse, settled and
-  bounce at 0.9 / 1.9 / 3.5 s.
+  bounce at 1.7 / 3.8 / 6.9 s.
 
 **Elapsed convergence** is measured from the accepted edit to the installed
-bounce (WebGPU). It is reported separately from viewport responsiveness.
+bounce (WebGPU), separately from viewport responsiveness. Another process held
+one core throughout this run: LF5's own coarse and settled installs in the fresh
+Preview took 1.7 / 3.8 s, against 0.9 / 1.9 s in the previous evidence. Absolute
+times below are therefore inflated, and the hit-pass breakdown is the
+comparable part.
 
-| | WebGPU |
-| --- | ---: |
-| Cold load: accepted to installed bounce | 3.6 s |
-| Bounce capture (720 faces) / worker integration | 0.17–0.20 / 2.1–2.5 s |
-| Summed / worst face CPU submission | 79 / 25.6 ms |
-| Radiance-only edit (Undo/Redo of a Finish) | 2.2 s |
-| Geometry or coverage edit (occluder, alpha decode, blocker) | 3.5 s |
-| Frame gaps during bounce work: mean / p95 / max | 16.5 / 16.8 / 16.8 ms |
-| Frame gaps while orbiting: max | 16.8 ms |
+| | Previous (witness) | This run (hit shading) |
+| --- | ---: | ---: |
+| Cold load: accepted to installed bounce | 3.6 s | 5.1 s |
+| Radiance-only edit (Undo/Redo of a Finish) | 2.2 s | 2.8–3.1 s |
+| Geometry or coverage edit (occluder, alpha decode, blocker) | 3.5 s | 4.7–6.1 s |
+| Bounce capture (720 faces) | 0.12–0.20 s | 0.21–0.40 s |
+| Worker integration | 2.1–2.5 s | about 0.5 s |
+| Hit pass: total | none | 1.9–2.6 s |
+| Hit pass: plan / assembly / draw / readback | | 0.45–0.52 / 0.68–1.2 / 0.05–0.12 / 1.3–1.8 s |
+| Hit pass: worst main-thread slice / unit draw | | 23 / 37 ms |
+| Frame gaps during bounce work: mean / p95 / max | 16.5 / 16.8 / 16.8 ms | 16.5 / 16.7 / 16.8 ms |
+| Frame gaps while orbiting: max | 16.8 ms | 16.8 ms |
 
-Capture and integration run in cancellable steps and a worker. The frame-gap
-probe, which spans the vivid edit's bounce, saw no missed 60 Hz frame. Single
-face submissions outside it reached 25.6 ms on WebGPU, which can cost a frame. Worker integration is the measured bottleneck: 1.59 M
-chart hits, of which 33% are filled (201 of 5,064 samples had no witness at all
-and take their chart's mean). Making the witness search allocation-free and
-precomputing per-chart cosine weights cut it from 8.4 s to 4.5 s in the first
-delivery; with single-leaf walls this run measured 2.1–2.5 s.
-LF5's surface acquisition also traces LF6's nearest hits. A binned
-surface-area BVH (replacing the median split) and a front-to-back, allocation-free
-traversal cut a synthetic 5,616-triangle nearest-hit benchmark from 3.85 s to
-about 1.0 s (any-hit: 1.4 s to 0.58 s). That benchmark was a development
-measurement and is not committed; the LF5 evidence carries the browser result.
-Past depth 40 the tree falls back to median splits, bounding its depth. Resources added by LF6:
+The hit pass removes most of the integration cost but adds about 2 s of its own.
+Readback dominates, and each unit's readback overlaps the next unit's assembly
+and draw.
+- **Frame cost.** The frame-gap probe spans the vivid edit's bounce and saw no
+  missed 60 Hz frame. Single slices or unit draws outside it reached 23–37 ms,
+  usually a unit's first pipeline use, which can cost a frame. Capture face
+  submissions reached 41 ms (132 ms once, on the late glTF import) under this
+  load.
+- **Surface acquisition.** LF5's surface acquisition also traces LF6's nearest
+  hits. A binned surface-area BVH and a front-to-back, allocation-free traversal
+  cut a synthetic 5,616-triangle nearest-hit benchmark from 3.85 s to about
+  1.0 s; the LF5 evidence carries the browser result. Past depth 40 the tree
+  falls back to median splits, bounding its depth.
 
-- **GPU.** 720,896 bytes of display banks, plus LF6's own 30,720-byte 16²
-  capture target (separate from LF5's).
-- **CPU, retained.** The chart visibility the bounce reads (escape bits, hit
-  distances and the snorm8 hit-plane normals LF6 adds, 3 bytes per hit) is
-  12,092,985 bytes here. It lives with LF5's surface epoch. LF5's own
-  `surface.retainedBytes` still counts only the escape bits.
+Resources added by LF6:
+
+- **GPU.** 720,896 bytes of display banks, LF6's own 30,720-byte 16² capture
+  target, and two 2,097,152-byte float hit units (`scratchBytes` 4,225,024).
+- **CPU, retained.** The chart visibility the bounce reads is 18,447,669 bytes
+  here: escape bits, hit distances, 3-byte snorm8 hit-plane normals and 4-byte
+  hit triangle indices. It lives with LF5's surface epoch, which also keeps the
+  traced triangles and their source table. LF5's own `surface.retainedBytes`
+  still counts only the escape bits.
+- **CPU, transient.** 2,211,840 bytes of site hit radiance per epoch. The hit
+  plan peaks at 50,716,024 bytes: per hit, 6 bytes of half radiance plus
+  direction, sample, group and order indices, plus two units of point attributes
+  and both targets. One bounce peaks at 71,805,677 transient bytes
+  (`peakTransientBytes`), not counting the worker's clone of the visibility.
 - **Worst case.** At the 8,192-sample chart cap, with about 768 hemisphere
-  directions per sample all blocked, retained hits and normals reach about
-  44 MB (7 bytes each), plus 1.5 MB of escape bits. The bounce's worker clone
-  doubles that transiently, and the surface worker's growing hit buffer and
-  final copy can briefly hold about as much again: on the order of 100 MB at
-  the cap. This room is well under it.
-- **CPU, transient.** 2,211,840 bytes of site hit radiance per epoch. The
-  worker receives a structured clone of the visibility, so one bounce peaks at
-  14,734,969 transient bytes (`peakTransientBytes`), not counting the worker's
-  copy of the site radiance and hit offsets.
+  directions per sample all blocked (about 6.3 M hits), the retained visibility
+  reaches about 70 MB (11 bytes per hit) plus 1.5 MB of escape bits. The hit plan
+  adds about 20 bytes per hit (about 125 MB). The worker clones the visibility
+  and the 6-byte hit radiance, about 110 MB. In all, a few hundred MB transient
+  at the cap. This room is well under it.
 
 ## Architecture
 
@@ -171,23 +192,37 @@ over the same sparse sites:
    ambient, hemisphere and probe light, fog and any earlier LF6 result are
    excluded by construction, so nothing can recurse. Uncertain participants
    render black and are counted as unsupported.
-2. **Integrate.** A worker integrates `E = Σ [escape ? L_sky : L_hit] cos ΔΩ` with
+2. **Shade hits.** LF5's nearest-hit trace also retains each hit's triangle
+   index (4 bytes per hit), and the surface epoch keeps the traced triangles with
+   their mesh, material slot and vertex indices. Every chart hit becomes one
+   point on that triangle. Barycentrics come from the ray and the world triangle,
+   and position, shading normal, tangent, UVs and vertex colour are interpolated
+   from the mesh in world space ([`bounce-hit-plan.ts`](../../../src/lib/render/skylight/bounce-hit-plan.ts)).
+   Points are grouped by material slot and drawn by each material's **hit
+   variant** into 512 × 256 float units, one texel per hit
+   ([`bounce-hits.ts`](../../../src/lib/render/skylight/bounce-hits.ts)).
+   The hit variant is the capture variant with an overridden projection.
+   It applies the same lobe, Fresnel weight, LF5 direct read and shadowed lights,
+   inside the same capture scope and shadow state, so `L_hit` is the capture
+   shader's value at the hit itself. The points carry their arrival-side
+   geometric normal and their mesh's chart range, because a point has no
+   derivatives and no per-object uniform. Back-face arrivals on surfaces not
+   authored two-sided lie inside a solid and are black. Uncertain stand-ins are
+   black, as in captures. Instance-coloured meshes are left to the witness path.
+   Assembly runs in yielded 8,192-point slices, and each unit's readback overlaps
+   the next unit's assembly and draw.
+3. **Integrate.** A worker integrates `E = Σ [escape ? L_sky : L_hit] cos ΔΩ` with
    the same LF4 quadrature as LF5:
    - **Sites.** Each site's own captures give its irradiance tile.
-   - **Charts.** Every chart sample reuses LF5's escape bitset. Its retained
-     closest-hit distance, side and plane normal locate the hit point. A nearby
-     site **witnesses** a direction from its capture's four bilinear taps. Each
-     tap must show the same face, its own world point must lie on the hit's plane
-     (0.005 m + 0.2% of range) and within 0.02 m + 25% of range of the hit point.
-     Rejected taps drop out; at least half the bilinear weight must survive.
-     Depth and facing alone are not identity: a tap on a coplanar neighbouring
-     Finish, or past a split in the lighting, used to pass.
-   - **Fill.** An unwitnessed direction takes, in order, the inverse-distance
-     mean of witnessed directions on the same plane within three rings on its
-     cube face, then the mean of the sample's witnessed directions on that plane
-     (planes binned by exact facing and 1 cm offset), then the sample's
-     witnessed mean. A sample with no witness takes its chart's mean.
-3. **Install.** The result goes to a second **display** bank on both receivers.
+   - **Charts.** Every chart sample reuses LF5's escape bitset and takes each
+     blocked direction's shaded `L_hit`.
+   - **Fallback.** A hit left unshaded uses the earlier reconstruction. A nearby
+     site **witnesses** it from its capture's four bilinear taps, which must show
+     the same face on the hit's plane (0.005 m + 0.2% of range) within 0.02 m +
+     25% of range of the hit point. Otherwise it is filled from witnessed
+     directions on the same plane, then from the sample's mean, then from the
+     chart's mean.
+4. **Install.** The result goes to a second **display** bank on both receivers.
    Display materials read it, and capture variants never do. Until the bounce
    installs, the display shows a copy of LF5, so a stale bounce is never shown.
    LF3 specular captures wait for the bounce: the one arrow runs from diffuse to
@@ -252,39 +287,69 @@ an unweighted lobe, as the display does.
 
 `tests/lib/render/skylight-bounce-contrast.heavy.test.ts` runs the production
 surface acquisition and `integrateBounce` over the specimen's boxes against
-two adversarial radiance oracles: a 1.2 m sunlit floor patch beside shade, and
-coplanar Finish splits (each wall half red and half cyan, the floor split
-across). The oracle supplies exact hit radiance; the test compares the
-production half-float charts with the same integral over oracle truth. Samples
-buried under the plinth are excluded. The errors are shares of the brightest
-sample in the room.
+three adversarial radiance oracles:
 
-| Coplanar colour split | First witness | Plane witness + fill |
+- a 1.2 m sunlit floor patch beside shade;
+- coplanar Finish splits, with each wall half red and half cyan and the floor
+  split across;
+- a hidden face: a red north wall facing a blue plinth north face across the
+  1 m gap no site sees.
+
+The oracle supplies exact hit radiance, and the test compares the production
+half-float charts with the same integral over oracle truth. Samples buried under
+the plinth are excluded. Errors are shares of the brightest sample in the room;
+relative and chromaticity errors cover lit samples.
+
+**Oracle substitution.** Truth was substituted into each stage of the previous
+reconstruction in turn (a development experiment, not committed):
+
+| Max error (% of brightest) | Witness + fill | Oracle fills | Oracle witnesses | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Sun patch | 16.4 | 16.4 | 3.2 | 0.1 |
+| Hidden face | 15.1 | 3.7 | 15.1 | 0.1 |
+
+The two stages fail on different tails, and neither fix alone closes both:
+
+- At a patch edge an accepted witness is wrong, because a 16² site texel spans
+  the edge.
+- Behind the plinth the fills are wrong, because no site sees the face.
+
+31% of hits were filled. Any witness rule still reads radiance a site captured
+near the hit. Retaining the hit primitive and evaluating the capture lobe at the
+hit removes both stages, so LF6 now shades every chart hit directly.
+
+| p95 / max | Witness + fill (fallback) | Shaded at each hit |
 | --- | ---: | ---: |
-| Magnitude p95 / max | 7.96% / 32.4% | 1.08% / 15.1% |
-| Relative error, lit samples p95 / max | 14.5% / 57% | 1.9% / 26% |
-| Chromaticity p95 / max | 10.4% / 65% | 7.0% / 68% |
-| Mean bias | +1.55% | +0.34% |
+| Sun patch: magnitude | 3.50% / 16.4% | 0.015% / 0.06% |
+| Sun patch: relative | 14.7% / 40.9% | 0.07% / 0.09% |
+| Coplanar split: magnitude | 1.08% / 15.1% | 0.03% / 0.05% |
+| Coplanar split: chromaticity | 7.0% / 68% | 0.06% / 0.09% |
+| Hidden face: magnitude | 1.68% / 10.3% | 0.04% / 0.05% |
+| Hidden face: chromaticity | 3.3% / 50% | 0.05% / 0.09% |
+| Mean bias (worst oracle) | +0.34% | −0.04% |
 
-The sunlit patch moved less (relative p95 16.6% → 14.7%, magnitude max 16%
-both). 31% of all chart hits are now filled. The first witness accepted taps
-on the other half of a coplanar split and taps across a patch boundary, which
-carried the wrong colour into the receiver; the plane rule removes that. The
-remaining tails are representation limits:
+The shaded column uses the production hit planner and point reconstruction, with
+the oracle evaluated at the reconstructed point and facing. Its remaining error
+is half-float storage and the quadrature itself. The fallback column keeps
+covering the witness path, which still serves instance-coloured meshes.
 
-- **Site texel footprint.** A 16² face spans 5.6° per texel, about 0.2 m at
-  2 m. At a patch or Finish edge a whole texel can straddle it (a ceiling
-  sample near (2.65, 3, 0.13) reads the patch edge).
-- **Unseen surfaces.** No site sees the plinth's north face across its 1 m gap
-  to the north wall. Floor samples at x 0.8–1.1 m beside it take the sample's
-  mean, which reads 53% too red when the north wall is red.
+**Footprint-aware witnesses and adaptive sites.** The specialist proposed both
+to shrink the witness tails. Neither is needed for chart hits once those hits are
+shaded where they land. Sites remain only for the sparse lattice's own tiles,
+whose interpolation LF5 already qualifies. The fallback keeps the plane rule
+unchanged.
 
-Two further fallbacks did not help: deferring to a chart-wide plane mean, and
-a spatial inverse-distance fill over other samples' witnessed hits within
-0.05–0.2 m. Both reduced little and moved bias. Removing the tail needs hit
-radiance at points no site sees, which is either a denser or adaptive site
-set or albedo × irradiance at the hit (multi-bounce transport, D1). Neither is
-in LF6's scope; see the specialist question on the PR.
+**GPU against reference at hits.** A development probe compared the GPU-shaded
+`L_hit` with the reference's own `L_hit` at 11,142 sampled open-west hits:
+
+- Hits lit in both agree to −2.7%.
+- The residual follows LF5's direct-bank chart reconstruction, which the hit
+  variant reads for Sun and sky (it was qualified for receivers):
+  - its bilinear charts soften Sun-patch edges (16 hits lit only on the GPU);
+  - its cut taps miss on narrow slivers at junctions, which read 0
+    (78 hits lit only in the reference).
+- Shade hits read 21% low but carry about 4% of the hit energy.
+
 
 ## Limits and deviations
 
@@ -308,13 +373,28 @@ in LF6's scope; see the specialist question on the PR.
   is unphysical for LF5's sky-only reference. The LF5 harness now detaches the
   display bank before reading, so it measures the same direct-sky field as
   before. Its thresholds are unchanged.
-- **Witness fill.** About a third of chart hits are filled (see the contrast
-  experiment). Rooms whose reflectors are far from every site rely more on the
-  fill, and a surface no site sees takes its neighbours' colour. The sparse
-  lattice density, not the integral, limits this.
-- **Convergence time.** About 3.5–3.8 s of worker integration per epoch exceeds the
-  plan's "seconds" design target in spirit. It is measured, bounded and off the
-  viewport, but not yet optimized beyond allocation removal.
+- **Hit shading reads LF5 at the hit.** The hit variant takes Sun and sky from
+  LF5's direct bank. That bank's chart reconstruction blurs Sun-patch edges and
+  can miss on narrow cut slivers at junctions, where a hit then reads only its
+  punctual lights (see the probe above). Textures are read at their base level,
+  because a point has no derivatives. The chart quadrature averages many hits,
+  but a high-frequency texture is not prefiltered per hit.
+- **Two-sided normal-mapped back faces.** A back-face arrival on a two-sided
+  material flips the normal and the tangent frame's handedness. This is not
+  exercised by the specimen.
+- **Witness fallback.** Instance-coloured meshes (no per-instance colour at a
+  point) keep the site witness and fill, with the tails measured above. The
+  specimen has none (`hitShading.unshaded` = 0).
+- **Convergence time and frame cost.** Hit shading trades about 2 s of
+  main-thread-sliced GPU work for about 2 s of worker integration. Settled
+  bounce time did not improve, and under this run's load edits settled 0.6–2.6 s
+  later than the previous evidence. Readback is the largest step. A unit's first
+  draw or a slice can reach 23–37 ms. Faster planning, fewer readbacks
+  (packed half output) and pre-compiled hit pipelines are the next levers. None
+  is required for correctness.
+- **Memory at the chart cap.** Retaining the hit triangle adds 4 bytes per hit.
+  The hit plan needs about 20 more bytes per hit transiently, so a World at the
+  8,192-sample cap can briefly hold a few hundred MB.
 - **Shadow refresh during capture.** Capture maps hold two-faced casters, so
   every shadow-casting light redraws its display map on the frame after each
   bounce unit (~360 per bounce). The frame-gap evidence spans this.

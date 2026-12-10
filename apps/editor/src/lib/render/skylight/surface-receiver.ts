@@ -1,6 +1,8 @@
 import { DataTexture, FloatType, HalfFloatType, RGBAFormat, Vector3, type Object3D } from 'three';
-import type { Node } from 'three/webgpu';
+import type { Node, NodeBuilder } from 'three/webgpu';
+import { HIT_CHARTS } from './bounce-material';
 import {
+	attribute,
 	Fn,
 	If,
 	Loop,
@@ -60,12 +62,19 @@ type ChartTextures = {
 };
 
 /** One bank's chart read; LF6 captures read only `direct`. */
+/** An LF6 hit point carries its mesh's chart range; any other draw reads its own. */
+function chartRange(range: ChartTextures['range'], builder: NodeBuilder): Node<'vec3'> {
+	return builder.geometry.hasAttribute(HIT_CHARTS) ? attribute(HIT_CHARTS, 'vec3') : range;
+}
+
 function chartRead(
-	{ range, meta, cuts }: ChartTextures,
+	textures: ChartTextures,
 	values: ReturnType<typeof uniformTexture>,
 	decode: Node<'float'>,
 ) {
-	return Fn(([position, geometric, shading]: Node<'vec3'>[]) => {
+	return Fn(([position, geometric, shading]: Node<'vec3'>[], builder: NodeBuilder) => {
+		const { meta, cuts } = textures;
+		const range = chartRange(textures.range, builder);
 		const value = vec4(0).toVar();
 		If(range.y.greaterThan(0), () => {
 			Loop({ start: int(0), end: int(range.y) }, ({ i }) => {
@@ -196,8 +205,13 @@ export function createSurfaceReceiver() {
 		},
 		/** Sides wait for their chart; horizontal receivers keep the sparse
 		 * field until their chart installs, so coarse recovery is unchanged. */
-		needsLocal: (geometric: Node<'vec3'>) =>
-			range.z.greaterThan(0).and(geometric.y.abs().lessThanEqual(0.999)),
+		needsLocal: (geometric: Node<'vec3'>, builder: NodeBuilder) =>
+			chartRange(range, builder).z.greaterThan(0).and(geometric.y.abs().lessThanEqual(0.999)),
+		/** What `range` resolves to for `object`'s own draws. */
+		rangeOf(object: Object3D): readonly [number, number, number] {
+			const value = !candidates.has(object) ? noCharts : (objectRanges.get(object) ?? pending);
+			return [value.x, value.y, value.z];
+		},
 		setCandidates(next: WeakSet<Object3D>) {
 			candidates = next;
 		},

@@ -13,6 +13,7 @@ import {
 	Vector3,
 } from 'three';
 import {
+	attribute,
 	Fn,
 	If,
 	Loop,
@@ -42,7 +43,7 @@ import {
 	StandardNodeLibrary,
 } from 'three/webgpu';
 import type { AtlasResult } from './atlas';
-import { createCaptureVariant } from './bounce-material';
+import { createCaptureVariant, HIT_FACING } from './bounce-material';
 import type { SurfaceLight } from './surface-field';
 import {
 	createSurfaceReceiver,
@@ -175,11 +176,17 @@ function lightingRead(
 		// Derivatives alone cannot establish the visible side on both framebuffer
 		// conventions. View direction orients the actual triangle even when an
 		// imported flat mesh has no vertex normals.
-		const side = positionViewDirection.transformNormalByInverseViewMatrix(cameraViewMatrix);
-		const triangle = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize().toVar();
-		const geometric = triangle.mul(select(dot(triangle, side).greaterThanEqual(0), 1, -1)).toVar();
+		// An LF6 hit point carries its arrival-side geometric normal instead.
+		const point = builder.geometry.hasAttribute(HIT_FACING);
+		const geometric = point
+			? attribute(HIT_FACING, 'vec3').normalize().toVar()
+			: (() => {
+					const side = positionViewDirection.transformNormalByInverseViewMatrix(cameraViewMatrix);
+					const triangle = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize().toVar();
+					return triangle.mul(select(dot(triangle, side).greaterThanEqual(0), 1, -1)).toVar();
+				})();
 		const material = builder.material as MeshLambertNodeMaterial | MeshStandardNodeMaterial;
-		const flat = material.flatShading || !builder.geometry.hasAttribute('normal');
+		const flat = !point && (material.flatShading || !builder.geometry.hasAttribute('normal'));
 		const shading = (flat && !material.normalMap ? geometric : normalWorld).toVar();
 		const position = positionWorld.add(geometric.mul(0.002)).toVar();
 		const summed = vec3(0).toVar();
@@ -189,7 +196,10 @@ function lightingRead(
 			cached.assign(surfaces.read[bank](positionWorld, geometric, shading));
 		});
 		If(
-			enabled.greaterThan(0).and(cached.a.equal(0)).and(surfaces.needsLocal(geometric).not()),
+			enabled
+				.greaterThan(0)
+				.and(cached.a.equal(0))
+				.and(surfaces.needsLocal(geometric, builder).not()),
 			() => {
 				const lattice = position.sub(origin).div(spacing).toVar();
 				const base = lattice.floor().toVar();
@@ -275,6 +285,7 @@ export function createSkylightReceiver() {
 	let storage: ReturnType<typeof makeTextures> | null = null;
 	const contentKeys = new WeakMap<Material, string>();
 	const variants = new WeakMap<Material, Material | null>();
+	const hitVariants = new WeakMap<Material, Material | null>();
 
 	return {
 		/** Keep a stable node across publication and source edits. `content` is
@@ -292,6 +303,8 @@ export function createSkylightReceiver() {
 			material.addEventListener('dispose', () => {
 				variants.get(material)?.dispose();
 				variants.delete(material);
+				hitVariants.get(material)?.dispose();
+				hitVariants.delete(material);
 			});
 		},
 		/** The descriptor identity of a bound material, or `undefined`. */
@@ -310,6 +323,23 @@ export function createSkylightReceiver() {
 			}
 			return variant;
 		},
+		/** The capture lobe drawn at LF6 hit points (see bounce-hits). */
+		hitVariant(material: Material): Material | null {
+			if (!contentKeys.has(material)) return null;
+			let variant = hitVariants.get(material);
+			if (variant === undefined) {
+				variant = createCaptureVariant(
+					material as MeshStandardNodeMaterial | MeshLambertNodeMaterial,
+					(prior, physical) =>
+						new SpatialEnvironmentNode(prior, physical, read.direct(), geographic, true),
+					true,
+				);
+				hitVariants.set(material, variant);
+			}
+			return variant;
+		},
+		/** The surface-chart range a mesh's own draws read; LF6 hit points carry it. */
+		surfaceRange: surfaces.rangeOf,
 		setSurfaceCandidates: surfaces.setCandidates,
 		setGeographic(active: boolean) {
 			geographic.value = active ? 1 : 0;
