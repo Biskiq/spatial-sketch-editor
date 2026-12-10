@@ -14,9 +14,11 @@
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
 	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
-	import { getGeographicProducerStats } from '$lib/render/geographic-environment';
+	import { getGeographicProducerStats, resolveGeographicOpticalProduct } from '$lib/render/geographic-environment';
+	import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 	import type { DisplayResponse } from '$lib/render/presentation/reproduction';
-	import { renderStageSnapshot } from '$lib/authoring/stage/shell/StageSnapshotRenderer.svelte';
+	import StageSnapshotRenderer, { renderStageSnapshot } from '$lib/authoring/stage/shell/StageSnapshotRenderer.svelte';
+	import { requestStageSnapshot, type SnapshotRequest } from '$lib/authoring/stage/stage-snapshots';
 	import { createQualificationFixture } from '../lf3-qualification/qualification-fixture';
 
 	let { response }: { response: DisplayResponse } = $props();
@@ -31,7 +33,22 @@
 	const bounds = { min: [0, 0, 0], max: [10, 3, 4] } as const;
 	const resources = provideRenderResources({ spatialSkylight: true });
 	const geometry = createQualificationFixture().geometry;
-	const resolved = createResolvedWorldEnvironment({ sky: () => sky, exposureHold: () => hold, previewing: () => false });
+	// A controllable evaluation gate: while held, a geographic edit stays pending
+	// (no product is delivered or cached, so LF5 keeps the installed lattice).
+	let gate: { wait: Promise<void>; open: () => void } | null = null;
+	let evaluations = 0;
+	const scheduler = createGeographicSkyScheduler({
+		evaluate: async (next, quality) => {
+			while (gate !== null) await gate.wait;
+			await new Promise((done) => setTimeout(done, 0));
+			evaluations += 1;
+			return resolveGeographicOpticalProduct(next, quality);
+		},
+	});
+	const resolved = createResolvedWorldEnvironment(
+		{ sky: () => sky, exposureHold: () => hold, previewing: () => false },
+		{ scheduler },
+	);
 	const optics = provideWorldReflections(() => geometry, () => sky, { publication: resolved.publication });
 	const { scene, invalidate, camera } = useThrelte();
 	const owner = useCanvasRendererState();
@@ -73,6 +90,36 @@
 		invalidate();
 	}
 	const geo = () => (resolved.look?.kind === 'geographic' ? resolved.look : null);
+	function snapshotRequest(): SnapshotRequest {
+		const eye = camera.current.position.toArray() as [number, number, number];
+		const forward = new Vector3();
+		camera.current.getWorldDirection(forward);
+		const target = forward.add(camera.current.position).toArray() as [number, number, number];
+		const rect = owner.renderer!.domElement.getBoundingClientRect();
+		return { viewId: 'ground', sourceRevision: 'q', pose: { eye, target, fovDegrees: (camera.current as PerspectiveCamera).fov }, aspect: rect.width / rect.height };
+	}
+	/** 5×5 means of top-down RGBA bytes at world points; null outside the frame. */
+	function sample(
+		frame: { camera: PerspectiveCamera; width: number; height: number },
+		pixels: ArrayLike<number>,
+		points: [number, number, number][],
+	) {
+		return points.map((point) => {
+			const v = new Vector3(...point).project(frame.camera);
+			if (Math.abs(v.x) > 0.97 || Math.abs(v.y) > 0.97 || v.z > 1) return null;
+			const px = Math.round(((v.x + 1) / 2) * frame.width);
+			const py = Math.round(((1 - v.y) / 2) * frame.height);
+			const acc = [0, 0, 0];
+			let n = 0;
+			for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+				const x = px + dx; const y = py + dy;
+				if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) continue;
+				const i = (y * frame.width + x) * 4;
+				acc[0] += pixels[i]!; acc[1] += pixels[i + 1]!; acc[2] += pixels[i + 2]!; n += 1;
+			}
+			return acc.map((value) => Math.round(value / Math.max(1, n)));
+		});
+	}
 
 	onDestroy(() => {
 		for (const shape of owned) shape.dispose();
@@ -104,6 +151,18 @@
 						toneMapping: owner.renderer?.toneMapping ?? null,
 					};
 				},
+				hold() {
+					if (gate !== null) return;
+					let open!: () => void;
+					const wait = new Promise<void>((done) => { open = done; });
+					gate = { wait, open };
+				},
+				release() {
+					const held = gate;
+					gate = null;
+					held?.open();
+				},
+				evaluations: () => evaluations,
 				setTime(utcSeconds: number) { sky = geographic(utcSeconds); invalidate(); },
 				stylized() { sky = skyFromPreset('daylight', 0); invalidate(); },
 				setHold(baselineEV: number | null) {
@@ -124,35 +183,38 @@
 				},
 				/** The Stage snapshot path at the live pose, sampled at world points (sRGB bytes). */
 				async snapshot(points: [number, number, number][]) {
-					const eye = camera.current.position.toArray() as [number, number, number];
-					const forward = new Vector3();
-					camera.current.getWorldDirection(forward);
-					const target = forward.add(camera.current.position).toArray() as [number, number, number];
-					const rect = owner.renderer!.domElement.getBoundingClientRect();
 					const frame = await renderStageSnapshot(
-						owner.renderer!, scene,
-						{ viewId: 'ground', sourceRevision: 'q', pose: { eye, target, fovDegrees: (camera.current as PerspectiveCamera).fov }, aspect: rect.width / rect.height },
-						bounds, null, owner.backend ?? 'webgpu', null, response, geo()?.gain ?? 1,
+						owner.renderer!, scene, snapshotRequest(), bounds, null, owner.backend ?? 'webgpu', null, response, geo()?.gain ?? 1,
 					);
 					if (frame === null) return null;
-					const out = points.map((point) => {
-						const v = new Vector3(...point).project(frame.camera);
-						if (Math.abs(v.x) > 0.97 || Math.abs(v.y) > 0.97 || v.z > 1) return null;
-						const px = Math.round(((v.x + 1) / 2) * frame.width);
-						const py = Math.round(((1 - v.y) / 2) * frame.height);
-						const acc = [0, 0, 0];
-						let n = 0;
-						for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
-							const x = px + dx; const y = py + dy;
-							if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) continue;
-							const i = (y * frame.width + x) * 4;
-							acc[0] += frame.pixels[i]!; acc[1] += frame.pixels[i + 1]!; acc[2] += frame.pixels[i + 2]!; n += 1;
-						}
-						return acc.map((value) => Math.round(value / Math.max(1, n)));
-					});
+					const out = sample(frame, frame.pixels, points);
 					frame.target.dispose();
 					invalidate();
 					return { encoding: frame.encoding, pixels: out };
+				},
+				/**
+				 * The Experience snapshot service (cache, invalidation and the Stage's
+				 * host) at the live pose, sampled at the same world points as `snapshot`.
+				 */
+				async served(points: [number, number, number][]) {
+					const frame = await renderStageSnapshot(
+						owner.renderer!, scene, snapshotRequest(), bounds, null, owner.backend ?? 'webgpu', null, response, geo()?.gain ?? 1,
+					);
+					if (frame === null) return null;
+					frame.target.dispose();
+					const url = await requestStageSnapshot(snapshotRequest());
+					invalidate();
+					if (url === null) return null;
+					const image = new Image();
+					image.src = url;
+					await image.decode();
+					const canvas = document.createElement('canvas');
+					canvas.width = image.width;
+					canvas.height = image.height;
+					const context = canvas.getContext('2d')!;
+					context.drawImage(image, 0, 0);
+					const data = context.getImageData(0, 0, image.width, image.height).data;
+					return { pixels: sample(frame, data, points) };
 				},
 			},
 		});
@@ -162,4 +224,6 @@
 
 <T.PerspectiveCamera makeDefault position={[5.5, 7, 17]} fov={55} near={0.05} far={2000} />
 <T is={root} />
+<!-- The Stage's snapshot host, keyed as StageCanvas keys it. -->
+<StageSnapshotRenderer {bounds} environment={JSON.stringify(sky)} {response} viewGain={geo()?.gain ?? 1} />
 <WorldEnvironment {sky} exposureHold={hold} environment={resolved} {bounds} groundY={0} />

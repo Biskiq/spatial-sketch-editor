@@ -27,6 +27,12 @@ What changed:
    accepted product while the next evaluates, and derives ground, plate, background, lights and
    gain from that one product, so a pending geographic edit never mixes generations. `StageCanvas`
    passes it to `WorldEnvironment` and the plate; no consumer polls the optical cache.
+   **Publication gate.** A delivered product is shown only once the World's LF5/LF6 publication
+   admits it (`skylight/publication.svelte.ts`): its lattice is installed for that product, or the
+   skylight will not build for it (inactive, preview-suspended, animating, or its build failed and
+   the read is detached). The skylight keeps its installed lattice until the replacement installs,
+   so World (ground, plate, background, bodies, gain) and receivers are always one generation. The
+   first product, and a product of another Sky (the Stage's live preview), show at once.
 3. **C, D — reflectance lit by irradiance.** The lit ground is `albedo`, lit by the shared Sun/Moon
    and the LF5 receiver through a new `skylight: 'exterior-ground'` role
    (`material-descriptor.ts`). Its open-sky term `skyIrradiance` is scoped in the shader
@@ -69,11 +75,39 @@ Final sRGB, WebGPU and WebGL2 × Calibrated and Spatial, all four pass:
 | Civil dusk | −2.6° | 1.71e-2 | 154, 112, 126 | 154, 112, 126 | 154, 112, 126 | 132, 94, 106 / 112, 80, 93 |
 
 The courtyard never exceeds open ground except by LF6's one bounce off the white walls on WebGPU
-(≤ 6 %); a stacked open-sky term would be about 2×. The sealed room stays (0, 0, 0) at civil dusk.
-An exposure-only edit runs zero optical builds and zero skylight work; a geographic edit observed
-while evaluation is pending keeps the accepted product, gain and presented frame together; the
-stylized Daylight control presents at unit gain (225, 226, 197). LF5 and LF6 qualifications pass
-unchanged on both backends.
+(≤ 6 % in code value at noon). The check allows 10 % (+3 levels) on WebGPU and none on WebGL2, in
+8-bit code value. A stacked open-sky term would double scene-linear illumination, but the sRGB
+OETF (and, on Spatial, the shoulder above the 0.75 knee) compresses that: doubling the measured
+open ground lands at **1.37–1.38×** its code value at all three instants (noon 134 → 184, golden
+143 → 196, dusk 154 → 210 in red), not 2×. A negative control at every instant passes that
+doubled value through the presenter's transfer and asserts the courtyard check refuses it, so the
+allowance stays below what double counting produces. The sealed room stays (0, 0, 0) at civil dusk.
+An exposure-only edit runs zero optical builds and zero skylight work. The stylized Daylight control
+presents at unit gain (225, 226, 197). LF5 and LF6 qualifications pass unchanged on both backends.
+
+**Deterministic pending.** The harness owns the evaluation gate (`lfg.hold()` / `lfg.release()`, a
+held scheduler `evaluate`), so a geographic edit is genuinely pending rather than racing the worker.
+While held, on all four runs: `resolved.pending` is true; the shown product, gain and presenter
+exposure are the accepted ones; the skylight's installed key is still the accepted product's; and
+every sampled point (open ground ×3, courtyard ×3, outside ×3, roof) is within 2 levels of the
+accepted frame. After release and settle the final frame is one generation: the installed lattice
+key carries the shown product's optical key, open ground equals `srgb(groundRadiance × gain)` of the
+new product within 4 levels, and the courtyard sits within the allowance of that open ground.
+
+**Held-exposure civil-dusk witness.** Exposure held at the noon baseline (`log2` of noon's metered
+gain), then a held edit to civil dusk: pending retains the noon frame (open ground 134, 122, 112);
+after release the gain is still noon's and open ground is **1, 1, 1**, equal to the expected
+`srgb(groundRadiance_dusk × gain_noon)` and checked in linear (presenter inverted) within two
+code steps, with an explicit near-black bound (luma ≤ 12). WebGPU and WebGL2, both responses.
+
+**Snapshot lifecycle.** The harness mounts the Stage's `StageSnapshotRenderer`, keyed as
+`StageCanvas` keys it (Sky content, response, view gain, reflection revision), and reads the
+Experience snapshot service (`requestStageSnapshot`: cache, invalidation, host) before the edit,
+while held and after publication. Under the unchanged held exposure each served image matches the
+canvas for the product shown at that moment within 6 levels (dusk witness: 134, 122, 112 before and
+during; 1, 1, 1 after), so no image cached during pending is reused after publication. No
+freshness defect was found; no fix was made. The Stage plate reads the same
+`resolvedEnvironment.look` as the disc (`worldEnvironmentPlateRadiance`), so it shares the gate.
 
 ### After: product route
 

@@ -27,7 +27,9 @@ At noon, golden hour and civil dusk (Toronto, 20 March, haze 0.15, default albed
 - Open ground away from the site, west and east, is within 4 sRGB levels of
   `srgb(groundRadiance × gain)`, the albedo-predicted graded value, and is visible.
 - Courtyard ground inside the lattice is lit and never brighter than open ground plus LF6's one
-  bounce (10 % on WebGPU, none on WebGL2), so no open-sky term stacks on the lattice read.
+  bounce (10 % + 3 levels in code value on WebGPU, none on WebGL2). A doubled open-sky term is not
+  2× in code value (the OETF and shoulder compress it to ≈ 1.37×), so a negative control passes
+  doubled open ground through the presenter's transfer and asserts the check refuses it.
 - The graded snapshot matches the canvas within 6 levels at every in-frame point.
 - The sealed room's floor and wall stay dark at civil dusk (LF5 enclosure).
 
@@ -35,7 +37,13 @@ Also:
 
 - An exposure-only edit (hold) runs zero optical builds and zero skylight work, and the held gain
   reaches the presenter.
-- A geographic edit observed while evaluation is pending keeps the accepted product, its gain and
-  the presented frame together; the next product lands with its own gain.
+- A geographic edit under a held evaluation gate (`lfg.hold()` / `lfg.release()`) is genuinely
+  pending: the accepted product, gain, installed lattice and every sampled pixel (±2 levels) are
+  retained. After release the final frame is one generation: the lattice is the shown product's,
+  open ground is that product's graded value and the courtyard is within the allowance.
+- Held-exposure civil dusk: with exposure held at the noon baseline, a held edit to civil dusk
+  retains noon, then lands near-black at the noon gain, checked in linear.
+- The Experience snapshot service (the Stage's snapshot host and cache) matches the canvas within
+  6 levels before the edit, while pending and after publication.
 - The stylized Daylight control presents at unit gain.
 - No browser or GPU errors.
