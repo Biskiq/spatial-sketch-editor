@@ -1,0 +1,252 @@
+/**
+ * S1 · correspondence between two accepted evaluations of one extrusion.
+ *
+ * Roles join by stable key only (`cap:base`, `cap:top`, `side:<loop>:<key>`).
+ * On a joined role the map is the identity in intrinsic coordinates, valid on
+ * the intersection of the two covered domains:
+ *
+ * - a cap point survives where it lies inside **both** pierced outlines;
+ * - a side point survives on its keyed segment up to the lower of the two
+ *   authored extents (extension at a fixed base preserves height).
+ *
+ * Anything else is a birth (new only) or a death (old only); a refused chart,
+ * a plane change or a reversed segment is ambiguous and carries no map. The
+ * class is an isometry only when the evaluated metric of that role is
+ * unchanged; a scale change or a moved control is a deformation, whose area
+ * ratio callers read from both meshes' Jacobians.
+ */
+import {
+	polygonArea,
+	ringContains,
+	ringStrictlyContains,
+	triangleSetOverlap,
+	type Chart2,
+} from './chart-geometry';
+import type { FormMesh } from './extrude';
+import {
+	formTriangleChart,
+	frameScales,
+	sideRun,
+	type FormChartFrame,
+} from './surface-chart';
+
+export type FormEvaluation = {
+	readonly mesh: FormMesh;
+	readonly frame: FormChartFrame;
+	/** The accepted content identity (e.g. `formMeshDigest` plus frame). */
+	readonly contentId: string;
+};
+
+export type TransitionClass = 'isometry' | 'deformation' | 'birth' | 'death' | 'ambiguous';
+
+export type FormTransitionPiece = {
+	readonly roleKey: string;
+	readonly class: TransitionClass;
+	/** Covered intrinsic area on each side and on their intersection. */
+	readonly oldArea: number;
+	readonly newArea: number;
+	readonly overlapArea: number;
+	/** True when the overlap map is a bijection (identity on the intersection). */
+	readonly bijective: boolean;
+	readonly reason: string;
+};
+
+export type FormTransition = {
+	readonly from: string;
+	readonly to: string;
+	readonly pieces: readonly FormTransitionPiece[];
+	readonly touchedRoleKeys: readonly string[];
+	readonly oldBounds: FormMesh['bounds'];
+	readonly newBounds: FormMesh['bounds'];
+	/** New-to-old map on intrinsic coordinates, or null where none exists. */
+	readonly toOld: (roleKey: string, intrinsic: Chart2) => Chart2 | null;
+	/** Old-to-new map; non-null only on a bijective piece's overlap. */
+	readonly toNew: (roleKey: string, intrinsic: Chart2) => Chart2 | null;
+};
+
+type RoleDomain = {
+	readonly triangles: (readonly [Chart2, Chart2, Chart2])[];
+	readonly area: number;
+	/** Evaluated metric signature: equal signatures mean an unchanged metric. */
+	readonly metric: string;
+	readonly contains: (point: Chart2) => boolean;
+	readonly reversed: boolean;
+};
+
+const BOUNDARY = 1e-9;
+
+function roleDomains(evaluation: FormEvaluation): Map<string, RoleDomain> | null {
+	const { mesh, frame } = evaluation;
+	const byRole = new Map<string, (readonly [Chart2, Chart2, Chart2])[]>();
+	for (let triangle = 0; triangle < mesh.indices.length / 3; triangle += 1) {
+		const chart = formTriangleChart(mesh, frame, triangle);
+		if ('kind' in chart) return null;
+		const list = byRole.get(chart.roleKey) ?? [];
+		list.push(chart.intrinsic);
+		byRole.set(chart.roleKey, list);
+	}
+	const scales = frameScales(frame);
+	const rings = capRings(mesh, frame);
+	const domains = new Map<string, RoleDomain>();
+	for (const [roleKey, triangles] of byRole) {
+		let area = 0;
+		for (const triangle of triangles) area += Math.abs(polygonArea(triangle));
+		if (roleKey.startsWith('cap:')) {
+			domains.set(roleKey, {
+				triangles,
+				area,
+				metric: `cap|${scales.u}|${scales.v}`,
+				reversed: false,
+				contains: (point) =>
+					ringContains(rings[0]!, point, BOUNDARY) &&
+					rings.slice(1).every((hole) => !ringStrictlyContains(hole, point, BOUNDARY)),
+			});
+			continue;
+		}
+		const segment = sideSegment(mesh, frame, roleKey);
+		domains.set(roleKey, {
+			triangles,
+			area,
+			metric: `${segment.points.join(';')}|${scales.axis}`,
+			reversed: segment.reversed,
+			contains: ([s, h]) =>
+				s >= segment.interval[0] - BOUNDARY &&
+				s <= segment.interval[1] + BOUNDARY &&
+				h >= -BOUNDARY &&
+				h <= frame.extent + BOUNDARY,
+		});
+	}
+	return domains;
+}
+
+/** Authored cap rings: the outer ring, then each hole, read through the inverse scale. */
+function capRings(mesh: FormMesh, frame: FormChartFrame): Chart2[][] {
+	const scales = frameScales(frame);
+	return mesh.loops.map((loop) => {
+		const ring: Chart2[] = [];
+		for (let point = 0; point < loop.pointCount; point += 1) {
+			const vertex = loop.pointStart + point;
+			ring.push([
+				mesh.positions[vertex * 3]! / scales.u,
+				mesh.positions[vertex * 3 + scales.vIndex]! / scales.v,
+			]);
+		}
+		return ring;
+	});
+}
+
+/** The evaluated edges of one keyed side segment, in run order. */
+function sideSegment(
+	mesh: FormMesh,
+	frame: FormChartFrame,
+	roleKey: string,
+): { points: string[]; interval: [number, number]; reversed: boolean } {
+	const scales = frameScales(frame);
+	const points: string[] = [];
+	let low = Infinity;
+	let high = -Infinity;
+	let reversed = false;
+	const runs = mesh.loops.reduce((total, loop) => total + loop.pointCount, 0);
+	for (let run = 0; run < runs; run += 1) {
+		const located = sideRun(mesh, run)!;
+		const loop = mesh.loops[located.loop]!;
+		if (`side:${loop.key}:${mesh.segmentKeys[located.start]}` !== roleKey) continue;
+		const s0 = mesh.segmentParams[located.start * 2]!;
+		const s1 = mesh.segmentParams[located.start * 2 + 1]!;
+		if (s1 < s0) reversed = true;
+		low = Math.min(low, s0, s1);
+		high = Math.max(high, s0, s1);
+		const at = (index: number) =>
+			`${mesh.positions[index * 3]!},${mesh.positions[index * 3 + scales.vIndex]!}`;
+		points.push(`${s0}:${at(located.start)}>${s1}:${at(located.end)}`);
+	}
+	return { points, interval: [low, high], reversed };
+}
+
+/** Correspondence between two accepted evaluations of the same Form source. */
+export function formSurfaceTransition(
+	previous: FormEvaluation,
+	next: FormEvaluation,
+): FormTransition {
+	const oldDomains = roleDomains(previous);
+	const newDomains = roleDomains(next);
+	const planeChanged = previous.frame.plane !== next.frame.plane;
+	const pieces: FormTransitionPiece[] = [];
+	const mapped = new Map<string, { bijective: boolean }>();
+	const keys = new Set<string>([...(oldDomains?.keys() ?? []), ...(newDomains?.keys() ?? [])]);
+	for (const roleKey of [...keys].sort()) {
+		const before = oldDomains?.get(roleKey);
+		const after = newDomains?.get(roleKey);
+		if (oldDomains === null || newDomains === null || planeChanged) {
+			pieces.push({
+				roleKey,
+				class: 'ambiguous',
+				oldArea: before?.area ?? 0,
+				newArea: after?.area ?? 0,
+				overlapArea: 0,
+				bijective: false,
+				reason: planeChanged ? 'plane-changed' : 'chart-refused',
+			});
+			continue;
+		}
+		if (before === undefined || after === undefined) {
+			pieces.push({
+				roleKey,
+				class: before === undefined ? 'birth' : 'death',
+				oldArea: before?.area ?? 0,
+				newArea: after?.area ?? 0,
+				overlapArea: 0,
+				bijective: false,
+				reason: before === undefined ? 'new-key' : 'retired-key',
+			});
+			continue;
+		}
+		if (before.reversed !== after.reversed) {
+			pieces.push({
+				roleKey,
+				class: 'ambiguous',
+				oldArea: before.area,
+				newArea: after.area,
+				overlapArea: 0,
+				bijective: false,
+				reason: 'segment-reversed',
+			});
+			continue;
+		}
+		const overlap = triangleSetOverlap(after.triangles, before.triangles).area;
+		const unchanged = before.metric === after.metric;
+		pieces.push({
+			roleKey,
+			class: overlap > 0 ? (unchanged ? 'isometry' : 'deformation') : 'death',
+			oldArea: before.area,
+			newArea: after.area,
+			overlapArea: overlap,
+			bijective: overlap > 0,
+			reason: unchanged ? 'same-key-same-metric' : 'same-key-new-metric',
+		});
+		if (overlap > 0) mapped.set(roleKey, { bijective: true });
+	}
+	const touched = pieces
+		.filter((piece) => piece.class !== 'isometry' || piece.oldArea !== piece.newArea)
+		.map((piece) => piece.roleKey);
+	const map =
+		(from: Map<string, RoleDomain> | null, to: Map<string, RoleDomain> | null) =>
+		(roleKey: string, intrinsic: Chart2): Chart2 | null => {
+			if (!mapped.has(roleKey) || from === null || to === null) return null;
+			const source = from.get(roleKey);
+			const target = to.get(roleKey);
+			if (source === undefined || target === undefined) return null;
+			if (!source.contains(intrinsic) || !target.contains(intrinsic)) return null;
+			return [intrinsic[0], intrinsic[1]];
+		};
+	return {
+		from: previous.contentId,
+		to: next.contentId,
+		pieces,
+		touchedRoleKeys: touched,
+		oldBounds: previous.mesh.bounds,
+		newBounds: next.mesh.bounds,
+		toOld: map(newDomains, oldDomains),
+		toNew: map(oldDomains, newDomains),
+	};
+}

@@ -18,9 +18,10 @@ export function appendSideMesh(input: {
 	readonly regions: number[];
 	readonly vertexLoop: number[];
 	readonly vertexArclength: number[];
+	readonly vertexPoint: number[];
 }): FormMeshLoop[] {
 	const { profile, loops, plane, scaleX, scaleY, scaleZ, scaleU, scaleV, extent } = input;
-	const { positions, indices, regions, vertexLoop, vertexArclength } = input;
+	const { positions, indices, regions, vertexLoop, vertexArclength, vertexPoint } = input;
 	const meshLoops: FormMeshLoop[] = [];
 	let runIndex = 0;
 	for (const [loopIndex, loop] of loops.entries()) {
@@ -84,6 +85,7 @@ export function appendSideMesh(input: {
 			const startArclength = arclength[point]!;
 			vertexLoop.push(loopIndex, loopIndex);
 			vertexArclength.push(startArclength, startArclength);
+			vertexPoint.push(index, index);
 			if (crease) {
 				const endArclength =
 					loop.kind === 'hole' && point === loop.pointCount - 1
@@ -91,6 +93,7 @@ export function appendSideMesh(input: {
 						: arclength[(point + 1) % loop.pointCount]!;
 				vertexLoop.push(loopIndex, loopIndex);
 				vertexArclength.push(endArclength, endArclength);
+				vertexPoint.push(index, index);
 			}
 		}
 

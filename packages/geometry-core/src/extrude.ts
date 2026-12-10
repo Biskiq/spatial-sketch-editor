@@ -50,6 +50,12 @@ export type FormMesh = {
 	readonly regions: Uint32Array;
 	/** One outline edge key per combined cap point; safe integers, never truncated. */
 	readonly segmentKeys: Float64Array;
+	/**
+	 * Two per combined cap point, beside `segmentKeys`: the source parameter
+	 * interval `[s0, s1]` of the evaluated edge leaving that point on its keyed
+	 * segment, from the very curve subdivision that generated the vertex.
+	 */
+	readonly segmentParams: Float64Array;
 	/** Combined cap points: outer ring first, then each hole ring. */
 	readonly profilePointCount: number;
 	/** Base plus top cap vertices; every later vertex is a side vertex. */
@@ -63,6 +69,12 @@ export type FormMesh = {
 	readonly vertexLoop: Int32Array;
 	/** Per emitted vertex: the loop arclength at that side vertex, in metres. */
 	readonly vertexArclength: Float64Array;
+	/**
+	 * Per emitted vertex of an extrusion: the combined cap point it was emitted
+	 * from (cap and side vertices alike). Provenance, not a position lookup;
+	 * absent on a revolved body.
+	 */
+	readonly vertexPoint?: Int32Array;
 	readonly bounds: FormBounds;
 	/** XZ footprint ring in local metres, counter-clockwise. */
 	readonly footprint: readonly (readonly [number, number])[];
@@ -161,6 +173,7 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 	const regions: number[] = [];
 	const vertexLoop: number[] = [];
 	const vertexArclength: number[] = [];
+	const vertexPoint: number[] = [];
 
 	// Cap vertices are separate from side vertices so ordinary vertex normals
 	// stay flat on each cap and crease only where the source requires it.
@@ -174,6 +187,7 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		}
 		vertexLoop.push(-1);
 		vertexArclength.push(0);
+		vertexPoint.push(index);
 	}
 	const topStart = count;
 	for (let index = 0; index < count; index += 1) {
@@ -186,6 +200,7 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		}
 		vertexLoop.push(-1);
 		vertexArclength.push(0);
+		vertexPoint.push(index);
 	}
 
 	// Plan: a positively oriented outer triangle faces −Y at the base, so the
@@ -225,6 +240,7 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		regions,
 		vertexLoop,
 		vertexArclength,
+		vertexPoint,
 	});
 
 	let volume = signedVolume(positions, indices);
@@ -271,11 +287,13 @@ export function extrudeProfile(input: ExtrudeFormInput): FormMesh {
 		indices: new Uint32Array(indices),
 		regions: new Uint32Array(regions),
 		segmentKeys: new Float64Array(profile.pointEdgeKeys),
+		segmentParams: new Float64Array(profile.pointEdgeParams),
 		profilePointCount: count,
 		capVertexCount: count * 2,
 		loops: meshLoops,
 		vertexLoop: new Int32Array(vertexLoop),
 		vertexArclength: new Float64Array(vertexArclength),
+		vertexPoint: new Int32Array(vertexPoint),
 		bounds: boundsOf(positions),
 		footprint,
 		footprintHoles,

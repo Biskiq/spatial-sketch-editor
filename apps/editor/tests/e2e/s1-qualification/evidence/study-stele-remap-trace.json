@@ -1,0 +1,20 @@
+{
+	"reader": "s1-chart-reader@1",
+	"case": "study-stele:extent×1.5,scale-x×1.2",
+	"mapped": 465,
+	"births": 111,
+	"finalError": 0,
+	"classes": {
+		"cap:base": "deformation",
+		"cap:top": "deformation",
+		"side:0:1": "deformation",
+		"side:0:2": "deformation",
+		"side:0:3": "deformation",
+		"side:0:4": "deformation",
+		"side:0:5": "deformation",
+		"side:0:6": "deformation",
+		"side:0:7": "deformation",
+		"side:0:8": "deformation",
+		"side:0:9": "deformation"
+	}
+}

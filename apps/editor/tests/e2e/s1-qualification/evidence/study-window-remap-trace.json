@@ -1,0 +1,32 @@
+{
+	"reader": "s1-chart-reader@1",
+	"case": "study-window-move:+0.5m",
+	"samples": 68887,
+	"matchedArea": 23.24217836921727,
+	"bornArea": 1.8838102500477127,
+	"falseMatches": 0,
+	"births": 4767,
+	"refusedOld": 4785,
+	"refusedInHoleCore": 3000,
+	"work": {
+		"chartTriangles": 576
+	},
+	"initialError": 1.9860273225978185e-15,
+	"finalError": 0,
+	"pieces": [
+		{
+			"role": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+			"source": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+			"class": "isometry",
+			"overlapArea": 11.621089184608639,
+			"newArea": 12.562994309632494
+		},
+		{
+			"role": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]",
+			"source": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]",
+			"class": "isometry",
+			"overlapArea": 11.62108918460863,
+			"newArea": 12.562994309632488
+		}
+	]
+}
