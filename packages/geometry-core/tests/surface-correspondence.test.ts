@@ -273,8 +273,11 @@ describe('S1 · Form transitions', () => {
 		expect(pieces['cap:base']!.class).toBe('isometry');
 		expect(pieces['cap:base']!.overlapArea).toBeLessThan(pieces['cap:base']!.newArea);
 		expect(pieces['side:8:81']!.class).toBe('birth');
-		// The moved hole keeps its keys; its sides moved, so they deform.
-		expect(pieces['side:7:71']!.class).toBe('deformation');
+		// The moved hole keeps its keys; its sides moved rigidly: the metric
+		// survives (isometry) but the surface did not stay put.
+		expect(pieces['side:7:71']!.class).toBe('isometry');
+		expect(pieces['side:7:71']!.physicallyUnchanged).toBe(false);
+		expect(transition.touchedRoleKeys).toContain('side:7:71');
 	});
 
 	it('refuses a plane change as ambiguous with no map', () => {

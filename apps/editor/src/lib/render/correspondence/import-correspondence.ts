@@ -19,7 +19,7 @@
  */
 import { validBarycentric, type TransitionClass, type WorldBounds } from '@portfolio/geometry-core';
 import type { Matrix4Elements, SurfaceAnswer } from './trace-correspondence';
-import { determinant3, validTransform } from './trace-primitive';
+import { occurrenceMotionClass, validTransform } from './trace-primitive';
 import { triangleLocalDomain, type World3 } from './triangle-local-chart';
 import { chartDomainPoint } from '@portfolio/geometry-core';
 
@@ -229,31 +229,6 @@ export type ImportedTransition = {
 	readonly toNew: (address: ImportedSurfaceAddress) => ImportedSurfaceAddress | null;
 };
 
-function linearPart(m: Matrix4Elements): number[] {
-	return [m[0]!, m[1]!, m[2]!, m[4]!, m[5]!, m[6]!, m[8]!, m[9]!, m[10]!];
-}
-
-/** Classify an occurrence motion `next ∘ previous⁻¹` by its linear part. */
-function motionClass(previous: Matrix4Elements, next: Matrix4Elements): TransitionClass {
-	const a = linearPart(previous);
-	const b = linearPart(next);
-	if (Math.sign(determinant3(previous)) !== Math.sign(determinant3(next))) return 'ambiguous';
-	// Same metric iff the Gram matrices of the column frames agree.
-	const gram = (l: number[]) =>
-		[0, 1, 2].flatMap((i) =>
-			[0, 1, 2].map(
-				(j) =>
-					l[i * 3]! * l[j * 3]! + l[i * 3 + 1]! * l[j * 3 + 1]! + l[i * 3 + 2]! * l[j * 3 + 2]!,
-			),
-		);
-	const ga = gram(a);
-	const gb = gram(b);
-	const scale = Math.max(1, ...ga.map(Math.abs));
-	return ga.every((value, index) => Math.abs(value - gb[index]!) <= 1e-9 * scale)
-		? 'isometry'
-		: 'deformation';
-}
-
 export function importedTransition(
 	previous: ImportedOccurrence,
 	next: ImportedOccurrence,
@@ -284,7 +259,7 @@ export function importedTransition(
 			deaths: oldRoles,
 		};
 	}
-	const motion = motionClass(previous.matrixWorld, next.matrixWorld);
+	const motion = occurrenceMotionClass(previous.matrixWorld, next.matrixWorld);
 	if (motion === 'ambiguous') return refused('handedness-changed', [...oldRoles].sort());
 	const moved = previous.matrixWorld.some((value, index) => value !== next.matrixWorld[index]);
 	return {

@@ -12,8 +12,10 @@
  * It never infers a relation from positions.
  */
 import { chartBarycentric, polygonArea, type Chart2 } from './chart-geometry';
+import { pairDisplacement, placementUnchanged } from './chart-placement';
 import {
 	chartDomainDefect,
+	chartOrientation,
 	degenerateChartTriangle,
 	interiorOverlap,
 	overlappingPairs,
@@ -61,6 +63,15 @@ export type ChartTransitionPiece = {
 	readonly reason: string;
 	/** Worst relative metric difference over overlapping triangle pairs (NaN only on an ambiguous piece). */
 	readonly worstMetricError: number;
+	/** Worst relative distance between corresponding evaluated points (NaN when undefined). */
+	readonly worstDisplacement: number;
+	/**
+	 * Correspondence survives *and* nothing physical changed: an isometry with
+	 * no displacement and unchanged coverage. `mapEligible` alone only says
+	 * which points survived; a rigid move or an equal-area domain change is
+	 * map-eligible but not physically unchanged.
+	 */
+	readonly physicallyUnchanged: boolean;
 	/** Evaluated world bounds of the old and new covered pieces; null when empty. */
 	readonly oldBounds: WorldBounds | null;
 	readonly newBounds: WorldBounds | null;
@@ -71,8 +82,9 @@ export type ChartTransition = {
 	readonly from: string;
 	readonly to: string;
 	readonly pieces: readonly ChartTransitionPiece[];
+	/** Roles with any piece that is not physically unchanged (moved, reshaped, born, retired or refused). */
 	readonly touchedRoleKeys: readonly string[];
-	/** World bounds of the touched roles' old and new covered pieces. */
+	/** Evaluated bounds of the touched pieces' old and new coverage (owner-local evaluation). */
 	readonly oldBounds: WorldBounds | null;
 	readonly newBounds: WorldBounds | null;
 	readonly toOld: (roleKey: string, point: Chart2) => { roleKey: string; point: Chart2 } | null;
@@ -176,11 +188,25 @@ export function locateChartTriangle(chart: readonly ChartTriangle[], point: Char
 	return bestSlack >= -CONTAIN ? best : -1;
 }
 
-type Overlap = { area: number; worst: number; nonfinite: boolean };
+export type RelationMeasure = {
+	readonly area: number;
+	readonly worst: number;
+	readonly nonfinite: boolean;
+	readonly displacement: number;
+};
 
-function overlap(next: ChartDomain, previous: ChartDomain, shift: Chart2): Overlap {
+/**
+ * Overlap area, worst metric error and worst displacement of `next` against
+ * `previous` under the witnessed relation `p_old = p_new + shift`.
+ */
+export function measureRelation(
+	next: ChartDomain,
+	previous: ChartDomain,
+	shift: Chart2,
+): RelationMeasure {
 	let total = 0;
 	let worst = 0;
+	let displacement = 0;
 	let nonfinite = false;
 	const metricsOld = previous.chart.map((triangle, index) =>
 		triangleMetric(triangle, previous.world[index]!),
@@ -189,13 +215,21 @@ function overlap(next: ChartDomain, previous: ChartDomain, shift: Chart2): Overl
 		triangleMetric(triangle, next.world[index]!),
 	);
 	const shiftedOld = previous.chart.map((triangle) => shifted(triangle, shift));
-	overlappingPairs(next.chart, shiftedOld, (i, j, pieceArea) => {
+	overlappingPairs(next.chart, shiftedOld, (i, j, pieceArea, piece) => {
 		total += pieceArea;
 		const error = metricError(metricsNew[i]!, metricsOld[j]!);
 		if (!Number.isFinite(error)) nonfinite = true;
 		else worst = Math.max(worst, error);
+		const moved = pairDisplacement(
+			next.chart[i]!,
+			next.world[i]!,
+			shiftedOld[j]!,
+			previous.world[j]!,
+			piece,
+		);
+		displacement = Number.isFinite(moved) ? Math.max(displacement, moved) : Number.NaN;
 	});
-	return { area: total, worst, nonfinite };
+	return { area: total, worst, nonfinite, displacement };
 }
 
 type Draft = {
@@ -207,6 +241,7 @@ type Draft = {
 	overlapArea: number;
 	reason: string;
 	worstMetricError: number;
+	worstDisplacement: number;
 	oldBounds: WorldBounds | null;
 	newBounds: WorldBounds | null;
 	shift: Chart2 | null;
@@ -247,7 +282,14 @@ export function chartDomainTransition(
 			const old = before.get(source.roleKey);
 			return old !== undefined && old.chart.length > 0;
 		});
-		const blank = { oldBounds: null, newBounds, shift: null, worstMetricError: 0, overlapArea: 0 };
+		const blank = {
+			oldBounds: null,
+			newBounds,
+			shift: null,
+			worstMetricError: 0,
+			worstDisplacement: 0,
+			overlapArea: 0,
+		};
 		if (sources.length === 0) {
 			drafts.push({
 				...blank,
@@ -273,6 +315,13 @@ export function chartDomainTransition(
 			};
 			const newDefect = newArea > 0 ? defectOf(domain) : null;
 			const oldDefect = defectOf(old);
+			// Each domain is individually unfolded; across revisions the oriented
+			// side must agree too. The relation is a chart translation, so the
+			// winding normal is the chart orientation times the chart frame's
+			// normal: a flipped chart orientation is a reversed side, while a
+			// rigid world rotation keeps it.
+			const newSign = chartOrientation(domain.chart);
+			const oldSign = chartOrientation(old.chart);
 			const refusal =
 				source.reversed === true
 					? 'reversed-orientation'
@@ -282,7 +331,9 @@ export function chartDomainTransition(
 							? `successor-${newDefect}`
 							: oldDefect !== null
 								? `predecessor-${oldDefect}`
-								: null;
+								: newSign !== 0 && oldSign !== 0 && newSign !== oldSign
+									? 'reversed-orientation'
+									: null;
 			if (refusal !== null) {
 				drafts.push({ ...base, class: 'ambiguous', reason: refusal });
 				continue;
@@ -291,7 +342,7 @@ export function chartDomainTransition(
 				drafts.push({ ...base, class: 'death', reason: 'successor dormant' });
 				continue;
 			}
-			const measured = overlap(domain, old, source.shift!);
+			const measured = measureRelation(domain, old, source.shift!);
 			const empty = !(measured.area > 0);
 			drafts.push({
 				...base,
@@ -310,13 +361,15 @@ export function chartDomainTransition(
 						? 'nonfinite-metric'
 						: 'witnessed chart relation',
 				worstMetricError: measured.nonfinite ? Number.NaN : measured.worst,
+				worstDisplacement: measured.displacement,
 			});
 		}
 	}
 	markConflicts(drafts, before, after);
 	const pieces: ChartTransitionPiece[] = drafts.map(({ shift: _shift, ...draft }) => {
 		const mapEligible = MAPPING.has(draft.class);
-		return { ...draft, mapEligible, inverseEligible: mapEligible, bijective: mapEligible };
+		const piece = { ...draft, mapEligible, inverseEligible: mapEligible, bijective: mapEligible };
+		return { ...piece, physicallyUnchanged: placementUnchanged(piece) };
 	});
 	for (const domain of previous) {
 		if (consumed.has(domain.roleKey) || after.has(domain.roleKey)) continue;
@@ -332,6 +385,8 @@ export function chartDomainTransition(
 			inverseEligible: false,
 			reason: 'no successor',
 			worstMetricError: 0,
+			worstDisplacement: 0,
+			physicallyUnchanged: false,
 			oldBounds: boundsOf(domain.world),
 			newBounds: null,
 		});
@@ -373,9 +428,7 @@ export function chartDomainTransition(
 		}
 		return hits.length === 1 ? hits[0]! : null;
 	};
-	const touchedPieces = pieces.filter(
-		(piece) => piece.class !== 'isometry' || piece.overlapArea !== piece.newArea,
-	);
+	const touchedPieces = pieces.filter((piece) => !piece.physicallyUnchanged);
 	const touched = [
 		...new Set(
 			touchedPieces.flatMap((piece) => [piece.roleKey, piece.sourceRoleKey ?? piece.roleKey]),

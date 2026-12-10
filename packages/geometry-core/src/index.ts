@@ -78,7 +78,9 @@ export {
 	chartDomainPoint,
 	chartDomainTransition,
 	locateChartTriangle,
+	measureRelation,
 	triangleMetric,
+	type RelationMeasure,
 	METRIC_TOLERANCE,
 	type ChartDomain,
 	type ChartTransitionOptions,
@@ -94,9 +96,16 @@ export {
 	CHART_DEGENERATE_RELATIVE,
 	CHART_OVERLAP_RELATIVE,
 	chartDomainDefect,
+	chartOrientation,
 	degenerateChartTriangle,
 	interiorOverlap,
 	overlappingPairs,
 	validBarycentric,
 	type ChartDomainDefect,
 } from './chart-validity';
+export {
+	COVERAGE_TOLERANCE,
+	PLACEMENT_TOLERANCE,
+	pairDisplacement,
+	placementUnchanged,
+} from './chart-placement';

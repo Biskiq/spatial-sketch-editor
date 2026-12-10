@@ -47,7 +47,9 @@
 			"newArea": 12.562994309632494,
 			"worstMetricError": 0,
 			"mapEligible": true,
-			"inverseEligible": true
+			"inverseEligible": true,
+			"worstDisplacement": 3.3661480044030817e-16,
+			"physicallyUnchanged": false
 		},
 		{
 			"role": "[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]",
@@ -57,7 +59,13 @@
 			"newArea": 12.562994309632488,
 			"worstMetricError": 0,
 			"mapEligible": true,
-			"inverseEligible": true
+			"inverseEligible": true,
+			"worstDisplacement": 3.0016831465719587e-16,
+			"physicallyUnchanged": false
 		}
+	],
+	"touchedRoleKeys": [
+		"[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"left\"]",
+		"[\"wall-side\",\"wall-chain-2.lf1-study-room\",\"right\"]"
 	]
 }

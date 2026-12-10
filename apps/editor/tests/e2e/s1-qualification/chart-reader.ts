@@ -80,7 +80,11 @@ export type RemapTrace = {
 		worstMetricError: number;
 		mapEligible: boolean;
 		inverseEligible: boolean;
+		worstDisplacement: number;
+		physicallyUnchanged: boolean;
 	}[];
+	/** Roles whose physical coverage or placement changed (not merely those that lost a map). */
+	readonly touchedRoleKeys: readonly string[];
 };
 
 function positionAt(domain: ChartDomain, point: Chart2) {
@@ -204,6 +208,8 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 		worstMetricError: piece.worstMetricError,
 		mapEligible: piece.mapEligible,
 		inverseEligible: piece.inverseEligible,
+		worstDisplacement: piece.worstDisplacement,
+		physicallyUnchanged: piece.physicallyUnchanged,
 	}));
 	const reconstruction = (chart: typeof beforeChart) =>
 		reconstructMesh(
@@ -234,6 +240,7 @@ export async function readStudyWindowMove(artworkAssetId: string): Promise<Windo
 		meshReconstruction: { before: reconstruction(beforeChart), after: reconstruction(afterChart) },
 		rayWitness: rayWitness(wallWitness(beforeChart), claims),
 		pieces,
+		touchedRoleKeys: transition.touchedRoleKeys,
 	};
 	return { trace, before, after, samples, overlay: overlaySvg(before, after, samples, opening.wallId) };
 }
@@ -382,5 +389,6 @@ export async function readStudySteleEdit(artworkAssetId: string) {
 			(triangle, weights) => answer(triangle, weights, 0),
 		),
 		classes: Object.fromEntries(transition.pieces.map((piece) => [piece.roleKey, piece.class])),
+		touchedRoleKeys: transition.touchedRoleKeys,
 	};
 }

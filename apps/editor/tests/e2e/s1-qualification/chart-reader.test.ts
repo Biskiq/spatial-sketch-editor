@@ -26,6 +26,9 @@ describe('S1 · Study chart reader', () => {
 		expect(trace.initialError).toBeLessThan(1e-9);
 		expect(trace.finalError).toBe(0);
 		expect(trace.missingInverse).toBe(0);
+		// The moved Opening reshapes both sides: they survive and are touched.
+		expect(trace.pieces.every((piece) => piece.mapEligible && !piece.physicallyUnchanged)).toBe(true);
+		expect(trace.touchedRoleKeys).toEqual(trace.pieces.map((piece) => piece.role).sort());
 		expect(new Set(trace.pieces.map((piece) => piece.class))).toEqual(new Set(['isometry']));
 		expect(trace.pieces.every((piece) => piece.inverseEligible && piece.worstMetricError <= 1e-7)).toBe(true);
 		for (const reconstruction of [trace.meshReconstruction.before, trace.meshReconstruction.after]) {
@@ -55,6 +58,7 @@ describe('S1 · Study chart reader', () => {
 		expect(reading.births).toBeGreaterThan(0);
 		expect(reading.finalError).toBe(0);
 		expect(reading.missingInverse).toBe(0);
+		expect(reading.touchedRoleKeys).toEqual(Object.keys(reading.classes).sort());
 		expect(reading.authoredMapResidual).toBeLessThan(1e-9);
 		expect(reading.meshReconstruction.refused).toBe(0);
 		expect(reading.meshReconstruction.persistent).toBe(reading.meshReconstruction.triangles);

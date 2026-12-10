@@ -137,5 +137,18 @@
 		"side:0:7": "deformation",
 		"side:0:8": "deformation",
 		"side:0:9": "deformation"
-	}
+	},
+	"touchedRoleKeys": [
+		"cap:base",
+		"cap:top",
+		"side:0:1",
+		"side:0:2",
+		"side:0:3",
+		"side:0:4",
+		"side:0:5",
+		"side:0:6",
+		"side:0:7",
+		"side:0:8",
+		"side:0:9"
+	]
 }

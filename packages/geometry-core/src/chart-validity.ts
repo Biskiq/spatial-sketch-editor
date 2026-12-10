@@ -161,7 +161,7 @@ function itemsOf(triangles: readonly Triangle2[]): Item[] {
 export function overlappingPairs(
 	left: readonly Triangle2[],
 	right: readonly Triangle2[],
-	visit: (leftIndex: number, rightIndex: number, area: number) => void,
+	visit: (leftIndex: number, rightIndex: number, area: number, piece: readonly Chart2[]) => void,
 ): void {
 	const rights = itemsOf(right);
 	for (const subject of itemsOf(left)) {
@@ -174,9 +174,21 @@ export function overlappingPairs(
 			if (piece.length < 3) continue;
 			const pieceArea = polygonArea(piece);
 			if (pieceArea > CHART_OVERLAP_RELATIVE * Math.min(subject.area, other.area))
-				visit(subject.index, other.index, pieceArea);
+				visit(subject.index, other.index, pieceArea, piece);
 		}
 	}
+}
+
+/**
+ * The common orientation sign of a domain's non-degenerate chart triangles
+ * (+1 counter-clockwise, −1 clockwise), or 0 when it has none. A valid domain
+ * is unfolded, so one triangle decides.
+ */
+export function chartOrientation(chart: readonly Triangle2[]): 1 | -1 | 0 {
+	for (const triangle of chart)
+		if (!degenerateChartTriangle(triangle))
+			return orient(triangle[0], triangle[1], triangle[2]) > 0 ? 1 : -1;
+	return 0;
 }
 
 /** Interior overlap area of two triangle sets beyond a shared boundary, or 0. */

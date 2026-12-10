@@ -12,6 +12,7 @@
  * source index is never modified. An intersection that does not start and end
  * on a triangle boundary is refused, never rounded.
  */
+import type { TransitionClass } from '@portfolio/geometry-core';
 
 /** Column-major 4×4, as Three's `Matrix4.elements`. */
 export type Matrix4Elements = readonly number[];
@@ -157,4 +158,37 @@ export function validSlotOrder(order: ArrayLike<number>, count: number): boolean
 		seen[triangle] = 1;
 	}
 	return true;
+}
+
+function linearPart(m: Matrix4Elements): number[] {
+	return [m[0]!, m[1]!, m[2]!, m[4]!, m[5]!, m[6]!, m[8]!, m[9]!, m[10]!];
+}
+
+/**
+ * Classify an occurrence motion `next ∘ previous⁻¹` by its linear part: a
+ * handedness change reverses every oriented side (ambiguous), equal Gram
+ * matrices are a rigid motion (isometry), anything else a deformation. A
+ * proper rotation is rigid, never a side reversal.
+ */
+export function occurrenceMotionClass(
+	previous: Matrix4Elements,
+	next: Matrix4Elements,
+): TransitionClass {
+	const a = linearPart(previous);
+	const b = linearPart(next);
+	if (Math.sign(determinant3(previous)) !== Math.sign(determinant3(next))) return 'ambiguous';
+	// Same metric iff the Gram matrices of the column frames agree.
+	const gram = (l: number[]) =>
+		[0, 1, 2].flatMap((i) =>
+			[0, 1, 2].map(
+				(j) =>
+					l[i * 3]! * l[j * 3]! + l[i * 3 + 1]! * l[j * 3 + 1]! + l[i * 3 + 2]! * l[j * 3 + 2]!,
+			),
+		);
+	const ga = gram(a);
+	const gb = gram(b);
+	const scale = Math.max(1, ...ga.map(Math.abs));
+	return ga.every((value, index) => Math.abs(value - gb[index]!) <= 1e-9 * scale)
+		? 'isometry'
+		: 'deformation';
 }
