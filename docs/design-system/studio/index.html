@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forest Atelier · Object Studio · Graduated Composable Construction</title>
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<header class="study-heading">
+	<span><b>Forest Atelier · Object Studio</b> · Graduated Composable Construction specimen</span>
+	<span class="legend" aria-label="Capability legend"><i class="cap work" aria-hidden="true"></i>works in specimen <i class="cap ext" aria-hidden="true"></i>production extension <i class="cap future" aria-hidden="true"></i>future study</span>
+	<span class="heading-actions"><a href="?verify" id="verify-link">Verify</a></span>
+</header>
+
+<main class="app" id="app">
+	<!-- Application Menu Bar: global commands, history & save status -->
+	<header class="topbar">
+		<a class="brand" href="../atelier.html">biskiq<span>.</span></a>
+		<span class="top-divider" aria-hidden="true"></span>
+		<nav class="menus" aria-label="Commands" id="menus"></nav>
+		<div class="top-end">
+			<span class="save-state" id="save-state">Saved</span>
+			<span class="top-divider" aria-hidden="true"></span>
+			<button type="button" class="top-icon" id="btn-undo" title="Undo (⌘Z)" aria-label="Undo">
+				<svg viewBox="0 0 20 20"><path d="M7.5 6.5L4 10l3.5 3.5M4.5 10h7a4 4 0 1 1 0 8H9"/></svg>
+			</button>
+			<button type="button" class="top-icon" id="btn-redo" title="Redo (⇧⌘Z)" aria-label="Redo">
+				<svg viewBox="0 0 20 20"><path d="M12.5 6.5L16 10l-3.5 3.5M15.5 10h-7a4 4 0 1 0 0 8h2.5"/></svg>
+			</button>
+			<button type="button" class="save" id="save-button" title="Save (⌘S)">Save</button>
+		</div>
+	</header>
+
+	<!-- Workspace Ribbon: project identity, creative environment, scope breadcrumb, command search -->
+	<div class="workspace">
+		<div class="project"><b id="project-name">Garden room</b><small>Project</small></div>
+		<div class="workspaces" role="tablist" aria-label="Workspace">
+			<button type="button" role="tab" id="ws-world" aria-selected="false">World</button>
+			<button type="button" role="tab" id="ws-studio" aria-selected="true">Studio</button>
+			<button type="button" role="tab" id="ws-experience" aria-selected="false" title="Experience workspace (shared Forest Atelier shell)">Experience</button>
+		</div>
+		<nav class="scope-path" id="scope-path" aria-label="Scope"></nav>
+		<div class="search-wrap" id="search-wrap">
+			<button type="button" id="search-trigger" title="Find command (⌘K)">⌕ Find command <kbd>⌘K</kbd></button>
+			<div class="search-pop" id="search-pop" hidden>
+				<input id="command-query" type="search" placeholder="Move, Shell, Bevel, Group, Top…" autocomplete="off" aria-label="Find command">
+				<div id="command-results"></div>
+			</div>
+		</div>
+	</div>
+
+	<div class="body">
+		<!-- Left Tool Rail: Shared (Q/G/R/S) | Studio Construction (D/P/I/T/B/H/M) | Nav -->
+		<div class="rail" role="toolbar" aria-label="Tools" aria-orientation="vertical" id="rail"></div>
+
+		<!-- Central Viewport Area: Docked Viewport Header above unobstructed Stage + optional 2D Split -->
+		<div class="viewport-col">
+			<!-- Docked 3-Zone Viewport Header (replaces all floating context/sheet/bottom pills!) -->
+			<div class="stage-header" id="stage-header" role="toolbar" aria-label="Viewport controls">
+				<div class="vh-left" id="vh-left"></div>
+				<div class="vh-center" id="vh-center"></div>
+				<div class="vh-right" id="vh-right"></div>
+			</div>
+
+			<div class="center" id="center" data-mode="3d">
+				<div class="stage" id="stage">
+					<canvas id="gl" aria-hidden="true"></canvas>
+					<canvas id="marks" tabindex="0" role="application" aria-label="Object Studio Stage. Q Select, G Move, R Rotate, S Scale, D Draw, P Push/Pull, I Inset, T Turn, B Bevel, H Shell, M Measure."></canvas>
+					<div class="stage-head" id="stage-head"></div>
+					<div class="readout" id="readout" hidden></div>
+					<div class="type-in" id="type-in" hidden><input id="type-input" aria-label="Exact value" inputmode="decimal" autocomplete="off"><span id="type-unit"></span></div>
+					<div class="held-layer" id="held-layer"></div>
+					<div class="hud" id="hud" hidden></div>
+
+					<!-- Shared Forest Atelier Modal Operation & Adjust Last Operation (transient only) -->
+					<div class="operation" id="operation" hidden>
+						<label for="exact-value" id="operation-name"></label>
+						<input id="exact-value" inputmode="decimal" type="text" aria-label="Exact transform amount" autocomplete="off">
+						<span id="operation-unit"></span>
+						<span id="operation-detail"></span>
+						<span id="operation-error" role="status" hidden></span>
+					</div>
+					<details class="last-operation" id="last-operation" hidden>
+						<summary>Adjust Last Operation</summary>
+						<form id="revise-operation">
+							<p id="last-context"></p>
+							<label for="last-value">Amount</label>
+							<input id="last-value" inputmode="decimal" type="text" autocomplete="off">
+							<span id="last-unit"></span>
+							<button type="submit">Apply</button>
+							<span id="last-error" role="status"></span>
+						</form>
+					</details>
+					<div class="last" id="last" hidden></div>
+
+					<!-- Shared Forest Atelier Brass-and-Vellum Astrolabe XYZ Navigator & Navigation Capsule -->
+					<div class="orientation" id="orientation-wrap" role="group" aria-label="View navigation">
+						<canvas id="orientation" width="112" height="112" role="img" aria-label="Global XYZ orientation. Drag to orbit or select a signed axis to align."></canvas>
+						<div class="navigation-tools">
+							<button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+							<button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+							<button type="button" id="projection" data-projection="perspective" title="Toggle Perspective / Orthographic (Numpad 5)" aria-label="Toggle projection">
+								<svg class="persp-i" viewBox="0 0 24 24"><path d="M4 17l4-10h8l4 10zM8 7l4 10M16 7l-4 10"/></svg>
+								<svg class="ortho-i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14"/><path d="M5 12h14M12 5v14"/></svg>
+							</button>
+							<button type="button" id="frame" title="Frame selected (F / Numpad .)" aria-label="Frame selected"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+						</div>
+					</div>
+
+					<div class="toast" id="toast" role="status" aria-live="polite"></div>
+					<button type="button" class="inset-swap" id="inset-swap" hidden>Back to 3D</button>
+				</div>
+				<div class="divider" id="divider" role="separator" aria-orientation="vertical" aria-label="Resize 2D Drawing View" tabindex="0"></div>
+				<section class="dview" id="dview" aria-label="2D Drawing View" hidden>
+					<header class="dview-head" id="dview-head"></header>
+					<canvas id="dcanvas" tabindex="0" aria-label="2D Drawing View canvas"></canvas>
+					<div class="dview-foot" id="dview-foot"></div>
+				</section>
+				<aside class="learn" id="learn" hidden aria-label="Learn"></aside>
+			</div>
+		</div>
+
+		<!-- Inspector: clean Hierarchy | Values above contextual Properties -->
+		<aside class="inspector" id="inspector">
+			<div class="tabs" role="tablist" aria-label="Object panels">
+				<button type="button" role="tab" id="tab-hierarchy" aria-selected="true">Hierarchy</button>
+				<button type="button" role="tab" id="tab-values" aria-selected="false">Values</button>
+			</div>
+			<div class="tree" id="tree"></div>
+			<div class="panel-title"><span>Properties</span><small id="props-context"></small></div>
+			<div class="properties" id="properties"></div>
+		</aside>
+	</div>
+
+	<footer class="status" id="status"></footer>
+</main>
+
+<aside class="verify" id="verify" hidden aria-label="Verify"></aside>
+
+<footer class="study-footer">
+	<span>Authority: <a href="./README.md">Studio design authority</a> · <a href="./interaction.md">Interaction</a> · <a href="./implementation.md">Implementation</a> · <a href="./handoff.md">Handoff</a> · <a href="./studies.html">Studies of future construction</a> · <a href="../interaction.html">Shared spatial instrument</a></span>
+	<span>Graduated Composable Construction specimen · shares <code>../shared-spatial.js</code> with Forest Atelier.</span>
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

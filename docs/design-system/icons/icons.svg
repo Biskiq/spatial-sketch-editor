@@ -184,4 +184,28 @@
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12 5 5 10-10"/></g>
   </symbol>
   <symbol id="nature" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V8M12 15C4 15 3 8 3 8c6 0 9 3 9 7zM12 11c0-6 4-8 9-8 0 5-3 8-9 8z"/></g></symbol>
+  <symbol id="sheet" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 17l5-9h14l-5 9z"/><path d="M9.5 14.5l2.2-3.6h4.3l-1.4 2.6z"/></g>
+  </symbol>
+  <symbol id="turn" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M12 4.5h4c-2.5 3 2.5 6 0 8.5 3.5 2.5 2.5 5.5-.5 7H12"/><path d="M12 4.5H8c2.5 3-2.5 6 0 8.5-3.5 2.5-2.5 5.5.5 7H12" opacity=".4"/></g>
+  </symbol>
+  <symbol id="part-add" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11l6-3 6 3v7l-6 3-6-3z"/><path d="M3.5 11l6 3 6-3M9.5 14v7"/><path d="M19 3v6M16 6h6"/></g>
+  </symbol>
+  <symbol id="assembly" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5l5-2.5 5 2.5v5L8 15l-5-2.5z"/><path d="M3 7.5l5 2.5 5-2.5M8 10v5"/><path d="M13 14l4-2 4 2v4.5l-4 2-4-2z"/></g>
+  </symbol>
+  <symbol id="repeat" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12M8.5 6v12"/><path d="M13 6v12" stroke-dasharray="2 2"/><path d="M16 12h5.5M19 9.5l2.5 2.5-2.5 2.5"/></g>
+  </symbol>
+  <symbol id="tie" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3"/><path d="M12 12v9" /><path d="M3 18.5c3-1 6-4.5 7-7.5M21 18.5c-3-1-6-4.5-7-7.5" stroke-dasharray="1.6 1.8"/></g>
+  </symbol>
+  <symbol id="sweep" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18c4.5 0 4.5-11 10.5-11 3 0 4.5 2 4.5 2"/><ellipse cx="5" cy="18" rx="1.8" ry="3"/></g>
+  </symbol>
+  <symbol id="loft" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="18" rx="7" ry="2.5"/><rect x="8.5" y="4" width="7" height="4"/><path d="M5 18l3.5-10M19 18l-3.5-10"/></g>
+  </symbol>
 </svg>
