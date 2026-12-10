@@ -1,0 +1,11 @@
+{
+ "version": "l0-display@1",
+ "exposure": 0.3183098861837907,
+ "clamp": [
+  0,
+  1
+ ],
+ "transfer": "srgb-oetf",
+ "note": "Presentation only. Scene-linear values are in the raw files; this PNG is not a measurement.",
+ "view": "plan, up-facing irradiance at y = 0 m, x -0.1..6.1, z -0.1..5.1, 160 × 134"
+}

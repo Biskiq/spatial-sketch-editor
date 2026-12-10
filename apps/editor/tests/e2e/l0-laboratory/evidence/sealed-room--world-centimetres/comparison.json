@@ -1,0 +1,157 @@
+{
+ "version": "l0-comparison@1",
+ "gate": "fail",
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0,
+   "reasons": [
+    "the exposed normalizer is not a positive control"
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 0
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": 0,
+   "reasons": [
+    "the exposed normalizer is not a positive control",
+    "candidate coverage 0 < 1"
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 0
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": 0,
+   "reasons": [
+    "the exposed normalizer is not a positive control",
+    "candidate coverage 0 < 1"
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 0
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": 0,
+   "reasons": [
+    "the exposed normalizer is not a positive control",
+    "candidate coverage 0 < 1"
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 0
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": 0,
+   "reasons": [
+    "the reference is not a positive control",
+    "candidate coverage 0 < 1",
+    "reference coverage 0 < 1"
+   ]
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 0
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": 0,
+   "reasons": [
+    "the reference is not a positive control",
+    "candidate coverage 0 < 1",
+    "reference coverage 0 < 1"
+   ]
+  }
+ ]
+}

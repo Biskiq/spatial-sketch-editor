@@ -1,0 +1,150 @@
+{
+ "version": "l0-comparison@1",
+ "gate": "fail",
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 2.609972436788175,
+    "halfWidth95": 0.008751853326521309,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": -2.609972436788175,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 2.9306702952555175,
+   "tolerance": 0.03141592653589793,
+   "reasons": [
+    "the reference itself is not sealed"
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 2.6106914902824965,
+    "halfWidth95": 0.010070020131863689,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": -2.6106914902824965,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 2.9199324297403177,
+   "tolerance": 0.03141592653589793,
+   "reasons": [
+    "the reference itself is not sealed"
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 2.6265106671575675,
+    "halfWidth95": 0.010915597301705297,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": -2.6265106671575675,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 2.9483110743162024,
+   "tolerance": 0.03141592653589793,
+   "reasons": [
+    "the reference itself is not sealed"
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 2.628763701439775,
+    "halfWidth95": 0.01903616662917386,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": -2.628763701439775,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 2.673728513284672,
+   "tolerance": 0.03141592653589793,
+   "reasons": [
+    "the reference itself is not sealed"
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.1415926535897927,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "reasons": [
+    "reference coverage 0 < 1"
+   ]
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "verdict": "fail",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.1415926535897927,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "reasons": [
+    "reference coverage 0 < 1"
+   ]
+  }
+ ]
+}

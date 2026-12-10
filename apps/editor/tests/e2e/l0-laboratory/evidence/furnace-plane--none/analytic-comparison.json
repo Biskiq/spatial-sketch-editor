@@ -1,0 +1,71 @@
+{
+ "gate": "pass",
+ "comparisons": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.141592653589793,
+    "halfWidth95": 0,
+    "producer": "l0-closed-form"
+   },
+   "absoluteError": 0.002938596410206884,
+   "relativeError": 0.0009353842888730491,
+   "sign": 1,
+   "spatialMaxAbsError": null,
+   "tolerance": 0.3141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 1.000935384288873,
+    "median": 1.000935384288873,
+    "p95": 1.000935384288873,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 1,
+    "halfWidth95": 0,
+    "producer": "l0-closed-form"
+   },
+   "absoluteError": 0.0009353842888730757,
+   "relativeError": 0.0009353842888730757,
+   "sign": 1,
+   "spatialMaxAbsError": null,
+   "tolerance": 0.1,
+   "reasons": []
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.141592653589793,
+    "halfWidth95": 0,
+    "producer": "l0-closed-form"
+   },
+   "absoluteError": 0.002938596410206884,
+   "relativeError": 0.0009353842888730491,
+   "sign": 1,
+   "spatialMaxAbsError": null,
+   "tolerance": 0.3141592653589793,
+   "reasons": []
+  }
+ ]
+}

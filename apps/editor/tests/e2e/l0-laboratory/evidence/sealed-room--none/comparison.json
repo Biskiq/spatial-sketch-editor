@@ -1,0 +1,138 @@
+{
+ "version": "l0-comparison@1",
+ "gate": "pass",
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 0,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.1415926535897927,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "reasons": []
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "verdict": "pass",
+   "candidate": {
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1
+   },
+   "reference": {
+    "mean": 3.1415926535897927,
+    "halfWidth95": 0,
+    "producer": "l0-python-reference"
+   },
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "reasons": []
+  }
+ ]
+}
