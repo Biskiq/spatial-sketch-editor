@@ -13,6 +13,7 @@
  * reproduce the in-memory candidate readings bit for bit. No credential is
  * written to the evidence.
  */
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -29,10 +30,11 @@ import { STUDY_ARTWORK_SHA256, studyArtworkPng } from '../lf1-study/study-artwor
 import { buildStudyProject, STUDY_ARTWORK, STUDY_PROJECT_NAME } from '../lf1-study/study-recipe';
 import { admitUnitContent } from '../../lib/authoring/__fixtures__/unit-envelope-fixtures';
 import { buildFixture, sha256 } from './fixtures';
-import { candidateFields, readQuery } from './producer';
+import { CANDIDATE_PRODUCER, candidateFields, readQuery } from './producer';
 import { EDIT_SEQUENCES, replay, replayIdentityIssues } from './replay';
 import { evaluateWorld } from './world';
 
+const git = (...args: string[]) => execFileSync('git', args, { cwd: path.dirname(new URL(import.meta.url).pathname), encoding: 'utf8' }).trim();
 const stack = JSON.parse(readFileSync(new URL('../../../../../.local/dev-stack.json', import.meta.url), 'utf8'));
 const editor = `http://localhost:${stack.ports.editor}`;
 const api = `http://localhost:${stack.ports.api}`;
@@ -143,7 +145,9 @@ async function main(out: string) {
 	const reproduced = JSON.stringify(memory) === JSON.stringify(cold);
 
 	const evidence = {
-		version: 'l0-clean-profile@1',
+		version: 'l0-clean-profile@2',
+		repository: { head: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--', '.') !== '' },
+		candidate: { producer: CANDIDATE_PRODUCER, reader: 'CPU mirror of surface-receiver chartRead + surface-taps chartTapWeights' },
 		stack: { api: `localhost:${stack.ports.api}`, editor: `localhost:${stack.ports.editor}` },
 		profile: { freshOwner: true, priorProjects: projects.length },
 		projectId,
