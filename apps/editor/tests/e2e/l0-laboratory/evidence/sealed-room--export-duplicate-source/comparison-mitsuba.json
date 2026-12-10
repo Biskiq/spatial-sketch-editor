@@ -1,0 +1,478 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "22fd15f5-a524-4e67-b1ba-4f71be8ce0e8",
+ "reference": "l0-mitsuba-reference",
+ "referenceEnvironment": {
+  "python": "3.12.12",
+  "mitsuba": "3.9.1",
+  "drjit": "1.5.0",
+  "variant": "scalar_rgb"
+ },
+ "gate": "fail",
+ "run": [
+  {
+   "code": "audit:closed-form",
+   "message": "pad-top: reference 6.2832 ± 0 disagrees with the closed form 3.1416 (band 0.314)"
+  },
+  {
+   "code": "audit:closed-form",
+   "message": "room-wall-south-outer: reference 6.2832 ± 0 disagrees with the closed form 3.1416 (band 0.314)"
+  }
+ ],
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.0002876213977285577,
+    "target95": 0.020944004058837888
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.06283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    }
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.0002876213977285577,
+    "target95": 0.020944004058837888
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.06283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.0002876213977285577,
+    "target95": 0.020944004058837888
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.06283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.0002876213977285577,
+    "target95": 0.020944004058837888
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.06283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    }
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 6.283201217651366,
+    "median": 6.283201217651366,
+    "p95": 6.283201217651366,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.20944004058837887
+   },
+   "verdict": "fail",
+   "absoluteError": -3.1386699676513663,
+   "relativeError": 0.49953357515177393,
+   "sign": -1,
+   "spatialMaxAbsError": 3.1386699676513663,
+   "tolerance": 0.6283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    },
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.139 > 10% of 6.283"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-mitsuba-reference",
+    "status": "measured",
+    "mean": 6.283201217651366,
+    "median": 6.283201217651366,
+    "p95": 6.283201217651366,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.20944004058837887
+   },
+   "verdict": "fail",
+   "absoluteError": -3.1386699676513663,
+   "relativeError": 0.49953357515177393,
+   "sign": -1,
+   "spatialMaxAbsError": 3.1386699676513663,
+   "tolerance": 0.6283201217651366,
+   "diagnostics": [
+    {
+     "code": "source-mismatch",
+     "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+    },
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.139 > 10% of 6.283"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "fail",
+  "comparisons": [
+   {
+    "queryId": "room-floor",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.0002876213977285577,
+     "target95": 0.020944004058837888
+    },
+    "verdict": "fail",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.06283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     }
+    ]
+   },
+   {
+    "queryId": "room-ceiling",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.0002876213977285577,
+     "target95": 0.020944004058837888
+    },
+    "verdict": "fail",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.06283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-south-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.0002876213977285577,
+     "target95": 0.020944004058837888
+    },
+    "verdict": "fail",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.06283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-east-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.0002876213977285577,
+     "target95": 0.020944004058837888
+    },
+    "verdict": "fail",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.06283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     }
+    ]
+   },
+   {
+    "queryId": "pad-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 6.283201217651366,
+     "median": 6.283201217651366,
+     "p95": 6.283201217651366,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.20944004058837887
+    },
+    "verdict": "fail",
+    "absoluteError": -3.1386699676513663,
+    "relativeError": 0.49953357515177393,
+    "sign": -1,
+    "spatialMaxAbsError": 3.1386699676513663,
+    "tolerance": 0.6283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     },
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.139 > 10% of 6.283"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-south-outer",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-mitsuba-reference",
+     "status": "measured",
+     "mean": 6.283201217651366,
+     "median": 6.283201217651366,
+     "p95": 6.283201217651366,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.20944004058837887
+    },
+    "verdict": "fail",
+    "absoluteError": -3.1386699676513663,
+    "relativeError": 0.49953357515177393,
+    "sign": -1,
+    "spatialMaxAbsError": 3.1386699676513663,
+    "tolerance": 0.6283201217651366,
+    "diagnostics": [
+     {
+      "code": "source-mismatch",
+      "message": "candidate integrates [l0-control-sky], reference [l0-control-sky, l0-control-sky-copy] with different records"
+     },
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.139 > 10% of 6.283"
+     }
+    ]
+   }
+  ]
+ }
+}

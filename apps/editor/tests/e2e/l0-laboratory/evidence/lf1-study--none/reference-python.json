@@ -1,0 +1,891 @@
+{
+ "version": "l0-reference-artifact@1",
+ "producer": "l0-python-reference",
+ "input": {
+  "runId": "3efc7888-71b3-4ac7-8d3d-8ba7775bd0d1",
+  "epoch": {
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+  },
+  "fixture": "lf1-study",
+  "fault": "none",
+  "worldJsonSha256": "1b58d24c800b1cb8835ab0ef351397561d7142a2b4800d32e67b92dfc15ad3d2",
+  "trianglesSha256": "4814d70d55ef9d7defdf804fcba94ff5c25f2842578cd73727f71df2f43f8098"
+ },
+ "environment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "audit": {
+  "verdict": "pass",
+  "issues": [],
+  "geometry": {
+   "bounds": [
+    [
+     -0.10000000149011612,
+     -1.1102230246251565e-15,
+     -0.10000000149011612
+    ],
+    [
+     6.099999904632568,
+     3.0,
+     5.099999904632568
+    ]
+   ],
+   "control": [
+    [
+     -0.1,
+     0,
+     -0.1
+    ],
+    [
+     6.1,
+     3,
+     5.1
+    ]
+   ],
+   "boundsError": 9.536743128535363e-08
+  },
+  "analytic": [
+   {
+    "queryId": "study-west-wall-outer",
+    "analytic": 3.141592653589793,
+    "reference": 3.1415926535897927,
+    "halfWidth95": 0.0,
+    "band": 0.3141592653589793,
+    "derivation": "unobstructed outward hemisphere, E = πL",
+    "pass": true
+   }
+  ]
+ },
+ "readings": [
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-window-pool",
+   "querySha256": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.008541972017341208,
+    "target95": 0.009587379924285258,
+    "precision": "met"
+   },
+   "rgb": [
+    0.2876213977285577,
+    0.2876213977285577,
+    0.2876213977285577
+   ],
+   "mean": 0.2876213977285577,
+   "median": 0.2968252824558716,
+   "p95": 0.34667965806215484,
+   "min": 0.22549517581918924,
+   "max": 0.34667965806215484,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-door-pool",
+   "querySha256": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.48,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.013229883704418851,
+    "target95": 0.014611167004610731,
+    "precision": "met"
+   },
+   "rgb": [
+    0.438335010138322,
+    0.438335010138322,
+    0.438335010138322
+   ],
+   "mean": 0.43833501013832193,
+   "median": 0.4049709280018092,
+   "p95": 0.709466114397109,
+   "min": 0.2316310989707318,
+   "max": 0.709466114397109,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-floor-centre",
+   "querySha256": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 8192,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.002922154333850032,
+    "target95": 0.0032165659645977036,
+    "precision": "met"
+   },
+   "rgb": [
+    0.09649697893793112,
+    0.09649697893793112,
+    0.09649697893793112
+   ],
+   "mean": 0.09649697893793112,
+   "median": 0.09740778003073822,
+   "p95": 0.11121360712170898,
+   "min": 0.08436894333371027,
+   "max": 0.11121360712170898,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-remote-corner",
+   "querySha256": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.36,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 32768,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0015123871655226898,
+    "target95": 0.002,
+    "precision": "met"
+   },
+   "rgb": [
+    0.034280875341772474,
+    0.034280875341772474,
+    0.034280875341772474
+   ],
+   "mean": 0.034280875341772474,
+   "median": 0.0333640821365127,
+   "p95": 0.04429369525019789,
+   "min": 0.028666265973612916,
+   "max": 0.04429369525019789,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-inner",
+   "querySha256": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 3.2,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 8192,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0028001743160183533,
+    "target95": 0.004721784612710489,
+    "precision": "met"
+   },
+   "rgb": [
+    0.14165353838131467,
+    0.14165353838131467,
+    0.14165353838131467
+   ],
+   "mean": 0.14165353838131467,
+   "median": 0.13115535736422232,
+   "p95": 0.21168934872821848,
+   "min": 0.09894176081862385,
+   "max": 0.21168934872821848,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-outer",
+   "querySha256": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 6.0,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10471975511965972,
+    "precision": "met"
+   },
+   "rgb": [
+    3.141592653589793,
+    3.141592653589793,
+    3.141592653589793
+   ],
+   "mean": 3.1415926535897927,
+   "median": 3.1415926535897927,
+   "p95": 3.1415926535897927,
+   "min": 3.1415926535897927,
+   "max": 3.1415926535897927,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-east-wall-outer",
+   "querySha256": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 2.8,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 4096,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0,
+    "target95": 0.10471975511965972,
+    "precision": "met"
+   },
+   "rgb": [
+    3.141592653589793,
+    3.141592653589793,
+    3.141592653589793
+   ],
+   "mean": 3.1415926535897927,
+   "median": 3.1415926535897927,
+   "p95": 3.1415926535897927,
+   "min": 3.1415926535897927,
+   "max": 3.1415926535897927,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-artwork-wall",
+   "querySha256": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b",
+   "producer": "l0-python-reference",
+   "status": "measured",
+   "reasons": [],
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "point",
+    "areaM2": 0.0,
+    "points": 1,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "coverage": {
+    "supported": 1.0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "cosine-hemisphere-rays-own-bvh",
+    "version": "l0_reference.py@2",
+    "deterministic": false,
+    "notes": [
+     "Moller-Trumbore, median-split BVH, Python random (Mersenne Twister) per seed, point and ray count",
+     "origin offset 0.001 m along the receiving side",
+     "outgoing radiance = declared albedo x E / pi (Lambert)"
+    ],
+    "samplesPerPoint": 262144,
+    "replicates": 4,
+    "seeds": [
+     11,
+     23,
+     37,
+     51
+    ],
+    "halfWidth95": 0.0035829544604798376,
+    "target95": 0.004396612643611813,
+    "precision": "met"
+   },
+   "rgb": [
+    0.1318983793083544,
+    0.1318983793083544,
+    0.1318983793083544
+   ],
+   "mean": 0.1318983793083544,
+   "median": 0.1318983793083544,
+   "p95": 0.1318983793083544,
+   "min": 0.1318983793083544,
+   "max": 0.1318983793083544,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only"
+   ]
+  }
+ ],
+ "points": {
+  "study-window-pool": [
+   0.2508058588193023,
+   0.33440781175906975,
+   0.2968252824558716,
+   0.22549517581918924,
+   0.30066023442558565,
+   0.33440781175906975,
+   0.34667965806215484,
+   0.24927187803141665,
+   0.2646116859102731,
+   0.3313398501832985,
+   0.3160000423044421,
+   0.23316507975861742,
+   0.264611685910273,
+   0.31216509033472795,
+   0.30909712875895673,
+   0.23239808936467468
+  ],
+  "study-door-pool": [
+   0.40266995681998075,
+   0.3604854851531256,
+   0.355116552395526,
+   0.2745825610315298,
+   0.470165111486949,
+   0.4310486013958652,
+   0.4049709280018092,
+   0.28148547457701517,
+   0.5706408530934585,
+   0.5622039587600873,
+   0.46402918833540646,
+   0.3067961575771282,
+   0.709466114397109,
+   0.6565437772150544,
+   0.5315243430023746,
+   0.2316310989707318
+  ],
+  "study-floor-centre": [
+   0.08436894333371027,
+   0.0901213712882814,
+   0.10507768397016641,
+   0.10776215034896629,
+   0.09472331365193833,
+   0.09855826562165243,
+   0.09932525601559528,
+   0.11121360712170898,
+   0.10316020798530937,
+   0.0901213712882814,
+   0.09740778003073822,
+   0.09050486648525283,
+   0.08590292412159589,
+   0.08782040010645295,
+   0.09970875121256666,
+   0.09817477042468102
+  ],
+  "study-remote-corner": [
+   0.028666265973612916,
+   0.030967237155441377,
+   0.035952674716069714,
+   0.0333640821365127,
+   0.032597091742569875,
+   0.03144660615165565,
+   0.03000849916301285,
+   0.03604854851531257,
+   0.03288471314029843,
+   0.03135073235241279,
+   0.03470631532591263,
+   0.03576092711758401,
+   0.033651703534241253,
+   0.03671966511001253,
+   0.04007524808351237,
+   0.04429369525019789
+  ],
+  "study-west-wall-inner": [
+   0.11006312153079476,
+   0.12080098704599423,
+   0.1606844875310209,
+   0.21168934872821848,
+   0.11658253987930871,
+   0.14381069886427886,
+   0.14994662201582143,
+   0.20210196880393325,
+   0.09894176081862385,
+   0.12847089098542244,
+   0.14687866044005013,
+   0.1748738098189631,
+   0.1012427320004523,
+   0.1085291407429091,
+   0.13115535736422232,
+   0.1606844875310209
+  ],
+  "study-west-wall-outer": [
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927
+  ],
+  "study-east-wall-outer": [
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927,
+   3.1415926535897927
+  ],
+  "study-artwork-wall": [
+   0.1318983793083544
+  ]
+ },
+ "seconds": 54.76
+}

@@ -1,0 +1,444 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "6109c041-9c02-49d2-94c0-b981ad958531",
+ "reference": "l0-python-reference",
+ "referenceEnvironment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "gate": "fail",
+ "run": [
+  {
+   "code": "audit:closed-form",
+   "message": "room-floor: reference 0.75315 ± 0.0053 disagrees with the closed form 0 (band 0.0314)"
+  },
+  {
+   "code": "audit:closed-form",
+   "message": "room-wall-south-inner: reference 0.64188 ± 0.0079 disagrees with the closed form 0 (band 0.0314)"
+  },
+  {
+   "code": "audit:closed-form",
+   "message": "room-wall-east-inner: reference 0.63456 ± 0.0043 disagrees with the closed form 0 (band 0.0314)"
+  }
+ ],
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0.7531486141771336,
+    "median": 0.7365025257835934,
+    "p95": 0.8312258394355319,
+    "coverage": 1,
+    "halfWidth95": 0.00532468624082821,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": -0.7531486141771336,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 0.8312258394355319,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "reference-not-sealed",
+     "message": "reference median 0.7365 / p95 0.8312 > 1% of exposed 3.142"
+    }
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "unavailable",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "unavailable",
+     "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0.641875085930898,
+    "median": 0.5411117229266598,
+    "p95": 1.0572962580501781,
+    "coverage": 1,
+    "halfWidth95": 0.00786604643846032,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": -0.641875085930898,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 1.0572962580501781,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "reference-not-sealed",
+     "message": "reference median 0.5411 / p95 1.057 > 1% of exposed 3.142"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0.6345647087386305,
+    "median": 0.5301821098129746,
+    "p95": 0.9975668811218811,
+    "coverage": 1,
+    "halfWidth95": 0.004316930725298948,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": -0.6345647087386305,
+   "relativeError": 1,
+   "sign": -1,
+   "spatialMaxAbsError": 0.9975668811218811,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "reference-not-sealed",
+     "message": "reference median 0.5302 / p95 0.9976 > 1% of exposed 3.142"
+    }
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965972
+   },
+   "verdict": "pass",
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": []
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965972
+   },
+   "verdict": "pass",
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": []
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "fail",
+  "comparisons": [
+   {
+    "queryId": "room-floor",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0.7531486141771336,
+     "median": 0.7365025257835934,
+     "p95": 0.8312258394355319,
+     "coverage": 1,
+     "halfWidth95": 0.00532468624082821,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "fail",
+    "absoluteError": -0.7531486141771336,
+    "relativeError": 1,
+    "sign": -1,
+    "spatialMaxAbsError": 0.8312258394355319,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": [
+     {
+      "code": "reference-not-sealed",
+      "message": "reference median 0.7365 / p95 0.8312 > 1% of exposed 3.142"
+     }
+    ]
+   },
+   {
+    "queryId": "room-ceiling",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "unavailable",
+     "mean": null,
+     "median": null,
+     "p95": null,
+     "coverage": 0,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "verdict": "fail",
+    "absoluteError": null,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": null,
+    "tolerance": null,
+    "diagnostics": [
+     {
+      "code": "unavailable",
+      "message": "reference has no receiver: no-receiver: no footprint point lies on a correctly wound declared receiving surface"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-south-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0.641875085930898,
+     "median": 0.5411117229266598,
+     "p95": 1.0572962580501781,
+     "coverage": 1,
+     "halfWidth95": 0.00786604643846032,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "fail",
+    "absoluteError": -0.641875085930898,
+    "relativeError": 1,
+    "sign": -1,
+    "spatialMaxAbsError": 1.0572962580501781,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": [
+     {
+      "code": "reference-not-sealed",
+      "message": "reference median 0.5411 / p95 1.057 > 1% of exposed 3.142"
+     }
+    ]
+   },
+   {
+    "queryId": "room-wall-east-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0.6345647087386305,
+     "median": 0.5301821098129746,
+     "p95": 0.9975668811218811,
+     "coverage": 1,
+     "halfWidth95": 0.004316930725298948,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "fail",
+    "absoluteError": -0.6345647087386305,
+    "relativeError": 1,
+    "sign": -1,
+    "spatialMaxAbsError": 0.9975668811218811,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": [
+     {
+      "code": "reference-not-sealed",
+      "message": "reference median 0.5302 / p95 0.9976 > 1% of exposed 3.142"
+     }
+    ]
+   },
+   {
+    "queryId": "pad-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965972
+    },
+    "verdict": "pass",
+    "absoluteError": 0.002938596410207328,
+    "relativeError": 0.0009353842888731906,
+    "sign": 1,
+    "spatialMaxAbsError": 0.002938596410207328,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "room-wall-south-outer",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965972
+    },
+    "verdict": "pass",
+    "absoluteError": 0.002938596410207328,
+    "relativeError": 0.0009353842888731906,
+    "sign": 1,
+    "spatialMaxAbsError": 0.002938596410207328,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": []
+   }
+  ]
+ }
+}

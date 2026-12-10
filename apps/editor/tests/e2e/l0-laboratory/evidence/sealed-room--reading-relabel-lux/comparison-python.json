@@ -1,0 +1,445 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "f156e8c8-d1e0-4b53-bda3-b8b208709edd",
+ "reference": "l0-python-reference",
+ "referenceEnvironment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "gate": "fail",
+ "run": [],
+ "comparisons": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.00014381069886427886,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.00014381069886427886,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.00014381069886427886,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 0,
+    "median": 0,
+    "p95": 0,
+    "coverage": 1,
+    "halfWidth95": 0.00014381069886427886,
+    "target95": 0.010471975511965976
+   },
+   "verdict": "fail",
+   "absoluteError": 0,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": 0,
+   "tolerance": 0.03141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965972
+   },
+   "verdict": "fail",
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965972
+   },
+   "verdict": "fail",
+   "absoluteError": 0.002938596410207328,
+   "relativeError": 0.0009353842888731906,
+   "sign": 1,
+   "spatialMaxAbsError": 0.002938596410207328,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": [
+    {
+     "code": "invalid-reading",
+     "message": "candidate: units: a relative reading cannot be labelled lx; only photometrically calibrated scenes report photometric units"
+    },
+    {
+     "code": "unit-mismatch",
+     "message": "lx/relative against relative irradiance (W·m⁻² per unit source radiance)/relative"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "pass",
+  "comparisons": [
+   {
+    "queryId": "room-floor",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.00014381069886427886,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "pass",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "room-ceiling",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.00014381069886427886,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "pass",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "room-wall-south-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.00014381069886427886,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "pass",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "room-wall-east-inner",
+    "role": "sealed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 0,
+     "median": 0,
+     "p95": 0,
+     "coverage": 1,
+     "halfWidth95": 0.00014381069886427886,
+     "target95": 0.010471975511965976
+    },
+    "verdict": "pass",
+    "absoluteError": 0,
+    "relativeError": null,
+    "sign": 0,
+    "spatialMaxAbsError": 0,
+    "tolerance": 0.03141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "pad-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965972
+    },
+    "verdict": "pass",
+    "absoluteError": 0.002938596410207328,
+    "relativeError": 0.0009353842888731906,
+    "sign": 1,
+    "spatialMaxAbsError": 0.002938596410207328,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": []
+   },
+   {
+    "queryId": "room-wall-south-outer",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 3.14453125,
+     "median": 3.14453125,
+     "p95": 3.14453125,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965972
+    },
+    "verdict": "pass",
+    "absoluteError": 0.002938596410207328,
+    "relativeError": 0.0009353842888731906,
+    "sign": 1,
+    "spatialMaxAbsError": 0.002938596410207328,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": []
+   }
+  ]
+ }
+}

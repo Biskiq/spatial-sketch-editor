@@ -1,0 +1,1598 @@
+{
+ "version": "l0-candidate-artifact@1",
+ "runId": "3efc7888-71b3-4ac7-8d3d-8ba7775bd0d1",
+ "producer": "lf5-surface-skylight",
+ "epoch": {
+  "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+  "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+ },
+ "revision": {
+  "ordinal": 9,
+  "step": "redo"
+ },
+ "readings": [
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-window-pool",
+   "querySha256": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.2658955847422282,
+    0.2658955847422282,
+    0.2658955847422282
+   ],
+   "mean": 0.2658955847422282,
+   "median": 0.27280089823404946,
+   "p95": 0.3175268783569335,
+   "min": 0.20528127034505206,
+   "max": 0.3175268783569335,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-door-pool",
+   "querySha256": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.48,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.42107110977172857,
+    0.42107110977172857,
+    0.42107110977172857
+   ],
+   "mean": 0.42107110977172857,
+   "median": 0.38119165039062536,
+   "p95": 0.7258334350585938,
+   "min": 0.25651659138997385,
+   "max": 0.7258334350585938,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-floor-centre",
+   "querySha256": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 1,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.09744080305099488,
+    0.09744080305099488,
+    0.09744080305099488
+   ],
+   "mean": 0.09744080305099488,
+   "median": 0.09660317103068033,
+   "p95": 0.11125383377075196,
+   "min": 0.08736502329508462,
+   "max": 0.11125383377075196,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-remote-corner",
+   "querySha256": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 0.36,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.03473805904388429,
+    0.03473805904388429,
+    0.03473805904388429
+   ],
+   "mean": 0.03473805904388429,
+   "median": 0.035582834243774446,
+   "p95": 0.04309683418273926,
+   "min": 0.02464070320129394,
+   "max": 0.04309683418273926,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-inner",
+   "querySha256": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 3.2,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.14658508300781253,
+    0.14658508300781253,
+    0.14658508300781253
+   ],
+   "mean": 0.14658508300781253,
+   "median": 0.12779541015625,
+   "p95": 0.22478027343750007,
+   "min": 0.0978515625,
+   "max": 0.22478027343750007,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-west-wall-outer",
+   "querySha256": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 6,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    3.14453125,
+    3.14453125,
+    3.14453125
+   ],
+   "mean": 3.14453125,
+   "median": 3.14453125,
+   "p95": 3.14453125,
+   "min": 3.14453125,
+   "max": 3.14453125,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-east-wall-outer",
+   "querySha256": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "area",
+    "areaM2": 2.8,
+    "points": 16,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "unavailable",
+   "reasons": [
+    "no-receiver: no footprint point has an LF5 chart on this side (omitted, absent or unsupported surface)"
+   ],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 0,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/16 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": null,
+   "mean": null,
+   "median": null,
+   "p95": null,
+   "min": null,
+   "max": null,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  },
+  {
+   "version": "l0-optical-reading@2",
+   "queryId": "study-artwork-wall",
+   "querySha256": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b",
+   "epoch": {
+    "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+    "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+   },
+   "quantity": "hemispherical-irradiance",
+   "basis": "linear-rec709-rgb",
+   "pathClasses": [
+    "sky-direct"
+   ],
+   "sourceGroup": [
+    "l0-control-sky"
+   ],
+   "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+   "stage": "incident-before-albedo",
+   "footprint": {
+    "kind": "point",
+    "areaM2": 0,
+    "points": 1,
+    "angular": "hemisphere",
+    "time": "static"
+   },
+   "producer": "lf5-surface-skylight",
+   "status": "measured",
+   "reasons": [],
+   "units": {
+    "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+    "calibration": "relative",
+    "sourceScale": 1
+   },
+   "coverage": {
+    "supported": 1,
+    "unsupportedParticipants": [
+     "scene-entity:primitive:lf1-cabinet-body",
+     "scene-entity:primitive:lf1-cabinet-top",
+     "scene-entity:primitive:lf1-cabinet-fitting",
+     "scene-entity:primitive:lf1-plinth",
+     "scene-entity:form:lf1-sculpture",
+     "scene-entity:primitive:lf1-drape",
+     "scene-entity:primitive:lf1-rail",
+     "scene-entity:primitive:lf1-shutter",
+     "scene-entity:primitive:lf1-exterior-patch",
+     "scene-entity:artwork:lf1-artwork",
+     "scene-entity:model:lf1-practical",
+     "scene-entity:light:lf1-practical-emitter",
+     "scene-sky: authored Sky replaced by the L0 control source table"
+    ]
+   },
+   "estimator": {
+    "name": "lf5-surface-visibility-cube-quadrature",
+    "version": "surface-field@main",
+    "deterministic": true,
+    "samplesPerPoint": 1536,
+    "replicates": 1,
+    "seeds": [],
+    "halfWidth95": 0,
+    "precision": "exact",
+    "notes": [
+     "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+     "production receiver read: owning mesh charts, cut-aware bilinear taps (0/1 points dropped taps across a cut)",
+     "discretization error is measured against the references, not stated here"
+    ]
+   },
+   "rgb": [
+    0.1441259765625,
+    0.1441259765625,
+    0.1441259765625
+   ],
+   "mean": 0.1441259765625,
+   "median": 0.1441259765625,
+   "p95": 0.1441259765625,
+   "min": 0.1441259765625,
+   "max": 0.1441259765625,
+   "labels": [
+    "relative: unit control radiance, not photometric",
+    "sky-direct only: no bounce, no punctual or emitter paths",
+    "shell producer: Scene entities unsupported"
+   ]
+  }
+ ],
+ "points": {
+  "study-window-pool": [
+   0.24938032031059262,
+   0.27596357464790344,
+   0.29687583446502686,
+   0.20630523562431335,
+   0.2653840184211731,
+   0.2962704002857208,
+   0.3175268769264221,
+   0.21559543907642365,
+   0.27280089259147644,
+   0.2995585501194,
+   0.31446608901023865,
+   0.2119181603193283,
+   0.2606259882450104,
+   0.2780011296272278,
+   0.2883755564689636,
+   0.20528127253055573
+  ],
+  "study-door-pool": [
+   0.38119164109230036,
+   0.3558172583580017,
+   0.3174801170825958,
+   0.25651660561561584,
+   0.45794898271560663,
+   0.4236139059066773,
+   0.3642508685588836,
+   0.2771782875061035,
+   0.568622887134552,
+   0.5158841013908386,
+   0.41149139404296875,
+   0.28957295417785645,
+   0.7258334159851074,
+   0.6417343020439147,
+   0.4593765139579773,
+   0.29062455892562866
+  ],
+  "study-floor-centre": [
+   0.09770087897777557,
+   0.10048790276050566,
+   0.10376930236816406,
+   0.11125383526086807,
+   0.09214067459106444,
+   0.08837588876485825,
+   0.095490999519825,
+   0.10371331870555878,
+   0.09037351608276367,
+   0.09312614053487778,
+   0.09660317003726959,
+   0.1043974906206131,
+   0.1001303642988205,
+   0.09767831116914748,
+   0.08736502379179,
+   0.09644603729248047
+  ],
+  "study-remote-corner": [
+   0.024640703573822975,
+   0.030332250520586964,
+   0.03602379932999611,
+   0.03841275349259376,
+   0.02479926124215126,
+   0.03156900033354759,
+   0.03833874315023422,
+   0.04009346663951874,
+   0.026960916817188263,
+   0.0333702228963375,
+   0.039779528975486755,
+   0.041642963886260986,
+   0.030582455918192863,
+   0.035582832992076874,
+   0.04058321192860603,
+   0.04309683293104172
+  ],
+  "study-west-wall-inner": [
+   0.11958007514476776,
+   0.12443847954273224,
+   0.1585693359375,
+   0.22478027641773224,
+   0.1034179702401161,
+   0.1225219741463661,
+   0.15122070908546448,
+   0.21198730170726776,
+   0.125,
+   0.12779541313648224,
+   0.14272460341453552,
+   0.21579590439796448,
+   0.09785155951976776,
+   0.11318359524011612,
+   0.13347168266773224,
+   0.17302246391773224
+  ],
+  "study-west-wall-outer": [
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125,
+   3.14453125
+  ],
+  "study-east-wall-outer": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  "study-artwork-wall": [
+   0.14412598311901093
+  ]
+ },
+ "rawAtlas": {
+  "note": "diagnostic only: plain bilinear atlas lookup without LF5 chart cuts",
+  "readings": [
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-window-pool",
+    "querySha256": "b0a0f13b6346432bbd0b179dead2d25af46ae1e35cda6ee65c82099a6527a9d3",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 1,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.265152112574718,
+     0.265152112574718,
+     0.265152112574718
+    ],
+    "mean": 0.265152112574718,
+    "median": 0.2731716597073991,
+    "p95": 0.31559958871529525,
+    "min": 0.203717391651793,
+    "max": 0.31559958871529525,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-door-pool",
+    "querySha256": "fbdc9fb8050dce73b2be61a852658305c0432280a9594605cfee14261b03ede3",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 0.48,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.423883778291125,
+     0.423883778291125,
+     0.423883778291125
+    ],
+    "mean": 0.42388377829112495,
+    "median": 0.3831670239367662,
+    "p95": 0.7304052063660972,
+    "min": 0.2577772152031234,
+    "max": 0.7304052063660972,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-floor-centre",
+    "querySha256": "893d38ba30463954e09a1e829b09b92db31474976bc635512e0e60ebd044e8f7",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 1,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.09745497858686475,
+     0.09745497858686475,
+     0.09745497858686475
+    ],
+    "mean": 0.09745497858686475,
+    "median": 0.09660776578278416,
+    "p95": 0.11130466847475637,
+    "min": 0.08732386390511927,
+    "max": 0.11130466847475637,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-remote-corner",
+    "querySha256": "4824a9e16fb1850e0d3536d4da4fc85d205d21ca2c458945152b873ae5573570",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 0.36,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.03453966110696876,
+     0.03453966110696876,
+     0.03453966110696876
+    ],
+    "mean": 0.03453966110696876,
+    "median": 0.035366934516176264,
+    "p95": 0.043010762363827726,
+    "min": 0.02443767185764157,
+    "max": 0.043010762363827726,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-west-wall-inner",
+    "querySha256": "19856c158c424f5347432381c17729d501381bf22aa53af60ea4916dbac0fce6",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 3.2,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.14653935556660194,
+     0.14653935556660194,
+     0.14653935556660194
+    ],
+    "mean": 0.14653935556660194,
+    "median": 0.1278356273093061,
+    "p95": 0.22456950032878253,
+    "min": 0.09787299207790581,
+    "max": 0.22456950032878253,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-west-wall-outer",
+    "querySha256": "06392b3851fe4b52f937e9498e69c98d772c7b1f42862d2201aedecc2847a943",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 6,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     3.14453125,
+     3.14453125,
+     3.14453125
+    ],
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "min": 3.14453125,
+    "max": 3.14453125,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-east-wall-outer",
+    "querySha256": "82405dab3991225be5590fc8147ac7b499a18559108004356ca0f723dc29b30f",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "area",
+     "areaM2": 2.8,
+     "points": 16,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "unavailable",
+    "reasons": [
+     "no-receiver: no footprint point has an LF5 chart on this side (omitted, absent or unsupported surface)"
+    ],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 0,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": null,
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "min": null,
+    "max": null,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   },
+   {
+    "version": "l0-optical-reading@2",
+    "queryId": "study-artwork-wall",
+    "querySha256": "d4885cfbf4392383b4247c6deb5338914ad7bf4c67e85691dd97328fa8b72a0b",
+    "epoch": {
+     "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+     "revisionId": "1950006a-facc-45b5-851c-de2e98b68251"
+    },
+    "quantity": "hemispherical-irradiance",
+    "basis": "linear-rec709-rgb",
+    "pathClasses": [
+     "sky-direct"
+    ],
+    "sourceGroup": [
+     "l0-control-sky"
+    ],
+    "sourceTableSha256": "8f603ee5d42739d60732f22acc13e75ffb4bb68cb7ef33b4fa0f664239152d31",
+    "stage": "incident-before-albedo",
+    "footprint": {
+     "kind": "point",
+     "areaM2": 0,
+     "points": 1,
+     "angular": "hemisphere",
+     "time": "static"
+    },
+    "producer": "lf5-raw-atlas-diagnostic",
+    "status": "measured",
+    "reasons": [],
+    "units": {
+     "quantity": "relative irradiance (W·m⁻² per unit source radiance)",
+     "calibration": "relative",
+     "sourceScale": 1
+    },
+    "coverage": {
+     "supported": 1,
+     "unsupportedParticipants": [
+      "scene-entity:primitive:lf1-cabinet-body",
+      "scene-entity:primitive:lf1-cabinet-top",
+      "scene-entity:primitive:lf1-cabinet-fitting",
+      "scene-entity:primitive:lf1-plinth",
+      "scene-entity:form:lf1-sculpture",
+      "scene-entity:primitive:lf1-drape",
+      "scene-entity:primitive:lf1-rail",
+      "scene-entity:primitive:lf1-shutter",
+      "scene-entity:primitive:lf1-exterior-patch",
+      "scene-entity:artwork:lf1-artwork",
+      "scene-entity:model:lf1-practical",
+      "scene-entity:light:lf1-practical-emitter",
+      "scene-sky: authored Sky replaced by the L0 control source table"
+     ]
+    },
+    "estimator": {
+     "name": "lf5-field-raw-atlas-bilinear",
+     "version": "surface-field@main",
+     "deterministic": true,
+     "samplesPerPoint": 1536,
+     "replicates": 1,
+     "seeds": [],
+     "halfWidth95": 0,
+     "precision": "exact",
+     "notes": [
+      "deterministic 6 × 16² cube-direction quadrature, half-float storage",
+      "raw atlas diagnostic: nearest chart plane, inset lattice mapping, bilinear with no cut test",
+      "discretization error is measured against the references, not stated here"
+     ]
+    },
+    "rgb": [
+     0.14412616546187315,
+     0.14412616546187315,
+     0.14412616546187315
+    ],
+    "mean": 0.14412616546187315,
+    "median": 0.14412616546187315,
+    "p95": 0.14412616546187315,
+    "min": 0.14412616546187315,
+    "max": 0.14412616546187315,
+    "labels": [
+     "relative: unit control radiance, not photometric",
+     "sky-direct only: no bounce, no punctual or emitter paths",
+     "shell producer: Scene entities unsupported",
+     "diagnostic: not a production receiver reading"
+    ]
+   }
+  ],
+  "points": {
+   "study-window-pool": [
+    0.24942870438098907,
+    0.2763161659240722,
+    0.2948823869228363,
+    0.20426413416862485,
+    0.26560765504837036,
+    0.296833336353302,
+    0.31559959053993225,
+    0.21351903676986694,
+    0.27317166328430176,
+    0.30019313097000117,
+    0.31268709897994995,
+    0.20982089638710025,
+    0.26089248061180115,
+    0.27852192521095276,
+    0.28697818517684937,
+    0.2037173956632614
+   ],
+   "study-door-pool": [
+    0.383167028427124,
+    0.35791769623756403,
+    0.3190322518348694,
+    0.25777721405029297,
+    0.4600685238838196,
+    0.4261668622493744,
+    0.3661711812019348,
+    0.2787955105304718,
+    0.572972297668457,
+    0.5208047628402709,
+    0.4141415059566497,
+    0.29104617238044733,
+    0.7304052114486694,
+    0.6480813622474669,
+    0.46314021944999695,
+    0.29245269298553467
+   ],
+   "study-floor-centre": [
+    0.09771060943603514,
+    0.10052593797445297,
+    0.10380019247531891,
+    0.11130467057228087,
+    0.09216226637363434,
+    0.08836399018764496,
+    0.0954970121383667,
+    0.10373821109533309,
+    0.090364009141922,
+    0.09312741458415985,
+    0.09660776704549788,
+    0.10442496836185455,
+    0.10016433149576187,
+    0.09770231693983077,
+    0.0873238667845726,
+    0.09646208584308624
+   ],
+   "study-remote-corner": [
+    0.024437671527266502,
+    0.030109953135252,
+    0.035782236605882645,
+    0.03831961005926132,
+    0.0245586596429348,
+    0.0313134603202343,
+    0.03806826099753379,
+    0.04003508388996124,
+    0.026646636426448822,
+    0.033103205263614655,
+    0.039559777826070786,
+    0.04158845543861389,
+    0.030324943363666534,
+    0.035366933792829514,
+    0.04040892422199249,
+    0.04301076382398605
+   ],
+   "study-west-wall-inner": [
+    0.1194327101111412,
+    0.12429081648588179,
+    0.15840201079845428,
+    0.22456949949264524,
+    0.10341484099626541,
+    0.12255162000656127,
+    0.1512727588415146,
+    0.2120043337345123,
+    0.12504011392593384,
+    0.1278356313705444,
+    0.14275963604450226,
+    0.2158205509185791,
+    0.09787299484014511,
+    0.11311490088701248,
+    0.13328586518764496,
+    0.17296139895915985
+   ],
+   "study-west-wall-outer": [
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125,
+    3.14453125
+   ],
+   "study-east-wall-outer": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "study-artwork-wall": [
+    0.14412616193294525
+   ]
+  }
+ }
+}

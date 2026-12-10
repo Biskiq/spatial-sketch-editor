@@ -1,0 +1,98 @@
+{
+ "version": "l0-replay@1",
+ "edits": "study-l0",
+ "selected": 9,
+ "identityIssues": [],
+ "revisions": [
+  {
+   "ordinal": 0,
+   "step": "baseline",
+   "outcome": "admitted",
+   "revisionId": "revision-1",
+   "sourceContentId": "sha256-451413239cbca8ff74fed682dd7bc5608cccaa60c46df5f4a1e8d0963f059c15",
+   "canonicalSha256": "e463a938e3000f9c43c96372beed943b90c95a9b3ac8da25311c78bc4396aff0",
+   "coldSourceContentId": "sha256-451413239cbca8ff74fed682dd7bc5608cccaa60c46df5f4a1e8d0963f059c15"
+  },
+  {
+   "ordinal": 1,
+   "step": "move door offset +0.4 m",
+   "outcome": "accepted",
+   "revisionId": "79fe5b9a-aff6-4d41-8694-deddb2759624",
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "canonicalSha256": "193b276e8faffe3201f956b1b6288a1bad51ad081435047414195c4494429574",
+   "coldSourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1"
+  },
+  {
+   "ordinal": 2,
+   "step": "overhead → open-to-sky",
+   "outcome": "accepted",
+   "revisionId": "986c4f8f-64e7-4598-8a01-43fd8d3bb5e7",
+   "sourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1",
+   "canonicalSha256": "9c1a979d89f4ed6354cd3d71575fce0acef16235902fd4f5d29cb79ab42eb951",
+   "coldSourceContentId": "sha256-71242ca55e0382ad193223b8fc2fb26ddeb9b73fe04c542fc83bd546cb502bc1"
+  },
+  {
+   "ordinal": 3,
+   "step": "overhead → closed",
+   "outcome": "accepted",
+   "revisionId": "57ea9a1a-fb7a-469a-8302-3b90a84930b0",
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "canonicalSha256": "193b276e8faffe3201f956b1b6288a1bad51ad081435047414195c4494429574",
+   "coldSourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1"
+  },
+  {
+   "ordinal": 4,
+   "step": "practical off",
+   "outcome": "accepted",
+   "revisionId": "b87125e5-8616-4e2e-8d39-634525c21368",
+   "sourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8",
+   "canonicalSha256": "f90bf0e0cfb29a6d2ce673777724be5ac61be6da396d9d7f1a7c1f2ad8fcc973",
+   "coldSourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8"
+  },
+  {
+   "ordinal": 5,
+   "step": "practical on",
+   "outcome": "accepted",
+   "revisionId": "d8fab6bd-879b-4a20-8121-28693649c877",
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "canonicalSha256": "193b276e8faffe3201f956b1b6288a1bad51ad081435047414195c4494429574",
+   "coldSourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1"
+  },
+  {
+   "ordinal": 6,
+   "step": "undo",
+   "outcome": "restored",
+   "revisionId": "2a64d164-8c52-4ce9-82f0-e35ab7e97766",
+   "sourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8",
+   "canonicalSha256": "f90bf0e0cfb29a6d2ce673777724be5ac61be6da396d9d7f1a7c1f2ad8fcc973",
+   "coldSourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8"
+  },
+  {
+   "ordinal": 7,
+   "step": "undo",
+   "outcome": "restored",
+   "revisionId": "f8167a67-8b0d-42d9-84d0-f403d94c62e4",
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "canonicalSha256": "193b276e8faffe3201f956b1b6288a1bad51ad081435047414195c4494429574",
+   "coldSourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1"
+  },
+  {
+   "ordinal": 8,
+   "step": "redo",
+   "outcome": "restored",
+   "revisionId": "4aba2f40-49f3-4bef-82d1-f4cc196324c3",
+   "sourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8",
+   "canonicalSha256": "f90bf0e0cfb29a6d2ce673777724be5ac61be6da396d9d7f1a7c1f2ad8fcc973",
+   "coldSourceContentId": "sha256-b64888dbde318460f6794009358e8ee321d6a966d5a54edd3b8c45f2db7ea5d8"
+  },
+  {
+   "ordinal": 9,
+   "step": "redo",
+   "outcome": "restored",
+   "revisionId": "1950006a-facc-45b5-851c-de2e98b68251",
+   "sourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1",
+   "canonicalSha256": "193b276e8faffe3201f956b1b6288a1bad51ad081435047414195c4494429574",
+   "coldSourceContentId": "sha256-0f7c85a5860c2349a996dae2585334d1d6c6186bf1bfcb57540be201c17ac6c1"
+  }
+ ]
+}

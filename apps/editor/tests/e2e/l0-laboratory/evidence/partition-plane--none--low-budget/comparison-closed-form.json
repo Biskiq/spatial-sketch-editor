@@ -1,0 +1,7 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "25dd8413-3c05-4720-ba9e-6bbafe8e4779",
+ "reference": "l0-closed-form",
+ "gate": "pass",
+ "comparisons": []
+}

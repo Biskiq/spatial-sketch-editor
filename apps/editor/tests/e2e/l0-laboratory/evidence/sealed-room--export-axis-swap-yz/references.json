@@ -1,0 +1,86 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "d866ba20-bbde-4587-8a6a-62c3fd3090cb",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": null,
+     "halfWidth95": 0,
+     "status": "unavailable"
+    }
+   },
+   "pairs": []
+  }
+ ]
+}

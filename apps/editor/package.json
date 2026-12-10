@@ -19,6 +19,8 @@
     "perf:bundle": "node perf/bundle-report.mjs",
     "perf:bundle:first-load": "node perf/bundle-report.mjs --provenance ./.svelte-kit/output/client/bundle-provenance.json --forbid \"/=three\" --forbid \"/projects=three\"",
     "perf:workloads": "vite-node perf/generate-workloads.ts",
+    "lab:l0": "vite-node --config vitest.config.ts tests/e2e/l0-laboratory/run.ts --",
+    "lab:l0:clean-profile": "vite-node --config vitest.config.ts tests/e2e/l0-laboratory/clean-profile.ts --",
     "test:tooling": "svelte-kit sync && vitest run --config vitest.tooling.config.ts"
   },
   "dependencies": {

@@ -1,0 +1,47 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "746e636f-ef38-4e48-9b4c-e5fdca9dd4a4",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "closedForm": 1,
+   "references": {
+    "python": {
+     "mean": 1,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  }
+ ]
+}

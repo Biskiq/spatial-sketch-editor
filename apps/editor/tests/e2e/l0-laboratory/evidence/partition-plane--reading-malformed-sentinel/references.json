@@ -1,0 +1,60 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "b7778821-978d-4df9-acc6-7034db70f8f3",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "porch-face-strip",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.569921799599137,
+     "halfWidth95": 0.011998682799544424,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "open-face-strip",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 1.6077077395033945,
+     "halfWidth95": 0.01579015778793261,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "open-far",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 2.6779469604513575,
+     "halfWidth95": 0.015218907537223488,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "porch-deep",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 1.0905165294878265,
+     "halfWidth95": 0.02793505227620518,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  }
+ ]
+}

@@ -1,0 +1,110 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "4b2554f7-c50e-49fc-8fc8-1ac2a978e25f",
+ "reference": "l0-closed-form",
+ "gate": "fail",
+ "comparisons": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "refused",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-closed-form",
+    "status": "refused",
+    "mean": null,
+    "median": null,
+    "p95": null,
+    "coverage": 0,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "fail",
+   "absoluteError": null,
+   "relativeError": null,
+   "sign": 0,
+   "spatialMaxAbsError": null,
+   "tolerance": null,
+   "diagnostics": [
+    {
+     "code": "refused",
+     "message": "candidate refuses the query: unknown-source: l0-absent-sky; empty-source-group"
+    },
+    {
+     "code": "refused",
+     "message": "reference refuses the query: unknown-source: l0-absent-sky; empty-source-group"
+    }
+   ]
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 1.000935384288873,
+    "median": 1.000935384288873,
+    "p95": 1.000935384288873,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-closed-form",
+    "status": "measured",
+    "mean": 1,
+    "median": 1,
+    "p95": 1,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "pass",
+   "absoluteError": 0.0009353842888730757,
+   "relativeError": 0.0009353842888730757,
+   "sign": 1,
+   "spatialMaxAbsError": null,
+   "tolerance": 0.1,
+   "diagnostics": []
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 3.14453125,
+    "median": 3.14453125,
+    "p95": 3.14453125,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-closed-form",
+    "status": "measured",
+    "mean": 3.141592653589793,
+    "median": 3.141592653589793,
+    "p95": 3.141592653589793,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "verdict": "pass",
+   "absoluteError": 0.002938596410206884,
+   "relativeError": 0.0009353842888730491,
+   "sign": 1,
+   "spatialMaxAbsError": null,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": []
+  }
+ ]
+}

@@ -1,0 +1,112 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "3efc7888-71b3-4ac7-8d3d-8ba7775bd0d1",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "study-window-pool",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.2876213977285577,
+     "halfWidth95": 0.008541972017341208,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-door-pool",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.43833501013832193,
+     "halfWidth95": 0.013229883704418851,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-floor-centre",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.09649697893793112,
+     "halfWidth95": 0.002922154333850032,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-remote-corner",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.034280875341772474,
+     "halfWidth95": 0.0015123871655226898,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-west-wall-inner",
+   "role": "exposed",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.14165353838131467,
+     "halfWidth95": 0.0028001743160183533,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-west-wall-outer",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-east-wall-outer",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "study-artwork-wall",
+   "role": "sentinel",
+   "closedForm": null,
+   "references": {
+    "python": {
+     "mean": 0.1318983793083544,
+     "halfWidth95": 0.0035829544604798376,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  }
+ ]
+}

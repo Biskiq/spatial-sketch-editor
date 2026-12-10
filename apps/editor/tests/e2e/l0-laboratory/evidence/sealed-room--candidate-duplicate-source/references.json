@@ -1,0 +1,86 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "5fe5acca-1048-4f4f-ac3b-cd5f4b4530ff",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "room-floor",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": 0,
+     "halfWidth95": 0.00014381069886427886,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-ceiling",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": 0,
+     "halfWidth95": 0.00014381069886427886,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-south-inner",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": 0,
+     "halfWidth95": 0.00014381069886427886,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-east-inner",
+   "role": "sealed",
+   "closedForm": 0,
+   "references": {
+    "python": {
+     "mean": 0,
+     "halfWidth95": 0.00014381069886427886,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "pad-top",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  },
+  {
+   "queryId": "room-wall-south-outer",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 3.1415926535897927,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": []
+  }
+ ]
+}

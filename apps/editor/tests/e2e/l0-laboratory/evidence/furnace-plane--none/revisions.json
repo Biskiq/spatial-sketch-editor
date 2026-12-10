@@ -1,0 +1,17 @@
+{
+ "version": "l0-replay@1",
+ "edits": "none",
+ "selected": 0,
+ "identityIssues": [],
+ "revisions": [
+  {
+   "ordinal": 0,
+   "step": "baseline",
+   "outcome": "admitted",
+   "revisionId": "revision-1",
+   "sourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2",
+   "canonicalSha256": "e1e016458bfb204dd78da388d31c63c2037ff3f8eeca864f378a57c0a53f9f01",
+   "coldSourceContentId": "sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2"
+  }
+ ]
+}

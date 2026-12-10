@@ -1,0 +1,235 @@
+{
+ "version": "l0-comparison@2",
+ "runId": "ff529554-8715-4c1a-9739-920cff57f96e",
+ "reference": "l0-python-reference",
+ "referenceEnvironment": {
+  "python": "3.13.1",
+  "dependencies": "standard library only"
+ },
+ "gate": "fail",
+ "run": [],
+ "comparisons": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 6.2890625,
+    "median": 6.2890625,
+    "p95": 6.2890625,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965972
+   },
+   "verdict": "fail",
+   "absoluteError": 3.1474698464102073,
+   "relativeError": 1.0018707685777464,
+   "sign": 1,
+   "spatialMaxAbsError": 3.1474698464102073,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": [
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.147 > 10% of 3.142"
+    }
+   ]
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 2.001870768577746,
+    "median": 2.001870768577746,
+    "p95": 2.001870768577746,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 1,
+    "median": 1,
+    "p95": 1,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.03333333333333333
+   },
+   "verdict": "fail",
+   "absoluteError": 1.0018707685777462,
+   "relativeError": 1.0018707685777462,
+   "sign": 1,
+   "spatialMaxAbsError": 1.00187087059021,
+   "tolerance": 0.1,
+   "diagnostics": [
+    {
+     "code": "exposed-error",
+     "message": "|error| 1.002 > 10% of 1.000"
+    }
+   ]
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "candidate": {
+    "producer": "lf5-surface-skylight",
+    "status": "measured",
+    "mean": 6.2890625,
+    "median": 6.2890625,
+    "p95": 6.2890625,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": null
+   },
+   "reference": {
+    "producer": "l0-python-reference",
+    "status": "measured",
+    "mean": 3.1415926535897927,
+    "median": 3.1415926535897927,
+    "p95": 3.1415926535897927,
+    "coverage": 1,
+    "halfWidth95": 0,
+    "target95": 0.10471975511965975
+   },
+   "verdict": "fail",
+   "absoluteError": 3.1474698464102073,
+   "relativeError": 1.0018707685777464,
+   "sign": 1,
+   "spatialMaxAbsError": 3.1474698464102073,
+   "tolerance": 0.3141592653589793,
+   "diagnostics": [
+    {
+     "code": "exposed-error",
+     "message": "|error| 3.147 > 10% of 3.142"
+    }
+   ]
+  }
+ ],
+ "rawAtlasDiagnostic": {
+  "note": "not a production reading; shows what a plain atlas lookup would report",
+  "gate": "fail",
+  "comparisons": [
+   {
+    "queryId": "plane-top",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 6.2890625,
+     "median": 6.2890625,
+     "p95": 6.2890625,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965972
+    },
+    "verdict": "fail",
+    "absoluteError": 3.1474698464102073,
+    "relativeError": 1.0018707685777464,
+    "sign": 1,
+    "spatialMaxAbsError": 3.1474698464102073,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": [
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.147 > 10% of 3.142"
+     }
+    ]
+   },
+   {
+    "queryId": "plane-top-outgoing",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 2.001870768577746,
+     "median": 2.001870768577746,
+     "p95": 2.001870768577746,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 1,
+     "median": 1,
+     "p95": 1,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.03333333333333333
+    },
+    "verdict": "fail",
+    "absoluteError": 1.0018707685777462,
+    "relativeError": 1.0018707685777462,
+    "sign": 1,
+    "spatialMaxAbsError": 1.00187087059021,
+    "tolerance": 0.1,
+    "diagnostics": [
+     {
+      "code": "exposed-error",
+      "message": "|error| 1.002 > 10% of 1.000"
+     }
+    ]
+   },
+   {
+    "queryId": "plane-centre",
+    "role": "exposed",
+    "candidate": {
+     "producer": "lf5-raw-atlas-diagnostic",
+     "status": "measured",
+     "mean": 6.2890625,
+     "median": 6.2890625,
+     "p95": 6.2890625,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": null
+    },
+    "reference": {
+     "producer": "l0-python-reference",
+     "status": "measured",
+     "mean": 3.1415926535897927,
+     "median": 3.1415926535897927,
+     "p95": 3.1415926535897927,
+     "coverage": 1,
+     "halfWidth95": 0,
+     "target95": 0.10471975511965975
+    },
+    "verdict": "fail",
+    "absoluteError": 3.1474698464102073,
+    "relativeError": 1.0018707685777464,
+    "sign": 1,
+    "spatialMaxAbsError": 3.1474698464102073,
+    "tolerance": 0.3141592653589793,
+    "diagnostics": [
+     {
+      "code": "exposed-error",
+      "message": "|error| 3.147 > 10% of 3.142"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,4 @@
+ordinal,step,revisionId,sourceContentId,state,queryId,role,status,mean,median,p95,coverage,visibilitySeconds,integrationSeconds
+0,baseline,revision-1,sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2,cold,plane-top,exposed,measured,3.14453125,3.14453125,3.14453125,1,0.02934587499999998,0.06629087500000014
+0,baseline,revision-1,sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2,cold,plane-top-outgoing,exposed,measured,1.000935384288873,1.000935384288873,1.000935384288873,1,0.02934587499999998,0.06629087500000014
+0,baseline,revision-1,sha256-f07a707982b7a29e233def877b67eee6ebfad3e0bbb946842fd0e8a2d36763a2,cold,plane-centre,exposed,measured,3.14453125,3.14453125,3.14453125,1,0.02934587499999998,0.06629087500000014

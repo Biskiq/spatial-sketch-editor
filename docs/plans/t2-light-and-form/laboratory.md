@@ -24,6 +24,8 @@ For that optional comparison pin both libraries from [BV1](./bvh-migration.md), 
 
 **Exit.** Recreate LF1 in a clean profile, replay and identify every accepted revision, export and reproduce a unit-albedo/constant sky plane and sealed black room within the LF5 thresholds. Detect deliberate errors in units, source duplication and axis flip. Pin reference scene, renderer version, cold/warm state, source table licenses, camera, commands and random seeds. If offline distribution of an asset is restricted, provide a redistributable geometric control and identify the restricted beauty witness. No external renderer enters the shipping bundle or mandatory CI.
 
+**Landed.** The runner, fixtures, replay, readings, evaluated-world export, standard-library offline reference, qualification and clean-profile reproduction are in [`apps/editor/tests/e2e/l0-laboratory/`](../../../apps/editor/tests/e2e/l0-laboratory/README.md), with commands, reference assumptions, limitations and evidence. The LF5 sky-visibility producer is the first attached candidate; later producers add their own invocation.
+
 ## Experiments attached to the producing slice
 
 | Slice / hypothesis | Required controlled comparison and falsifier |

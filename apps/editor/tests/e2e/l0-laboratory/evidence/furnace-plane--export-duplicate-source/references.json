@@ -1,0 +1,86 @@
+{
+ "version": "l0-cross-reference@1",
+ "runId": "84548801-b0a7-47bb-ac11-9f09b8520174",
+ "agree": true,
+ "disagreements": [],
+ "rows": [
+  {
+   "queryId": "plane-top",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 6.283185307179585,
+     "halfWidth95": 0,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 6.283201217651366,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": -0.000015910471780955504,
+     "z": null,
+     "agree": true
+    }
+   ]
+  },
+  {
+   "queryId": "plane-top-outgoing",
+   "role": "exposed",
+   "closedForm": 1,
+   "references": {
+    "python": {
+     "mean": 2,
+     "halfWidth95": 0,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 1.9992629680782557,
+     "halfWidth95": 0.0037548548901745974,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": 0.0007370319217443466,
+     "z": 0.3847239397716772,
+     "agree": true
+    }
+   ]
+  },
+  {
+   "queryId": "plane-centre",
+   "role": "exposed",
+   "closedForm": 3.141592653589793,
+   "references": {
+    "python": {
+     "mean": 6.283185307179585,
+     "halfWidth95": 0,
+     "status": "measured"
+    },
+    "mitsuba": {
+     "mean": 6.283201217651366,
+     "halfWidth95": 0,
+     "status": "measured"
+    }
+   },
+   "pairs": [
+    {
+     "a": "python",
+     "b": "mitsuba",
+     "difference": -0.000015910471780955504,
+     "z": null,
+     "agree": true
+    }
+   ]
+  }
+ ]
+}
