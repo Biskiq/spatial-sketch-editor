@@ -37,6 +37,7 @@ import {
 	IRRADIANCE_SIZE,
 	type SiteGrid,
 } from './sampling';
+import type { HitRadiance } from './bounce-hit-plan';
 import type { SurfaceLight, SurfaceVisibility } from './surface-field';
 import { chartNormals, chartPosition, SURFACE_NORMALS } from './surface-layout';
 
@@ -53,9 +54,10 @@ export type BounceRequest = {
 	readonly radiance: readonly (Float32Array | null)[];
 	readonly sky: SkyInput;
 	readonly surface?: SurfaceVisibility;
-	/** Shaded radiance of each chart hit (three halves, `UNSHADED` where the
-	 * hit has no primitive to shade); absent, every hit is reconstructed. */
-	readonly hitRadiance?: Uint16Array;
+	/** Shaded radiance of each chart hit (three scaled halves, `UNSHADED`
+	 * where the hit has no primitive to shade); absent, every hit is
+	 * reconstructed. Its peak joins the output scale. */
+	readonly hitRadiance?: HitRadiance;
 };
 
 export type BounceStats = {
@@ -371,11 +373,11 @@ function integrateCharts(
 					let g = 0;
 					let b = 0;
 					const at = 3 * (cursor - 1);
-					if (hitRadiance && hitRadiance[at] !== UNSHADED) {
+					if (hitRadiance && hitRadiance.values[at] !== UNSHADED) {
 						// Shaded at the hit itself: no witness needed.
-						r = fromHalf(hitRadiance[at]!);
-						g = fromHalf(hitRadiance[at + 1]!);
-						b = fromHalf(hitRadiance[at + 2]!);
+						r = fromHalf(hitRadiance.values[at]!) * hitRadiance.decode;
+						g = fromHalf(hitRadiance.values[at + 1]!) * hitRadiance.decode;
+						b = fromHalf(hitRadiance.values[at + 2]!) * hitRadiance.decode;
 						witnessed[j] = 1;
 						shaded++;
 					} else {
@@ -528,6 +530,8 @@ export function integrateBounce(request: BounceRequest): BounceResult {
 		if (!captured) continue;
 		for (const value of captured) if (value > peak) peak = value;
 	}
+	// A surface no site sees may be the brightest thing in the room.
+	if (request.hitRadiance && request.hitRadiance.peak > peak) peak = request.hitRadiance.peak;
 	const exponent = radianceExponent(peak);
 	const scale = 2 ** exponent;
 	const sparse = integrateSites(request, sky, scale);

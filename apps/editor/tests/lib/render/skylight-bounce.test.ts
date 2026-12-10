@@ -12,6 +12,7 @@ import {
 import { beginBounceScene, CAPTURE_NORMAL_BIAS } from '$lib/render/skylight/bounce-capture';
 import { integrateAtlas, type Site } from '$lib/render/skylight/atlas';
 import { integrateBounce } from '$lib/render/skylight/bounce';
+import { type HitRange, storeHitRadiance, UNSHADED } from '$lib/render/skylight/bounce-hit-plan';
 import {
 	directions,
 	DIRECTION_COUNT,
@@ -250,6 +251,83 @@ describe('LF6 one diffuse bounce', () => {
 		expect(expected).toBeGreaterThan(1);
 		expect(Math.abs(red - L[0]! * expected)).toBeLessThan(0.03 * L[0]! * expected);
 		expect(red / green).toBeCloseTo(L[0]! / L[1]!, 1);
+	});
+});
+
+describe('LF6 hit radiance range', () => {
+	const decoded = (values: Uint16Array, range: HitRange, at: number) => half(values[at]!) / range.scale;
+
+	it('stores hits past half range and rescales earlier hits exactly', () => {
+		const values = new Uint16Array(9);
+		const range: HitRange = { scale: 0, peak: 0 };
+		// A dim first unit sets the scale; a surface 10⁶ brighter arrives later.
+		expect(storeHitRadiance(values, range, [0], new Float32Array([2, 1, 0.5, 1]), 0)).toBe(0);
+		const bright = new Float32Array([0, 0, 0, 0, 1e6, 4e5, 3e-3, 1, Number.NaN, 1, 1, 1]);
+		expect(storeHitRadiance(values, range, [1, 2], bright, 1)).toBe(1);
+		expect(range.peak).toBe(1e6);
+		for (const value of values.subarray(0, 6)) expect(half(value)).toBeLessThanOrEqual(16_384);
+		for (const [at, truth] of [[0, 2], [1, 1], [2, 0.5], [3, 1e6], [4, 4e5]] as const) {
+			expect(Math.abs(decoded(values, range, at) - truth)).toBeLessThan(1e-3 * truth);
+		}
+		// Far below the new peak, a tiny value keeps only its order of magnitude.
+		expect(decoded(values, range, 5)).toBeCloseTo(3e-3, 3);
+		// A non-finite texel is not stored as light: the witness path takes it.
+		expect([...values.subarray(6)]).toEqual([UNSHADED, UNSHADED, UNSHADED]);
+	});
+
+	it('integrates a surface brighter than every site and the sky without saturating', () => {
+		// Receiver x = 0 facing +x; a wall at x = 2 that no site captures.
+		const receiver = quad([0, 0, 1], [0, 0, 0], [0, 1, 0], [0, 1, 1]);
+		const wall = quad([2, -1, -1], [2, -1, 2], [2, 2, 2], [2, 2, -1]);
+		const snapshot: SurfaceSnapshot = {
+			triangles: [...receiver, ...wall],
+			provisional: 0,
+			meshes: [{ index: 0, charts: receiver.map((_, triangle) => ({ triangle, side: 1 })) }],
+		};
+		const surface = acquireSurfaceVisibility(snapshot);
+		const chart = surface.charts[0]!;
+		const grid = siteGrid({ min: [0, -1, -1], max: [2, 2, 2] }, 256);
+		const sites: Site[] = Array.from({ length: grid.count }, (_, index) => ({
+			origin: sitePosition(grid, index),
+			active: false,
+			depth: new Float32Array(DIRECTION_COUNT).fill(1),
+			hit: new Uint8Array(DIRECTION_COUNT),
+		}));
+		// About 10⁵ × the sky: its irradiance alone is far past half's 65,504.
+		const L = [3e5, 1.5e5, 7.5e4];
+		const count = surface.hits.length;
+		const pixels = new Float32Array(4 * count);
+		for (let h = 0; h < count; h++) pixels.set([...L, 1], 4 * h);
+		const range: HitRange = { scale: 0, peak: 0 };
+		const values = new Uint16Array(3 * count);
+		storeHitRadiance(values, range, Uint32Array.from({ length: count }, (_, h) => h), pixels, 0);
+		const result = integrateBounce({
+			grid,
+			sites,
+			radiance: sites.map(() => null),
+			sky: sky(1),
+			surface,
+			hitRadiance: { values, decode: 1 / range.scale, peak: range.peak },
+		});
+		expect(result.stats.shaded).toBe(result.stats.chartHits);
+		expect(result.stats.peak).toBe(3e5);
+		const centre = chart.offset + Math.floor(chart.height / 2) * chart.width + Math.floor(chart.width / 2);
+		const words = DIRECTION_COUNT / 32;
+		const expected = [0, 0, 0];
+		for (const [j, { direction, omega }] of directions.entries()) {
+			const cosine = dot(direction, chart.normal);
+			if (cosine <= 0) continue;
+			const escaped = (surface.escaped[centre * words + (j >>> 5)]! >>> (j & 31)) & 1;
+			for (let c = 0; c < 3; c++) expected[c] += (escaped ? 1 : L[c]!) * cosine * omega;
+		}
+		const offset = 4 * (SURFACE_NORMALS * centre + 4);
+		for (let c = 0; c < 3; c++) {
+			const stored = half(result.surface!.values[offset + c]!);
+			expect(Number.isFinite(stored) && stored < 65_504).toBe(true);
+			const value = stored * result.surface!.decode;
+			expect(Math.abs(value - expected[c]!)).toBeLessThan(2e-3 * expected[c]!);
+		}
+		expect(expected[0]).toBeGreaterThan(65_504);
 	});
 });
 

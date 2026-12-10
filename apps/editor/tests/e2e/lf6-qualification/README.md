@@ -206,11 +206,20 @@ over the same sparse sites:
    inside the same capture scope and shadow state, so `L_hit` is the capture
    shader's value at the hit itself. The points carry their arrival-side
    geometric normal and their mesh's chart range, because a point has no
-   derivatives and no per-object uniform. Back-face arrivals on surfaces not
-   authored two-sided lie inside a solid and are black. Uncertain stand-ins are
-   black, as in captures. Instance-coloured meshes are left to the witness path.
-   Assembly runs in yielded 8,192-point slices, and each unit's readback overlaps
-   the next unit's assembly and draw.
+   derivatives and no per-object uniform.
+   - **Sidedness.** A hit is shaded only on a face its material renders, the
+     same rule LF5 charts use: FrontSide front arrivals, BackSide back
+     arrivals, DoubleSide both. Any other arrival is black; for a one-sided
+     surface it lies inside a solid.
+   - **Black and fallback.** Uncertain stand-ins are black, as in captures.
+     Instance-coloured meshes are left to the witness path.
+   - **Range.** Radiance is stored as halves at a running power-of-two scale.
+     Before any value would pass 16,384, the scale drops and every half already
+     stored is rescaled exactly. The shaded peak joins the integrator's output
+     scale, so a bright surface no site sees cannot saturate either stage. A
+     non-finite texel falls back to the witness path.
+   - **Scheduling.** Assembly runs in yielded 8,192-point slices, and each
+     unit's readback overlaps the next unit's assembly and draw.
 3. **Integrate.** A worker integrates `E = Σ [escape ? L_sky : L_hit] cos ΔΩ` with
    the same LF4 quadrature as LF5:
    - **Sites.** Each site's own captures give its irradiance tile.
@@ -379,9 +388,12 @@ unchanged.
   punctual lights (see the probe above). Textures are read at their base level,
   because a point has no derivatives. The chart quadrature averages many hits,
   but a high-frequency texture is not prefiltered per hit.
-- **Two-sided normal-mapped back faces.** A back-face arrival on a two-sided
+- **Back-face normal mapping.** A back arrival on a BackSide or DoubleSide
   material flips the normal and the tangent frame's handedness. This is not
   exercised by the specimen.
+- **Range far below the peak.** With one scale per bounce, a hit 10⁸ or more
+  below the brightest hit keeps only its order of magnitude, and output
+  irradiance shares that limit. Its contribution is negligible next to the peak.
 - **Witness fallback.** Instance-coloured meshes (no per-instance colour at a
   point) keep the site witness and fill, with the tails measured above. The
   specimen has none (`hitShading.unshaded` = 0).

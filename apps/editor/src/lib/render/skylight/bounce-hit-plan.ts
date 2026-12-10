@@ -5,6 +5,8 @@
  * attributes. Pure CPU work, sliced by the caller.
  */
 import {
+	BackSide,
+	DataUtils,
 	DoubleSide,
 	Matrix3,
 	Vector3,
@@ -34,6 +36,78 @@ export const UNIT_HEIGHT = 256;
 export const UNIT = UNIT_WIDTH * UNIT_HEIGHT;
 /** Half-float NaN: a hit left to the witness reconstruction. */
 export const UNSHADED = 0x7e00;
+
+/** Hit radiance as stored halves: `value × decode` is the radiance, and
+ * `peak` is the largest radiance shaded, so the integrator's scale covers
+ * hits no site captured. */
+export type HitRadiance = {
+	readonly values: Uint16Array;
+	readonly decode: number;
+	readonly peak: number;
+};
+
+/** The largest stored half: an octave under half's maximum (65,504). */
+const STORED_LIMIT = 16_384;
+const toHalf = DataUtils.toHalfFloat;
+const fromHalf = DataUtils.fromHalfFloat;
+
+/** Running power-of-two scale (stored = radiance × scale; 0 until a hit is
+ * lit) and peak radiance of one bounce's hit shading. */
+export type HitRange = { scale: number; peak: number };
+
+/**
+ * Store float radiance for `hits` (RGBA texels from `first` in `pixels`) as
+ * halves. The scale only falls: before any value would pass `STORED_LIMIT`,
+ * the scale drops to the power of two that holds the new peak and every half
+ * already stored is rescaled by the same exact factor, so a bright surface no
+ * site sees never saturates. A non-finite texel is left unshaded, for the
+ * witness path. Returns how many hits that was.
+ */
+export function storeHitRadiance(
+	radiance: Uint16Array,
+	range: HitRange,
+	hits: ArrayLike<number>,
+	pixels: Float32Array,
+	first: number,
+): number {
+	let max = 0;
+	let invalid = 0;
+	for (let i = 0; i < hits.length; i++) {
+		for (let c = 0; c < 3; c++) {
+			const value = pixels[4 * (first + i) + c]!;
+			if (value > max && Number.isFinite(value)) max = value;
+		}
+	}
+	if (max > range.peak) range.peak = max;
+	if (range.peak * range.scale > STORED_LIMIT || (range.scale === 0 && range.peak > 0)) {
+		const exponent = Math.max(-64, Math.min(64, Math.floor(Math.log2(STORED_LIMIT / range.peak))));
+		const factor = range.scale === 0 ? 0 : 2 ** exponent / range.scale;
+		range.scale = 2 ** exponent;
+		if (factor !== 0)
+			for (let k = 0; k < radiance.length; k++) {
+				const stored = radiance[k]!;
+				if (stored !== 0 && stored !== UNSHADED) radiance[k] = toHalf(fromHalf(stored) * factor);
+			}
+	}
+	for (let i = 0; i < hits.length; i++) {
+		const at = 3 * hits[i]!;
+		const source = 4 * (first + i);
+		if (
+			!(
+				Number.isFinite(pixels[source]!) &&
+				Number.isFinite(pixels[source + 1]!) &&
+				Number.isFinite(pixels[source + 2]!)
+			)
+		) {
+			radiance.fill(UNSHADED, at, at + 3);
+			invalid++;
+			continue;
+		}
+		for (let c = 0; c < 3; c++)
+			radiance[at + c] = toHalf(Math.max(0, pixels[source + c]!) * range.scale);
+	}
+	return invalid;
+}
 
 /** Vertex attributes a hit point carries when its mesh has them. */
 const CARRIED = ['uv', 'uv1', 'uv2', 'uv3', 'color', 'tangent'] as const;
@@ -85,9 +159,11 @@ export type HitPlan = {
 
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-function twoSided(mesh: Mesh, slot: number): boolean {
-	const material = Array.isArray(mesh.material) ? mesh.material[slot] : mesh.material;
-	return material?.side === DoubleSide;
+/** Whether the slot's display material renders the face a ray arrived at,
+ * the same sidedness rule LF5 charts use (surface-meshes). */
+function visibleFrom(mesh: Mesh, slot: number, back: boolean): boolean {
+	const side = (Array.isArray(mesh.material) ? mesh.material[slot] : mesh.material)?.side;
+	return side === DoubleSide || (back ? side === BackSide : side !== BackSide);
 }
 
 function carriedOf(mesh: Mesh, material: Material): Carried[] {
@@ -153,9 +229,9 @@ export async function planHits(
 				if (meshIndex === HIT_BLACK) group = -2;
 				else if (meshIndex >= 0) {
 					const slot = sources.ids[SOURCE_STRIDE * triangle + 1]!;
-					// A back-face arrival is inside a closed solid unless the
-					// surface is authored two-sided: it reflects nothing.
-					if (visibility.hits[hit]! < 0 && !twoSided(meshes[meshIndex]!.mesh, slot)) group = -2;
+					// An arrival at a face the material does not render reflects
+					// nothing: for a one-sided surface it lies inside a solid.
+					if (!visibleFrom(meshes[meshIndex]!.mesh, slot, visibility.hits[hit]! < 0)) group = -2;
 				}
 				if (group === -1 && meshIndex >= 0) {
 					const slot = sources.ids[SOURCE_STRIDE * triangle + 1]!;

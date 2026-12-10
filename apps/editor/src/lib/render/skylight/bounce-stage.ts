@@ -24,6 +24,7 @@ import {
 import {
 	createHitShader,
 	HIT_TARGET_BYTES,
+	type HitRadiance,
 	type HitShadingInput,
 	type HitShadingStats,
 } from './bounce-hits';
@@ -186,7 +187,7 @@ export function createBounceStage(options: BounceStageOptions) {
 		drawn: readonly BounceParticipant[],
 		surface: SurfaceVisibility,
 		signal: AbortSignal,
-	): Promise<Uint16Array | undefined> {
+	): Promise<HitRadiance | undefined> {
 		const primitives = options.primitives();
 		if (primitives === null || surface.primitives === undefined) return undefined;
 		hits ??= createHitShader(options.renderer);

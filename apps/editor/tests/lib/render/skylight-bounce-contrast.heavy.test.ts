@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { BoxGeometry, DataUtils, Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Site } from '$lib/render/skylight/atlas';
 import { integrateBounce } from '$lib/render/skylight/bounce';
-import { assembleGroup, planHits } from '$lib/render/skylight/bounce-hits';
+import { assembleGroup, type HitRadiance, planHits, storeHitRadiance } from '$lib/render/skylight/bounce-hits';
+import type { HitRange } from '$lib/render/skylight/bounce-hit-plan';
 import { HIT_FACING } from '$lib/render/skylight/bounce-material';
 import { directions, DIRECTION_COUNT, dot, siteGrid, sitePosition } from '$lib/render/skylight/sampling';
 import { acquireSurfaceVisibility } from '$lib/render/skylight/surface-field';
@@ -99,7 +100,7 @@ type World = Awaited<ReturnType<typeof specimen>>;
 
 /** Production hit planning and primitive reconstruction, with the oracle
  * standing in for the GPU lobe at each reconstructed hit point. */
-async function shadeAtHits(world: World, oracle: Oracle): Promise<Uint16Array> {
+async function shadeAtHits(world: World, oracle: Oracle): Promise<HitRadiance> {
 	const input = {
 		visibility: world.surface,
 		sources: world.sources,
@@ -108,6 +109,7 @@ async function shadeAtHits(world: World, oracle: Oracle): Promise<Uint16Array> {
 		range: () => [0, 0, 0] as const,
 	};
 	const plan = await planHits(input, new AbortController().signal, async () => {});
+	const range: HitRange = { scale: 0, peak: 0 };
 	for (const [group, [from, to]] of plan.spans.entries()) {
 		const unit = assembleGroup(plan, input, group, from, to, 0, true);
 		const position = unit.arrays.position!;
@@ -118,13 +120,13 @@ async function shadeAtHits(world: World, oracle: Oracle): Promise<Uint16Array> {
 			const n: Vec3 = [facing[3 * k]!, facing[3 * k + 1]!, facing[3 * k + 2]!];
 			// A back-face arrival sees the inside of a solid: no reflected light.
 			const L = world.surface.hits[h]! > 0 ? oracle(p, n) : [0, 0, 0];
-			for (let c = 0; c < 3; c++) plan.radiance[3 * h + c] = DataUtils.toHalfFloat(L[c]!);
+			storeHitRadiance(plan.radiance, range, [h], new Float32Array([...L, 1]), 0);
 		}
 	}
-	return plan.radiance;
+	return { values: plan.radiance, decode: range.scale > 0 ? 1 / range.scale : 1, peak: range.peak };
 }
 
-function measure(world: World, oracle: Oracle, hitRadiance?: Uint16Array) {
+function measure(world: World, oracle: Oracle, hitRadiance?: HitRadiance) {
 	const { surface, closest, grid, solid } = world;
 	const facing: [number, number, number] = [0, 0, 0];
 	const sites: Site[] = [];

@@ -16,14 +16,16 @@
  *
  * A hit with no reconstructable primitive (an instance-coloured mesh) is left
  * unshaded for the witness path; a hit on an uncertain participant's bounds
- * stand-in is black, as its capture is. A back-face arrival on a surface that
- * is not authored two-sided lies inside a closed solid and is black too.
+ * stand-in is black, as its capture is. An arrival at a face its material
+ * does not render is black too (for a one-sided surface it lies inside a
+ * solid). Radiance is stored as halves at a running
+ * power-of-two scale (`storeHitRadiance`), so a bright surface no site sees
+ * keeps its range, and its peak joins the integrator's scale.
  */
 import {
 	BufferAttribute,
 	BufferGeometry,
 	Color,
-	DataUtils,
 	FloatType,
 	PerspectiveCamera,
 	Points,
@@ -43,8 +45,11 @@ import {
 import { beginBounceScene, type BounceCaptureOptions } from './bounce-capture';
 import {
 	assembleGroup,
+	type HitRadiance,
+	type HitRange,
 	type HitShadingInput,
 	planHits,
+	storeHitRadiance,
 	UNIT,
 	UNIT_HEIGHT,
 	UNIT_WIDTH,
@@ -55,8 +60,10 @@ export {
 	assembleGroup,
 	hitBarycentric,
 	type HitPlan,
+	type HitRadiance,
 	type HitShadingInput,
 	planHits,
+	storeHitRadiance,
 	UNIT,
 	UNSHADED,
 } from './bounce-hit-plan';
@@ -147,7 +154,7 @@ export function createHitShader(renderer: WebGPURenderer) {
 		input: HitShadingInput,
 		options: BounceCaptureOptions,
 		origin: Vec3,
-	): Promise<{ radiance: Uint16Array; stats: HitShadingStats }> {
+	): Promise<{ radiance: HitRadiance; stats: HitShadingStats }> {
 		const { signal } = options;
 		const yieldChunk = options.yieldChunk;
 		let start = performance.now();
@@ -181,6 +188,7 @@ export function createHitShader(renderer: WebGPURenderer) {
 			start: number;
 		};
 		let pending: Pending | null = null;
+		const range: HitRange = { scale: 0, peak: 0 };
 		const settle = async ({ units, base, pixels: read, start: began }: Pending) => {
 			const pixels = await read;
 			stats.readbackMs += performance.now() - began;
@@ -190,12 +198,11 @@ export function createHitShader(renderer: WebGPURenderer) {
 			}
 			let k = 0;
 			for (const unit of units) {
-				for (let i = 0; i < unit.count; i++, k++) {
-					const h = plan.order[base + k]!;
-					const source = 4 * (unit.first + i);
-					for (let c = 0; c < 3; c++)
-						plan.radiance[3 * h + c] = DataUtils.toHalfFloat(Math.max(0, pixels[source + c]!));
-				}
+				const hits = plan.order.subarray(base + k, base + k + unit.count);
+				const invalid = storeHitRadiance(plan.radiance, range, hits, pixels, unit.first);
+				stats.shaded -= invalid;
+				stats.unshaded += invalid;
+				k += unit.count;
 			}
 		};
 		let position = 0;
@@ -245,7 +252,8 @@ export function createHitShader(renderer: WebGPURenderer) {
 			};
 		}
 		if (pending) await settle(pending);
-		return { radiance: plan.radiance, stats };
+		const decode = range.scale > 0 ? 1 / range.scale : 1;
+		return { radiance: { values: plan.radiance, decode, peak: range.peak }, stats };
 	}
 
 	return {

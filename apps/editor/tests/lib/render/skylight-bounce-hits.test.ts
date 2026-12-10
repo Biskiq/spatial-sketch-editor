@@ -8,6 +8,7 @@ import {
 	BackSide,
 	Color,
 	DoubleSide,
+	FrontSide,
 	Group,
 	InstancedMesh,
 	type Material,
@@ -32,7 +33,7 @@ async function canopy(options: { up?: boolean; side?: Side; instanced?: boolean 
 	const group = new Group();
 	const floor = new Mesh(new PlaneGeometry(2, 2), new MeshStandardMaterial());
 	floor.rotation.x = -Math.PI / 2;
-	const material = new MeshStandardMaterial({ side: options.side ?? BackSide });
+	const material = new MeshStandardMaterial({ side: options.side ?? FrontSide });
 	let top: Mesh;
 	if (options.instanced) {
 		const instanced = new InstancedMesh(new PlaneGeometry(4, 4), material, 1);
@@ -153,38 +154,40 @@ describe('LF6 hit reconstruction', { timeout: 20_000 }, () => {
 		expect(checked).toBeGreaterThan(100);
 	});
 
-	it('blacks back-face arrivals unless the surface is two-sided', async () => {
-		const single = await canopy({ up: true, side: undefined });
-		const singleTop = single.sources.meshes.findIndex(({ mesh }) => mesh === single.top);
-		const backHits = hits(single).filter(({ mesh, t }) => mesh === singleTop && t < 0).length;
-		expect(backHits).toBeGreaterThan(100);
-		// FrontSide material: every back arrival on the canopy is black.
-		(single.top.material as MeshStandardMaterial).side = 0 as Side;
-		const plan = await planHits(input(single), new AbortController().signal, async () => {});
-		expect(plan.black).toBeGreaterThanOrEqual(backHits);
-
-		const double = await canopy({ up: true, side: DoubleSide });
-		const doubleTop = double.sources.meshes.findIndex(({ mesh }) => mesh === double.top);
-		const all = hits(double);
-		const shaded = await planHits(input(double), new AbortController().signal, async () => {});
-		let flipped = 0;
-		let worst = 0;
-		for (const [group, [from, to]] of shaded.spans.entries()) {
-			const unit = assembleGroup(shaded, input(double), group, from, to, 0, true);
-			for (let k = 0; k < unit.count; k++) {
-				const hit = all[shaded.order[from + k]!]!;
-				if (hit.mesh !== doubleTop || hit.t >= 0) continue;
-				// Arrival side: the shading normal turns toward the floor.
-				worst = Math.max(
-					worst,
-					Math.abs(unit.arrays.normal![3 * k + 1]! + 1),
-					Math.abs(unit.arrays[HIT_FACING]![3 * k + 1]! + 1),
-				);
-				flipped++;
+	// The display's sidedness, as LF5 charts use it: FrontSide renders front
+	// arrivals, BackSide back arrivals, DoubleSide both. Others are black.
+	it.each([
+		['FrontSide', FrontSide],
+		['BackSide', BackSide],
+		['DoubleSide', DoubleSide],
+	] as const)('shades only the faces a %s material renders', async (_, side) => {
+		for (const up of [false, true]) {
+			// Facing down, the floor sees the canopy's front; facing up, its back.
+			const world = await canopy({ up, side });
+			const top = world.sources.meshes.findIndex(({ mesh }) => mesh === world.top);
+			const all = hits(world);
+			const arrivals = all.filter(({ mesh, t }) => mesh === top && (up ? t < 0 : t > 0)).length;
+			expect(arrivals).toBeGreaterThan(100);
+			const visible = side === DoubleSide || (up ? side === BackSide : side !== BackSide);
+			const plan = await planHits(input(world), new AbortController().signal, async () => {});
+			let shaded = 0;
+			let worst = 0;
+			for (const [group, [from, to]] of plan.spans.entries()) {
+				const unit = assembleGroup(plan, input(world), group, from, to, 0, true);
+				for (let k = 0; k < unit.count; k++) {
+					if (all[plan.order[from + k]!]!.mesh !== top) continue;
+					shaded++;
+					// Arrival side: both normals turn toward the floor.
+					worst = Math.max(
+						worst,
+						Math.abs(unit.arrays.normal![3 * k + 1]! + 1),
+						Math.abs(unit.arrays[HIT_FACING]![3 * k + 1]! + 1),
+					);
+				}
 			}
+			expect(shaded).toBe(visible ? arrivals : 0);
+			expect(worst).toBeLessThan(1e-6);
 		}
-		expect(worst).toBeLessThan(1e-6);
-		expect(flipped).toBe(backHits);
 	});
 
 	it('blacks a slot without a hit variant and leaves instance colour to the witness path', async () => {
