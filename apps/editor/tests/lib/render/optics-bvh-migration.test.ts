@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,11 +8,18 @@ import { OPTICS_BVH_REVISION, buildOpticalMeshBVH } from '$lib/render/bvh-adapte
 
 const EDITOR_ROOT = path.resolve(__dirname, '../../..');
 
-/** Resolve `three-mesh-bvh` the way `@threlte/extras` does, from its own dist. */
+/**
+ * Resolve `three-mesh-bvh` the way `@threlte/extras` does: from Extras' own
+ * package directory. Extras exports only an ESM entry, so its directory is
+ * found through Node's lookup paths rather than `require.resolve`.
+ */
 function resolveExtrasBvh() {
-	const extrasEntry = createRequire(path.join(EDITOR_ROOT, 'package.json')).resolve('@threlte/extras');
-	const fromExtras = createRequire(extrasEntry);
-	const entry = fromExtras.resolve('three-mesh-bvh/src/index.js');
+	const fromEditor = createRequire(path.join(EDITOR_ROOT, 'package.json'));
+	const extrasManifest = (fromEditor.resolve.paths('@threlte/extras') ?? [])
+		.map((dir) => path.join(dir, '@threlte/extras/package.json'))
+		.find((candidate) => existsSync(candidate));
+	if (!extrasManifest) throw new Error('@threlte/extras is not installed');
+	const entry = createRequire(extrasManifest).resolve('three-mesh-bvh/src/index.js');
 	const manifestPath = path.join(path.dirname(path.dirname(entry)), 'package.json');
 	const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { name: string; version: string };
 	return { manifest, entry };
