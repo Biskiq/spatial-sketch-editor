@@ -29,7 +29,7 @@ import { STUDY_ARTWORK_SHA256, studyArtworkPng } from '../lf1-study/study-artwor
 import { buildStudyProject, STUDY_ARTWORK, STUDY_PROJECT_NAME } from '../lf1-study/study-recipe';
 import { admitUnitContent } from '../../lib/authoring/__fixtures__/unit-envelope-fixtures';
 import { buildFixture, sha256 } from './fixtures';
-import { readQuery, runCandidate } from './producer';
+import { candidateFields, readQuery } from './producer';
 import { EDIT_SEQUENCES, replay, replayIdentityIssues } from './replay';
 import { evaluateWorld } from './world';
 
@@ -135,8 +135,8 @@ async function main(out: string) {
 	const final = await load();
 	const readings = async (envelope: ProjectEnvelope) => {
 		const world = await evaluateWorld(envelope);
-		const field = runCandidate(world, fixture.sources);
-		return fixture.queries.map((q) => readQuery(field, world, q, { sourceContentId: '-', revisionId: '-' }).reading.rgb);
+		const fields = candidateFields(world);
+		return fixture.queries.map((q) => readQuery(fields, fixture.sources, q, { sourceContentId: '-', revisionId: '-' }).reading.rgb);
 	};
 	const memory = await readings(records.at(-1)!.envelope);
 	const cold = await readings(final.envelope);

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * L0 · versioned optical queries and readings.
  *
@@ -13,7 +15,7 @@ export type Vec3 = readonly [number, number, number];
 export type Rgb = readonly [number, number, number];
 
 export const OPTICAL_QUERY_VERSION = 'l0-optical-query@1';
-export const OPTICAL_READING_VERSION = 'l0-optical-reading@1';
+export const OPTICAL_READING_VERSION = 'l0-optical-reading@2';
 
 /** Metres, +Y up, right-handed: the accepted World frame of Layout and Scene. */
 export const WORLD_FRAME = 'world-m-y-up-right-handed';
@@ -95,14 +97,38 @@ export type EstimatorMeta = {
 	readonly seeds: readonly number[];
 	/** 95% confidence half-width of the footprint mean (luminance), or the quantization bound. */
 	readonly halfWidth95: number;
+	/** The predeclared half-width this estimate had to reach; absent for deterministic producers. */
+	readonly target95?: number;
+	/** `met` below target, `insufficient` at the sample ceiling, `exact` for closed forms and deterministic quadrature. */
+	readonly precision: 'met' | 'insufficient' | 'exact';
 	readonly notes?: readonly string[];
 };
+
+/**
+ * `measured`: values describe the covered footprint. `unavailable`: the
+ * producer admitted the query but no footprint point has a supported receiver,
+ * so there is no value (never a physical zero). `refused`: the producer cannot
+ * answer this query combination and says why instead of substituting another.
+ */
+export type ReadingStatus = 'measured' | 'unavailable' | 'refused';
 
 export type OpticalReading = {
 	readonly version: typeof OPTICAL_READING_VERSION;
 	readonly queryId: string;
+	/** sha256 of the canonical query definition this reading answers. */
+	readonly querySha256: string;
 	readonly producer: string;
+	readonly status: ReadingStatus;
+	/** Why a reading is unavailable or refused; empty when measured. */
+	readonly reasons: readonly string[];
 	readonly epoch: { readonly sourceContentId: string; readonly revisionId: string };
+	/** The physical question answered, echoed so a comparison can refuse a mismatch. */
+	readonly quantity: OpticalQuantity;
+	readonly basis: SpectralBasis;
+	readonly pathClasses: readonly PathClass[];
+	/** The source identities actually integrated, and the digest of their records. */
+	readonly sourceGroup: readonly string[];
+	readonly sourceTableSha256: string;
 	readonly units: ReadingUnits;
 	/** Stage of the value in the pipeline; always before albedo/display for incident quantities. */
 	readonly stage: 'incident-before-albedo' | 'outgoing-after-declared-albedo';
@@ -113,24 +139,45 @@ export type OpticalReading = {
 		readonly angular: 'hemisphere' | 'direction';
 		readonly time: 'static';
 	};
-	readonly pathClasses: readonly PathClass[];
 	readonly coverage: {
 		/** Share of footprint points that found a supported receiving surface. */
 		readonly supported: number;
 		readonly unsupportedParticipants: readonly string[];
 	};
 	readonly estimator: EstimatorMeta;
-	/** Footprint mean, RGB in the stated basis. */
-	readonly rgb: Rgb;
-	/** Rec. 709 luminance weights of the mean (unit follows `units`). */
-	readonly mean: number;
-	readonly median: number;
-	readonly p95: number;
-	readonly min: number;
-	readonly max: number;
+	/** Footprint mean over covered points, RGB in the stated basis; null unless measured. */
+	readonly rgb: Rgb | null;
+	/** Rec. 709 luminance statistics over covered points (unit follows `units`); null unless measured. */
+	readonly mean: number | null;
+	readonly median: number | null;
+	readonly p95: number | null;
+	readonly min: number | null;
+	readonly max: number | null;
 	/** Declared approximations and substitutions in force for this reading. */
 	readonly labels: readonly string[];
 };
+
+/** Canonical JSON: sorted keys, no whitespace. The Python references reproduce it byte for byte. */
+export function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+	if (value !== null && typeof value === 'object') {
+		const entries = Object.entries(value as Record<string, unknown>)
+			.filter(([, v]) => v !== undefined)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+		return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+	}
+	if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('canonical JSON has no non-finite numbers');
+	return JSON.stringify(value);
+}
+
+export const digest = (value: unknown): string => createHash('sha256').update(canonicalJson(value)).digest('hex');
+
+/** Source identities a query's group names, in table order; unknown names are returned separately. */
+export function resolveSourceGroup<S extends { readonly id: string }>(group: OpticalQuery['sourceGroup'], table: readonly S[]) {
+	if (group === 'all') return { sources: [...table], unknown: [] as string[] };
+	const ids = new Set(group);
+	return { sources: table.filter((s) => ids.has(s.id)), unknown: group.filter((id) => !table.some((s) => s.id === id)) };
+}
 
 export const LUMINANCE = (rgb: Rgb): number => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 
@@ -174,6 +221,9 @@ export function validateQuery(query: OpticalQuery): ValidationIssue[] {
 		issue('albedo', 'outgoing radiance needs a declared albedo');
 	}
 	if (query.pathClasses.length === 0) issue('pathClasses', 'name at least one path class');
+	if (query.sourceGroup !== 'all' && (!Array.isArray(query.sourceGroup) || query.sourceGroup.length === 0)) {
+		issue('sourceGroup', 'a source group is `all` or names at least one source');
+	}
 	return issues;
 }
 
@@ -182,17 +232,25 @@ export function validateReading(reading: OpticalReading): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	const issue = (path: string, message: string) => issues.push({ path, message });
 	if (reading.version !== OPTICAL_READING_VERSION) issue('version', `unsupported reading version ${String(reading.version)}`);
+	if (!/^[0-9a-f]{64}$/.test(reading.querySha256 ?? '')) issue('querySha256', 'a reading names the digest of the query it answers');
+	if (!/^[0-9a-f]{64}$/.test(reading.sourceTableSha256 ?? '')) issue('sourceTableSha256', 'a reading names the digest of its source records');
 	if (PHOTOMETRIC.test(reading.units.quantity) && reading.units.calibration !== 'photometric') {
 		issue(
 			'units',
 			`a ${reading.units.calibration} reading cannot be labelled ${reading.units.quantity}; only photometrically calibrated scenes report photometric units`,
 		);
 	}
+	if (reading.status !== 'measured' && reading.status !== 'unavailable' && reading.status !== 'refused') {
+		issue('status', `unknown status ${String(reading.status)}`);
+	}
+	if (reading.status !== 'measured' && (reading.reasons ?? []).length === 0) issue('reasons', `an ${reading.status} reading says why`);
+	if (reading.status === 'refused') return issues;
 	if (!(reading.estimator.samplesPerPoint > 0) || !(reading.estimator.replicates > 0)) {
 		issue('estimator', 'a reading states its sample count and replicates');
 	}
-	if (!reading.estimator.deterministic && reading.estimator.seeds.length < reading.estimator.replicates) {
-		issue('estimator.seeds', 'a stochastic reading lists every seed');
+	if (!reading.estimator.deterministic) {
+		if (reading.estimator.seeds.length < reading.estimator.replicates) issue('estimator.seeds', 'a stochastic reading lists every seed');
+		if (new Set(reading.estimator.seeds).size !== reading.estimator.seeds.length) issue('estimator.seeds', 'replicate seeds must be distinct');
 	}
 	if (!Number.isFinite(reading.estimator.halfWidth95) || reading.estimator.halfWidth95 < 0) {
 		issue('estimator.halfWidth95', 'a reading states its error estimate');
@@ -200,8 +258,13 @@ export function validateReading(reading: OpticalReading): ValidationIssue[] {
 	if (!(reading.coverage.supported >= 0 && reading.coverage.supported <= 1)) {
 		issue('coverage.supported', 'coverage is a share in [0, 1]');
 	}
-	for (const key of ['mean', 'median', 'p95', 'min', 'max'] as const) {
-		if (!Number.isFinite(reading[key])) issue(key, `${key} must be finite`);
+	const values = ['mean', 'median', 'p95', 'min', 'max'] as const;
+	if (reading.status === 'measured') {
+		if (!(reading.coverage.supported > 0)) issue('coverage.supported', 'a measured reading covers at least one point');
+		for (const key of values) if (!Number.isFinite(reading[key])) issue(key, `${key} must be finite`);
+	} else {
+		if (reading.coverage.supported !== 0) issue('coverage.supported', 'an unavailable reading covers no point');
+		for (const key of values) if (reading[key] !== null) issue(key, `an unavailable reading has no ${key}, not a zero`);
 	}
 	return issues;
 }
@@ -240,7 +303,7 @@ export function footprintArea(footprint: QueryFootprint): number {
 	return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
 }
 
-/** Statistics of per-point RGB values, shared by every producer. */
+/** Statistics of per-point RGB values, shared by every producer (at least one value). */
 export function summarize(values: readonly Rgb[]) {
 	const lums = values.map(LUMINANCE);
 	const n = Math.max(1, values.length);
