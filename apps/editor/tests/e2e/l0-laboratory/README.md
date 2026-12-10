@@ -341,6 +341,10 @@ The clean profile passed:
 - 9 of 9 revisions saved and re-identified by `revisionId` and `sourceContentId`;
 - final readings reproduced bit for bit after a cold reload.
 
+That clean-profile record comes from the first L0 revision (PR head `0828bcfc`). Since then the only change
+to `clean-profile.ts` is the move to the `candidateFields` / `readQuery` call signature. It was not rerun for
+this revision because another worktree's orphaned editor server occupied the local stack's port.
+
 ## Limitations
 
 - **Producer coverage.** Only the shipped LF5 sky-visibility producer is attached. LF6 bounce, scene-entity
