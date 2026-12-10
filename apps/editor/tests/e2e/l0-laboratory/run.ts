@@ -493,6 +493,9 @@ type Plan = {
 	readonly budget?: { readonly rays: number; readonly maxRays: number };
 };
 
+/** Codes that indicate a broken artifact rather than a detected physical or identity error. */
+const INCIDENTAL = new Set(['invalid-reading', 'stale-artifact', 'reference-missing']);
+
 export const QUALIFICATION: readonly Plan[] = [
 	{ fixture: 'furnace-plane', expect: 'pass', mitsuba: 'pass' },
 	{ fixture: 'sealed-room', expect: 'pass', mitsuba: 'pass' },
@@ -594,6 +597,12 @@ async function qualify(root: string, flags: Record<string, string>) {
 		if (entry.expect === 'pass') ok = outcome === 'pass' && (witness?.ok ?? true);
 		else if (entry.expect === 'inconclusive') ok = outcome === 'inconclusive' && python.gate === 'inconclusive' && pythonCodes.has('reference-precision-insufficient');
 		else ok = entry.expect.every((code: string) => pythonCodes.has(code));
+		// Detection must come from the intended diagnostic, not from a broken artifact on the way.
+		const incidental = [...INCIDENTAL].filter((code) => (pythonCodes.has(code) || (results.mitsuba && codesOf(results.mitsuba).has(code))) && (typeof entry.expect === 'string' || !entry.expect.includes(code)));
+		if (incidental.length > 0) {
+			ok = false;
+			notes.push(`incidental ${incidental.join(', ')}`);
+		}
 		let mitsubaOk: boolean | null = null;
 		if (results.mitsuba && entry.mitsuba) {
 			const codes = codesOf(results.mitsuba);

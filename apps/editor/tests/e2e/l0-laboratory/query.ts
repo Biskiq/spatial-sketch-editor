@@ -245,8 +245,8 @@ export function validateReading(reading: OpticalReading): ValidationIssue[] {
 	}
 	if (reading.status !== 'measured' && (reading.reasons ?? []).length === 0) issue('reasons', `an ${reading.status} reading says why`);
 	if (reading.status === 'refused') return issues;
-	if (!(reading.estimator.samplesPerPoint > 0) || !(reading.estimator.replicates > 0)) {
-		issue('estimator', 'a reading states its sample count and replicates');
+	if (reading.status === 'measured' && (!(reading.estimator.samplesPerPoint > 0) || !(reading.estimator.replicates > 0))) {
+		issue('estimator', 'a measured reading states its sample count and replicates');
 	}
 	if (!reading.estimator.deterministic) {
 		if (reading.estimator.seeds.length < reading.estimator.replicates) issue('estimator.seeds', 'a stochastic reading lists every seed');

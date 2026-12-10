@@ -128,6 +128,8 @@ describe('L0 controls through the production LF5 producer', EVALUATION, () => {
 		expect(east.mean).toBeNull();
 		expect(validateReading(east)).toEqual([]);
 		expect(validateReading({ ...east, mean: 0 }).map((i) => i.path)).toContain('mean');
+		// Nothing was sampled, and that is not malformed.
+		expect(validateReading({ ...east, estimator: { ...east.estimator, samplesPerPoint: 0, replicates: 0, seeds: [] } })).toEqual([]);
 		expect(readReceiver(fields(fixture.sources), [3, 0, 2.5], [0, -1, 0])).toBeNull();
 		expect(world.unsupported.some((u) => u.startsWith('scene-entity:light:'))).toBe(true);
 	});
