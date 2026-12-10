@@ -30,15 +30,33 @@ ORBIT_URL=http://localhost:5357/tests/e2e/bv1-qualification/orbit.html \
   distance, exclusive endpoint (`maxDist` equal to the hit is a miss, beyond it
   hits), traversal constants, every readback vertex, index identity, and the
   indexed/unindexed boxes.
+- `testIdentity` packs two occurrences that share index storage, one mirrored.
+  The geometry has three material groups and a draw range that leaves a gap.
+  It compares the GPU occurrence record, original triangle through the indirect
+  permutation, material group, vertex indices, interpolated UV and UV1, and
+  both packed word offsets with an independent CPU brute force. Gaps and
+  triangles outside the draw range must miss. The interleaved layout is
+  `position` 3 words, `uv` 2 and `uv1` 2, stride 7. The indirect packer has one
+  root, so group identity is resolved from the original triangle index against
+  the source groups.
 - `testRefitRebuild` uses three meshes: two share index storage with nonuniform
   and mirrored transforms; one is non-indexed. It compares GPU first-hit
-  distance, vertex order and interpolated UV1 with an independent CPU
-  Möller–Trumbore brute force. It then moves an instance and calls
-  `updateTransforms()`, replaces topology and calls `update()`, runs two
-  out-of-order updates and keeps the latest, and disposes during a pending
-  update.
-- Negative controls inject a wrong index mapping and an incorrect endpoint
-  decision; the same comparison reports both.
+  distance, occurrence name, original triangle, vertex order and interpolated
+  UV1 with an independent CPU Möller–Trumbore brute force. It then moves an
+  instance and calls `updateTransforms()`, replaces topology and calls
+  `update()`, and runs a controlled stale completion: the first update's BVH
+  promise is held while the latest update installs. The held update resolves
+  after release and must not replace storage. Disposal during a pending update
+  records the released attributes and checks that the pending write did not
+  replace storage.
+- Negative controls inject a wrong index mapping, an incorrect endpoint
+  decision, a wrong occurrence and a wrong original triangle; the same
+  comparison reports each one.
+- `getOpticalBvhRefusal` checks each packed buffer against the real
+  `maxBufferSize` and `maxStorageBufferBindingSize`, then checks the primitive
+  and node counts against a fixed qualification budget. The fixture proves the
+  accepted layout passes and that an over-buffer, over-binding, over-primitive
+  and over-node layout each returns a refusal message.
 - `testFailurePaths` destroys a real `GPUDevice` after a completed dispatch and
   records `device.lost`. It then replaces a packed mesh with a 101-level skew
   BVH and calls `update()`; the upstream stack-depth guard throws before any
@@ -57,9 +75,19 @@ Browser: headless Chromium on an Apple M2, Chromium WebGPU on Apple Metal.
 | `testRays` | `[1, 1, 300, 0, 0, 1, 0, 0, 1, 3]` |
 | `testGetVertex` | all 326 float values equal CPU |
 | `testTriangleIndices` | `[4.5, 1, 0.5, 0.5, 4, 1, 1, 1]` |
-| Refit / rebuild / out-of-order | zero mismatches against CPU brute force |
+| Identity fixture | zero mismatches; 2 occurrences, 5 active triangles, 0 excluded hits |
+| Identity layout | position 0/3, uv 3/2, uv1 5/2, stride 7 |
+| Identity records | `identity-a` 0, `identity-b` 1; both group 0, 5 primitives |
+| Indirect triangle order | `[1, 3, 4, 6, 7]` |
+| Refit / rebuild / latest | zero mismatches against CPU brute force |
+| Controlled stale completion | latest installed; stale release left storage unchanged |
+| Dispose during pending update | released geometry, nodes, objects; storage unchanged |
 | Wrong index mapping | 4 mismatches detected |
 | Wrong endpoint | 1 mismatch detected |
+| Wrong occurrence | 1 mismatch detected |
+| Wrong original triangle | 1 mismatch detected |
+| Device limits | maxBufferSize 268,435,456; maxStorageBufferBindingSize 134,217,728 |
+| Limit refusals | buffer, binding, primitive budget and node budget each refused |
 | Packed fixture bytes | 2,784 geometry + 896 nodes + 432 objects |
 | Attribute stride | 7 words |
 | Device loss | `reason: destroyed`, `Device was destroyed.` |

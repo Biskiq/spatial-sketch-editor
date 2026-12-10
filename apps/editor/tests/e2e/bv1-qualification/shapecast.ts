@@ -9,6 +9,7 @@ import {
 	MeshBVH,
 	buildOpticalMeshBVH,
 	createOpticalBvhComputeData,
+	getOpticalBvhRefusal,
 	loadOpticsBvhWebgpu,
 } from '../../../src/lib/render/bvh-adapter';
 
@@ -23,6 +24,7 @@ declare global {
 		testRays: () => Promise<number[]>;
 		testGetVertex: () => Promise<{ values: number[]; expected: number[] }>;
 		testTriangleIndices: () => Promise<unknown>;
+		testIdentity: () => Promise<unknown>;
 		testRefitRebuild: () => Promise<unknown>;
 		testFailurePaths: () => Promise<unknown>;
 	}
@@ -72,6 +74,41 @@ async function init() {
 		const error = await renderer.backend.device.popErrorScope();
 		if ( error ) throw new Error( error.message );
 		return result;
+
+	}
+
+	// Records which packed storage attributes are disposed, so lifecycle tests
+	// assert an observed release instead of a constant.
+	function trackRelease( computeData ) {
+
+		const released = [];
+		for ( const key in computeData.storage ) {
+
+			const attribute = computeData.storage[ key ].value;
+			if ( attribute && typeof attribute.dispose === 'function' ) {
+
+				const dispose = attribute.dispose.bind( attribute );
+				attribute.dispose = () => {
+
+					if ( ! released.includes( key ) ) released.push( key );
+					dispose();
+
+				};
+
+			}
+
+		}
+		return released;
+
+	}
+
+	function bytesOf( computeData ) {
+
+		return {
+			geometry: computeData.storage.geometry.value.array.byteLength,
+			nodes: computeData.storage.nodes.value.array.byteLength,
+			objects: computeData.storage.objects.value.array.byteLength,
+		};
 
 	}
 
@@ -262,6 +299,240 @@ async function init() {
 
 	};
 
+	// Occurrence, original-triangle and material-group identity over shared index
+	// storage, interleaved attributes and a disjoint draw range.
+	window.testIdentity = async () => {
+
+		const geometry = new BufferGeometry();
+		const positions = [];
+		const uvs = [];
+		const uv1s = [];
+		const indices = [];
+		for ( let t = 0; t < 9; t ++ ) {
+
+			const cx = t - 3;
+			for ( let k = 0; k < 3; k ++ ) {
+
+				indices.push( positions.length / 3 );
+				positions.push( cx + ( k === 1 ? 0.1 : k === 2 ? - 0.1 : 0 ), k === 2 ? 0.1 : - 0.1, 0 );
+				uvs.push( cx + k * 0.1, t + k * 0.01 );
+				uv1s.push( cx + k * 0.1 + 100, t + k * 0.01 + 100 );
+
+			}
+
+		}
+
+		geometry.setAttribute( 'position', new Float32BufferAttribute( positions, 3 ) );
+		geometry.setAttribute( 'uv', new Float32BufferAttribute( uvs, 2 ) );
+		geometry.setAttribute( 'uv1', new Float32BufferAttribute( uv1s, 2 ) );
+		geometry.setIndex( indices );
+		geometry.addGroup( 0, 6, 0 );
+		geometry.addGroup( 9, 6, 1 );
+		geometry.addGroup( 18, 6, 2 );
+		geometry.setDrawRange( 3, 21 );
+
+		const sharedBvh = buildOpticalMeshBVH( geometry, { targetLeafSize: 1 } );
+		geometry.boundsTree = sharedBvh;
+
+		const a = new Mesh( geometry );
+		a.name = 'identity-a';
+		const b = new Mesh( geometry );
+		b.name = 'identity-b';
+		b.position.x = 20;
+		b.scale.x = - 1;
+		[ a, b ].forEach( mesh => mesh.updateMatrixWorld( true ) );
+
+		const data = await createOpticalBvhComputeData( [ a, b ], { attributes: { position: 'vec3f', uv: 'vec2f', uv1: 'vec2f' } } );
+		await data.update();
+
+		const recordA = data.getObjectInfo( a );
+		const recordB = data.getObjectInfo( b );
+		const slotToOriginal = Array.from( sharedBvh._indirectBuffer );
+		const active = [];
+		for ( let t = 0; t < 9; t ++ ) {
+
+			const start = t * 3;
+			if ( start < geometry.drawRange.start || start + 3 > geometry.drawRange.start + geometry.drawRange.count ) continue;
+			const group = geometry.groups.find( g => start >= g.start && start < g.start + g.count );
+			if ( group ) active.push( { triangle: t, materialIndex: group.materialIndex } );
+
+		}
+
+		const rays = [];
+		for ( const triangle of [ 1, 3, 6 ] ) {
+
+			rays.push( { x: triangle - 3, mesh: a } );
+			rays.push( { x: 20 - ( triangle - 3 ), mesh: b } );
+
+		}
+		for ( const triangle of [ 0, 2, 5, 8 ] ) rays.push( { x: triangle - 3, mesh: a, excluded: true } );
+
+		const stride = 15;
+		const f = v => v.toFixed( 6 );
+		const origins = rays.map( r => `vec3f( ${ f( r.x ) }, 0.0, 5.0 )` ).join( ', ' );
+		const bits = await readCompute( output => wgslTagFn`
+			fn identity() -> void {
+				let origins = array<vec3f, ${ rays.length }>( ${ origins } );
+				var ray: ${ rayStruct };
+				var hit: ${ rayIntersectionResultStruct };
+				for ( var i = 0u; i < ${ rays.length }u; i ++ ) {
+					ray.origin = origins[ i ];
+					ray.direction = vec3f( 0.0, 0.0, - 1.0 );
+					ray.maxDist = 0.0;
+					hit.didHit = false;
+					let found = ${ data.fns.raycastFirstHit }( ray, &hit );
+					${ output }[ i * ${ stride }u + 0u ] = u32( found );
+					${ output }[ i * ${ stride }u + 1u ] = bitcast<u32>( select( - 1.0, hit.dist, found ) );
+					${ output }[ i * ${ stride }u + 2u ] = select( 0u, hit.objectIndex, found );
+					${ output }[ i * ${ stride }u + 3u ] = select( 0u, hit.indices.w, found );
+					${ output }[ i * ${ stride }u + 4u ] = select( 0u, hit.indices.x, found );
+					${ output }[ i * ${ stride }u + 5u ] = select( 0u, hit.indices.y, found );
+					${ output }[ i * ${ stride }u + 6u ] = select( 0u, hit.indices.z, found );
+					var uvx: f32;
+					var uvy: f32;
+					var uv1x: f32;
+					var uv1y: f32;
+					var indexOffset: u32;
+					var attributesOffset: u32;
+					var firstUv: f32;
+					var firstUv1: f32;
+					if ( found ) {
+						let record = ${ data.storage.objects }[ hit.objectIndex ];
+						let sample = ${ data.fns.sampleTrianglePoint }( hit.barycoord, hit.indices.xyz, record.attributesOffset );
+						let vertex = ${ data.fns.getVertex }( hit.indices.x, record.attributesOffset );
+						uvx = sample.uv.x;
+						uvy = sample.uv.y;
+						uv1x = sample.uv1.x;
+						uv1y = sample.uv1.y;
+						indexOffset = record.indexOffset;
+						attributesOffset = record.attributesOffset;
+						firstUv = vertex.uv.x;
+						firstUv1 = vertex.uv1.x;
+					}
+					${ output }[ i * ${ stride }u + 7u ] = bitcast<u32>( uvx );
+					${ output }[ i * ${ stride }u + 8u ] = bitcast<u32>( uvy );
+					${ output }[ i * ${ stride }u + 9u ] = bitcast<u32>( uv1x );
+					${ output }[ i * ${ stride }u + 10u ] = bitcast<u32>( uv1y );
+					${ output }[ i * ${ stride }u + 11u ] = indexOffset;
+					${ output }[ i * ${ stride }u + 12u ] = attributesOffset;
+					${ output }[ i * ${ stride }u + 13u ] = bitcast<u32>( firstUv );
+					${ output }[ i * ${ stride }u + 14u ] = bitcast<u32>( firstUv1 );
+				}
+			}
+		`(), rays.length * stride );
+
+		const floats = new Float32Array( new Uint32Array( bits ).buffer );
+		const uints = new Uint32Array( bits );
+		const gpu = rays.map( ( _, i ) => ( {
+			hit: uints[ i * stride + 0 ],
+			distance: floats[ i * stride + 1 ],
+			objectIndex: uints[ i * stride + 2 ],
+			slot: uints[ i * stride + 3 ],
+			indices: [ uints[ i * stride + 4 ], uints[ i * stride + 5 ], uints[ i * stride + 6 ] ],
+			uv: [ floats[ i * stride + 7 ], floats[ i * stride + 8 ] ],
+			uv1: [ floats[ i * stride + 9 ], floats[ i * stride + 10 ] ],
+			indexOffset: uints[ i * stride + 11 ],
+			attributesOffset: uints[ i * stride + 12 ],
+			firstUv: floats[ i * stride + 13 ],
+			firstUv1: floats[ i * stride + 14 ],
+		} ) );
+
+		function brute() {
+
+			return rays.map( ray => {
+
+				const origin = new Vector3( ray.x, 0, 5 );
+				const direction = new Vector3( 0, 0, - 1 );
+				let best = null;
+				for ( const { triangle, materialIndex } of active ) {
+
+					const ids = [ 0, 1, 2 ].map( k => geometry.index.getX( triangle * 3 + k ) );
+					const v = ids.map( id => new Vector3().fromBufferAttribute( geometry.attributes.position, id ).applyMatrix4( ray.mesh.matrixWorld ) );
+					const e1 = v[ 1 ].clone().sub( v[ 0 ] );
+					const e2 = v[ 2 ].clone().sub( v[ 0 ] );
+					const p = direction.clone().cross( e2 );
+					const det = e1.dot( p );
+					if ( Math.abs( det ) < 1e-12 ) continue;
+					const inv = 1 / det;
+					const tvec = origin.clone().sub( v[ 0 ] );
+					const u = tvec.dot( p ) * inv;
+					if ( u < 0 || u > 1 ) continue;
+					const q = tvec.clone().cross( e1 );
+					const w = direction.dot( q ) * inv;
+					if ( w < 0 || u + w > 1 ) continue;
+					const t = e2.dot( q ) * inv;
+					if ( t <= 1e-6 ) continue;
+					if ( best === null || t < best.t ) best = { t, u, w, ids, triangle, materialIndex };
+
+				}
+
+				if ( best === null ) return { hit: 0, distance: - 1, objectIndex: 0, triangle: - 1, materialIndex: - 1, indices: [ 0, 0, 0 ], uv: [ 0, 0 ], uv1: [ 0, 0 ], indexOffset: 0, attributesOffset: 0, firstUv: 0, firstUv1: 0 };
+				const record = data.getObjectInfo( ray.mesh );
+				const weights = [ 1 - best.u - best.w, best.u, best.w ];
+				let uvx = 0, uvy = 0, uv1x = 0, uv1y = 0;
+				best.ids.forEach( ( id, k ) => {
+
+					uvx += weights[ k ] * geometry.attributes.uv.getX( id );
+					uvy += weights[ k ] * geometry.attributes.uv.getY( id );
+					uv1x += weights[ k ] * geometry.attributes.uv1.getX( id );
+					uv1y += weights[ k ] * geometry.attributes.uv1.getY( id );
+
+				} );
+				return {
+					hit: 1,
+					distance: best.t,
+					objectIndex: record.objectIndex,
+					triangle: best.triangle,
+					materialIndex: best.materialIndex,
+					indices: best.ids,
+					uv: [ uvx, uvy ],
+					uv1: [ uv1x, uv1y ],
+					indexOffset: record.indexOffset,
+					attributesOffset: record.attributesOffset,
+					firstUv: geometry.attributes.uv.getX( best.ids[ 0 ] ),
+					firstUv1: geometry.attributes.uv1.getX( best.ids[ 0 ] ),
+				};
+
+			} );
+
+		}
+
+		const cpu = brute();
+		const mismatches = [];
+		gpu.forEach( ( g, i ) => {
+
+			const c = cpu[ i ];
+			if ( g.hit !== c.hit ) mismatches.push( `ray ${ i }: hit ${ g.hit } != ${ c.hit }` );
+			if ( c.hit === 0 ) return;
+			const original = slotToOriginal[ g.slot ];
+			if ( g.objectIndex !== c.objectIndex ) mismatches.push( `ray ${ i }: occurrence ${ g.objectIndex } != ${ c.objectIndex }` );
+			if ( original !== c.triangle ) mismatches.push( `ray ${ i }: triangle ${ original } != ${ c.triangle }` );
+			const group = geometry.groups.find( x => original * 3 >= x.start && original * 3 < x.start + x.count );
+			if ( group?.materialIndex !== c.materialIndex ) mismatches.push( `ray ${ i }: material group ${ group?.materialIndex } != ${ c.materialIndex }` );
+			if ( g.indices.some( ( id, k ) => id !== c.indices[ k ] ) ) mismatches.push( `ray ${ i }: indices ${ g.indices } != ${ c.indices }` );
+			if ( Math.abs( g.distance - c.distance ) > 1e-4 ) mismatches.push( `ray ${ i }: distance ${ g.distance } != ${ c.distance }` );
+			if ( Math.abs( g.uv[ 0 ] - c.uv[ 0 ] ) > 1e-3 || Math.abs( g.uv[ 1 ] - c.uv[ 1 ] ) > 1e-3 ) mismatches.push( `ray ${ i }: uv ${ g.uv } != ${ c.uv }` );
+			if ( Math.abs( g.uv1[ 0 ] - c.uv1[ 0 ] ) > 1e-3 || Math.abs( g.uv1[ 1 ] - c.uv1[ 1 ] ) > 1e-3 ) mismatches.push( `ray ${ i }: uv1 ${ g.uv1 } != ${ c.uv1 }` );
+			if ( g.indexOffset !== c.indexOffset || g.attributesOffset !== c.attributesOffset ) mismatches.push( `ray ${ i }: offsets ${ g.indexOffset },${ g.attributesOffset } != ${ c.indexOffset },${ c.attributesOffset }` );
+			if ( g.firstUv !== c.firstUv ) mismatches.push( `ray ${ i }: first uv ${ g.firstUv } != ${ c.firstUv }` );
+			if ( g.firstUv1 !== c.firstUv1 ) mismatches.push( `ray ${ i }: first uv1 ${ g.firstUv1 } != ${ c.firstUv1 }` );
+
+		} );
+
+		return {
+			layout: data.attributeLayout,
+			records: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, group: info.group, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
+			active,
+			slotToOriginal,
+			gpu,
+			cpu,
+			mismatches,
+			excludedHits: gpu.slice( 6 ).filter( hit => hit.hit !== 0 ).length,
+			occurrences: new Set( [ recordA.objectIndex, recordB.objectIndex ] ).size,
+		};
+
+	};
+
 	// Two-instance fixture: shared index storage, nonuniform and mirrored
 	// transforms, indexed/unindexed geometry, refit and topology rebuild.
 	window.testRefitRebuild = async () => {
@@ -272,6 +543,7 @@ async function init() {
 			const uv1 = geometry.attributes.uv.clone();
 			uv1.array.forEach( ( v, i, arr ) => arr[ i ] = v + 100 );
 			geometry.setAttribute( 'uv1', uv1 );
+			geometry.boundsTree = buildOpticalMeshBVH( geometry );
 			return geometry;
 
 		}
@@ -318,6 +590,7 @@ async function init() {
 					const count = index ? index.count : position.count;
 					for ( let i = 0; i < count; i += 3 ) {
 
+						const tri = i / 3;
 						const ids = [ 0, 1, 2 ].map( k => index ? index.getX( i + k ) : i + k );
 						const v = ids.map( id => new Vector3().fromBufferAttribute( position, id ).applyMatrix4( mesh.matrixWorld ) );
 						const e1 = v[ 1 ].clone().sub( v[ 0 ] );
@@ -335,13 +608,13 @@ async function init() {
 						const t = e2.dot( q ) * inv;
 						if ( t <= 1e-6 ) continue;
 						if ( ray.maxDist > 0 && t >= ray.maxDist ) continue;
-						if ( best === null || t < best.t ) best = { t, u, w, ids, mesh };
+						if ( best === null || t < best.t ) best = { t, u, w, ids, mesh, tri };
 
 					}
 
 				}
 
-				if ( best === null ) return { hit: 0, distance: - 1, indices: [ - 1, - 1, - 1 ], uv1: [ 0, 0 ] };
+				if ( best === null ) return { hit: 0, distance: - 1, name: '', triangle: - 1, indices: [ - 1, - 1, - 1 ], uv1: [ 0, 0 ] };
 				const uv1 = best.mesh.geometry.attributes.uv1;
 				const weights = [ 1 - best.u - best.w, best.u, best.w ];
 				let uvx = 0, uvy = 0;
@@ -351,7 +624,7 @@ async function init() {
 					uvy += weights[ k ] * uv1.getY( id );
 
 				} );
-				return { hit: 1, distance: best.t, indices: best.ids.map( id => id ), uv1: [ uvx, uvy ] };
+				return { hit: 1, distance: best.t, name: best.mesh.name, triangle: best.tri, indices: best.ids.map( id => id ), uv1: [ uvx, uvy ] };
 
 			} );
 
@@ -359,7 +632,7 @@ async function init() {
 
 		async function dispatch() {
 
-			const stride = 8;
+			const stride = 9;
 			const f = ( v ) => v.toFixed( 6 );
 			const origins = rays.map( r => `vec3f( ${ r.origin.map( f ).join( ', ' ) } )` ).join( ', ' );
 			const directions = rays.map( r => `vec3f( ${ r.direction.map( f ).join( ', ' ) } )` ).join( ', ' );
@@ -396,6 +669,7 @@ async function init() {
 						${ output }[ i * ${ stride }u + 5u ] = select( 0u, hit.indices.z, found );
 						${ output }[ i * ${ stride }u + 6u ] = bitcast<u32>( uvx );
 						${ output }[ i * ${ stride }u + 7u ] = bitcast<u32>( uvy );
+						${ output }[ i * ${ stride }u + 8u ] = select( 0u, hit.indices.w, found );
 					}
 				}
 			`(), rays.length * stride );
@@ -404,6 +678,8 @@ async function init() {
 			const result = rays.map( ( _, i ) => ( {
 				hit: uints[ i * stride + 0 ],
 				distance: floats[ i * stride + 1 ],
+				objectIndex: uints[ i * stride + 2 ],
+				slot: uints[ i * stride + 8 ],
 				indices: [ uints[ i * stride + 3 ], uints[ i * stride + 4 ], uints[ i * stride + 5 ] ],
 				uv1: [ floats[ i * stride + 6 ], floats[ i * stride + 7 ] ],
 			} ) );
@@ -420,6 +696,10 @@ async function init() {
 				if ( g.hit !== c.hit ) mismatches.push( `ray ${ i }: hit ${ g.hit } != ${ c.hit }` );
 				if ( c.hit === 1 ) {
 
+					const record = data.getAllObjectInfo()[ g.objectIndex ];
+					if ( ! record || record.object.name !== c.name ) mismatches.push( `ray ${ i }: occurrence ${ record?.object.name } != ${ c.name }` );
+					const original = record?.object.geometry.boundsTree?._indirectBuffer[ g.slot ];
+					if ( original !== c.triangle ) mismatches.push( `ray ${ i }: triangle ${ original } != ${ c.triangle }` );
 					if ( Math.abs( g.distance - c.distance ) > 1e-4 ) mismatches.push( `ray ${ i }: distance ${ g.distance } != ${ c.distance }` );
 					if ( g.indices.some( ( id, k ) => id !== c.indices[ k ] ) ) mismatches.push( `ray ${ i }: indices ${ g.indices } != ${ c.indices }` );
 					if ( Math.abs( g.uv1[ 0 ] - c.uv1[ 0 ] ) > 1e-3 || Math.abs( g.uv1[ 1 ] - c.uv1[ 1 ] ) > 1e-3 ) mismatches.push( `ray ${ i }: uv1 ${ g.uv1 } != ${ c.uv1 }` );
@@ -438,9 +718,13 @@ async function init() {
 		// inequality must be detected by the same comparison.
 		const wrongMapping = first.gpu.map( hit => ( { ...hit, indices: [ hit.indices[ 0 ] + 1, hit.indices[ 1 ], hit.indices[ 2 ] ] } ) );
 		const wrongEndpoint = first.gpu.map( ( hit, i ) => i === 4 ? { ...hit, hit: 0 } : hit );
+		const wrongOccurrence = first.gpu.map( ( hit, i ) => i === 0 ? { ...hit, objectIndex: ( hit.objectIndex + 1 ) % data.getAllObjectInfo().length } : hit );
+		const wrongTriangle = first.gpu.map( ( hit, i ) => i === 0 ? { ...hit, slot: ( hit.slot + 6 ) % a.geometry.boundsTree._indirectBuffer.length } : hit );
 		const negative = {
 			wrongMapping: compare( wrongMapping, first.cpu ),
 			wrongEndpoint: compare( wrongEndpoint, first.cpu ),
+			wrongOccurrence: compare( wrongOccurrence, first.cpu ),
+			wrongTriangle: compare( wrongTriangle, first.cpu ),
 		};
 
 		b.position.z -= 1;
@@ -455,14 +739,45 @@ async function init() {
 		const rebuild = { gpu: await dispatch(), cpu: brute() };
 		rebuild.mismatches = compare( rebuild.gpu, rebuild.cpu );
 
-		// Out-of-order updates: only the latest write is installed.
+		// Controlled stale completion: hold the first update's BVH promise, let the
+		// latest update install, then release the stale one. The stale write must drop.
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.5 ) );
 		a.updateMatrixWorld( true );
+		const originalGetBVH = data.getBVH.bind( data );
+		let gate = null;
+		data.getBVH = ( object, instanceId, range ) => {
+
+			const bvh = originalGetBVH( object, instanceId, range );
+			if ( gate ) {
+
+				const held = gate;
+				gate = null;
+				return held.promise.then( () => bvh );
+
+			}
+			return bvh;
+
+		};
+		let releaseGate;
+		const gatePromise = new Promise( resolve => releaseGate = resolve );
+		gate = { promise: gatePromise };
 		const stale = data.update();
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 1.5 ) );
 		a.updateMatrixWorld( true );
 		const latest = data.update();
-		await Promise.all( [ stale, latest ] );
+		await latest;
+		const installed = data.storage.geometry.value;
+		const during = { gpu: await dispatch(), cpu: brute() };
+		during.mismatches = compare( during.gpu, during.cpu );
+		releaseGate();
+		let staleResolved = false;
+		await stale.then( () => staleResolved = true );
+		const staleCompletion = {
+			resolved: staleResolved,
+			during,
+			storageUnchanged: data.storage.geometry.value === installed,
+		};
+		data.getBVH = originalGetBVH;
 		const ordered = { gpu: await dispatch(), cpu: brute() };
 		ordered.mismatches = compare( ordered.gpu, ordered.cpu );
 
@@ -473,62 +788,62 @@ async function init() {
 			attributeStride: data.attributeLayout.stride,
 		};
 
-		// Dispose during a pending update: the pending write is dropped and no scratch survives.
+		// Refusal checks against the real device limits and a fixed generation budget.
+		const layout = {
+			...bytes,
+			primitiveCount: data.getAllObjectInfo().reduce( ( total, info ) => total + info.primitiveCount, 0 ),
+			nodeCount: bytes.nodes / 64,
+		};
+		const limits = {
+			maxBufferSize: device.limits.maxBufferSize,
+			maxStorageBufferBindingSize: device.limits.maxStorageBufferBindingSize,
+		};
+		const budget = { maxPrimitives: 64, maxNodes: 4096 };
+		const limitsCheck = {
+			layout,
+			limits,
+			budget,
+			actual: getOpticalBvhRefusal( layout, limits, budget ),
+			binding: getOpticalBvhRefusal( { ...layout, geometryBytes: limits.maxStorageBufferBindingSize + 4 }, limits, budget ),
+			buffer: getOpticalBvhRefusal( { ...layout, nodesBytes: limits.maxBufferSize + 4 }, limits, budget ),
+			generationPrimitives: getOpticalBvhRefusal( layout, limits, { ...budget, maxPrimitives: layout.primitiveCount - 1 } ),
+			generationNodes: getOpticalBvhRefusal( layout, limits, { ...budget, maxNodes: layout.nodeCount - 1 } ),
+		};
+
+		// Dispose during a pending update: the pending write is dropped and every
+		// packed attribute is observed disposing.
 		a.geometry = withUv1( new BoxGeometry( 2.5, 0.4, 0.75 ) );
 		a.updateMatrixWorld( true );
+		const disposalReleased = trackRelease( data );
 		const pending = data.update();
+		const disposed = data.storage.geometry.value;
 		data.dispose();
-		await pending;
+		let disposalResolved = false;
+		await pending.then( () => disposalResolved = true );
+		const disposal = {
+			resolved: disposalResolved,
+			released: disposalReleased.toSorted(),
+			storageUnchanged: data.storage.geometry.value === disposed,
+		};
 
 		return {
 			first,
 			refit,
 			rebuild,
 			ordered,
+			staleCompletion,
 			negative,
+			limits: limitsCheck,
 			objects: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
 			bytes,
-			disposed: true,
+			disposal,
 		};
 
 	};
 
-	// Failure paths: a real device loss and a real storage-binding limit refusal.
+	// Failure paths: a real device loss and an over-depth rebuild refusal.
 	// Both must release the packed scratch they allocated.
 	window.testFailurePaths = async () => {
-
-		function trackRelease( computeData ) {
-
-			const released = [];
-			for ( const key in computeData.storage ) {
-
-				const attribute = computeData.storage[ key ].value;
-				if ( attribute && typeof attribute.dispose === 'function' ) {
-
-					const dispose = attribute.dispose.bind( attribute );
-					attribute.dispose = () => {
-
-						if ( ! released.includes( key ) ) released.push( key );
-						dispose();
-
-					};
-
-				}
-
-			}
-			return released;
-
-		}
-
-		function bytesOf( computeData ) {
-
-			return {
-				geometry: computeData.storage.geometry.value.array.byteLength,
-				nodes: computeData.storage.nodes.value.array.byteLength,
-				objects: computeData.storage.objects.value.array.byteLength,
-			};
-
-		}
 
 		async function allocate( computeRenderer, computeData ) {
 
@@ -557,8 +872,12 @@ async function init() {
 		const lost = lossDevice.lost;
 		lossDevice.destroy();
 		const lostInfo = await lost;
+		const lossPending = lossData.update();
 		lossData.dispose();
-		await lossData.update();
+		const lossDisposed = lossData.storage.geometry.value;
+		let lossPendingResolved = false;
+		await lossPending.then( () => lossPendingResolved = true );
+		const lossPendingDropped = lossData.storage.geometry.value === lossDisposed;
 		try { lossRenderer.dispose(); } catch { /* device is already lost */ }
 
 		// 2 · A failed over-depth rebuild releases the previous packed scratch.
@@ -598,7 +917,8 @@ async function init() {
 				message: lostInfo.message,
 				bytes: lossBytes,
 				released: lossReleased.toSorted(),
-				pendingUpdateDropped: true,
+				pendingUpdateDropped: lossPendingDropped,
+				pendingResolved: lossPendingResolved,
 			},
 			depth: {
 				bytes: deepBytes,

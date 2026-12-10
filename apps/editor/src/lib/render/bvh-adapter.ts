@@ -21,6 +21,57 @@ export interface OpticalMeshBVHOptions {
 
 const DEFAULT_TARGET_LEAF_SIZE = 8;
 
+/** Bytes and counts of one packed optical BVH, before upload. */
+export interface OpticalBvhPackedLayout {
+	geometryBytes: number;
+	nodesBytes: number;
+	objectsBytes: number;
+	primitiveCount: number;
+	nodeCount: number;
+}
+
+export interface OpticalBvhDeviceLimits {
+	maxBufferSize: number;
+	maxStorageBufferBindingSize: number;
+}
+
+export interface OpticalBvhGenerationBudget {
+	maxPrimitives: number;
+	maxNodes: number;
+}
+
+/**
+ * Return why a packed optical BVH cannot be installed, or null when it fits.
+ * Checks each storage buffer against the device limits and the build counts
+ * against the qualification generation budget.
+ */
+export function getOpticalBvhRefusal(
+	layout: OpticalBvhPackedLayout,
+	limits: OpticalBvhDeviceLimits,
+	budget: OpticalBvhGenerationBudget,
+): string | null {
+	const buffers: Array<[string, number]> = [
+		['geometry', layout.geometryBytes],
+		['nodes', layout.nodesBytes],
+		['objects', layout.objectsBytes],
+	];
+	for (const [name, bytes] of buffers) {
+		if (bytes > limits.maxBufferSize) {
+			return `Optical BVH ${name} buffer (${bytes} bytes) exceeds maxBufferSize (${limits.maxBufferSize}).`;
+		}
+		if (bytes > limits.maxStorageBufferBindingSize) {
+			return `Optical BVH ${name} buffer (${bytes} bytes) exceeds maxStorageBufferBindingSize (${limits.maxStorageBufferBindingSize}).`;
+		}
+	}
+	if (layout.primitiveCount > budget.maxPrimitives) {
+		return `Optical BVH primitive count (${layout.primitiveCount}) exceeds the generation budget (${budget.maxPrimitives}).`;
+	}
+	if (layout.nodeCount > budget.maxNodes) {
+		return `Optical BVH node count (${layout.nodeCount}) exceeds the generation budget (${budget.maxNodes}).`;
+	}
+	return null;
+}
+
 /**
  * Build a worker-local optical `MeshBVH`. The tree is always indirect so it
  * keeps original triangle indices; a non-identity index permutation must not
