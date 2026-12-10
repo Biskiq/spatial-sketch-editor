@@ -235,6 +235,21 @@ export type BasicMaterialDescriptor = {
  * equal images share one material and a replaced source cannot reuse a material
  * that still binds the old texture.
  */
+/** How a material receives the spatial skylight: an ordinary surface, or the one exterior ground. */
+export type SkylightRole = 'surface' | 'exterior-ground';
+
+/**
+ * A descriptor's skylight role, or `null`. Every Slice-clipped world surface is
+ * an ordinary receiver; `clip: false` alone never makes one. Of the unclipped
+ * surfaces only the declared exterior ground receives, through the receiver's
+ * exterior-ground read and never as an LF5/LF6 participant.
+ */
+export function skylightRole(descriptor: MaterialDescriptor): SkylightRole | null {
+	if (descriptor.kind === 'lambert' && descriptor.skylight === 'exterior-ground')
+		return 'exterior-ground';
+	return 'clip' in descriptor && descriptor.clip === false ? null : 'surface';
+}
+
 export type LambertMaterialDescriptor = {
 	readonly kind: 'lambert';
 	/** Absent means white, as the constructor does. */
@@ -252,6 +267,13 @@ export type LambertMaterialDescriptor = {
 	readonly fog?: false;
 	/** `false` exempts the surface from the Canvas's slice clipping planes. */
 	readonly clip?: false;
+	/**
+	 * `'exterior-ground'` declares the World environment's lit ground: the one
+	 * unclipped surface that receives the spatial skylight, through the receiver's
+	 * exterior-ground read (open sky only outside the LF5 lattice and the World's
+	 * footprint). Absent keeps the clip-derived behaviour.
+	 */
+	readonly skylight?: 'exterior-ground';
 	/** The cutaway twin (see `StandardMaterialDescriptor.cutaway`). */
 	readonly cutaway?: true;
 	/**
@@ -470,6 +492,7 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 					: [`shadowAlpha=${num(descriptor.shadowAlpha)}`]),
 				...(descriptor.fog === false ? ['fog=0'] : []),
 				...(descriptor.clip === false ? ['clip=0'] : []),
+				...(descriptor.skylight === undefined ? [] : [`skylight=${descriptor.skylight}`]),
 				...(descriptor.cutaway === true ? ['cutaway=1'] : []),
 			].join('|');
 		case 'imported': {

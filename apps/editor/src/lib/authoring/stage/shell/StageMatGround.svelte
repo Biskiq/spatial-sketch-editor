@@ -13,11 +13,12 @@
 	 * Under a World environment (Experience review 1) the same bounded plate stays,
 	 * with its grid and Paper's unlit tone, plus a shadow catcher so the sun's
 	 * shadows land on it; outside it the environment's own ground and horizon show
-	 * instead of the forest mat.
+	 * instead of the forest mat. The plate's colour is the resolved environment's
+	 * open-ground radiance, scene-linear: it is World, graded once by the presenter.
 	 */
 	import { onDestroy } from 'svelte';
 	import { T, useThrelte } from '@threlte/core';
-	import type { Color, Mesh } from 'three';
+	import { Color, LinearSRGBColorSpace, type Mesh } from 'three';
 	import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
 	import { PAPER_GROUND_INK, STAGE_OVERLAY_LAYER } from '../paper-plan';
 	import { matGroundFor, workspaceRectFor, type GridRect } from '../stage-grid';
@@ -48,8 +49,11 @@
 		contentBounds?: GridRect | null;
 		/** The viewer's 3D board tone (a ⚙ view preference). */
 		plateInk?: string;
-		/** A World environment's plate tone: draw only the bounded plate, catching shadows. */
-		litPlate?: string | null;
+		/**
+		 * A World environment's open-ground radiance, scene-linear: draw only the
+		 * bounded plate in it, catching shadows.
+		 */
+		litPlate?: readonly [number, number, number] | null;
 	} = $props();
 
 	const { dpr, invalidate } = useThrelte();
@@ -72,15 +76,19 @@
 		invalidate();
 	});
 
+	const litPlateColor = $derived(
+		litPlate === null ? null : new Color().setRGB(litPlate[0], litPlate[1], litPlate[2], LinearSRGBColorSpace)
+	);
+
 	function overlayOnly(mesh: Mesh): void {
 		mesh.layers.set(STAGE_OVERLAY_LAYER);
 	}
 </script>
 
-{#if litPlate !== null}
+{#if litPlateColor !== null}
 	<T.Mesh position={plateCenter} scale={[plate.maxX - plate.minX, plate.maxZ - plate.minZ, 1]} rotation={[-Math.PI / 2, 0, 0]}>
 		<T.PlaneGeometry args={[1, 1]} />
-		<T.MeshBasicMaterial color={litPlate} toneMapped={false} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+		<T.MeshBasicMaterial color={litPlateColor} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
 	</T.Mesh>
 	<T.Mesh
 		position={plateCenter}

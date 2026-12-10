@@ -8,23 +8,18 @@
 		FogExp2,
 		Group
 	} from 'three';
-	import { isGeographicSky, type SceneExposureHold, type SceneSkySource } from '@portfolio/project-model/units';
-	import {
-		attachGeographicPresentation,
-		cachedGeographicOpticalProduct,
-		geographicSkySourceKey,
-		type GeographicOpticalProduct
-	} from './geographic-environment';
-	import { createGeographicSkyScheduler } from './geographic-sky-scheduler';
+	import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
 	import {
 		WORLD_ENVIRONMENT_GROUND_RADIUS_METERS,
 		colorHex,
-		decorateGeographicLook,
 		resolveSkyMoon,
 		resolveSkySun,
-		worldEnvironmentCenter,
-		worldEnvironmentLook
+		worldEnvironmentCenter
 	} from './world-environment';
+	import {
+		createResolvedWorldEnvironment,
+		type ResolvedWorldEnvironment
+	} from './resolved-world-environment.svelte';
 	import { createGeographicSkyBackground, createSkyBackground } from './sky-background';
 	import { createSkyBodies } from './sky-bodies';
 	import { tryUseCanvasRendererState } from './renderer-context';
@@ -38,6 +33,12 @@
 	/**
 	 * The ground's two looks, from the Canvas store. The colours are the
 	 * disc's vertex colours, so one descriptor serves every preset.
+	 *
+	 * The flat (Stage) ground is unlit and its vertex colours are the open ground's
+	 * outgoing radiance, scene-linear; the presenter grades it with the rest of the
+	 * World exactly once. The lit (visit) ground's vertex colours are reflectance:
+	 * the geographic source's albedo, lit by the shared Sun/Moon and the spatial
+	 * skylight's exterior-ground read.
 	 */
 	// `clip: false`: the ground is the world the model stands on, not part of the model
 	// a Slice inspects, so a finite Slice depth must never remove it. This is the one
@@ -46,11 +47,15 @@
 		kind: 'basic',
 		color: 0xffffff,
 		vertexColors: true,
-		toneMapped: false,
 		depthWrite: false,
 		clip: false
 	};
-	const LIT_GROUND: LambertMaterialDescriptor = { kind: 'lambert', vertexColors: true, clip: false };
+	const LIT_GROUND: LambertMaterialDescriptor = {
+		kind: 'lambert',
+		vertexColors: true,
+		clip: false,
+		skylight: 'exterior-ground'
+	};
 
 	type Bounds = WorldEnvironmentBounds;
 
@@ -61,7 +66,8 @@
 		bounds = null,
 		shadowBounds = null,
 		groundY = 0,
-		flatGround = false
+		flatGround = false,
+		environment = undefined
 	}: {
 		/** The World's stored Sky; `null` is Paper. */
 		sky?: SceneSkySource | null;
@@ -78,78 +84,63 @@
 		 * workspace plate that catches the shadows. A visit keeps the lit ground.
 		 */
 		flatGround?: boolean;
+		/**
+		 * The surface's shared resolved environment, when another consumer (the
+		 * Stage's workspace plate) reads it too. Absent: this component resolves its
+		 * own from `sky`, `exposureHold` and `previewing`.
+		 */
+		environment?: ResolvedWorldEnvironment;
 	} = $props();
 
 	const { scene, invalidate, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const reflections = useWorldReflections();
 	const spatialSkylight = $derived(reflections?.spatialSkylight ?? false);
-	const skyScheduler = createGeographicSkyScheduler();
-	let asyncProduct = $state.raw<GeographicOpticalProduct | null>(null);
-
-	$effect(() => {
-		const currentSky = sky;
-		const quality = previewing ? 'coarse' : 'full';
-		if (currentSky === null || !isGeographicSky(currentSky)) {
-			skyScheduler.cancel();
-			asyncProduct = null;
-			return;
-		}
-		skyScheduler.request(currentSky, quality, (product) => {
-			asyncProduct = product;
-			invalidate();
+	const resolved =
+		// svelte-ignore state_referenced_locally
+		environment ??
+		createResolvedWorldEnvironment({
+			sky: () => sky,
+			exposureHold: () => exposureHold,
+			previewing: () => previewing
 		});
-	});
-	onDestroy(() => skyScheduler.dispose());
+	const look = $derived(resolved.look);
 
-	const look = $derived.by(() => {
-		if (sky !== null && isGeographicSky(sky)) {
-			const skyKey = geographicSkySourceKey(sky);
-			if (asyncProduct !== null) {
-				const productKey = geographicSkySourceKey(asyncProduct.source);
-				// Same-source coarse product is valid progressive refinement while full
-				// evaluates; during continuous scrubbing keep the latest product to avoid flicker.
-				if (previewing || productKey === skyKey) {
-					return decorateGeographicLook(attachGeographicPresentation(asyncProduct, exposureHold));
-				}
-			}
-			// Check cache (already populated by worker or prior build) without synchronous rebuild.
-			const cached =
-				cachedGeographicOpticalProduct(sky, 'full') ??
-				cachedGeographicOpticalProduct(sky, 'coarse');
-			if (cached !== undefined) {
-				return decorateGeographicLook(attachGeographicPresentation(cached, exposureHold));
-			}
-			// Pending worker evaluation: return null rather than bypassing the worker synchronously.
-			return null;
-		}
-		return worldEnvironmentLook(sky, exposureHold);
-	});
-
+	// Presentation exposure: the one grade of everything this look draws.
 	$effect(() => {
 		const presenter = rendererState?.presenter;
 		if (!presenter) return;
-		if (look === null && sky !== null && isGeographicSky(sky)) return;
 		presenter.setViewGain(look?.kind === 'geographic' ? look.gain : 1);
 	});
 	onDestroy(() => rendererState?.presenter?.setViewGain(1));
 
+	// The lit ground's open-sky term, from the same resolved product as its Sun.
+	const resources = useRenderResources();
+	$effect(() => {
+		const receiver = resources.skylight;
+		if (receiver === null || flatGround) return;
+		receiver.setExteriorGround(
+			look?.kind === 'geographic' ? { irradiance: look.skyIrradiance, footprint: bounds } : null
+		);
+		invalidate();
+	});
+	onDestroy(() => {
+		if (!flatGround) resources.skylight?.setExteriorGround(null);
+	});
+
 	const ground = new CircleGeometry(WORLD_ENVIRONMENT_GROUND_RADIUS_METERS, 64, 0, Math.PI * 2);
 	ground.setAttribute('color', new BufferAttribute(new Float32Array(ground.getAttribute('position').count * 3), 3));
 
-	const groundScale = $derived(flatGround && look?.kind === 'geographic' ? look.gain : 1);
-	const groundKey = $derived(
-		look
-			? [
-					look.ground[0] * groundScale,
-					look.ground[1] * groundScale,
-					look.ground[2] * groundScale,
-					look.groundFar[0] * groundScale,
-					look.groundFar[1] * groundScale,
-					look.groundFar[2] * groundScale,
-				].join('|')
-			: null,
-	);
+	// Flat: radiance, near to horizon. Lit geographic: uniform reflectance. Lit
+	// stylized: the preset's own display-referred tones, as before.
+	const groundKey = $derived.by(() => {
+		if (look === null) return null;
+		const [near, far] =
+			!flatGround && look.kind === 'geographic'
+				? [look.albedo, look.albedo]
+				: [look.ground, look.groundFar];
+		return [...near, ...far].join('|');
+	});
 	$effect(() => {
 		if (groundKey === null) return;
 		const [r, g, b, farR, farG, farB] = groundKey.split('|').map(Number);
@@ -259,7 +250,6 @@
 	 * frame updates the same light in place; `paper` releases it. The Sun sits in
 	 * this component's holder and aims at a target that joins the scene with it.
 	 */
-	const resources = useRenderResources();
 	const frame = $derived({ bounds, shadowBounds, groundY, flatGround });
 	const sunDescriptor = $derived(resolveSkySun(look, frame));
 	const moonDescriptor = $derived(resolveSkyMoon(look, frame));

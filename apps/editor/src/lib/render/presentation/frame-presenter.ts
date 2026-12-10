@@ -34,7 +34,14 @@
  * the renderer, and nothing here triggers a capture, a shadow refresh or a
  * material rebuild.
  */
-import { LinearToneMapping, NoToneMapping, type Camera, type Object3D, type Scene } from 'three';
+import {
+	LinearToneMapping,
+	NoToneMapping,
+	type Camera,
+	type Object3D,
+	type Scene,
+	type ToneMapping,
+} from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
 	displayGain,
@@ -97,6 +104,26 @@ export type FramePresenter = {
 	dispose(): void;
 };
 
+/**
+ * The renderer's output transform for one response and view gain: the single
+ * place exposure is applied. The live frame and the Stage snapshot both use it,
+ * so an offscreen image is graded exactly as the canvas is.
+ */
+export function presentationOutputState(
+	response: DisplayResponse,
+	viewGain: number,
+): { readonly toneMapping: ToneMapping; readonly toneMappingExposure: number } {
+	if (response.kind === 'calibrated') {
+		return viewGain === 1
+			? { toneMapping: NoToneMapping, toneMappingExposure: 1 }
+			: { toneMapping: LinearToneMapping, toneMappingExposure: viewGain };
+	}
+	return {
+		toneMapping: SPATIAL_TONE_MAPPING,
+		toneMappingExposure: displayGain(response) * viewGain,
+	};
+}
+
 export function createFramePresenter(options: FramePresenterOptions): FramePresenter {
 	const { renderer, rawRender } = options;
 	const mixed = createMixedPass({ renderer, rawRender });
@@ -108,18 +135,9 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 	let path: PresentationPath | null = null;
 
 	function applyRendererState(): void {
-		if (response.kind === 'calibrated') {
-			if (viewGain === 1) {
-				renderer.toneMapping = NoToneMapping;
-				renderer.toneMappingExposure = 1;
-			} else {
-				renderer.toneMapping = LinearToneMapping;
-				renderer.toneMappingExposure = viewGain;
-			}
-		} else {
-			renderer.toneMapping = SPATIAL_TONE_MAPPING;
-			renderer.toneMappingExposure = displayGain(response) * viewGain;
-		}
+		const state = presentationOutputState(response, viewGain);
+		renderer.toneMapping = state.toneMapping;
+		renderer.toneMappingExposure = state.toneMappingExposure;
 	}
 
 	return {

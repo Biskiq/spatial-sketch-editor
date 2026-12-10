@@ -55,6 +55,8 @@ import {
 	type MaterialDescriptor,
 	type MaterialTextureSlotKey,
 	type MaterialTreatment,
+	skylightRole,
+	type SkylightRole,
 } from './material-descriptor';
 import {
 	applyLinkedEmission,
@@ -404,7 +406,7 @@ function construct(
 export type MaterialStoreOptions = {
 	/** `content` is the descriptor identity without per-scope reflection binding,
 	 * so LF6 can key reflected radiance by what a surface is, not which instance. */
-	readonly bindSkylight?: (material: Material, content: string) => Material;
+	readonly bindSkylight?: (material: Material, content: string, role: SkylightRole) => Material;
 	/**
 	 * The Canvas's slice clipping planes, **shared by reference** by every colour
 	 * material.
@@ -506,8 +508,9 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						}
 					}
 				}
-				if (options.bindSkylight && clipsWithStore(descriptor))
-					material = options.bindSkylight(material, variant);
+				const role = skylightRole(descriptor);
+				if (options.bindSkylight && role !== null)
+					material = options.bindSkylight(material, variant, role);
 				// **After** any `source.clone`: `Material.copy` clones each plane into a
 				// new array, so a material cloned by the imported path would otherwise
 				// keep a detached copy that never follows the cut.

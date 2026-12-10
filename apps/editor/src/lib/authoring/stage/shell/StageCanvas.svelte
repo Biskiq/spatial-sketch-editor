@@ -81,7 +81,8 @@ import StageMatGround from './StageMatGround.svelte';
 	import FinishTileRenderer from './FinishTileRenderer.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import { STAGE_NEUTRAL_AMBIENT_INTENSITY, STAGE_NEUTRAL_DIRECTIONALS } from '$lib/render/stage-neutral-lighting';
-	import { skySourceShadowKey, worldEnvironmentPlate } from '$lib/render/world-environment';
+	import { skySourceShadowKey, worldEnvironmentPlateRadiance } from '$lib/render/world-environment';
+	import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
 	import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 	import type { GridRect } from '../stage-grid';
 	import {
@@ -402,6 +403,8 @@ import StageMatGround from './StageMatGround.svelte';
 	/** A Scene root or lazy body arriving or leaving changes what Paper may draw. */
 	let sceneRootRevision = $state(0);
 	const environmentShown = $derived(sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio') && !paperCovers); const exposureHold = $derived(scene.environment?.exposureHold);
+	/** The one resolved environment the ground, plate, background, view gain and snapshots read: one product and one exposure while a geographic edit evaluates. */
+	const resolvedEnvironment = createResolvedWorldEnvironment({ sky: () => (environmentShown ? sky : null), exposureHold: () => exposureHold, previewing: () => sky !== acceptedSky && sky !== null && isGeographicSky(sky) });
 	/** Calibrated unless a World is shown and a recipe is chosen. */
 	const displayResponse = $derived(
 		resolveDisplayResponse({ reproduction, treatment: scene.environment?.treatment }, { worldShown: environmentShown && studio === null }),
@@ -448,7 +451,7 @@ import StageMatGround from './StageMatGround.svelte';
 	-->
 	{#if environmentShown}
 		<!-- The World's environment replaces the neutral lights, and the mat outside the plate. -->
-		<WorldEnvironment {sky} {exposureHold} previewing={sky !== acceptedSky && sky !== null && isGeographicSky(sky)} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
+		<WorldEnvironment {sky} {exposureHold} environment={resolvedEnvironment} bounds={snapshotBounds} {shadowBounds} groundY={physicalGroundDatum(geometry)} flatGround />
 	{:else}
 		<T.AmbientLight intensity={STAGE_NEUTRAL_AMBIENT_INTENSITY} />
 		<!-- Neutral illumination only: a cast shadow comes from an authored light. -->
@@ -469,7 +472,7 @@ import StageMatGround from './StageMatGround.svelte';
 			{gridVisible}
 			{contentBounds}
 			plateInk={paperInk3d}
-			litPlate={environmentShown ? worldEnvironmentPlate(sky, exposureHold) : null}
+			litPlate={environmentShown ? worldEnvironmentPlateRadiance(resolvedEnvironment.look) : null}
 		/>
 	{/if}
 	{#if heightPlane !== null && !paperVisible && framedViewport === null && resolvedSlice === null}
@@ -692,16 +695,12 @@ import StageMatGround from './StageMatGround.svelte';
 			{/if}
 		{/each}
 	{/if}
-	<!--
-		The Experience snapshot host: the same renderer, an offscreen target,
-		and the authored View pose evaluated by Camera. It renders no frame of its own
-		until a visible slot asks.
-	-->
+	<!-- The Experience snapshot host: the same renderer, an offscreen target and the Camera-evaluated View pose; it draws only when a visible slot asks. -->
 	<StageSnapshotRenderer
 		revision={sceneRootRevision + entityRenderRevision}
 		bounds={snapshotBounds}
 		environment={environmentShown && sky ? JSON.stringify(sky) : 'paper'}
-		response={displayResponse}
+		response={displayResponse} viewGain={resolvedEnvironment.look?.kind === 'geographic' ? resolvedEnvironment.look.gain : 1}
 	/>
 	<!-- The Finish picture host: the inspection host on this renderer, drawing only when a shelf asks. -->
 	<FinishTileRenderer />

@@ -1,8 +1,110 @@
-# LF Foundation — ground rendering investigation
+# LF Foundation — ground rendering investigation and repair
 
 Investigation of the black ground in the LF World environment after LF1–LF6 and S1 (#565), on
-`main` at `bb2522940`. This is a diagnosis and repair proposal only: no production code or roadmap
-contract changes. Temporary instrumentation used to gather the evidence was removed before commit.
+`main` at `bb2522940`, and its repair in the same PR. The investigation sections below are kept as
+the diagnosis record; [Repair](#repair) states what landed and the measured before/after.
+
+## Repair
+
+Render layer only; no project-format change. Each quantity has one owner, end to end:
+
+| Quantity | Owner | Consumers after the repair |
+| --- | --- | --- |
+| Reflectance | `sky.ground.albedo` (source) | Lit (Visitor) ground vertex colours |
+| Irradiance | Optical product `skyIrradiance` (lux), bodies' direct illuminance | Receiver open-sky term; Sun/Moon lights |
+| Outgoing radiance | Optical product `groundRadiance` (cd/m²) | Stage ground disc and workspace plate (unlit), background below the horizon |
+| Presentation exposure | Frame presenter (`setViewGain`) | Canvas and graded snapshot; nothing else multiplies by the gain |
+
+What changed:
+
+1. **A — single grade.** `groundScale`, the plate pre-gain, the hex plate and `toneMapped: false`
+   are gone. The Stage disc and plate carry scene-linear `groundRadiance` (plate via linear
+   `setRGB`), graded once by the presenter. The flat disc no longer fades toward horizon *sky*
+   radiance, which under a low Sun is several times the ground's and saturated the rim once graded
+   once; it stays at open-ground radiance, as the background's lower hemisphere does.
+2. **B — one resolved environment.** `createResolvedWorldEnvironment`
+   (`resolved-world-environment.svelte.ts`) is the shared reactive authority. It retains the
+   accepted product while the next evaluates, and derives ground, plate, background, lights and
+   gain from that one product, so a pending geographic edit never mixes generations. `StageCanvas`
+   passes it to `WorldEnvironment` and the plate; no consumer polls the optical cache.
+3. **C, D — reflectance lit by irradiance.** The lit ground is `albedo`, lit by the shared Sun/Moon
+   and the LF5 receiver through a new `skylight: 'exterior-ground'` role
+   (`material-descriptor.ts`). Its open-sky term `skyIrradiance` is scoped in the shader
+   (`receiver.ts`, `exteriorGroundRead`): inside an installed lattice's plan extent the ground reads
+   the receiver exactly as any surface (enclosure, occlusion, LF6 bounce; zero support stays zero);
+   open sky applies only outside both that extent and the World's footprint. A detached, unresolved
+   or rejected read is never taken as open sky, and the term replaces, never adds to, the receiver.
+   The exterior ground has no LF6 capture or hit variant, so LF6 keeps reading the open ground as
+   the product's analytic `groundRadiance` and nothing is counted twice.
+4. **E — background below the horizon** shows `groundRadiance` (blended across the horizon band),
+   the rule reflections and the LF5/LF6 references already follow. Interim until E1.
+5. **Snapshot exposure.** The graded snapshot renders through `setOutputRenderTarget`, so three's
+   output pass applies tone mapping × the presenter's `presentationOutputState(response, viewGain)`
+   before the 8-bit read, on Calibrated and Spatial.
+
+Two further defects surfaced only once the canvas was qualified:
+
+- **Stale receiver uniforms (three r187).** `NodeMaterialObserver` refreshes a draw's per-object
+  uniforms and texture bindings only when its material has a node-valued property, or its lights
+  or own properties change. The skylight enters through `setupEnvironment`, which that check cannot
+  see, so receiver publications reached the canvas only when the Sun happened to move. At civil
+  dusk (and any held instant) the lattice read stayed at the zero left by the rebuild's detach:
+  every LF5 receiver inside the lattice was black on canvas while the snapshot (a new output target
+  forces a full refresh) was correct. This was also the black WebGPU Visitor dusk below. Every
+  receiving material and LF6 variant now carries a node-valued marker (`refreshEveryDraw`).
+- **Warm Sun clipped.** The body light colour was normalized by luminance, pushing a warm Sun's red
+  channel above 1 where the hex clipped it. The colour is now normalized by its peak channel and
+  the peak is the intensity, so colour × intensity reproduces the direct illuminance per channel.
+
+### After: final-canvas qualification
+
+[`lf-ground-qualification`](../../../apps/editor/tests/e2e/lf-ground-qualification/README.md),
+production Stage canvas with an open courtyard (the exterior lattice boundary) and a sealed room.
+Final sRGB, WebGPU and WebGL2 × Calibrated and Spatial, all four pass:
+
+| Instant | Sun alt | Gain | Expected `srgb(L_g·gain)` | Open ground | Snapshot | Courtyard (WebGPU / WebGL2) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Noon | 44.1° | 3.98e-5 | 134, 121, 112 | 134, 122, 112 | 134, 122, 112 | 142, 128, 118 / 133, 120, 110 |
+| Golden hour | 10.0° | 2.15e-4 | 143, 119, 101 | 143, 119, 101 | 143, 119, 101 | 74, 69, 69 / 35, 43, 54 (wall shade) |
+| Civil dusk | −2.6° | 1.71e-2 | 154, 112, 126 | 154, 112, 126 | 154, 112, 126 | 132, 94, 106 / 112, 80, 93 |
+
+The courtyard never exceeds open ground except by LF6's one bounce off the white walls on WebGPU
+(≤ 6 %); a stacked open-sky term would be about 2×. The sealed room stays (0, 0, 0) at civil dusk.
+An exposure-only edit runs zero optical builds and zero skylight work; a geographic edit observed
+while evaluation is pending keeps the accepted product, gain and presented frame together; the
+stylized Daylight control presents at unit gain (225, 226, 197). LF5 and LF6 qualifications pass
+unchanged on both backends.
+
+### After: product route
+
+Same setup as the investigation (new project, Toronto, UTC −4, 21 June, albedo 0.2, 1440×900,
+headless Chromium against the local stack). Final sRGB bytes. WebGPU and WebGL2 agree to the byte
+in every row (an empty project has no LF6 bounce).
+
+| Case | Before (investigation) | After |
+| --- | --- | --- |
+| Stage stylized Daylight, Calibrated / Spatial (control) | plate 215, 219, 202 / 214, 218, 202 | plate 226, 230, 214 / 225, 229, 213 (control; sampled nearer the disc) |
+| Stage geographic noon, Calibrated, plate / disc | 12, 14, 12 / 13, 15, 12 | 131, 120, 112 / 131, 120, 112 |
+| Stage geographic golden hour, Calibrated | 74, 57, 25 | 160, 125, 103 / 159, 124, 102 |
+| Stage geographic civil dusk, Calibrated | 175, 79, 36 | 219, 128, 130 / 212, 126, 131 (fog toward the rim) |
+| Stage geographic noon, held | 12, 14, 12 | 131, 120, 112; civil dusk under the noon hold 1, 0, 0 (held exposure, as intended) |
+| Stage geographic noon / golden / dusk, Spatial | 17–26 (noon) | equal to Calibrated within 1 level (below the shoulder knee) |
+| Visitor Preview ground, noon | 235–238 (white) | 125, 115, 106 |
+| Visitor Preview ground, golden hour | — | 140, 110, 96 |
+| Visitor Preview ground, civil dusk, WebGPU | **0, 0, 0** | 147, 103, 124 |
+| Visitor Preview ground, civil dusk, **WebGL2** | not reached | 147, 103, 124 |
+
+Plate, disc and background now read one value at each instant. The Visitor's lit ground
+(albedo × irradiance) lands within about 5 % of the Stage's unlit open-ground radiance at every
+instant, and is non-black at civil dusk on both backends.
+
+![Stage, WebGPU, noon, after](after-stage-webgpu-noon-calibrated.png)
+![Stage, WebGL2, golden hour, after](after-stage-webgl2-golden-calibrated.png)
+![Preview, WebGPU, noon, after](after-preview-webgpu-noon.png)
+![Preview, WebGPU, civil dusk, after](after-preview-webgpu-civil-dusk.png)
+![Preview, WebGL2, civil dusk, after](after-preview-webgl2-civil-dusk.png)
+![Qualification, WebGPU, civil dusk: lit courtyard, exterior lattice boundary](after-qualification-webgpu-civil-dusk.png)
+![Qualification, WebGL2, noon](after-qualification-webgl2-noon.png)
 
 ## Verdict
 
