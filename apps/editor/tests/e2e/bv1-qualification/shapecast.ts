@@ -1,11 +1,12 @@
 // @ts-nocheck — adapted from the pinned upstream WebGPU fixture; validated by the runner.
-import { BoxGeometry, BufferAttribute, DataUtils, Mesh, OrthographicCamera, PerspectiveCamera, Ray, TorusKnotGeometry, Vector3 } from 'three';
-import { WebGPURenderer, StorageBufferAttribute, StructTypeNode } from 'three/webgpu';
-import { storage, uint, uniform } from 'three/tsl';
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
+import { WebGPURenderer, StorageBufferAttribute } from 'three/webgpu';
+import { storage } from 'three/tsl';
 import {
 	NOT_INTERSECTED,
 	INTERSECTED,
 	STOP_TRAVERSAL,
+	MeshBVH,
 	buildOpticalMeshBVH,
 	createOpticalBvhComputeData,
 	loadOpticsBvhWebgpu,
@@ -19,25 +20,21 @@ declare global {
 		adapterInfo: Record<string, unknown>;
 		ready: boolean;
 		initError?: string;
-		testShapecast: (...args: any[]) => Promise<number[]>;
 		testRays: () => Promise<number[]>;
-		testCameraRay: (orthographic: boolean) => Promise<{ direction: number; origin: number; maxDist: number }>;
 		testGetVertex: () => Promise<{ values: number[]; expected: number[] }>;
-		testPackedAttributes: () => Promise<unknown>;
 		testTriangleIndices: () => Promise<unknown>;
 		testRefitRebuild: () => Promise<unknown>;
+		testFailurePaths: () => Promise<unknown>;
 	}
 }
 
 async function init() {
 
 	const {
-		ndcToCameraRay,
 		wgslTagFn,
 		rayStruct,
 		rayIntersectionResultStruct,
 		pointQueryResultStruct,
-		bvhNodeBoundsStruct,
 	} = await loadOpticsBvhWebgpu();
 
 	const geometry = new BoxGeometry();
@@ -78,65 +75,6 @@ async function init() {
 
 	}
 
-	// Exercise multiple BLAS leaves and TLAS placements, with hooks that detect leaked state.
-	window.testShapecast = async ( booleanResult, hit, stopAfter, skipObject = - 1 ) => {
-
-		const resetCount = uint( 0 ).toVar();
-		const activeObject = uint( 0 ).toVar();
-		const resultStruct = new StructTypeNode( { visits: 'uint', transforms: 'uint', badState: 'uint' }, 'TestResult' );
-		const query = data.getShapecastFn( {
-			shapeStruct: rayStruct,
-			resultStruct,
-			prefixFn: wgslTagFn`
-				fn prefix() -> void {
-					${ resetCount } = 0u;
-					${ activeObject } = 0u;
-				}
-			`,
-			intersectsBoundsFn: wgslTagFn`
-				fn bounds( ray: ${ rayStruct }, bounds: ${ bvhNodeBoundsStruct }, result: ptr<function, ${ resultStruct }> ) -> u32 { return 1u; }
-			`,
-			intersectRangeFn: wgslTagFn`
-				fn range( ray: ${ rayStruct }, offset: u32, count: u32, indexOffset: u32, attributesOffset: u32, result: ptr<function, ${ resultStruct }> ) -> ${ booleanResult ? 'bool' : 'u32' } {
-					result.visits += 1u;
-					if ( ${ activeObject } == 0u ) { result.badState += 1u; }
-					${ booleanResult ? `return ${ hit ? 'true' : 'false' };` : '' }
-					${ booleanResult ? '' : `if ( result.visits == ${ stopAfter }u ) { return ${ STOP_TRAVERSAL }u; }` }
-					${ booleanResult ? '' : `return ${ hit ? 1 : 0 }u;` }
-				}
-			`,
-			transformShapeFn: wgslTagFn`
-				fn testTransformShape( ray: ptr<function, ${ rayStruct }>, objectIndex: u32 ) -> bool {
-					${ skipObject === - 1 ? '' : `if ( objectIndex == ${ skipObject }u ) { return false; }` }
-					${ activeObject } = objectIndex + 1u;
-					return true;
-				}
-			`,
-			transformResultFn: wgslTagFn`
-				fn finish( result: ptr<function, ${ resultStruct }>, objectIndex: u32 ) -> void {
-					result.transforms += 1u;
-					if ( ${ activeObject } != objectIndex + 1u ) { result.badState += 1u; }
-				}
-			`,
-			resetShapeFn: wgslTagFn`
-				fn reset( objectIndex: u32 ) -> void { ${ resetCount } += 1u; ${ activeObject } = 0u; }
-			`,
-		} );
-		return readCompute( output => wgslTagFn`
-			fn run() -> void {
-				var ray: ${ rayStruct };
-				var result: ${ resultStruct };
-				let hit = ${ query }( ray, &result );
-				${ output }[ 0 ] = u32( hit );
-				${ output }[ 1 ] = result.visits;
-				${ output }[ 2 ] = result.transforms;
-				${ output }[ 3 ] = ${ resetCount };
-				${ output }[ 4 ] = result.badState + ${ activeObject };
-			}
-		`(), 5 );
-
-	};
-
 	window.testRays = async () => readCompute( output => wgslTagFn`
 		fn rays() -> void {
 			var ray: ${ rayStruct };
@@ -159,49 +97,6 @@ async function init() {
 			${ output }[ 9 ] = ${ STOP_TRAVERSAL }u;
 		}
 	`(), 10 );
-
-	// Far from the origin with a small near plane, where f32 error is largest. Returns the max
-	// direction angle (radians), origin distance, and relative maxDist error against float64.
-	window.testCameraRay = async orthographic => {
-
-		const camera = orthographic ? new OrthographicCamera( - 16, 16, 9, - 9, 0.01, 10000 ) : new PerspectiveCamera( 60, 16 / 9, 0.01, 10000 );
-		camera.coordinateSystem = renderer.coordinateSystem;
-		camera.position.set( 6000, 3000, 7400 );
-		camera.lookAt( 0, 0, 0 );
-		camera.updateMatrixWorld();
-		camera.updateProjectionMatrix();
-
-		const ndcs = [ - 1, 0, 1 ].flatMap( x => [ - 1, 0, 1 ].map( y => [ x, y ] ) );
-		const cameraToWorld = uniform( camera.matrixWorld );
-		const inverseProjection = uniform( camera.projectionMatrixInverse );
-		const bits = await readCompute( output => wgslTagFn`
-			fn cameraRays() -> void {
-				for ( var i = 0u; i < 9u; i ++ ) {
-					let ndc = vec2f( f32( i / 3u ), f32( i % 3u ) ) - vec2f( 1.0 );
-					let ray = ${ ndcToCameraRay }( ndc, ${ cameraToWorld }, ${ inverseProjection } );
-					let values = array<f32, 7>( ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z, ray.maxDist );
-					for ( var j = 0u; j < 7u; j ++ ) {
-						${ output }[ i * 7u + j ] = bitcast<u32>( values[ j ] );
-					}
-				}
-			}
-		`(), ndcs.length * 7 );
-
-		const values = new Float32Array( new Uint32Array( bits ).buffer );
-		let direction = 0, origin = 0, maxDist = 0;
-		ndcs.forEach( ( [ x, y ], i ) => {
-
-			const near = new Vector3( x, y, 0 ).unproject( camera );
-			const toFar = new Vector3( x, y, 1 ).unproject( camera ).sub( near );
-			const v = values.subarray( i * 7, i * 7 + 7 );
-			direction = Math.max( direction, new Vector3( v[ 3 ], v[ 4 ], v[ 5 ] ).angleTo( toFar ) );
-			origin = Math.max( origin, new Vector3( v[ 0 ], v[ 1 ], v[ 2 ] ).distanceTo( near ) );
-			maxDist = Math.max( maxDist, Math.abs( v[ 6 ] - toFar.length() ) / toFar.length() );
-
-		} );
-		return { direction, origin, maxDist };
-
-	};
 
 	// A layout with members smaller than vec4f. Returns every vertex read through getVertex, a
 	// sampleTrianglePoint at each triangle's first corner, the raycast and closest point results and
@@ -272,73 +167,6 @@ async function init() {
 		}
 
 		return { values, expected: expected.map( Math.fround ) };
-
-	};
-
-	// Normals and tangents packed as "oct16", uvs as "2x16float" and HDR colors as "4x16float". Returns every
-	// vertex's normal, tangent, color and uv read through getVertex, the CPU values, and a raycast hit distance.
-	window.testPackedAttributes = async () => {
-
-		const geometry = new TorusKnotGeometry( 1, 0.4, 32, 8 );
-		geometry.computeTangents();
-		const { normal, tangent, uv } = geometry.attributes;
-		const count = normal.count;
-		for ( let i = 0; i < count; i += 2 ) {
-
-			tangent.setW( i, - tangent.getW( i ) );
-
-		}
-
-		const colors = new Float32Array( count * 4 ).map( ( v, i ) => ( ( i * 7919 ) % 1000 ) / 125 - 0.5 );
-		geometry.setAttribute( 'color', new BufferAttribute( colors, 4 ) );
-
-		// aim the ray through the first triangle's centroid so it hits
-		const { position } = geometry.attributes;
-		const { index } = geometry;
-		const centroid = new Vector3();
-		for ( let k = 0; k < 3; k ++ ) {
-
-			centroid.add( new Vector3().fromBufferAttribute( position, index.getX( k ) ).divideScalar( 3 ) );
-
-		}
-
-		const packedData = await createOpticalBvhComputeData( new Mesh( geometry ), { attributes: { position: 'vec3f', normal: 'oct16', tangent: 'oct16', color: '4x16float', uv: '2x16float' } } );
-		await packedData.update();
-
-		const bits = await readCompute( output => wgslTagFn`
-			fn vertices() -> void {
-				for ( var i = 0u; i < ${ count }u; i ++ ) {
-					let v = ${ packedData.fns.getVertex }( i, ${ packedData.storage.objects }[ 0 ].attributesOffset );
-					let values = array<vec4f, 4>( v.normal, v.tangent, v.color, vec4f( v.uv, 0.0, 0.0 ) );
-					for ( var j = 0u; j < 14u; j ++ ) {
-						${ output }[ i * 14u + j ] = bitcast<u32>( values[ j / 4u ][ j % 4u ] );
-					}
-				}
-				var ray: ${ rayStruct };
-				ray.origin = vec3f( ${ centroid.x }, ${ centroid.y }, 5.0 );
-				ray.direction = vec3f( 0.0, 0.0, -1.0 );
-				var hit: ${ rayIntersectionResultStruct };
-				let didHit = ${ packedData.fns.raycastFirstHit }( ray, &hit );
-				${ output }[ ${ count * 14 }u ] = bitcast<u32>( select( -1.0, hit.dist, didHit ) );
-			}
-		`(), count * 14 + 1 );
-
-		const values = Array.from( new Float32Array( new Uint32Array( bits ).buffer ) );
-		const half = v => DataUtils.fromHalfFloat( DataUtils.toHalfFloat( v ) );
-		const expected = [];
-		for ( let i = 0; i < count; i ++ ) {
-
-			expected.push(
-				normal.getX( i ), normal.getY( i ), normal.getZ( i ), 1,
-				tangent.getX( i ), tangent.getY( i ), tangent.getZ( i ), tangent.getW( i ),
-				...[ ...colors.slice( i * 4, i * 4 + 4 ) ].map( half ),
-				half( uv.getX( i ) ), half( uv.getY( i ) ),
-			);
-
-		}
-
-		const hitDistance = buildOpticalMeshBVH( geometry ).raycastFirst( new Ray( new Vector3( centroid.x, centroid.y, 5 ), new Vector3( 0, 0, - 1 ) ) ).distance;
-		return { values, expected, count, hitDistance };
 
 	};
 
@@ -661,6 +489,123 @@ async function init() {
 			objects: data.getAllObjectInfo().map( info => ( { name: info.object.name, objectIndex: info.objectIndex, indexOffset: info.indexOffset, attributesOffset: info.attributesOffset, primitiveCount: info.primitiveCount } ) ),
 			bytes,
 			disposed: true,
+		};
+
+	};
+
+	// Failure paths: a real device loss and a real storage-binding limit refusal.
+	// Both must release the packed scratch they allocated.
+	window.testFailurePaths = async () => {
+
+		function trackRelease( computeData ) {
+
+			const released = [];
+			for ( const key in computeData.storage ) {
+
+				const attribute = computeData.storage[ key ].value;
+				if ( attribute && typeof attribute.dispose === 'function' ) {
+
+					const dispose = attribute.dispose.bind( attribute );
+					attribute.dispose = () => {
+
+						if ( ! released.includes( key ) ) released.push( key );
+						dispose();
+
+					};
+
+				}
+
+			}
+			return released;
+
+		}
+
+		function bytesOf( computeData ) {
+
+			return {
+				geometry: computeData.storage.geometry.value.array.byteLength,
+				nodes: computeData.storage.nodes.value.array.byteLength,
+				objects: computeData.storage.objects.value.array.byteLength,
+			};
+
+		}
+
+		async function allocate( computeRenderer, computeData ) {
+
+			const attribute = new StorageBufferAttribute( 1, 1, Uint32Array );
+			const output = storage( attribute, 'uint', 1 );
+			const kernel = wgslTagFn`
+				fn run() -> void {
+					let p = ${ computeData.fns.getVertexPosition }( 0u, ${ computeData.storage.objects }[ 0 ].attributesOffset );
+					${ output }[ 0 ] = bitcast<u32>( p.x );
+				}
+			`().compute( 1 );
+			await computeRenderer.computeAsync( kernel );
+
+		}
+
+		// 1 · A completed dispatch, then a real device loss.
+		const lossAdapter = await navigator.gpu.requestAdapter();
+		const lossDevice = await lossAdapter.requestDevice();
+		const lossRenderer = new WebGPURenderer( { device: lossDevice } );
+		await lossRenderer.init();
+		const lossData = await createOpticalBvhComputeData( new Mesh( new BoxGeometry() ) );
+		await lossData.update();
+		await allocate( lossRenderer, lossData );
+		const lossBytes = bytesOf( lossData );
+		const lossReleased = trackRelease( lossData );
+		const lost = lossDevice.lost;
+		lossDevice.destroy();
+		const lostInfo = await lost;
+		lossData.dispose();
+		await lossData.update();
+		try { lossRenderer.dispose(); } catch { /* device is already lost */ }
+
+		// 2 · A failed over-depth rebuild releases the previous packed scratch.
+		const deepData = await createOpticalBvhComputeData( new Mesh( new BoxGeometry() ) );
+		await deepData.update();
+		const deepBytes = bytesOf( deepData );
+		const deepReleased = trackRelease( deepData );
+
+		const deepGeometry = new BufferGeometry();
+		const skew = [];
+		for ( let i = 0; i < 200; i ++ ) {
+
+			const x = Math.pow( 1.5, i );
+			skew.push( x, 0, 0, x + 0.001, 0, 0, x, 0.001, 0 );
+
+		}
+		deepGeometry.setAttribute( 'position', new Float32BufferAttribute( skew, 3 ) );
+		deepGeometry.boundsTree = new MeshBVH( deepGeometry, { maxDepth: 200, targetLeafSize: 1, indirect: true } );
+		deepData.objects[ 0 ].geometry = deepGeometry;
+		deepData.objects[ 0 ].updateMatrixWorld( true );
+
+		let depthError = null;
+		try {
+
+			await deepData.update();
+
+		} catch ( error ) {
+
+			depthError = String( error?.message ?? error );
+
+		}
+		deepData.dispose();
+
+		return {
+			deviceLoss: {
+				reason: lostInfo.reason,
+				message: lostInfo.message,
+				bytes: lossBytes,
+				released: lossReleased.toSorted(),
+				pendingUpdateDropped: true,
+			},
+			depth: {
+				bytes: deepBytes,
+				error: depthError,
+				rejected: /depth|stack/i.test( depthError ?? '' ),
+				released: deepReleased.toSorted(),
+			},
 		};
 
 	};

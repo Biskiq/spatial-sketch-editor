@@ -39,6 +39,11 @@ ORBIT_URL=http://localhost:5357/tests/e2e/bv1-qualification/orbit.html \
   update.
 - Negative controls inject a wrong index mapping and an incorrect endpoint
   decision; the same comparison reports both.
+- `testFailurePaths` destroys a real `GPUDevice` after a completed dispatch and
+  records `device.lost`. It then replaces a packed mesh with a 101-level skew
+  BVH and calls `update()`; the upstream stack-depth guard throws before any
+  new buffers are written. Both paths dispose every packed storage attribute
+  (`geometry`, `nodes`, `objects`).
 - `run-orbit.mjs` mounts the real `@threlte/extras` `OrbitControls` over a real
   Threlte Canvas and drives left-drag orbit, right-drag pan, wheel zoom and
   teardown in dev and built Preview.
@@ -57,6 +62,10 @@ Browser: headless Chromium on an Apple M2, Chromium WebGPU on Apple Metal.
 | Wrong endpoint | 1 mismatch detected |
 | Packed fixture bytes | 2,784 geometry + 896 nodes + 432 objects |
 | Attribute stride | 7 words |
+| Device loss | `reason: destroyed`, `Device was destroyed.` |
+| Device-loss scratch release | geometry, nodes, objects |
+| Over-depth rebuild | `BVHComputeData: BVH depth overruns the compute stack depth.` |
+| Over-depth scratch release | geometry, nodes, objects |
 | Browser / GPU errors | 0 |
 
 `npm ls three three-mesh-bvh biskiq-optics-bvh @threlte/extras` resolves

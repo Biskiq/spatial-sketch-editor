@@ -56,8 +56,18 @@ try {
 	assert.ok(fixture.negative.wrongEndpoint.length > 0, 'an incorrect endpoint inequality fails');
 	assert.equal(fixture.disposed, true, 'pending update dropped and disposed');
 
+	// Failure paths: real device loss and an over-depth rebuild release scratch.
+	const failure = await page.evaluate(() => window.testFailurePaths());
+	assert.ok(failure.deviceLoss.reason, 'a real device loss is observed');
+	assert.equal(failure.deviceLoss.message, 'Device was destroyed.', 'the loss reason is reported');
+	assert.deepEqual(failure.deviceLoss.released, ['geometry', 'nodes', 'objects'], 'device loss releases every packed buffer');
+	assert.ok(failure.deviceLoss.bytes.geometry > 0, 'the lost device had packed bytes');
+	assert.equal(failure.depth.rejected, true, 'an over-depth build is refused');
+	assert.match(failure.depth.error, /depth|stack/i, 'the depth error names the traversal stack');
+	assert.deepEqual(failure.depth.released, ['geometry', 'nodes', 'objects'], 'the failed rebuild releases the previous scratch');
+
 	assert.equal(errors.length, 0, `browser errors: ${errors.join('; ')}`);
-	await writeFile(join(output, 'bv1.json'), JSON.stringify({ rays, getVertex: true, triangleIndices: ti, fixture, errors }, null, 2));
+	await writeFile(join(output, 'bv1.json'), JSON.stringify({ rays, getVertex: true, triangleIndices: ti, fixture, failure, errors }, null, 2));
 	await page.close();
 } finally {
 	await browser.close();
