@@ -1,11 +1,19 @@
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 import { useThrelte } from '@threlte/core';
-import { onDestroy } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
-import { cachedGeographicOpticalProduct } from '../geographic-environment';
+import {
+	cachedGeographicOpticalProduct,
+	type GeographicOpticalProduct,
+} from '../geographic-environment';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
 import { createSpatialSkylight } from './producer';
+import {
+	attachSkylight,
+	provideSkylightPublication,
+	type SkylightPublication,
+} from './publication.svelte';
 
 /** The diffuse product lives under the same registered World scope as LF3. */
 export function provideSpatialSkylight(
@@ -14,25 +22,37 @@ export function provideSpatialSkylight(
 	roots: () => readonly Object3D[],
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
+	given?: SkylightPublication,
 ) {
+	// Published even without a skylight, so the World below shows every product at once.
+	const publication = provideSkylightPublication(given);
 	const owner = tryUseCanvasRendererState();
 	const resources = tryUseRenderResources();
 	if (!owner || !resources?.skylight) return null;
 	const { scene: world } = useThrelte();
 	const scene = (): Scene => world;
+	// Bumped on every publication or detach, so `presents` is reactive.
+	let publications = $state(0);
+	const bump = () => {
+		publications = untrack(() => publications) + 1;
+	};
 	const producer = createSpatialSkylight(
 		owner,
 		resources.skylight,
 		roots,
 		scene,
 		invalidate,
-		notifyOpticalChange,
+		() => {
+			bump();
+			notifyOpticalChange();
+		},
 	);
 	if (producer === null) return null;
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);
 		producer.geometryChanged();
+		bump();
 	});
 	$effect(() => {
 		const sky = readSky();
@@ -43,10 +63,15 @@ export function provideSpatialSkylight(
 			geographic ? (cachedGeographicOpticalProduct(sky) ?? null) : null,
 			paused,
 		);
+		bump();
 	});
 	onDestroy(() => {
 		release();
 		void producer.dispose();
+	});
+	attachSkylight(publication, readSky, (product: GeographicOpticalProduct) => {
+		void publications;
+		return producer.presents(product);
 	});
 	return producer;
 }

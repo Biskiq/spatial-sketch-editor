@@ -8,6 +8,8 @@ import {
 	geographicSkySourceKey,
 	type GeographicOpticalProduct,
 } from './geographic-environment';
+import { untrack } from 'svelte';
+import { createSkylightPublication, type SkylightPublication } from './skylight/publication.svelte';
 import {
 	createGeographicSkyScheduler,
 	type GeographicSkyScheduler,
@@ -25,7 +27,9 @@ import {
  * the background, the bodies, the lights and the presenter's view gain) reads this
  * `look`, so they always describe the same optical product under the same
  * exposure. While a geographic product is being evaluated the previous product
- * stays resolved (`pending`), rather than each consumer falling back on its own.
+ * stays resolved (`pending`), rather than each consumer falling back on its own;
+ * with a skylight publication attached it also stays until LF5 presents the new
+ * product.
  * Nothing here polls the optical cache: the scheduler delivers products, and an
  * exposure-only edit re-attaches presentation to the product already held.
  */
@@ -33,6 +37,8 @@ export type ResolvedWorldEnvironment = {
 	readonly look: WorldEnvironmentLook | null;
 	/** A geographic source is being evaluated; `look` is the retained product. */
 	readonly pending: boolean;
+	/** The hand-off a World reflection scope attaches its skylight to. */
+	readonly publication: SkylightPublication;
 };
 
 export function createResolvedWorldEnvironment(
@@ -42,9 +48,17 @@ export function createResolvedWorldEnvironment(
 		/** Continuous dial scrubbing: coarse, latest-only evaluation. */
 		readonly previewing: () => boolean;
 	},
-	options?: { readonly scheduler?: GeographicSkyScheduler },
+	options?: {
+		readonly scheduler?: GeographicSkyScheduler;
+		/** The surface's LF5/LF6 hand-off; absent, a new one a scope can attach to. */
+		readonly publication?: SkylightPublication | null;
+	},
 ): ResolvedWorldEnvironment {
 	const scheduler = options?.scheduler ?? createGeographicSkyScheduler();
+	const publication = options?.publication ?? createSkylightPublication();
+	/** The latest product delivered for the current Sky. */
+	let delivered = $state.raw<GeographicOpticalProduct | null>(null);
+	/** The product shown: `delivered` once the skylight presents it, else the previous. */
 	let product = $state.raw<GeographicOpticalProduct | null>(null);
 
 	$effect(() => {
@@ -52,12 +66,22 @@ export function createResolvedWorldEnvironment(
 		const quality = read.previewing() ? 'coarse' : 'full';
 		if (sky == null || !isGeographicSky(sky)) {
 			scheduler.cancel();
+			delivered = null;
 			product = null;
 			return;
 		}
 		scheduler.request(sky, quality, (next) => {
-			product = next;
+			delivered = next;
 		});
+	});
+	// The hand-off: a first product shows at once; a later one waits until the
+	// spatial skylight presents it, so receivers and World stay one generation.
+	$effect(() => {
+		const next = delivered;
+		if (next === null || next === untrack(() => product)) return;
+		if (untrack(() => product) === null || publication.admits(next)) {
+			product = next;
+		}
 	});
 	// Released with the owning component (or effect root).
 	$effect(() => () => scheduler.dispose());
@@ -85,5 +109,6 @@ export function createResolvedWorldEnvironment(
 		get pending() {
 			return pending;
 		},
+		publication,
 	};
 }

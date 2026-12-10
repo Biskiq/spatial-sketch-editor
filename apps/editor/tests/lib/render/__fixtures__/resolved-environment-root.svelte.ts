@@ -7,8 +7,13 @@ import {
 } from '$lib/render/geographic-environment';
 import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
+import { createSkylightPublication } from '$lib/render/skylight/publication.svelte';
 
-export function harness(initial: SceneSkySource | null) {
+export function harness(initial: SceneSkySource | null, options: { gated?: boolean } = {}) {
+	/** Stand-in for the spatial skylight: the opticalKeys whose lattice is installed. */
+	let presented = $state.raw<ReadonlySet<string>>(new Set());
+	const publication = createSkylightPublication();
+	if (options.gated) publication.attach((product) => presented.has(product.opticalKey));
 	let sky = $state<SceneSkySource | null>(initial);
 	let hold = $state<SceneExposureHold | undefined>(undefined);
 	const pending: Array<{ resolve: (product: GeographicOpticalProduct) => void; sky: SceneSkySource }> = [];
@@ -22,7 +27,7 @@ export function harness(initial: SceneSkySource | null) {
 	const destroy = $effect.root(() => {
 		resolved = createResolvedWorldEnvironment(
 			{ sky: () => sky, exposureHold: () => hold, previewing: () => false },
-			{ scheduler },
+			{ scheduler, publication },
 		);
 	});
 	flushSync();
@@ -45,6 +50,10 @@ export function harness(initial: SceneSkySource | null) {
 			if (job === undefined) return;
 			job.resolve(resolveGeographicOpticalProduct(job.sky as never, 'full'));
 			await new Promise((resolve) => setTimeout(resolve, 0));
+			flushSync();
+		},
+		present(opticalKey: string) {
+			presented = new Set([...presented, opticalKey]);
 			flushSync();
 		},
 		destroy,

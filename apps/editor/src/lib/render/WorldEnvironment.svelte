@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { useSkylightPublication } from './skylight/publication.svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import {
 		BufferAttribute,
@@ -103,7 +104,7 @@
 			sky: () => sky,
 			exposureHold: () => exposureHold,
 			previewing: () => previewing
-		});
+		}, { publication: useSkylightPublication() });
 	const look = $derived(resolved.look);
 
 	// Presentation exposure: the one grade of everything this look draws.

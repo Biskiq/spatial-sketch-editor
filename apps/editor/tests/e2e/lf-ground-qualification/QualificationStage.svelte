@@ -31,8 +31,8 @@
 	const bounds = { min: [0, 0, 0], max: [10, 3, 4] } as const;
 	const resources = provideRenderResources({ spatialSkylight: true });
 	const geometry = createQualificationFixture().geometry;
-	const optics = provideWorldReflections(() => geometry, () => sky);
 	const resolved = createResolvedWorldEnvironment({ sky: () => sky, exposureHold: () => hold, previewing: () => false });
+	const optics = provideWorldReflections(() => geometry, () => sky, { publication: resolved.publication });
 	const { scene, invalidate, camera } = useThrelte();
 	const owner = useCanvasRendererState();
 

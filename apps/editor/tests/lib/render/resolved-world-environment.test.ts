@@ -6,7 +6,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom, skyFromPreset } from '@portfolio/project-model/units';
-import { getGeographicProducerStats } from '$lib/render/geographic-environment';
+import {
+	getGeographicProducerStats,
+	resolveGeographicOpticalProduct,
+} from '$lib/render/geographic-environment';
 import { harness } from './__fixtures__/resolved-environment-root.svelte';
 
 const SITE = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
@@ -41,6 +44,25 @@ describe('resolved World environment', () => {
 		if (second?.kind === 'geographic' && first?.kind === 'geographic') {
 			expect(second.opticalKey).not.toBe(first.opticalKey);
 		}
+		h.destroy();
+	});
+
+	it('keeps the previous product until the spatial skylight presents the next', async () => {
+		const h = harness(at(16), { gated: true });
+		await h.deliver();
+		// The first product shows at once: there is no previous one to keep.
+		const first = h.resolved.look;
+		expect(first?.kind).toBe('geographic');
+
+		h.setSky(at(22));
+		await h.deliver();
+		// Delivered but not yet integrated by LF5: the World stays on the old product.
+		expect(h.resolved.look).toBe(first);
+		expect(h.resolved.pending).toBe(true);
+
+		h.present(resolveGeographicOpticalProduct(at(22) as never, 'full').opticalKey);
+		expect(h.resolved.look).not.toBe(first);
+		expect(h.resolved.pending).toBe(false);
 		h.destroy();
 	});
 

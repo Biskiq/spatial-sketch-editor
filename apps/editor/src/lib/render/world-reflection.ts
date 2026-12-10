@@ -20,9 +20,18 @@ import type { SkyRadianceMap } from './atmosphere';
 import { cachedGeographicOpticalProduct } from './geographic-environment';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
+import type { SkylightPublication } from './skylight/publication.svelte';
 
 type Rgb = readonly [number, number, number];
 export type ReflectionAnchor = readonly [number, number, number];
+/** Options of `provideWorldReflections`. */
+export type WorldReflectionOptions = {
+	readonly transfer?: () => boolean;
+	readonly exposureHold?: () => SceneExposureHold | undefined;
+	readonly previewing?: () => boolean;
+	/** The environment hand-off, when the scope's owner created the resolved environment. */
+	readonly publication?: SkylightPublication;
+};
 export type ReflectionCategory = 'interior' | 'exterior';
 type Recipe =
 	| { readonly recipe: 'gallery-light/1'; readonly tint: Rgb }
