@@ -23,7 +23,6 @@ import {
 	DEFAULT_SOLID_WOOD_RECIPE,
 	MATERIAL_SOLID_WOOD_CAPABILITY,
 	recipeHash,
-	SHIPPED_MATERIAL_IMAGES,
 	type MaterialDigestProof,
 } from '@portfolio/project-model/materials';
 import type { SemanticReference } from '@portfolio/project-model/references';
@@ -37,14 +36,14 @@ import {
 	withFinishInstancePreview,
 } from '@portfolio/project-model/scene-planning';
 import {
-	materialRuntimeIndexOf,
+	prepareUnitRuntime,
 	RESOURCE_UNIT_FORMAT_VERSION,
 	SCENE_UNIT_FORMAT_VERSION,
 	validateProjectEnvelope,
 	type ProjectEnvelope,
-	type RuntimeScene,
 	type ScenePaletteSlot,
 } from '@portfolio/project-model/units';
+import type { RuntimeScene } from '@portfolio/project-model/scene';
 import { createMaterialProofRegistry } from '$lib/authoring/material-proof';
 import { admitSource } from '$lib/authoring/stage/source-admission';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
@@ -79,12 +78,11 @@ const FORM_SUPPORT: SceneFormSupport = {
 	},
 };
 
+/** The runtime Scene the Stage and the visitor read: the one shared unit runtime preparation. */
 function runtimeSceneOf(envelope: ProjectEnvelope): RuntimeScene {
-	const index = materialRuntimeIndexOf(envelope.units.resources.data);
-	return {
-		...envelope.units.scene.data,
-		...(index === undefined ? {} : { materialIndex: index }),
-	} as unknown as RuntimeScene;
+	const prepared = prepareUnitRuntime(envelope);
+	if (prepared.kind === 'rejected') throw new Error(prepared.issues[0]?.message ?? 'runtime preparation refused');
+	return prepared.runtimeScene;
 }
 
 describe('C1 · Solid-wood production authoring journey', () => {
@@ -500,14 +498,7 @@ describe('C1 · Solid-wood production authoring journey', () => {
 			base: { material: woodRecipe },
 			overrides: exportedInstance.overrides,
 			palette: validated.envelope.units.scene.data.palette,
-			imageIndex: {
-				images: SHIPPED_MATERIAL_IMAGES.map((img) => ({
-					hash: img.hash,
-					uri: img.uri,
-					sizeBytes: img.sizeBytes,
-					kind: 'shipped',
-				})),
-			},
+			imageIndex: { byHash: () => null, hashOf: () => null },
 		});
 		expect(libComposed.ok).toBe(true);
 		if (!libComposed.ok) return;

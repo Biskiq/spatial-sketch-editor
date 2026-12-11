@@ -46,7 +46,7 @@ import { sampledFinish } from './scene-finish-plan';
 import {
 	solidWoodBindingTarget,
 	solidWoodPlanForInputs,
-	type SolidWoodRenderContext,
+	type SolidWoodContextSource,
 } from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
@@ -388,7 +388,7 @@ export function sceneFinishFor(
 	alignment?: import('@portfolio/project-model/materials').MetricAlignment,
 	representation: SceneFinishRepresentation = 'native',
 	carrierChannelsOf?: CarrierChannelsOf,
-	solidWoodContext?: SolidWoodRenderContext,
+	solidWoodContext?: SolidWoodContextSource,
 ): SceneFinishLook {
 	countWork('material:resolve');
 	const instance = target.materialInstanceId
@@ -463,8 +463,18 @@ export function sceneFinishFor(
 		return repairLook({ catalogue: catalogueId, fallback, issues });
 	}
 	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry, representation);
-	const binding = bindFinish(resolution, solidWoodBindingTarget(facts, alignment, solidWoodContext));
+	const bindTarget = solidWoodBindingTarget(facts, alignment, solidWoodContext);
+	const binding = bindFinish(resolution, bindTarget);
 	issues.push(...binding.issues);
+	const treatment = document.environment?.treatment;
+	const treated = applyTreatment(treatment, {
+		color: inputs.color,
+		roughness: inputs.roughness,
+		metalness: inputs.metalness,
+		slotUris: {},
+		normalScale: null,
+	});
+	const { roughness, metalness } = treated;
 	if (binding.bound === null && inputs.profile === MATERIAL_CUTOUT_PROFILE) {
 		// A cutout without a qualified carrier has no honest silhouette: its
 		// coverage *is* the alpha the plan could not sample. Keep the visible solid
@@ -472,29 +482,13 @@ export function sceneFinishFor(
 		// Retry or a verified RGBA image rebuilds this look with a plan.
 		return repairLook({
 			catalogue: catalogueId,
-			fallback: applyTreatment(document.environment?.treatment, {
-				color: inputs.color,
-				roughness: inputs.roughness,
-				metalness: inputs.metalness,
-				slotUris: {},
-				normalScale: null,
-			}),
+			fallback: treated,
 			issues,
 		});
 	}
-	warnIssues(
-		target.materialInstanceId ?? catalogue?.id ?? catalogueId ?? 'material',
-		binding.issues,
-	);
+	const subject = target.materialInstanceId ?? catalogue?.id ?? catalogueId ?? 'material';
+	warnIssues(subject, binding.issues);
 	const { slotUris, uris } = slotUrisFor(document, inputs.maps);
-	const treatment = document.environment?.treatment;
-	const { color: colorValue, roughness, metalness } = applyTreatment(treatment, {
-		color: inputs.color,
-		roughness: inputs.roughness,
-		metalness: inputs.metalness,
-		slotUris: {},
-		normalScale: null,
-	});
 
 	const metric = mappingMetric(inputs);
 	// The legacy repeat is the surface span divided by the tile on a normalized
@@ -521,7 +515,6 @@ export function sceneFinishFor(
 		bound !== null && (treatment === undefined || carrierSurvives)
 			? sampledFinish({ bound, uris, inputs, carrierSurvives })
 			: { finish: undefined, views: [] };
-	const { finish } = sampled;
 
 	const normalBinding = inputs.maps.normal;
 	const normalScale: [number, number] | null =
@@ -542,16 +535,17 @@ export function sceneFinishFor(
 				: definitionHash !== null
 					? `definition:${definitionHash}`
 					: undefined;
-	const solidWood = solidWoodPlanForInputs(inputs, treatment, solidWoodContext, issues);
+	// A refused binding (solid wood on an imported model) keeps the uniform look.
+	const solidWood = bound && solidWoodPlanForInputs(inputs, treatment, solidWoodContext, issues);
 	const descriptor = standardDescriptor({
 		inputs,
 		treatment,
-		color: colorValue,
+		color: treated.color,
 		roughness,
 		metalness,
 		normalScale,
-		finish,
-		...(solidWood === undefined ? {} : { solidWood }),
+		finish: sampled.finish,
+		...(solidWood ? { solidWood } : {}),
 		...(glowKey === undefined ? {} : { glowKey }),
 	});
 

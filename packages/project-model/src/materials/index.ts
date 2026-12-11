@@ -112,10 +112,18 @@ export {
 	type SolidWoodVariation,
 } from './solid-wood';
 export {
+	SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE,
+	SOLID_WOOD_PORE_RELIEF,
+	SOLID_WOOD_RING_DERIVATIVE_MIN_WIDTH,
+	SOLID_WOOD_RING_RELIEF,
 	applySolidWoodOverrides,
+	clampedTangentSlope,
+	filteredRingDerivative,
 	filteredRingPulse,
 	octaveAttenuation,
+	ringDerivativeMeanSquare,
 	ringPulsePoint,
+	slopeCovarianceTrace,
 	srgbHexToLinearRgb,
 	valueNoise3DGrad,
 } from './solid-wood-noise';
@@ -158,7 +166,8 @@ export {
 	downsampleSlopeMomentLevel,
 	solidWoodBakeKey,
 	type BakeSolidWoodPatchInput,
-	type SolidWoodBakeKeyInput,
+	type SolidWoodBakeIdentity,
+	SOLID_WOOD_MIP_POLICY,
 	type SolidWoodBakedMipChain,
 	type SolidWoodMipLevel,
 } from './solid-wood-bake';

@@ -21,7 +21,11 @@ export function srgbHexToLinearRgb(hex: string): LinearRgb {
 	const g = Number.parseInt(normalized.slice(2, 4), 16);
 	const b = Number.parseInt(normalized.slice(4, 6), 16);
 	if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [1, 1, 1];
-	return [cleanZero(srgbByteToLinear(r)), cleanZero(srgbByteToLinear(g)), cleanZero(srgbByteToLinear(b))];
+	return [
+		cleanZero(srgbByteToLinear(r)),
+		cleanZero(srgbByteToLinear(g)),
+		cleanZero(srgbByteToLinear(b)),
+	];
 }
 
 /**
@@ -71,10 +75,7 @@ export function applySolidWoodOverrides(
 			else if (d < -1e-12) k = Math.min(k, (minR - t) / d);
 		}
 		k = Math.max(0, k);
-		roughness = [
-			cleanZero(clamp(t + k * d0, minR, 1)),
-			cleanZero(clamp(t + k * d1, minR, 1)),
-		];
+		roughness = [cleanZero(clamp(t + k * d0, minR, 1)), cleanZero(clamp(t + k * d1, minR, 1))];
 	}
 
 	if (
@@ -88,10 +89,13 @@ export function applySolidWoodOverrides(
 }
 
 export type SolidWoodBevelShape =
-	| { readonly kind: 'box'; readonly halfExtents: Vec3 }
-	| { readonly kind: 'cylinder'; readonly radiusMeters: number; readonly halfHeightMeters: number }
-	| { readonly kind: 'extrude'; readonly boundsMin: Vec3; readonly boundsMax: Vec3 }
-	| { readonly kind: 'wall'; readonly lengthMeters: number; readonly heightMeters: number };
+	/**
+	 * Qualified rectangular cuboid (box primitive, or an axis-aligned rectangular
+	 * extrusion with no holes); `center` defaults to the component origin.
+	 */
+	| { readonly kind: 'box'; readonly halfExtents: Vec3; readonly center?: Vec3 }
+	/** Qualified right circular cylinder (isotropic XZ scale only), axis = local +Y. */
+	| { readonly kind: 'cylinder'; readonly radiusMeters: number; readonly halfHeightMeters: number };
 
 function axisBevelContribution(
 	posCoord: number,
@@ -102,7 +106,7 @@ function axisBevelContribution(
 ): Vec3 {
 	const dist = Math.max(0, halfExtent - Math.abs(posCoord));
 	if (dist >= radius) return [0, 0, 0];
-	const perp = smoothstep(0.95, 0.75, Math.abs(normalCoord));
+	const perp = 1 - smoothstep(0.75, 0.95, Math.abs(normalCoord));
 	if (perp <= 0) return [0, 0, 0];
 	const w = perp * (1 - smoothstep(0, radius, dist));
 	const s = posCoord >= 0 ? 1 : -1;
@@ -118,14 +122,33 @@ export function computeBevelDeltaFromShape(
 	if (shape === undefined || bevelRadiusMeters <= 0) return [0, 0, 0];
 	const r = bevelRadiusMeters;
 	if (shape.kind === 'box') {
-		const cx = axisBevelContribution(positionLocal[0], normalLocal[0], shape.halfExtents[0], 0, r);
-		const cy = axisBevelContribution(positionLocal[1], normalLocal[1], shape.halfExtents[1], 1, r);
-		const cz = axisBevelContribution(positionLocal[2], normalLocal[2], shape.halfExtents[2], 2, r);
+		const c = shape.center ?? [0, 0, 0];
+		const cx = axisBevelContribution(
+			positionLocal[0] - c[0],
+			normalLocal[0],
+			shape.halfExtents[0],
+			0,
+			r,
+		);
+		const cy = axisBevelContribution(
+			positionLocal[1] - c[1],
+			normalLocal[1],
+			shape.halfExtents[1],
+			1,
+			r,
+		);
+		const cz = axisBevelContribution(
+			positionLocal[2] - c[2],
+			normalLocal[2],
+			shape.halfExtents[2],
+			2,
+			r,
+		);
 		return [cx[0] + cy[0] + cz[0], cx[1] + cy[1] + cz[1], cx[2] + cy[2] + cz[2]];
 	}
 	if (shape.kind === 'cylinder') {
 		const dy = Math.max(0, shape.halfHeightMeters - Math.abs(positionLocal[1]));
-		const perpY = smoothstep(0.95, 0.75, Math.abs(normalLocal[1]));
+		const perpY = 1 - smoothstep(0.75, 0.95, Math.abs(normalLocal[1]));
 		const wCap = dy < r ? perpY * (1 - smoothstep(0, r, dy)) : 0;
 		const sy = positionLocal[1] >= 0 ? 1 : -1;
 		const rXY = Math.hypot(positionLocal[0], positionLocal[2]);
@@ -135,22 +158,7 @@ export function computeBevelDeltaFromShape(
 		const invR = rXY > 1e-5 ? 1 / rXY : 0;
 		return [wRad * positionLocal[0] * invR, wCap * sy, wRad * positionLocal[2] * invR];
 	}
-	if (shape.kind === 'extrude') {
-		const hx = Math.max(1e-4, 0.5 * (shape.boundsMax[0] - shape.boundsMin[0]));
-		const hy = Math.max(1e-4, 0.5 * (shape.boundsMax[1] - shape.boundsMin[1]));
-		const hz = Math.max(1e-4, 0.5 * (shape.boundsMax[2] - shape.boundsMin[2]));
-		const px = positionLocal[0] - 0.5 * (shape.boundsMin[0] + shape.boundsMax[0]);
-		const py = positionLocal[1] - 0.5 * (shape.boundsMin[1] + shape.boundsMax[1]);
-		const pz = positionLocal[2] - 0.5 * (shape.boundsMin[2] + shape.boundsMax[2]);
-		const cx = axisBevelContribution(px, normalLocal[0], hx, 0, r);
-		const cy = axisBevelContribution(py, normalLocal[1], hy, 1, r);
-		const cz = axisBevelContribution(pz, normalLocal[2], hz, 2, r);
-		return [cx[0] + cy[0] + cz[0], cx[1] + cy[1] + cz[1], cx[2] + cy[2] + cz[2]];
-	}
-	// Wall: horizontal bevel along base (0) and top (heightMeters).
-	const hy = Math.max(1e-4, 0.5 * shape.heightMeters);
-	const cy = axisBevelContribution(positionLocal[1] - hy, normalLocal[1], hy, 1, r);
-	return cy;
+	return [0, 0, 0];
 }
 
 export function applyBevelNormal(
@@ -173,7 +181,7 @@ export function applyBevelNormal(
 			const ay = bevel.adjacentNormal[1] / al;
 			const az = bevel.adjacentNormal[2] / al;
 			const cosTheta = dot(normal, [ax, ay, az]);
-			const dihedralWeight = smoothstep(0.98, 0.5, cosTheta);
+			const dihedralWeight = 1 - smoothstep(0.5, 0.98, cosTheta);
 			const w = dihedralWeight * (1 - smoothstep(0, bevelRadiusMeters, dist));
 			dx += ax * w;
 			dy += ay * w;
@@ -226,7 +234,10 @@ export function evaluatePoresAndRays(input: {
 	const { q, dqdx, dqdy, wqA, wqB, wqC, r, cosT, sinT, offset, poreStrength, rayStrength } = input;
 	const poreFreq = 180;
 	const poreFreqC = 18;
-	const poreAtten = octaveAttenuation(1, Math.hypot(wqA * poreFreq, wqB * poreFreq, wqC * poreFreqC));
+	const poreAtten = octaveAttenuation(
+		1,
+		Math.hypot(wqA * poreFreq, wqB * poreFreq, wqC * poreFreqC),
+	);
 	const poreNoise = valueNoise3DGrad(
 		wrapPeriodicCoord(q[0], poreFreq, offset[0] * 3.1),
 		wrapPeriodicCoord(q[1], poreFreq, offset[1] * 3.1),
@@ -401,38 +412,155 @@ export function filteredRingPulse(phase: number, latewoodFraction: number, width
 	return box * (1 - nyquistBlend) + mean * nyquistBlend;
 }
 
-export function computeSlopeCovariance(
-	ringAtten: number,
-	poreAtten: number,
-	recipe: SolidWoodRecipe,
-	gStrength: number,
-	m: readonly number[],
-	gradPhaseQ: Vec3,
-	tangent: Vec3,
-	bitangent: Vec3,
-): readonly [number, number, number] {
-	const ringSlopeVar =
-		(1 - ringAtten) *
-		gStrength *
-		gStrength *
-		0.14 *
-		recipe.latewoodFraction *
-		(1 - recipe.latewoodFraction);
-	const poreSlopeVar =
-		(1 - poreAtten) * recipe.distortion.poreStrength * gStrength * gStrength * 0.04;
-	const gradRingWorld: Vec3 = [
-		m[0]! * gradPhaseQ[0] + m[1]! * gradPhaseQ[1] + m[2]! * gradPhaseQ[2],
-		m[3]! * gradPhaseQ[0] + m[4]! * gradPhaseQ[1] + m[5]! * gradPhaseQ[2],
-		m[6]! * gradPhaseQ[0] + m[7]! * gradPhaseQ[1] + m[8]! * gradPhaseQ[2],
+/** Ring relief height per unit `grainNormalStrength`, in ring-spacing units. */
+export const SOLID_WOOD_RING_RELIEF = 0.02;
+/** Pore relief slope per unit `grainNormalStrength · poreStrength` (noise-coordinate units). */
+export const SOLID_WOOD_PORE_RELIEF = 0.15;
+/** Per-axis variance of the quintic value-noise derivative (measured, 4·10⁵ samples). */
+export const SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE = 0.144;
+/** Minimum phase width of the ring derivative box: keeps the mean slope Lipschitz in phase. */
+export const SOLID_WOOD_RING_DERIVATIVE_MIN_WIDTH = 0.04;
+/** Largest admitted micro-slope magnitude (tangent of ~37°). */
+export const SOLID_WOOD_SLOPE_MAX = 0.75;
+
+/**
+ * Footprint-mean derivative `dP/dφ` of the ring pulse: the derivative of the
+ * box-filtered pulse, `(P(φ+h) − P(φ−h)) / 2h`, with `2h = max(w, minWidth)`.
+ */
+export function filteredRingDerivative(
+	phase: number,
+	latewoodFraction: number,
+	width: number,
+): number {
+	const w = Math.max(SOLID_WOOD_RING_DERIVATIVE_MIN_WIDTH, width);
+	const h = 0.5 * w;
+	return (
+		(ringPulsePoint(phase + h, latewoodFraction) - ringPulsePoint(phase - h, latewoodFraction)) / w
+	);
+}
+
+/** Period mean of `(dP/dφ)²` for the trapezoid pulse: `1/t_rise + 1/t_fall`. */
+export function ringDerivativeMeanSquare(latewoodFraction: number): number {
+	const { tr, tf } = ringTrapezoidParams(latewoodFraction);
+	return 1 / tr + 1 / tf;
+}
+
+/**
+ * Project a metric height gradient into the tangent plane of `normal` and clamp
+ * its magnitude. The result is basis-independent: no tangent choice enters.
+ */
+export function clampedTangentSlope(gradient: Vec3, normal: Vec3): Vec3 {
+	const d = dot(gradient, normal);
+	const s: Vec3 = [
+		gradient[0] - normal[0] * d,
+		gradient[1] - normal[1] * d,
+		gradient[2] - normal[2] * d,
 	];
-	const rawGT = dot(gradRingWorld, tangent);
-	const rawGB = dot(gradRingWorld, bitangent);
-	const gNorm = Math.hypot(rawGT, rawGB);
-	const gT = gNorm > 1e-8 ? rawGT / gNorm : Math.SQRT1_2;
-	const gB = gNorm > 1e-8 ? rawGB / gNorm : Math.SQRT1_2;
+	const len = Math.hypot(s[0], s[1], s[2]);
+	if (!(len > SOLID_WOOD_SLOPE_MAX)) return s;
+	const k = SOLID_WOOD_SLOPE_MAX / len;
+	return [s[0] * k, s[1] * k, s[2] * k];
+}
+
+function projectedRowSq(m: readonly number[], row: 0 | 1 | 2, normal: Vec3): number {
+	// Row `row` of invBasis is ∇_p q_row.
+	const g: Vec3 = [m[row]!, m[row + 3]!, m[row + 6]!];
+	const d = dot(g, normal);
+	return g[0] * g[0] + g[1] * g[1] + g[2] * g[2] - d * d;
+}
+
+/**
+ * Unresolved micro-slope covariance `[σTT, σBB, σTB]` in the local tangent frame.
+ * Ring relief: `(1 − ringAtten)·(gK)²·E[P'²]·(P∇ρ)(P∇ρ)ᵀ`. Pore relief:
+ * `(1 − poreAtten)·(gKp)²·σ²·Σ_i s_i² (P∇q_i)(P∇q_i)ᵀ` with the noise
+ * frequency ratios `s = (1, 1, 0.1)`. The trace is basis-independent and is
+ * what the raster path consumes; the full tensor is retained for the baker.
+ */
+export function computeSlopeCovariance(input: {
+	readonly ringAtten: number;
+	readonly poreAtten: number;
+	readonly latewoodFraction: number;
+	readonly ringSlopeScale: number;
+	readonly poreSlopeScale: number;
+	readonly invBasis: readonly number[];
+	readonly gradRhoQ: Vec3;
+	readonly normal: Vec3;
+	readonly tangent: Vec3;
+	readonly bitangent: Vec3;
+}): readonly [number, number, number] {
+	const m = input.invBasis;
+	const ringVar =
+		(1 - input.ringAtten) *
+		input.ringSlopeScale *
+		input.ringSlopeScale *
+		ringDerivativeMeanSquare(input.latewoodFraction);
+	const g: Vec3 = [
+		m[0]! * input.gradRhoQ[0] + m[1]! * input.gradRhoQ[1] + m[2]! * input.gradRhoQ[2],
+		m[3]! * input.gradRhoQ[0] + m[4]! * input.gradRhoQ[1] + m[5]! * input.gradRhoQ[2],
+		m[6]! * input.gradRhoQ[0] + m[7]! * input.gradRhoQ[1] + m[8]! * input.gradRhoQ[2],
+	];
+	const gT = dot(g, input.tangent);
+	const gB = dot(g, input.bitangent);
+	const poreVar =
+		(1 - input.poreAtten) *
+		input.poreSlopeScale *
+		input.poreSlopeScale *
+		SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE;
+	let pTT = 0;
+	let pBB = 0;
+	let pTB = 0;
+	for (const [i, weight] of [
+		[0, 1],
+		[1, 1],
+		[2, 0.01],
+	] as const) {
+		const row: Vec3 = [m[i]!, m[i + 3]!, m[i + 6]!];
+		const rT = dot(row, input.tangent);
+		const rB = dot(row, input.bitangent);
+		pTT += weight * rT * rT;
+		pBB += weight * rB * rB;
+		pTB += weight * rT * rB;
+	}
 	return [
-		ringSlopeVar * gT * gT + poreSlopeVar * 0.5,
-		ringSlopeVar * gB * gB + poreSlopeVar * 0.5,
-		ringSlopeVar * gT * gB,
+		ringVar * gT * gT + poreVar * pTT,
+		ringVar * gB * gB + poreVar * pBB,
+		ringVar * gT * gB + poreVar * pTB,
 	];
+}
+
+/** Trace of {@link computeSlopeCovariance}, computed without a tangent frame. */
+export function slopeCovarianceTrace(input: {
+	readonly ringAtten: number;
+	readonly poreAtten: number;
+	readonly latewoodFraction: number;
+	readonly ringSlopeScale: number;
+	readonly poreSlopeScale: number;
+	readonly invBasis: readonly number[];
+	readonly gradRhoQ: Vec3;
+	readonly normal: Vec3;
+}): number {
+	const m = input.invBasis;
+	const g: Vec3 = [
+		m[0]! * input.gradRhoQ[0] + m[1]! * input.gradRhoQ[1] + m[2]! * input.gradRhoQ[2],
+		m[3]! * input.gradRhoQ[0] + m[4]! * input.gradRhoQ[1] + m[5]! * input.gradRhoQ[2],
+		m[6]! * input.gradRhoQ[0] + m[7]! * input.gradRhoQ[1] + m[8]! * input.gradRhoQ[2],
+	];
+	const d = dot(g, input.normal);
+	const ringVar =
+		(1 - input.ringAtten) *
+		input.ringSlopeScale *
+		input.ringSlopeScale *
+		ringDerivativeMeanSquare(input.latewoodFraction);
+	const poreVar =
+		(1 - input.poreAtten) *
+		input.poreSlopeScale *
+		input.poreSlopeScale *
+		SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE;
+	return (
+		ringVar * (g[0] * g[0] + g[1] * g[1] + g[2] * g[2] - d * d) +
+		poreVar *
+			(projectedRowSq(m, 0, input.normal) +
+				projectedRowSq(m, 1, input.normal) +
+				0.01 * projectedRowSq(m, 2, input.normal))
+	);
 }

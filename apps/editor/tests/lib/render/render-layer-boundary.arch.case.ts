@@ -47,6 +47,7 @@ const CLIP = `${LIB}/render/clip/slice-clip-mask.ts`;
 /** The one sampled material helper the store delegates its node constructor to. */
 const FINISH = `${LIB}/render/resources/finish-sampling.ts`;
 const SOLID_WOOD_TSL = `${LIB}/render/resources/solid-wood-tsl.ts`;
+const SOLID_WOOD_TSL_NOISE = `${LIB}/render/resources/solid-wood-tsl-noise.ts`;
 const REFLECTION_STORE = `${LIB}/render/resources/reflection-store.ts`;
 const REFLECTION_BINDER = `${LIB}/render/resources/reflection-material.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
@@ -151,7 +152,16 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 
 	it('the material store’s closure excludes World reflection policy and source realization', () => {
 		expect([...importClosure([absolute(STORE)])].map(relativeToRepo).sort()).toEqual(
-			[DESCRIPTOR, STORE, FINISH, SOLID_WOOD_TSL, CLIP, REFLECTION_STORE, REFLECTION_BINDER].sort()
+			[
+				DESCRIPTOR,
+				STORE,
+				FINISH,
+				SOLID_WOOD_TSL,
+				SOLID_WOOD_TSL_NOISE,
+				CLIP,
+				REFLECTION_STORE,
+				REFLECTION_BINDER
+			].sort()
 		);
 	});
 

@@ -10,7 +10,6 @@
  * values.
  */
 import type {
-	SolidWoodMaterialPlan,
 	StandardFinishPlan,
 	StandardMaterialDescriptor,
 } from '../resources/material-descriptor';
@@ -37,7 +36,6 @@ export type ModelSurfaceSource = TextureVariantSource & {
 	readonly roughness: number;
 	readonly metalness: number;
 	readonly normalScale?: readonly [number, number] | null;
-	readonly solidWood?: SolidWoodMaterialPlan;
 };
 
 const CONTROL = { nextId: 0 };
@@ -67,7 +65,6 @@ export function modelLookFor(
 	finish?: StandardFinishPlan,
 	views?: Readonly<Record<string, Texture>>,
 ): ModelLook {
-	const solidWood = effective.solidWood;
 	return {
 		material: {
 			color: effective.color,
@@ -75,16 +72,11 @@ export function modelLookFor(
 			metalness: effective.metalness,
 			...(effective.normalScale == null ? {} : { normalScale: effective.normalScale }),
 			...(finish === undefined ? {} : { finish }),
-			...(solidWood === undefined ? {} : { solidWood }),
 		},
 		// A sampled look never binds a stock map slot; the plan's views replace
 		// every map, including the normal the scale belongs to.
 		texture:
-			finish !== undefined || solidWood !== undefined
-				? null
-				: textured
-					? { source: effective, repeat: [1, 1], scope }
-					: null,
+			finish !== undefined ? null : textured ? { source: effective, repeat: [1, 1], scope } : null,
 		...(views === undefined ? {} : { views }),
 	};
 }

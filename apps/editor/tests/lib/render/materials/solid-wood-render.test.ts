@@ -35,6 +35,7 @@ import { createMaterialStore } from '$lib/render/resources/material-store';
 import { materialKey, type StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import { admitsLocalReflection, runtimeLocalSurface } from '$lib/render/resources/reflection-material';
 import { describeSceneRender, type SceneFormSupport } from '$lib/render/scene-render-description';
+import type { SceneSurfaceRef } from '$lib/render/layout/surface-look';
 import { createCaptureVariant, diffuseQualified } from '$lib/render/skylight/bounce-material';
 
 function makeFormAnswer(defined: readonly string[], extrusionAxis: readonly [number, number, number] = [0, 1, 0]): SurfaceAnswer {
@@ -327,7 +328,7 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 
 		const wallScene = (
 			materialFrame: NonNullable<RuntimeScene['surfaceFinishes']>[number]['materialFrame'],
-			surface = { kind: 'wall-side' as const, wallId: 'wall-rot', side: 'left' as const },
+			surface: SceneSurfaceRef = { kind: 'wall-side', wallId: 'wall-rot', side: 'left' },
 		): RuntimeScene =>
 			({
 				formatVersion: SCENE_UNIT_FORMAT_VERSION,
@@ -354,7 +355,8 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 		const rotWood = rotLook!.material.solidWood!;
 		expect(rotWood.orientationStatus).toBe('defined');
 		expect(rotWood.coordinateMode).toBe('euclidean');
-		expect(rotWood.bevelShape?.kind).toBe('wall');
+		// Wall bevels are withheld (T5 owns geometric edges; no qualified Wall edge model).
+		expect(rotWood.bevelShape).toBeUndefined();
 		// InvBasis column 2 maps world vector -> stock z (fibre axis).
 		// Wait: invBasis row/col dot: q.z = rel.x * m[2] + rel.y * m[5] + rel.z * m[8].
 		// Wall runs along (1, 0, -1)/sqrt(2) or (1, 0, 1)/sqrt(2) (X/Z horizontal plane): fibre component along X & Z must be equal in magnitude (~0.707), not [1,0,0].
@@ -404,7 +406,8 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 			undefined,
 			curvedGeom,
 		)!;
-		expect(curvedBadAxis.material.solidWood!.orientationStatus).toBe('undefined-orientation');
+		// Undefined orientation refuses the procedural plan; the representative appearance stands.
+		expect(curvedBadAxis.material.solidWood).toBeUndefined();
 		expect(curvedBadAxis.issues.some((i) => i.code === 'undefined-construction-axis')).toBe(true);
 
 		const curvedRigid = resolveSceneSurfaceLook(
@@ -428,7 +431,7 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 			undefined,
 			rotatedGeom,
 		)!;
-		expect(roomFloor.material.solidWood!.orientationStatus).toBe('undefined-orientation');
+		expect(roomFloor.material.solidWood).toBeUndefined();
 		expect(roomFloor.issues.some((i) => i.code === 'undefined-construction-axis')).toBe(true);
 
 		// 4. Native Forms (plan vs elevation, edited extent, revolved) + Primitive & Model unsupported bindings
@@ -551,11 +554,15 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 		expect(planItem.material.solidWood!.orientationStatus).toBe('defined');
 		expect(elevItem.material.solidWood!.orientationStatus).toBe('defined');
 		expect(planItem.material.solidWood!.invBasis).not.toEqual(elevItem.material.solidWood!.invBasis);
-		expect(planItem.material.solidWood!.bevelShape?.kind).toBe('extrude');
+		// An axis-aligned rectangular extrusion with no holes is a qualified cuboid.
+		expect(planItem.material.solidWood!.bevelShape?.kind).toBe('box');
 
-		expect(revItem.material.solidWood!.orientationStatus).toBe('undefined-orientation');
-		expect(primItem.material.solidWood!.orientationStatus).toBe('undefined-orientation');
-		expect(modelItem.look?.solidWood!.orientationStatus).toBe('undefined-orientation');
+		// Revolved Forms (S2), primitives without construction hints and imported
+		// models are refused rather than drawn with a fallback frame.
+		expect(revItem.material.solidWood).toBeUndefined();
+		expect(primItem.material.solidWood).toBeUndefined();
+		expect(modelItem.look).not.toHaveProperty('solidWood');
+		expect(JSON.stringify(modelItem)).not.toContain('solidWood');
 
 		// Geometry revision on Form updates bevelShape & render item key
 		const editedEntities = baseEntities.map((e) =>
@@ -678,8 +685,6 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 			memberKey: 'beam-b',
 		});
 		const bakeA = bakeSolidWoodMipChain({
-			sourceHash: 'h1',
-			assignedFrameKey: 'f1',
 			recipe: perMemberRecipe,
 			frame,
 			memberKey: 'beam-a',
@@ -690,8 +695,6 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 			normal: [0, 0, 1],
 		});
 		const bakeB = bakeSolidWoodMipChain({
-			sourceHash: 'h1',
-			assignedFrameKey: 'f1',
 			recipe: perMemberRecipe,
 			frame,
 			memberKey: 'beam-b',
@@ -705,8 +708,6 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 		expect(bakeA.key).toBe(bakeB.key);
 
 		const bakeShifted = bakeSolidWoodMipChain({
-			sourceHash: 'h1',
-			assignedFrameKey: 'f1',
 			recipe: perMemberRecipe,
 			frame,
 			memberKey: 'beam-a',

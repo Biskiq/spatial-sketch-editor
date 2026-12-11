@@ -4,7 +4,13 @@
  */
 import {
 	MATERIAL_SOLID_WOOD_PROFILE,
+	SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE,
+	SOLID_WOOD_PORE_RELIEF,
+	SOLID_WOOD_RING_DERIVATIVE_MIN_WIDTH,
+	SOLID_WOOD_RING_RELIEF,
+	SOLID_WOOD_SLOPE_MAX,
 	deriveSolidWoodVariation,
+	ringDerivativeMeanSquare,
 	resolveMaterialFrame,
 	resolveSolidWoodSeedKey,
 	type BoundInputs,
@@ -14,11 +20,7 @@ import {
 	type SolidWoodBevelShape,
 	type SolidWoodRecipe,
 } from '@portfolio/project-model/materials';
-import type {
-	SceneEntity,
-	SceneSurfaceFinish,
-	SceneSurfaceRef,
-} from '@portfolio/project-model/scene';
+import type { SceneEntity } from '@portfolio/project-model/scene';
 import type { SolidWoodMaterialPlan } from '$lib/render/resources/material-descriptor';
 
 export type SolidWoodRenderContext = {
@@ -30,7 +32,35 @@ export type SolidWoodRenderContext = {
 	readonly coordinateMode?: 'euclidean' | 'wall-development';
 	readonly chainageSign?: 1 | -1;
 	readonly bevelShape?: SolidWoodBevelShape;
+	/** The target cannot carry 3D stock coordinates; the plan is refused with this issue. */
+	readonly refusal?: MaterialIssue;
 };
+
+/**
+ * A context whose geometry scan runs only when a solid-wood plan is actually
+ * built. `materialFrame` is the authored binding, needed eagerly by binding.
+ */
+export type LazySolidWoodContext = {
+	readonly lazy: true;
+	readonly materialFrame?: MaterialFrameBinding;
+	readonly resolve: () => SolidWoodRenderContext;
+};
+
+export type SolidWoodContextSource = SolidWoodRenderContext | LazySolidWoodContext;
+
+export function lazySolidWoodContext(
+	materialFrame: MaterialFrameBinding | undefined,
+	resolve: () => SolidWoodRenderContext,
+): LazySolidWoodContext {
+	return { lazy: true, ...(materialFrame === undefined ? {} : { materialFrame }), resolve };
+}
+
+function resolveContext(
+	source: SolidWoodContextSource | undefined,
+): SolidWoodRenderContext | undefined {
+	if (source === undefined) return undefined;
+	return 'lazy' in source ? source.resolve() : source;
+}
 
 export function buildSolidWoodMaterialPlan(input: {
 	readonly recipe: SolidWoodRecipe;
@@ -72,6 +102,14 @@ export function buildSolidWoodMaterialPlan(input: {
 		colorShift: variation.colorShift,
 		roughnessShift: variation.roughnessShift,
 		noiseOffset: variation.noiseOffset,
+		relief: {
+			ringRelief: SOLID_WOOD_RING_RELIEF,
+			poreRelief: SOLID_WOOD_PORE_RELIEF,
+			noiseDerivativeVariance: SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE,
+			ringDerivativeMinWidth: SOLID_WOOD_RING_DERIVATIVE_MIN_WIDTH,
+			slopeMax: SOLID_WOOD_SLOPE_MAX,
+			ringDerivativeMeanSquare: ringDerivativeMeanSquare(input.recipe.latewoodFraction),
+		},
 		transformParity: input.transformParity ?? 1,
 		orientationStatus: frame.status,
 		...(frame.reason === undefined ? {} : { orientationReason: frame.reason }),
@@ -84,7 +122,7 @@ export function buildSolidWoodMaterialPlan(input: {
 export function solidWoodBindingTarget(
 	facts: import('@portfolio/project-model/materials').TargetFacts,
 	alignment: import('@portfolio/project-model/materials').MetricAlignment | undefined,
-	context: SolidWoodRenderContext | undefined,
+	context: SolidWoodContextSource | undefined,
 ): import('@portfolio/project-model/materials').BindingTarget {
 	return {
 		subject: facts.subject,
@@ -97,10 +135,15 @@ export function solidWoodBindingTarget(
 export function solidWoodPlanForInputs(
 	inputs: BoundInputs,
 	treatment: 'flat-colour' | 'clay' | undefined,
-	context?: SolidWoodRenderContext,
+	source?: SolidWoodContextSource,
 	issues?: MaterialIssue[],
 ): SolidWoodMaterialPlan | undefined {
 	if (treatment !== undefined || inputs.profile !== MATERIAL_SOLID_WOOD_PROFILE) return undefined;
+	const context = resolveContext(source);
+	if (context?.refusal !== undefined) {
+		issues?.push(context.refusal);
+		return undefined;
+	}
 	const plan = buildSolidWoodMaterialPlan({
 		recipe: inputs.solidWood,
 		materialFrame: context?.materialFrame,
@@ -112,21 +155,31 @@ export function solidWoodPlanForInputs(
 		chainageSign: context?.chainageSign,
 		bevelShape: context?.bevelShape,
 	});
-	if (issues !== undefined && plan.orientationStatus === 'undefined-orientation') {
-		issues.push({
+	if (plan.orientationStatus === 'undefined-orientation') {
+		// No construction direction exists here: refuse the procedural plan (the
+		// representative uniform appearance stands) rather than masquerade a
+		// fallback frame as the requested construction axis.
+		issues?.push({
 			code: 'undefined-construction-axis',
 			path: '$.materialFrame.axis',
-			action: plan.orientationReason ?? 'This surface does not define the requested construction axis.',
+			action:
+				plan.orientationReason ?? 'This surface does not define the requested construction axis.',
 		});
-	} else if (issues !== undefined && plan.orientationStatus === 'ambiguous-roll') {
-		issues.push({
+		return undefined;
+	}
+	if (plan.orientationStatus === 'ambiguous-roll') {
+		issues?.push({
 			code: 'ambiguous-construction-roll',
 			path: '$.materialFrame.rollRadians',
-			action: plan.orientationReason ?? 'Provide rollRadians or a transverse construction reference.',
+			action:
+				plan.orientationReason ?? 'Provide rollRadians or a transverse construction reference.',
 		});
 	}
 	return plan;
 }
+
+/** Relative tolerance for qualifying a scaled cylinder as circular. */
+const CIRCULAR_TOLERANCE = 1e-6;
 
 export function solidWoodContextForEntity(
 	entity: Pick<SceneEntity, 'id' | 'kind'> & {
@@ -143,8 +196,16 @@ export function solidWoodContextForEntity(
 	let bevelShape: SolidWoodBevelShape | undefined;
 	if (entity.kind === 'primitive') {
 		if (entity.primitive === 'box') {
-			bevelShape = { kind: 'box', halfExtents: [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.5 * Math.abs(sz)] };
-		} else if (entity.primitive === 'cylinder') {
+			bevelShape = {
+				kind: 'box',
+				halfExtents: [0.5 * Math.abs(sx), 0.5 * Math.abs(sy), 0.5 * Math.abs(sz)],
+			};
+		} else if (
+			entity.primitive === 'cylinder' &&
+			Math.abs(Math.abs(sx) - Math.abs(sz)) <=
+				CIRCULAR_TOLERANCE * Math.max(Math.abs(sx), Math.abs(sz))
+		) {
+			// Only a right circular cylinder is qualified; an elliptical one gets no shape bevel.
 			bevelShape = {
 				kind: 'cylinder',
 				radiusMeters: 0.5 * Math.max(Math.abs(sx), Math.abs(sz)),
@@ -159,17 +220,5 @@ export function solidWoodContextForEntity(
 		memberKey: entity.id,
 		transformParity: sx * sy * sz < 0 ? -1 : 1,
 		...(bevelShape === undefined ? {} : { bevelShape }),
-	};
-}
-
-export function solidWoodContextForSurface(
-	surface: SceneSurfaceRef,
-	assignment: Pick<SceneSurfaceFinish, 'materialFrame'>,
-): SolidWoodRenderContext {
-	return {
-		...(assignment.materialFrame === undefined ? {} : { materialFrame: assignment.materialFrame }),
-		hints: { defined: [] },
-		metricScale: [1, 1, 1],
-		memberKey: JSON.stringify(surface),
 	};
 }

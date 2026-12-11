@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 export default defineConfig({
 	root: resolve('.'),
 	appType: 'mpa',
+	publicDir: resolve('./static'),
 	plugins: [svelte({ preprocess: vitePreprocess() })],
 	resolve: {
 		alias: {

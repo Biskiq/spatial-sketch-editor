@@ -3,8 +3,9 @@
  *
  * Produces FP32 mip levels storing linear colour, roughness, normal slope
  * moments (mean + covariance in the local tangent frame), and tangent
- * axis/handedness/validity, keyed by source, assigned frame, scale, seed,
- * evaluator and footprint policy.
+ * axis/handedness/validity. The cache key is derived by the baker from every
+ * output-affecting input (effective recipe, resolved frame, seed identity,
+ * patch geometry, resolution, parity, evaluator/footprint/mip policies).
  */
 import type { ResolvedMaterialFrame } from './material-frame';
 import type { SolidWoodRecipe, Vec3 } from './solid-wood';
@@ -22,49 +23,81 @@ function normZero(v: number): number {
 	return v === 0 ? 0 : v;
 }
 
-function fmtVec(v: readonly number[]): string {
-	return v.map((n) => String(normZero(n))).join(',');
+/** How coarser levels are produced: every level re-evaluates the field at its own footprint. */
+export const SOLID_WOOD_MIP_POLICY = 'per-level-reevaluation/1' as const;
+
+/**
+ * Deterministic canonical JSON: sorted keys, `-0` → `0`, non-finite refused.
+ * The bake key is derived from this, never from caller-supplied labels.
+ */
+function canonicalJson(value: unknown): string {
+	if (value === null) return 'null';
+	if (typeof value === 'number') {
+		if (!Number.isFinite(value))
+			throw new Error('Solid-wood bake identity refuses non-finite numbers.');
+		return JSON.stringify(normZero(value));
+	}
+	if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+	if (typeof value === 'object') {
+		const record = value as Record<string, unknown>;
+		return `{${Object.keys(record)
+			.filter((k) => record[k] !== undefined)
+			.sort()
+			.map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`)
+			.join(',')}}`;
+	}
+	throw new Error(`Solid-wood bake identity refuses ${typeof value}.`);
 }
 
-export type SolidWoodBakeKeyInput = {
-	readonly sourceHash: string;
-	readonly overridesKey?: string;
-	readonly assignedFrameKey: string;
-	readonly space?: 'local' | 'world';
-	readonly frameOriginMeters?: Vec3;
-	readonly frameInvBasis?: readonly number[];
-	readonly sharedStockId?: string | null;
-	readonly origin?: Vec3;
-	readonly uAxisMeters?: Vec3;
-	readonly vAxisMeters?: Vec3;
-	readonly normal?: Vec3;
-	readonly resolution?: readonly [number, number];
-	readonly scale: Vec3;
-	readonly transformParity?: 1 | -1;
+/**
+ * Everything that determines a baked chain's bytes. The effective recipe
+ * already carries Finish overrides (colour, palette, roughness); the resolved
+ * frame carries cut, origin, axes, status and space; the seed key carries
+ * shared-stock versus per-member identity.
+ */
+export type SolidWoodBakeIdentity = {
+	readonly recipe: SolidWoodRecipe;
+	readonly frame: ResolvedMaterialFrame;
+	readonly seedKey: string | undefined;
 	readonly effectiveSeed: number;
-	readonly evaluator?: string;
-	readonly footprintPolicy?: string;
+	readonly origin: Vec3;
+	readonly uAxisMeters: Vec3;
+	readonly vAxisMeters: Vec3;
+	readonly normal: Vec3;
+	readonly resolution: readonly [number, number];
+	readonly transformParity: 1 | -1;
 };
 
-export function solidWoodBakeKey(input: SolidWoodBakeKeyInput): string {
+export function solidWoodBakeKey(identity: SolidWoodBakeIdentity): string {
+	const f = identity.frame;
 	return [
-		input.sourceHash,
-		input.overridesKey ?? '-',
-		input.assignedFrameKey,
-		input.space ?? '-',
-		input.frameOriginMeters ? fmtVec(input.frameOriginMeters) : '-',
-		input.frameInvBasis ? fmtVec(input.frameInvBasis) : '-',
-		input.sharedStockId ?? '-',
-		input.origin ? fmtVec(input.origin) : '-',
-		input.uAxisMeters ? fmtVec(input.uAxisMeters) : '-',
-		input.vAxisMeters ? fmtVec(input.vAxisMeters) : '-',
-		input.normal ? fmtVec(input.normal) : '-',
-		input.resolution ? `${input.resolution[0]}x${input.resolution[1]}` : '-',
-		fmtVec(input.scale),
-		input.transformParity ?? 1,
-		input.effectiveSeed >>> 0,
-		input.evaluator ?? SOLID_WOOD_EVALUATOR_VERSION,
-		input.footprintPolicy ?? SOLID_WOOD_FOOTPRINT_POLICY,
+		SOLID_WOOD_EVALUATOR_VERSION,
+		SOLID_WOOD_FOOTPRINT_POLICY,
+		SOLID_WOOD_MIP_POLICY,
+		canonicalJson({
+			recipe: identity.recipe,
+			frame: {
+				originMeters: f.originMeters,
+				radial: f.radial,
+				tangential: f.tangential,
+				fibre: f.fibre,
+				invBasis: f.invBasis,
+				space: f.space,
+				sharedStockId: f.sharedStockId,
+				status: f.status,
+				fibreDefined: f.fibreDefined,
+				rollDefined: f.rollDefined,
+			},
+			seedKey: identity.seedKey ?? null,
+			effectiveSeed: identity.effectiveSeed >>> 0,
+			origin: identity.origin,
+			uAxisMeters: identity.uAxisMeters,
+			vAxisMeters: identity.vAxisMeters,
+			normal: identity.normal,
+			resolution: identity.resolution,
+			transformParity: identity.transformParity,
+		}),
 	].join('|');
 }
 
@@ -89,9 +122,7 @@ export type SolidWoodBakedMipChain = {
 };
 
 export type BakeSolidWoodPatchInput = {
-	readonly sourceHash: string;
-	readonly overridesKey?: string;
-	readonly assignedFrameKey: string;
+	/** The effective recipe (Finish overrides already applied). */
 	readonly recipe: SolidWoodRecipe;
 	readonly frame: ResolvedMaterialFrame;
 	readonly memberKey?: string;
@@ -128,34 +159,20 @@ function bitangentFromNormalAndTangent(normal: Vec3, tangent: Vec3, handedness: 
 export function bakeSolidWoodMipChain(input: BakeSolidWoodPatchInput): SolidWoodBakedMipChain {
 	const seedKey = resolveSolidWoodSeedKey(input.frame, input.memberKey);
 	const variation = deriveSolidWoodVariation(input.recipe, seedKey);
-	const uLen = Math.hypot(input.uAxisMeters[0], input.uAxisMeters[1], input.uAxisMeters[2]);
-	const vLen = Math.hypot(input.vAxisMeters[0], input.vAxisMeters[1], input.vAxisMeters[2]);
 	let width = Math.max(1, input.baseWidth ?? input.baseSize);
 	let height = Math.max(1, input.baseHeight ?? input.baseSize);
 	const unitNormal = normalizeVec3(input.normal);
-	const overridesFingerprint =
-		input.overridesKey ??
-		[
-			fmtVec(input.recipe.earlywoodColor),
-			fmtVec(input.recipe.latewoodColor),
-			fmtVec(input.recipe.roughness),
-		].join(';');
 	const key = solidWoodBakeKey({
-		sourceHash: input.sourceHash,
-		overridesKey: overridesFingerprint,
-		assignedFrameKey: input.assignedFrameKey,
-		space: input.frame.space,
-		frameOriginMeters: input.frame.originMeters,
-		frameInvBasis: input.frame.invBasis,
-		sharedStockId: input.frame.sharedStockId,
+		recipe: input.recipe,
+		frame: input.frame,
+		seedKey,
+		effectiveSeed: variation.effectiveSeed,
 		origin: input.origin,
 		uAxisMeters: input.uAxisMeters,
 		vAxisMeters: input.vAxisMeters,
 		normal: unitNormal,
 		resolution: [width, height],
-		scale: [uLen, vLen, 1],
 		transformParity: input.transformParity ?? 1,
-		effectiveSeed: variation.effectiveSeed,
 	});
 
 	const levels: SolidWoodMipLevel[] = [];
@@ -399,7 +416,10 @@ export function downsampleSlopeMomentLevel(
 			const outIdx = y * w + x;
 			const roughEff = Math.max(
 				SOLID_WOOD_ROUGHNESS_MIN,
-				Math.min(SOLID_WOOD_ROUGHNESS_MAX, Math.pow(Math.max(0, Math.min(1, meanR4 + betweenVar)), 0.25)),
+				Math.min(
+					SOLID_WOOD_ROUGHNESS_MAX,
+					Math.pow(Math.max(0, Math.min(1, meanR4 + betweenVar)), 0.25),
+				),
 			);
 			colorRoughness[outIdx * 4] = r;
 			colorRoughness[outIdx * 4 + 1] = g;

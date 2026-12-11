@@ -1,0 +1,424 @@
+{
+  "chromium": "153.0.8010.12",
+  "backends": {
+    "webgpu": {
+      "backend": "webgpu",
+      "requested": "webgpu",
+      "lit": {
+        "wood": {
+          "rgb": [
+            169,
+            145,
+            125
+          ],
+          "clipped": 0
+        },
+        "neutralChart": {
+          "midMean": 0,
+          "midWorst": 0,
+          "worstAll": 1.0712,
+          "clipped": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "artwork": [
+          {
+            "name": "print-0",
+            "dE": 0
+          },
+          {
+            "name": "print-1",
+            "dE": 0
+          },
+          {
+            "name": "print-2",
+            "dE": 0
+          },
+          {
+            "name": "print-3",
+            "dE": 0
+          },
+          {
+            "name": "print-4",
+            "dE": 0
+          },
+          {
+            "name": "print-5",
+            "dE": 0
+          },
+          {
+            "name": "print-6",
+            "dE": 0
+          },
+          {
+            "name": "print-7",
+            "dE": 0
+          },
+          {
+            "name": "print-8",
+            "dE": 0
+          },
+          {
+            "name": "print-9",
+            "dE": 0
+          },
+          {
+            "name": "print-10",
+            "dE": 0
+          },
+          {
+            "name": "print-11",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "cut-dark-red",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-blue",
+            "dE": 0
+          },
+          {
+            "name": "cut-dark-backing",
+            "dE": 0
+          },
+          {
+            "name": "half-bright",
+            "dE": 0
+          },
+          {
+            "name": "half-bright-backing",
+            "dE": 0.215
+          },
+          {
+            "name": "half-dark",
+            "dE": 0.179
+          },
+          {
+            "name": "half-dark-backing",
+            "dE": 0
+          }
+        ],
+        "edges": {
+          "cut-bright": {
+            "max": 0.215,
+            "mean": 0.0923,
+            "distinctColours": 4
+          },
+          "cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 4
+          },
+          "half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:print": {
+            "max": 0.815,
+            "mean": 0.0033,
+            "distinctColours": 73
+          },
+          "artwork:cut-bright": {
+            "max": 0.215,
+            "mean": 0.0521,
+            "distinctColours": 13
+          },
+          "artwork:cut-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 13
+          },
+          "artwork:half-bright": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          },
+          "artwork:half-dark": {
+            "max": 0,
+            "mean": 0,
+            "distinctColours": 1
+          }
+        },
+        "surfaces": {
+          "stage vs plain": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs preview": {
+            "worst": 0.215,
+            "over": []
+          },
+          "stage vs snapshot": {
+            "worst": 0.215,
+            "over": []
+          }
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "backend": "webgpu",
+      "name": "lit calibrated: C1 solid-wood coexistence panel rendered",
+      "ok": true,
+      "detail": {
+        "rgb": [
+          169,
+          145,
+          125
+        ],
+        "clipped": 0
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit calibrated: Gate A 18-patch chart preserved (mean 0.000, worst 0.000)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit calibrated: Artwork pigments, print, cuts and half-alpha equal the closed-form expectation",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage took the mixed path",
+      "ok": true,
+      "detail": "spatial-mixed"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: mid-tone mean ΔE00 ≤ 2 (0.000)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: worst mid-tone patch ΔE00 ≤ 2 (0.000; all 18: 1.071)",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1.071,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: no patch clipped in more than 1% of pixels",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: neutral ramp is monotone",
+      "ok": true,
+      "detail": [
+        52,
+        64,
+        128,
+        192,
+        220
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: Artwork pigments, near-white print, cuts and half-alpha within ΔE00 2 of the scalar reference (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: the near-white print block is shouldered, not clipped",
+      "ok": true,
+      "detail": {
+        "rgb": [
+          235,
+          231,
+          225
+        ],
+        "clipped": 0
+      }
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 4 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:print per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.815, 73 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:cut-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0.215, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:cut-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 13 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:half-bright per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: artwork:half-dark per-pixel ΔE00 ≤ 2 against the Calibrated pixels (max 0, 1 colours)",
+      "ok": true
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit spatial: the alpha-cut edges actually contain a transition",
+      "ok": true,
+      "detail": [
+        4,
+        4
+      ]
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit plain stage took the built-in output path",
+      "ok": true,
+      "detail": "spatial-plain"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit snapshot rendered and is display-encoded",
+      "ok": true,
+      "detail": "srgb8"
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs plain: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs preview: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "lit stage vs snapshot: 42 interior regions (patches, print, frame, mat, cuts, half-alpha) ΔE00 ≤ 2 (worst 0.215)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "backend": "webgpu",
+      "name": "no page or console errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "passed": true
+}

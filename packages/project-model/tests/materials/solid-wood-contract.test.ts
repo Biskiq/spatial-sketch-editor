@@ -155,7 +155,12 @@ describe('C1 · binding, absent UVs, P4 Align refusal, and 3D material frames', 
 			},
 			materialFrame: { mode: 'rigid-local', originMeters: [0, 0, 0], rotation: [0, 0, 0] },
 		});
-		expect(importedBound.issues).toEqual([]);
+		// Imported model draws are node-local with no metric correspondence: refused
+		// explicitly at binding, so no procedural grain can masquerade on them.
+		expect(importedBound.bound).toBeNull();
+		expect(importedBound.issues.map((i) => [i.code, i.path, i.target])).toEqual([
+			['unsupported-representation', '$.target.representation', 'imported-chair'],
+		]);
 
 		const aligned = bindFinish(resolution, {
 			subject: 'wall',
@@ -466,5 +471,33 @@ describe('C1 · F4 planners, envelope closure, cold load, preview Cancel, and Li
 
 		expect(SCENE_FINISH_PATCH).toBeDefined();
 		expect(SCENE_FINISH_REMOVE).toBeDefined();
+	});
+});
+
+describe('C1 · runtime Scene projection carries entity material frames', () => {
+	it('keeps materialFrame on primitive, Form and model clones (editor admission and visitor preparation share this clone)', async () => {
+		const { cloneSceneEntity } = await import('../../src/scene/model');
+		const frame = {
+			mode: 'rigid-local' as const,
+			originMeters: [0.1, 0, 0] as [number, number, number],
+			rotation: [0.9, 0.35, 0] as [number, number, number],
+			sharedStockId: 'bench',
+		};
+		const base = { id: 'e', name: 'E', position: [0, 0, 0], rotation: [0, 0, 0], materialInstanceId: 'fin', materialFrame: frame };
+		const primitive = { ...base, kind: 'primitive', primitive: 'box', dimensions: { width: 1, height: 1, depth: 1 }, materialId: 'plaster-warm', castShadow: true, receiveShadow: true };
+		const form = {
+			...base,
+			kind: 'form',
+			materialId: 'plaster-warm',
+			castShadow: true,
+			receiveShadow: true,
+			form: { generator: { kind: 'extrude', plane: 'plan', extent: 0.1, outline: [{ key: 1, u: 0, v: 0, smooth: false }, { key: 2, u: 1, v: 0, smooth: false }, { key: 3, u: 0, v: 1, smooth: false }], holes: [] }, scale: [1, 1, 1], nextKey: 4 },
+		};
+		const model = { ...base, kind: 'model', assetId: 'a', fallback: { kind: 'box' } };
+		for (const entity of [primitive, form, model]) {
+			const clone = cloneSceneEntity(entity as never) as { materialFrame?: unknown };
+			expect(clone.materialFrame).toEqual(frame);
+			expect(clone.materialFrame).not.toBe(frame);
+		}
 	});
 });

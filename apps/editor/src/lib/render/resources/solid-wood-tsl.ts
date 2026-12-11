@@ -2,8 +2,8 @@
  * C1 · TSL realization of the `solid-wood/v1` parameter evaluator.
  *
  * Lowers the exact same finite mathematical operations as `solid-wood-eval.ts`
- * into Three r187 TSL nodes for `MaterialStore`. Constructs no materials and
- * imports only `three/tsl` and `./material-descriptor`.
+ * into Three r187 TSL nodes for `MaterialStore`. Constructs no materials; shares
+ * the relief and filtering constants with the CPU evaluator.
  */
 import type { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import {
@@ -20,8 +20,8 @@ import {
 	length,
 	max,
 	mix,
+	modelWorldMatrix,
 	normalLocal,
-	normalView,
 	normalWorld,
 	positionLocal,
 	positionWorld,
@@ -33,6 +33,13 @@ import {
 	vec3,
 } from 'three/tsl';
 import type { SolidWoodMaterialPlan } from './material-descriptor';
+import {
+	wrapPeriodicCoordTsl,
+	valueNoise3DGradTsl,
+	filteredRingPulseTsl,
+	octaveAttenTsl,
+	filteredRingDerivativeTsl,
+} from './solid-wood-tsl-noise';
 
 // TSL fluent node type is intentionally broad; descriptor types are checked at the boundary.
 type TslNode = any;
@@ -83,143 +90,6 @@ function forwardRadialTangential(inv: SolidWoodMaterialPlan['invBasis']) {
 	};
 }
 
-function mod256Tsl(v: TslNode): TslNode {
-	return v.sub(floor(v.mul(0.00390625)).mul(256));
-}
-
-function wrapPeriodicCoordTsl(coord: TslNode, freq: number, offsetNode: TslNode): TslNode {
-	const period = 256 / freq;
-	const wrapped = coord.sub(floor(coord.div(period)).mul(period));
-	return wrapped.mul(freq).add(mod256Tsl(offsetNode));
-}
-
-function perm256Tsl(n: TslNode): TslNode {
-	const x = mod256Tsl(n);
-	return mod256Tsl(x.mul(34).add(1).mul(x).add(13));
-}
-
-function hash3DUnitTsl(ix: TslNode, iy: TslNode, iz: TslNode): TslNode {
-	const p = perm256Tsl(perm256Tsl(perm256Tsl(ix).add(mod256Tsl(iy))).add(mod256Tsl(iz)));
-	return p.mul(1 / 255);
-}
-
-function valueNoise3DGradTsl(p: TslNode) {
-	const ix = floor(p.x);
-	const iy = floor(p.y);
-	const iz = floor(p.z);
-	const fx = p.x.sub(ix);
-	const fy = p.y.sub(iy);
-	const fz = p.z.sub(iz);
-
-	const smooth = (t: TslNode) =>
-		t
-			.mul(t)
-			.mul(t)
-			.mul(t.mul(t.mul(6).sub(15)).add(10));
-	const dSmooth = (t: TslNode) => t.mul(t).mul(30).mul(t.sub(1)).mul(t.sub(1));
-	const sx = smooth(fx);
-	const sy = smooth(fy);
-	const sz = smooth(fz);
-	const dsx = dSmooth(fx);
-	const dsy = dSmooth(fy);
-	const dsz = dSmooth(fz);
-
-	const c000 = hash3DUnitTsl(ix, iy, iz);
-	const c100 = hash3DUnitTsl(ix.add(1), iy, iz);
-	const c010 = hash3DUnitTsl(ix, iy.add(1), iz);
-	const c110 = hash3DUnitTsl(ix.add(1), iy.add(1), iz);
-	const c001 = hash3DUnitTsl(ix, iy, iz.add(1));
-	const c101 = hash3DUnitTsl(ix.add(1), iy, iz.add(1));
-	const c011 = hash3DUnitTsl(ix, iy.add(1), iz.add(1));
-	const c111 = hash3DUnitTsl(ix.add(1), iy.add(1), iz.add(1));
-
-	const k0 = c000;
-	const k1 = c100.sub(c000);
-	const k2 = c010.sub(c000);
-	const k3 = c001.sub(c000);
-	const k4 = c110.sub(c010).sub(c100).add(c000);
-	const k5 = c101.sub(c001).sub(c100).add(c000);
-	const k6 = c011.sub(c001).sub(c010).add(c000);
-	const k7 = c111.sub(c011).sub(c101).sub(c110).add(c100).add(c010).add(c001).sub(c000);
-
-	const value = k0
-		.add(k1.mul(sx))
-		.add(k2.mul(sy))
-		.add(k3.mul(sz))
-		.add(k4.mul(sx).mul(sy))
-		.add(k5.mul(sx).mul(sz))
-		.add(k6.mul(sy).mul(sz))
-		.add(k7.mul(sx).mul(sy).mul(sz));
-	const dx = dsx.mul(k1.add(k4.mul(sy)).add(k5.mul(sz)).add(k7.mul(sy).mul(sz)));
-	const dy = dsy.mul(k2.add(k4.mul(sx)).add(k6.mul(sz)).add(k7.mul(sx).mul(sz)));
-	const dz = dsz.mul(k3.add(k5.mul(sx)).add(k6.mul(sy)).add(k7.mul(sx).mul(sy)));
-	return { value, dx, dy, dz };
-}
-
-function ringTrapezoidConstants(latewoodFraction: number) {
-	const f = Math.max(1e-4, Math.min(1 - 1e-4, latewoodFraction));
-	const m = Math.min(f, 1 - f);
-	const tr = Math.min(0.12, 0.45 * m);
-	const tf = Math.min(0.05, 0.45 * m);
-	const tp = f - 0.5 * (tr + tf);
-	return { f, tr, tp, tf };
-}
-
-function tslSelect(cond: TslNode, a: TslNode, b: TslNode): TslNode {
-	return (select as TslNode)(cond, a, b);
-}
-
-function ringPulsePointTsl(phase: TslNode, f: number, tr: number, tp: number, tf: number): TslNode {
-	const u = phase.sub(floor(phase));
-	const s1 = u.div(tr);
-	const s3 = float(1).sub(u.sub(tr + tp).div(tf));
-	return tslSelect(
-		u.lessThan(tr),
-		s1,
-		tslSelect(u.lessThan(tr + tp), float(1), tslSelect(u.lessThan(tr + tp + tf), s3, float(0))),
-	);
-}
-
-function ringPulseAntiderivativeTsl(
-	x: TslNode,
-	f: number,
-	tr: number,
-	tp: number,
-	tf: number,
-): TslNode {
-	const n = floor(x);
-	const u = x.sub(n);
-	const i1 = u.mul(u).mul(0.5 / tr);
-	const i2 = float(0.5 * tr).add(u.sub(tr));
-	const d = u.sub(tr + tp);
-	const i3 = float(0.5 * tr + tp)
-		.add(d)
-		.sub(d.mul(d).mul(0.5 / tf));
-	const unit = tslSelect(
-		u.lessThan(tr),
-		i1,
-		tslSelect(u.lessThan(tr + tp), i2, tslSelect(u.lessThan(tr + tp + tf), i3, float(f))),
-	);
-	return n.mul(f).add(unit);
-}
-
-function filteredRingPulseTsl(phaseFrac: TslNode, latewoodFraction: number, w: TslNode): TslNode {
-	const { f, tr, tp, tf } = ringTrapezoidConstants(latewoodFraction);
-	const wSafe = max(w, 1e-4);
-	const box = ringPulseAntiderivativeTsl(phaseFrac.add(wSafe.mul(0.5)), f, tr, tp, tf)
-		.sub(ringPulseAntiderivativeTsl(phaseFrac.sub(wSafe.mul(0.5)), f, tr, tp, tf))
-		.div(wSafe);
-	const pt = ringPulsePointTsl(phaseFrac, f, tr, tp, tf);
-	const raw = (select as TslNode)(w.lessThanEqual(1e-4), pt, box);
-	const nyquistBlend = smoothstep(1.0, 2.0, w);
-	return mix(raw, float(f), nyquistBlend);
-}
-
-function octaveAttenTsl(freq: number, width: TslNode): TslNode {
-	const fw = width.mul(freq);
-	return exp(fw.mul(fw).mul(-1.6449340668));
-}
-
 function axisBevelTsl(
 	posCoord: TslNode,
 	normalCoord: TslNode,
@@ -227,166 +97,155 @@ function axisBevelTsl(
 	radius: number,
 ): TslNode {
 	const dist = max(0, float(halfExtent).sub(abs(posCoord)));
-	const perp = smoothstep(0.95, 0.75, abs(normalCoord));
+	const perp = float(1).sub(smoothstep(0.75, 0.95, abs(normalCoord)));
 	const falloff = float(1).sub(smoothstep(0, radius, dist));
 	const weight = perp.mul(falloff);
 	const sgn = (select as TslNode)(posCoord.greaterThanEqual(0), float(1), float(-1));
 	return weight.mul(sgn);
 }
 
-function bevelDeltaTsl(
+/** Shape-bevelled unit normal in component-local metric space, or null when no shape bevel applies. */
+function bevelledLocalNormalTsl(
 	plan: SolidWoodMaterialPlan,
 	pLocalScaled: TslNode,
 	nLocalScaled: TslNode,
-	uvNode: TslNode,
 ): TslNode | null {
 	const shape = plan.bevelShape;
 	const r = plan.bevelRadiusMeters;
 	if (shape === undefined || !(r > 0)) return null;
+	let delta: TslNode;
 	if (shape.kind === 'box') {
-		return vec3(
-			axisBevelTsl(pLocalScaled.x, nLocalScaled.x, shape.halfExtents[0], r),
-			axisBevelTsl(pLocalScaled.y, nLocalScaled.y, shape.halfExtents[1], r),
-			axisBevelTsl(pLocalScaled.z, nLocalScaled.z, shape.halfExtents[2], r),
+		const c = shape.center ?? [0, 0, 0];
+		delta = vec3(
+			axisBevelTsl(pLocalScaled.x.sub(c[0]), nLocalScaled.x, shape.halfExtents[0], r),
+			axisBevelTsl(pLocalScaled.y.sub(c[1]), nLocalScaled.y, shape.halfExtents[1], r),
+			axisBevelTsl(pLocalScaled.z.sub(c[2]), nLocalScaled.z, shape.halfExtents[2], r),
 		);
-	}
-	if (shape.kind === 'extrude') {
-		const hx = Math.max(1e-4, 0.5 * (shape.boundsMax[0] - shape.boundsMin[0]));
-		const hy = Math.max(1e-4, 0.5 * (shape.boundsMax[1] - shape.boundsMin[1]));
-		const hz = Math.max(1e-4, 0.5 * (shape.boundsMax[2] - shape.boundsMin[2]));
-		const cx = 0.5 * (shape.boundsMin[0] + shape.boundsMax[0]);
-		const cy = 0.5 * (shape.boundsMin[1] + shape.boundsMax[1]);
-		const cz = 0.5 * (shape.boundsMin[2] + shape.boundsMax[2]);
-		return vec3(
-			axisBevelTsl(pLocalScaled.x.sub(cx), nLocalScaled.x, hx, r),
-			axisBevelTsl(pLocalScaled.y.sub(cy), nLocalScaled.y, hy, r),
-			axisBevelTsl(pLocalScaled.z.sub(cz), nLocalScaled.z, hz, r),
-		);
-	}
-	if (shape.kind === 'cylinder') {
+	} else {
 		const wY = axisBevelTsl(pLocalScaled.y, nLocalScaled.y, shape.halfHeightMeters, r);
 		const rXY = sqrt(pLocalScaled.x.mul(pLocalScaled.x).add(pLocalScaled.z.mul(pLocalScaled.z)));
 		const dRad = max(0, float(shape.radiusMeters).sub(rXY));
 		const onCap = smoothstep(0.6, 0.9, abs(nLocalScaled.y));
-		const wRad = onCap.mul(float(1).sub(smoothstep(0, r, dRad)));
+		const wRad = (select as TslNode)(
+			rXY.greaterThan(1e-5),
+			onCap.mul(float(1).sub(smoothstep(0, r, dRad))),
+			float(0),
+		);
 		const invR = float(1).div(rXY.max(1e-5));
-		return vec3(pLocalScaled.x.mul(invR).mul(wRad), wY, pLocalScaled.z.mul(invR).mul(wRad));
+		delta = vec3(pLocalScaled.x.mul(invR).mul(wRad), wY, pLocalScaled.z.mul(invR).mul(wRad));
 	}
-	const hy = Math.max(1e-4, 0.5 * shape.heightMeters);
-	const wY = axisBevelTsl(uvNode.y.sub(hy), nLocalScaled.y, hy, r);
-	return vec3(float(0), wY, float(0));
+	return safeNormalizeTsl(nLocalScaled.add(delta));
 }
 
+/** Squared length of row `row` of `invBasis` projected off `n` (∇q_row in the tangent plane). */
+function projectedRowSqTsl(
+	inv: SolidWoodMaterialPlan['invBasis'],
+	row: 0 | 1 | 2,
+	n: TslNode,
+): TslNode {
+	const g = vec3(inv[row], inv[row + 3], inv[row + 6]);
+	const d = dot(g, n);
+	return float(g.x.mul(g.x).add(g.y.mul(g.y)).add(g.z.mul(g.z))).sub(d.mul(d));
+}
+
+/**
+ * Tangent, shaded normal and footprint roughness. All slope algebra runs in the
+ * evaluation space (metric local, world, or developed Wall chart with normal +Z);
+ * `toOutput` maps an evaluation-space direction into the space of `nOut`.
+ */
 function solidWoodTangentAndNormalTsl(
 	plan: SolidWoodMaterialPlan,
-	isWallDev: boolean,
-	scaleVec: TslNode,
-	uv0: TslNode,
-	pLocalScaled: TslNode,
-	nLocalScaled: TslNode,
-	nEval: TslNode,
+	nE: TslNode,
+	toOutput: (v: TslNode) => TslNode,
 	q: TslNode,
 	phaseFrac: TslNode,
-	gradPhaseQ: TslNode,
+	gradRhoQ: TslNode,
 	wPhi: TslNode,
 	poreAtten: TslNode,
 	poreNoise: { readonly dx: TslNode; readonly dy: TslNode; readonly dz: TslNode },
 	baseRoughness: TslNode,
+	bevelledOutputNormal: TslNode,
+	outputToView: (v: TslNode) => TslNode,
 ): {
 	readonly roughness: TslNode;
 	readonly normalView: TslNode;
 	readonly tangentEval: TslNode;
 	readonly tangentValidity: TslNode;
 } {
-	const fallbackSeed = (select as TslNode)(
-		abs(nEval.y).lessThan(0.9),
-		vec3(0, 1, 0),
-		vec3(1, 0, 0),
-	);
-	const fallbackTan = safeNormalizeTsl(cross(fallbackSeed, nEval));
-	const fibreUnit = vec3(plan.fibreUnit[0], plan.fibreUnit[1], plan.fibreUnit[2]);
-	const worldChainage = isWallDev
-		? safeNormalizeTsl(cross(nEval, vec3(0, 1, 0))).mul(plan.chainageSign ?? 1)
-		: vec3(1, 0, 0);
-	const worldHeight = vec3(0, 1, 0);
-
-	let rawDir: TslNode = isWallDev
-		? worldChainage.mul(fibreUnit.x).add(worldHeight.mul(fibreUnit.y)).add(nEval.mul(fibreUnit.z))
-		: fibreUnit;
+	const fallbackSeed = (select as TslNode)(abs(nE.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0));
+	const fallbackTan = safeNormalizeTsl(cross(fallbackSeed, nE));
+	let rawDir: TslNode = vec3(plan.fibreUnit[0], plan.fibreUnit[1], plan.fibreUnit[2]);
 	if (plan.tangentMode === 'circumferential') {
 		const { radial, tangential } = forwardRadialTangential(plan.invBasis);
 		const rB = vec3(radial[0], radial[1], radial[2]);
 		const tB = vec3(tangential[0], tangential[1], tangential[2]);
-		const circStock = rB.mul(q.y.negate()).add(tB.mul(q.x));
-		const circ = isWallDev
-			? worldChainage.mul(circStock.x).add(worldHeight.mul(circStock.y)).add(nEval.mul(circStock.z))
-			: circStock;
+		const circ = rB.mul(q.y.negate()).add(tB.mul(q.x));
 		rawDir = (select as TslNode)(
 			length(circ).greaterThan(1e-6),
 			safeNormalizeTsl(circ),
 			vec3(0, 0, 0),
 		);
 	}
-
-	const proj = rawDir.sub(nEval.mul(dot(rawDir, nEval)));
+	const proj = rawDir.sub(nE.mul(dot(rawDir, nE)));
 	const projLen = length(proj);
 	const tanValidity = plan.tangentMode === 'isotropic' ? float(0) : smoothstep(0.05, 0.35, projLen);
-	const tangentEval =
+	const tangentE =
 		plan.tangentMode === 'isotropic'
 			? fallbackTan
 			: (select as TslNode)(projLen.greaterThan(1e-4), proj.div(projLen.max(1e-8)), fallbackTan);
-	const bitangentEval = safeNormalizeTsl(cross(nEval, tangentEval)).mul(plan.transformParity);
 
 	const ringAtten = float(1).sub(smoothstep(0.6, 1.8, wPhi));
-	const { f, tr, tp, tf } = ringTrapezoidConstants(plan.latewoodFraction);
-	const ringDeriv = ringAtten
-		.mul(
-			ringPulsePointTsl(phaseFrac.add(0.02), f, tr, tp, tf).sub(
-				ringPulsePointTsl(phaseFrac.sub(0.02), f, tr, tp, tf),
-			),
-		)
-		.mul(25);
 	const gStr = plan.grainNormalStrength;
-	const gradHeightQ = vec3(
-		ringDeriv.mul(gradPhaseQ.x).sub(poreAtten.mul(poreNoise.dx).mul(0.15)).mul(gStr) as TslNode,
-		ringDeriv.mul(gradPhaseQ.y).sub(poreAtten.mul(poreNoise.dy).mul(0.15)).mul(gStr) as TslNode,
-		ringDeriv.mul(gradPhaseQ.z).sub(poreAtten.mul(poreNoise.dz).mul(0.015)).mul(gStr) as TslNode,
+	const ringScale = gStr * plan.relief.ringRelief;
+	const poreScale = gStr * plan.poreStrength * plan.relief.poreRelief;
+	const ringDeriv: TslNode = ringAtten.mul(
+		filteredRingDerivativeTsl(
+			phaseFrac,
+			plan.latewoodFraction,
+			wPhi,
+			plan.relief.ringDerivativeMinWidth,
+		),
 	);
-	const gradDev = mulInvBasisTranspose(plan.invBasis, gradHeightQ);
-	const gradHeightEval = isWallDev
-		? worldChainage.mul(gradDev.x).add(worldHeight.mul(gradDev.y)).add(nEval.mul(gradDev.z))
-		: gradDev;
-	const slopeT = clamp(dot(gradHeightEval, tangentEval), -0.75, 0.75);
-	const slopeB = clamp(dot(gradHeightEval, bitangentEval), -0.75, 0.75);
-	const grainOffset = tangentEval.mul(slopeT).add(bitangentEval.mul(slopeB));
+	const gradHeightQ = vec3(
+		ringDeriv.mul(gradRhoQ.x).mul(ringScale).sub(poreAtten.mul(poreNoise.dx).mul(poreScale)),
+		ringDeriv.mul(gradRhoQ.y).mul(ringScale).sub(poreAtten.mul(poreNoise.dy).mul(poreScale)),
+		ringDeriv
+			.mul(gradRhoQ.z)
+			.mul(ringScale)
+			.sub(poreAtten.mul(poreNoise.dz).mul(poreScale * 0.1)),
+	);
+	const gradHeightE = mulInvBasisTranspose(plan.invBasis, gradHeightQ);
+	const slopeRaw = gradHeightE.sub(nE.mul(dot(gradHeightE, nE)));
+	const slopeLen = length(slopeRaw);
+	const slopeE = slopeRaw.mul(float(plan.relief.slopeMax).div(max(slopeLen, plan.relief.slopeMax)));
 
-	const bevelDeltaLocal = bevelDeltaTsl(plan, pLocalScaled, nLocalScaled, uv0);
-	const hasBevel = bevelDeltaLocal !== null;
-	let outNormalView: TslNode;
-	if (plan.space !== 'world' && !isWallDev) {
-		const nBev = hasBevel ? safeNormalizeTsl(nEval.add(bevelDeltaLocal)) : nEval;
-		const nPerturbed = safeNormalizeTsl(nBev.sub(grainOffset));
-		outNormalView = safeNormalizeTsl(transformNormalToView(nPerturbed.mul(scaleVec)));
-	} else {
-		const nBevView = hasBevel
-			? safeNormalizeTsl(transformNormalToView(nLocalScaled.add(bevelDeltaLocal).mul(scaleVec)))
-			: safeNormalizeTsl(normalView);
-		const grainView = (cameraViewMatrix as TslNode).transformDirection(grainOffset);
-		outNormalView = safeNormalizeTsl(nBevView.sub(grainView));
-	}
+	const hasRelief = gStr > 0;
+	const outNormalView = safeNormalizeTsl(
+		outputToView(hasRelief ? bevelledOutputNormal.sub(toOutput(slopeE)) : bevelledOutputNormal),
+	);
 
-	const unresolvedRing = float(1).sub(ringAtten);
-	const unresolvedPore = float(1).sub(poreAtten);
-	const ringSlopeVar = unresolvedRing.mul(gStr * gStr * 0.14 * f * (1 - f));
-	const poreSlopeVar = unresolvedPore.mul(plan.poreStrength * gStr * gStr * 0.04);
+	// Unresolved slope variance trace (basis-independent).
+	const ringVar = float(1)
+		.sub(ringAtten)
+		.mul(ringScale * ringScale * plan.relief.ringDerivativeMeanSquare);
+	const gRho = mulInvBasisTranspose(plan.invBasis, gradRhoQ);
+	const gRhoN = dot(gRho, nE);
+	const gRhoT2 = dot(gRho, gRho).sub(gRhoN.mul(gRhoN));
+	const poreVar = float(1)
+		.sub(poreAtten)
+		.mul(poreScale * poreScale * plan.relief.noiseDerivativeVariance);
+	const poreGeom = projectedRowSqTsl(plan.invBasis, 0, nE)
+		.add(projectedRowSqTsl(plan.invBasis, 1, nE))
+		.add(projectedRowSqTsl(plan.invBasis, 2, nE).mul(0.01));
+	const trace = ringVar.mul(gRhoT2).add(poreVar.mul(poreGeom));
 	const alphaBase = baseRoughness.mul(baseRoughness);
-	const alphaEff = sqrt(clamp(alphaBase.mul(alphaBase).add(ringSlopeVar).add(poreSlopeVar), 0, 1));
+	const alphaEff = sqrt(clamp(alphaBase.mul(alphaBase).add(trace), 0, 1));
 	const roughness = clamp(sqrt(alphaEff), 0.045, 1.0);
 
 	return {
 		roughness,
-		normalView: gStr > 0 || hasBevel ? outNormalView : safeNormalizeTsl(normalView),
-		tangentEval,
+		normalView: outNormalView,
+		tangentEval: toOutput(tangentE),
 		tangentValidity: tanValidity,
 	};
 }
@@ -412,7 +271,38 @@ function buildSolidWoodGraph(
 		: plan.space === 'world'
 			? positionWorld
 			: pLocalScaled;
-	const nEval = plan.space === 'world' || isWallDev ? safeNormalizeTsl(normalWorld) : nLocalScaled;
+	const nWorld = safeNormalizeTsl(normalWorld as TslNode);
+	const bevelLocal = isWallDev ? null : bevelledLocalNormalTsl(plan, pLocalScaled, nLocalScaled);
+	const ident = (v: TslNode) => v;
+	// Evaluation-space normal, the map from evaluation space to the output space, the
+	// bevelled geometric normal in output space, and the output-to-view transform.
+	let nE: TslNode;
+	let toOutput: (v: TslNode) => TslNode = ident;
+	let bevelledOutputNormal: TslNode;
+	let outputToView: (v: TslNode) => TslNode;
+	if (isWallDev) {
+		// Developed chart: (chainage, height, 0) with normal +Z; J = [chainage, up, n].
+		const chainage = safeNormalizeTsl(cross(nWorld, vec3(0, 1, 0))).mul(plan.chainageSign ?? 1);
+		const up = vec3(0, 1, 0);
+		nE = vec3(0, 0, 1);
+		toOutput = (v) => chainage.mul(v.x).add(up.mul(v.y)).add(nWorld.mul(v.z));
+		bevelledOutputNormal = nWorld;
+		outputToView = (v) => (cameraViewMatrix as TslNode).transformDirection(v);
+	} else if (plan.space === 'world') {
+		nE = nWorld;
+		// mat3(M)·(v / S) = R·v: rotate a local metric direction into world.
+		bevelledOutputNormal =
+			bevelLocal === null
+				? nWorld
+				: safeNormalizeTsl(
+						(modelWorldMatrix as TslNode).transformDirection(bevelLocal.div(scaleVec)),
+					);
+		outputToView = (v) => (cameraViewMatrix as TslNode).transformDirection(v);
+	} else {
+		nE = nLocalScaled;
+		bevelledOutputNormal = bevelLocal ?? nLocalScaled;
+		outputToView = (v) => transformNormalToView(v.mul(scaleVec));
+	}
 
 	const origin = vec3(plan.originMeters[0], plan.originMeters[1], plan.originMeters[2]);
 	const q = mulInvBasis(plan.invBasis, pEval.sub(origin));
@@ -539,21 +429,20 @@ function buildSolidWoodGraph(
 		1.0,
 	);
 
+	const gradRhoQ = vec3(gradRQ.x.add(gradWobbleQ.x), gradRQ.y.add(gradWobbleQ.y), gradWobbleQ.z);
 	const tn = solidWoodTangentAndNormalTsl(
 		plan,
-		isWallDev,
-		scaleVec,
-		uv0,
-		pLocalScaled,
-		nLocalScaled,
-		nEval,
+		nE,
+		toOutput,
 		q,
 		phaseFrac,
-		gradPhaseQ,
+		gradRhoQ,
 		wPhi,
 		poreAtten,
 		poreNoise,
 		baseRoughness,
+		bevelledOutputNormal,
+		outputToView,
 	);
 	return { color, ring, ...tn };
 }

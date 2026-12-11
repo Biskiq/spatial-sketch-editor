@@ -3,7 +3,7 @@ import { resolveSceneSurfaceFinish } from '@portfolio/project-model/scene-surfac
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 import type { SceneTreatment } from '@portfolio/project-model/units';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
-import type { CarrierChannelsOf } from '$lib/render/materials/scene-finish';
+import type { CarrierChannelsOf, SceneFinishLook } from '$lib/render/materials/scene-finish';
 import { solidWoodContextFromLayoutSurface } from '$lib/render/correspondence/material-frame';
 import type { SceneSurfaceLook, SceneSurfaceRef } from './surface-look';
 
@@ -14,7 +14,7 @@ export function resolveSceneSurfaceLook(
 	treatment: SceneTreatment | undefined,
 	carrierChannelsOf?: CarrierChannelsOf,
 	geometry?: CompiledLayoutGeometry | null,
-): SceneSurfaceLook | null {
+): (SceneSurfaceLook & Pick<SceneFinishLook, 'issues'>) | null {
 	const assignment = resolveSceneSurfaceFinish(scene, surface);
 	if (assignment === null) return null;
 	const target =

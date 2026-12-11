@@ -37,6 +37,11 @@ export type MaterialFrameBinding =
 	| {
 			readonly mode: 'construction-axis';
 			readonly axis: MaterialFrameAxis;
+			/**
+			 * For `axis: 'segment'`: the keyed outline segment whose direction is the
+			 * fibre. Without it a multi-segment outline has no single segment axis.
+			 */
+			readonly segmentKey?: number;
 			readonly rollRadians?: number;
 			readonly offsetMeters?: Vec3;
 			readonly sharedStockId?: string;
@@ -61,6 +66,12 @@ export type ConstructionFrameHints = {
 	readonly heightAxis?: Vec3;
 	readonly turningAxis?: Vec3;
 	readonly turningOrigin?: Vec3;
+	/**
+	 * Construction datum in evaluation metres (for example a Wall chart's
+	 * chainage-0 base point) that a construction-axis frame is anchored to, so
+	 * the pith follows the construction rather than the coordinate origin.
+	 */
+	readonly originMeters?: Vec3;
 };
 
 export type MaterialFrameOrientationStatus = 'defined' | 'ambiguous-roll' | 'undefined-orientation';
@@ -159,7 +170,14 @@ export function readMaterialFrameBinding(input: unknown, path = '$'): MaterialFr
 	}
 
 	if (mode === 'construction-axis') {
-		reader.keys(record, path, ['mode', 'axis', 'rollRadians', 'offsetMeters', 'sharedStockId']);
+		reader.keys(record, path, [
+			'mode',
+			'axis',
+			'segmentKey',
+			'rollRadians',
+			'offsetMeters',
+			'sharedStockId',
+		]);
 		const axisVal = reader.required(record, path, 'axis');
 		const axis =
 			axisVal === undefined
@@ -181,6 +199,23 @@ export function readMaterialFrameBinding(input: unknown, path = '$'): MaterialFr
 			);
 			if (offset !== null) offsetMeters = offset;
 		}
+		let segmentKey: number | undefined;
+		if (record.segmentKey !== undefined) {
+			const k = reader.number(record.segmentKey, `${path}.segmentKey`);
+			if (k !== null) {
+				if (!Number.isSafeInteger(k) || k < 0) {
+					reader.problem(`${path}.segmentKey`, 'out-of-range', 'Use a non-negative integer key.');
+				} else if (axis !== 'segment') {
+					reader.problem(
+						`${path}.segmentKey`,
+						'unknown-key',
+						'segmentKey applies only to axis "segment".',
+					);
+				} else {
+					segmentKey = k;
+				}
+			}
+		}
 		if (reader.issues.length > 0 || axis === null) {
 			return { success: false, issues: resultIssues(reader) };
 		}
@@ -189,6 +224,7 @@ export function readMaterialFrameBinding(input: unknown, path = '$'): MaterialFr
 			frame: {
 				mode: 'construction-axis',
 				axis,
+				...(segmentKey === undefined ? {} : { segmentKey }),
 				...(rollRadians === undefined ? {} : { rollRadians }),
 				...(offsetMeters === undefined ? {} : { offsetMeters }),
 				...(sharedStockId === undefined ? {} : { sharedStockId }),
@@ -480,7 +516,9 @@ export function resolveMaterialFrame(
 	const tangential = scaleVec(tangentialUnit, tLen);
 	const fibre = scaleVec(fibreUnit, fLen);
 
-	const baseOrigin = binding.offsetMeters ?? [0, 0, 0];
+	const datum = hints?.originMeters ?? [0, 0, 0];
+	const offset = binding.offsetMeters ?? [0, 0, 0];
+	const baseOrigin: Vec3 = [datum[0] + offset[0], datum[1] + offset[1], datum[2] + offset[2]];
 	const originMeters: Vec3 = [
 		baseOrigin[0] +
 			radialUnit[0] * stockFrame.originMeters[0] +

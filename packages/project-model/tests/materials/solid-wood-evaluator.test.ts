@@ -11,7 +11,9 @@ import {
 	resolveMaterialFrame,
 	resolveSolidWoodSeedKey,
 	ringPulsePoint,
-	solidWoodBakeKey,
+	SOLID_WOOD_EVALUATOR_VERSION,
+	SOLID_WOOD_FOOTPRINT_POLICY,
+	SOLID_WOOD_MIP_POLICY,
 	type ResolvedMaterialFrame,
 	type SolidWoodBevelShape,
 	type SolidWoodRecipe,
@@ -223,23 +225,7 @@ describe('C1 · solid-wood mathematical evaluator and independent numerical refe
 	});
 
 	it('produces deterministic mip chains with key invalidation and parallel-axis downsampling', () => {
-		const k1 = solidWoodBakeKey({
-			sourceHash: 'sha256-a',
-			assignedFrameKey: 'default',
-			scale: [1, 1, 1],
-			effectiveSeed: 42,
-		});
-		const k2 = solidWoodBakeKey({
-			sourceHash: 'sha256-a',
-			assignedFrameKey: 'rigid:0.1,0,0',
-			scale: [1, 1, 1],
-			effectiveSeed: 42,
-		});
-		expect(k1).not.toBe(k2);
-
 		const baked = bakeSolidWoodMipChain({
-			sourceHash: 'sha256-a',
-			assignedFrameKey: 'default',
 			recipe,
 			frame,
 			baseSize: 16,
@@ -376,8 +362,6 @@ describe('C1 · solid-wood mathematical evaluator and independent numerical refe
 		expect(resolveSolidWoodSeedKey(sharedFrame, 'member-A')).toBe('shared-oak');
 
 		const basePatch = {
-			sourceHash: 'sha256-a',
-			assignedFrameKey: 'shared-oak',
 			recipe: perMemberRecipe,
 			frame: sharedFrame,
 			baseSize: 5,
@@ -405,8 +389,39 @@ describe('C1 · solid-wood mathematical evaluator and independent numerical refe
 			...basePatch,
 			recipe: applySolidWoodOverrides(perMemberRecipe, { colorHex: '#3366aa', roughness: 0.2 }),
 		});
+		// Inputs a caller cannot encode: the baker derives them from the recipe and frame.
+		const distinctPalette = bakeSolidWoodMipChain({
+			...basePatch,
+			recipe: { ...perMemberRecipe, latewoodColor: [0.1, 0.05, 0.02] },
+		});
+		const distinctRings = bakeSolidWoodMipChain({
+			...basePatch,
+			recipe: { ...perMemberRecipe, ringSpacingMeters: perMemberRecipe.ringSpacingMeters * 1.5 },
+		});
+		const distinctFrame = bakeSolidWoodMipChain({
+			...basePatch,
+			frame: resolveMaterialFrame(perMemberRecipe.stockFrame, {
+				mode: 'rigid-local',
+				originMeters: [0, 0, 0],
+				rotation: [0, 0.2, 0],
+				sharedStockId: 'shared-oak',
+			}),
+		});
+		const distinctStock = bakeSolidWoodMipChain({
+			...basePatch,
+			frame: resolveMaterialFrame(perMemberRecipe.stockFrame, {
+				mode: 'rigid-local',
+				originMeters: [0, 0, 0],
+				rotation: [0, 0, 0],
+				sharedStockId: 'shared-ash',
+			}),
+		});
 		const keys = new Set([
 			bakeA.key,
+			distinctPalette.key,
+			distinctRings.key,
+			distinctFrame.key,
+			distinctStock.key,
 			distinctOrigin.key,
 			distinctAxes.key,
 			distinctNormal.key,
@@ -414,7 +429,10 @@ describe('C1 · solid-wood mathematical evaluator and independent numerical refe
 			distinctParity.key,
 			distinctOverride.key,
 		]);
-		expect(keys.size).toBe(7);
+		expect(keys.size).toBe(11);
+		// The key is a pure function of the bytes' inputs: an equal re-bake agrees.
+		expect(bakeSolidWoodMipChain({ ...basePatch }).key).toBe(bakeA.key);
+		expect(bakeA.key.startsWith(`${SOLID_WOOD_EVALUATOR_VERSION}|${SOLID_WOOD_FOOTPRINT_POLICY}|${SOLID_WOOD_MIP_POLICY}|`)).toBe(true);
 
 		// Odd & rectangular mip levels downsample cleanly down to 1x1
 		expect(bakeA.levels.map((l) => `${l.width}x${l.height}`)).toEqual(['5x3', '2x1', '1x1']);

@@ -151,16 +151,27 @@ export type SolidWoodMaterialPlan = {
 	readonly colorShift: number;
 	readonly roughnessShift: number;
 	readonly noiseOffset: V3;
+	/** Evaluator relief constants, resolved by the builder: the store imports no project-model. */
+	readonly relief: {
+		readonly ringRelief: number;
+		readonly poreRelief: number;
+		readonly noiseDerivativeVariance: number;
+		readonly ringDerivativeMinWidth: number;
+		readonly slopeMax: number;
+		readonly ringDerivativeMeanSquare: number; // of this plan's latewood fraction
+	};
 	readonly transformParity: 1 | -1;
 	readonly orientationStatus?: 'defined' | 'ambiguous-roll' | 'undefined-orientation';
 	readonly orientationReason?: string;
 	readonly coordinateMode?: 'euclidean' | 'wall-development';
 	readonly chainageSign?: 1 | -1;
 	readonly bevelShape?:
-		| { readonly kind: 'box'; readonly halfExtents: V3 }
-		| { readonly kind: 'cylinder'; readonly radiusMeters: number; readonly halfHeightMeters: number }
-		| { readonly kind: 'extrude'; readonly boundsMin: V3; readonly boundsMax: V3 }
-		| { readonly kind: 'wall'; readonly lengthMeters: number; readonly heightMeters: number };
+		| { readonly kind: 'box'; readonly halfExtents: V3; readonly center?: V3 }
+		| {
+				readonly kind: 'cylinder';
+				readonly radiusMeters: number;
+				readonly halfHeightMeters: number;
+		  };
 };
 
 export type StandardMaterialDescriptor = {
@@ -460,16 +471,15 @@ function finishKey(plan: StandardFinishPlan): string {
 	].join('|');
 }
 
+/** Every plan field enters the key (F4): canonical JSON with sorted keys and finite numbers. */
 function solidWoodKey(w: SolidWoodMaterialPlan): string {
-	const b = w.bevelShape;
-	const bk = b === undefined ? '-' : b.kind === 'box' ? `b:${b.halfExtents.map(num).join(',')}` : b.kind === 'cylinder' ? `c:${num(b.radiusMeters)},${num(b.halfHeightMeters)}` : b.kind === 'extrude' ? `e:${b.boundsMin.map(num).join(',')};${b.boundsMax.map(num).join(',')}` : `w:${num(b.lengthMeters)},${num(b.heightMeters)}`;
-	return `solidWood=${[
-		w.profile, w.space, w.metricScale.map(num).join(','), w.originMeters.map(num).join(','), w.invBasis.map(num).join(','), w.fibreUnit.map(num).join(','),
-		w.earlywoodColor.map(num).join(','), w.latewoodColor.map(num).join(','), num(w.ringSpacingMeters), num(w.latewoodFraction), num(w.ringWobbleMeters),
-		num(w.wobbleFrequency), num(w.fibreStretch), num(w.poreStrength), num(w.rayStrength), num(w.grainNormalStrength), num(w.bevelRadiusMeters),
-		w.roughness.map(num).join(','), w.tangentMode, num(w.anisotropyStrength), num(w.phaseOffset), num(w.colorShift), num(w.roughnessShift),
-		w.noiseOffset.map(num).join(','), w.transformParity, w.orientationStatus ?? 'defined', w.coordinateMode ?? 'euclidean', w.chainageSign ?? 1, bk,
-	].join('|')}`;
+	return `solidWood=${JSON.stringify(w, (_key, value: unknown) => {
+		if (typeof value === 'number') return num(value);
+		if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+		const record = value as Record<string, unknown>;
+		const keys = Object.keys(record).sort();
+		return Object.fromEntries(keys.map((k) => [k, record[k]]));
+	})}`;
 }
 
 /**

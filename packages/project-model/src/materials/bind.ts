@@ -203,6 +203,21 @@ function checkFrameAndAlignment(
 		);
 		return false;
 	}
+	if (inputs.profile === 'solid-wood/v1' && facts.representation === 'imported') {
+		// An imported model's draws are node-local with no metric, construction or
+		// shared-stock correspondence; 3D stock coordinates would be incoherent
+		// across its meshes. Refuse rather than render a masquerading grain.
+		issues.push(
+			issue(
+				'unsupported-representation',
+				'$.target.representation',
+				'Solid wood needs native geometry; assign it to a primitive, Form or Layout surface.',
+				undefined,
+				target.subject,
+			),
+		);
+		return false;
+	}
 	if (target.materialFrame !== undefined && inputs.profile !== 'solid-wood/v1') {
 		issues.push(
 			issue(

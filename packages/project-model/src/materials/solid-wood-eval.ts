@@ -8,23 +8,30 @@
 import type { ResolvedMaterialFrame } from './material-frame';
 import type { LinearRgb, SolidWoodRecipe, Vec3 } from './solid-wood';
 import {
+	SOLID_WOOD_PORE_RELIEF,
+	SOLID_WOOD_RING_RELIEF,
 	type SolidWoodBevelShape,
 	applyBevelNormal,
 	computeSlopeCovariance,
+	clampedTangentSlope,
 	evaluatePoresAndRays,
+	filteredRingDerivative,
 	filteredRingPulse,
 	octaveAttenuation,
-	ringPulsePoint,
 	valueNoise3DGrad,
 	wrapPeriodicCoord,
 } from './solid-wood-noise';
 export type { SolidWoodBevelShape } from './solid-wood-noise';
 
-export const SOLID_WOOD_EVALUATOR_VERSION = 'solid-wood-eval/1' as const;
+export const SOLID_WOOD_EVALUATOR_VERSION = 'solid-wood-eval/2' as const;
 export const SOLID_WOOD_ROUGHNESS_MIN = 0.045;
 export const SOLID_WOOD_ROUGHNESS_MAX = 1.0;
-export const SOLID_WOOD_SLOPE_MAX = 0.75;
-export const SOLID_WOOD_FOOTPRINT_POLICY = 'aniso-box-nyquist-cov-v1' as const;
+export {
+	SOLID_WOOD_PORE_RELIEF,
+	SOLID_WOOD_RING_RELIEF,
+	SOLID_WOOD_SLOPE_MAX,
+} from './solid-wood-noise';
+export const SOLID_WOOD_FOOTPRINT_POLICY = 'aniso-box-nyquist-cov-v2' as const;
 
 export type SolidWoodVariationState = {
 	readonly effectiveSeed: number;
@@ -45,8 +52,26 @@ export type SolidWoodEvalInput = {
 	readonly variation: SolidWoodVariationState;
 	/** Point in local metres (when `frame.space === 'local'`) or world metres (`'world'`). */
 	readonly position: Vec3;
-	/** Optional component-local position in metres for bevel evaluation under `space === 'world'`. */
-	readonly localPosition?: Vec3;
+	/**
+	 * Component-local metric placement for shape bevels when `frame.space === 'world'`
+	 * (shared stock): the local metric position and unit normal, and the proper
+	 * rotation (column-major) taking local metric directions into world.
+	 */
+	readonly bevelLocal?: {
+		readonly position: Vec3;
+		readonly normal: Vec3;
+		readonly rotationToEval: readonly [
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+		];
+	};
 	/** Unit geometric surface normal in the same space as `position`. */
 	readonly normal: Vec3;
 	/** Footprint partial derivative ∂p/∂x in metres/pixel (or texel). Zero for point evaluation. */
@@ -404,57 +429,48 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 		frame.tangential,
 	);
 
-	// Resolved grain height gradient in stock coords -> tangent-frame slopes.
+	// Metric grain relief. Ring relief height is `g·K·spacing·P(φ)`, so its
+	// metric gradient is `g·K·P'(φ)·∇ρ` with ρ = r + wobble (dimensionless slope).
+	// The footprint-mean of `P'` is the box-filtered derivative over the phase
+	// footprint, widened to a minimum so the slope stays Lipschitz in phase.
+	// Pore relief is `g·pore·Kp/180·n(180a, 180b, 18c)`.
 	const ringAtten = 1 - smoothstep(0.6, 1.8, wPhi);
 	const gStrength = recipe.distortion.grainNormalStrength;
-	// Derivative of ring pulse at transition edges (smoothed by footprint).
-	const ringDeriv =
-		ringAtten *
-		(ringPulsePoint(phaseFrac + 0.02, recipe.latewoodFraction) -
-			ringPulsePoint(phaseFrac - 0.02, recipe.latewoodFraction)) *
-		25;
+	const ringSlopeScale = gStrength * SOLID_WOOD_RING_RELIEF;
+	const poreSlopeScale = gStrength * recipe.distortion.poreStrength * SOLID_WOOD_PORE_RELIEF;
+	const ringDeriv = ringAtten * filteredRingDerivative(phaseFrac, recipe.latewoodFraction, wPhi);
+	const gradRhoQ: Vec3 = [gradRQ[0] + gradWobbleQ[0], gradRQ[1] + gradWobbleQ[1], gradWobbleQ[2]];
 	const gradHeightQ: Vec3 = [
-		gStrength * (ringDeriv * gradPhaseQ[0] - 0.15 * poreAtten * poreNoise.dx),
-		gStrength * (ringDeriv * gradPhaseQ[1] - 0.15 * poreAtten * poreNoise.dy),
-		gStrength * (ringDeriv * gradPhaseQ[2] - 0.15 * poreAtten * poreNoise.dz * 0.1),
+		ringSlopeScale * ringDeriv * gradRhoQ[0] - poreSlopeScale * poreAtten * poreNoise.dx,
+		ringSlopeScale * ringDeriv * gradRhoQ[1] - poreSlopeScale * poreAtten * poreNoise.dy,
+		ringSlopeScale * ringDeriv * gradRhoQ[2] - poreSlopeScale * poreAtten * poreNoise.dz * 0.1,
 	];
 
 	const m = frame.invBasis;
+	// ∇_p h = (∂q/∂p)ᵀ ∇_q h, with ∂q/∂p = invBasis.
 	const gradHeightWorld = mulMat3T(m, gradHeightQ);
-	const slopeT = clamp(
-		dot(gradHeightWorld, tanEval.tangent),
-		-SOLID_WOOD_SLOPE_MAX,
-		SOLID_WOOD_SLOPE_MAX,
-	);
-	const slopeB = clamp(
-		dot(gradHeightWorld, tanEval.bitangent),
-		-SOLID_WOOD_SLOPE_MAX,
-		SOLID_WOOD_SLOPE_MAX,
-	);
+	const slope = clampedTangentSlope(gradHeightWorld, normal);
+	const slopeT = dot(slope, tanEval.tangent);
+	const slopeB = dot(slope, tanEval.bitangent);
 
-	const bevelPos = input.localPosition ?? position;
-	const nBeveled = applyBevelNormal(
-		normal,
-		input.bevel,
-		input.bevelShape,
-		bevelPos,
-		recipe.distortion.bevelRadiusMeters,
-	);
+	const nBeveled = bevelledNormal(input, normal, position, recipe.distortion.bevelRadiusMeters);
 	const shadedNormal = normalizeVec([
-		nBeveled[0] - tanEval.tangent[0] * slopeT - tanEval.bitangent[0] * slopeB,
-		nBeveled[1] - tanEval.tangent[1] * slopeT - tanEval.bitangent[1] * slopeB,
-		nBeveled[2] - tanEval.tangent[2] * slopeT - tanEval.bitangent[2] * slopeB,
+		nBeveled[0] - slope[0],
+		nBeveled[1] - slope[1],
+		nBeveled[2] - slope[2],
 	]);
-	const slopeCov = computeSlopeCovariance(
+	const slopeCov = computeSlopeCovariance({
 		ringAtten,
 		poreAtten,
-		recipe,
-		gStrength,
-		m,
-		gradPhaseQ,
-		tanEval.tangent,
-		tanEval.bitangent,
-	);
+		latewoodFraction: recipe.latewoodFraction,
+		ringSlopeScale,
+		poreSlopeScale,
+		invBasis: m,
+		gradRhoQ,
+		normal,
+		tangent: tanEval.tangent,
+		bitangent: tanEval.bitangent,
+	});
 	const alphaBase = baseRoughness * baseRoughness;
 	const alphaEff = Math.sqrt(clamp(alphaBase * alphaBase + slopeCov[0] + slopeCov[1], 0, 1));
 	const roughness = clamp(Math.sqrt(alphaEff), SOLID_WOOD_ROUGHNESS_MIN, SOLID_WOOD_ROUGHNESS_MAX);
@@ -479,4 +495,27 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 		isotropicLimit: tanEval.isotropicLimit,
 		anisotropyWeight: tanEval.anisotropyWeight,
 	};
+}
+
+function bevelledNormal(
+	input: SolidWoodEvalInput,
+	normal: Vec3,
+	position: Vec3,
+	radius: number,
+): Vec3 {
+	const local = input.bevelLocal;
+	if (local === undefined || input.bevelShape === undefined) {
+		return applyBevelNormal(normal, input.bevel, input.bevelShape, position, radius);
+	}
+	// Shape bevels are evaluated in component-local metric space, then rotated into eval space.
+	const nl = applyBevelNormal(local.normal, undefined, input.bevelShape, local.position, radius);
+	const r = local.rotationToEval;
+	const nShape: Vec3 = [
+		r[0] * nl[0] + r[3] * nl[1] + r[6] * nl[2],
+		r[1] * nl[0] + r[4] * nl[1] + r[7] * nl[2],
+		r[2] * nl[0] + r[5] * nl[1] + r[8] * nl[2],
+	];
+	return input.bevel === undefined
+		? normalizeVec(nShape)
+		: applyBevelNormal(normalizeVec(nShape), input.bevel, undefined, position, radius);
 }
