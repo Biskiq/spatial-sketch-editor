@@ -211,6 +211,46 @@ describe('D1 publication safety', () => {
 		expect(rho.every((value) => value === 0 || value === 1.2)).toBe(true);
 	});
 
+	it('recovers in the same engine after an invalid result, equal to a cold solve', async () => {
+		// Lossy (a black card) so ρ = 1.2 walls are unbounded rather than withheld.
+		const world = opticalWorld([
+			group(sealedRoom([4, 3, 5], lambert(0.5)), card([2, 1, 2.5], [0, 1, 0], 0.3, lambert(0))),
+		]);
+		await world.install();
+		const options = { rays: 64, maxRays: 64, maxSweeps: 50 };
+		const valid = point([1, 1.5, 1], 40);
+		const table = world.reflectance();
+		const supra = new Map(
+			[...table].map(([id, entry]) => [
+				id,
+				entry.rho[0] === 0.5 ? { ...entry, rho: [1.2, 1.2, 1.2] as [number, number, number] } : entry,
+			]),
+		);
+		const request = (sources: DiffuseSources, reflectance = table) => ({
+			reflectance,
+			sources,
+			receivers: [{ position: [2, 1, 2.5] as [number, number, number], normal: [0, 1, 0] as [number, number, number] }],
+			changes: world.take(),
+		});
+		const cold = await new DiffuseEngine(options).update(world.scene, request(valid));
+		if (cold === 'cancelled') throw new Error('cancelled');
+		expect(cold.quality).not.toBe('invalid');
+		for (const poison of [request(point([1, 1.5, 1], Number.NaN)), request(valid, supra)]) {
+			const engine = new DiffuseEngine(options);
+			const bad = await engine.update(world.scene, poison);
+			if (bad === 'cancelled') throw new Error('cancelled');
+			expect(bad.quality).toBe('invalid');
+			expect(bad.work.retention).toBe('discarded-invalid');
+			const next = await engine.update(world.scene, request(valid));
+			if (next === 'cancelled') throw new Error('cancelled');
+			expect(next.status).toBe(cold.status);
+			expect(next.quality).toBe(cold.quality);
+			expect(Array.from(next.patches.b)).toEqual(Array.from(cold.patches.b));
+			expect(Array.from(next.receivers.bounceOne)).toEqual(Array.from(cold.receivers.bounceOne));
+			expect(Array.from(next.receivers.remaining)).toEqual(Array.from(cold.receivers.remaining));
+		}
+	});
+
 	it('keeps a bounded unconverged approximation provisional and finite', async () => {
 		const result = await run(await room(0.9), { rays: 64, maxRays: 64, tolerance: 1e-12, maxSweeps: 1 }, point([1, 1.5, 1], 40));
 		expect(result.status).toBe('unconverged');

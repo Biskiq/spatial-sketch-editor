@@ -11,7 +11,7 @@ qualification.
 
 | File | Lane | What it decides |
 | --- | --- | --- |
-| `solver.test.ts` | fast | Form factor of coaxial unit squares; white-furnace identity in a sealed room; a lossless sealed room with a source is withheld (`unsupported-lossless`) with albedo untouched; open sky reads πL and a black receiver still reads incident light; ×1000 sources scale every component and display texel by 1000 (no exposure input exists); publication safety (NaN and ∞ sources, ρ > 1, a one-sweep budget) and the Stage level decision table |
+| `solver.test.ts` | fast | Form factor of coaxial unit squares; white-furnace identity in a sealed room; a lossless sealed room with a source is withheld (`unsupported-lossless`) with albedo untouched; open sky reads πL and a black receiver still reads incident light; ×1000 sources scale every component and display texel by 1000 (no exposure input exists); publication safety (NaN and ∞ sources, ρ > 1, a one-sweep budget), same-engine recovery after an invalid result (equal to a cold solve), and the Stage level decision table |
 | `contact.test.ts` | fast | Exposed floor area under a resting closed solid: axis-aligned, angled, overhanging, 1 cm leaf, mirrored (negative scale), non-convex (adaptive) and an open shell (no cut, no leak); a touching solid moved with the component's corner key unchanged equals a full rebuild |
 | `uncertainty.test.ts` | fast | Uncertainty labels from the complete retained product: kept through a source-only edit, recovered when the cause leaves, equal to a cold engine at each step |
 | `domain.test.ts` | fast | Retention domain: an incremental move 3 km out equals a full rebuild; beyond `RETENTION_EXTENT` the update rebuilds globally; a Float32-rounded origin 4.5 km out is caught only with the precision padding |
@@ -166,6 +166,12 @@ non-finite one (`non-finite` label), and `unsupported` for a withheld one. Balan
 projection is unchanged, and authored reflectance is never altered: ρ = 1.2 stays
 1.2 and is refused as unbounded.
 
+An invalid or unbounded result also keeps nothing: the engine drops its retained
+solution, operator and records (`work.retention = 'discarded-invalid'`), and the
+next update starts cold. A valid update after an invalid one, in the same engine,
+equals a fresh cold solve bit for bit (`solver.test.ts`). Without this, a NaN
+warm start left the next valid solve invalid.
+
 The Stage decides per level (`bounce-d1.ts` `levelDecision`):
 
 - A withheld level installs null.
@@ -243,10 +249,22 @@ Measured: 4 readings over 4 patches, 4 of them ≥ 8 levels above depth-one. Exa
 depth-one [60, 24, 31]; ceiling 87 against 54.
 
 **Open three-wall court on a Layout shell under the Toronto noon sky.** The Stage
-and a detached Preview reach the same fine bank: quality equal and mean irradiance
-within 2% (measured bitwise equal on both backends). The shaded floor and back
-wall lift by ≥ 3 levels over the withdrawn frame (12 of 18 grid points on each
-backend; the rest are sunlit or the unlit face below).
+and a detached Preview both publish a fine level of equal quality, and the mean
+decoded irradiance of their banks agrees within 2%. On both backends the two
+means were identical (11195.67). This compares one scalar per bank, not every
+texel. The shaded floor and back wall lift by ≥ 3 levels over the withdrawn frame
+(12 of 18 grid points on each backend; the rest are sunlit or the black face
+below).
+
+## Pre-existing receiver regression (outside D1)
+
+The court fixture (`visible/fixture.ts` `courtGeometry`, `POSE`, `SKY`, `HOLD`) is
+kept as a reproduction of a separate receiver defect. The shaded inner face of
+the west wall, at grid point (0.92, 0.45), reads [0, 0, 0] on both backends, both
+with the bank and with it withdrawn (`evidence/visible.json`). LF5's direct field
+does not light that Layout shell face either, so the defect predates D1 and
+belongs to the receiver path, not to transport. D1 does not investigate it, and
+its checks neither depend on nor hide that point.
 
 The Preview's free visitor camera ignores the View target, so its pixels cannot be
 aligned with the Stage. The Preview leg therefore compares the bank it
@@ -311,9 +329,8 @@ keys fall back to mesh UUIDs and reseed.
   "WebGPU implementation order") is **not implemented**. It is a proposed
   owner-approved deferral, not completed and not experimentally rejected. The CPU
   worker is the qualified path on both backends.
-- The court's west wall reads black on its shaded inner face, both with and
-  without the bank. Neither LF5 nor D1 lights that Layout shell face, so the
-  receiver gap predates D1. It is recorded, not fixed here.
+- The black inner face of the court's west wall is a separate pre-existing
+  receiver regression (above). It is not fixed here.
 - WebGPU acquisition and SH: D1 runs entirely in the CPU worker on both backends.
   Low-order SH is not used; LF's full angular gather is the representation.
 - Thin panes: no G2 producer admits a sheet yet, so a pane is an occluder.

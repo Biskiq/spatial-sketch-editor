@@ -87,7 +87,8 @@ export type DiffuseWork = {
 	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
 	memory: MemoryLedger | null;
 	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
-	retention: 'retained' | 'outside-domain';
+	/** `discarded-invalid`: this result was invalid, so nothing it built is kept. */
+	retention: 'retained' | 'outside-domain' | 'discarded-invalid';
 };
 
 export type ReceiverState = { row: RayRow; shadows: Map<string, ShadowRow> };

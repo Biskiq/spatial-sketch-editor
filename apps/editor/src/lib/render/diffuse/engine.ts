@@ -399,6 +399,13 @@ export class DiffuseEngine {
 			product,
 		);
 		this.#retained = work.memory.retained;
+		// An invalid or unbounded solution, operator or record set never seeds a later
+		// warm solve: the engine forgets everything and the next update starts cold.
+		if (quality(status, labels) === 'invalid') {
+			this.#state = null;
+			this.#retained = 0;
+			work.retention = 'discarded-invalid';
+		}
 		const { x, withheld, ...stats } = solution;
 		return {
 			status,
