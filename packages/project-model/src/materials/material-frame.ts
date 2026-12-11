@@ -254,24 +254,24 @@ function scaleVec(v: Vec3, s: number): Vec3 {
 	return [v[0] * s, v[1] * s, v[2] * s];
 }
 
-/** Euler XYZ rotation (matches Three.js default `'XYZ'` Euler order). */
+/** Extrinsic Z->Y->X rotation (= Three.js intrinsic `'XYZ'` Euler order: `Rx * Ry * Rz`). */
 function rotateEulerXYZ(v: Vec3, rot: Vec3): Vec3 {
 	const [rx, ry, rz] = rot;
-	const cx = Math.cos(rx);
-	const sx = Math.sin(rx);
-	const y1 = v[1] * cx - v[2] * sx;
-	const z1 = v[1] * sx + v[2] * cx;
-	const x1 = v[0];
+	const cz = Math.cos(rz);
+	const sz = Math.sin(rz);
+	const x1 = v[0] * cz - v[1] * sz;
+	const y1 = v[0] * sz + v[1] * cz;
+	const z1 = v[2];
 
 	const cy = Math.cos(ry);
 	const sy = Math.sin(ry);
 	const x2 = x1 * cy + z1 * sy;
-	const z2 = -x1 * sy + z1 * cy;
 	const y2 = y1;
+	const z2 = -x1 * sy + z1 * cy;
 
-	const cz = Math.cos(rz);
-	const sz = Math.sin(rz);
-	return [x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2];
+	const cx = Math.cos(rx);
+	const sx = Math.sin(rx);
+	return [x2, y2 * cx - z2 * sx, y2 * sx + z2 * cx];
 }
 
 function invertBasis(
@@ -450,15 +450,17 @@ export function resolveMaterialFrame(
 
 	const fibreUnit = picked.fibre;
 	const hasExplicitRoll = binding.rollRadians !== undefined;
-	const rollDefined = picked.rollFromHints || hasExplicitRoll;
-	let radialUnit: Vec3 | null = null;
+	let refUnit: Vec3 | null = null;
 	if (picked.ref !== null) {
 		const projected = add(picked.ref, scaleVec(fibreUnit, -dot(picked.ref, fibreUnit)));
-		radialUnit = normalize(projected);
+		const projLen = Math.hypot(projected[0], projected[1], projected[2]);
+		if (Number.isFinite(projLen) && projLen > 1e-5) {
+			refUnit = [projected[0] / projLen, projected[1] / projLen, projected[2] / projLen];
+		}
 	}
-	if (radialUnit === null) {
-		radialUnit = deterministicFallbackPerp(fibreUnit);
-	}
+	const rollFromValidRef = refUnit !== null;
+	const rollDefined = rollFromValidRef || hasExplicitRoll;
+	let radialUnit = refUnit ?? deterministicFallbackPerp(fibreUnit);
 	if (binding.rollRadians !== undefined && binding.rollRadians !== 0) {
 		radialUnit =
 			normalize(rotateAroundAxis(radialUnit, fibreUnit, binding.rollRadians)) ?? radialUnit;
@@ -494,6 +496,12 @@ export function resolveMaterialFrame(
 			fibreUnit[2] * stockFrame.originMeters[2],
 	];
 
+	const reason = rollDefined
+		? undefined
+		: picked.ref !== null && !rollFromValidRef
+			? `Construction axis "${binding.axis}" reference is parallel to the fibre axis; provide rollRadians or a transverse reference.`
+			: `Construction axis "${binding.axis}" has undetermined roll; provide rollRadians or a surface plane reference.`;
+
 	return finalizeFrame(
 		originMeters,
 		radial,
@@ -504,8 +512,6 @@ export function resolveMaterialFrame(
 		rollDefined ? 'defined' : 'ambiguous-roll',
 		true,
 		rollDefined,
-		rollDefined
-			? undefined
-			: `Construction axis "${binding.axis}" has undetermined roll; provide rollRadians or a surface plane reference.`,
+		reason,
 	);
 }

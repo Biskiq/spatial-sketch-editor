@@ -111,6 +111,14 @@ export {
 	type SolidWoodTangentMode,
 	type SolidWoodVariation,
 } from './solid-wood';
+export {
+	applySolidWoodOverrides,
+	filteredRingPulse,
+	octaveAttenuation,
+	ringPulsePoint,
+	srgbHexToLinearRgb,
+	valueNoise3DGrad,
+} from './solid-wood-noise';
 
 export {
 	MATERIAL_FRAME_AXES,
@@ -136,18 +144,14 @@ export {
 	evaluateSolidWoodTangent,
 	fnv1a32,
 	fmix32,
+	resolveSolidWoodSeedKey,
 	type SolidWoodBevelInput,
+	type SolidWoodBevelShape,
 	type SolidWoodEvalInput,
 	type SolidWoodEvalResult,
 	type SolidWoodTangentEval,
 	type SolidWoodVariationState,
 } from './solid-wood-eval';
-export {
-	filteredRingPulse,
-	octaveAttenuation,
-	ringPulsePoint,
-	valueNoise3DGrad,
-} from './solid-wood-noise';
 
 export {
 	bakeSolidWoodMipChain,

@@ -61,6 +61,7 @@ export type FinishPatchProblem = {
 		| 'invalid-operation'
 		| 'invalid-value'
 		| 'normal-control-without-normal'
+		| 'unsupported-override'
 		| 'no-change';
 	readonly path: string;
 	readonly message: string;
@@ -187,6 +188,21 @@ export function applyFinishPatch(
 			};
 		}
 		seen.add(edit.field);
+		if (
+			baseRecipe?.profile === 'solid-wood/v1' &&
+			edit.op !== 'reset' &&
+			edit.field !== 'color' &&
+			edit.field !== 'roughness'
+		) {
+			return {
+				ok: false,
+				problem: {
+					code: 'unsupported-override',
+					path: `${path}.field`,
+					message: 'solid-wood/v1 only admits colour and roughness Finish overrides.',
+				},
+			};
+		}
 		if (isMapField(edit.field)) {
 			const role = edit.field.slice('maps.'.length) as MapRole;
 			touchesSampling = true;

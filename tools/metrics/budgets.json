@@ -377,7 +377,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 702,
+			"lines": 701,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract; P7 adds carrier-channel settlement and the treated-cutout sampled-view handoff."
 		},
 		{
@@ -1157,7 +1157,7 @@
 			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
 			"name": "sceneFinishFor",
 			"line": 361,
-			"lines": 206,
+			"lines": 201,
 			"reason": "The Scene Finish projection over one canonical material contract; P7 adds the carrier-channel reader and treated-cutout view settlement."
 		},
 		{

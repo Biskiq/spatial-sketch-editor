@@ -1,6 +1,8 @@
 import {
 	ACESFilmicToneMapping,
 	BoxGeometry,
+	BufferAttribute,
+	BufferGeometry,
 	Color,
 	CylinderGeometry,
 	DirectionalLight,
@@ -17,20 +19,40 @@ import {
 	Scene,
 	WebGPURenderer,
 } from 'three/webgpu';
-import { clamp, cos, dot, float, mix, normalize, positionLocal, sin, smoothstep, sqrt, vec3 } from 'three/tsl';
 import {
-	DEFAULT_SOLID_WOOD_RECIPE,
+	createEmptyWallFirstLayoutDocument,
+	LAYOUT_WALL_FIRST_FORMAT_VERSION,
+	wallCubicChain,
+	type LayoutDocumentFields,
+	type LayoutWall,
+} from '@portfolio/layout-core/wall';
+import {
+	compileWallFirstLayoutGeometry,
+	deriveChainSpans,
+	type LayoutVec2,
+} from '@portfolio/layout-core/geometry';
+import {
+	applySolidWoodOverrides,
 	bakeSolidWoodMipChain,
+	DEFAULT_SOLID_WOOD_RECIPE,
 	deriveSolidWoodVariation,
 	evaluateSolidWoodPoint,
 	resolveMaterialFrame,
+	type SolidWoodBevelShape,
 	type SolidWoodRecipe,
 } from '@portfolio/project-model/materials';
+import { evaluateFormMesh } from '$lib/content/form-evaluation';
+import { buildFormGeometry } from '$lib/render/entities/form-geometry';
+import { layoutWallChart } from '$lib/render/correspondence/layout-correspondence';
+import {
+	solidWoodContextFromFormMesh,
+	solidWoodContextFromLayoutSurface,
+} from '$lib/render/correspondence/material-frame';
 import { buildSolidWoodMaterialPlan } from '$lib/render/materials/solid-wood-plan';
 import { compareVertexLayouts } from '$lib/render/materials/query-vertex-layout';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
-import { applySolidWoodChannelNodes } from '$lib/render/resources/solid-wood-tsl';
+import { applySolidWoodChannelNodes, applySolidWoodNodes } from '$lib/render/resources/solid-wood-tsl';
 
 const WIDTH = 800;
 const HEIGHT = 520;
@@ -39,6 +61,22 @@ const PATCH_SIZE = 96;
 function captureCanvasBase64(renderer: WebGPURenderer): string {
 	const dataUrl = renderer.domElement.toDataURL('image/png');
 	return dataUrl.slice('data:image/png;base64,'.length);
+}
+
+function pixelsToBase64Png(pixels: Float32Array, w: number, h: number): string {
+	const canvas = document.createElement('canvas');
+	canvas.width = w;
+	canvas.height = h;
+	const ctx = canvas.getContext('2d')!;
+	const img = ctx.createImageData(w, h);
+	for (let i = 0; i < w * h; i += 1) {
+		img.data[i * 4] = Math.max(0, Math.min(255, Math.round(pixels[i * 3]! * 255)));
+		img.data[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(pixels[i * 3 + 1]! * 255)));
+		img.data[i * 4 + 2] = Math.max(0, Math.min(255, Math.round(pixels[i * 3 + 2]! * 255)));
+		img.data[i * 4 + 3] = 255;
+	}
+	ctx.putImageData(img, 0, 0);
+	return canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
 }
 
 function readCanvasRgbNormalized(canvas: HTMLCanvasElement, w: number, h: number): Float32Array {
@@ -57,63 +95,129 @@ function readCanvasRgbNormalized(canvas: HTMLCanvasElement, w: number, h: number
 	return out;
 }
 
-function sampleBakedTrilinear(
-	volume: Float32Array,
-	resolution: number,
-	stride: number,
-	q: readonly [number, number, number],
-	boundsMin: readonly [number, number, number],
-	boundsMax: readonly [number, number, number],
-): number[] {
-	const u = Math.max(0, Math.min(1, (q[0] - boundsMin[0]) / (boundsMax[0] - boundsMin[0]))) * (resolution - 1);
-	const v = Math.max(0, Math.min(1, (q[1] - boundsMin[1]) / (boundsMax[1] - boundsMin[1]))) * (resolution - 1);
-	const w = Math.max(0, Math.min(1, (q[2] - boundsMin[2]) / (boundsMax[2] - boundsMin[2]))) * (resolution - 1);
-	const x0 = Math.floor(u), y0 = Math.floor(v), z0 = Math.floor(w);
-	const x1 = Math.min(resolution - 1, x0 + 1);
-	const y1 = Math.min(resolution - 1, y0 + 1);
-	const z1 = Math.min(resolution - 1, z0 + 1);
-	const tx = u - x0, ty = v - y0, tz = w - z0;
-	const out = new Array<number>(stride).fill(0);
-	const weights = [
-		[(1 - tx) * (1 - ty) * (1 - tz), x0, y0, z0],
-		[tx * (1 - ty) * (1 - tz), x1, y0, z0],
-		[(1 - tx) * ty * (1 - tz), x0, y1, z0],
-		[tx * ty * (1 - tz), x1, y1, z0],
-		[(1 - tx) * (1 - ty) * tz, x0, y0, z1],
-		[tx * (1 - ty) * tz, x1, y0, z1],
-		[(1 - tx) * ty * tz, x0, y1, z1],
-		[tx * ty * tz, x1, y1, z1],
-	] as const;
-	for (const [wt, ix, iy, iz] of weights) {
-		const idx = ((iz * resolution + iy) * resolution + ix) * stride;
-		for (let c = 0; c < stride; c += 1) out[c]! += wt * volume[idx + c]!;
-	}
-	return out;
+function buildWallBufferGeometry(
+	mesh: {
+		readonly positions: Float32Array;
+		readonly normals: Float32Array;
+		readonly uvs: Float32Array;
+		readonly indices: Uint32Array;
+	},
+): BufferGeometry {
+	const geo = new BufferGeometry();
+	geo.setAttribute('position', new BufferAttribute(new Float32Array(mesh.positions), 3));
+	geo.setAttribute('normal', new BufferAttribute(new Float32Array(mesh.normals), 3));
+	geo.setAttribute('uv', new BufferAttribute(new Float32Array(mesh.uvs), 2));
+	geo.setIndex(Array.from(mesh.indices));
+	geo.computeBoundingBox();
+	return geo;
 }
 
-function buildUnfilteredWoodMaterial(plan: ReturnType<typeof buildSolidWoodMaterialPlan>): MeshStandardNodeMaterial {
-	const p = positionLocal;
-	const origin = vec3(plan.originMeters[0], plan.originMeters[1], plan.originMeters[2]);
-	const rel = p.sub(origin);
-	const m = plan.invBasis;
-	const q = vec3(
-		rel.x.mul(m[0]).add(rel.y.mul(m[3])).add(rel.z.mul(m[6])),
-		rel.x.mul(m[1]).add(rel.y.mul(m[4])).add(rel.z.mul(m[7])),
-		rel.x.mul(m[2]).add(rel.y.mul(m[5])).add(rel.z.mul(m[8])),
-	);
-	const r = sqrt(q.x.mul(q.x).add(q.y.mul(q.y)).add(1e-10));
-	const phase = r.div(plan.ringSpacingMeters).add(plan.phaseOffset);
-	const f = phase.sub(phase.floor());
-	const ring = smoothstep(0.0, 0.05, f).sub(smoothstep(plan.latewoodFraction, plan.latewoodFraction + 0.05, f));
-	const ew = vec3(plan.earlywoodColor[0], plan.earlywoodColor[1], plan.earlywoodColor[2]);
-	const lw = vec3(plan.latewoodColor[0], plan.latewoodColor[1], plan.latewoodColor[2]);
-	const mat = new MeshStandardNodeMaterial();
-	mat.colorNode = mix(ew, lw, clamp(ring, 0, 1)).mul(1 + plan.colorShift);
-	mat.roughnessNode = clamp(mix(float(plan.roughness[0]), float(plan.roughness[1]), clamp(ring, 0, 1)).add(plan.roughnessShift), 0.045, 1.0);
-	mat.metalness = 0;
-	const nBump = normalize(vec3(sin(phase.mul(6.28318)).mul(0.28), float(1), cos(phase.mul(6.28318)).mul(0.05)));
-	mat.normalNode = nBump;
-	return mat;
+async function measureLinearPatchParity(
+	renderer: WebGPURenderer,
+	recipe: SolidWoodRecipe,
+	memberKey: string,
+	bevelShape: SolidWoodBevelShape | undefined,
+	zPlane: number,
+	channels: readonly ('unlit-color' | 'roughness' | 'normal')[],
+	withBake = false,
+): Promise<Record<string, Record<string, number>>> {
+	renderer.setSize(PATCH_SIZE, PATCH_SIZE);
+	renderer.toneMapping = NoToneMapping;
+	renderer.outputColorSpace = LinearSRGBColorSpace;
+	const ortho = new OrthographicCamera(-0.2, 0.2, 0.2, -0.2, 0.1, 10);
+	ortho.position.set(0, 0, 1);
+	ortho.lookAt(0, 0, 0);
+
+	const plan = buildSolidWoodMaterialPlan({
+		recipe,
+		memberKey,
+		...(bevelShape === undefined ? {} : { bevelShape }),
+	});
+	const frame = resolveMaterialFrame(recipe.stockFrame, undefined);
+	const variation = deriveSolidWoodVariation(recipe, memberKey);
+	const baked = withBake
+		? bakeSolidWoodMipChain({
+				sourceHash: memberKey,
+				assignedFrameKey: 'default',
+				recipe,
+				frame,
+				memberKey,
+				baseSize: PATCH_SIZE,
+				origin: [-0.2, 0.2, zPlane],
+				uAxisMeters: [0.4, 0, 0],
+				vAxisMeters: [0, -0.4, 0],
+				normal: [0, 0, 1],
+			})
+		: null;
+
+	const patchGeo = new PlaneGeometry(0.4, 0.4, 1, 1);
+	if (zPlane !== 0) patchGeo.translate(0, 0, zPlane);
+
+	const out: Record<string, Record<string, number>> = {};
+	for (const channel of channels) {
+		const mat = new MeshBasicNodeMaterial();
+		applySolidWoodChannelNodes(mat, plan, channel);
+		const scene = new Scene();
+		scene.add(new Mesh(patchGeo, mat));
+		await renderer.render(scene, ortho);
+		const gpu = readCanvasRgbNormalized(renderer.domElement, PATCH_SIZE, PATCH_SIZE);
+		mat.dispose();
+
+		let sumSqGpu = 0;
+		let maxGpu = 0;
+		let sumSqBake = 0;
+		let maxBake = 0;
+		const d = 0.4 / PATCH_SIZE;
+		let count = 0;
+		for (let py = 2; py < PATCH_SIZE - 2; py += 2) {
+			for (let px = 2; px < PATCH_SIZE - 2; px += 2) {
+				const x = -0.2 + (px + 0.5) * d;
+				const y = 0.2 - (py + 0.5) * d;
+				const cpu = evaluateSolidWoodPoint({
+					recipe,
+					frame,
+					variation,
+					position: [x, y, zPlane],
+					normal: [0, 0, 1],
+					dPdx: [d, 0, 0],
+					dPdy: [0, -d, 0],
+					...(bevelShape === undefined ? {} : { bevelShape, localPosition: [x, y, zPlane] }),
+				});
+				const idx = (py * PATCH_SIZE + px) * 3;
+				const cpuVal =
+					channel === 'unlit-color'
+						? cpu.colorLinear
+						: channel === 'roughness'
+							? [cpu.roughness, cpu.roughness, cpu.roughness]
+							: [cpu.normal[0] * 0.5 + 0.5, cpu.normal[1] * 0.5 + 0.5, cpu.normal[2] * 0.5 + 0.5];
+				const gpuVal = [gpu[idx]!, gpu[idx + 1]!, gpu[idx + 2]!];
+				for (let c = 0; c < 3; c += 1) {
+					const err = Math.abs(cpuVal[c]! - gpuVal[c]!);
+					sumSqGpu += err * err;
+					if (err > maxGpu) maxGpu = err;
+				}
+				if (baked !== null && channel === 'unlit-color') {
+					const bIdx = (py * PATCH_SIZE + px) * 4;
+					const bColor = baked.levels[0]!.colorRoughness;
+					for (let c = 0; c < 3; c += 1) {
+						const err = Math.abs(cpuVal[c]! - bColor[bIdx + c]!);
+						sumSqBake += err * err;
+						if (err > maxBake) maxBake = err;
+					}
+				}
+				count += 3;
+			}
+		}
+		out[channel] = {
+			rmseCpuVsGpu: Math.sqrt(sumSqGpu / count),
+			maxCpuVsGpu: maxGpu,
+			...(baked !== null && channel === 'unlit-color'
+				? { rmseCpuVsBaked: Math.sqrt(sumSqBake / count), maxCpuVsBaked: maxBake }
+				: {}),
+		};
+	}
+	patchGeo.dispose();
+	return out;
 }
 
 async function run(): Promise<Record<string, unknown>> {
@@ -144,94 +248,65 @@ async function run(): Promise<Record<string, unknown>> {
 		},
 	};
 
-	// 1. CPU vs Baked vs GPU linear parity on orthographic radial/tangential/end-grain patch
-	renderer.setSize(PATCH_SIZE, PATCH_SIZE);
-	renderer.toneMapping = NoToneMapping;
-	renderer.outputColorSpace = LinearSRGBColorSpace;
-	const ortho = new OrthographicCamera(-0.2, 0.2, 0.2, -0.2, 0.1, 10);
-	ortho.position.set(0, 0, 1);
-	ortho.lookAt(0, 0, 0);
+	// 1. Linear CPU vs GPU vs Baked parity suites
+	// 1a. Standard patch
+	const parityCases = await measureLinearPatchParity(
+		renderer,
+		walnutRecipe,
+		'parity-patch',
+		undefined,
+		0,
+		['unlit-color', 'roughness', 'normal'],
+		true,
+	);
 
-	const patchPlan = buildSolidWoodMaterialPlan({ recipe: walnutRecipe, memberKey: 'parity-patch' });
-	const patchFrame = resolveMaterialFrame(walnutRecipe.stockFrame, undefined);
-	const patchVar = deriveSolidWoodVariation(walnutRecipe, 'parity-patch');
-	const baked = bakeSolidWoodMipChain({
-		sourceHash: 'parity-patch',
-		assignedFrameKey: 'default',
-		recipe: walnutRecipe,
-		frame: patchFrame,
-		memberKey: 'parity-patch',
-		baseSize: PATCH_SIZE,
-		origin: [-0.2, 0.2, 0],
-		uAxisMeters: [0.4, 0, 0],
-		vAxisMeters: [0, -0.4, 0],
-		normal: [0, 0, 1],
+	// 1b. Nonorthogonal sheared circumferential frame
+	const nonOrthoRecipe: SolidWoodRecipe = {
+		...walnutRecipe,
+		stockFrame: {
+			originMeters: [0.02, -0.01, 0.03],
+			radial: [0.9, 0.35, 0.1],
+			tangential: [0.15, 0.85, -0.2],
+			fibre: [-0.25, 0.4, 0.88],
+		},
+		tangentField: { ...walnutRecipe.tangentField, mode: 'circumferential' },
+	};
+	const nonOrthoParity = await measureLinearPatchParity(
+		renderer,
+		nonOrthoRecipe,
+		'parity-nonortho',
+		undefined,
+		0,
+		['unlit-color', 'normal'],
+	);
+
+	// 1c. F5 beveled front face linear normal parity
+	const bevelParityRecipe: SolidWoodRecipe = {
+		...walnutRecipe,
+		distortion: { ...walnutRecipe.distortion, bevelRadiusMeters: 0.025, grainNormalStrength: 0 },
+	};
+	const bevelFaceParity = await measureLinearPatchParity(
+		renderer,
+		bevelParityRecipe,
+		'parity-bevel',
+		{ kind: 'box', halfExtents: [0.2, 0.2, 0.2] },
+		0.2,
+		['normal'],
+	);
+
+	// 1d. F2 override linear parity
+	const overrideRecipe = applySolidWoodOverrides(walnutRecipe, {
+		colorLinear: [0.045, 0.102, 0.156],
+		roughnessScalar: 0.18,
 	});
-
-	const parityCases: Record<string, Record<string, number>> = {};
-	const patchGeo = new PlaneGeometry(0.4, 0.4, 1, 1);
-	for (const channel of ['unlit-color', 'roughness', 'normal'] as const) {
-		const mat = new MeshBasicNodeMaterial();
-		applySolidWoodChannelNodes(mat, patchPlan, channel);
-		const scene = new Scene();
-		scene.add(new Mesh(patchGeo, mat));
-		await renderer.render(scene, ortho);
-		const gpu = readCanvasRgbNormalized(renderer.domElement, PATCH_SIZE, PATCH_SIZE);
-		mat.dispose();
-
-		let sumSqGpu = 0;
-		let maxGpu = 0;
-		let sumSqBake = 0;
-		let maxBake = 0;
-		const d = 0.4 / PATCH_SIZE;
-		let count = 0;
-		for (let py = 2; py < PATCH_SIZE - 2; py += 2) {
-			for (let px = 2; px < PATCH_SIZE - 2; px += 2) {
-				const x = -0.2 + (px + 0.5) * d;
-				const y = 0.2 - (py + 0.5) * d;
-				const cpu = evaluateSolidWoodPoint({
-					recipe: walnutRecipe,
-					frame: patchFrame,
-					variation: patchVar,
-					position: [x, y, 0],
-					normal: [0, 0, 1],
-					dPdx: [d, 0, 0],
-					dPdy: [0, -d, 0],
-				});
-				const idx = (py * PATCH_SIZE + px) * 3;
-				const cpuVal =
-					channel === 'unlit-color'
-						? cpu.colorLinear
-						: channel === 'roughness'
-							? [cpu.roughness, cpu.roughness, cpu.roughness]
-							: [cpu.normal[0] * 0.5 + 0.5, cpu.normal[1] * 0.5 + 0.5, cpu.normal[2] * 0.5 + 0.5];
-				const gpuVal = [gpu[idx]!, gpu[idx + 1]!, gpu[idx + 2]!];
-				for (let c = 0; c < 3; c += 1) {
-					const err = Math.abs(cpuVal[c]! - gpuVal[c]!);
-					sumSqGpu += err * err;
-					if (err > maxGpu) maxGpu = err;
-				}
-				if (channel === 'unlit-color') {
-					const bIdx = (py * PATCH_SIZE + px) * 4;
-					const bColor = baked.levels[0]!.colorRoughness;
-					for (let c = 0; c < 3; c += 1) {
-						const err = Math.abs(cpuVal[c]! - bColor[bIdx + c]!);
-						sumSqBake += err * err;
-						if (err > maxBake) maxBake = err;
-					}
-				}
-				count += 3;
-			}
-		}
-		parityCases[channel] = {
-			rmseCpuVsGpu: Math.sqrt(sumSqGpu / count),
-			maxCpuVsGpu: maxGpu,
-			...(channel === 'unlit-color'
-				? { rmseCpuVsBaked: Math.sqrt(sumSqBake / count), maxCpuVsBaked: maxBake }
-				: {}),
-		};
-	}
-	patchGeo.dispose();
+	const overrideParity = await measureLinearPatchParity(
+		renderer,
+		overrideRecipe,
+		'parity-override',
+		undefined,
+		0,
+		['unlit-color', 'roughness'],
+	);
 
 	// Restore main beauty viewport & studio lighting
 	renderer.setSize(WIDTH, HEIGHT);
@@ -239,9 +314,9 @@ async function run(): Promise<Record<string, unknown>> {
 	renderer.toneMappingExposure = 1.05;
 	renderer.outputColorSpace = SRGBColorSpace;
 
-	const makeLitScene = (): { scene: Scene; cam: PerspectiveCamera } => {
+	const makeLitScene = (bg = 0x1f2227): { scene: Scene; cam: PerspectiveCamera } => {
 		const scene = new Scene();
-		scene.background = new Color(0x1f2227);
+		scene.background = new Color(bg);
 		const hemi = new HemisphereLight(0xfff5e8, 0x2c3038, 0.85);
 		const key = new DirectionalLight(0xfff1dc, 2.3);
 		key.position.set(1.8, 2.5, 2.1);
@@ -252,7 +327,7 @@ async function run(): Promise<Record<string, unknown>> {
 		return { scene, cam };
 	};
 
-	// 2. Three-plane cuts + chamfered bevel specimen sharing one stock
+	// 2. Three-plane cuts + bevel specimen
 	{
 		const { scene, cam } = makeLitScene();
 		cam.position.set(0.68, 0.56, 0.72);
@@ -265,6 +340,7 @@ async function run(): Promise<Record<string, unknown>> {
 				rotation: [0, 0, 0],
 				sharedStockId: 'cuts-block',
 			},
+			bevelShape: { kind: 'box', halfExtents: [0.18, 0.12, 0.14] },
 		});
 		const desc: StandardMaterialDescriptor = {
 			kind: 'standard',
@@ -279,16 +355,11 @@ async function run(): Promise<Record<string, unknown>> {
 		const stepGeo = new BoxGeometry(0.18, 0.14, 0.18);
 		const step = new Mesh(stepGeo, lease.material);
 		step.position.set(0.12, 0.08, 0.08);
-		const bevelGeo = new BoxGeometry(0.36, 0.03, 0.03);
-		const bevel = new Mesh(bevelGeo, lease.material);
-		bevel.position.set(0, 0.12, 0.14);
-		bevel.rotation.x = Math.PI / 4;
-		scene.add(block, step, bevel);
+		scene.add(block, step);
 		await renderer.render(scene, cam);
 		frames['cuts-and-bevel'] = captureCanvasBase64(renderer);
 		blockGeo.dispose();
 		stepGeo.dispose();
-		bevelGeo.dispose();
 		lease.release();
 	}
 
@@ -338,7 +409,6 @@ async function run(): Promise<Record<string, unknown>> {
 		await renderer.render(scene, cam);
 		frames['stock-and-variation'] = captureCanvasBase64(renderer);
 
-		// Measure CPU linear seam continuity (0.5mm across seam)
 		const fShared = resolveMaterialFrame(perMemberRecipe.stockFrame, {
 			mode: 'rigid-local', originMeters: [0, 0, 0], rotation: [0, 0, 0], sharedStockId: 'bench-top',
 		});
@@ -373,7 +443,7 @@ async function run(): Promise<Record<string, unknown>> {
 
 		const boxGeo = new BoxGeometry(0.18, 0.08, 0.18);
 		const cylGeo = new CylinderGeometry(0.09, 0.09, 0.22, 36, 1);
-		cylGeo.deleteAttribute('uv'); // Explicit absent-UV specimen!
+		cylGeo.deleteAttribute('uv');
 
 		const mRot = new Mesh(boxGeo, leaseStd.material);
 		mRot.position.set(-0.34, 0, 0);
@@ -396,36 +466,326 @@ async function run(): Promise<Record<string, unknown>> {
 		leaseSca.release();
 	}
 
-	// 5. Grazing-angle filtering orbit: filtered vs unfiltered vs 8x supersampled reference
+	// 5. F1 · Real S1 constructions specimen (45-deg Wall, Curved arc Wall, Extruded Form, Edited Form)
+	{
+		const { scene, cam } = makeLitScene();
+		cam.position.set(0, 1.15, 2.55);
+		cam.lookAt(0, 0.15, 0);
+
+		const straightLayout: LayoutDocumentFields = createEmptyWallFirstLayoutDocument();
+		straightLayout.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
+		straightLayout.junctions = [
+			{ id: 's-a', point: [0, 0] },
+			{ id: 's-b', point: [0.55, 0.55] },
+		];
+		straightLayout.walls = [
+			{
+				id: 'wall-rot',
+				levelId: 'floor',
+				startJunctionId: 's-a',
+				endJunctionId: 's-b',
+				thickness: 0.12,
+				height: 0.5,
+				top: { kind: 'level' },
+				centerline: { kind: 'line' },
+			} as LayoutWall,
+		];
+		const straightGeom = compileWallFirstLayoutGeometry(straightLayout).geometry;
+		const straightChart = layoutWallChart(straightGeom, 'wall-rot');
+		if ('kind' in straightChart) throw new Error(straightChart.message);
+		const straightGeo = buildWallBufferGeometry(straightChart.mesh);
+		const straightCtx = solidWoodContextFromLayoutSurface({
+			geometry: straightGeom,
+			surface: { kind: 'wall-side', wallId: 'wall-rot', side: 'left' },
+			materialFrame: { mode: 'construction-axis', axis: 'chainage' },
+		});
+		const straightPlan = buildSolidWoodMaterialPlan({ recipe: walnutRecipe, ...straightCtx });
+		const straightLease = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: straightPlan });
+		const straightMesh = new Mesh(straightGeo, straightLease.material);
+		straightMesh.position.set(-1.15, -0.1, -0.2);
+
+		const curvedLayout: LayoutDocumentFields = createEmptyWallFirstLayoutDocument();
+		curvedLayout.formatVersion = LAYOUT_WALL_FIRST_FORMAT_VERSION;
+		curvedLayout.junctions = [
+			{ id: 'c-a', point: [0, 0] },
+			{ id: 'c-b', point: [0.9, 0] },
+		];
+		const knot: LayoutVec2 = [0.45, 0.36];
+		curvedLayout.walls = [
+			{
+				id: 'wall-arc',
+				levelId: 'floor',
+				startJunctionId: 'c-a',
+				endJunctionId: 'c-b',
+				thickness: 0.12,
+				height: 0.5,
+				top: { kind: 'level' },
+				centerline: wallCubicChain([{ id: 'k1', point: knot }], deriveChainSpans([[0, 0], knot, [0.9, 0]])),
+			} as LayoutWall,
+		];
+		const curvedGeom = compileWallFirstLayoutGeometry(curvedLayout).geometry;
+		const curvedChart = layoutWallChart(curvedGeom, 'wall-arc');
+		if ('kind' in curvedChart) throw new Error(curvedChart.message);
+		const curvedGeo = buildWallBufferGeometry(curvedChart.mesh);
+		const curvedCtx = solidWoodContextFromLayoutSurface({
+			geometry: curvedGeom,
+			surface: { kind: 'wall-side', wallId: 'wall-arc', side: 'left' },
+			materialFrame: { mode: 'construction-axis', axis: 'chainage' },
+		});
+		const curvedPlan = buildSolidWoodMaterialPlan({ recipe: walnutRecipe, ...curvedCtx });
+		const curvedLease = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: curvedPlan });
+		const curvedMesh = new Mesh(curvedGeo, curvedLease.material);
+		curvedMesh.position.set(-0.55, -0.1, 0.15);
+
+		const formSourceBase = {
+			generator: {
+				kind: 'extrude' as const,
+				plane: 'plan' as const,
+				extent: 0.32,
+				outline: [
+					{ key: 1, u: -0.16, v: -0.1, smooth: false },
+					{ key: 2, u: 0.16, v: -0.1, smooth: false },
+					{ key: 3, u: 0.16, v: 0.1, smooth: false },
+					{ key: 4, u: -0.16, v: 0.1, smooth: false },
+				],
+				holes: [],
+			},
+			scale: [1, 1, 1] as const,
+			nextKey: 5,
+		};
+		const formMeshA = evaluateFormMesh(formSourceBase)!;
+		const formGeoA = buildFormGeometry(formMeshA, 'plan');
+		const formCtxA = solidWoodContextFromFormMesh({
+			entityId: 'form-a',
+			materialFrame: { mode: 'construction-axis', axis: 'extrusion' },
+			mesh: formMeshA,
+			frame: { plane: 'plan', extent: 0.32, scale: [1, 1, 1] },
+		});
+		const formPlanA = buildSolidWoodMaterialPlan({ recipe: walnutRecipe, ...formCtxA });
+		const formLeaseA = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: formPlanA });
+		const meshFormA = new Mesh(formGeoA, formLeaseA.material);
+		meshFormA.position.set(0.32, -0.05, 0);
+
+		const formSourceEdited = {
+			...formSourceBase,
+			generator: { ...formSourceBase.generator, extent: 0.58 },
+			scale: [1.3, 1.0, 0.85] as const,
+		};
+		const formMeshB = evaluateFormMesh(formSourceEdited)!;
+		const formGeoB = buildFormGeometry(formMeshB, 'plan');
+		const formCtxB = solidWoodContextFromFormMesh({
+			entityId: 'form-b',
+			materialFrame: { mode: 'construction-axis', axis: 'extrusion' },
+			mesh: formMeshB,
+			frame: { plane: 'plan', extent: 0.58, scale: [1.3, 1.0, 0.85] },
+		});
+		const formPlanB = buildSolidWoodMaterialPlan({ recipe: walnutRecipe, ...formCtxB });
+		const formLeaseB = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: formPlanB });
+		const meshFormB = new Mesh(formGeoB, formLeaseB.material);
+		meshFormB.position.set(0.82, -0.1, 0);
+
+		scene.add(straightMesh, curvedMesh, meshFormA, meshFormB);
+		await renderer.render(scene, cam);
+		frames['s1-constructions'] = captureCanvasBase64(renderer);
+		straightGeo.dispose();
+		curvedGeo.dispose();
+		formGeoA.dispose();
+		formGeoB.dispose();
+		straightLease.release();
+		curvedLease.release();
+		formLeaseA.release();
+		formLeaseB.release();
+	}
+
+	// 6. F2 · Finish overrides specimen
+	{
+		const { scene, cam } = makeLitScene();
+		cam.position.set(0, 0.42, 0.92);
+		cam.lookAt(0, 0, 0);
+		const geo = new BoxGeometry(0.18, 0.24, 0.14);
+		const variants: SolidWoodRecipe[] = [
+			walnutRecipe,
+			applySolidWoodOverrides(walnutRecipe, { colorLinear: [0.045, 0.102, 0.156] }),
+			applySolidWoodOverrides(walnutRecipe, { colorLinear: [0.56, 0.20, 0.032] }),
+			applySolidWoodOverrides(walnutRecipe, { roughnessScalar: 0.15 }),
+		];
+		const leases = variants.map((r, i) =>
+			store.acquire({
+				kind: 'standard',
+				color: '#fff',
+				roughness: 0.5,
+				metalness: 0,
+				solidWood: buildSolidWoodMaterialPlan({
+					recipe: r,
+					memberKey: `ov-${i}`,
+					bevelShape: { kind: 'box', halfExtents: [0.09, 0.12, 0.07] },
+				}),
+			}),
+		);
+		leases.forEach((lease, i) => {
+			const m = new Mesh(geo, lease.material);
+			m.position.set(-0.36 + i * 0.24, 0, 0);
+			m.rotation.set(0, 0.25, 0);
+			scene.add(m);
+		});
+		await renderer.render(scene, cam);
+		frames['overrides'] = captureCanvasBase64(renderer);
+		geo.dispose();
+		for (const l of leases) l.release();
+	}
+
+	// 7. F5 · Metric bevel comparison (0mm, 10mm, 24mm) + zero-silhouette & interior edge shading check
+	let bevelSilhouetteDiff = -1;
+	let bevelEdgeShadingRmse = 0;
+	{
+		const { scene, cam } = makeLitScene();
+		cam.position.set(0, 0.45, 0.95);
+		cam.lookAt(0, 0, 0);
+		const geo = new BoxGeometry(0.24, 0.24, 0.24);
+		const radii = [0, 0.01, 0.024] as const;
+		const leases = radii.map((radius, idx) =>
+			store.acquire({
+				kind: 'standard',
+				color: '#fff',
+				roughness: 0.35,
+				metalness: 0,
+				solidWood: buildSolidWoodMaterialPlan({
+					recipe: {
+						...walnutRecipe,
+						roughness: [0.28, 0.42],
+						distortion: { ...walnutRecipe.distortion, bevelRadiusMeters: radius },
+					},
+					memberKey: `bev-${idx}`,
+					bevelShape: { kind: 'box', halfExtents: [0.12, 0.12, 0.12] },
+				}),
+			}),
+		);
+		leases.forEach((lease, idx) => {
+			const m = new Mesh(geo, lease.material);
+			m.position.set(-0.31 + idx * 0.31, 0, 0);
+			m.rotation.set(0.18, 0.55, 0);
+			scene.add(m);
+		});
+		await renderer.render(scene, cam);
+		frames['bevel-comparison'] = captureCanvasBase64(renderer);
+		for (const l of leases) l.release();
+
+		// Isolated zero-silhouette & shading test on identical mesh and pose against black background
+		const iso = makeLitScene(0x000000);
+		iso.cam.position.set(0.32, 0.28, 0.48);
+		iso.cam.lookAt(0, 0, 0);
+		const lZero = store.acquire({
+			kind: 'standard',
+			color: '#fff',
+			roughness: 0.3,
+			metalness: 0,
+			solidWood: buildSolidWoodMaterialPlan({
+				recipe: { ...walnutRecipe, roughness: [0.26, 0.38], distortion: { ...walnutRecipe.distortion, bevelRadiusMeters: 0 } },
+				memberKey: 'iso-bev',
+				bevelShape: { kind: 'box', halfExtents: [0.12, 0.12, 0.12] },
+			}),
+		});
+		const lBevel = store.acquire({
+			kind: 'standard',
+			color: '#fff',
+			roughness: 0.3,
+			metalness: 0,
+			solidWood: buildSolidWoodMaterialPlan({
+				recipe: { ...walnutRecipe, roughness: [0.26, 0.38], distortion: { ...walnutRecipe.distortion, bevelRadiusMeters: 0.02 } },
+				memberKey: 'iso-bev',
+				bevelShape: { kind: 'box', halfExtents: [0.12, 0.12, 0.12] },
+			}),
+		});
+		const isoMesh = new Mesh(geo, lZero.material);
+		iso.scene.add(isoMesh);
+		await renderer.render(iso.scene, iso.cam);
+		const px0 = readCanvasRgbNormalized(renderer.domElement, WIDTH, HEIGHT);
+
+		isoMesh.material = lBevel.material;
+		await renderer.render(iso.scene, iso.cam);
+		const px1 = readCanvasRgbNormalized(renderer.domElement, WIDTH, HEIGHT);
+
+		let maskDiff = 0;
+		let sqShading = 0;
+		let fgChannels = 0;
+		for (let i = 0; i < WIDTH * HEIGHT; i += 1) {
+			const s0 = px0[i * 3]! + px0[i * 3 + 1]! + px0[i * 3 + 2]!;
+			const s1 = px1[i * 3]! + px1[i * 3 + 1]! + px1[i * 3 + 2]!;
+			const f0 = s0 > 0.025;
+			const f1 = s1 > 0.025;
+			if (f0 !== f1) maskDiff += 1;
+			if (f0 && f1) {
+				for (let c = 0; c < 3; c += 1) {
+					const d = px0[i * 3 + c]! - px1[i * 3 + c]!;
+					sqShading += d * d;
+				}
+				fgChannels += 3;
+			}
+		}
+		bevelSilhouetteDiff = maskDiff;
+		bevelEdgeShadingRmse = fgChannels > 0 ? Math.sqrt(sqShading / fgChannels) : 0;
+
+		geo.dispose();
+		lZero.release();
+		lBevel.release();
+	}
+
+	// 8. F3 · Matched production integrand grazing orbit (spatial + temporal highlight error)
 	const denseRecipe: SolidWoodRecipe = {
 		...walnutRecipe,
-		ringSpacingMeters: 0.0045,
-		distortion: { ...walnutRecipe.distortion, grainNormalStrength: 0.38 },
+		ringSpacingMeters: 0.004,
+		roughness: [0.22, 0.34],
+		distortion: {
+			...walnutRecipe.distortion,
+			grainNormalStrength: 0.45,
+			poreStrength: 0.35,
+			bevelRadiusMeters: 0,
+		},
 	};
 	const filteredRmse: number[] = [];
 	const unfilteredRmse: number[] = [];
+	let filteredTemporalErr = 0;
+	let unfilteredTemporalErr = 0;
+	let filteredTemporalHighlightErr = 0;
+	let unfilteredTemporalHighlightErr = 0;
 	{
-		const { scene, cam } = makeLitScene();
-		const slabGeo = new BoxGeometry(1.4, 0.04, 1.4);
-		const filtPlan = buildSolidWoodMaterialPlan({ recipe: denseRecipe, memberKey: 'grazing' });
-		const filtLease = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: filtPlan });
-		const unfiltMat = buildUnfilteredWoodMaterial(filtPlan);
+		const scene = new Scene();
+		scene.background = new Color(0x000000);
+		const hemi = new HemisphereLight(0xfff5e8, 0x1a1e24, 0.55);
+		const specKey = new DirectionalLight(0xfff6ea, 3.2);
+		specKey.position.set(-0.2, 0.65, -2.4);
+		scene.add(hemi, specKey);
+		const cam = new PerspectiveCamera(34, WIDTH / HEIGHT, 0.05, 30);
 
-		const slab = new Mesh(slabGeo, filtLease.material);
+		const slabGeo = new BoxGeometry(1.5, 0.04, 1.5);
+		const filtPlan = buildSolidWoodMaterialPlan({ recipe: denseRecipe, memberKey: 'grazing-matched' });
+
+		const filtMat = new MeshStandardNodeMaterial();
+		applySolidWoodNodes(filtMat, filtPlan, { filterMode: 'filtered' });
+		const unfiltMat = new MeshStandardNodeMaterial();
+		applySolidWoodNodes(unfiltMat, filtPlan, { filterMode: 'unfiltered' });
+
+		const slab = new Mesh(slabGeo, filtMat);
 		scene.add(slab);
 
-		const orbitAngles = [
-			[0.0, 0.22, 1.5],
-			[0.35, 0.26, 1.7],
-			[0.7, 0.30, 1.9],
+		const subOffsets = [
+			[-0.375, -0.375], [0.125, -0.375], [-0.125, -0.125], [0.375, -0.125],
+			[-0.375, 0.125], [0.125, 0.125], [-0.125, 0.375], [0.375, 0.375],
 		] as const;
 
-		for (let idx = 0; idx < orbitAngles.length; idx += 1) {
-			const [cx, cy, cz] = orbitAngles[idx]!;
-			cam.position.set(cx, cy, cz);
-			cam.lookAt(0, 0, 0);
+		const numPoses = 10;
+		const filtFrames: Float32Array[] = [];
+		const unfiltFrames: Float32Array[] = [];
+		const refFrames: Float32Array[] = [];
 
-			slab.material = filtLease.material;
+		for (let idx = 0; idx < numPoses; idx += 1) {
+			const t = idx / (numPoses - 1);
+			const az = -0.18 + t * 0.36;
+			const rad = 1.48;
+			cam.position.set(Math.sin(az) * rad, 0.22 + t * 0.04, Math.cos(az) * rad);
+			cam.lookAt(0, 0.01, -0.08);
+
+			slab.material = filtMat;
 			await renderer.render(scene, cam);
 			if (idx === 0) frames['grazing-filtered'] = captureCanvasBase64(renderer);
 			const filtPixels = readCanvasRgbNormalized(renderer.domElement, WIDTH, HEIGHT);
@@ -435,12 +795,7 @@ async function run(): Promise<Record<string, unknown>> {
 			if (idx === 0) frames['grazing-unfiltered'] = captureCanvasBase64(renderer);
 			const unfiltPixels = readCanvasRgbNormalized(renderer.domElement, WIDTH, HEIGHT);
 
-			// 8x subpixel jittered supersampled reference using the unfiltered high-res integrand
 			const refAccum = new Float32Array(WIDTH * HEIGHT * 3);
-			const subOffsets = [
-				[-0.375, -0.375], [0.125, -0.375], [-0.125, -0.125], [0.375, -0.125],
-				[-0.375, 0.125], [0.125, 0.125], [-0.125, 0.375], [0.375, 0.375],
-			] as const;
 			for (const [ox, oy] of subOffsets) {
 				cam.setViewOffset(WIDTH, HEIGHT, ox, oy, WIDTH, HEIGHT);
 				await renderer.render(scene, cam);
@@ -448,21 +803,140 @@ async function run(): Promise<Record<string, unknown>> {
 				for (let k = 0; k < refAccum.length; k += 1) refAccum[k]! += sub[k]! / 8;
 			}
 			cam.clearViewOffset();
+			if (idx === 0) frames['grazing-ref-8x'] = pixelsToBase64Png(refAccum, WIDTH, HEIGHT);
 
-			let sqF = 0, sqU = 0;
-			for (let k = 0; k < refAccum.length; k += 1) {
-				const df = filtPixels[k]! - refAccum[k]!;
-				const du = unfiltPixels[k]! - refAccum[k]!;
-				sqF += df * df;
-				sqU += du * du;
+			let sqF = 0;
+			let sqU = 0;
+			let slabCount = 0;
+			for (let p = 0; p < WIDTH * HEIGHT; p += 1) {
+				const rSum = refAccum[p * 3]! + refAccum[p * 3 + 1]! + refAccum[p * 3 + 2]!;
+				if (rSum <= 0.04) continue;
+				for (let c = 0; c < 3; c += 1) {
+					const df = filtPixels[p * 3 + c]! - refAccum[p * 3 + c]!;
+					const du = unfiltPixels[p * 3 + c]! - refAccum[p * 3 + c]!;
+					sqF += df * df;
+					sqU += du * du;
+				}
+				slabCount += 3;
 			}
-			filteredRmse.push(Math.sqrt(sqF / refAccum.length));
-			unfilteredRmse.push(Math.sqrt(sqU / refAccum.length));
+			filteredRmse.push(slabCount > 0 ? Math.sqrt(sqF / slabCount) : 0);
+			unfilteredRmse.push(slabCount > 0 ? Math.sqrt(sqU / slabCount) : 0);
+
+			filtFrames.push(filtPixels);
+			unfiltFrames.push(unfiltPixels);
+			refFrames.push(refAccum);
 		}
 
+		// Temporal error & highlight temporal error across consecutive pairs
+		let tSqF = 0;
+		let tSqU = 0;
+		let tCount = 0;
+		let hSqF = 0;
+		let hSqU = 0;
+		let hCount = 0;
+		for (let idx = 0; idx < numPoses - 1; idx += 1) {
+			const f0 = filtFrames[idx]!;
+			const f1 = filtFrames[idx + 1]!;
+			const u0 = unfiltFrames[idx]!;
+			const u1 = unfiltFrames[idx + 1]!;
+			const r0 = refFrames[idx]!;
+			const r1 = refFrames[idx + 1]!;
+			for (let p = 0; p < WIDTH * HEIGHT; p += 1) {
+				const l0 = 0.2126 * r0[p * 3]! + 0.7152 * r0[p * 3 + 1]! + 0.0722 * r0[p * 3 + 2]!;
+				const l1 = 0.2126 * r1[p * 3]! + 0.7152 * r1[p * 3 + 1]! + 0.0722 * r1[p * 3 + 2]!;
+				if (l0 <= 0.015 && l1 <= 0.015) continue;
+				const isHighlight = l0 > 0.22 || l1 > 0.22;
+				for (let c = 0; c < 3; c += 1) {
+					const k = p * 3 + c;
+					const dRef = r1[k]! - r0[k]!;
+					const eF = (f1[k]! - f0[k]!) - dRef;
+					const eU = (u1[k]! - u0[k]!) - dRef;
+					tSqF += eF * eF;
+					tSqU += eU * eU;
+					tCount += 1;
+					if (isHighlight) {
+						hSqF += eF * eF;
+						hSqU += eU * eU;
+						hCount += 1;
+					}
+				}
+			}
+		}
+		filteredTemporalErr = tCount > 0 ? Math.sqrt(tSqF / tCount) : 0;
+		unfilteredTemporalErr = tCount > 0 ? Math.sqrt(tSqU / tCount) : 0;
+		filteredTemporalHighlightErr = hCount > 0 ? Math.sqrt(hSqF / hCount) : 0;
+		unfilteredTemporalHighlightErr = hCount > 0 ? Math.sqrt(hSqU / hCount) : 0;
+
 		slabGeo.dispose();
+		filtMat.dispose();
 		unfiltMat.dispose();
-		filtLease.release();
+	}
+
+	// 9. Cold-reopened Detached Preview & Graded Snapshot (Solid Wood + PBR + Calibrated Artwork)
+	let coldReopenMaxDiff = 0;
+	let artworkMaxChannelErr = 0;
+	{
+		const renderPreviewSnapshot = async (reopen: boolean) => {
+			const recipeSrc = reopen ? (JSON.parse(JSON.stringify(walnutRecipe)) as SolidWoodRecipe) : walnutRecipe;
+			const frameSrc = reopen
+				? (JSON.parse(JSON.stringify({ mode: 'rigid-local', originMeters: [0, 0, 0], rotation: [0, 0.3, 0] })) as const)
+				: ({ mode: 'rigid-local', originMeters: [0, 0, 0], rotation: [0, 0.3, 0] } as const);
+
+			const { scene, cam } = makeLitScene();
+			cam.position.set(0, 0.35, 1.05);
+			cam.lookAt(0, 0, 0);
+
+			const woodPlan = buildSolidWoodMaterialPlan({
+				recipe: recipeSrc,
+				materialFrame: frameSrc,
+				memberKey: 'preview-block',
+				bevelShape: { kind: 'box', halfExtents: [0.14, 0.14, 0.14] },
+			});
+			const woodLease = store.acquire({ kind: 'standard', color: '#fff', roughness: 0.5, metalness: 0, solidWood: woodPlan });
+			const pbrLease = store.acquire({ kind: 'standard', color: '#c4b4a0', roughness: 0.92, metalness: 0.02 });
+			const artworkLease = store.acquire({ kind: 'basic', color: '#3b7a57', toneMapped: false });
+
+			const woodGeo = new BoxGeometry(0.28, 0.28, 0.28);
+			const pbrGeo = new BoxGeometry(0.24, 0.24, 0.24);
+			const artGeo = new PlaneGeometry(0.28, 0.22);
+
+			const mWood = new Mesh(woodGeo, woodLease.material);
+			mWood.position.set(-0.34, 0, 0);
+			const mPbr = new Mesh(pbrGeo, pbrLease.material);
+			mPbr.position.set(0.0, -0.02, -0.05);
+			const mArt = new Mesh(artGeo, artworkLease.material);
+			mArt.position.set(0.36, 0.04, 0);
+			scene.add(mWood, mPbr, mArt);
+
+			await renderer.render(scene, cam);
+			const px = readCanvasRgbNormalized(renderer.domElement, WIDTH, HEIGHT);
+			const png = captureCanvasBase64(renderer);
+
+			woodGeo.dispose();
+			pbrGeo.dispose();
+			artGeo.dispose();
+			woodLease.release();
+			pbrLease.release();
+			artworkLease.release();
+			return { px, png };
+		};
+
+		const pre = await renderPreviewSnapshot(false);
+		const post = await renderPreviewSnapshot(true);
+		frames['preview-graded-snapshot'] = post.png;
+
+		for (let i = 0; i < pre.px.length; i += 1) {
+			const diff = Math.abs(pre.px[i]! - post.px[i]!);
+			if (diff > coldReopenMaxDiff) coldReopenMaxDiff = diff;
+		}
+		const expectedArt = [0x3b / 255, 0x7a / 255, 0x57 / 255];
+		const sampleX = Math.round(WIDTH * 0.72);
+		const sampleY = Math.round(HEIGHT * 0.46);
+		const aIdx = (sampleY * WIDTH + sampleX) * 3;
+		for (let c = 0; c < 3; c += 1) {
+			const err = Math.abs(post.px[aIdx + c]! - expectedArt[c]!);
+			if (err > artworkMaxChannelErr) artworkMaxChannelErr = err;
+		}
 	}
 
 	const meanFilteredRmse = filteredRmse.reduce((a, b) => a + b, 0) / filteredRmse.length;
@@ -475,9 +949,22 @@ async function run(): Promise<Record<string, unknown>> {
 		cpuVsGpuRoughness: parityCases.roughness!.rmseCpuVsGpu! < 0.02,
 		cpuVsGpuNormal: parityCases.normal!.rmseCpuVsGpu! < 0.04,
 		cpuVsBakedBaseColor: parityCases['unlit-color']!.rmseCpuVsBaked! < 0.035,
+		nonOrthoCpuVsGpuBaseColor: nonOrthoParity['unlit-color']!.rmseCpuVsGpu! < 0.03,
+		nonOrthoCpuVsGpuNormal: nonOrthoParity.normal!.rmseCpuVsGpu! < 0.045,
+		bevelCpuVsGpuNormalParity: bevelFaceParity.normal!.rmseCpuVsGpu! < 0.04,
+		overridesParity:
+			overrideParity['unlit-color']!.rmseCpuVsGpu! < 0.025 &&
+			overrideParity.roughness!.rmseCpuVsGpu! < 0.025,
 		sharedStockSeamContinuous: maxSharedSeamPhaseSlip < 0.08,
 		perMemberVariationDistinct: maxPerMemberSeamDiff > 0.15,
-		filteredBeatsUnfiltered: meanFilteredRmse <= meanUnfilteredRmse,
+		bevelZeroSilhouetteChange: bevelSilhouetteDiff === 0,
+		bevelAffectsEdgeShading: bevelEdgeShadingRmse > 0.012,
+		filteredBeatsUnfilteredSpatial: meanFilteredRmse < meanUnfilteredRmse,
+		filteredBeatsUnfilteredTemporal: filteredTemporalErr < unfilteredTemporalErr,
+		filteredBeatsUnfilteredHighlightTemporal:
+			filteredTemporalHighlightErr < unfilteredTemporalHighlightErr,
+		coldReopenRenderIdentical: coldReopenMaxDiff <= 1 / 255 + 1e-6,
+		artworkCalibrationPreserved: artworkMaxChannelErr <= 3 / 255 + 1e-6,
 	};
 
 	store.dispose();
@@ -489,18 +976,34 @@ async function run(): Promise<Record<string, unknown>> {
 		checks,
 		parity: {
 			summary: parityCases,
+			nonOrtho: nonOrthoParity,
+			bevelFace: bevelFaceParity,
+			overrides: overrideParity,
 		},
 		seam: {
 			maxSharedSeamPhaseSlip,
 			maxPerMemberSeamDiff,
 		},
+		bevel: {
+			silhouetteDiffPixels: bevelSilhouetteDiff,
+			interiorEdgeShadingRmse: bevelEdgeShadingRmse,
+		},
 		grazing: {
 			summary: {
+				numPoses: 10,
 				filteredRmsePerPose: filteredRmse,
 				unfilteredRmsePerPose: unfilteredRmse,
-				meanFilteredRmse,
-				meanUnfilteredRmse,
+				meanFilteredSpatialRmse: meanFilteredRmse,
+				meanUnfilteredSpatialRmse: meanUnfilteredRmse,
+				filteredTemporalErr,
+				unfilteredTemporalErr,
+				filteredTemporalHighlightErr,
+				unfilteredTemporalHighlightErr,
 			},
+		},
+		coldReopen: {
+			maxDiff: coldReopenMaxDiff,
+			artworkMaxChannelErr,
 		},
 		vertexLayoutComparison: compareVertexLayouts(),
 		frames,

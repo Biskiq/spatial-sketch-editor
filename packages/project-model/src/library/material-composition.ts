@@ -272,12 +272,17 @@ export function composeFinishLibraryRecipe(capture: FinishLibraryCapture): Finis
 		if (!payloadRead.success) {
 			return { ok: false, issues: payloadRead.issues };
 		}
+		const capturedFollowers: string[] = [];
+		const overrideColor = capture.overrides?.color;
+		if (overrideColor !== undefined && typeof overrideColor !== 'string') {
+			capturedFollowers.push(overrideColor.slot);
+		}
 		return {
 			ok: true,
 			recipe: payloadRead.payload.recipe,
 			images: [],
 			payload: payloadRead.payload,
-			capturedFollowers: [],
+			capturedFollowers,
 		};
 	}
 	const images = new Map<Hash, MaterialLibraryImageBinding>();

@@ -48,6 +48,8 @@ export const MATERIAL_ISSUE_CODES = [
 	'singular-frame',
 	'material-frame-unsupported-family',
 	'undefined-construction-axis',
+	'ambiguous-construction-roll',
+	'unsupported-override',
 ] as const;
 
 export type MaterialIssueCode = (typeof MATERIAL_ISSUE_CODES)[number];

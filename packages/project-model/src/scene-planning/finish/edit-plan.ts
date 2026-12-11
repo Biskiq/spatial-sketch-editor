@@ -126,6 +126,25 @@ export function planEdit(
 		};
 	}
 
+	const existingProject =
+		'project' in ref ? materialInstanceById(base.materials, ref.project) : undefined;
+	const existingBaseRecipe =
+		existingProject !== undefined && 'material' in existingProject.base
+			? input.materialRecipes?.get(existingProject.base.material)
+			: undefined;
+	if (
+		existingBaseRecipe?.profile === 'solid-wood/v1' &&
+		((input.edit.metalness !== undefined && input.edit.metalness !== null) ||
+			(input.edit.colorMap !== undefined && input.edit.colorMap !== null) ||
+			(input.edit.tileMeters !== undefined && input.edit.tileMeters !== null) ||
+			(input.edit.rotation !== undefined && input.edit.rotation !== null))
+	) {
+		return {
+			kind: 'rejected',
+			code: 'unsupported-override',
+			message: 'solid-wood/v1 only admits colour and roughness Finish overrides.',
+		};
+	}
 	const materials = [...base.materials];
 	let entities = base.entities;
 	let surfaceFinishes = base.surfaceFinishes;

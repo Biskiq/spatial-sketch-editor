@@ -51,26 +51,35 @@ try {
 		await writeFile(join(out, `${backend}.json`), JSON.stringify(report, null, 2));
 		await writeFile(join(out, `${backend}-console.json`), JSON.stringify(errors, null, 2));
 		reports[backend] = report;
-		console.log(backend, JSON.stringify({
-			elapsedMs: report.elapsedMs,
-			checks: report.checks,
-			parity: report.parity.summary,
-			seam: report.seam,
-			grazing: report.grazing.summary,
-			errors: errors.length,
-		}));
+		console.log(
+			backend,
+			JSON.stringify({
+				elapsedMs: report.elapsedMs,
+				checks: report.checks,
+				parity: report.parity,
+				seam: report.seam,
+				bevel: report.bevel,
+				grazing: report.grazing.summary,
+				coldReopen: report.coldReopen,
+				errors: errors.length,
+			}),
+		);
 		await page.close();
 	}
 
 	const summary = {
 		webgpuChecks: reports.webgpu.checks,
 		webgl2Checks: reports.webgl2.checks,
-		webgpuParity: reports.webgpu.parity.summary,
-		webgl2Parity: reports.webgl2.parity.summary,
+		webgpuParity: reports.webgpu.parity,
+		webgl2Parity: reports.webgl2.parity,
 		webgpuSeam: reports.webgpu.seam,
 		webgl2Seam: reports.webgl2.seam,
+		webgpuBevel: reports.webgpu.bevel,
+		webgl2Bevel: reports.webgl2.bevel,
 		webgpuGrazing: reports.webgpu.grazing.summary,
 		webgl2Grazing: reports.webgl2.grazing.summary,
+		webgpuColdReopen: reports.webgpu.coldReopen,
+		webgl2ColdReopen: reports.webgl2.coldReopen,
 		vertexLayoutComparison: reports.webgpu.vertexLayoutComparison,
 	};
 	await writeFile(join(out, 'summary.json'), JSON.stringify(summary, null, 2));

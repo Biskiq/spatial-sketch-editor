@@ -2,30 +2,255 @@
  * C1 · Band-limited 3D quintic value noise, analytic box-filtered ring pulse,
  * and directional micro-slope covariance for solid-wood evaluation.
  */
-import type { SolidWoodRecipe, Vec3 } from './solid-wood';
+import type { LinearRgb, SolidWoodRecipe, Vec3 } from './solid-wood';
 export type { Vec3 };
 
-export function applyBevelHighlight(
-	shadedNormal: Vec3,
-	normal: Vec3,
-	bevel: { readonly edgeDistanceMeters: number; readonly adjacentNormal: Vec3 } | undefined,
+function cleanZero(value: number): number {
+	return value === 0 ? 0 : value;
+}
+
+function srgbByteToLinear(byte: number): number {
+	const s = byte < 0 ? 0 : byte > 255 ? 1 : byte / 255;
+	return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+/** Convert an sRGB `#rrggbb` hex literal to linear-light RGB `[r, g, b]` in `[0, 1]`. */
+export function srgbHexToLinearRgb(hex: string): LinearRgb {
+	const normalized = hex.startsWith('#') ? hex.slice(1) : hex;
+	const r = Number.parseInt(normalized.slice(0, 2), 16);
+	const g = Number.parseInt(normalized.slice(2, 4), 16);
+	const b = Number.parseInt(normalized.slice(4, 6), 16);
+	if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [1, 1, 1];
+	return [cleanZero(srgbByteToLinear(r)), cleanZero(srgbByteToLinear(g)), cleanZero(srgbByteToLinear(b))];
+}
+
+/**
+ * Apply admitted `solid-wood/v1` Finish overrides (colour stain and roughness
+ * finish) so optical evaluation matches the resolved Finish overrides across
+ * CPU, raster TSL, baked maps, and Library transfer.
+ */
+export function applySolidWoodOverrides(
+	recipe: SolidWoodRecipe,
+	overrides: { readonly colorHex?: string; readonly roughness?: number },
+): SolidWoodRecipe {
+	const f = recipe.latewoodFraction;
+	let earlywoodColor = recipe.earlywoodColor;
+	let latewoodColor = recipe.latewoodColor;
+	if (overrides.colorHex !== undefined) {
+		const target = srgbHexToLinearRgb(overrides.colorHex);
+		const nextE: [number, number, number] = [0, 0, 0];
+		const nextL: [number, number, number] = [0, 0, 0];
+		for (let c = 0; c < 3; c += 1) {
+			const t = target[c]!;
+			const m = recipe.earlywoodColor[c]! * (1 - f) + recipe.latewoodColor[c]! * f;
+			const dE = recipe.earlywoodColor[c]! - m;
+			const dL = recipe.latewoodColor[c]! - m;
+			let k = m > 1e-4 ? Math.min(2, t / m) : 0;
+			for (const d of [dE, dL]) {
+				if (d > 1e-12) k = Math.min(k, (1 - t) / d);
+				else if (d < -1e-12) k = Math.min(k, (0 - t) / d);
+			}
+			k = Math.max(0, k);
+			nextE[c] = cleanZero(clamp(t + k * dE, 0, 1));
+			nextL[c] = cleanZero(clamp(t + k * dL, 0, 1));
+		}
+		earlywoodColor = nextE;
+		latewoodColor = nextL;
+	}
+
+	let roughness = recipe.roughness;
+	if (overrides.roughness !== undefined) {
+		const minR = 0.045;
+		const t = clamp(overrides.roughness, minR, 1);
+		const m = recipe.roughness[0] * (1 - f) + recipe.roughness[1] * f;
+		const d0 = recipe.roughness[0] - m;
+		const d1 = recipe.roughness[1] - m;
+		let k = 1;
+		for (const d of [d0, d1]) {
+			if (d > 1e-12) k = Math.min(k, (1 - t) / d);
+			else if (d < -1e-12) k = Math.min(k, (minR - t) / d);
+		}
+		k = Math.max(0, k);
+		roughness = [
+			cleanZero(clamp(t + k * d0, minR, 1)),
+			cleanZero(clamp(t + k * d1, minR, 1)),
+		];
+	}
+
+	if (
+		earlywoodColor === recipe.earlywoodColor &&
+		latewoodColor === recipe.latewoodColor &&
+		roughness === recipe.roughness
+	) {
+		return recipe;
+	}
+	return { ...recipe, earlywoodColor, latewoodColor, roughness };
+}
+
+export type SolidWoodBevelShape =
+	| { readonly kind: 'box'; readonly halfExtents: Vec3 }
+	| { readonly kind: 'cylinder'; readonly radiusMeters: number; readonly halfHeightMeters: number }
+	| { readonly kind: 'extrude'; readonly boundsMin: Vec3; readonly boundsMax: Vec3 }
+	| { readonly kind: 'wall'; readonly lengthMeters: number; readonly heightMeters: number };
+
+function axisBevelContribution(
+	posCoord: number,
+	normalCoord: number,
+	halfExtent: number,
+	axis: 0 | 1 | 2,
+	radius: number,
+): Vec3 {
+	const dist = Math.max(0, halfExtent - Math.abs(posCoord));
+	if (dist >= radius) return [0, 0, 0];
+	const perp = smoothstep(0.95, 0.75, Math.abs(normalCoord));
+	if (perp <= 0) return [0, 0, 0];
+	const w = perp * (1 - smoothstep(0, radius, dist));
+	const s = posCoord >= 0 ? 1 : -1;
+	return [axis === 0 ? w * s : 0, axis === 1 ? w * s : 0, axis === 2 ? w * s : 0];
+}
+
+export function computeBevelDeltaFromShape(
+	shape: SolidWoodBevelShape | undefined,
+	positionLocal: Vec3,
+	normalLocal: Vec3,
 	bevelRadiusMeters: number,
 ): Vec3 {
-	if (bevel === undefined || bevelRadiusMeters <= 0) return shadedNormal;
-	const dist = Math.max(0, bevel.edgeDistanceMeters);
-	if (dist >= bevelRadiusMeters) return shadedNormal;
-	const al =
-		Math.hypot(bevel.adjacentNormal[0], bevel.adjacentNormal[1], bevel.adjacentNormal[2]) || 1;
-	const bx = normal[0] + bevel.adjacentNormal[0] / al;
-	const by = normal[1] + bevel.adjacentNormal[1] / al;
-	const bz = normal[2] + bevel.adjacentNormal[2] / al;
-	const bl = Math.hypot(bx, by, bz) || 1;
-	const blend = 0.5 * (1 - smoothstep(0, bevelRadiusMeters, dist));
-	const sx = shadedNormal[0] * (1 - blend) + (bx / bl) * blend;
-	const sy = shadedNormal[1] * (1 - blend) + (by / bl) * blend;
-	const sz = shadedNormal[2] * (1 - blend) + (bz / bl) * blend;
-	const sl = Math.hypot(sx, sy, sz) || 1;
-	return [sx / sl, sy / sl, sz / sl];
+	if (shape === undefined || bevelRadiusMeters <= 0) return [0, 0, 0];
+	const r = bevelRadiusMeters;
+	if (shape.kind === 'box') {
+		const cx = axisBevelContribution(positionLocal[0], normalLocal[0], shape.halfExtents[0], 0, r);
+		const cy = axisBevelContribution(positionLocal[1], normalLocal[1], shape.halfExtents[1], 1, r);
+		const cz = axisBevelContribution(positionLocal[2], normalLocal[2], shape.halfExtents[2], 2, r);
+		return [cx[0] + cy[0] + cz[0], cx[1] + cy[1] + cz[1], cx[2] + cy[2] + cz[2]];
+	}
+	if (shape.kind === 'cylinder') {
+		const dy = Math.max(0, shape.halfHeightMeters - Math.abs(positionLocal[1]));
+		const perpY = smoothstep(0.95, 0.75, Math.abs(normalLocal[1]));
+		const wCap = dy < r ? perpY * (1 - smoothstep(0, r, dy)) : 0;
+		const sy = positionLocal[1] >= 0 ? 1 : -1;
+		const rXY = Math.hypot(positionLocal[0], positionLocal[2]);
+		const dRad = Math.max(0, shape.radiusMeters - rXY);
+		const onCap = smoothstep(0.6, 0.9, Math.abs(normalLocal[1]));
+		const wRad = dRad < r && rXY > 1e-5 ? onCap * (1 - smoothstep(0, r, dRad)) : 0;
+		const invR = rXY > 1e-5 ? 1 / rXY : 0;
+		return [wRad * positionLocal[0] * invR, wCap * sy, wRad * positionLocal[2] * invR];
+	}
+	if (shape.kind === 'extrude') {
+		const hx = Math.max(1e-4, 0.5 * (shape.boundsMax[0] - shape.boundsMin[0]));
+		const hy = Math.max(1e-4, 0.5 * (shape.boundsMax[1] - shape.boundsMin[1]));
+		const hz = Math.max(1e-4, 0.5 * (shape.boundsMax[2] - shape.boundsMin[2]));
+		const px = positionLocal[0] - 0.5 * (shape.boundsMin[0] + shape.boundsMax[0]);
+		const py = positionLocal[1] - 0.5 * (shape.boundsMin[1] + shape.boundsMax[1]);
+		const pz = positionLocal[2] - 0.5 * (shape.boundsMin[2] + shape.boundsMax[2]);
+		const cx = axisBevelContribution(px, normalLocal[0], hx, 0, r);
+		const cy = axisBevelContribution(py, normalLocal[1], hy, 1, r);
+		const cz = axisBevelContribution(pz, normalLocal[2], hz, 2, r);
+		return [cx[0] + cy[0] + cz[0], cx[1] + cy[1] + cz[1], cx[2] + cy[2] + cz[2]];
+	}
+	// Wall: horizontal bevel along base (0) and top (heightMeters).
+	const hy = Math.max(1e-4, 0.5 * shape.heightMeters);
+	const cy = axisBevelContribution(positionLocal[1] - hy, normalLocal[1], hy, 1, r);
+	return cy;
+}
+
+export function applyBevelNormal(
+	normal: Vec3,
+	bevel: { readonly edgeDistanceMeters: number; readonly adjacentNormal: Vec3 } | undefined,
+	bevelShape: SolidWoodBevelShape | undefined,
+	positionLocal: Vec3,
+	bevelRadiusMeters: number,
+): Vec3 {
+	if (bevelRadiusMeters <= 0) return normal;
+	let dx = 0;
+	let dy = 0;
+	let dz = 0;
+	if (bevel !== undefined) {
+		const dist = Math.max(0, bevel.edgeDistanceMeters);
+		if (dist < bevelRadiusMeters) {
+			const al =
+				Math.hypot(bevel.adjacentNormal[0], bevel.adjacentNormal[1], bevel.adjacentNormal[2]) || 1;
+			const ax = bevel.adjacentNormal[0] / al;
+			const ay = bevel.adjacentNormal[1] / al;
+			const az = bevel.adjacentNormal[2] / al;
+			const cosTheta = dot(normal, [ax, ay, az]);
+			const dihedralWeight = smoothstep(0.98, 0.5, cosTheta);
+			const w = dihedralWeight * (1 - smoothstep(0, bevelRadiusMeters, dist));
+			dx += ax * w;
+			dy += ay * w;
+			dz += az * w;
+		}
+	}
+	if (bevelShape !== undefined) {
+		const shapeDelta = computeBevelDeltaFromShape(
+			bevelShape,
+			positionLocal,
+			normal,
+			bevelRadiusMeters,
+		);
+		dx += shapeDelta[0];
+		dy += shapeDelta[1];
+		dz += shapeDelta[2];
+	}
+	const nx = normal[0] + dx;
+	const ny = normal[1] + dy;
+	const nz = normal[2] + dz;
+	const len = Math.hypot(nx, ny, nz) || 1;
+	return [nx / len, ny / len, nz / len];
+}
+
+export function wrapPeriodicCoord(coord: number, freq: number, offset: number): number {
+	const period = 256 / freq;
+	const wrapped = coord - period * Math.floor(coord / period);
+	return wrapped * freq + mod256(offset);
+}
+
+export function evaluatePoresAndRays(input: {
+	readonly q: Vec3;
+	readonly dqdx: Vec3;
+	readonly dqdy: Vec3;
+	readonly wqA: number;
+	readonly wqB: number;
+	readonly wqC: number;
+	readonly r: number;
+	readonly cosT: number;
+	readonly sinT: number;
+	readonly offset: Vec3;
+	readonly poreStrength: number;
+	readonly rayStrength: number;
+}): {
+	readonly poreMask: number;
+	readonly rayMask: number;
+	readonly poreAtten: number;
+	readonly poreNoise: { readonly dx: number; readonly dy: number; readonly dz: number };
+} {
+	const { q, dqdx, dqdy, wqA, wqB, wqC, r, cosT, sinT, offset, poreStrength, rayStrength } = input;
+	const poreFreq = 180;
+	const poreFreqC = 18;
+	const poreAtten = octaveAttenuation(1, Math.hypot(wqA * poreFreq, wqB * poreFreq, wqC * poreFreqC));
+	const poreNoise = valueNoise3DGrad(
+		wrapPeriodicCoord(q[0], poreFreq, offset[0] * 3.1),
+		wrapPeriodicCoord(q[1], poreFreq, offset[1] * 3.1),
+		wrapPeriodicCoord(q[2], poreFreqC, offset[2] * 3.1),
+	);
+	const poreMask =
+		poreStrength * (poreAtten * smoothstep(0.66, 0.86, poreNoise.value) + (1 - poreAtten) * 0.08);
+	const rayFreqTheta = 28;
+	const rClamp = Math.max(r, 0.01);
+	const rayAtten = octaveAttenuation(
+		1,
+		Math.hypot(
+			(Math.hypot(dqdx[0], dqdx[1]) / rClamp) * rayFreqTheta,
+			(Math.hypot(dqdy[0], dqdy[1]) / rClamp) * rayFreqTheta,
+		),
+	);
+	const rayNoise = valueNoise3DGrad(
+		cosT * rayFreqTheta + offset[0],
+		sinT * rayFreqTheta + offset[1],
+		wrapPeriodicCoord(q[2], 35, offset[2]),
+	);
+	const rayMask =
+		rayStrength * (rayAtten * smoothstep(0.6, 0.85, rayNoise.value) + (1 - rayAtten) * 0.12);
+	return { poreMask, rayMask, poreAtten, poreNoise };
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -166,10 +391,11 @@ function ringPulseAntiderivative(x: number, latewoodFraction: number): number {
 export function filteredRingPulse(phase: number, latewoodFraction: number, width: number): number {
 	const w = Math.max(0, width);
 	const mean = clamp(latewoodFraction, 1e-4, 1 - 1e-4);
-	if (w <= 1e-4) return ringPulsePoint(phase, mean);
+	const phaseFrac = phase - Math.floor(phase);
+	if (w <= 1e-4) return ringPulsePoint(phaseFrac, mean);
 	const box =
-		(ringPulseAntiderivative(phase + 0.5 * w, mean) -
-			ringPulseAntiderivative(phase - 0.5 * w, mean)) /
+		(ringPulseAntiderivative(phaseFrac + 0.5 * w, mean) -
+			ringPulseAntiderivative(phaseFrac - 0.5 * w, mean)) /
 		w;
 	const nyquistBlend = smoothstep(1.0, 2.0, w);
 	return box * (1 - nyquistBlend) + mean * nyquistBlend;

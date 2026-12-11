@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_SOLID_WOOD_RECIPE,
+	applySolidWoodOverrides,
 	bakeSolidWoodMipChain,
 	deriveSolidWoodVariation,
 	downsampleSlopeMomentLevel,
@@ -8,8 +9,11 @@ import {
 	evaluateSolidWoodTangent,
 	filteredRingPulse,
 	resolveMaterialFrame,
+	resolveSolidWoodSeedKey,
 	ringPulsePoint,
 	solidWoodBakeKey,
+	type ResolvedMaterialFrame,
+	type SolidWoodBevelShape,
 	type SolidWoodRecipe,
 } from '../../src/materials';
 import type { Vec3 } from '../../src/scene/contracts';
@@ -252,5 +256,237 @@ describe('C1 · solid-wood mathematical evaluator and independent numerical refe
 			expect(down.slopeMoments[i * 5 + 2]!).toBeGreaterThanOrEqual(0);
 			expect(down.slopeMoments[i * 5 + 3]!).toBeGreaterThanOrEqual(0);
 		}
+	});
+
+	it('matches Three.js intrinsic XYZ Euler order (Rx*Ry*Rz) and detects parallel-reference roll ambiguity', () => {
+		const frameRot = resolveMaterialFrame(recipe.stockFrame, {
+			mode: 'rigid-local',
+			originMeters: [0, 0, 0],
+			rotation: [Math.PI / 2, Math.PI / 2, 0],
+		});
+		// Rz(0) -> [1,0,0]; Ry(pi/2) -> [0,0,-1]; Rx(pi/2) -> [0,1,0]
+		expect(frameRot.radial[0]).toBeCloseTo(0, 6);
+		expect(frameRot.radial[1]).toBeCloseTo(1, 6);
+		expect(frameRot.radial[2]).toBeCloseTo(0, 6);
+		// Fibre [0,1,0]: Ry(0) keeps [0,1,0]; Rx(pi/2) -> [0,0,1]
+		expect(frameRot.fibre[0]).toBeCloseTo(0, 6);
+		expect(frameRot.fibre[1]).toBeCloseTo(0, 6);
+		expect(frameRot.fibre[2]).toBeCloseTo(1, 6);
+
+		const parallel = resolveMaterialFrame(
+			recipe.stockFrame,
+			{ mode: 'construction-axis', axis: 'extrusion' },
+			{ defined: ['extrusion', 'profile-plane'], extrusionAxis: [0, 1, 0], referenceAxis: [0, 1, 0] },
+		);
+		expect(parallel.status).toBe('ambiguous-roll');
+		expect(parallel.rollDefined).toBe(false);
+		expect(parallel.reason).toContain('parallel');
+
+		const resolvedRoll = resolveMaterialFrame(
+			recipe.stockFrame,
+			{ mode: 'construction-axis', axis: 'extrusion', rollRadians: 0.4 },
+			{ defined: ['extrusion', 'profile-plane'], extrusionAxis: [0, 1, 0], referenceAxis: [0, 1, 0] },
+		);
+		expect(resolvedRoll.status).toBe('defined');
+		expect(resolvedRoll.rollDefined).toBe(true);
+	});
+
+	it('maintains ring-tangent orthogonality under nonorthogonal and left-handed frames & finite precision at parameter extremes', () => {
+		const radial: Vec3 = [1, 0, 0];
+		const tangential: Vec3 = [0.6, 0, 1.2];
+		const stockCoord: Vec3 = [0.09, -0.04, 0.25];
+		const pos: Vec3 = [
+			radial[0] * stockCoord[0] + tangential[0] * stockCoord[1],
+			stockCoord[2],
+			radial[2] * stockCoord[0] + tangential[2] * stockCoord[1],
+		];
+		// Normal perpendicular to nonorthogonal plane (vertical slab cut at y) -> radial/tangential curve lies in XZ
+		const tan = evaluateSolidWoodTangent(
+			'circumferential',
+			0.8,
+			[0, 1, 0],
+			stockCoord,
+			[0, 1, 0],
+			1,
+			radial,
+			tangential,
+		);
+		expect(tan.valid).toBe(true);
+		// Analytical level-set r^2 = q_a^2 + q_b^2 gradient in XZ plane is orthogonal to pushforward tangent
+		const dpDtheta: Vec3 = [
+			-stockCoord[1] * radial[0] + stockCoord[0] * tangential[0],
+			0,
+			-stockCoord[1] * radial[2] + stockCoord[0] * tangential[2],
+		];
+		const dpLen = Math.hypot(dpDtheta[0], dpDtheta[1], dpDtheta[2]);
+		expect(tan.tangent[0]).toBeCloseTo(dpDtheta[0] / dpLen, 6);
+		expect(tan.tangent[2]).toBeCloseTo(dpDtheta[2] / dpLen, 6);
+
+		// Left-handed mirrored frame parity = -1 flips bitangent sign explicitly
+		const mir = evaluateSolidWoodTangent(
+			'circumferential',
+			0.8,
+			[0, 1, 0],
+			stockCoord,
+			[0, 1, 0],
+			-1,
+			radial,
+			[0, 0, 1],
+		);
+		expect(mir.handedness).toBe(-1);
+		void pos;
+
+		// Extreme parameter range: large origin offset + minimum ring spacing + bounded precision
+		const extremeRecipe: SolidWoodRecipe = {
+			...recipe,
+			ringSpacingMeters: 0.0005,
+			stockFrame: {
+				originMeters: [-1000, 1000, -1000],
+				radial: [0.01, 0, 0],
+				tangential: [0, 0, -0.01],
+				fibre: [0, 0.01, 0],
+			},
+		};
+		const extremeFrame = resolveMaterialFrame(extremeRecipe.stockFrame, undefined);
+		const extreme = evaluateSolidWoodPoint({
+			recipe: extremeRecipe,
+			frame: extremeFrame,
+			variation: deriveSolidWoodVariation(extremeRecipe),
+			position: [0.12, 0.34, -0.56],
+			normal: [0, 1, 0],
+			dPdx: [0.0001, 0, 0],
+			dPdy: [0, 0, 0.0001],
+		});
+		expect(Number.isFinite(extreme.ringValue)).toBe(true);
+		expect(Number.isFinite(extreme.roughness)).toBe(true);
+		expect(extreme.colorLinear.every((c) => Number.isFinite(c) && c >= 0 && c <= 1)).toBe(true);
+	});
+
+	it('distinguishes every bake-key field, reconciles sharedStockId seeds, and aggregates odd/rectangular/rotating mips', () => {
+		const perMemberRecipe: SolidWoodRecipe = {
+			...recipe,
+			variation: { ...recipe.variation, perMember: true },
+		};
+		const sharedFrame: ResolvedMaterialFrame = resolveMaterialFrame(perMemberRecipe.stockFrame, {
+			mode: 'rigid-local',
+			originMeters: [0, 0, 0],
+			rotation: [0, 0, 0],
+			sharedStockId: 'shared-oak',
+		});
+		expect(resolveSolidWoodSeedKey(sharedFrame, 'member-A')).toBe('shared-oak');
+
+		const basePatch = {
+			sourceHash: 'sha256-a',
+			assignedFrameKey: 'shared-oak',
+			recipe: perMemberRecipe,
+			frame: sharedFrame,
+			baseSize: 5,
+			baseWidth: 5,
+			baseHeight: 3,
+			origin: [0, 0, 0] as const,
+			uAxisMeters: [0.3, 0, 0] as const,
+			vAxisMeters: [0, 0.2, 0] as const,
+			normal: [0, 0, 1] as const,
+			transformParity: 1 as const,
+		};
+		const bakeA = bakeSolidWoodMipChain({ ...basePatch, memberKey: 'cut-1' });
+		const bakeB = bakeSolidWoodMipChain({ ...basePatch, memberKey: 'cut-2' });
+		// Same sharedStockId + same patch -> same effectiveSeed & color!
+		expect(bakeA.key).toBe(bakeB.key);
+		expect(bakeA.levels[0]!.colorRoughness).toEqual(bakeB.levels[0]!.colorRoughness);
+
+		// Changing origin, uAxisMeters, vAxisMeters, normal, resolution, parity, or overrides changes key!
+		const distinctOrigin = bakeSolidWoodMipChain({ ...basePatch, origin: [0.1, 0, 0] });
+		const distinctAxes = bakeSolidWoodMipChain({ ...basePatch, uAxisMeters: [0.3, 0, 0.1] });
+		const distinctNormal = bakeSolidWoodMipChain({ ...basePatch, normal: [1, 0, 0] });
+		const distinctRes = bakeSolidWoodMipChain({ ...basePatch, baseWidth: 4, baseHeight: 3 });
+		const distinctParity = bakeSolidWoodMipChain({ ...basePatch, transformParity: -1 });
+		const distinctOverride = bakeSolidWoodMipChain({
+			...basePatch,
+			recipe: applySolidWoodOverrides(perMemberRecipe, { colorHex: '#3366aa', roughness: 0.2 }),
+		});
+		const keys = new Set([
+			bakeA.key,
+			distinctOrigin.key,
+			distinctAxes.key,
+			distinctNormal.key,
+			distinctRes.key,
+			distinctParity.key,
+			distinctOverride.key,
+		]);
+		expect(keys.size).toBe(7);
+
+		// Odd & rectangular mip levels downsample cleanly down to 1x1
+		expect(bakeA.levels.map((l) => `${l.width}x${l.height}`)).toEqual(['5x3', '2x1', '1x1']);
+		const oddDown = downsampleSlopeMomentLevel(bakeA.levels[0]!);
+		expect(oddDown.width).toBe(2);
+		expect(oddDown.height).toBe(1);
+		for (let i = 0; i < 2; i += 1) {
+			const cTT = oddDown.slopeMoments[i * 5 + 2]!;
+			const cBB = oddDown.slopeMoments[i * 5 + 3]!;
+			const cTB = oddDown.slopeMoments[i * 5 + 4]!;
+			expect(cTT).toBeGreaterThanOrEqual(0);
+			expect(cBB).toBeGreaterThanOrEqual(0);
+			expect(cTB * cTB).toBeLessThanOrEqual(cTT * cBB + 1e-10);
+		}
+
+		// Rotating tangent frames across 2x2 children (T0=[1,0,0] and T1=[0,1,0]) align slopes & preserve covariance trace!
+		const rotatingChild = {
+			level: 0,
+			width: 2,
+			height: 2,
+			normal: [0, 0, 1] as const,
+			colorRoughness: new Float32Array([
+				0.2, 0.1, 0.05, 0.4, 0.2, 0.1, 0.05, 0.4,
+				0.2, 0.1, 0.05, 0.4, 0.2, 0.1, 0.05, 0.4,
+			]),
+			slopeMoments: new Float32Array([
+				0.2, 0, 0.04, 0.01, 0,
+				0, -0.2, 0.01, 0.04, 0,
+				0.2, 0, 0.04, 0.01, 0,
+				0, -0.2, 0.01, 0.04, 0,
+			]),
+			tangentFrame: new Float32Array([
+				1, 0, 0, 1,
+				0, 1, 0, 1,
+				1, 0, 0, 1,
+				0, 1, 0, 1,
+			]),
+			tangentValidity: new Float32Array([1, 1, 1, 1]),
+		};
+		const rotatedParent = downsampleSlopeMomentLevel(rotatingChild);
+		const traceParent = rotatedParent.slopeMoments[2]! + rotatedParent.slopeMoments[3]!;
+		expect(traceParent).toBeCloseTo(0.05, 5);
+		expect(Math.hypot(rotatedParent.slopeMoments[0]!, rotatedParent.slopeMoments[1]!)).toBeGreaterThan(0.15);
+	});
+
+	it('realizes metric bevel normal perturbation on box & cylinder bevelShapes without moving flat interior', () => {
+		const bevelRecipe: SolidWoodRecipe = {
+			...recipe,
+			distortion: { ...recipe.distortion, bevelRadiusMeters: 0.012, grainNormalStrength: 0 },
+		};
+		const boxShape: SolidWoodBevelShape = { kind: 'box', halfExtents: [0.1, 0.05, 0.1] };
+		const nearEdge = evaluateSolidWoodPoint({
+			recipe: bevelRecipe,
+			frame,
+			variation,
+			position: [0.097, 0.05, 0],
+			normal: [0, 1, 0],
+			dPdx: [0.001, 0, 0],
+			dPdy: [0, 0, 0.001],
+			bevelShape: boxShape,
+		});
+		const interior = evaluateSolidWoodPoint({
+			recipe: bevelRecipe,
+			frame,
+			variation,
+			position: [0, 0.05, 0],
+			normal: [0, 1, 0],
+			dPdx: [0.001, 0, 0],
+			dPdy: [0, 0, 0.001],
+			bevelShape: boxShape,
+		});
+		expect(nearEdge.normal[0]).toBeGreaterThan(0.35);
+		expect(interior.normal).toEqual([0, 1, 0]);
 	});
 });

@@ -22,6 +22,7 @@ import {
 	solidWoodRepresentativeSummary,
 	type SolidWoodRecipe,
 } from './solid-wood';
+import { applySolidWoodOverrides } from './solid-wood-noise';
 import type {
 	BoundInputs,
 	Colour,
@@ -245,13 +246,53 @@ function resolveSolidWoodFinish(
 	palette: readonly PaletteSlot[] | undefined,
 	issues: MaterialIssue[],
 ): FinishResolution {
-	const summary = solidWoodRepresentativeSummary(recipe);
-	let color = summary.color;
+	if (overrides?.metalness !== undefined) {
+		issues.push({
+			code: 'unsupported-override',
+			path: '$.overrides.metalness',
+			action: 'solid-wood/v1 is dielectric and only admits colour and roughness overrides.',
+		});
+	}
+	if (overrides?.occlusionStrength !== undefined) {
+		issues.push({
+			code: 'unsupported-override',
+			path: '$.overrides.occlusionStrength',
+			action: 'solid-wood/v1 only admits colour and roughness overrides.',
+		});
+	}
+	if (overrides?.normalScale !== undefined) {
+		issues.push({
+			code: 'unsupported-override',
+			path: '$.overrides.normalScale',
+			action: 'solid-wood/v1 only admits colour and roughness overrides.',
+		});
+	}
+	if (overrides?.mapping !== undefined) {
+		issues.push({
+			code: 'unsupported-override',
+			path: '$.overrides.mapping',
+			action: 'solid-wood/v1 uses a 3D material frame rather than 2D UV mapping overrides.',
+		});
+	}
+	if (overrides?.maps !== undefined) {
+		for (const role of MATERIAL_MAP_ROLES) {
+			if (overrides.maps[role] !== undefined) {
+				issues.push({
+					code: 'unsupported-override',
+					path: `$.overrides.maps.${role}`,
+					role,
+					action: 'solid-wood/v1 does not bind 2D image map overrides.',
+				});
+			}
+		}
+	}
+
+	let resolvedColorHex: string | undefined;
 	let colorProvenance: FieldProvenance = provenance('base');
 	const overrideColor = overrides?.color;
 	if (overrideColor !== undefined) {
 		if (typeof overrideColor === 'string') {
-			color = overrideColor.toLowerCase();
+			resolvedColorHex = overrideColor.toLowerCase();
 			colorProvenance = provenance('override');
 		} else {
 			const paletteValue = paletteColor(overrideColor.slot, palette);
@@ -268,16 +309,22 @@ function resolveSolidWoodFinish(
 					action: 'Use a lowercase #rrggbb palette colour.',
 				});
 			} else {
-				color = paletteValue.color;
+				resolvedColorHex = paletteValue.color;
 			}
 			colorProvenance = { source: 'override', paletteSlot: overrideColor.slot };
 		}
 	}
+
+	const effectiveRecipe = applySolidWoodOverrides(recipe, {
+		...(resolvedColorHex === undefined ? {} : { colorHex: resolvedColorHex }),
+		...(overrides?.roughness === undefined ? {} : { roughness: overrides.roughness }),
+	});
+	const summary = solidWoodRepresentativeSummary(effectiveRecipe);
 	const provenanceMaps = {} as Record<MapRole, FieldProvenance>;
 	for (const role of MATERIAL_MAP_ROLES) provenanceMaps[role] = provenance('base');
 	const inputs: BoundInputs = {
 		profile: MATERIAL_SOLID_WOOD_PROFILE,
-		color,
+		color: resolvedColorHex ?? summary.color,
 		roughness: overrides?.roughness ?? summary.roughness,
 		metalness: 0,
 		occlusionStrength: 1,
@@ -293,7 +340,7 @@ function resolveSolidWoodFinish(
 			mapping: provenance('base'),
 			maps: provenanceMaps,
 		},
-		solidWood: recipe,
+		solidWood: effectiveRecipe,
 	};
 	return { inputs: deepFreeze(inputs), issues: dedupeMaterialIssues(issues) };
 }

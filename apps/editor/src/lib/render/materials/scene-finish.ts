@@ -43,7 +43,11 @@ import type { RuntimeScene, SceneTextureAsset } from '@portfolio/project-model/s
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import type { SceneTextureSpec } from '$lib/render/resources/scene-render-item';
 import { sampledFinish } from './scene-finish-plan';
-import { solidWoodPlanForInputs, type SolidWoodRenderContext } from './solid-wood-plan';
+import {
+	solidWoodBindingTarget,
+	solidWoodPlanForInputs,
+	type SolidWoodRenderContext,
+} from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
 import type { SceneFinishRepresentation } from './finish-family';
@@ -459,7 +463,7 @@ export function sceneFinishFor(
 		return repairLook({ catalogue: catalogueId, fallback, issues });
 	}
 	const facts = targetFacts(instance?.id ?? null, catalogueId, geometry, representation);
-	const binding = bindFinish(resolution, { subject: facts.subject, facts, alignment });
+	const binding = bindFinish(resolution, solidWoodBindingTarget(facts, alignment, solidWoodContext));
 	issues.push(...binding.issues);
 	if (binding.bound === null && inputs.profile === MATERIAL_CUTOUT_PROFILE) {
 		// A cutout without a qualified carrier has no honest silhouette: its
@@ -484,18 +488,13 @@ export function sceneFinishFor(
 	);
 	const { slotUris, uris } = slotUrisFor(document, inputs.maps);
 	const treatment = document.environment?.treatment;
-
-	let roughness = inputs.roughness;
-	let metalness = inputs.metalness;
-	let colorValue = inputs.color;
-	if (treatment === 'clay') {
-		colorValue = '#d6d3cd';
-		roughness = 0.9;
-		metalness = 0;
-	} else if (treatment === 'flat-colour') {
-		roughness = Math.max(inputs.roughness, 0.6);
-		metalness = 0;
-	}
+	const { color: colorValue, roughness, metalness } = applyTreatment(treatment, {
+		color: inputs.color,
+		roughness: inputs.roughness,
+		metalness: inputs.metalness,
+		slotUris: {},
+		normalScale: null,
+	});
 
 	const metric = mappingMetric(inputs);
 	// The legacy repeat is the surface span divided by the tile on a normalized
@@ -543,7 +542,7 @@ export function sceneFinishFor(
 				: definitionHash !== null
 					? `definition:${definitionHash}`
 					: undefined;
-	const solidWood = solidWoodPlanForInputs(inputs, treatment, solidWoodContext);
+	const solidWood = solidWoodPlanForInputs(inputs, treatment, solidWoodContext, issues);
 	const descriptor = standardDescriptor({
 		inputs,
 		treatment,

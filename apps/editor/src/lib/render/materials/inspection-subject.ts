@@ -398,6 +398,7 @@ export function inspectionRecipeKey(inputs: BoundInputs): string {
 		normalScale: inputs.normalScale,
 		mapping: inputs.mapping,
 		maps,
+		...(inputs.profile === 'solid-wood/v1' ? { solidWood: inputs.solidWood } : {}),
 	});
 }
 

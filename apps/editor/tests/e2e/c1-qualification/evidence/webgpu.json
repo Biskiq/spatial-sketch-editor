@@ -1,52 +1,115 @@
 {
   "backend": "webgpu",
-  "elapsedMs": 650,
+  "elapsedMs": 4565,
   "checks": {
     "cpuVsGpuBaseColor": true,
     "cpuVsGpuRoughness": true,
     "cpuVsGpuNormal": true,
     "cpuVsBakedBaseColor": true,
+    "nonOrthoCpuVsGpuBaseColor": true,
+    "nonOrthoCpuVsGpuNormal": true,
+    "bevelCpuVsGpuNormalParity": true,
+    "overridesParity": true,
     "sharedStockSeamContinuous": true,
     "perMemberVariationDistinct": true,
-    "filteredBeatsUnfiltered": true
+    "bevelZeroSilhouetteChange": false,
+    "bevelAffectsEdgeShading": true,
+    "filteredBeatsUnfilteredSpatial": false,
+    "filteredBeatsUnfilteredTemporal": true,
+    "filteredBeatsUnfilteredHighlightTemporal": true,
+    "coldReopenRenderIdentical": true,
+    "artworkCalibrationPreserved": false
   },
   "parity": {
     "summary": {
       "unlit-color": {
-        "rmseCpuVsGpu": 0.0010729922364845726,
-        "maxCpuVsGpu": 0.001960934512557952,
-        "rmseCpuVsBaked": 4.952577162261216e-9,
-        "maxCpuVsBaked": 1.4894981748003744e-8
+        "rmseCpuVsGpu": 0.0010729922363940563,
+        "maxCpuVsGpu": 0.001960934512555336,
+        "rmseCpuVsBaked": 4.952760409215662e-9,
+        "maxCpuVsBaked": 1.4894980804314173e-8
       },
       "roughness": {
-        "rmseCpuVsGpu": 0.001294251585491018,
-        "maxCpuVsGpu": 0.001960212872774425
+        "rmseCpuVsGpu": 0.0012942623754400935,
+        "maxCpuVsGpu": 0.0019651735266502657
       },
       "normal": {
-        "rmseCpuVsGpu": 0.0012461758181077324,
-        "maxCpuVsGpu": 0.001960828618525312
+        "rmseCpuVsGpu": 0.0014077192894494564,
+        "maxCpuVsGpu": 0.05190366560862547
+      }
+    },
+    "nonOrtho": {
+      "unlit-color": {
+        "rmseCpuVsGpu": 0.00108337448216506,
+        "maxCpuVsGpu": 0.0019614275061333175
+      },
+      "normal": {
+        "rmseCpuVsGpu": 0.0011846733697784002,
+        "maxCpuVsGpu": 0.007428032537436513
+      }
+    },
+    "bevelFace": {
+      "normal": {
+        "rmseCpuVsGpu": 0.0015676915302068172,
+        "maxCpuVsGpu": 0.0019608139991760254
+      }
+    },
+    "overrides": {
+      "unlit-color": {
+        "rmseCpuVsGpu": 0.0010729922363940563,
+        "maxCpuVsGpu": 0.001960934512555336
+      },
+      "roughness": {
+        "rmseCpuVsGpu": 0.0012942623754400935,
+        "maxCpuVsGpu": 0.0019651735266502657
       }
     }
   },
   "seam": {
-    "maxSharedSeamPhaseSlip": 0.044760969284808994,
-    "maxPerMemberSeamDiff": 0.5492661583055138
+    "maxSharedSeamPhaseSlip": 0.04476096928480189,
+    "maxPerMemberSeamDiff": 0.549266158305521
+  },
+  "bevel": {
+    "silhouetteDiffPixels": 769,
+    "interiorEdgeShadingRmse": 0.0629733925315324
   },
   "grazing": {
     "summary": {
+      "numPoses": 10,
       "filteredRmsePerPose": [
-        0.04641131823153555,
-        0.042207837589032265,
-        0.03608168906091978
+        0.19525039859528331,
+        0.19664185997351782,
+        0.19803089760860818,
+        0.19978958966528682,
+        0.201439251280521,
+        0.20365006551622278,
+        0.20494872498947567,
+        0.20574771859468519,
+        0.2059563599507339,
+        0.20707566496108096
       ],
       "unfilteredRmsePerPose": [
-        0.050409189313378275,
-        0.04756873042328058,
-        0.042580040984473905
+        0.19123145921526205,
+        0.19288180833404123,
+        0.19404226641363795,
+        0.19599516297907058,
+        0.1979034014608423,
+        0.20026024309265258,
+        0.2016118481932949,
+        0.20374192927198984,
+        0.2037143377164757,
+        0.20550377514388857
       ],
-      "meanFilteredRmse": 0.041566948293829196,
-      "meanUnfilteredRmse": 0.04685265357371091
+      "meanFilteredSpatialRmse": 0.20185305311354157,
+      "meanUnfilteredSpatialRmse": 0.19868862318211558,
+      "filteredTemporalErr": 0.25270861187840366,
+      "unfilteredTemporalErr": 0.27703914927835255,
+      "filteredTemporalHighlightErr": 0.28683888121932566,
+      "unfilteredTemporalHighlightErr": 0.31415710348307696
     }
+  },
+  "coldReopen": {
+    "maxDiff": 0,
+    "artworkMaxChannelErr": 0.050980420206107324
   },
   "vertexLayoutComparison": [
     {

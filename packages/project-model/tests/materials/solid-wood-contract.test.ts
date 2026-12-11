@@ -7,6 +7,7 @@ import {
 	SCENE_MATERIAL_FRAME_SET,
 	createFinishPlanners,
 } from '../../src/scene-planning/finish';
+import { applyFinishPatch } from '../../src/scene-planning/finish/patch';
 import { withFinishInstancePreview } from '../../src/scene-planning/finish/preview';
 import type { AcceptedSnapshot } from '../../src/f4/types';
 import type { ProjectEnvelope } from '../../src/units/types';
@@ -423,7 +424,46 @@ describe('C1 · F4 planners, envelope closure, cold load, preview Cancel, and Li
 		const libRead = readMaterialLibraryPayload(composed.payload);
 		expect(libRead.success).toBe(true);
 
-		// Unused imports check
+		// 7. F2 Overrides: accepted colour/palette/roughness update solidWood recipe & Library; unsupported refuse
+		const overridden = resolveFinish(
+			{ material: DEFAULT_SOLID_WOOD_RECIPE },
+			{ color: { slot: 'accent' }, roughness: 0.18 },
+			[{ id: 'accent', name: 'Accent', color: '#2b5876' }],
+			shippedImageIndex(),
+		);
+		expect(overridden.issues).toEqual([]);
+		expect(overridden.inputs?.profile).toBe('solid-wood/v1');
+		if (overridden.inputs?.profile === 'solid-wood/v1') {
+			expect(overridden.inputs.solidWood.earlywoodColor).not.toEqual(DEFAULT_SOLID_WOOD_RECIPE.earlywoodColor);
+			expect(overridden.inputs.solidWood.roughness[0]).toBeLessThan(0.25);
+		}
+		const unsupportedRes = resolveFinish(
+			{ material: DEFAULT_SOLID_WOOD_RECIPE },
+			{ metalness: 1, normalScale: 2 },
+			[],
+			shippedImageIndex(),
+		);
+		expect(unsupportedRes.issues.map((i) => i.code)).toContain('unsupported-override');
+		const unsupportedBind = bindFinish(unsupportedRes, {
+			subject: 'plank-1',
+			facts: {
+				subject: 'plank-1',
+				geometryRevision: 'g1',
+				representation: 'native',
+				metricBasis: { uvMeters: [1, 1], surfaceMeters: [1, 1] },
+				draws: [{ drawKey: 'main', uvSets: [0], normalFrameSets: [0] }],
+			},
+		});
+		expect(unsupportedBind.bound).toBeNull();
+
+		const badPatch = applyFinishPatch(
+			{ id: 'f-wood', name: 'Walnut', base: { material: hash } },
+			[{ field: 'metalness', op: 'set', value: 1 }],
+			DEFAULT_SOLID_WOOD_RECIPE,
+		);
+		expect(badPatch.ok).toBe(false);
+		if (!badPatch.ok) expect(badPatch.problem.code).toBe('unsupported-override');
+
 		expect(SCENE_FINISH_PATCH).toBeDefined();
 		expect(SCENE_FINISH_REMOVE).toBeDefined();
 	});

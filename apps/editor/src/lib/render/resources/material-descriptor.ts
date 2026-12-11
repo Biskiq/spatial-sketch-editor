@@ -152,6 +152,15 @@ export type SolidWoodMaterialPlan = {
 	readonly roughnessShift: number;
 	readonly noiseOffset: V3;
 	readonly transformParity: 1 | -1;
+	readonly orientationStatus?: 'defined' | 'ambiguous-roll' | 'undefined-orientation';
+	readonly orientationReason?: string;
+	readonly coordinateMode?: 'euclidean' | 'wall-development';
+	readonly chainageSign?: 1 | -1;
+	readonly bevelShape?:
+		| { readonly kind: 'box'; readonly halfExtents: V3 }
+		| { readonly kind: 'cylinder'; readonly radiusMeters: number; readonly halfHeightMeters: number }
+		| { readonly kind: 'extrude'; readonly boundsMin: V3; readonly boundsMax: V3 }
+		| { readonly kind: 'wall'; readonly lengthMeters: number; readonly heightMeters: number };
 };
 
 export type StandardMaterialDescriptor = {
@@ -451,6 +460,18 @@ function finishKey(plan: StandardFinishPlan): string {
 	].join('|');
 }
 
+function solidWoodKey(w: SolidWoodMaterialPlan): string {
+	const b = w.bevelShape;
+	const bk = b === undefined ? '-' : b.kind === 'box' ? `b:${b.halfExtents.map(num).join(',')}` : b.kind === 'cylinder' ? `c:${num(b.radiusMeters)},${num(b.halfHeightMeters)}` : b.kind === 'extrude' ? `e:${b.boundsMin.map(num).join(',')};${b.boundsMax.map(num).join(',')}` : `w:${num(b.lengthMeters)},${num(b.heightMeters)}`;
+	return `solidWood=${[
+		w.profile, w.space, w.metricScale.map(num).join(','), w.originMeters.map(num).join(','), w.invBasis.map(num).join(','), w.fibreUnit.map(num).join(','),
+		w.earlywoodColor.map(num).join(','), w.latewoodColor.map(num).join(','), num(w.ringSpacingMeters), num(w.latewoodFraction), num(w.ringWobbleMeters),
+		num(w.wobbleFrequency), num(w.fibreStretch), num(w.poreStrength), num(w.rayStrength), num(w.grainNormalStrength), num(w.bevelRadiusMeters),
+		w.roughness.map(num).join(','), w.tangentMode, num(w.anisotropyStrength), num(w.phaseOffset), num(w.colorShift), num(w.roughnessShift),
+		w.noiseOffset.map(num).join(','), w.transformParity, w.orientationStatus ?? 'defined', w.coordinateMode ?? 'euclidean', w.chainageSign ?? 1, bk,
+	].join('|')}`;
+}
+
 /**
  * The canonical key for `descriptor`.
  *
@@ -486,37 +507,7 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when sampled: an untextured descriptor keeps its exact
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
-				...(descriptor.solidWood === undefined
-					? []
-					: [
-							`solidWood=${[
-								descriptor.solidWood.profile,
-								descriptor.solidWood.space,
-								descriptor.solidWood.metricScale.map(num).join(','),
-								descriptor.solidWood.originMeters.map(num).join(','),
-								descriptor.solidWood.invBasis.map(num).join(','),
-								descriptor.solidWood.fibreUnit.map(num).join(','),
-								descriptor.solidWood.earlywoodColor.map(num).join(','),
-								descriptor.solidWood.latewoodColor.map(num).join(','),
-								num(descriptor.solidWood.ringSpacingMeters),
-								num(descriptor.solidWood.latewoodFraction),
-								num(descriptor.solidWood.ringWobbleMeters),
-								num(descriptor.solidWood.wobbleFrequency),
-								num(descriptor.solidWood.fibreStretch),
-								num(descriptor.solidWood.poreStrength),
-								num(descriptor.solidWood.rayStrength),
-								num(descriptor.solidWood.grainNormalStrength),
-								num(descriptor.solidWood.bevelRadiusMeters),
-								descriptor.solidWood.roughness.map(num).join(','),
-								descriptor.solidWood.tangentMode,
-								num(descriptor.solidWood.anisotropyStrength),
-								num(descriptor.solidWood.phaseOffset),
-								num(descriptor.solidWood.colorShift),
-								num(descriptor.solidWood.roughnessShift),
-								descriptor.solidWood.noiseOffset.map(num).join(','),
-								descriptor.solidWood.transformParity,
-							].join('|')}`,
-						]),
+				...(descriptor.solidWood === undefined ? [] : [solidWoodKey(descriptor.solidWood)]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct

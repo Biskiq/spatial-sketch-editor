@@ -63,6 +63,7 @@ import {
 } from './resources/scene-render-item';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
 import { solidWoodContextForEntity } from '$lib/render/materials/solid-wood-plan';
+import { formSolidWoodContext } from '$lib/render/correspondence/material-frame';
 import type { StandardMaterialDescriptor } from './resources/material-descriptor';
 import { fixtureRigAssociations } from './fixture-rigs';
 import { glowForSceneModel } from './scene-model-emission';
@@ -511,7 +512,6 @@ export function describeSceneRender(
 			if (isScenePrimitiveEntity(entity)) {
 				const geometry = scenePrimitiveGeometry(entity);
 				const surface = scenePrimitiveSurfaceMeters(entity);
-				const s = entity.scale ?? 1;
 				const look = sceneFinishFor(
 					scene,
 					{
@@ -568,7 +568,7 @@ export function describeSceneRender(
 				undefined,
 				'native',
 				carrierChannelsOf,
-				solidWoodContextForEntity(entity),
+				formSolidWoodContext(entity, form),
 			);
 			const geometry: GeometrySpec = {
 				kind: 'form',
