@@ -19,10 +19,10 @@ qualification.
 | `reflectance.test.ts` | fast | The production reflectance adapter: DFG table against three r187, labels, the declared direct-light loss, and the alpha-channel label |
 | `display.test.ts` | fast | LF display bank: open-sky πL; matched-direction exactness against an analytic visibility over LF's own directions; reflected parts against an independent 16,384-ray gather; retention under repaint and a moved blocker |
 | `host.test.ts` | fast | Worker host transfers result arrays only, never retained buffers, across successive jobs |
-| `chain.heavy.test.ts` | heavy | Four-room staggered-door chain against the independent bidirectional path tracer (`path-tracer.ts`), four seeds, depth 0 / 1 / ≥ 2 split, h = 0.5 / 0.25, 64 – 1024 rays, balance and clamp |
-| `depth-one.heavy.test.ts` | heavy | D1's depth-one components against LF6's independent one-bounce reference on the LF6 room |
-| `incremental.heavy.test.ts` | heavy | Retained update against a cold engine with identical seeds after ten accepted edits |
-| `witnesses.heavy.test.ts` | heavy | Coloured source linearity and remote reference; repaint sign; mixed-area furnace with both projections; Gauss–Seidel against CG |
+| [`d1-chain.heavy.test.ts`](../../lib/render/diffuse/d1-chain.heavy.test.ts) | heavy | Four-room staggered-door chain against the independent bidirectional path tracer (`path-tracer.ts`), four seeds, depth 0 / 1 / ≥ 2 split, h = 0.5 / 0.25, 64 – 1024 rays, balance and clamp |
+| [`d1-depth-one.heavy.test.ts`](../../lib/render/diffuse/d1-depth-one.heavy.test.ts) | heavy | D1's depth-one components against LF6's independent one-bounce reference on the LF6 room |
+| [`d1-incremental.heavy.test.ts`](../../lib/render/diffuse/d1-incremental.heavy.test.ts) | heavy | Retained update against a cold engine with identical seeds after ten accepted edits |
+| [`d1-witnesses.heavy.test.ts`](../../lib/render/diffuse/d1-witnesses.heavy.test.ts) | heavy | Coloured source linearity and remote reference; repaint sign; mixed-area furnace with both projections; Gauss–Seidel against CG |
 | `browser.ts` + `run.mjs` | browser | Production optical worker equals the main-thread engine bit for bit: cold, superseded, warm, repaint, cancelled-then-resumed, display coarse/fine, cold reopen; frame gaps while solving |
 | `stage.mjs` | browser | The production Stage binding on the LF6 page, both backends (below) |
 | `visible.mjs` | browser | Multibounce magnitude on what a person sees: canvas and graded snapshot against linear readings and depth-one, and a detached Preview's bank against the Stage's (below) |
@@ -30,15 +30,16 @@ qualification.
 ```sh
 cd apps/editor
 npx vitest run --config vitest.fast.config.ts tests/e2e/d1-qualification
-npx vitest run --config vitest.heavy.config.ts tests/e2e/d1-qualification   # D1_REFERENCE_PATHS=2000000 for the recorded chain
+npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse   # D1_REFERENCE_PATHS=2000000 records the chain
 npx vite --config tests/e2e/lf4-qualification/vite.config.ts --port 5355 --strictPort
 node tests/e2e/d1-qualification/stage.mjs /tmp/d1-stage
 D1_PORT=5355 node tests/e2e/d1-qualification/visible.mjs /tmp/d1-visible
 ```
 
-The heavy lane is CI's `npm run test:heavy` (the `editor.e2e` obligation's heavy
-producer); at the default `D1_REFERENCE_PATHS` it is a qualification, not a
-recorded reference. The 2,000,000-path chain reference and the browser lanes are
+The heavy files live under `tests/lib/render/diffuse/` and are owned by the
+`editor.render` obligation, whose heavy producer is CI's `npm run test:heavy`.
+They use this folder's fixtures. At the default `D1_REFERENCE_PATHS` the chain
+qualifies without rewriting the recorded reference. The 2,000,000-path chain reference and the browser lanes are
 run by hand and their output is kept in `evidence/`.
 
 `run.mjs` serves `index.html` from a Vite server on `D1_PORT` (default 5359).

@@ -1,10 +1,10 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { DirectionalLight, PointLight } from 'three';
 import { expect, it } from 'vitest';
-import { referencePatches } from '../lf6-qualification/reference';
-import { depthOnePatch, depthOnePoint } from './depth-one';
-import { INITIAL, lf6Specimen, type State } from './lf6-specimen';
-import { opticalWorld } from './world';
+import { referencePatches } from '../../../e2e/lf6-qualification/reference';
+import { depthOnePatch, depthOnePoint } from '../../../e2e/d1-qualification/depth-one';
+import { INITIAL, lf6Specimen, type State } from '../../../e2e/d1-qualification/lf6-specimen';
+import { opticalWorld } from '../../../e2e/d1-qualification/world';
 
 const SCENARIOS: [string, Partial<State>][] = [
 	['west-open', {}],

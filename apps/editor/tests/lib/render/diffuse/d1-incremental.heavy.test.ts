@@ -7,9 +7,9 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
-import { cardReceivers } from './depth-one';
-import { INITIAL, lf6Specimen, type State } from './lf6-specimen';
-import { opticalWorld } from './world';
+import { cardReceivers } from '../../../e2e/d1-qualification/depth-one';
+import { INITIAL, lf6Specimen, type State } from '../../../e2e/d1-qualification/lf6-specimen';
+import { opticalWorld } from '../../../e2e/d1-qualification/world';
 
 const STEPS: [string, Partial<State>][] = [
 	['cold', {}],

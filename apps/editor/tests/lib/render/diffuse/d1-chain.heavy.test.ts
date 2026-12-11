@@ -7,10 +7,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import type { DiffuseOptions } from '$lib/render/diffuse/types';
-import { CHAIN_RECEIVERS, chainScene } from './chain';
-import { LUMINANCE } from './depth-one';
-import { bidirectionalIrradiance } from './path-tracer';
-import { opticalWorld } from './world';
+import { CHAIN_RECEIVERS, chainScene } from '../../../e2e/d1-qualification/chain';
+import { LUMINANCE } from '../../../e2e/d1-qualification/depth-one';
+import { bidirectionalIrradiance } from '../../../e2e/d1-qualification/path-tracer';
+import { opticalWorld } from '../../../e2e/d1-qualification/world';
 
 const SEEDS = [1, 2, 3, 4];
 const PATHS = Number(process.env.D1_REFERENCE_PATHS ?? 250_000);

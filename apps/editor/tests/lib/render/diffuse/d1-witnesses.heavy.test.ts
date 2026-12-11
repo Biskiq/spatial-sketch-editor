@@ -8,12 +8,12 @@ import { BoxGeometry, Mesh } from 'three';
 import { expect, it } from 'vitest';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import type { DiffuseOptions, DiffuseSources } from '$lib/render/diffuse/types';
-import { CHAIN_RECEIVERS, chainScene } from './chain';
-import { LUMINANCE } from './depth-one';
-import { group, lambert, sealedRoom } from './fixtures';
-import { bidirectionalIrradiance } from './path-tracer';
-import { opticalWorld } from './world';
-import { FLOOR } from './chain';
+import { CHAIN_RECEIVERS, chainScene } from '../../../e2e/d1-qualification/chain';
+import { LUMINANCE } from '../../../e2e/d1-qualification/depth-one';
+import { group, lambert, sealedRoom } from '../../../e2e/d1-qualification/fixtures';
+import { bidirectionalIrradiance } from '../../../e2e/d1-qualification/path-tracer';
+import { opticalWorld } from '../../../e2e/d1-qualification/world';
+import { FLOOR } from '../../../e2e/d1-qualification/chain';
 
 const report: Record<string, unknown> = {};
 const receivers = CHAIN_RECEIVERS.map(({ position, normal }) => ({ position, normal }));
