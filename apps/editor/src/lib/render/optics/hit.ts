@@ -42,6 +42,33 @@ function opacityAt(
 	return opacity > coverage.cutoff ? opacity : null;
 }
 
+function shadingBasis(
+	occurrence: BuiltOccurrence,
+	triangle: Triangle,
+	normal: Vector3,
+	attribute: number[] | null,
+): OpticalHit['shading']['basis'] {
+	const linear = new Matrix3().setFromMatrix4(occurrence.world);
+	const handedness = attribute?.[3];
+	if (attribute && handedness !== undefined && Math.abs(Math.abs(handedness) - 1) <= 1e-7) {
+		const tangent = new Vector3().fromArray(attribute).applyMatrix3(linear);
+		tangent.addScaledVector(normal, -tangent.dot(normal));
+		if (normalized(tangent))
+			return {
+				kind: 'mesh-tangent',
+				tangent: tangent.toArray(),
+				parity: handedness < 0 ? (occurrence.parity === 1 ? -1 : 1) : occurrence.parity,
+			};
+	}
+	const axis = new Vector3().subVectors(triangle.b, triangle.a).applyMatrix3(linear);
+	axis.addScaledVector(normal, -axis.dot(normal));
+	if (!normalized(axis)) {
+		const seed = Math.abs(normal.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+		axis.crossVectors(seed, normal).normalize();
+	}
+	return { kind: 'sampling', axis: axis.toArray() };
+}
+
 export function evaluateHit(
 	occurrence: BuiltOccurrence,
 	material: OpticalMaterial,
@@ -79,19 +106,12 @@ export function evaluateHit(
 	if (!normalized(shading)) shading.copy(normal);
 	if (shading.dot(normal) < 0) shading.negate();
 	if (!front) shading.negate();
-	const attribute = interpolated(attributes, 'tangent', ids, weights);
-	const tangent = attribute
-		? new Vector3()
-				.fromArray(attribute)
-				.applyMatrix3(new Matrix3().setFromMatrix4(occurrence.world))
-		: new Vector3()
-				.subVectors(triangle.b, triangle.a)
-				.applyMatrix3(new Matrix3().setFromMatrix4(occurrence.world));
-	tangent.addScaledVector(shading, -tangent.dot(shading));
-	if (!normalized(tangent)) {
-		const up = new Vector3(Math.abs(shading.x) < 0.8 ? 1 : 0, Math.abs(shading.x) < 0.8 ? 0 : 1, 0);
-		tangent.crossVectors(up, shading).normalize();
-	}
+	const basis = shadingBasis(
+		occurrence,
+		triangle,
+		shading,
+		interpolated(attributes, 'tangent', ids, weights),
+	);
 	const sourceTriangle = range.primitive.sourceTriangle[face]!;
 	const position = localPosition.clone().applyMatrix4(occurrence.world).toArray();
 	const m = occurrence.world.elements;
@@ -123,19 +143,14 @@ export function evaluateHit(
 		groupIndex: range.range.groupIndex,
 		materialIndex: range.range.materialIndex,
 		materialId: material.drawableId ?? material.id,
-		role: record.roles?.[sourceTriangle] ?? null,
+		localRole: record.localRoles?.[sourceTriangle] ?? null,
 		vertices: ids,
 		barycentric: weights,
 		side: front ? 'front' : 'back',
 		receives,
 		normal: normal.toArray(),
 		windingParity: occurrence.parity,
-		shading: {
-			normal: shading.toArray(),
-			tangent: tangent.toArray(),
-			tangentParity:
-				(attribute?.[3] ?? 1) < 0 ? (occurrence.parity === 1 ? -1 : 1) : occurrence.parity,
-		},
+		shading: { normal: shading.toArray(), basis },
 		uv,
 		coverage: { opacity, mip: 0 },
 		mediumInterface: material.surface,

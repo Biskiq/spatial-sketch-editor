@@ -28,6 +28,7 @@
 	import { useRenderResources } from '$lib/render/resources/render-resources';
 	import { tryUseCanvasRendererState } from '$lib/render/renderer-context';
 	import { createSceneEntityRepresentation } from '$lib/render/scene-entity-representation';
+	import type { SceneRenderDescription } from '$lib/render/resources/scene-render-item';
 	import type { SceneModelSupport } from '$lib/render/scene-model-representation';
 	import {
 		describeSceneRender,
@@ -89,6 +90,17 @@
 	const reflections = useWorldReflections();
 	/** Every accepted Scene identity is a new optical source, even a light edit. */
 	let sceneIdentity: RuntimeScene | null = null;
+	let realizedScene: RuntimeScene | null = null;
+	let realizedDescription: SceneRenderDescription | null = null;
+
+	function incompleteGeometry() {
+		if (realizedScene !== scene || realizedDescription === null) return 'scene-update-pending';
+		const body = realizedDescription.unrealizedBodies?.[0];
+		if (body !== undefined) return 'body:' + body;
+		// The artwork handler attaches its retained group only after it draws the body.
+		const artwork = realizedDescription.artworks.find(({ id }) => !entities.objectOf(id)?.parent);
+		return artwork ? 'artwork:' + artwork.id : null;
+	}
 	$effect(() => {
 		if (sceneIdentity === scene) return;
 		sceneIdentity = scene;
@@ -183,10 +195,14 @@
 				: carrierChannelsForScene(scene, (assetId) => carrierScope.carrierChannelsOf(assetId));
 		const description = describeSceneRender(scene, formSupport, channelsOf, textureRevision);
 		const stats = entities.update(description);
+		realizedScene = scene;
+		realizedDescription = description;
 		if (stats.forms > 0) onFormRendererReady?.();
 		const art = stats.artworks;
 		// A moved or rebuilt Artwork changed the frame imperatively; Threlte cannot see it.
 		if (art.rebodied + art.moved + art.released + art.detached > 0) invalidate();
+		if (art.rebodied + art.moved + art.released + art.detached + art.sourced > 0)
+			reflections?.opticalQueries.invalidate('assets');
 		const models = stats.models;
 		// Built, moved, replaced or released models changed the frame imperatively.
 		if (models.built + models.moved + models.replaced + models.refallbacked + models.released > 0) invalidate();
@@ -238,7 +254,7 @@
 	 * Artworks and models, but never editor ink. Registration is by root, so a
 	 * rebuilt item needs no second registration.
 	 */
-	$effect(() => reflections?.registerCaptureRoot(entities.object3d, 'content'));
+	$effect(() => reflections?.registerCaptureRoot(entities.object3d, 'content', incompleteGeometry));
 </script>
 
 <!-- The retained Scene root (primitives, Forms, Artworks, models): mounted once, patched in place. -->

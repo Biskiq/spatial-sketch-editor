@@ -38,15 +38,28 @@ node tests/e2e/v1-qualification/run.mjs /tmp/v1-browser.json
   independently checks the exact original triangle on the controlled mesh and Region.
 - The imported glTF MASK fixture distinguishes vertex alpha from decoded base alpha and
   exercises the declared UV1 transform. The strict opacity controls test below, equal and
-  above cutoff. Swapping red and green in a separate data map changes four actual raster
-  readings per backend. Both product backends use Three r187's node opacity path, which
-  reads red when the texture sample is converted to a scalar. The V1 plan assumed the legacy
-  green-channel shader. This correction follows the measured World without changing LF rendering.
+  above cutoff. Both product backends and V1 read red via Three r187's node opacity path.
+  At the same eight pixel centres the LF CPU green-channel reader disagrees at four samples
+  per backend and matches the rendered channel-swap control. The evidence stores the LF CPU
+  booleans beside the rendered probes. LF transport retains its existing convention pending
+  targeted reconciliation.
 - The browser cancels a 4,096-ray packet across a source edit, restores the occurrence under
   a distinct asset generation, and measures a remote ray changing from 1 to 2 m. The refit
   visits three of five TLAS nodes, sends one occurrence and zero mesh or pixel bytes, and
   builds no BLAS. The mounted World control queries the LF3 registration and verifies that an
   accepted move invalidates the reading and unmount retires the lease.
+- The browser mounts the shared production Scene representation inside a World scope. It
+  qualifies the empty Scene, adds an accepted extrusion, then holds the real lazy evaluator
+  request. Nearest, incident and finite segment queries all report incomplete World while
+  the Form has no drawable. Releasing the request produces a hit that agrees with the original
+  face and distance from exhaustive traversal of that actual retained root.
+- The coverage regression installs separate worker messages for distinct materials and sampler
+  views of one decoded source. Both cold and incremental captures accept exactly 1,048,576
+  bytes and refuse the same over-budget set. Removing one view keeps the plane. Removing
+  the last view retires it and makes room for another source. A later re-add uploads it again.
+- The frame witness distinguishes an evaluated mirrored mesh tangent with parity from both
+  an absent and a degenerate tangent. Synthetic axes form an orthonormal sampling basis.
+  Stele region values and void-edge roles remain mesh-revision hints.
 
 ## TLAS decision
 
@@ -84,9 +97,18 @@ The worker owns transferred copies of active geometry, with one indirect BLAS pe
 range and a content-keyed lease shared by equal meshes. Raster draws keep their own buffers.
 V1 uses level-zero coverage and does not interpret arbitrary nodes, mip-dependent silhouettes,
 refraction or deformed vertices. After an unqualified intersection it reports uncertainty.
-Unknown geometry without qualified conservative bounds makes the acceptance uncertain.
+Unknown geometry without qualified conservative bounds makes the acceptance uncertain. Omitted
+accepted bodies block qualification through the retained Scene lifecycle. The 1 MiB aggregate
+limit counts one byte per decoded component texel per source revision. Active materials with
+distinct sampler views share a plane. Cold and incremental acceptances use the same limit, and
+aggregate overage refuses the capture with `optical-coverage-budget`. An oversized individual
+plane is unavailable coverage. Pixel accounting excludes source RGBA, sampler metadata and
+temporary clone copies. A delta with a new sampler can upload a copy of an already retained
+plane. The worker rejoins it to the existing plane before admission and resident accounting.
 Only admitted thin-sheet coefficients and homogeneous extinction are evaluated in straight
-segments. Product thick or otherwise unsupported transmission returns uncertainty.
+segments. Product thick or otherwise unsupported transmission returns uncertainty. `shading.basis.kind` distinguishes a mesh tangent from
+a sampling axis. `localRole` and `sourceTriangle` belong to `meshRevision`. Persistent
+S1 correspondence remains owned by the source surface contract.
 
 The build retains the BV1 WebGPU packing boundary. V1 runs the dedicated worker on either
 renderer backend and does not install an optical GPU traversal. Worker batches check

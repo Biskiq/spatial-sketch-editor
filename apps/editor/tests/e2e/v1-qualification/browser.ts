@@ -1,7 +1,9 @@
-import { mount, unmount, type ComponentProps } from 'svelte';
+import { mount, tick, unmount, type ComponentProps } from 'svelte';
+import { exhaustive } from './reference';
+import MountedSceneBodies from './MountedSceneBodies.svelte';
 import MountedWorld from './MountedWorld.svelte';
 import {
-	FloatType, Mesh, MeshBasicMaterial, NearestFilter, OrthographicCamera, PlaneGeometry, RenderTarget, Scene, Texture,
+	FloatType, Mesh, MeshBasicMaterial, NearestFilter, OrthographicCamera, PlaneGeometry, RenderTarget, Scene, Texture, Vector3,
 } from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -9,6 +11,7 @@ import { createWorldOpticalQueries } from '$lib/render/optics/client';
 import type { Query } from '$lib/render/optics/types';
 import { createProductRenderer, rendererBackendOf } from '$lib/render/renderer-backend';
 import { registerOpticalEntity } from '$lib/render/optics/identity';
+import { createCoverageReader, readCoverage } from '$lib/render/skylight/surface-coverage';
 import { createVisibilityCapture } from '$lib/render/skylight/visibility-capture';
 import { createVisibilityScene } from '$lib/render/skylight/visibility-scene';
 import { importedMask } from './imported';
@@ -118,6 +121,23 @@ async function qualify(attempt: typeof supports[number]) {
 			return (mutated[4 * (row * W + x)]! > 0.9) !== Boolean(rendered[i]![2]);
 		}).length;
 		check(wrongCoverage === 4, 'Green-channel negative control did not change the expected four samples: ' + wrongCoverage);
+		const legacy = createCoverageReader('lf')(material);
+		check(!legacy.provisional && legacy.coverage?.map && legacy.coverage.alpha, 'LF CPU rejected the channel witness');
+		const coverage = legacy.coverage;
+		const lfCovered = loci.map(({ x, y }) => {
+			const draw = x < 16 ? left : right;
+			const local = draw.worldToLocal(new Vector3(2 * (x + 0.5) / W - 1, 2 * (y + 0.5) / W - 1, -1));
+			const u = local.x / geometry.parameters.width + 0.5;
+			const v = local.y / geometry.parameters.height + 0.5;
+			return coverage.opacity * readCoverage(coverage.map!, u, v) * readCoverage(coverage.alpha!, u, v) > coverage.cutoff;
+		});
+		const lfChannelMismatch = loci.filter(({ x, y }, i) => {
+			const row = attempt === 'webgpu' ? W - 1 - y : y;
+			check(lfCovered[i] === (mutated[4 * (row * W + x)]! > 0.9), 'LF CPU did not match the green-channel mutant');
+			return lfCovered[i] !== Boolean(rendered[i]![2]);
+		}).length;
+		check(lfChannelMismatch === 4, 'Expected four delivered coverage disagreements with LF CPU');
+
 
 		const capture = createVisibilityCapture(renderer);
 		const visibility = createVisibilityScene([scene]);
@@ -206,7 +226,7 @@ async function qualify(attempt: typeof supports[number]) {
 			imported.root.removeFromParent();
 			imported.dispose();
 		}
-		return { backend: attempt, covered, rejected, rendered, depthSamples, worstMetres, wrongCoverage,
+		return { backend: attempt, covered, rejected, rendered, depthSamples, worstMetres, wrongCoverage, lfChannelMismatch, lfCovered,
 			importControls, cutoff, install: install.work, move: move.work, cancelled: cancelled.length,
 			cancellationAndUpdateMs, rejectedJobs: optical.stats().rejectedJobs, queryWork: result.map(({ work }) => work) };
 	} finally {
@@ -259,5 +279,50 @@ Object.assign(window, {
 		const results = [];
 		for (const backend of supports) results.push(await qualify(backend));
 		return { results, scope: await mountedScope() };
+	},
+});
+
+let unmountBodies: (() => Promise<void>) | undefined;
+let bodiesProbe: Parameters<ComponentProps<typeof MountedSceneBodies>['ready']>[0] | null = null;
+const bodyRay = { origin: [0.11, 0.31, 0], direction: [0, 0, -1], mip: 0 } as const;
+Object.assign(window, {
+	async v1PendingForm() {
+		const target = document.createElement('div');
+		document.body.append(target);
+		const component = mount(MountedSceneBodies, { target, props: { ready: (probe) => { bodiesProbe = probe; } } });
+		unmountBodies = async () => {
+			await unmount(component);
+			target.remove();
+		};
+		await tick();
+		const probe = bodiesProbe!;
+		const read = async () => (await probe.queries.query([{ kind: 'nearest', ray: bodyRay }]))[0]!;
+		const empty = await read();
+		check(empty.status === 'clear', 'Confirmed empty Scene did not qualify');
+		probe.addForm();
+		await tick();
+		const pending = await probe.queries.query([
+			{ kind: 'nearest', ray: bodyRay },
+			{ kind: 'incident', ray: bodyRay },
+			{ kind: 'segment', start: bodyRay.origin, end: [0.11, 0.31, -4], mip: 0 },
+		]);
+		check(probe.root() === null, 'Form realized while its production module was held');
+		const reason = 'incomplete-world:body:pending-form';
+		check(pending.every((answer) => answer.status === 'uncertain' && answer.reason === reason),
+			'Unrealized accepted Form allowed qualified visibility: ' + JSON.stringify(pending));
+		return { empty: empty.status, pending: pending.map(({ status }) => status), reason };
+	},
+	v1FormRealized: () => Boolean(bodiesProbe?.root()),
+	async v1ReadRealizedForm() {
+		const probe = bodiesProbe!;
+		const root = probe.root()!;
+		root.updateWorldMatrix(true, true);
+		const reference = exhaustive(root, bodyRay.origin, bodyRay.direction)[0];
+		const actual = (await probe.queries.query([{ kind: 'nearest', ray: bodyRay }]))[0]!;
+		check(reference && actual.status === 'hit' && actual.hit.identity?.id === 'pending-form' &&
+			actual.hit.sourceTriangle === reference.face && close(actual.hit.distance, reference.distance, 1e-7),
+			'Realized Form failed the independent original-face and metre check');
+		await unmountBodies?.();
+		return { status: actual.status, distance: actual.hit.distance, sourceTriangle: actual.hit.sourceTriangle };
 	},
 });

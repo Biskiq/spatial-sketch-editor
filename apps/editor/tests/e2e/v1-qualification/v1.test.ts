@@ -318,3 +318,38 @@ describe('V1 optical geometry', () => {
 		expect(scene.current(epoch(0))).toBe(false);
 	});
 });
+
+it('labels a sampled mesh tangent separately from a synthetic orthonormal axis', async () => {
+	const root = new Group();
+	const geometry = triangleGeometry([-1]);
+	const material = new MeshBasicMaterial();
+	const mesh = tagged(root, 'basis', new Mesh(geometry, material));
+	mesh.scale.x = -1;
+	const { accept, query } = harness(root);
+	const input = ray([-0.25, 0.25, 0]);
+
+	try {
+		await accept(0);
+		const synthetic = requireHit(query(input)).shading;
+		expect(synthetic.basis).toMatchObject({ kind: 'sampling' });
+		if (synthetic.basis.kind !== 'sampling') throw new Error('Unlabelled sampling basis');
+		const axis = new Vector3(...synthetic.basis.axis);
+		expect(axis.length()).toBeCloseTo(1, 12);
+		expect(axis.dot(new Vector3(...synthetic.normal))).toBeCloseTo(0, 12);
+		expect(synthetic.basis).not.toHaveProperty('tangent');
+
+		geometry.setAttribute('tangent', new Float32BufferAttribute([0, 1, 0, -1, 0, 1, 0, -1, 0, 1, 0, -1], 4));
+		await accept(1);
+		expect(requireHit(query(input)).shading.basis).toEqual({
+			kind: 'mesh-tangent', tangent: [0, 1, 0], parity: 1,
+		});
+
+		// A degenerate mesh tangent parallel to the normal cannot establish a material basis.
+		geometry.setAttribute('tangent', new Float32BufferAttribute([0, 0, 1, -1, 0, 0, 1, -1, 0, 0, 1, -1], 4));
+		await accept(2);
+		expect(requireHit(query(input)).shading.basis.kind).toBe('sampling');
+	} finally {
+		geometry.dispose();
+		material.dispose();
+	}
+});

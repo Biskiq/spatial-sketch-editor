@@ -17,6 +17,7 @@ let nextWorldScope = 0;
 export function createWorldOpticalQueries(
 	roots: () => readonly Object3D[],
 	suspended: () => boolean = () => false,
+	incompleteGeometry: () => string | null = () => null,
 ) {
 	const capture = createOpticalCapture();
 	const project = 'world:' + ++nextWorldScope;
@@ -110,6 +111,9 @@ export function createWorldOpticalQueries(
 			return { status, epoch: expected, reason };
 		};
 		if (!current()) return Promise.resolve(refused('refused', 'world-not-accepted'));
+		const incomplete = incompleteGeometry();
+		if (incomplete !== null)
+			return Promise.resolve(refused('refused', 'incomplete-world:' + incomplete));
 		if (settled?.status === 'installed' && sameEpoch(settled.epoch, expected))
 			return Promise.resolve(settled);
 		if (building) return building;
@@ -128,6 +132,8 @@ export function createWorldOpticalQueries(
 					rejectedJobs++;
 				}
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
+				const incomplete = incompleteGeometry();
+				if (incomplete !== null) return refused('refused', 'incomplete-world:' + incomplete);
 				settled = result;
 				return result;
 			} catch (error) {
@@ -161,6 +167,8 @@ export function createWorldOpticalQueries(
 			);
 			if (combined.aborted || suspended() || !sameEpoch(epoch, expected))
 				return unavailable('superseded');
+			const incomplete = incompleteGeometry();
+			if (incomplete !== null) return unavailable('incomplete-world:' + incomplete);
 			return response.kind === 'query'
 				? response.results
 				: unavailable('unexpected-worker-response');

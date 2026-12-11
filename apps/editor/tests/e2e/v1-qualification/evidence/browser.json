@@ -66,6 +66,17 @@
       "depthSamples": 6,
       "worstMetres": 0.000021172538849478784,
       "wrongCoverage": 4,
+      "lfChannelMismatch": 4,
+      "lfCovered": [
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
       "importControls": [
         1,
         2,
@@ -91,7 +102,7 @@
         "nodesRefit": 0,
         "tlasBuilds": 1,
         "tlasCost": 2.3369999617338184,
-        "milliseconds": 1.5
+        "milliseconds": 1.6999999284744263
       },
       "move": {
         "occurrenceRecords": 1,
@@ -108,10 +119,10 @@
         "nodesRefit": 3,
         "tlasBuilds": 0,
         "tlasCost": 1.8795315930316236,
-        "milliseconds": 0
+        "milliseconds": 0.10000002384185791
       },
       "cancelled": 4096,
-      "cancellationAndUpdateMs": 3.5,
+      "cancellationAndUpdateMs": 3.200000047683716,
       "rejectedJobs": 1,
       "queryWork": [
         {
@@ -229,6 +240,17 @@
       "depthSamples": 6,
       "worstMetres": 0.000021172538849478784,
       "wrongCoverage": 4,
+      "lfChannelMismatch": 4,
+      "lfCovered": [
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
       "importControls": [
         1,
         2,
@@ -254,7 +276,7 @@
         "nodesRefit": 0,
         "tlasBuilds": 1,
         "tlasCost": 2.3369999617338184,
-        "milliseconds": 1.399999976158142
+        "milliseconds": 1.3000000715255737
       },
       "move": {
         "occurrenceRecords": 1,
@@ -271,10 +293,10 @@
         "nodesRefit": 3,
         "tlasBuilds": 0,
         "tlasCost": 1.8795315930316236,
-        "milliseconds": 0.10000002384185791
+        "milliseconds": 0.19999992847442627
       },
       "cancelled": 4096,
-      "cancellationAndUpdateMs": 2.899999976158142,
+      "cancellationAndUpdateMs": 3.200000047683716,
       "rejectedJobs": 1,
       "queryWork": [
         {
@@ -332,5 +354,19 @@
     "registration": true,
     "acceptedMove": true,
     "released": true
+  },
+  "sceneReadiness": {
+    "empty": "clear",
+    "pending": [
+      "uncertain",
+      "uncertain",
+      "uncertain"
+    ],
+    "reason": "incomplete-world:body:pending-form",
+    "realized": {
+      "status": "hit",
+      "distance": 1.75,
+      "sourceTriangle": 3
+    }
   }
 }

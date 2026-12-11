@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import { compileWallFirstLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { planCreateVoid } from '@portfolio/layout-core/room';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
+import { describeSceneRender } from '$lib/render/scene-render-description';
+import { sceneFormSupport } from '$lib/render/scene-form-support';
 import { buildFormGeometry } from '$lib/render/entities/form-geometry';
 import { createRegionRepresentation } from '$lib/render/layout-region-representation';
 import { createOpticalCapture, type CaptureLease } from '$lib/render/optics/capture';
@@ -73,8 +75,8 @@ it('traces the evaluated void, soffit and physical top with original face owners
 			expect(actual).toMatchObject({ status: 'hit', hit: { sourceTriangle: expected!.face, identity: { id: 'slab' } } });
 			if (actual.status !== 'hit') throw new Error('Expected region hit');
 			expect(actual.hit.distance).toBeCloseTo(expected!.distance, 8);
-			expect(actual.hit.role).toBe(expected!.mesh.geometry.userData.physicalSurfaceRoles[expected!.face]);
-			if (dir[0] === 1) expect(actual.hit.role).toMatch(/revision-local:region:slab:edge:void:/);
+			expect(actual.hit.localRole).toBe(expected!.mesh.geometry.userData.physicalSurfaceRoles[expected!.face]);
+			if (dir[0] === 1) expect(actual.hit.localRole).toMatch(/revision-local:region:slab:edge:void:/);
 		}
 	} finally {
 		representation.dispose();
@@ -86,6 +88,18 @@ it('preserves the Stele native role through motion and rebuilds on extent change
 	const { project } = await buildStudyProject({ projectId: 'v1-formed', artworkAssetId: LABORATORY_ARTWORK_ID });
 	const stele = project.units.scene.data.entities.find((entity) => entity.id === STUDY_IDS.sculpture);
 	if (stele?.kind !== 'form' || stele.form.generator.kind !== 'extrude') throw new Error('Missing Stele');
+	const empty = { entities: [], objects: [], materials: [], textures: [] };
+	const accepted = { ...empty, entities: [stele] };
+	expect(describeSceneRender(empty)).toMatchObject({ items: [] });
+	expect(describeSceneRender(empty).unrealizedBodies).toBeUndefined();
+	expect(describeSceneRender(accepted)).toMatchObject({ items: [], unrealizedBodies: [stele.id] });
+	expect(describeSceneRender(accepted, { evaluate: () => null })).toMatchObject({
+		items: [], unrealizedBodies: [stele.id],
+	});
+	const realized = describeSceneRender(accepted, sceneFormSupport);
+	expect(realized.unrealizedBodies).toBeUndefined();
+	expect(realized.items).toMatchObject([{ id: stele.id, geometry: { kind: 'form' } }]);
+
 	const { form } = stele;
 	const generator = stele.form.generator;
 	const native = evaluateFormMesh(form);
@@ -118,7 +132,7 @@ it('preserves the Stele native role through motion and rebuilds on extent change
 		expect(expected).toBeDefined();
 		const result = world.query(origin, direction, 0.01);
 		expect(result).toMatchObject({ status: 'hit', hit: {
-			sourceTriangle: expected!.face, role: mesh.geometry.userData.formRegions[expected!.face], identity: { id: stele!.id },
+			sourceTriangle: expected!.face, localRole: mesh.geometry.userData.formRegions[expected!.face], identity: { id: stele!.id },
 		} });
 		if (result.status !== 'hit') throw new Error('Moved native hit lost');
 		expect(result.hit.distance).toBeCloseTo(expected!.distance, 10);

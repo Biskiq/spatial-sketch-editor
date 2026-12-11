@@ -2,6 +2,12 @@ import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from
 import { buildOpticalMeshBVH, opticalTreeBytes } from '../bvh-adapter';
 import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
 import { finiteBounds } from './bounds';
+import {
+	coverageByteLength,
+	internCoverage,
+	MAX_OPTICAL_COVERAGE_BYTES,
+	residentCoveragePlanes,
+} from './coverage';
 import { buildOccurrenceTree } from './tlas';
 import {
 	sameEpoch,
@@ -128,6 +134,7 @@ export class OpticalScene {
 				meshes.set(mesh.key, built);
 				blasBuilds += built.ranges.length;
 			}
+			const planes = residentCoveragePlanes(materials.values());
 			for (const material of update.materials) {
 				if (![0, 1, 2].includes(material.side)) throw new Error('invalid-material-side');
 				if (
@@ -137,7 +144,7 @@ export class OpticalScene {
 					)
 				)
 					throw new Error('invalid-sheet-transmission');
-				materials.set(material.id, material);
+				materials.set(material.id, internCoverage(material, planes));
 			}
 			let topology = !sameProject;
 			const transitions: OccurrenceBoundsChange[] = [];
@@ -176,6 +183,8 @@ export class OpticalScene {
 				liveMeshes.set(record.mesh, mesh);
 				for (const material of resolved) if (material) liveMaterials.set(material.id, material);
 			}
+			const textureBytes = coverageByteLength(liveMaterials.values());
+			if (textureBytes > MAX_OPTICAL_COVERAGE_BYTES) throw new Error('optical-coverage-budget');
 			let tlasBuilds = 0;
 			let nodesRefit = 0;
 			const rebuild = () => {
@@ -188,14 +197,6 @@ export class OpticalScene {
 				nodesRefit = index.refit(boundsChanged);
 				if (index.cost() >= 2 * index.baseline && index.cost() > 0) index = rebuild();
 			}
-			const texturePlanes = (materials: Iterable<OpticalMaterial>) => {
-				const planes = new Set<Uint8Array>();
-				for (const material of materials) {
-					if (material.coverage?.map) planes.add(material.coverage.map.pixels);
-					if (material.coverage?.alpha) planes.add(material.coverage.alpha.pixels);
-				}
-				return planes;
-			};
 			const sum = <T>(items: Iterable<T>, bytes: (item: T) => number) => {
 				let total = 0;
 				for (const item of items) total += bytes(item);
@@ -217,8 +218,8 @@ export class OpticalScene {
 					removedRecords: update.removed.length,
 					blasBuilds,
 					geometryBytes: sum(liveMeshes.values(), (mesh) => mesh.bytes),
-					textureBytes: sum(texturePlanes(liveMaterials.values()), (plane) => plane.byteLength),
-					textureUploadBytes: sum(texturePlanes(update.materials), (plane) => plane.byteLength),
+					textureBytes,
+					textureUploadBytes: coverageByteLength(update.materials),
 					meshUploadBytes: sum(
 						update.meshes,
 						(mesh) =>

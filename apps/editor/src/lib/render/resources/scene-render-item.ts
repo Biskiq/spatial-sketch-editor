@@ -340,6 +340,8 @@ export type SceneModelItem = {
 /** One Scene conversion's drawable items, in authored order. */
 export type SceneRenderDescription = {
 	readonly items: readonly SceneRenderItem[];
+	/** Accepted Forms/Assemblies whose drawable cannot be evaluated yet. */
+	readonly unrealizedBodies?: readonly string[];
 	/** Artworks, in authored order. Drawn by the artwork handler. */
 	readonly artworks: readonly SceneArtworkItem[];
 	/** Approved models, in authored order. Drawn by the model handler. */

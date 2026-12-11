@@ -35,8 +35,8 @@ export type Occurrence = {
 	mesh: string;
 	world: readonly number[];
 	materials: readonly (string | null)[];
-	/** Role per original face; falls back to the revision-local face address. */
-	roles?: readonly (string | number | null)[];
+	/** Evaluator hints indexed by original face, scoped to this mesh revision. */
+	localRoles?: readonly (string | number | null)[];
 };
 
 export type Update = {
@@ -75,14 +75,20 @@ export type OpticalHit = {
 	groupIndex: number;
 	materialIndex: number;
 	materialId: string;
-	role: string | number | null;
+	/** Evaluated role hint scoped to meshRevision. The original face address is always available. */
+	localRole: string | number | null;
 	vertices: readonly [number, number, number];
 	barycentric: Vec3;
 	side: 'front' | 'back';
 	receives: boolean;
 	normal: Vec3;
 	windingParity: 1 | -1;
-	shading: { normal: Vec3; tangent: Vec3; tangentParity: 1 | -1 };
+	shading: {
+		normal: Vec3;
+		basis:
+			| { kind: 'mesh-tangent'; tangent: Vec3; parity: 1 | -1 }
+			| { kind: 'sampling'; axis: Vec3 };
+	};
 	uv: Readonly<Record<string, readonly [number, number]>>;
 	coverage: { opacity: number; mip: 0 };
 	mediumInterface: Exclude<Interface, { kind: 'unsupported' }>;

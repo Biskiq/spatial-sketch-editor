@@ -12,7 +12,7 @@ import { activeTraceRanges, type ActiveTraceRange } from '../correspondence/trac
 import { hasOpticalStandIn, opticalIdentityOf, type OpticalIdentity } from './identity';
 import { isSliceClipMask } from '../clip/slice-clip-mask';
 import { participants, uncertainCoverage, type SourceMaterial } from '../skylight/participants';
-import { createCoverageReader } from '../skylight/surface-coverage';
+import { captureCoverage, type CoveragePlanes } from './coverage';
 import type { Epoch, MeshBytes, Occurrence, OpticalMaterial, Update } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
@@ -125,6 +125,7 @@ function textureIdentity(texture: Texture | null) {
 		texture && [
 			texture.uuid,
 			texture.version,
+			texture.source.uuid,
 			texture.source.version,
 			texture.channel,
 			texture.colorSpace,
@@ -146,7 +147,7 @@ function textureIdentity(texture: Texture | null) {
 	);
 }
 
-function roleTable(geometry: BufferGeometry): Occurrence['roles'] {
+function roleTable(geometry: BufferGeometry): Occurrence['localRoles'] {
 	const physical = geometry.userData.physicalSurfaceRoles as readonly string[] | undefined;
 	if (physical) return physical;
 	const refs = geometry.userData.surfaceRefs as readonly LayoutGeometrySurfaceRef[] | undefined;
@@ -196,6 +197,7 @@ export type CaptureLease = {
 	occurrences: ReadonlyMap<string, { structure: string; transform: string }>;
 	meshes: ReadonlySet<string>;
 	materials: ReadonlySet<string>;
+	coveragePlanes: CoveragePlanes;
 };
 
 export function createOpticalCapture() {
@@ -203,7 +205,6 @@ export function createOpticalCapture() {
 		BufferGeometry,
 		Map<boolean, { stamp: unknown[]; key: string; bytes: number }>
 	>();
-	let cachedMaterials = new Map<string, OpticalMaterial>();
 	return async function capture(
 		roots: readonly Object3D[],
 		epoch: Epoch,
@@ -218,7 +219,7 @@ export function createOpticalCapture() {
 		const payload = new Map<string, MeshBytes>();
 		const resolved = new Map<string, OpticalMaterial>();
 		const unqualified: string[] = [];
-		const read = createCoverageReader('optical-level-zero');
+		const coverage = captureCoverage(previous?.coveragePlanes);
 		let bytes = 0;
 
 		function snapshotMaterial(material: SourceMaterial | undefined) {
@@ -238,13 +239,11 @@ export function createOpticalCapture() {
 				textureIdentity(material.map),
 				textureIdentity(material.alphaMap),
 			]);
-			const prior = resolved.get(key) ?? cachedMaterials.get(key);
-			if (prior) {
-				resolved.set(key, prior);
-				materials.add(prior.id);
-				return prior.id;
-			}
-			const layers = read(material);
+			const prior = resolved.get(key);
+			if (prior) return prior.id;
+			const layers = unsupportedMaterial
+				? { coverage: null, provisional: false }
+				: coverage.read(material);
 			const unsupported = layers.provisional
 				? 'unavailable-coverage'
 				: unsupportedMaterial
@@ -258,6 +257,7 @@ export function createOpticalCapture() {
 				surface: unsupported ? { kind: 'unsupported', reason: unsupported } : { kind: 'opaque' },
 				coverage: layers.coverage,
 			};
+			coverage.keep(result.coverage);
 			resolved.set(key, result);
 			materials.add(id);
 			return id;
@@ -314,14 +314,17 @@ export function createOpticalCapture() {
 				}
 			}
 			signal?.throwIfAborted();
-			const materialIds = source.map(snapshotMaterial);
+			const activeMaterials = new Set(ranges.map(({ materialIndex }) => materialIndex));
+			const materialIds = source.map((material, index) =>
+				activeMaterials.has(index) ? snapshotMaterial(material) : null,
+			);
 			if (ranges.every(({ materialIndex }) => materialIds[materialIndex] == null)) continue;
 			if (!meshes.has(entry.key)) {
 				bytes += entry.bytes;
 				if (bytes > MAX_GEOMETRY_BYTES) throw new Error('geometry-budget');
 				meshes.add(entry.key);
 			}
-			const roles = roleTable(geometry);
+			const localRoles = roleTable(geometry);
 			const local = new Matrix4();
 			for (let index = 0; index < instances; index++) {
 				const world = mesh.matrixWorld.clone();
@@ -342,9 +345,14 @@ export function createOpticalCapture() {
 					mesh: entry.key,
 					world: world.toArray(),
 					materials: materialIds,
-					roles,
+					localRoles,
 				};
-				const structure = JSON.stringify([record.identity, record.mesh, record.materials, roles]);
+				const structure = JSON.stringify([
+					record.identity,
+					record.mesh,
+					record.materials,
+					localRoles,
+				]);
 				const transform = JSON.stringify(record.world);
 				const old = previous?.occurrences.get(id);
 				occurrences.set(id, { structure, transform });
@@ -353,13 +361,6 @@ export function createOpticalCapture() {
 			}
 		}
 		signal?.throwIfAborted();
-		cachedMaterials = new Map(
-			[...resolved].filter(
-				([, material]) =>
-					material.surface.kind !== 'unsupported' ||
-					material.surface.reason !== 'unavailable-coverage',
-			),
-		);
 		const update: Update = {
 			epoch,
 			meshes: [...payload.values()].filter(({ key }) => meshes.has(key)),
@@ -371,6 +372,14 @@ export function createOpticalCapture() {
 				: [],
 			unqualified,
 		};
-		return { update, lease: { occurrences, meshes, materials } satisfies CaptureLease };
+		return {
+			update,
+			lease: {
+				occurrences,
+				meshes,
+				materials,
+				coveragePlanes: coverage.retained,
+			} satisfies CaptureLease,
+		};
 	};
 }
