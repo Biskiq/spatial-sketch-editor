@@ -10,7 +10,7 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import type { SceneExposureHold, SceneSkySource } from '@portfolio/project-model/units';
+import type { SceneSkySource } from '@portfolio/project-model/units';
 import { worldReflectionRequest } from './materials/world-reflection-pmrem';
 import { createReflectionStore, type InstalledReflection } from './resources/reflection-store';
 import {
@@ -48,6 +48,7 @@ import {
 	reflectionRoomForSurface,
 	worldReflectionSources,
 	type ReflectionAnchor,
+	type WorldReflectionOptions,
 } from './world-reflection';
 
 const KEY = Symbol('World reflections');
@@ -92,11 +93,7 @@ function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<bo
 export function provideWorldReflections(
 	layout: () => CompiledLayoutGeometry,
 	sky: () => SceneSkySource | null,
-	options: {
-		readonly transfer?: () => boolean;
-		readonly exposureHold?: () => SceneExposureHold | undefined;
-		readonly previewing?: () => boolean;
-	} = {},
+	options: WorldReflectionOptions = {},
 ) {
 	const { invalidate, scene } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
@@ -156,6 +153,7 @@ export function provideWorldReflections(
 			epoch += 1;
 			scheduleRefresh();
 		},
+		options.publication,
 	);
 
 	const capture = createLocalReflectionCapture({

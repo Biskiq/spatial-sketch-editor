@@ -1,4 +1,5 @@
 import type { Node as Tsl } from 'three/webgpu';
+import type { SkylightRole } from '../resources/material-descriptor';
 import {
 	DataTexture,
 	FloatType,
@@ -11,6 +12,7 @@ import {
 	RGFormat,
 	RGBAFormat,
 	Vector3,
+	Vector4,
 } from 'three';
 import {
 	attribute,
@@ -158,7 +160,54 @@ function receiverUniforms(zeroHalf: DataTexture, zeroFloat: DataTexture) {
 		displayDecode: uniform(1),
 		enabled: uniform(0),
 		geographic: uniform(0),
+		/** A lattice has been installed at least once; its extent stays known after a detach. */
+		latticeKnown: uniform(0),
+		/** Horizontal open-sky irradiance (lux) for eligible exterior ground. */
+		openSky: uniform(new Vector3()),
+		/** The World's occupied plan footprint: (minX, minZ, maxX, maxZ). Empty when min > max. */
+		footprint: uniform(new Vector4(1, 1, -1, -1)),
 	};
+}
+
+/**
+ * Sky irradiance for **explicitly eligible exterior ground** (the World
+ * environment's lit ground disc, nothing else).
+ *
+ * Inside the plan extent of an installed LF5 lattice the ground reads the
+ * receiver exactly as any surface does, so enclosure, occlusion and LF6 bounce
+ * apply and zero support stays zero. Open-sky irradiance applies only where
+ * the ground is outside both that extent (the last installed one, even while
+ * LF5 is detached) and the World's occupied footprint. An unresolved receiver,
+ * zero interpolation support or a visibility rejection is never read as open sky:
+ * inside a known lattice or footprint without a live receiver, the sky term is
+ * zero. The value replaces, never adds to, the receiver read.
+ */
+function exteriorGroundRead(uniforms: ReceiverUniforms, read: () => Node) {
+	const { origin, dimensions, spacing, enabled, latticeKnown, openSky, footprint } = uniforms;
+	return Fn(() => {
+		const point = positionWorld.toVar();
+		const extent = origin.add(dimensions.sub(1).mul(spacing)).toVar();
+		const inLattice = latticeKnown
+			.greaterThan(0)
+			.and(point.x.greaterThanEqual(origin.x))
+			.and(point.x.lessThanEqual(extent.x))
+			.and(point.z.greaterThanEqual(origin.z))
+			.and(point.z.lessThanEqual(extent.z))
+			.toVar();
+		const inFootprint = point.x
+			.greaterThanEqual(footprint.x)
+			.and(point.x.lessThanEqual(footprint.z))
+			.and(point.z.greaterThanEqual(footprint.y))
+			.and(point.z.lessThanEqual(footprint.w))
+			.toVar();
+		const result = vec3(0).toVar();
+		If(inLattice.and(enabled.greaterThan(0)), () => {
+			result.assign(read());
+		}).ElseIf(inLattice.not().and(inFootprint.not()), () => {
+			result.assign(openSky);
+		});
+		return result;
+	});
 }
 
 /** The sparse-or-chart irradiance read of one bank. LF6 captures read `direct`. */
@@ -268,6 +317,20 @@ function lightingRead(
 	});
 }
 
+/**
+ * Keep a receiving material's draws refreshed. three r187 refreshes a render
+ * object's per-object uniforms and texture bindings only when its material
+ * carries a node-valued property (or its lights or own properties change). The
+ * receiver's read enters through `setupEnvironment`, which that check cannot
+ * see, so a publication (`enabled`, decodes, lattice extent, banks) otherwise
+ * reached a draw only when the Sun happened to move: with a still Sun (civil
+ * dusk, a held instant) the lattice read stayed at its detached zero. Any
+ * enumerable node property marks the material; this one is never read.
+ */
+function refreshEveryDraw(material: Material, node: Tsl): void {
+	(material as unknown as { skylightReceiver?: Tsl }).skylightReceiver = node;
+}
+
 export function createSkylightReceiver() {
 	const surfaces = createSurfaceReceiver();
 	const zeroHalf = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
@@ -275,12 +338,13 @@ export function createSkylightReceiver() {
 	zeroHalf.needsUpdate = zeroFloat.needsUpdate = true;
 	const uniforms = receiverUniforms(zeroHalf, zeroFloat);
 	const { field, displayField, moments, depth, meta, origin, dimensions, spacing, far } = uniforms;
-	const { decode, displayDecode, enabled, geographic } = uniforms;
+	const { decode, displayDecode, enabled, geographic, latticeKnown, openSky, footprint } = uniforms;
 
 	const read = {
 		direct: lightingRead(uniforms, surfaces, 'direct'),
 		display: lightingRead(uniforms, surfaces, 'display'),
 	};
+	const exteriorGround = exteriorGroundRead(uniforms, () => read.display());
 
 	let storage: ReturnType<typeof makeTextures> | null = null;
 	const contentKeys = new WeakMap<Material, string>();
@@ -292,6 +356,7 @@ export function createSkylightReceiver() {
 		 * the material's descriptor identity without per-scope bindings. */
 		bind(material: MeshStandardNodeMaterial | MeshLambertNodeMaterial, content: string) {
 			contentKeys.set(material, content);
+			refreshEveryDraw(material, enabled);
 			const setup = material.setupEnvironment;
 			material.setupEnvironment = (builder) =>
 				new SpatialEnvironmentNode(
@@ -307,6 +372,46 @@ export function createSkylightReceiver() {
 				hitVariants.delete(material);
 			});
 		},
+		/**
+		 * Bind the World environment's lit ground as eligible exterior ground. It is
+		 * never an LF5/LF6 participant (LF6 already reads the open ground as the
+		 * product's analytic ground radiance), so it has no capture or hit variant
+		 * and no content key: nothing it shows is captured back into the bounce.
+		 */
+		bindExteriorGround(material: MeshStandardNodeMaterial | MeshLambertNodeMaterial) {
+			refreshEveryDraw(material, enabled);
+			const setup = material.setupEnvironment;
+			material.setupEnvironment = (builder) =>
+				new SpatialEnvironmentNode(
+					setup.call(material, builder),
+					material instanceof MeshStandardNodeMaterial,
+					exteriorGround(),
+					geographic,
+				) as never;
+		},
+		/**
+		 * The resolved environment's open-sky horizontal irradiance (lux, before any
+		 * view gain) and the World's occupied footprint. `null` clears the term.
+		 */
+		setExteriorGround(
+			next: {
+				readonly irradiance: readonly [number, number, number];
+				readonly footprint: {
+					readonly min: readonly [number, number, number];
+					readonly max: readonly [number, number, number];
+				} | null;
+			} | null,
+		) {
+			if (next === null) {
+				openSky.value.set(0, 0, 0);
+				footprint.value.set(1, 1, -1, -1);
+				return;
+			}
+			openSky.value.set(...next.irradiance);
+			const area = next.footprint;
+			if (area === null) footprint.value.set(1, 1, -1, -1);
+			else footprint.value.set(area.min[0], area.min[2], area.max[0], area.max[2]);
+		},
 		/** The descriptor identity of a bound material, or `undefined`. */
 		contentKey: (material: Material) => contentKeys.get(material),
 		/** A view-independent diffuse twin that reads only LF5 direct sky. */
@@ -319,6 +424,7 @@ export function createSkylightReceiver() {
 					(prior, physical) =>
 						new SpatialEnvironmentNode(prior, physical, read.direct(), geographic, true),
 				);
+				if (variant !== null) refreshEveryDraw(variant, enabled);
 				variants.set(material, variant);
 			}
 			return variant;
@@ -334,6 +440,7 @@ export function createSkylightReceiver() {
 						new SpatialEnvironmentNode(prior, physical, read.direct(), geographic, true),
 					true,
 				);
+				if (variant !== null) refreshEveryDraw(variant, enabled);
 				hitVariants.set(material, variant);
 			}
 			return variant;
@@ -367,6 +474,7 @@ export function createSkylightReceiver() {
 			far.value = grid.far;
 			decode.value = displayDecode.value = 2 ** -atlas.exponent;
 			enabled.value = 1;
+			latticeKnown.value = 1;
 		},
 		/** Publish LF6 for display: sky plus one diffuse bounce over the installed
 		 * LF5 geometry. `null` restores the installed direct sky. */
@@ -391,6 +499,11 @@ export function createSkylightReceiver() {
 				: (storage.display.image.data as Uint16Array).byteLength + SURFACE_DISPLAY_BYTES,
 		detach() {
 			enabled.value = 0;
+		},
+		/** A confirmed empty World: no lattice, and no obsolete extent left to shadow the ground. */
+		forget() {
+			enabled.value = 0;
+			latticeKnown.value = 0;
 		},
 		dispose() {
 			surfaces.dispose();
@@ -440,10 +553,13 @@ class SpatialEnvironmentNode extends LightingNode {
 
 const skylightLibrary = new StandardNodeLibrary();
 
+/** How a surface receives the spatial skylight. */
+
 export function bindSkylightMaterial(
 	material: Material,
 	binding?: ReturnType<typeof createSkylightReceiver>,
 	content = '',
+	role: SkylightRole = 'surface',
 ): Material {
 	if (
 		!binding ||
@@ -461,6 +577,7 @@ export function bindSkylightMaterial(
 	)
 		return material;
 	if (receiver !== material) material.dispose();
-	binding.bind(receiver, content);
+	if (role === 'exterior-ground') binding.bindExteriorGround(receiver);
+	else binding.bind(receiver, content);
 	return receiver;
 }

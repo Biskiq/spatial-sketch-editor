@@ -6,9 +6,7 @@ import {
 	type SceneSkyPreset,
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
-import { rec709Luminance } from './atmosphere';
 import {
-	cachedGeographicOpticalProduct,
 	dominantGeographicBody,
 	geographicSkylightReading,
 	resolveGeographicBodies,
@@ -69,7 +67,6 @@ export const WORLD_ENVIRONMENT_PRESENTATIONS = {
 
 export type StylizedWorldEnvironmentLook = ReturnType<typeof resolveSkyLook> & {
 	readonly kind: 'stylized';
-	readonly plate: string;
 };
 
 /**
@@ -77,9 +74,13 @@ export type StylizedWorldEnvironmentLook = ReturnType<typeof resolveSkyLook> & {
  * adds the effective bodies, field and photometric gain. `hemisphere` colours
  * are linear irradiance/π, so a physical hemisphere light with intensity π
  * delivers the metered irradiance without a second ambient term.
+ *
+ * Every colour here is scene-linear and un-graded: `ground` is the open ground's
+ * outgoing radiance (cd/m²), `albedo` its reflectance. `gain` is presentation
+ * exposure and is applied once, by the frame presenter; nothing in the look is
+ * pre-multiplied by it.
  */
 export type GeographicWorldEnvironmentLook = GeographicEnvironmentLook & {
-	readonly plate: string;
 	readonly body: SkyBody;
 	readonly direction: readonly [number, number, number];
 	readonly lightColor: string;
@@ -89,8 +90,11 @@ export type GeographicWorldEnvironmentLook = GeographicEnvironmentLook & {
 	readonly zenith: readonly [number, number, number];
 	readonly horizon: readonly [number, number, number];
 	readonly glow: null;
+	/** Open-ground outgoing radiance, cd/m² (the product's `groundRadiance`). */
 	readonly ground: readonly [number, number, number];
 	readonly groundFar: readonly [number, number, number];
+	/** Ground reflectance from the source (`sky.ground.albedo`), linear. */
+	readonly albedo: readonly [number, number, number];
 	readonly hemisphere: {
 		readonly skyColor: readonly [number, number, number];
 		readonly groundColor: readonly [number, number, number];
@@ -105,10 +109,23 @@ export type WorldEnvironmentLook = StylizedWorldEnvironmentLook | GeographicWorl
 const stylizedLooks = new WeakMap<SceneSky, StylizedWorldEnvironmentLook>();
 const geographicLooks = new WeakMap<GeographicEnvironmentLook, GeographicWorldEnvironmentLook>();
 
-function colorOf(reading: GeographicBodyReading): string {
+/**
+ * A body's direct light as Three's colour × intensity: the colour's peak channel
+ * is 1 and the peak is the intensity, so the product reproduces the direct
+ * illuminance per channel. (Normalizing by luminance pushed a warm Sun's red
+ * channel above 1, where the hex colour clipped it.)
+ */
+function directLight(reading: GeographicBodyReading): {
+	readonly color: string;
+	readonly intensity: number;
+} {
 	const direct = reading.directNormalIlluminance;
-	const luminance = Math.max(1e-12, rec709Luminance(direct));
-	return colorHex([direct[0] / luminance, direct[1] / luminance, direct[2] / luminance]);
+	const peak = Math.max(direct[0], direct[1], direct[2]);
+	if (!(peak > 0)) return { color: '#ffffff', intensity: 0 };
+	return {
+		color: colorHex([direct[0] / peak, direct[1] / peak, direct[2] / peak]),
+		intensity: peak,
+	};
 }
 
 function bodyOf(look: GeographicEnvironmentLook): SkyBody {
@@ -146,25 +163,23 @@ export function decorateGeographicLook(
 	if (cached) return cached;
 	const dominant = dominantGeographicBody(look);
 	const sky = geographicSkylightReading(look);
-	const plateGround = look.groundRadiance.map((value) => value * look.gain) as [
-		number,
-		number,
-		number,
-	];
 	const decorated: GeographicWorldEnvironmentLook = {
 		...look,
-		plate: colorHex(plateGround),
 		body: bodyOf(look),
 		direction: dominant.direction,
-		lightColor: colorOf(dominant),
-		lightIntensity: rec709Luminance(dominant.directNormalIlluminance),
+		lightColor: directLight(dominant).color,
+		lightIntensity: directLight(dominant).intensity,
 		castShadow: true,
 		shadowRadius: 2,
 		zenith: sky.zenith,
 		horizon: sky.horizon,
 		glow: null,
+		// Uniform open-ground radiance out to the rim, as the background's lower
+		// hemisphere: fading toward horizon sky radiance (several times brighter
+		// under a low Sun) saturated the Stage ground once it was graded once.
 		ground: look.groundRadiance,
-		groundFar: sky.horizon,
+		groundFar: look.groundRadiance,
+		albedo: look.source.ground.albedo,
 		hemisphere: {
 			skyColor: [
 				look.skyIrradiance[0] / Math.PI,
@@ -205,7 +220,6 @@ export function worldEnvironmentLook(
 	const look = {
 		...resolved,
 		kind: 'stylized' as const,
-		plate: colorHex(resolved.ground),
 	};
 	stylizedLooks.set(sky, look);
 	return look;
@@ -283,7 +297,7 @@ function bodyLight(
 	castShadow: boolean,
 	shadowRadius: number,
 ): SunLightDescriptor | MoonLightDescriptor | null {
-	const intensity = rec709Luminance(reading.directNormalIlluminance);
+	const { color, intensity } = directLight(reading);
 	// A body whose disc is fully below the astronomical horizon contributes no
 	// direct light. A partially visible disc keeps its continuous flux.
 	if (!(intensity > 0)) return null;
@@ -296,7 +310,7 @@ function bodyLight(
 	];
 	return {
 		kind,
-		color: colorOf(reading),
+		color,
 		intensity,
 		castShadow,
 		position,
@@ -377,22 +391,39 @@ export function colorHex(color: readonly [number, number, number]): string {
 export const sunMarkAnchor = worldEnvironmentCenter;
 
 /**
- * Lightweight plate hex for Stage mat ground: reads the cached optical product
- * for a geographic sky without triggering a synchronous full-field rebuild.
+ * The Stage workspace plate's colour: the resolved look's open-ground radiance,
+ * scene-linear and un-graded, for an unlit surface the presenter grades with the
+ * rest of the World. A stylized look's ground is already display-referred (its
+ * gain is 1), so the same read serves both.
  */
+export function worldEnvironmentPlateRadiance(
+	look: WorldEnvironmentLook | null,
+): readonly [number, number, number] | null {
+	return look === null ? null : look.ground;
+}
+
+/**
+ * Whether the look mounts a shadow-casting Sun or Moon in this frame. A shadow
+ * catcher with no such light reads every fragment as shadowed (three's node
+ * `ShadowMaterial`), so the Stage plate catches shadows only while one exists:
+ * with both bodies below the horizon there is nothing to catch.
+ */
+export function worldEnvironmentCastsShadow(
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): boolean {
+	return !!resolveSkySun(look, frame)?.castShadow || !!resolveSkyMoon(look, frame)?.castShadow;
+}
+
+/** The Stage plate under a World environment: its radiance, and whether it catches shadows. */
 export function worldEnvironmentPlate(
-	sky: SceneSkySource | null | undefined,
-	hold?: SceneExposureHold,
-): string | null {
-	if (!sky) return null;
-	if (isGeographicSky(sky)) {
-		const product =
-			cachedGeographicOpticalProduct(sky, 'full') ?? cachedGeographicOpticalProduct(sky, 'coarse');
-		if (product === undefined) return null;
-		const gain = hold === undefined ? product.meteredGain : 2 ** hold.baselineEV;
-		return colorHex(product.groundRadiance.map((v) => v * gain) as [number, number, number]);
-	}
-	return worldEnvironmentLook(sky)?.plate ?? null;
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): { readonly radiance: readonly [number, number, number]; readonly catchShadows: boolean } | null {
+	const radiance = worldEnvironmentPlateRadiance(look);
+	return radiance === null
+		? null
+		: { radiance, catchShadows: worldEnvironmentCastsShadow(look, frame) };
 }
 
 /**

@@ -161,11 +161,17 @@ function makeTiers(
 	};
 }
 
+type Failure = { readonly message: string; readonly key?: string };
+const failure = (error: unknown, key?: string): Failure => ({
+	message: error instanceof Error ? error.message : String(error),
+	key,
+});
+
 function producerStats<Bounce>(
 	stats: ReturnType<typeof newStats>,
 	state: {
-		installed: { level: Level; key: string } | null;
-		failed: string | null;
+		installed: { level: Level | 'empty'; key: string } | null;
+		failed: Failure | null;
 		suspended: boolean;
 		animating: boolean;
 		visibility: ReturnType<typeof createVisibilityScene> | null;
@@ -182,7 +188,7 @@ function producerStats<Bounce>(
 	return {
 		...stats,
 		installed: state.installed,
-		failed: state.failed,
+		failed: state.failed?.message ?? null,
 		provisional:
 			state.suspended ||
 			state.animating ||
@@ -289,10 +295,12 @@ export function createSpatialSkylight(
 	let lastCoverage: string | null = null;
 	let pendingGeometryCheck = false;
 	let animating = false;
-	let installed: { level: Level; key: string } | null = null;
-	let failed: string | null = null;
+	let installed: { level: Level | 'empty'; key: string } | null = null;
+	let failed: Failure | null = null; // A failed key presents without a lattice.
 	let acceptedAt = performance.now();
 	const stats = newStats();
+	const building = () => !disposed && active && !suspended && !animating;
+	const settledFor = (k?: string) => !!k && installed?.key === k && installed.level !== 'coarse';
 	function publish(): void {
 		notifyOpticalChange();
 		invalidate();
@@ -305,7 +313,7 @@ export function createSpatialSkylight(
 		scene,
 		surface: () => surfaces.visibility(),
 		primitives: () => surfaces.primitives(),
-		current: (direct) => installed?.level === 'settled' && installed.key === direct,
+		current: settledFor,
 		acceptedAt: () => acceptedAt,
 		publish,
 		request: () => request(),
@@ -322,21 +330,17 @@ export function createSpatialSkylight(
 
 	const jobs = createJobQueue(
 		async (signal) => {
-			if (!disposed && active && !suspended && !animating && input !== null)
-				await build(input, signal);
+			if (building() && input !== null) await build(input, signal);
 		},
 		(error, aborted) => {
-			if (aborted) {
-				if (!bounce.takeAborted()) stats.cancellations += 1;
-				return;
-			}
-			failed = error instanceof Error ? error.message : String(error);
+			if (aborted && !bounce.takeAborted()) stats.cancellations += 1;
+			if (aborted) return;
+			failed = failure(error, illuminationKey(input));
+			if (installed !== null && installed.key !== failed.key) detach();
 			notifyOpticalChange();
 		},
 	);
-	function request(): void {
-		if (!disposed) jobs.request();
-	}
+	const request = (): void => void (disposed || jobs.request());
 
 	async function build(product: GeographicOpticalProduct, signal: AbortSignal): Promise<void> {
 		const key = illuminationKey(product)!;
@@ -355,7 +359,13 @@ export function createSpatialSkylight(
 			tiers = makeTiers(visibility.occupied);
 			surfaces.reset();
 		}
-		if (!tiers || !visibility) return;
+		if (!visibility) return;
+		if (!tiers) {
+			// No occupied geometry: a valid publication with no lattice and no obsolete extent.
+			installed = { level: 'empty', key };
+			receiver.forget();
+			return publish();
+		}
 		if (installed?.key === key && installed.level === 'settled') {
 			await bounce.run(key, revision, tiers.settled, product, signal);
 			return;
@@ -409,8 +419,7 @@ export function createSpatialSkylight(
 
 	return {
 		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
-			const key = illuminationKey(product);
-			const sourceChanged = key !== illuminationKey(input);
+			const sourceChanged = illuminationKey(product) !== illuminationKey(input);
 			if (nextActive === active && !sourceChanged && paused === suspended) return;
 			active = nextActive;
 			suspended = paused;
@@ -418,28 +427,27 @@ export function createSpatialSkylight(
 			receiver.setGeographic(active);
 			if (active && !paused) checkGeometry();
 			if (sourceChanged) acceptedAt = performance.now();
-			if (!active || (!paused && (product === null || key !== installed?.key))) detach();
+			if (!active) detach(); // A new product keeps the lattice until it replaces it.
 			jobs.abort();
 			request();
 		},
+		presents: (product: GeographicOpticalProduct) =>
+			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
 		geometryChanged: checkGeometry,
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;
 			animating = playing;
-			if (playing) {
-				lastCoverage = null;
-				detach();
-				jobs.abort();
-			} else {
-				checkGeometry();
-			}
+			if (!playing) return checkGeometry();
+			lastCoverage = null;
+			detach();
+			jobs.abort();
 		},
 		// LF3 waits for the settled diffuse product with its bounce (see bounce-stage).
 		blocksReflectionCapture: () =>
 			active &&
 			!animating &&
 			failed === null &&
-			(installed?.level !== 'settled' || bounce.pending()),
+			(!settledFor(illuminationKey(input)) || bounce.pending()),
 		stats: () =>
 			producerStats(
 				stats,

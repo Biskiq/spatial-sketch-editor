@@ -23,6 +23,7 @@
 	 */
 	import {
 		Color,
+		NoToneMapping,
 		PerspectiveCamera,
 		RenderTarget,
 		UnsignedByteType,
@@ -35,8 +36,8 @@
 	import type { SnapshotRequest } from '../stage-snapshots';
 	import { realizeEvaluatedCamera } from '$lib/render/camera-realization';
 	import type { RendererBackend } from '$lib/render/renderer-backend';
-	import { CALIBRATED_RESPONSE, displayGain, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
-	import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
+	import { CALIBRATED_RESPONSE, displayResponseIdentity, type DisplayResponse } from '$lib/render/presentation/reproduction';
+	import { presentationOutputState } from '$lib/render/presentation/frame-presenter';
 
 	export const SNAPSHOT_WIDTH = 640;
 
@@ -100,11 +101,18 @@
 		 */
 		asBuilt: (<T>(render: () => T) => T) | null = null,
 		/**
-		 * The Stage's display response. Spatial draws the World scene-linear into a
-		 * half-float target (no hardware tone mapping, so highlights above 1 survive)
-		 * and shoulders on readback; Calibrated keeps the 8-bit linear target.
+		 * The Stage's display response. A graded snapshot (Spatial, or any view gain
+		 * other than 1) goes through Three's own output pass into the 8-bit target,
+		 * so exposure and the response apply to scene-linear values **before**
+		 * quantization and the bytes are display-encoded. An ungraded Calibrated
+		 * snapshot keeps the 8-bit linear target.
 		 */
-		response: DisplayResponse = CALIBRATED_RESPONSE
+		response: DisplayResponse = CALIBRATED_RESPONSE,
+		/**
+		 * The presentation view gain the live frame uses (a geographic Sky's metered
+		 * or held baseline). Applied by the same output transform as the canvas.
+		 */
+		viewGain = 1
 	): Promise<StageSnapshotFrame | null> {
 		const pose = inspectionPoseFromView({
 			eye: [request.pose.eye[0], request.pose.eye[1], request.pose.eye[2]],
@@ -147,7 +155,9 @@
 		camera.layers.set(STAGE_WORLD_LAYER);
 		camera.layers.enable(STAGE_LIFTED_LAYER);
 
-		const spatial = response.kind === 'spatial-v1';
+		const output = presentationOutputState(response, Number.isFinite(viewGain) && viewGain > 0 ? viewGain : 1);
+		// Spatial always grades; Calibrated grades only when the view gain is not 1.
+		const graded = output.toneMapping !== NoToneMapping;
 		let target = reuse;
 		if (
 			target === null ||
@@ -163,8 +173,8 @@
 			});
 		}
 		const previousTarget = renderer.getRenderTarget();
-		// Output-target state is touched only for Spatial; Calibrated stays as it was.
-		const previousOutput = spatial ? renderer.getOutputRenderTarget() : null;
+		// Output-target state is touched only for a graded snapshot; ungraded Calibrated stays as it was.
+		const previousOutput = graded ? renderer.getOutputRenderTarget() : null;
 		const previousMapping = renderer.toneMapping;
 		const previousExposure = renderer.toneMappingExposure;
 		const previousColor = renderer.getClearColor(new Color());
@@ -181,11 +191,11 @@
 			// Snapshots read as the Stage: Paper behind the World, never the mat.
 			renderer.setClearColor(PAPER_GROUND_INK, 1);
 			renderer.autoClear = true;
-			if (spatial) {
-				// Three's own output pass: the shoulder and the sRGB transfer land in the
-				// 8-bit target, so the bytes are already display-encoded.
-				renderer.toneMapping = SPATIAL_TONE_MAPPING;
-				renderer.toneMappingExposure = displayGain(response);
+			if (graded) {
+				// Three's own output pass: exposure, the response and the sRGB transfer
+				// land in the 8-bit target, so the bytes are already display-encoded.
+				renderer.toneMapping = output.toneMapping;
+				renderer.toneMappingExposure = output.toneMappingExposure;
 				renderer.setRenderTarget(null);
 				renderer.setOutputRenderTarget(target);
 			} else {
@@ -201,9 +211,9 @@
 		} catch {
 			return null;
 		} finally {
-			if (spatial) renderer.setOutputRenderTarget(previousOutput);
+			if (graded) renderer.setOutputRenderTarget(previousOutput);
 			renderer.setRenderTarget(previousTarget);
-			if (spatial) renderer.toneMapping = previousMapping;
+			if (graded) renderer.toneMapping = previousMapping;
 			renderer.toneMappingExposure = previousExposure;
 			renderer.setScissorTest(previousScissorTest);
 			renderer.setViewport(previousViewport);
@@ -219,7 +229,7 @@
 				? read
 				: read.subarray(0, SNAPSHOT_WIDTH * height * 4);
 			const pixels = backend === 'webgpu' ? rows.slice() : flipRows(rows, SNAPSHOT_WIDTH, height);
-			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: spatial ? 'srgb8' : 'linear8', target };
+			return { camera, width: SNAPSHOT_WIDTH, height, pixels, encoding: graded ? 'srgb8' : 'linear8', target };
 		} catch {
 			return null;
 		}
@@ -254,7 +264,8 @@
 		revision = 0,
 		bounds = null,
 		environment = 'paper',
-		response = CALIBRATED_RESPONSE
+		response = CALIBRATED_RESPONSE,
+		viewGain = 1
 	}: {
 		revision?: number;
 		/** The Sky the Stage shows, by content (an edited Sky differs from its preset); a change owes every snapshot a new image. */
@@ -262,6 +273,8 @@
 		bounds?: StageSnapshotBounds | null;
 		/** The Stage's display response; a change owes every snapshot a new image. */
 		response?: DisplayResponse;
+		/** The live frame's presentation view gain; a change owes every snapshot a new image. */
+		viewGain?: number;
 	} = $props();
 
 	const { scene, renderer } = useThrelte();
@@ -289,7 +302,8 @@
 				target,
 				rendererState.backend ?? 'webgl2',
 				stageClip === null ? null : (draw) => stageClip.asBuilt(draw),
-				response
+				response,
+				viewGain
 			);
 			if (frame === null || disposed) return null;
 			target = frame.target;
@@ -315,7 +329,7 @@
 	let pendingFrame = 0;
 	onMount(() => () => cancelAnimationFrame(pendingFrame));
 	$effect(() => {
-		const next = `${revision}:${environment}:${displayResponseIdentity(response)}:${reflections?.revision ?? 0}`;
+		const next = `${revision}:${environment}:${displayResponseIdentity(response)}:${viewGain}:${reflections?.revision ?? 0}`;
 		untrack(() => {
 			if (lastRevision === null) {
 				lastRevision = next;
