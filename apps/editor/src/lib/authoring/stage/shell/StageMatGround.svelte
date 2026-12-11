@@ -51,9 +51,9 @@
 		plateInk?: string;
 		/**
 		 * A World environment's open-ground radiance, scene-linear: draw only the
-		 * bounded plate in it, catching shadows.
+		 * bounded plate in it, catching shadows while a shadow-casting light exists.
 		 */
-		litPlate?: readonly [number, number, number] | null;
+		litPlate?: { readonly radiance: readonly [number, number, number]; readonly catchShadows: boolean } | null;
 	} = $props();
 
 	const { dpr, invalidate } = useThrelte();
@@ -77,7 +77,7 @@
 	});
 
 	const litPlateColor = $derived(
-		litPlate === null ? null : new Color().setRGB(litPlate[0], litPlate[1], litPlate[2], LinearSRGBColorSpace)
+		litPlate === null ? null : new Color().setRGB(...litPlate.radiance, LinearSRGBColorSpace)
 	);
 
 	function overlayOnly(mesh: Mesh): void {
@@ -90,15 +90,17 @@
 		<T.PlaneGeometry args={[1, 1]} />
 		<T.MeshBasicMaterial color={litPlateColor} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
 	</T.Mesh>
-	<T.Mesh
-		position={plateCenter}
-		scale={[plate.maxX - plate.minX, plate.maxZ - plate.minZ, 1]}
-		rotation={[-Math.PI / 2, 0, 0]}
-		receiveShadow
-	>
-		<T.PlaneGeometry args={[1, 1]} />
-		<T.ShadowMaterial opacity={0.2} depthWrite={false} />
-	</T.Mesh>
+	{#if litPlate?.catchShadows}
+		<T.Mesh
+			position={plateCenter}
+			scale={[plate.maxX - plate.minX, plate.maxZ - plate.minZ, 1]}
+			rotation={[-Math.PI / 2, 0, 0]}
+			receiveShadow
+		>
+			<T.PlaneGeometry args={[1, 1]} />
+			<T.ShadowMaterial opacity={0.2} depthWrite={false} />
+		</T.Mesh>
+	{/if}
 {:else}
 	<T.Mesh
 		position={[ground.centerXZ[0], datumMeters - 0.004, ground.centerXZ[1]]}

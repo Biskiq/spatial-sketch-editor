@@ -32,7 +32,9 @@ import {
 import {
 	decorateGeographicLook,
 	resolveSkySun,
+	worldEnvironmentCastsShadow,
 	worldEnvironmentLook,
+	worldEnvironmentPlate,
 	worldEnvironmentPlateRadiance,
 } from '$lib/render/world-environment';
 import { presentationOutputState } from '$lib/render/presentation/frame-presenter';
@@ -124,6 +126,26 @@ describe('ground inputs are scene-linear and exposure-independent', () => {
 		const look = worldEnvironmentLook(skyFromPreset('daylight', 0))!;
 		expect(look.kind).toBe('stylized');
 		expect(worldEnvironmentPlateRadiance(look)).toEqual(look.ground);
+	});
+});
+
+describe('Stage plate shadow catcher', () => {
+	const frame = { bounds: null, shadowBounds: null, groundY: 0, flatGround: true } as const;
+	const geographic = (utcSeconds: number) =>
+		decorateGeographicLook(attachGeographicPresentation(resolveGeographicOpticalProduct(source(utcSeconds)), undefined));
+
+	it('catches shadows only while a shadow-casting Sun or Moon exists', () => {
+		const noon = geographic(NOON);
+		expect(worldEnvironmentPlate(noon, frame)).toEqual({ radiance: noon.ground, catchShadows: true });
+		expect(worldEnvironmentCastsShadow(worldEnvironmentLook(skyFromPreset('daylight', 0)), frame)).toBe(true);
+	});
+
+	it('catches nothing with both bodies below the horizon, so the plate equals the disc', () => {
+		// A catcher with no shadow light reads every fragment as shadowed: at civil
+		// dusk the shown plate was 0.8× the disc (docs/qa/lf-ground-rendering).
+		const dusk = geographic(CIVIL_DUSK);
+		expect(resolveSkySun(dusk, frame)).toBeNull();
+		expect(worldEnvironmentPlate(dusk, frame)).toEqual({ radiance: dusk.ground, catchShadows: false });
 	});
 });
 

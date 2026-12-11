@@ -325,19 +325,23 @@ backends, final sRGB:
 | Box deleted, dusk | empty | 156, 110, 132 | 156, 110, 132 (all) |
 | Box deleted, noon | empty | 133, 122, 114 | 133, 122, 114 (all) |
 
-These are the ground output with two pre-existing authoring layers hidden. Both layers predate
-this PR and the PR leaves them unchanged (next section). As shown, the plate equals the table except where
-those layers draw.
+The shown frame matches the table on the plate and the near disc at every step, on both backends.
+The far-disc column is read with the grid overlay hidden; that authoring layer predates this PR,
+which leaves it unchanged (next section). The plate's shadow catcher is mounted exactly while a
+shadow-casting Sun or Moon exists (one catcher at noon and golden, none at dusk). The Box's
+golden-hour shadow still lands on the plate.
+
+**Plate shadow catcher (fixed here).** The journey found a pre-existing seam. `StageMatGround`'s
+plate catcher (`ShadowMaterial`, opacity 0.2) reads every fragment as shadowed when no
+shadow-casting light exists. At civil dusk, with the Sun and Moon below the horizon, the shown
+plate was 141, 99, 119 against the disc's 156, 110, 132 on WebGPU and WebGL2, and hiding the
+catcher restored 156, 110, 132. The plate now catches shadows only while the shown look mounts a
+shadow-casting Sun or Moon (`worldEnvironmentPlate` / `worldEnvironmentCastsShadow`, from the same
+resolved look and frame as the lights). Unit witnesses in `ground-rendering.test.ts` cover noon and
+stylized Daylight (catches) and civil dusk (no Sun; catches nothing).
 
 ## Adjacent defects (inspection, not reproduced)
 
-- **Shadow catcher without a shadow light (pre-existing; reproduced in the F5/F6 journey).**
-  `StageMatGround`'s plate catcher (`ShadowMaterial`, opacity 0.2) darkens the whole plate to
-  0.8× when no shadow-casting light exists. At civil dusk the Sun and Moon are below the horizon,
-  so the scene has no lights and the shown plate is 141, 99, 119 against the disc's 156, 110, 132:
-  a seam at the plate edge, WebGPU and WebGL2. Hiding the catcher restores 156, 110, 132. The
-  catcher and the light lifecycle are untouched by this PR. Left out of scope (not ground
-  illumination).
 - **Grid overlay outside the workspace (pre-existing, authoring ink).** The Stage grid overlay
   (`STAGE_OVERLAY_LAYER`) tints the plate beyond the workspace rectangle (far plate 135, 104, 91
   against 149, 117, 102 at golden with the Box); hidden, it reads 150, 117, 102.

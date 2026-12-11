@@ -403,6 +403,30 @@ export function worldEnvironmentPlateRadiance(
 }
 
 /**
+ * Whether the look mounts a shadow-casting Sun or Moon in this frame. A shadow
+ * catcher with no such light reads every fragment as shadowed (three's node
+ * `ShadowMaterial`), so the Stage plate catches shadows only while one exists:
+ * with both bodies below the horizon there is nothing to catch.
+ */
+export function worldEnvironmentCastsShadow(
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): boolean {
+	return !!resolveSkySun(look, frame)?.castShadow || !!resolveSkyMoon(look, frame)?.castShadow;
+}
+
+/** The Stage plate under a World environment: its radiance, and whether it catches shadows. */
+export function worldEnvironmentPlate(
+	look: WorldEnvironmentLook | null,
+	frame: WorldEnvironmentFrame,
+): { readonly radiance: readonly [number, number, number]; readonly catchShadows: boolean } | null {
+	const radiance = worldEnvironmentPlateRadiance(look);
+	return radiance === null
+		? null
+		: { radiance, catchShadows: worldEnvironmentCastsShadow(look, frame) };
+}
+
+/**
  * Lightweight shadow key for a Sky source: for geographic skies, resolves only
  * body directions/photometry (zero sky radiance map or diffuse quadrature).
  */
