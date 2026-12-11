@@ -1,0 +1,255 @@
+/**
+ * Residual-driven solve of (I − diag(ρ)F) B = diag(ρ) H0 on a frozen operator.
+ *
+ * Baseline: fair whole-domain Gauss–Seidel sweeps ordered by |r|. Alternative: CG on
+ * the reciprocal symmetric form diag(A/ρ) − S, which is SPD whenever every row loses
+ * energy. Either way an a-posteriori bound is evaluated on the true residual. With
+ * K = diag(ρ)F and any positive weight w, |e_i| ≤ max_j w_j · max_j(|r_j|/w_j) / (1 − q_w),
+ * q_w = max_i (Kw)_i / w_i. The plain choice w = 1 gives q = max ρ ΣF, which is 1 for
+ * any white patch that sees only patches, so it can never certify a scene with white
+ * cards; the weight w = Σ_{k<N} K^k 1 (a truncated (I − K)^{-1} 1) gives
+ * q_w = 1 − (1 − (K^N 1)_i) / w_i < 1 whenever the spectral radius is below one. A connected component that is lossless in a
+ * channel (ρ = 1 and every ray landed on a patch) has no bounded solution with a
+ * source in it: those entries are withheld and labelled, never solved by changing ρ.
+ */
+import type { Operator } from './operator';
+
+export type Solution = {
+	x: Float64Array;
+	residual: number;
+	bound: number;
+	q: number;
+	sweeps: number;
+	status: 'converged' | 'unconverged' | 'unsupported-lossless';
+	/** Per patch: 1 when a lossless component with a source withholds it. */
+	withheld: Uint8Array;
+	milliseconds: number;
+};
+
+const LOSSLESS = 1 - 1e-12;
+
+function multiply(op: Operator, x: Float64Array, out: Float64Array) {
+	out.fill(0);
+	for (let i = 0; i < op.n; i++)
+		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+			const j = op.col[e]!;
+			const f = op.value[e]!;
+			out[i * 3] += f * x[j * 3]!;
+			out[i * 3 + 1] += f * x[j * 3 + 1]!;
+			out[i * 3 + 2] += f * x[j * 3 + 2]!;
+		}
+}
+
+/** r = b − x + ρ F x, returning ‖r‖∞. */
+export function residual(op: Operator, rho: Float64Array, b: Float64Array, x: Float64Array, r: Float64Array) {
+	multiply(op, x, r);
+	let norm = 0;
+	for (let k = 0; k < r.length; k++) {
+		r[k] = b[k]! - x[k]! + rho[k]! * r[k]!;
+		norm = Math.max(norm, Math.abs(r[k]!));
+	}
+	return norm;
+}
+
+function components(op: Operator) {
+	const label = new Int32Array(op.n).fill(-1);
+	let count = 0;
+	for (let s = 0; s < op.n; s++) {
+		if (label[s]! >= 0) continue;
+		const stack = [s];
+		label[s] = count;
+		while (stack.length) {
+			const i = stack.pop()!;
+			for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+				const j = op.col[e]!;
+				if (label[j]! < 0) {
+					label[j] = count;
+					stack.push(j);
+				}
+			}
+		}
+		count++;
+	}
+	return { label, count };
+}
+
+/** Patches in a lossless component of some channel that also holds a source. */
+function losslessWithheld(op: Operator, rho: Float64Array, b: Float64Array) {
+	const withheld = new Uint8Array(op.n);
+	let any = false;
+	for (let i = 0; i < op.n; i++) if (rho[i * 3]! >= LOSSLESS || rho[i * 3 + 1]! >= LOSSLESS || rho[i * 3 + 2]! >= LOSSLESS) any = true;
+	if (!any) return withheld;
+	const { label, count } = components(op);
+	for (let c = 0; c < 3; c++) {
+		const lossless = new Uint8Array(count).fill(1);
+		const source = new Uint8Array(count);
+		for (let i = 0; i < op.n; i++) {
+			const k = label[i]!;
+			if (rho[i * 3 + c]! < LOSSLESS || op.observed[i]! < LOSSLESS) lossless[k] = 0;
+			if (b[i * 3 + c]! > 0) source[k] = 1;
+		}
+		for (let i = 0; i < op.n; i++) if (lossless[label[i]!] && source[label[i]!]) withheld[i] = 1;
+	}
+	return withheld;
+}
+
+export function contraction(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+	let q = 0;
+	for (let i = 0; i < op.n; i++) {
+		if (withheld[i]) continue;
+		for (let c = 0; c < 3; c++) q = Math.max(q, rho[i * 3 + c]! * op.rowSum[i]!);
+	}
+	return q;
+}
+
+const WEIGHT_TERMS = 64;
+
+/** Per-channel weight w = Σ_{k<N} K^k 1 and its contraction q_w (Infinity-safe). */
+export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
+	const n = op.n;
+	const w = new Float64Array(3 * n).fill(1);
+	let term = new Float64Array(3 * n).fill(1);
+	const next = new Float64Array(3 * n);
+	for (let k = 1; k < WEIGHT_TERMS; k++) {
+		multiply(op, term, next);
+		for (let i = 0; i < 3 * n; i++) next[i] = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
+		term = Float64Array.from(next);
+		for (let i = 0; i < 3 * n; i++) w[i] += term[i]!;
+	}
+	// (K w)_i = w_i + (K^N 1)_i − 1.
+	multiply(op, term, next);
+	let q = 0;
+	for (let i = 0; i < 3 * n; i++) {
+		const tail = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
+		q = Math.max(q, 1 - (1 - tail) / w[i]!);
+	}
+	return { w, q };
+}
+
+export function solve(
+	op: Operator,
+	rho: Float64Array,
+	h0: Float64Array,
+	x0: Float64Array | null,
+	{ tolerance, maxSweeps, solver }: { tolerance: number; maxSweeps: number; solver: 'sweep' | 'cg' },
+): Solution {
+	const start = performance.now();
+	const n = op.n;
+	const b = new Float64Array(3 * n);
+	for (let k = 0; k < b.length; k++) b[k] = rho[k]! * h0[k]!;
+	const withheld = losslessWithheld(op, rho, b);
+	for (let i = 0; i < n; i++) if (withheld[i]) b[i * 3] = b[i * 3 + 1] = b[i * 3 + 2] = 0;
+	const { w, q } = weights(op, rho, withheld);
+	let peakWeight = 0;
+	for (const v of w) peakWeight = Math.max(peakWeight, v);
+	const x = x0 ? Float64Array.from(x0) : Float64Array.from(b);
+	for (let i = 0; i < n; i++) if (withheld[i]) x[i * 3] = x[i * 3 + 1] = x[i * 3 + 2] = 0;
+	const r = new Float64Array(3 * n);
+	let scale = 0;
+	for (const v of b) scale = Math.max(scale, v);
+	const target = () => {
+		let peak = scale;
+		for (const v of x) peak = Math.max(peak, Math.abs(v));
+		return tolerance * Math.max(peak, 1e-30);
+	};
+	let norm = residual(op, rho, b, x, r);
+	let sweeps = 0;
+	const bound = () => {
+		if (!(q < 1)) return Infinity;
+		let weighted = 0;
+		for (let k = 0; k < r.length; k++) weighted = Math.max(weighted, Math.abs(r[k]!) / w[k]!);
+		return (peakWeight * weighted) / (1 - q);
+	};
+	if (solver === 'cg') {
+		sweeps = conjugate(op, rho, b, x, withheld, maxSweeps);
+		norm = residual(op, rho, b, x, r);
+	}
+	while (bound() > target() && sweeps < maxSweeps) {
+			const order = Array.from({ length: n }, (_, i) => i).sort(
+				(a, c) =>
+					Math.max(Math.abs(r[c * 3]!), Math.abs(r[c * 3 + 1]!), Math.abs(r[c * 3 + 2]!)) -
+					Math.max(Math.abs(r[a * 3]!), Math.abs(r[a * 3 + 1]!), Math.abs(r[a * 3 + 2]!)),
+			);
+			for (const i of order) {
+				if (withheld[i]) continue;
+				let s0 = 0;
+				let s1 = 0;
+				let s2 = 0;
+				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+					const j = op.col[e]! * 3;
+					const f = op.value[e]!;
+					s0 += f * x[j]!;
+					s1 += f * x[j + 1]!;
+					s2 += f * x[j + 2]!;
+				}
+				x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
+				x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
+				x[i * 3 + 2] = b[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
+			}
+			sweeps++;
+			norm = residual(op, rho, b, x, r);
+		}
+	norm = residual(op, rho, b, x, r);
+	const anyWithheld = withheld.some(Boolean);
+	return {
+		x,
+		residual: norm,
+		bound: bound(),
+		q,
+		sweeps,
+		status: anyWithheld ? 'unsupported-lossless' : bound() <= target() ? 'converged' : 'unconverged',
+		withheld,
+		milliseconds: performance.now() - start,
+	};
+}
+
+/**
+ * Jacobi-preconditioned CG per channel on diag(A/ρ) − S, S = A F (symmetric), to a
+ * relative preconditioned residual of 1e-12. Rows with ρ = 0 or withheld stay at b.
+ */
+function conjugate(op: Operator, rho: Float64Array, b: Float64Array, x: Float64Array, withheld: Uint8Array, maxIterations: number) {
+	const n = op.n;
+	let iterations = 0;
+	for (let c = 0; c < 3; c++) {
+		const free = Uint8Array.from({ length: n }, (_, i) => Number(!withheld[i] && rho[i * 3 + c]! > 0));
+		const diag = Float64Array.from({ length: n }, (_, i) => (free[i] ? op.area[i]! / rho[i * 3 + c]! : 1));
+		const apply = (p: Float64Array, out: Float64Array) => {
+			for (let i = 0; i < n; i++) {
+				if (!free[i]) {
+					out[i] = 0;
+					continue;
+				}
+				let s = 0;
+				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) if (free[op.col[e]!]) s += op.value[e]! * p[op.col[e]!]!;
+				out[i] = diag[i]! * p[i]! - op.area[i]! * s;
+			}
+		};
+		const xc = Float64Array.from({ length: n }, (_, i) => x[i * 3 + c]!);
+		const ap = new Float64Array(n);
+		apply(xc, ap);
+		const r = Float64Array.from({ length: n }, (_, i) =>
+			free[i] ? (op.area[i]! * b[i * 3 + c]!) / rho[i * 3 + c]! - ap[i]! : 0,
+		);
+		const z = Float64Array.from(r, (v, i) => v / diag[i]!);
+		const p = Float64Array.from(z);
+		let rz = r.reduce((s, v, i) => s + v * z[i]!, 0);
+		const floor = rz * 1e-24;
+		while (iterations < maxIterations && rz > floor && rz > 0) {
+			apply(p, ap);
+			const pap = p.reduce((s, v, i) => s + v * ap[i]!, 0);
+			if (!(pap > 0)) break;
+			const alpha = rz / pap;
+			for (let i = 0; i < n; i++) {
+				xc[i] += alpha * p[i]!;
+				r[i] -= alpha * ap[i]!;
+				z[i] = r[i]! / diag[i]!;
+			}
+			const next = r.reduce((s, v, i) => s + v * z[i]!, 0);
+			for (let i = 0; i < n; i++) p[i] = z[i]! + (next / rz) * p[i]!;
+			rz = next;
+			iterations++;
+		}
+		for (let i = 0; i < n; i++) if (free[i]) x[i * 3 + c] = xc[i]!;
+	}
+	return iterations;
+}

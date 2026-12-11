@@ -1,5 +1,6 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
+import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { Request, Response } from './protocol';
 import {
 	sameEpoch,
@@ -178,9 +179,30 @@ export function createWorldOpticalQueries(
 		}
 	}
 
+	/** One retained diffuse epoch on the accepted World; never installs a stale result. */
+	async function diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const refused = (status: 'cancelled' | 'superseded', reason: string): DiffuseOutcome => ({ status, epoch: expected, reason });
+		if (combined.aborted) return refused('cancelled', 'cancelled');
+		const install = await accept();
+		if (combined.aborted || suspended() || !sameEpoch(epoch, expected)) return refused('superseded', 'obsolete-acceptance');
+		if (install.status !== 'installed') return refused('superseded', install.reason);
+		try {
+			const response = await request({ kind: 'diffuse', id: ++serial, epoch: expected, job }, combined);
+			if (combined.aborted || suspended() || !sameEpoch(epoch, expected)) return refused('superseded', 'obsolete-acceptance');
+			return response.kind === 'diffuse' ? response.outcome : refused('cancelled', 'unexpected-worker-response');
+		} catch {
+			rejectedJobs++;
+			return refused(combined.aborted ? 'cancelled' : 'superseded', combined.aborted ? 'cancelled' : 'worker-diffuse-error');
+		}
+	}
+
 	return {
 		accept,
 		query,
+		diffuse,
 		invalidate,
 		stats: () => ({ rejectedJobs, install: settled }),
 		dispose() {
