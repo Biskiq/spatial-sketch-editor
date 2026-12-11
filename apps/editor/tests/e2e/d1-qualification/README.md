@@ -326,9 +326,10 @@ keys fall back to mesh UUIDs and reseed.
 
 - WebGPU projection and iteration (the source update, sparse patch gather and
   chart gather in [transport.md](../../../../../docs/plans/t2-light-and-form/transport.md)
-  "WebGPU implementation order") is **not implemented**. It is a proposed
-  owner-approved deferral, not completed and not experimentally rejected. The CPU
-  worker is the qualified path on both backends.
+  "WebGPU implementation order") is **not implemented**. Its deferral is
+  owner-approved, and it stays an explicit future transport optimization
+  obligation; it is neither completed nor experimentally rejected. The CPU worker
+  is the qualified path on both backends.
 - The black inner face of the court's west wall is a separate pre-existing
   receiver regression (above). It is not fixed here.
 - WebGPU acquisition and SH: D1 runs entirely in the CPU worker on both backends.
