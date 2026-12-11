@@ -5,6 +5,7 @@
  * explicit native UV set cannot share that chart, so an operation that would
  * silently align only the other roles is refused here, in the shared planner.
  */
+import { isSolidWoodRecipe } from './solid-wood';
 import {
 	MATERIAL_MAP_ROLES,
 	type FinishOverrides,
@@ -33,6 +34,13 @@ export function finishAlignmentEligibility(
 			kind: 'refused',
 			code: 'no-mapped-role',
 			message: 'That Finish has no available material definition to align.',
+		};
+	}
+	if (isSolidWoodRecipe(base)) {
+		return {
+			kind: 'refused',
+			code: 'no-mapped-role',
+			message: 'P4 Align applies to admitted 2D maps only; solid-wood uses a 3D material frame.',
 		};
 	}
 	const setMapping = overrides?.mapping ?? base.mapping;

@@ -185,6 +185,66 @@ function qualifySamples(
  * `inputs` is still returned so inspection can show the authored values and the
  * corrective actions.
  */
+function checkFrameAndAlignment(
+	inputs: NonNullable<FinishResolution['inputs']>,
+	target: BindingTarget,
+	facts: TargetFacts,
+	issues: MaterialIssue[],
+): boolean {
+	if (target.alignment !== undefined && inputs.profile === 'solid-wood/v1') {
+		issues.push(
+			issue(
+				'mapping-requires-metric-basis',
+				'$.alignment',
+				'P4 Align applies to admitted 2D maps only; use a 3D material frame for solid wood.',
+				undefined,
+				target.subject,
+			),
+		);
+		return false;
+	}
+	if (inputs.profile === 'solid-wood/v1' && facts.representation === 'imported') {
+		// An imported model's draws are node-local with no metric, construction or
+		// shared-stock correspondence; 3D stock coordinates would be incoherent
+		// across its meshes. Refuse rather than render a masquerading grain.
+		issues.push(
+			issue(
+				'unsupported-representation',
+				'$.target.representation',
+				'Solid wood needs native geometry; assign it to a primitive, Form or Layout surface.',
+				undefined,
+				target.subject,
+			),
+		);
+		return false;
+	}
+	if (target.materialFrame !== undefined && inputs.profile !== 'solid-wood/v1') {
+		issues.push(
+			issue(
+				'material-frame-unsupported-family',
+				'$.materialFrame',
+				'3D material frames are only admitted on craft material families.',
+				undefined,
+				target.subject,
+			),
+		);
+		return false;
+	}
+	if (target.alignment !== undefined && facts.metricBasis === undefined) {
+		issues.push(
+			issue(
+				'mapping-requires-metric-basis',
+				'$.alignment',
+				'Assignment Align needs a certified metric chart; use the shared Finish unaligned here.',
+				undefined,
+				target.subject,
+			),
+		);
+		return false;
+	}
+	return true;
+}
+
 export function bindFinish(resolution: FinishResolution, target: BindingTarget): FinishBinding {
 	const issues: MaterialIssue[] = [...resolution.issues];
 	const inputs = resolution.inputs;
@@ -267,16 +327,7 @@ export function bindFinish(resolution: FinishResolution, target: BindingTarget):
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}
 
-	if (target.alignment !== undefined && facts.metricBasis === undefined) {
-		issues.push(
-			issue(
-				'mapping-requires-metric-basis',
-				'$.alignment',
-				'Assignment Align needs a certified metric chart; use the shared Finish unaligned here.',
-				undefined,
-				target.subject,
-			),
-		);
+	if (!checkFrameAndAlignment(inputs, target, facts, issues)) {
 		return { inputs, bound: null, issues: sortMaterialIssues(issues) };
 	}
 	// The family decides what this target must support before any sample is

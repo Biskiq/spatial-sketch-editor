@@ -6,7 +6,6 @@ import {
 } from '../../scene';
 import { validateArtworkLibrary, validateSceneDocument } from '../../scene-codec/validate';
 import { withSceneValidationOptions } from '../../scene-validation';
-
 import { ShapeReader, type ShapeValidation } from '../../strict-shape';
 import { sameSkySource } from '../geographic-sky';
 import { SCENE_SKY_DEFAULT } from '../sky-presets';
@@ -30,7 +29,7 @@ import {
 import { readExposureHold, readGeographicSky } from './geographic';
 
 export { validateSceneExposureHold, validateSceneGeographicSky } from './geographic';
-import { failed, delegatedIssues } from './shared';
+import { failed, delegatedIssues, readOptionalSurfaceMaterialFrame } from './shared';
 import { readSurfaceAlignment, surfaceAdmitsAlignment } from '../../scene/surface-alignment';
 
 export const PALETTE_NAME_MAX_LENGTH = 40;
@@ -342,7 +341,12 @@ export function readSurfaceFinishes(
 	let previousKey: string | null = null;
 	for (const [index, raw] of input.entries()) {
 		const path = `$.surfaceFinishes[${index}]`;
-		const assignment = reader.object(raw, path, ['surface', 'finish', 'alignment']);
+		const assignment = reader.object(raw, path, [
+			'surface',
+			'finish',
+			'alignment',
+			'materialFrame',
+		]);
 		if (assignment === null) continue;
 		if (
 			typeof assignment.surface !== 'object' ||
@@ -487,10 +491,17 @@ export function readSurfaceFinishes(
 			);
 		}
 		previousKey = key;
+		const frameResult = readOptionalSurfaceMaterialFrame(
+			reader,
+			assignment.materialFrame,
+			`${path}.materialFrame`,
+		);
+		if (!frameResult.ok) continue;
 		assignments.push({
 			surface,
 			finish,
 			...(alignment.kind === 'ok' ? { alignment: alignment.value } : {}),
+			...(frameResult.value === undefined ? {} : { materialFrame: frameResult.value }),
 		});
 	}
 	return assignments;

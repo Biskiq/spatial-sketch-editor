@@ -12,6 +12,8 @@ import { createGeometryStore } from '$lib/render/resources/geometry-store';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { buildArtworkBody } from '$lib/render/artwork/artwork-render-body';
 import { describeSceneArtwork } from '$lib/render/artwork/artwork-render-description';
+import { DEFAULT_SOLID_WOOD_RECIPE } from '@portfolio/project-model/materials';
+import { buildSolidWoodMaterialPlan } from '$lib/render/materials/solid-wood-plan';
 import type { Rect } from './chart';
 
 type Rgb = readonly [number, number, number];
@@ -73,6 +75,7 @@ export type LitContent = {
 		readonly cutDark: { readonly redInterior: Rect; readonly blueInterior: Rect; readonly edge: Rect; readonly backing: Rect };
 		readonly halfBright: { readonly interior: Rect; readonly backing: Rect };
 		readonly halfDark: { readonly interior: Rect; readonly backing: Rect };
+		readonly wood: Rect | null;
 	};
 	readonly stores: { readonly materials: ReturnType<typeof createMaterialStore>; readonly geometry: ReturnType<typeof createGeometryStore> };
 	dispose(): void;
@@ -183,6 +186,25 @@ export async function buildLit(unit: number): Promise<LitContent> {
 		}
 	};
 
+	// C1 coexistence witness (`?wood=1`): a lit solid-wood/v1 panel through the
+	// product MaterialStore, outside every measured region. It must leave each
+	// Artwork and chart reading unchanged under the plan's own thresholds.
+	let wood: Rect | null = null;
+	if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('wood') === '1') {
+		const lease = stores.materials.acquire({
+			kind: 'standard',
+			color: '#ffffff',
+			roughness: 0.5,
+			metalness: 0,
+			solidWood: buildSolidWoodMaterialPlan({ recipe: DEFAULT_SOLID_WOOD_RECIPE, memberKey: 'lf2-coexistence' }),
+		});
+		const panel = new Mesh(new PlaneGeometry(1.2, 1.2), lease.material);
+		panel.scale.setScalar(unit * PX_PER_METER);
+		panel.position.set(390 * unit, -140 * unit, 0.5 * unit);
+		group.add(panel);
+		wood = centred(390, -140, 80, 80);
+	}
+
 	// The framed print.
 	await place('print', printCanvas(), 200, 170, 1.6, false, true);
 	const printCx = 200;
@@ -231,6 +253,7 @@ export async function buildLit(unit: number): Promise<LitContent> {
 			cutDark: { ...cut(cutDarkX), backing: strip(cutDarkX) },
 			halfBright: { interior: centred(halfBrightX, -140, 60, 60), backing: strip(halfBrightX) },
 			halfDark: { interior: centred(halfDarkX, -140, 60, 60), backing: strip(halfDarkX) },
+			wood,
 		},
 		stores,
 		dispose() {

@@ -31,6 +31,7 @@ import {
 	type SceneFinishRef,
 } from '@portfolio/project-model/scene-planning';
 import type { SemanticReference } from '@portfolio/project-model/references';
+import { definitionMetalnessOf } from './finish-card-contract';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -1016,11 +1017,10 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		entityOf,
 		textureIdFor,
 		colorOfKey,
-		definitionOf,
+		definitionOf: (i) => definitionMetalnessOf(definitionOf(i)),
 		pickMaterialKey,
 		armDraft: (draft) => {
-			activeKey = null;
-			activeColour = null;
+			activeKey = activeColour = null;
 			activeDraft = draft;
 			dropper = false;
 		},

@@ -31,7 +31,6 @@ import type { SceneSurfaceFinish, SceneSurfaceRef } from '../../scene';
 import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
 import type { LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { sameSceneValues } from '../record-scope';
-
 /** One Finish, as a payload names it. */
 export type SceneFinishRef =
 	| { readonly curated: MaterialId }
@@ -134,7 +133,8 @@ export function materialBaseOf(instance: SceneMaterialInstance): string | null {
 function baseMappingOf(instance: SceneMaterialInstance, baseRecipe?: Recipe): Mapping {
 	const catalogue = catalogueBaseOf(instance);
 	const recipe = baseRecipe ?? (catalogue === null ? undefined : catalogueRecipe(catalogue));
-	return recipe?.mapping ?? NEUTRAL_RECIPE.mapping;
+	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return NEUTRAL_RECIPE.mapping;
+	return recipe.mapping;
 }
 
 function sameMetric(a: Metric, b: Metric): boolean {

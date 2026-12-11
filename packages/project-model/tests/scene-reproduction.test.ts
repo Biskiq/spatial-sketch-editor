@@ -38,9 +38,9 @@ const sceneWith = (environment?: SceneEnvironment): CameraFreeSceneDocument => (
 });
 
 describe('format version', () => {
-	it('is 21 and refuses every other version', () => {
-		expect(SCENE_UNIT_FORMAT_VERSION).toBe(21);
-		for (const formatVersion of [19, 20, 22, 0]) {
+	it('is 22 and refuses every other version', () => {
+		expect(SCENE_UNIT_FORMAT_VERSION).toBe(22);
+		for (const formatVersion of [20, 21, 23, 0]) {
 			const result = validateCameraFreeScenePayload({ ...sceneWith(), formatVersion });
 			expect(result.success).toBe(false);
 			if (result.success) continue;

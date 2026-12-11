@@ -1,7 +1,7 @@
 /** The frozen neutral recipe, kept in a leaf module so every consumer can
  * initialise it without a catalogue/recipe cycle. */
 import { readRecipe } from './read';
-import type { Recipe } from './types';
+import type { OpaqueRecipe } from './types';
 
 const NEUTRAL_RECIPE_INPUT = {
 	profile: 'pbr-metallic-roughness/v1',
@@ -17,16 +17,16 @@ const NEUTRAL_RECIPE_INPUT = {
 	maps: {},
 } as const;
 
-export function buildNeutralRecipe(): Recipe {
+export function buildNeutralRecipe(): OpaqueRecipe {
 	const read = readRecipe(NEUTRAL_RECIPE_INPUT);
-	if (!read.success) {
-		throw new Error(`the neutral material recipe is invalid: ${JSON.stringify(read.issues)}`);
+	if (!read.success || read.recipe.profile !== 'pbr-metallic-roughness/v1') {
+		throw new Error(`the neutral material recipe is invalid: ${JSON.stringify(read)}`);
 	}
 	return read.recipe;
 }
 
 /** The frozen neutral recipe: white, 0.5 roughness, not metal, 1 m target tile. */
-export const NEUTRAL_RECIPE: Recipe = buildNeutralRecipe();
+export const NEUTRAL_RECIPE: OpaqueRecipe = buildNeutralRecipe();
 
 /**
  * The hash oracle. The neutral recipe must produce exactly this digest; a

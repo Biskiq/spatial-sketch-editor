@@ -19,6 +19,7 @@ import {
 	SCENE_FINISH_REGISTER,
 	SCENE_FINISH_REMOVE,
 	SCENE_FINISH_RENAME,
+	SCENE_MATERIAL_FRAME_SET,
 	SCENE_PALETTE_ADOPT,
 	SCENE_PALETTE_SLOT_ADD,
 	SCENE_PALETTE_SLOT_REMOVE,
@@ -36,6 +37,7 @@ import {
 } from './plans/assign';
 import { planSceneSurfaceAlign } from './plans/align';
 import { planSceneFinishEdit, planSceneFinishPatch } from './plans/edit';
+import { planSceneMaterialFrameSet } from './plans/material-frame';
 import { planSceneFinishRemove, planSceneFinishRename } from './plans/material';
 import {
 	planScenePaletteAdopt,
@@ -52,6 +54,7 @@ const PLANNERS: Record<Kind, (context: FinishPlanContext) => Result> = {
 	[SCENE_FINISH_ASSIGN]: planSceneFinishAssign,
 	[SCENE_SURFACE_FINISH_ASSIGN]: planSceneSurfaceFinishAssign,
 	[SCENE_SURFACE_ALIGN]: planSceneSurfaceAlign,
+	[SCENE_MATERIAL_FRAME_SET]: planSceneMaterialFrameSet,
 	[SCENE_COLOUR_COAT]: planSceneColourCoat,
 	[SCENE_FINISH_EDIT]: planSceneFinishEdit,
 	[SCENE_FINISH_REGISTER]: planSceneFinishRegister,
@@ -90,6 +93,7 @@ export function createFinishPlanners(
 			// reference input: the candidate still writes only the Scene unit.
 			...(kind === SCENE_SURFACE_FINISH_ASSIGN ||
 			kind === SCENE_SURFACE_ALIGN ||
+			kind === SCENE_MATERIAL_FRAME_SET ||
 			kind === SCENE_FINISH_REGISTER ||
 			kind === SCENE_COLOUR_COAT
 				? { referenceDomains: ['layout'] as const }
@@ -123,6 +127,7 @@ export {
 	SCENE_FINISH_REGISTER,
 	SCENE_FINISH_REMOVE,
 	SCENE_FINISH_RENAME,
+	SCENE_MATERIAL_FRAME_SET,
 	SCENE_PALETTE_ADOPT,
 	SCENE_PALETTE_SLOT_ADD,
 	SCENE_PALETTE_SLOT_REMOVE,

@@ -3,6 +3,7 @@
 export const SCENE_FINISH_ASSIGN = 'scene-finish-assign';
 export const SCENE_SURFACE_FINISH_ASSIGN = 'scene-surface-finish-assign';
 export const SCENE_SURFACE_ALIGN = 'scene-surface-align';
+export const SCENE_MATERIAL_FRAME_SET = 'scene-material-frame-set';
 export const SCENE_FINISH_EDIT = 'scene-finish-edit';
 export const SCENE_PALETTE_SLOT_ADD = 'scene-palette-slot-add';
 export const SCENE_PALETTE_SLOT_SET = 'scene-palette-slot-set';
@@ -20,6 +21,7 @@ export const kinds = [
 	SCENE_FINISH_ASSIGN,
 	SCENE_SURFACE_FINISH_ASSIGN,
 	SCENE_SURFACE_ALIGN,
+	SCENE_MATERIAL_FRAME_SET,
 	SCENE_FINISH_EDIT,
 	SCENE_FINISH_FROM_IMAGE,
 	SCENE_FINISH_REGISTER,

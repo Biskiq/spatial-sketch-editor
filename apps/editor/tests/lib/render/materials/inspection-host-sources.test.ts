@@ -258,6 +258,7 @@ describe('draft sources', () => {
 			view = watch(value, { sizePx: [size, size] });
 			await view.settled();
 		}
+		if (value.recipe.profile === 'solid-wood/v1') throw new Error('expected 2D PBR fixture');
 		view = watch({ ...value, recipe: { ...value.recipe, roughness: 0.3 }, recipeHash: contentHash('factor-edit') });
 		expect((await view.settled()).status).toBe('ready');
 		expect(reads).toHaveLength(initial);

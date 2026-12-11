@@ -1,3 +1,4 @@
+import { recipeMetalnessOf } from './finish-card-contract';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -113,7 +114,7 @@ function mapFactsOf(inputs: BoundInputs): readonly LibraryMapFact[] {
 
 /** The maps a curated recipe names, before any project override. */
 function recipeMapFacts(recipe: Recipe | undefined): readonly LibraryMapFact[] {
-	if (recipe?.maps === undefined) return [];
+	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return [];
 	const facts: LibraryMapFact[] = [];
 	for (const role of MAP_ROLE_ORDER) {
 		const binding = recipe.maps[role];
@@ -312,11 +313,9 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 			const recipe = catalogueRecipe(material.id);
 			const family = materialFamilyOf(material.id);
 			const familyLabel = libraryFamilyLabel(family);
-			const mapping = recipe?.mapping;
+			const m = recipe && recipe.profile !== 'solid-wood/v1' ? recipe.mapping : undefined;
 			const tile =
-				mapping !== undefined && mapping.kind !== 'uv'
-					? mapping.metric.tileMeters
-					: (material.defaultTileSizeMeters ?? [1, 1]);
+				m && m.kind !== 'uv' ? m.metric.tileMeters : (material.defaultTileSizeMeters ?? [1, 1]);
 			const users = usersOfFinish(current, key, layout);
 			return {
 				key,
@@ -340,7 +339,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				changes: 0,
 				reading,
 				sheen: reading.effective,
-				metalness: recipe?.metalness ?? material.metalness,
+				metalness: recipe ? recipeMetalnessOf(recipe) : material.metalness,
 				hasColourImage: finishHasColourImage(source, recipes),
 				mapFacts: recipeMapFacts(recipe),
 				warning: null,
@@ -402,7 +401,8 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 					changes,
 					reading,
 					sheen: reading.effective,
-					metalness: instance.overrides?.metalness ?? definition?.metalness ?? base?.metalness ?? 0,
+					metalness:
+						instance.overrides?.metalness ?? definition?.metalness ?? recipeMetalnessOf(base),
 					hasColourImage: finishHasColourImage(source, recipes),
 					mapFacts:
 						inspection?.untreated === null || inspection === null

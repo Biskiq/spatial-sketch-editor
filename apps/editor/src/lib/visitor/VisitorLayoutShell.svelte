@@ -108,7 +108,7 @@
 			carrierScope === null || typeof carrierScope.carrierChannelsOf !== 'function'
 				? undefined
 				: carrierChannelsForScene(scene, (assetId) => carrierScope.carrierChannelsOf(assetId));
-		return resolveSceneSurfaceLook(scene, surface, treatment, channelsOf);
+		return resolveSceneSurfaceLook(scene, surface, treatment, channelsOf, geometry);
 	};
 
 	/**

@@ -198,6 +198,7 @@ describe('S03 recorded pre-change selection differential', () => {
 			// Scene 18 updates 16 Scene content revisions because every form generator
 			// now carries its holes array. All pick winners and points survive.
 			// LF2 Scene 19 (environment reproduction) moves the same 16 content revisions again; no winner or point changes.
+			// C1 Scene 22 (solid wood material frames) moves the same 16 content revisions again; no winner or point changes.
 			expect(actual).toEqual(expected);
 		}
 	});

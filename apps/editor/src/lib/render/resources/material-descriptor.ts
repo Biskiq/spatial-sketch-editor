@@ -123,6 +123,57 @@ export type StandardFinishPlan = {
 	readonly carrierAlphaOnly?: true;
 };
 
+type V3 = readonly [number, number, number];
+type M3 = readonly [number, number, number, number, number, number, number, number, number];
+
+export type SolidWoodMaterialPlan = {
+	readonly profile: 'solid-wood/v1';
+	readonly space: 'local' | 'world';
+	readonly metricScale: V3;
+	readonly originMeters: V3;
+	readonly invBasis: M3;
+	readonly fibreUnit: V3;
+	readonly earlywoodColor: V3;
+	readonly latewoodColor: V3;
+	readonly ringSpacingMeters: number;
+	readonly latewoodFraction: number;
+	readonly ringWobbleMeters: number;
+	readonly wobbleFrequency: number;
+	readonly fibreStretch: number;
+	readonly poreStrength: number;
+	readonly rayStrength: number;
+	readonly grainNormalStrength: number;
+	readonly bevelRadiusMeters: number;
+	readonly roughness: readonly [number, number];
+	readonly tangentMode: 'wood-fibre' | 'circumferential' | 'isotropic';
+	readonly anisotropyStrength: number;
+	readonly phaseOffset: number;
+	readonly colorShift: number;
+	readonly roughnessShift: number;
+	readonly noiseOffset: V3;
+	/** Evaluator relief constants, resolved by the builder: the store imports no project-model. */
+	readonly relief: {
+		readonly ringRelief: number;
+		readonly poreRelief: number;
+		readonly noiseDerivativeVariance: number;
+		readonly ringDerivativeMinWidth: number;
+		readonly slopeMax: number;
+		readonly ringDerivativeMeanSquare: number; // of this plan's latewood fraction
+	};
+	readonly transformParity: 1 | -1;
+	readonly orientationStatus?: 'defined' | 'ambiguous-roll' | 'undefined-orientation';
+	readonly orientationReason?: string;
+	readonly coordinateMode?: 'euclidean' | 'wall-development';
+	readonly chainageSign?: 1 | -1;
+	readonly bevelShape?:
+		| { readonly kind: 'box'; readonly halfExtents: V3; readonly center?: V3 }
+		| {
+				readonly kind: 'cylinder';
+				readonly radiusMeters: number;
+				readonly halfHeightMeters: number;
+		  };
+};
+
 export type StandardMaterialDescriptor = {
 	readonly kind: 'standard';
 	readonly polygonOffset?: readonly [factor: number, units: number];
@@ -171,6 +222,7 @@ export type StandardMaterialDescriptor = {
 	 * and the stock map slots stay empty to prevent a second multiply or decode.
 	 */
 	readonly finish?: StandardFinishPlan;
+	readonly solidWood?: SolidWoodMaterialPlan;
 	/**
 	 * The cutout coverage threshold: a fragment is covered when the carrier's
 	 * sampled alpha is above this value.
@@ -419,6 +471,17 @@ function finishKey(plan: StandardFinishPlan): string {
 	].join('|');
 }
 
+/** Every plan field enters the key (F4): canonical JSON with sorted keys and finite numbers. */
+function solidWoodKey(w: SolidWoodMaterialPlan): string {
+	return `solidWood=${JSON.stringify(w, (_key, value: unknown) => {
+		if (typeof value === 'number') return num(value);
+		if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+		const record = value as Record<string, unknown>;
+		const keys = Object.keys(record).sort();
+		return Object.fromEntries(keys.map((k) => [k, record[k]]));
+	})}`;
+}
+
 /**
  * The canonical key for `descriptor`.
  *
@@ -454,6 +517,7 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when sampled: an untextured descriptor keeps its exact
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
+				...(descriptor.solidWood === undefined ? [] : [solidWoodKey(descriptor.solidWood)]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct

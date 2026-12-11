@@ -1,3 +1,8 @@
+import {
+	isDefaultMaterialFrame,
+	readMaterialFrameBinding,
+	type MaterialFrameBinding,
+} from '../../materials/material-frame';
 import { REFERENCE_FAILURE_CODES, isReferenceDomain } from '../../references/types';
 import { validateSemanticReference } from '../../references/validate';
 import { ShapeReader, type ShapeIssue, type ShapeValidation } from '../../strict-shape';
@@ -148,4 +153,20 @@ export function readCapabilities(
 		capabilities.push({ id, version });
 	}
 	return capabilities;
+}
+
+export function readOptionalSurfaceMaterialFrame(
+	reader: ShapeReader,
+	raw: unknown,
+	path: string,
+): { readonly ok: true; readonly value?: MaterialFrameBinding } | { readonly ok: false } {
+	if (raw === undefined) return { ok: true };
+	const read = readMaterialFrameBinding(raw, path);
+	if (!read.success) {
+		for (const issue of read.issues) {
+			reader.problem(issue.path, issue.code, issue.action ?? issue.code);
+		}
+		return { ok: false };
+	}
+	return isDefaultMaterialFrame(read.frame) ? { ok: true } : { ok: true, value: read.frame };
 }

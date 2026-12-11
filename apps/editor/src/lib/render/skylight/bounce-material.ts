@@ -139,8 +139,10 @@ class DiffuseCaptureModel extends LightingModel {
 	}
 }
 
-/** Physical extensions that reshape the diffuse lobe; their hits capture black. */
+/** Physical extensions and procedural 3D families without LF6 hit/site evaluators capture black. */
 export function diffuseQualified(material: Material): boolean {
+	const userData = material.userData as { solidWoodProfile?: unknown } | undefined;
+	if (userData?.solidWoodProfile !== undefined) return false;
 	if (!(material instanceof MeshPhysicalNodeMaterial)) return true;
 	return !(
 		material.useSheen ||

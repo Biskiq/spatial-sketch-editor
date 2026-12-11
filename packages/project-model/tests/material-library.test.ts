@@ -293,7 +293,7 @@ describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', (
 			imageIndex: index
 		});
 		expect(composed.ok).toBe(true);
-		if (!composed.ok) return;
+		if (!composed.ok || composed.recipe.profile === 'solid-wood/v1') return;
 		expect(composed.recipe.roughness).toBe(0.08);
 		expect(composed.recipe.maps.normal?.image).toBe(hashB);
 		expect([...materialLibraryRecipeImages(composed.recipe)].sort()).toEqual([hashA, hashB, hashC]);
@@ -364,7 +364,7 @@ describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', (
 			imageIndex: materialImageIndex([{ hash: hashA, source: { textureId: 't-a' } }])
 		});
 		expect(edited.ok).toBe(true);
-		if (!edited.ok) return;
+		if (!edited.ok || edited.recipe.profile === 'solid-wood/v1') return;
 		expect(edited.recipe.maps.color?.image).toBe(hashA);
 		const [sourceId, editedId] = await Promise.all([
 			materialLibraryContentId(source.payload),

@@ -39,7 +39,7 @@ import {
 import type { EntityParserOptions } from './contracts';
 import { parseAssemblyEntity } from './assembly';
 import { parseFormEntity } from './forms';
-import { parsePrimitiveDimensions } from './materials';
+import { parsePrimitiveDimensions, parseEntityMaterialFrame } from './materials';
 
 export function parseEntityTransform(
 	input: JsonRecord,
@@ -80,7 +80,7 @@ export function parseModelEntity(
 			'rotation',
 			'scale',
 			...(options.allowMaterialInstance ? ['materialInstanceId'] : []),
-			...(options.projectSceneLinks ? ['fixtureGlow'] : []),
+			...(options.projectSceneLinks ? ['fixtureGlow', 'materialFrame'] : []),
 		],
 		path,
 		issues,
@@ -102,6 +102,7 @@ export function parseModelEntity(
 	const materialInstanceId = options.allowMaterialInstance
 		? readOptionalString(input, 'materialInstanceId', path, issues)
 		: undefined;
+	const materialFrame = parseEntityMaterialFrame(input, path, issues, options);
 	const transform = parseEntityTransform(input, path, issues);
 	if (
 		!id ||
@@ -109,6 +110,7 @@ export function parseModelEntity(
 		!assetId ||
 		!fallback ||
 		!transform ||
+		materialFrame === null ||
 		(options.allowMaterialInstance && 'materialInstanceId' in input && !materialInstanceId)
 	) {
 		return undefined;
@@ -121,6 +123,7 @@ export function parseModelEntity(
 		fallback: fallback as SceneModelEntity['fallback'],
 		...transform,
 		...(materialInstanceId === undefined ? {} : { materialInstanceId }),
+		...(materialFrame === undefined ? {} : { materialFrame }),
 		...(fixtureGlow === undefined || fixtureGlow === null ? {} : { fixtureGlow }),
 	};
 }
@@ -170,6 +173,7 @@ export function parsePrimitiveEntity(
 			'rotation',
 			'scale',
 			...(options.allowMaterialInstance ? ['materialInstanceId'] : []),
+			...(options.projectSceneLinks ? ['materialFrame'] : []),
 		],
 		path,
 		issues,
@@ -212,6 +216,7 @@ export function parsePrimitiveEntity(
 	const materialInstanceId = options.allowMaterialInstance
 		? readOptionalString(input, 'materialInstanceId', path, issues)
 		: undefined;
+	const materialFrame = parseEntityMaterialFrame(input, path, issues, options);
 	const transform = parseEntityTransform(input, path, issues);
 	if (
 		!id ||
@@ -222,6 +227,7 @@ export function parsePrimitiveEntity(
 		castShadow === undefined ||
 		receiveShadow === undefined ||
 		!transform ||
+		materialFrame === null ||
 		(options.allowMaterialInstance && 'materialInstanceId' in input && !materialInstanceId)
 	) {
 		return undefined;
@@ -237,6 +243,7 @@ export function parsePrimitiveEntity(
 		receiveShadow,
 		...transform,
 		...(materialInstanceId === undefined ? {} : { materialInstanceId }),
+		...(materialFrame === undefined ? {} : { materialFrame }),
 	} as ScenePrimitiveEntity;
 }
 

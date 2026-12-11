@@ -23,7 +23,8 @@ export async function litRun(ctx) {
 	evidence.lit = record;
 
 	const read = async (params, label) => {
-		const page = await open(browser, backend, { scene: 'lit', ...params }, errors);
+		const wood = process.env.LF2_WITH_WOOD === '1' ? { wood: '1' } : {};
+		const page = await open(browser, backend, { scene: 'lit', ...params, ...wood }, errors);
 		const f = await frame(page, `${backend}-lit-${label}`);
 		const regions = await page.evaluate(() => window.lf2Lit);
 		return { page, f, regions };
@@ -69,6 +70,13 @@ export async function litRun(ctx) {
 
 	// Calibrated Gate A: the accepted baseline must be preserved.
 	const calibrated = await read({ ev: 'calibrated', ink: '1' }, 'calibrated');
+	if (process.env.LF2_WITH_WOOD === '1') {
+		// Positive control: the C1 coexistence panel is actually rendered and lit.
+		const rect = calibrated.regions.wood;
+		const m = rect === null ? null : mean(calibrated.f, rect);
+		record.wood = m;
+		check(backend, 'lit calibrated: C1 solid-wood coexistence panel rendered', m !== null && m.rgb.some((c) => c > 20), m);
+	}
 	{
 		const dE = calibrated.regions.patches.map((p) => deltaE00(mean(calibrated.f, p.rect).rgb, p.srgb));
 		check(backend, `lit calibrated: Gate A 18-patch chart preserved (mean ${(dE.reduce((a, b) => a + b, 0) / dE.length).toFixed(3)}, worst ${Math.max(...dE).toFixed(3)})`, Math.max(...dE) <= 2, dE.map((d) => +d.toFixed(3)));

@@ -44,7 +44,7 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import { type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
+import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
@@ -64,6 +64,9 @@ import {
 	type FinishRoleImage,
 	type FinishWritePlan,
 	type Inspected,
+	importedFinishMeta,
+	recipeColorOf,
+	recipeMetalnessOf,
 } from './finish-card-contract';
 import { composeFinishOpticalRevision, type FinishRevisedBase } from './finish-optical-revision';
 import {
@@ -269,7 +272,7 @@ export function createFinishCard(host: FinishCardHost) {
 		const recipe = recipeOfSource(source, inspected.recipes);
 		const textured =
 			recipe === undefined ||
-			Object.keys(recipe.maps).length > 0 ||
+			(recipe.profile !== 'solid-wood/v1' && Object.keys(recipe.maps).length > 0) ||
 			Object.keys(source.overrides?.maps ?? {}).some(
 				(role) => source.overrides?.maps?.[role as 'color'] !== null,
 			);
@@ -292,18 +295,6 @@ export function createFinishCard(host: FinishCardHost) {
 			canSmaller: (step ?? Math.floor(k)) > -3,
 			canLarger: (step ?? Math.ceil(k)) < 3,
 		};
-	}
-
-	/** An imported Finish names its image files, as the prototype's meta line does. */
-	function importedMetaOf(recipe: Recipe | undefined, materialLabel: string): string {
-		const images = new Set<string>();
-		for (const binding of Object.values(recipe?.maps ?? {})) {
-			const image = (binding as { readonly image?: unknown } | undefined)?.image;
-			if (typeof image === 'string') images.add(image);
-		}
-		return images.size === 0
-			? `Imported Finish · from ${materialLabel}`
-			: `Imported Finish · ${plural(images.size, 'image file')}`;
 	}
 
 	/** The raw material's family and source, as the prototype's Material row reads them. */
@@ -339,8 +330,8 @@ export function createFinishCard(host: FinishCardHost) {
 		const sheen = sheenOf(found);
 		const pattern = patternOf(found);
 		const mapping = mappingOf(source, found.recipes);
-		const effectiveMetal =
-			source.overrides?.metalness ?? recipeOfSource(source, found.recipes)?.metalness ?? 0;
+		const baseR = recipeOfSource(source, found.recipes);
+		const effectiveMetal = source.overrides?.metalness ?? recipeMetalnessOf(baseR);
 		const _users = found.users.length;
 		const resetCount = curated ? 0 : editsToward(source.overrides, undefined).length;
 		return {
@@ -358,7 +349,7 @@ export function createFinishCard(host: FinishCardHost) {
 			meta: curated
 				? 'Curated material · your first change makes a Finish'
 				: catalogueId === null
-					? importedMetaOf(recipeOfSource(source, found.recipes), materialLabel)
+					? importedFinishMeta(recipeOfSource(source, found.recipes), materialLabel)
 					: `Project Finish · from ${materialLabel}`,
 			tile: {
 				source: curated && catalogueId !== null ? { kind: 'catalogue', id: catalogueId } : null,
@@ -366,7 +357,7 @@ export function createFinishCard(host: FinishCardHost) {
 					colourOf(found).hex ??
 					(catalogueId !== null
 						? (host.swatchOf?.(catalogueId) ?? '#c4b4a0')
-						: (recipeOfSource(source, found.recipes)?.color ?? '#c4b4a0')),
+						: recipeColorOf(baseR)),
 			},
 			material: {
 				label: materialLabel,

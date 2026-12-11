@@ -87,6 +87,7 @@ describe('saveFinishToLibrary', () => {
 		});
 		expect(result.ok).toBe(true);
 		expect(saved).not.toBeNull();
+		if (saved!.payload.recipe.profile === 'solid-wood/v1') throw new Error('expected 2D PBR fixture');
 		expect(saved!.payload.recipe.color).toBe('#d08050');
 		expect(saved!.payload.recipe.roughness).toBe(0.42);
 		expect(saved!.payload.recipe.maps.color?.image).toMatch(/^sha256-/);
