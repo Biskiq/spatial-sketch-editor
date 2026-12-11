@@ -153,7 +153,8 @@ export function coatRecipe(
 	overrides.color = typeof colour === 'string' ? colour : { slot: colour.slot };
 	const maps = { ...((overrides.maps as Record<string, unknown> | undefined) ?? {}) };
 	const recipe = baseRecipe(source.base, recipes);
-	if (recipe === undefined || recipe.maps.color !== undefined) maps.color = null;
+	if (recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined))
+		maps.color = null;
 	else delete maps.color;
 	if (Object.keys(maps).length === 0) delete overrides.maps;
 	else overrides.maps = maps;
@@ -179,7 +180,7 @@ export function coatKeepsRelief(
 		const override = source.overrides?.maps?.[role];
 		if (override === null) return false;
 		if (override !== undefined) return true;
-		return recipe?.maps[role] !== undefined;
+		return recipe !== undefined && recipe.profile !== 'solid-wood/v1' && recipe.maps[role] !== undefined;
 	});
 }
 

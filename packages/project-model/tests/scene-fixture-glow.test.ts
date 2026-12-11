@@ -69,7 +69,7 @@ function payload(
 	clusters?: readonly { id: string; name: string; memberIds: readonly string[] }[],
 ): Record<string, unknown> {
 	return {
-		formatVersion: 21,
+		formatVersion: 22,
 		textures: [],
 		materials: [],
 		entities,

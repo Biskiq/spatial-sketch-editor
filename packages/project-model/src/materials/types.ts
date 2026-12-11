@@ -23,10 +23,12 @@ import {
 	MATERIAL_CUTOUT_PROFILE,
 	MATERIAL_GLOW_PROFILE,
 	MATERIAL_PROFILE,
+	MATERIAL_SOLID_WOOD_PROFILE,
 	MATERIAL_THIN_PANE_PROFILE,
 	materialFamily,
 	type MaterialFamily,
 } from './family';
+import type { SolidWoodRecipe } from './solid-wood';
 
 /** The one frozen material family and evaluator version. */
 export { MATERIAL_PROFILE };
@@ -183,7 +185,7 @@ export type ThinPaneRecipe = {
  * admitted to any persisted or user-facing path until its optical lane passes,
  * so no consumer can accidentally read a pane as a physical surface.
  */
-export type Recipe = OpaqueRecipe | CutoutRecipe | GlowRecipe;
+export type Recipe = OpaqueRecipe | CutoutRecipe | GlowRecipe | SolidWoodRecipe;
 
 export type CatalogueBaseRef = { readonly catalogue: string };
 export type MaterialBaseRef = { readonly material: Hash };
@@ -319,11 +321,21 @@ export type GlowBoundInputs = PbrBoundSurface & {
 };
 
 /**
+ * Resolved inputs for a `solid-wood/v1` Finish. Carries the full versioned
+ * solid-wood source plus representative summary fields for flat/clay/legacy
+ * consumers; `maps` is always empty.
+ */
+export type SolidWoodBoundInputs = PbrBoundSurface & {
+	readonly profile: typeof MATERIAL_SOLID_WOOD_PROFILE;
+	readonly solidWood: SolidWoodRecipe;
+};
+
+/**
  * The effective, untreated inputs of one Finish, discriminated by family.
  * Treatment is a render-layer concern; these values are what a Treatment starts
  * from and what inspection reports before treatment.
  */
-export type BoundInputs = OpaqueBoundInputs | CutoutBoundInputs | GlowBoundInputs;
+export type BoundInputs = OpaqueBoundInputs | CutoutBoundInputs | GlowBoundInputs | SolidWoodBoundInputs;
 
 /** The family of one resolved input, from the same authority as its recipe. */
 export function boundInputsFamily(inputs: BoundInputs): MaterialFamily {
@@ -455,6 +467,8 @@ export type BindingTarget = {
 	 * non-metric target.
 	 */
 	readonly alignment?: import('./alignment').MetricAlignment;
+	/** Optional 3D material frame binding (admitted for craft families only). */
+	readonly materialFrame?: import('./material-frame').MaterialFrameBinding;
 };
 
 export type FinishResolution = {

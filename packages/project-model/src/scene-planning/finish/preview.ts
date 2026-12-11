@@ -25,6 +25,8 @@ export type FinishInstancePreview = {
 	readonly instance: SceneMaterialInstance;
 	/** A render-only assignment-local Align preview on one surface. */
 	readonly alignment?: SurfaceAlignmentPreview | null;
+	/** A render-only 3D material frame preview on the previewed targets. */
+	readonly materialFrame?: import('../../materials/material-frame').MaterialFrameBinding | null;
 };
 
 export const FINISH_PREVIEW_INSTANCE_ID = 'preview-finish-card';
@@ -62,16 +64,32 @@ export function withFinishInstancePreview<TS extends FinishScene>(
 		...scene.materials.filter((material) => material.id !== id),
 		{ ...preview.instance, id },
 	];
-	const entities = scene.entities.map((entity) =>
-		users.has(`entity:${entity.id}`) && isFinishPaintable(entity)
-			? ({ ...entity, materialInstanceId: id } as SceneEntity)
-			: entity,
-	);
+	const applyFrameEntity = (entity: SceneEntity): SceneEntity => {
+		if (!users.has(`entity:${entity.id}`) || !isFinishPaintable(entity)) return entity;
+		const withId = { ...entity, materialInstanceId: id };
+		if (preview.materialFrame === undefined) return withId as SceneEntity;
+		if (preview.materialFrame === null) {
+			if ('materialFrame' in withId) {
+				const { materialFrame: _dropped, ...rest } = withId;
+				return rest as SceneEntity;
+			}
+			return withId as SceneEntity;
+		}
+		return { ...withId, materialFrame: preview.materialFrame } as SceneEntity;
+	};
+	const entities = scene.entities.map(applyFrameEntity);
 	const assigned = new Set<string>();
 	const replaced = (scene.surfaceFinishes ?? []).map((assignment) => {
 		const key = `surface:${surfaceKey(assignment.surface)}`;
 		assigned.add(key);
-		return users.has(key) ? { ...assignment, finish: { materialInstanceId: id } } : assignment;
+		if (!users.has(key)) return assignment;
+		const withId: SceneSurfaceFinish = { ...assignment, finish: { materialInstanceId: id } };
+		if (preview.materialFrame === undefined) return withId;
+		if (preview.materialFrame === null) {
+			const { materialFrame: _dropped, ...rest } = withId;
+			return rest;
+		}
+		return { ...withId, materialFrame: preview.materialFrame };
 	});
 	// A face with no accepted Finish yet previews its first assignment too.
 	const first: SceneSurfaceFinish[] = [];

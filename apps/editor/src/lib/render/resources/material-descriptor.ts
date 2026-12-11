@@ -123,6 +123,34 @@ export type StandardFinishPlan = {
 	readonly carrierAlphaOnly?: true;
 };
 
+export type SolidWoodMaterialPlan = {
+	readonly profile: 'solid-wood/v1';
+	readonly space: 'local' | 'world';
+	readonly metricScale: readonly [number, number, number];
+	readonly originMeters: readonly [number, number, number];
+	readonly invBasis: readonly [number, number, number, number, number, number, number, number, number];
+	readonly fibreUnit: readonly [number, number, number];
+	readonly earlywoodColor: readonly [number, number, number];
+	readonly latewoodColor: readonly [number, number, number];
+	readonly ringSpacingMeters: number;
+	readonly latewoodFraction: number;
+	readonly ringWobbleMeters: number;
+	readonly wobbleFrequency: number;
+	readonly fibreStretch: number;
+	readonly poreStrength: number;
+	readonly rayStrength: number;
+	readonly grainNormalStrength: number;
+	readonly bevelRadiusMeters: number;
+	readonly roughness: readonly [number, number];
+	readonly tangentMode: 'wood-fibre' | 'circumferential' | 'isotropic';
+	readonly anisotropyStrength: number;
+	readonly phaseOffset: number;
+	readonly colorShift: number;
+	readonly roughnessShift: number;
+	readonly noiseOffset: readonly [number, number, number];
+	readonly transformParity: 1 | -1;
+};
+
 export type StandardMaterialDescriptor = {
 	readonly kind: 'standard';
 	readonly polygonOffset?: readonly [factor: number, units: number];
@@ -171,6 +199,7 @@ export type StandardMaterialDescriptor = {
 	 * and the stock map slots stay empty to prevent a second multiply or decode.
 	 */
 	readonly finish?: StandardFinishPlan;
+	readonly solidWood?: SolidWoodMaterialPlan;
 	/**
 	 * The cutout coverage threshold: a fragment is covered when the carrier's
 	 * sampled alpha is above this value.
@@ -419,6 +448,19 @@ function finishKey(plan: StandardFinishPlan): string {
 	].join('|');
 }
 
+function solidWoodPlanKey(p: SolidWoodMaterialPlan): string {
+	return [
+		p.profile, p.space, p.metricScale.map(num).join(','), p.originMeters.map(num).join(','),
+		p.invBasis.map(num).join(','), p.fibreUnit.map(num).join(','), p.earlywoodColor.map(num).join(','),
+		p.latewoodColor.map(num).join(','), num(p.ringSpacingMeters), num(p.latewoodFraction),
+		num(p.ringWobbleMeters), num(p.wobbleFrequency), num(p.fibreStretch), num(p.poreStrength),
+		num(p.rayStrength), num(p.grainNormalStrength), num(p.bevelRadiusMeters),
+		p.roughness.map(num).join(','), p.tangentMode, num(p.anisotropyStrength),
+		num(p.phaseOffset), num(p.colorShift), num(p.roughnessShift),
+		p.noiseOffset.map(num).join(','), p.transformParity,
+	].join('|');
+}
+
 /**
  * The canonical key for `descriptor`.
  *
@@ -454,6 +496,9 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				// Appended only when sampled: an untextured descriptor keeps its exact
 				// pre-S8 key, and a sampled one can never share it.
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
+				...(descriptor.solidWood === undefined
+					? []
+					: [`solidWood=${solidWoodPlanKey(descriptor.solidWood)}`]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct

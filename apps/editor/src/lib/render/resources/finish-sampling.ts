@@ -54,6 +54,7 @@ import type {
 	StandardFinishPlan,
 	StandardMaterialDescriptor,
 } from './material-descriptor';
+import { applySolidWoodChannelNodes, applySolidWoodNodes } from './solid-wood-tsl';
 
 /** The views a plan's entries name, by view key. */
 export type FinishTextureViews = Readonly<Record<string, Texture>>;
@@ -332,13 +333,18 @@ function entryFor(
  */
 export function createFinishMaterial(
 	descriptor: StandardMaterialDescriptor,
-	views: FinishTextureViews,
+	views?: FinishTextureViews,
 ): MeshStandardNodeMaterial {
 	const plan = descriptor.finish;
-	if (plan === undefined) throw new Error('createFinishMaterial needs a finish plan');
-	const missing = missingFinishViews(descriptor, views);
-	if (missing.length > 0) {
-		throw new Error(`finish material is missing view(s): ${missing.join(', ')}`);
+	const solidWood = descriptor.solidWood;
+	if (plan === undefined && solidWood === undefined) {
+		throw new Error('createFinishMaterial needs a finish or solidWood plan');
+	}
+	if (plan !== undefined) {
+		const missing = missingFinishViews(descriptor, views);
+		if (missing.length > 0) {
+			throw new Error(`finish material is missing view(s): ${missing.join(', ')}`);
+		}
 	}
 	const material = new MeshStandardNodeMaterial({
 		color: descriptor.color,
@@ -360,6 +366,12 @@ export function createFinishMaterial(
 	});
 
 	applyLinkedEmission(material, descriptor);
+
+	if (solidWood !== undefined) {
+		applySolidWoodNodes(material, solidWood);
+		return material;
+	}
+	if (plan === undefined || views === undefined) return material;
 
 	const samples: SampleCache = new Map();
 	const colorEntry = entryFor(plan, 'color');
@@ -429,6 +441,18 @@ export function createFinishChannelMaterial(
 	display: 'unlit-color' | { readonly solo: FinishMapRole },
 ): MeshBasicNodeMaterial {
 	const material = new MeshBasicNodeMaterial({ toneMapped: false });
+	if (descriptor.solidWood !== undefined) {
+		const channel =
+			display === 'unlit-color'
+				? 'unlit-color'
+				: display.solo === 'normal'
+					? 'normal'
+					: display.solo === 'roughness'
+						? 'roughness'
+						: 'unlit-color';
+		applySolidWoodChannelNodes(material, descriptor.solidWood, channel);
+		return material;
+	}
 	const plan = descriptor.finish;
 	if (display === 'unlit-color') {
 		const entry = plan === undefined ? undefined : entryFor(plan, 'color');

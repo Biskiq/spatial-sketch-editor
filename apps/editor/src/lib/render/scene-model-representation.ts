@@ -344,7 +344,7 @@ export function createSceneModelRepresentation(
 			look:
 				look.look === null
 					? null
-					: modelLookFor(look.look, look.scope, textured, look.look.finish, views?.views),
+					: modelLookFor(look.look, look.scope, textured, look.look.finish, views?.views, look.look.solidWood),
 			...(look.glow === undefined ? {} : { glow: look.glow }),
 			...(look.treatment === undefined ? {} : { treatment: look.treatment }),
 			wireframe: look.wireframe,

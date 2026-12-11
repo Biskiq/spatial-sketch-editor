@@ -57,6 +57,7 @@ function summaryOf(id: string, name: string): MaterialLibraryItemSummary {
 }
 
 function payloadOf(name: string, color: string): MaterialLibraryPayload {
+	if (recipe.profile === 'solid-wood/v1') throw new Error('expected 2D PBR fixture');
 	return { formatVersion: 1, kind: 'material', name, recipe: { ...recipe, color } };
 }
 

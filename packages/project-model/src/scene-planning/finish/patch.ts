@@ -145,7 +145,8 @@ function bindsNormal(overrides: FinishOverrides | undefined, base: Recipe | unde
 	const override = overrides?.maps?.normal;
 	if (override === null) return false;
 	if (override !== undefined) return true;
-	return (base ?? NEUTRAL_RECIPE).maps.normal !== undefined;
+	const effective = base ?? NEUTRAL_RECIPE;
+	return effective.profile !== 'solid-wood/v1' && effective.maps.normal !== undefined;
 }
 
 /**

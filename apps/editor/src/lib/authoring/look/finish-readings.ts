@@ -12,6 +12,7 @@ import {
 	paletteHasRoom,
 	usersOfFinish,
 } from '@portfolio/project-model/scene-planning';
+import { isSolidWoodRecipe, solidWoodRepresentativeSummary } from '@portfolio/project-model/materials';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -68,7 +69,7 @@ export function finishTextureId(
 		return 'textureId' in override.image ? override.image.textureId : null;
 	}
 	const definition = finishDefinition(current, instance);
-	if (definition === null) return null;
+	if (definition === null || isSolidWoodRecipe(definition)) return null;
 	const binding = definition.maps[role];
 	if (binding === undefined) return null;
 	const hash =
@@ -97,7 +98,9 @@ export function finishColour(current: SceneNow | null, key: string): string {
 	if (color === undefined) {
 		const base = catalogueBaseOf(instance);
 		const definition = finishDefinition(current, instance);
-		if (definition !== null) return definition.color;
+		if (definition !== null) {
+			return isSolidWoodRecipe(definition) ? solidWoodRepresentativeSummary(definition).color : definition.color;
+		}
 		if (base === null || !materialById.has(base)) return '#c4b4a0';
 		const material = getMaterial(base as MaterialId);
 		return material.swatchColor ?? material.fallbackColor;
@@ -138,11 +141,13 @@ export function readFinishEntity(
 			: null;
 	const baseLabel =
 		definition !== null ? 'Imported material' : (catalogue?.label ?? baseMaterialId ?? 'Finish');
+	const defSummary = definition === null ? null : isSolidWoodRecipe(definition) ? solidWoodRepresentativeSummary(definition) : null;
+	const pbrDef = definition !== null && !isSolidWoodRecipe(definition) ? definition : null;
 	const roughness =
-		instance?.overrides?.roughness ?? definition?.roughness ?? catalogue?.roughness ?? 0.5;
+		instance?.overrides?.roughness ?? defSummary?.roughness ?? pbrDef?.roughness ?? catalogue?.roughness ?? 0.5;
 	const roughnessAuthored = instance?.overrides?.roughness !== undefined;
 	const metalness =
-		instance?.overrides?.metalness ?? definition?.metalness ?? catalogue?.metalness ?? 0;
+		instance?.overrides?.metalness ?? pbrDef?.metalness ?? catalogue?.metalness ?? 0;
 	const metal = metalReading(metalness);
 	const literal = literalColorOf(entity, current.materials);
 	const follower = followerSlotOf(entity, current.materials);
@@ -151,7 +156,8 @@ export function readFinishEntity(
 		(follower === null
 			? undefined
 			: current.palette?.find((slot) => slot.id === follower)?.color) ??
-		definition?.color ??
+		defSummary?.color ??
+		pbrDef?.color ??
 		catalogue?.fallbackColor ??
 		'#c4b4a0';
 	const users = usersOfFinish(current, key, stageEnvelope(snapshot).units.layout.data).length;
@@ -168,10 +174,10 @@ export function readFinishEntity(
 				: textureRecordUri;
 	const imageDimensions =
 		colorMapId === null ? null : (textures.imageDimensions?.(colorMapId) ?? null);
-	const hasColorImage = Boolean(colorMapId ?? definition?.maps.color ?? catalogue?.textures?.map);
+	const hasColorImage = Boolean(colorMapId ?? pbrDef?.maps.color ?? catalogue?.textures?.map);
 	const tileSizeAvailable = Boolean(
 		(instance?.overrides?.maps !== undefined && Object.keys(instance.overrides.maps).length > 0) ||
-			(definition !== null && Object.keys(definition.maps).length > 0) ||
+			(pbrDef !== null && Object.keys(pbrDef.maps).length > 0) ||
 			(catalogue?.textures !== undefined && Object.keys(catalogue.textures).length > 0),
 	);
 	const palette = current.palette ?? [];
@@ -195,7 +201,7 @@ export function readFinishEntity(
 		effectiveColor,
 		literalColor: literal,
 		followerSlot: follower,
-		roughness,
+		roughness: typeof roughness === 'number' ? roughness : roughness[0],
 		roughnessAuthored,
 		metalOn: metal.on,
 		metalCaption: metal.caption,
@@ -211,18 +217,18 @@ export function readFinishEntity(
 		tileMeters:
 			instance?.overrides?.mapping !== undefined && instance.overrides.mapping.kind !== 'uv'
 				? instance.overrides.mapping.metric.tileMeters
-				: definition?.mapping.kind !== 'uv' && definition?.mapping !== undefined
-					? definition.mapping.metric.tileMeters
+				: pbrDef?.mapping.kind !== 'uv' && pbrDef?.mapping !== undefined
+					? pbrDef.mapping.metric.tileMeters
 					: null,
 		defaultTileMeters:
-			definition?.mapping.kind === 'target'
-				? definition.mapping.metric.tileMeters
+			pbrDef?.mapping.kind === 'target'
+				? pbrDef.mapping.metric.tileMeters
 				: (catalogue?.defaultTileSizeMeters ?? [1, 1]),
 		rotation:
 			instance?.overrides?.mapping !== undefined && instance.overrides.mapping.kind !== 'uv'
 				? instance.overrides.mapping.metric.rotation
-				: definition?.mapping.kind !== 'uv' && definition?.mapping !== undefined
-					? definition.mapping.metric.rotation
+				: pbrDef?.mapping.kind !== 'uv' && pbrDef?.mapping !== undefined
+					? pbrDef.mapping.metric.rotation
 					: 0,
 		tileSizeAvailable,
 		directionAvailable: hasColorImage,

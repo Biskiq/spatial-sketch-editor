@@ -23,6 +23,7 @@
 import type { FormMesh } from '@portfolio/geometry-core';
 import type {
 	MaterialTextureSlotKey,
+	SolidWoodMaterialPlan,
 	StandardFinishPlan,
 	StandardMaterialDescriptor,
 } from './material-descriptor';
@@ -266,6 +267,8 @@ export type SceneModelLook = {
 	readonly normalScale?: readonly [number, number];
 	/** The sampled plan for a legacy-UV0 model remap, when one exists. */
 	readonly finish?: StandardFinishPlan;
+	/** The solid-wood 3D plan for a craft model remap, when one exists. */
+	readonly solidWood?: SolidWoodMaterialPlan;
 	/** The views the sampled plan names. */
 	readonly views?: readonly SceneFinishViewSource[];
 	/** Canonical Finish key (`project:<id>` or `curated:<id>`) for outcome reporting. */

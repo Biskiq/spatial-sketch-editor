@@ -62,6 +62,7 @@ import {
 	type SceneVec3,
 } from './resources/scene-render-item';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
+import { solidWoodContextForEntity } from '$lib/render/materials/solid-wood-plan';
 import type { StandardMaterialDescriptor } from './resources/material-descriptor';
 import { fixtureRigAssociations } from './fixture-rigs';
 import { glowForSceneModel } from './scene-model-emission';
@@ -458,14 +459,12 @@ function sceneModelItem(
 					materialInstanceId: entity.materialInstanceId,
 					fallbackCatalogueId: 'paper-aged',
 				},
-				// A legacy model remap keeps identity UV0: the model's own chart is the
-				// coordinate owner and the Finish's metric tile does not apply. The
-				// GLB has not arrived yet, so both UV sets are provisionally admitted;
-				// The representation is the imported draw, never a native chart.
+				// A legacy model remap keeps identity UV0; solid-wood uses object-local 3D coordinates.
 				{ kind: 'legacy', uvSets: [0, 1], normalFrameSets: [0, 1] },
 				undefined,
 				'imported',
 				carrierChannelsOf,
+				solidWoodContextForEntity(entity, [entity.scale ?? 1, entity.scale ?? 1, entity.scale ?? 1]),
 			)
 		: null;
 	const glow = glowForSceneModel(scene, entity, effective);
@@ -512,22 +511,18 @@ export function describeSceneRender(
 			if (isScenePrimitiveEntity(entity)) {
 				const geometry = scenePrimitiveGeometry(entity);
 				const surface = scenePrimitiveSurfaceMeters(entity);
+				const s = entity.scale ?? 1;
 				const look = sceneFinishFor(
 					scene,
 					{
 						materialInstanceId: entity.materialInstanceId ?? null,
 						fallbackCatalogueId: entity.materialId,
 					},
-					// A primitive's UV0 is 0..1 per face, so one UV unit spans the
-					// rendered surface in each axis; the box approximation is retained.
-					{
-						kind: 'metric',
-						uvMeters: [surface[0], surface[1]],
-						surfaceMeters: [surface[0], surface[1]],
-					},
+					{ kind: 'metric', uvMeters: [surface[0], surface[1]], surfaceMeters: [surface[0], surface[1]] },
 					undefined,
 					'native',
 					carrierChannelsOf,
+					solidWoodContextForEntity(entity, [geometry.scale[0] * s, geometry.scale[1] * s, geometry.scale[2] * s]),
 				);
 				const transform = entityTransform(entity, entity.scale ?? 1);
 				items.push({
@@ -565,11 +560,11 @@ export function describeSceneRender(
 					materialInstanceId: entity.materialInstanceId ?? null,
 					fallbackCatalogueId: entity.materialId,
 				},
-				// Form UVs are metres, so one native unit is one metre.
 				{ kind: 'metric', uvMeters: [1, 1], surfaceMeters: [1, 1] },
 				undefined,
 				'native',
 				carrierChannelsOf,
+				solidWoodContextForEntity(entity, [1, 1, 1]),
 			);
 			const geometry: GeometrySpec = {
 				kind: 'form',

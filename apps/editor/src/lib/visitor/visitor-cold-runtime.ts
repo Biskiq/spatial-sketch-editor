@@ -31,6 +31,7 @@ import { prepareUnitRuntime } from '@portfolio/project-model/units';
 import {
 	MATERIAL_NEUTRAL_BASE_ID,
 	finishTextureBindings,
+	isSolidWoodRecipe,
 	materialDeliveryContribution,
 	materialImageIndex,
 	mergeImageIndexes,
@@ -184,7 +185,7 @@ export function validateColdReleaseReferences(input: {
 			const definition = input.scene.materialIndex?.definitions.get(material.base.material);
 			if (definition === undefined) {
 				issues.push({ path, message: `Missing material definition "${material.base.material}"` });
-			} else {
+			} else if (!isSolidWoodRecipe(definition)) {
 				for (const role of ['color', 'normal', 'roughness', 'occlusion', 'metalness'] as const) {
 					const binding = definition.maps[role];
 					if (binding === undefined) continue;

@@ -359,7 +359,6 @@ export const SHIPPED_MATERIAL_IMAGES: readonly CatalogueImage[] = deepFreeze([
 
 const IMAGE_BY_URI = new Map(SHIPPED_MATERIAL_IMAGES.map((entry) => [entry.uri, entry]));
 const IMAGE_BY_HASH = new Map(SHIPPED_MATERIAL_IMAGES.map((entry) => [entry.hash, entry]));
-
 /** The creator-facing curated catalogue ids, in shelf order. */
 export const CATALOGUE_MATERIAL_IDS = Object.freeze([
 	'wood-oak-veneer',
@@ -962,23 +961,24 @@ export type CatalogueRenderFacts = {
 /** The normalized recipe expressed in the editor catalogue's existing terms. */
 export function catalogueRenderFacts(id: string): CatalogueRenderFacts | undefined {
 	const entry = CATALOGUE_BY_ID.get(id);
-	if (entry === undefined) return undefined;
+	if (entry === undefined || entry.recipe.profile === 'solid-wood/v1') return undefined;
+	const pbr = entry.recipe;
 	const mapUris: Partial<Record<MapRole, string>> = {};
 	for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
-		const binding = entry.recipe.maps[role];
+		const binding = pbr.maps[role];
 		if (binding === undefined) continue;
 		const image = shippedImageByHash(binding.image);
 		if (image === undefined) continue;
 		mapUris[role] = image.uri;
 	}
-	const mapping = entry.recipe.mapping;
+	const mapping = pbr.mapping;
 	const tileMeters = mapping.kind === 'uv' ? ([1, 1] as const) : mapping.metric.tileMeters;
 	return deepFreeze({
 		id: entry.id,
 		label: entry.label,
-		color: entry.recipe.color,
-		roughness: entry.recipe.roughness,
-		metalness: entry.recipe.metalness,
+		color: pbr.color,
+		roughness: pbr.roughness,
+		metalness: pbr.metalness,
 		defaultTileSizeMeters: [tileMeters[0], tileMeters[1]],
 		mapUris,
 	});

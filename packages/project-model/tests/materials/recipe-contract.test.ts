@@ -177,7 +177,7 @@ describe('recipe canonical identity', () => {
 	it('freezes the normalized recipe against mutation', () => {
 		const read = readRecipe(NEUTRAL_RECIPE);
 		expect(read.success).toBe(true);
-		if (!read.success) return;
+		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
 		expect(Object.isFrozen(read.recipe)).toBe(true);
 		expect(Object.isFrozen(read.recipe.mapping)).toBe(true);
 		expect(() => {
@@ -201,7 +201,7 @@ describe('recipe canonical identity', () => {
 			})
 		);
 		expect(read.success).toBe(true);
-		if (!read.success) return;
+		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
 		expect(read.recipe.mapping.kind).toBe('target');
 		if (read.recipe.mapping.kind === 'uv') return;
 		expect(read.recipe.mapping.metric.rotation).toBeCloseTo((Math.PI * 3) / 2, 12);
@@ -494,6 +494,7 @@ describe('catalogue compatibility', () => {
 		const index = shippedImageIndex();
 		for (const id of [...CATALOGUE_MATERIAL_IDS, ...LEGACY_MATERIAL_IDS]) {
 			const recipe = catalogueRecipe(id)!;
+			if (recipe.profile === 'solid-wood/v1') continue;
 			for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {
 				const binding = recipe.maps[role];
 				if (binding === undefined) continue;

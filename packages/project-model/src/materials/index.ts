@@ -68,6 +68,7 @@ export {
 	type OpaqueRecipe,
 	type PbrBoundSurface,
 	type PbrSurfaceRecipe,
+	type SolidWoodBoundInputs,
 	type ThinPaneRecipe,
 } from './types';
 
@@ -76,8 +77,11 @@ export {
 	MATERIAL_CUTOUT_PROFILE,
 	MATERIAL_FAMILIES,
 	MATERIAL_GLOW_PROFILE,
+	MATERIAL_SOLID_WOOD_CAPABILITY,
+	MATERIAL_SOLID_WOOD_PROFILE,
 	MATERIAL_THIN_PANE_PROFILE,
 	THIN_PANE_ADMITTED,
+	expectedMaterialLockCapability,
 	familyAdmitsRepresentation,
 	familyMapRoles,
 	familyReadsMaps,
@@ -90,6 +94,68 @@ export {
 	recipeProfileOf,
 	type MaterialFamily,
 } from './family';
+
+export {
+	DEFAULT_SOLID_WOOD_RECIPE,
+	SOLID_WOOD_RECIPE_KEYS,
+	SOLID_WOOD_TANGENT_MODES,
+	basisDeterminant,
+	isSolidWoodRecipe,
+	readSolidWoodRecipe,
+	solidWoodRepresentativeSummary,
+	type LinearRgb,
+	type SolidWoodDistortion,
+	type SolidWoodRecipe,
+	type SolidWoodStockFrame,
+	type SolidWoodTangentField,
+	type SolidWoodTangentMode,
+	type SolidWoodVariation,
+} from './solid-wood';
+
+export {
+	MATERIAL_FRAME_AXES,
+	isDefaultMaterialFrame,
+	readMaterialFrameBinding,
+	resolveMaterialFrame,
+	type ConstructionFrameHints,
+	type MaterialFrameAxis,
+	type MaterialFrameBinding,
+	type MaterialFrameOrientationStatus,
+	type MaterialFrameReadResult,
+	type ResolvedMaterialFrame,
+} from './material-frame';
+
+export {
+	SOLID_WOOD_EVALUATOR_VERSION,
+	SOLID_WOOD_FOOTPRINT_POLICY,
+	SOLID_WOOD_ROUGHNESS_MAX,
+	SOLID_WOOD_ROUGHNESS_MIN,
+	SOLID_WOOD_SLOPE_MAX,
+	deriveSolidWoodVariation,
+	evaluateSolidWoodPoint,
+	evaluateSolidWoodTangent,
+	filteredRingPulse,
+	fnv1a32,
+	fmix32,
+	octaveAttenuation,
+	ringPulsePoint,
+	valueNoise3DGrad,
+	type SolidWoodBevelInput,
+	type SolidWoodEvalInput,
+	type SolidWoodEvalResult,
+	type SolidWoodTangentEval,
+	type SolidWoodVariationState,
+} from './solid-wood-eval';
+
+export {
+	bakeSolidWoodMipChain,
+	downsampleSlopeMomentLevel,
+	solidWoodBakeKey,
+	type BakeSolidWoodPatchInput,
+	type SolidWoodBakeKeyInput,
+	type SolidWoodBakedMipChain,
+	type SolidWoodMipLevel,
+} from './solid-wood-bake';
 
 export {
 	alignPoint,

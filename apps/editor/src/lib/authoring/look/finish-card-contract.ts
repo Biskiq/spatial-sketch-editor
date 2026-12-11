@@ -21,12 +21,14 @@ import type {
 	ScenePaletteSlot,
 	SceneSurfaceRef,
 } from '@portfolio/project-model/scene';
-import type {
-	Hash,
-	LocalImage,
-	MapRole,
-	Mapping,
-	Recipe,
+import {
+	isSolidWoodRecipe,
+	solidWoodRepresentativeSummary,
+	type Hash,
+	type LocalImage,
+	type MapRole,
+	type Mapping,
+	type Recipe,
 } from '@portfolio/project-model/materials';
 import { type StageAdapterServices } from '../stage/stage-adapter-host';
 
@@ -274,7 +276,7 @@ export function mappingOf(
 		'catalogue' in source.base
 			? baseRecipeOf({ id: '', name: '', base: source.base }, recipes)
 			: recipes.get(source.base.material);
-	return recipe?.mapping;
+	return recipe && !isSolidWoodRecipe(recipe) ? recipe.mapping : undefined;
 }
 
 export function recipeOfSource(
@@ -314,7 +316,8 @@ export function roleImageBinding(
 	textureId: string,
 ): Record<string, unknown> {
 	const override = source.overrides?.maps?.[role];
-	const current = (override ?? recipeOfSource(source, recipes)?.maps?.[role] ?? null) as {
+	const baseRecipe = recipeOfSource(source, recipes);
+	const current = (override ?? (baseRecipe && !isSolidWoodRecipe(baseRecipe) ? baseRecipe.maps[role] : undefined) ?? null) as {
 		readonly mapping?: Mapping;
 		readonly convention?: '+Y' | '-Y';
 		readonly component?: 'r' | 'g' | 'b' | 'a';
@@ -338,7 +341,8 @@ export function mappingEdits(
 	recipes: ReadonlyMap<string, Recipe>,
 	next: Mapping,
 ): FinishPatchEdit[] {
-	const base = recipeOfSource(source, recipes)?.mapping;
+	const recipe = recipeOfSource(source, recipes);
+	const base = recipe && !isSolidWoodRecipe(recipe) ? recipe.mapping : undefined;
 	const overrides = { ...(source.overrides ?? {}) } as Record<string, unknown>;
 	if (base !== undefined && JSON.stringify(base) === JSON.stringify(next)) delete overrides.mapping;
 	else overrides.mapping = next;
@@ -351,7 +355,12 @@ export function factorEdits(
 	field: 'roughness' | 'metalness',
 	value: number,
 ): FinishPatchEdit[] {
-	const base = recipeOfSource(source, recipes)?.[field];
+	const recipe = recipeOfSource(source, recipes);
+	const base = recipe === undefined
+		? undefined
+		: isSolidWoodRecipe(recipe)
+			? (field === 'roughness' ? solidWoodRepresentativeSummary(recipe).roughness : 0)
+			: recipe[field];
 	const overrides = { ...(source.overrides ?? {}) } as Record<string, unknown>;
 	const rounded = Math.round(value * 1000) / 1000;
 	if (base !== undefined && Math.abs(base - rounded) < 0.0005) delete overrides[field];

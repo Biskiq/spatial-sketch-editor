@@ -59,6 +59,8 @@ export type SceneSurfaceFinish = {
 	 * sampling of the shared Finish; the Finish itself is unchanged.
 	 */
 	readonly alignment?: SceneSurfaceAlignment;
+	/** Optional 3D material frame binding for craft families (C1). */
+	readonly materialFrame?: import('../materials/material-frame').MaterialFrameBinding;
 };
 
 export type SceneObjectFallback =
@@ -285,6 +287,8 @@ export type SceneEntityBase = SceneEntityTransform & {
 
 export type SceneRenderableEntityBase = SceneEntityBase & {
 	materialInstanceId?: string;
+	/** Optional 3D material frame binding for craft families (C1). */
+	materialFrame?: import('../materials/material-frame').MaterialFrameBinding;
 };
 
 export type SceneModelEntity = SceneRenderableEntityBase & {

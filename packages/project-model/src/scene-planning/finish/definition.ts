@@ -6,10 +6,11 @@
  * read, reuse of an identical vendored definition, image staging and the
  * `resource:material` lock. Neither planner spells its own copy.
  */
+import { expectedMaterialLockCapability } from '../../materials/family';
 import { readMaterialDefinition } from '../../materials/definition';
 import { EMPTY_MATERIAL_PROOF, verifyMaterialDigest } from '../../materials/proof';
 import { readRecipe } from '../../materials/read';
-import { MATERIAL_CAPABILITY, type Recipe } from '../../materials/types';
+import { type Recipe } from '../../materials/types';
 import { type PlannerRequest } from '../../f4/types';
 import { type SceneTextureAsset } from '../../scene';
 import {
@@ -145,7 +146,7 @@ export function stageMaterialDefinition(input: {
 		subjectId: recipeHash,
 		instancePath: [],
 		contentRevision: recipeHash,
-		requiredCapabilities: [MATERIAL_CAPABILITY],
+		requiredCapabilities: [expectedMaterialLockCapability(recipe.profile)],
 		pin: null,
 	};
 	const existingLock = input.lockEntries.find(

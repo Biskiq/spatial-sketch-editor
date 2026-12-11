@@ -19,6 +19,7 @@
  */
 import {
 	bindFinish,
+	isSolidWoodRecipe,
 	materialImageIndex,
 	mergeImageIndexes,
 	pruneOverrides,
@@ -42,6 +43,7 @@ import type { RuntimeScene, SceneTextureAsset } from '@portfolio/project-model/s
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import type { SceneTextureSpec } from '$lib/render/resources/scene-render-item';
 import { sampledFinish } from './scene-finish-plan';
+import { solidWoodPlanForInputs, type SolidWoodRenderContext } from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
 import type { SceneFinishRepresentation } from './finish-family';
@@ -219,11 +221,7 @@ function imageUri(document: LookSource, image: ImageRef): string | null {
 	return shipped?.uri ?? null;
 }
 
-/**
- * Drop a map entry whose Scene texture record no longer exists, so the base
- * slot survives exactly as the shipped resolver's fallback did. A disabled
- * (`null`) role stays disabled. A dev warning names the lost id.
- */
+/** Drop a map entry whose Scene texture record no longer exists. */
 function sanitizeInstance(
 	document: LookSource,
 	instance: Finish,
@@ -369,15 +367,14 @@ export function sceneFinishFor(
 	alignment?: import('@portfolio/project-model/materials').MetricAlignment,
 	representation: SceneFinishRepresentation = 'native',
 	carrierChannelsOf?: CarrierChannelsOf,
+	solidWoodContext?: SolidWoodRenderContext,
 ): SceneFinishLook {
 	countWork('material:resolve');
 	const instance = target.materialInstanceId
 		? document.materials.find((material) => material.id === target.materialInstanceId)
 		: undefined;
 	if (target.materialInstanceId && !instance && isDevEnv) {
-		console.warn(
-			`[scene-instance-material] Unknown materialInstanceId: ${target.materialInstanceId}`,
-		);
+		console.warn(`[scene-instance-material] Unknown materialInstanceId: ${target.materialInstanceId}`);
 	}
 	const base = instance?.base;
 	const definitionHash = base !== undefined && 'material' in base ? base.material : null;
@@ -404,13 +401,11 @@ export function sceneFinishFor(
 		return repairLook({
 			catalogue: null,
 			fallback,
-			issues: [
-				{
-					code: 'missing-definition',
-					path: '$.base.material',
-					action: 'Re-import the material definition so its recipe and images are available.',
-				},
-			],
+			issues: [{
+				code: 'missing-definition',
+				path: '$.base.material',
+				action: 'Re-import the material definition so its recipe and images are available.',
+			}],
 		});
 	}
 	if (catalogueId === null && baseRecipe === null) {
@@ -424,13 +419,11 @@ export function sceneFinishFor(
 		return repairLook({
 			catalogue: null,
 			fallback,
-			issues: [
-				{
-					code: 'unknown-catalogue-base',
-					path: '$.base.catalogue',
-					action: 'Use an admitted catalogue base.',
-				},
-			],
+			issues: [{
+				code: 'unknown-catalogue-base',
+				path: '$.base.catalogue',
+				action: 'Use an admitted catalogue base.',
+			}],
 		});
 	}
 
@@ -549,6 +542,7 @@ export function sceneFinishFor(
 				: definitionHash !== null
 					? `definition:${definitionHash}`
 					: undefined;
+	const solidWood = solidWoodPlanForInputs(inputs, treatment, solidWoodContext);
 	const descriptor = standardDescriptor({
 		inputs,
 		treatment,
@@ -557,6 +551,7 @@ export function sceneFinishFor(
 		metalness,
 		normalScale,
 		finish,
+		...(solidWood === undefined ? {} : { solidWood }),
 		...(glowKey === undefined ? {} : { glowKey }),
 	});
 
@@ -658,7 +653,7 @@ function defaultsFor(
 			? (instance.base.catalogue as MaterialId)
 			: target.fallbackCatalogueId;
 	const catalogue = materialById.get(catalogueId);
-	const baseMapping = baseRecipe?.mapping;
+	const baseMapping = baseRecipe && !isSolidWoodRecipe(baseRecipe) ? baseRecipe.mapping : undefined;
 	const override = instance?.overrides?.mapping;
 	const metric =
 		override !== undefined && override.kind !== 'uv'

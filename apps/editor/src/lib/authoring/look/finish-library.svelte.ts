@@ -1,9 +1,5 @@
-import type {
-	MaterialId,
-	SceneEntity,
-	SceneMaterialInstance,
-	SceneSurfaceRef,
-} from '@portfolio/project-model/scene';
+import { isSolidWoodRecipe } from '@portfolio/project-model/materials';
+import type { MaterialId, SceneEntity, SceneMaterialInstance, SceneSurfaceRef } from '@portfolio/project-model/scene';
 import type { FinishPatchEdit, SceneFinishRef } from '@portfolio/project-model/scene-planning';
 import {
 	applyFinishPatch,
@@ -113,7 +109,7 @@ function mapFactsOf(inputs: BoundInputs): readonly LibraryMapFact[] {
 
 /** The maps a curated recipe names, before any project override. */
 function recipeMapFacts(recipe: Recipe | undefined): readonly LibraryMapFact[] {
-	if (recipe?.maps === undefined) return [];
+	if (recipe === undefined || isSolidWoodRecipe(recipe)) return [];
 	const facts: LibraryMapFact[] = [];
 	for (const role of MAP_ROLE_ORDER) {
 		const binding = recipe.maps[role];
@@ -312,7 +308,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 			const recipe = catalogueRecipe(material.id);
 			const family = materialFamilyOf(material.id);
 			const familyLabel = libraryFamilyLabel(family);
-			const mapping = recipe?.mapping;
+			const mapping = recipe && !isSolidWoodRecipe(recipe) ? recipe.mapping : undefined;
 			const tile =
 				mapping !== undefined && mapping.kind !== 'uv'
 					? mapping.metric.tileMeters
@@ -340,7 +336,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 				changes: 0,
 				reading,
 				sheen: reading.effective,
-				metalness: recipe?.metalness ?? material.metalness,
+				metalness: (recipe && !isSolidWoodRecipe(recipe) ? recipe.metalness : undefined) ?? material.metalness,
 				hasColourImage: finishHasColourImage(source, recipes),
 				mapFacts: recipeMapFacts(recipe),
 				warning: null,
@@ -402,7 +398,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 					changes,
 					reading,
 					sheen: reading.effective,
-					metalness: instance.overrides?.metalness ?? definition?.metalness ?? base?.metalness ?? 0,
+					metalness: instance.overrides?.metalness ?? definition?.metalness ?? (base && !isSolidWoodRecipe(base) ? base.metalness : undefined) ?? 0,
 					hasColourImage: finishHasColourImage(source, recipes),
 					mapFacts:
 						inspection?.untreated === null || inspection === null

@@ -1,0 +1,74 @@
+{
+  "backend": "webgl2",
+  "elapsedMs": 731,
+  "checks": {
+    "cpuVsGpuBaseColor": true,
+    "cpuVsGpuRoughness": true,
+    "cpuVsGpuNormal": true,
+    "cpuVsBakedBaseColor": true,
+    "sharedStockSeamContinuous": true,
+    "perMemberVariationDistinct": true,
+    "filteredBeatsUnfiltered": true
+  },
+  "parity": {
+    "summary": {
+      "unlit-color": {
+        "rmseCpuVsGpu": 0.0010729922364845726,
+        "maxCpuVsGpu": 0.001960934512557952,
+        "rmseCpuVsBaked": 4.952577162261216e-9,
+        "maxCpuVsBaked": 1.4894981748003744e-8
+      },
+      "roughness": {
+        "rmseCpuVsGpu": 0.001294251585491018,
+        "maxCpuVsGpu": 0.001960212872774425
+      },
+      "normal": {
+        "rmseCpuVsGpu": 0.0012461758181077324,
+        "maxCpuVsGpu": 0.001960828618525312
+      }
+    }
+  },
+  "seam": {
+    "maxSharedSeamPhaseSlip": 0.044760969284808994,
+    "maxPerMemberSeamDiff": 0.5492661583055138
+  },
+  "grazing": {
+    "summary": {
+      "filteredRmsePerPose": [
+        0.04640895166634151,
+        0.04220239406015681,
+        0.03608190244464363
+      ],
+      "unfilteredRmsePerPose": [
+        0.050410485771883715,
+        0.047563099004760655,
+        0.04256893721428838
+      ],
+      "meanFilteredRmse": 0.04156441605704731,
+      "meanUnfilteredRmse": 0.04684750733031092
+    }
+  },
+  "vertexLayoutComparison": [
+    {
+      "swatch": "mirrored-seam",
+      "maxUvErrorHalf": 0,
+      "maxNormalAngleDegOct16": 0.45477611289702413,
+      "maxTangentAngleDegOct16": 0,
+      "fp32Retained": true
+    },
+    {
+      "swatch": "long-board",
+      "maxUvErrorHalf": 0,
+      "maxNormalAngleDegOct16": 0,
+      "maxTangentAngleDegOct16": 0,
+      "fp32Retained": true
+    },
+    {
+      "swatch": "grazing-minification",
+      "maxUvErrorHalf": 0.06095000000000539,
+      "maxNormalAngleDegOct16": 0.44381924076786833,
+      "maxTangentAngleDegOct16": 2.110331476695966,
+      "fp32Retained": true
+    }
+  ]
+}

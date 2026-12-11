@@ -6,6 +6,10 @@
  * not part of the payload, so the card says "Saved Finish" rather than inventing
  * facts the saved copy does not carry.
  */
+import {
+	isSolidWoodRecipe,
+	solidWoodRepresentativeSummary,
+} from '@portfolio/project-model/materials';
 import { finishSheenReading } from '@portfolio/project-model/scene-planning';
 import type {
 	MaterialLibraryItemSummary,
@@ -25,7 +29,9 @@ export function privateLibraryEntry(
 	imageUri: string | null,
 ): LibraryFinishEntry {
 	const recipe = item.payload?.recipe;
-	const mapping = recipe?.mapping;
+	const woodSummary = recipe && isSolidWoodRecipe(recipe) ? solidWoodRepresentativeSummary(recipe) : null;
+	const pbrRecipe = recipe && !isSolidWoodRecipe(recipe) ? recipe : undefined;
+	const mapping = pbrRecipe?.mapping;
 	const reading = finishSheenReading(
 		{ base: { material: item.summary.recipeHash } },
 		recipe === undefined ? new Map() : new Map([[item.summary.recipeHash, recipe]]),
@@ -41,7 +47,7 @@ export function privateLibraryEntry(
 		familyLabel: 'Other',
 		subline: `Saved Finish · ${imageCount} image${imageCount === 1 ? '' : 's'}`,
 		tileSize: mapping && mapping.kind !== 'uv' ? libraryTileLabel(mapping.metric.tileMeters) : null,
-		color: recipe?.color ?? '#999999',
+		color: woodSummary?.color ?? pbrRecipe?.color ?? '#999999',
 		imageUri,
 		curatedId: null,
 		projectId: null,
@@ -50,9 +56,9 @@ export function privateLibraryEntry(
 		userKeys: [],
 		changes: 0,
 		reading,
-		sheen: recipe?.roughness ?? reading.effective,
-		metalness: recipe?.metalness ?? 0,
-		hasColourImage: recipe?.maps.color !== undefined,
+		sheen: woodSummary?.roughness ?? pbrRecipe?.roughness ?? reading.effective,
+		metalness: woodSummary ? 0 : (pbrRecipe?.metalness ?? 0),
+		hasColourImage: pbrRecipe?.maps.color !== undefined,
 		warning: null,
 		libraryItem: {
 			id: item.summary.id,

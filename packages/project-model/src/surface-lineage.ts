@@ -98,7 +98,7 @@ function finishSamplingBases(
 				? (catalogueRecipe(instance.base.catalogue) ?? null)
 				: (recipes?.get(instance.base.material) ?? null);
 	}
-	if (recipe === null) return null;
+	if (recipe === null || recipe.profile === 'solid-wood/v1') return null;
 	const setMapping = overrides?.mapping ?? recipe.mapping;
 	const bases: RenderedSamplingBase[] = [];
 	for (const role of MATERIAL_MAP_ROLES) {

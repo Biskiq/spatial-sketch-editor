@@ -44,7 +44,7 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import { type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
+import { isSolidWoodRecipe, solidWoodRepresentativeSummary, type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
 import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { stageEnvelope } from '../stage/stage-adapter-host';
@@ -267,10 +267,7 @@ export function createFinishCard(host: FinishCardHost) {
 		const real = baseTileMeters(source, inspected.recipes);
 		const mapping = mappingOf(source, inspected.recipes);
 		const recipe = recipeOfSource(source, inspected.recipes);
-		const textured =
-			recipe === undefined ||
-			Object.keys(recipe.maps).length > 0 ||
-			Object.keys(source.overrides?.maps ?? {}).some(
+		const textured = recipe === undefined || (!isSolidWoodRecipe(recipe) && Object.keys(recipe.maps).length > 0) || Object.keys(source.overrides?.maps ?? {}).some(
 				(role) => source.overrides?.maps?.[role as 'color'] !== null,
 			);
 		if (real === null || mapping === undefined || mapping.kind === 'uv' || !textured) return null;
@@ -296,6 +293,7 @@ export function createFinishCard(host: FinishCardHost) {
 
 	/** An imported Finish names its image files, as the prototype's meta line does. */
 	function importedMetaOf(recipe: Recipe | undefined, materialLabel: string): string {
+		if (recipe && isSolidWoodRecipe(recipe)) return 'Solid Wood · solid-wood/v1';
 		const images = new Set<string>();
 		for (const binding of Object.values(recipe?.maps ?? {})) {
 			const image = (binding as { readonly image?: unknown } | undefined)?.image;
@@ -339,8 +337,8 @@ export function createFinishCard(host: FinishCardHost) {
 		const sheen = sheenOf(found);
 		const pattern = patternOf(found);
 		const mapping = mappingOf(source, found.recipes);
-		const effectiveMetal =
-			source.overrides?.metalness ?? recipeOfSource(source, found.recipes)?.metalness ?? 0;
+		const baseR = recipeOfSource(source, found.recipes);
+		const effectiveMetal = source.overrides?.metalness ?? (baseR === undefined || isSolidWoodRecipe(baseR) ? 0 : baseR.metalness);
 		const _users = found.users.length;
 		const resetCount = curated ? 0 : editsToward(source.overrides, undefined).length;
 		return {
@@ -366,7 +364,7 @@ export function createFinishCard(host: FinishCardHost) {
 					colourOf(found).hex ??
 					(catalogueId !== null
 						? (host.swatchOf?.(catalogueId) ?? '#c4b4a0')
-						: (recipeOfSource(source, found.recipes)?.color ?? '#c4b4a0')),
+						: (baseR === undefined ? '#c4b4a0' : isSolidWoodRecipe(baseR) ? solidWoodRepresentativeSummary(baseR).color : baseR.color)),
 			},
 			material: {
 				label: materialLabel,

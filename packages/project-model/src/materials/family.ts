@@ -18,7 +18,7 @@
  * module is a closed switch over the admitted discriminators, so a fourth family
  * cannot appear without an exhaustive code change here and at every consumer.
  */
-import type { Hash, MapRole, Recipe } from './types';
+import type { Hash, MapRole, PbrSurfaceRecipe, Recipe } from './types';
 
 /** The frozen opaque family. Never re-spelled, never re-hashed. */
 export const MATERIAL_PROFILE = 'pbr-metallic-roughness/v1' as const;
@@ -28,6 +28,15 @@ export const MATERIAL_CUTOUT_PROFILE = 'pbr-cutout/v1' as const;
 
 /** Opaque PBR grammar plus the required emission colour and strength. */
 export const MATERIAL_GLOW_PROFILE = 'pbr-glow/v1' as const;
+
+/** Versioned 3D fabrication-aware solid-wood family (T2 C1). */
+export const MATERIAL_SOLID_WOOD_PROFILE = 'solid-wood/v1' as const;
+
+/** The capability declared in dependency locks for `solid-wood/v1`. */
+export const MATERIAL_SOLID_WOOD_CAPABILITY = {
+	id: 'solid-wood',
+	version: '1',
+} as const;
 
 /**
  * The conditional thin-pane grammar.
@@ -41,7 +50,7 @@ export const MATERIAL_GLOW_PROFILE = 'pbr-glow/v1' as const;
 export const MATERIAL_THIN_PANE_PROFILE = 'pbr-thin-pane/v1' as const;
 
 /** The named family behind one profile discriminator. */
-export const MATERIAL_FAMILIES = ['opaque', 'cutout', 'glow', 'thin-pane'] as const;
+export const MATERIAL_FAMILIES = ['opaque', 'cutout', 'glow', 'thin-pane', 'solid-wood'] as const;
 export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
 
 /**
@@ -58,14 +67,26 @@ export const THIN_PANE_ADMITTED = false as const;
 
 /** Every profile this build admits to persisted and user-facing paths. */
 export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
-	? [MATERIAL_PROFILE, MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE, MATERIAL_THIN_PANE_PROFILE]
-	: [MATERIAL_PROFILE, MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE];
+	? [
+			MATERIAL_PROFILE,
+			MATERIAL_CUTOUT_PROFILE,
+			MATERIAL_GLOW_PROFILE,
+			MATERIAL_SOLID_WOOD_PROFILE,
+			MATERIAL_THIN_PANE_PROFILE,
+		]
+	: [
+			MATERIAL_PROFILE,
+			MATERIAL_CUTOUT_PROFILE,
+			MATERIAL_GLOW_PROFILE,
+			MATERIAL_SOLID_WOOD_PROFILE,
+		];
 
 /** The family of one discriminator, or `null` for a profile this build refuses. */
 export function materialFamily(profile: unknown): MaterialFamily | null {
 	if (profile === MATERIAL_PROFILE) return 'opaque';
 	if (profile === MATERIAL_CUTOUT_PROFILE) return 'cutout';
 	if (profile === MATERIAL_GLOW_PROFILE) return 'glow';
+	if (profile === MATERIAL_SOLID_WOOD_PROFILE) return 'solid-wood';
 	if (profile === MATERIAL_THIN_PANE_PROFILE && THIN_PANE_ADMITTED) return 'thin-pane';
 	return null;
 }
@@ -79,12 +100,27 @@ export function isAdmittedMaterialProfile(profile: unknown): boolean {
 export function materialFamilyCapability(profile: string): { id: string; version: string } | null {
 	const family = materialFamily(profile);
 	if (family === null) return null;
+	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
 	return { id: `pbr-${family === 'opaque' ? 'metallic-roughness' : family}`, version: '1' };
+}
+
+/**
+ * The capability required in `resource:material` dependency locks for `profile`.
+ * Preserves `pbr-metallic-roughness@1` for all existing `pbr-*` definitions
+ * while locking `solid-wood/v1` definitions to `solid-wood@1`.
+ */
+export function expectedMaterialLockCapability(profile: string): {
+	readonly id: string;
+	readonly version: string;
+} {
+	return materialFamily(profile) === 'solid-wood'
+		? MATERIAL_SOLID_WOOD_CAPABILITY
+		: { id: 'pbr-metallic-roughness', version: '1' };
 }
 
 /** Whether a family reads any map at all. */
 export function familyReadsMaps(family: MaterialFamily): boolean {
-	return family !== 'thin-pane';
+	return family !== 'thin-pane' && family !== 'solid-wood';
 }
 
 /** The map roles a family may bind. A family with no map reads names none. */
@@ -125,8 +161,10 @@ export function familyAdmitsRepresentation(
  * The only way generic code reaches a recipe's maps, so a family with no map
  * reads cannot be read as if it had an empty map set.
  */
-export function recipeMapBindings(recipe: Recipe): Recipe['maps'] | undefined {
-	return familyReadsMaps(materialFamily(recipe.profile) ?? 'thin-pane') ? recipe.maps : undefined;
+export function recipeMapBindings(recipe: Recipe): PbrSurfaceRecipe['maps'] | undefined {
+	const family = materialFamily(recipe.profile);
+	if (family === null || !familyReadsMaps(family)) return undefined;
+	return (recipe as PbrSurfaceRecipe).maps;
 }
 
 /** One recipe's canonical signal identity, for diagnostics and delivery. */
