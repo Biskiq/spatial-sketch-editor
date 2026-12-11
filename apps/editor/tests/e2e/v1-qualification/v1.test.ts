@@ -1,3 +1,6 @@
+import { bool } from 'three/tsl';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { createSliceClipMask, createSliceClipUniforms } from '$lib/render/clip/slice-clip-mask';
 import {
 	BackSide, BoxGeometry, BufferGeometry, DataTexture, DoubleSide, Float32BufferAttribute,
 	Group, InterleavedBuffer, InterleavedBufferAttribute, Mesh, MeshBasicMaterial,
@@ -9,7 +12,7 @@ import { createOpticalCapture, type CaptureLease } from '$lib/render/optics/capt
 import { queryOpticalScene } from '$lib/render/optics/query';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { OpticalHit, Query, QueryResult } from '$lib/render/optics/types';
-import { registerOpticalEntity } from '$lib/render/optics/identity';
+import { registerOpticalEntity, registerOpticalStandIn } from '$lib/render/optics/identity';
 import { setOpticalPresentationHidden } from '$lib/render/render-layers';
 import { evaluateWorld } from '../l0-laboratory/world';
 import { buildFixture } from '../l0-laboratory/fixtures';
@@ -209,6 +212,30 @@ describe('V1 optical geometry', () => {
 		expect(moved.work.nodesRefit).toBeGreaterThan(first.work.tlasNodes / 2);
 		expect(moved.work.tlasCost).toBeCloseTo(first.work.tlasCost, 9);
 		expect(requireHit(query(ray([0.01, 0.015, 0]))).identity?.id).toBe('slat-0');
+	});
+
+	it('preserves session-only masks and refuses unknown discard and pending geometry', async () => {
+		const root = new Group();
+		const material = new MeshBasicNodeMaterial();
+		const mesh = tagged(root, 'screen', new Mesh(triangleGeometry([-1]), material));
+		const uniforms = createSliceClipUniforms();
+		uniforms.levelTopY.value = -10;
+		material.maskNode = createSliceClipMask(uniforms).colour as typeof material.maskNode;
+		const { accept, query } = harness(root);
+		await accept(0);
+		const eye = ray([0.2, 0.23, 0]);
+		expect(requireHit(query(eye)).distance).toBe(1);
+		const reverse: Query = { kind: 'nearest', ray: {
+			origin: [0.2, 0.23, -2], direction: [0, 0, 1], mip: 0, blockBackfaces: true,
+		} };
+		expect(requireHit(query(reverse))).toMatchObject({ side: 'back', receives: false, normal: [0, 0, 1] });
+		expect(query(ray([0.2, 0.23, -2], [0, 0, 1])).status).toBe('clear');
+		material.maskNode = bool(false) as typeof material.maskNode;
+		await accept(1);
+		expect(query(eye)).toMatchObject({ status: 'uncertain', reason: 'unsupported-material' });
+		registerOpticalStandIn(mesh);
+		await accept(2, 1, 1);
+		expect(query(ray([50, 50, 0]))).toMatchObject({ status: 'uncertain', reason: expect.stringContaining('unbounded-participant') });
 	});
 
 	it('multiplies admitted thin-sheet and homogeneous transmission and refuses thick glass', async () => {

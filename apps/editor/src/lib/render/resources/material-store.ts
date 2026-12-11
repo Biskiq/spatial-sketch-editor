@@ -23,7 +23,6 @@
  * The renderer owns tone mapping, exposure and output colour space. The store
  * realizes the per-material `toneMapped` flag where the descriptor supplies it.
  */
-import { registerOpticalPresentationMask } from '../render-layers';
 import {
 	MeshBasicMaterial,
 	MeshLambertMaterial,
@@ -526,7 +525,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 						// renderer reads it as the colour-pass predicate and uses the
 						// pass-through mask during a shadow pass, so shadows stay unclipped.
 						const target = material as Material & { maskNode?: unknown; maskShadowNode?: unknown };
-						target.maskNode = registerOpticalPresentationMask(masks.colour);
+						target.maskNode = masks.colour;
 						target.maskShadowNode = masks.shadow;
 					}
 				}

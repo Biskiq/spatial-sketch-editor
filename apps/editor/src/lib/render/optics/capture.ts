@@ -10,7 +10,7 @@ import type { Layout3dPickRange } from '../../layout/wall-mesh-types';
 import { surfaceKey, type LayoutGeometrySurfaceRef } from '@portfolio/layout-core/plan';
 import { activeTraceRanges, type ActiveTraceRange } from '../correspondence/trace-primitive';
 import { hasOpticalStandIn, opticalIdentityOf, type OpticalIdentity } from './identity';
-import { isOpticalPresentationMask } from '../render-layers';
+import { isSliceClipMask } from '../clip/slice-clip-mask';
 import { participants, uncertainCoverage, type SourceMaterial } from '../skylight/participants';
 import { createCoverageReader } from '../skylight/surface-coverage';
 import type { Epoch, MeshBytes, Occurrence, OpticalMaterial, Update } from './types';
@@ -223,7 +223,7 @@ export function createOpticalCapture() {
 
 		function snapshotMaterial(material: SourceMaterial | undefined) {
 			if (!material?.visible || material.isShadowMaterial) return null;
-			const procedural = material.maskNode != null && !isOpticalPresentationMask(material.maskNode);
+			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
 			const unsupportedMaterial = procedural || uncertainCoverage(material);
 			const key = JSON.stringify([
 				material.uuid,
