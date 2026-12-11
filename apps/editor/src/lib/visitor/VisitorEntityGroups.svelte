@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { registerOpticalEntity } from '$lib/render/optics/identity';
 	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	/**
 	 * Scene entities in the world frame, shared by the editor Stage and the visitor.
@@ -102,10 +101,7 @@
 		geometry: resources.geometry,
 		scope: () => textureScope,
 		viewGeneration: rendererState === null ? undefined : () => rendererState.viewGeneration,
-		onRoot: (id, root, acceptHit) => {
-			registerOpticalEntity(root, id);
-			return onEntityRoot?.(id, root, acceptHit);
-		},
+		onRoot: (id, root, acceptHit) => onEntityRoot?.(id, root, acceptHit),
 		// Read inside the update effect, so a replaced scope re-runs it.
 		artworkScope: () => artworkScope,
 		onArtworkArrival: () => {
