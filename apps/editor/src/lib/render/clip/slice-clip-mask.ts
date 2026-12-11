@@ -80,6 +80,13 @@ export type SliceClipUniforms = {
 /** A TSL node the renderer evaluates; the free-form type keeps Three's generics out of the store. */
 export type MaskNode = object;
 
+const sliceMasks = new WeakSet<MaskNode>();
+
+/** The Stage's session clip does not change the as-built optical geometry. */
+export function isSliceClipMask(mask: MaskNode): boolean {
+	return sliceMasks.has(mask);
+}
+
 /** The two masks one material carries: colour pass and shadow pass. */
 export type SliceClipMasks = {
 	/** Evaluated in the colour pass: falsy discards the fragment. */
@@ -140,8 +147,10 @@ export function createSliceClipMask(
 	const hiddenByLevel = positionWorld.y
 		.greaterThan(uniforms.levelTopY as unknown as Tsl)
 		.or(positionWorld.y.lessThan(uniforms.levelBottomY as unknown as Tsl));
+	const colour = hiddenBySegment.or(hiddenByCutaway).or(hiddenByLevel).not() as unknown as MaskNode;
+	sliceMasks.add(colour);
 	return {
-		colour: hiddenBySegment.or(hiddenByCutaway).or(hiddenByLevel).not() as unknown as MaskNode,
+		colour,
 		// Shadows are the unclipped world: a constant true keeps every caster.
 		shadow: bool(true) as unknown as MaskNode,
 	};

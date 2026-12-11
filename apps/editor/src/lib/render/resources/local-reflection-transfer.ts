@@ -112,3 +112,22 @@ export function publishLocalReflectionDiagnostics(diagnostics: LocalReflectionDi
 		window as Window & { __biskiqLocalReflections?: LocalReflectionDiagnostics }
 	).__biskiqLocalReflections = diagnostics;
 }
+
+export function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<boolean> {
+	if (signal.aborted) return Promise.resolve(false);
+	return new Promise<boolean>((resolve, reject) => {
+		const done = (value: boolean) => {
+			signal.removeEventListener('abort', onAbort);
+			resolve(value);
+		};
+		const onAbort = () => done(false);
+		signal.addEventListener('abort', onAbort, { once: true });
+		promise.then(
+			() => done(!signal.aborted),
+			(error) => {
+				signal.removeEventListener('abort', onAbort);
+				reject(error);
+			},
+		);
+	});
+}

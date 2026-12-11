@@ -19,6 +19,7 @@ export function buildRegionMeshGeometry(
 	const uvs: number[] = [];
 	const surfaceByTriangle: RegionSurface[] = [];
 	const refsByTriangle: LayoutGeometrySurfaceRef[] = [];
+	const physicalSurfaceRoles: string[] = [];
 	const defaultFaces = ['top', 'underside', 'edge'] as const;
 	const refsByMaterial: LayoutGeometrySurfaceRef[] = defaultFaces.map((face) => ({
 		kind: 'region-face',
@@ -26,7 +27,7 @@ export function buildRegionMeshGeometry(
 		face,
 	}));
 	const slotByKey = new Map(refsByMaterial.map((ref, index) => [surfaceKey(ref), index]));
-	for (const { polygon, normal, surface, ref } of region.faces) {
+	for (const { polygon, normal, surface, ref, provenance } of region.faces) {
 		const reference =
 			ref?.kind === 'room-soffit'
 				? refsByMaterial[1]!
@@ -68,6 +69,19 @@ export function buildRegionMeshGeometry(
 			normals.push(...normal, ...normal, ...normal);
 			surfaceByTriangle.push(surface);
 			refsByTriangle.push(reference);
+			const edge =
+				provenance?.kind === 'void'
+					? `void:${provenance.voidId}:${provenance.edge}`
+					: provenance
+						? `carrier:${provenance.edge}`
+						: 'carrier';
+			physicalSurfaceRoles.push(
+				surface === 'edge'
+					? `revision-local:region:${region.regionId}:edge:${edge}:${physicalSurfaceRoles.length}`
+					: ref?.kind === 'room-soffit'
+						? JSON.stringify(['room-soffit', ref.roomId])
+						: key,
+			);
 		}
 		geometry.addGroup(start, positions.length / 3 - start, slot);
 	}
@@ -77,6 +91,7 @@ export function buildRegionMeshGeometry(
 	geometry.userData.hasCarrierContact = region.hasCarrierContact === true;
 	geometry.userData.regionSurfaces = surfaceByTriangle;
 	geometry.userData.surfaceRefs = refsByTriangle;
+	geometry.userData.physicalSurfaceRoles = physicalSurfaceRoles;
 	geometry.userData.materialRefs = refsByMaterial;
 	return geometry;
 }

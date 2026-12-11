@@ -14,6 +14,7 @@ import { releaseEntityItem } from './scene-entity-release';
 import { refreshEntityReflections } from './scene-entity-reflection';
 import { createAssemblyDrawRoots } from './scene-assembly-draw-roots';
 import { itemBounds } from './scene-item-bounds';
+import { registerOpticalEntity } from './optics/identity';
 import { Group, Mesh, type Object3D } from 'three';
 import type { EntityReflection } from './reflection-bindings';
 import { countWork } from '@portfolio/layout-core/kernel';
@@ -226,16 +227,24 @@ function setMaterial(
 	entry.reflection = reflection;
 }
 
+function withOpticalRootRegistration(onRoot?: SceneRootRegistration): SceneRootRegistration {
+	return (id, root, acceptHit) => {
+		registerOpticalEntity(root, id);
+		return onRoot?.(id, root, acceptHit);
+	};
+}
+
 export function createSceneEntityRepresentation(
 	options: SceneEntityRepresentationOptions,
 ): SceneEntityRepresentation {
 	const object3d = new Group();
 	object3d.name = 'SceneEntities';
+	const onRoot = withOpticalRootRegistration(options.onRoot);
 	const artworks = createSceneArtworkRepresentation({
 		store: options.store,
 		geometry: options.geometry,
 		onArrival: options.onArtworkArrival,
-		onRoot: options.onRoot,
+		onRoot,
 		onError: options.onArtworkError,
 	});
 	const models = createSceneModelRepresentation({
@@ -243,14 +252,14 @@ export function createSceneEntityRepresentation(
 		geometry: options.geometry,
 		casters: options.casters ?? NO_CASTERS,
 		viewGeneration: options.viewGeneration,
-		onRoot: (id, root) => options.onRoot?.(id, root),
+		onRoot,
 		onDrawn: (id) => options.onModelDrawn?.(id),
 		onState: (id, state) => options.onModelState?.(id, state),
 		onFinishOutcome: options.onFinishOutcome,
 	});
 	object3d.add(artworks.object3d, models.object3d);
 	const retained = new Map<string, RetainedItem>();
-	const assemblyRoots = createAssemblyDrawRoots(object3d, options.onRoot);
+	const assemblyRoots = createAssemblyDrawRoots(object3d, onRoot);
 	const pending = new Set<Promise<void>>();
 	let disposed = false;
 	let previous: SceneRenderDescription | null = null;
@@ -409,9 +418,8 @@ export function createSceneEntityRepresentation(
 		group.add(mesh);
 		const unregister =
 			item.component === undefined
-				? (object3d.add(group), options.onRoot?.(item.id, group) ?? null)
+				? (object3d.add(group), onRoot(item.id, group) ?? null)
 				: assemblyRoots.attach(item.component, group, mesh);
-
 		const entry: RetainedItem = {
 			materialInputs,
 			reflection,

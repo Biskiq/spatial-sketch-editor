@@ -1,3 +1,4 @@
+import { registerOpticalStandIn } from './optics/identity';
 /**
  * Small, dependency-free entry helpers for the retaining Scene model
  * representation: placement, fallback ownership, source identity and the two
@@ -108,6 +109,7 @@ export function buildFallbackEntry(
 	const { fallback } = entry.item;
 	const group = new Group();
 	group.name = `SceneModelFallback:${entry.item.id}`;
+	registerOpticalStandIn(group);
 	const geometries: GeometryLease[] = [];
 	const materials: MaterialLease[] = [];
 	for (const part of fallback.parts) {

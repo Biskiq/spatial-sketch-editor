@@ -6,8 +6,8 @@
 // re-exported. The WebGPU subpath is loaded lazily so the GPU adapter stays out
 // of WebGL2 and ordinary startup.
 
-import { MeshBVH, REVISION } from 'biskiq-optics-bvh';
-import type { BufferGeometry } from 'three';
+import { estimateMemoryInBytes, MeshBVH, ObjectBVH, REVISION, SAH } from 'biskiq-optics-bvh';
+import { Box3, BufferGeometry, Mesh, Sphere, type Triangle } from 'three';
 
 /** The revision reported by the installed optics package, not a copied literal. */
 export const OPTICS_BVH_REVISION: string = REVISION;
@@ -46,6 +46,71 @@ export function opticalBvhSlotOrder(bvh: MeshBVH, triangleCount: number): Uint32
 	const order = new Uint32Array(triangleCount);
 	for (let slot = 0; slot < triangleCount; slot += 1) order[slot] = bvh.resolveTriangleIndex(slot);
 	return order;
+}
+
+/** CPU callbacks report the original primitive index directly. */
+export function opticalTriangleCast(
+	tree: MeshBVH,
+	entry: (box: Box3) => number,
+	intersects: (box: Box3) => boolean,
+	triangle: (value: Triangle, index: number) => boolean,
+): void {
+	tree.shapecast({
+		boundsTraverseOrder: entry,
+		intersectsBounds: intersects,
+		intersectsTriangle: triangle,
+	});
+}
+
+export function opticalTreeBytes(tree: MeshBVH) {
+	const { roots, indirectBuffer } = MeshBVH.serialize(tree, { cloneBuffers: false });
+	return roots.reduce((sum, root) => sum + root.byteLength, indirectBuffer?.byteLength ?? 0);
+}
+
+/** Snapshot-only proxies for the ObjectBVH comparison. Its public refit visits all nodes. */
+export function opticalObjectIndex(entries: readonly { path: string; bounds: Box3 }[]) {
+	const proxies = new Map<string, Mesh>();
+	const paths = new Map<Mesh, string>();
+	// ObjectBVH stores Float32 bounds, and its full refit writes extrema directly.
+	const pad = (box: Box3) =>
+		box.expandByScalar(
+			4 *
+				2 ** -23 *
+				Math.max(1, ...box.min.toArray().map(Math.abs), ...box.max.toArray().map(Math.abs)),
+		);
+	for (const { path, bounds } of entries) {
+		const geometry = new BufferGeometry();
+		geometry.boundingBox = pad(bounds.clone());
+		geometry.boundingSphere = bounds.getBoundingSphere(new Sphere());
+		const proxy = new Mesh(geometry);
+		proxy.visible = false; // optical broad phase is independent of authoring visibility
+		proxies.set(path, proxy);
+		paths.set(proxy, path);
+	}
+	const tree = new ObjectBVH([...proxies.values()], { strategy: SAH, includeInstances: false });
+	let nodes = 0;
+	tree.traverse(() => {
+		nodes += 1;
+	});
+	return {
+		nodes,
+		bytes: estimateMemoryInBytes(tree),
+		refit(changed: readonly { path: string; bounds: Box3 }[]) {
+			for (const { path, bounds } of changed) {
+				const geometry = proxies.get(path)!.geometry;
+				pad(geometry.boundingBox!.copy(bounds));
+				bounds.getBoundingSphere(geometry.boundingSphere!);
+			}
+			tree.refit();
+			return nodes;
+		},
+		cast(intersects: (box: Box3) => boolean, visit: (path: string) => boolean) {
+			tree.shapecast({
+				intersectsBounds: intersects,
+				intersectsObject: (object) => visit(paths.get(object as Mesh)!),
+			});
+		},
+	};
 }
 
 type OpticsWebgpu = typeof import('biskiq-optics-bvh/webgpu');

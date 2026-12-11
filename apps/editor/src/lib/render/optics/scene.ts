@@ -1,0 +1,247 @@
+import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from 'three';
+import { buildOpticalMeshBVH, opticalTreeBytes } from '../bvh-adapter';
+import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
+import { finiteBounds } from './bounds';
+import {
+	coverageByteLength,
+	internCoverage,
+	MAX_OPTICAL_COVERAGE_BYTES,
+	residentCoveragePlanes,
+} from './coverage';
+import { buildOccurrenceTree } from './tlas';
+import {
+	sameEpoch,
+	type Epoch,
+	type Install,
+	type MeshBytes,
+	type Occurrence,
+	type OccurrenceBoundsChange,
+	type OpticalMaterial,
+	type Update,
+} from './types';
+
+const plainBounds = (box: Box3 | null | undefined) =>
+	box ? { min: box.min.toArray(), max: box.max.toArray() } : null;
+
+function buildMesh(data: MeshBytes) {
+	const position = new BufferAttribute(data.position, 3);
+	if (!position.count || !Number.isInteger(position.count) || !data.position.every(Number.isFinite))
+		throw new Error('invalid-position');
+	const bounds = new Box3();
+	let bytes = data.position.byteLength + (data.index?.byteLength ?? 0);
+	let accelerationBytes = 0;
+	const point = new Vector3();
+	const ranges = data.ranges.map((range) => {
+		if (
+			!Number.isInteger(range.start / 3) ||
+			!Number.isInteger(range.count / 3) ||
+			range.start < 0 ||
+			range.count < 3 ||
+			range.start + range.count > (data.index?.length ?? position.count)
+		)
+			throw new Error('invalid-range');
+		const primitive = ownedTracePrimitive(data.index, [range]);
+		const geometry = new BufferGeometry();
+		geometry.setAttribute('position', position);
+		geometry.setIndex(new BufferAttribute(primitive.indices, 1));
+		for (const vertex of primitive.indices) {
+			if (vertex >= position.count) throw new Error('invalid-index');
+			bounds.expandByPoint(point.fromBufferAttribute(position, vertex));
+		}
+		const tree = buildOpticalMeshBVH(geometry);
+		bytes +=
+			primitive.indices.byteLength +
+			primitive.sourceTriangle.byteLength +
+			primitive.rangeIndex.byteLength +
+			primitive.materialIndex.byteLength;
+		accelerationBytes += opticalTreeBytes(tree);
+		return { range, primitive, tree };
+	});
+	for (const { values, size } of Object.values(data.attributes)) {
+		if (values.length !== position.count * size || !values.every(Number.isFinite))
+			throw new Error('invalid-attribute');
+		bytes += values.byteLength;
+	}
+	if (!finiteBounds(bounds)) throw new Error('invalid-local-bounds');
+	return { data, bounds, ranges, bytes, accelerationBytes };
+}
+
+type Mesh = ReturnType<typeof buildMesh>;
+
+function buildOccurrence(
+	record: Occurrence,
+	mesh: Mesh,
+	materials: ReadonlyMap<string, OpticalMaterial>,
+	previous?: Box3,
+) {
+	if (!validTransform(record.world)) throw new Error('invalid-transform');
+	const world = new Matrix4().fromArray(record.world);
+	const bounds = mesh.bounds.clone().applyMatrix4(world);
+	if (!finiteBounds(bounds)) throw new Error('invalid-world-bounds');
+	const inverse = world.clone().invert();
+	if (!inverse.elements.every(Number.isFinite)) throw new Error('invalid-inverse');
+	return {
+		record,
+		mesh,
+		world,
+		inverse,
+		bounds,
+		previousBounds: previous ?? null,
+		normal: new Matrix3().getNormalMatrix(world),
+		parity: world.determinant() < 0 ? (-1 as const) : (1 as const),
+		materials: record.materials.map((key) => {
+			if (key === null) return null;
+			const value = materials.get(key);
+			if (!value) throw new Error('missing-material');
+			return value;
+		}),
+	};
+}
+
+export type BuiltOccurrence = ReturnType<typeof buildOccurrence>;
+
+export class OpticalScene {
+	#epoch: Epoch | null = null;
+	#latestAcceptance = -1;
+	#meshes = new Map<string, Mesh>();
+	#materials = new Map<string, OpticalMaterial>();
+	occurrences = new Map<string, BuiltOccurrence>();
+	index = buildOccurrenceTree([]);
+	unqualified: readonly string[] = [];
+
+	current(epoch: Epoch) {
+		return sameEpoch(this.#epoch, epoch);
+	}
+
+	/** Each successful acceptance replaces the prior lease. Failed installs have no readable epoch. */
+	install(update: Update): Install {
+		const { epoch } = update;
+		if (epoch.acceptance <= this.#latestAcceptance)
+			return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
+		this.#latestAcceptance = epoch.acceptance;
+		const previousEpoch = this.#epoch;
+		this.#epoch = null;
+		const start = performance.now();
+		try {
+			const sameProject = previousEpoch !== null && previousEpoch.project === epoch.project;
+			const meshes = sameProject ? new Map(this.#meshes) : new Map<string, Mesh>();
+			const materials = sameProject ? new Map(this.#materials) : new Map<string, OpticalMaterial>();
+			const next = sameProject ? new Map(this.occurrences) : new Map<string, BuiltOccurrence>();
+			let blasBuilds = 0;
+			for (const mesh of update.meshes) {
+				if (meshes.has(mesh.key)) continue;
+				const built = buildMesh(mesh);
+				meshes.set(mesh.key, built);
+				blasBuilds += built.ranges.length;
+			}
+			const planes = residentCoveragePlanes(materials.values());
+			for (const material of update.materials) {
+				if (![0, 1, 2].includes(material.side)) throw new Error('invalid-material-side');
+				if (
+					material.surface.kind === 'thin-sheet' &&
+					material.surface.transmission.some(
+						(value) => !Number.isFinite(value) || value < 0 || value > 1,
+					)
+				)
+					throw new Error('invalid-sheet-transmission');
+				materials.set(material.id, internCoverage(material, planes));
+			}
+			let topology = !sameProject;
+			const transitions: OccurrenceBoundsChange[] = [];
+			for (const path of update.removed) {
+				const previous = next.get(path);
+				if (!previous) continue;
+				transitions.push({ path, previous: plainBounds(previous.bounds), current: null });
+				topology = next.delete(path) || topology;
+			}
+			const boundsChanged: { path: string; bounds: Box3 }[] = [];
+			const changed = [...update.changed];
+			for (const move of update.moved) {
+				const previous = next.get(move.path);
+				if (!previous) throw new Error('unknown-occurrence-motion');
+				changed.push({ ...previous.record, world: move.world });
+			}
+			for (const record of changed) {
+				const mesh = meshes.get(record.mesh);
+				if (!mesh) throw new Error('missing-mesh');
+				const previous = next.get(record.path);
+				const occurrence = buildOccurrence(record, mesh, materials, previous?.bounds);
+				next.set(record.path, occurrence);
+				transitions.push({
+					path: record.path,
+					previous: plainBounds(occurrence.previousBounds),
+					current: plainBounds(occurrence.bounds),
+				});
+				if (!previous || previous.mesh !== mesh) topology = true;
+				if (previous && !previous.bounds.equals(occurrence.bounds))
+					boundsChanged.push({ path: record.path, bounds: occurrence.bounds });
+			}
+
+			const liveMeshes = new Map<string, Mesh>();
+			const liveMaterials = new Map<string, OpticalMaterial>();
+			for (const { record, mesh, materials: resolved } of next.values()) {
+				liveMeshes.set(record.mesh, mesh);
+				for (const material of resolved) if (material) liveMaterials.set(material.id, material);
+			}
+			const textureBytes = coverageByteLength(liveMaterials.values());
+			if (textureBytes > MAX_OPTICAL_COVERAGE_BYTES) throw new Error('optical-coverage-budget');
+			let tlasBuilds = 0;
+			let nodesRefit = 0;
+			const rebuild = () => {
+				tlasBuilds++;
+				return buildOccurrenceTree([...next].map(([path, { bounds }]) => ({ path, bounds })));
+			};
+			let index = this.index;
+			if (topology) index = rebuild();
+			else if (boundsChanged.length) {
+				nodesRefit = index.refit(boundsChanged);
+				if (index.cost() >= 2 * index.baseline && index.cost() > 0) index = rebuild();
+			}
+			const sum = <T>(items: Iterable<T>, bytes: (item: T) => number) => {
+				let total = 0;
+				for (const item of items) total += bytes(item);
+				return total;
+			};
+			this.#meshes = liveMeshes;
+			this.#materials = liveMaterials;
+			this.occurrences = next;
+			this.index = index;
+			this.unqualified = update.unqualified;
+			this.#epoch = epoch;
+			return {
+				status: 'installed',
+				epoch,
+				bounds: transitions,
+				work: {
+					occurrenceRecords: changed.length,
+					transformRecords: update.moved.length,
+					removedRecords: update.removed.length,
+					blasBuilds,
+					geometryBytes: sum(liveMeshes.values(), (mesh) => mesh.bytes),
+					textureBytes,
+					textureUploadBytes: coverageByteLength(update.materials),
+					meshUploadBytes: sum(
+						update.meshes,
+						(mesh) =>
+							mesh.position.byteLength +
+							(mesh.index?.byteLength ?? 0) +
+							sum(Object.values(mesh.attributes), ({ values }) => values.byteLength),
+					),
+					blasBytes: sum(liveMeshes.values(), (mesh) => mesh.accelerationBytes),
+					tlasNodes: index.nodes,
+					tlasBytes: index.numericBytes,
+					nodesRefit,
+					tlasBuilds,
+					tlasCost: index.cost(),
+					milliseconds: performance.now() - start,
+				},
+			};
+		} catch (error) {
+			return {
+				status: 'refused',
+				epoch,
+				reason: error instanceof Error ? error.message : 'invalid-snapshot',
+			};
+		}
+	}
+}

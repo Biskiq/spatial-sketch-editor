@@ -7,11 +7,17 @@ type DrawSubject = {
 	component: NonNullable<SceneRenderItem['component']> | null;
 };
 
-export function sceneDrawSubjects(scene: RuntimeScene): DrawSubject[] {
+export function sceneDrawSubjects(
+	scene: RuntimeScene,
+	onUnrepresented?: (id: string) => void,
+): DrawSubject[] {
 	return scene.entities.flatMap<DrawSubject>((entity) => {
 		if (entity.kind !== 'assembly') return [{ entity, component: null }];
 		const definition = scene.objectDefinitions?.get(entity.id);
-		if (definition === undefined) return [];
+		if (definition === undefined) {
+			onUnrepresented?.(entity.id);
+			return [];
+		}
 		const evaluated = evaluateObjectDefinition(definition);
 		const parts =
 			evaluated.kind === 'evaluated' ? evaluated.activeComponents : definition.components;

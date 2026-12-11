@@ -405,9 +405,8 @@ export function describeSceneModel(input: SceneModelInput): SceneModelItem {
 			look?.normalScale?.join(',') ?? '-',
 			// The Glow owner is styled; its value is a uniform the instance writes.
 			input.glow?.identity ?? '-',
-			// The legacy variant seed predates Finish, so two structurally
-			// different plans can share it. Include the plan and its resolved image
-			// sources so a restyle cannot retain the previous graph or bytes.
+			// A legacy variant seed can survive restyling. Key the plan and resolved
+			// image sources to prevent reuse of the previous graph or bytes.
 			look?.finish === undefined ? '-' : JSON.stringify(look.finish),
 			look?.slotUris === undefined
 				? '-'
@@ -446,11 +445,6 @@ function sceneModelItem(
 	fixtureCaster: boolean,
 	carrierChannelsOf?: (textureId: string) => 1 | 2 | 3 | 4 | null,
 ): SceneModelItem {
-	// The resolved look a model's meshes are remapped to; without an instance the
-	// asset keeps its own materials. `paper-aged` is the catalogue fallback the
-	// per-entity renderer used for a model instance. A remap keeps the model's own
-	// UV0, so a metric tile mapping has no basis and is ignored; an explicit UV
-	// mapping, the normal strength and the flip still apply.
 	const effective = entity.materialInstanceId
 		? sceneFinishFor(
 				scene,
@@ -499,8 +493,11 @@ export function describeSceneRender(
 		const artworks: SceneArtworkItem[] = [];
 		const models: SceneModelItem[] = [];
 		const rigs = fixtureRigAssociations(scene);
+		const unrealizedBodies: string[] = [];
 
-		for (const { entity, component } of sceneDrawSubjects(scene)) {
+		for (const { entity, component } of sceneDrawSubjects(scene, (id) =>
+			unrealizedBodies.push(id),
+		)) {
 			if (isSceneModelEntity(entity)) {
 				models.push(sceneModelItem(entity, scene, rigs.casters.has(entity.id), carrierChannelsOf));
 				continue;
@@ -558,7 +555,11 @@ export function describeSceneRender(
 			}
 			if (!isSceneFormEntity(entity)) continue;
 			const form = forms?.evaluate(entity.form) ?? null;
-			if (form === null) continue;
+			const id = component === null ? entity.id : JSON.stringify([component.rootId, component.id]);
+			if (form === null) {
+				unrealizedBodies.push(id);
+				continue;
+			}
 			const look = sceneFinishFor(
 				scene,
 				{
@@ -579,7 +580,6 @@ export function describeSceneRender(
 			};
 			const scale: SceneVec3 = [1, 1, 1];
 			const transform = entityTransform(entity, 1);
-			const id = component === null ? entity.id : JSON.stringify([component.rootId, component.id]);
 			items.push({
 				id,
 				...(component === null ? {} : { component }),
@@ -607,6 +607,6 @@ export function describeSceneRender(
 			});
 		}
 
-		return { items, artworks, models };
+		return { items, artworks, models, ...(unrealizedBodies.length ? { unrealizedBodies } : {}) };
 	});
 }

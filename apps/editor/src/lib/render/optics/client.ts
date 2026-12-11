@@ -1,0 +1,192 @@
+import type { Object3D } from 'three';
+import { createOpticalCapture, type CaptureLease } from './capture';
+import type { Request, Response } from './protocol';
+import {
+	sameEpoch,
+	uncertainty,
+	type Epoch,
+	type Install,
+	type Query,
+	type QueryResult,
+} from './types';
+
+type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
+type Pending = { resolve(value: Response): void; reject(reason: unknown): void };
+let nextWorldScope = 0;
+
+export function createWorldOpticalQueries(
+	roots: () => readonly Object3D[],
+	suspended: () => boolean = () => false,
+	incompleteGeometry: () => string | null = () => null,
+) {
+	const capture = createOpticalCapture();
+	const project = 'world:' + ++nextWorldScope;
+	let epoch: Epoch = { project, source: 0, assets: 0, acceptance: 0 };
+	let worker: Worker | null = null;
+	let lease: CaptureLease | null = null;
+	let controller = new AbortController();
+	let disposed = false;
+	let serial = 0;
+	let settled: Install | null = null;
+	let building: Promise<Install> | null = null;
+	let queue = Promise.resolve();
+	const pending = new Map<number, Pending>();
+	let rejectedJobs = 0;
+
+	function release(reason: unknown) {
+		worker?.terminate();
+		worker = null;
+		lease = null;
+		settled = null;
+		for (const { reject } of pending.values()) reject(reason);
+		pending.clear();
+	}
+
+	function request(message: WorkRequest, signal?: AbortSignal) {
+		if (!worker) {
+			worker = new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' });
+			worker.onmessage = ({ data }: MessageEvent<Response>) => pending.get(data.id)?.resolve(data);
+			worker.onerror = () => release(new Error('optical-worker-error'));
+			worker.onmessageerror = () => release(new Error('optical-worker-message-error'));
+		}
+		const target = worker;
+		return new Promise<Response>((resolve, reject) => {
+			const finish = () => {
+				pending.delete(message.id);
+				signal?.removeEventListener('abort', abort);
+			};
+			const abort = () => {
+				finish();
+				if (target === worker)
+					target.postMessage({ kind: 'cancel', id: message.id } satisfies Request);
+				reject(signal?.reason);
+			};
+			signal?.throwIfAborted();
+			pending.set(message.id, {
+				resolve: (value) => {
+					finish();
+					resolve(value);
+				},
+				reject: (reason) => {
+					finish();
+					reject(reason);
+				},
+			});
+			signal?.addEventListener('abort', abort, { once: true });
+			try {
+				// Mesh arrays are fresh capture scratch. Only the worker owns them after posting.
+				const transfers =
+					message.kind === 'install'
+						? message.update.meshes.flatMap((mesh) =>
+								[
+									mesh.position,
+									mesh.index,
+									...Object.values(mesh.attributes).map(({ values }) => values),
+								].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
+							)
+						: [];
+				target.postMessage(message, transfers);
+			} catch (error) {
+				finish();
+				reject(error);
+			}
+		});
+	}
+
+	function invalidate(kind: 'source' | 'assets' = 'source') {
+		if (disposed) return;
+		controller.abort('superseded');
+		controller = new AbortController();
+		epoch = { ...epoch, [kind]: epoch[kind] + 1, acceptance: epoch.acceptance + 1 };
+		settled = null;
+		building = null;
+	}
+
+	function accept(): Promise<Install> {
+		const expected = epoch;
+		const signal = controller.signal;
+		const current = () => !disposed && !suspended() && !signal.aborted;
+		const refused = (status: 'refused' | 'superseded', reason: string): Install => {
+			rejectedJobs++;
+			return { status, epoch: expected, reason };
+		};
+		if (!current()) return Promise.resolve(refused('refused', 'world-not-accepted'));
+		const incomplete = incompleteGeometry();
+		if (incomplete !== null)
+			return Promise.resolve(refused('refused', 'incomplete-world:' + incomplete));
+		if (settled?.status === 'installed' && sameEpoch(settled.epoch, expected))
+			return Promise.resolve(settled);
+		if (building) return building;
+		const job = queue.then(async (): Promise<Install> => {
+			if (!current()) return refused('superseded', 'obsolete-acceptance');
+			try {
+				const captured = await capture(roots(), expected, lease, signal);
+				if (!current()) return refused('superseded', 'obsolete-acceptance');
+				// Drain an in-flight install before preparing the next delta, even when its output is obsolete.
+				const response = await request({ kind: 'install', id: ++serial, update: captured.update });
+				if (response.kind !== 'install') throw new Error('unexpected-worker-response');
+				const result = response.result;
+				if (result.status === 'installed') lease = captured.lease;
+				else {
+					release(result.reason);
+					rejectedJobs++;
+				}
+				if (!current()) return refused('superseded', 'obsolete-acceptance');
+				const incomplete = incompleteGeometry();
+				if (incomplete !== null) return refused('refused', 'incomplete-world:' + incomplete);
+				settled = result;
+				return result;
+			} catch (error) {
+				return current()
+					? refused('refused', error instanceof Error ? error.message : 'optical-capture-error')
+					: refused('superseded', 'obsolete-acceptance');
+			}
+		});
+		building = job;
+		queue = job.then(() => {
+			if (building === job) building = null;
+		});
+		return job;
+	}
+
+	async function query(queries: readonly Query[], signal?: AbortSignal): Promise<QueryResult[]> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const unavailable = (reason: string) => queries.map(() => uncertainty(reason));
+		if (combined.aborted) return unavailable('cancelled');
+		if (queries.length > 4096) return unavailable('query-batch-budget');
+		const install = await accept();
+		if (combined.aborted || suspended() || !sameEpoch(epoch, expected))
+			return unavailable('superseded');
+		if (install.status !== 'installed') return unavailable(install.reason);
+		try {
+			const response = await request(
+				{ kind: 'query', id: ++serial, epoch: expected, queries },
+				combined,
+			);
+			if (combined.aborted || suspended() || !sameEpoch(epoch, expected))
+				return unavailable('superseded');
+			const incomplete = incompleteGeometry();
+			if (incomplete !== null) return unavailable('incomplete-world:' + incomplete);
+			return response.kind === 'query'
+				? response.results
+				: unavailable('unexpected-worker-response');
+		} catch {
+			rejectedJobs++;
+			return unavailable(combined.aborted ? 'cancelled' : 'worker-query-error');
+		}
+	}
+
+	return {
+		accept,
+		query,
+		invalidate,
+		stats: () => ({ rejectedJobs, install: settled }),
+		dispose() {
+			disposed = true;
+			controller.abort('disposed');
+			release('disposed');
+		},
+	};
+}
