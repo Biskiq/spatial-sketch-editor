@@ -28,11 +28,23 @@ What changed:
    gain from that one product, so a pending geographic edit never mixes generations. `StageCanvas`
    passes it to `WorldEnvironment` and the plate; no consumer polls the optical cache.
    **Publication gate.** A delivered product is shown only once the World's LF5/LF6 publication
-   admits it (`skylight/publication.svelte.ts`): its lattice is installed for that product, or the
-   skylight will not build for it (inactive, preview-suspended, animating, or its build failed and
-   the read is detached). The skylight keeps its installed lattice until the replacement installs,
-   so World (ground, plate, background, bodies, gain) and receivers are always one generation. The
-   first product, and a product of another Sky (the Stage's live preview), show at once.
+   admits it (`skylight/publication.svelte.ts`): its lattice is installed for that product, the
+   World is confirmed empty for it (a valid no-lattice publication, below), or the skylight will
+   not build for it (inactive, preview-suspended, animating, or its build failed and the read is
+   detached). The skylight keeps its installed lattice until the replacement installs, so World
+   (ground, plate, background, bodies, gain) and receivers are always one generation.
+   **Empty World (F5).** Confirmed empty geometry has no LF5 tiers. The producer then installs the
+   `'empty'` outcome for the product's key, publishes it, and the receiver forgets its extent
+   (`receiver.forget()`: no lattice and no obsolete `latticeKnown` extent left to zero the ground),
+   so the ground reads open sky everywhere. Unresolved work stays pending and a failed build stays
+   failed: empty is a third, settled outcome, never either of those.
+   **Preview authorization (F6).** The gate admits only the **accepted** Sky's product, and only
+   once LF5 presents it (`skylightAdmit`). Source inequality at the gate is not authorization: a
+   delivered-but-superseded accepted product (B, while C is requested and LF5 still presents A) is
+   never admitted. A live preview is authorized by the resolved environment's own `previewing`
+   signal (the Stage's shown Sky differs from its accepted Sky during a scrub or drag), which shows
+   the preview product at once, as before. The first product shows at once. Latest-only
+   cancellation is unchanged.
 3. **C, D — reflectance lit by irradiance.** The lit ground is `albedo`, lit by the shared Sun/Moon
    and the LF5 receiver through a new `skylight: 'exterior-ground'` role
    (`material-descriptor.ts`). Its open-sky term `skyIrradiance` is scoped in the shader
@@ -108,6 +120,23 @@ canvas for the product shown at that moment within 6 levels (dusk witness: 134, 
 during; 1, 1, 1 after), so no image cached during pending is reused after publication. No
 freshness defect was found; no fix was made. The Stage plate reads the same
 `resolvedEnvironment.look` as the disc (`worldEnvironmentPlateRadiance`), so it shares the gate.
+
+**Empty World (F5).** The harness removes every body (the World's bounds become null, as the
+Visitor's do), so LF5 publishes `'empty'` and no obsolete extent remains. On all four runs: civil
+dusk empty, every point (open ×2, the former courtyard ×3, outside) is **156, 111, 130**, equal to
+`srgb(groundRadiance × gain)`; an edit to golden hour + 20 min publishes a new `'empty'` key and
+every point is **147, 118, 100** (expected); restoring the bodies publishes a settled lattice and
+the courtyard returns within the allowance (WebGPU 83, 76, 77; WebGL2 46, 53, 63 under open
+147, 118, 100). Negative controls: with the producer's previous return-without-publication the
+empty wait never publishes (the gate stays blocked, the F5 defect); with `forget()` leaving
+`latticeKnown` set the former courtyard reads 0, 0, 0 (the obsolete extent).
+
+**Superseded products (F6).** Focused witnesses in `resolved-world-environment.test.ts`: rapid
+accepted edits A → B → C, with B delivered while C is requested and LF5 still presenting A, keep A
+shown and never admit B; C shows once LF5 presents it. A live preview shows its product at once
+and an accepted edit after it is gated again. `skylightAdmit` admits only the accepted Sky's
+product, once presented. With the previous gate (`!own || presents`) the first and third fail and
+the preview witness still passes, so responsiveness is unchanged.
 
 ### After: product route
 
@@ -277,7 +306,41 @@ linear patch reads, not visible-output evidence, which is how the regression pas
 | D | `WorldEnvironment.svelte:322` (hemisphere only without spatial skylight); `material-store.ts:509` (`bindSkylight` gated by `clipsWithStore`); `skylight/receiver.ts:267` returns zero irradiance outside the site lattice, so binding alone is not enough for a 400 m disc |
 | E | `sky-background.ts:73` |
 
+### After: product route, empty World journey (F5/F6)
+
+New project, no geometry, geographic Toronto, UTC −4, 21 June, 1440×900, against the local stack,
+WebGPU and WebGL2 (WebGL backend confirmed). Noon (12:20) → golden (20:30) → civil dusk (21:25) →
+golden, place a 1 m Box from the Library, dusk, delete the Box, noon. Every edit published
+(`resolved.pending` false; skylight `installed` was `'empty'` while empty and `'settled'` with
+the Box) and never stuck behind the gate. Plate, disc at ±8.5 m and the far disc at 25 m, both
+backends, final sRGB:
+
+| Step | Skylight | Expected `srgb(L_g·gain)` | Plate / disc / far disc |
+| --- | --- | --- | --- |
+| Empty, noon | empty | 133, 122, 114 | 133, 122, 114 (all) |
+| Empty, golden | empty | 149, 117, 102 | 149, 117, 102 (far 150, 117, 102) |
+| Empty, dusk | empty | 156, 110, 132 | 156, 110, 132 (all) |
+| Box, golden | settled | 149, 117, 102 | 149, 117, 102 (far 150, 117, 102) |
+| Box, dusk | settled | 156, 110, 132 | 156, 110, 132 (all) |
+| Box deleted, dusk | empty | 156, 110, 132 | 156, 110, 132 (all) |
+| Box deleted, noon | empty | 133, 122, 114 | 133, 122, 114 (all) |
+
+These are the ground output with two pre-existing authoring layers hidden. Both layers predate
+this PR and the PR leaves them unchanged (next section). As shown, the plate equals the table except where
+those layers draw.
+
 ## Adjacent defects (inspection, not reproduced)
+
+- **Shadow catcher without a shadow light (pre-existing; reproduced in the F5/F6 journey).**
+  `StageMatGround`'s plate catcher (`ShadowMaterial`, opacity 0.2) darkens the whole plate to
+  0.8× when no shadow-casting light exists. At civil dusk the Sun and Moon are below the horizon,
+  so the scene has no lights and the shown plate is 141, 99, 119 against the disc's 156, 110, 132:
+  a seam at the plate edge, WebGPU and WebGL2. Hiding the catcher restores 156, 110, 132. The
+  catcher and the light lifecycle are untouched by this PR. Left out of scope (not ground
+  illumination).
+- **Grid overlay outside the workspace (pre-existing, authoring ink).** The Stage grid overlay
+  (`STAGE_OVERLAY_LAYER`) tints the plate beyond the workspace rectangle (far plate 135, 104, 91
+  against 149, 117, 102 at golden with the Box); hidden, it reads 150, 117, 102.
 
 - `StageSnapshotRenderer.svelte:188` sets `toneMappingExposure = displayGain(response)` without the
   view gain, and the Calibrated snapshot renders into a non-output target (no tone mapping), so

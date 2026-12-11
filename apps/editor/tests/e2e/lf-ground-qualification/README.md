@@ -45,5 +45,9 @@ Also:
   retains noon, then lands near-black at the noon gain, checked in linear.
 - The Experience snapshot service (the Stage's snapshot host and cache) matches the canvas within
   6 levels before the edit, while pending and after publication.
+- Empty World: removing every body (bounds null) publishes LF5's `'empty'` outcome. No obsolete
+  lattice extent remains: every point, including the former courtyard, equals
+  `srgb(groundRadiance × gain)`. A geographic edit while empty publishes again. Restoring the
+  bodies publishes a settled lattice with the courtyard within the allowance.
 - The stylized Daylight control presents at unit gain.
 - No browser or GPU errors.
