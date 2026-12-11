@@ -41,7 +41,13 @@ function multiply(op: Operator, x: Float64Array, out: Float64Array) {
 }
 
 /** r = b − x + ρ F x, returning ‖r‖∞. */
-export function residual(op: Operator, rho: Float64Array, b: Float64Array, x: Float64Array, r: Float64Array) {
+export function residual(
+	op: Operator,
+	rho: Float64Array,
+	b: Float64Array,
+	x: Float64Array,
+	r: Float64Array,
+) {
 	multiply(op, x, r);
 	let norm = 0;
 	for (let k = 0; k < r.length; k++) {
@@ -77,7 +83,9 @@ function components(op: Operator) {
 function losslessWithheld(op: Operator, rho: Float64Array, b: Float64Array) {
 	const withheld = new Uint8Array(op.n);
 	let any = false;
-	for (let i = 0; i < op.n; i++) if (rho[i * 3]! >= LOSSLESS || rho[i * 3 + 1]! >= LOSSLESS || rho[i * 3 + 2]! >= LOSSLESS) any = true;
+	for (let i = 0; i < op.n; i++)
+		if (rho[i * 3]! >= LOSSLESS || rho[i * 3 + 1]! >= LOSSLESS || rho[i * 3 + 2]! >= LOSSLESS)
+			any = true;
 	if (!any) return withheld;
 	const { label, count } = components(op);
 	for (let c = 0; c < 3; c++) {
@@ -131,7 +139,11 @@ export function solve(
 	rho: Float64Array,
 	h0: Float64Array,
 	x0: Float64Array | null,
-	{ tolerance, maxSweeps, solver }: { tolerance: number; maxSweeps: number; solver: 'sweep' | 'cg' },
+	{
+		tolerance,
+		maxSweeps,
+		solver,
+	}: { tolerance: number; maxSweeps: number; solver: 'sweep' | 'cg' },
 ): Solution {
 	const start = performance.now();
 	const n = op.n;
@@ -165,30 +177,30 @@ export function solve(
 		norm = residual(op, rho, b, x, r);
 	}
 	while (bound() > target() && sweeps < maxSweeps) {
-			const order = Array.from({ length: n }, (_, i) => i).sort(
-				(a, c) =>
-					Math.max(Math.abs(r[c * 3]!), Math.abs(r[c * 3 + 1]!), Math.abs(r[c * 3 + 2]!)) -
-					Math.max(Math.abs(r[a * 3]!), Math.abs(r[a * 3 + 1]!), Math.abs(r[a * 3 + 2]!)),
-			);
-			for (const i of order) {
-				if (withheld[i]) continue;
-				let s0 = 0;
-				let s1 = 0;
-				let s2 = 0;
-				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
-					const j = op.col[e]! * 3;
-					const f = op.value[e]!;
-					s0 += f * x[j]!;
-					s1 += f * x[j + 1]!;
-					s2 += f * x[j + 2]!;
-				}
-				x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
-				x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
-				x[i * 3 + 2] = b[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
+		const order = Array.from({ length: n }, (_, i) => i).sort(
+			(a, c) =>
+				Math.max(Math.abs(r[c * 3]!), Math.abs(r[c * 3 + 1]!), Math.abs(r[c * 3 + 2]!)) -
+				Math.max(Math.abs(r[a * 3]!), Math.abs(r[a * 3 + 1]!), Math.abs(r[a * 3 + 2]!)),
+		);
+		for (const i of order) {
+			if (withheld[i]) continue;
+			let s0 = 0;
+			let s1 = 0;
+			let s2 = 0;
+			for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+				const j = op.col[e]! * 3;
+				const f = op.value[e]!;
+				s0 += f * x[j]!;
+				s1 += f * x[j + 1]!;
+				s2 += f * x[j + 2]!;
 			}
-			sweeps++;
-			norm = residual(op, rho, b, x, r);
+			x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
+			x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
+			x[i * 3 + 2] = b[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
 		}
+		sweeps++;
+		norm = residual(op, rho, b, x, r);
+	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
 	return {
@@ -197,7 +209,11 @@ export function solve(
 		bound: bound(),
 		q,
 		sweeps,
-		status: anyWithheld ? 'unsupported-lossless' : bound() <= target() ? 'converged' : 'unconverged',
+		status: anyWithheld
+			? 'unsupported-lossless'
+			: bound() <= target()
+				? 'converged'
+				: 'unconverged',
 		withheld,
 		milliseconds: performance.now() - start,
 	};
@@ -207,12 +223,23 @@ export function solve(
  * Jacobi-preconditioned CG per channel on diag(A/ρ) − S, S = A F (symmetric), to a
  * relative preconditioned residual of 1e-12. Rows with ρ = 0 or withheld stay at b.
  */
-function conjugate(op: Operator, rho: Float64Array, b: Float64Array, x: Float64Array, withheld: Uint8Array, maxIterations: number) {
+function conjugate(
+	op: Operator,
+	rho: Float64Array,
+	b: Float64Array,
+	x: Float64Array,
+	withheld: Uint8Array,
+	maxIterations: number,
+) {
 	const n = op.n;
 	let iterations = 0;
 	for (let c = 0; c < 3; c++) {
-		const free = Uint8Array.from({ length: n }, (_, i) => Number(!withheld[i] && rho[i * 3 + c]! > 0));
-		const diag = Float64Array.from({ length: n }, (_, i) => (free[i] ? op.area[i]! / rho[i * 3 + c]! : 1));
+		const free = Uint8Array.from({ length: n }, (_, i) =>
+			Number(!withheld[i] && rho[i * 3 + c]! > 0),
+		);
+		const diag = Float64Array.from({ length: n }, (_, i) =>
+			free[i] ? op.area[i]! / rho[i * 3 + c]! : 1,
+		);
 		const apply = (p: Float64Array, out: Float64Array) => {
 			for (let i = 0; i < n; i++) {
 				if (!free[i]) {
@@ -220,7 +247,8 @@ function conjugate(op: Operator, rho: Float64Array, b: Float64Array, x: Float64A
 					continue;
 				}
 				let s = 0;
-				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) if (free[op.col[e]!]) s += op.value[e]! * p[op.col[e]!]!;
+				for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++)
+					if (free[op.col[e]!]) s += op.value[e]! * p[op.col[e]!]!;
 				out[i] = diag[i]! * p[i]! - op.area[i]! * s;
 			}
 		};

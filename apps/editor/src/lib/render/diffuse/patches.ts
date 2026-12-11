@@ -18,13 +18,25 @@ import type { Vec3 } from '../atmosphere/types';
 import type { BuiltOccurrence } from '../optics/scene';
 import type { OpticalHit } from '../optics/types';
 import { vec3 } from './random';
+import {
+	closedSolid,
+	cross,
+	dot,
+	type Face,
+	scale,
+	type SolidFaces,
+	sub,
+	unitOf,
+	worldFaces,
+} from './faces';
 import { OCCLUDED } from './types';
 
 const PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
 const CLUSTER_COS = Math.cos((30 * Math.PI) / 180);
 const PLANE_TOLERANCE = 1e-5;
-const WELD = 1e6;
 const SLIVER = 0.05;
+
+export type { SolidFaces } from './faces';
 
 export type PatchGeometry = {
 	key: string;
@@ -45,7 +57,15 @@ export type PatchGeometry = {
 	covered: boolean;
 };
 
-type Frame = { origin: Vec3; u: Vec3; v: Vec3; du: number; dv: number; nu: number; nv: number };
+type Frame = {
+	origin: Vec3;
+	u: Vec3;
+	v: Vec3;
+	du: number;
+	dv: number;
+	nu: number;
+	nv: number;
+};
 type FaceCells = { frame: Frame; cells: Int32Array };
 
 export type OccurrencePatches = {
@@ -57,22 +77,11 @@ export type OccurrencePatches = {
 	lookup: Map<number, number | FaceCells>;
 	/** Every range is one-sided on the same side and the welded mesh is a closed oriented surface. */
 	closed: boolean;
+	/** World faces of a closed surface whose receiving side is its outside (it buries what lies inside). */
+	solid: SolidFaces | null;
 };
 
 const faceKey = (face: number, range: number, side: number) => (face * 1024 + range) * 2 + side;
-
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-	a[1] * b[2] - a[2] * b[1],
-	a[2] * b[0] - a[0] * b[2],
-	a[0] * b[1] - a[1] * b[0],
-];
-const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
-const unitOf = (a: Vec3): Vec3 | null => {
-	const l = Math.hypot(...a);
-	return l > 0 && Number.isFinite(l) ? scale(a, 1 / l) : null;
-};
 
 class UnionFind {
 	parent: Int32Array;
@@ -101,7 +110,9 @@ export function occurrenceSignature(occurrence: BuiltOccurrence, patch: number):
 		record.world,
 		patch,
 		// Repaint may replace the drawable (new uuid) without changing what rays meet.
-		occurrence.materials.map((m) => m && (m.drawableId ? m.id.replace(JSON.stringify(m.drawableId), '') : m.id)),
+		occurrence.materials.map(
+			(m) => m && (m.drawableId ? m.id.replace(JSON.stringify(m.drawableId), '') : m.id),
+		),
 	]);
 }
 
@@ -143,79 +154,6 @@ export const polygonArea = (poly: number[][]) => {
 	return Math.abs(sum) / 2;
 };
 
-type Face = { a: Vec3; b: Vec3; c: Vec3; n: Vec3; area: number; ids: [number, number, number] };
-
-function worldFaces(occurrence: BuiltOccurrence, rangeIndex: number, welded = new Map<string, number>()) {
-	const { primitive } = occurrence.mesh.ranges[rangeIndex]!;
-	const position = occurrence.mesh.data.position;
-	const m = occurrence.world.elements;
-	const nm = occurrence.normal.elements;
-	const point = (vertex: number): [Vec3, number] => {
-		const x = position[vertex * 3]!;
-		const y = position[vertex * 3 + 1]!;
-		const z = position[vertex * 3 + 2]!;
-		const w: Vec3 = [
-			m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
-			m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
-			m[2]! * x + m[6]! * y + m[10]! * z + m[14]!,
-		];
-		const key = w.map((value) => Math.round(value * WELD)).join(',');
-		let id = welded.get(key);
-		if (id === undefined) welded.set(key, (id = welded.size));
-		return [w, id];
-	};
-	const faces: (Face | null)[] = [];
-	for (let f = 0; f < primitive.triangleCount; f++) {
-		const [a, ia] = point(primitive.indices[f * 3]!);
-		const [b, ib] = point(primitive.indices[f * 3 + 1]!);
-		const [c, ic] = point(primitive.indices[f * 3 + 2]!);
-		const local = (k: number) => {
-			const v = primitive.indices[f * 3 + k]!;
-			return [position[v * 3]!, position[v * 3 + 1]!, position[v * 3 + 2]!] as Vec3;
-		};
-		const lc = cross(sub(local(1), local(0)), sub(local(2), local(0)));
-		const n = unitOf([
-			nm[0]! * lc[0] + nm[3]! * lc[1] + nm[6]! * lc[2],
-			nm[1]! * lc[0] + nm[4]! * lc[1] + nm[7]! * lc[2],
-			nm[2]! * lc[0] + nm[5]! * lc[1] + nm[8]! * lc[2],
-		]);
-		const area = Math.hypot(...cross(sub(b, a), sub(c, a))) / 2;
-		faces.push(n && area > 1e-12 ? { a, b, c, n, area, ids: [ia, ib, ic] } : null);
-	}
-	return faces;
-}
-
-/**
- * A closed solid: all ranges opaque and one-sided on the same side, and every welded
- * directed edge matched by exactly one opposite edge. A ray whose first hit is such a
- * mesh's non-receiving side started inside it.
- */
-function closedSolid(occurrence: BuiltOccurrence) {
-	const sides = new Set<number>();
-	for (const { range } of occurrence.mesh.ranges) {
-		const material = occurrence.materials[range.materialIndex];
-		if (!material || material.surface.kind !== 'opaque' || material.side === 2) return false;
-		sides.add(material.side);
-	}
-	if (sides.size !== 1) return false;
-	const edges = new Map<string, number>();
-	const welded = new Map<string, number>();
-	let triangles = 0;
-	for (let r = 0; r < occurrence.mesh.ranges.length; r++)
-		for (const face of worldFaces(occurrence, r, welded)) {
-			if (!face) continue;
-			triangles++;
-			const [a, b, c] = face.ids;
-			for (const [p, q] of [[a, b], [b, c], [c, a]] as const) edges.set(`${p}>${q}`, (edges.get(`${p}>${q}`) ?? 0) + 1);
-		}
-	if (!triangles) return false;
-	for (const [edge, count] of edges) {
-		const [p, q] = edge.split('>');
-		if (count !== 1 || edges.get(`${q}>${p}`) !== 1) return false;
-	}
-	return true;
-}
-
 function planarCharts(faces: readonly (Face | null)[]): number[][] {
 	const byVertex = new Map<number, number[]>();
 	faces.forEach((face, f) => {
@@ -249,13 +187,22 @@ function planarCharts(faces: readonly (Face | null)[]): number[][] {
 }
 
 type Piece = { face: number; cell: number; poly: number[][]; area: number };
-type Provisional = { chart: number; cell: number; pieces: Piece[]; area: number; n: Vec3 };
+type Provisional = {
+	chart: number;
+	cell: number;
+	pieces: Piece[];
+	area: number;
+	n: Vec3;
+};
 
 function chartFrame(faces: readonly (Face | null)[], chart: number[], h: number) {
 	let n: Vec3 = [0, 0, 0];
 	for (const f of chart) n = vec3((k) => n[k]! + faces[f]!.n[k]! * faces[f]!.area);
 	const normal = unitOf(n) ?? faces[chart[0]!]!.n;
-	const k = [0, 1, 2].reduce((best, i) => (Math.abs(normal[i]!) < Math.abs(normal[best]!) ? i : best), 0);
+	const k = [0, 1, 2].reduce(
+		(best, i) => (Math.abs(normal[i]!) < Math.abs(normal[best]!) ? i : best),
+		0,
+	);
 	const e = vec3((i) => Number(i === k));
 	const u = unitOf(sub(e, scale(normal, normal[k]!)))!;
 	const v = cross(normal, u);
@@ -272,12 +219,26 @@ function chartFrame(faces: readonly (Face | null)[], chart: number[], h: number)
 	const origin = vec3((i) => u[i]! * u0 + v[i]! * v0);
 	return {
 		normal,
-		frame: { origin, u, v, du: (u1 - u0) / nu || 1, dv: (v1 - v0) / nv || 1, nu, nv },
+		frame: {
+			origin,
+			u,
+			v,
+			du: (u1 - u0) / nu || 1,
+			dv: (v1 - v0) / nv || 1,
+			nu,
+			nv,
+		},
 	};
 }
 
 /** Cell-clipped connected components of one planar chart. */
-function chartPatches(faces: readonly (Face | null)[], chart: number[], frame: Frame, normal: Vec3, index: number) {
+function chartPatches(
+	faces: readonly (Face | null)[],
+	chart: number[],
+	frame: Frame,
+	normal: Vec3,
+	index: number,
+) {
 	const cells = new Map<number, Piece[]>();
 	for (const f of chart) {
 		const face = faces[f]!;
@@ -285,8 +246,10 @@ function chartPatches(faces: readonly (Face | null)[], chart: number[], frame: F
 			const d = sub(p, frame.origin);
 			return [dot(d, frame.u) / frame.du, dot(d, frame.v) / frame.dv];
 		});
-		const lo = (k: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(Math.min(...tri.map((p) => p[k]!)))));
-		const hi = (k: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(Math.max(...tri.map((p) => p[k]!)))));
+		const lo = (k: number, n: number) =>
+			Math.max(0, Math.min(n - 1, Math.floor(Math.min(...tri.map((p) => p[k]!)))));
+		const hi = (k: number, n: number) =>
+			Math.max(0, Math.min(n - 1, Math.floor(Math.max(...tri.map((p) => p[k]!)))));
 		for (let ix = lo(0, frame.nu); ix <= hi(0, frame.nu); ix++)
 			for (let iy = lo(1, frame.nv); iy <= hi(1, frame.nv); iy++) {
 				const u0 = ix === 0 ? -Infinity : ix;
@@ -318,7 +281,13 @@ function chartPatches(faces: readonly (Face | null)[], chart: number[], frame: F
 			else groups.set(root, [piece]);
 		});
 		for (const group of groups.values())
-			out.push({ chart: index, cell, pieces: group, area: group.reduce((s, p) => s + p.area, 0), n: normal });
+			out.push({
+				chart: index,
+				cell,
+				pieces: group,
+				area: group.reduce((s, p) => s + p.area, 0),
+				n: normal,
+			});
 	}
 	return out;
 }
@@ -328,21 +297,34 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 	const path = occurrence.record.path;
 	const lookup = new Map<number, number | FaceCells>();
 	const patches: PatchGeometry[] = [];
-	const ranges = occurrence.mesh.ranges.map(({ range }) => ({ start: range.start, groupIndex: range.groupIndex }));
+	const ranges = occurrence.mesh.ranges.map(({ range }) => ({
+		start: range.start,
+		groupIndex: range.groupIndex,
+	}));
 	occurrence.mesh.ranges.forEach(({ range }, rangeIndex) => {
 		const material = occurrence.materials[range.materialIndex];
 		if (!material || material.surface.kind !== 'opaque') return;
-		const sides = ([0, 1] as const).filter((side) => (side === 0 ? material.side !== 1 : material.side !== 0));
+		const sides = ([0, 1] as const).filter((side) =>
+			side === 0 ? material.side !== 1 : material.side !== 0,
+		);
 		if (!sides.length) return;
 		const faces = worldFaces(occurrence, rangeIndex);
 		const charts = planarCharts(faces);
 		const frames = charts.map((chart) => chartFrame(faces, chart, h));
-		let provisional = charts.flatMap((chart, c) => chartPatches(faces, chart, frames[c]!.frame, frames[c]!.normal, c));
-		provisional = mergeSlivers(provisional, frames.map((f) => f.frame), h);
+		let provisional = charts.flatMap((chart, c) =>
+			chartPatches(faces, chart, frames[c]!.frame, frames[c]!.normal, c),
+		);
+		provisional = mergeSlivers(
+			provisional,
+			frames.map((f) => f.frame),
+			h,
+		);
 		provisional = clusterSmallCharts(provisional, faces, h);
 		const seeds = charts.map((chart) => chart.reduce((a, b) => Math.min(a, b)));
 		const chartOf = new Int32Array(faces.length).fill(-1);
-		charts.forEach((chart, c) => chart.forEach((f) => (chartOf[f] = c)));
+		charts.forEach((chart, c) => {
+			for (const f of chart) chartOf[f] = c;
+		});
 		for (const side of sides) {
 			const sign = side === 0 ? 1 : -1;
 			const base = patches.length;
@@ -351,7 +333,9 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 				const geometry = patchGeometry(faces, patch, frames, sign);
 				const cellKeys = [
 					...new Set(
-						(patch.pieces as ClusterPiece[]).map((piece) => `${seeds[piece.chart ?? patch.chart]}:${piece.cell}`),
+						(patch.pieces as ClusterPiece[]).map(
+							(piece) => `${seeds[piece.chart ?? patch.chart]}:${piece.cell}`,
+						),
 					),
 				];
 				patches.push({
@@ -375,12 +359,21 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 				const chart = chartOf[face]!;
 				lookup.set(
 					faceKey(face, rangeIndex, side),
-					ids.size === 1 ? [...ids][0]! : { frame: frames[chart]!.frame, cells: Int32Array.from(list) },
+					ids.size === 1
+						? [...ids][0]!
+						: { frame: frames[chart]!.frame, cells: Int32Array.from(list) },
 				);
 			}
 		}
 	});
-	return { path, signature: occurrenceSignature(occurrence, h), patches, ranges, lookup, closed: closedSolid(occurrence) };
+	return {
+		path,
+		signature: occurrenceSignature(occurrence, h),
+		patches,
+		ranges,
+		lookup,
+		...closedSolid(occurrence),
+	};
 }
 
 type ClusterPiece = Piece & { chart?: number; pieces?: undefined };
@@ -411,11 +404,18 @@ function mergeSlivers(patches: Provisional[], frames: Frame[], h: number): Provi
 }
 
 /** Grow single-patch charts below h²/4 into smooth clusters of adjacent small charts. */
-function clusterSmallCharts(patches: Provisional[], faces: readonly (Face | null)[], h: number): Provisional[] {
+function clusterSmallCharts(
+	patches: Provisional[],
+	faces: readonly (Face | null)[],
+	h: number,
+): Provisional[] {
 	const perChart = new Map<number, number[]>();
-	patches.forEach((p, i) => perChart.set(p.chart, [...(perChart.get(p.chart) ?? []), i]));
+	patches.forEach((p, i) => {
+		perChart.set(p.chart, [...(perChart.get(p.chart) ?? []), i]);
+	});
 	const small = new Set<number>();
-	for (const [, list] of perChart) if (list.length === 1 && patches[list[0]!]!.area < (h * h) / 4) small.add(list[0]!);
+	for (const [, list] of perChart)
+		if (list.length === 1 && patches[list[0]!]!.area < (h * h) / 4) small.add(list[0]!);
 	if (small.size < 2) return patches;
 	const byVertex = new Map<number, number[]>();
 	for (const i of small)
@@ -427,7 +427,11 @@ function clusterSmallCharts(patches: Provisional[], faces: readonly (Face | null
 		if (used.has(seed)) continue;
 		used.add(seed);
 		const cluster = patches[seed]!;
-		const merged: Provisional = { ...cluster, pieces: cluster.pieces.map((p) => ({ ...p, chart: cluster.chart }) as ClusterPiece), area: cluster.area };
+		const merged: Provisional = {
+			...cluster,
+			pieces: cluster.pieces.map((p) => ({ ...p, chart: cluster.chart }) as ClusterPiece),
+			area: cluster.area,
+		};
 		const queue = [seed];
 		while (queue.length && merged.area < (h * h) / 2) {
 			const current = queue.shift()!;
@@ -438,7 +442,11 @@ function clusterSmallCharts(patches: Provisional[], faces: readonly (Face | null
 						if (dot(patches[j]!.n, cluster.n) < CLUSTER_COS) continue;
 						used.add(j);
 						queue.push(j);
-						merged.pieces.push(...patches[j]!.pieces.map((p) => ({ ...p, chart: patches[j]!.chart }) as ClusterPiece));
+						merged.pieces.push(
+							...patches[j]!.pieces.map(
+								(p) => ({ ...p, chart: patches[j]!.chart }) as ClusterPiece,
+							),
+						);
 						merged.area += patches[j]!.area;
 					}
 		}
@@ -447,7 +455,12 @@ function clusterSmallCharts(patches: Provisional[], faces: readonly (Face | null
 	return out;
 }
 
-function patchGeometry(faces: readonly (Face | null)[], patch: Provisional, frames: { frame: Frame; normal: Vec3 }[], sign: number) {
+function patchGeometry(
+	faces: readonly (Face | null)[],
+	patch: Provisional,
+	frames: { frame: Frame; normal: Vec3 }[],
+	sign: number,
+) {
 	const triangles: number[] = [];
 	const normals: number[] = [];
 	const owned: number[] = [];
@@ -459,7 +472,9 @@ function patchGeometry(faces: readonly (Face | null)[], patch: Provisional, fram
 		const face = faces[piece.face]!;
 		const { frame } = frames[piece.chart ?? patch.chart]!;
 		const lift = ([s, t]: number[]): Vec3 => {
-			const q = vec3((k) => frame.origin[k]! + s! * frame.du * frame.u[k]! + t! * frame.dv * frame.v[k]!);
+			const q = vec3(
+				(k) => frame.origin[k]! + s! * frame.du * frame.u[k]! + t! * frame.dv * frame.v[k]!,
+			);
 			const axis = cross(frame.u, frame.v);
 			const w = dot(face.n, sub(face.a, q)) / dot(face.n, axis);
 			return vec3((k) => q[k]! + w * axis[k]!);

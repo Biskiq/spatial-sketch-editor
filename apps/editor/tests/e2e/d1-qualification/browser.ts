@@ -31,6 +31,7 @@ function job(root: Object3D, specimen: ReturnType<typeof lf6Specimen>): DiffuseJ
 		sources: specimen.sources(),
 		receivers: specimen.patches.flatMap(cardReceivers).map(({ position, normal }) => ({ position: [...position], normal: [...normal] })) as DiffuseJob['receivers'],
 		gatherRays: 256,
+		patches: true,
 	};
 }
 
@@ -74,7 +75,7 @@ async function qualify() {
 		const r = outcome.result;
 		for (const key of ['direct', 'sky', 'bounceOne', 'remaining'] as const)
 			check(identical(r.receivers[key], main.receivers[key]), `worker ${key} differs from main thread`);
-		check(identical(r.patches.b, main.patches.b), 'worker B differs');
+		check(!!r.patches && identical(r.patches.b, main.patches.b), 'worker B differs');
 		return { patches: r.work.patches, exchangeRays: r.work.exchange.rays, recast: r.work.exchange.recast, retainedBytes: r.work.retainedBytes, ms: Math.round(Object.values(r.work.milliseconds).reduce((a, b) => a + b, 0)), status: r.status };
 	};
 

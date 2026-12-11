@@ -72,10 +72,22 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 		const depth1 = per((r, i) => pick(r.receivers.bounceOne, i));
 		const deeper = per((r, i) => pick(r.receivers.remaining, i));
 		const total = per((r, i) => pick(r.receivers.direct, i) + pick(r.receivers.sky, i) + pick(r.receivers.bounceOne, i) + pick(r.receivers.remaining, i));
+		// Every seed must be a finite, converged solve: a mean over seeds can hide a broken one.
+		const perSeed = runs.map((r) => ({
+			status: r.status,
+			sweeps: r.solve.sweeps,
+			bound: r.solve.bound,
+			projection: r.operator.projectionMass / r.operator.rawMass,
+			finite: Number.isFinite(r.operator.projectionMass) && Number.isFinite(r.solve.bound),
+			buried: r.work.exchange.buried,
+			removed: r.work.exchange.removed,
+		}));
 		const rows = CHAIN_RECEIVERS.map(({ name: receiver }, i) => ({
 			receiver,
 			reference: ref[i]!.total.mean,
 			referenceHalf: ref[i]!.total.half / ref[i]!.total.mean,
+			// Laboratory rule 2: the reference 95% half-width must be under a third of the 10% band.
+			conclusive: ref[i]!.total.half / ref[i]!.total.mean < 0.1 / 3,
 			d1: total[i]!.mean,
 			d1Half: total[i]!.half / exposed,
 			errorOfExposed: (total[i]!.mean - ref[i]!.total.mean) / exposed,
@@ -89,6 +101,8 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 		report[name] = {
 			nrms,
 			rows,
+			perSeed,
+			contact: w.contact,
 			patches: w.patches,
 			exchangeRays: w.exchange.rays,
 			refinedRows: w.refinedRows,
@@ -104,8 +118,22 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 	}
 	mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
 	writeFileSync('tests/e2e/d1-qualification/evidence/chain.json', JSON.stringify(report, null, 1));
-	const gate = report['h0.5-balance'] as { nrms: number; rows: { receiver: string; errorOfExposed: number; relative: number }[] };
-	expect(gate.nrms).toBeLessThan(0.05);
-	for (const r of gate.rows) expect(Math.abs(r.errorOfExposed), r.receiver).toBeLessThan(0.1);
-	for (const r of gate.rows.filter((r) => /room[34]/.test(r.receiver))) expect(Math.abs(r.relative), r.receiver).toBeLessThan(0.1);
+	type Gate = {
+		nrms: number;
+		perSeed: { status: string; finite: boolean; buried: number; removed: number }[];
+		rows: { receiver: string; errorOfExposed: number; relative: number; conclusive: boolean }[];
+	};
+	// Every balance variant (spatial and sampling refinement) meets the band, not one favourable configuration.
+	for (const [name] of variants.filter(([name]) => name.includes('balance'))) {
+		const gate = report[name] as Gate;
+		for (const seed of gate.perSeed) {
+			expect(seed.finite, name).toBe(true);
+			expect(seed.status, name).toBe('converged');
+			expect(seed.buried + seed.removed, name).toBe(0);
+		}
+		expect(gate.nrms, name).toBeLessThan(0.05);
+		for (const r of gate.rows) expect(Math.abs(r.errorOfExposed), `${name} ${r.receiver}`).toBeLessThan(0.1);
+		for (const r of gate.rows.filter((r) => /room[34]/.test(r.receiver) && r.conclusive))
+			expect(Math.abs(r.relative), `${name} ${r.receiver}`).toBeLessThan(0.1);
+	}
 });

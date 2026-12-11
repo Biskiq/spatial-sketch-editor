@@ -15,7 +15,18 @@ export type Rgb = [number, number, number];
 /** Punctual and distant sources admitted by LF6 and V1 (`punctualLights`). */
 export type DiffuseLight =
 	| { kind: 'distant'; key: string; direction: Vec3; irradiance: Rgb }
-	| { kind: 'point'; key: string; position: Vec3; intensity: Rgb };
+	| {
+			kind: 'point';
+			key: string;
+			position: Vec3;
+			/** Radiant intensity (three.js `color × intensity`). */
+			intensity: Rgb;
+			/** three.js `decay` (default 2) and `distance` cutoff (0: none). */
+			decay?: number;
+			range?: number;
+			/** A spot light's cone: three.js smoothstep(cos angle, cos(angle·(1 − penumbra)), cos θ). */
+			cone?: { axis: Vec3; cosOuter: number; cosInner: number };
+	  };
 
 export type DiffuseSources = {
 	/** Disc-free LF4 sky and ground; `null` for an unlit (night or interior) World. */
@@ -69,11 +80,13 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 /** Classes an exchange or gather ray can end in, besides a patch index ≥ 0. */
 export const ESCAPE = -1;
 /**
- * The ray started inside a closed one-sided solid (its first hit is that solid's
- * non-receiving side): the sample point is buried surface, not exposed area. It is
- * rejected like a coverage miss, but keeps its segment so a change can revive it.
+ * The first hit is a closed front-sided solid's inside face. Receiver domains are
+ * clipped to exposed area (contact.ts), so this marks an unresolved contact: the ray
+ * is absorbed and counted, never rejected (rejection would bias the area measure).
  */
 export const BURIED = -5;
+/** The hit landed on area a contact cut removed: absorbed and counted. */
+export const REMOVED = -6;
 /** A one-sided drawable's non-receiving face: absorbed, counted. */
 export const NON_RECEIVING = -2;
 /** An opaque hit behind an admitted thin sheet, or on an opaque surface without a patch. */

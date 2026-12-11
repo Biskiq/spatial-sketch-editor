@@ -25,7 +25,11 @@ const PAD = 1e-4;
 /** Boxes of geometric changes; repaint-only changes (equal patch signatures) are dropped. */
 type Locals = { occurrences: ReadonlyMap<string, { local: OccurrencePatches }> };
 
-export function changedBoxes(changes: readonly OccurrenceBoundsChange[], previous: Locals | null, next: Locals) {
+export function changedBoxes(
+	changes: readonly OccurrenceBoundsChange[],
+	previous: Locals | null,
+	next: Locals,
+) {
 	const boxes: Box[] = [];
 	const paths = new Set<string>();
 	for (const change of changes) {
@@ -44,7 +48,13 @@ export function changedBoxes(changes: readonly OccurrenceBoundsChange[], previou
 }
 
 /** Whether the segment p + t d, t ∈ [0, length], meets any box. */
-export function segmentHits(boxes: readonly Box[], p: ArrayLike<number>, d: ArrayLike<number>, at: number, length: number) {
+export function segmentHits(
+	boxes: readonly Box[],
+	p: ArrayLike<number>,
+	d: ArrayLike<number>,
+	at: number,
+	length: number,
+) {
 	for (const { min, max } of boxes) {
 		let near = 0;
 		let far = length;
@@ -80,7 +90,12 @@ export function cloneRow(row: RayRow): RayRow {
 }
 
 export function cloneShadow(row: ShadowRow): ShadowRow {
-	return { count: row.count, start: row.start.slice(), end: row.end.slice(), value: row.value.slice() };
+	return {
+		count: row.count,
+		start: row.start.slice(),
+		end: row.end.slice(),
+		value: row.value.slice(),
+	};
 }
 
 /**
@@ -131,5 +146,10 @@ export function staleShadows(row: ShadowRow, boxes: readonly Box[]): number[] {
 }
 
 export const rowBytes = (row: RayRow) =>
-	row.target.byteLength + row.distance.byteLength + row.origin.byteLength + row.direction.byteLength + row.transmission.byteLength;
-export const shadowBytes = (row: ShadowRow) => row.start.byteLength + row.end.byteLength + row.value.byteLength;
+	row.target.byteLength +
+	row.distance.byteLength +
+	row.origin.byteLength +
+	row.direction.byteLength +
+	row.transmission.byteLength;
+export const shadowBytes = (row: ShadowRow) =>
+	row.start.byteLength + row.end.byteLength + row.value.byteLength;

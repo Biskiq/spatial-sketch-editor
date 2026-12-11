@@ -14,11 +14,25 @@ import { opacityAt } from '../optics/hit';
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
 import type { OccurrenceBoundsChange, QueryResult } from '../optics/types';
-import { componentAt, contactSplit, patchBounds, touchesSolid, type ContactSplit } from './contact';
-import { occurrencePatches, occurrenceSignature, patchOfHit, type OccurrencePatches, type PatchGeometry } from './patches';
+import {
+	componentAt,
+	contactSplit,
+	patchBounds,
+	solidOf,
+	touchingSolids,
+	type ContactSplit,
+	type Solid,
+} from './contact';
+import {
+	occurrencePatches,
+	occurrenceSignature,
+	patchOfHit,
+	type OccurrencePatches,
+	type PatchGeometry,
+} from './patches';
 import { basis, cosineDirection, stream, vec3 } from './random';
 import { changedBoxes, type Box } from './retention';
-import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED, UNCERTAIN } from './types';
+import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED, REMOVED, UNCERTAIN } from './types';
 
 /** Target code of a coverage-rejected sample: it casts nothing and counts in `cast` only. */
 export const REJECTED = OCCLUDED - 100;
@@ -39,7 +53,8 @@ export type PatchSet = {
 	h: number;
 };
 
-const meets = (a: Box, b: Box) => [0, 1, 2].every((k) => a.min[k]! <= b.max[k]! && b.min[k]! <= a.max[k]!);
+const meets = (a: Box, b: Box) =>
+	[0, 1, 2].every((k) => a.min[k]! <= b.max[k]! && b.min[k]! <= a.max[k]!);
 
 /**
  * Reuse every occurrence whose mesh, transform, patch size and material sides are
@@ -50,7 +65,6 @@ export function buildPatchSet(
 	h: number,
 	previous: PatchSet | null,
 	changes: readonly OccurrenceBoundsChange[] = [],
-	offset = 2e-5,
 ) {
 	const sorted = [...scene.occurrences].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	const locals = new Map<string, { local: OccurrencePatches }>();
@@ -65,32 +79,45 @@ export function buildPatchSet(
 		locals.set(path, { local: local! });
 	}
 	const { boxes } = changedBoxes(changes, previous, { occurrences: locals });
-	const solids = [...locals]
-		.filter(([, { local }]) => local.closed)
-		.map(([path]) => {
-			const { min, max } = scene.occurrences.get(path)!.bounds;
-			return { path, min: [min.x, min.y, min.z] as Vec3, max: [max.x, max.y, max.z] as Vec3 };
-		});
-	const closed = (path: string) => !!locals.get(path)?.local.closed;
+	const solids: Solid[] = [];
+	for (const [path, { local }] of locals) if (local.solid) solids.push(solidOf(path, local.solid));
 	const occurrences = new Map<string, OccurrenceEntry>();
 	const contacts = new Map<string, ContactSplit>();
 	const patches: PatchGeometry[] = [];
-	let probes = 0;
+	const contact = { clipped: 0, removedArea: 0, uncertainArea: 0, adaptive: 0 };
 	for (const [path, occurrence] of sorted) {
 		const { local } = locals.get(path)!;
 		const reused = previous?.occurrences.get(path)?.local === local;
-		const entry: OccurrenceEntry = { local, global: new Int32Array(local.patches.length), splits: new Map() };
+		const entry: OccurrenceEntry = {
+			local,
+			global: new Int32Array(local.patches.length),
+			splits: new Map(),
+		};
 		// A repaint swaps the drawable (its id) without touching geometry or coverage:
 		// geometry stays retained and only the reflectance key follows the new material.
-		const id = (patch: PatchGeometry) => occurrence.materials[occurrence.mesh.ranges[patch.range]!.range.materialIndex]?.id;
-		const push = (patch: PatchGeometry) => patches.push(id(patch) === undefined || id(patch) === patch.material ? patch : { ...patch, material: id(patch)! });
+		const id = (patch: PatchGeometry) =>
+			occurrence.materials[occurrence.mesh.ranges[patch.range]!.range.materialIndex]?.id;
+		const push = (patch: PatchGeometry) =>
+			patches.push(
+				id(patch) === undefined || id(patch) === patch.material
+					? patch
+					: { ...patch, material: id(patch)! },
+			);
 		local.patches.forEach((patch, p) => {
 			let split: ContactSplit | null = null;
-			if (reused && !boxes.some((box) => meets(box, patchBounds(patch)))) split = previous!.contacts.get(patch.key) ?? null;
-			else if (touchesSolid(patch, solids)) {
-				const probed = contactSplit(scene, patch, closed, offset);
-				split = probed.split;
-				probes += probed.probes;
+			if (reused && !boxes.some((box) => meets(box, patchBounds(patch))))
+				split = previous!.contacts.get(patch.key) ?? null;
+			else {
+				const touching = touchingSolids(patch, solids);
+				if (touching.length) {
+					split = contactSplit(patch, touching);
+					contact.clipped++;
+				}
+			}
+			if (split) {
+				contact.removedArea += patch.area * (1 - split.exposed);
+				contact.uncertainArea += split.uncertainArea;
+				if (split.adaptive) contact.adaptive++;
 			}
 			if (!split) {
 				entry.global[p] = patches.length;
@@ -105,13 +132,19 @@ export function buildPatchSet(
 		occurrences.set(path, entry);
 	}
 	const index = new Map(patches.map((patch, i) => [patch.key, i]));
-	return { set: { patches, occurrences, index, contacts, h } satisfies PatchSet, rebuilt, probes };
+	return {
+		set: { patches, occurrences, index, contacts, h } satisfies PatchSet,
+		rebuilt,
+		contact,
+	};
 }
 
 /** Global patch of a local patch hit at `position`, through any contact cut. */
 export function globalPatch(entry: OccurrenceEntry, local: number, position: Vec3) {
 	const cut = entry.splits.get(local);
-	return cut ? cut.first + componentAt(cut.split, position) : entry.global[local]!;
+	if (!cut) return entry.global[local]!;
+	const c = componentAt(cut.split, position);
+	return c < 0 ? REMOVED : cut.first + c;
 }
 
 /** One sample point on a patch: position, oriented normal and owned face. */
@@ -128,15 +161,28 @@ export function samplePatch(patch: PatchGeometry, u0: number, u1: number, u2: nu
 	const [a, b, c] = [1 - r, r * (1 - u2), r * u2];
 	const position: Vec3 = vec3((k) => a * t[k]! + b * t[3 + k]! + c * t[6 + k]!);
 	const n = patch.normals.subarray(lo * 3, lo * 3 + 3);
-	return { position, normal: [n[0]!, n[1]!, n[2]!] as Vec3, face: patch.faces[lo]! };
+	return {
+		position,
+		normal: [n[0]!, n[1]!, n[2]!] as Vec3,
+		face: patch.faces[lo]!,
+	};
 }
 
 /** Whether a sample point lies on covered material (alpha MASK, vertex alpha, opacity). */
-export function coveredAt(occurrence: BuiltOccurrence, patch: PatchGeometry, face: number, position: Vec3) {
+export function coveredAt(
+	occurrence: BuiltOccurrence,
+	patch: PatchGeometry,
+	face: number,
+	position: Vec3,
+) {
 	const range = occurrence.mesh.ranges[patch.range]!;
 	const material = occurrence.materials[range.range.materialIndex];
 	if (!material?.coverage) return true;
-	const ids = [0, 1, 2].map((k) => range.primitive.indices[face * 3 + k]!) as [number, number, number];
+	const ids = [0, 1, 2].map((k) => range.primitive.indices[face * 3 + k]!) as [
+		number,
+		number,
+		number,
+	];
 	const p = occurrence.mesh.data.position;
 	const [a, b, c] = ids.map((v) => new Vector3(p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!));
 	const local = new Vector3(...position).applyMatrix4(occurrence.inverse);
@@ -194,21 +240,58 @@ export function grow<T extends Int32Array | Float32Array>(array: T, length: numb
 	return next;
 }
 
-export type CastWork = { rays: number; triangles: number; uncertain: number };
+/** `buried` and `removed` count hits on a closed solid's inside or on cut-away area: both
+ * mean an unresolved contact and are absorbed (never rejected). */
+export type CastWork = {
+	rays: number;
+	triangles: number;
+	uncertain: number;
+	buried?: number;
+	removed?: number;
+};
+
+export function countHit(work: CastWork, target: number) {
+	if (target === BURIED) work.buried = (work.buried ?? 0) + 1;
+	else if (target === REMOVED) work.removed = (work.removed ?? 0) + 1;
+}
 
 /** Classify one V1 incident result for exchange or gather. */
-export function classify(set: PatchSet, result: QueryResult): { target: number; distance: number; transmission: Vec3 } {
-	if (result.status === 'uncertain') return { target: UNCERTAIN, distance: 0, transmission: [0, 0, 0] };
-	if (result.status !== 'incident' && result.status !== 'segment') return { target: OCCLUDED, distance: 0, transmission: [0, 0, 0] };
+export function classify(
+	set: PatchSet,
+	result: QueryResult,
+): { target: number; distance: number; transmission: Vec3 } {
+	if (result.status === 'uncertain')
+		return { target: UNCERTAIN, distance: 0, transmission: [0, 0, 0] };
+	if (result.status !== 'incident' && result.status !== 'segment')
+		return { target: OCCLUDED, distance: 0, transmission: [0, 0, 0] };
 	if (result.termination !== 'surface' || !result.hit)
-		return { target: ESCAPE, distance: Infinity, transmission: result.transmission };
+		return {
+			target: ESCAPE,
+			distance: Infinity,
+			transmission: result.transmission,
+		};
 	const { hit } = result;
-	if (result.transmission.some((t) => t !== 1)) return { target: OCCLUDED, distance: hit.distance, transmission: [0, 0, 0] };
+	if (result.transmission.some((t) => t !== 1))
+		return {
+			target: OCCLUDED,
+			distance: hit.distance,
+			transmission: [0, 0, 0],
+		};
 	const entry = set.occurrences.get(hit.instancePath);
+	// Origins lie on exposed area only, so a closed solid's inside face is never seen
+	// from a receiver: such a hit is counted (BURIED) as loss, never rejected.
 	if (!hit.receives)
-		return { target: entry?.local.closed ? BURIED : NON_RECEIVING, distance: hit.distance, transmission: [0, 0, 0] };
+		return {
+			target: entry?.local.closed ? BURIED : NON_RECEIVING,
+			distance: hit.distance,
+			transmission: [0, 0, 0],
+		};
 	const local = patchOfHit(entry?.local, hit);
-	return { target: local < 0 ? local : globalPatch(entry!, local, hit.position), distance: hit.distance, transmission: [0, 0, 0] };
+	return {
+		target: local < 0 ? local : globalPatch(entry!, local, hit.position),
+		distance: hit.distance,
+		transmission: [0, 0, 0],
+	};
 }
 
 /** One ray, cast through V1 as an incident path from an offset origin. */
@@ -243,7 +326,8 @@ export function extendRow(
 		row.origin = grow(row.origin, count * 3);
 		row.direction = grow(row.direction, count * 3);
 		row.transmission = grow(row.transmission, count * 3);
-		for (let k = row.stored; k < count; k++) castInto(scene, set, patch, occurrence, sample, row, k, offset, work);
+		for (let k = row.stored; k < count; k++)
+			castInto(scene, set, patch, occurrence, sample, row, k, offset, work);
 		row.stored = count;
 	}
 	row.cast = count;
@@ -252,7 +336,7 @@ export function extendRow(
 
 export function recount(row: RayRow) {
 	let accepted = 0;
-	for (let k = 0; k < row.cast; k++) if (row.target[k] !== REJECTED && row.target[k] !== BURIED) accepted++;
+	for (let k = 0; k < row.cast; k++) if (row.target[k] !== REJECTED) accepted++;
 	row.accepted = accepted;
 }
 
@@ -277,6 +361,7 @@ export function castInto(
 	const d = cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
 	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
 	const hit = classify(set, castRay(scene, origin, d, work));
+	countHit(work, hit.target);
 	row.target[k] = hit.target;
 	row.distance[k] = hit.distance;
 	row.origin.set(origin, k * 3);

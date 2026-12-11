@@ -9,9 +9,17 @@
  * Retained rays compress to sparse gather rows W, so new exitance re-evaluates
  * E = W B without tracing.
  */
-import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
-import { castRay, classify, emptyRow, grow, type CastWork, type PatchSet, type RayRow } from './exchange';
+import {
+	castRay,
+	classify,
+	countHit,
+	emptyRow,
+	grow,
+	type CastWork,
+	type PatchSet,
+	type RayRow,
+} from './exchange';
 import { basis, cosineDirection, stream, vec3 } from './random';
 import type { Receiver } from './types';
 
@@ -37,7 +45,8 @@ export function gatherRays(
 		out.direction = grow(out.direction, count * 3);
 		out.transmission = grow(out.transmission, count * 3);
 		const sample = stream(seed, out.key);
-		for (let k = out.stored; k < count; k++) castReceiverRay(scene, set, receiver, out, sample, k, offset, work);
+		for (let k = out.stored; k < count; k++)
+			castReceiverRay(scene, set, receiver, out, sample, k, offset, work);
 		out.stored = count;
 	}
 	out.cast = count;
@@ -58,6 +67,7 @@ export function castReceiverRay(
 	const d = cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
 	const origin = vec3((j) => position[j]! + normal[j]! * offset);
 	const hit = classify(set, castRay(scene, origin, d, work));
+	countHit(work, hit.target);
 	row.target[k] = hit.target;
 	row.distance[k] = hit.distance;
 	row.origin.set(origin, k * 3);
@@ -66,7 +76,13 @@ export function castReceiverRay(
 }
 
 /** Sparse gather rows: E_r = Σ_j W_rj x_j. */
-export type GatherRows = { rowPtr: Int32Array; col: Int32Array; weight: Float64Array; uncertain: Float32Array; bytes: number };
+export type GatherRows = {
+	rowPtr: Int32Array;
+	col: Int32Array;
+	weight: Float64Array;
+	uncertain: Float32Array;
+	bytes: number;
+};
 
 export function compressGather(rows: readonly RayRow[]): GatherRows {
 	const maps = rows.map((row) => {
@@ -78,7 +94,9 @@ export function compressGather(rows: readonly RayRow[]): GatherRows {
 		return counts;
 	});
 	const rowPtr = new Int32Array(rows.length + 1);
-	maps.forEach((m, r) => (rowPtr[r + 1] = rowPtr[r]! + m.size));
+	maps.forEach((m, r) => {
+		rowPtr[r + 1] = rowPtr[r]! + m.size;
+	});
 	const col = new Int32Array(rowPtr[rows.length]!);
 	const weight = new Float64Array(col.length);
 	const uncertain = new Float32Array(rows.length);
@@ -92,7 +110,13 @@ export function compressGather(rows: readonly RayRow[]): GatherRows {
 		for (let k = 0; k < rows[r]!.cast; k++) if (rows[r]!.target[k] === -4) u++;
 		uncertain[r] = rows[r]!.cast ? u / rows[r]!.cast : 0;
 	});
-	return { rowPtr, col, weight, uncertain, bytes: rowPtr.byteLength + col.byteLength + weight.byteLength };
+	return {
+		rowPtr,
+		col,
+		weight,
+		uncertain,
+		bytes: rowPtr.byteLength + col.byteLength + weight.byteLength,
+	};
 }
 
 /** out[r] = Σ_j W_rj · value[j] per channel. */

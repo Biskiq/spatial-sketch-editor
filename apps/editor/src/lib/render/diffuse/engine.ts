@@ -13,30 +13,32 @@
  */
 import type { OpticalScene } from '../optics/scene';
 import type { OccurrenceBoundsChange } from '../optics/types';
+import type { DisplayProduct, DisplayRequest } from './display';
+import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
+import { applyGather, compressGather } from './gather';
+import { buildOperator, disagreement } from './operator';
 import {
-	buildPatchSet,
-	castInto,
-	emptyRow,
-	extendRow,
-	recount,
-	type CastWork,
-	type PatchSet,
-	type RayRow,
-} from './exchange';
-import { applyGather, castReceiverRay, compressGather, gatherRays, receiverKey } from './gather';
-import { buildOperator, disagreement, type Operator } from './operator';
-import { stream, vec3 } from './random';
-import { cloneRow, cloneShadow, changedBoxes, rowBytes, shadowBytes, staleRecords, staleShadows } from './retention';
-import { solve, type Solution } from './solve';
-import { addDirect, castShadow, emptyShadow, rejectShadow, shadowKey, skyIrradiance, skyRadiance, type ShadowRow } from './sources';
-import { coveredAt, samplePatch } from './exchange';
+	type DiffuseWork,
+	displayPhase,
+	gatherPhase,
+	newWork,
+	type Pass,
+	type Phase,
+	retainedTotal,
+	type State,
+	shadowPhase,
+} from './passes';
+import { stream } from './random';
+import { changedBoxes, cloneRow, staleRecords } from './retention';
+import { type Solution, solve } from './solve';
+import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import {
-	DEFAULT_OPTIONS,
 	type Components,
+	DEFAULT_OPTIONS,
 	type DiffuseOptions,
+	type ReflectanceTable,
 	type DiffuseSources,
 	type Receiver,
-	type ReflectanceTable,
 } from './types';
 
 export type DiffuseRequest = {
@@ -46,6 +48,8 @@ export type DiffuseRequest = {
 	/** Every occurrence bounds change accepted since the last committed update. */
 	changes: readonly OccurrenceBoundsChange[];
 	gatherRays?: number;
+	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
+	display?: DisplayRequest;
 	/** Polled at every checkpoint; true abandons the update without committing. */
 	shouldStop?: () => boolean;
 	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
@@ -54,31 +58,47 @@ export type DiffuseRequest = {
 	slice?: number;
 };
 
-export type Phase = 'patches' | 'exchange' | 'refine' | 'operator' | 'shadows' | 'solve' | 'gather';
+export type { DiffuseWork, Phase } from './passes';
 
-export type DiffuseWork = {
-	patches: number;
-	patchesRebuilt: number;
-	/** Point probes cast by contact cuts (contact.ts). */
-	contactProbes: number;
-	exchange: CastWork & { recast: number; retained: number };
-	shadow: CastWork & { recast: number };
-	gather: CastWork & { recast: number; retained: number };
-	refinedRows: number;
-	operatorRebuilt: boolean;
-	milliseconds: Record<Phase, number>;
-	retainedBytes: number;
-};
+/**
+ * `qualified`: converged with no unsupported, missing or uncertain participant;
+ * `provisional`: a completed calculation that is unconverged or carries a label a
+ * consumer must surface; `unsupported`: a lossless component withheld its solution.
+ */
+export type DiffuseQuality = 'qualified' | 'provisional' | 'unsupported';
+
+const quality = (status: Solution['status'], labels: ReadonlySet<string>): DiffuseQuality =>
+	status === 'unsupported-lossless'
+		? 'unsupported'
+		: status === 'converged' && labels.size === 0
+			? 'qualified'
+			: 'provisional';
 
 export type DiffuseResult = {
 	status: Solution['status'];
+	quality: DiffuseQuality;
 	generation: number;
-	patches: { keys: string[]; area: Float64Array; rho: Float64Array; h0: Float64Array; b: Float64Array; withheld: Uint8Array };
+	patches: {
+		keys: string[];
+		area: Float64Array;
+		rho: Float64Array;
+		h0: Float64Array;
+		b: Float64Array;
+		withheld: Uint8Array;
+	};
 	receivers: Components;
 	solve: Omit<Solution, 'x' | 'withheld'>;
-	operator: { nonzeros: number; projectionMass: number; rawMass: number; bytes: number; q: number };
+	operator: {
+		nonzeros: number;
+		projectionMass: number;
+		rawMass: number;
+		bytes: number;
+		q: number;
+	};
 	labels: string[];
 	work: DiffuseWork;
+	/** LF-packed display bank for `request.display`; fresh arrays. */
+	display: DisplayProduct | null;
 };
 
 class Cancelled extends Error {
@@ -87,19 +107,9 @@ class Cancelled extends Error {
 	}
 }
 
-type ReceiverState = { row: RayRow; shadows: Map<string, ShadowRow> };
-
-type State = {
-	optionsKey: string;
-	set: PatchSet;
-	rows: RayRow[];
-	shadows: Map<string, ShadowRow[]>;
-	receivers: Map<string, ReceiverState>;
-	operator: Operator;
-	x: Float64Array;
-};
-
-const now = () => performance.now();
+function now() {
+	return performance.now();
+}
 
 export class DiffuseEngine {
 	#state: State | null = null;
@@ -108,6 +118,25 @@ export class DiffuseEngine {
 
 	constructor(options: Partial<DiffuseOptions> = {}) {
 		this.options = { ...DEFAULT_OPTIONS, ...options };
+	}
+
+	/** Buffers of retained state that must never leave this thread. */
+	retainedBuffers(): ReadonlySet<ArrayBufferLike> {
+		const s = this.#state;
+		if (!s) return new Set();
+		const out = new Set<ArrayBufferLike>([
+			s.x.buffer,
+			s.operator.area.buffer,
+			s.operator.value.buffer,
+			s.operator.col.buffer,
+			s.operator.rowPtr.buffer,
+			s.operator.rowSum.buffer,
+			s.operator.observed.buffer,
+		]);
+		for (const row of s.rows)
+			for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+				out.add(a.buffer);
+		return out;
 	}
 
 	/** Drop every retained dependency (next update is cold). */
@@ -127,19 +156,7 @@ export class DiffuseEngine {
 	async #update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult> {
 		const o = this.options;
 		const prior = this.#state;
-		const cast = (): CastWork & { recast: number; retained: number } => ({ rays: 0, triangles: 0, uncertain: 0, recast: 0, retained: 0 });
-		const work: DiffuseWork = {
-			patches: 0,
-			patchesRebuilt: 0,
-			contactProbes: 0,
-			exchange: cast(),
-			shadow: cast(),
-			gather: cast(),
-			refinedRows: 0,
-			operatorRebuilt: false,
-			milliseconds: { patches: 0, exchange: 0, refine: 0, operator: 0, shadows: 0, solve: 0, gather: 0 },
-			retainedBytes: 0,
-		};
+		const work = newWork();
 		let mark = now();
 		let resumed = mark;
 		const slice = request.slice ?? 12;
@@ -159,14 +176,27 @@ export class DiffuseEngine {
 			mark = t;
 			await checkpoint();
 		};
-		const optionsKey = JSON.stringify([o.patch, o.rays, o.maxRays, o.shadowRays, o.seed, o.offset, o.projection]);
+		const optionsKey = JSON.stringify([
+			o.patch,
+			o.rays,
+			o.maxRays,
+			o.shadowRays,
+			o.seed,
+			o.offset,
+			o.projection,
+		]);
 		const previous = prior && prior.optionsKey === optionsKey ? prior : null;
 
 		// Patches.
-		const { set, rebuilt, probes } = buildPatchSet(scene, o.patch, previous?.set ?? null, request.changes, o.offset);
+		const { set, rebuilt, contact } = buildPatchSet(
+			scene,
+			o.patch,
+			previous?.set ?? null,
+			request.changes,
+		);
 		work.patches = set.patches.length;
 		work.patchesRebuilt = rebuilt;
-		work.contactProbes = probes;
+		work.contact = contact;
 		const reused = new Set<string>();
 		for (const [path, { local }] of set.occurrences)
 			if (previous?.set.occurrences.get(path)?.local === local) reused.add(path);
@@ -193,7 +223,8 @@ export class DiffuseEngine {
 				exchangeChanged = true;
 				const sample = stream(o.seed, patch.key);
 				const occurrence = scene.occurrences.get(patch.path)!;
-				for (const k of stale) castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange);
+				for (const k of stale)
+					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange);
 				work.exchange.recast += stale.length;
 				recount(row);
 			}
@@ -214,7 +245,16 @@ export class DiffuseEngine {
 			for (const [i, row] of rows.entries())
 				if (z[i]! > 2 && row.cast < o.maxRays) {
 					await checkpoint();
-					extendRow(scene, set, i, row, Math.min(o.maxRays, row.cast * 2), o.seed, o.offset, work.exchange);
+					extendRow(
+						scene,
+						set,
+						i,
+						row,
+						Math.min(o.maxRays, row.cast * 2),
+						o.seed,
+						o.offset,
+						work.exchange,
+					);
 					refined++;
 				}
 			if (!refined) break;
@@ -227,38 +267,23 @@ export class DiffuseEngine {
 		});
 		await lap('refine');
 
-		const operator = !exchangeChanged && previous ? previous.operator : buildOperator(set, rows, ++this.#generation, o.projection);
+		const operator =
+			!exchangeChanged && previous
+				? previous.operator
+				: buildOperator(set, rows, ++this.#generation, o.projection);
 		work.operatorRebuilt = operator !== previous?.operator;
 		await lap('operator');
+
+		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, checkpoint };
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
 		const h0 = new Float64Array(3 * n);
 		const radiance = skyRadiance(request.sources.sky);
-		rows.forEach((row, i) => skyIrradiance(row, radiance, h0, i * 3));
-		const shadows = new Map<string, ShadowRow[]>();
-		for (const light of request.sources.lights) {
-			const key = shadowKey(light);
-			const retained = previous?.shadows.get(key);
-			const list: ShadowRow[] = [];
-			for (const [i, patch] of set.patches.entries()) {
-				await checkpoint();
-				const old = retained && reused.has(patch.path) ? previous!.set.index.get(patch.key) : undefined;
-				if (old !== undefined) {
-					const row = cloneShadow(retained![old]!);
-					const stale = staleShadows(row, boxes);
-					if (stale.length) this.#castPatchShadows(scene, set, i, light, row, stale, work);
-					work.shadow.recast += stale.length;
-					list.push(row);
-					continue;
-				}
-				const row = emptyShadow(o.shadowRays);
-				this.#castPatchShadows(scene, set, i, light, row, Array.from({ length: o.shadowRays }, (_, k) => k), work);
-				list.push(row);
-			}
-			list.forEach((row, i) => addDirect(row, light, h0, i * 3));
-			shadows.set(key, list);
-		}
+		rows.forEach((row, i) => {
+			skyIrradiance(row, radiance, h0, i * 3);
+		});
+		const shadows = await shadowPhase(pass, request.sources.lights, h0);
 		await lap('shadows');
 
 		// Reflectance and warm start.
@@ -282,43 +307,14 @@ export class DiffuseEngine {
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
 		await lap('solve');
 
-		// Gather at receivers.
+		const { lights } = request.sources;
 		const gatherCount = request.gatherRays ?? 256;
-		const receiverStates = new Map<string, ReceiverState>();
-		const gathered: ReceiverState[] = [];
-		for (const receiver of request.receivers) {
-			await checkpoint();
-			const key = receiverKey(receiver);
-			const old = previous?.receivers.get(key);
-			let row: RayRow;
-			if (old) {
-				row = cloneRow(old.row);
-				const stale = staleRecords(row, previous!.set, set, reused, boxes);
-				const sample = stream(o.seed, key);
-				for (const k of stale) castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather);
-				work.gather.recast += stale.length;
-				work.gather.retained += row.stored - stale.length;
-				row = gatherRays(scene, set, receiver, row, gatherCount, o.seed, o.offset, work.gather);
-			} else row = gatherRays(scene, set, receiver, null, gatherCount, o.seed, o.offset, work.gather);
-			const state: ReceiverState = { row, shadows: new Map() };
-			for (const light of request.sources.lights) {
-				const lk = shadowKey(light);
-				const prior = old?.shadows.get(lk);
-				let s: ShadowRow;
-				if (prior) {
-					s = cloneShadow(prior);
-					const stale = staleShadows(s, boxes);
-					for (const k of stale) castShadow(scene, light, vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset), receiver.normal, s, k, work.shadow);
-					work.shadow.recast += stale.length;
-				} else {
-					s = emptyShadow(1);
-					castShadow(scene, light, vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset), receiver.normal, s, 0, work.shadow);
-				}
-				state.shadows.set(lk, s);
-			}
-			receiverStates.set(key, state);
-			gathered.push(state);
-		}
+		const { receiverStates, gathered } = await gatherPhase(
+			pass,
+			request.receivers,
+			lights,
+			gatherCount,
+		);
 		const m = request.receivers.length;
 		const W = compressGather(gathered.map((g) => g.row));
 		const first = new Float64Array(3 * n);
@@ -336,26 +332,50 @@ export class DiffuseEngine {
 		};
 		gathered.forEach((g, r) => {
 			skyIrradiance(g.row, radiance, receivers.sky, r * 3);
-			for (const light of request.sources.lights) addDirect(g.shadows.get(shadowKey(light))!, light, receivers.direct, r * 3);
+			for (const light of lights)
+				addDirect(g.shadows.get(shadowKey(light))!, light, receivers.direct, r * 3);
 		});
 		await lap('gather');
 
-		let retainedBytes = operator.bytes + W.bytes;
-		for (const row of rows) retainedBytes += rowBytes(row);
-		for (const list of shadows.values()) for (const row of list) retainedBytes += shadowBytes(row);
-		for (const g of gathered) {
-			retainedBytes += rowBytes(g.row);
-			for (const s of g.shadows.values()) retainedBytes += shadowBytes(s);
-		}
-		work.retainedBytes = retainedBytes;
-		if (work.exchange.uncertain || work.gather.uncertain || work.shadow.uncertain) labels.add('uncertain-rays');
+		const { display, product } = await displayPhase(pass, request.display, {
+			x: solution.x,
+			first,
+		});
+		if (product?.stats.uncertain) labels.add('uncertain-rays');
+		await lap('display');
 
-		this.#state = { optionsKey, set, rows, shadows, receivers: receiverStates, operator, x: solution.x };
+		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		if (work.exchange.uncertain || work.gather.uncertain || work.shadow.uncertain)
+			labels.add('uncertain-rays');
+		if (work.exchange.buried || work.exchange.removed || work.gather.buried || work.gather.removed)
+			labels.add('unresolved-contact');
+		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
+
+		this.#state = {
+			optionsKey,
+			set,
+			rows,
+			shadows,
+			receivers: receiverStates,
+			operator,
+			x: solution.x,
+			display,
+		};
 		const { x, withheld, ...stats } = solution;
 		return {
 			status: solution.status,
+			quality: quality(solution.status, labels),
 			generation: operator.generation,
-			patches: { keys: set.patches.map((p) => p.key), area: operator.area, rho, h0, b: x, withheld },
+			// Never alias retained state (operator.area, state.x): a host may transfer
+			// every array of a result to another thread.
+			patches: {
+				keys: set.patches.map((p) => p.key),
+				area: Float64Array.from(operator.area),
+				rho,
+				h0,
+				b: Float64Array.from(x),
+				withheld,
+			},
 			receivers,
 			solve: stats,
 			operator: {
@@ -367,29 +387,7 @@ export class DiffuseEngine {
 			},
 			labels: [...labels].sort(),
 			work,
+			display: product,
 		};
-	}
-
-	#castPatchShadows(
-		scene: OpticalScene,
-		set: PatchSet,
-		i: number,
-		light: DiffuseRequest['sources']['lights'][number],
-		row: ShadowRow,
-		samples: readonly number[],
-		work: DiffuseWork,
-	) {
-		const patch = set.patches[i]!;
-		const occurrence = scene.occurrences.get(patch.path)!;
-		const sample = stream(this.options.seed, `${patch.key}#shadow`);
-		for (const k of samples) {
-			const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
-			if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
-				rejectShadow(row, k);
-				continue;
-			}
-			const origin = vec3((j) => point.position[j]! + point.normal[j]! * this.options.offset);
-			castShadow(scene, light, origin, point.normal, row, k, work.shadow, (hit) => !!set.occurrences.get(hit.instancePath)?.local.closed);
-		}
 	}
 }

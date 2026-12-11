@@ -30,7 +30,12 @@ export function skyRadiance(sky: SkyInput | null): (d: Vec3) => Rgb {
 }
 
 /** π · mean over accepted rays of T · L(ω) for escaping rays. */
-export function skyIrradiance(row: RayRow, radiance: (d: Vec3) => Rgb, out: Float64Array, at: number) {
+export function skyIrradiance(
+	row: RayRow,
+	radiance: (d: Vec3) => Rgb,
+	out: Float64Array,
+	at: number,
+) {
 	let r = 0;
 	let g = 0;
 	let b = 0;
@@ -53,7 +58,35 @@ export function skyIrradiance(row: RayRow, radiance: (d: Vec3) => Rgb, out: Floa
 export const shadowKey = (light: DiffuseLight) =>
 	light.kind === 'distant'
 		? `distant:${light.direction.map((v) => v.toPrecision(12)).join(',')}`
-		: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}`;
+		: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${
+				light.cone
+					? [...light.cone.axis, light.cone.cosOuter, light.cone.cosInner]
+							.map((v) => v.toPrecision(12))
+							.join(',')
+					: ''
+			}`;
+
+const smoothstep = (a: number, b: number, x: number) => {
+	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+};
+
+/** three.js punctual attenuation: getDistanceAttenuation × spot cone. */
+export function pointAttenuation(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+	d: number,
+	toLight: Vec3,
+) {
+	let value = 1 / Math.max(d ** (light.decay ?? 2), 0.01);
+	if (light.range && light.range > 0)
+		value *= Math.min(1, Math.max(0, 1 - (d / light.range) ** 4)) ** 2;
+	if (light.cone) {
+		const { axis, cosOuter, cosInner } = light.cone;
+		const cos = -(toLight[0] * axis[0] + toLight[1] * axis[1] + toLight[2] * axis[2]);
+		value *= cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cos) : cos >= cosOuter ? 1 : 0;
+	}
+	return value;
+}
 
 /** Radiometric scale of a source per unit geometric weight. */
 export const radiometry = (light: DiffuseLight): Rgb =>
@@ -65,7 +98,7 @@ export type ShadowRow = {
 	/** Segment start and end (distant sources clipped at ENVELOPE). */
 	start: Float32Array;
 	end: Float32Array;
-	/** Geometric weight (cos θ, or cos θ / max(d², 0.01)) × transmission, RGB. */
+	/** Geometric weight (cos θ, or cos θ × three.js punctual attenuation) × transmission, RGB. */
 	value: Float32Array;
 };
 
@@ -98,13 +131,17 @@ export function castShadow(
 	if (light.kind === 'distant') {
 		to = light.direction;
 		weight = to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2];
-		row.end.set(origin.map((x, j) => x + to[j]! * ENVELOPE), k * 3);
+		row.end.set(
+			origin.map((x, j) => x + to[j]! * ENVELOPE),
+			k * 3,
+		);
 	} else {
 		const v: Vec3 = vec3((j) => light.position[j]! - origin[j]!);
 		const d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 		const d = Math.sqrt(d2);
 		to = [v[0] / d, v[1] / d, v[2] / d];
-		weight = ((to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) / Math.max(d2, 0.01));
+		weight =
+			(to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) * pointAttenuation(light, d, to);
 		row.end.set(light.position, k * 3);
 	}
 	row.start.set(origin, k * 3);
@@ -114,19 +151,36 @@ export function castShadow(
 	}
 	const result =
 		light.kind === 'distant'
-			? queryOpticalScene(scene, { kind: 'incident', ray: { origin, direction: to, mip: 0, blockBackfaces: true } })
-			: queryOpticalScene(scene, { kind: 'segment', start: origin, end: light.position, mip: 0, blockBackfaces: true });
+			? queryOpticalScene(scene, {
+					kind: 'incident',
+					ray: { origin, direction: to, mip: 0, blockBackfaces: true },
+				})
+			: queryOpticalScene(scene, {
+					kind: 'segment',
+					start: origin,
+					end: light.position,
+					mip: 0,
+					blockBackfaces: true,
+				});
 	work.rays++;
 	work.triangles += result.work.triangles;
 	const open =
 		(result.status === 'incident' && result.termination === 'environment') ||
 		(result.status === 'segment' && result.termination === 'endpoint');
 	if (result.status === 'uncertain') work.uncertain++;
-	if ((result.status === 'incident' || result.status === 'segment') && result.hit && !result.hit.receives && buried?.(result.hit)) {
+	if (
+		(result.status === 'incident' || result.status === 'segment') &&
+		result.hit &&
+		!result.hit.receives &&
+		buried?.(result.hit)
+	) {
 		row.value.fill(NaN, k * 3, k * 3 + 3);
 		return;
 	}
-	const t = open && (result.status === 'incident' || result.status === 'segment') ? result.transmission : [0, 0, 0];
+	const t =
+		open && (result.status === 'incident' || result.status === 'segment')
+			? result.transmission
+			: [0, 0, 0];
 	row.value.set([weight * t[0]!, weight * t[1]!, weight * t[2]!], k * 3);
 }
 
