@@ -1,0 +1,209 @@
+/**
+ * H0: direct, transmitted and unreflected sky irradiance on patches and receivers.
+ *
+ * Sky arrives through the retained exchange (or gather) escapes as the cosine
+ * estimator π · mean(T · L(ω)), with L the disc-free LF4 field above the horizon and
+ * its ground radiance below. Distant and point sources use their own shadow rays
+ * (separate dependencies from exchange), with admitted sheet transmission applied
+ * once. Point sources fall off as I cos θ / max(d², 0.01 m²), matching LF and Three.
+ * Emissive surfaces are not admitted (G1); they are reported, never fabricated.
+ */
+import type { Vec3 } from '../atmosphere/types';
+import { rehydrateSkyRadianceMap } from '../atmosphere/radiance';
+import type { SkyInput } from '../skylight/atlas';
+import type { OpticalScene } from '../optics/scene';
+import type { OpticalHit } from '../optics/types';
+import { queryOpticalScene } from '../optics/query';
+import type { CastWork, RayRow } from './exchange';
+import { vec3 } from './random';
+import { ESCAPE, type DiffuseLight, type Rgb } from './types';
+
+/** Distance at which distant-source shadow segments are clipped for invalidation, m. */
+export const ENVELOPE = 1e4;
+
+export function skyRadiance(sky: SkyInput | null): (d: Vec3) => Rgb {
+	if (!sky) return () => [0, 0, 0];
+	const field = rehydrateSkyRadianceMap(sky.field);
+	const up = sky.field.frame.up;
+	return (d) =>
+		(d[0] * up[0] + d[1] * up[1] + d[2] * up[2] < 0 ? [...sky.ground] : field.sample(d)) as Rgb;
+}
+
+/** π · mean over accepted rays of T · L(ω) for escaping rays. */
+export function skyIrradiance(
+	row: RayRow,
+	radiance: (d: Vec3) => Rgb,
+	out: Float64Array,
+	at: number,
+) {
+	let r = 0;
+	let g = 0;
+	let b = 0;
+	for (let k = 0; k < row.cast; k++) {
+		if (row.target[k] !== ESCAPE) continue;
+		const d = row.direction;
+		const l = radiance([d[k * 3]!, d[k * 3 + 1]!, d[k * 3 + 2]!]);
+		const t = row.transmission;
+		r += t[k * 3]! * l[0];
+		g += t[k * 3 + 1]! * l[1];
+		b += t[k * 3 + 2]! * l[2];
+	}
+	const scale = row.accepted ? Math.PI / row.accepted : 0;
+	out[at] = r * scale;
+	out[at + 1] = g * scale;
+	out[at + 2] = b * scale;
+}
+
+/** Geometric identity of a source (what its shadow rays depend on). */
+export const shadowKey = (light: DiffuseLight) =>
+	light.kind === 'distant'
+		? `distant:${light.direction.map((v) => v.toPrecision(12)).join(',')}`
+		: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${
+				light.cone
+					? [...light.cone.axis, light.cone.cosOuter, light.cone.cosInner]
+							.map((v) => v.toPrecision(12))
+							.join(',')
+					: ''
+			}`;
+
+const smoothstep = (a: number, b: number, x: number) => {
+	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+	return t * t * (3 - 2 * t);
+};
+
+/** three.js punctual attenuation: getDistanceAttenuation × spot cone. */
+export function pointAttenuation(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+	d: number,
+	toLight: Vec3,
+) {
+	let value = 1 / Math.max(d ** (light.decay ?? 2), 0.01);
+	if (light.range && light.range > 0)
+		value *= Math.min(1, Math.max(0, 1 - (d / light.range) ** 4)) ** 2;
+	if (light.cone) {
+		const { axis, cosOuter, cosInner } = light.cone;
+		const cos = -(toLight[0] * axis[0] + toLight[1] * axis[1] + toLight[2] * axis[2]);
+		value *= cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cos) : cos >= cosOuter ? 1 : 0;
+	}
+	return value;
+}
+
+/** Radiometric scale of a source per unit geometric weight. */
+export const radiometry = (light: DiffuseLight): Rgb =>
+	light.kind === 'distant' ? light.irradiance : light.intensity;
+
+/** Retained shadow rays from sample points to one source. */
+export type ShadowRow = {
+	count: number;
+	/** Segment start and end (distant sources clipped at ENVELOPE). */
+	start: Float32Array;
+	end: Float32Array;
+	/** Geometric weight (cos θ, or cos θ × three.js punctual attenuation) × transmission, RGB. */
+	value: Float32Array;
+	/** 1 where V1 returned uncertainty for the sample (its value is 0, not occlusion). */
+	uncertain: Uint8Array;
+};
+
+export function emptyShadow(count: number): ShadowRow {
+	return {
+		count,
+		start: new Float32Array(count * 3),
+		end: new Float32Array(count * 3),
+		value: new Float32Array(count * 3),
+		uncertain: new Uint8Array(count),
+	};
+}
+
+/**
+ * Cast shadow sample `k` from `origin` with oriented `normal`. When `buried` says the
+ * first hit shows the origin inside a closed solid, the sample is marked buried
+ * (value NaN, segment kept so a change can revive it) and is not averaged.
+ */
+export function castShadow(
+	scene: OpticalScene,
+	light: DiffuseLight,
+	origin: Vec3,
+	normal: Vec3,
+	row: ShadowRow,
+	k: number,
+	work: CastWork,
+	buried?: (hit: OpticalHit) => boolean,
+) {
+	let to: Vec3;
+	let weight: number;
+	if (light.kind === 'distant') {
+		to = light.direction;
+		weight = to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2];
+		row.end.set(
+			origin.map((x, j) => x + to[j]! * ENVELOPE),
+			k * 3,
+		);
+	} else {
+		const v: Vec3 = vec3((j) => light.position[j]! - origin[j]!);
+		const d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+		const d = Math.sqrt(d2);
+		to = [v[0] / d, v[1] / d, v[2] / d];
+		weight =
+			(to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) * pointAttenuation(light, d, to);
+		row.end.set(light.position, k * 3);
+	}
+	row.start.set(origin, k * 3);
+	if (!(weight > 0)) {
+		row.value.fill(0, k * 3, k * 3 + 3);
+		return;
+	}
+	const result =
+		light.kind === 'distant'
+			? queryOpticalScene(scene, {
+					kind: 'incident',
+					ray: { origin, direction: to, mip: 0, blockBackfaces: true },
+				})
+			: queryOpticalScene(scene, {
+					kind: 'segment',
+					start: origin,
+					end: light.position,
+					mip: 0,
+					blockBackfaces: true,
+				});
+	work.rays++;
+	work.triangles += result.work.triangles;
+	const open =
+		(result.status === 'incident' && result.termination === 'environment') ||
+		(result.status === 'segment' && result.termination === 'endpoint');
+	if (result.status === 'uncertain') work.uncertain++;
+	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
+	if (
+		(result.status === 'incident' || result.status === 'segment') &&
+		result.hit &&
+		!result.hit.receives &&
+		buried?.(result.hit)
+	) {
+		row.value.fill(NaN, k * 3, k * 3 + 3);
+		return;
+	}
+	const t =
+		open && (result.status === 'incident' || result.status === 'segment')
+			? result.transmission
+			: [0, 0, 0];
+	row.value.set([weight * t[0]!, weight * t[1]!, weight * t[2]!], k * 3);
+}
+
+/** Mark sample `k` as rejected by coverage: it casts nothing and is not averaged. */
+export function rejectShadow(row: ShadowRow, k: number) {
+	row.uncertain[k] = 0;
+	row.start.fill(NaN, k * 3, k * 3 + 3);
+	row.value.fill(0, k * 3, k * 3 + 3);
+}
+
+/** Mean over accepted samples of a shadow row times the source's radiometry, added into `out[at..]`. */
+export function addDirect(row: ShadowRow, light: DiffuseLight, out: Float64Array, at: number) {
+	const scale = radiometry(light);
+	let accepted = 0;
+	const sum = [0, 0, 0];
+	for (let k = 0; k < row.count; k++) {
+		if (Number.isNaN(row.start[k * 3]!) || Number.isNaN(row.value[k * 3]!)) continue;
+		accepted++;
+		for (let c = 0; c < 3; c++) sum[c] += row.value[k * 3 + c]!;
+	}
+	if (accepted) for (let c = 0; c < 3; c++) out[at + c] += (scale[c]! * sum[c]!) / accepted;
+}

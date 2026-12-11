@@ -135,10 +135,7 @@ export function provideWorldReflections(
 	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
 
 	const skylight = provideSpatialSkylight(
-		() => {
-			void geographicProductRevision;
-			return acceptedSky;
-		},
+		() => (void geographicProductRevision, acceptedSky),
 		() => captureSuspended,
 		roots,
 		invalidate,
@@ -147,6 +144,7 @@ export function provideWorldReflections(
 			scheduleRefresh();
 		},
 		options.publication,
+		opticalQueries,
 	);
 
 	const capture = createLocalReflectionCapture({

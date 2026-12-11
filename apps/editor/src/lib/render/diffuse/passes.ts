@@ -1,0 +1,378 @@
+/**
+ * The phases of one D1 engine update (engine.ts) after the operator: direct H0 from
+ * retained shadow rows, receiver gathers and LF display receivers. Each carries its
+ * retained records forward, recasts only what a changed box invalidates and works on
+ * copies, so a cancelled update commits nothing.
+ */
+import type { OpticalScene } from '../optics/scene';
+import { type CastWork, coveredAt, type PatchSet, type RayRow, samplePatch } from './exchange';
+import { castReceiverRay, gatherRays, receiverKey } from './gather';
+import type { Operator } from './operator';
+import { stream, vec3 } from './random';
+import {
+	type Box,
+	cloneRow,
+	cloneShadow,
+	rowBytes,
+	samePatch,
+	shadowBytes,
+	staleRecords,
+	staleShadows,
+} from './retention';
+import {
+	addDirect,
+	castShadow,
+	emptyShadow,
+	rejectShadow,
+	type ShadowRow,
+	shadowKey,
+} from './sources';
+import {
+	type DisplayLevel,
+	type DisplayProduct,
+	type DisplayRequest,
+	type DisplayState,
+	gatherDisplay,
+} from './display';
+import type { MemoryLedger } from './memory';
+import {
+	BURIED,
+	type DiffuseLight,
+	type DiffuseOptions,
+	type Receiver,
+	REMOVED,
+	UNCERTAIN,
+} from './types';
+
+export type Phase =
+	| 'patches'
+	| 'exchange'
+	| 'refine'
+	| 'operator'
+	| 'shadows'
+	| 'solve'
+	| 'gather'
+	| 'display';
+
+export type DiffuseWork = {
+	patches: number;
+	patchesRebuilt: number;
+	/** Contact cuts (contact.ts): patches clipped, area removed and left unresolved, m². */
+	contact: {
+		clipped: number;
+		removedArea: number;
+		uncertainArea: number;
+		adaptive: number;
+	};
+	exchange: CastWork & {
+		recast: number;
+		retained: number;
+		buried: number;
+		removed: number;
+	};
+	shadow: CastWork & { recast: number; buried: number; removed: number };
+	gather: CastWork & {
+		recast: number;
+		retained: number;
+		buried: number;
+		removed: number;
+	};
+	refinedRows: number;
+	operatorRebuilt: boolean;
+	milliseconds: Record<Phase, number>;
+	retainedBytes: number;
+	/** Uncertain and contact-lost records in the complete current product (retainedDiagnostics). */
+	retainedUncertain: number;
+	retainedLost: number;
+	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
+	memory: MemoryLedger | null;
+	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
+	/** `discarded-invalid`: this result was invalid, so nothing it built is kept. */
+	retention: 'retained' | 'outside-domain' | 'discarded-invalid';
+};
+
+export type ReceiverState = { row: RayRow; shadows: Map<string, ShadowRow> };
+/** Retained display rays of one level, the set they index and every changed box since. */
+export type DisplayRetained = { state: DisplayState; set: PatchSet; boxes: Box[] };
+
+export type State = {
+	optionsKey: string;
+	set: PatchSet;
+	rows: RayRow[];
+	shadows: Map<string, ShadowRow[]>;
+	receivers: Map<string, ReceiverState>;
+	operator: Operator;
+	x: Float64Array;
+	display: Map<DisplayLevel, DisplayRetained>;
+};
+
+/** What a phase needs of the update in progress. */
+export type Pass = {
+	scene: OpticalScene;
+	set: PatchSet;
+	previous: State | null;
+	/** Occurrence paths whose local patches are unchanged since `previous`. */
+	reused: ReadonlySet<string>;
+	boxes: readonly Box[];
+	options: DiffuseOptions;
+	work: DiffuseWork;
+	checkpoint: () => Promise<void>;
+};
+
+export function newWork(): DiffuseWork {
+	const cast = (): CastWork & {
+		recast: number;
+		retained: number;
+		buried: number;
+		removed: number;
+	} => ({
+		rays: 0,
+		triangles: 0,
+		uncertain: 0,
+		recast: 0,
+		retained: 0,
+		buried: 0,
+		removed: 0,
+	});
+	return {
+		patches: 0,
+		patchesRebuilt: 0,
+		contact: { clipped: 0, removedArea: 0, uncertainArea: 0, adaptive: 0 },
+		exchange: cast(),
+		shadow: cast(),
+		gather: cast(),
+		refinedRows: 0,
+		operatorRebuilt: false,
+		milliseconds: {
+			patches: 0,
+			exchange: 0,
+			refine: 0,
+			operator: 0,
+			shadows: 0,
+			solve: 0,
+			gather: 0,
+			display: 0,
+		},
+		retainedBytes: 0,
+		retainedUncertain: 0,
+		retainedLost: 0,
+		memory: null,
+		retention: 'retained',
+	};
+}
+
+/** Direct H0 per light from shadow rows, retained where still valid; adds into `h0`. */
+export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h0: Float64Array) {
+	const { set, previous, reused, boxes, options: o, work, checkpoint } = pass;
+	const shadows = new Map<string, ShadowRow[]>();
+	for (const light of lights) {
+		const key = shadowKey(light);
+		const retained = previous?.shadows.get(key);
+		const list: ShadowRow[] = [];
+		for (const [i, patch] of set.patches.entries()) {
+			await checkpoint();
+			const old = retained ? samePatch(previous!.set, patch, reused) : undefined;
+			if (old !== undefined) {
+				const row = cloneShadow(retained![old]!);
+				const stale = staleShadows(row, boxes);
+				if (stale.length) castPatchShadows(pass, i, light, row, stale);
+				work.shadow.recast += stale.length;
+				list.push(row);
+				continue;
+			}
+			const row = emptyShadow(o.shadowRays);
+			castPatchShadows(
+				pass,
+				i,
+				light,
+				row,
+				Array.from({ length: o.shadowRays }, (_, k) => k),
+			);
+			list.push(row);
+		}
+		list.forEach((row, i) => {
+			addDirect(row, light, h0, i * 3);
+		});
+		shadows.set(key, list);
+	}
+	return shadows;
+}
+
+function castPatchShadows(
+	pass: Pass,
+	i: number,
+	light: DiffuseLight,
+	row: ShadowRow,
+	samples: readonly number[],
+) {
+	const { scene, set, options } = pass;
+	const patch = set.patches[i]!;
+	const occurrence = scene.occurrences.get(patch.path)!;
+	const sample = stream(options.seed, `${patch.key}#shadow`);
+	for (const k of samples) {
+		const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
+		if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
+			rejectShadow(row, k);
+			continue;
+		}
+		const origin = vec3((j) => point.position[j]! + point.normal[j]! * options.offset);
+		castShadow(scene, light, origin, point.normal, row, k, pass.work.shadow);
+	}
+}
+
+/** Receiver gather rows and their per-light shadow rows. */
+export async function gatherPhase(
+	pass: Pass,
+	receivers: readonly Receiver[],
+	lights: readonly DiffuseLight[],
+	gatherCount: number,
+) {
+	const { scene, set, previous, reused, boxes, options: o, work, checkpoint } = pass;
+	const receiverStates = new Map<string, ReceiverState>();
+	const gathered: ReceiverState[] = [];
+	for (const receiver of receivers) {
+		await checkpoint();
+		const key = receiverKey(receiver);
+		const old = previous?.receivers.get(key);
+		let row: RayRow;
+		if (old) {
+			row = cloneRow(old.row);
+			const stale = staleRecords(row, previous!.set, set, reused, boxes);
+			const sample = stream(o.seed, key);
+			for (const k of stale)
+				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather);
+			work.gather.recast += stale.length;
+			work.gather.retained += row.stored - stale.length;
+			row = gatherRays(scene, set, receiver, row, gatherCount, o.seed, o.offset, work.gather);
+		} else row = gatherRays(scene, set, receiver, null, gatherCount, o.seed, o.offset, work.gather);
+		const state: ReceiverState = { row, shadows: new Map() };
+		for (const light of lights) {
+			const lk = shadowKey(light);
+			const prior = old?.shadows.get(lk);
+			let s: ShadowRow;
+			if (prior) {
+				s = cloneShadow(prior);
+				const stale = staleShadows(s, boxes);
+				for (const k of stale)
+					castShadow(
+						scene,
+						light,
+						vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset),
+						receiver.normal,
+						s,
+						k,
+						work.shadow,
+					);
+				work.shadow.recast += stale.length;
+			} else {
+				s = emptyShadow(1);
+				castShadow(
+					scene,
+					light,
+					vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset),
+					receiver.normal,
+					s,
+					0,
+					work.shadow,
+				);
+			}
+			state.shadows.set(lk, s);
+		}
+		receiverStates.set(key, state);
+		gathered.push(state);
+	}
+	return { receiverStates, gathered };
+}
+
+/** LF display receivers along LF directions, retained per level across updates. */
+export async function displayPhase(
+	pass: Pass,
+	request: DisplayRequest | undefined,
+	x: { x: Float64Array; first: Float64Array },
+) {
+	const { scene, set, previous, boxes, checkpoint } = pass;
+	const display = new Map<DisplayLevel, DisplayRetained>();
+	for (const [level, kept] of previous?.display ?? [])
+		display.set(level, { ...kept, boxes: [...kept.boxes, ...boxes] });
+	let product: DisplayProduct | null = null;
+	if (request) {
+		const kept = display.get(request.level);
+		const keptReused = new Set<string>();
+		if (kept)
+			for (const [path, { local }] of set.occurrences)
+				if (kept.set.occurrences.get(path)?.local === local) keptReused.add(path);
+		const gathered = await gatherDisplay(
+			scene,
+			set,
+			x,
+			request,
+			{
+				state: kept?.state ?? { points: new Map(), set: null },
+				previous: kept?.set ?? null,
+				reused: keptReused,
+				boxes: kept?.boxes ?? [],
+			},
+			checkpoint,
+		);
+		product = gathered.product;
+		display.set(request.level, {
+			state: gathered.state,
+			set,
+			boxes: [],
+		});
+	}
+	return { display, product };
+}
+
+export function retainedTotal(
+	operator: Operator,
+	gatherBytes: number,
+	rows: readonly RayRow[],
+	shadows: Map<string, ShadowRow[]>,
+	gathered: readonly ReceiverState[],
+	product: DisplayProduct | null,
+): number {
+	let retainedBytes = operator.bytes + gatherBytes;
+	for (const row of rows) retainedBytes += rowBytes(row);
+	for (const list of shadows.values()) for (const row of list) retainedBytes += shadowBytes(row);
+	for (const g of gathered) {
+		retainedBytes += rowBytes(g.row);
+		for (const s of g.shadows.values()) retainedBytes += shadowBytes(s);
+	}
+	if (product) retainedBytes += product.stats.bytes;
+	return retainedBytes;
+}
+
+/**
+ * Uncertainty and contact loss over the complete current product: every retained
+ * and newly cast exchange, receiver and shadow record, not this update's cast
+ * counters, so a label survives source-only edits and every other reuse path, and
+ * clears only when the records that carried it are recast.
+ */
+export function retainedDiagnostics(
+	rows: readonly RayRow[],
+	shadows: Map<string, ShadowRow[]>,
+	gathered: readonly ReceiverState[],
+): { uncertain: number; lost: number } {
+	const out = { uncertain: 0, lost: 0 };
+	const ray = (row: RayRow) => {
+		for (let k = 0; k < row.stored; k++) {
+			const t = row.target[k]!;
+			if (t === UNCERTAIN) out.uncertain++;
+			else if (t === BURIED || t === REMOVED) out.lost++;
+		}
+	};
+	const shadow = (row: ShadowRow) => {
+		for (let k = 0; k < row.count; k++) {
+			if (row.uncertain[k]) out.uncertain++;
+			else if (!Number.isNaN(row.start[k * 3]!) && Number.isNaN(row.value[k * 3]!)) out.lost++;
+		}
+	};
+	for (const row of rows) ray(row);
+	for (const list of shadows.values()) for (const row of list) shadow(row);
+	for (const g of gathered) {
+		ray(g.row);
+		for (const row of g.shadows.values()) shadow(row);
+	}
+	return out;
+}

@@ -21,7 +21,7 @@ function interpolated(
 	);
 }
 
-function opacityAt(
+export function opacityAt(
 	material: OpticalMaterial,
 	attributes: Attributes,
 	ids: Vertices,

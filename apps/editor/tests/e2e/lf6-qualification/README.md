@@ -72,6 +72,8 @@ night). The limit is 10%.
 
 ## Measured result
 
+The Stage now binds D1 in LF6's slot whenever the World optical client exists, which is always in production ([D1 qualification](../d1-qualification/README.md), `stage.mjs`). `run.mjs` records LF6's own binding as measured below; its Stage rows now run against D1 in `stage.mjs`, and LF6's one-bounce `reference.ts` remains D1's depth-one comparator.
+
 The run used headless Chromium on an Apple M2 (16 GiB) at 960 × 600, with 21
 participants, 120 settled sites, and 86 charts holding 5,064 samples
 (single-leaf walls).

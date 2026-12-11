@@ -8,6 +8,7 @@ import {
 } from '../geographic-environment';
 import { tryUseCanvasRendererState } from '../renderer-context';
 import { tryUseRenderResources } from '../resources/render-resources';
+import type { DiffuseClient } from './bounce-d1';
 import { createSpatialSkylight } from './producer';
 import {
 	attachSkylight,
@@ -23,6 +24,7 @@ export function provideSpatialSkylight(
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
 	given?: SkylightPublication,
+	optical?: DiffuseClient,
 ) {
 	// Published even without a skylight, so the World below shows every product at once.
 	const publication = provideSkylightPublication(given);
@@ -46,6 +48,7 @@ export function provideSpatialSkylight(
 			bump();
 			notifyOpticalChange();
 		},
+		optical,
 	);
 	if (producer === null) return null;
 	const casters = resources.casters;
