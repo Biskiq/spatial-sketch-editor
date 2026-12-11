@@ -5,12 +5,18 @@
  */
 import { Color, Mesh, type Material, type Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from '$lib/render/optics/capture';
+import { opticalIdentityOf, registerOpticalEntity } from '$lib/render/optics/identity';
 import { OpticalScene } from '$lib/render/optics/scene';
 import type { OccurrenceBoundsChange, OpticalMaterial } from '$lib/render/optics/types';
 import type { Rgb } from '$lib/render/diffuse/types';
 
 /** `allowUnqualified`: install a World V1 marks unqualified (every query then reports uncertainty). */
 export function opticalWorld(roots: Object3D[], { allowUnqualified = false } = {}) {
+	// A stable identity, as authored World objects carry. Without one, capture keys
+	// meshes by their random UUID, so patch keys and every ray stream reseed per run.
+	roots.forEach((root, i) => {
+		if (!opticalIdentityOf(root)) registerOpticalEntity(root, `d1-fixture:${i}`);
+	});
 	const read = createOpticalCapture();
 	const scene = new OpticalScene();
 	let lease: CaptureLease | null = null;

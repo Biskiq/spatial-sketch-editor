@@ -84,18 +84,21 @@ The failed seeds were averaged in, and remote light fell as sampling rose. Exact
 clipping removed the buried area (0 buried, 0 removed, 0 non-finite). Balance
 now converges in 11 sweeps, and higher sampling converges toward the reference.
 
-Reference: 2,000,000 paths × 4 seeds per receiver (771 s, recorded on this head). The remote band is 10%.
+Reference: 2,000,000 paths × 4 seeds per receiver (742 s, recorded on this head). The
+fixtures carry a stable optical identity (`world.ts`), so every run draws the same
+rays and reproduces these numbers exactly. Before this, meshes were keyed by their random
+UUID and each run drew a different sample. The remote band is 10%.
 A reading is conclusive only when the reference's 95% half-width is below 1/3 of
 the band. Every Room 3/4 reading is conclusive (±0.5 – 2.8%).
 
 | Variant | NRMS of exposed | Worst Room 4 (half-width) |
 | --- | --- | --- |
-| h 0.5, balance, 64 → 512 rays | 0.18% | ceiling −3.6% (±2.8%) |
-| h 0.25, balance, 64 → 512 | 0.06% | south −3.6% (±1.9%) |
-| h 0.5, balance, 1024 | 0.21% | floor +1.4% (±1.5%) |
-| h 0.25, balance, 256 | 0.07% | south −2.6% (±1.9%) |
-| h 0.25, balance, 1024 | 0.07% | south −2.5% (±1.9%) |
-| h 0.5, **clamp** (rejected) | 1.43% | ceiling −27.0% |
+| h 0.5, balance, 64 → 512 rays | 0.21% | ceiling −4.4% (±2.8%) |
+| h 0.25, balance, 64 → 512 | 0.04% | ceiling −3.4% (±2.8%) |
+| h 0.5, balance, 1024 | 0.22% | floor +1.6% (±1.5%) |
+| h 0.25, balance, 256 | 0.06% | south −1.9% (±1.9%) |
+| h 0.25, balance, 1024 | 0.06% | south −2.4% (±1.9%) |
+| h 0.5, **clamp** (rejected) | 1.40% | ceiling −26.7% |
 
 The gate applies to every balance variant and every seed, not to one favourable
 configuration. Clamp is kept as the recorded negative result: it removes reciprocal
