@@ -42,8 +42,14 @@ import {
 } from './types';
 
 const RECIPE_KEYS = [
-	'profile', 'color', 'roughness', 'metalness',
-	'occlusionStrength', 'normalScale', 'mapping', 'maps',
+	'profile',
+	'color',
+	'roughness',
+	'metalness',
+	'occlusionStrength',
+	'normalScale',
+	'mapping',
+	'maps',
 ] as const;
 
 /** `pbr-cutout/v1` adds exactly its coverage threshold. */
@@ -612,15 +618,7 @@ function readPbrSurface(
 	};
 }
 
-/**
- * Read one complete, normalized recipe, dispatching exhaustively on its profile.
- *
- * The family decides the allowed key set before any key is read, so a key that
- * belongs to another family is reported as an unknown key of this one rather
- * than silently ignored. The opaque branch keeps the exact pre-P7 clause order,
- * keys and normalized object, which is why its canonical bytes and hash do not
- * move.
- */
+/** Read one complete, normalized recipe, dispatching exhaustively on its profile. */
 export function readRecipe(input: unknown): RecipeReadResult {
 	const reader = new MaterialReader();
 	const record = reader.object(input, '$');
@@ -636,7 +634,9 @@ export function readRecipe(input: unknown): RecipeReadResult {
 	}
 	if (family === 'solid-wood') {
 		const wood = readSolidWoodRecipe(reader, record);
-		return wood === null ? { success: false, issues: resultIssues(reader) } : { success: true, recipe: deepFreeze(wood) };
+		return wood === null
+			? { success: false, issues: resultIssues(reader) }
+			: { success: true, recipe: deepFreeze(wood) };
 	}
 	const keys =
 		family === 'cutout' ? CUTOUT_RECIPE_KEYS : family === 'glow' ? GLOW_RECIPE_KEYS : RECIPE_KEYS;
@@ -651,9 +651,8 @@ export function readRecipe(input: unknown): RecipeReadResult {
 			? { success: false, issues: resultIssues(reader) }
 			: { success: true, recipe: deepFreeze(optical) };
 	}
-	const recipe: Recipe = {
-		profile: MATERIAL_PROFILE as MaterialProfile,
-		...surface,
+	return {
+		success: true,
+		recipe: deepFreeze({ profile: MATERIAL_PROFILE as MaterialProfile, ...surface }),
 	};
-	return { success: true, recipe: deepFreeze(recipe) };
 }

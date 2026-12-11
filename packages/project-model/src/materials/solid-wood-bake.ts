@@ -140,7 +140,15 @@ export function bakeSolidWoodMipChain(input: BakeSolidWoodPatchInput): SolidWood
 				tangentValidity[idx] = evaluated.tangentValidity;
 			}
 		}
-		levels.push({ level, width: size, height: size, colorRoughness, slopeMoments, tangentFrame, tangentValidity });
+		levels.push({
+			level,
+			width: size,
+			height: size,
+			colorRoughness,
+			slopeMoments,
+			tangentFrame,
+			tangentValidity,
+		});
 		if (size === 1) break;
 		size = Math.max(1, Math.floor(size / 2));
 		level += 1;
@@ -179,8 +187,8 @@ export function downsampleSlopeMomentLevel(child: SolidWoodMipLevel): SolidWoodM
 			let tz = 0;
 			let tv = 0;
 			const children = [
-				(y * 2) * child.width + x * 2,
-				(y * 2) * child.width + x * 2 + 1,
+				y * 2 * child.width + x * 2,
+				y * 2 * child.width + x * 2 + 1,
 				(y * 2 + 1) * child.width + x * 2,
 				(y * 2 + 1) * child.width + x * 2 + 1,
 			];
@@ -235,5 +243,13 @@ export function downsampleSlopeMomentLevel(child: SolidWoodMipLevel): SolidWoodM
 			tangentValidity[idx] = tv * 0.25;
 		}
 	}
-	return { level: child.level + 1, width: w, height: h, colorRoughness, slopeMoments, tangentFrame, tangentValidity };
+	return {
+		level: child.level + 1,
+		width: w,
+		height: h,
+		colorRoughness,
+		slopeMoments,
+		tangentFrame,
+		tangentValidity,
+	};
 }

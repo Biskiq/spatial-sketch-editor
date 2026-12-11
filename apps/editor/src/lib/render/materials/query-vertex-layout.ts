@@ -213,7 +213,8 @@ export function reconstructTangentFrame(
 		const bz = (n[0] * t[1] - n[1] * t[0]) * handedness;
 		return { tangent: t, bitangent: [bx, by, bz], valid: false };
 	}
-	const ndt = n[0] * interpolatedTangent[0] + n[1] * interpolatedTangent[1] + n[2] * interpolatedTangent[2];
+	const ndt =
+		n[0] * interpolatedTangent[0] + n[1] * interpolatedTangent[1] + n[2] * interpolatedTangent[2];
 	const tx = interpolatedTangent[0] - n[0] * ndt;
 	const ty = interpolatedTangent[1] - n[1] * ndt;
 	const tz = interpolatedTangent[2] - n[2] * ndt;
@@ -325,8 +326,14 @@ export function compareVertexLayouts(): readonly LayoutComparisonResult[] {
 		);
 		const nDec = decodeOct16(encodeOct16(normal));
 		const tDec = decodeOct16(encodeOct16(tangent));
-		const nDot = Math.max(-1, Math.min(1, normal[0] * nDec[0] + normal[1] * nDec[1] + normal[2] * nDec[2]));
-		const tDot = Math.max(-1, Math.min(1, tangent[0] * tDec[0] + tangent[1] * tDec[1] + tangent[2] * tDec[2]));
+		const nDot = Math.max(
+			-1,
+			Math.min(1, normal[0] * nDec[0] + normal[1] * nDec[1] + normal[2] * nDec[2]),
+		);
+		const tDot = Math.max(
+			-1,
+			Math.min(1, tangent[0] * tDec[0] + tangent[1] * tDec[1] + tangent[2] * tDec[2]),
+		);
 		return {
 			swatch,
 			maxUvErrorHalf: uvErr,

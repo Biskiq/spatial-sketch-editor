@@ -22,12 +22,14 @@ import type {
 	SceneSurfaceRef,
 } from '@portfolio/project-model/scene';
 import {
+	NEUTRAL_RECIPE,
 	isSolidWoodRecipe,
 	solidWoodRepresentativeSummary,
 	type Hash,
 	type LocalImage,
 	type MapRole,
 	type Mapping,
+	type PbrSurfaceRecipe,
 	type Recipe,
 } from '@portfolio/project-model/materials';
 import { type StageAdapterServices } from '../stage/stage-adapter-host';
@@ -317,7 +319,9 @@ export function roleImageBinding(
 ): Record<string, unknown> {
 	const override = source.overrides?.maps?.[role];
 	const baseRecipe = recipeOfSource(source, recipes);
-	const current = (override ?? (baseRecipe && !isSolidWoodRecipe(baseRecipe) ? baseRecipe.maps[role] : undefined) ?? null) as {
+	const current = (override ??
+		(baseRecipe && !isSolidWoodRecipe(baseRecipe) ? baseRecipe.maps[role] : undefined) ??
+		null) as {
 		readonly mapping?: Mapping;
 		readonly convention?: '+Y' | '-Y';
 		readonly component?: 'r' | 'g' | 'b' | 'a';
@@ -356,16 +360,81 @@ export function factorEdits(
 	value: number,
 ): FinishPatchEdit[] {
 	const recipe = recipeOfSource(source, recipes);
-	const base = recipe === undefined
-		? undefined
-		: isSolidWoodRecipe(recipe)
-			? (field === 'roughness' ? solidWoodRepresentativeSummary(recipe).roughness : 0)
-			: recipe[field];
+	const base =
+		recipe === undefined
+			? undefined
+			: isSolidWoodRecipe(recipe)
+				? field === 'roughness'
+					? solidWoodRepresentativeSummary(recipe).roughness
+					: 0
+				: recipe[field];
 	const overrides = { ...(source.overrides ?? {}) } as Record<string, unknown>;
 	const rounded = Math.round(value * 1000) / 1000;
 	if (base !== undefined && Math.abs(base - rounded) < 0.0005) delete overrides[field];
 	else overrides[field] = rounded;
 	return editsToward(source.overrides, overrides);
+}
+
+export function pbrRecipeOf(recipe: Recipe | null | undefined) {
+	return recipe !== undefined && recipe !== null && !isSolidWoodRecipe(recipe) ? recipe : undefined;
+}
+
+export function recipeMetalnessOf(recipe: Recipe | null | undefined): number {
+	const pbr = pbrRecipeOf(recipe);
+	return pbr?.metalness ?? 0;
+}
+
+export function recipeColorOf(recipe: Recipe | undefined, fallback = '#c4b4a0'): string {
+	if (recipe === undefined) return fallback;
+	return isSolidWoodRecipe(recipe) ? solidWoodRepresentativeSummary(recipe).color : recipe.color;
+}
+
+export function recipeRoughnessOf(recipe: Recipe | undefined): number | undefined {
+	if (recipe === undefined) return undefined;
+	return isSolidWoodRecipe(recipe)
+		? solidWoodRepresentativeSummary(recipe).roughness
+		: recipe.roughness;
+}
+
+export function definitionMetalnessOf(
+	definition: Recipe | null,
+): { readonly metalness: number } | null {
+	return definition && isSolidWoodRecipe(definition) ? { metalness: 0 } : definition;
+}
+
+export function woodFactors(base: Recipe) {
+	if (!isSolidWoodRecipe(base)) {
+		return {
+			pbrBase: base,
+			baseRoughness: base.roughness,
+			baseMetalness: base.metalness,
+			baseNormalScale: base.normalScale,
+		};
+	}
+	return {
+		pbrBase: null,
+		baseRoughness: solidWoodRepresentativeSummary(base).roughness,
+		baseMetalness: 0,
+		baseNormalScale: 1,
+	};
+}
+
+export function woodPbrBase(recipe: Recipe | undefined): PbrSurfaceRecipe {
+	if (recipe === undefined) return NEUTRAL_RECIPE;
+	if (!isSolidWoodRecipe(recipe)) return recipe;
+	return { ...NEUTRAL_RECIPE, roughness: solidWoodRepresentativeSummary(recipe).roughness };
+}
+
+export function importedFinishMeta(recipe: Recipe | undefined, materialLabel: string): string {
+	if (recipe?.profile === 'solid-wood/v1') return 'Solid Wood · solid-wood/v1';
+	const images = new Set<string>();
+	for (const binding of Object.values(recipe?.maps ?? {})) {
+		const image = (binding as { readonly image?: unknown } | undefined)?.image;
+		if (typeof image === 'string') images.add(image);
+	}
+	return images.size === 0
+		? `Imported Finish · from ${materialLabel}`
+		: `Imported Finish · ${images.size} ${images.size === 1 ? 'image file' : 'image files'}`;
 }
 
 /** The Stage subject that owns a surface: its Wall, Room or Region. */

@@ -90,7 +90,9 @@ export function finishHasColourImage(
 	if (override !== undefined && override !== null) return true;
 	const recipe = recipeOf(source.base, recipes);
 	// An unreadable base is treated as binding one, as the coat recipe does.
-	return recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined);
+	return (
+		recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined)
+	);
 }
 
 export function finishColourMode(
@@ -181,7 +183,10 @@ export function finishSheenScan(
 	if (override === null) return { mean: 1, approximate: false };
 	if (override !== undefined) return { mean: 1, approximate: true };
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe !== undefined && (recipe.profile === 'solid-wood/v1' || recipe.maps.roughness === undefined))
+	if (
+		recipe !== undefined &&
+		(recipe.profile === 'solid-wood/v1' || recipe.maps.roughness === undefined)
+	)
 		return { mean: 1, approximate: false };
 	const mean =
 		'catalogue' in source.base

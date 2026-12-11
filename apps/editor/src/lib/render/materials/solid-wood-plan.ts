@@ -11,7 +11,11 @@ import {
 	type MaterialFrameBinding,
 	type SolidWoodRecipe,
 } from '@portfolio/project-model/materials';
-import type { SceneEntity, SceneSurfaceFinish, SceneSurfaceRef } from '@portfolio/project-model/scene';
+import type {
+	SceneEntity,
+	SceneSurfaceFinish,
+	SceneSurfaceRef,
+} from '@portfolio/project-model/scene';
 import type { SolidWoodMaterialPlan } from '$lib/render/resources/material-descriptor';
 
 export type SolidWoodRenderContext = {
@@ -81,10 +85,11 @@ export function solidWoodPlanForInputs(
 
 export function solidWoodContextForEntity(
 	entity: Pick<SceneEntity, 'id' | 'kind'> & {
+		readonly scale?: number;
 		readonly materialFrame?: MaterialFrameBinding;
 		readonly form?: { readonly generator: { readonly kind: string; readonly plane?: string } };
 	},
-	metricScale: readonly [number, number, number],
+	baseScale: readonly [number, number, number] = [1, 1, 1],
 ): SolidWoodRenderContext {
 	let hints: ConstructionFrameHints | undefined;
 	if (entity.kind === 'form' && entity.form?.generator.kind === 'extrude') {
@@ -95,10 +100,11 @@ export function solidWoodContextForEntity(
 			referenceAxis: [1, 0, 0],
 		};
 	}
+	const s = entity.scale ?? 1;
 	return {
 		...(entity.materialFrame === undefined ? {} : { materialFrame: entity.materialFrame }),
 		...(hints === undefined ? {} : { hints }),
-		metricScale,
+		metricScale: [baseScale[0] * s, baseScale[1] * s, baseScale[2] * s],
 		memberKey: entity.id,
 	};
 }

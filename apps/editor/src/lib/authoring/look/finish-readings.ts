@@ -12,7 +12,10 @@ import {
 	paletteHasRoom,
 	usersOfFinish,
 } from '@portfolio/project-model/scene-planning';
-import { isSolidWoodRecipe, solidWoodRepresentativeSummary } from '@portfolio/project-model/materials';
+import {
+	isSolidWoodRecipe,
+	solidWoodRepresentativeSummary,
+} from '@portfolio/project-model/materials';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -99,7 +102,9 @@ export function finishColour(current: SceneNow | null, key: string): string {
 		const base = catalogueBaseOf(instance);
 		const definition = finishDefinition(current, instance);
 		if (definition !== null) {
-			return isSolidWoodRecipe(definition) ? solidWoodRepresentativeSummary(definition).color : definition.color;
+			return isSolidWoodRecipe(definition)
+				? solidWoodRepresentativeSummary(definition).color
+				: definition.color;
 		}
 		if (base === null || !materialById.has(base)) return '#c4b4a0';
 		const material = getMaterial(base as MaterialId);
@@ -141,10 +146,19 @@ export function readFinishEntity(
 			: null;
 	const baseLabel =
 		definition !== null ? 'Imported material' : (catalogue?.label ?? baseMaterialId ?? 'Finish');
-	const defSummary = definition === null ? null : isSolidWoodRecipe(definition) ? solidWoodRepresentativeSummary(definition) : null;
+	const defSummary =
+		definition === null
+			? null
+			: isSolidWoodRecipe(definition)
+				? solidWoodRepresentativeSummary(definition)
+				: null;
 	const pbrDef = definition !== null && !isSolidWoodRecipe(definition) ? definition : null;
 	const roughness =
-		instance?.overrides?.roughness ?? defSummary?.roughness ?? pbrDef?.roughness ?? catalogue?.roughness ?? 0.5;
+		instance?.overrides?.roughness ??
+		defSummary?.roughness ??
+		pbrDef?.roughness ??
+		catalogue?.roughness ??
+		0.5;
 	const roughnessAuthored = instance?.overrides?.roughness !== undefined;
 	const metalness =
 		instance?.overrides?.metalness ?? pbrDef?.metalness ?? catalogue?.metalness ?? 0;

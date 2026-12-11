@@ -134,18 +134,20 @@ export {
 	deriveSolidWoodVariation,
 	evaluateSolidWoodPoint,
 	evaluateSolidWoodTangent,
-	filteredRingPulse,
 	fnv1a32,
 	fmix32,
-	octaveAttenuation,
-	ringPulsePoint,
-	valueNoise3DGrad,
 	type SolidWoodBevelInput,
 	type SolidWoodEvalInput,
 	type SolidWoodEvalResult,
 	type SolidWoodTangentEval,
 	type SolidWoodVariationState,
 } from './solid-wood-eval';
+export {
+	filteredRingPulse,
+	octaveAttenuation,
+	ringPulsePoint,
+	valueNoise3DGrad,
+} from './solid-wood-noise';
 
 export {
 	bakeSolidWoodMipChain,

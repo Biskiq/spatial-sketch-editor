@@ -21,7 +21,14 @@ import {
 	type FinishSource,
 	type FinishTreatmentFacts,
 } from '@portfolio/project-model/scene-planning';
-import { NEUTRAL_RECIPE, isSolidWoodRecipe, solidWoodRepresentativeSummary, type LocalImage, type MapRole, type Mapping, type Recipe } from '@portfolio/project-model/materials';
+import {
+	type LocalImage,
+	type MapRole,
+	type Mapping,
+	type PbrSurfaceRecipe,
+	type Recipe,
+} from '@portfolio/project-model/materials';
+import { woodPbrBase } from './finish-card-contract';
 import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import type { LibraryOpticalControls } from '../library/library-material-editor-contract';
 import { finishOpticalControls } from './finish-optical-view';
@@ -42,7 +49,6 @@ export type EditorDisplayMode =
 	| 'roughness'
 	| 'metalness'
 	| 'occlusion';
-
 export type EditorFieldGroup =
 	| 'colour'
 	| 'sheen'
@@ -159,8 +165,7 @@ export function mapEditorRefusal(
 	}
 }
 
-function buildRawRows(source: FinishSource, base: Recipe): EditorRawMapRow[] {
-	if (isSolidWoodRecipe(base)) return [];
+function buildRawRows(source: FinishSource, base: PbrSurfaceRecipe): EditorRawMapRow[] {
 	const rows: EditorRawMapRow[] = [];
 	const ovMaps = source.overrides?.maps;
 
@@ -253,8 +258,7 @@ function buildRawRows(source: FinishSource, base: Recipe): EditorRawMapRow[] {
 	return rows;
 }
 
-function effectiveMapping(source: FinishSource, base: Recipe): Mapping {
-	if (isSolidWoodRecipe(base)) return NEUTRAL_RECIPE.mapping;
+function effectiveMapping(source: FinishSource, base: PbrSurfaceRecipe): Mapping {
 	return source.overrides?.mapping ?? base.mapping;
 }
 
@@ -277,11 +281,10 @@ export function buildFinishEditorFields(input: {
 	readonly curated: boolean;
 }): EditorFieldsView {
 	const { source, recipes, palette, entityKind, facts, materialLabel, curated } = input;
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const rawRows = buildRawRows(source, base);
 	const realTile = baseTileMeters(source, recipes) ?? [1, 1];
 	const caption = `Captured at ${formatEditorMeters(realTile[0])} · CC0 source${curated ? ' · curated' : ''}`;
-
 	// Colour
 	const hasColourMap = finishHasColourImage(source, recipes);
 	const modes: FinishColourMode[] = hasColourMap
@@ -304,19 +307,15 @@ export function buildFinishEditorFields(input: {
 	}
 	const colourChanged = mode !== 'natural' || ovColor !== undefined;
 
-	const baseSummary = isSolidWoodRecipe(base) ? solidWoodRepresentativeSummary(base) : null;
-	const pbrBase = isSolidWoodRecipe(base) ? NEUTRAL_RECIPE : base;
-	const [baseRoughness, baseMetalness, baseNormalScale] = baseSummary ? [baseSummary.roughness, 0, 1] : [pbrBase.roughness, pbrBase.metalness, pbrBase.normalScale];
-
 	// Sheen
 	const sheenReading = finishSheenReading(source, recipes, facts);
 	const baseSheenReading = finishSheenReading({ base: source.base }, recipes, facts);
 	const ormRow = rawRows.find((row) => row.roles.includes('roughness'));
-	const ormOff = ormRow !== undefined ? !ormRow.on : pbrBase.maps.roughness === undefined;
+	const ormOff = ormRow !== undefined ? !ormRow.on : base.maps.roughness === undefined;
 	const scanMean = ormOff ? 1 : sheenReading.scan.mean;
-	const factor = source.overrides?.roughness ?? baseRoughness;
+	const factor = source.overrides?.roughness ?? base.roughness;
 	const effectiveR = ormOff ? factor : Math.min(1, Math.max(0, scanMean * factor));
-	const originalR = ormOff ? baseRoughness : baseSheenReading.effective;
+	const originalR = ormOff ? base.roughness : baseSheenReading.effective;
 	const minSlider = Number(Math.max(0, 1 - Math.min(1, scanMean)).toFixed(3));
 	const ticks: EditorSheenTick[] = sheenReading.steps
 		.filter((step) => !step.disabled)
@@ -328,25 +327,25 @@ export function buildFinishEditorFields(input: {
 		.filter((tick) => tick.position >= minSlider - EPS);
 	const sheenChanged =
 		source.overrides?.roughness !== undefined &&
-		Math.abs(source.overrides.roughness - baseRoughness) > EPS;
+		Math.abs(source.overrides.roughness - base.roughness) > EPS;
 
 	// Metal
-	const metalValue = source.overrides?.metalness ?? baseMetalness;
+	const metalValue = source.overrides?.metalness ?? base.metalness;
 	const metalChanged =
 		source.overrides?.metalness !== undefined &&
-		Math.abs(source.overrides.metalness - baseMetalness) > EPS;
+		Math.abs(source.overrides.metalness - base.metalness) > EPS;
 
 	// Relief
 	const normalRow = rawRows.find((row) => row.roles.includes('normal'));
 	const normalBound = normalRow !== undefined && normalRow.on;
-	const reliefValue = source.overrides?.normalScale ?? baseNormalScale;
+	const reliefValue = source.overrides?.normalScale ?? base.normalScale;
 	const reliefChanged =
 		source.overrides?.normalScale !== undefined &&
-		Math.abs(source.overrides.normalScale - baseNormalScale) > EPS;
+		Math.abs(source.overrides.normalScale - base.normalScale) > EPS;
 
 	// Pattern & Mapping
 	const mapping = effectiveMapping(source, base);
-	const baseMap = pbrBase.mapping;
+	const baseMap = base.mapping;
 	const tileMeters = mapping.kind === 'uv' ? realTile[0] : mapping.metric.tileMeters[0];
 	const angleRad = mapping.kind === 'uv' ? mapping.rotation : mapping.metric.rotation;
 	const angleDeg = Number((((((angleRad * 180) / Math.PI) % 360) + 360) % 360).toFixed(1));
@@ -411,12 +410,12 @@ export function buildFinishEditorFields(input: {
 		metal: {
 			changed: metalChanged,
 			value: metalValue,
-			original: baseMetalness,
+			original: base.metalness,
 		},
 		relief: {
 			changed: reliefChanged,
 			value: reliefValue,
-			original: baseNormalScale,
+			original: base.normalScale,
 			disabled: !normalBound,
 			readout: normalBound ? `×${reliefValue.toFixed(2)}` : 'map off',
 		},
@@ -448,10 +447,9 @@ function scalarFactorEdits(
 	field: 'roughness' | 'metalness' | 'normalScale',
 	value: number,
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const baseVal = isSolidWoodRecipe(base) ? (field === 'roughness' ? solidWoodRepresentativeSummary(base).roughness : field === 'metalness' ? 0 : 1) : base[field];
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const rounded = Math.round(value * 1000) / 1000;
-	if (Math.abs(baseVal - rounded) < EPS) {
+	if (Math.abs(base[field] - rounded) < EPS) {
 		return source.overrides?.[field] === undefined ? [] : [{ field, op: 'reset' }];
 	}
 	return [{ field, op: 'set', value: rounded }];
@@ -464,8 +462,8 @@ export function editorSheenEdits(
 	sliderValue: number,
 ): FinishPatchEdit[] {
 	const effectiveR = Math.min(1, Math.max(0, 1 - sliderValue));
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const ormOff = source.overrides?.maps?.roughness === null || isSolidWoodRecipe(base) || base.maps.roughness === undefined;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
+	const ormOff = source.overrides?.maps?.roughness === null || base.maps.roughness === undefined;
 	const scanMean = ormOff ? 1 : finishSheenReading(source, recipes, facts).scan.mean;
 	const factor = Math.min(1, Math.max(0, effectiveR / Math.max(0.001, scanMean)));
 	return scalarFactorEdits(source, recipes, 'roughness', factor);
@@ -499,7 +497,10 @@ export function editorMapToggleEdits(
 }
 
 export function editorColourModeEdits(
-	source: FinishSource, recipes: ReadonlyMap<string, Recipe>, palette: readonly ScenePaletteSlot[], mode: FinishColourMode,
+	source: FinishSource,
+	recipes: ReadonlyMap<string, Recipe>,
+	palette: readonly ScenePaletteSlot[],
+	mode: FinishColourMode,
 ): FinishPatchEdit[] {
 	if (mode === 'natural') return colourModeEdits(source, 'natural', null, recipes);
 	const current =
@@ -524,8 +525,7 @@ function nextMappingEdits(
 	recipes: ReadonlyMap<string, Recipe>,
 	next: Mapping,
 ): FinishPatchEdit[] {
-	const recipe = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	const base = isSolidWoodRecipe(recipe) ? NEUTRAL_RECIPE.mapping : recipe.mapping;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes)).mapping;
 	if (JSON.stringify(base) === JSON.stringify(next)) {
 		return source.overrides?.mapping === undefined ? [] : [{ field: 'mapping', op: 'reset' }];
 	}
@@ -542,7 +542,7 @@ export function editorPatternEdits(
 		readonly offsetY?: number;
 	},
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const current = effectiveMapping(source, base);
 	if (current.kind === 'uv') {
 		const tile = change.tileMeters ?? 1;
@@ -591,7 +591,7 @@ export function editorMappingKindEdits(
 	recipes: ReadonlyMap<string, Recipe>,
 	kind: 'uv0' | 'uv1' | 'surface',
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const real = baseTileMeters(source, recipes) ?? [1, 1];
 	return nextMappingEdits(
 		source,
@@ -646,8 +646,7 @@ export function repairRoleMappingEdits(
 	kind: 'uv0' | 'surface',
 	options: RoleMappingRepairOptions = {},
 ): RoleMappingRepair {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	if (isSolidWoodRecipe(base)) return { kind: 'refusal', message: 'Solid-wood Finishes do not use 2D image maps.' };
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	if (role === null) {
 		return { kind: 'edits', edits: editorMappingKindEdits(source, recipes, kind) };
 	}

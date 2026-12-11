@@ -7,6 +7,14 @@
  */
 import type { ResolvedMaterialFrame } from './material-frame';
 import type { LinearRgb, SolidWoodRecipe, Vec3 } from './solid-wood';
+import {
+	applyBevelHighlight,
+	computeSlopeCovariance,
+	filteredRingPulse,
+	octaveAttenuation,
+	ringPulsePoint,
+	valueNoise3DGrad,
+} from './solid-wood-noise';
 
 export const SOLID_WOOD_EVALUATOR_VERSION = 'solid-wood-eval/1' as const;
 export const SOLID_WOOD_ROUGHNESS_MIN = 0.045;
@@ -91,11 +99,7 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 function cross(a: Vec3, b: Vec3): Vec3 {
-	return [
-		a[1] * b[2] - a[2] * b[1],
-		a[2] * b[0] - a[0] * b[2],
-		a[0] * b[1] - a[1] * b[0],
-	];
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function normalizeVec(v: Vec3): Vec3 {
@@ -145,7 +149,11 @@ export function deriveSolidWoodVariation(
 			phaseOffset: 0,
 			colorShift: 0,
 			roughnessShift: 0,
-			noiseOffset: [s * 17.3, ((effectiveSeed >>> 8) & 0xff) * 0.13, ((effectiveSeed >>> 16) & 0xff) * 0.19],
+			noiseOffset: [
+				s * 17.3,
+				((effectiveSeed >>> 8) & 0xff) * 0.13,
+				((effectiveSeed >>> 16) & 0xff) * 0.19,
+			],
 		};
 	}
 	const u1 = ((fmix32(effectiveSeed ^ 0x9e3779b9) >>> 8) & 0xffffff) / 0x1000000;
@@ -159,137 +167,6 @@ export function deriveSolidWoodVariation(
 		roughnessShift: (u3 * 2 - 1) * recipe.variation.roughnessJitter,
 		noiseOffset: [u4 * 37.1, u1 * 29.3, u2 * 23.7],
 	};
-}
-
-/**
- * Bit-exact FP32 polynomial permutation modulo 256.
- * All intermediates stay strictly below 2^24, giving exact parity in JS, WGSL and GLSL.
- */
-function mod256(v: number): number {
-	return v - 256 * Math.floor(v * 0.00390625);
-}
-
-function perm256(n: number): number {
-	const x = mod256(n);
-	return mod256((34 * x + 1) * x + 13);
-}
-
-function hash3DUnit(ix: number, iy: number, iz: number): number {
-	const p = perm256(perm256(perm256(ix) + mod256(iy)) + mod256(iz));
-	return p * (1 / 255);
-}
-
-/** 3D quintic value noise with analytic partial derivatives in [0, 1]. */
-export function valueNoise3DGrad(
-	x: number,
-	y: number,
-	z: number,
-): { readonly value: number; readonly dx: number; readonly dy: number; readonly dz: number } {
-	const ix = Math.floor(x);
-	const iy = Math.floor(y);
-	const iz = Math.floor(z);
-	const fx = x - ix;
-	const fy = y - iy;
-	const fz = z - iz;
-
-	const sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-	const sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-	const sz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-
-	const dsx = 30 * fx * fx * (fx - 1) * (fx - 1);
-	const dsy = 30 * fy * fy * (fy - 1) * (fy - 1);
-	const dsz = 30 * fz * fz * (fz - 1) * (fz - 1);
-
-	const c000 = hash3DUnit(ix, iy, iz);
-	const c100 = hash3DUnit(ix + 1, iy, iz);
-	const c010 = hash3DUnit(ix, iy + 1, iz);
-	const c110 = hash3DUnit(ix + 1, iy + 1, iz);
-	const c001 = hash3DUnit(ix, iy, iz + 1);
-	const c101 = hash3DUnit(ix + 1, iy, iz + 1);
-	const c011 = hash3DUnit(ix, iy + 1, iz + 1);
-	const c111 = hash3DUnit(ix + 1, iy + 1, iz + 1);
-
-	const k0 = c000;
-	const k1 = c100 - c000;
-	const k2 = c010 - c000;
-	const k3 = c001 - c000;
-	const k4 = c110 - c010 - c100 + c000;
-	const k5 = c101 - c001 - c100 + c000;
-	const k6 = c011 - c001 - c010 + c000;
-	const k7 = c111 - c011 - c101 - c110 + c100 + c010 + c001 - c000;
-
-	const value = k0 + k1 * sx + k2 * sy + k3 * sz + k4 * sx * sy + k5 * sx * sz + k6 * sy * sz + k7 * sx * sy * sz;
-	const dx = dsx * (k1 + k4 * sy + k5 * sz + k7 * sy * sz);
-	const dy = dsy * (k2 + k4 * sx + k6 * sz + k7 * sx * sz);
-	const dz = dsz * (k3 + k5 * sx + k6 * sy + k7 * sx * sy);
-	return { value, dx, dy, dz };
-}
-
-/** Exact Fourier attenuation factor `exp(-(π²/6) * (f * w)²)`. */
-export function octaveAttenuation(frequency: number, footprintWidth: number): number {
-	const fw = frequency * footprintWidth;
-	return Math.exp(-1.6449340668 * fw * fw);
-}
-
-function ringTrapezoidParams(latewoodFraction: number): {
-	readonly f: number;
-	readonly tr: number;
-	readonly tp: number;
-	readonly tf: number;
-} {
-	const f = clamp(latewoodFraction, 1e-4, 1 - 1e-4);
-	const m = Math.min(f, 1 - f);
-	const tr = Math.min(0.12, 0.45 * m);
-	const tf = Math.min(0.05, 0.45 * m);
-	const tp = f - 0.5 * (tr + tf);
-	return { f, tr, tp, tf };
-}
-
-/** Point-sampled asymmetric trapezoid pulse on [0, 1) with exact mean `f`. */
-export function ringPulsePoint(phase: number, latewoodFraction: number): number {
-	const { tr, tp, tf } = ringTrapezoidParams(latewoodFraction);
-	const u = phase - Math.floor(phase);
-	if (u < tr) return u / tr;
-	if (u < tr + tp) return 1;
-	if (u < tr + tp + tf) return 1 - (u - tr - tp) / tf;
-	return 0;
-}
-
-/** Exact antiderivative of the periodic trapezoid pulse, I(0) = 0, I(1) = f. */
-function ringPulseAntiderivative(x: number, latewoodFraction: number): number {
-	const { f, tr, tp, tf } = ringTrapezoidParams(latewoodFraction);
-	const n = Math.floor(x);
-	const u = x - n;
-	let integral = f;
-	if (u < tr) {
-		integral = 0.5 * ((u * u) / tr);
-	} else if (u < tr + tp) {
-		integral = 0.5 * tr + (u - tr);
-	} else if (u < tr + tp + tf) {
-		const d = u - (tr + tp);
-		integral = 0.5 * tr + tp + d - 0.5 * ((d * d) / tf);
-	}
-	return n * f + integral;
-}
-
-/**
- * Analytic box-filtered periodic ring pulse over phase footprint width `width`.
- * Converges smoothly to the exact period mean `latewoodFraction` above Nyquist.
- */
-export function filteredRingPulse(
-	phase: number,
-	latewoodFraction: number,
-	width: number,
-): number {
-	const w = Math.max(0, width);
-	const mean = clamp(latewoodFraction, 1e-4, 1 - 1e-4);
-	if (w <= 1e-4) return ringPulsePoint(phase, mean);
-	const box =
-		(ringPulseAntiderivative(phase + 0.5 * w, mean) -
-			ringPulseAntiderivative(phase - 0.5 * w, mean)) /
-		w;
-	const nyquistBlend = smoothstep(1.0, 2.0, w);
-	return box * (1 - nyquistBlend) + mean * nyquistBlend;
 }
 
 /** Transform a vector by column-major 3x3 matrix `m`. */
@@ -319,13 +196,15 @@ export function evaluateSolidWoodTangent(
 	tangentialBasis?: Vec3,
 ): SolidWoodTangentEval {
 	if (mode === 'isotropic') {
-		const fallback = normalizeVec(
-			cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], normal),
-		);
+		const fallback = normalizeVec(cross(Math.abs(normal[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], normal));
 		const bitangent = normalizeVec(cross(normal, fallback));
 		return {
 			tangent: fallback,
-			bitangent: [bitangent[0] * transformParity, bitangent[1] * transformParity, bitangent[2] * transformParity],
+			bitangent: [
+				bitangent[0] * transformParity,
+				bitangent[1] * transformParity,
+				bitangent[2] * transformParity,
+			],
 			handedness: transformParity,
 			projectionLength: 0,
 			validity: 0,
@@ -350,7 +229,11 @@ export function evaluateSolidWoodTangent(
 	}
 
 	const nd = dot(rawDir, normal);
-	const proj: Vec3 = [rawDir[0] - normal[0] * nd, rawDir[1] - normal[1] * nd, rawDir[2] - normal[2] * nd];
+	const proj: Vec3 = [
+		rawDir[0] - normal[0] * nd,
+		rawDir[1] - normal[1] * nd,
+		rawDir[2] - normal[2] * nd,
+	];
 	const projectionLength = Math.hypot(proj[0], proj[1], proj[2]);
 	const validity = smoothstep(0.05, 0.35, projectionLength);
 	const valid = projectionLength > 1e-4;
@@ -375,33 +258,15 @@ export function evaluateSolidWoodTangent(
 	};
 }
 
-/**
- * Evaluate the complete solid-wood parameter vector at one surface point and footprint.
- */
-function computeSlopeCovariance(
-	ringAtten: number,
-	poreAtten: number,
-	recipe: SolidWoodRecipe,
-	gStrength: number,
-	m: readonly number[],
-	gradPhaseQ: Vec3,
-	tangent: Vec3,
-	bitangent: Vec3,
-): readonly [number, number, number] {
-	const ringSlopeVar =
-		(1 - ringAtten) * gStrength * gStrength * 0.14 * recipe.latewoodFraction * (1 - recipe.latewoodFraction);
-	const poreSlopeVar = (1 - poreAtten) * recipe.distortion.poreStrength * gStrength * gStrength * 0.04;
-	const gradRingWorld: Vec3 = [
-		m[0]! * gradPhaseQ[0] + m[1]! * gradPhaseQ[1] + m[2]! * gradPhaseQ[2],
-		m[3]! * gradPhaseQ[0] + m[4]! * gradPhaseQ[1] + m[5]! * gradPhaseQ[2],
-		m[6]! * gradPhaseQ[0] + m[7]! * gradPhaseQ[1] + m[8]! * gradPhaseQ[2],
+function mulMat3T(
+	m: readonly [number, number, number, number, number, number, number, number, number],
+	v: Vec3,
+): Vec3 {
+	return [
+		m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+		m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+		m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
 	];
-	const rawGT = dot(gradRingWorld, tangent);
-	const rawGB = dot(gradRingWorld, bitangent);
-	const gNorm = Math.hypot(rawGT, rawGB);
-	const gT = gNorm > 1e-8 ? rawGT / gNorm : Math.SQRT1_2;
-	const gB = gNorm > 1e-8 ? rawGB / gNorm : Math.SQRT1_2;
-	return [ringSlopeVar * gT * gT + poreSlopeVar * 0.5, ringSlopeVar * gB * gB + poreSlopeVar * 0.5, ringSlopeVar * gT * gB];
 }
 
 export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEvalResult {
@@ -434,7 +299,11 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 	const atten1 = octaveAttenuation(1, w1Width);
 	const n1 = valueNoise3DGrad(p1[0], p1[1], p1[2]);
 
-	const p2: Vec3 = [q[0] * wf * 2.13 + ox * 1.7, q[1] * wf * 2.13 + oy * 1.7, q[2] * wf * 2.13 * stretchInv + oz * 1.7];
+	const p2: Vec3 = [
+		q[0] * wf * 2.13 + ox * 1.7,
+		q[1] * wf * 2.13 + oy * 1.7,
+		q[2] * wf * 2.13 * stretchInv + oz * 1.7,
+	];
 	const w2Width = w1Width * 2.13;
 	const atten2 = octaveAttenuation(1, w2Width);
 	const n2 = valueNoise3DGrad(p2[0], p2[1], p2[2]);
@@ -469,10 +338,15 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 	const poreFreqC = 18;
 	const poreWidth = Math.hypot(wqA * poreFreq, wqB * poreFreq, wqC * poreFreqC);
 	const poreAtten = octaveAttenuation(1, poreWidth);
-	const poreNoise = valueNoise3DGrad(q[0] * poreFreq + ox * 3.1, q[1] * poreFreq + oy * 3.1, q[2] * poreFreqC + oz * 3.1);
+	const poreNoise = valueNoise3DGrad(
+		q[0] * poreFreq + ox * 3.1,
+		q[1] * poreFreq + oy * 3.1,
+		q[2] * poreFreqC + oz * 3.1,
+	);
 	const poreRaw = smoothstep(0.66, 0.86, poreNoise.value);
 	const poreMean = 0.08;
-	const poreMask = recipe.distortion.poreStrength * (poreAtten * poreRaw + (1 - poreAtten) * poreMean);
+	const poreMask =
+		recipe.distortion.poreStrength * (poreAtten * poreRaw + (1 - poreAtten) * poreMean);
 
 	const theta = Math.atan2(q[1], q[0]);
 	const rayFreqTheta = 28;
@@ -481,7 +355,11 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 		(Math.hypot(dqdy[0], dqdy[1]) / Math.max(r, 0.01)) * rayFreqTheta,
 	);
 	const rayAtten = octaveAttenuation(1, rayWidth);
-	const rayNoise = valueNoise3DGrad(Math.cos(theta) * rayFreqTheta + ox, Math.sin(theta) * rayFreqTheta + oy, q[2] * 35 + oz);
+	const rayNoise = valueNoise3DGrad(
+		Math.cos(theta) * rayFreqTheta + ox,
+		Math.sin(theta) * rayFreqTheta + oy,
+		q[2] * 35 + oz,
+	);
 	const rayRaw = smoothstep(0.6, 0.85, rayNoise.value);
 	const rayMask = recipe.distortion.rayStrength * (rayAtten * rayRaw + (1 - rayAtten) * 0.12);
 
@@ -532,41 +410,39 @@ export function evaluateSolidWoodPoint(input: SolidWoodEvalInput): SolidWoodEval
 		gStrength * (ringDeriv * gradPhaseQ[2] - 0.15 * poreAtten * poreNoise.dz * 0.1),
 	];
 
-	// Transform stock gradient back to evaluation space via invBasis^T.
 	const m = frame.invBasis;
-	const gradHeightWorld: Vec3 = [
-		m[0] * gradHeightQ[0] + m[1] * gradHeightQ[1] + m[2] * gradHeightQ[2],
-		m[3] * gradHeightQ[0] + m[4] * gradHeightQ[1] + m[5] * gradHeightQ[2],
-		m[6] * gradHeightQ[0] + m[7] * gradHeightQ[1] + m[8] * gradHeightQ[2],
-	];
+	const gradHeightWorld = mulMat3T(m, gradHeightQ);
+	const slopeT = clamp(
+		dot(gradHeightWorld, tanEval.tangent),
+		-SOLID_WOOD_SLOPE_MAX,
+		SOLID_WOOD_SLOPE_MAX,
+	);
+	const slopeB = clamp(
+		dot(gradHeightWorld, tanEval.bitangent),
+		-SOLID_WOOD_SLOPE_MAX,
+		SOLID_WOOD_SLOPE_MAX,
+	);
 
-	const slopeT = clamp(dot(gradHeightWorld, tanEval.tangent), -SOLID_WOOD_SLOPE_MAX, SOLID_WOOD_SLOPE_MAX);
-	const slopeB = clamp(dot(gradHeightWorld, tanEval.bitangent), -SOLID_WOOD_SLOPE_MAX, SOLID_WOOD_SLOPE_MAX);
-
-	// Perturbed shading normal + optional bounded bevel highlight.
-	let shadedNormal = normalizeVec([
+	const baseShaded = normalizeVec([
 		normal[0] - tanEval.tangent[0] * slopeT - tanEval.bitangent[0] * slopeB,
 		normal[1] - tanEval.tangent[1] * slopeT - tanEval.bitangent[1] * slopeB,
 		normal[2] - tanEval.tangent[2] * slopeT - tanEval.bitangent[2] * slopeB,
 	]);
-
-	if (input.bevel !== undefined && recipe.distortion.bevelRadiusMeters > 0) {
-		const br = recipe.distortion.bevelRadiusMeters;
-		const dist = Math.max(0, input.bevel.edgeDistanceMeters);
-		if (dist < br) {
-			const adj = normalizeVec(input.bevel.adjacentNormal);
-			const bisector = normalizeVec([normal[0] + adj[0], normal[1] + adj[1], normal[2] + adj[2]]);
-			const blend = 0.5 * (1 - smoothstep(0, br, dist));
-			shadedNormal = normalizeVec([
-				shadedNormal[0] * (1 - blend) + bisector[0] * blend,
-				shadedNormal[1] * (1 - blend) + bisector[1] * blend,
-				shadedNormal[2] * (1 - blend) + bisector[2] * blend,
-			]);
-		}
-	}
-
+	const shadedNormal = applyBevelHighlight(
+		baseShaded,
+		normal,
+		input.bevel,
+		recipe.distortion.bevelRadiusMeters,
+	);
 	const slopeCov = computeSlopeCovariance(
-		ringAtten, poreAtten, recipe, gStrength, m, gradPhaseQ, tanEval.tangent, tanEval.bitangent,
+		ringAtten,
+		poreAtten,
+		recipe,
+		gStrength,
+		m,
+		gradPhaseQ,
+		tanEval.tangent,
+		tanEval.bitangent,
 	);
 	const alphaBase = baseRoughness * baseRoughness;
 	const alphaEff = Math.sqrt(clamp(alphaBase * alphaBase + slopeCov[0] + slopeCov[1], 0, 1));

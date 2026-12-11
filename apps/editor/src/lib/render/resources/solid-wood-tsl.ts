@@ -90,9 +90,18 @@ function valueNoise3DGradTsl(p: TslNode): {
 	const fy = p.y.sub(iy);
 	const fz = p.z.sub(iz);
 
-	const sx = fx.mul(fx).mul(fx).mul(fx.mul(fx.mul(6).sub(15)).add(10));
-	const sy = fy.mul(fy).mul(fy).mul(fy.mul(fy.mul(6).sub(15)).add(10));
-	const sz = fz.mul(fz).mul(fz).mul(fz.mul(fz.mul(6).sub(15)).add(10));
+	const sx = fx
+		.mul(fx)
+		.mul(fx)
+		.mul(fx.mul(fx.mul(6).sub(15)).add(10));
+	const sy = fy
+		.mul(fy)
+		.mul(fy)
+		.mul(fy.mul(fy.mul(6).sub(15)).add(10));
+	const sz = fz
+		.mul(fz)
+		.mul(fz)
+		.mul(fz.mul(fz.mul(6).sub(15)).add(10));
 
 	const dsx = fx.mul(fx).mul(30).mul(fx.sub(1)).mul(fx.sub(1));
 	const dsy = fy.mul(fy).mul(30).mul(fy.sub(1)).mul(fy.sub(1));
@@ -171,7 +180,9 @@ function ringPulseAntiderivativeTsl(
 	const i1 = u.mul(u).mul(0.5 / tr);
 	const i2 = float(0.5 * tr).add(u.sub(tr));
 	const d = u.sub(tr + tp);
-	const i3 = float(0.5 * tr + tp).add(d).sub(d.mul(d).mul(0.5 / tf));
+	const i3 = float(0.5 * tr + tp)
+		.add(d)
+		.sub(d.mul(d).mul(0.5 / tf));
 	const unit = (select as TslNode)(
 		u.lessThan(tr),
 		i1,
@@ -210,8 +221,7 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 	readonly tangentValidity: TslNode;
 } {
 	const scaleVec = vec3(plan.metricScale[0], plan.metricScale[1], plan.metricScale[2]);
-	const pEval =
-		plan.space === 'world' ? positionWorld : (positionLocal as TslNode).mul(scaleVec);
+	const pEval = plan.space === 'world' ? positionWorld : (positionLocal as TslNode).mul(scaleVec);
 	const nEval =
 		plan.space === 'world'
 			? safeNormalizeTsl(normalWorld)
@@ -247,8 +257,16 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 		.add(atten2.mul(n2.value.sub(0.5)).mul(0.45))
 		.mul(amp);
 	const gradWobbleQ = vec3(
-		atten1.mul(n1.dx).mul(wf).add(atten2.mul(n2.dx).mul(wf * 2.13 * 0.45)).mul(amp),
-		atten1.mul(n1.dy).mul(wf).add(atten2.mul(n2.dy).mul(wf * 2.13 * 0.45)).mul(amp),
+		atten1
+			.mul(n1.dx)
+			.mul(wf)
+			.add(atten2.mul(n2.dx).mul(wf * 2.13 * 0.45))
+			.mul(amp),
+		atten1
+			.mul(n1.dy)
+			.mul(wf)
+			.add(atten2.mul(n2.dy).mul(wf * 2.13 * 0.45))
+			.mul(amp),
 		atten1
 			.mul(n1.dz)
 			.mul(wf * stretchInv)
@@ -282,8 +300,12 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 
 	const theta = atan(q.y, q.x);
 	const rClamp = max(r, 0.01);
-	const rayDx = sqrt(dqdx.x.mul(dqdx.x).add(dqdx.y.mul(dqdx.y))).div(rClamp).mul(28);
-	const rayDy = sqrt(dqdy.x.mul(dqdy.x).add(dqdy.y.mul(dqdy.y))).div(rClamp).mul(28);
+	const rayDx = sqrt(dqdx.x.mul(dqdx.x).add(dqdx.y.mul(dqdx.y)))
+		.div(rClamp)
+		.mul(28);
+	const rayDy = sqrt(dqdy.x.mul(dqdy.x).add(dqdy.y.mul(dqdy.y)))
+		.div(rClamp)
+		.mul(28);
 	const rayAtten = octaveAttenTsl(1, sqrt(rayDx.mul(rayDx).add(rayDy.mul(rayDy))));
 	const rayNoise = valueNoise3DGradTsl(
 		vec3(cos(theta).mul(28), sin(theta).mul(28), q.z.mul(35)).add(offset),
@@ -294,7 +316,13 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 	const ew = vec3(plan.earlywoodColor[0], plan.earlywoodColor[1], plan.earlywoodColor[2]);
 	const lw = vec3(plan.latewoodColor[0], plan.latewoodColor[1], plan.latewoodColor[2]);
 	const grainDarken = float(1).sub(poreMask.mul(0.35)).add(rayMask.mul(0.14));
-	const color = clamp(mix(ew, lw, ring).mul(grainDarken).mul(1 + plan.colorShift), 0, 1);
+	const color = clamp(
+		mix(ew, lw, ring)
+			.mul(grainDarken)
+			.mul(1 + plan.colorShift),
+		0,
+		1,
+	);
 
 	const baseRoughness = clamp(
 		mix(float(plan.roughness[0]), float(plan.roughness[1]), ring)
@@ -318,13 +346,16 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 		// Reconstruct circumferential in eval space around the pith axis: cross(fibreUnit, relPerp).
 		const relPerp = pEval.sub(origin).sub(fibreUnit.mul(dot(pEval.sub(origin), fibreUnit)));
 		const circ = cross(fibreUnit, relPerp);
-		rawDir = (select as TslNode)(length(circ).greaterThan(1e-6), safeNormalizeTsl(circ), vec3(0, 0, 0));
+		rawDir = (select as TslNode)(
+			length(circ).greaterThan(1e-6),
+			safeNormalizeTsl(circ),
+			vec3(0, 0, 0),
+		);
 	}
 
 	const proj = rawDir.sub(nEval.mul(dot(rawDir, nEval)));
 	const projLen = length(proj);
-	const tanValidity =
-		plan.tangentMode === 'isotropic' ? float(0) : smoothstep(0.05, 0.35, projLen);
+	const tanValidity = plan.tangentMode === 'isotropic' ? float(0) : smoothstep(0.05, 0.35, projLen);
 	const tangentEval =
 		plan.tangentMode === 'isotropic'
 			? fallbackTan
@@ -343,9 +374,9 @@ function buildSolidWoodGraph(plan: SolidWoodMaterialPlan): {
 		.mul(25);
 	const gStr = plan.grainNormalStrength;
 	const gradHeightQ = vec3(
-		(ringDeriv.mul(gradPhaseQ.x).sub(poreAtten.mul(poreNoise.dx).mul(0.15)).mul(gStr)) as TslNode,
-		(ringDeriv.mul(gradPhaseQ.y).sub(poreAtten.mul(poreNoise.dy).mul(0.15)).mul(gStr)) as TslNode,
-		(ringDeriv.mul(gradPhaseQ.z).sub(poreAtten.mul(poreNoise.dz).mul(0.015)).mul(gStr)) as TslNode,
+		ringDeriv.mul(gradPhaseQ.x).sub(poreAtten.mul(poreNoise.dx).mul(0.15)).mul(gStr) as TslNode,
+		ringDeriv.mul(gradPhaseQ.y).sub(poreAtten.mul(poreNoise.dy).mul(0.15)).mul(gStr) as TslNode,
+		ringDeriv.mul(gradPhaseQ.z).sub(poreAtten.mul(poreNoise.dz).mul(0.015)).mul(gStr) as TslNode,
 	);
 	const gradHeightEval = mulInvBasisTranspose(plan.invBasis, gradHeightQ);
 	const slopeT = clamp(dot(gradHeightEval, tangentEval), -0.75, 0.75);

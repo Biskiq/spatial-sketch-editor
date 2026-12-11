@@ -192,18 +192,39 @@ function checkFrameAndAlignment(
 	issues: MaterialIssue[],
 ): boolean {
 	if (target.alignment !== undefined && inputs.profile === 'solid-wood/v1') {
-		issues.push(issue('mapping-requires-metric-basis', '$.alignment',
-			'P4 Align applies to admitted 2D maps only; use a 3D material frame for solid wood.', undefined, target.subject));
+		issues.push(
+			issue(
+				'mapping-requires-metric-basis',
+				'$.alignment',
+				'P4 Align applies to admitted 2D maps only; use a 3D material frame for solid wood.',
+				undefined,
+				target.subject,
+			),
+		);
 		return false;
 	}
 	if (target.materialFrame !== undefined && inputs.profile !== 'solid-wood/v1') {
-		issues.push(issue('material-frame-unsupported-family', '$.materialFrame',
-			'3D material frames are only admitted on craft material families.', undefined, target.subject));
+		issues.push(
+			issue(
+				'material-frame-unsupported-family',
+				'$.materialFrame',
+				'3D material frames are only admitted on craft material families.',
+				undefined,
+				target.subject,
+			),
+		);
 		return false;
 	}
 	if (target.alignment !== undefined && facts.metricBasis === undefined) {
-		issues.push(issue('mapping-requires-metric-basis', '$.alignment',
-			'Assignment Align needs a certified metric chart; use the shared Finish unaligned here.', undefined, target.subject));
+		issues.push(
+			issue(
+				'mapping-requires-metric-basis',
+				'$.alignment',
+				'Assignment Align needs a certified metric chart; use the shared Finish unaligned here.',
+				undefined,
+				target.subject,
+			),
+		);
 		return false;
 	}
 	return true;

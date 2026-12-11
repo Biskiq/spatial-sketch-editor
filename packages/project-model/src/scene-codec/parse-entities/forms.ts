@@ -28,7 +28,8 @@ import {
 	rejectRoomId,
 } from '../readers';
 import type { EntityParserOptions } from './contracts';
-import { parseEntityMaterialFrame, parseEntityTransform } from './entities';
+import { parseEntityTransform } from './entities';
+import { parseEntityMaterialFrame } from './materials';
 
 function parseFormAnchor(
 	input: unknown,

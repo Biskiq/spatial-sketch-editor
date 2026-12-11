@@ -74,12 +74,7 @@ export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
 			MATERIAL_SOLID_WOOD_PROFILE,
 			MATERIAL_THIN_PANE_PROFILE,
 		]
-	: [
-			MATERIAL_PROFILE,
-			MATERIAL_CUTOUT_PROFILE,
-			MATERIAL_GLOW_PROFILE,
-			MATERIAL_SOLID_WOOD_PROFILE,
-		];
+	: [MATERIAL_PROFILE, MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE, MATERIAL_SOLID_WOOD_PROFILE];
 
 /** The family of one discriminator, or `null` for a profile this build refuses. */
 export function materialFamily(profile: unknown): MaterialFamily | null {

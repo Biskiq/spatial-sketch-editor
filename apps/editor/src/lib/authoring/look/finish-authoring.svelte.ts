@@ -31,7 +31,7 @@ import {
 	type SceneFinishRef,
 } from '@portfolio/project-model/scene-planning';
 import type { SemanticReference } from '@portfolio/project-model/references';
-import { isSolidWoodRecipe } from '@portfolio/project-model/materials';
+import { definitionMetalnessOf } from './finish-card-contract';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -1017,9 +1017,13 @@ export function createFinishAuthoring(host: FinishAuthoringHost) {
 		entityOf,
 		textureIdFor,
 		colorOfKey,
-		definitionOf: (i) => { const d = definitionOf(i); return d && isSolidWoodRecipe(d) ? { metalness: 0 } : d; },
+		definitionOf: (i) => definitionMetalnessOf(definitionOf(i)),
 		pickMaterialKey,
-		armDraft: (draft) => { activeKey = null; activeColour = null; activeDraft = draft; dropper = false; },
+		armDraft: (draft) => {
+			activeKey = activeColour = null;
+			activeDraft = draft;
+			dropper = false;
+		},
 		transferItemDraft: (input) =>
 			host.transferItemDraft?.(input) ??
 			Promise.resolve({ ok: false as const, message: 'Sign in to apply a saved material.' }),

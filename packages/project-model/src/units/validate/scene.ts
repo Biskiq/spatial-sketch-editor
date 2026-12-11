@@ -29,9 +29,8 @@ import {
 import { readExposureHold, readGeographicSky } from './geographic';
 
 export { validateSceneExposureHold, validateSceneGeographicSky } from './geographic';
-import { failed, delegatedIssues } from './shared';
+import { failed, delegatedIssues, readOptionalSurfaceMaterialFrame } from './shared';
 import { readSurfaceAlignment, surfaceAdmitsAlignment } from '../../scene/surface-alignment';
-import { isDefaultMaterialFrame, readMaterialFrameBinding } from '../../materials/material-frame';
 
 export const PALETTE_NAME_MAX_LENGTH = 40;
 export const PALETTE_ID_MAX_LENGTH = 64;
@@ -342,7 +341,12 @@ export function readSurfaceFinishes(
 	let previousKey: string | null = null;
 	for (const [index, raw] of input.entries()) {
 		const path = `$.surfaceFinishes[${index}]`;
-		const assignment = reader.object(raw, path, ['surface', 'finish', 'alignment', 'materialFrame']);
+		const assignment = reader.object(raw, path, [
+			'surface',
+			'finish',
+			'alignment',
+			'materialFrame',
+		]);
 		if (assignment === null) continue;
 		if (
 			typeof assignment.surface !== 'object' ||
@@ -487,25 +491,17 @@ export function readSurfaceFinishes(
 			);
 		}
 		previousKey = key;
-		let materialFrame: import('../../materials/material-frame').MaterialFrameBinding | undefined;
-		if (assignment.materialFrame !== undefined) {
-			const frameRead = readMaterialFrameBinding(
-				assignment.materialFrame,
-				`${path}.materialFrame`,
-			);
-			if (!frameRead.success) {
-				for (const issue of frameRead.issues) {
-					reader.problem(issue.path, issue.code, issue.action ?? issue.code);
-				}
-				continue;
-			}
-			if (!isDefaultMaterialFrame(frameRead.frame)) materialFrame = frameRead.frame;
-		}
+		const frameResult = readOptionalSurfaceMaterialFrame(
+			reader,
+			assignment.materialFrame,
+			`${path}.materialFrame`,
+		);
+		if (!frameResult.ok) continue;
 		assignments.push({
 			surface,
 			finish,
 			...(alignment.kind === 'ok' ? { alignment: alignment.value } : {}),
-			...(materialFrame === undefined ? {} : { materialFrame }),
+			...(frameResult.value === undefined ? {} : { materialFrame: frameResult.value }),
 		});
 	}
 	return assignments;

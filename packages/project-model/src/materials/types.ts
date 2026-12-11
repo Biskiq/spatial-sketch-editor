@@ -335,7 +335,11 @@ export type SolidWoodBoundInputs = PbrBoundSurface & {
  * Treatment is a render-layer concern; these values are what a Treatment starts
  * from and what inspection reports before treatment.
  */
-export type BoundInputs = OpaqueBoundInputs | CutoutBoundInputs | GlowBoundInputs | SolidWoodBoundInputs;
+export type BoundInputs =
+	| OpaqueBoundInputs
+	| CutoutBoundInputs
+	| GlowBoundInputs
+	| SolidWoodBoundInputs;
 
 /** The family of one resolved input, from the same authority as its recipe. */
 export function boundInputsFamily(inputs: BoundInputs): MaterialFamily {

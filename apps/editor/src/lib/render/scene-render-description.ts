@@ -464,7 +464,7 @@ function sceneModelItem(
 				undefined,
 				'imported',
 				carrierChannelsOf,
-				solidWoodContextForEntity(entity, [entity.scale ?? 1, entity.scale ?? 1, entity.scale ?? 1]),
+				solidWoodContextForEntity(entity),
 			)
 		: null;
 	const glow = glowForSceneModel(scene, entity, effective);
@@ -518,11 +518,15 @@ export function describeSceneRender(
 						materialInstanceId: entity.materialInstanceId ?? null,
 						fallbackCatalogueId: entity.materialId,
 					},
-					{ kind: 'metric', uvMeters: [surface[0], surface[1]], surfaceMeters: [surface[0], surface[1]] },
+					{
+						kind: 'metric',
+						uvMeters: [surface[0], surface[1]],
+						surfaceMeters: [surface[0], surface[1]],
+					},
 					undefined,
 					'native',
 					carrierChannelsOf,
-					solidWoodContextForEntity(entity, [geometry.scale[0] * s, geometry.scale[1] * s, geometry.scale[2] * s]),
+					solidWoodContextForEntity(entity, geometry.scale),
 				);
 				const transform = entityTransform(entity, entity.scale ?? 1);
 				items.push({
@@ -564,7 +568,7 @@ export function describeSceneRender(
 				undefined,
 				'native',
 				carrierChannelsOf,
-				solidWoodContextForEntity(entity, [1, 1, 1]),
+				solidWoodContextForEntity(entity),
 			);
 			const geometry: GeometrySpec = {
 				kind: 'form',

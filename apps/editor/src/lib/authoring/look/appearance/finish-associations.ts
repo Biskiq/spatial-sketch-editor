@@ -4,7 +4,11 @@ import type {
 	ProjectEnvelope,
 	TypedResource,
 } from '@portfolio/project-model/units';
-import { isSolidWoodRecipe, materialImageIndex, type MapRole } from '@portfolio/project-model/materials';
+import {
+	isSolidWoodRecipe,
+	materialImageIndex,
+	type MapRole,
+} from '@portfolio/project-model/materials';
 import {
 	catalogueBaseOf,
 	finishKeyOfSurface,

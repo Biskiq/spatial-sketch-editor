@@ -149,8 +149,7 @@ function clean(value: number): number {
 
 function linearToSrgbByte(c: number): number {
 	const clamped = Math.max(0, Math.min(1, c));
-	const srgb =
-		clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+	const srgb = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
 	return Math.round(srgb * 255);
 }
 
@@ -166,9 +165,7 @@ export function solidWoodRepresentativeSummary(recipe: SolidWoodRecipe): {
 	const b = recipe.earlywoodColor[2] * (1 - f) + recipe.latewoodColor[2] * f;
 	const hex =
 		'#' +
-		[r, g, b]
-			.map((channel) => linearToSrgbByte(channel).toString(16).padStart(2, '0'))
-			.join('');
+		[r, g, b].map((channel) => linearToSrgbByte(channel).toString(16).padStart(2, '0')).join('');
 	const roughness = recipe.roughness[0] * (1 - f) + recipe.roughness[1] * f;
 	return { color: hex, roughness, metalness: 0 };
 }
@@ -248,7 +245,8 @@ function readStockFrame(
 					-SOLID_WOOD_ORIGIN_LIMIT_METERS,
 					SOLID_WOOD_ORIGIN_LIMIT_METERS,
 				);
-	const radial = record.radial === undefined ? null : readVec3(reader, record.radial, `${path}.radial`);
+	const radial =
+		record.radial === undefined ? null : readVec3(reader, record.radial, `${path}.radial`);
 	const tangential =
 		record.tangential === undefined
 			? null
@@ -322,9 +320,13 @@ function readDistortion(
 					SOLID_WOOD_FIBRE_STRETCH_MAX,
 				);
 	const poreStrength =
-		record.poreStrength === undefined ? null : reader.unit(record.poreStrength, `${path}.poreStrength`);
+		record.poreStrength === undefined
+			? null
+			: reader.unit(record.poreStrength, `${path}.poreStrength`);
 	const rayStrength =
-		record.rayStrength === undefined ? null : reader.unit(record.rayStrength, `${path}.rayStrength`);
+		record.rayStrength === undefined
+			? null
+			: reader.unit(record.rayStrength, `${path}.rayStrength`);
 	const grainNormalStrength =
 		record.grainNormalStrength === undefined
 			? null
@@ -379,11 +381,19 @@ function readVariation(
 	const perMember =
 		record.perMember === undefined ? null : reader.boolean(record.perMember, `${path}.perMember`);
 	const phaseJitter =
-		record.phaseJitter === undefined ? null : reader.unit(record.phaseJitter, `${path}.phaseJitter`);
+		record.phaseJitter === undefined
+			? null
+			: reader.unit(record.phaseJitter, `${path}.phaseJitter`);
 	const colorJitter =
 		record.colorJitter === undefined
 			? null
-			: readBoundedNumber(reader, record.colorJitter, `${path}.colorJitter`, 0, SOLID_WOOD_COLOR_JITTER_MAX);
+			: readBoundedNumber(
+					reader,
+					record.colorJitter,
+					`${path}.colorJitter`,
+					0,
+					SOLID_WOOD_COLOR_JITTER_MAX,
+				);
 	const roughnessJitter =
 		record.roughnessJitter === undefined
 			? null
@@ -394,7 +404,12 @@ function readVariation(
 					0,
 					SOLID_WOOD_ROUGHNESS_JITTER_MAX,
 				);
-	if (perMember === null || phaseJitter === null || colorJitter === null || roughnessJitter === null) {
+	if (
+		perMember === null ||
+		phaseJitter === null ||
+		colorJitter === null ||
+		roughnessJitter === null
+	) {
 		return null;
 	}
 	return { perMember, phaseJitter, colorJitter, roughnessJitter };
@@ -451,7 +466,9 @@ export function readSolidWoodRecipe(
 			? null
 			: readBoundedNumber(reader, record.latewoodFraction, '$.latewoodFraction', 0, 1, true, true);
 	const distortion =
-		record.distortion === undefined ? null : readDistortion(reader, record.distortion, '$.distortion');
+		record.distortion === undefined
+			? null
+			: readDistortion(reader, record.distortion, '$.distortion');
 	const roughnessPair =
 		record.roughness === undefined ? null : reader.pair(record.roughness, '$.roughness');
 	let roughness: readonly [number, number] | null = null;
@@ -461,13 +478,19 @@ export function readSolidWoodRecipe(
 		if (r0 !== null && r1 !== null) roughness = [r0, r1];
 	}
 	const stockFrame =
-		record.stockFrame === undefined ? null : readStockFrame(reader, record.stockFrame, '$.stockFrame');
+		record.stockFrame === undefined
+			? null
+			: readStockFrame(reader, record.stockFrame, '$.stockFrame');
 	let seed: number | null = null;
 	if (record.seed !== undefined) {
 		const rawSeed = reader.number(record.seed, '$.seed');
 		if (rawSeed !== null) {
 			if (!Number.isInteger(rawSeed) || rawSeed < 0 || rawSeed > SOLID_WOOD_SEED_MAX) {
-				reader.problem('$.seed', 'out-of-range', `Use an integer seed in [0, ${SOLID_WOOD_SEED_MAX}].`);
+				reader.problem(
+					'$.seed',
+					'out-of-range',
+					`Use an integer seed in [0, ${SOLID_WOOD_SEED_MAX}].`,
+				);
 			} else {
 				seed = rawSeed;
 			}

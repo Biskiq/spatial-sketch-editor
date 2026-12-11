@@ -8,12 +8,20 @@
  * the render layer; these inputs are the untreated value inspection reports.
  */
 import { SHIPPED_MATERIAL_IMAGES, catalogueRecipe, shippedImage } from './catalogue';
-import { MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE, MATERIAL_SOLID_WOOD_PROFILE } from './family';
+import {
+	MATERIAL_CUTOUT_PROFILE,
+	MATERIAL_GLOW_PROFILE,
+	MATERIAL_SOLID_WOOD_PROFILE,
+} from './family';
 import { dedupeMaterialIssues } from './issues';
 import { deepFreeze } from './immutable';
 import { readRecipe } from './read';
 import { readOverrides } from './read-finish';
-import { isSolidWoodRecipe, solidWoodRepresentativeSummary, type SolidWoodRecipe } from './solid-wood';
+import {
+	isSolidWoodRecipe,
+	solidWoodRepresentativeSummary,
+	type SolidWoodRecipe,
+} from './solid-wood';
 import type {
 	BoundInputs,
 	Colour,

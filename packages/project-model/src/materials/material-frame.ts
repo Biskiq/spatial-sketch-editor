@@ -63,10 +63,7 @@ export type ConstructionFrameHints = {
 	readonly turningOrigin?: Vec3;
 };
 
-export type MaterialFrameOrientationStatus =
-	| 'defined'
-	| 'ambiguous-roll'
-	| 'undefined-orientation';
+export type MaterialFrameOrientationStatus = 'defined' | 'ambiguous-roll' | 'undefined-orientation';
 
 export type ResolvedMaterialFrame = {
 	readonly originMeters: Vec3;
@@ -240,11 +237,7 @@ function dot(a: Vec3, b: Vec3): number {
 }
 
 function cross(a: Vec3, b: Vec3): Vec3 {
-	return [
-		a[1] * b[2] - a[2] * b[1],
-		a[2] * b[0] - a[0] * b[2],
-		a[0] * b[1] - a[1] * b[0],
-	];
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function normalize(v: Vec3): Vec3 | null {
@@ -360,23 +353,28 @@ function selectAxisFromHints(
 	const defined = new Set(hints.defined);
 	switch (axis) {
 		case 'extrusion': {
-			const f = defined.has('extrusion') && hints.extrusionAxis ? normalize(hints.extrusionAxis) : null;
-			const r = defined.has('profile-plane') && hints.referenceAxis ? normalize(hints.referenceAxis) : null;
+			const f =
+				defined.has('extrusion') && hints.extrusionAxis ? normalize(hints.extrusionAxis) : null;
+			const r =
+				defined.has('profile-plane') && hints.referenceAxis ? normalize(hints.referenceAxis) : null;
 			return { fibre: f, ref: r, rollFromHints: r !== null };
 		}
 		case 'segment': {
 			const f = defined.has('segment') && hints.segmentAxis ? normalize(hints.segmentAxis) : null;
-			const r = defined.has('extrusion') && hints.extrusionAxis ? normalize(hints.extrusionAxis) : null;
+			const r =
+				defined.has('extrusion') && hints.extrusionAxis ? normalize(hints.extrusionAxis) : null;
 			return { fibre: f, ref: r, rollFromHints: r !== null };
 		}
 		case 'chainage': {
-			const f = defined.has('chainage') && hints.chainageAxis ? normalize(hints.chainageAxis) : null;
+			const f =
+				defined.has('chainage') && hints.chainageAxis ? normalize(hints.chainageAxis) : null;
 			const r = defined.has('height') && hints.heightAxis ? normalize(hints.heightAxis) : null;
 			return { fibre: f, ref: r, rollFromHints: r !== null };
 		}
 		case 'height': {
 			const f = defined.has('height') && hints.heightAxis ? normalize(hints.heightAxis) : null;
-			const r = defined.has('chainage') && hints.chainageAxis ? normalize(hints.chainageAxis) : null;
+			const r =
+				defined.has('chainage') && hints.chainageAxis ? normalize(hints.chainageAxis) : null;
 			return { fibre: f, ref: r, rollFromHints: r !== null };
 		}
 		case 'turning': {
@@ -462,9 +460,11 @@ export function resolveMaterialFrame(
 		radialUnit = deterministicFallbackPerp(fibreUnit);
 	}
 	if (binding.rollRadians !== undefined && binding.rollRadians !== 0) {
-		radialUnit = normalize(rotateAroundAxis(radialUnit, fibreUnit, binding.rollRadians)) ?? radialUnit;
+		radialUnit =
+			normalize(rotateAroundAxis(radialUnit, fibreUnit, binding.rollRadians)) ?? radialUnit;
 	}
-	const tangentialUnit = normalize(cross(fibreUnit, radialUnit)) ?? deterministicFallbackPerp(fibreUnit);
+	const tangentialUnit =
+		normalize(cross(fibreUnit, radialUnit)) ?? deterministicFallbackPerp(fibreUnit);
 
 	const rLen = Math.hypot(stockFrame.radial[0], stockFrame.radial[1], stockFrame.radial[2]);
 	const tLen = Math.hypot(

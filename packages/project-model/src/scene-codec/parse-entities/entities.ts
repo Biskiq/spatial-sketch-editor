@@ -39,23 +39,7 @@ import {
 import type { EntityParserOptions } from './contracts';
 import { parseAssemblyEntity } from './assembly';
 import { parseFormEntity } from './forms';
-import { parsePrimitiveDimensions } from './materials';
-import { isDefaultMaterialFrame, readMaterialFrameBinding, type MaterialFrameBinding } from '../../materials/material-frame';
-
-export function parseEntityMaterialFrame(
-	input: JsonRecord,
-	path: string,
-	issues: SceneDocumentIssue[],
-	options: EntityParserOptions,
-): MaterialFrameBinding | null | undefined {
-	if (!options.projectSceneLinks || !('materialFrame' in input)) return undefined;
-	const read = readMaterialFrameBinding(input.materialFrame, `${path}.materialFrame`);
-	if (!read.success) {
-		for (const problem of read.issues) addIssue(issues, problem.path, problem.code, problem.action ?? problem.code);
-		return null;
-	}
-	return isDefaultMaterialFrame(read.frame) ? undefined : read.frame;
-}
+import { parsePrimitiveDimensions, parseEntityMaterialFrame } from './materials';
 
 export function parseEntityTransform(
 	input: JsonRecord,

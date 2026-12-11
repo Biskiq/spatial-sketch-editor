@@ -29,7 +29,8 @@ export function privateLibraryEntry(
 	imageUri: string | null,
 ): LibraryFinishEntry {
 	const recipe = item.payload?.recipe;
-	const woodSummary = recipe && isSolidWoodRecipe(recipe) ? solidWoodRepresentativeSummary(recipe) : null;
+	const woodSummary =
+		recipe && isSolidWoodRecipe(recipe) ? solidWoodRepresentativeSummary(recipe) : null;
 	const pbrRecipe = recipe && !isSolidWoodRecipe(recipe) ? recipe : undefined;
 	const mapping = pbrRecipe?.mapping;
 	const reading = finishSheenReading(

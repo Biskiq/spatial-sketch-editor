@@ -37,6 +37,7 @@ export type ModelSurfaceSource = TextureVariantSource & {
 	readonly roughness: number;
 	readonly metalness: number;
 	readonly normalScale?: readonly [number, number] | null;
+	readonly solidWood?: SolidWoodMaterialPlan;
 };
 
 const CONTROL = { nextId: 0 };
@@ -65,8 +66,8 @@ export function modelLookFor(
 	textured: boolean,
 	finish?: StandardFinishPlan,
 	views?: Readonly<Record<string, Texture>>,
-	solidWood?: SolidWoodMaterialPlan,
 ): ModelLook {
+	const solidWood = effective.solidWood;
 	return {
 		material: {
 			color: effective.color,

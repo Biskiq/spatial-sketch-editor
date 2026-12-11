@@ -360,6 +360,23 @@ function legacyVariantSeed(
  * shipped resolver would, and the ordered issues say why. This is a draft-time
  * degradation, never a silent substitute for a qualified plan.
  */
+function fallbackRepairLook(
+	document: LookSource,
+	fallbackCatalogue: MaterialDefinition | undefined,
+	code: MaterialIssue['code'],
+	path: string,
+	action: string,
+): SceneFinishLook {
+	const fallback = applyTreatment(document.environment?.treatment, {
+		color: fallbackCatalogue?.fallbackColor ?? '#c4b4a0',
+		roughness: fallbackCatalogue?.roughness ?? 0.5,
+		metalness: 0,
+		slotUris: {},
+		normalScale: null,
+	});
+	return repairLook({ catalogue: null, fallback, issues: [{ code, path, action }] });
+}
+
 export function sceneFinishFor(
 	document: LookSource,
 	target: ResolveTarget,
@@ -374,7 +391,9 @@ export function sceneFinishFor(
 		? document.materials.find((material) => material.id === target.materialInstanceId)
 		: undefined;
 	if (target.materialInstanceId && !instance && isDevEnv) {
-		console.warn(`[scene-instance-material] Unknown materialInstanceId: ${target.materialInstanceId}`);
+		console.warn(
+			`[scene-instance-material] Unknown materialInstanceId: ${target.materialInstanceId}`,
+		);
 	}
 	const base = instance?.base;
 	const definitionHash = base !== undefined && 'material' in base ? base.material : null;
@@ -391,40 +410,22 @@ export function sceneFinishFor(
 		: undefined;
 	const fallbackCatalogue = materialById.get(target.fallbackCatalogueId);
 	if (base !== undefined && 'material' in base && baseRecipe === null) {
-		const fallback = applyTreatment(document.environment?.treatment, {
-			color: fallbackCatalogue?.fallbackColor ?? '#c4b4a0',
-			roughness: fallbackCatalogue?.roughness ?? 0.5,
-			metalness: 0,
-			slotUris: {},
-			normalScale: null,
-		});
-		return repairLook({
-			catalogue: null,
-			fallback,
-			issues: [{
-				code: 'missing-definition',
-				path: '$.base.material',
-				action: 'Re-import the material definition so its recipe and images are available.',
-			}],
-		});
+		return fallbackRepairLook(
+			document,
+			fallbackCatalogue,
+			'missing-definition',
+			'$.base.material',
+			'Re-import the material definition so its recipe and images are available.',
+		);
 	}
 	if (catalogueId === null && baseRecipe === null) {
-		const fallback = applyTreatment(document.environment?.treatment, {
-			color: fallbackCatalogue?.fallbackColor ?? '#c4b4a0',
-			roughness: fallbackCatalogue?.roughness ?? 0.5,
-			metalness: 0,
-			slotUris: {},
-			normalScale: null,
-		});
-		return repairLook({
-			catalogue: null,
-			fallback,
-			issues: [{
-				code: 'unknown-catalogue-base',
-				path: '$.base.catalogue',
-				action: 'Use an admitted catalogue base.',
-			}],
-		});
+		return fallbackRepairLook(
+			document,
+			fallbackCatalogue,
+			'unknown-catalogue-base',
+			'$.base.catalogue',
+			'Use an admitted catalogue base.',
+		);
 	}
 
 	const issues: MaterialIssue[] = [];

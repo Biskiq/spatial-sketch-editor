@@ -123,15 +123,18 @@ export type StandardFinishPlan = {
 	readonly carrierAlphaOnly?: true;
 };
 
+type V3 = readonly [number, number, number];
+type M3 = readonly [number, number, number, number, number, number, number, number, number];
+
 export type SolidWoodMaterialPlan = {
 	readonly profile: 'solid-wood/v1';
 	readonly space: 'local' | 'world';
-	readonly metricScale: readonly [number, number, number];
-	readonly originMeters: readonly [number, number, number];
-	readonly invBasis: readonly [number, number, number, number, number, number, number, number, number];
-	readonly fibreUnit: readonly [number, number, number];
-	readonly earlywoodColor: readonly [number, number, number];
-	readonly latewoodColor: readonly [number, number, number];
+	readonly metricScale: V3;
+	readonly originMeters: V3;
+	readonly invBasis: M3;
+	readonly fibreUnit: V3;
+	readonly earlywoodColor: V3;
+	readonly latewoodColor: V3;
 	readonly ringSpacingMeters: number;
 	readonly latewoodFraction: number;
 	readonly ringWobbleMeters: number;
@@ -147,7 +150,7 @@ export type SolidWoodMaterialPlan = {
 	readonly phaseOffset: number;
 	readonly colorShift: number;
 	readonly roughnessShift: number;
-	readonly noiseOffset: readonly [number, number, number];
+	readonly noiseOffset: V3;
 	readonly transformParity: 1 | -1;
 };
 
@@ -448,19 +451,6 @@ function finishKey(plan: StandardFinishPlan): string {
 	].join('|');
 }
 
-function solidWoodPlanKey(p: SolidWoodMaterialPlan): string {
-	return [
-		p.profile, p.space, p.metricScale.map(num).join(','), p.originMeters.map(num).join(','),
-		p.invBasis.map(num).join(','), p.fibreUnit.map(num).join(','), p.earlywoodColor.map(num).join(','),
-		p.latewoodColor.map(num).join(','), num(p.ringSpacingMeters), num(p.latewoodFraction),
-		num(p.ringWobbleMeters), num(p.wobbleFrequency), num(p.fibreStretch), num(p.poreStrength),
-		num(p.rayStrength), num(p.grainNormalStrength), num(p.bevelRadiusMeters),
-		p.roughness.map(num).join(','), p.tangentMode, num(p.anisotropyStrength),
-		num(p.phaseOffset), num(p.colorShift), num(p.roughnessShift),
-		p.noiseOffset.map(num).join(','), p.transformParity,
-	].join('|');
-}
-
 /**
  * The canonical key for `descriptor`.
  *
@@ -498,7 +488,35 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				...(descriptor.finish === undefined ? [] : [`finish=${finishKey(descriptor.finish)}`]),
 				...(descriptor.solidWood === undefined
 					? []
-					: [`solidWood=${solidWoodPlanKey(descriptor.solidWood)}`]),
+					: [
+							`solidWood=${[
+								descriptor.solidWood.profile,
+								descriptor.solidWood.space,
+								descriptor.solidWood.metricScale.map(num).join(','),
+								descriptor.solidWood.originMeters.map(num).join(','),
+								descriptor.solidWood.invBasis.map(num).join(','),
+								descriptor.solidWood.fibreUnit.map(num).join(','),
+								descriptor.solidWood.earlywoodColor.map(num).join(','),
+								descriptor.solidWood.latewoodColor.map(num).join(','),
+								num(descriptor.solidWood.ringSpacingMeters),
+								num(descriptor.solidWood.latewoodFraction),
+								num(descriptor.solidWood.ringWobbleMeters),
+								num(descriptor.solidWood.wobbleFrequency),
+								num(descriptor.solidWood.fibreStretch),
+								num(descriptor.solidWood.poreStrength),
+								num(descriptor.solidWood.rayStrength),
+								num(descriptor.solidWood.grainNormalStrength),
+								num(descriptor.solidWood.bevelRadiusMeters),
+								descriptor.solidWood.roughness.map(num).join(','),
+								descriptor.solidWood.tangentMode,
+								num(descriptor.solidWood.anisotropyStrength),
+								num(descriptor.solidWood.phaseOffset),
+								num(descriptor.solidWood.colorShift),
+								num(descriptor.solidWood.roughnessShift),
+								descriptor.solidWood.noiseOffset.map(num).join(','),
+								descriptor.solidWood.transformParity,
+							].join('|')}`,
+						]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct
