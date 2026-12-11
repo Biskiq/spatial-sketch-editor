@@ -355,16 +355,30 @@ function subPatch(parent: PatchGeometry, key: string, pieces: readonly Piece[]):
 			total += area;
 		}
 	let running = 0;
+	const clipped = Float64Array.from(triangles);
 	return {
 		...parent,
 		key,
+		domain: domainDigest(clipped),
 		area: total,
 		centroid: vec3((k) => centroid[k]! / total),
-		triangles: Float64Array.from(triangles),
+		triangles: clipped,
 		normals: Float64Array.from(normals),
 		faces: Int32Array.from(faces),
 		cdf: Float64Array.from(areas, (a) => (running += a) / total),
 	};
+}
+
+/** Exact digest of clipped world triangles (bitwise, two FNV-style passes over the 32-bit words). */
+export function domainDigest(triangles: Float64Array): string {
+	const words = new Uint32Array(triangles.buffer, triangles.byteOffset, triangles.length * 2);
+	let a = 0x811c9dc5;
+	let b = 0x01000193 ^ words.length;
+	for (let i = 0; i < words.length; i++) {
+		a = Math.imul(a ^ words[i]!, 0x01000193);
+		b = Math.imul(b ^ words[words.length - 1 - i]!, 0x85ebca6b);
+	}
+	return `${words.length / 18}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
 }
 
 /**

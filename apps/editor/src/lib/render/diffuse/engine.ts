@@ -24,14 +24,16 @@ import {
 	newWork,
 	type Pass,
 	type Phase,
+	retainedDiagnostics,
 	retainedTotal,
 	type State,
 	shadowPhase,
 } from './passes';
-import { stream } from './random';
-import { changedBoxes, cloneRow, staleRecords } from './retention';
-import { type Solution, solve } from './solve';
+import { stream, vec3 } from './random';
+import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
+import { allFinite, type Solution, solve } from './solve';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
+import { memoryLedger } from './memory';
 import {
 	type Components,
 	DEFAULT_OPTIONS,
@@ -62,17 +64,22 @@ export type { DiffuseWork, Phase } from './passes';
 
 /**
  * `qualified`: converged with no unsupported, missing or uncertain participant;
- * `provisional`: a completed calculation that is unconverged or carries a label a
- * consumer must surface; `unsupported`: a lossless component withheld its solution.
+ * `provisional`: a finite result that is converged with a label a consumer must
+ * surface, or a bounded (finite certificate) unconverged approximation;
+ * `unsupported`: a lossless component withheld its solution; `invalid`: unbounded
+ * or numerically invalid (any non-finite coefficient, solution, receiver or packed
+ * display value). An invalid result is never displayed.
  */
-export type DiffuseQuality = 'qualified' | 'provisional' | 'unsupported';
+export type DiffuseQuality = 'qualified' | 'provisional' | 'unsupported' | 'invalid';
 
 const quality = (status: Solution['status'], labels: ReadonlySet<string>): DiffuseQuality =>
-	status === 'unsupported-lossless'
-		? 'unsupported'
-		: status === 'converged' && labels.size === 0
-			? 'qualified'
-			: 'provisional';
+	status === 'invalid' || status === 'unbounded'
+		? 'invalid'
+		: status === 'unsupported-lossless'
+			? 'unsupported'
+			: status === 'converged' && labels.size === 0
+				? 'qualified'
+				: 'provisional';
 
 export type DiffuseResult = {
 	status: Solution['status'];
@@ -113,6 +120,8 @@ function now() {
 
 export class DiffuseEngine {
 	#state: State | null = null;
+	/** The retained ledger total of `#state` (the next update's coexisting epoch). */
+	#retained = 0;
 	#generation = 0;
 	readonly options: DiffuseOptions;
 
@@ -185,7 +194,7 @@ export class DiffuseEngine {
 			o.offset,
 			o.projection,
 		]);
-		const previous = prior && prior.optionsKey === optionsKey ? prior : null;
+		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
 
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
@@ -197,10 +206,21 @@ export class DiffuseEngine {
 		work.patches = set.patches.length;
 		work.patchesRebuilt = rebuilt;
 		work.contact = contact;
+		const changed = changedBoxes(request.changes, previous?.set ?? null, set).boxes;
+		// Outside the Float32/envelope retention domain nothing is retained.
+		const domain = retentionDomain(set.patches, changed);
+		if (!domain) {
+			previous = null;
+			work.retention = 'outside-domain';
+		}
 		const reused = new Set<string>();
 		for (const [path, { local }] of set.occurrences)
 			if (previous?.set.occurrences.get(path)?.local === local) reused.add(path);
-		const { boxes } = changedBoxes(request.changes, previous?.set ?? null, set);
+		const pad = domain?.pad ?? 0;
+		const boxes = changed.map(({ min, max }) => ({
+			min: vec3((k) => min[k]! - pad),
+			max: vec3((k) => max[k]! + pad),
+		}));
 		await lap('patches');
 
 		// Exchange records: carry, invalidate, recast, birth.
@@ -208,7 +228,7 @@ export class DiffuseEngine {
 		const rows: RayRow[] = [];
 		for (const [i, patch] of set.patches.entries()) {
 			await checkpoint();
-			const old = reused.has(patch.path) ? previous?.set.index.get(patch.key) : undefined;
+			const old = previous ? samePatch(previous.set, patch, reused) : undefined;
 			if (old === undefined) {
 				exchangeChanged = true;
 				const row = emptyRow(patch.key);
@@ -341,15 +361,26 @@ export class DiffuseEngine {
 			x: solution.x,
 			first,
 		});
-		if (product?.stats.uncertain) labels.add('uncertain-rays');
 		await lap('display');
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
-		if (work.exchange.uncertain || work.gather.uncertain || work.shadow.uncertain)
-			labels.add('uncertain-rays');
-		if (work.exchange.buried || work.exchange.removed || work.gather.buried || work.gather.removed)
-			labels.add('unresolved-contact');
+		const retained = retainedDiagnostics(rows, shadows, gathered);
+		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		if (work.retainedUncertain) labels.add('uncertain-rays');
+		if (work.retainedLost) labels.add('unresolved-contact');
 		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
+		// Publication safety: a non-finite value anywhere downstream of the solve
+		// invalidates the result (the solve itself checks its operator and solution).
+		let status = solution.status;
+		const finite =
+			allFinite(h0) &&
+			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
+			(product?.stats.nonFinite ?? 0) === 0;
+		if (!finite) {
+			status = 'invalid';
+			labels.add('non-finite');
+		}
 
 		this.#state = {
 			optionsKey,
@@ -361,10 +392,17 @@ export class DiffuseEngine {
 			x: solution.x,
 			display,
 		};
+		work.memory = memoryLedger(
+			{ ...this.#state, receivers: receiverStates.values() },
+			W.bytes,
+			prior ? this.#retained : 0,
+			product,
+		);
+		this.#retained = work.memory.retained;
 		const { x, withheld, ...stats } = solution;
 		return {
-			status: solution.status,
-			quality: quality(solution.status, labels),
+			status,
+			quality: quality(status, labels),
 			generation: operator.generation,
 			// Never alias retained state (operator.area, state.x): a host may transfer
 			// every array of a result to another thread.

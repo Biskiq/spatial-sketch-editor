@@ -9,7 +9,8 @@ import { OpticalScene } from '$lib/render/optics/scene';
 import type { OccurrenceBoundsChange, OpticalMaterial } from '$lib/render/optics/types';
 import type { Rgb } from '$lib/render/diffuse/types';
 
-export function opticalWorld(roots: Object3D[]) {
+/** `allowUnqualified`: install a World V1 marks unqualified (every query then reports uncertainty). */
+export function opticalWorld(roots: Object3D[], { allowUnqualified = false } = {}) {
 	const read = createOpticalCapture();
 	const scene = new OpticalScene();
 	let lease: CaptureLease | null = null;
@@ -23,7 +24,7 @@ export function opticalWorld(roots: Object3D[]) {
 			const prepared = await read(roots, { project: 'd1', source: acceptance, assets: 0, acceptance: acceptance++ }, lease);
 			const result = scene.install(prepared.update);
 			if (result.status !== 'installed') throw new Error(JSON.stringify(result));
-			if (prepared.update.unqualified.length) throw new Error('unqualified ' + prepared.update.unqualified.join());
+			if (prepared.update.unqualified.length && !allowUnqualified) throw new Error('unqualified ' + prepared.update.unqualified.join());
 			lease = prepared.lease;
 			for (const m of prepared.update.materials) materials.set(m.id, m);
 			pending.push(...result.bounds);

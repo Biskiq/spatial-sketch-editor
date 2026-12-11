@@ -43,9 +43,9 @@ import type { SurfaceLayout } from '../skylight/surface-layout';
 import { chartNormals, chartPosition, SURFACE_NORMALS } from '../skylight/surface-layout';
 import type { OpticalScene } from '../optics/scene';
 import { castRay, classify, countHit, type CastWork, type PatchSet } from './exchange';
-import { segmentHits, type Box } from './retention';
+import { samePatch, segmentHits, type Box } from './retention';
 import { ENVELOPE } from './sources';
-import { ESCAPE, UNCERTAIN } from './types';
+import { BURIED, ESCAPE, REMOVED, UNCERTAIN } from './types';
 
 const toHalf = DataUtils.toHalfFloat;
 
@@ -83,8 +83,19 @@ export type DisplayProduct = {
 		uncertain: number;
 		points: number;
 		bytes: number;
+		/** Directions (over every retained and new ray) that met cut-away or buried area. */
+		lost: number;
+		/** Packed half texels that are ±Inf or NaN; any one makes the product invalid. */
+		nonFinite: number;
 	};
 };
+
+/** Half floats with an all-ones exponent (±Inf, NaN). */
+function nonFiniteHalves(values: Uint16Array | undefined): number {
+	let count = 0;
+	if (values) for (const h of values) if ((h & 0x7c00) === 0x7c00) count++;
+	return count;
+}
 
 type DirectionSet = {
 	direction: Vec3[];
@@ -179,11 +190,11 @@ function refresh(
 	const d = new Float64Array(3);
 	const o = Float64Array.from(rays.origin);
 	for (let k = 0; k < rays.target.length; k++) {
-		let stale = false;
 		const t = rays.target[k]!;
+		let stale = t === UNCERTAIN;
 		if (t >= 0) {
 			const patch = previous.patches[t]!;
-			const mapped = reused.has(patch.path) ? set.index.get(patch.key) : undefined;
+			const mapped = samePatch(set, patch, reused);
 			if (mapped === undefined) stale = true;
 			else rays.target[k] = mapped;
 		}
@@ -223,6 +234,8 @@ export async function gatherDisplay(
 		uncertain: 0,
 		points: 0,
 		bytes: 0,
+		lost: 0,
+		nonFinite: 0,
 	};
 	// Sky per (merged) direction: LF's own quadrature samples, block-averaged.
 	const lfSky = request.sky ? prepareSkyQuadrature(request.sky).samples : null;
@@ -288,6 +301,7 @@ export async function gatherDisplay(
 		for (let k = 0; k < n; k++) {
 			const t = rays.target[k]!;
 			if (t === UNCERTAIN) stats.uncertain++;
+			else if (t === BURIED || t === REMOVED) stats.lost++;
 			for (let c = 0; c < 3; c++) {
 				let s = 0;
 				let f = 0;
@@ -395,6 +409,7 @@ export async function gatherDisplay(
 			rays.distance.byteLength +
 			16 * rays.transmission.size;
 	stats.rays = work.rays;
+	stats.nonFinite = nonFiniteHalves(irradiance) + nonFiniteHalves(surface?.values);
 	return {
 		product: {
 			level: request.level,

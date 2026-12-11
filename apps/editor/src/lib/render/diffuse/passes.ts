@@ -14,6 +14,7 @@ import {
 	cloneRow,
 	cloneShadow,
 	rowBytes,
+	samePatch,
 	shadowBytes,
 	staleRecords,
 	staleShadows,
@@ -33,7 +34,15 @@ import {
 	type DisplayState,
 	gatherDisplay,
 } from './display';
-import type { DiffuseLight, DiffuseOptions, Receiver } from './types';
+import type { MemoryLedger } from './memory';
+import {
+	BURIED,
+	type DiffuseLight,
+	type DiffuseOptions,
+	type Receiver,
+	REMOVED,
+	UNCERTAIN,
+} from './types';
 
 export type Phase =
 	| 'patches'
@@ -72,6 +81,13 @@ export type DiffuseWork = {
 	operatorRebuilt: boolean;
 	milliseconds: Record<Phase, number>;
 	retainedBytes: number;
+	/** Uncertain and contact-lost records in the complete current product (retainedDiagnostics). */
+	retainedUncertain: number;
+	retainedLost: number;
+	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
+	memory: MemoryLedger | null;
+	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
+	retention: 'retained' | 'outside-domain';
 };
 
 export type ReceiverState = { row: RayRow; shadows: Map<string, ShadowRow> };
@@ -137,6 +153,10 @@ export function newWork(): DiffuseWork {
 			display: 0,
 		},
 		retainedBytes: 0,
+		retainedUncertain: 0,
+		retainedLost: 0,
+		memory: null,
+		retention: 'retained',
 	};
 }
 
@@ -150,8 +170,7 @@ export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h
 		const list: ShadowRow[] = [];
 		for (const [i, patch] of set.patches.entries()) {
 			await checkpoint();
-			const old =
-				retained && reused.has(patch.path) ? previous!.set.index.get(patch.key) : undefined;
+			const old = retained ? samePatch(previous!.set, patch, reused) : undefined;
 			if (old !== undefined) {
 				const row = cloneShadow(retained![old]!);
 				const stale = staleShadows(row, boxes);
@@ -321,4 +340,38 @@ export function retainedTotal(
 	}
 	if (product) retainedBytes += product.stats.bytes;
 	return retainedBytes;
+}
+
+/**
+ * Uncertainty and contact loss over the complete current product: every retained
+ * and newly cast exchange, receiver and shadow record, not this update's cast
+ * counters, so a label survives source-only edits and every other reuse path, and
+ * clears only when the records that carried it are recast.
+ */
+export function retainedDiagnostics(
+	rows: readonly RayRow[],
+	shadows: Map<string, ShadowRow[]>,
+	gathered: readonly ReceiverState[],
+): { uncertain: number; lost: number } {
+	const out = { uncertain: 0, lost: 0 };
+	const ray = (row: RayRow) => {
+		for (let k = 0; k < row.stored; k++) {
+			const t = row.target[k]!;
+			if (t === UNCERTAIN) out.uncertain++;
+			else if (t === BURIED || t === REMOVED) out.lost++;
+		}
+	};
+	const shadow = (row: ShadowRow) => {
+		for (let k = 0; k < row.count; k++) {
+			if (row.uncertain[k]) out.uncertain++;
+			else if (!Number.isNaN(row.start[k * 3]!) && Number.isNaN(row.value[k * 3]!)) out.lost++;
+		}
+	};
+	for (const row of rows) ray(row);
+	for (const list of shadows.values()) for (const row of list) shadow(row);
+	for (const g of gathered) {
+		ray(g.row);
+		for (const row of g.shadows.values()) shadow(row);
+	}
+	return out;
 }

@@ -415,7 +415,8 @@
 			"freshness": "tree",
 			"readsDocs": false,
 			"producers": {
-				"fast": "npm run test:fast"
+				"fast": "npm run test:fast",
+				"heavy": "npm run test:heavy"
 			},
 			"tests": ["apps/editor/tests/e2e/**"],
 			"envelope": ["apps/editor/tests/e2e/**", "apps/editor/scripts/**"],

@@ -7,6 +7,7 @@
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
 import { punctualLights } from '../skylight/bounce-key';
+import { diffuseQualified } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
 import { reflectanceOf, type Reflectance } from './reflectance';
 import type { DiffuseLight, Rgb } from './types';
@@ -45,6 +46,24 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
 	return { ...entry, labels: [...entry.labels, 'alpha-channel-divergence'] };
 }
 
+/**
+ * D1 admits a material under LF's own diffuse-capture contract
+ * (`diffuseQualified`): what LF6 captures black, D1 reflects nothing from, and the
+ * product carries a label so it is never qualified. C1 solid wood
+ * (`solidWoodProfile`) has a procedural 3D colour field with no hit or site
+ * evaluator yet; reading its uniform base colour would silently qualify a
+ * reflectance the surface does not have, so it is `procedural-reflectance`.
+ */
+export function admittedReflectance(material: Material): Reflectance {
+	const entry = withAlphaChannel(reflectanceOf(material), material);
+	if (diffuseQualified(material)) return entry;
+	const procedural =
+		(material.userData as { solidWoodProfile?: unknown } | undefined)?.solidWoodProfile !==
+		undefined;
+	const label = procedural ? 'procedural-reflectance' : 'unqualified-lobe';
+	return { rho: [0, 0, 0], labels: [...new Set([...entry.labels, label])].sort() };
+}
+
 /** Reflectance by drawable (material uuid) and a key of the values themselves. */
 export function participantReflectance(entries: Entries): {
 	table: [string, Reflectance][];
@@ -56,7 +75,7 @@ export function participantReflectance(entries: Entries): {
 		const slots = source.map((material) => {
 			const entry = uncertain
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
-				: withAlphaChannel(reflectanceOf(material), material);
+				: admittedReflectance(material);
 			table.set(material.uuid, entry);
 			return `${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});

@@ -11,7 +11,8 @@ import {
 	Mesh,
 	Shape,
 } from 'three';
-import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { card, group, lambert, uniformSky } from './fixtures';
 import { opticalWorld } from './world';
 
@@ -153,5 +154,43 @@ describe('D1 contact cuts', () => {
 		const { sky, bounceOne, remaining } = result.receivers;
 		expect([sky[0], bounceOne[0], remaining[0]]).toEqual([0, 0, 0]);
 		expect(sky[3]! + bounceOne[3]!).toBeGreaterThan(0);
+	});
+});
+
+describe('D1 contact-domain invalidation', () => {
+	it('reproduces a full rebuild when a touching solid moves under a surviving component key', async () => {
+		// One 2 m floor cell keeps its lowest corner while a resting box slides inside
+		// it: the component key and its area survive, its clipped domain does not.
+		const floor = card([0, 0, 0], [0, 1, 0], 4, lambert(FLOOR_RHO));
+		const box = resting(new BoxGeometry(0.6, 0.6, 0.6), (m) => m.position.set(-1.2, 0.3, -1.2));
+		const world = opticalWorld([group(floor, box)]);
+		const options = { patch: 2, rays: 64, maxRays: 64 };
+		const request = () => ({
+			reflectance: world.reflectance(),
+			sources: {
+				sky: uniformSky(1),
+				lights: [{ kind: 'point' as const, key: 'lamp', position: [-1, 1.5, -1] as Vec3, intensity: [5, 5, 5] as [number, number, number] }],
+				key: 'sky+lamp',
+			},
+			receivers: [-1.6, -1.2, -0.8, -0.4].map((x) => ({ position: [x, 0.001, -1.0] as Vec3, normal: [0, 1, 0] as Vec3 })),
+			gatherRays: 64,
+		});
+		await world.install();
+		const retained = new DiffuseEngine(options);
+		const cold = (await retained.update(world.scene, { ...request(), changes: world.take() })) as DiffuseResult;
+		box.position.x += 0.35;
+		box.updateMatrixWorld(true);
+		await world.install();
+		const incremental = (await retained.update(world.scene, { ...request(), changes: world.take() })) as DiffuseResult;
+		const full = (await new DiffuseEngine(options).update(world.scene, { ...request(), changes: [] })) as DiffuseResult;
+		// The adverse case: same component keys and areas before and after the move.
+		expect(incremental.patches.keys).toEqual(cold.patches.keys);
+		expect(Array.from(incremental.patches.area)).toEqual(Array.from(full.patches.area));
+		expect(incremental.patches.keys).toEqual(full.patches.keys);
+		expect(incremental.operator.rawMass).toBe(full.operator.rawMass);
+		expect(Array.from(incremental.patches.h0)).toEqual(Array.from(full.patches.h0));
+		for (const key of ['sky', 'direct', 'bounceOne'] as const)
+			expect(Array.from(incremental.receivers[key])).toEqual(Array.from(full.receivers[key]));
+		expect(incremental.work.exchange.recast + incremental.work.exchange.rays).toBeGreaterThan(0);
 	});
 });

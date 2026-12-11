@@ -39,7 +39,16 @@ const SLIVER = 0.05;
 export type { SolidFaces } from './faces';
 
 export type PatchGeometry = {
+	/** Stable identity across epochs: warm starts map prior exitance by it. */
 	key: string;
+	/**
+	 * Physical sampling-domain identity. Empty for a whole patch (its occurrence
+	 * signature already pins its geometry); a contact component's digest of its
+	 * clipped triangles, which changes whenever its exposed area does even when its
+	 * key (lowest vertex) survives. Retained origin, target and receiver records are
+	 * reused only when key and domain both match.
+	 */
+	domain: string;
 	path: string;
 	range: number;
 	side: 0 | 1;
@@ -340,6 +349,7 @@ export function occurrencePatches(occurrence: BuiltOccurrence, h: number): Occur
 				];
 				patches.push({
 					key: `${path}|${rangeIndex}|${side}|${seeds[patch.chart]}|${cellKeys.sort().join('+')}`,
+					domain: '',
 					path,
 					range: rangeIndex,
 					side,

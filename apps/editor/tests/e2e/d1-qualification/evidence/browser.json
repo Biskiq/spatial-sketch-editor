@@ -1,12 +1,13 @@
 {
   "chromium": "153.0.8010.12",
+  "incompleteReply": "incomplete-world:stand-in",
   "cancelled": {
     "status": "cancelled",
     "resumed": {
       "patches": 1010,
-      "exchangeRays": 1764,
-      "recast": 1252,
-      "retainedBytes": 5342168,
+      "exchangeRays": 1772,
+      "recast": 1260,
+      "retainedBytes": 5375664,
       "ms": 149,
       "status": "converged"
     }
@@ -27,34 +28,34 @@
     "patches": 1002,
     "exchangeRays": 64128,
     "recast": 0,
-    "retainedBytes": 5309792,
-    "ms": 512,
+    "retainedBytes": 5342912,
+    "ms": 515,
     "status": "converged",
-    "elapsed": 1179,
+    "elapsed": 1189,
     "frameGaps": {
       "frames": 41,
-      "max": 16.700000000000045,
+      "max": 16.800000000000068,
       "p95": 16.700000000000045
     }
   },
   "supersededStatus": "cancelled",
   "warm": {
     "patches": 1010,
-    "exchangeRays": 1764,
-    "recast": 1252,
-    "retainedBytes": 5343656,
-    "ms": 126,
+    "exchangeRays": 1772,
+    "recast": 1260,
+    "retainedBytes": 5376240,
+    "ms": 130,
     "status": "converged",
-    "elapsed": 269
+    "elapsed": 281
   },
   "repaint": {
     "patches": 1010,
     "exchangeRays": 0,
     "recast": 0,
-    "retainedBytes": 5343656,
-    "ms": 28,
+    "retainedBytes": 5376240,
+    "ms": 29,
     "status": "converged",
-    "elapsed": 58
+    "elapsed": 61
   },
   "stats": 2
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import { levelDecision } from '$lib/render/skylight/bounce-d1';
 import type { DiffuseSources } from '$lib/render/diffuse/types';
 import { card, group, lambert, sealedRoom, uniformSky } from './fixtures';
 import { opticalWorld } from './world';
@@ -149,5 +150,99 @@ describe('D1 patch exchange and solve', () => {
 		const [da, db] = [decode(a), decode(b)];
 		for (let i = 0; i < da.length; i++)
 			if (da[i]! > 1e-3) expect(Math.abs(db[i]! / (1000 * da[i]!) - 1)).toBeLessThan(2e-3);
+	});
+});
+
+describe('D1 publication safety', () => {
+	const room = async (rho: number) => {
+		const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(rho)))]);
+		await world.install();
+		return world;
+	};
+	const run = async (
+		world: Awaited<ReturnType<typeof room>>,
+		options: ConstructorParameters<typeof DiffuseEngine>[0],
+		sources: DiffuseSources,
+		reflectance = world.reflectance(),
+	) => {
+		const result = await new DiffuseEngine(options).update(world.scene, {
+			reflectance,
+			sources,
+			receivers: [{ position: [2, 1, 2.5], normal: [0, 1, 0] }],
+			changes: world.take(),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		return result;
+	};
+
+	it('marks a non-finite source invalid, never provisional', async () => {
+		const result = await run(await room(0.5), { rays: 64, maxRays: 64 }, point([1, 1.5, 1], Number.NaN));
+		expect(result.status).toBe('invalid');
+		expect(result.quality).toBe('invalid');
+	});
+
+	it('marks an overflowing source invalid through its packed display', async () => {
+		const world = await room(0.5);
+		const result = await new DiffuseEngine({ rays: 64, maxRays: 64 }).update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: point([1, 1.5, 1], Number.POSITIVE_INFINITY),
+			receivers: [],
+			changes: world.take(),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		expect(result.quality).toBe('invalid');
+	});
+
+	it('refuses a certificate for a non-physical reflectance instead of damping it', async () => {
+		// Walls of ρ = 1.2 around a small black card: lossy (not withheld as lossless)
+		// yet with spectral radius above one, so no bound exists.
+		const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(0.5)), card([2, 1, 2.5], [0, 1, 0], 0.3, lambert(0)))]);
+		await world.install();
+		const table = world.reflectance();
+		const supra = new Map(
+			[...table].map(([id, entry]) => [id, entry.rho[0] === 0.5 ? { ...entry, rho: [1.2, 1.2, 1.2] as [number, number, number] } : entry]),
+		);
+		const result = await run(world, { rays: 64, maxRays: 64, maxSweeps: 50 }, point([1, 1.5, 1], 40), supra);
+		expect(['unbounded', 'invalid']).toContain(result.status);
+		expect(result.quality).toBe('invalid');
+		// Albedo is never altered to force a bound.
+		const rho = Array.from(result.patches.rho);
+		expect(Math.max(...rho)).toBe(1.2);
+		expect(rho.every((value) => value === 0 || value === 1.2)).toBe(true);
+	});
+
+	it('keeps a bounded unconverged approximation provisional and finite', async () => {
+		const result = await run(await room(0.9), { rays: 64, maxRays: 64, tolerance: 1e-12, maxSweeps: 1 }, point([1, 1.5, 1], 40));
+		expect(result.status).toBe('unconverged');
+		expect(Number.isFinite(result.solve.bound)).toBe(true);
+		expect(result.quality).toBe('provisional');
+	});
+
+	it('keeps the balance projection converged and qualified on the same room', async () => {
+		const result = await run(await room(0.9), { rays: 64, maxRays: 64 }, point([1, 1.5, 1], 40));
+		expect(result.labels).toEqual([]);
+		expect(result.status).toBe('converged');
+		expect(result.quality).toBe('qualified');
+		expect(result.operator.projectionMass).toBeGreaterThan(0);
+	});
+});
+
+describe('D1 Stage level decision', () => {
+	const stats = {} as never;
+	const display = {} as never;
+	const published = (certified: boolean) => ({ status: 'published' as const, display, stats, certified });
+	const invalid = { status: 'invalid' as const, reason: 'unbounded', stats };
+	it.each([
+		['coarse', published(true), false, 'show'],
+		['coarse', published(false), false, 'show'],
+		['coarse', invalid, false, 'skip'],
+		['fine', published(true), true, 'show'],
+		['fine', published(false), true, 'keep-coarse'],
+		['fine', invalid, true, 'keep-coarse'],
+		['fine', published(false), false, 'fallback'],
+		['fine', invalid, false, 'fallback'],
+		['fine', { status: 'withheld' as const, reason: 'unsupported-lossless', stats }, true, 'withhold'],
+	] as const)('%s %o (coarse converged: %s) → %s', (level, solved, coarse, expected) => {
+		expect(levelDecision(level, solved, coarse)).toBe(expected);
 	});
 });

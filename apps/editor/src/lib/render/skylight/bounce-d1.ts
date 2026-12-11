@@ -5,7 +5,7 @@
  * same keys and producer hooks, LF5 direct sky as the fallback, LF3 waiting on the
  * settled product, and nothing it publishes read back by its own sources.
  */
-import type { Object3D, Scene } from 'three';
+import { DataUtils, type Object3D, type Scene } from 'three';
 import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
 import type { CanvasRendererState } from '../renderer-context';
 import { bounceKey } from './bounce-key';
@@ -13,6 +13,7 @@ import { participants as readParticipants } from './participants';
 import type { createSkylightReceiver } from './receiver';
 import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
+import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import type { Site } from './atlas';
@@ -34,12 +35,17 @@ export type D1Stats = {
 	solveMs: number;
 	displayMs: number;
 	retainedBytes: number;
+	/** Worker byte ledger of this level's update (diffuse/memory.ts). */
+	memory: MemoryLedger | null;
 };
 
 export type D1Level =
 	| { status: 'refused'; reason: string }
 	| { status: 'withheld'; reason: string; stats: D1Stats }
-	| { status: 'published'; display: DisplayProduct; stats: D1Stats };
+	/** Unbounded or non-finite: never displayed. */
+	| { status: 'invalid'; reason: string; stats: D1Stats }
+	/** `certified`: the solve converged (labels may still make it provisional). */
+	| { status: 'published'; display: DisplayProduct; stats: D1Stats; certified: boolean };
 
 /** The job inputs that stay fixed across one run's levels. */
 export function d1Inputs(
@@ -68,6 +74,17 @@ export function d1Inputs(
 				}
 			: null,
 	};
+}
+
+/**
+ * Mean decoded value of a display bank's lattice texels: a surface-independent
+ * magnitude a detached Preview and the Stage can compare for one World (perf
+ * records only).
+ */
+export function bankMean(display: DisplayProduct): number {
+	let sum = 0;
+	for (const h of display.irradiance) sum += DataUtils.fromHalfFloat(h);
+	return display.irradiance.length ? (sum * 2 ** -display.exponent) / display.irradiance.length : 0;
 }
 
 export async function solveLevel(
@@ -109,11 +126,37 @@ export async function solveLevel(
 		solveMs: result.work.milliseconds.solve,
 		displayMs: result.work.milliseconds.display,
 		retainedBytes: result.work.retainedBytes,
+		memory: result.work.memory,
 	};
 	// A lossless component withheld its solution: the stage keeps LF5's direct sky.
+	if (result.quality === 'invalid') return { status: 'invalid', reason: result.status, stats };
 	if (result.quality === 'unsupported' || !result.display)
 		return { status: 'withheld', reason: result.status, stats };
-	return { status: 'published', display: result.display, stats };
+	return {
+		status: 'published',
+		display: result.display,
+		stats,
+		certified: result.status === 'converged',
+	};
+}
+
+/**
+ * What one solved level does to the display bank. A converged level shows. An
+ * invalid (unbounded or non-finite) level never shows. A bounded unconverged coarse
+ * level shows provisionally while fine runs. An unconverged or invalid fine level
+ * never replaces a converged coarse product (`keep-coarse`); with none on screen
+ * LF5's direct sky is the fallback.
+ */
+export function levelDecision(
+	level: DisplayLevel,
+	solved: Exclude<D1Level, { status: 'refused' }>,
+	coarseCertified: boolean,
+): 'show' | 'withhold' | 'skip' | 'keep-coarse' | 'fallback' {
+	if (solved.status === 'withheld') return 'withhold';
+	const usable = solved.status === 'published' && (level === 'coarse' || solved.certified);
+	if (usable) return 'show';
+	if (level === 'coarse') return 'skip';
+	return coarseCertified ? 'keep-coarse' : 'fallback';
 }
 
 export type D1StageOptions = {
@@ -148,6 +191,8 @@ export function createD1Stage(options: D1StageOptions) {
 		coarse: 0,
 		fine: 0,
 		superseded: 0,
+		/** Levels not displayed: invalid, or an unconverged fine level. */
+		rejected: 0,
 		cancellations: 0,
 		settledMs: 0,
 		displayBytes: 0,
@@ -182,6 +227,8 @@ export function createD1Stage(options: D1StageOptions) {
 		signal: AbortSignal,
 	) {
 		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct);
+		/** The coarse product on screen in this run converged. */
+		let coarseCertified = false;
 		for (const level of ['coarse', 'fine'] as const) {
 			const solved = await solveLevel(optical, inputs, level, signal);
 			signal.throwIfAborted();
@@ -199,6 +246,19 @@ export function createD1Stage(options: D1StageOptions) {
 				return options.request();
 			}
 			stats.d1 = solved.stats;
+			const decision = levelDecision(level, solved, coarseCertified);
+			if (decision === 'keep-coarse' || decision === 'fallback') {
+				failed = solved.status === 'invalid' ? solved.reason : 'unconverged';
+				stats.rejected += 1;
+				if (decision === 'fallback') show(null);
+				provisional = false;
+				installed = key;
+				return options.publish();
+			}
+			if (decision === 'skip' || solved.status === 'invalid') {
+				stats.rejected += 1;
+				continue;
+			}
 			if (solved.status === 'withheld') {
 				failed = solved.reason;
 				provisional = false;
@@ -208,6 +268,7 @@ export function createD1Stage(options: D1StageOptions) {
 			show(solved.display);
 			stats[level] += 1;
 			provisional = level === 'coarse';
+			if (level === 'coarse') coarseCertified = solved.certified;
 			if (level === 'fine') installed = key;
 			Object.assign(stats, {
 				settledMs: performance.now() - options.acceptedAt(),
@@ -215,7 +276,12 @@ export function createD1Stage(options: D1StageOptions) {
 				displayBytes: receiver.displayBytes(),
 			});
 			if (perfMarksEnabled())
-				perfResult('skylight:bounce', { backend: options.owner.backend, level });
+				perfResult('skylight:bounce', {
+					backend: options.owner.backend,
+					level,
+					quality: solved.stats.quality,
+					irradiance: bankMean(solved.display),
+				});
 			options.publish();
 		}
 	}

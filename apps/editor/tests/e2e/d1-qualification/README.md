@@ -11,8 +11,11 @@ qualification.
 
 | File | Lane | What it decides |
 | --- | --- | --- |
-| `solver.test.ts` | fast | Form factor of coaxial unit squares; white-furnace identity in a sealed room; a lossless sealed room with a source is withheld (`unsupported-lossless`) with albedo untouched; open sky reads πL and a black receiver still reads incident light; ×1000 sources scale every component and display texel by 1000 (no exposure input exists) |
-| `contact.test.ts` | fast | Exposed floor area under a resting closed solid: axis-aligned, angled, overhanging, 1 cm leaf, mirrored (negative scale), non-convex (adaptive) and an open shell (no cut, no leak) |
+| `solver.test.ts` | fast | Form factor of coaxial unit squares; white-furnace identity in a sealed room; a lossless sealed room with a source is withheld (`unsupported-lossless`) with albedo untouched; open sky reads πL and a black receiver still reads incident light; ×1000 sources scale every component and display texel by 1000 (no exposure input exists); publication safety (NaN and ∞ sources, ρ > 1, a one-sweep budget) and the Stage level decision table |
+| `contact.test.ts` | fast | Exposed floor area under a resting closed solid: axis-aligned, angled, overhanging, 1 cm leaf, mirrored (negative scale), non-convex (adaptive) and an open shell (no cut, no leak); a touching solid moved with the component's corner key unchanged equals a full rebuild |
+| `uncertainty.test.ts` | fast | Uncertainty labels from the complete retained product: kept through a source-only edit, recovered when the cause leaves, equal to a cold engine at each step |
+| `domain.test.ts` | fast | Retention domain: an incremental move 3 km out equals a full rebuild; beyond `RETENTION_EXTENT` the update rebuilds globally; a Float32-rounded origin 4.5 km out is caught only with the precision padding |
+| `memory.test.ts` | fast | Byte ledger: coarse and fine display state both retained, shared geometry counted once, the previous epoch counted during an update, transfer equal to the moved buffers |
 | `reflectance.test.ts` | fast | The production reflectance adapter: DFG table against three r187, labels, the declared direct-light loss, and the alpha-channel label |
 | `display.test.ts` | fast | LF display bank: open-sky πL; matched-direction exactness against an analytic visibility over LF's own directions; reflected parts against an independent 16,384-ray gather; retention under repaint and a moved blocker |
 | `host.test.ts` | fast | Worker host transfers result arrays only, never retained buffers, across successive jobs |
@@ -22,6 +25,7 @@ qualification.
 | `witnesses.heavy.test.ts` | heavy | Coloured source linearity and remote reference; repaint sign; mixed-area furnace with both projections; Gauss–Seidel against CG |
 | `browser.ts` + `run.mjs` | browser | Production optical worker equals the main-thread engine bit for bit: cold, superseded, warm, repaint, cancelled-then-resumed, display coarse/fine, cold reopen; frame gaps while solving |
 | `stage.mjs` | browser | The production Stage binding on the LF6 page, both backends (below) |
+| `visible.mjs` | browser | Multibounce magnitude on what a person sees: canvas and graded snapshot against linear readings and depth-one, and a detached Preview's bank against the Stage's (below) |
 
 ```sh
 cd apps/editor
@@ -29,7 +33,13 @@ npx vitest run --config vitest.fast.config.ts tests/e2e/d1-qualification
 npx vitest run --config vitest.heavy.config.ts tests/e2e/d1-qualification   # D1_REFERENCE_PATHS=2000000 for the recorded chain
 npx vite --config tests/e2e/lf4-qualification/vite.config.ts --port 5355 --strictPort
 node tests/e2e/d1-qualification/stage.mjs /tmp/d1-stage
+D1_PORT=5355 node tests/e2e/d1-qualification/visible.mjs /tmp/d1-visible
 ```
+
+The heavy lane is CI's `npm run test:heavy` (the `editor.e2e` obligation's heavy
+producer); at the default `D1_REFERENCE_PATHS` it is a qualification, not a
+recorded reference. The 2,000,000-path chain reference and the browser lanes are
+run by hand and their output is kept in `evidence/`.
 
 `run.mjs` serves `index.html` from a Vite server on `D1_PORT` (default 5359).
 
@@ -49,6 +59,16 @@ closed solid (`BURIED`) are counted as loss and labelled `unresolved-contact`.
 A surface that is not a closed solid buries nothing, and rays that meet its
 non-receiving side are absorbed. No contact configuration passes light through.
 
+A component has two identities. Its **key** (parent patch and lowest corner) is
+stable across edits and only maps the previous solution as a warm start. Its
+**domain** is a digest of its clipped triangles, the area it actually samples.
+A record is reused only when its origin and its target are the same patch in
+both senses (`retention.ts` `samePatch`). When a touching solid moves and the
+corner survives, the domain still changes, so the component's exchange and
+shadow records, its receiver mappings and its operator area are rebuilt. The
+mutation that compares keys alone fails `contact.test.ts` (raw mass 0.950 against
+1.121).
+
 Measured exposed floor areas under a 4 × 4 m floor: box footprint 1 m² exact to
 4 × 10⁻⁶ m² (the coordinate tolerance along its perimeter); angled, overhanging,
 1 cm leaf and mirrored footprints exact to the same tolerance; L prism 3 m²
@@ -61,20 +81,20 @@ exposed area while its rows counted buried hits. The rows were inconsistent, so
 the balance projection diverged into NaN (the recorded `null` projection mass).
 The failed seeds were averaged in, and remote light fell as sampling rose. Exact
 clipping removed the buried area (0 buried, 0 removed, 0 non-finite). Balance
-now converges in 51 sweeps, and higher sampling converges toward the reference.
+now converges in 11 sweeps, and higher sampling converges toward the reference.
 
-Reference: 2,000,000 paths × 4 seeds per receiver (755 s). The remote band is 10%.
+Reference: 2,000,000 paths × 4 seeds per receiver (771 s, recorded on this head). The remote band is 10%.
 A reading is conclusive only when the reference's 95% half-width is below 1/3 of
 the band. Every Room 3/4 reading is conclusive (±0.5 – 2.8%).
 
 | Variant | NRMS of exposed | Worst Room 4 (half-width) |
 | --- | --- | --- |
-| h 0.5, balance, 64 → 512 rays | 0.23% | ceiling −3.5% (±2.8%) |
-| h 0.25, balance, 64 → 512 | 0.04% | ceiling −5.1% (±2.8%) |
-| h 0.5, balance, 1024 | 0.24% | floor +1.3% (±1.5%) |
-| h 0.25, balance, 256 | 0.05% | south −2.3% (±1.9%) |
-| h 0.25, balance, 1024 | 0.06% | south −2.5% (±1.9%) |
-| h 0.5, **clamp** (rejected) | 1.42% | ceiling −27.1% |
+| h 0.5, balance, 64 → 512 rays | 0.18% | ceiling −3.6% (±2.8%) |
+| h 0.25, balance, 64 → 512 | 0.06% | south −3.6% (±1.9%) |
+| h 0.5, balance, 1024 | 0.21% | floor +1.4% (±1.5%) |
+| h 0.25, balance, 256 | 0.07% | south −2.6% (±1.9%) |
+| h 0.25, balance, 1024 | 0.07% | south −2.5% (±1.9%) |
+| h 0.5, **clamp** (rejected) | 1.43% | ceiling −27.0% |
 
 The gate applies to every balance variant and every seed, not to one favourable
 configuration. Clamp is kept as the recorded negative result: it removes reciprocal
@@ -111,11 +131,18 @@ for dielectrics (test-enforced).
 | Standard / Physical, untextured, dielectric | qualified |
 | Textured colour, vertex colour, emissive, transmissive, metallic | ρ from the factors, labelled, provisional |
 | Sheen, iridescence, diffuse roughness, retroreflection | ρ = 0, `unqualified-lobe` |
+| C1 procedural wood (`solidWoodProfile`) | ρ = 0, `procedural-reflectance` |
 | Lambert | ρ = colour, qualified (the solve's own model) |
 | Phong | ρ = colour, `unqualified-lobe` |
 | Basic and other unlit materials | ρ = 0, `unlit` |
 | Uncertain participant (LF coverage) | ρ = 0, `uncertain-participant` |
 | Alpha-map cut-out | `alpha-channel-divergence`, provisional |
+
+Admission uses LF's own diffuse-capture rule (`bounce-material.ts`
+`diffuseQualified`) through `binding.ts` `admittedReflectance`. A procedural wood
+material therefore never becomes a qualified uniform reflectance. It reflects
+nothing and labels the product provisional, until procedural hit/site transport
+exists. The C1 render test checks this on the production wood realization.
 
 The alpha label records a known discrepancy. V1, and therefore D1, reads an alpha
 map's red channel as three r187's node opacity path does. LF5's surface coverage
@@ -126,6 +153,103 @@ spot intensity with three's distance falloff `1/max(d^decay, 0.01)·window(range
 and spot smoothstep. Rect-area lights are G1 and labelled
 `unsupported-area-source`. G2 sheets enter only as admitted transmission on sky
 and shadow segments (`types.ts` transmission), never as patches.
+
+## Publication safety
+
+The solve reports `converged`, `unconverged` (finite certificate above the
+target), `unbounded` (no finite certificate), `invalid` (a non-finite operator
+coefficient, area, source, solution, receiver value or packed display half) or
+`unsupported-lossless`. `quality` is `qualified` only when converged with no
+label. It is `provisional` for a bounded result, `invalid` for an unbounded or
+non-finite one (`non-finite` label), and `unsupported` for a withheld one. Balance
+projection is unchanged, and authored reflectance is never altered: ρ = 1.2 stays
+1.2 and is refused as unbounded.
+
+The Stage decides per level (`bounce-d1.ts` `levelDecision`):
+
+- A withheld level installs null.
+- A published coarse level shows, even if bounded but unconverged.
+- A published fine level shows only when converged.
+- An unconverged or invalid fine level never replaces a certified coarse product.
+  Without one, the existing fallback applies: LF5's direct sky alone, no
+  provisional bank.
+- An invalid coarse level is skipped.
+
+## Retained diagnostics
+
+Labels come from the complete current product, not from this update's casts.
+`passes.ts` `retainedDiagnostics` counts uncertain and buried/removed targets over
+every retained and new exchange, receiver and shadow record. Shadow samples now
+carry an uncertainty flag, so an uncertain answer is no longer indistinguishable
+from occlusion. Display rays count the same over every point. An uncertain answer
+depends on the whole scene's admission, not on a segment, so it is never reused.
+It is asked again on every update, and the label clears exactly when V1 answers.
+Before this, a geometric edit could not reach an uncertain record, which has no
+segment, and the uncertainty never recovered. The diffuse client re-reads
+`incompleteGeometry()` at its final reply boundary, as queries do. A World that
+became incomplete during the solve returns `superseded:incomplete-world:…`.
+`browser.ts` checks this on the production worker.
+
+## Retention domain and coordinate precision
+
+Records are stored in Float32 and escapes are clipped at `ENVELOPE` = 10⁴ m
+(`sources.ts`). A stored origin is off by up to |origin|·2⁻²⁴, and a stored
+direction-times-length by length·2⁻²³. `retention.ts` `retentionDomain` bounds
+both. Every patch and changed box must lie within `RETENTION_EXTENT` =
+`ENVELOPE`/2 = 5 km of the origin. Change boxes are padded by
+2⁻²²·(magnitude + 2·extent), which is 2.4 mm at the 5 km bound and 2.4 µm in a
+room, on top of the fixed 0.1 mm. Outside that domain the update makes no reuse
+claim. It rebuilds globally (`work.retention = 'outside-domain'`) and still
+equals a full rebuild. `domain.test.ts` shows a Float32-rounded origin 4.5 km out
+that the fixed padding alone misses.
+
+Identity keys are rounded too: patch corner keys at 10⁻⁵ m and display point keys
+at 10⁻⁶ m. They choose only which warm start or record to look at. The physical
+domain digest, and not the key, decides reuse.
+
+## Memory
+
+`memory.ts` gives a byte ledger with every update (`work.memory`, on Stage as
+`bounce.d1.memory`):
+
+- operator and solution (Float64 rows and n-vectors);
+- exchange, shadow and receiver records;
+- both display levels (coarse and fine retained together, so either can be
+  reused);
+- patch geometry, counted once across the current set and both display sets
+  (estimated object overhead included);
+- solver scratch;
+- the previous epoch's retained bytes, which coexist until the swap;
+- the transfer to the main thread (only the result arrays move).
+
+`peak` = previous + retained + scratch + transfer.
+
+## Visible multibounce magnitude
+
+`visible.mjs` checks what a person sees, on both backends.
+
+**LF6 specimen, vivid Finish, two interior poses.** For each exposed,
+unoccluded, front-facing patch:
+
+- The graded Stage snapshot equals the canvas within 6 levels, with and without
+  the bank.
+- The withdrawn canvas equals exposure·D/π, where D is the direct reading.
+- The canvas equals exposure·L/π within max(4 levels, 6%), where L is D1's
+  linear reading.
+- The canvas is never below depth-one.
+
+Measured: 4 readings over 4 patches, 4 of them ≥ 8 levels above depth-one. Examples: floor recess [92, 29, 35] against predicted [94, 32, 37] and
+depth-one [60, 24, 31]; ceiling 87 against 54.
+
+**Open three-wall court on a Layout shell under the Toronto noon sky.** The Stage
+and a detached Preview reach the same fine bank: quality equal and mean irradiance
+within 2% (measured bitwise equal on both backends). The shaded floor and back
+wall lift by ≥ 3 levels over the withdrawn frame (12 of 18 grid points on each
+backend; the rest are sunlit or the unlit face below).
+
+The Preview's free visitor camera ignores the View target, so its pixels cannot be
+aligned with the Stage. The Preview leg therefore compares the bank it
+publishes, not pixels.
 
 ## Stage and detached Preview
 
@@ -153,18 +277,42 @@ Preview pause/resume, cold Save/Load, a fresh Preview and cross-backend parity
 within 2%.
 
 Measured (`evidence/stage-*.json`, Apple M-series, Chrome): no failures on either
-backend. First fine product 26.6 s WebGPU / 16.2 s WebGL2 cold, including the World
-capture. Fresh Preview: coarse at 4.6 / 7.3 s, fine at 13.5 / 16.8 s. Frames during
+backend. First fine product 26.4 s WebGPU / 15.7 s WebGL2 cold, including the World
+capture. Fresh Preview: coarse at 4.5 / 7.1 s, fine at 13.1 / 15.8 s. Frames during
 the solve: p95 16.8 ms, max 16.8 ms, because the solve runs off the main thread.
-Plinth bleed: neutral 1.27, vivid 33.4 against a depth-one 28.8. Display bank 0.72 MB;
-retained 53 MB. Reopen and cold Load reproduce the product because the specimen
+Plinth bleed: neutral 1.27, vivid 33.4 against a depth-one 28.8. Display bank 0.72 MB
+on the GPU.
+
+The worker ledger at the fine level is the same on both backends:
+
+| Part | MB |
+| --- | --- |
+| Coarse display rays | 12.7 |
+| Fine display rays | 49.4 |
+| Exchange | 2.8 |
+| Shadows | 1.2 |
+| Patch geometry (shared) | 0.54 |
+| Operator and solution | 0.43 |
+| **Retained** | **67.0** |
+| Previous epoch (the coarse update) | 17.7 |
+| Scratch | 0.39 |
+| Transfer | 0.43 |
+| **Peak** | **85.5** |
+
+Display rays dominate. Reducing them is an optimization and is out of scope for this correction. Reopen and cold Load reproduce the product because the specimen
 carries a stable optical identity, as authored World objects do. Without it, patch
 keys fall back to mesh UUIDs and reseed.
 
 ## Limitations
 
-- Stage magnitudes are compared with depth-one references only. Multibounce
-  magnitudes are qualified in the node lanes on the same specimen geometry.
+- WebGPU projection and iteration (the source update, sparse patch gather and
+  chart gather in [transport.md](../../../../../docs/plans/t2-light-and-form/transport.md)
+  "WebGPU implementation order") is **not implemented**. It is a proposed
+  owner-approved deferral, not completed and not experimentally rejected. The CPU
+  worker is the qualified path on both backends.
+- The court's west wall reads black on its shaded inner face, both with and
+  without the bank. Neither LF5 nor D1 lights that Layout shell face, so the
+  receiver gap predates D1. It is recorded, not fixed here.
 - WebGPU acquisition and SH: D1 runs entirely in the CPU worker on both backends.
   Low-order SH is not used; LF's full angular gather is the representation.
 - Thin panes: no G2 producer admits a sheet yet, so a pane is an occluder.

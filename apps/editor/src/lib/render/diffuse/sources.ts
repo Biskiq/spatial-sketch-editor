@@ -100,6 +100,8 @@ export type ShadowRow = {
 	end: Float32Array;
 	/** Geometric weight (cos θ, or cos θ × three.js punctual attenuation) × transmission, RGB. */
 	value: Float32Array;
+	/** 1 where V1 returned uncertainty for the sample (its value is 0, not occlusion). */
+	uncertain: Uint8Array;
 };
 
 export function emptyShadow(count: number): ShadowRow {
@@ -108,6 +110,7 @@ export function emptyShadow(count: number): ShadowRow {
 		start: new Float32Array(count * 3),
 		end: new Float32Array(count * 3),
 		value: new Float32Array(count * 3),
+		uncertain: new Uint8Array(count),
 	};
 }
 
@@ -168,6 +171,7 @@ export function castShadow(
 		(result.status === 'incident' && result.termination === 'environment') ||
 		(result.status === 'segment' && result.termination === 'endpoint');
 	if (result.status === 'uncertain') work.uncertain++;
+	row.uncertain[k] = result.status === 'uncertain' ? 1 : 0;
 	if (
 		(result.status === 'incident' || result.status === 'segment') &&
 		result.hit &&
@@ -186,6 +190,7 @@ export function castShadow(
 
 /** Mark sample `k` as rejected by coverage: it casts nothing and is not averaged. */
 export function rejectShadow(row: ShadowRow, k: number) {
+	row.uncertain[k] = 0;
 	row.start.fill(NaN, k * 3, k * 3 + 3);
 	row.value.fill(0, k * 3, k * 3 + 3);
 }

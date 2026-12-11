@@ -14,13 +14,24 @@
  */
 import type { Operator } from './operator';
 
+export function allFinite(values: ArrayLike<number>): boolean {
+	for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i]!)) return false;
+	return true;
+}
+
 export type Solution = {
 	x: Float64Array;
 	residual: number;
 	bound: number;
 	q: number;
 	sweeps: number;
-	status: 'converged' | 'unconverged' | 'unsupported-lossless';
+	/**
+	 * `converged`: the a-posteriori bound meets the tolerance. `unconverged`: a finite
+	 * bound (q < 1) above it, a bounded approximation. `unbounded`: no certificate
+	 * exists (q ≥ 1 or a non-finite bound). `invalid`: a non-finite input, operator
+	 * coefficient or solution value. `unsupported-lossless`: see `losslessWithheld`.
+	 */
+	status: 'converged' | 'unconverged' | 'unbounded' | 'invalid' | 'unsupported-lossless';
 	/** Per patch: 1 when a lossless component with a source withholds it. */
 	withheld: Uint8Array;
 	milliseconds: number;
@@ -203,17 +214,28 @@ export function solve(
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
+	const finalBound = bound();
+	const finite =
+		allFinite(x) &&
+		allFinite(b) &&
+		allFinite(op.value) &&
+		allFinite(op.area) &&
+		Number.isFinite(norm);
 	return {
 		x,
 		residual: norm,
-		bound: bound(),
+		bound: finalBound,
 		q,
 		sweeps,
-		status: anyWithheld
-			? 'unsupported-lossless'
-			: bound() <= target()
-				? 'converged'
-				: 'unconverged',
+		status: !finite
+			? 'invalid'
+			: anyWithheld
+				? 'unsupported-lossless'
+				: finalBound <= target()
+					? 'converged'
+					: Number.isFinite(finalBound)
+						? 'unconverged'
+						: 'unbounded',
 		withheld,
 		milliseconds: performance.now() - start,
 	};

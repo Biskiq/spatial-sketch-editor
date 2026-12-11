@@ -213,7 +213,22 @@ async function qualify() {
 	);
 	check(cold2.result.work.exchange.retained === 0, 'reopened worker retained a previous epoch');
 	reopened.dispose();
+
+	// Geometry that becomes incomplete while the worker solves (a stand-in arrives)
+	// makes the reply unfit at the client's final reply boundary.
+	let incomplete: string | null = null;
+	const guarded = createWorldOpticalQueries(() => [specimen.root], () => false, () => incomplete);
+	const pendingReply = guarded.diffuse(job(specimen.root, specimen));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	incomplete = 'stand-in';
+	const late = await pendingReply;
+	check(late.status === 'superseded' && late.reason === 'incomplete-world:stand-in', 'incomplete reply installed: ' + JSON.stringify(late));
+	incomplete = null;
+	const recovered = await guarded.diffuse(job(specimen.root, specimen));
+	check(recovered.status === 'published', 'complete world did not publish after recovery');
+	guarded.dispose();
 	return {
+		incompleteReply: late.reason,
 		cancelled: { status: cancelled.status, resumed },
 		display: levels,
 		cold: { ...coldResult, elapsed: Math.round(coldElapsed), frameGaps: gaps },

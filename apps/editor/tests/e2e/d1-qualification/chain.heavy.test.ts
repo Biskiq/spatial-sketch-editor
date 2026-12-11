@@ -156,8 +156,11 @@ it('matches an independent multibounce path tracer through four rooms', {
 			),
 		);
 	}
-	mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
-	writeFileSync('tests/e2e/d1-qualification/evidence/chain.json', JSON.stringify(report, null, 1));
+	// Only a recording run (an explicit reference size) replaces the recorded reference.
+	if (process.env.D1_REFERENCE_PATHS) {
+		mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
+		writeFileSync('tests/e2e/d1-qualification/evidence/chain.json', JSON.stringify(report, null, 1));
+	}
 	type Gate = {
 		nrms: number;
 		perSeed: { status: string; finite: boolean; buried: number; removed: number }[];

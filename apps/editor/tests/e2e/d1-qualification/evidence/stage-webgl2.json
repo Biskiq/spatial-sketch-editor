@@ -1,6 +1,6 @@
 {
   "backend": "webgl2",
-  "firstMs": 16227,
+  "firstMs": 15740,
   "scenarios": {
     "open-west": {
       "state": {
@@ -176,20 +176,40 @@
         "coarse": 1,
         "fine": 1,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 15339.399999976158,
+        "settledMs": 14798.900000095367,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 4073472,
           "recast": 0,
           "retained": 0,
-          "solveMs": 11.400000095367432,
-          "displayMs": 6647.400000095367,
-          "retainedBytes": 53236376
+          "solveMs": 10.799999952316284,
+          "displayMs": 6658.000000953674,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 541164,
+            "retained": 67048948,
+            "scratch": 394784,
+            "previous": 17669620,
+            "peak": 85543496,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -370,20 +390,40 @@
         "coarse": 1,
         "fine": 1,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 15275.699999928474,
+        "settledMs": 15109.100000023842,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 4073472,
           "recast": 0,
           "retained": 0,
-          "solveMs": 10.200000047683716,
-          "displayMs": 6593.100001335144,
-          "retainedBytes": 53236376
+          "solveMs": 11.100000023841858,
+          "displayMs": 6825.3000010252,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 541164,
+            "retained": 67048948,
+            "scratch": 394784,
+            "previous": 17669620,
+            "peak": 85543496,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -564,20 +604,40 @@
         "coarse": 2,
         "fine": 2,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 5685.699999928474,
+        "settledMs": 5660.300000071526,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 171727,
           "recast": 59599,
           "retained": 4012337,
-          "solveMs": 10.399999976158142,
-          "displayMs": 1516.899999499321,
-          "retainedBytes": 54549464
+          "solveMs": 10.100000023841858,
+          "displayMs": 1525.4999994039536,
+          "retainedBytes": 54581144,
+          "memory": {
+            "operator": 412372,
+            "solution": 23760,
+            "exchange": 2787840,
+            "shadows": 1172160,
+            "receivers": 4,
+            "display": {
+              "coarse": 13063680,
+              "fine": 50720256
+            },
+            "geometry": 536540,
+            "retained": 68716612,
+            "scratch": 397152,
+            "previous": 67383956,
+            "peak": 136938232,
+            "transfer": 440512
+          }
         },
         "installed": true,
         "provisional": false,
@@ -758,20 +818,40 @@
         "coarse": 3,
         "fine": 3,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 4725.800000071526,
+        "settledMs": 4627.699999928474,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 61135,
           "recast": 59599,
           "retained": 4012337,
-          "solveMs": 9,
-          "displayMs": 1094.4999997615814,
-          "retainedBytes": 53236376
+          "solveMs": 8.600000023841858,
+          "displayMs": 1090.7999997138977,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 624176,
+            "retained": 67131960,
+            "scratch": 394784,
+            "previous": 68476536,
+            "peak": 136433424,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -952,20 +1032,40 @@
         "coarse": 4,
         "fine": 4,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 1177.6999999284744,
+        "settledMs": 1133.9000000953674,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 0,
           "recast": 0,
           "retained": 4073472,
-          "solveMs": 9,
-          "displayMs": 613.799999833107,
-          "retainedBytes": 53236376
+          "solveMs": 8.899999976158142,
+          "displayMs": 616.9000002145767,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 541164,
+            "retained": 67048948,
+            "scratch": 394784,
+            "previous": 67131960,
+            "peak": 135005836,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -1146,20 +1246,40 @@
         "coarse": 5,
         "fine": 5,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 1146.8999999761581,
+        "settledMs": 1122.1000000238419,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 0,
           "recast": 0,
           "retained": 4073472,
-          "solveMs": 8.700000047683716,
-          "displayMs": 609.6999999284744,
-          "retainedBytes": 53236376
+          "solveMs": 8.600000023841858,
+          "displayMs": 614.0999999046326,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 624176,
+            "retained": 67131960,
+            "scratch": 394784,
+            "previous": 67131960,
+            "peak": 135088848,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -1340,20 +1460,40 @@
         "coarse": 6,
         "fine": 6,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 1158.6000000238419,
+        "settledMs": 1141.3000000715256,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 0,
           "recast": 0,
           "retained": 4073472,
-          "solveMs": 8.699999928474426,
-          "displayMs": 616.1999998092651,
-          "retainedBytes": 53236376
+          "solveMs": 9.299999952316284,
+          "displayMs": 625.6000001430511,
+          "retainedBytes": 53268184,
+          "memory": {
+            "operator": 410516,
+            "solution": 23856,
+            "exchange": 2799104,
+            "shadows": 1176896,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 624176,
+            "retained": 67131960,
+            "scratch": 394784,
+            "previous": 67131960,
+            "peak": 135088848,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -1534,20 +1674,40 @@
         "coarse": 7,
         "fine": 7,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 5854.799999952316,
+        "settledMs": 5789.600000023842,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 171727,
           "recast": 59599,
           "retained": 4012337,
-          "solveMs": 8.699999928474426,
-          "displayMs": 1557.6000002622604,
-          "retainedBytes": 54549464
+          "solveMs": 8.600000023841858,
+          "displayMs": 1605.4999996423721,
+          "retainedBytes": 54581144,
+          "memory": {
+            "operator": 412372,
+            "solution": 23760,
+            "exchange": 2787840,
+            "shadows": 1172160,
+            "receivers": 4,
+            "display": {
+              "coarse": 13063680,
+              "fine": 50720256
+            },
+            "geometry": 536540,
+            "retained": 68716612,
+            "scratch": 397152,
+            "previous": 67466968,
+            "peak": 137021244,
+            "transfer": 440512
+          }
         },
         "installed": true,
         "provisional": false,
@@ -1655,20 +1815,40 @@
         "coarse": 8,
         "fine": 8,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 1244.1999999284744,
+        "settledMs": 1195.5,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
-          "quality": "qualified",
+          "quality": "provisional",
           "status": "converged",
-          "labels": [],
+          "labels": [
+            "unresolved-contact"
+          ],
           "rays": 0,
           "recast": 0,
           "retained": 4184064,
           "solveMs": 9.200000047683716,
-          "displayMs": 646.6000003814697,
-          "retainedBytes": 53408984
+          "displayMs": 652.8000001907349,
+          "retainedBytes": 53408984,
+          "memory": {
+            "operator": 412372,
+            "solution": 23760,
+            "exchange": 2787840,
+            "shadows": 0,
+            "receivers": 4,
+            "display": {
+              "coarse": 13063680,
+              "fine": 50720256
+            },
+            "geometry": 536540,
+            "retained": 67544452,
+            "scratch": 397152,
+            "previous": 67544452,
+            "peak": 135926568,
+            "transfer": 440512
+          }
         },
         "installed": true,
         "provisional": false,
@@ -1849,22 +2029,41 @@
         "coarse": 10,
         "fine": 10,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 4674.799999952316,
+        "settledMs": 4608,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 20724,
           "recast": 20724,
           "retained": 4052748,
-          "solveMs": 9.699999928474426,
-          "displayMs": 1056.3999999761581,
-          "retainedBytes": 53270480
+          "solveMs": 8.700000047683716,
+          "displayMs": 1043.3999998569489,
+          "retainedBytes": 53302544,
+          "memory": {
+            "operator": 412876,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 627824,
+            "retained": 67170160,
+            "scratch": 396960,
+            "previous": 67170160,
+            "peak": 135167424,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2045,22 +2244,41 @@
         "coarse": 11,
         "fine": 11,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 4997.200000047684,
+        "settledMs": 4977.199999928474,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 45360,
           "recast": 45360,
           "retained": 4028112,
-          "solveMs": 8.600000023841858,
-          "displayMs": 1174.7999993562698,
-          "retainedBytes": 53270888
+          "solveMs": 8.899999976158142,
+          "displayMs": 1184.100000500679,
+          "retainedBytes": 53302952,
+          "memory": {
+            "operator": 413284,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 627824,
+            "retained": 67170568,
+            "scratch": 396960,
+            "previous": 67174216,
+            "peak": 135171888,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2241,22 +2459,41 @@
         "coarse": 12,
         "fine": 12,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 4687.600000023842,
+        "settledMs": 4651.600000023842,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 24990,
           "recast": 24990,
           "retained": 4048482,
-          "solveMs": 8.800000071525574,
-          "displayMs": 1097.2000004053116,
-          "retainedBytes": 53269808
+          "solveMs": 10.100000023841858,
+          "displayMs": 1101.1000002622604,
+          "retainedBytes": 53301872,
+          "memory": {
+            "operator": 412204,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 627824,
+            "retained": 67169488,
+            "scratch": 396960,
+            "previous": 67173136,
+            "peak": 135169728,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2364,22 +2601,41 @@
         "coarse": 13,
         "fine": 13,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 4673.100000023842,
+        "settledMs": 4571.899999976158,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 186870,
           "recast": 20982,
           "retained": 3886602,
-          "solveMs": 8.699999928474426,
-          "displayMs": 1089.0999999046326,
-          "retainedBytes": 53269664
+          "solveMs": 8.899999976158142,
+          "displayMs": 1074,
+          "retainedBytes": 53301728,
+          "memory": {
+            "operator": 412060,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 627824,
+            "retained": 67169344,
+            "scratch": 396960,
+            "previous": 67180288,
+            "peak": 135176736,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2560,22 +2816,41 @@
         "coarse": 14,
         "fine": 14,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 1,
-        "settledMs": 5199.699999928474,
+        "settledMs": 5062.600000023842,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 186870,
           "recast": 20982,
           "retained": 3886602,
-          "solveMs": 8.800000071525574,
-          "displayMs": 1088.2999997138977,
-          "retainedBytes": 53269808
+          "solveMs": 8.599999904632568,
+          "displayMs": 1059.6000000238419,
+          "retainedBytes": 53301872,
+          "memory": {
+            "operator": 412204,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 627824,
+            "retained": 67169488,
+            "scratch": 396960,
+            "previous": 67180432,
+            "peak": 135177024,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2756,22 +3031,41 @@
         "coarse": 1,
         "fine": 1,
         "superseded": 0,
+        "rejected": 0,
         "cancellations": 0,
-        "settledMs": 15696.399999976158,
+        "settledMs": 15177.600000023842,
         "displayBytes": 720896,
         "d1": {
           "level": "fine",
           "quality": "provisional",
           "status": "converged",
           "labels": [
-            "textured-reflectance"
+            "textured-reflectance",
+            "unresolved-contact"
           ],
           "rays": 4073472,
           "recast": 0,
           "retained": 0,
-          "solveMs": 10.5,
-          "displayMs": 6827.899999380112,
-          "retainedBytes": 53269808
+          "solveMs": 11.5,
+          "displayMs": 6950.70000064373,
+          "retainedBytes": 53301872,
+          "memory": {
+            "operator": 412204,
+            "solution": 24048,
+            "exchange": 2821632,
+            "shadows": 1186368,
+            "receivers": 4,
+            "display": {
+              "coarse": 12718080,
+              "fine": 49379328
+            },
+            "geometry": 544812,
+            "retained": 67086476,
+            "scratch": 396960,
+            "previous": 17707148,
+            "peak": 85620728,
+            "transfer": 430144
+          }
         },
         "installed": true,
         "provisional": false,
@@ -2869,28 +3163,32 @@
   "duringSolve": {
     "frames": 91,
     "max": 16.80000000000291,
-    "p95": 16.700000000000728,
-    "mean": 16.57032966928167
+    "p95": 16.799999999999272,
+    "mean": 16.605494505756504
   },
   "preview": [
     {
       "kind": "result",
       "name": "skylight:bounce",
-      "time": 7330.300000071526,
+      "time": 7089.399999976158,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
-        "level": "coarse"
+        "level": "coarse",
+        "quality": "provisional",
+        "irradiance": 1052.9601646661758
       }
     },
     {
       "kind": "result",
       "name": "skylight:bounce",
-      "time": 16788.5,
+      "time": 15802.600000023842,
       "sequence": 0,
       "detail": {
         "backend": "webgl2",
-        "level": "fine"
+        "level": "fine",
+        "quality": "provisional",
+        "irradiance": 1056.1964874267578
       }
     }
   ],
