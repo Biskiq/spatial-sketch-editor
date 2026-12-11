@@ -18,6 +18,13 @@ Use [S1's triangle mapping convention](./surfaces-and-craft.md#s1--surface-corre
 
 **Exit.** Compare deterministic rays to an independent exhaustive triangle loop at transformed mirror scales, narrow doors, real void/soffit, moving natives, overlapping groups, alpha-tested imports and source/asset ABA. Match nearest covered face, barycentric UV, sidedness, finite segment and metric depth within the declared numerical intersection tolerance; include adversarial edge ties. Compare against the LF raster depth/coverage at interior pixel centres and explain edge/LOD differences. Verify a shutter changes only one TLAS occurrence and changes a remote ray. Node/build/traversal/texture byte counts and rejected jobs feed the Lab. Handheld or WebGL2 shares this worker query path; no HWRT requirement.
 
+**V1 implementation.** The accepted World publishes an on-demand dedicated worker on both
+renderer backends. It uses the S1 range and original-face convention with BV1 indirect BLAS,
+and uses binned SAH with local occurrence refit for the TLAS. The two r187 product backends
+read the red alpha-map channel via node opacity, as distinguished from the legacy green
+channel by rendered negative controls. The level-zero footprint and conservative refusal
+rules are covered by the [V1 Laboratory replay and evidence](../../../apps/editor/tests/e2e/v1-qualification/README.md).
+
 ## D1 · A retained diffuse solve on actual receivers
 
 Use a bounded set of oriented, finite-area diffuse patches on static surfaces. Allocate at two resolutions independently: solver patches for coupling (start with 0.5 m, refine by contrast/normal/cut), smaller chart footprints for visible final gather (nominally 0.1 m on architecture). Clip partial cells to the real surface and carry covered area. Sample proportionally across clipped triangles. Never average opposite sides, disconnected slivers or across a sharp crease. Imports without charts use per-connected-triangle area subdivision. Large movable/deforming receivers sample LF's visibility-aware spatial representation of the **new** field; a sparse point can gather the solved surfaces but its irradiance never becomes another diffuse emitter. Keep LF for the Study. Switch a receiver's entire indirect binding to D1 only on a complete epoch.

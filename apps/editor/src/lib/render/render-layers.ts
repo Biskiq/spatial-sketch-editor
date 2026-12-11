@@ -57,3 +57,15 @@ export function opticalVisibility(object: import('three').Object3D): boolean {
 	}
 	return true;
 }
+
+const presentationMasks = new WeakSet<object>();
+
+/** Stage cuts are session presentation. Unregistered discard nodes need optical qualification. */
+export function registerOpticalPresentationMask<T extends object>(mask: T): T {
+	presentationMasks.add(mask);
+	return mask;
+}
+
+export function isOpticalPresentationMask(mask: object): boolean {
+	return presentationMasks.has(mask);
+}

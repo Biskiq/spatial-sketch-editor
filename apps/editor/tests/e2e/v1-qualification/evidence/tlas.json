@@ -1,0 +1,194 @@
+[
+  {
+    "local": {
+      "buildMs": 6.78733299999999,
+      "refitMs": 0.051541000000042914,
+      "castMs": 4.051334000000111,
+      "topologyMs": 1.4206250000000864,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    },
+    "object": {
+      "buildMs": 14.413749999999936,
+      "refitMs": 2.266458000000057,
+      "castMs": 3.0030839999999444,
+      "topologyMs": 4.93058300000007,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    }
+  },
+  {
+    "object": {
+      "buildMs": 7.817207999999937,
+      "refitMs": 0.3958750000000464,
+      "castMs": 2.8899580000000924,
+      "topologyMs": 3.20474999999999,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    },
+    "local": {
+      "buildMs": 0.99249999999995,
+      "refitMs": 0.02491599999996197,
+      "castMs": 2.938291999999933,
+      "topologyMs": 1.1579590000000053,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    }
+  },
+  {
+    "local": {
+      "buildMs": 1.4095829999999978,
+      "refitMs": 0.014416999999980362,
+      "castMs": 2.3106659999999692,
+      "topologyMs": 0.5667090000000599,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    },
+    "object": {
+      "buildMs": 11.185166999999979,
+      "refitMs": 0.26641699999993307,
+      "castMs": 2.752416999999923,
+      "topologyMs": 3.1292909999999665,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    }
+  },
+  {
+    "object": {
+      "buildMs": 3.033166000000051,
+      "refitMs": 0.1652080000000069,
+      "castMs": 1.125709000000029,
+      "topologyMs": 2.9761660000000347,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    },
+    "local": {
+      "buildMs": 0.8911249999999882,
+      "refitMs": 0.033167000000048574,
+      "castMs": 1.1940830000000915,
+      "topologyMs": 0.9389999999999645,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    }
+  },
+  {
+    "local": {
+      "buildMs": 0.6559590000000526,
+      "refitMs": 0.00620800000001509,
+      "castMs": 1.0307080000000042,
+      "topologyMs": 0.8681249999999636,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    },
+    "object": {
+      "buildMs": 5.355000000000018,
+      "refitMs": 0.142708999999968,
+      "castMs": 1.1738330000000587,
+      "topologyMs": 3.786875000000009,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    }
+  },
+  {
+    "object": {
+      "buildMs": 3.644666999999913,
+      "refitMs": 0.13945799999999053,
+      "castMs": 2.730166000000054,
+      "topologyMs": 3.7390000000000327,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    },
+    "local": {
+      "buildMs": 0.9267089999999598,
+      "refitMs": 0.008249999999975444,
+      "castMs": 0.9083329999999705,
+      "topologyMs": 0.4368340000000899,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    }
+  },
+  {
+    "local": {
+      "buildMs": 0.3980829999999287,
+      "refitMs": 0.004000000000019099,
+      "castMs": 0.9280420000000049,
+      "topologyMs": 0.47804099999996197,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    },
+    "object": {
+      "buildMs": 3.3575839999999744,
+      "refitMs": 0.1457910000000311,
+      "castMs": 1.1743750000000546,
+      "topologyMs": 3.68158399999993,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    }
+  },
+  {
+    "object": {
+      "buildMs": 3.526666999999975,
+      "refitMs": 0.30308400000001257,
+      "castMs": 1.4303340000000162,
+      "topologyMs": 3.446916999999985,
+      "nodes": 383,
+      "totalNodes": 383,
+      "boxTests": 19904,
+      "candidates": 523,
+      "reportedBytes": 822688
+    },
+    "local": {
+      "buildMs": 0.53875000000005,
+      "refitMs": 0.006750000000010914,
+      "castMs": 1.005625000000009,
+      "topologyMs": 1.1415829999999687,
+      "nodes": 9,
+      "totalNodes": 383,
+      "boxTests": 20298,
+      "candidates": 523,
+      "reportedBytes": 21448
+    }
+  }
+]

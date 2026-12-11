@@ -6,6 +6,10 @@ import {
 	NearestMipmapLinearFilter,
 	NearestMipmapNearestFilter,
 	RepeatWrapping,
+	RGBAFormat,
+	UnsignedByteType,
+	NoColorSpace,
+	LinearSRGBColorSpace,
 	type Texture,
 } from 'three';
 import type { SourceMaterial } from './participants';
@@ -38,7 +42,8 @@ function wrap(value: number): Wrap {
 	return 0;
 }
 
-export function createCoverageReader() {
+export function createCoverageReader(policy: 'lf' | 'optical-level-zero' = 'lf') {
+	const optical = policy === 'optical-level-zero';
 	const planes = new Map<string, CoverageTexture | null>();
 	let remaining = MAX_COVERAGE_PIXELS;
 
@@ -52,16 +57,43 @@ export function createCoverageReader() {
 			| null;
 		const width = image?.width;
 		const height = image?.height;
-		if (!width || !height || width * height > remaining || image?.data !== undefined) return null;
-		let rgba: Uint8ClampedArray;
-		try {
-			const canvas = new OffscreenCanvas(width, height);
-			const context = canvas.getContext('2d', { willReadFrequently: true });
-			if (!context) return null;
-			context.drawImage(image!, 0, 0);
-			rgba = context.getImageData(0, 0, width, height).data;
-		} catch {
+		if (!width || !height || width * height > remaining) return null;
+		if (
+			optical &&
+			(source.type !== UnsignedByteType ||
+				source.format !== RGBAFormat ||
+				source.premultiplyAlpha ||
+				(component !== 3 &&
+					source.colorSpace !== NoColorSpace &&
+					source.colorSpace !== LinearSRGBColorSpace))
+		)
 			return null;
+		let rgba: Uint8Array | Uint8ClampedArray;
+		if (image?.data !== undefined) {
+			if (
+				!optical ||
+				!(image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) ||
+				image.data.length !== width * height * 4
+			)
+				return null;
+			rgba = image.data;
+		} else {
+			try {
+				const canvas = new OffscreenCanvas(width, height);
+				const context = canvas.getContext('2d', { willReadFrequently: true });
+				if (!context) return null;
+				context.drawImage(image!, 0, 0);
+				rgba = context.getImageData(0, 0, width, height).data;
+				// Canvas may premultiply and lose the original data channel under alpha.
+				if (
+					optical &&
+					component !== 3 &&
+					rgba.some((value, channel) => channel % 4 === 3 && value !== 255)
+				)
+					return null;
+			} catch {
+				return null;
+			}
 		}
 		remaining -= width * height;
 		const pixels = new Uint8Array(width * height);
@@ -85,12 +117,15 @@ export function createCoverageReader() {
 			channel: source.channel,
 			wrapS: wrap(source.wrapS ?? ClampToEdgeWrapping),
 			wrapT: wrap(source.wrapT ?? ClampToEdgeWrapping),
-			// ImageBitmap is baked with the loader's orientation; WebGL and WebGPU
-			// ignore Texture.flipY for that source type.
-			flipY: source.flipY && !(image instanceof ImageBitmap),
+			// r187's product backends honor this via upload or a node UV flip.
+			// Preserve the existing LF CPU convention for bitmap inputs.
+			flipY:
+				source.flipY &&
+				(optical || !(typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)),
 			nearest:
 				source.magFilter === NearestFilter &&
-				(source.minFilter === NearestFilter ||
+				(optical ||
+					source.minFilter === NearestFilter ||
 					source.minFilter === NearestMipmapNearestFilter ||
 					source.minFilter === NearestMipmapLinearFilter),
 		};
@@ -102,7 +137,9 @@ export function createCoverageReader() {
 		const mask = material.alphaTest > 0;
 		if (!mask && !material.alphaTestNode) return { coverage: null, provisional: false };
 		const map = texture(material.map, 3);
-		const alpha = texture(material.alphaMap, 1);
+		// Both product backends use r187's node opacity path, which casts the sampled
+		// vec4 to float (red). Keep the existing LF recipe's legacy green convention.
+		const alpha = texture(material.alphaMap, optical ? 0 : 1);
 		if (
 			material.colorNode ||
 			material.opacityNode ||

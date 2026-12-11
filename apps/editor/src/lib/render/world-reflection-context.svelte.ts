@@ -22,11 +22,14 @@ import {
 } from './resources/local-reflection-capture';
 import {
 	activateLocalReflectionTransfer,
+	awaitWithAbort,
 	publishLocalReflectionDiagnostics,
 	type LocalReflectionTransfer,
 } from './resources/local-reflection-transfer';
 import type { LocalBounds3 } from './reflection-bindings';
 import { tryUseCanvasRendererState } from './renderer-context';
+import { tryUseRenderResources } from './resources/render-resources';
+import { createWorldOpticalQueries } from './optics/client';
 import { setLocalProjectionEnabled } from './resources/reflection-material';
 import { scanReceivers, type ReceiverScan } from './reflection/receiver-scan';
 import {
@@ -69,25 +72,6 @@ type SelectedLocal = {
 
 function rounded(value: number): string {
 	return String(Math.round(value * 1e4) / 1e4);
-}
-
-function awaitWithAbort(promise: Promise<void>, signal: AbortSignal): Promise<boolean> {
-	if (signal.aborted) return Promise.resolve(false);
-	return new Promise<boolean>((resolve, reject) => {
-		const done = (value: boolean) => {
-			signal.removeEventListener('abort', onAbort);
-			resolve(value);
-		};
-		const onAbort = () => done(false);
-		signal.addEventListener('abort', onAbort, { once: true });
-		promise.then(
-			() => done(!signal.aborted),
-			(error) => {
-				signal.removeEventListener('abort', onAbort);
-				reject(error);
-			},
-		);
-	});
 }
 
 export function provideWorldReflections(
@@ -141,13 +125,21 @@ export function provideWorldReflections(
 		local: store.createHandle('local'),
 	};
 
+	const roots = () => registrations.map(({ object }) => object);
+	const casters = tryUseRenderResources()?.casters;
+	const opticalQueries = createWorldOpticalQueries(
+		roots,
+		() => captureSuspended || (casters?.playing() ?? 0) > 0,
+	);
+	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
+
 	const skylight = provideSpatialSkylight(
 		() => {
 			void geographicProductRevision;
 			return acceptedSky;
 		},
 		() => captureSuspended,
-		() => registrations.map(({ object }) => object),
+		roots,
 		invalidate,
 		() => {
 			epoch += 1;
@@ -332,6 +324,7 @@ export function provideWorldReflections(
 		const suspended = captureSuspended;
 		if (suspended === wasSuspended) return;
 		wasSuspended = suspended;
+		opticalQueries.invalidate();
 		if (suspended) {
 			clearFallbackTimer();
 			if (installedLocal?.local === undefined) {
@@ -349,6 +342,7 @@ export function provideWorldReflections(
 		const next = geometry;
 		if (layoutIdentity === next) return;
 		layoutIdentity = next;
+		opticalQueries.invalidate();
 		skylight?.geometryChanged();
 		epoch += 1;
 		scheduleRefresh();
@@ -357,6 +351,7 @@ export function provideWorldReflections(
 		const next = acceptedSky;
 		if (skyIdentity === next) return;
 		skyIdentity = next;
+		opticalQueries.invalidate();
 		epoch += 1;
 		scheduleRefresh();
 	});
@@ -385,6 +380,7 @@ export function provideWorldReflections(
 	});
 
 	const reflections = {
+		opticalQueries,
 		forSurface(surface: LayoutSurfaceRef, compiled = geometry) {
 			const owner = localSurfaceOwner(compiled, surface);
 			// Only the selected Room carries the one local capture. Another
@@ -407,16 +403,19 @@ export function provideWorldReflections(
 		registerCaptureRoot(object: Object3D, role: CaptureRole) {
 			const registration = { object, role };
 			registrations.push(registration);
+			opticalQueries.invalidate();
 			skylight?.geometryChanged();
 			scheduleRefresh();
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
+				opticalQueries.invalidate();
 				skylight?.geometryChanged();
 				scheduleRefresh();
 			};
 		},
-		markWorldChanged() {
+		markWorldChanged(kind: 'source' | 'assets' = 'source') {
+			opticalQueries.invalidate(kind);
 			skylight?.geometryChanged();
 			epoch += 1;
 			scheduleRefresh();
@@ -585,6 +584,8 @@ export function provideWorldReflections(
 	onDestroy(() => {
 		disposed = true;
 		stageLifetime.abort();
+		releaseOpticalAssets?.();
+		opticalQueries.dispose();
 		clearFallbackTimer();
 		unsubscribeLocal();
 		store.dispose();
