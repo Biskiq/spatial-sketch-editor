@@ -2,7 +2,8 @@ import { validateObjectDefinitionUses } from './object-definition';
 import { countWork, p2311Measure } from '@portfolio/layout-core/kernel';
 import { resolveLayoutSurface, surfaceKey } from '@portfolio/layout-core/plan';
 import { shippedImage } from '../../materials/catalogue';
-import { MATERIAL_CAPABILITY, MATERIAL_MAP_ROLES } from '../../materials/types';
+import { MATERIAL_MAP_ROLES } from '../../materials/types';
+import { expectedMaterialLockCapability } from '../../materials/family';
 import { validateAcceptedRevision } from '../../references/validate';
 import { shippedModelContentRevision } from '../../shipped-model-pins';
 import { getShippedModelByAssetId } from '../../shipped-static';
@@ -491,11 +492,12 @@ export function envelopeFindings(
 					message: `material lock "${resource.id}" must pin the recipe identity`,
 				});
 			}
-			if (!sameCapabilities(entry.requiredCapabilities, MATERIAL_CAPABILITY)) {
+			const expectedCap = expectedMaterialLockCapability(detail.recipe.profile);
+			if (!sameCapabilities(entry.requiredCapabilities, expectedCap)) {
 				closure.push({
 					path: '$.dependencyLock.entries',
 					code: 'unsupported-capability',
-					message: `material lock "${resource.id}" must require exactly ${MATERIAL_CAPABILITY.id}@${MATERIAL_CAPABILITY.version}`,
+					message: `material lock "${resource.id}" must require exactly ${expectedCap.id}@${expectedCap.version}`,
 				});
 			}
 		}

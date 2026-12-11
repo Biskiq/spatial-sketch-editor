@@ -174,7 +174,7 @@
 				const resourcesUnit =
 					shipped === undefined
 						? undefined
-						: { formatVersion: 8 as const, resources: [shippedModelResourceEntry(shipped.assetId)] };
+						: { formatVersion: 9 as const, resources: [shippedModelResourceEntry(shipped.assetId)] };
 				const clusters =
 					fixtureGlow === undefined
 						? []

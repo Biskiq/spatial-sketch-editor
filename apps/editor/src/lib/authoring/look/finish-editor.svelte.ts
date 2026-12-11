@@ -22,12 +22,13 @@ import {
 	type FinishTreatmentFacts,
 } from '@portfolio/project-model/scene-planning';
 import {
-	NEUTRAL_RECIPE,
 	type LocalImage,
 	type MapRole,
 	type Mapping,
+	type PbrSurfaceRecipe,
 	type Recipe,
 } from '@portfolio/project-model/materials';
+import { woodPbrBase } from './finish-card-contract';
 import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import type { LibraryOpticalControls } from '../library/library-material-editor-contract';
 import { finishOpticalControls } from './finish-optical-view';
@@ -48,7 +49,6 @@ export type EditorDisplayMode =
 	| 'roughness'
 	| 'metalness'
 	| 'occlusion';
-
 export type EditorFieldGroup =
 	| 'colour'
 	| 'sheen'
@@ -165,7 +165,7 @@ export function mapEditorRefusal(
 	}
 }
 
-function buildRawRows(source: FinishSource, base: Recipe): EditorRawMapRow[] {
+function buildRawRows(source: FinishSource, base: PbrSurfaceRecipe): EditorRawMapRow[] {
 	const rows: EditorRawMapRow[] = [];
 	const ovMaps = source.overrides?.maps;
 
@@ -258,7 +258,7 @@ function buildRawRows(source: FinishSource, base: Recipe): EditorRawMapRow[] {
 	return rows;
 }
 
-function effectiveMapping(source: FinishSource, base: Recipe): Mapping {
+function effectiveMapping(source: FinishSource, base: PbrSurfaceRecipe): Mapping {
 	return source.overrides?.mapping ?? base.mapping;
 }
 
@@ -281,11 +281,10 @@ export function buildFinishEditorFields(input: {
 	readonly curated: boolean;
 }): EditorFieldsView {
 	const { source, recipes, palette, entityKind, facts, materialLabel, curated } = input;
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const rawRows = buildRawRows(source, base);
 	const realTile = baseTileMeters(source, recipes) ?? [1, 1];
 	const caption = `Captured at ${formatEditorMeters(realTile[0])} · CC0 source${curated ? ' · curated' : ''}`;
-
 	// Colour
 	const hasColourMap = finishHasColourImage(source, recipes);
 	const modes: FinishColourMode[] = hasColourMap
@@ -448,7 +447,7 @@ function scalarFactorEdits(
 	field: 'roughness' | 'metalness' | 'normalScale',
 	value: number,
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const rounded = Math.round(value * 1000) / 1000;
 	if (Math.abs(base[field] - rounded) < EPS) {
 		return source.overrides?.[field] === undefined ? [] : [{ field, op: 'reset' }];
@@ -463,7 +462,7 @@ export function editorSheenEdits(
 	sliderValue: number,
 ): FinishPatchEdit[] {
 	const effectiveR = Math.min(1, Math.max(0, 1 - sliderValue));
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const ormOff = source.overrides?.maps?.roughness === null || base.maps.roughness === undefined;
 	const scanMean = ormOff ? 1 : finishSheenReading(source, recipes, facts).scan.mean;
 	const factor = Math.min(1, Math.max(0, effectiveR / Math.max(0.001, scanMean)));
@@ -526,8 +525,7 @@ function nextMappingEdits(
 	recipes: ReadonlyMap<string, Recipe>,
 	next: Mapping,
 ): FinishPatchEdit[] {
-	const base = (baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE)
-		.mapping;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes)).mapping;
 	if (JSON.stringify(base) === JSON.stringify(next)) {
 		return source.overrides?.mapping === undefined ? [] : [{ field: 'mapping', op: 'reset' }];
 	}
@@ -544,7 +542,7 @@ export function editorPatternEdits(
 		readonly offsetY?: number;
 	},
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const current = effectiveMapping(source, base);
 	if (current.kind === 'uv') {
 		const tile = change.tileMeters ?? 1;
@@ -593,7 +591,7 @@ export function editorMappingKindEdits(
 	recipes: ReadonlyMap<string, Recipe>,
 	kind: 'uv0' | 'uv1' | 'surface',
 ): FinishPatchEdit[] {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	const real = baseTileMeters(source, recipes) ?? [1, 1];
 	return nextMappingEdits(
 		source,
@@ -648,7 +646,7 @@ export function repairRoleMappingEdits(
 	kind: 'uv0' | 'surface',
 	options: RoleMappingRepairOptions = {},
 ): RoleMappingRepair {
-	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
+	const base = woodPbrBase(baseRecipeOf({ id: '', name: '', base: source.base }, recipes));
 	if (role === null) {
 		return { kind: 'edits', edits: editorMappingKindEdits(source, recipes, kind) };
 	}

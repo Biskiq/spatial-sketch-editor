@@ -163,7 +163,9 @@ export function runtimeLocalSurface(
 			? true
 			: target.roughnessNode !== undefined && target.roughnessNode !== null;
 	if (descriptor.kind === 'standard') {
-		const sampled = descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true;
+		const sampled =
+			descriptor.solidWood !== undefined ||
+			descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true;
 		return {
 			metalness: descriptor.metalness,
 			roughness: descriptor.roughness,
@@ -183,6 +185,7 @@ export function runtimeLocalSurface(
 			metalness: remap.metalness,
 			roughness: remap.roughness,
 			roughnessMapped:
+				remap.solidWood !== undefined ||
 				remap.finish?.entries.some((entry) => entry.role === 'roughness') === true ||
 				(remap.textures !== undefined && remap.textures.roughnessMap !== undefined) ||
 				mapped(scalar),

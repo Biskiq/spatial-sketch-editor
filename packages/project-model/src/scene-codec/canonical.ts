@@ -61,6 +61,9 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			...(entity.materialFrame === undefined
+				? {}
+				: { materialFrame: structuredClone(entity.materialFrame) }),
 			// The project-Scene link is part of the canonical entity bytes, so an
 			// accepted Scene and its canonical spelling cannot disagree about it.
 			...(entity.fixtureGlow === undefined
@@ -84,6 +87,9 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			...(entity.materialFrame === undefined
+				? {}
+				: { materialFrame: structuredClone(entity.materialFrame) }),
 		} as ScenePrimitiveEntity;
 	}
 	if (entity.kind === 'form') {
@@ -100,6 +106,9 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 			...(entity.materialInstanceId === undefined
 				? {}
 				: { materialInstanceId: entity.materialInstanceId }),
+			...(entity.materialFrame === undefined
+				? {}
+				: { materialFrame: structuredClone(entity.materialFrame) }),
 		} as SceneFormEntity;
 	}
 	if (entity.light === 'spot') {

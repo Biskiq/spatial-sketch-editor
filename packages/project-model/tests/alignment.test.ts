@@ -267,7 +267,7 @@ describe('Layout split lineage carries the chart shift', () => {
 
 describe('Align mapped-role eligibility', () => {
 	const chart = { kind: 'surface' as const, metric: { tileMeters: [1, 1] as const, rotation: 0, offset: [0, 0] as const } };
-	const recipe = (maps: Recipe['maps']): Recipe => ({
+	const recipe = (maps: import('../src/materials').PbrSurfaceRecipe['maps']): Recipe => ({
 		profile: 'pbr-metallic-roughness/v1',
 		color: '#ffffff',
 		roughness: 0.5,

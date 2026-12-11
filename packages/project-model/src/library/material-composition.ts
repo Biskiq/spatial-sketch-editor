@@ -30,6 +30,7 @@ import type {
 	MapRole,
 	Mapping,
 	PaletteSlot,
+	PbrSurfaceRecipe,
 	Recipe,
 	ResolvedMaps,
 } from '../materials/types';
@@ -187,7 +188,7 @@ function bindingFor(
 	resolved: ResolvedMaps[MapRole],
 	setMapping: Mapping,
 	images: Map<Hash, MaterialLibraryImageBinding>,
-): Recipe['maps'][MapRole] {
+): PbrSurfaceRecipe['maps'][MapRole] {
 	if (resolved === undefined || resolved.image === null) return undefined;
 	const image = resolved.image;
 	if (!images.has(image.hash)) {
@@ -261,6 +262,29 @@ export function composeFinishLibraryRecipe(capture: FinishLibraryCapture): Finis
 		};
 	}
 	const inputs = resolution.inputs;
+	if (inputs.profile === 'solid-wood/v1') {
+		const payloadRead = readMaterialLibraryPayload({
+			formatVersion: MATERIAL_LIBRARY_PAYLOAD_FORMAT_VERSION,
+			kind: 'material',
+			name: capture.name,
+			recipe: inputs.solidWood,
+		});
+		if (!payloadRead.success) {
+			return { ok: false, issues: payloadRead.issues };
+		}
+		const capturedFollowers: string[] = [];
+		const overrideColor = capture.overrides?.color;
+		if (overrideColor !== undefined && typeof overrideColor !== 'string') {
+			capturedFollowers.push(overrideColor.slot);
+		}
+		return {
+			ok: true,
+			recipe: payloadRead.payload.recipe,
+			images: [],
+			payload: payloadRead.payload,
+			capturedFollowers,
+		};
+	}
 	const images = new Map<Hash, MaterialLibraryImageBinding>();
 	const maps: Record<string, unknown> = {};
 	for (const role of MATERIAL_MAP_ROLES) {

@@ -26,6 +26,7 @@
  */
 import type { MaterialId, SceneColor, SceneMaterialInstance, ScenePaletteSlot } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
+import { solidWoodRepresentativeSummary } from '../../materials/solid-wood';
 import { pruneOverrides } from '../../materials/read-finish';
 import {
 	MATERIAL_MAP_ROLES,
@@ -89,7 +90,9 @@ export function finishHasColourImage(
 	if (override !== undefined && override !== null) return true;
 	const recipe = recipeOf(source.base, recipes);
 	// An unreadable base is treated as binding one, as the coat recipe does.
-	return recipe === undefined || recipe.maps.color !== undefined;
+	return (
+		recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined)
+	);
 }
 
 export function finishColourMode(
@@ -123,7 +126,8 @@ function colourModeOverrides(
 	const overrides = JSON.parse(JSON.stringify(source.overrides ?? {})) as Record<string, unknown>;
 	const maps = { ...((overrides.maps as Record<string, unknown> | undefined) ?? {}) };
 	const recipe = recipeOf(source.base, recipes);
-	const baseBindsImage = recipe === undefined || recipe.maps.color !== undefined;
+	const baseBindsImage =
+		recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined);
 	if (mode === 'natural') {
 		delete overrides.color;
 		if (maps.color === null) delete maps.color;
@@ -179,7 +183,10 @@ export function finishSheenScan(
 	if (override === null) return { mean: 1, approximate: false };
 	if (override !== undefined) return { mean: 1, approximate: true };
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe !== undefined && recipe.maps.roughness === undefined)
+	if (
+		recipe !== undefined &&
+		(recipe.profile === 'solid-wood/v1' || recipe.maps.roughness === undefined)
+	)
 		return { mean: 1, approximate: false };
 	const mean =
 		'catalogue' in source.base
@@ -243,7 +250,12 @@ export function finishSheenReading(
 	facts: FinishTreatmentFacts = {},
 ): FinishSheenReading {
 	const recipe = recipeOf(source.base, recipes);
-	const baseFactor = recipe?.roughness ?? 1;
+	const baseFactor =
+		recipe === undefined
+			? 1
+			: recipe.profile === 'solid-wood/v1'
+				? solidWoodRepresentativeSummary(recipe).roughness
+				: recipe.roughness;
 	const factor = source.overrides?.roughness ?? baseFactor;
 	const scan = finishSheenScan(source, recipes, facts);
 	const targets = finishSheenTargets(source, facts);
@@ -289,8 +301,10 @@ export function baseTileMeters(
 	source: FinishSource,
 	recipes: ReadonlyMap<string, Recipe> = new Map(),
 ): readonly [number, number] | null {
-	const mapping = recipeOf(source.base, recipes)?.mapping;
-	return mapping !== undefined && mapping.kind !== 'uv' ? mapping.metric.tileMeters : null;
+	const recipe = recipeOf(source.base, recipes);
+	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return null;
+	const mapping = recipe.mapping;
+	return mapping.kind !== 'uv' ? mapping.metric.tileMeters : null;
 }
 
 // ------------------------------------------------------------------ swap
@@ -322,7 +336,13 @@ export function swapOverrides(
 		);
 		if (factor !== nextRecipe?.roughness) next.roughness = factor;
 	}
-	if (current.metalness !== undefined && current.metalness !== nextRecipe?.metalness)
+	const nextMetalness =
+		nextRecipe === undefined
+			? undefined
+			: nextRecipe.profile === 'solid-wood/v1'
+				? 0
+				: nextRecipe.metalness;
+	if (current.metalness !== undefined && current.metalness !== nextMetalness)
 		next.metalness = current.metalness;
 	const mapping = current.mapping;
 	if (mapping !== undefined) {

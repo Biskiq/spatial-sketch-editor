@@ -1,4 +1,9 @@
 import { readFinish } from '../../materials/read-finish';
+import {
+	isDefaultMaterialFrame,
+	readMaterialFrameBinding,
+	type MaterialFrameBinding,
+} from '../../materials/material-frame';
 import type {
 	SceneBoxDimensions,
 	SceneColor,
@@ -21,7 +26,23 @@ import {
 	readRequiredNumber,
 	readRequiredString,
 } from '../readers';
+import type { EntityParserOptions } from './contracts';
 import { FINISH_COLOR_SLOT_MAX_LENGTH, PROJECT_ASSET_URI_PATTERN } from './contracts';
+
+export function parseEntityMaterialFrame(
+	input: JsonRecord,
+	path: string,
+	issues: SceneDocumentIssue[],
+	options: EntityParserOptions,
+): MaterialFrameBinding | null | undefined {
+	if (!options.projectSceneLinks || !('materialFrame' in input)) return undefined;
+	const read = readMaterialFrameBinding(input.materialFrame, `${path}.materialFrame`);
+	if (!read.success) {
+		for (const p of read.issues) addIssue(issues, p.path, p.code, p.action ?? p.code);
+		return null;
+	}
+	return isDefaultMaterialFrame(read.frame) ? undefined : read.frame;
+}
 
 export function parseTextureAsset(
 	input: unknown,

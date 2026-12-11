@@ -311,17 +311,17 @@ function construct(
 	const bound = boundMaps(descriptor, maps);
 	switch (descriptor.kind) {
 		case 'standard':
-			if (descriptor.finish !== undefined) {
-				// The sampled path: one node material reads the plan's views. The stock
-				// map slots stay empty, so no second multiply or decode can occur.
-				const missing = missingFinishViews(descriptor, views);
-				if (missing.length > 0) {
-					throw new Error(
-						`material descriptor names finish view(s) without one: ${missing.join(', ')}`,
-					);
-				}
-				if (views === undefined) {
-					throw new Error('a sampled finish descriptor needs its GPU views');
+			if (descriptor.finish !== undefined || descriptor.solidWood !== undefined) {
+				if (descriptor.finish !== undefined) {
+					const missing = missingFinishViews(descriptor, views);
+					if (missing.length > 0) {
+						throw new Error(
+							`material descriptor names finish view(s) without one: ${missing.join(', ')}`,
+						);
+					}
+					if (views === undefined) {
+						throw new Error('a sampled finish descriptor needs its GPU views');
+					}
 				}
 				return createFinishMaterial(descriptor, views);
 			}
@@ -467,6 +467,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 							metalness: descriptor.metalness,
 							roughness: descriptor.roughness,
 							roughnessMapped:
+								descriptor.solidWood !== undefined ||
 								descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true ||
 								descriptor.textures?.roughnessMap !== undefined,
 							wireframe: descriptor.wireframe === true,
@@ -484,7 +485,11 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			if (entry === undefined) {
 				let material = construct(descriptor, maps, source, views);
 				let unbind: (() => void) | undefined;
-				if (descriptor.kind === 'standard' && descriptor.finish !== undefined) sampled += 1;
+				if (
+					descriptor.kind === 'standard' &&
+					(descriptor.finish !== undefined || descriptor.solidWood !== undefined)
+				)
+					sampled += 1;
 				if (
 					descriptor.kind === 'imported' &&
 					descriptor.remap === undefined &&
@@ -559,7 +564,6 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				},
 			};
 		},
-
 		peek(descriptor) {
 			const canonical = materialKey(descriptor);
 			const exact = entries.get(canonical);
@@ -570,7 +574,6 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			}
 			return null;
 		},
-
 		stats() {
 			return {
 				live: entries.size,
@@ -582,7 +585,6 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				sampled,
 			};
 		},
-
 		dispose() {
 			if (disposed) return;
 			disposed = true;

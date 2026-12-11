@@ -4,7 +4,11 @@ import type {
 	ProjectEnvelope,
 	TypedResource,
 } from '@portfolio/project-model/units';
-import { materialImageIndex, type MapRole } from '@portfolio/project-model/materials';
+import {
+	isSolidWoodRecipe,
+	materialImageIndex,
+	type MapRole,
+} from '@portfolio/project-model/materials';
 import {
 	catalogueBaseOf,
 	finishKeyOfSurface,
@@ -124,7 +128,7 @@ export function assetIdForFinishRole(
 	}
 	if (!('material' in instance.base)) return null;
 	const definition = materialDefinition(envelope, instance.base.material);
-	if (definition === null) return null;
+	if (definition === null || isSolidWoodRecipe(definition.recipe)) return null;
 	const hash = definition.recipe.maps[role]?.image;
 	if (typeof hash !== 'string') return null;
 	const source = materialImageIndex(definition.images).byHash(hash)?.source ?? null;

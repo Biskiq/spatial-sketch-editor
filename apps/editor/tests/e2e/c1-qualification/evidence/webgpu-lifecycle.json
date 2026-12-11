@@ -1,0 +1,229 @@
+{
+  "backend": "webgpu",
+  "elapsedMs": 1311,
+  "checks": {
+    "frameAssignmentMovesForm": true,
+    "frameAssignmentMovesBlock": true,
+    "frameAssignmentMovesWall": true,
+    "frameChangeMovesBlockOnly": true,
+    "overridesMoveEveryUserOnly": true,
+    "unsupportedOverrideRefused": true,
+    "refusalLeavesPixelsIdentical": true,
+    "previewMovesFormOnly": true,
+    "cancelRestoresBitExact": true,
+    "geometryRevisionMovesForm": true,
+    "undoRestoresBitExact": true,
+    "coldReopenBitExact": true,
+    "detachedPreviewBitExact": true,
+    "libraryTransferBitExact": true,
+    "pbrPlasterUnchangedAcrossLifecycle": true,
+    "serializedCarriesNoDerivedState": true
+  },
+  "diffs": {
+    "frameAssignForm": {
+      "linearMax": 0.1878916472196579,
+      "linearChanged": 7141,
+      "presentedMax": 71,
+      "presentedChanged": 6862,
+      "pixels": 7141
+    },
+    "frameAssignBlock": {
+      "linearMax": 0.14636147022247314,
+      "linearChanged": 3620,
+      "presentedMax": 57,
+      "presentedChanged": 3400,
+      "pixels": 3620
+    },
+    "frameAssignPlaster": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 4704
+    },
+    "frameChangeBlock": {
+      "linearMax": 0.134718120098114,
+      "linearChanged": 3620,
+      "presentedMax": 43,
+      "presentedChanged": 3439,
+      "pixels": 3620
+    },
+    "frameChangeForm": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 7141
+    },
+    "overridesForm": {
+      "linearMax": 0.2466178983449936,
+      "linearChanged": 7141,
+      "presentedMax": 87,
+      "presentedChanged": 7141,
+      "pixels": 7141
+    },
+    "overridesBlock": {
+      "linearMax": 0.23864980041980743,
+      "linearChanged": 3620,
+      "presentedMax": 87,
+      "presentedChanged": 3620,
+      "pixels": 3620
+    },
+    "overridesPlaster": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 4704
+    },
+    "refusalWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "previewForm": {
+      "linearMax": 0.33782704174518585,
+      "linearChanged": 7141,
+      "presentedMax": 131,
+      "presentedChanged": 7141,
+      "pixels": 7141
+    },
+    "previewBlock": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 3620
+    },
+    "cancelWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "resizeForm": {
+      "linearMax": 0.13709606975317,
+      "linearChanged": 7127,
+      "presentedMax": 76,
+      "presentedChanged": 4923,
+      "pixels": 7141
+    },
+    "undoWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "coldReopenWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "detachedWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "libraryTransferWhole": {
+      "linearMax": 0,
+      "linearChanged": 0,
+      "presentedMax": 0,
+      "presentedChanged": 0,
+      "pixels": 256000
+    },
+    "plasterAcrossLifecycle": [
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      },
+      {
+        "linearMax": 0,
+        "linearChanged": 0,
+        "presentedMax": 0,
+        "presentedChanged": 0,
+        "pixels": 4704
+      }
+    ],
+    "frameAssignWall": {
+      "linearMax": 0.06870365142822266,
+      "linearChanged": 105374,
+      "presentedMax": 36,
+      "presentedChanged": 99306,
+      "pixels": 105374
+    },
+    "overridesWall": {
+      "linearMax": 0.1396845504641533,
+      "linearChanged": 105374,
+      "presentedMax": 75,
+      "presentedChanged": 105374,
+      "pixels": 105374
+    }
+  },
+  "subjectPixels": {
+    "form-plank": 7141,
+    "prim-block": 3620,
+    "prim-plaster": 4704,
+    "wall": 105374
+  },
+  "errors": []
+}

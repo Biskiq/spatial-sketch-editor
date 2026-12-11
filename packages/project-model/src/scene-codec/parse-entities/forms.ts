@@ -29,6 +29,7 @@ import {
 } from '../readers';
 import type { EntityParserOptions } from './contracts';
 import { parseEntityTransform } from './entities';
+import { parseEntityMaterialFrame } from './materials';
 
 function parseFormAnchor(
 	input: unknown,
@@ -392,6 +393,7 @@ export function parseFormEntity(
 			'position',
 			'rotation',
 			'materialInstanceId',
+			...(options.projectSceneLinks ? ['materialFrame'] : []),
 		],
 		path,
 		issues,
@@ -419,6 +421,7 @@ export function parseFormEntity(
 	const materialInstanceId = options.allowMaterialInstance
 		? readOptionalString(input, 'materialInstanceId', path, issues)
 		: undefined;
+	const materialFrame = parseEntityMaterialFrame(input, path, issues, options);
 	const transform = parseEntityTransform(input, path, issues);
 	if (
 		!id ||
@@ -428,6 +431,7 @@ export function parseFormEntity(
 		castShadow === undefined ||
 		receiveShadow === undefined ||
 		!transform ||
+		materialFrame === null ||
 		(options.allowMaterialInstance && 'materialInstanceId' in input && !materialInstanceId)
 	) {
 		return undefined;
@@ -443,5 +447,6 @@ export function parseFormEntity(
 		position: transform.position,
 		rotation: transform.rotation,
 		...(materialInstanceId === undefined ? {} : { materialInstanceId }),
+		...(materialFrame === undefined ? {} : { materialFrame }),
 	};
 }

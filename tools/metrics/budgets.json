@@ -4,7 +4,7 @@
 		"filesOver600": 119,
 		"filesOver1000": 12,
 		"filesOver1500": 0,
-		"functionsOver200": 92,
+		"functionsOver200": 91,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -32,7 +32,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
-			"lines": 1232,
+			"lines": 1223,
 			"reason": "The Finish Card entry keeps one open target, preview frame and reach choice; contract types and treatment readings live in the contract module, and recovery writes only roles whose live binding names the incident pin."
 		},
 		{
@@ -92,7 +92,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/authoring/look/finish-editor.svelte.ts",
-			"lines": 999,
+			"lines": 997,
 			"reason": "The Material editor facet: open state, view settings and compare share one open Finish and one accepted revision."
 		},
 		{
@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 660,
+			"lines": 658,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{
@@ -377,7 +377,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 706,
+			"lines": 695,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract; P7 adds carrier-channel settlement and the treated-cutout sampled-view handoff."
 		},
 		{
@@ -492,7 +492,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/scene-render-description.ts",
-			"lines": 612,
+			"lines": 611,
 			"reason": "The Scene render description: resolved Scene in, frozen items out, one projection contract; P7 adds the carrier-verification revision to its identity."
 		},
 		{
@@ -611,14 +611,14 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-authoring.svelte.ts",
 			"name": "createFinishAuthoring",
 			"line": 111,
-			"lines": 1163,
+			"lines": 1162,
 			"reason": "One Paint composition root: the active pick, dropper, palette writes, surface painting and the sub-owner wiring share one accepted revision and one busy gate."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/look/finish-card.svelte.ts",
 			"name": "createFinishCard",
 			"line": 113,
-			"lines": 1121,
+			"lines": 1109,
 			"reason": "One card session: focus, reach, preview and one-patch writes share the open target and the Card-local preview frame."
 		},
 		{
@@ -639,7 +639,7 @@
 			"file": "apps/editor/src/lib/authoring/look/finish-library.svelte.ts",
 			"name": "createFinishLibraryAuthoring",
 			"line": 192,
-			"lines": 700,
+			"lines": 699,
 			"reason": "One Library draft session: its runes, planning reads, target and swap share one draft state machine."
 		},
 		{
@@ -1152,13 +1152,6 @@
 			"line": 58,
 			"lines": 238,
 			"reason": "Baseline exception: the owning split removes this entry."
-		},
-		{
-			"file": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"name": "sceneFinishFor",
-			"line": 361,
-			"lines": 225,
-			"reason": "The Scene Finish projection over one canonical material contract; P7 adds the carrier-channel reader and treated-cutout view settlement."
 		},
 		{
 			"file": "apps/editor/src/lib/authoring/workspace/host/wiring/stage-region-models.svelte.ts",
