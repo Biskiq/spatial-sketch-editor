@@ -16,8 +16,10 @@ import { geographicSkySourceKey, type GeographicOpticalProduct } from '../geogra
  *
  * With nothing attached (no spatial skylight on this surface) every product is
  * admitted at once. The skylight presents a product when its lattice is
- * installed for it, or when it will not build for it: inactive, preview-
- * suspended, animating, or its build failed (the read is then detached).
+ * installed for it (or the World is confirmed empty: no lattice), or when it
+ * will not build for it: inactive, preview-suspended, animating, or its build
+ * failed (the read is then detached). A live preview product is admitted by the
+ * resolved environment while it previews, never by the gate.
  */
 export type SkylightPublication = {
 	/** Whether the World may show `product` now. Reactive. */
@@ -51,19 +53,29 @@ export function useSkylightPublication(): SkylightPublication | undefined {
 }
 
 /**
- * Attach a spatial skylight for the scope's accepted Sky. A product of another
- * Sky (the Stage's live preview) is not the skylight's to hold.
+ * The skylight's judgement for the scope's accepted Sky. Only a product of that
+ * Sky is admitted, once LF5 presents it. A product of any other Sky is a
+ * superseded accepted product (a rapid A→B→C edit's B), never authorization:
+ * a live preview is admitted by the resolved environment, which knows it is
+ * previewing, not inferred here from a source mismatch.
  */
+export function skylightAdmit(
+	readSky: () => SceneSkySource | null,
+	presents: (product: GeographicOpticalProduct) => boolean,
+): (product: GeographicOpticalProduct) => boolean {
+	return (product) => {
+		const sky = readSky();
+		if (sky === null || !isGeographicSky(sky)) return true;
+		const own = geographicSkySourceKey(product.source) === geographicSkySourceKey(sky);
+		return own && presents(product);
+	};
+}
+
+/** Attach a spatial skylight for the scope's accepted Sky (see `skylightAdmit`). */
 export function attachSkylight(
 	publication: SkylightPublication,
 	readSky: () => SceneSkySource | null,
 	presents: (product: GeographicOpticalProduct) => boolean,
 ): void {
-	const detach = publication.attach((product) => {
-		const sky = readSky();
-		if (sky === null || !isGeographicSky(sky)) return true;
-		const own = geographicSkySourceKey(product.source) === geographicSkySourceKey(sky);
-		return !own || presents(product);
-	});
-	onDestroy(detach);
+	onDestroy(publication.attach(skylightAdmit(readSky, presents)));
 }

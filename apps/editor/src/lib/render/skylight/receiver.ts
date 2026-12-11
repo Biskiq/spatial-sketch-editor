@@ -500,6 +500,11 @@ export function createSkylightReceiver() {
 		detach() {
 			enabled.value = 0;
 		},
+		/** A confirmed empty World: no lattice, and no obsolete extent left to shadow the ground. */
+		forget() {
+			enabled.value = 0;
+			latticeKnown.value = 0;
+		},
 		dispose() {
 			surfaces.dispose();
 			enabled.value = 0;

@@ -7,14 +7,18 @@ import {
 } from '$lib/render/geographic-environment';
 import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
-import { createSkylightPublication } from '$lib/render/skylight/publication.svelte';
+import { createSkylightPublication, skylightAdmit } from '$lib/render/skylight/publication.svelte';
 
 export function harness(initial: SceneSkySource | null, options: { gated?: boolean } = {}) {
 	/** Stand-in for the spatial skylight: the opticalKeys whose lattice is installed. */
 	let presented = $state.raw<ReadonlySet<string>>(new Set());
 	const publication = createSkylightPublication();
-	if (options.gated) publication.attach((product) => presented.has(product.opticalKey));
-	let sky = $state<SceneSkySource | null>(initial);
+	let sky = $state.raw<SceneSkySource | null>(initial);
+	/** The accepted Sky the skylight is built for; `sky` differs only while previewing (as on Stage). */
+	let accepted = $state.raw<SceneSkySource | null>(initial);
+	if (options.gated) {
+		publication.attach(skylightAdmit(() => accepted, (product) => presented.has(product.opticalKey)));
+	}
 	let hold = $state<SceneExposureHold | undefined>(undefined);
 	const pending: Array<{ resolve: (product: GeographicOpticalProduct) => void; sky: SceneSkySource }> = [];
 	const scheduler = createGeographicSkyScheduler({
@@ -26,7 +30,7 @@ export function harness(initial: SceneSkySource | null, options: { gated?: boole
 	let resolved!: ReturnType<typeof createResolvedWorldEnvironment>;
 	const destroy = $effect.root(() => {
 		resolved = createResolvedWorldEnvironment(
-			{ sky: () => sky, exposureHold: () => hold, previewing: () => false },
+			{ sky: () => sky, exposureHold: () => hold, previewing: () => sky !== accepted },
 			{ scheduler, publication },
 		);
 	});
@@ -36,8 +40,10 @@ export function harness(initial: SceneSkySource | null, options: { gated?: boole
 			return resolved;
 		},
 		pending,
-		setSky(next: SceneSkySource | null) {
+		/** An accepted edit; `{ preview: true }` moves only the live Sky (a dial scrub). */
+		setSky(next: SceneSkySource | null, edit: { preview?: boolean } = {}) {
 			sky = next;
+			if (!edit.preview) accepted = next;
 			flushSync();
 		},
 		setHold(next: SceneExposureHold | undefined) {

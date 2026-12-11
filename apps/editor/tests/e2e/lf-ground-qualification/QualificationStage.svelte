@@ -31,6 +31,8 @@
 	// Two sealed Rooms, x ∈ [0, 4] and [7, 10], z ∈ [0, 4], 3 m tall: the
 	// courtyard between them is exterior ground inside the LF5 lattice.
 	const bounds = { min: [0, 0, 0], max: [10, 3, 4] } as const;
+	/** The World's occupied bounds, as the Visitor derives them: null once empty. */
+	let worldBounds = $state.raw<typeof bounds | null>(bounds);
 	const resources = provideRenderResources({ spatialSkylight: true });
 	const geometry = createQualificationFixture().geometry;
 	// A controllable evaluation gate: while held, a geographic edit stays pending
@@ -77,6 +79,7 @@
 	}
 	room(0, 4);
 	room(7, 10);
+	const parts = [...root.children];
 
 	const poses = {
 		exterior: { eye: [5.5, 7, 17], target: [5.5, 0, 4] },
@@ -163,6 +166,14 @@
 					held?.open();
 				},
 				evaluations: () => evaluations,
+				/** Remove (or restore) every World body: deleting the last geometry. */
+				setGeometry(present: boolean) {
+					if (present) root.add(...parts);
+					else root.remove(...parts);
+					worldBounds = present ? bounds : null;
+					optics.markWorldChanged();
+					invalidate();
+				},
 				setTime(utcSeconds: number) { sky = geographic(utcSeconds); invalidate(); },
 				stylized() { sky = skyFromPreset('daylight', 0); invalidate(); },
 				setHold(baselineEV: number | null) {
@@ -226,4 +237,4 @@
 <T is={root} />
 <!-- The Stage's snapshot host, keyed as StageCanvas keys it. -->
 <StageSnapshotRenderer {bounds} environment={JSON.stringify(sky)} {response} viewGain={geo()?.gain ?? 1} />
-<WorldEnvironment {sky} exposureHold={hold} environment={resolved} {bounds} groundY={0} />
+<WorldEnvironment {sky} exposureHold={hold} environment={resolved} bounds={worldBounds} groundY={0} />

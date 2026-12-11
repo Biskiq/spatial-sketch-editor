@@ -74,12 +74,13 @@ export function createResolvedWorldEnvironment(
 			delivered = next;
 		});
 	});
-	// The hand-off: a first product shows at once; a later one waits until the
-	// spatial skylight presents it, so receivers and World stay one generation.
+	// The hand-off: a first product, and a live preview's, show at once; an
+	// accepted one waits until the spatial skylight presents it, so receivers and
+	// World stay one generation.
 	$effect(() => {
 		const next = delivered;
 		if (next === null || next === untrack(() => product)) return;
-		if (untrack(() => product) === null || publication.admits(next)) {
+		if (untrack(() => product) === null || read.previewing() || publication.admits(next)) {
 			product = next;
 		}
 	});

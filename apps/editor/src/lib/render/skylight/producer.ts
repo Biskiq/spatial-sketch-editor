@@ -170,7 +170,7 @@ const failure = (error: unknown, key?: string): Failure => ({
 function producerStats<Bounce>(
 	stats: ReturnType<typeof newStats>,
 	state: {
-		installed: { level: Level; key: string } | null;
+		installed: { level: Level | 'empty'; key: string } | null;
 		failed: Failure | null;
 		suspended: boolean;
 		animating: boolean;
@@ -295,12 +295,12 @@ export function createSpatialSkylight(
 	let lastCoverage: string | null = null;
 	let pendingGeometryCheck = false;
 	let animating = false;
-	let installed: { level: Level; key: string } | null = null;
+	let installed: { level: Level | 'empty'; key: string } | null = null;
 	let failed: Failure | null = null; // A failed key presents without a lattice.
 	let acceptedAt = performance.now();
 	const stats = newStats();
 	const building = () => !disposed && active && !suspended && !animating;
-	const settledFor = (key?: string) => installed?.level === 'settled' && installed.key === key;
+	const settledFor = (k?: string) => !!k && installed?.key === k && installed.level !== 'coarse';
 	function publish(): void {
 		notifyOpticalChange();
 		invalidate();
@@ -333,10 +333,8 @@ export function createSpatialSkylight(
 			if (building() && input !== null) await build(input, signal);
 		},
 		(error, aborted) => {
-			if (aborted) {
-				if (!bounce.takeAborted()) stats.cancellations += 1;
-				return;
-			}
+			if (aborted && !bounce.takeAborted()) stats.cancellations += 1;
+			if (aborted) return;
 			failed = failure(error, illuminationKey(input));
 			if (installed !== null && installed.key !== failed.key) detach();
 			notifyOpticalChange();
@@ -361,7 +359,13 @@ export function createSpatialSkylight(
 			tiers = makeTiers(visibility.occupied);
 			surfaces.reset();
 		}
-		if (!tiers || !visibility) return;
+		if (!visibility) return;
+		if (!tiers) {
+			// No occupied geometry: a valid publication with no lattice and no obsolete extent.
+			installed = { level: 'empty', key };
+			receiver.forget();
+			return publish();
+		}
 		if (installed?.key === key && installed.level === 'settled') {
 			await bounce.run(key, revision, tiers.settled, product, signal);
 			return;
@@ -433,13 +437,10 @@ export function createSpatialSkylight(
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;
 			animating = playing;
-			if (playing) {
-				lastCoverage = null;
-				detach();
-				jobs.abort();
-			} else {
-				checkGeometry();
-			}
+			if (!playing) return checkGeometry();
+			lastCoverage = null;
+			detach();
+			jobs.abort();
 		},
 		// LF3 waits for the settled diffuse product with its bounce (see bounce-stage).
 		blocksReflectionCapture: () =>

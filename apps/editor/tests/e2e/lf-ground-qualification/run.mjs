@@ -226,6 +226,47 @@ try {
 			expect(luma(heldDusk.nextCanvas.open) <= 12, `held-dusk: open ground is near-black at noon gain (${heldDusk.nextCanvas.open})`);
 			await page.evaluate(() => window.lfg.setHold(null));
 
+			// Empty World: deleting the last geometry publishes a valid no-lattice
+			// outcome (not a stuck pending, not a failure), forgets the obsolete
+			// lattice extent, and later geographic edits still publish.
+			const GROUND = { open: POINTS.open, openWest: POINTS.openWest, court1: POINTS.court1, court2: POINTS.court2, courtEdge: POINTS.courtEdge, outside1: POINTS.outside1 };
+			const published = (level, after) => page.waitForFunction(([want, previous]) => {
+				const s = window.lfg.state();
+				const k = window.lfg.stats();
+				return !s.pending && !k?.work && k?.installed?.level === want && k.installed.key.includes(s.opticalKey) && k.installed.key !== previous;
+			}, [level, after ?? null], { timeout: 120_000 }).then(() => page.evaluate(() => window.lfg.redraw()));
+			const groundMatches = (label, canvas, state) => {
+				const expected = state.ground.map((value) => srgb(value * state.gain));
+				for (const key of Object.keys(GROUND)) {
+					expect(same(canvas[key], expected, 4), `${label}: ${key} ${canvas[key]} ≈ open ground ${expected} (no obsolete lattice extent)`);
+				}
+				return expected;
+			};
+			await page.evaluate(() => window.lfg.setGeometry(false));
+			await published('empty');
+			const emptyState = await page.evaluate(() => window.lfg.state());
+			const emptyCanvas = await shoot('empty', GROUND);
+			const emptyExpected = groundMatches('empty', emptyCanvas, emptyState);
+			const emptyStats = await page.evaluate(() => window.lfg.stats());
+			expect(!emptyStats.failed, `empty: no failure (${emptyStats.failed})`);
+			const emptyKey = emptyStats.installed.key;
+			await page.evaluate((t) => window.lfg.setTime(t), INSTANTS.golden + 1200);
+			await published('empty', emptyKey).catch(() => expect(false, 'empty: a geographic edit publishes (not blocked by the gate)'));
+			const emptyEdit = await page.evaluate(() => window.lfg.state());
+			const emptyEditCanvas = await shoot('empty-edit', GROUND);
+			expect(emptyEdit.opticalKey !== emptyState.opticalKey, 'empty: the edit lands a new product');
+			groundMatches('empty edit', emptyEditCanvas, emptyEdit);
+			await page.evaluate(() => window.lfg.setGeometry(true));
+			await published('settled'); // same product, now with its lattice
+			const restored = await page.evaluate(() => window.lfg.state());
+			const restoredCanvas = await shoot('restored', GROUND);
+			const restoredExpected = restored.ground.map((value) => srgb(value * restored.gain));
+			expect(same(restoredCanvas.open, restoredExpected, 4), `restored: open ground ${restoredCanvas.open} ≈ ${restoredExpected}`);
+			for (const key of ['court1', 'court2', 'courtEdge']) {
+				expect(courtWithin(restoredCanvas[key], restoredCanvas.open, backend), `restored: courtyard ${key} ${restoredCanvas[key]} within open ${restoredCanvas.open}`);
+			}
+			report.empty = { emptyState, emptyCanvas, emptyExpected, emptyEdit, emptyEditCanvas, restored, restoredCanvas };
+
 			// Stylized control.
 			await page.evaluate(() => window.lfg.stylized());
 			await settled();

@@ -10,6 +10,7 @@ import {
 	getGeographicProducerStats,
 	resolveGeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
+import { skylightAdmit } from '$lib/render/skylight/publication.svelte';
 import { harness } from './__fixtures__/resolved-environment-root.svelte';
 
 const SITE = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
@@ -64,6 +65,60 @@ describe('resolved World environment', () => {
 		expect(h.resolved.look).not.toBe(first);
 		expect(h.resolved.pending).toBe(false);
 		h.destroy();
+	});
+
+	it('never admits a superseded accepted product while LF5 still presents the previous', async () => {
+		const h = harness(at(16), { gated: true });
+		await h.deliver();
+		const a = h.resolved.look;
+		h.setSky(at(18));
+		await h.deliver(); // B delivered, not presented
+		h.setSky(at(20)); // C requested: B is superseded, not a preview
+		expect(h.resolved.look).toBe(a);
+		expect(h.resolved.pending).toBe(true);
+		h.present(resolveGeographicOpticalProduct(at(18) as never, 'full').opticalKey);
+		expect(h.resolved.look).toBe(a); // even a presented B is not C's Sky
+		await h.deliver();
+		expect(h.resolved.look).toBe(a);
+		h.present(resolveGeographicOpticalProduct(at(20) as never, 'full').opticalKey);
+		const c = h.resolved.look;
+		expect(c?.kind === 'geographic' && c.opticalKey).toBe(
+			resolveGeographicOpticalProduct(at(20) as never, 'full').opticalKey,
+		);
+		expect(h.resolved.pending).toBe(false);
+		h.destroy();
+	});
+
+	it('shows a live preview product at once and gates the accepted edit again', async () => {
+		const h = harness(at(16), { gated: true });
+		await h.deliver();
+		const a = h.resolved.look;
+		h.setSky(at(19), { preview: true });
+		await h.deliver();
+		const preview = h.resolved.look;
+		expect(preview).not.toBe(a); // responsive: no LF5 wait while scrubbing
+		expect(h.resolved.pending).toBe(false);
+		h.setSky(at(21)); // accepted: waits for LF5 again
+		await h.deliver();
+		expect(h.resolved.look).toBe(preview);
+		expect(h.resolved.pending).toBe(true);
+		h.present(resolveGeographicOpticalProduct(at(21) as never, 'full').opticalKey);
+		expect(h.resolved.pending).toBe(false);
+		h.destroy();
+	});
+
+	it('admits only the accepted Sky\'s product, once presented', () => {
+		const product = resolveGeographicOpticalProduct(at(16) as never, 'full');
+		const presented = new Set<string>();
+		const admit = (sky: Parameters<typeof skylightAdmit>[0] extends () => infer S ? S : never) =>
+			skylightAdmit(() => sky, (p) => presented.has(p.opticalKey))(product);
+		expect(admit(null)).toBe(true);
+		expect(admit(skyFromPreset('daylight', 0))).toBe(true);
+		expect(admit(at(16))).toBe(false);
+		expect(admit(at(18))).toBe(false);
+		presented.add(product.opticalKey);
+		expect(admit(at(16))).toBe(true);
+		expect(admit(at(18))).toBe(false);
 	});
 
 	it('re-attaches exposure to the held product without optical work', async () => {
