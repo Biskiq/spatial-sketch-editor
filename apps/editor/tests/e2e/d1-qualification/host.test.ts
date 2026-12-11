@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createDiffuseHost, resultTransfers, type DiffuseJob, type DiffuseOutcome } from '$lib/render/diffuse/host';
+import {
+	createDiffuseHost,
+	resultTransfers,
+	type DiffuseJob,
+	type DiffuseOutcome,
+} from '$lib/render/diffuse/host';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { card, group, lambert } from './fixtures';
 import { opticalWorld } from './world';
-
 
 describe('D1 worker host', () => {
 	it('publishes, stops before an install mutates the scene, and folds pending bounds into the next solve', async () => {
@@ -20,7 +24,11 @@ describe('D1 worker host', () => {
 				const { color } = mesh.material as { color: { r: number; g: number; b: number } };
 				return [(mesh.material as { uuid: string }).uuid, { rho: [color.r, color.g, color.b] }];
 			}),
-			sources: { sky: null, lights: [{ kind: 'point', key: 'p', position: [0, 1, 0], intensity: [10, 10, 10] }], key: 'p' },
+			sources: {
+				sky: null,
+				lights: [{ kind: 'point', key: 'p', position: [0, 1, 0], intensity: [10, 10, 10] }],
+				key: 'p',
+			},
 			receivers: [{ position: [0, 0, 0.5], normal: [0, 1, 0] }],
 			gatherRays: 256,
 		});
@@ -65,11 +73,21 @@ describe('D1 worker host', () => {
 		const job = (): DiffuseJob => ({
 			options: { rays: 64, maxRays: 128 },
 			reflectance: [floor, wall].map((mesh) => {
-				const { color, uuid } = mesh.material as { color: { r: number; g: number; b: number }; uuid: string };
+				const { color, uuid } = mesh.material as {
+					color: { r: number; g: number; b: number };
+					uuid: string;
+				};
 				return [uuid, { rho: [color.r, color.g, color.b] }];
 			}),
-			sources: { sky: null, lights: [{ kind: 'point', key: 'p', position: [0, 1, 0], intensity: [lamp, lamp, lamp] }], key: `p${lamp}` },
-			receivers: [{ position: [0, 0, 0.5], normal: [0, 1, 0] }, { position: [0, 1.5, -2], normal: [0, 0, 1] }],
+			sources: {
+				sky: null,
+				lights: [{ kind: 'point', key: 'p', position: [0, 1, 0], intensity: [lamp, lamp, lamp] }],
+				key: `p${lamp}`,
+			},
+			receivers: [
+				{ position: [0, 0, 0.5], normal: [0, 1, 0] },
+				{ position: [0, 1.5, -2], normal: [0, 0, 1] },
+			],
 			gatherRays: 128,
 			patches: true,
 		});
@@ -80,8 +98,11 @@ describe('D1 worker host', () => {
 		const step = async (id: number) => {
 			const outcome: DiffuseOutcome = await host.run(id, epoch, job());
 			expect(outcome.status).toBe('published');
-			const posted = structuredClone(outcome, { transfer: resultTransfers(outcome, host.retained()) });
-			if (outcome.status === 'published') expect(outcome.result.receivers.direct.byteLength).toBe(0); // really transferred
+			const posted = structuredClone(outcome, {
+				transfer: resultTransfers(outcome, host.retained()),
+			});
+			if (outcome.status === 'published')
+				expect(outcome.result.receivers.direct.byteLength).toBe(0); // really transferred
 			const j = job();
 			const main = (await reference.update(twin.scene, {
 				reflectance: twin.reflectance(),
@@ -91,7 +112,8 @@ describe('D1 worker host', () => {
 				gatherRays: j.gatherRays,
 			})) as DiffuseResult;
 			if (posted.status !== 'published') throw new Error('not published');
-			for (const key of ['direct', 'sky', 'bounceOne', 'remaining'] as const) expect([...posted.result.receivers[key]], key).toEqual([...main.receivers[key]]);
+			for (const key of ['direct', 'sky', 'bounceOne', 'remaining'] as const)
+				expect([...posted.result.receivers[key]], key).toEqual([...main.receivers[key]]);
 			expect([...posted.result.patches!.b]).toEqual([...main.patches.b]);
 			return posted.result;
 		};

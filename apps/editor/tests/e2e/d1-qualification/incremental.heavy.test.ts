@@ -42,9 +42,20 @@ it('reproduces full reconstruction after every accepted edit', { timeout: 1_800_
 	for (const [name, partial] of STEPS) {
 		specimen.apply({ ...INITIAL, ...partial });
 		await world.install();
-		const request = { reflectance: world.reflectance(), sources: specimen.sources(), receivers, gatherRays: 256 };
-		const incremental = (await retained.update(world.scene, { ...request, changes: world.take() })) as DiffuseResult;
-		const full = (await new DiffuseEngine(OPTIONS).update(world.scene, { ...request, changes: [] })) as DiffuseResult;
+		const request = {
+			reflectance: world.reflectance(),
+			sources: specimen.sources(),
+			receivers,
+			gatherRays: 256,
+		};
+		const incremental = (await retained.update(world.scene, {
+			...request,
+			changes: world.take(),
+		})) as DiffuseResult;
+		const full = (await new DiffuseEngine(OPTIONS).update(world.scene, {
+			...request,
+			changes: [],
+		})) as DiffuseResult;
 		expect(incremental.patches.keys, name).toEqual(full.patches.keys);
 		expect(incremental.operator.nonzeros, name).toBe(full.operator.nonzeros);
 		expect(incremental.operator.rawMass, name).toBe(full.operator.rawMass);
@@ -56,7 +67,8 @@ it('reproduces full reconstruction after every accepted edit', { timeout: 1_800_
 		expect(bError, name).toBeLessThan(5e-3);
 		const w = incremental.work;
 		const fw = full.work;
-		const total = (x: DiffuseResult['work']) => Object.values(x.milliseconds).reduce((a, b) => a + b, 0);
+		const total = (x: DiffuseResult['work']) =>
+			Object.values(x.milliseconds).reduce((a, b) => a + b, 0);
 		const row = {
 			step: name,
 			patches: w.patches,
@@ -75,7 +87,9 @@ it('reproduces full reconstruction after every accepted edit', { timeout: 1_800_
 			bRelativeDifference: bError,
 			ms: Math.round(total(w)),
 			fullMs: Math.round(total(fw)),
-			phases: Object.fromEntries(Object.entries(w.milliseconds).map(([k, v]) => [k, Math.round(v)])),
+			phases: Object.fromEntries(
+				Object.entries(w.milliseconds).map(([k, v]) => [k, Math.round(v)]),
+			),
 			retainedBytes: w.retainedBytes,
 		};
 		report.push(row);
@@ -83,7 +97,11 @@ it('reproduces full reconstruction after every accepted edit', { timeout: 1_800_
 	}
 	// Retention pays off only if edits recast a minority of the full ray work.
 	const edits = report.slice(1).filter((r) => r.step !== 'undo-all');
-	for (const r of edits) expect((r.exchangeRays as number) < (r.fullExchangeRays as number), String(r.step)).toBe(true);
+	for (const r of edits)
+		expect((r.exchangeRays as number) < (r.fullExchangeRays as number), String(r.step)).toBe(true);
 	mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
-	writeFileSync('tests/e2e/d1-qualification/evidence/incremental.json', JSON.stringify(report, null, 1));
+	writeFileSync(
+		'tests/e2e/d1-qualification/evidence/incremental.json',
+		JSON.stringify(report, null, 1),
+	);
 });

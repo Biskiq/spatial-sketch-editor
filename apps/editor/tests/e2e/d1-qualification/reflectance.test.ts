@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DataUtils,
+	BoxGeometry,
+	Mesh,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
 	MeshPhysicalMaterial,
@@ -9,6 +11,7 @@ import {
 } from 'three';
 // @ts-expect-error three publishes no declaration for its source LUT module.
 import { getDFGLUT } from 'three/src/renderers/shaders/DFGLUTData.js';
+import { participantReflectance } from '$lib/render/diffuse/binding';
 import { DFG_AT_FLUX, interfaceTransmission, reflectanceOf } from '$lib/render/diffuse/reflectance';
 import { FLUX_NODES, GRAZING_POWER, GRAZING_SCALE } from '$lib/render/skylight/bounce-material';
 
@@ -81,5 +84,21 @@ describe('D1 production reflectance adapter', () => {
 				expect(Math.abs(direct - mean) / direct).toBeLessThan(0.05);
 			}
 		}
+	});
+
+	it('labels a cut-out alpha map: V1 reads red, LF5 coverage reads green', () => {
+		const opaque = new MeshStandardMaterial();
+		const cutout = new MeshStandardMaterial({ alphaMap: new Texture(), alphaTest: 0.5 });
+		const blended = new MeshStandardMaterial({ alphaMap: new Texture(), transparent: true });
+		const entries = [opaque, cutout, blended].map((material) => ({
+			mesh: new Mesh(new BoxGeometry(), material),
+			source: [material],
+			uncertain: false,
+		}));
+		const { table } = participantReflectance(entries as never);
+		const labels = new Map(table.map(([uuid, entry]) => [uuid, entry.labels]));
+		expect(labels.get(opaque.uuid)).not.toContain('alpha-channel-divergence');
+		expect(labels.get(cutout.uuid)).toContain('alpha-channel-divergence');
+		expect(labels.get(blended.uuid)).not.toContain('alpha-channel-divergence');
 	});
 });

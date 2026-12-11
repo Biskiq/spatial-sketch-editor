@@ -28,14 +28,24 @@ it('matches the LF6 one-bounce reference at depth one', { timeout: 1_800_000 }, 
 		const sources = specimen.sources();
 		const reflectance = world.reflectance();
 		const t0 = performance.now();
-		const reference = referencePatches(specimen.specimen as never, specimen.lights, specimen.sky())!;
+		const reference = referencePatches(
+			specimen.specimen as never,
+			specimen.lights,
+			specimen.sky(),
+		)!;
 		const referenceMs = performance.now() - t0;
-		const seeds = await Promise.all(SEEDS.map((seed) => depthOnePatch(world.scene, specimen.patches, reflectance, sources, { seed }, 1024)));
-		const point = name === 'west-open' || name === 'vivid' || name === 'practical-night' ? depthOnePoint(world.scene, specimen.patches, reflectance, sources) : null;
-		const scale =
-			partial.night
-				? Math.max(...Object.values(reference.patches).map((p) => p.mean))
-				: reference.patches.exposed!.mean;
+		const seeds = await Promise.all(
+			SEEDS.map((seed) =>
+				depthOnePatch(world.scene, specimen.patches, reflectance, sources, { seed }, 1024),
+			),
+		);
+		const point =
+			name === 'west-open' || name === 'vivid' || name === 'practical-night'
+				? depthOnePoint(world.scene, specimen.patches, reflectance, sources)
+				: null;
+		const scale = partial.night
+			? Math.max(...Object.values(reference.patches).map((p) => p.mean))
+			: reference.patches.exposed!.mean;
 		const rows = specimen.patches.map(({ name: card }) => {
 			const ref = reference.patches[card]!;
 			const values = seeds.map((s) => s.readings[card]!.luminance);
@@ -51,16 +61,46 @@ it('matches the LF6 one-bounce reference at depth one', { timeout: 1_800_000 }, 
 				patchHalfWidth: half / scale,
 				point: point?.readings[card]?.luminance ?? null,
 				pointError: point ? (point.readings[card]!.luminance - ref.mean) / scale : null,
-				rgRatio: { reference: ref.rgb[0] / ref.rgb[1], patch: seeds[0]!.readings[card]!.rgb[0]! / seeds[0]!.readings[card]!.rgb[1]! },
+				rgRatio: {
+					reference: ref.rgb[0] / ref.rgb[1],
+					patch: seeds[0]!.readings[card]!.rgb[0]! / seeds[0]!.readings[card]!.rgb[1]!,
+				},
 			};
 		});
 		const work = seeds[0]!.result.work;
-		report[name] = { scale, referenceMs, rows, patches: work.patches, exchangeRays: work.exchange.rays, refinedRows: work.refinedRows, ms: work.milliseconds, labels: seeds[0]!.result.labels, operator: seeds[0]!.result.operator, solve: seeds[0]!.result.solve };
-		console.log(name, JSON.stringify(rows.map((r) => [r.card, r.reference.toFixed(1), r.patch.toFixed(1), (100 * r.patchError).toFixed(2) + '%', '±' + (100 * r.patchHalfWidth).toFixed(2), r.pointError === null ? '' : (100 * r.pointError).toFixed(2) + '%'])));
-		for (const row of rows) expect(Math.abs(row.patchError), `${name} ${row.card}`).toBeLessThan(0.1);
+		report[name] = {
+			scale,
+			referenceMs,
+			rows,
+			patches: work.patches,
+			exchangeRays: work.exchange.rays,
+			refinedRows: work.refinedRows,
+			ms: work.milliseconds,
+			labels: seeds[0]!.result.labels,
+			operator: seeds[0]!.result.operator,
+			solve: seeds[0]!.result.solve,
+		};
+		console.log(
+			name,
+			JSON.stringify(
+				rows.map((r) => [
+					r.card,
+					r.reference.toFixed(1),
+					r.patch.toFixed(1),
+					(100 * r.patchError).toFixed(2) + '%',
+					'±' + (100 * r.patchHalfWidth).toFixed(2),
+					r.pointError === null ? '' : (100 * r.pointError).toFixed(2) + '%',
+				]),
+			),
+		);
+		for (const row of rows)
+			expect(Math.abs(row.patchError), `${name} ${row.card}`).toBeLessThan(0.1);
 	}
 	mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
-	writeFileSync('tests/e2e/d1-qualification/evidence/depth-one.json', JSON.stringify(report, null, 1));
+	writeFileSync(
+		'tests/e2e/d1-qualification/evidence/depth-one.json',
+		JSON.stringify(report, null, 1),
+	);
 	void DirectionalLight;
 	void PointLight;
 });

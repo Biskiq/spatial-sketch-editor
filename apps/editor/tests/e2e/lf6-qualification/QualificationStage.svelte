@@ -6,6 +6,7 @@
 	import { useCanvasRendererState } from '$lib/render/renderer-context';
 	import { provideRenderResources } from '$lib/render/resources/render-resources';
 	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
+	import { registerOpticalEntity } from '$lib/render/optics/identity';
 	import { createQualificationFixture } from '../lf3-qualification/qualification-fixture';
 	import { createSpecimen, INITIAL, readPatches, type State } from './specimen';
 	import { referencePatches } from './reference';
@@ -72,6 +73,8 @@
 	}
 
 	onMount(() => {
+		// A stable optical identity, as authored World objects carry, so a reopen reseeds identically.
+		registerOpticalEntity(specimen.root, 'lf6-specimen');
 		const unregister = optics.registerCaptureRoot(specimen.root, 'shell');
 		camera.current.position.set(-3, 5.5, -4);
 		camera.current.lookAt(2.5, 1, 2);

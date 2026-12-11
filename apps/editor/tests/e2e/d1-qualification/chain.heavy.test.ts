@@ -22,7 +22,11 @@ const stats = (values: number[]) => {
 	return { mean, half: (T95 * sd) / Math.sqrt(values.length) };
 };
 
-async function d1(variant: Partial<DiffuseOptions>, scene: ReturnType<typeof chainScene>, world: ReturnType<typeof opticalWorld>) {
+async function d1(
+	variant: Partial<DiffuseOptions>,
+	scene: ReturnType<typeof chainScene>,
+	world: ReturnType<typeof opticalWorld>,
+) {
 	const runs: DiffuseResult[] = [];
 	for (const seed of SEEDS) {
 		const engine = new DiffuseEngine({ ...variant, seed, tolerance: 1e-4 });
@@ -39,13 +43,17 @@ async function d1(variant: Partial<DiffuseOptions>, scene: ReturnType<typeof cha
 	return runs;
 }
 
-it('matches an independent multibounce path tracer through four rooms', { timeout: 3_600_000 }, async () => {
+it('matches an independent multibounce path tracer through four rooms', {
+	timeout: 3_600_000,
+}, async () => {
 	const scene = chainScene();
 	const world = opticalWorld([scene.root]);
 	await world.install();
 	const t0 = performance.now();
 	const reference = CHAIN_RECEIVERS.map(({ position, normal }, r) =>
-		SEEDS.map((seed) => bidirectionalIrradiance(scene.boxes, scene.lamps, position, normal, PATHS, seed * 7919 + r)),
+		SEEDS.map((seed) =>
+			bidirectionalIrradiance(scene.boxes, scene.lamps, position, normal, PATHS, seed * 7919 + r),
+		),
 	);
 	const referenceMs = performance.now() - t0;
 	const ref = reference.map((runs) => ({
@@ -66,12 +74,20 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 	const report: Record<string, unknown> = { paths: PATHS, referenceMs, exposed, reference: ref };
 	for (const [name, variant] of variants) {
 		const runs = await d1(variant, scene, world);
-		const per = (fn: (r: DiffuseResult, i: number) => number) => CHAIN_RECEIVERS.map((_, i) => stats(runs.map((r) => fn(r, i))));
-		const pick = (a: ArrayLike<number>, i: number) => LUMINANCE([a[i * 3]!, a[i * 3 + 1]!, a[i * 3 + 2]!]);
+		const per = (fn: (r: DiffuseResult, i: number) => number) =>
+			CHAIN_RECEIVERS.map((_, i) => stats(runs.map((r) => fn(r, i))));
+		const pick = (a: ArrayLike<number>, i: number) =>
+			LUMINANCE([a[i * 3]!, a[i * 3 + 1]!, a[i * 3 + 2]!]);
 		const depth0 = per((r, i) => pick(r.receivers.direct, i) + pick(r.receivers.sky, i));
 		const depth1 = per((r, i) => pick(r.receivers.bounceOne, i));
 		const deeper = per((r, i) => pick(r.receivers.remaining, i));
-		const total = per((r, i) => pick(r.receivers.direct, i) + pick(r.receivers.sky, i) + pick(r.receivers.bounceOne, i) + pick(r.receivers.remaining, i));
+		const total = per(
+			(r, i) =>
+				pick(r.receivers.direct, i) +
+				pick(r.receivers.sky, i) +
+				pick(r.receivers.bounceOne, i) +
+				pick(r.receivers.remaining, i),
+		);
 		// Every seed must be a finite, converged solve: a mean over seeds can hide a broken one.
 		const perSeed = runs.map((r) => ({
 			status: r.status,
@@ -113,8 +129,32 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 			ms: Object.fromEntries(Object.entries(w.milliseconds).map(([k, v]) => [k, Math.round(v)])),
 			retainedBytes: w.retainedBytes,
 		};
-		console.log(name, 'nrms', (100 * nrms).toFixed(2) + '%', JSON.stringify(rows.map((r) => [r.receiver, r.reference.toPrecision(4), r.d1.toPrecision(4), (100 * r.relative).toFixed(1) + '%', '±' + (100 * r.referenceHalf).toFixed(1)])));
-		console.log(name, 'split', JSON.stringify(rows.map((r) => [r.receiver, ...[r.depth0, r.depth1, r.deeper].map(([a, b]) => `${a.toPrecision(3)}/${b.toPrecision(3)}`)])));
+		console.log(
+			name,
+			'nrms',
+			(100 * nrms).toFixed(2) + '%',
+			JSON.stringify(
+				rows.map((r) => [
+					r.receiver,
+					r.reference.toPrecision(4),
+					r.d1.toPrecision(4),
+					(100 * r.relative).toFixed(1) + '%',
+					'±' + (100 * r.referenceHalf).toFixed(1),
+				]),
+			),
+		);
+		console.log(
+			name,
+			'split',
+			JSON.stringify(
+				rows.map((r) => [
+					r.receiver,
+					...[r.depth0, r.depth1, r.deeper].map(
+						([a, b]) => `${a.toPrecision(3)}/${b.toPrecision(3)}`,
+					),
+				]),
+			),
+		);
 	}
 	mkdirSync('tests/e2e/d1-qualification/evidence', { recursive: true });
 	writeFileSync('tests/e2e/d1-qualification/evidence/chain.json', JSON.stringify(report, null, 1));
@@ -132,7 +172,8 @@ it('matches an independent multibounce path tracer through four rooms', { timeou
 			expect(seed.buried + seed.removed, name).toBe(0);
 		}
 		expect(gate.nrms, name).toBeLessThan(0.05);
-		for (const r of gate.rows) expect(Math.abs(r.errorOfExposed), `${name} ${r.receiver}`).toBeLessThan(0.1);
+		for (const r of gate.rows)
+			expect(Math.abs(r.errorOfExposed), `${name} ${r.receiver}`).toBeLessThan(0.1);
 		for (const r of gate.rows.filter((r) => /room[34]/.test(r.receiver) && r.conclusive))
 			expect(Math.abs(r.relative), `${name} ${r.receiver}`).toBeLessThan(0.1);
 	}

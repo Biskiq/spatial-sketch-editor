@@ -238,8 +238,12 @@ function adaptiveExposed(
 	const out: Piece[] = [];
 	const visit = (t: Vec3[], depth: number) => {
 		const centroid = vec3((k) => (t[0]![k]! + t[1]![k]! + t[2]![k]!) / 3);
-		const min = vec3((k) => Math.min(t[0]![k]!, t[1]![k]!, t[2]![k]!) - lift);
-		const max = vec3((k) => Math.max(t[0]![k]!, t[1]![k]!, t[2]![k]!) + lift);
+		// Winding is evaluated on the cell lifted off the receiving side, and is constant
+		// there unless a face crosses that lifted cell: a face flush with the patch (a
+		// solid resting on it) stays below it and does not make the cell mixed.
+		const up = t.map((q) => vec3((k) => q[k]! + normal[k]! * lift));
+		const min = vec3((k) => Math.min(up[0]![k]!, up[1]![k]!, up[2]![k]!) - lift / 4);
+		const max = vec3((k) => Math.max(up[0]![k]!, up[1]![k]!, up[2]![k]!) + lift / 4);
 		if (!boxMeetsFaces(solid, min, max)) {
 			if (!inside(centroid)) out.push({ triangle: piece.triangle, points: t });
 			return;
@@ -263,6 +267,50 @@ function adaptiveExposed(
 	for (let i = 1; i + 1 < piece.points.length; i++)
 		visit([piece.points[0]!, piece.points[i]!, piece.points[i + 1]!], 0);
 	return out;
+}
+
+/**
+ * Candidate pairs whose padded bounds share a cell of a uniform grid: adaptive
+ * refinement leaves thousands of pieces, and only bound-overlapping pairs can share
+ * an edge.
+ */
+function* neighbourPairs(pieces: readonly Piece[], pad: number): Generator<[number, number]> {
+	const lo = [Infinity, Infinity, Infinity];
+	const hi = [-Infinity, -Infinity, -Infinity];
+	const bounds = pieces.map((piece) => {
+		const min = vec3((k) => Math.min(...piece.points.map((q) => q[k]!)) - pad);
+		const max = vec3((k) => Math.max(...piece.points.map((q) => q[k]!)) + pad);
+		for (let k = 0; k < 3; k++) {
+			lo[k] = Math.min(lo[k]!, min[k]!);
+			hi[k] = Math.max(hi[k]!, max[k]!);
+		}
+		return { min, max };
+	});
+	const cell = Math.max(...[0, 1, 2].map((k) => hi[k]! - lo[k]!)) / 64 || 1;
+	const buckets = new Map<string, number[]>();
+	bounds.forEach(({ min, max }, i) => {
+		const a = min.map((v, k) => Math.floor((v - lo[k]!) / cell));
+		const b = max.map((v, k) => Math.floor((v - lo[k]!) / cell));
+		for (let x = a[0]!; x <= b[0]!; x++)
+			for (let y = a[1]!; y <= b[1]!; y++)
+				for (let z = a[2]!; z <= b[2]!; z++) {
+					const key = `${x},${y},${z}`;
+					const bucket = buckets.get(key);
+					if (bucket) bucket.push(i);
+					else buckets.set(key, [i]);
+				}
+	});
+	const seen = new Set<number>();
+	for (const bucket of buckets.values())
+		for (let u = 0; u < bucket.length; u++)
+			for (let v = u + 1; v < bucket.length; v++) {
+				const [i, j] = [bucket[u]!, bucket[v]!];
+				const pair = i * pieces.length + j;
+				if (seen.has(pair)) continue;
+				seen.add(pair);
+				const [p, q] = [bounds[i]!, bounds[j]!];
+				if ([0, 1, 2].every((k) => p.min[k]! <= q.max[k]! && q.min[k]! <= p.max[k]!)) yield [i, j];
+			}
 }
 
 /** Two pieces share an edge segment of positive length. */
@@ -362,14 +410,15 @@ export function contactSplit(
 	// Edge-connected components.
 	const parent = pieces.map((_, i) => i);
 	const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-	for (let i = 0; i < pieces.length; i++)
-		for (let j = i + 1; j < pieces.length; j++)
-			if (find(i) !== find(j) && shareEdge(pieces[i]!, pieces[j]!, 10 * tol))
-				parent[find(j)] = find(i);
+	for (const [i, j] of neighbourPairs(pieces, 10 * tol))
+		if (find(i) !== find(j) && shareEdge(pieces[i]!, pieces[j]!, 10 * tol))
+			parent[find(j)] = find(i);
 	const groups = new Map<number, Piece[]>();
 	pieces.forEach((piece, i) => {
 		const root = find(i);
-		groups.set(root, [...(groups.get(root) ?? []), piece]);
+		const group = groups.get(root);
+		if (group) group.push(piece);
+		else groups.set(root, [piece]);
 	});
 	// Stable keys: components ordered by their lowest rounded vertex.
 	const keyed = [...groups.values()]

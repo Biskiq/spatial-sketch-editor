@@ -4,7 +4,7 @@
  * own radiometry. Direct light stays with the raster lights; D1 only reads them
  * to form H0, so nothing here is drawn twice.
  */
-import type { Light, Mesh, Object3D, Scene } from 'three';
+import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
 import { punctualLights } from '../skylight/bounce-key';
 import type { participants } from '../skylight/participants';
@@ -32,6 +32,19 @@ function visible(object: Object3D): boolean {
 
 const round = (v: number) => Number(v.toPrecision(9));
 
+/**
+ * V1 (and so D1's patches and rays) reads an alpha map's red channel, as three
+ * r187's node opacity path does; LF5's surface coverage keeps its legacy green
+ * convention (surface-coverage.ts). The two agree only when the map's red and
+ * green match, which nothing here verifies, so a cut-out with an alpha map is
+ * provisional rather than qualified.
+ */
+function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
+	const cutout = material as Material & { alphaMap?: unknown };
+	if (!cutout.alphaMap || !(material.alphaTest > 0)) return entry;
+	return { ...entry, labels: [...entry.labels, 'alpha-channel-divergence'] };
+}
+
 /** Reflectance by drawable (material uuid) and a key of the values themselves. */
 export function participantReflectance(entries: Entries): {
 	table: [string, Reflectance][];
@@ -43,7 +56,7 @@ export function participantReflectance(entries: Entries): {
 		const slots = source.map((material) => {
 			const entry = uncertain
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
-				: reflectanceOf(material);
+				: withAlphaChannel(reflectanceOf(material), material);
 			table.set(material.uuid, entry);
 			return `${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});
