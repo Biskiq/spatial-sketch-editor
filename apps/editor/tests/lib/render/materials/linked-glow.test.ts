@@ -15,7 +15,7 @@ import {
 	srgbHexToLinear,
 } from '$lib/render/materials/finish-glow';
 import { createFinishMaterial } from '$lib/render/resources/finish-sampling';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 
 function descriptor(overrides: Partial<StandardMaterialDescriptor> = {}): StandardMaterialDescriptor {

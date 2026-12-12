@@ -19,6 +19,7 @@
  *  keep an image untinted is removed with the image when no other map override
  *  remains and the patch does not itself author the colour.
  */
+import { isPbrRecipe, isProceduralRecipe } from '../../materials/types';
 import { pruneOverrides, readOverrides } from '../../materials/read-finish';
 import { normalizeOffset, normalizeRotation } from '../../materials/read';
 import { catalogueRecipe } from '../../materials/catalogue';
@@ -147,7 +148,7 @@ function bindsNormal(overrides: FinishOverrides | undefined, base: Recipe | unde
 	if (override === null) return false;
 	if (override !== undefined) return true;
 	const effective = base ?? NEUTRAL_RECIPE;
-	return effective.profile !== 'solid-wood/v1' && effective.maps.normal !== undefined;
+	return isPbrRecipe(effective) && effective.maps.normal !== undefined;
 }
 
 /**
@@ -189,7 +190,8 @@ export function applyFinishPatch(
 		}
 		seen.add(edit.field);
 		if (
-			baseRecipe?.profile === 'solid-wood/v1' &&
+			baseRecipe !== undefined &&
+			isProceduralRecipe(baseRecipe) &&
 			edit.op !== 'reset' &&
 			edit.field !== 'color' &&
 			edit.field !== 'roughness'

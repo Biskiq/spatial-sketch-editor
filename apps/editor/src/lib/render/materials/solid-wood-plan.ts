@@ -55,7 +55,7 @@ export function lazySolidWoodContext(
 	return { lazy: true, ...(materialFrame === undefined ? {} : { materialFrame }), resolve };
 }
 
-function resolveContext(
+export function resolveSolidWoodContext(
 	source: SolidWoodContextSource | undefined,
 ): SolidWoodRenderContext | undefined {
 	if (source === undefined) return undefined;
@@ -139,7 +139,7 @@ export function solidWoodPlanForInputs(
 	issues?: MaterialIssue[],
 ): SolidWoodMaterialPlan | undefined {
 	if (treatment !== undefined || inputs.profile !== MATERIAL_SOLID_WOOD_PROFILE) return undefined;
-	const context = resolveContext(source);
+	const context = resolveSolidWoodContext(source);
 	if (context?.refusal !== undefined) {
 		issues?.push(context.refusal);
 		return undefined;

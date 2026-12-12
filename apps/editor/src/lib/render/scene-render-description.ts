@@ -47,7 +47,7 @@ import type {
 } from '@portfolio/project-model/scene';
 import type { FormMesh } from '@portfolio/geometry-core';
 import { modelLook } from './materials/finish-family';
-import { materialKey } from './resources/material-descriptor';
+import { materialKey } from './resources/material-key';
 import {
 	geometryKeyOf,
 	type GeometrySpec,

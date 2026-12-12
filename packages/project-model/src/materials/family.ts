@@ -32,6 +32,15 @@ export const MATERIAL_GLOW_PROFILE = 'pbr-glow/v1' as const;
 /** Versioned 3D fabrication-aware solid-wood family (T2 C1). */
 export const MATERIAL_SOLID_WOOD_PROFILE = 'solid-wood/v1' as const;
 
+/** Closed layered craft-scattering family (T2 C2). */
+export const MATERIAL_CRAFT_SURFACE_PROFILE = 'craft-surface/v1' as const;
+
+/** The capability declared in dependency locks for `craft-surface/v1`. */
+export const MATERIAL_CRAFT_SURFACE_CAPABILITY = {
+	id: 'craft-surface',
+	version: '1',
+} as const;
+
 /** The capability declared in dependency locks for `solid-wood/v1`. */
 export const MATERIAL_SOLID_WOOD_CAPABILITY = {
 	id: 'solid-wood',
@@ -50,7 +59,14 @@ export const MATERIAL_SOLID_WOOD_CAPABILITY = {
 export const MATERIAL_THIN_PANE_PROFILE = 'pbr-thin-pane/v1' as const;
 
 /** The named family behind one profile discriminator. */
-export const MATERIAL_FAMILIES = ['opaque', 'cutout', 'glow', 'thin-pane', 'solid-wood'] as const;
+export const MATERIAL_FAMILIES = [
+	'opaque',
+	'cutout',
+	'glow',
+	'thin-pane',
+	'solid-wood',
+	'craft-surface',
+] as const;
 export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
 
 /**
@@ -72,9 +88,16 @@ export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
 			MATERIAL_CUTOUT_PROFILE,
 			MATERIAL_GLOW_PROFILE,
 			MATERIAL_SOLID_WOOD_PROFILE,
+			MATERIAL_CRAFT_SURFACE_PROFILE,
 			MATERIAL_THIN_PANE_PROFILE,
 		]
-	: [MATERIAL_PROFILE, MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE, MATERIAL_SOLID_WOOD_PROFILE];
+	: [
+			MATERIAL_PROFILE,
+			MATERIAL_CUTOUT_PROFILE,
+			MATERIAL_GLOW_PROFILE,
+			MATERIAL_SOLID_WOOD_PROFILE,
+			MATERIAL_CRAFT_SURFACE_PROFILE,
+		];
 
 /** The family of one discriminator, or `null` for a profile this build refuses. */
 export function materialFamily(profile: unknown): MaterialFamily | null {
@@ -82,6 +105,7 @@ export function materialFamily(profile: unknown): MaterialFamily | null {
 	if (profile === MATERIAL_CUTOUT_PROFILE) return 'cutout';
 	if (profile === MATERIAL_GLOW_PROFILE) return 'glow';
 	if (profile === MATERIAL_SOLID_WOOD_PROFILE) return 'solid-wood';
+	if (profile === MATERIAL_CRAFT_SURFACE_PROFILE) return 'craft-surface';
 	if (profile === MATERIAL_THIN_PANE_PROFILE && THIN_PANE_ADMITTED) return 'thin-pane';
 	return null;
 }
@@ -96,26 +120,37 @@ export function materialFamilyCapability(profile: string): { id: string; version
 	const family = materialFamily(profile);
 	if (family === null) return null;
 	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
-	return { id: `pbr-${family === 'opaque' ? 'metallic-roughness' : family}`, version: '1' };
+	if (family === 'craft-surface') return MATERIAL_CRAFT_SURFACE_CAPABILITY;
+	return {
+		id: `pbr-${family === 'opaque' ? 'metallic-roughness' : family}`,
+		version: '1',
+	};
 }
 
 /**
  * The capability required in `resource:material` dependency locks for `profile`.
  * Preserves `pbr-metallic-roughness@1` for all existing `pbr-*` definitions
- * while locking `solid-wood/v1` definitions to `solid-wood@1`.
+ * while locking `solid-wood/v1` to `solid-wood@1` and `craft-surface/v1` to
+ * `craft-surface@1`.
  */
 export function expectedMaterialLockCapability(profile: string): {
 	readonly id: string;
 	readonly version: string;
 } {
-	return materialFamily(profile) === 'solid-wood'
-		? MATERIAL_SOLID_WOOD_CAPABILITY
-		: { id: 'pbr-metallic-roughness', version: '1' };
+	const family = materialFamily(profile);
+	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
+	if (family === 'craft-surface') return MATERIAL_CRAFT_SURFACE_CAPABILITY;
+	return { id: 'pbr-metallic-roughness', version: '1' };
+}
+
+/** Whether a family is a procedural 3D craft family that binds a material frame. */
+export function familyBindsMaterialFrame(family: MaterialFamily | null): boolean {
+	return family === 'solid-wood' || family === 'craft-surface';
 }
 
 /** Whether a family reads any map at all. */
 export function familyReadsMaps(family: MaterialFamily): boolean {
-	return family !== 'thin-pane' && family !== 'solid-wood';
+	return family !== 'thin-pane' && family !== 'solid-wood' && family !== 'craft-surface';
 }
 
 /** The map roles a family may bind. A family with no map reads names none. */

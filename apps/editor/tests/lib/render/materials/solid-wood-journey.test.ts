@@ -50,7 +50,7 @@ import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import { getMaterial, materialById } from '$lib/content/materials';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { resolveSceneSurfaceLook } from '$lib/render/layout/scene-surface-look';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import { describeSceneRender, type SceneFormSupport } from '$lib/render/scene-render-description';
 import type { MaterialId } from '$lib/types/materials';
 import {

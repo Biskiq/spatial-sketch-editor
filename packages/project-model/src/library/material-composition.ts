@@ -262,12 +262,13 @@ export function composeFinishLibraryRecipe(capture: FinishLibraryCapture): Finis
 		};
 	}
 	const inputs = resolution.inputs;
-	if (inputs.profile === 'solid-wood/v1') {
+	if (inputs.profile === 'solid-wood/v1' || inputs.profile === 'craft-surface/v1') {
+		// A procedural family captures its effective (override-applied) source.
 		const payloadRead = readMaterialLibraryPayload({
 			formatVersion: MATERIAL_LIBRARY_PAYLOAD_FORMAT_VERSION,
 			kind: 'material',
 			name: capture.name,
-			recipe: inputs.solidWood,
+			recipe: inputs.profile === 'solid-wood/v1' ? inputs.solidWood : inputs.craftSurface,
 		});
 		if (!payloadRead.success) {
 			return { ok: false, issues: payloadRead.issues };

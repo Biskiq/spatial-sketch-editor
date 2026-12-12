@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Mapping } from '@portfolio/project-model/materials';
 import { materials } from '$lib/content/materials';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import {
 	draftAssetId,
 	draftLookSource,

@@ -133,7 +133,7 @@ export function materialBaseOf(instance: SceneMaterialInstance): string | null {
 function baseMappingOf(instance: SceneMaterialInstance, baseRecipe?: Recipe): Mapping {
 	const catalogue = catalogueBaseOf(instance);
 	const recipe = baseRecipe ?? (catalogue === null ? undefined : catalogueRecipe(catalogue));
-	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return NEUTRAL_RECIPE.mapping;
+	if (recipe === undefined || !('mapping' in recipe)) return NEUTRAL_RECIPE.mapping;
 	return recipe.mapping;
 }
 

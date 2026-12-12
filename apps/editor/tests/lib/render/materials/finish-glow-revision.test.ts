@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { readRecipe, type Hash, type Recipe } from '@portfolio/project-model/materials';
 import type { RuntimeScene, SceneMaterialInstance } from '@portfolio/project-model/scene';
 import { sceneFinishFor } from '$lib/render/materials/scene-instance-material';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 
 const BEFORE = `sha256-${'b'.repeat(64)}` as Hash;
 const AFTER = `sha256-${'c'.repeat(64)}` as Hash;

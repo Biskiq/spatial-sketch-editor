@@ -7,7 +7,7 @@
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
 import { punctualLights } from '../skylight/bounce-key';
-import { diffuseQualified } from '../skylight/bounce-material';
+import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
 import { reflectanceOf, type Reflectance } from './reflectance';
 import type { DiffuseLight, Rgb } from './types';
@@ -53,14 +53,13 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
  * (`solidWoodProfile`) has a procedural 3D colour field with no hit or site
  * evaluator yet; reading its uniform base colour would silently qualify a
  * reflectance the surface does not have, so it is `procedural-reflectance`.
+ * C2 timber and woven cloth are withheld the same way; C2 ceramic and metal
+ * are uniform physical materials read through the ordinary contract.
  */
 export function admittedReflectance(material: Material): Reflectance {
 	const entry = withAlphaChannel(reflectanceOf(material), material);
 	if (diffuseQualified(material)) return entry;
-	const procedural =
-		(material.userData as { solidWoodProfile?: unknown } | undefined)?.solidWoodProfile !==
-		undefined;
-	const label = procedural ? 'procedural-reflectance' : 'unqualified-lobe';
+	const label = proceduralReflectance(material) ? 'procedural-reflectance' : 'unqualified-lobe';
 	return { rho: [0, 0, 0], labels: [...new Set([...entry.labels, label])].sort() };
 }
 

@@ -142,7 +142,7 @@ async function mounted(options: {
 			? {}
 			: {
 					resources: {
-						formatVersion: 9 as const,
+						formatVersion: 10 as const,
 						resources: [options.modelEntry.resource]
 					}
 				}),

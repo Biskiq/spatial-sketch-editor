@@ -10,6 +10,7 @@
 import { dedupeMaterialIssues, sortMaterialIssues, type MaterialIssue } from './issues';
 import {
 	familyAdmitsRepresentation,
+	familyBindsMaterialFrame,
 	familyMapRoles,
 	familyRequiredMapRoles,
 	materialFamily,
@@ -191,19 +192,20 @@ function checkFrameAndAlignment(
 	facts: TargetFacts,
 	issues: MaterialIssue[],
 ): boolean {
-	if (target.alignment !== undefined && inputs.profile === 'solid-wood/v1') {
+	const procedural = familyBindsMaterialFrame(materialFamily(inputs.profile));
+	if (target.alignment !== undefined && procedural) {
 		issues.push(
 			issue(
 				'mapping-requires-metric-basis',
 				'$.alignment',
-				'P4 Align applies to admitted 2D maps only; use a 3D material frame for solid wood.',
+				`P4 Align applies to admitted 2D maps only; use a 3D material frame for ${inputs.profile}.`,
 				undefined,
 				target.subject,
 			),
 		);
 		return false;
 	}
-	if (inputs.profile === 'solid-wood/v1' && facts.representation === 'imported') {
+	if (procedural && facts.representation === 'imported') {
 		// An imported model's draws are node-local with no metric, construction or
 		// shared-stock correspondence; 3D stock coordinates would be incoherent
 		// across its meshes. Refuse rather than render a masquerading grain.
@@ -211,14 +213,14 @@ function checkFrameAndAlignment(
 			issue(
 				'unsupported-representation',
 				'$.target.representation',
-				'Solid wood needs native geometry; assign it to a primitive, Form or Layout surface.',
+				`${inputs.profile} needs native geometry; assign it to a primitive, Form or Layout surface.`,
 				undefined,
 				target.subject,
 			),
 		);
 		return false;
 	}
-	if (target.materialFrame !== undefined && inputs.profile !== 'solid-wood/v1') {
+	if (target.materialFrame !== undefined && !procedural) {
 		issues.push(
 			issue(
 				'material-frame-unsupported-family',

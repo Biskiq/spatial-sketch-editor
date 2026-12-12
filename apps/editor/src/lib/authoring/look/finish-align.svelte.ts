@@ -16,7 +16,7 @@ import { baseRecipeOf, type FinishSource } from '@portfolio/project-model/scene-
 import {
 	MATERIAL_MAP_ROLES,
 	NEUTRAL_RECIPE,
-	isSolidWoodRecipe,
+	isProceduralRecipe,
 	type Mapping,
 	type MetricAlignment,
 	type Recipe,
@@ -59,10 +59,10 @@ export function alignEligibility(
 	recipes: ReadonlyMap<string, Recipe>,
 ): AlignEligibility {
 	const base = baseRecipeOf({ id: '', name: '', base: source.base }, recipes) ?? NEUTRAL_RECIPE;
-	if (isSolidWoodRecipe(base)) {
+	if (isProceduralRecipe(base)) {
 		return {
 			kind: 'refused',
-			reason: 'Solid-wood Finishes use 3D stock coordinates · Align uses 2D maps',
+			reason: `${base.profile === 'solid-wood/v1' ? 'Solid-wood' : 'Craft-surface'} Finishes use 3D stock coordinates · Align uses 2D maps`,
 		};
 	}
 	const mapping = source.overrides?.mapping ?? base.mapping;

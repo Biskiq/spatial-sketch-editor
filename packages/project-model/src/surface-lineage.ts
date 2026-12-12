@@ -6,6 +6,7 @@
  * from the accepted Scene snapshot, validates the correspondence, and prunes
  * refs whose Layout identity retired.
  */
+import { isProceduralRecipe } from './materials/types';
 import {
 	normalizeLayoutSurfaceLineage,
 	resolveLayoutSurface,
@@ -98,7 +99,7 @@ function finishSamplingBases(
 				? (catalogueRecipe(instance.base.catalogue) ?? null)
 				: (recipes?.get(instance.base.material) ?? null);
 	}
-	if (recipe === null || recipe.profile === 'solid-wood/v1') return null;
+	if (recipe === null || isProceduralRecipe(recipe)) return null;
 	const setMapping = overrides?.mapping ?? recipe.mapping;
 	const bases: RenderedSamplingBase[] = [];
 	for (const role of MATERIAL_MAP_ROLES) {

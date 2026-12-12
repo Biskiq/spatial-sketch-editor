@@ -16,8 +16,7 @@
 import { dedupeMaterialIssues, type MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
 import { MATERIAL_PROFILE, materialFamily } from './family';
-import { completeFamilyRecipe } from './read-families';
-import { readSolidWoodRecipe } from './solid-wood';
+import { PROCEDURAL_READERS, completeFamilyRecipe } from './read-families';
 import { METRIC_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
 import {
 	MATERIAL_MAP_ROLES,
@@ -632,11 +631,11 @@ export function readRecipe(input: unknown): RecipeReadResult {
 		reader.problem('$.profile', 'unknown-profile', `Use ${MATERIAL_PROFILE}.`);
 		return { success: false, issues: resultIssues(reader) };
 	}
-	if (family === 'solid-wood') {
-		const wood = readSolidWoodRecipe(reader, record);
-		return wood === null
+	if (family === 'solid-wood' || family === 'craft-surface') {
+		const recipe = PROCEDURAL_READERS[family](reader, record);
+		return recipe === null
 			? { success: false, issues: resultIssues(reader) }
-			: { success: true, recipe: deepFreeze(wood) };
+			: { success: true, recipe: deepFreeze(recipe) };
 	}
 	const keys =
 		family === 'cutout' ? CUTOUT_RECIPE_KEYS : family === 'glow' ? GLOW_RECIPE_KEYS : RECIPE_KEYS;

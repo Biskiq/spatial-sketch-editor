@@ -17,7 +17,7 @@ import {
 } from '$lib/authoring/stage/slice/stage-clip';
 import { hasSliceClipMask, NEVER_CUT_TOP_Y } from '$lib/render/clip/slice-clip-mask';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 
 /** Whether any plane keeps this `y` out (the CPU side of the fragment test). */
 function discardedAt(clip: ReturnType<typeof createStageClip>, y: number): boolean {

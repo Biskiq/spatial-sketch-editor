@@ -12,6 +12,7 @@ import {
 	MATERIAL_CUTOUT_PROFILE,
 	MATERIAL_GLOW_PROFILE,
 	MATERIAL_SOLID_WOOD_PROFILE,
+	MATERIAL_CRAFT_SURFACE_PROFILE,
 } from './family';
 import { dedupeMaterialIssues } from './issues';
 import { deepFreeze } from './immutable';
@@ -23,6 +24,12 @@ import {
 	type SolidWoodRecipe,
 } from './solid-wood';
 import { applySolidWoodOverrides } from './solid-wood-noise';
+import {
+	applyCraftSurfaceOverrides,
+	craftSurfaceRepresentativeSummary,
+	isCraftSurfaceRecipe,
+	type CraftSurfaceRecipe,
+} from './craft-surface';
 import type {
 	BoundInputs,
 	Colour,
@@ -240,8 +247,13 @@ function provenance(source: 'base' | 'override' | 'disabled'): FieldProvenance {
 	return { source };
 }
 
-function resolveSolidWoodFinish(
-	recipe: SolidWoodRecipe,
+/**
+ * Resolve a procedural 3D craft Finish (`solid-wood/v1`, `craft-surface/v1`).
+ * Both admit only colour and roughness overrides; the family's own source owns
+ * every other channel and the 3D material frame replaces 2D mapping.
+ */
+function resolveProceduralFinish(
+	recipe: SolidWoodRecipe | CraftSurfaceRecipe,
 	overrides: FinishOverrides | undefined,
 	palette: readonly PaletteSlot[] | undefined,
 	issues: MaterialIssue[],
@@ -250,28 +262,28 @@ function resolveSolidWoodFinish(
 		issues.push({
 			code: 'unsupported-override',
 			path: '$.overrides.metalness',
-			action: 'solid-wood/v1 is dielectric and only admits colour and roughness overrides.',
+			action: `${recipe.profile} owns its conductor/dielectric choice and only admits colour and roughness overrides.`,
 		});
 	}
 	if (overrides?.occlusionStrength !== undefined) {
 		issues.push({
 			code: 'unsupported-override',
 			path: '$.overrides.occlusionStrength',
-			action: 'solid-wood/v1 only admits colour and roughness overrides.',
+			action: `${recipe.profile} only admits colour and roughness overrides.`,
 		});
 	}
 	if (overrides?.normalScale !== undefined) {
 		issues.push({
 			code: 'unsupported-override',
 			path: '$.overrides.normalScale',
-			action: 'solid-wood/v1 only admits colour and roughness overrides.',
+			action: `${recipe.profile} only admits colour and roughness overrides.`,
 		});
 	}
 	if (overrides?.mapping !== undefined) {
 		issues.push({
 			code: 'unsupported-override',
 			path: '$.overrides.mapping',
-			action: 'solid-wood/v1 uses a 3D material frame rather than 2D UV mapping overrides.',
+			action: `${recipe.profile} uses a 3D material frame rather than 2D UV mapping overrides.`,
 		});
 	}
 	if (overrides?.maps !== undefined) {
@@ -281,7 +293,7 @@ function resolveSolidWoodFinish(
 					code: 'unsupported-override',
 					path: `$.overrides.maps.${role}`,
 					role,
-					action: 'solid-wood/v1 does not bind 2D image map overrides.',
+					action: `${recipe.profile} does not bind 2D image map overrides.`,
 				});
 			}
 		}
@@ -315,21 +327,19 @@ function resolveSolidWoodFinish(
 		}
 	}
 
-	const effectiveRecipe = applySolidWoodOverrides(recipe, {
+	const effectOverrides = {
 		...(resolvedColorHex === undefined ? {} : { colorHex: resolvedColorHex }),
 		...(overrides?.roughness === undefined ? {} : { roughness: overrides.roughness }),
-	});
-	const summary = solidWoodRepresentativeSummary(effectiveRecipe);
+	};
 	const provenanceMaps = {} as Record<MapRole, FieldProvenance>;
 	for (const role of MATERIAL_MAP_ROLES) provenanceMaps[role] = provenance('base');
-	const inputs: BoundInputs = {
-		profile: MATERIAL_SOLID_WOOD_PROFILE,
-		color: resolvedColorHex ?? summary.color,
-		roughness: overrides?.roughness ?? summary.roughness,
-		metalness: 0,
+	const common = {
 		occlusionStrength: 1,
 		normalScale: 1,
-		mapping: { kind: 'target', metric: { tileMeters: [1, 1], rotation: 0, offset: [0, 0] } },
+		mapping: {
+			kind: 'target',
+			metric: { tileMeters: [1, 1], rotation: 0, offset: [0, 0] },
+		} as const,
 		maps: {},
 		provenance: {
 			color: colorProvenance,
@@ -340,8 +350,31 @@ function resolveSolidWoodFinish(
 			mapping: provenance('base'),
 			maps: provenanceMaps,
 		},
-		solidWood: effectiveRecipe,
 	};
+	let inputs: BoundInputs;
+	if (isSolidWoodRecipe(recipe)) {
+		const effectiveRecipe = applySolidWoodOverrides(recipe, effectOverrides);
+		const summary = solidWoodRepresentativeSummary(effectiveRecipe);
+		inputs = {
+			profile: MATERIAL_SOLID_WOOD_PROFILE,
+			color: resolvedColorHex ?? summary.color,
+			roughness: overrides?.roughness ?? summary.roughness,
+			metalness: 0,
+			...common,
+			solidWood: effectiveRecipe,
+		};
+	} else {
+		const effectiveRecipe = applyCraftSurfaceOverrides(recipe, effectOverrides);
+		const summary = craftSurfaceRepresentativeSummary(effectiveRecipe);
+		inputs = {
+			profile: MATERIAL_CRAFT_SURFACE_PROFILE,
+			color: resolvedColorHex ?? summary.color,
+			roughness: overrides?.roughness ?? summary.roughness,
+			metalness: summary.metalness,
+			...common,
+			craftSurface: effectiveRecipe,
+		};
+	}
 	return { inputs: deepFreeze(inputs), issues: dedupeMaterialIssues(issues) };
 }
 
@@ -383,8 +416,8 @@ export function resolveFinish(
 	if (baseRecipe === null) {
 		return { inputs: null, issues: dedupeMaterialIssues(issues) };
 	}
-	if (isSolidWoodRecipe(baseRecipe)) {
-		return resolveSolidWoodFinish(baseRecipe, normalizedOverrides, palette, issues);
+	if (isSolidWoodRecipe(baseRecipe) || isCraftSurfaceRecipe(baseRecipe)) {
+		return resolveProceduralFinish(baseRecipe, normalizedOverrides, palette, issues);
 	}
 
 	const setMapping = normalizedOverrides?.mapping ?? baseRecipe.mapping;

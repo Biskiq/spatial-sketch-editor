@@ -1,5 +1,6 @@
 /** The shared Finish edit plan: colour, sheen and metal updates. */
 
+import { isProceduralRecipe } from '../../materials/types';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import { type LayoutDocumentFields } from '@portfolio/layout-core/wall';
 import { MATERIAL_NEUTRAL_BASE_ID, type Recipe } from '../../materials/types';
@@ -133,7 +134,8 @@ export function planEdit(
 			? input.materialRecipes?.get(existingProject.base.material)
 			: undefined;
 	if (
-		existingBaseRecipe?.profile === 'solid-wood/v1' &&
+		existingBaseRecipe !== undefined &&
+		isProceduralRecipe(existingBaseRecipe) &&
 		((input.edit.metalness !== undefined && input.edit.metalness !== null) ||
 			(input.edit.colorMap !== undefined && input.edit.colorMap !== null) ||
 			(input.edit.tileMeters !== undefined && input.edit.tileMeters !== null) ||
@@ -142,7 +144,7 @@ export function planEdit(
 		return {
 			kind: 'rejected',
 			code: 'unsupported-override',
-			message: 'solid-wood/v1 only admits colour and roughness Finish overrides.',
+			message: `${existingBaseRecipe.profile} only admits colour and roughness Finish overrides.`,
 		};
 	}
 	const materials = [...base.materials];

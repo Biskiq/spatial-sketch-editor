@@ -139,10 +139,23 @@ class DiffuseCaptureModel extends LightingModel {
 	}
 }
 
+/**
+ * Whether a material carries a procedural 3D reflectance field (C1 solid wood;
+ * C2 timber and woven cloth) that no LF6 hit or site evaluator reproduces yet.
+ * C2 ceramic and metal are uniform: their diffuse is r187's physical lobe,
+ * which the capture model already qualifies, so they are not procedural.
+ */
+export function proceduralReflectance(material: Material): boolean {
+	const userData = material.userData as
+		| { solidWoodProfile?: unknown; craftSubstrate?: unknown }
+		| undefined;
+	if (userData?.solidWoodProfile !== undefined) return true;
+	return userData?.craftSubstrate === 'timber' || userData?.craftSubstrate === 'cloth';
+}
+
 /** Physical extensions and procedural 3D families without LF6 hit/site evaluators capture black. */
 export function diffuseQualified(material: Material): boolean {
-	const userData = material.userData as { solidWoodProfile?: unknown } | undefined;
-	if (userData?.solidWoodProfile !== undefined) return false;
+	if (proceduralReflectance(material)) return false;
 	if (!(material instanceof MeshPhysicalNodeMaterial)) return true;
 	return !(
 		material.useSheen ||

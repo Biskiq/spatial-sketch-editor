@@ -13,7 +13,7 @@ import {
 	opticalEditChanged,
 	type LibraryOpticalEdit,
 } from '@portfolio/project-model/library';
-import { isSolidWoodRecipe, MATERIAL_CUTOUT_PROFILE } from '@portfolio/project-model/materials';
+import { isProceduralRecipe, MATERIAL_CUTOUT_PROFILE } from '@portfolio/project-model/materials';
 import { baseRecipeOf } from '@portfolio/project-model/scene-planning';
 import { stageEnvelope, type StageAdapterServices } from '../stage/stage-adapter-host';
 import type { Inspected } from './finish-card-contract';
@@ -77,7 +77,7 @@ export async function composeFinishOpticalRevision(input: {
 	// *verified* as RGB-only before any recipe revision is accepted; an
 	// unverified image is not guessed to be RGB-only here. The carrier is the
 	// effective colour map: a sparse override replaces the base's binding.
-	if (next.profile === MATERIAL_CUTOUT_PROFILE && !isSolidWoodRecipe(recipe)) {
+	if (next.profile === MATERIAL_CUTOUT_PROFILE && !isProceduralRecipe(recipe)) {
 		const override = found.instance.overrides?.maps?.color;
 		const baseHash = recipe.maps.color?.image;
 		const textureId =

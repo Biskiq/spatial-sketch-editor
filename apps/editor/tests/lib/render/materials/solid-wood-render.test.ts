@@ -32,7 +32,8 @@ import {
 	triangleBumpGradient,
 } from '$lib/render/materials/query-vertex-layout';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { materialKey, type StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import { type StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import { admitsLocalReflection, runtimeLocalSurface } from '$lib/render/resources/reflection-material';
 import { describeSceneRender, type SceneFormSupport } from '$lib/render/scene-render-description';
 import type { SceneSurfaceRef } from '$lib/render/layout/surface-look';

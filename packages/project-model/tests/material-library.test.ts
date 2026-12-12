@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { isPbrRecipe } from '../src/materials/types';
 import {
 	MATERIAL_LIBRARY_MAX_CANONICAL_BYTES,
 	MATERIAL_LIBRARY_NAME_MAX_LENGTH,
@@ -293,7 +294,7 @@ describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', (
 			imageIndex: index
 		});
 		expect(composed.ok).toBe(true);
-		if (!composed.ok || composed.recipe.profile === 'solid-wood/v1') return;
+		if (!composed.ok || !isPbrRecipe(composed.recipe)) return;
 		expect(composed.recipe.roughness).toBe(0.08);
 		expect(composed.recipe.maps.normal?.image).toBe(hashB);
 		expect([...materialLibraryRecipeImages(composed.recipe)].sort()).toEqual([hashA, hashB, hashC]);
@@ -364,7 +365,7 @@ describe('T2 P3 — composeFinishLibraryRecipe & materialLibraryRecipeSubset', (
 			imageIndex: materialImageIndex([{ hash: hashA, source: { textureId: 't-a' } }])
 		});
 		expect(edited.ok).toBe(true);
-		if (!edited.ok || edited.recipe.profile === 'solid-wood/v1') return;
+		if (!edited.ok || !isPbrRecipe(edited.recipe)) return;
 		expect(edited.recipe.maps.color?.image).toBe(hashA);
 		const [sourceId, editedId] = await Promise.all([
 			materialLibraryContentId(source.payload),

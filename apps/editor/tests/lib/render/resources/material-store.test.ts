@@ -17,11 +17,8 @@ import {
 	MeshStandardMaterial,
 	Texture
 } from 'three';
-import {
-	canonicalColor,
-	materialKey,
-	type MaterialDescriptor
-} from '$lib/render/resources/material-descriptor';
+import { type MaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import { canonicalColor, materialKey } from '$lib/render/resources/material-key';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 
 describe('E7/R2b — a sampled descriptor binds the views it was given', () => {

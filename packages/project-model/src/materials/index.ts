@@ -69,6 +69,11 @@ export {
 	type PbrBoundSurface,
 	type PbrSurfaceRecipe,
 	type SolidWoodBoundInputs,
+	type CraftSurfaceBoundInputs,
+	type PbrRecipe,
+	type ProceduralRecipe,
+	isPbrRecipe,
+	isProceduralRecipe,
 	type ThinPaneRecipe,
 } from './types';
 
@@ -79,6 +84,9 @@ export {
 	MATERIAL_GLOW_PROFILE,
 	MATERIAL_SOLID_WOOD_CAPABILITY,
 	MATERIAL_SOLID_WOOD_PROFILE,
+	MATERIAL_CRAFT_SURFACE_CAPABILITY,
+	MATERIAL_CRAFT_SURFACE_PROFILE,
+	familyBindsMaterialFrame,
 	MATERIAL_THIN_PANE_PROFILE,
 	THIN_PANE_ADMITTED,
 	expectedMaterialLockCapability,
@@ -111,6 +119,70 @@ export {
 	type SolidWoodTangentMode,
 	type SolidWoodVariation,
 } from './solid-wood';
+export {
+	CRAFT_ANISOTROPY_LIMIT,
+	CRAFT_CLOTH_GAP_SHADE,
+	CRAFT_CLOTH_IOR,
+	CRAFT_COAT_IOR,
+	CRAFT_COVERAGE_MIN,
+	CRAFT_IOR_MAX,
+	CRAFT_IOR_MIN,
+	CRAFT_PITCH_MAX_METERS,
+	CRAFT_PITCH_MIN_METERS,
+	CRAFT_SHEEN_ROUGHNESS_MIN,
+	CRAFT_SURFACE_RECIPE_KEYS,
+	CRAFT_SURFACE_SPECIMENS,
+	DEFAULT_CRAFT_SURFACE_RECIPE,
+	clothAreaFractions,
+	clothMeanColor,
+	craftSurfaceRepresentativeSummary,
+	isCraftSurfaceRecipe,
+	applyCraftSurfaceOverrides,
+	proceduralRecipeSummary,
+	readCraftSurfaceRecipe,
+	type CraftSurfaceRecipe,
+	type CraftSubstrate,
+	type CraftCoat,
+	type CraftSheen,
+} from './craft-surface';
+export {
+	craftBsdfPdf,
+	evaluateCraftBsdf,
+	sampleCraftBsdf,
+	type CraftBaseComponent,
+	type CraftBsdf,
+	type CraftBsdfSample,
+	type CraftSpecLobe,
+} from './craft-bsdf';
+export {
+	CRAFT_TIMBER_IOR,
+	clothGapColor,
+	evaluateCraftPoint,
+	toShadingFrame,
+	weaveCrossAxis,
+	type CraftEvalInput,
+	type CraftEvalResult,
+} from './craft-eval';
+export {
+	SHADING_VIEW_EPSILON,
+	craftPointPdf,
+	craftPointResponse,
+	craftShadingFrame,
+	sampleCraftPoint,
+	type CraftPointSample,
+} from './craft-transport';
+export { filteredYarn, weaveWeights, type WeaveWeights } from './craft-weave';
+export {
+	CRAFT_ROUGHNESS_FLOOR,
+	charlieD,
+	charlieSheen,
+	dielectricF0,
+	fresnelConductor,
+	fresnelDielectric,
+	fresnelSchlick,
+	ggxAlpha,
+	neubeltV,
+} from './craft-microfacet';
 export {
 	SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE,
 	SOLID_WOOD_PORE_RELIEF,

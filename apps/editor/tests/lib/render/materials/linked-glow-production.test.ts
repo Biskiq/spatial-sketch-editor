@@ -16,7 +16,7 @@ import { BoxGeometry, Group, Mesh, MeshStandardMaterial, type Object3D } from 't
 import { linkedGlowFor, linkedGlowEmission } from '$lib/render/materials/finish-glow';
 import { creatureFreeRuntimeScene } from './linked-glow-production.fixture';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import { realizeModel } from '$lib/render/models/model-realization';
 import { MODEL_PART_USER_DATA_KEY } from '$lib/render/models/model-parts';

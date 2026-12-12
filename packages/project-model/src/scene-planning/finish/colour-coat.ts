@@ -14,6 +14,7 @@
  * same `planColourCoats`, so the number of Finish ids the editor allocates and
  * the number the planner consumes cannot disagree.
  */
+import { isPbrRecipe } from '../../materials/types';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { MaterialId, SceneColor, SceneMaterialInstance } from '../../scene';
@@ -153,10 +154,7 @@ export function coatRecipe(
 	overrides.color = typeof colour === 'string' ? colour : { slot: colour.slot };
 	const maps = { ...((overrides.maps as Record<string, unknown> | undefined) ?? {}) };
 	const recipe = baseRecipe(source.base, recipes);
-	if (
-		recipe === undefined ||
-		(recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined)
-	)
+	if (recipe === undefined || (isPbrRecipe(recipe) && recipe.maps.color !== undefined))
 		maps.color = null;
 	else delete maps.color;
 	if (Object.keys(maps).length === 0) delete overrides.maps;
@@ -183,9 +181,7 @@ export function coatKeepsRelief(
 		const override = source.overrides?.maps?.[role];
 		if (override === null) return false;
 		if (override !== undefined) return true;
-		return (
-			recipe !== undefined && recipe.profile !== 'solid-wood/v1' && recipe.maps[role] !== undefined
-		);
+		return recipe !== undefined && isPbrRecipe(recipe) && recipe.maps[role] !== undefined;
 	});
 }
 

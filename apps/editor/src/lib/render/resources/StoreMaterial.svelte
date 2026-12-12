@@ -15,7 +15,8 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { T } from '@threlte/core';
 	import { useRenderResources } from './render-resources';
-	import { materialKey, type MaterialDescriptor } from './material-descriptor';
+	import { type MaterialDescriptor } from './material-descriptor';
+import { materialKey } from './material-key';
 
 	let { descriptor }: { descriptor: MaterialDescriptor } = $props();
 

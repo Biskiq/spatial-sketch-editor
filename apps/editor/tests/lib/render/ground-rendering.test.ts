@@ -41,7 +41,7 @@ import { presentationOutputState } from '$lib/render/presentation/frame-presente
 import { CALIBRATED_RESPONSE, displayGain } from '$lib/render/presentation/reproduction';
 import { SPATIAL_TONE_MAPPING } from '$lib/render/presentation/spatial-shoulder';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import { createSkylightReceiver, bindSkylightMaterial } from '$lib/render/skylight/receiver';
 
 const TORONTO = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };

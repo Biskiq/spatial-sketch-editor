@@ -6,10 +6,7 @@
  * not part of the payload, so the card says "Saved Finish" rather than inventing
  * facts the saved copy does not carry.
  */
-import {
-	isSolidWoodRecipe,
-	solidWoodRepresentativeSummary,
-} from '@portfolio/project-model/materials';
+import { isProceduralRecipe, proceduralRecipeSummary } from '@portfolio/project-model/materials';
 import { finishSheenReading } from '@portfolio/project-model/scene-planning';
 import type {
 	MaterialLibraryItemSummary,
@@ -29,9 +26,8 @@ export function privateLibraryEntry(
 	imageUri: string | null,
 ): LibraryFinishEntry {
 	const recipe = item.payload?.recipe;
-	const woodSummary =
-		recipe && isSolidWoodRecipe(recipe) ? solidWoodRepresentativeSummary(recipe) : null;
-	const pbrRecipe = recipe && !isSolidWoodRecipe(recipe) ? recipe : undefined;
+	const woodSummary = recipe && isProceduralRecipe(recipe) ? proceduralRecipeSummary(recipe) : null;
+	const pbrRecipe = recipe && !isProceduralRecipe(recipe) ? recipe : undefined;
 	const mapping = pbrRecipe?.mapping;
 	const reading = finishSheenReading(
 		{ base: { material: item.summary.recipeHash } },

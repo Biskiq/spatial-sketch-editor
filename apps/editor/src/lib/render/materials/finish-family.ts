@@ -14,6 +14,7 @@ import {
 import type {
 	StandardFinishPlan,
 	MaterialDescriptor,
+	CraftSurfaceMaterialPlan,
 	SolidWoodMaterialPlan,
 	StandardMaterialDescriptor,
 } from '../resources/material-descriptor';
@@ -123,6 +124,7 @@ export function standardDescriptor(input: {
 	readonly normalScale: readonly [number, number] | null;
 	readonly finish: StandardFinishPlan | undefined;
 	readonly solidWood?: SolidWoodMaterialPlan;
+	readonly craftSurface?: CraftSurfaceMaterialPlan;
 	/** The stable owner of this surface's emission uniform. */
 	readonly glowKey?: string;
 }): StandardMaterialDescriptor {
@@ -139,6 +141,7 @@ export function standardDescriptor(input: {
 			: { normalScale: input.normalScale }),
 		...(input.finish === undefined ? {} : { finish: input.finish }),
 		...(input.solidWood === undefined ? {} : { solidWood: input.solidWood }),
+		...(input.craftSurface === undefined ? {} : { craftSurface: input.craftSurface }),
 		// Coverage is the carrier's alpha, so it is only admitted when the plan
 		// that samples the carrier actually bound. A failed acquisition keeps the
 		// opaque solid-colour repair and the visible issue instead.

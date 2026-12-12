@@ -9,6 +9,14 @@
 import { MATERIAL_CUTOUT_PROFILE, MATERIAL_GLOW_PROFILE } from './family';
 import type { MaterialReader } from './read';
 import type { PbrSurfaceRecipe, Recipe } from './types';
+import { readSolidWoodRecipe } from './solid-wood';
+import { readCraftSurfaceRecipe } from './craft-surface';
+
+/** The procedural families' whole readers: they share no PBR surface grammar. */
+export const PROCEDURAL_READERS = {
+	'solid-wood': readSolidWoodRecipe,
+	'craft-surface': readCraftSurfaceRecipe,
+} as const;
 
 const ALPHA_CUTOFF_MIN_EXCLUSIVE = 0;
 const ALPHA_CUTOFF_MAX = 1;

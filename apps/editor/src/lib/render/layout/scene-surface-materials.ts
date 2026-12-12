@@ -8,10 +8,10 @@ import {
 	releaseEffectiveVariant,
 } from '$lib/render/resources/texture-store';
 import {
-	materialKey,
 	type MaterialTextureSlotKey,
 	type StandardMaterialDescriptor,
 } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import {
 	applyLinkedEmission,
 	emissionChanged,
