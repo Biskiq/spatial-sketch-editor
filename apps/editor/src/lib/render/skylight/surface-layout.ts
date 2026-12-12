@@ -144,8 +144,7 @@ function joinStrips(planes: Plane[], axis: 'edgeU' | 'edgeV'): Plane[] {
 		}
 		const span = plane[axis === 'edgeU' ? 'edgeV' : 'edgeU'];
 		const direction = vertexKey(unit(plane[axis]));
-		const key = (point: Vec3) =>
-			[point, span, direction, vertexKey(plane.normal)].join('|');
+		const key = (point: Vec3) => [point, span, direction, vertexKey(plane.normal)].join('|');
 		const start = key(plane.anchor);
 		const end = key(linear(plane.anchor, 1, plane[axis], 1));
 		const before = ends.get(start);
