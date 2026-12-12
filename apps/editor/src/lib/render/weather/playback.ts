@@ -11,12 +11,13 @@ import {
 import {
 	Fn,
 	If,
+	ceil,
+	clamp,
 	Loop,
 	vec4,
 	rtt,
 	screenUV,
 	fwidth,
-	normalWorldGeometry,
 	step,
 	cameraPosition,
 	exp,
@@ -44,8 +45,13 @@ type Scalar = Node<'float'>;
 type Color = Node<'vec3'>;
 type Index = Node<'int'>;
 type Read = (d: Scalar) => Color;
-/** View samples per occurrence chord, at full and broad resolution. */
-export const FOG_CHORD_STEPS = 8;
+/**
+ * View samples per occurrence chord, at full and broad resolution: at least
+ * the first, more as the chord's own optical depth grows (one per
+ * `FOG_STEP_DEPTH`), at most the second.
+ */
+export const FOG_CHORD_STEPS = [8, 32] as const;
+export const FOG_STEP_DEPTH = 0.25;
 /** E1 optical depth across the bank interval above which the broad estimate is refined. */
 export const FOG_AIR_REFINE = 0.01;
 function volume(data: Float32Array, n: number, layers: number) {
@@ -59,7 +65,17 @@ function volume(data: Float32Array, n: number, layers: number) {
 	t.needsUpdate = true;
 	return t;
 }
-export function fogView() {
+/**
+ * `refine: 'always'` evaluates every bank pixel at full rate; qualification
+ * uses it as the reference for the half-resolution reconstruction.
+ */
+export function fogView({
+	refine = 'auto',
+	steps = FOG_CHORD_STEPS,
+}: {
+	readonly refine?: 'auto' | 'always';
+	readonly steps?: readonly [number, number];
+} = {}) {
 	const grid = texture3D(volume(new Float32Array(24), 1, 1));
 	const rows = Array.from({ length: 96 }, () => new Vector4());
 	const boxes = uniformArray(rows, 'vec4' as const);
@@ -133,8 +149,13 @@ export function fogView() {
 				tau.addAssign(span.y.sub(span.x).mul(f.center.w));
 				start.assign(min(start, span.x));
 				end.assign(max(end, span.y));
-				const ds = span.y.sub(span.x).div(FOG_CHORD_STEPS).toVar();
-				Loop(FOG_CHORD_STEPS, ({ i }) => {
+				const n = clamp(
+					ceil(span.y.sub(span.x).mul(f.center.w).div(FOG_STEP_DEPTH)),
+					steps[0],
+					steps[1],
+				).toVar();
+				const ds = span.y.sub(span.x).div(n).toVar();
+				Loop(n.toInt(), ({ i }) => {
 					const m = i.toVar();
 					const a = span.x.add(ds.mul(float(m))).toVar(),
 						mid = a.add(ds.mul(0.5)).toVar();
@@ -166,18 +187,21 @@ export function fogView() {
 		return { S, U, tau, start, end };
 	}
 	// Half-resolution estimate of whole-bank rays, without the surface behind.
-	const broad = rtt(
-		Fn(() => {
-			const ndc = screenUV.mul(2).sub(1);
-			const h = inverse.mul(vec4(ndc.x, ndc.y.negate(), 0.5, 1));
-			const dir = h.xyz.div(h.w).sub(eye).normalize().toVar();
-			const m = march(eye, dir, float(1e6), null);
-			return vec4(m.S, exp(m.tau.negate()));
-		})(),
-		null,
-		null,
-		{ resolutionScale: 0.5, depthBuffer: false },
-	);
+	const broad =
+		refine === 'always'
+			? null
+			: rtt(
+					Fn(() => {
+						const ndc = screenUV.mul(2).sub(1);
+						const h = inverse.mul(vec4(ndc.x, ndc.y.negate(), 0.5, 1));
+						const dir = h.xyz.div(h.w).sub(eye).normalize().toVar();
+						const m = march(eye, dir, float(1e6), null);
+						return vec4(m.S, exp(m.tau.negate()));
+					})(),
+					null,
+					null,
+					{ resolutionScale: 0.5, depthBuffer: false, autoUpdate: false },
+				);
 
 	return {
 		updateCamera(camera: Camera) {
@@ -187,20 +211,23 @@ export function fogView() {
 		},
 		set(fog: WeatherBank['fog']) {
 			count.value = fog?.volumes.length ?? 0;
+			// No local media, no half-resolution pass.
+			if (broad) broad.autoUpdate = count.value > 0;
 			if (!fog) return;
 			fog.volumes.forEach((v, i) => {
 				rows[3 * i]!.set(...v.center, v.density);
 				rows[3 * i + 1]!.set(...v.halfSize, Math.cos(v.yaw));
 				rows[3 * i + 2]!.set(Math.sin(v.yaw), 0, 0, 0);
 			});
-			boxes.updateBuffer();
+			// Built nodes copy the rows each render; an unbuilt node reads them at setup.
+			if ((boxes as unknown as { value: unknown }).value) boxes.updateBuffer();
 			layers.value = fog.volumes.length;
 			cells.value = fog.n;
 			grid.value.dispose();
 			grid.value = volume(fog.data, fog.n, fog.volumes.length);
 		},
 		dispose() {
-			broad.renderTarget?.dispose();
+			broad?.renderTarget?.dispose();
 			grid.value.dispose();
 		},
 		/**
@@ -211,8 +238,16 @@ export function fogView() {
 		 */
 		apply(dir: Color, far: Scalar, L: Color, T: Read, S: Read) {
 			const result = L.toVar();
+			// The broad estimate ignores the surface, so it is valid wherever the
+			// surface lies beyond every bank; only its own gradient (silhouettes,
+			// lamp hot spots) limits bilinear reconstruction. Derivatives stay in
+			// uniform control flow, ahead of any per-pixel branch.
+			const coarse = (broad?.sample(screenUV).level(float(0)) ?? vec4(0, 0, 0, 1)).toVar();
+			const edge = fwidth(coarse.a)
+				.greaterThan(0.01)
+				.or(fwidth(coarse.rgb).length().greaterThan(coarse.rgb.length().mul(0.05)))
+				.toVar();
 			If(count.greaterThan(0), () => {
-				const coarse = broad.sample(screenUV).level(float(0)).toVar();
 				const sf = S(far).toVar();
 				// Union interval and exact depth to the surface; cheap, always full rate.
 				const tau = float(0).toVar(),
@@ -233,16 +268,14 @@ export function fogView() {
 						ta = max(T(start), vec3(1e-8)).toVar(),
 						tb = max(T(end), vec3(1e-8)).toVar();
 					const airDepth = log(max(ta.div(tb), vec3(1)));
-					const refine = far
+					const auto = far
 						.lessThanEqual(end)
-						.or(fwidth(far).greaterThan(far.mul(0.01)))
-						.or(fwidth(normalWorldGeometry).length().greaterThan(0.02))
-						.or(fwidth(coarse.a).greaterThan(0.01))
-						.or(fwidth(coarse.rgb).length().greaterThan(coarse.rgb.length().mul(0.05)))
+						.or(edge)
 						.or(cameraPosition.sub(eye).length().greaterThan(0.001))
 						.or(airDepth.length().greaterThan(FOG_AIR_REFINE));
+					const full = broad === null ? float(1).greaterThan(0) : auto;
 					const through = exp(tau.negate()).toVar();
-					If(refine, () => {
+					If(full, () => {
 						const m = march(cameraPosition, dir, far, T);
 						const rate = sb.sub(sa).div(max(end.sub(start), 1e-6));
 						result.assign(

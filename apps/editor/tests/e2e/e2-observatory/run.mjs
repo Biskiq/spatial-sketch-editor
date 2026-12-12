@@ -30,7 +30,7 @@ try {
 		);
 		await page.waitForFunction(() => window.witness !== undefined, null, { timeout: 30000 });
 		const r = await page.evaluate(() => window.witness);
-		console.log(backend, r);
+		console.log(backend, JSON.stringify(r, null, 1));
 		if (errors.length || r.backend !== backend || !r.ok) process.exitCode = 1;
 		await page.close();
 	}

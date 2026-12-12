@@ -233,7 +233,9 @@ export function createReflectionStore(
 	return {
 		createHandle(kind: ReflectionBinding['kind'] = 'analytic') {
 			if (slots.length === maxSelections)
-				throw new Error(`Reflection store allows ${maxSelections} live selections`);
+				throw new Error(
+					`Reflection store allows ${maxSelections === 3 ? 'three' : maxSelections} live selections`,
+				);
 			const slot: Slot = {
 				request: null,
 				active: null,

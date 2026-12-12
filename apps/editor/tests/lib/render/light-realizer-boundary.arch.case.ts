@@ -186,6 +186,6 @@ describe('light-realizer-boundary: layer direction', () => {
 			/createSceneLightRepresentation\(\{\s*lights:\s*resources\.lights\s*\}\)/
 		);
 		expect(withoutComments(read('lib/render/WorldEnvironment.svelte'))).toContain('resources.lights.acquire(');
-		expect(withoutComments(read('lib/render/resources/render-resources.ts'))).toContain('createLightStore()');
+		expect(withoutComments(read('lib/render/resources/render-resources.ts'))).toMatch(/\bcreateLightStore\(/);
 	});
 });
