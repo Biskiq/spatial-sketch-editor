@@ -1,19 +1,25 @@
 /**
- * The LF4 geographic effective state.
+ * The geographic effective state (LF4 bodies and exposure, E1 atmosphere).
  *
  * One accepted `SceneGeographicSky` and the World's presentation intent are
  * resolved here into every term the renderer consumes: topocentric bodies,
- * atmospheric radiance, direct illuminances, diffuse sky irradiance, the
- * disc-free field and the one photometric view gain. The stylized preset
- * evaluator is separate and unchanged.
+ * spectral direct light, the disc-free Earth-intersected field, diffuse sky
+ * and ground irradiance, the open ground's radiance, the camera-independent
+ * aerial-perspective table and the one photometric view gain. The stylized
+ * preset evaluator is separate and unchanged.
+ *
+ * The atmosphere is the E1 spectral Earth (`atmosphere/spectral`): the bounded
+ * recipe resolves to recipe-level tables reused across instants, and each
+ * instant integrates the field, irradiances and aerial table from the same
+ * effective bodies. A physical change reaches every consumer through this one
+ * product; the display grade never alters it.
  *
  * Establish the baseline gain from the **effective open-sky horizontal
  * illuminance** (bodies plus diffuse sky) as `π / max(E_meter, π)`, then apply
- * the optional held baseline. This is presentation-adjacent by design: the
- * field, transmittance and direct photometry are computed before the gain, and
- * held-versus-metered is persisted presentation intent, not an optical input.
+ * the optional held baseline. Held-versus-metered is persisted presentation
+ * intent, not an optical input.
  *
- * The sky field is cached by its immutable source and not mutated; the gain is
+ * Products are cached by their immutable source and not mutated; the gain is
  * applied by consumers (shader uniform, light intensity, hemisphere colour).
  */
 
@@ -25,84 +31,73 @@ import {
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
 import {
-	buildSkyRadianceMap,
-	buildTransmittanceTable,
-	diffuseSkyIrradiance,
-	directNormalIlluminance,
+	atmosphereValidity,
+	buildWorldAtmosphere,
 	horizontalDirection,
 	illuminatedFraction,
-	makeEarthAtmosphere,
 	normalize,
 	rec709Luminance,
 	resolveCelestialBody,
 	siteFrame,
-	atmosphereSourceOf,
-	atmosphereProfileKey,
-	type AtmosphereObserver,
-	type AtmosphereProfile,
-	type AtmosphereSource,
+	worldColumnOptics,
+	worldDirectional,
+	worldRecipeTables,
+	worldTransmittance,
+	type AerialTable,
+	type AtmosphereValidity,
+	type CelestialBodyState,
+	type EarthRecipe,
 	type LocalFrame,
 	type ResolvedCelestialBody,
 	type Rgb,
 	type SkyRadianceMap,
-	type TransmittanceTable,
 	type Vec3,
+	type WorldAtmosphereQuality,
 } from '$lib/render/atmosphere';
+import { SPECTRAL_DATA_VERSION } from '$lib/render/atmosphere/spectral/data';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 
-/** LF4's clear-to-hazy mapping: authored 0 is the pinned clear table, 1 is 4× Mie. */
-export function hazeMultiplier(haze: number): number {
-	return 1 + 3 * Math.min(1, Math.max(0, haze));
-}
-
-const TRANSMITTANCE_WIDTH = 256;
-const TRANSMITTANCE_HEIGHT = 64;
-export const FULL_SKY_WIDTH = 128;
-export const FULL_SKY_HEIGHT = 64;
-export const FULL_SKY_VIEW_STEPS = 16;
-export const COARSE_SKY_WIDTH = 48;
-export const COARSE_SKY_HEIGHT = 24;
-export const COARSE_SKY_VIEW_STEPS = 8;
-
-export type GeographicSkyQuality = 'full' | 'coarse';
+export type GeographicSkyQuality = WorldAtmosphereQuality;
 
 /** Half-float maximum finite value (IEEE 754 binary16). */
 const HALF_FLOAT_SAFE_MAX = 60_000;
 
-function qualityDims(quality: GeographicSkyQuality): {
-	readonly width: number;
-	readonly height: number;
-	readonly viewSteps: number;
-} {
-	return quality === 'coarse'
-		? { width: COARSE_SKY_WIDTH, height: COARSE_SKY_HEIGHT, viewSteps: COARSE_SKY_VIEW_STEPS }
-		: { width: FULL_SKY_WIDTH, height: FULL_SKY_HEIGHT, viewSteps: FULL_SKY_VIEW_STEPS };
-}
-
-function storageExponentFor(field: SkyRadianceMap, groundRadiance: Rgb): number {
-	let peak = Math.max(groundRadiance[0], groundRadiance[1], groundRadiance[2], 0);
-	const data = field.data;
+function peakOf(data: Float32Array, start: number): number {
+	let peak = start;
 	for (let index = 0; index < data.length; index += 1) {
 		const value = data[index]!;
 		if (value > peak) peak = value;
 	}
+	return peak;
+}
+
+function storageExponentFor(field: SkyRadianceMap, aerial: AerialTable, ground: Rgb): number {
+	const peak = peakOf(
+		aerial.data,
+		peakOf(field.data, Math.max(ground[0], ground[1], ground[2], 0)),
+	);
 	if (!(peak > HALF_FLOAT_SAFE_MAX)) return 0;
 	return -Math.ceil(Math.log2(peak / HALF_FLOAT_SAFE_MAX));
 }
 
-const tableCache = new Map<string, TransmittanceTable>();
-
-function transmittanceTableFor(profile: AtmosphereProfile): TransmittanceTable {
-	const key = atmosphereProfileKey(profile);
-	const cached = tableCache.get(key);
-	if (cached) return cached;
-	if (tableCache.size >= 8) tableCache.delete(tableCache.keys().next().value as string);
-	const table = buildTransmittanceTable(profile, {
-		width: TRANSMITTANCE_WIDTH,
-		height: TRANSMITTANCE_HEIGHT,
-	});
-	tableCache.set(key, table);
-	return table;
+/** The World's bounded Earth recipe: Natural physics plus any explicit artistic medium scale.
+ * Plain values only (albedo copied), so it can be posted to a worker from reactive state. */
+export function earthRecipeOf(sky: SceneGeographicSky): EarthRecipe {
+	const atmosphere = sky.atmosphere;
+	const albedo = sky.ground.albedo;
+	return {
+		siteElevationMeters: sky.site.elevation,
+		molecularScaleHeightMeters: atmosphere.molecularScaleHeight,
+		aerosolScaleHeightMeters: atmosphere.aerosolScaleHeight,
+		aerosolOpticalDepth: atmosphere.aerosolOpticalDepth,
+		angstromExponent: atmosphere.angstromExponent,
+		aerosolAlbedo: atmosphere.aerosolAlbedo,
+		aerosolAsymmetry: atmosphere.aerosolAsymmetry,
+		ozoneColumnDobson: atmosphere.ozoneColumn,
+		groundAlbedo: [albedo[0], albedo[1], albedo[2]],
+		scatteringScale: sky.artistic?.scatteringScale ?? 1,
+		absorptionScale: sky.artistic?.absorptionScale ?? 1,
+	};
 }
 
 export type GeographicBodyReading = {
@@ -131,27 +126,32 @@ export type GeographicBodyReading = {
 export type GeographicOpticalProduct = {
 	readonly source: SceneGeographicSky;
 	readonly quality: GeographicSkyQuality;
+	/**
+	 * Transport, resolution and recipe envelope of every atmospheric term; a
+	 * `preview` transport or non-`qualified` envelope is explicitly unqualified.
+	 */
+	readonly validity: AtmosphereValidity;
 	readonly artistic: boolean;
 	readonly frame: LocalFrame;
-	readonly profile: AtmosphereProfile;
-	readonly observer: AtmosphereObserver;
+	/** The resolved Earth recipe every atmospheric term was integrated from. */
+	readonly recipe: EarthRecipe;
+	/** Height of the World's sky observer above the site ground, metres. */
+	readonly observerHeightMeters: number;
 	readonly sun: GeographicBodyReading;
 	readonly moon: GeographicBodyReading;
-	readonly sources: readonly AtmosphereSource[];
-	/** Disc-free sky radiance in cd/m² before any view gain. */
+	/** Disc-free, Earth-intersected sky radiance in cd/m² before any view gain. */
 	readonly field: SkyRadianceMap;
+	/** Camera-independent aerial perspective (transmittance and phase-free in-scatter tiles). */
+	readonly aerial: AerialTable;
 	/** Effective open-sky horizontal illuminance before any view gain, lux in Rec.709 Y. */
 	readonly meterIlluminance: number;
 	readonly meteredGain: number;
 	/** Diffuse sky irradiance on the local up direction, before any view gain (lux). */
 	readonly skyIrradiance: Rgb;
-	/** Diffuse ground-bounce irradiance on the local up direction, before any view gain (lux). */
+	/** Diffuse irradiance on a downward receiver from the Earth-intersected lower field (lux). */
 	readonly groundIrradiance: Rgb;
-	/** Lambertian ground radiance, before any view gain (cd/m²). */
+	/** Open ground's outgoing radiance at the observer's foot point, before any view gain (cd/m²). */
 	readonly groundRadiance: Rgb;
-	/** Horizon in-scatter fog colour, before any view gain (cd/m²). */
-	readonly fogColor: Rgb;
-	readonly fogDensity: number;
 	/** Power-of-two storage exponent (<= 0) when half-float storage would overflow; 0 otherwise. */
 	readonly storageExponent: number;
 	/** Pure optical product identity; independent of display exposure and hold. */
@@ -167,8 +167,46 @@ export type GeographicEnvironmentLook = GeographicOpticalProduct & {
 	readonly recipeKey: string;
 };
 
+/**
+ * Optical products resident per realm (main thread and evaluation worker each
+ * hold one cache): at most 16, and at most 48 MiB of field and aerial data, so
+ * a burst of full products (~14 MiB each: 12 aerial levels) cannot accumulate past the budget.
+ */
 const PRODUCT_CACHE_MAX = 16;
+export const PRODUCT_CACHE_BYTES = 48 * 1024 * 1024;
 const productCache = new Map<string, GeographicOpticalProduct>();
+let productCacheBytes = 0;
+
+function productBytes(product: GeographicOpticalProduct): number {
+	return product.field.data.byteLength + product.aerial.data.byteLength;
+}
+
+function cacheProduct(cacheKey: string, product: GeographicOpticalProduct): void {
+	const previous = productCache.get(cacheKey);
+	if (previous !== undefined) {
+		productCache.delete(cacheKey);
+		productCacheBytes -= productBytes(previous);
+	}
+	const bytes = productBytes(product);
+	while (
+		productCache.size > 0 &&
+		(productCache.size >= PRODUCT_CACHE_MAX || productCacheBytes + bytes > PRODUCT_CACHE_BYTES)
+	) {
+		const oldest = productCache.keys().next().value as string;
+		productCacheBytes -= productBytes(productCache.get(oldest)!);
+		productCache.delete(oldest);
+	}
+	productCache.set(cacheKey, product);
+	productCacheBytes += bytes;
+}
+
+/** Resident optical products in this realm and their field and aerial bytes. */
+export function geographicProductResidency(): {
+	readonly products: number;
+	readonly bytes: number;
+} {
+	return { products: productCache.size, bytes: productCacheBytes };
+}
 let producerFullBuilds = 0;
 let producerCoarseBuilds = 0;
 let producerCacheHits = 0;
@@ -201,20 +239,84 @@ export function onGeographicProductInstalled(
 
 /** Install a worker-evaluated optical product into the main-thread cache. */
 export function installGeographicOpticalProduct(product: GeographicOpticalProduct): void {
-	const cacheKey = opticalCacheKeyOf(product.source, product.quality);
-	if (productCache.size >= PRODUCT_CACHE_MAX && !productCache.has(cacheKey)) {
-		productCache.delete(productCache.keys().next().value as string);
-	}
-	productCache.set(cacheKey, product);
+	const cacheKey = opticalCacheKeyOf(product.source, product.quality, product.validity.transport);
+	cacheProduct(cacheKey, product);
 	if (product.quality === 'full' && productInstalledListeners !== null) {
 		for (const listener of productInstalledListeners) listener(product);
 	}
 }
 
+type ResolvedBodies = {
+	readonly sun: ResolvedCelestialBody;
+	readonly moon: ResolvedCelestialBody;
+	readonly sunDistanceMeters: number;
+	readonly moonDistanceMeters: number;
+};
+
 /**
- * Lightweight body-only ephemeris & photometry resolution (zero sky radiance
- * map or diffuse quadrature). Used by shadow-key and panel readouts so Stage
- * consumers never trigger a synchronous full-field build during scrub.
+ * Both effective bodies from the one LF4 ephemeris. An artistic Sun direction
+ * replaces the Sun's geometric direction (and so every consumer's), keeping its
+ * ephemeris distance; the Sun gain scales its above-atmosphere flux.
+ */
+function openGroundRadiance(
+	albedo: readonly [number, number, number],
+	skyIrradiance: Rgb,
+	sun: GeographicBodyReading,
+	moon: GeographicBodyReading,
+): Rgb {
+	const sunCos = Math.max(0, sun.direction[1]);
+	const moonCos = Math.max(0, moon.direction[1]);
+	const channel = (c: 0 | 1 | 2) =>
+		(albedo[c] / Math.PI) *
+		(skyIrradiance[c] +
+			sun.directNormalIlluminance[c] * sunCos +
+			moon.directNormalIlluminance[c] * moonCos);
+	return [channel(0), channel(1), channel(2)];
+}
+
+function resolveBodies(sky: SceneGeographicSky, frame: LocalFrame): ResolvedBodies {
+	const optics = worldColumnOptics(earthRecipeOf(sky));
+	const transmittance = (direction: Vec3) => worldTransmittance(optics, direction);
+	const ephemeris = topocentricEphemeris(sky.site, sky.instant.utcSeconds);
+	const sunDirection = artisticDirection(sky.artistic);
+	const sunState: CelestialBodyState =
+		sunDirection === undefined
+			? ephemeris.sun.state
+			: {
+					...ephemeris.sun.state,
+					azimuthDegrees: directionAngles(sunDirection, frame).azimuth,
+					geometricAltitudeDegrees: directionAngles(sunDirection, frame).altitude,
+				};
+	const sunGain = sky.artistic?.sunGain ?? 1;
+	const sunResolved = resolveCelestialBody(sunState, frame, { transmittance });
+	const sun: ResolvedCelestialBody = {
+		...sunResolved,
+		aboveAtmosphereNormalIlluminance: scaleRgbLocal(
+			sunResolved.aboveAtmosphereNormalIlluminance,
+			sunGain,
+		),
+		directNormalIlluminance: scaleRgbLocal(sunResolved.directNormalIlluminance, sunGain),
+		discRadiance: scaleRgbLocal(sunResolved.discRadiance, sunGain),
+		observedDiscRadiance: scaleRgbLocal(sunResolved.observedDiscRadiance, sunGain),
+		litDiscRadiance: scaleRgbLocal(sunResolved.litDiscRadiance, sunGain),
+	};
+	const moon = resolveCelestialBody(ephemeris.moon.state, frame, {
+		sunGeometricDirection: sun.geometricDirection,
+		transmittance,
+	});
+	return {
+		sun,
+		moon,
+		sunDistanceMeters: ephemeris.sun.state.distanceMeters,
+		moonDistanceMeters: ephemeris.moon.state.distanceMeters,
+	};
+}
+
+/**
+ * Lightweight body-only resolution: ephemeris, photometry and spectral direct
+ * transmittance, with no field, aerial table or scattering tables. Used by
+ * shadow-key and panel readouts so Stage consumers never trigger a synchronous
+ * full build during scrub.
  */
 export function resolveGeographicBodies(sky: SceneGeographicSky): {
 	readonly frame: LocalFrame;
@@ -222,41 +324,15 @@ export function resolveGeographicBodies(sky: SceneGeographicSky): {
 	readonly moon: GeographicBodyReading;
 } {
 	const frame = siteFrame(sky.site.northBearing);
-	const profile = makeEarthAtmosphere({
-		hazeMultiplier: hazeMultiplier(sky.atmosphere.haze),
-		groundAlbedo: sky.ground.albedo,
-		siteElevationMeters: sky.site.elevation,
-	});
-	const observer: AtmosphereObserver = { heightMeters: 0, up: frame.up };
-	const ephemeris = topocentricEphemeris(sky.site, sky.instant.utcSeconds);
-	const sunDirection = artisticDirection(sky.artistic, frame);
-	const sunGain = sky.artistic?.sunGain ?? 1;
-	const sunResolved = resolveCelestialBody(profile, observer, ephemeris.sun.state, frame, {
-		sunGeometricDirection: sunDirection,
-	});
-	const sunAbove = scaleRgbLocal(sunResolved.aboveAtmosphereNormalIlluminance, sunGain);
-	const sunResolvedScaled: ResolvedCelestialBody = {
-		...sunResolved,
-		aboveAtmosphereNormalIlluminance: sunAbove,
-		directNormalIlluminance: scaleRgbLocal(sunResolved.directNormalIlluminance, sunGain),
-		discRadiance: scaleRgbLocal(sunResolved.discRadiance, sunGain),
-		observedDiscRadiance: scaleRgbLocal(sunResolved.observedDiscRadiance, sunGain),
-		litDiscRadiance: scaleRgbLocal(sunResolved.litDiscRadiance, sunGain),
-	};
-	const moonResolved = resolveCelestialBody(profile, observer, ephemeris.moon.state, frame, {
-		sunGeometricDirection: sunDirection ?? sunResolved.geometricDirection,
-	});
+	const bodies = resolveBodies(sky, frame);
 	return {
 		frame,
-		sun: readingOfResolved(sunResolvedScaled, frame),
-		moon: readingOfResolved(moonResolved, frame),
+		sun: readingOfResolved(bodies.sun, frame),
+		moon: readingOfResolved(bodies.moon, frame),
 	};
 }
 
-function artisticDirection(
-	artistic: SceneArtisticSky | undefined,
-	frame: LocalFrame,
-): Vec3 | undefined {
+function artisticDirection(artistic: SceneArtisticSky | undefined): Vec3 | undefined {
 	const value = artistic?.sunDirection;
 	if (value === undefined) return undefined;
 	return normalize(value);
@@ -307,10 +383,6 @@ function readingOfResolved(
 	};
 }
 
-function sampleField(map: SkyRadianceMap, direction: Vec3): Rgb {
-	return map.sample(direction);
-}
-
 /** Semantic identity of a geographic sky source (safe across Web Worker structuredClone). */
 export function geographicSkySourceKey(sky: SceneGeographicSky): string {
 	return JSON.stringify({
@@ -322,24 +394,37 @@ export function geographicSkySourceKey(sky: SceneGeographicSky): string {
 	});
 }
 
-function opticalCacheKeyOf(sky: SceneGeographicSky, quality: GeographicSkyQuality): string {
-	const dims = qualityDims(quality);
+type Transport = AtmosphereValidity['transport'];
+
+function opticalCacheKeyOf(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality,
+	transport: Transport,
+): string {
 	return JSON.stringify({
 		site: sky.site,
 		instant: sky.instant,
 		atmosphere: sky.atmosphere,
 		ground: sky.ground,
 		artistic: sky.artistic ?? null,
-		versions: [TRANSMITTANCE_WIDTH, TRANSMITTANCE_HEIGHT, dims.width, dims.height, dims.viewSteps],
+		versions: [SPECTRAL_DATA_VERSION, quality, transport],
 	});
 }
 
-/** Read an already-cached optical product without triggering evaluation. */
+/**
+ * Read an already-cached optical product without triggering evaluation: the
+ * directional product when one is cached, else the preview.
+ */
 export function cachedGeographicOpticalProduct(
 	sky: SceneGeographicSky,
 	quality: GeographicSkyQuality = 'full',
+	transport?: Transport,
 ): GeographicOpticalProduct | undefined {
-	return productCache.get(opticalCacheKeyOf(sky, quality));
+	if (transport !== undefined) return productCache.get(opticalCacheKeyOf(sky, quality, transport));
+	return (
+		productCache.get(opticalCacheKeyOf(sky, quality, 'directional')) ??
+		productCache.get(opticalCacheKeyOf(sky, quality, 'preview'))
+	);
 }
 
 /**
@@ -350,7 +435,9 @@ export function resolveGeographicOpticalProduct(
 	sky: SceneGeographicSky,
 	quality: GeographicSkyQuality = 'full',
 ): GeographicOpticalProduct {
-	const cacheKey = opticalCacheKeyOf(sky, quality);
+	const recipe = earthRecipeOf(sky);
+	const transport: Transport = worldDirectional(recipe) !== null ? 'directional' : 'preview';
+	const cacheKey = opticalCacheKeyOf(sky, quality, transport);
 	const cached = productCache.get(cacheKey);
 	if (cached !== undefined) {
 		producerCacheHits += 1;
@@ -359,136 +446,88 @@ export function resolveGeographicOpticalProduct(
 	if (quality === 'coarse') producerCoarseBuilds += 1;
 	else producerFullBuilds += 1;
 
-	const dims = qualityDims(quality);
 	const frame = siteFrame(sky.site.northBearing);
-	const profile = makeEarthAtmosphere({
-		hazeMultiplier: hazeMultiplier(sky.atmosphere.haze),
-		groundAlbedo: sky.ground.albedo,
-		siteElevationMeters: sky.site.elevation,
-	});
-	const observer: AtmosphereObserver = { heightMeters: 0, up: frame.up };
-	const ephemeris = topocentricEphemeris(sky.site, sky.instant.utcSeconds);
-	const sunDirection = artisticDirection(sky.artistic, frame);
-	const sunGain = sky.artistic?.sunGain ?? 1;
-
-	// The Sun's above-atmosphere flux is scaled before the atmosphere integral so
-	// the direct source, sky in-scattering and derivative Moon geometry all see
-	// the same effective Sun.
-	const sunResolved = resolveCelestialBody(profile, observer, ephemeris.sun.state, frame, {
-		sunGeometricDirection: sunDirection,
-	});
-	const sunAbove = scaleRgbLocal(sunResolved.aboveAtmosphereNormalIlluminance, sunGain);
-	const sunResolvedScaled: ResolvedCelestialBody = {
-		...sunResolved,
-		aboveAtmosphereNormalIlluminance: sunAbove,
-		directNormalIlluminance: scaleRgbLocal(sunResolved.directNormalIlluminance, sunGain),
-		discRadiance: scaleRgbLocal(sunResolved.discRadiance, sunGain),
-		observedDiscRadiance: scaleRgbLocal(sunResolved.observedDiscRadiance, sunGain),
-		litDiscRadiance: scaleRgbLocal(sunResolved.litDiscRadiance, sunGain),
-	};
-	const moonResolved = resolveCelestialBody(profile, observer, ephemeris.moon.state, frame, {
-		sunGeometricDirection: sunDirection ?? sunResolved.geometricDirection,
-	});
-	const sources: AtmosphereSource[] = [
-		atmosphereSourceOf(sunResolvedScaled),
-		atmosphereSourceOf(moonResolved),
-	];
-
-	const table = transmittanceTableFor(profile);
-	const field = buildSkyRadianceMap(profile, observer, frame, sources, {
-		width: dims.width,
-		height: dims.height,
-		viewSteps: dims.viewSteps,
-		transmittanceTable: table,
-		skyTint: sky.artistic?.skyTint,
-		multipleScattering: {
-			solarAltitudeDegrees: sunResolvedScaled.geometricAltitudeDegrees,
-			solarNormalIlluminance: rec709Luminance(sunAbove),
+	const bodies = resolveBodies(sky, frame);
+	const sunAboveLux = rec709Luminance(bodies.sun.aboveAtmosphereNormalIlluminance);
+	const moonAboveLux = rec709Luminance(bodies.moon.aboveAtmosphereNormalIlluminance);
+	const sourcesKey = [
+		...bodies.sun.geometricDirection,
+		sunAboveLux,
+		bodies.sun.geometricVisibleDiscFraction,
+		...bodies.moon.geometricDirection,
+		moonAboveLux,
+		bodies.moon.geometricVisibleDiscFraction,
+	]
+		.map((value) => value.toPrecision(9))
+		.join(',');
+	const world = buildWorldAtmosphere(
+		worldRecipeTables(recipe, quality),
+		frame,
+		{
+			direction: bodies.sun.geometricDirection,
+			aboveLux: sunAboveLux,
+			discFraction: bodies.sun.geometricVisibleDiscFraction,
 		},
-	});
-
-	// Metered gain: effective open-sky horizontal illuminance from both bodies and
-	// the disc-free field, including the local ground bounce.
-	const diffuse = diffuseSkyIrradiance(profile, observer, frame.up, sources, {
-		radianceMap: field,
-		includeGround: true,
-		groundAlbedo: sky.ground.albedo,
-	});
-	const sunDirect = directNormalIlluminance(
-		profile,
-		observer,
-		atmosphereSourceOf(sunResolvedScaled),
+		{
+			direction: bodies.moon.geometricDirection,
+			aboveLux: moonAboveLux,
+			discFraction: bodies.moon.geometricVisibleDiscFraction,
+		},
+		{ quality, tint: sky.artistic?.skyTint, sourcesKey },
 	);
-	const moonDirect = directNormalIlluminance(profile, observer, atmosphereSourceOf(moonResolved));
-	const sunCos = Math.max(0, sunResolvedScaled.geometricDirection[1]);
-	const moonCos = Math.max(0, moonResolved.geometricDirection[1]);
-	const sunHorizontalLux = rec709Luminance(sunDirect) * sunCos;
-	const moonHorizontalLux = rec709Luminance(moonDirect) * moonCos;
+	const sun = readingOfResolved(bodies.sun, frame);
+	const moon = readingOfResolved(bodies.moon, frame);
+
+	// Metered gain: effective open-sky horizontal illuminance from both bodies'
+	// spectral direct light and the disc-free field's upper hemisphere.
 	const meterIlluminance =
-		rec709Luminance(diffuse.irradiance) + sunHorizontalLux + moonHorizontalLux;
+		rec709Luminance(world.skyIrradiance) +
+		rec709Luminance(sun.horizontalIlluminance) +
+		rec709Luminance(moon.horizontalIlluminance);
 	const meteredGain = Math.PI / Math.max(meterIlluminance, Math.PI);
-
-	const sun = readingOfResolved(sunResolvedScaled, frame);
-	const moon = readingOfResolved(moonResolved, frame);
-
-	const horizonDirection = horizontalDirection(0, 0, frame);
-	const fieldHorizon = sampleField(field, horizonDirection);
-	// Lambertian ground radiance L_g = (albedo / π) * (E_sky + E_sun_horiz + E_moon_horiz).
-	const albedo = sky.ground.albedo;
-	const groundRadiance: Rgb = [
-		(albedo[0] / Math.PI) *
-			(diffuse.atmosphere[0] + sunDirect[0] * sunCos + moonDirect[0] * moonCos),
-		(albedo[1] / Math.PI) *
-			(diffuse.atmosphere[1] + sunDirect[1] * sunCos + moonDirect[1] * moonCos),
-		(albedo[2] / Math.PI) *
-			(diffuse.atmosphere[2] + sunDirect[2] * sunCos + moonDirect[2] * moonCos),
-	];
-	const skyIrradiance = diffuse.atmosphere;
-	// Upward diffuse ground-bounce irradiance on a downward-facing receiver: π * L_g.
-	const groundIrradiance: Rgb = [
-		groundRadiance[0] * Math.PI,
-		groundRadiance[1] * Math.PI,
-		groundRadiance[2] * Math.PI,
-	];
-	const fogColor = fieldHorizon;
-	const visibility = 20000 * (60 / 20000) ** sky.atmosphere.haze;
-	const fogDensity = sky.atmosphere.haze === 0 ? 0 : Math.sqrt(Math.log(50)) / visibility;
-	const storageExponent = storageExponentFor(field, groundRadiance);
+	// Open ground radiance is what the lit ground reflects: ρ/π times the open
+	// sky and the bodies' direct light, the same terms the receiver and lights
+	// carry. The transport's own ground (the field's lower hemisphere and the
+	// aerial ground hits) agrees within its quadrature (QA record).
+	const groundRadiance = openGroundRadiance(sky.ground.albedo, world.skyIrradiance, sun, moon);
+	const storageExponent = storageExponentFor(world.field, world.aerial, groundRadiance);
 
 	const opticalKey = [
-		field.recipeKey,
-		field.sourcesKey,
-		ephemeris.sun.state.distanceMeters.toPrecision(12),
-		ephemeris.moon.state.distanceMeters.toPrecision(12),
-		ephemeris.moon.state.phaseAngleDegrees?.toPrecision(12) ?? '0',
+		world.field.recipeKey,
+		world.field.sourcesKey,
+		world.aerial.key,
+		bodies.sunDistanceMeters.toPrecision(12),
+		bodies.moonDistanceMeters.toPrecision(12),
+		bodies.moon.phaseAngleDegrees.toPrecision(12),
 		`exp:${storageExponent}`,
 	].join('|');
 
 	const product: GeographicOpticalProduct = {
 		source: sky,
 		quality,
+		validity: atmosphereValidity(
+			world.transport,
+			quality,
+			recipe,
+			sky.artistic?.skyTint !== undefined,
+		),
 		artistic: sky.artistic !== undefined && Object.keys(sky.artistic).length > 0,
 		frame,
-		profile,
-		observer,
+		recipe,
+		observerHeightMeters: world.observerHeightMeters,
 		sun,
 		moon,
-		sources,
-		field,
+		field: world.field,
+		aerial: world.aerial,
 		meterIlluminance,
 		meteredGain,
-		skyIrradiance,
-		groundIrradiance,
+		skyIrradiance: world.skyIrradiance,
+		groundIrradiance: world.groundIrradiance,
 		groundRadiance,
-		fogColor,
-		fogDensity,
 		storageExponent,
 		opticalKey,
 	};
-	if (productCache.size >= PRODUCT_CACHE_MAX) {
-		productCache.delete(productCache.keys().next().value as string);
-	}
-	productCache.set(cacheKey, product);
+	cacheProduct(cacheKey, product);
 	return product;
 }
 
@@ -551,8 +590,8 @@ export function geographicSkylightReading(look: GeographicEnvironmentLook): {
 	readonly horizon: Rgb;
 	readonly ground: Rgb;
 } {
-	const zenith = sampleField(look.field, look.frame.up);
-	const horizon = sampleField(look.field, horizontalDirection(0, 0, look.frame));
+	const zenith = look.field.sample(look.frame.up);
+	const horizon = look.field.sample(horizontalDirection(0, 0, look.frame));
 	return { zenith, horizon, ground: look.groundRadiance };
 }
 

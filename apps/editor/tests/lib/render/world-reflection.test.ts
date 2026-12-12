@@ -127,7 +127,10 @@ describe('accepted World reflection inputs', () => {
 				error = Math.max(error, Math.abs(rgb[i]! * 0.2126 + rgb[i + 1]! * 0.7152 + rgb[i + 2]! * 0.0722 - ramp[i]!));
 			}
 			expect(error).toBeLessThan(1e-6);
-			expect(Array.from(exterior.image.data!.slice(0, 3))).toEqual(description.exterior.ground.map(Math.fround));
+			expect(description.exterior.recipe).toBe('exterior-sky/1');
+			if (description.exterior.recipe === 'exterior-sky/1') {
+				expect(Array.from(exterior.image.data!.slice(0, 3))).toEqual(description.exterior.ground.map(Math.fround));
+			}
 			interior.dispose();
 			exterior.dispose();
 		}

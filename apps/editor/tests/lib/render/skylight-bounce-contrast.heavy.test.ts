@@ -152,6 +152,7 @@ function measure(world: World, oracle: Oracle, hitRadiance?: HitRadiance) {
 	}
 	const sky = {
 		field: {
+			layout: 'e1-horizon/1' as const,
 			width: 2,
 			height: 2,
 			observerHeightMeters: 0,
@@ -161,7 +162,6 @@ function measure(world: World, oracle: Oracle, hitRadiance?: HitRadiance) {
 			recipeKey: '',
 			data: new Float32Array(12),
 		},
-		ground: [0, 0, 0] as const,
 	};
 	const result = integrateBounce({ grid, sites, radiance, sky, surface, hitRadiance });
 	const rows: { truth: number[]; error: number[] }[] = [];

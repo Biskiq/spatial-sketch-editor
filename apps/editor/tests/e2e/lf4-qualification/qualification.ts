@@ -26,6 +26,7 @@ import {
 import { tick } from 'svelte';
 import type { WebGPURenderer } from 'three/webgpu';
 import {
+	SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE,
 	geographicSkyFrom,
 	type SceneGeographicSky,
 } from '@portfolio/project-model/units';
@@ -59,7 +60,6 @@ function sourceOf(utcSeconds: number): SceneGeographicSky {
 	return geographicSkyFrom({
 		site: SITE,
 		instant: { utcSeconds: Math.round(utcSeconds), offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 }
 
@@ -445,10 +445,12 @@ export function createQualification(input: {
 
 		// Nonzero storageExponent renderer witness: Artistic sunGain = 10 at noon pushes
 		// peak sky radiance above half-float 60,000 cd/m², exercising power-of-two encoding
-		// in sky-background.ts and scene.backgroundIntensity decoding in WorldEnvironment.
+		// in sky-background.ts. Since E1 the geographic background is the aerial-perspective
+		// background node, which decodes the storage scale itself, so the scene's
+		// backgroundIntensity stays 1 and the rendered sky must still match the field.
 		const brightSource = geographicSkyFrom({
 			...sourceOf(CASES[1]!.utcSeconds),
-			atmosphere: { haze: 0.6 },
+			atmosphere: { ...SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, aerosolOpticalDepth: 0.4 },
 			artistic: { sunGain: 10 },
 		});
 		const brightRead = await read(brightSource);
@@ -470,13 +472,14 @@ export function createQualification(input: {
 		const nonzeroStorageExponent = {
 			storageExponent: brightLook.storageExponent,
 			backgroundIntensity: scene.backgroundIntensity,
-			expectedBackgroundIntensity: 2 ** -brightLook.storageExponent,
+			expectedBackgroundIntensity: 1,
+			nodeDecode: 2 ** -brightLook.storageExponent,
 			skyTopY: brightSkyY,
 			expectedSkyTopY: expectedBrightSkyY,
 			relativeDelta: brightSkyRelativeDelta,
 			passed:
 				brightLook.storageExponent < 0 &&
-				Math.abs(scene.backgroundIntensity - 2 ** -brightLook.storageExponent) < 1e-6 &&
+				scene.backgroundIntensity === 1 &&
 				Number.isFinite(brightSkyY) &&
 				brightSkyRelativeDelta < 0.05,
 		};

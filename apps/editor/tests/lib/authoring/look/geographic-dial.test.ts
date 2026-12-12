@@ -26,7 +26,6 @@ function skyAt(site: typeof TORONTO | typeof TROMSO, utcSeconds: number, offsetM
 	return geographicSkyFrom({
 		site,
 		instant: { utcSeconds, offsetMinutes },
-		atmosphere: { haze: 0.15 },
 	});
 }
 

@@ -5,11 +5,14 @@
 		SCENE_GEOGRAPHIC_UTC_MAX,
 		SCENE_GEOGRAPHIC_UTC_MIN,
 		SCENE_SKY_DEFAULT,
+		aerosolOpticalDepthOfHaze,
+		hazeOfAerosolOpticalDepth,
 		isGeographicSky,
 		type SceneSky,
 	} from '@portfolio/project-model/units';
 	import type { SceneSkyUpdatePayload } from '@portfolio/project-model/units/planning';
 	import { WORLD_ENVIRONMENT_CHOICES, WORLD_ENVIRONMENT_PRESENTATIONS } from '$lib/render/world-environment';
+	import { atmosphereValidityLabel } from '$lib/render/atmosphere';
 	import {
 		attachGeographicPresentation,
 		cachedGeographicOpticalProduct,
@@ -78,7 +81,6 @@
 		void look.setGeographic({
 			site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 			instant: { utcSeconds: now, offsetMinutes: 0 },
-			atmosphere: { haze: 0.15 },
 		});
 	}
 
@@ -385,10 +387,19 @@
 		<p class="geo-readout">
 			Sun {geographicBodies ? geographicBodies.sun.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.sun.altitudeDegrees.toFixed(1) : '—'}° ·
 			Moon {geographicBodies ? geographicBodies.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.moon.altitudeDegrees.toFixed(1) : '—'}°
-			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV{/if}
+			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV
+				<br /><span data-atmosphere-validity={geographicReading.validity.physicallyQualified ? 'physical' : 'unqualified'}>{atmosphereValidityLabel(geographicReading.validity)}</span>{/if}
 		</p>
-		<label class="range">Haze<input type="range" min="0" max="1" step="0.01" value={geo.atmosphere.haze} disabled={look.busy}
-			onchange={(event) => void look.updateGeographic({ atmosphere: { haze: event.currentTarget.valueAsNumber } })} /></label>
+		<!-- Haze is a logarithmic view of the physical aerosol optical depth (E1). -->
+		<label class="range">Haze<input type="range" min="0" max="1" step="0.01"
+			value={hazeOfAerosolOpticalDepth(geo.atmosphere.aerosolOpticalDepth)} disabled={look.busy}
+			onchange={(event) => void look.updateGeographic({ atmosphere: { aerosolOpticalDepth: aerosolOpticalDepthOfHaze(event.currentTarget.valueAsNumber) } })} /></label>
+		<label class="range">Aerosol optical depth<input type="number" min="0" max="3" step="0.001"
+			value={geo.atmosphere.aerosolOpticalDepth} disabled={look.busy}
+			onchange={(event) => {
+				const value = event.currentTarget.valueAsNumber;
+				if (Number.isFinite(value)) void look.updateGeographic({ atmosphere: { aerosolOpticalDepth: Math.min(3, Math.max(0, value)) } });
+			}} /></label>
 		<label class="color"><span>Hold display baseline</span>
 			<input type="checkbox" role="switch" checked={geographicReading?.held ?? false} disabled={look.busy}
 				onchange={(event) => holdBaseline(event.currentTarget.checked)} />

@@ -13,13 +13,41 @@ export const SCENE_GEOGRAPHIC_UTC_MAX = 4133980799 as const;
 export const SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN = -720 as const;
 export const SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX = 840 as const;
 
-/** The clear-to-hazy aerosol range, an authored optical-depth multiplier. */
-export const SCENE_GEOGRAPHIC_HAZE_MIN = 0 as const;
-export const SCENE_GEOGRAPHIC_HAZE_MAX = 1 as const;
+/**
+ * Inclusive bounds of the physical Earth atmosphere (E1). Optical depth is at
+ * 550 nm; scale heights are metres; ozone is the vertical column in Dobson units.
+ */
+export const SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS = {
+	aerosolOpticalDepth: [0, 3],
+	angstromExponent: [-0.5, 3],
+	aerosolAlbedo: [0, 1],
+	aerosolAsymmetry: [-0.95, 0.95],
+	aerosolScaleHeight: [200, 8000],
+	molecularScaleHeight: [6000, 10000],
+	ozoneColumn: [0, 600],
+} as const;
 
-/** Initial geographic defaults for a site with no authored ground or haze. */
-export const SCENE_GEOGRAPHIC_DEFAULT_HAZE = 0.15 as const;
+/**
+ * The Natural Earth atmosphere: the pinned Hillaire/Bruneton clear-sky table
+ * (aerosol extinction 4.44e-6 m⁻¹ at 1.2 km scale height, albedo 0.9, g 0.8,
+ * wavelength-flat) at LF4's default haze multiplier 1.45, a 300 DU ozone layer
+ * and the 8 km molecular scale height.
+ */
+export const SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE = {
+	aerosolOpticalDepth: 0.0077,
+	angstromExponent: 0,
+	aerosolAlbedo: 0.9,
+	aerosolAsymmetry: 0.8,
+	aerosolScaleHeight: 1200,
+	molecularScaleHeight: 8000,
+	ozoneColumn: 300,
+} as const;
+
+/** Initial geographic ground for a site with no authored ground. */
 export const SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO = [0.2, 0.2, 0.2] as const;
+
+/** Bounds of the Artistic scattering and absorption scales. */
+export const SCENE_ARTISTIC_MEDIUM_SCALE_MAX = 8 as const;
 
 /** A world-space direction or linear RGB triple: finite numbers, never encoded. */
 export type SceneSkyTriple = readonly [number, number, number];
@@ -48,9 +76,26 @@ export type SceneGeographicInstant = {
 	readonly offsetMinutes: number;
 };
 
-/** Authored clear-to-hazy state; the three-channel atmosphere table is pinned code. */
+/**
+ * The physical Earth atmosphere evaluated spectrally (E1). The molecular,
+ * aerosol and ozone layers are spherical shells over the site's ground; the
+ * cross-section tables are pinned code. Every member is required.
+ */
 export type SceneGeographicAtmosphere = {
-	readonly haze: number;
+	/** Aerosol vertical optical depth at 550 nm above the site, in [0, 3]. */
+	readonly aerosolOpticalDepth: number;
+	/** Ångström exponent of aerosol extinction, in [−0.5, 3]. */
+	readonly angstromExponent: number;
+	/** Aerosol single-scattering albedo, in [0, 1]. */
+	readonly aerosolAlbedo: number;
+	/** Henyey–Greenstein asymmetry of the aerosol phase, in [−0.95, 0.95]. */
+	readonly aerosolAsymmetry: number;
+	/** Aerosol scale height above the site ground, metres in [200, 8000]. */
+	readonly aerosolScaleHeight: number;
+	/** Molecular scale height above sea level, metres in [6000, 10000]. */
+	readonly molecularScaleHeight: number;
+	/** Vertical ozone column, Dobson units in [0, 600]. */
+	readonly ozoneColumn: number;
 };
 
 /** Actual horizon ground: linear Lambertian albedo, one channel each. */
@@ -60,8 +105,8 @@ export type SceneGeographicGround = {
 
 /**
  * Sparse Artistic overrides of the Natural base state. Presence is Artistic;
- * absence is Natural. The first model admits only body direction, direct-source
- * gain and sky tint. `sunDirection` is a unit world vector.
+ * absence is Natural. `sunDirection` is a unit world vector. Every override is
+ * an input to the one physical evaluation, so it reaches every consumer.
  */
 export type SceneArtisticSky = {
 	readonly sunDirection?: SceneSkyTriple;
@@ -69,6 +114,10 @@ export type SceneArtisticSky = {
 	readonly sunGain?: number;
 	/** Linear multiplier on the disc-free sky, channels in [0, 4]. */
 	readonly skyTint?: SceneSkyTriple;
+	/** Multiplier on every scattering coefficient, in [0, 8]. */
+	readonly scatteringScale?: number;
+	/** Multiplier on every absorption coefficient, in [0, 8]. */
+	readonly absorptionScale?: number;
 };
 
 /** The geographic Sky source. `kind` is the only discriminant; presets have none. */

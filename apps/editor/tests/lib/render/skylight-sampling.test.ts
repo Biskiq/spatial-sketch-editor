@@ -30,11 +30,11 @@ describe('LF5 directional quadrature and retained visibility', () => {
 		const hit = new Uint8Array(DIRECTION_COUNT);
 		const sky = {
 			field: {
+				layout: 'e1-horizon/1' as const,
 				width: 2, height: 2, observerHeightMeters: 0,
 				frame: { up: [0, 1, 0], east: [1, 0, 0], north: [0, 0, -1] } as const,
 				profileKey: '', sourcesKey: '', recipeKey: '', data: new Float32Array(12).fill(1),
 			},
-			ground: [1, 1, 1] as const,
 		};
 		const build = () => integrateAtlas({ grid, sky, sites: [{ origin: [0, 0, 0], active: true, hit, depth }] });
 		const { irradiance, exponent } = build();

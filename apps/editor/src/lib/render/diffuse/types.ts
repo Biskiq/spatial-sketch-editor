@@ -29,7 +29,7 @@ export type DiffuseLight =
 	  };
 
 export type DiffuseSources = {
-	/** Disc-free LF4 sky and ground; `null` for an unlit (night or interior) World. */
+	/** The disc-free, Earth-intersected World sky field; `null` for an unlit (night or interior) World. */
 	sky: SkyInput | null;
 	lights: readonly DiffuseLight[];
 	/** Stable identity of `sky` and `lights` together. */

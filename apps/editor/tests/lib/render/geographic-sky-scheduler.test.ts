@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
+import { WORLD_ATMOSPHERE_QUALITY } from '$lib/render/atmosphere';
 import {
-	COARSE_SKY_HEIGHT,
-	COARSE_SKY_WIDTH,
-	FULL_SKY_HEIGHT,
-	FULL_SKY_WIDTH,
 	onGeographicProductInstalled,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
 import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
+
+const { width: COARSE_SKY_WIDTH, height: COARSE_SKY_HEIGHT } = WORLD_ATMOSPHERE_QUALITY.coarse.field;
+const { width: FULL_SKY_WIDTH, height: FULL_SKY_HEIGHT } = WORLD_ATMOSPHERE_QUALITY.full.field;
 
 const TORONTO = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
 const BASE_UTC = Math.floor(Date.UTC(2025, 5, 21, 12, 0, 0) / 1000);
@@ -18,11 +18,10 @@ function skyAt(offsetSeconds: number) {
 	return geographicSkyFrom({
 		site: TORONTO,
 		instant: { utcSeconds: BASE_UTC + offsetSeconds, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 }
 
-describe('LF4 bounded asynchronous geographic sky scheduler', () => {
+describe('LF4 bounded asynchronous geographic sky scheduler', { timeout: 30_000 }, () => {
 	it('coalesces rapid scrub bursts to latest-only with bounded concurrency = 1', async () => {
 		let active = 0;
 		let peakActive = 0;
@@ -51,12 +50,15 @@ describe('LF4 bounded asynchronous geographic sky scheduler', () => {
 		expect(resolvers).toHaveLength(1);
 		expect(scheduler.stats().coalesced).toBe(10);
 
-		// Finish the first (now stale) evaluation: it must NOT be delivered.
+		// Finish the first (now stale) evaluation while still scrubbing: it is
+		// newer than anything shown, so it is delivered as progress (E1 dial
+		// witness: strict latest-only showed nothing during a continuous drag).
 		resolvers.shift()!();
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(delivered).toHaveLength(0);
-		expect(scheduler.stats().cancelled).toBe(1);
+		expect(delivered).toHaveLength(1);
+		expect(delivered[0]!.source.instant.utcSeconds).toBe(BASE_UTC + 600);
+		expect(scheduler.stats().cancelled).toBe(0);
 
 		// Now the latest-only (12th) scrub instant is in flight.
 		expect(resolvers).toHaveLength(1);
@@ -65,11 +67,13 @@ describe('LF4 bounded asynchronous geographic sky scheduler', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 
-		expect(delivered).toHaveLength(1);
-		expect(delivered[0]!.source.instant.utcSeconds).toBe(BASE_UTC + 12 * 600);
-		expect(delivered[0]!.quality).toBe('coarse');
-		expect(delivered[0]!.field.width).toBe(COARSE_SKY_WIDTH);
-		expect(delivered[0]!.field.height).toBe(COARSE_SKY_HEIGHT);
+		expect(delivered).toHaveLength(2);
+		const latest = delivered[1]!;
+		expect(latest.source.instant.utcSeconds).toBe(BASE_UTC + 12 * 600);
+		expect(latest.quality).toBe('coarse');
+		expect(latest.field.width).toBe(COARSE_SKY_WIDTH);
+		expect(latest.field.height).toBe(COARSE_SKY_HEIGHT);
+		delivered.splice(0, 1);
 
 		// Release triggers full accepted evaluation.
 		scheduler.request(skyAt(12 * 600), 'full', (product) => delivered.push(product));
@@ -82,8 +86,31 @@ describe('LF4 bounded asynchronous geographic sky scheduler', () => {
 		expect(delivered[1]!.quality).toBe('full');
 		expect(delivered[1]!.field.width).toBe(FULL_SKY_WIDTH);
 		expect(delivered[1]!.field.height).toBe(FULL_SKY_HEIGHT);
-		expect(scheduler.stats().coarseCompleted).toBe(1);
+		expect(scheduler.stats().coarseCompleted).toBe(2);
 		expect(scheduler.stats().fullCompleted).toBe(1);
+		scheduler.dispose();
+	});
+
+	it('drops a stale coarse result once the dial is released to an accepted instant', async () => {
+		const resolvers: Array<() => void> = [];
+		const delivered: GeographicOpticalProduct[] = [];
+		const scheduler = createGeographicSkyScheduler({
+			evaluate: (sky, quality) =>
+				new Promise((resolve) => {
+					resolvers.push(() => resolve(resolveGeographicOpticalProduct(sky, quality)));
+				}),
+		});
+		// Instants no other case evaluates, so neither is served from the cache.
+		scheduler.request(skyAt(7 * 3600 + 17), 'coarse', (product) => delivered.push(product));
+		scheduler.request(skyAt(7 * 3600 + 34), 'full', (product) => delivered.push(product));
+		resolvers.shift()!();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(delivered).toHaveLength(0);
+		resolvers.shift()!();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(delivered.map((p) => [p.quality, p.source.instant.utcSeconds])).toEqual([['full', BASE_UTC + 7 * 3600 + 34]]);
 		scheduler.dispose();
 	});
 

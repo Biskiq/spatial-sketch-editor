@@ -16,7 +16,9 @@ import {
 	SCENE_UNIT_FORMAT_VERSION,
 	UNIT_SOURCE_KIND,
 	UNIT_SOURCE_VERSION,
+	aerosolOpticalDepthOfHaze,
 	geographicSkyFrom,
+	hazeOfAerosolOpticalDepth,
 	isGeographicSky,
 	normalizeSkyDirection,
 	skyFromPreset,
@@ -181,9 +183,23 @@ describe('geographic Sky codec', () => {
 				northBearing: 0,
 			},
 			instant: { utcSeconds: SCENE_GEOGRAPHIC_UTC_MIN, offsetMinutes: -720 },
-			atmosphere: { haze: 0 },
+			atmosphere: {
+				aerosolOpticalDepth: 0,
+				angstromExponent: -0.5,
+				aerosolAlbedo: 0,
+				aerosolAsymmetry: -0.95,
+				aerosolScaleHeight: 200,
+				molecularScaleHeight: 6000,
+				ozoneColumn: 0,
+			},
 			ground: { albedo: [0, 0, 0] },
-			artistic: { sunGain: 0, skyTint: [0, 0, 0], sunDirection: [0, 1, 0] },
+			artistic: {
+				sunGain: 0,
+				skyTint: [0, 0, 0],
+				sunDirection: [0, 1, 0],
+				scatteringScale: 0,
+				absorptionScale: 0,
+			},
 		});
 		const result = validateSceneGeographicSky(bounds);
 		expect(result.success).toBe(true);
@@ -191,9 +207,17 @@ describe('geographic Sky codec', () => {
 		const north = geographic({
 			site: { latitude: 90, longitude: -179.999, elevation: 8000, northBearing: 359.999 },
 			instant: { utcSeconds: SCENE_GEOGRAPHIC_UTC_MAX, offsetMinutes: 840 },
-			atmosphere: { haze: 1 },
+			atmosphere: {
+				aerosolOpticalDepth: 3,
+				angstromExponent: 3,
+				aerosolAlbedo: 1,
+				aerosolAsymmetry: 0.95,
+				aerosolScaleHeight: 8000,
+				molecularScaleHeight: 10000,
+				ozoneColumn: 600,
+			},
 			ground: { albedo: [1, 1, 1] },
-			artistic: { sunGain: 8, skyTint: [4, 4, 4] },
+			artistic: { sunGain: 8, skyTint: [4, 4, 4], scatteringScale: 8, absorptionScale: 8 },
 		});
 		expect(validateSceneGeographicSky(north).success).toBe(true);
 
@@ -254,6 +278,45 @@ describe('geographic Sky codec', () => {
 		);
 	});
 
+	it('E1: refuses every out-of-range or missing physical atmosphere member and the retired haze', () => {
+		const start = geographic();
+		const bad: Record<string, number> = {
+			aerosolOpticalDepth: 3.01,
+			angstromExponent: -0.51,
+			aerosolAlbedo: 1.01,
+			aerosolAsymmetry: 0.96,
+			aerosolScaleHeight: 199,
+			molecularScaleHeight: 10001,
+			ozoneColumn: -1,
+		};
+		for (const [key, value] of Object.entries(bad)) {
+			expect(
+				skyIssues({ ...start, atmosphere: { ...start.atmosphere, [key]: value } } as unknown as Record<string, unknown>),
+			).toContainEqual(
+				expect.objectContaining({ code: 'invalid_geographic_field', path: `$.atmosphere.${key}` }),
+			);
+			const { [key as keyof typeof start.atmosphere]: _dropped, ...missing } = start.atmosphere;
+			expect(skyIssues({ ...start, atmosphere: missing } as unknown as Record<string, unknown>)).not.toEqual([]);
+		}
+		expect(
+			skyIssues({ ...start, atmosphere: { ...start.atmosphere, haze: 0.15 } } as unknown as Record<string, unknown>),
+		).toContainEqual(expect.objectContaining({ code: 'unknown-key' }));
+		for (const key of ['scatteringScale', 'absorptionScale']) {
+			expect(
+				skyIssues({ ...start, artistic: { [key]: 8.01 } } as unknown as Record<string, unknown>),
+			).toContainEqual(expect.objectContaining({ code: 'invalid_geographic_field', path: `$.artistic.${key}` }));
+		}
+	});
+
+	it('E1: the Haze control is a logarithmic view of aerosol optical depth', () => {
+		expect(aerosolOpticalDepthOfHaze(0)).toBe(0.005);
+		expect(aerosolOpticalDepthOfHaze(1)).toBe(3);
+		for (const aod of [0.0077, 0.05, 0.3, 1.2]) {
+			expect(aerosolOpticalDepthOfHaze(hazeOfAerosolOpticalDepth(aod))).toBeCloseTo(aod, 3);
+		}
+		expect(hazeOfAerosolOpticalDepth(0)).toBe(0);
+	});
+
 	it('offers one deterministic unit-direction normalizer for authoring callers', () => {
 		expect(normalizeSkyDirection([0, 2, 0])).toEqual([0, 1, 0]);
 		const diagonal = normalizeSkyDirection([1, 1, 1])!;
@@ -295,7 +358,15 @@ describe('geographic Sky codec', () => {
 		const b: SceneGeographicSky = {
 			artistic: { sunGain: 1.25 },
 			ground: { albedo: [0.2, 0.2, 0.2] },
-			atmosphere: { haze: 0.15 },
+			atmosphere: {
+				ozoneColumn: 300,
+				molecularScaleHeight: 8000,
+				aerosolScaleHeight: 1200,
+				aerosolAsymmetry: 0.8,
+				aerosolAlbedo: 0.9,
+				angstromExponent: 0,
+				aerosolOpticalDepth: 0.0077,
+			},
 			instant: { offsetMinutes: -240, utcSeconds: 1742472000 },
 			site: { northBearing: 0, elevation: 76, longitude: -79.3832, latitude: 43.6532 },
 			kind: SCENE_GEOGRAPHIC_SKY_KIND,

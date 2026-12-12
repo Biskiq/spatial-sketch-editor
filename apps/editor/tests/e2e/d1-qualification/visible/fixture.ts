@@ -29,7 +29,6 @@ export function courtGeometry(): CompiledLayoutGeometry {
 export const SKY = geographicSkyFrom({
 	site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 	instant: { utcSeconds: 1742486400, offsetMinutes: -240 },
-	atmosphere: { haze: 0.15 },
 });
 export const HOLD: SceneExposureHold = { mode: 'held', baselineEV: -16 };
 /** One level pose for both surfaces: inside the court, looking south at the closed wall. */

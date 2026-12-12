@@ -5,16 +5,16 @@ import {
 } from 'three';
 import type { SkyInput } from '$lib/render/skylight/atlas';
 import type { Vec3 } from '$lib/render/atmosphere/types';
+import { SKY_FIELD_LAYOUT } from '$lib/render/atmosphere/spectral/field';
 
 /** A disc-free sky of constant radiance `L` above and below the horizon. */
 export function uniformSky(L: number): SkyInput {
 	return {
 		field: {
-			width: 4, height: 4, profileKey: 'uniform', observerHeightMeters: 0,
+			layout: SKY_FIELD_LAYOUT, width: 4, height: 4, profileKey: 'uniform', observerHeightMeters: 0,
 			frame: { up: [0, 1, 0], north: [0, 0, -1], east: [1, 0, 0] },
 			sourcesKey: 'uniform', recipeKey: 'uniform', data: new Float32Array(48).fill(L),
 		},
-		ground: [L, L, L],
 	};
 }
 

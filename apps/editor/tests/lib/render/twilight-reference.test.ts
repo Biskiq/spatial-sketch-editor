@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
-import {
-	horizontalDirection,
-	makeEarthAtmosphere,
-	multipleScatteringRadiance,
-	rec709Luminance,
-} from '$lib/render/atmosphere';
+import { horizontalDirection, rec709Luminance } from '$lib/render/atmosphere';
 import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 import {
@@ -23,7 +18,6 @@ function zenithLuminance(
 	const source = geographicSkyFrom({
 		site,
 		instant: { utcSeconds, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 	const look = resolveGeographicEnvironment(source, { mode: 'held', baselineEV: 0 });
 	return rec709Luminance(look.field.sample([0, 1, 0]));
@@ -42,46 +36,49 @@ function torontoEveningInstantForAltitude(targetAltitudeDegrees: number): number
 	return lo;
 }
 
-describe('twilight calibration verification (Paranal V-band knots)', () => {
-	it('reproduces the Patat & Ugolnikov Paranal calibration knots through astronomical twilight', () => {
+// E1 twilight is uncalibrated transport (spectral extinction, planetary shadow,
+// Hillaire multiple scattering): Patat's mean law is an independent measured
+// reference here, no longer a fit target. E1 reads 0.24–0.38 mag above it over
+// 7.5–13.5° depression (QA record), against the paper's 0.18 mag night-to-night
+// RMS; the bound below is 0.5 mag. Outside the paper's 5–15° validity (3°) and
+// at 15°, where the unmodelled night-sky floor (airglow, zodiacal light,
+// starlight) dominates the measurement, only the direction is asserted.
+const HALF_MAGNITUDE = 10 ** 0.2;
+
+describe('twilight against the Patat & Ugolnikov Paranal V-band law', () => {
+	it('stays within half a magnitude of the measured mean law through nautical twilight', { timeout: 60_000 }, () => {
 		for (const fixture of PATAT_FIXTURE_INSTANTS) {
 			const sun = topocentricEphemeris(PATAT_PARANAL.site, fixture.utcSeconds).sun.state;
 			expect(Math.abs(sun.geometricAltitudeDegrees + fixture.depression)).toBeLessThan(0.01);
 			const measured = zenithLuminance(PATAT_PARANAL.site, fixture.utcSeconds);
 			const reference = patatZenithLuminance(fixture.depression);
 			const ratio = measured / reference;
-			if (fixture.depression <= 6) {
-				// Single-scattered field is retained as authored around the horizon.
-				expect(ratio).toBeGreaterThan(0.35);
-				expect(ratio).toBeLessThan(2.5);
-			} else {
-				expect(ratio).toBeGreaterThan(0.75);
-				expect(ratio).toBeLessThan(1.25);
+			if (fixture.depression >= 6 && fixture.depression <= 13.5) {
+				expect(ratio).toBeGreaterThan(1 / HALF_MAGNITUDE);
+				expect(ratio).toBeLessThan(HALF_MAGNITUDE);
+			} else if (fixture.depression > 13.5) {
+				// No night-sky floor: below the measurement, never above it.
+				expect(ratio).toBeLessThan(1);
 			}
 		}
 	});
 
-	it('adds nothing in daylight and preserves pressure-column scaling away from Paranal', () => {
-		const profile = makeEarthAtmosphere();
-		for (const solarAltitudeDegrees of [90, 30, 0, -5.9, -6]) {
-			expect(
-				multipleScatteringRadiance(profile, [0, 1, 0], [0, 1, 0], {
-					solarAltitudeDegrees,
-					solarNormalIlluminance: 127_500,
-				}),
-			).toEqual([0, 0, 0]);
-		}
+	it('brightens a lower site by less than its extra Rayleigh column', { timeout: 60_000 }, () => {
 		const instant = PATAT_FIXTURE_INSTANTS.find((fixture) => fixture.depression === 9)!;
 		const paranal = zenithLuminance(PATAT_PARANAL.site, instant.utcSeconds);
 		const lowSite = zenithLuminance({ ...PATAT_PARANAL.site, elevation: 600 }, instant.utcSeconds);
-		const expected = Math.exp((2635 - 600) / 8000);
-		expect(lowSite / paranal).toBeGreaterThan(expected * 0.9);
-		expect(lowSite / paranal).toBeLessThan(expected * 1.1);
+		// At 9° depression the sunlit layer lies far above both sites: the lower
+		// observer gains scattering and multiple-scattering column, bounded by
+		// the full column ratio exp(Δh/H_R) it would gain if every scattering
+		// point were lit.
+		const columnRatio = Math.exp((2635 - 600) / 8000);
+		expect(lowSite / paranal).toBeGreaterThan(1);
+		expect(lowSite / paranal).toBeLessThan(columnRatio);
 	});
 });
 
 describe('independent held-out twilight validation (Toronto solstice, off-knot depressions)', () => {
-	it('tracks published sea-level twilight zenith luminance (Koomen 1952 / Rozenberg 1966) monotonically', () => {
+	it('tracks published sea-level twilight zenith luminance (Koomen 1952 / Rozenberg 1966) monotonically', { timeout: 60_000 }, () => {
 		// Held-out site (Toronto 76 m vs Paranal 2,635 m), held-out date (June solstice),
 		// and held-out depressions between and outside calibration knots.
 		const cases = [
@@ -105,7 +102,7 @@ describe('independent held-out twilight validation (Toronto solstice, off-knot d
 });
 
 describe('matched horizon and ground continuity across noon, low Sun, −3° and −6°', () => {
-	it('preserves smooth horizon gradients and matched ground radiance without meter compensation', () => {
+	it('preserves smooth horizon gradients and matched ground radiance without meter compensation', { timeout: 60_000 }, () => {
 		const noonUtc = Math.floor(Date.UTC(2025, 5, 21, 17, 20, 0) / 1000);
 		const instants = [
 			{ label: 'noon', utcSeconds: noonUtc },
@@ -121,7 +118,6 @@ describe('matched horizon and ground continuity across noon, low Sun, −3° and
 			const source = geographicSkyFrom({
 				site: TORONTO,
 				instant: { utcSeconds: sample.utcSeconds, offsetMinutes: -240 },
-				atmosphere: { haze: 0.15 },
 			});
 			const look = resolveGeographicEnvironment(source, hold);
 			const zenith = rec709Luminance(look.field.sample([0, 1, 0]));

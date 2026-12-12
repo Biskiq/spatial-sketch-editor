@@ -16,7 +16,7 @@ import {
 	type SceneExposureHold,
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
-import type { SkyRadianceMap } from './atmosphere';
+import { horizontalDirection, type SkyRadianceMap } from './atmosphere';
 import { cachedGeographicOpticalProduct } from './geographic-environment';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
@@ -39,7 +39,6 @@ type Recipe =
 	| {
 			readonly recipe: 'exterior-sky/2';
 			readonly field: SkyRadianceMap;
-			readonly ground: Rgb;
 			readonly storageExponent: number;
 	  };
 
@@ -61,7 +60,7 @@ export function worldReflectionSources(
 	if (isGeographicSky(sky) && options?.allowSyncGeographic === false) {
 		const product = cachedGeographicOpticalProduct(sky, 'full');
 		if (product === undefined) return null;
-		const horizon = product.fogColor;
+		const horizon = product.field.sample(horizontalDirection(0, 0, product.frame));
 		const tint = (channel: number) => 0.9 + 0.1 * Math.min(1, Math.max(0, channel));
 		return {
 			interior: source({
@@ -72,7 +71,6 @@ export function worldReflectionSources(
 				{
 					recipe: 'exterior-sky/2',
 					field: product.field,
-					ground: product.groundRadiance,
 					storageExponent: product.storageExponent,
 				},
 				`exterior-sky/2|${product.opticalKey}`,
@@ -93,7 +91,6 @@ export function worldReflectionSources(
 				{
 					recipe: 'exterior-sky/2',
 					field: look.field,
-					ground: look.groundRadiance,
 					storageExponent: look.storageExponent,
 				},
 				`exterior-sky/2|${look.opticalKey}`,

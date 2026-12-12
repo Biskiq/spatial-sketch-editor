@@ -1,8 +1,8 @@
 import {
 	SCENE_EXPOSURE_BASELINE_EV_MAX,
 	SCENE_EXPOSURE_BASELINE_EV_MIN,
-	SCENE_GEOGRAPHIC_HAZE_MAX,
-	SCENE_GEOGRAPHIC_HAZE_MIN,
+	SCENE_ARTISTIC_MEDIUM_SCALE_MAX,
+	SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS,
 	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MAX,
 	SCENE_GEOGRAPHIC_OFFSET_MINUTES_MIN,
 	SCENE_GEOGRAPHIC_SKY_KIND,
@@ -10,6 +10,7 @@ import {
 	SCENE_GEOGRAPHIC_UTC_MIN,
 	type SceneArtisticSky,
 	type SceneExposureHold,
+	type SceneGeographicAtmosphere,
 	type SceneGeographicInstant,
 	type SceneGeographicSite,
 	type SceneGeographicSky,
@@ -94,7 +95,13 @@ function readArtisticSky(
 	input: unknown,
 	path: string,
 ): SceneArtisticSky | undefined {
-	const record = reader.object(input, path, ['sunDirection', 'sunGain', 'skyTint']);
+	const record = reader.object(input, path, [
+		'sunDirection',
+		'sunGain',
+		'skyTint',
+		'scatteringScale',
+		'absorptionScale',
+	]);
 	if (record === null) return undefined;
 	const artistic: SceneArtisticSky = {
 		...(record.sunDirection === undefined
@@ -108,6 +115,28 @@ function readArtisticSky(
 		...(record.skyTint === undefined
 			? {}
 			: { skyTint: readTripleInRange(reader, record.skyTint, `${path}.skyTint`, 0, 4) }),
+		...(record.scatteringScale === undefined
+			? {}
+			: {
+					scatteringScale: readGeographicNumber(
+						reader,
+						record.scatteringScale,
+						`${path}.scatteringScale`,
+						0,
+						SCENE_ARTISTIC_MEDIUM_SCALE_MAX,
+					),
+				}),
+		...(record.absorptionScale === undefined
+			? {}
+			: {
+					absorptionScale: readGeographicNumber(
+						reader,
+						record.absorptionScale,
+						`${path}.absorptionScale`,
+						0,
+						SCENE_ARTISTIC_MEDIUM_SCALE_MAX,
+					),
+				}),
 	};
 	return Object.keys(artistic).length === 0 ? undefined : artistic;
 }
@@ -190,7 +219,10 @@ export function readGeographicSky(
 		),
 	};
 
-	const atmosphereRecord = reader.object(record.atmosphere, `${path}.atmosphere`, ['haze']);
+	const atmosphereKeys = Object.keys(
+		SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS,
+	) as (keyof SceneGeographicAtmosphere)[];
+	const atmosphereRecord = reader.object(record.atmosphere, `${path}.atmosphere`, atmosphereKeys);
 	const groundRecord = reader.object(record.ground, `${path}.ground`, ['albedo']);
 	const artistic =
 		record.artistic === undefined
@@ -201,15 +233,18 @@ export function readGeographicSky(
 		kind: SCENE_GEOGRAPHIC_SKY_KIND,
 		site,
 		instant,
-		atmosphere: {
-			haze: readGeographicNumber(
-				reader,
-				atmosphereRecord?.haze,
-				`${path}.atmosphere.haze`,
-				SCENE_GEOGRAPHIC_HAZE_MIN,
-				SCENE_GEOGRAPHIC_HAZE_MAX,
-			),
-		},
+		atmosphere: Object.fromEntries(
+			atmosphereKeys.map((key) => [
+				key,
+				readGeographicNumber(
+					reader,
+					atmosphereRecord?.[key],
+					`${path}.atmosphere.${key}`,
+					SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS[key][0],
+					SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS[key][1],
+				),
+			]),
+		) as SceneGeographicAtmosphere,
 		ground: {
 			albedo: readTripleInRange(reader, groundRecord?.albedo, `${path}.ground.albedo`, 0, 1),
 		},

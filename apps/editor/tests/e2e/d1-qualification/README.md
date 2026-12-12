@@ -7,6 +7,13 @@ bounce one and remaining as separate sums. On Stage and detached Preview it fill
 LF's display bank in the slot LF6 used. This folder holds its Laboratory
 qualification.
 
+**E1 sky.** Since [E1](../../../../../docs/qa/e1-spectral-atmosphere/README.md), H0's sky is the
+Earth-intersected spectral World field in every direction, and the specimens use the Natural
+atmosphere instead of haze 0.15. The committed `evidence/*.json` were regenerated on that sky. The
+exposed west-open card's reference rose from 6 550 to 9 240, and every error stayed within tolerance.
+Absolute values quoted in the sections below record the pre-E1 run; the tolerances and verdicts are
+unchanged.
+
 ## Lanes
 
 | File | Lane | What it decides |
@@ -275,6 +282,9 @@ admitted all strips at their original density. No geometry or lighting changed.
 [LF5](../lf5-qualification/README.md) now joins contiguous strips on oversized
 sides within the original limits. On WebGPU and WebGL2 the 5×5 Stage sRGB
 means match the control at [41, 38, 34] withdrawn and [97, 80, 61] installed.
+Under the E1 directional atmosphere the skylight is bluer, so the control was
+measured again the same way: [43, 43, 43] withdrawn and [97, 84, 69] installed.
+The repaired strips read [43, 42, 42] and [97, 84, 68].
 The single graded snapshot pixel is within one level. The detached Preview
 uses a guided Camera Cut to the same View and matches the installed Stage.
 `visible.mjs` enforces four code levels per channel against the control and

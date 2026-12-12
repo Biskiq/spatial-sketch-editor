@@ -1,10 +1,11 @@
 /**
- * LF4 clear-sky atmosphere evaluator.
+ * The World atmosphere.
  *
- * This module owns the numerical atmosphere, photometric body calibration and
- * diffuse sky integration. It has no renderer, Scene, UI or dependency edge.
- * Ephemeris position comes in as a topocentric state; the renderer consumes
- * the same effective directions and flux through one source of truth.
+ * `photometry` owns LF4 body geometry and photometric calibration (the
+ * ephemeris boundary supplies topocentric states). `spectral/` is the E1
+ * spectral Earth atmosphere: recipe, medium, transport, multiple scattering,
+ * the disc-free Earth-intersected sky field and aerial perspective. This
+ * module has no renderer, Scene, UI or dependency edge.
  *
  * Public units:
  * - radii, heights and distances: metres
@@ -12,20 +13,47 @@
  * - illuminance: lux (Rec.709 luminance of a linear-sRGB triple)
  * - radiance: cd/m² (Rec.709 luminance of a linear-sRGB triple)
  * - phase angles: degrees, 0° full Moon and 180° new Moon
- *
- * Known limits: RGB not spectral; single scattering plus the bounded twilight
- * multiple-scattering fill; no clouds, local fog, terrain or depth-aware aerial
- * perspective; the ground is a local Lambertian plane at the observer height
- * and its bounce is first-order. See `radiance.ts` for the exact integral and
- * `multiple-scattering.ts` for the fill's calibration.
  */
 
 export * from './types';
-export * from './profiles';
-export * from './geometry';
-export * from './transmittance';
 export * from './photometry';
-export * from './radiance';
-export * from './multiple-scattering';
-export * from './irradiance';
 export { clamp, dot, normalize, rec709Luminance } from './math';
+export {
+	SKY_FIELD_LAYOUT,
+	fieldIrradiance,
+	rehydrateSkyRadianceMap,
+	sampleSkyField,
+	type SkyRadianceMap,
+	type SkyRadianceMapData,
+} from './spectral/field';
+export {
+	AERIAL_TILES,
+	aerialDistanceCoordinate,
+	aerialHeightQualified,
+	sampleAerialTable,
+	type AerialTable,
+} from './spectral/aerial';
+export { NATURAL_EARTH_RECIPE, type EarthRecipe } from './spectral/medium';
+export {
+	WORLD_ATMOSPHERE_QUALITY,
+	WORLD_OBSERVER_HEIGHT_METERS,
+	buildWorldAtmosphere,
+	installWorldDirectional,
+	prepareWorldDirectional,
+	worldDirectional,
+	worldDirectionalResidency,
+	worldRecipeBuilds,
+	worldRecipeTables,
+	worldColumnOptics,
+	worldTransmittance,
+	type WorldAtmosphere,
+	type WorldAtmosphereQuality,
+} from './spectral/world';
+export {
+	atmosphereValidity,
+	atmosphereValidityLabel,
+	recipeEnvelope,
+	QUALIFIED_RECIPE_SPAN,
+	type AtmosphereEnvelope,
+	type AtmosphereValidity,
+} from './spectral/validity';

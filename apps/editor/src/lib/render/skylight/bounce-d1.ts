@@ -57,7 +57,7 @@ export function d1Inputs(
 	direct: string,
 ) {
 	const { sample: _sample, ...field } = product.field;
-	const sky = { field, ground: product.groundRadiance };
+	const sky = { field };
 	const punctual = punctualSources(world);
 	return {
 		sky,
