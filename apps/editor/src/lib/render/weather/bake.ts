@@ -1,4 +1,4 @@
-import { fogFitsGrid, type FogVolume } from '@portfolio/project-model/units';
+import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
@@ -8,9 +8,23 @@ import { ordered } from './bounds';
 import { incidentSource, visibility } from './media';
 
 export type WeatherBank = {
-	fog?: { min: Vec3; size: Vec3; n: number; data: Float32Array };
+	/** Per occurrence, in `volumes` order: n³ cells × 6 axial view samples, RGBA. */
+	fog?: { n: number; data: Float32Array; volumes: readonly FogVolume[] };
 	rain?: { min: Vec3; size: Vec3; n: number; data: Float32Array; amount: number };
 };
+const AXES: Vec3[] = [
+	[1, 0, 0],
+	[-1, 0, 0],
+	[0, 1, 0],
+	[0, -1, 0],
+	[0, 0, 1],
+	[0, 0, -1],
+];
+/** Cells per axis: one shared voxel budget (24³ full, 10³ coarse) across occurrences. */
+export function fogResolution(count: number, fine: boolean) {
+	const [budget, most, least] = fine ? [24 ** 3, 24, 6] : [10 ** 3, 10, 4];
+	return Math.max(least, Math.min(most, Math.floor(Math.cbrt(budget / Math.max(1, count)))));
+}
 export function precipitation(scene: OpticalScene, p: Vec3) {
 	const t = visibility(scene, [p[0], p[1] + 1e-5, p[2]], [0, 1, 0]);
 	return (t[0] + t[1] + t[2]) / 3;
@@ -71,52 +85,38 @@ export async function bakeWeather(
 		}
 	}
 	if (volumes.length) {
-		if (!fogFitsGrid(volumes)) throw new RangeError('Fog spatial sampling budget exceeded');
-		const { min, size } = domain(
-			volumes.map((v) => {
-				const [x, y, z] = v.halfSize,
-					c = Math.abs(Math.cos(v.yaw)),
-					s = Math.abs(Math.sin(v.yaw));
-				return { center: v.center, halfSize: [x * c + z * s, y, x * s + z * c] as Vec3 };
-			}),
-		);
-		const n = fine ? 24 : 10,
-			data = new Float32Array(n * n * n * 4 * 6);
+		// One oriented grid per occurrence, in that occurrence's own box frame,
+		// so every valid source is represented whatever its size, rotation or
+		// distance from another bank. Each grid holds only its own medium's
+		// scattering; the GPU sums coincident grids, which is the scattering-
+		// weighted phase mixture, and integrates extinction analytically.
+		const n = fogResolution(volumes.length, fine),
+			block = n * n * n * 6,
+			data = new Float32Array(block * 4 * volumes.length);
 		const diffuse = triple((i) => (sources.skyIrradiance?.[i] ?? 0) / Math.PI);
 		const world = { scene, volumes, weather, diffuse, lights: sources.lights };
-		for (let z = 0; z < n; z++) {
-			if (await checkpoint()) return;
-			for (let y = 0; y < n; y++)
-				for (let x = 0; x < n; x++) {
-					const p = triple((i) => min[i]! + (size[i]! * ([x, y, z][i]! + 0.5)) / n);
-					const active = volumes.filter((v) => contains(v, p));
-					if (!active.length) continue;
-					const j = incidentSource(world, active, p, [
-						[1, 0, 0],
-						[-1, 0, 0],
-						[0, 1, 0],
-						[0, -1, 0],
-						[0, 0, 1],
-						[0, 0, -1],
-					]);
-					const extinction = active.reduce((s, v) => s + v.density, 0);
-					j.forEach((rgb, face) => {
-						data.set([...rgb, extinction], 4 * (x + n * (y + n * (z + n * face))));
-					});
-				}
+		for (const [o, v] of volumes.entries()) {
+			const c = Math.cos(v.yaw),
+				s = Math.sin(v.yaw);
+			for (let z = 0; z < n; z++) {
+				if (await checkpoint()) return;
+				for (let y = 0; y < n; y++)
+					for (let x = 0; x < n; x++) {
+						const l = triple((i) => v.halfSize[i]! * ((2 * ([x, y, z][i]! + 0.5)) / n - 1));
+						// Inverse of the local rotation used by `interval`.
+						const p: Vec3 = [
+							v.center[0] + c * l[0] + s * l[2],
+							v.center[1] + l[1],
+							v.center[2] - s * l[0] + c * l[2],
+						];
+						const j = incidentSource(world, [v], p, AXES);
+						j.forEach((rgb, face) => {
+							data.set([...rgb, v.density], 4 * (x + n * (y + n * (z + n * face))) + 4 * block * o);
+						});
+					}
+			}
 		}
-		bank.fog = { min, size, n, data };
+		bank.fog = { n, data, volumes };
 	}
 	return bank;
-}
-function contains(v: FogVolume, p: Vec3) {
-	const x = p[0] - v.center[0],
-		z = p[2] - v.center[2],
-		c = Math.cos(v.yaw),
-		s = Math.sin(v.yaw);
-	return (
-		Math.abs(c * x - s * z) <= v.halfSize[0] &&
-		Math.abs(p[1] - v.center[1]) <= v.halfSize[1] &&
-		Math.abs(s * x + c * z) <= v.halfSize[2]
-	);
 }

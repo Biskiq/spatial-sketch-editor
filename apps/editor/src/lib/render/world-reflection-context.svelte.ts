@@ -46,14 +46,16 @@ import {
 import { onGeographicProductInstalled } from './geographic-environment';
 import { provideSpatialSkylight } from './skylight/world-skylight.svelte';
 import {
+	reflectionAnchorForSurface,
 	reflectionAt,
 	reflectionForSurface,
 	reflectionRoomForSurface,
+	worldReflectionSources,
 	type ReflectionAnchor,
 	type WorldReflectionOptions,
 } from './world-reflection';
-
-import { spatialSources } from './weather/reflection.svelte';
+import { receiverReflections } from './weather/receivers';
+import { faceSummary } from './reflection/face-summary';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
 const FALLBACK_WAIT_MS = 1_000;
@@ -71,6 +73,8 @@ type SelectedLocal = {
 	readonly plan: LocalCapturePlan;
 };
 
+const boundsCentre = ({ min, max }: LocalBounds3) =>
+	min.map((v, i) => (v + max[i]!) / 2) as unknown as ReflectionAnchor;
 const rounded = (value: number) => String(Math.round(value * 1e4) / 1e4);
 
 export function provideWorldReflections(
@@ -88,11 +92,14 @@ export function provideWorldReflections(
 			geographicProductRevision += 1;
 		}),
 	);
-	const spatial = spatialSources(
-		() => acceptedSky,
-		() => geographicProductRevision,
+	const sources = $derived.by(() => {
+		void geographicProductRevision;
+		return worldReflectionSources(acceptedSky, undefined, { allowSyncGeographic: false });
+	});
+	// E2 clouds make the exterior field depend on the receiver's footprint.
+	const weathered = $derived(
+		sources?.exterior.recipe === 'exterior-sky/2' && sources.exterior.field.weather !== undefined,
 	);
-	const sources = $derived(spatial.value);
 	const geometry = $derived(layout());
 
 	let revision = $state(0);
@@ -114,16 +121,29 @@ export function provideWorldReflections(
 	let disposed = false;
 	const stageLifetime = new AbortController();
 
-	const store = createReflectionStore(() => {
+	const installed = () => {
 		revision = untrack(() => revision) + 1;
 		invalidate();
 		publish();
-	});
+	};
+	const store = createReflectionStore(installed);
 	const handles = {
 		interior: store.createHandle('analytic'),
 		exterior: store.createHandle('analytic'),
 		local: store.createHandle('local'),
 	};
+	const receivers = receiverReflections({
+		sky: () => acceptedSky,
+		renderer: () => rendererState?.renderer ?? null,
+		onInstall: installed,
+	});
+	/** Moved receivers re-resolve their footprint binding; materials only. */
+	function receiversMoved(): void {
+		if (receivers.regenerate()) selectionRevision += 1;
+	}
+	function exterior(anchor: ReflectionAnchor | null) {
+		return weathered && anchor !== null ? receivers.bindingAt(anchor) : handles.exterior.binding;
+	}
 	const roots = () => registrations.map(({ object }) => object);
 	const casters = tryUseRenderResources()?.casters;
 	const opticalQueries = createWorldOpticalQueries(
@@ -340,6 +360,7 @@ export function provideWorldReflections(
 		layoutIdentity = next;
 		opticalQueries.invalidate();
 		skylight?.geometryChanged();
+		untrack(receiversMoved);
 		epoch += 1;
 		scheduleRefresh();
 	});
@@ -358,6 +379,8 @@ export function provideWorldReflections(
 			next === null || renderer === null ? null : `${next.interior.key}|${next.exterior.key}`;
 		if (appliedSourcesKey === nextSourcesKey) return;
 		appliedSourcesKey = nextSourcesKey;
+		if (untrack(() => weathered)) receivers.refresh();
+		else receivers.clear();
 		const key = next === null ? undefined : JSON.stringify(acceptedSky);
 		for (const choice of ['interior', 'exterior'] as const) {
 			handles[choice].request(
@@ -376,7 +399,6 @@ export function provideWorldReflections(
 	});
 
 	const reflections = {
-		setWeatherOrigin: spatial.set,
 		opticalQueries,
 		forSurface(surface: LayoutSurfaceRef, compiled = geometry) {
 			const owner = localSurfaceOwner(compiled, surface);
@@ -384,6 +406,7 @@ export function provideWorldReflections(
 			// qualified Room keeps P5's declared analytic specular field.
 			if (owner !== null && selection?.room.roomId === owner) return handles.local.binding;
 			const category = reflectionForSurface(compiled, surface);
+			if (category === 'exterior') return exterior(reflectionAnchorForSurface(compiled, surface));
 			return category === null ? null : handles[category].binding;
 		},
 		at(anchor: ReflectionAnchor, compiled = geometry, bounds?: LocalBounds3) {
@@ -395,6 +418,7 @@ export function provideWorldReflections(
 					: localBoxContainsBounds(room.box, bounds));
 			if (inside) return handles.local.binding;
 			const category = reflectionAt(compiled, anchor);
+			if (category === 'exterior') return exterior(bounds ? boundsCentre(bounds) : anchor);
 			return category === null ? null : handles[category].binding;
 		},
 		registerCaptureRoot(
@@ -416,6 +440,7 @@ export function provideWorldReflections(
 			};
 		},
 		markWorldChanged(kind: 'source' | 'assets' = 'source') {
+			if (kind === 'source') receiversMoved();
 			opticalQueries.invalidate(kind);
 			skylight?.geometryChanged();
 			epoch += 1;
@@ -441,8 +466,9 @@ export function provideWorldReflections(
 		},
 		localStats: () => localStats,
 		readLayout: layout,
-		settled: store.settled,
+		settled: () => Promise.all([store.settled(), receivers.settled()]).then(() => undefined),
 		stats: store.stats,
+		receiverStats: receivers.stats,
 	};
 
 	if (import.meta.env.DEV) {
@@ -476,34 +502,7 @@ export function provideWorldReflections(
 						contentKey,
 						origin,
 						box,
-						perFace: faces.faces.map((face) => {
-							let max = 0;
-							let sum = 0;
-							const rgb = [0, 0, 0];
-							let finite = true;
-							for (let i = 0; i < face.length; i += 4) {
-								const r = face[i]!,
-									g = face[i + 1]!,
-									b = face[i + 2]!;
-								const value = Math.max(r, g, b);
-								if (!Number.isFinite(value)) finite = false;
-								max = Math.max(max, value);
-								sum += value;
-								rgb[0] += r;
-								rgb[1] += g;
-								rgb[2] += b;
-							}
-							const pixels = face.length / 4;
-							const centre = Math.floor(size / 2);
-							const c = (centre * size + centre) * 4;
-							return {
-								max: +max.toFixed(4),
-								mean: +(sum / pixels).toFixed(5),
-								meanRgb: rgb.map((ch) => +(ch / pixels).toFixed(5)),
-								centreRgb: [face[c]!, face[c + 1]!, face[c + 2]!],
-								finite,
-							};
-						}),
+						perFace: faces.faces.map((face) => faceSummary(face, size)),
 					};
 				},
 				settled: store.settled,
@@ -590,6 +589,7 @@ export function provideWorldReflections(
 		clearFallbackTimer();
 		unsubscribeLocal();
 		store.dispose();
+		receivers.dispose();
 		capture.dispose();
 	});
 	return setContext(KEY, reflections);

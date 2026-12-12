@@ -153,3 +153,42 @@ it('integrates wet directional reflectance with the actual sampling density', ()
 				expect(sum.every((x) => x > 0 && x <= 1)).toBe(true);
 			}
 }, 60000);
+
+it('admits fog by its own semantic bounds, independent of any renderer grid', () => {
+	const bank = (id: string, center: readonly [number, number, number], yaw = 0) => ({
+		id,
+		yaw,
+		center,
+		halfSize: [0.001, 3, 400] as const,
+		density: 2,
+		g: 0.9,
+		albedo: [1, 1, 1] as const,
+	});
+	const scene = (fog: unknown) => ({
+		formatVersion: SCENE_UNIT_FORMAT_VERSION,
+		materials: [],
+		textures: [],
+		entities: [],
+		fog,
+	});
+	// Thin, rotated and far-apart banks are each valid; adding a distant bank
+	// cannot invalidate an existing one.
+	const valid = [bank('a', [0, 0, 0], Math.PI / 4), bank('b', [900000, 50, -900000])];
+	expect(validateCameraFreeScenePayload(scene(valid)).success).toBe(true);
+	expect(
+		validateCameraFreeScenePayload(
+			scene(Array.from({ length: 32 }, (_, i) => bank(`f${i}`, [i * 30000, 0, 0]))),
+		).success,
+	).toBe(true);
+	for (const fog of [
+		Array.from({ length: 33 }, (_, i) => bank(`f${i}`, [i, 0, 0])),
+		[bank('a', [0, 0, 0]), bank('a', [5, 0, 0])],
+		[{ ...bank('a', [0, 0, 0]), halfSize: [0.0009, 1, 1] }],
+		[{ ...bank('a', [0, 0, 0]), density: 100.5 }],
+		[{ ...bank('a', [0, 0, 0]), g: 0.995 }],
+	]) {
+		const result = validateCameraFreeScenePayload(scene(fog));
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.issues[0]?.code).toBe('invalid_fog');
+	}
+});

@@ -1,4 +1,5 @@
 import {
+	Vector4,
 	Matrix4,
 	type Camera,
 	Data3DTexture,
@@ -17,7 +18,6 @@ import {
 	fwidth,
 	normalWorldGeometry,
 	step,
-	mix,
 	cameraPosition,
 	exp,
 	float,
@@ -25,6 +25,8 @@ import {
 	max,
 	min,
 	select,
+	uniformArray,
+	vec2,
 	texture3D,
 	uniform,
 	vec3,
@@ -40,67 +42,137 @@ export const weatherScenes = new SvelteMap<
 >();
 type Scalar = Node<'float'>;
 type Color = Node<'vec3'>;
+type Index = Node<'int'>;
 type Read = (d: Scalar) => Color;
-function volume(data: Float32Array, n: number) {
+/** View samples per occurrence chord, at full and broad resolution. */
+export const FOG_CHORD_STEPS = 8;
+/** E1 optical depth across the bank interval above which the broad estimate is refined. */
+export const FOG_AIR_REFINE = 0.01;
+function volume(data: Float32Array, n: number, layers: number) {
 	const t = new Data3DTexture(
 		Uint16Array.from(data, (v) => DataUtils.toHalfFloat(Math.min(65000, v))),
 		n,
 		n,
-		n * 6,
+		n * 6 * layers,
 	);
 	t.type = HalfFloatType;
 	t.needsUpdate = true;
 	return t;
 }
 export function fogView() {
-	const grid = texture3D(volume(new Float32Array(24), 1));
-	const lo = uniform(new Vector3()),
-		extent = uniform(new Vector3(1, 1, 1));
-	const enabled = uniform(0);
+	const grid = texture3D(volume(new Float32Array(24), 1, 1));
+	const rows = Array.from({ length: 96 }, () => new Vector4());
+	const boxes = uniformArray(rows, 'vec4' as const);
+	const count = uniform(0, 'int'),
+		layers = uniform(1),
+		cells = uniform(1);
 	const eye = uniform(new Vector3()),
 		inverse = uniform(new Matrix4());
-	function lookup(p: Color, dir: Color) {
-		const uv = p.sub(lo).div(extent).clamp(0, 0.999999).toVar();
+	const frame = (k: Index) => {
+		const j = k.mul(3);
+		return { center: boxes.element(j), box: boxes.element(j.add(1)), s: boxes.element(j.add(2)).x };
+	};
+	type Frame = ReturnType<typeof frame>;
+	const rotate = (f: Frame, v: Color) =>
+		vec3(v.x.mul(f.box.w).sub(v.z.mul(f.s)), v.y, v.x.mul(f.s).add(v.z.mul(f.box.w)));
+	// Exact chord of one oriented box, clipped to [a, b] along the ray.
+	function chord(f: Frame, o: Color, dir: Color, a: Scalar, b: Scalar) {
+		const p = rotate(f, o.sub(f.center.xyz)),
+			d = rotate(f, dir);
+		const inv = step(vec3(0), d).mul(2).sub(1).div(max(d.abs(), 1e-8));
+		const t1 = f.box.xyz.negate().sub(p).mul(inv),
+			t2 = f.box.xyz.sub(p).mul(inv);
+		const lo = min(t1, t2),
+			hi = max(t1, t2);
+		return vec2(max(a, max(lo.x, max(lo.y, lo.z))), min(b, min(hi.x, min(hi.y, hi.z))));
+	}
+	// The occurrence's own scattering toward -dir from its six axial samples.
+	function lookup(k: Index, f: Frame, p: Color, dir: Color) {
+		const half = float(0.5).div(cells);
+		const uvw = rotate(f, p.sub(f.center.xyz))
+			.div(f.box.xyz.mul(2))
+			.add(0.5)
+			.clamp(half, half.oneMinus())
+			.toVar();
+		const base = float(k).mul(6);
 		const sample = (component: Scalar, axis: number) =>
 			grid
 				.sample(
 					vec3(
-						uv.xy,
-						uv.z.add(select(component.greaterThanEqual(0), float(axis), float(axis + 1))).div(6),
+						uvw.xy,
+						uvw.z
+							.add(base)
+							.add(select(component.greaterThanEqual(0), float(axis), float(axis + 1)))
+							.div(layers.mul(6)),
 					),
 				)
 				.level(float(0))
-				.mul(component.mul(component));
-		const cell = sample(dir.x, 0).add(sample(dir.y, 2)).add(sample(dir.z, 4)).toVar();
-
-		return cell;
+				.rgb.mul(component.mul(component));
+		return sample(dir.x, 0).add(sample(dir.y, 2)).add(sample(dir.z, 4));
 	}
-	// Only whole-bank rays share a half-resolution estimate. Accumulate the
-	// local source and optical depth independently of the surface behind it.
+	// Nested TSL loops all name their counter `i`; copy it before nesting.
+	const each = (body: (k: Index) => void) => Loop(count, ({ i }) => body(i.toVar()));
+	/**
+	 * Front-to-back local media along [0, far]. Every occurrence chord is
+	 * sampled at its own steps, so a thin or distant bank is never skipped.
+	 * Optical depth from the eye is exact (sum of box chords); within a step the
+	 * coincident extinction is constant at its midpoint value, with the Δ → 0
+	 * limit. Returns the local in-scatter, ∫(1 − e^{−τ}) over the media and the
+	 * total local optical depth with the union interval.
+	 */
+	function march(o: Color, dir: Color, far: Scalar, air: Read | null) {
+		const S = vec3(0).toVar(),
+			U = float(0).toVar(),
+			tau = float(0).toVar(),
+			start = far.toVar(),
+			end = float(0).toVar();
+		each((k) => {
+			const f = frame(k);
+			const span = chord(f, o, dir, float(0), far).toVar();
+			If(span.y.greaterThan(span.x), () => {
+				tau.addAssign(span.y.sub(span.x).mul(f.center.w));
+				start.assign(min(start, span.x));
+				end.assign(max(end, span.y));
+				const ds = span.y.sub(span.x).div(FOG_CHORD_STEPS).toVar();
+				Loop(FOG_CHORD_STEPS, ({ i }) => {
+					const m = i.toVar();
+					const a = span.x.add(ds.mul(float(m))).toVar(),
+						mid = a.add(ds.mul(0.5)).toVar();
+					const p = o.add(dir.mul(mid)).toVar();
+					const front = float(0).toVar(),
+						sigma = float(0).toVar(),
+						cover = float(0).toVar();
+					each((u) => {
+						const g = frame(u);
+						const c = chord(g, o, dir, float(0), a);
+						front.addAssign(max(0, c.y.sub(c.x)).mul(g.center.w));
+						const l = rotate(g, p.sub(g.center.xyz)).abs().sub(g.box.xyz);
+						const inside = step(max(l.x, max(l.y, l.z)), float(0));
+						sigma.addAssign(inside.mul(g.center.w));
+						cover.addAssign(inside);
+					});
+					const e = exp(front.negate()).toVar();
+					const w = select(
+						sigma.mul(ds).greaterThan(1e-4),
+						exp(sigma.mul(ds).negate()).oneMinus().div(max(sigma, 1e-8)),
+						ds,
+					).toVar();
+					const through = air === null ? vec3(1) : air(mid);
+					S.addAssign(through.mul(e.mul(w)).mul(lookup(k, f, p, dir)));
+					U.addAssign(ds.sub(e.mul(w)).div(max(cover, 1)));
+				});
+			});
+		});
+		return { S, U, tau, start, end };
+	}
+	// Half-resolution estimate of whole-bank rays, without the surface behind.
 	const broad = rtt(
 		Fn(() => {
 			const ndc = screenUV.mul(2).sub(1);
 			const h = inverse.mul(vec4(ndc.x, ndc.y.negate(), 0.5, 1));
 			const dir = h.xyz.div(h.w).sub(eye).normalize().toVar();
-			const inv = step(vec3(0), dir).mul(2).sub(1).div(max(dir.abs(), 1e-7));
-			const a = lo.sub(eye).mul(inv),
-				b = lo.add(extent).sub(eye).mul(inv);
-			const low = min(a, b),
-				high = max(a, b);
-			const start = max(0, max(low.x, max(low.y, low.z))).toVar();
-			const ds = max(0, min(high.x, min(high.y, high.z)).sub(start))
-				.div(24)
-				.toVar();
-			const light = vec3(0).toVar(),
-				tr = float(1).toVar();
-			Loop(24, ({ i }) => {
-				const p = eye.add(dir.mul(start.add(ds.mul(float(i).add(0.5)))));
-				const cell = lookup(p, dir);
-				const t = exp(cell.a.mul(ds).negate()).toVar();
-				light.addAssign(cell.rgb.mul(tr).mul(t.oneMinus()).div(max(cell.a, 1e-8)));
-				tr.mulAssign(t);
-			});
-			return vec4(light, tr);
+			const m = march(eye, dir, float(1e6), null);
+			return vec4(m.S, exp(m.tau.negate()));
 		})(),
 		null,
 		null,
@@ -114,79 +186,86 @@ export function fogView() {
 			inverse.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
 		},
 		set(fog: WeatherBank['fog']) {
-			enabled.value = fog ? 1 : 0;
-			if (fog) {
-				lo.value.fromArray(fog.min);
-				extent.value.fromArray(fog.size);
-				grid.value.dispose();
-				grid.value = volume(fog.data, fog.n);
-			}
+			count.value = fog?.volumes.length ?? 0;
+			if (!fog) return;
+			fog.volumes.forEach((v, i) => {
+				rows[3 * i]!.set(...v.center, v.density);
+				rows[3 * i + 1]!.set(...v.halfSize, Math.cos(v.yaw));
+				rows[3 * i + 2]!.set(Math.sin(v.yaw), 0, 0, 0);
+			});
+			boxes.updateBuffer();
+			layers.value = fog.volumes.length;
+			cells.value = fog.n;
+			grid.value.dispose();
+			grid.value = volume(fog.data, fog.n, fog.volumes.length);
 		},
 		dispose() {
 			broad.renderTarget?.dispose();
 			grid.value.dispose();
 		},
-		// Clip to the bank. Convert E1's cumulative samples to coefficients over
-		// that interval, adding them only once alongside the local coefficients.
+		/**
+		 * Insert the local media into E1's composite L = T(far)·L_surface + S(far).
+		 * The surface term is attenuated by the exact local depth, local in-scatter
+		 * is weighted by E1 and local transmission, and E1's own in-scatter is
+		 * removed where local media already attenuate it, never added twice.
+		 */
 		apply(dir: Color, far: Scalar, L: Color, T: Read, S: Read) {
-			const inv = step(vec3(0), dir).mul(2).sub(1).div(max(dir.abs(), 1e-7));
-			const a = lo.sub(cameraPosition).mul(inv),
-				b = lo.add(extent).sub(cameraPosition).mul(inv);
-			const low = min(a, b),
-				high = max(a, b);
-			const start = min(far, max(0, max(low.x, max(low.y, low.z)))).toVar();
-			const end = max(start, min(far, min(high.x, min(high.y, high.z)))).toVar();
-			const ds = end.sub(start).div(24).toVar();
-			const ta = max(T(start), vec3(1e-8)).toVar(),
-				tb = max(T(end), vec3(1e-8)).toVar();
-			const sa = S(start).toVar(),
-				sb = S(end).toVar();
-			const tau = log(max(ta.div(tb), vec3(1))).toVar();
-			const air = tau.div(max(ds.mul(24), 1e-6)).toVar();
-			const j = sb
-				.sub(sa)
-				.div(ta)
-				.mul(max(tau, vec3(1e-5)).div(max(vec3(1).sub(exp(tau.negate())), vec3(1e-5))))
-				.div(max(ds.mul(24), 1e-6))
-				.toVar();
-			const result = sa.toVar(),
-				through = ta.toVar();
-			const coarse = broad.sample(screenUV).level(float(0)).toVar();
-			const full = far
-				.lessThanEqual(min(high.x, min(high.y, high.z)))
-				.or(fwidth(far).greaterThan(far.mul(0.01)))
-				.or(fwidth(normalWorldGeometry).length().greaterThan(0.02))
-				.or(fwidth(coarse.a).greaterThan(0.01))
-				.or(fwidth(coarse.rgb).length().greaterThan(coarse.rgb.length().mul(0.05)))
-				.or(cameraPosition.sub(eye).length().greaterThan(0.001))
-				.or(tau.length().greaterThan(0.001));
-			If(full, () => {
-				Loop(24, ({ i }) => {
-					const p = cameraPosition.add(dir.mul(start.add(ds.mul(float(i).add(0.5)))));
-					const cell = lookup(p, dir);
-					const sigma = air.add(cell.a);
-					const t = exp(sigma.mul(ds).negate()).toVar();
-					const length = mix(
-						vec3(ds),
-						vec3(1)
-							.sub(t)
-							.div(max(sigma, vec3(1e-8))),
-						step(vec3(0.0001), sigma.mul(ds)),
-					);
-					result.addAssign(through.mul(length).mul(j.add(cell.rgb)));
-					through.mulAssign(t);
+			const result = L.toVar();
+			If(count.greaterThan(0), () => {
+				const coarse = broad.sample(screenUV).level(float(0)).toVar();
+				const sf = S(far).toVar();
+				// Union interval and exact depth to the surface; cheap, always full rate.
+				const tau = float(0).toVar(),
+					start = far.toVar(),
+					end = float(0).toVar();
+				each((k) => {
+					const f = frame(k);
+					const c = chord(f, cameraPosition, dir, float(0), far);
+					If(c.y.greaterThan(c.x), () => {
+						tau.addAssign(c.y.sub(c.x).mul(f.center.w));
+						start.assign(min(start, c.x));
+						end.assign(max(end, c.y));
+					});
 				});
-			}).Else(() => {
-				// E1 varies little across this interval. Retain its integrated source,
-				// attenuated by mean local transmission. The far term already includes E1.
-				result.addAssign(ta.mul(coarse.rgb).add(sb.sub(sa).mul(coarse.a.add(1).mul(0.5))));
-				through.assign(tb.mul(coarse.a));
+				If(end.greaterThan(start), () => {
+					const sa = S(start).toVar(),
+						sb = S(end).toVar(),
+						ta = max(T(start), vec3(1e-8)).toVar(),
+						tb = max(T(end), vec3(1e-8)).toVar();
+					const airDepth = log(max(ta.div(tb), vec3(1)));
+					const refine = far
+						.lessThanEqual(end)
+						.or(fwidth(far).greaterThan(far.mul(0.01)))
+						.or(fwidth(normalWorldGeometry).length().greaterThan(0.02))
+						.or(fwidth(coarse.a).greaterThan(0.01))
+						.or(fwidth(coarse.rgb).length().greaterThan(coarse.rgb.length().mul(0.05)))
+						.or(cameraPosition.sub(eye).length().greaterThan(0.001))
+						.or(airDepth.length().greaterThan(FOG_AIR_REFINE));
+					const through = exp(tau.negate()).toVar();
+					If(refine, () => {
+						const m = march(cameraPosition, dir, far, T);
+						const rate = sb.sub(sa).div(max(end.sub(start), 1e-6));
+						result.assign(
+							sf
+								.sub(rate.mul(m.U))
+								.sub(sf.sub(sb).mul(through.oneMinus()))
+								.add(m.S)
+								.add(L.sub(sf).mul(through)),
+						);
+					}).Else(() => {
+						// The surface lies beyond every bank and E1 is nearly uniform across
+						// them: E1 transmission at the entry stands for the interval and
+						// E1's interval in-scatter is attenuated by the mean local transmission.
+						result.assign(
+							sa
+								.add(ta.mul(coarse.rgb))
+								.add(sb.sub(sa).mul(coarse.a.add(1).mul(0.5)))
+								.add(sf.sub(sb).add(L.sub(sf)).mul(coarse.a)),
+						);
+					});
+				});
 			});
-			return select(
-				enabled.greaterThan(0).and(end.greaterThan(start)),
-				result.add(through.mul(L.sub(sb).div(tb))),
-				L,
-			);
+			return result;
 		},
 	};
 }

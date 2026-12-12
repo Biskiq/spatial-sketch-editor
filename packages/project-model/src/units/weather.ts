@@ -99,34 +99,5 @@ export function readFog(reader: ShapeReader, input: unknown): FogVolume[] {
 			g: number('g', -0.99, 0.99),
 		};
 	});
-	if (!fogFitsGrid(volumes))
-		reader.problem('$.fog', 'invalid_fog', 'Fog occurrences exceed the spatial sampling budget');
 	return volumes;
-}
-// Require the inscribed box of each occurrence to span two coarse cells
-// on every axis. Rotation couples the two horizontal cell widths.
-export function fogFitsGrid(volumes: readonly FogVolume[], n = 10) {
-	if (!volumes.length) return true;
-	const boxes = volumes.map((v) => {
-		const c = Math.abs(Math.cos(v.yaw)),
-			s = Math.abs(Math.sin(v.yaw));
-		const [x, y, z] = v.halfSize;
-		return { c, s, r: [x * c + z * s, y, x * s + z * c] };
-	});
-	const widths = [0, 1, 2].map(
-		(i) =>
-			Math.max(
-				0.01,
-				Math.max(...boxes.map((b, j) => volumes[j]!.center[i]! + b.r[i]!)) -
-					Math.min(...boxes.map((b, j) => volumes[j]!.center[i]! - b.r[i]!)),
-			) / n,
-	);
-	return boxes.every(({ c, s }, j) => {
-		const [x, y, z] = volumes[j]!.halfSize;
-		return (
-			x >= c * widths[0]! + s * widths[2]! &&
-			y >= widths[1]! &&
-			z >= s * widths[0]! + c * widths[2]!
-		);
-	});
 }

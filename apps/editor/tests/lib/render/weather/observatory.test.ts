@@ -147,10 +147,14 @@ it('validates and reopens authored weather without derived products', () => {
 	};
 	const read = validateCameraFreeScenePayload(JSON.parse(JSON.stringify(scene)));
 	expect(read.success ? read.value : read.issues).toEqual(scene);
+	// Representation is the renderer's obligation: distant and thin banks are valid source.
 	for (const fog of [
-		[bank, bank],
 		[bank, { ...bank, id: 'far', center: [1000, 0, 3] }],
 		[bank, { ...bank, id: 'thin', halfSize: [0.01, 1, 1] }],
+	])
+		expect(validateCameraFreeScenePayload({ ...scene, fog }).success).toBe(true);
+	for (const fog of [
+		[bank, bank],
 		[{ ...bank, g: 1 }],
 		[{ ...bank, density: -1 }],
 		Array(33).fill(bank),

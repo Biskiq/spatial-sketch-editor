@@ -34,6 +34,7 @@
 	import type { WorldEnvironmentBounds } from './world-environment';
 	import StoreMaterial from './resources/StoreMaterial.svelte';
 	import type { BasicMaterialDescriptor, LambertMaterialDescriptor } from './resources/material-descriptor';
+	import { receiverCell } from './weather/receivers';
 
 	/**
 	 * The ground's two looks, from the Canvas store. The colours are the
@@ -264,10 +265,9 @@
 	useTask(() => {
 		if(localFog.length) bank.updateCamera(camera.current);
  const p=camera.current.position;
- const cell=look?.kind==='geographic' && look.field.weather ? [32*Math.round(p.x/32),4*Math.round(p.y/4),32*Math.round(p.z/32)] as const:undefined;
+ const cell=look?.kind==='geographic' && look.field.weather ? receiverCell([p.x, p.y, p.z]) : undefined;
  if(cell?.join()!==weatherOrigin?.join()){
  weatherOrigin=cell;
- reflections?.setWeatherOrigin?.(cell);
  invalidate();
  }
 		if (bodies?.object.visible) bodies.updateView(camera.current);
