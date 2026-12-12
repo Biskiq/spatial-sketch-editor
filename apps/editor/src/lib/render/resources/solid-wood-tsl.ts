@@ -14,12 +14,12 @@ import {
 	dFdx,
 	dFdy,
 	dot,
-	exp,
 	float,
 	floor,
 	length,
 	max,
 	mix,
+	modelViewMatrix,
 	modelWorldMatrix,
 	normalLocal,
 	normalWorld,
@@ -71,7 +71,7 @@ function mulInvBasisTranspose(inv: SolidWoodMaterialPlan['invBasis'], v: TslNode
 }
 
 /** Invert column-major `invBasis` to recover forward `[radial, tangential]` stock axes. */
-function forwardRadialTangential(inv: SolidWoodMaterialPlan['invBasis']) {
+export function forwardRadialTangential(inv: SolidWoodMaterialPlan['invBasis']) {
 	const r0: Vec3Num = [inv[0], inv[3], inv[6]];
 	const r1: Vec3Num = [inv[1], inv[4], inv[7]];
 	const r2: Vec3Num = [inv[2], inv[5], inv[8]];
@@ -106,7 +106,7 @@ function axisBevelTsl(
 
 /** Shape-bevelled unit normal in component-local metric space, or null when no shape bevel applies. */
 function bevelledLocalNormalTsl(
-	plan: SolidWoodMaterialPlan,
+	plan: MaterialFrameTslPlan,
 	pLocalScaled: TslNode,
 	nLocalScaled: TslNode,
 ): TslNode | null {
@@ -148,6 +148,56 @@ function projectedRowSqTsl(
 	return float(g.x.mul(g.x).add(g.y.mul(g.y)).add(g.z.mul(g.z))).sub(d.mul(d));
 }
 
+/** The frame fields a TSL stock-coordinate evaluation needs (C1, shared by C2). */
+export type MaterialFrameTslPlan = Pick<
+	SolidWoodMaterialPlan,
+	| 'space'
+	| 'metricScale'
+	| 'originMeters'
+	| 'invBasis'
+	| 'fibreUnit'
+	| 'tangentMode'
+	| 'coordinateMode'
+	| 'chainageSign'
+	| 'bevelShape'
+	| 'bevelRadiusMeters'
+>;
+
+/**
+ * The fabrication tangent in evaluation space: the fibre (or circumferential)
+ * direction projected into the surface, with a validity ramp that falls to
+ * zero where the direction meets the surface head-on.
+ */
+export function frameTangentTsl(
+	plan: MaterialFrameTslPlan,
+	nE: TslNode,
+	q: TslNode,
+): { readonly tangentE: TslNode; readonly validity: TslNode } {
+	const fallbackSeed = (select as TslNode)(abs(nE.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0));
+	const fallbackTan = safeNormalizeTsl(cross(fallbackSeed, nE));
+	let rawDir: TslNode = vec3(plan.fibreUnit[0], plan.fibreUnit[1], plan.fibreUnit[2]);
+	if (plan.tangentMode === 'circumferential') {
+		const { radial, tangential } = forwardRadialTangential(plan.invBasis);
+		const rB = vec3(radial[0], radial[1], radial[2]);
+		const tB = vec3(tangential[0], tangential[1], tangential[2]);
+		const circ = rB.mul(q.y.negate()).add(tB.mul(q.x));
+		rawDir = (select as TslNode)(
+			length(circ).greaterThan(1e-6),
+			safeNormalizeTsl(circ),
+			vec3(0, 0, 0),
+		);
+	}
+	const proj = rawDir.sub(nE.mul(dot(rawDir, nE)));
+	const projLen = length(proj);
+	const validity = plan.tangentMode === 'isotropic' ? float(0) : smoothstep(0.05, 0.35, projLen);
+	const tangentE =
+		plan.tangentMode === 'isotropic'
+			? fallbackTan
+			: (select as TslNode)(projLen.greaterThan(1e-4), proj.div(projLen.max(1e-8)), fallbackTan);
+
+	return { tangentE, validity };
+}
+
 /**
  * Tangent, shaded normal and footprint roughness. All slope algebra runs in the
  * evaluation space (metric local, world, or developed Wall chart with normal +Z);
@@ -172,27 +222,7 @@ function solidWoodTangentAndNormalTsl(
 	readonly tangentEval: TslNode;
 	readonly tangentValidity: TslNode;
 } {
-	const fallbackSeed = (select as TslNode)(abs(nE.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0));
-	const fallbackTan = safeNormalizeTsl(cross(fallbackSeed, nE));
-	let rawDir: TslNode = vec3(plan.fibreUnit[0], plan.fibreUnit[1], plan.fibreUnit[2]);
-	if (plan.tangentMode === 'circumferential') {
-		const { radial, tangential } = forwardRadialTangential(plan.invBasis);
-		const rB = vec3(radial[0], radial[1], radial[2]);
-		const tB = vec3(tangential[0], tangential[1], tangential[2]);
-		const circ = rB.mul(q.y.negate()).add(tB.mul(q.x));
-		rawDir = (select as TslNode)(
-			length(circ).greaterThan(1e-6),
-			safeNormalizeTsl(circ),
-			vec3(0, 0, 0),
-		);
-	}
-	const proj = rawDir.sub(nE.mul(dot(rawDir, nE)));
-	const projLen = length(proj);
-	const tanValidity = plan.tangentMode === 'isotropic' ? float(0) : smoothstep(0.05, 0.35, projLen);
-	const tangentE =
-		plan.tangentMode === 'isotropic'
-			? fallbackTan
-			: (select as TslNode)(projLen.greaterThan(1e-4), proj.div(projLen.max(1e-8)), fallbackTan);
+	const { tangentE, validity: tanValidity } = frameTangentTsl(plan, nE, q);
 
 	const ringAtten = float(1).sub(smoothstep(0.6, 1.8, wPhi));
 	const gStr = plan.grainNormalStrength;
@@ -250,17 +280,12 @@ function solidWoodTangentAndNormalTsl(
 	};
 }
 
-function buildSolidWoodGraph(
-	plan: SolidWoodMaterialPlan,
-	options?: SolidWoodBuildOptions,
-): {
-	readonly color: TslNode;
-	readonly roughness: TslNode;
-	readonly ring: TslNode;
-	readonly normalView: TslNode;
-	readonly tangentEval: TslNode;
-	readonly tangentValidity: TslNode;
-} {
+/**
+ * Evaluation space of a material frame: the stock coordinate `q`, the
+ * evaluation-space normal, and the maps from evaluation space to the output
+ * space and from there to view space (normals and directions).
+ */
+export function frameEvaluationTsl(plan: MaterialFrameTslPlan) {
 	const isWallDev = plan.coordinateMode === 'wall-development';
 	const scaleVec = vec3(plan.metricScale[0], plan.metricScale[1], plan.metricScale[2]);
 	const uv0 = uv() as TslNode;
@@ -303,9 +328,40 @@ function buildSolidWoodGraph(
 		bevelledOutputNormal = bevelLocal ?? nLocalScaled;
 		outputToView = (v) => transformNormalToView(v.mul(scaleVec));
 	}
+	// A surface direction (not a normal) maps with the forward transform.
+	const directionToView: (v: TslNode) => TslNode =
+		isWallDev || plan.space === 'world'
+			? outputToView
+			: (v) => (modelViewMatrix as TslNode).transformDirection(v.div(scaleVec));
 
 	const origin = vec3(plan.originMeters[0], plan.originMeters[1], plan.originMeters[2]);
 	const q = mulInvBasis(plan.invBasis, pEval.sub(origin));
+	return {
+		scaleVec,
+		pLocalScaled,
+		nE,
+		toOutput,
+		bevelledOutputNormal,
+		outputToView,
+		directionToView,
+		q,
+	};
+}
+
+export function buildSolidWoodGraph(
+	plan: SolidWoodMaterialPlan,
+	options?: SolidWoodBuildOptions,
+): {
+	readonly color: TslNode;
+	readonly roughness: TslNode;
+	readonly ring: TslNode;
+	readonly normalView: TslNode;
+	readonly tangentEval: TslNode;
+	readonly tangentValidity: TslNode;
+	readonly tangentView: TslNode;
+} {
+	const { nE, toOutput, bevelledOutputNormal, outputToView, directionToView, q } =
+		frameEvaluationTsl(plan);
 	const unfiltered = options?.filterMode === 'unfiltered';
 	const dqdx = unfiltered ? vec3(0, 0, 0) : (dFdx(q) as TslNode);
 	const dqdy = unfiltered ? vec3(0, 0, 0) : (dFdy(q) as TslNode);
@@ -444,7 +500,7 @@ function buildSolidWoodGraph(
 		bevelledOutputNormal,
 		outputToView,
 	);
-	return { color, ring, ...tn };
+	return { color, ring, ...tn, tangentView: safeNormalizeTsl(directionToView(tn.tangentEval)) };
 }
 
 export function applySolidWoodNodes(

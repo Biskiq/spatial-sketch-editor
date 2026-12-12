@@ -24,11 +24,13 @@ import {
 	MATERIAL_GLOW_PROFILE,
 	MATERIAL_PROFILE,
 	MATERIAL_SOLID_WOOD_PROFILE,
+	MATERIAL_CRAFT_SURFACE_PROFILE,
 	MATERIAL_THIN_PANE_PROFILE,
 	materialFamily,
 	type MaterialFamily,
 } from './family';
 import type { SolidWoodRecipe } from './solid-wood';
+import type { CraftSurfaceRecipe } from './craft-surface';
 
 /** The one frozen material family and evaluator version. */
 export { MATERIAL_PROFILE };
@@ -185,7 +187,31 @@ export type ThinPaneRecipe = {
  * admitted to any persisted or user-facing path until its optical lane passes,
  * so no consumer can accidentally read a pane as a physical surface.
  */
-export type Recipe = OpaqueRecipe | CutoutRecipe | GlowRecipe | SolidWoodRecipe;
+export type Recipe =
+	| OpaqueRecipe
+	| CutoutRecipe
+	| GlowRecipe
+	| SolidWoodRecipe
+	| CraftSurfaceRecipe;
+
+/** The 2D-mapped PBR families: the only recipes that carry `maps` and `mapping`. */
+export type PbrRecipe = OpaqueRecipe | CutoutRecipe | GlowRecipe;
+
+/** Procedural 3D craft families: colour/roughness overrides and a 3D material frame. */
+export type ProceduralRecipe = SolidWoodRecipe | CraftSurfaceRecipe;
+
+/** Whether one recipe is a 2D-mapped PBR family (the guard every map reader uses). */
+export function isPbrRecipe(recipe: Recipe): recipe is PbrRecipe {
+	return (
+		recipe.profile !== MATERIAL_SOLID_WOOD_PROFILE &&
+		recipe.profile !== MATERIAL_CRAFT_SURFACE_PROFILE
+	);
+}
+
+/** Whether one recipe is a procedural 3D craft family (no maps, a 3D material frame). */
+export function isProceduralRecipe(recipe: Recipe): recipe is ProceduralRecipe {
+	return !isPbrRecipe(recipe);
+}
 
 export type CatalogueBaseRef = { readonly catalogue: string };
 export type MaterialBaseRef = { readonly material: Hash };
@@ -331,6 +357,15 @@ export type SolidWoodBoundInputs = PbrBoundSurface & {
 };
 
 /**
+ * Resolved inputs for a `craft-surface/v1` Finish: the effective recipe after
+ * the admitted overrides, plus representative summary fields; `maps` is empty.
+ */
+export type CraftSurfaceBoundInputs = PbrBoundSurface & {
+	readonly profile: typeof MATERIAL_CRAFT_SURFACE_PROFILE;
+	readonly craftSurface: CraftSurfaceRecipe;
+};
+
+/**
  * The effective, untreated inputs of one Finish, discriminated by family.
  * Treatment is a render-layer concern; these values are what a Treatment starts
  * from and what inspection reports before treatment.
@@ -339,7 +374,8 @@ export type BoundInputs =
 	| OpaqueBoundInputs
 	| CutoutBoundInputs
 	| GlowBoundInputs
-	| SolidWoodBoundInputs;
+	| SolidWoodBoundInputs
+	| CraftSurfaceBoundInputs;
 
 /** The family of one resolved input, from the same authority as its recipe. */
 export function boundInputsFamily(inputs: BoundInputs): MaterialFamily {

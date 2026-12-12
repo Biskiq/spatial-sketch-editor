@@ -3,8 +3,8 @@
  *
  * Sets or resets (`null` / `family-default`) `materialFrame` on selected
  * Scene entities or Layout surfaces. Refuses targets whose current Finish is
- * not a craft family (`solid-wood/v1`) so 2D PBR families keep their existing
- * mapping/alignment authority.
+ * not a craft family (`solid-wood/v1`, `craft-surface/v1`) so 2D PBR families
+ * keep their existing mapping/alignment authority.
  */
 import { resolveLayoutSurface, surfaceKey, surfaceLevelId } from '@portfolio/layout-core/plan';
 import {
@@ -12,8 +12,8 @@ import {
 	readMaterialFrameBinding,
 	type MaterialFrameBinding,
 } from '../../../materials/material-frame';
-import { MATERIAL_SOLID_WOOD_PROFILE } from '../../../materials/family';
-import type { SceneEntity, SceneSurfaceFinish, SceneSurfaceRef } from '../../../scene';
+import { familyBindsMaterialFrame, materialFamily } from '../../../materials/family';
+import type { SceneEntity, SceneSurfaceFinish } from '../../../scene';
 import { type Result, type FinishPlanContext } from '../context';
 import { isFinishPaintable } from '../model';
 import { materialRecipesOf, refuse } from '../shared';
@@ -91,9 +91,9 @@ export function planSceneMaterialFrameSet(context: FinishPlanContext): Result {
 			return refuse('That object cannot carry a material frame.', 'not-paintable');
 		}
 		const profile = targetFinishProfile(before, recipes, entity.materialInstanceId);
-		if (profile !== MATERIAL_SOLID_WOOD_PROFILE) {
+		if (!familyBindsMaterialFrame(materialFamily(profile))) {
 			return refuse(
-				'3D material frames are only admitted on solid-wood Finishes.',
+				'3D material frames are only admitted on solid-wood and craft-surface Finishes.',
 				'material-frame-unsupported-family',
 			);
 		}
@@ -131,9 +131,11 @@ export function planSceneMaterialFrameSet(context: FinishPlanContext): Result {
 			current !== undefined && 'materialInstanceId' in current.finish
 				? current.finish.materialInstanceId
 				: undefined;
-		if (targetFinishProfile(before, recipes, instanceId) !== MATERIAL_SOLID_WOOD_PROFILE) {
+		if (
+			!familyBindsMaterialFrame(materialFamily(targetFinishProfile(before, recipes, instanceId)))
+		) {
 			return refuse(
-				'3D material frames are only admitted on solid-wood Finishes.',
+				'3D material frames are only admitted on solid-wood and craft-surface Finishes.',
 				'material-frame-unsupported-family',
 			);
 		}

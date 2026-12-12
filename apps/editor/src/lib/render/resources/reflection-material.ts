@@ -165,6 +165,7 @@ export function runtimeLocalSurface(
 	if (descriptor.kind === 'standard') {
 		const sampled =
 			descriptor.solidWood !== undefined ||
+			descriptor.craftSurface !== undefined ||
 			descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true;
 		return {
 			metalness: descriptor.metalness,

@@ -42,6 +42,8 @@ import {
 const LIB = 'apps/editor/src/lib';
 const DESCRIPTOR = `${LIB}/render/resources/material-descriptor.ts`;
 const STORE = `${LIB}/render/resources/material-store.ts`;
+const KEY = `${LIB}/render/resources/material-key.ts`;
+const CRAFT_TSL = `${LIB}/render/resources/craft-surface-tsl.ts`;
 /** The one TSL clip predicate: a render-layer graph both Canvases can share. */
 const CLIP = `${LIB}/render/clip/slice-clip-mask.ts`;
 /** The one sampled material helper the store delegates its node constructor to. */
@@ -142,6 +144,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					// The colour mask and the artwork shadow mask are TSL graphs.
 					specifier !== 'three/tsl' &&
 					specifier !== './material-descriptor' &&
+					specifier !== './material-key' &&
 					specifier !== './finish-sampling' &&
 					specifier !== './reflection-material' &&
 					specifier !== './reflection-store' &&
@@ -154,7 +157,9 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 		expect([...importClosure([absolute(STORE)])].map(relativeToRepo).sort()).toEqual(
 			[
 				DESCRIPTOR,
+				KEY,
 				STORE,
+				CRAFT_TSL,
 				FINISH,
 				SOLID_WOOD_TSL,
 				SOLID_WOOD_TSL_NOISE,

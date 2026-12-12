@@ -24,9 +24,10 @@
  * Runtime-safe and catalogue-agnostic: presentation facts (labels, families,
  * scanned means, per-family targets) arrive through `FinishTreatmentFacts`.
  */
+import { isPbrRecipe, isProceduralRecipe } from '../../materials/types';
 import type { MaterialId, SceneColor, SceneMaterialInstance, ScenePaletteSlot } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
-import { solidWoodRepresentativeSummary } from '../../materials/solid-wood';
+import { proceduralRecipeSummary } from '../../materials/craft-surface';
 import { pruneOverrides } from '../../materials/read-finish';
 import {
 	MATERIAL_MAP_ROLES,
@@ -90,9 +91,7 @@ export function finishHasColourImage(
 	if (override !== undefined && override !== null) return true;
 	const recipe = recipeOf(source.base, recipes);
 	// An unreadable base is treated as binding one, as the coat recipe does.
-	return (
-		recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined)
-	);
+	return recipe === undefined || (isPbrRecipe(recipe) && recipe.maps.color !== undefined);
 }
 
 export function finishColourMode(
@@ -127,7 +126,7 @@ function colourModeOverrides(
 	const maps = { ...((overrides.maps as Record<string, unknown> | undefined) ?? {}) };
 	const recipe = recipeOf(source.base, recipes);
 	const baseBindsImage =
-		recipe === undefined || (recipe.profile !== 'solid-wood/v1' && recipe.maps.color !== undefined);
+		recipe === undefined || (isPbrRecipe(recipe) && recipe.maps.color !== undefined);
 	if (mode === 'natural') {
 		delete overrides.color;
 		if (maps.color === null) delete maps.color;
@@ -183,10 +182,7 @@ export function finishSheenScan(
 	if (override === null) return { mean: 1, approximate: false };
 	if (override !== undefined) return { mean: 1, approximate: true };
 	const recipe = recipeOf(source.base, recipes);
-	if (
-		recipe !== undefined &&
-		(recipe.profile === 'solid-wood/v1' || recipe.maps.roughness === undefined)
-	)
+	if (recipe !== undefined && (isProceduralRecipe(recipe) || recipe.maps.roughness === undefined))
 		return { mean: 1, approximate: false };
 	const mean =
 		'catalogue' in source.base
@@ -253,8 +249,8 @@ export function finishSheenReading(
 	const baseFactor =
 		recipe === undefined
 			? 1
-			: recipe.profile === 'solid-wood/v1'
-				? solidWoodRepresentativeSummary(recipe).roughness
+			: isProceduralRecipe(recipe)
+				? proceduralRecipeSummary(recipe).roughness
 				: recipe.roughness;
 	const factor = source.overrides?.roughness ?? baseFactor;
 	const scan = finishSheenScan(source, recipes, facts);
@@ -302,7 +298,7 @@ export function baseTileMeters(
 	recipes: ReadonlyMap<string, Recipe> = new Map(),
 ): readonly [number, number] | null {
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return null;
+	if (recipe === undefined || isProceduralRecipe(recipe)) return null;
 	const mapping = recipe.mapping;
 	return mapping.kind !== 'uv' ? mapping.metric.tileMeters : null;
 }
@@ -339,8 +335,8 @@ export function swapOverrides(
 	const nextMetalness =
 		nextRecipe === undefined
 			? undefined
-			: nextRecipe.profile === 'solid-wood/v1'
-				? 0
+			: isProceduralRecipe(nextRecipe)
+				? proceduralRecipeSummary(nextRecipe).metalness
 				: nextRecipe.metalness;
 	if (current.metalness !== undefined && current.metalness !== nextMetalness)
 		next.metalness = current.metalness;

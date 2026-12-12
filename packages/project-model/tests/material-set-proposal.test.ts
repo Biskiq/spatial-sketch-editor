@@ -5,6 +5,7 @@
  * make stays blocking, and manual composition and a corrected proposal lower to
  * the same canonical recipe.
  */
+import { isPbrRecipe } from '../src/materials/types';
 import { describe, expect, it } from 'vitest';
 import {
 	acknowledgementOf,
@@ -249,7 +250,7 @@ describe('T2.S8 E5 draft composition', () => {
 		expect(await recipeHash(automatic.draft.recipe)).toBe(await recipeHash(assembled.draft.recipe));
 		expect([...automatic.draft.files]).toEqual([...assembled.draft.files]);
 		// A new composed recipe with roughness/metallic maps gets unit factors.
-		if (automatic.draft.recipe.profile === 'solid-wood/v1') throw new Error('expected PBR');
+		if (!isPbrRecipe(automatic.draft.recipe)) throw new Error('expected PBR');
 		expect(automatic.draft.recipe.roughness).toBe(1);
 		expect(automatic.draft.recipe.metalness).toBe(1);
 
@@ -273,7 +274,7 @@ describe('T2.S8 E5 draft composition', () => {
 		}, facts);
 		if (!zero.ok) throw new Error(JSON.stringify(zero.issues));
 		expect(zero.draft.name).toBe('Zero metal');
-		if (zero.draft.recipe.profile === 'solid-wood/v1') throw new Error('expected PBR');
+		if (!isPbrRecipe(zero.draft.recipe)) throw new Error('expected PBR');
 		expect(zero.draft.recipe.metalness).toBe(0);
 		expect(zero.draft.recipe.roughness).toBe(0);
 		const over = composeDraft({ name: 'Over', factors: { roughness: 1.5 }, roles: {} }, facts);

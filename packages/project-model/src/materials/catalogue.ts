@@ -961,7 +961,7 @@ export type CatalogueRenderFacts = {
 /** The normalized recipe expressed in the editor catalogue's existing terms. */
 export function catalogueRenderFacts(id: string): CatalogueRenderFacts | undefined {
 	const entry = CATALOGUE_BY_ID.get(id);
-	if (entry === undefined || entry.recipe.profile === 'solid-wood/v1') return undefined;
+	if (entry === undefined || !('mapping' in entry.recipe)) return undefined; // procedural
 	const pbr = entry.recipe;
 	const mapUris: Partial<Record<MapRole, string>> = {};
 	for (const role of ['color', 'normal', 'roughness', 'metalness', 'occlusion'] as const) {

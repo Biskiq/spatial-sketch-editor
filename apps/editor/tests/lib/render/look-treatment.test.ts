@@ -17,7 +17,8 @@ import {
 	Texture
 } from 'three';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { materialKey, type ImportedMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import { type ImportedMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import { CLAY_COLOR, CLAY_ROUGHNESS, FLAT_MIN_ROUGHNESS } from '$lib/render/materials/treatment';
 import { createVisitorWallMaterialFactory } from '$lib/render/layout/wall-material-factory';
 import { createWallRepresentation } from '$lib/render/layout-wall-representation';

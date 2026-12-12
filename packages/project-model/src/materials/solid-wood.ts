@@ -170,7 +170,7 @@ export function solidWoodRepresentativeSummary(recipe: SolidWoodRecipe): {
 	return { color: hex, roughness, metalness: 0 };
 }
 
-function readBoundedNumber(
+export function readBoundedNumber(
 	reader: MaterialReader,
 	input: unknown,
 	path: string,
@@ -194,7 +194,7 @@ function readBoundedNumber(
 	return clean(value);
 }
 
-function readVec3(
+export function readVec3(
 	reader: MaterialReader,
 	input: unknown,
 	path: string,
@@ -226,7 +226,7 @@ export function basisDeterminant(r: Vec3, t: Vec3, f: Vec3): number {
 	);
 }
 
-function readStockFrame(
+export function readStockFrame(
 	reader: MaterialReader,
 	input: unknown,
 	path: string,

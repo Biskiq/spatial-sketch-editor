@@ -55,6 +55,7 @@ import type {
 	StandardMaterialDescriptor,
 } from './material-descriptor';
 import { applySolidWoodChannelNodes, applySolidWoodNodes } from './solid-wood-tsl';
+import { applyCraftSurfaceChannelNodes, createCraftSurfaceMaterial } from './craft-surface-tsl';
 
 /** The views a plan's entries name, by view key. */
 export type FinishTextureViews = Readonly<Record<string, Texture>>;
@@ -337,8 +338,9 @@ export function createFinishMaterial(
 ): MeshStandardNodeMaterial {
 	const plan = descriptor.finish;
 	const solidWood = descriptor.solidWood;
+	if (descriptor.craftSurface !== undefined) return createCraftSurfaceMaterial(descriptor);
 	if (plan === undefined && solidWood === undefined) {
-		throw new Error('createFinishMaterial needs a finish or solidWood plan');
+		throw new Error('createFinishMaterial needs a finish, solidWood or craftSurface plan');
 	}
 	if (plan !== undefined) {
 		const missing = missingFinishViews(descriptor, views);
@@ -441,6 +443,15 @@ export function createFinishChannelMaterial(
 	display: 'unlit-color' | { readonly solo: FinishMapRole },
 ): MeshBasicNodeMaterial {
 	const material = new MeshBasicNodeMaterial({ toneMapped: false });
+	if (descriptor.craftSurface !== undefined) {
+		const solo = display === 'unlit-color' ? 'unlit-color' : display.solo;
+		applyCraftSurfaceChannelNodes(
+			material,
+			descriptor.craftSurface,
+			solo === 'normal' || solo === 'roughness' ? solo : 'unlit-color',
+		);
+		return material;
+	}
 	if (descriptor.solidWood !== undefined) {
 		const channel =
 			display === 'unlit-color'

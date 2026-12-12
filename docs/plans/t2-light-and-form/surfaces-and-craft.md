@@ -60,3 +60,25 @@ Use Smith masking and anisotropic GGX visible-normal sampling. In its tangent fr
 Adapt the paired GGX visible-normal sampler and reflection density. With V pointing away from the surface toward the previous vertex and H the sampled visible normal, the reflection density per steradian is D(H)G₁(V)/(4|n·V|) on valid reflected directions. Reject samples below the geometric surface with their correct zero contribution. Keep the same anisotropic widths in D, G₁ and sampling. Compare a sampled directional histogram, including rejected mass, against independent integration. For Charlie sheen the donor attenuates the base by the smaller entering/exiting directional-albedo factor. Treat that fit as a comparator for r187 and evaluate the full mixture PDF on each selected direction. Its separate 32×32×31 RGBA16F Turquin table costs 253,952 bytes plus generation. Keep r187’s DFG response for the qualified baseline and investigate compensation only on a demonstrated rough-metal energy error. LF6 already integrates the outgoing diffuse flux of eligible PBR finishes and explicitly refuses sheen, iridescence and rough diffuse. Qualify playback and capture separately. D1 may use a new family's diffuse share once its capture variant matches the display's integrated flux. [GGX pair](https://github.com/gkjohnson/three-gpu-pathtracer/blob/398074a75a0c3ea91d87579c518eb99082c49d4b/src/webgpu/nodes/ggx.wgsl.js#L19-L174) · [sheen layering](https://github.com/gkjohnson/three-gpu-pathtracer/blob/398074a75a0c3ea91d87579c518eb99082c49d4b/src/webgpu/nodes/sheen.wgsl.js#L96-L127) · [Turquin table](https://github.com/gkjohnson/three-gpu-pathtracer/blob/398074a75a0c3ea91d87579c518eb99082c49d4b/src/webgpu/TurquinTexture.js#L7-L39) · [LF6 PBR qualification](../../../apps/editor/tests/e2e/lf6-qualification/README.md#pbr-capture).
 
 Require white-furnace hemispherical integration across incident angle, anisotropy axes, roughness extrema, coating strength and sheen: hemispherical reflected flux ≤ incident + reference sampling error (allow ≤1% numerical integration slack). Reciprocity in the same measure, plausible rough-metal energy, conductor black diffuse, finite grazing response, analytical normal-incidence dielectric F0, aligned brushed highlight rotates with the part. Compare swatches with matched independent BRDFs and document approximate sheen/coat differences; preserve neutral Artwork, cutout and linked Glow. Family promotion passes canonical default equivalence, closure, version refusal, role-specific target refusal and both live backends. Close the Cabinet after S2, G1 and G2 add pierced repeats, a practical, glazing and a mirror. Photograph and orbit wood, brass, textile and ceramic together, revise a member and relight/reopen the same project. G3–G4 add optical objects without gating its first crafted composition.
+
+**Landed surface.** `craft-surface/v1` is admitted in closed family dispatch (`@portfolio/project-model/materials`) with Resources v10 persistence and strict `unsupported_format_version` refusal. Timber composes the C1 `solid-wood/v1` recipe and stock frame unchanged. The CPU reference (`craft-bsdf.ts`, `craft-eval.ts`, `craft-weave.ts`, `craft-albedo.ts`) owns evaluate, sample and pdf:
+
+- an exact-Fresnel dielectric with a coupled Lambert body;
+- a Kulla–Conty conductor;
+- one IOR-1.5 GGX coat, attenuating on entry and exit;
+- physical Charlie sheen, D·G₂ with the Estevez–Kulla Λ (Neubelt is not energy-bounded, so it is rejected);
+- filtered metric warp/weft;
+- VNDF spherical-cap sampling with the full mixture PDF.
+
+Raster playback (`craft-surface-tsl.ts`) is r187's physical material with three changes. The fabrication tangent is the anisotropy frame. The coat uses the craft shading normal. Direct multiscatter reads Ess at the RMS-equivalent anisotropic width, which corrects a demonstrated rough-metal energy error: brushed brass albedo was 0.59 against 0.73 physical and is now 0.738 against 0.729. LF6 and D1 admit ceramic and metal through the existing PBR contract and withhold timber and cloth (`procedural-reflectance`).
+
+Measured:
+
+- lossless furnace 0.99–1.0004, with coat and sheen energy-bounded;
+- reciprocity 3e-15;
+- sampling/PDF χ² 69.9 over 64 bins;
+- GPU↔r187-mirror per-pixel ≤ 3e-4 on both backends, except a 0.4 % FP32 coat peak;
+- recorded coat (+7 % normal, +41 % grazing), sheen and multiscatter-distribution limits;
+- Artwork bit-identical.
+
+No authoring UI creates a craft Finish. E2/G3 and the Cabinet remain gated. [Qualification and evidence](../../../apps/editor/tests/e2e/c2-qualification/README.md).

@@ -19,7 +19,6 @@
  */
 import {
 	bindFinish,
-	isSolidWoodRecipe,
 	materialImageIndex,
 	mergeImageIndexes,
 	pruneOverrides,
@@ -43,11 +42,8 @@ import type { RuntimeScene, SceneTextureAsset } from '@portfolio/project-model/s
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import type { SceneTextureSpec } from '$lib/render/resources/scene-render-item';
 import { sampledFinish } from './scene-finish-plan';
-import {
-	solidWoodBindingTarget,
-	solidWoodPlanForInputs,
-	type SolidWoodContextSource,
-} from './solid-wood-plan';
+import { proceduralPlansForInputs } from './craft-surface-plan';
+import { solidWoodBindingTarget, type SolidWoodContextSource } from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
 import type { SceneFinishRepresentation } from './finish-family';
@@ -536,7 +532,9 @@ export function sceneFinishFor(
 					? `definition:${definitionHash}`
 					: undefined;
 	// A refused binding (solid wood on an imported model) keeps the uniform look.
-	const solidWood = bound && solidWoodPlanForInputs(inputs, treatment, solidWoodContext, issues);
+	const procedural = bound
+		? proceduralPlansForInputs(inputs, treatment, solidWoodContext, issues)
+		: {};
 	const descriptor = standardDescriptor({
 		inputs,
 		treatment,
@@ -545,7 +543,7 @@ export function sceneFinishFor(
 		metalness,
 		normalScale,
 		finish: sampled.finish,
-		...(solidWood ? { solidWood } : {}),
+		...procedural,
 		...(glowKey === undefined ? {} : { glowKey }),
 	});
 
@@ -647,7 +645,7 @@ function defaultsFor(
 			? (instance.base.catalogue as MaterialId)
 			: target.fallbackCatalogueId;
 	const catalogue = materialById.get(catalogueId);
-	const baseMapping = baseRecipe && !isSolidWoodRecipe(baseRecipe) ? baseRecipe.mapping : undefined;
+	const baseMapping = baseRecipe && 'mapping' in baseRecipe ? baseRecipe.mapping : undefined;
 	const override = instance?.overrides?.mapping;
 	const metric =
 		override !== undefined && override.kind !== 'uv'

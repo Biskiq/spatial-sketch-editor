@@ -367,8 +367,7 @@ function canonical(value: unknown): string {
  * It names the resolved factors (palette followers are already literals in
  * `BoundInputs`), mapping and, per role, the image **digest** plus its channel
  * reading. It deliberately omits provenance, display names and local source
- * ids: two projects holding the same bytes and values share one key, and a
- * renamed Finish keeps its derivative.
+ * ids: one bytes-and-values look shares one key; a renamed Finish keeps it.
  */
 export function inspectionRecipeKey(inputs: BoundInputs): string {
 	const maps: Record<string, unknown> = {};
@@ -398,7 +397,8 @@ export function inspectionRecipeKey(inputs: BoundInputs): string {
 		normalScale: inputs.normalScale,
 		mapping: inputs.mapping,
 		maps,
-		...(inputs.profile === 'solid-wood/v1' ? { solidWood: inputs.solidWood } : {}),
+		solidWood: 'solidWood' in inputs ? inputs.solidWood : undefined,
+		craftSurface: 'craftSurface' in inputs ? inputs.craftSurface : undefined,
 	});
 }
 

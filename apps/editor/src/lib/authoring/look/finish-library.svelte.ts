@@ -114,7 +114,7 @@ function mapFactsOf(inputs: BoundInputs): readonly LibraryMapFact[] {
 
 /** The maps a curated recipe names, before any project override. */
 function recipeMapFacts(recipe: Recipe | undefined): readonly LibraryMapFact[] {
-	if (recipe === undefined || recipe.profile === 'solid-wood/v1') return [];
+	if (recipe === undefined || !('mapping' in recipe)) return []; // procedural: no maps
 	const facts: LibraryMapFact[] = [];
 	for (const role of MAP_ROLE_ORDER) {
 		const binding = recipe.maps[role];
@@ -313,7 +313,7 @@ export function createFinishLibraryAuthoring(ports: FinishLibraryPorts) {
 			const recipe = catalogueRecipe(material.id);
 			const family = materialFamilyOf(material.id);
 			const familyLabel = libraryFamilyLabel(family);
-			const m = recipe && recipe.profile !== 'solid-wood/v1' ? recipe.mapping : undefined;
+			const m = recipe && 'mapping' in recipe ? recipe.mapping : undefined;
 			const tile =
 				m && m.kind !== 'uv' ? m.metric.tileMeters : (material.defaultTileSizeMeters ?? [1, 1]);
 			const users = usersOfFinish(current, key, layout);

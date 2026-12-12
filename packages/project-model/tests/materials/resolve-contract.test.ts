@@ -7,6 +7,7 @@
  * old convention or mapping, a local image id changing definition identity, and
  * a scoped instance edit changing the definition another user shares.
  */
+import { isPbrRecipe } from '../../src/materials/types';
 import { describe, expect, it } from 'vitest';
 import {
 	catalogueRecipe,
@@ -131,7 +132,7 @@ describe('sparse override semantics', () => {
 	it('inherits an omitted binding, including its convention and mapping', () => {
 		const read = readRecipe(fullRecipe());
 		expect(read.success).toBe(true);
-		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
+		if (!read.success || !isPbrRecipe(read.recipe)) return;
 		const resolved = resolveFinish(
 			{ material: read.recipe },
 			{ roughness: 0.5 },
@@ -148,7 +149,7 @@ describe('sparse override semantics', () => {
 	it('replaces the whole binding, never only its image', () => {
 		const read = readRecipe(fullRecipe());
 		expect(read.success).toBe(true);
-		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
+		if (!read.success || !isPbrRecipe(read.recipe)) return;
 		const resolved = resolveFinish(
 			{ material: read.recipe },
 			{
@@ -302,7 +303,7 @@ describe('image and base diagnostics', () => {
 	it('reports a missing base pin with the role and an exact action', () => {
 		const read = readRecipe(fullRecipe());
 		expect(read.success).toBe(true);
-		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
+		if (!read.success || !isPbrRecipe(read.recipe)) return;
 		const resolved = resolveFinish(
 			{ material: read.recipe },
 			undefined,
@@ -370,7 +371,7 @@ describe('image and base diagnostics', () => {
 	it('resolves a resource definition image through its own verified index', () => {
 		const read = readRecipe(fullRecipe());
 		expect(read.success).toBe(true);
-		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
+		if (!read.success || !isPbrRecipe(read.recipe)) return;
 		const resolved = resolveFinish(
 			{ material: read.recipe },
 			undefined,
@@ -439,7 +440,7 @@ describe('image and base diagnostics', () => {
 	it('sorts multiple diagnostics by path and role', () => {
 		const read = readRecipe(fullRecipe());
 		expect(read.success).toBe(true);
-		if (!read.success || read.recipe.profile === 'solid-wood/v1') return;
+		if (!read.success || !isPbrRecipe(read.recipe)) return;
 		const resolved = resolveFinish(
 			{ material: read.recipe },
 			{ color: { slot: 'missing-slot' } },

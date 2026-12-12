@@ -12,10 +12,7 @@ import {
 	paletteHasRoom,
 	usersOfFinish,
 } from '@portfolio/project-model/scene-planning';
-import {
-	isSolidWoodRecipe,
-	solidWoodRepresentativeSummary,
-} from '@portfolio/project-model/materials';
+import { isProceduralRecipe, proceduralRecipeSummary } from '@portfolio/project-model/materials';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -72,7 +69,7 @@ export function finishTextureId(
 		return 'textureId' in override.image ? override.image.textureId : null;
 	}
 	const definition = finishDefinition(current, instance);
-	if (definition === null || isSolidWoodRecipe(definition)) return null;
+	if (definition === null || isProceduralRecipe(definition)) return null;
 	const binding = definition.maps[role];
 	if (binding === undefined) return null;
 	const hash =
@@ -102,8 +99,8 @@ export function finishColour(current: SceneNow | null, key: string): string {
 		const base = catalogueBaseOf(instance);
 		const definition = finishDefinition(current, instance);
 		if (definition !== null) {
-			return isSolidWoodRecipe(definition)
-				? solidWoodRepresentativeSummary(definition).color
+			return isProceduralRecipe(definition)
+				? proceduralRecipeSummary(definition).color
 				: definition.color;
 		}
 		if (base === null || !materialById.has(base)) return '#c4b4a0';
@@ -149,10 +146,10 @@ export function readFinishEntity(
 	const defSummary =
 		definition === null
 			? null
-			: isSolidWoodRecipe(definition)
-				? solidWoodRepresentativeSummary(definition)
+			: isProceduralRecipe(definition)
+				? proceduralRecipeSummary(definition)
 				: null;
-	const pbrDef = definition !== null && !isSolidWoodRecipe(definition) ? definition : null;
+	const pbrDef = definition !== null && !isProceduralRecipe(definition) ? definition : null;
 	const roughness =
 		instance?.overrides?.roughness ??
 		defSummary?.roughness ??

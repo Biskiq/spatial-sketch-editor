@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneEntity, SceneTextureAsset, SceneMaterialInstance } from '@portfolio/project-model/scene';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
-import { materialKey } from '$lib/render/resources/material-descriptor';
+import { materialKey } from '$lib/render/resources/material-key';
 import { describeSceneRender, type SceneFormSupport } from '$lib/render/scene-render-description';
 import { evaluateFormMesh } from '$lib/content/form-evaluation';
 import { startStageCounting } from '../../helpers/stage-counts';

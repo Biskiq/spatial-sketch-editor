@@ -45,19 +45,8 @@ import {
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
-import {
-	CLAY_COLOR,
-	CLAY_ROUGHNESS,
-	FLAT_MIN_ROUGHNESS,
-	MATERIAL_TEXTURE_SLOTS,
-	materialKey,
-	type ImportedMaterialDescriptor,
-	type MaterialDescriptor,
-	type MaterialTextureSlotKey,
-	type MaterialTreatment,
-	skylightRole,
-	type SkylightRole,
-} from './material-descriptor';
+import { CLAY_COLOR, CLAY_ROUGHNESS, FLAT_MIN_ROUGHNESS, MATERIAL_TEXTURE_SLOTS, hasNodePlan, type ImportedMaterialDescriptor, type MaterialDescriptor, type MaterialTextureSlotKey, type MaterialTreatment, skylightRole, type SkylightRole } from './material-descriptor';
+import { materialKey } from './material-key';
 import {
 	applyLinkedEmission,
 	createFinishMaterial,
@@ -311,7 +300,7 @@ function construct(
 	const bound = boundMaps(descriptor, maps);
 	switch (descriptor.kind) {
 		case 'standard':
-			if (descriptor.finish !== undefined || descriptor.solidWood !== undefined) {
+			if (hasNodePlan(descriptor)) {
 				if (descriptor.finish !== undefined) {
 					const missing = missingFinishViews(descriptor, views);
 					if (missing.length > 0) {
@@ -468,6 +457,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 							roughness: descriptor.roughness,
 							roughnessMapped:
 								descriptor.solidWood !== undefined ||
+								descriptor.craftSurface !== undefined ||
 								descriptor.finish?.entries.some((entry) => entry.role === 'roughness') === true ||
 								descriptor.textures?.roughnessMap !== undefined,
 							wireframe: descriptor.wireframe === true,
@@ -485,11 +475,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 			if (entry === undefined) {
 				let material = construct(descriptor, maps, source, views);
 				let unbind: (() => void) | undefined;
-				if (
-					descriptor.kind === 'standard' &&
-					(descriptor.finish !== undefined || descriptor.solidWood !== undefined)
-				)
-					sampled += 1;
+				if (descriptor.kind === 'standard' && hasNodePlan(descriptor)) sampled += 1;
 				if (
 					descriptor.kind === 'imported' &&
 					descriptor.remap === undefined &&

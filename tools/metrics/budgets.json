@@ -227,7 +227,7 @@
 		},
 		{
 			"path": "packages/project-model/src/materials/read.ts",
-			"lines": 658,
+			"lines": 657,
 			"reason": "One material read vocabulary: recipe, overrides and finish readers share the same hash, colour and rotation validation."
 		},
 		{
@@ -377,7 +377,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/materials/scene-finish.ts",
-			"lines": 695,
+			"lines": 693,
 			"reason": "The Scene look adapter: descriptor projection and Finish sampling share one canonical v1 contract; P7 adds carrier-channel settlement and the treated-cutout sampled-view handoff."
 		},
 		{

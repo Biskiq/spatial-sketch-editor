@@ -134,6 +134,14 @@ Snapshots and **This World** use the same transform; Studio and Paper stay Calib
   adds nothing to `variantSeed`; Flat colour and Clay change resolved values, drop every map and
   select a different variant. The Stage, Visitor Preview and published visit run this one resolver
   over the same `RuntimeScene`.
+- Procedural families (`solid-wood/v1`, `craft-surface/v1`) lower to TSL inside the store
+  (`solid-wood-tsl.ts`, `craft-surface-tsl.ts`); the descriptor carries the resolved plan and its key.
+  Craft materials extend r187's physical material only where r187 cannot know the answer: the
+  anisotropy frame is the fabrication tangent (signed anisotropy picks the widened axis), the coat
+  shares the craft shading normal, and direct multiscatter compensation reads Ess at the
+  RMS-equivalent anisotropic width. LF6 bounce and D1 reflectance admit uniform craft substrates
+  (ceramic, metal) through the existing PBR contract and withhold procedural albedo (timber, cloth)
+  as `procedural-reflectance`. [C2 qualification](../../apps/editor/tests/e2e/c2-qualification/README.md).
 - The Finish Card previews through the same resolver: `withFinishInstancePreview` adds one synthetic
   instance (`FINISH_PREVIEW_INSTANCE_ID`), points every reached object and surface at it, and changes
   no accepted bytes, history or planner allocation. Releasing, cancelling or accepting drops the
