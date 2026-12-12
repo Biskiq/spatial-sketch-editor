@@ -124,9 +124,14 @@ async function run() {
 	// Drag with the directional table resident.
 	const directional = await drag('directional', preparing.endInstant, 3_000);
 	// Recipe changes during preparation: the first is abandoned for the latest.
+	// The second recipe is requested while the first one's job is running and must abandon it.
+	const before = scheduler.stats().preparation!;
 	request(skyAt(DUSK, 0.2), 'full');
-	await until(() => deliveries.some((d) => d.product.source.atmosphere.aerosolOpticalDepth === 0.2), 60_000);
+	const firstRunning =
+		(await until(() => scheduler.stats().preparation!.started === before.started + 1, 60_000)) !== null &&
+		scheduler.stats().preparation!.liveWorkers > 0;
 	request(skyAt(DUSK, 0.4), 'full');
+	const abandoned = scheduler.stats().preparation!.abandoned - before.abandoned;
 	const recipeUpgradeMs = await until(
 		() =>
 			deliveries.some(
@@ -148,7 +153,7 @@ async function run() {
 		upgradedAfterMs,
 		statsAfterUpgrade,
 		drags: [preparing, directional],
-		recipeChange: { upgradeMs: recipeUpgradeMs },
+		recipeChange: { upgradeMs: recipeUpgradeMs, firstRunning, abandoned },
 		idle,
 		disposed: scheduler.stats(),
 	};

@@ -3,7 +3,7 @@
  * latest-only abandonment, no retry storm after failure, and the scheduler's
  * preview → directional upgrade without the instant ever waiting on it.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
 import { createDirectionalPreparation, recipeKeyOf } from '$lib/render/atmosphere-preparation';
 import type {
@@ -115,6 +115,40 @@ describe('E1 directional preparation pool', () => {
 		prep.prepare(NATURAL_EARTH_RECIPE);
 		expect(prep.stats()).toMatchObject({ failed: 1, liveWorkers: 0 });
 		expect(prep.runningKey).toBeNull();
+	});
+
+	it('fails the job when a worker goes silent or a reply cannot be read', () => {
+		vi.useFakeTimers();
+		try {
+			FakeWorker.live.clear();
+			const silent = createDirectionalPreparation({
+				poolSize: 1,
+				blockTimeoutMs: 1000,
+				createWorker: () => new FakeWorker(),
+				onReady: () => {},
+			});
+			silent.prepare(hazy);
+			busy()[0]!.reply();
+			vi.advanceTimersByTime(999);
+			expect(silent.stats().failed).toBe(0);
+			vi.advanceTimersByTime(1);
+			expect(silent.stats()).toMatchObject({ failed: 1, liveWorkers: 0 });
+			expect(silent.runningKey).toBeNull();
+
+			const garbled = createDirectionalPreparation({
+				poolSize: 1,
+				createWorker: () => new FakeWorker(),
+				onReady: () => {},
+			});
+			garbled.prepare(hazy);
+			const worker = busy()[0]! as FakeWorker & { onmessageerror?: (event: MessageEvent) => void };
+			expect(worker.onmessageerror).toBeTypeOf('function');
+			worker.onmessageerror!({} as MessageEvent);
+			expect(garbled.stats()).toMatchObject({ failed: 1, liveWorkers: 0 });
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('derives a plain, cloneable recipe from reactive-looking sky state', () => {
@@ -250,5 +284,74 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 		expect(delivered).toEqual(['preview', 'directional']);
 		expect(scheduler.stats().preparation).toMatchObject({ started: 4, completed: 4 });
 		scheduler.dispose();
+	});
+
+	it('a request for another recipe abandons the running job at once', async () => {
+		FakeWorker.live.clear();
+		const scheduler = createGeographicSkyScheduler({
+			evaluate: async (source, quality) =>
+				({
+					source,
+					quality,
+					validity: { transport: 'preview' },
+					field: { data: new Float32Array(0) },
+					aerial: { data: new Float32Array(0) },
+				}) as unknown as GeographicOpticalProduct,
+			directional: {
+				preparation: (onReady) =>
+					createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
+				install: () => true,
+			},
+		});
+		// An instant no other test uses: the realm's product cache is shared.
+		const withAod = (aod: number) => ({
+			...sky,
+			instant: { ...sky.instant, utcSeconds: sky.instant.utcSeconds + 7_777 },
+			atmosphere: { ...sky.atmosphere, aerosolOpticalDepth: aod },
+		});
+		scheduler.request(withAod(0.2), 'full', () => {});
+		await new Promise((r) => setTimeout(r, 0));
+		await new Promise((r) => setTimeout(r, 0));
+		// The first preview was delivered and started preparation; it is still running.
+		expect(scheduler.stats().preparation).toMatchObject({ started: 1, liveWorkers: 1 });
+		scheduler.request(withAod(0.4), 'full', () => {});
+		// Abandoned with the request, before the new preview arrives.
+		expect(scheduler.stats().preparation).toMatchObject({ started: 2, abandoned: 1 });
+		scheduler.dispose();
+	});
+
+	it('prepares a recipe once: neither a refused install nor a stale preview restarts the job', async () => {
+		for (const refuse of [true, false]) {
+			FakeWorker.live.clear();
+			const scheduler = createGeographicSkyScheduler({
+				// The realm never upgrades: every product is a preview (a refused install,
+				// or a request posted before the install landed).
+				evaluate: async (source, quality) =>
+					({
+						source,
+						quality,
+						validity: { transport: 'preview' },
+						field: { data: new Float32Array(0) },
+						aerial: { data: new Float32Array(0) },
+					}) as unknown as GeographicOpticalProduct,
+				directional: {
+					preparation: (onReady) =>
+						createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
+					install: () => !refuse,
+				},
+			});
+			for (let t = 0; t < 3; t += 1) {
+				scheduler.request(
+					{ ...sky, instant: { ...sky.instant, utcSeconds: sky.instant.utcSeconds + t } },
+					'full',
+					() => {},
+				);
+				await new Promise((r) => setTimeout(r, 0));
+				while (busy().length > 0) busy()[0]!.reply();
+				await new Promise((r) => setTimeout(r, 0));
+			}
+			expect(scheduler.stats().preparation).toMatchObject({ started: 1, completed: 1 });
+			scheduler.dispose();
+		}
 	});
 });

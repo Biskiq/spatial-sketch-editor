@@ -49,7 +49,11 @@ export type DirectionalReady = (recipe: EarthRecipe, blocks: MsBandSolution[]) =
 type WorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & {
 	onmessage: ((event: MessageEvent<AtmospherePreparationResponse>) => void) | null;
 	onerror: ((event: ErrorEvent) => void) | null;
+	onmessageerror?: ((event: MessageEvent) => void) | null;
 };
+
+/** A band block that answers nothing for this long fails its job (a silently dead worker). */
+export const PREPARATION_BLOCK_TIMEOUT_MS = 300_000;
 
 export function recipeKeyOf(recipe: EarthRecipe): string {
 	return createSpectralMedium(recipe, worldBasis()).recipeKey;
@@ -84,7 +88,10 @@ export function createDirectionalPreparation(options: {
 	readonly onReady: DirectionalReady;
 	readonly poolSize?: number;
 	readonly createWorker?: () => WorkerLike | null;
+	readonly blockTimeoutMs?: number;
 }): DirectionalPreparation {
+	const blockTimeoutMs = options.blockTimeoutMs ?? PREPARATION_BLOCK_TIMEOUT_MS;
+	const watchdogs = new Map<WorkerLike, ReturnType<typeof setTimeout>>();
 	const poolSize = options.poolSize ?? defaultPoolSize();
 	const createWorker = options.createWorker ?? defaultWorker;
 	let supported = createWorker !== defaultWorker || typeof Worker !== 'undefined';
@@ -101,6 +108,8 @@ export function createDirectionalPreparation(options: {
 	let lastDurationMs = 0;
 
 	function release(): void {
+		for (const timer of watchdogs.values()) clearTimeout(timer);
+		watchdogs.clear();
 		for (const worker of workers) worker.terminate();
 		workers.clear();
 	}
@@ -118,13 +127,24 @@ export function createDirectionalPreparation(options: {
 		if (current === null) return;
 		const bands = current.queue.shift();
 		if (bands === undefined) {
+			clearTimeout(watchdogs.get(worker));
+			watchdogs.delete(worker);
 			workers.delete(worker);
 			worker.terminate();
 			return;
 		}
 		nextId += 1;
 		const request: AtmospherePreparationRequest = { id: nextId, recipe: current.recipe, bands };
+		clearTimeout(watchdogs.get(worker));
+		watchdogs.set(
+			worker,
+			setTimeout(() => {
+				if (job === current) fail();
+			}, blockTimeoutMs),
+		);
 		worker.onmessage = (event) => {
+			clearTimeout(watchdogs.get(worker));
+			watchdogs.delete(worker);
 			if (job !== current) return;
 			const message = event.data;
 			if (!message.ok) {
@@ -143,6 +163,9 @@ export function createDirectionalPreparation(options: {
 			feed(worker);
 		};
 		worker.onerror = () => {
+			if (job === current) fail();
+		};
+		worker.onmessageerror = () => {
 			if (job === current) fail();
 		};
 		try {

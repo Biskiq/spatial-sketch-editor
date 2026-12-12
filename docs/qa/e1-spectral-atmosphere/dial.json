@@ -1,21 +1,21 @@
 {
  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
  "hardwareConcurrency": 8,
- "heapStart": 27532452,
- "firstMs": 3629,
+ "heapStart": 27559266,
+ "firstMs": 3598,
  "firstTransport": "preview",
- "upgradedAfterMs": 9504.100000023842,
+ "upgradedAfterMs": 9055.899999976158,
  "statsAfterUpgrade": {
   "workerBacked": true,
   "requested": 184,
-  "started": 23,
-  "completed": 22,
-  "coalesced": 161,
+  "started": 26,
+  "completed": 25,
+  "coalesced": 158,
   "cancelled": 1,
-  "coarseCompleted": 19,
+  "coarseCompleted": 22,
   "fullCompleted": 3,
-  "lastDurationMs": 1164,
-  "maxDurationMs": 3624,
+  "lastDurationMs": 1115.1000000238419,
+  "maxDurationMs": 3580.100000023842,
   "directionalRecipes": 1,
   "upgrades": 1,
   "preparation": {
@@ -26,23 +26,23 @@
    "failed": 0,
    "liveWorkers": 0,
    "peakWorkers": 4,
-   "lastDurationMs": 4710.100000023842
+   "lastDurationMs": 4354.899999976158
   }
  },
  "drags": [
   {
    "label": "during-preparation",
    "frames": 181,
-   "frameP95Ms": 16.700000000000728,
+   "frameP95Ms": 16.799999999999272,
    "frameMaxMs": 16.800000000000182,
    "longTasks": [],
-   "coarseDelivered": 19,
-   "coarseLatencyP50Ms": 106,
-   "coarseLatencyP95Ms": 1028.2999999523163,
+   "coarseDelivered": 22,
+   "coarseLatencyP50Ms": 100.69999992847443,
+   "coarseLatencyP95Ms": 189.30000007152557,
    "coarseTransports": [
     "preview"
    ],
-   "settleMs": 851.6000000238419,
+   "settleMs": 727.6000000238419,
    "settledTransport": "preview",
    "endInstant": 1742523279
   },
@@ -52,75 +52,78 @@
    "frameP95Ms": 16.700000000000728,
    "frameMaxMs": 16.80000000000109,
    "longTasks": [],
-   "coarseDelivered": 22,
-   "coarseLatencyP50Ms": 139.40000009536743,
-   "coarseLatencyP95Ms": 144.70000004768372,
+   "coarseDelivered": 23,
+   "coarseLatencyP50Ms": 138.89999997615814,
+   "coarseLatencyP95Ms": 141.70000004768372,
    "coarseTransports": [
     "directional"
    ],
-   "settleMs": 1119.1999999284744,
+   "settleMs": 1142.2999999523163,
    "settledTransport": "directional",
    "endInstant": 1742531424
   }
  ],
  "recipeChange": {
-  "upgradeMs": 14976.799999952316
+  "upgradeMs": 8718.700000047684,
+  "firstRunning": true,
+  "abandoned": 1
  },
  "idle": {
   "stats": {
    "workerBacked": true,
    "requested": 369,
-   "started": 50,
-   "completed": 48,
-   "coalesced": 319,
-   "cancelled": 2,
-   "coarseCompleted": 41,
-   "fullCompleted": 7,
-   "lastDurationMs": 2471.899999976158,
-   "maxDurationMs": 6585.699999928474,
-   "directionalRecipes": 3,
+   "started": 54,
+   "completed": 51,
+   "coalesced": 315,
+   "cancelled": 3,
+   "coarseCompleted": 45,
+   "fullCompleted": 6,
+   "lastDurationMs": 2421.6999999284744,
+   "maxDurationMs": 4621.399999976158,
+   "directionalRecipes": 2,
    "upgrades": 2,
    "preparation": {
     "supported": true,
     "started": 3,
-    "completed": 3,
-    "abandoned": 0,
+    "completed": 2,
+    "abandoned": 1,
     "failed": 0,
     "liveWorkers": 0,
     "peakWorkers": 4,
-    "lastDurationMs": 5907.700000047684
+    "lastDurationMs": 6083.699999928474
    }
   },
   "residency": {
-   "products": 3,
-   "bytes": 42762240
+   "products": 10,
+   "bytes": 50084352
   },
-  "heap": 170074588,
-  "idleMs": 0.10000002384185791
+  "heap": 160022054,
+  "idleMs": 0
  },
  "disposed": {
   "workerBacked": true,
   "requested": 369,
-  "started": 50,
-  "completed": 48,
-  "coalesced": 319,
-  "cancelled": 2,
-  "coarseCompleted": 41,
-  "fullCompleted": 7,
-  "lastDurationMs": 2471.899999976158,
-  "maxDurationMs": 6585.699999928474,
-  "directionalRecipes": 3,
+  "started": 54,
+  "completed": 51,
+  "coalesced": 315,
+  "cancelled": 3,
+  "coarseCompleted": 45,
+  "fullCompleted": 6,
+  "lastDurationMs": 2421.6999999284744,
+  "maxDurationMs": 4621.399999976158,
+  "directionalRecipes": 2,
   "upgrades": 2,
   "preparation": {
    "supported": true,
    "started": 3,
-   "completed": 3,
-   "abandoned": 0,
+   "completed": 2,
+   "abandoned": 1,
    "failed": 0,
    "liveWorkers": 0,
    "peakWorkers": 4,
-   "lastDurationMs": 5907.700000047684
+   "lastDurationMs": 6083.699999928474
   }
  },
- "errors": []
+ "errors": [],
+ "failures": []
 }

@@ -56,6 +56,21 @@ describe('E1 bounded atmospheric residency', () => {
 		dispose.mockRestore();
 	});
 
+	it('reuses the uploaded aerial texture when only uniforms change (an exposure edit)', () => {
+		const dispose = vi.spyOn(Data3DTexture.prototype, 'dispose');
+		const state = aerialAt(30);
+		const aerial = createAerialPerspective(state);
+		const fog = aerial.fogNode;
+		const reused = aerial.update({ ...state, groundRadiance: [0.2, 0.2, 0.2] });
+		expect(reused).toEqual({ rebuilt: false, uploaded: false });
+		expect(aerial.fogNode).toBe(fog);
+		expect(dispose).not.toHaveBeenCalled();
+		// A new storage exponent re-encodes the table.
+		expect(aerial.update({ ...state, storageExponent: -3 }).uploaded).toBe(true);
+		aerial.dispose();
+		dispose.mockRestore();
+	});
+
 	it('bounds the optical product cache by bytes as well as count', () => {
 		const sky = (minute: number) =>
 			geographicSkyFrom({

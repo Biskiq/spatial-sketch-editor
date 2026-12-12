@@ -240,6 +240,8 @@ export function createGeographicSkyScheduler(options?: {
 	 * an evicted recipe is again a preview that prepares, never a stale label.
 	 */
 	const directionalKeys = new Set<string>();
+	/** The realm refused an install (broken or unreachable): preparing more would only repeat work. */
+	let installRefused = false;
 	let upgrades = 0;
 	let latest: Omit<PendingRequest, 'token'> | null = null;
 	const preparation: DirectionalPreparation | null =
@@ -251,7 +253,11 @@ export function createGeographicSkyScheduler(options?: {
 				)(onDirectionalReady);
 
 	function onDirectionalReady(recipe: EarthRecipe, blocks: MsBandSolution[]): void {
-		if (disposed || install === null || !install(recipe, blocks)) return;
+		if (disposed || install === null) return;
+		if (!install(recipe, blocks)) {
+			installRefused = true;
+			return;
+		}
 		const key = recipeKeyOf(recipe);
 		directionalKeys.delete(key);
 		while (directionalKeys.size >= DIRECTIONAL_CACHE_MAX)
@@ -273,9 +279,29 @@ export function createGeographicSkyScheduler(options?: {
 		);
 	}
 
+	/**
+	 * Prepare a recipe's directional table. An installed recipe (or a realm that
+	 * refused an install) never prepares again.
+	 */
+	function prepareFor(sky: SceneGeographicSky): void {
+		if (preparation === null || installRefused) return;
+		const recipe = earthRecipeOf(sky);
+		if (!directionalKeys.has(recipeKeyOf(recipe))) preparation.prepare(recipe);
+	}
+
+	/** A request for another recipe abandons the running job at once (latest only). */
+	function switchPreparation(sky: SceneGeographicSky): void {
+		if (preparation?.runningKey == null) return;
+		if (preparation.runningKey !== recipeKeyOf(earthRecipeOf(sky))) prepareFor(sky);
+	}
+
+	/** Otherwise a preview starts preparation once delivered, so it never slows the first preview. */
 	function delivered(product: GeographicOpticalProduct): void {
-		if (preparation !== null && product.validity.transport === 'preview')
-			preparation.prepare(earthRecipeOf(product.source));
+		if (product.validity.transport !== 'preview') return;
+		// A progressive result of an older recipe never displaces the latest one's job.
+		const key = recipeKeyOf(earthRecipeOf(product.source));
+		if (latest !== null && recipeKeyOf(earthRecipeOf(latest.sky)) !== key) return;
+		prepareFor(product.source);
 	}
 
 	let latestToken = 0;
@@ -354,6 +380,7 @@ export function createGeographicSkyScheduler(options?: {
 		latestToken += 1;
 		const token = latestToken;
 		latest = { sky, quality, onResult };
+		switchPreparation(sky);
 
 		// Fast path: if the requested quality (or full when coarse is asked) is
 		// already in the optical cache, deliver without scheduling async work.

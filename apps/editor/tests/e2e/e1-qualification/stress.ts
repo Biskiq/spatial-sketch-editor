@@ -1,4 +1,4 @@
-// Artistic/stress grid for the directional solver: finiteness, nonnegativity,
+// Artistic/stress grid for the directional solver: finiteness, pre-clamp ringing,
 // stop reason, solve time and a conservative energy bound
 //   G(u) = T(u)·u + D(u) ≤ u / (1 − ρ)   (per band, unit TOA normal irradiance)
 // which holds for any medium (absorption only lowers G). It is plane-parallel,
@@ -48,19 +48,14 @@ for (const [name, patch] of Object.entries(CASES)) {
 	const table = buildDirectionalTable(medium, columns);
 	const ms = performance.now() - t0;
 	let finite = true;
-	let negative = 0;
-	let peak = 0;
 	for (const v of table.rayleigh) {
 		if (!Number.isFinite(v)) finite = false;
 	}
 	for (const v of table.aerosol) {
 		if (!Number.isFinite(v)) finite = false;
-		if (v < negative) negative = v;
-		if (v > peak) peak = v;
 	}
 	for (const v of table.groundDiffuse.data) {
 		if (!Number.isFinite(v)) finite = false;
-		if (v < negative) negative = v;
 	}
 	const stops = table.diagnostics.map((d) => d.stop);
 	const maxOrders = Math.max(...table.diagnostics.map((d) => d.orders));
@@ -89,7 +84,9 @@ for (const [name, patch] of Object.entries(CASES)) {
 		name,
 		ms: Math.round(ms),
 		finite,
-		negativity: peak > 0 ? negative / peak : negative,
+		// Before the clamp in assembleMsTable: truncated-harmonic ringing as a
+		// fraction of the band's peak aerosol field (the delivered table is clamped).
+		negativity: Math.min(...table.diagnostics.map((d) => d.negativity)),
 		stops: [...new Set(stops)].join('/'),
 		maxOrders,
 		maxTail,

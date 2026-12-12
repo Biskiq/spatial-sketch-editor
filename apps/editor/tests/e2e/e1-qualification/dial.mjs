@@ -21,6 +21,18 @@ await page.goto(`http://127.0.0.1:${port}/tests/e2e/e1-qualification/dial/index.
 await page.waitForFunction(() => document.getElementById('log')?.textContent === 'ready');
 const record = await page.evaluate(() => window.__e1Dial.run());
 record.errors = errors;
+const idle = record.idle.stats;
+const checks = {
+	upgraded: record.upgradedAfterMs !== null && record.recipeChange.upgradeMs !== null,
+	recipeChangeAbandons: record.recipeChange.firstRunning && record.recipeChange.abandoned === 1,
+	residencyMirrorsRealm: idle.directionalRecipes <= 2,
+	workersReleased: idle.preparation.liveWorkers === 0 && record.disposed.preparation.liveWorkers === 0,
+	noErrors: errors.length === 0,
+};
+record.failures = Object.entries(checks)
+	.filter(([, ok]) => !ok)
+	.map(([name]) => name);
 await writeFile(join(output, 'dial.json'), `${JSON.stringify(record, null, 1)}\n`);
 console.log(JSON.stringify(record, null, 1));
 await browser.close();
+if (record.failures.length > 0) process.exit(1);

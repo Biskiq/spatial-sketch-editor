@@ -198,6 +198,8 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 	// reference it until its next frame, so it is released one update later.
 	let retired: Data3DTexture | null = null;
 	let shape = shapeKey(initial.table);
+	/** The uploaded table's identity: an unchanged table (an exposure edit) reuses its texture. */
+	let uploaded = `${initial.table.key}|${initial.storageExponent}`;
 	let field: Texture | null = null;
 	let nodes = build(initial.table);
 	apply(initial);
@@ -347,7 +349,16 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 		setGroundY(value: number): void {
 			groundY.value = value;
 		},
-		update(state: AerialPerspectiveState): { readonly rebuilt: boolean } {
+		update(state: AerialPerspectiveState): {
+			readonly rebuilt: boolean;
+			readonly uploaded: boolean;
+		} {
+			const identity = `${state.table.key}|${state.storageExponent}`;
+			if (identity === uploaded) {
+				apply(state);
+				return { rebuilt: false, uploaded: false };
+			}
+			uploaded = identity;
 			const next = aerialTexture(state.table, state.storageExponent);
 			const previous = current;
 			current = next;
@@ -363,7 +374,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 			retired?.dispose();
 			retired = previous;
 			apply(state);
-			return { rebuilt };
+			return { rebuilt, uploaded: true };
 		},
 		dispose(): void {
 			retired?.dispose();
