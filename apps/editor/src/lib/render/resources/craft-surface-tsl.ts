@@ -9,10 +9,9 @@
  * The measured differences from the CPU reference (`craft-bsdf.ts`) are stated
  * in the C2 qualification README; this module adds no second BSDF.
  *
- * Cloth is one specular lobe whose signed anisotropy is the filtered
- * warp-minus-weft balance (the two yarn lobes are π/2 apart), with specular
- * suppressed over the weave gap and colour from the same filtered weights as
- * the CPU weave.
+ * Cloth is one specular lobe carrying the slope second moments of the two
+ * crossed yarn lobes at their filtered balance, with specular suppressed over
+ * the weave gap and colour from the same filtered weights as the CPU weave.
  */
 import {
 	type MeshBasicNodeMaterial,
@@ -127,7 +126,7 @@ export class CraftSurfaceNodeMaterial extends MeshPhysicalNodeMaterial {
 
 	override setupVariants(builder: unknown): void {
 		super.setupVariants(builder as never);
-		if (this.craftTangentView === null || this.craftAnisotropySigned === null) return;
+		if (this.anisotropyNode === null || this.craftTangentView === null) return;
 		const n = normalView as TslNode;
 		const t = safeNormalize(this.craftTangentView.sub(n.mul(dot(n, this.craftTangentView))));
 		const b = cross(n, t);
@@ -251,15 +250,34 @@ export function buildCraftSurfaceGraph(plan: CraftSurfaceMaterialPlan): {
 		.mul(weave.warp)
 		.add(v3(plan.cloth.weftColor).mul(weave.weft))
 		.add(v3(plan.cloth.gapColor).mul(weave.gap));
-	return {
-		color,
-		roughness: null,
-		normalView: null,
-		tangentView,
-		// The two yarn lobes are π/2 apart: their balance is one signed lobe.
-		anisotropy: anisotropy.mul(weave.warp.sub(weave.weft)).div(yarn.max(1e-4)),
-		specularIntensity: yarn,
-	};
+	const lobe = clothLobeTsl(
+		plan.roughness,
+		anisotropy,
+		weave.warp.sub(weave.weft).div(yarn.max(1e-4)),
+	);
+	return { color, normalView: null, tangentView, specularIntensity: yarn, ...lobe };
+}
+
+/**
+ * The two crossed yarn lobes as one raster lobe with their slope second moments.
+ * Per axis the mixture variance is h·αw² + l·α² (h, l the yarn shares); at a
+ * filtered balance the lobe widens isotropically instead of collapsing to α.
+ */
+function clothLobeTsl(r: number, a: TslNode, balance: TslNode) {
+	const alpha = float(Math.max(r, 0.045) ** 2);
+	const wide = alpha.add(float(1).sub(alpha).mul(a.mul(a)));
+	const h = balance.abs().add(1).mul(0.5);
+	const l = float(1).sub(h);
+	const hi = h
+		.mul(wide.mul(wide))
+		.add(l.mul(alpha.mul(alpha)))
+		.sqrt();
+	const lo = l
+		.mul(wide.mul(wide))
+		.add(h.mul(alpha.mul(alpha)))
+		.sqrt();
+	const spread = hi.sub(lo).div(float(1).sub(lo).max(1e-6)).max(0).sqrt();
+	return { roughness: lo.sqrt(), anisotropy: spread.mul(a.sign()).mul(balance.sign()) };
 }
 
 /** Build the playback material for a craft descriptor. */
@@ -287,7 +305,8 @@ export function createCraftSurfaceMaterial(
 	material.metalness = plan.substrate === 'metal' ? 1 : 0;
 	material.ior = plan.ior;
 	if (g.specularIntensity !== null) material.specularIntensityNode = g.specularIntensity;
-	material.anisotropyNode = vec2(abs(g.anisotropy), 0);
+	// Isotropic craft surfaces keep r187's isotropic path (and its compile cost).
+	if (plan.anisotropy !== 0) material.anisotropyNode = vec2(abs(g.anisotropy), 0);
 	material.craftTangentView = g.tangentView;
 	material.craftAnisotropySigned = g.anisotropy;
 	if (plan.coat !== undefined) {

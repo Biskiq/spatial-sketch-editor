@@ -181,79 +181,104 @@ describe('C2 · reciprocity', () => {
 	}
 });
 
-describe('C2 · sampling and pdf consistency', { timeout: 60000 }, () => {
-	const bsdf: CraftBsdf = {
-		...ceramic(0.3, 0.7, [0.6, 0.5, 0.4], 1.5),
-		coat: { weight: 0.7, roughness: 0.25 },
-	};
-	it('the sampler returns the mixture pdf it reports and estimates the quadrature albedo', () => {
-		for (const theta of [0.2, 1.0, 1.4]) {
-			const wo = dirOf(theta, 0.4);
-			const next = rng(5);
-			const n = 60000;
-			const mean = [0, 0, 0];
-			let rejected = 0;
-			for (let k = 0; k < n; k += 1) {
-				const s = sampleCraftBsdf(bsdf, wo, next(), next(), next())!;
-				if (s.wi[2] <= 0) {
-					rejected += 1;
-					continue;
-				}
-				expect(Math.abs(s.pdf - craftBsdfPdf(bsdf, s.wi, wo)) / s.pdf).toBeLessThan(1e-12);
-				for (let c = 0; c < 3; c += 1) mean[c]! += s.weight[c]! / n;
-			}
-			const reference = quadratureAlbedo(bsdf, wo);
-			const err = Math.max(...mean.map((m, c) => Math.abs(m - reference[c]!) / reference[c]!));
-			metric(`sampling.theta${theta}`, { err, rejected: rejected / n, reference });
-			expect(err).toBeLessThan(0.015);
-		}
-	});
+describe('C2 · sampling and pdf consistency', { timeout: 120000 }, () => {
+	// [name, bsdf, per-bin pdf quadrature resolution]. A sharp coat lobe near
+	// grazing needs a finer reference grid: at 48² the coated metal's θ1.25 bin
+	// integral is under-resolved (χ² 813), at 400² the same samples give χ² 60.5.
+	const cases: [string, CraftBsdf, number][] = [
+		['coated ceramic', { ...ceramic(0.3, 0.7, [0.6, 0.5, 0.4], 1.5), coat: { weight: 0.7, roughness: 0.25 } }, 48],
+		[
+			'brass swap',
+			{
+				base: [
+					{ kind: 'conductor', weight: 1, f0: [0.91, 0.78, 0.42], lobe: { roughness: 0.32, anisotropy: 0.75, swap: true } },
+				],
+			},
+			48,
+		],
+		['textile cloth + sheen', cloth(0.6, 0.6), 48],
+		['coated metal', { ...metal(0.35, 0.5, [0.95, 0.64, 0.54]), coat: { weight: 0.8, roughness: 0.1 } }, 400],
+	];
 
-	it('the sampled direction histogram matches the integrated pdf, and rejected mass is the below-horizon pdf', () => {
-		const wo = dirOf(1.25, 0.3);
-		const thetaBins = 8;
-		const phiBins = 8;
-		const n = 200000;
-		const counts = new Float64Array(thetaBins * phiBins);
-		let rejected = 0;
-		const next = rng(99);
-		for (let k = 0; k < n; k += 1) {
-			const s = sampleCraftBsdf(bsdf, wo, next(), next(), next())!;
-			if (s.wi[2] <= 0) {
-				rejected += 1;
-				continue;
+	for (const [name, bsdf, sub] of cases) {
+		// The per-sample pdf comparison is a consistency check of the sampler's
+		// bookkeeping, not evidence of correctness: the histogram and the
+		// quadrature albedo below are the independent references.
+		it(`${name}: the sampler estimates the quadrature albedo and reports its own mixture pdf`, () => {
+			for (const theta of [0.2, 1.0, 1.4]) {
+				const wo = dirOf(theta, 0.4);
+				const next = rng(5);
+				const n = 60000;
+				const mean = [0, 0, 0];
+				let rejected = 0;
+				for (let k = 0; k < n; k += 1) {
+					const s = sampleCraftBsdf(bsdf, wo, next(), next(), next())!;
+					if (s.wi[2] <= 0) {
+						rejected += 1;
+						continue;
+					}
+					expect(Math.abs(s.pdf - craftBsdfPdf(bsdf, s.wi, wo)) / s.pdf).toBeLessThan(1e-12);
+					for (let c = 0; c < 3; c += 1) mean[c]! += s.weight[c]! / n;
+				}
+				const reference = quadratureAlbedo(bsdf, wo);
+				const err = Math.max(...mean.map((m, c) => Math.abs(m - reference[c]!) / reference[c]!));
+				metric(`sampling.${name}.theta${theta}`, { err, rejected: rejected / n, reference });
+				expect(err).toBeLessThan(0.015);
 			}
-			const ti = Math.min(thetaBins - 1, Math.floor((1 - s.wi[2]) * thetaBins));
-			const phi = (Math.atan2(s.wi[1], s.wi[0]) + 2 * Math.PI) % (2 * Math.PI);
-			const pj = Math.min(phiBins - 1, Math.floor((phi / (2 * Math.PI)) * phiBins));
-			counts[ti * phiBins + pj]! += 1;
-		}
-		// Integrate the pdf over each bin (uniform in cosθ ⇒ dω = dcosθ dφ).
-		const sub = 48;
-		let chi2 = 0;
-		let upperMass = 0;
-		for (let ti = 0; ti < thetaBins; ti += 1) {
-			for (let pj = 0; pj < phiBins; pj += 1) {
-				let mass = 0;
-				for (let a = 0; a < sub; a += 1) {
-					const cosT = 1 - (ti + (a + 0.5) / sub) / thetaBins;
-					const sinT = Math.sqrt(1 - cosT * cosT);
-					for (let b = 0; b < sub; b += 1) {
-						const phi = ((pj + (b + 0.5) / sub) / phiBins) * 2 * Math.PI;
-						mass += craftBsdfPdf(bsdf, [sinT * Math.cos(phi), sinT * Math.sin(phi), cosT], wo);
+		});
+
+		for (const theta of [0.3, 1.25]) {
+			it(`${name} θ${theta}: the sampled direction histogram matches the integrated pdf, and rejected mass is the below-horizon pdf`, () => {
+				const wo = dirOf(theta, 0.3);
+				const thetaBins = 8;
+				const phiBins = 8;
+				const n = 200000;
+				const counts = new Float64Array(thetaBins * phiBins);
+				let rejected = 0;
+				const next = rng(99);
+				for (let k = 0; k < n; k += 1) {
+					const s = sampleCraftBsdf(bsdf, wo, next(), next(), next())!;
+					if (s.wi[2] <= 0) {
+						rejected += 1;
+						continue;
+					}
+					const ti = Math.min(thetaBins - 1, Math.floor((1 - s.wi[2]) * thetaBins));
+					const phi = (Math.atan2(s.wi[1], s.wi[0]) + 2 * Math.PI) % (2 * Math.PI);
+					const pj = Math.min(phiBins - 1, Math.floor((phi / (2 * Math.PI)) * phiBins));
+					counts[ti * phiBins + pj]! += 1;
+				}
+				// Integrate the pdf over each bin (uniform in cosθ ⇒ dω = dcosθ dφ).
+				let chi2 = 0;
+				let upperMass = 0;
+				for (let ti = 0; ti < thetaBins; ti += 1) {
+					for (let pj = 0; pj < phiBins; pj += 1) {
+						let mass = 0;
+						for (let a = 0; a < sub; a += 1) {
+							const cosT = 1 - (ti + (a + 0.5) / sub) / thetaBins;
+							const sinT = Math.sqrt(1 - cosT * cosT);
+							for (let b = 0; b < sub; b += 1) {
+								const phi = ((pj + (b + 0.5) / sub) / phiBins) * 2 * Math.PI;
+								mass += craftBsdfPdf(bsdf, [sinT * Math.cos(phi), sinT * Math.sin(phi), cosT], wo);
+							}
+						}
+						mass *= (1 / thetaBins) * ((2 * Math.PI) / phiBins) / (sub * sub);
+						upperMass += mass;
+						const expected = mass * n;
+						if (expected > 20) chi2 += (counts[ti * phiBins + pj]! - expected) ** 2 / expected;
 					}
 				}
-				mass *= (1 / thetaBins) * ((2 * Math.PI) / phiBins) / (sub * sub);
-				upperMass += mass;
-				const expected = mass * n;
-				if (expected > 20) chi2 += (counts[ti * phiBins + pj]! - expected) ** 2 / expected;
-			}
+				metric(`sampling.histogram.${name}.theta${theta}`, {
+					chi2,
+					bins: thetaBins * phiBins,
+					upperMass,
+					rejected: rejected / n,
+				});
+				// 64 bins: χ² well under the 99.9% point (~103) for a correct sampler.
+				expect(chi2).toBeLessThan(103);
+				expect(Math.abs(1 - upperMass - rejected / n)).toBeLessThan(0.01);
+			});
 		}
-		metric('sampling.histogram', { chi2, bins: thetaBins * phiBins, upperMass, rejected: rejected / n });
-		// 64 bins: χ² well under the 99.9% point (~103) for a correct sampler.
-		expect(chi2).toBeLessThan(103);
-		expect(Math.abs(1 - upperMass - rejected / n)).toBeLessThan(0.01);
-	});
+	}
 });
 
 describe('C2 · grazing, Fresnel and conductor references', { timeout: 60000 }, () => {

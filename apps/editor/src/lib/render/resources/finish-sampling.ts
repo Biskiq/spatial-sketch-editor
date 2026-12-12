@@ -338,7 +338,11 @@ export function createFinishMaterial(
 ): MeshStandardNodeMaterial {
 	const plan = descriptor.finish;
 	const solidWood = descriptor.solidWood;
-	if (descriptor.craftSurface !== undefined) return createCraftSurfaceMaterial(descriptor);
+	if (descriptor.craftSurface !== undefined) {
+		const craft = createCraftSurfaceMaterial(descriptor);
+		applyLinkedEmission(craft, descriptor);
+		return craft;
+	}
 	if (plan === undefined && solidWood === undefined) {
 		throw new Error('createFinishMaterial needs a finish, solidWood or craftSurface plan');
 	}

@@ -135,10 +135,23 @@ const CASES: readonly Case[] = [
 	{ name: 'brass-rotated', recipe: rotateFrame(CRAFT_SURFACE_SPECIMENS.brass, 0.7), half: 0.01, procedural: false },
 	{ name: 'textile', recipe: CRAFT_SURFACE_SPECIMENS.textile, half: 0.004, procedural: true },
 	{ name: 'timber', recipe: CRAFT_SURFACE_SPECIMENS.timber, half: 0.004, procedural: true },
+	// 12.5 mm pixels over a 1.6 mm pitch: the weave filters to its area-weighted balance.
+	{ name: 'textile-distant', recipe: CRAFT_SURFACE_SPECIMENS.textile, half: 0.1, procedural: true },
 ];
 
 /** The CPU point the mirror shades, from the same evaluator the physical reference uses. */
-function cpuPoint(recipe: CraftSurfaceRecipe, position: V3, dPdx: V3, dPdy: V3): { mirror: MirrorPoint; point: CraftEvalResult } {
+/** `craft-surface-tsl.ts` `clothLobeTsl`: the crossed yarn lobes' slope second moments as one lobe. */
+function clothLobe(r: number, a: number, balance: number): { roughness: number; anisotropy: number } {
+	const alpha = Math.max(r, 0.045) ** 2;
+	const wide = alpha + (1 - alpha) * a * a;
+	const h = (1 + Math.abs(balance)) / 2;
+	const hi = Math.sqrt(h * wide * wide + (1 - h) * alpha * alpha);
+	const lo = Math.sqrt((1 - h) * wide * wide + h * alpha * alpha);
+	const spread = Math.sqrt(Math.max(0, (hi - lo) / Math.max(1 - lo, 1e-6)));
+	return { roughness: Math.sqrt(lo), anisotropy: spread * Math.sign(a) * Math.sign(balance) };
+}
+
+function cpuPoint(recipe: CraftSurfaceRecipe, position: V3, dPdx: V3, dPdy: V3, cloth: 'moments' | 'single-lobe' = 'moments'): { mirror: MirrorPoint; point: CraftEvalResult } {
 	const stock = recipe.substrate.kind === 'timber' ? recipe.substrate.wood.stockFrame : recipe.frame!;
 	const frame = resolveMaterialFrame(stock, undefined);
 	const variation = recipe.substrate.kind === 'timber' ? deriveSolidWoodVariation(recipe.substrate.wood, resolveSolidWoodSeedKey(frame, undefined)) : undefined;
@@ -159,10 +172,10 @@ function cpuPoint(recipe: CraftSurfaceRecipe, position: V3, dPdx: V3, dPdy: V3):
 	const colors = base.map((c) => (c.kind === 'conductor' ? c.f0 : c.diffuse));
 	const color = [0, 1, 2].map((c) => warp * colors[0]![c]! + weft * colors[1]![c]! + gap * colors[2]![c]!) as unknown as V3;
 	const d = first as Extract<typeof first, { kind: 'dielectric' }>;
-	return {
-		point,
-		mirror: { ...common, anisotropy: (sign * point.anisotropy * (warp - weft)) / Math.max(yarn, 1e-4), color, roughness: d.lobe.roughness, metalness: 0, ior: d.eta, specularIntensity: yarn },
-	};
+	const balance = (warp - weft) / Math.max(yarn, 1e-4);
+	// 'single-lobe' is the rejected mapping (balance as signed anisotropy at α), kept to measure it.
+	const lobe = cloth === 'moments' ? clothLobe(d.lobe.roughness, sign * point.anisotropy, balance) : { roughness: d.lobe.roughness, anisotropy: sign * point.anisotropy * balance };
+	return { point, mirror: { ...common, ...lobe, color, metalness: 0, ior: d.eta, specularIntensity: yarn } };
 }
 
 function configs(): { l: V3; v: V3 }[] {
@@ -214,7 +227,7 @@ async function rasterParity(readLinear: ReadLinear) {
 						maxErr = Math.max(maxErr, Math.abs(e));
 						n += 1;
 					}
-					if (px === PATCH / 2 && py === PATCH / 2 && !c.procedural) {
+					if (px === PATCH / 2 && py === PATCH / 2 && (!c.procedural || c.name === 'textile-distant')) {
 						const f = evaluateCraftBsdf(point.bsdf, toShadingFrame(point, l), toShadingFrame(point, v));
 						const phys = f[1] * l[2];
 						if (phys > 1e-3) ratios.push(cpu[1]! / phys);
@@ -225,7 +238,7 @@ async function rasterParity(readLinear: ReadLinear) {
 		const mean = sum / n;
 		rel.sort((a, b) => a - b);
 		results[c.name] = { relRmse: Math.sqrt(se / n) / mean, relP50: rel[Math.floor(rel.length / 2)], relP99: rel[Math.floor(rel.length * 0.99)], relMax: rel[rel.length - 1], maxAbs: maxErr, worst, meanRadiance: mean, pixels: n / 3 };
-		if (!c.procedural) {
+		if (ratios.length > 0) {
 			ratios.sort((a, b) => a - b);
 			approx[c.name] = { directional: { p05: ratios[Math.floor(ratios.length * 0.05)], median: ratios[Math.floor(ratios.length / 2)], p95: ratios[Math.floor(ratios.length * 0.95)], samples: ratios.length } };
 		}
@@ -241,9 +254,14 @@ const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 /** Hemispherical albedo of the raster mirror and of the physical BSDF at the patch centre. */
 function albedoBoundary() {
 	const out: Record<string, { theta: number; raster: number; physical: number }[]> = {};
-	for (const c of CASES) {
-		if (c.name === 'timber') continue;
-		const { mirror, point } = cpuPoint(c.recipe, [0.0003, 0.0005, 0], [0, 0, 0], [0, 0, 0]);
+	const far: V3 = [0.0125, 0, 0];
+	const rows = [
+		...CASES.filter((c) => c.name !== 'timber' && c.name !== 'textile-distant').map((c) => ({ name: c.name, recipe: c.recipe, d: [0, 0, 0] as V3, cloth: 'moments' as const })),
+		{ name: 'textile-distant', recipe: CRAFT_SURFACE_SPECIMENS.textile, d: far, cloth: 'moments' as const },
+		{ name: 'textile-distant-single-lobe', recipe: CRAFT_SURFACE_SPECIMENS.textile, d: far, cloth: 'single-lobe' as const },
+	];
+	for (const c of rows) {
+		const { mirror, point } = cpuPoint(c.recipe, [0.0003, 0.0005, 0], c.d, [c.d[1], c.d[0], 0], c.cloth);
 		const rows: { theta: number; raster: number; physical: number }[] = [];
 		for (const theta of [0.1, 0.7, 1.2, 1.45]) {
 			const v = dir(theta, 0.4);
@@ -483,11 +501,11 @@ async function run(): Promise<Record<string, unknown>> {
 		// Ceramic's coat peak (α = 0.0036) sits at n·h → 1 where ΔD/D ≈ 4ε/α²: fp32 spacing
 		// below 1 (6e-8) bounds it at 1.8 %, so the peak gate is 0.5 % and the rest 0.2 %.
 		uniformParity: ['ceramic', 'ceramic-anisotropic', 'brass', 'brass-rotated'].every((k) => p[k]!.relP50 < 0.002 && p[k]!.relMax < 0.005),
-		proceduralParity: ['textile', 'timber'].every((k) => p[k]!.relP99 < 0.01),
+		proceduralParity: ['textile', 'textile-distant', 'timber'].every((k) => p[k]!.relP99 < 0.01),
 		captureContract: capture.maxRelativeError < 0.01,
 		artworkUnchanged: artwork.maxDelta === 0,
-		// Uncoated lobes: raster hemispherical albedo within 0.05 of the physical BSDF off grazing.
-		uncoatedAlbedoBoundary: (['ceramic-anisotropic', 'brass', 'brass-rotated'] as const).every((k) =>
+		// Uncoated lobes (and the filtered cloth at distance): raster hemispherical albedo within 0.05 of the physical BSDF off grazing.
+		uncoatedAlbedoBoundary: (['ceramic-anisotropic', 'brass', 'brass-rotated', 'textile-distant'] as const).every((k) =>
 			(albedo[k] as { theta: number; raster: number; physical: number }[]).every((r) => r.theta > 1.3 || Math.abs(r.raster - r.physical) < 0.05),
 		),
 		editReusesMaterial: (cost.edit as { reusedSameMaterial: boolean }).reusedSameMaterial,

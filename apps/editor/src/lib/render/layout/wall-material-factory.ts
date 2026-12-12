@@ -12,7 +12,11 @@ import {
 	releaseEffectiveVariant,
 } from '$lib/render/resources/texture-store';
 import type { SceneSurfaceLook, SceneSurfaceLookResolver } from './surface-look';
-import { type MaterialTextureSlotKey, type MaterialTreatment, type StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
+import {
+	type MaterialTextureSlotKey,
+	type MaterialTreatment,
+	type StandardMaterialDescriptor,
+} from '$lib/render/resources/material-descriptor';
 import { materialKey } from '$lib/render/resources/material-key';
 import {
 	applyLinkedEmission,

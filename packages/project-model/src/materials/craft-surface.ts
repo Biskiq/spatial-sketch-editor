@@ -184,7 +184,8 @@ export const CRAFT_SURFACE_SPECIMENS = {
 		frame: IDENTITY_FRAME,
 		tangent: 'fibre',
 		roughness: 0.6,
-		anisotropy: 0.6,
+		// A yarn is a cylinder along its axis: slopes widen across it, as brushing.
+		anisotropy: -0.6,
 		sheen: { color: [0.4, 0.34, 0.34], roughness: 0.45 },
 	},
 } as const satisfies Record<string, CraftSurfaceRecipe>;

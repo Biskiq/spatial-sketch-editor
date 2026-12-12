@@ -45,7 +45,19 @@ import {
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
-import { CLAY_COLOR, CLAY_ROUGHNESS, FLAT_MIN_ROUGHNESS, MATERIAL_TEXTURE_SLOTS, hasNodePlan, type ImportedMaterialDescriptor, type MaterialDescriptor, type MaterialTextureSlotKey, type MaterialTreatment, skylightRole, type SkylightRole } from './material-descriptor';
+import {
+	CLAY_COLOR,
+	CLAY_ROUGHNESS,
+	FLAT_MIN_ROUGHNESS,
+	MATERIAL_TEXTURE_SLOTS,
+	hasNodePlan,
+	type ImportedMaterialDescriptor,
+	type MaterialDescriptor,
+	type MaterialTextureSlotKey,
+	type MaterialTreatment,
+	skylightRole,
+	type SkylightRole,
+} from './material-descriptor';
 import { materialKey } from './material-key';
 import {
 	applyLinkedEmission,

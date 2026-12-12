@@ -47,8 +47,8 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Coat over ceramic                                                               | 0.914 – 0.968                                | 0.85 – 1.01              |
 | Cloth with sheen                                                                | 0.906 – 0.997                                | 0.80 – 1.01              |
 | Reciprocity f(i,o) − f(o,i)                                                     | ≈ 3e-15                                      | < 1e-9                   |
-| Sampled estimator vs quadrature (θ = 0.2 / 1.0 / 1.4); pdf = `craftBsdfPdf`     | 0.00035 / 0.0008 / 0.0021                    | < 0.015; pdf rel < 1e-12 |
-| Sampled direction histogram vs integrated PDF                                   | χ² 69.9 on 64 bins; mass 0.991 + 0.009 rej.  | χ² < 103; mass ±0.01     |
+| Sampled estimator vs quadrature (θ = 0.2 / 1.0 / 1.4), worst of coated ceramic, brass (swap), textile (cloth + sheen), coated metal | ≤ 0.0008 / ≤ 0.0009 / ≤ 0.0030 | < 0.015 |
+| Sampled direction histogram vs integrated PDF, same four at θ = 0.3 and 1.25    | χ² 55.6 – 81.4 on 64 bins; upper + rejected mass within 0.01 | χ² < 103; mass ±0.01     |
 | Normal-incidence dielectric F0 (IOR 1.5)                                        | 0.04 analytic                                | exact                    |
 | Schlick vs exact Fresnel, max over μ                                            | conductor 0.043, dielectric 0.0357           | < 0.08 / < 0.04          |
 | Conductor diffuse                                                               | 0 (black)                                    | < 0.03 off-specular      |
@@ -60,9 +60,12 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Sheen albedo: normal / grazing (μ = 1e-4)                                       | 0.0216 / 0.366                               | finite                   |
 | Albedo-table cost: cold build / warm lookup                                     | 21 ms for 2 tables / 0.5 µs                  | recorded                 |
 
+The sampler's reported pdf also equals `craftBsdfPdf` to < 1e-12 per sample. That is a consistency check of the
+sampler's bookkeeping, not independent evidence: the quadrature albedo and the histogram are the references.
+
 ### 2. GPU raster ↔ r187 mirror (gate: exact wiring)
 
-Six cases render a 16×16 FP32 orthographic patch under one unit directional light, with no tone mapping or MSAA.
+Seven cases render a 16×16 FP32 orthographic patch under one unit directional light, with no tone mapping or MSAA.
 Each runs 69 light/view configurations, including exact and near-mirror directions, and every pixel is compared
 with the mirror. The error is |GPU − mirror| / max(mirror RGB, 0.02).
 
@@ -72,7 +75,8 @@ with the mirror. The error is |GPU − mirror| / max(mirror RGB, 0.02).
 | ceramic, anisotropy 0.55               | 1e-7    | 1.3e-5  | 1.3e-5  |
 | brushed brass (anisotropy −0.75)       | 5.8e-5  | 2.8e-4  | 2.8e-4  |
 | brushed brass, frame rotated 0.7 rad   | 7.7e-5  | 2.8e-4  | 2.8e-4  |
-| textile (filtered weave, sheen)        | 6.6e-6  | 2.5e-4  | 5.2e-4  |
+| textile (filtered weave, sheen)        | 5.9e-6  | 2.6e-4  | 5.0e-4  |
+| textile at distance (12.5 mm pixels)   | 1.5e-6  | 9.6e-5  | 4.2e-4  |
 | timber (C1 field, coat)                | 1.8e-6  | 9.6e-4  | 2.8e-3  |
 
 Gates: uniform cases p50 < 0.002 and max < 0.005; procedural cases p99 < 0.01. The only residual above 3e-4 is
@@ -89,11 +93,14 @@ Hemispherical albedo at view angle θ (green channel, 96×192 quadrature):
 | ceramic + coat          | 0.695 / 0.649 | 0.694 / 0.648 | 0.701 / 0.592 | 0.521 / 0.369 |
 | ceramic, anisotropic    | 0.689 / 0.692 | 0.691 / 0.694 | 0.749 / 0.716 | 0.873 / 0.752 |
 | brushed brass           | 0.738 / 0.729 | 0.749 / 0.730 | 0.782 / 0.742 | 0.793 / 0.767 |
-| textile                 | 0.100 / 0.098 | 0.123 / 0.117 | 0.221 / 0.198 | 0.358 / 0.314 |
+| textile                 | 0.100 / 0.098 | 0.123 / 0.117 | 0.214 / 0.191 | 0.334 / 0.294 |
+| textile at distance     | 0.120 / 0.119 | 0.143 / 0.138 | 0.236 / 0.213 | 0.360 / 0.318 |
 
-Each cell is raster / physical. The gate `uncoatedAlbedoBoundary` requires uncoated lobes within 0.05 for θ ≤ 1.2.
-At the patch centre, raster/physical directional ratios (p05 / median / p95) are: ceramic 0.94 / 1.04 / 1.31,
-anisotropic ceramic 0.92 / 0.99 / 1.06, brass 0.03 / 0.39 / 1.25.
+Each cell is raster / physical. "At distance" filters the weave over 12.5 mm pixels against the 1.6 mm pitch, where
+the raster carries one cloth lobe. The gate `uncoatedAlbedoBoundary` requires the uncoated lobes (anisotropic
+ceramic, brass, rotated brass) and the distant textile within 0.05 for θ ≤ 1.2. At the patch centre,
+raster/physical directional ratios (p05 / median / p95) are: ceramic 0.94 / 1.04 / 1.31, anisotropic ceramic
+0.92 / 0.99 / 1.06, brass 0.03 / 0.39 / 1.25, distant textile 0.86 / 1.00 / 1.20.
 
 Matched spheres (`*-spheres-raster-physical-diff.png`: raster | physical | green difference, red = raster brighter)
 put the grazing difference in view. Each pair is raster / physical, integrated:
@@ -103,7 +110,7 @@ put the grazing difference in view. Each pair is raster / physical, integrated:
 | timber   |               1.05 |            1.12 |
 | brass    |               0.99 |            0.97 |
 | ceramic  |               1.07 |            1.26 |
-| textile  |               1.05 |            1.19 |
+| textile  |               1.03 |            1.21 |
 
 ### 4. Capture (LF6 / D1) — qualified separately from playback
 
@@ -124,21 +131,28 @@ withheld rather than approximated by a mean.
 - **Swatches.** `*-swatches.png` shows wood, brass, ceramic and textile with a calibrated Artwork plane under one
   RoomEnvironment PMREM (intensity 0.3) and one key light, ACES. `*-{brass,textile,timber}-close.png` show the
   brushed streak, the resolved weave and the coated grain. Both backends are visually identical.
-- **Artwork.** The Artwork plane renders bit-identically (max Δ = 0) with and without the craft specimens in the
-  scene.
+- **Artwork.** The production path is pinned by `apps/editor/tests/lib/render/materials/craft-preservation.test.ts`.
+  Every catalogue Finish (image-mapped Artwork-class surfaces, cutout, Glow, solid wood) resolves through
+  `sceneFinishFor` across two geometries and three treatments, and all 126 material keys are byte-identical to a
+  snapshot taken on main before C2. The same test shows that a craft surface carries a linked Glow emission; it
+  found, and now guards, a bug where a new craft surface with linked Glow started dark. The browser
+  `artworkUnchanged` gate stays as a smoke check that the plane renders bit-identically (max Δ = 0) beside the craft
+  specimens.
 - **Cost.** 256 instances of a sphere at 512², 20 frames, with compile measured by `compileAsync`:
 
 | Material          | WebGPU compile / frame | WebGL2 compile / frame |
 | ----------------- | ---------------------: | ---------------------: |
-| standard baseline |      18.7 ms / 3.46 ms |      16.7 ms / 16.7 ms |
-| ceramic           |      14.5 ms / 4.29 ms |      28.3 ms / 16.7 ms |
-| brass             |      11.6 ms / 3.64 ms |      26.7 ms / 16.7 ms |
-| textile           |      16.3 ms / 3.81 ms |      27.3 ms / 16.8 ms |
-| timber            |      30.9 ms / 4.27 ms |      58.4 ms / 16.8 ms |
+| standard baseline |      12.6 ms / 3.39 ms |      15.6 ms / 16.7 ms |
+| ceramic           |      12.5 ms / 3.92 ms |      27.9 ms / 16.7 ms |
+| brass             |      17.4 ms / 3.75 ms |      26.9 ms / 16.7 ms |
+| textile           |      15.3 ms / 3.74 ms |      27.6 ms / 16.7 ms |
+| timber            |      35.3 ms / 4.27 ms |      58.3 ms / 16.8 ms |
 
 WebGL2 frames are vsync-bound in headless Chromium, so they show no measurable difference. On an edit (new
-anisotropy), plan, key and construct take 0.1 ms, the first compile 7.3 ms (WebGL2 27 ms), and re-acquiring the
-same descriptor returns the same material.
+anisotropy), plan, key and construct take 0.2 ms, the first compile 7.6 ms (WebGL2 27 ms), and re-acquiring the
+same descriptor returns the same material. Isotropic craft surfaces (ceramic) no longer set an anisotropy node, so
+they compile r187's isotropic path. Compile times vary by run: across three runs WebGPU ceramic was 12.5–14.1 ms
+and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265 ms. WebGL2 was stable within 1 ms.
 
 ## Rejected hypotheses
 
@@ -166,10 +180,19 @@ same descriptor returns the same material.
 4. **Unclamped sheen base attenuation.** At μ = 1e-4 the factor went negative and produced −215. It is now
    clamped at 0.
 5. **A sharp test coat and a coarse quadrature** produced a histogram χ² of 2016. This was a measurement artefact,
-   not a sampler defect: an angle-uniform grid and coat roughness 0.25 give χ² 69.9.
+   not a sampler defect: an angle-uniform grid and coat roughness 0.25 give χ² 69.9. The same artefact recurred for
+   the coated metal (coat roughness 0.1) at θ = 1.25: χ² 813 with a 48² per-bin pdf quadrature, 60.5 with 400² on
+   the same samples. That case now integrates its bins at 400².
 6. **The coat on the macro normal.** r187 puts the clearcoat on the unperturbed normal, while the CPU uses one
    shading frame per point. With C1 grain relief the timber coat peak moved by up to 130× radiance between the
    two. The raster now gives the coat the craft shading normal, matching the reference.
+7. **Cloth raster as one lobe at the base width.** The first raster mapping set the single lobe's signed anisotropy
+   to the warp/weft balance at the yarn roughness. Once the weave is filtered at distance the balance tends to 0, and
+   that lobe collapsed to an isotropic lobe at the yarn roughness, narrower than the physical two-lobe mixture. Distant
+   textile albedo was 0.125 / 0.148 / 0.247 / 0.383 against physical 0.119 / 0.138 / 0.213 / 0.318 (θ = 0.1, 0.7,
+   1.2, 1.45). The adopted lobe takes the share-weighted slope second moments of the two yarn lobes per axis,
+   which gives 0.120 / 0.143 / 0.236 / 0.360. Both rows are kept in the evidence (`textile-distant`,
+   `textile-distant-single-lobe`).
 
 ## Approximation limits
 
@@ -179,9 +202,10 @@ same descriptor returns the same material.
   tails. On brass at normal view the raster/physical peak is 1.25 / 1.04 and the across-brush tail is
   0.056 / 0.088. Albedo agrees, but the lobe shape does not: directional p05 is 0.03.
 - **Sheen.** r187's exponential albedo fit and Neubelt visibility make textile 2–14 % bright toward grazing.
-- **Cloth raster.** This is one specular lobe with signed anisotropy (warp − weft)/(warp + weft) and gap-suppressed
-  specular intensity. The CPU uses two yarn lobes. Parity with the mirror is exact; the physical difference is
-  inside the textile figures above.
+- **Cloth raster.** This is one specular lobe whose two widths are the share-weighted slope second moments of the
+  warp and weft yarn lobes, with gap-suppressed specular intensity. The CPU uses the two yarn lobes. Parity with the mirror
+  is exact at close and distant filtering; the physical difference is inside the textile rows above, and is gated
+  for the distant case. The textile specimen widens its highlight across the yarn (anisotropy −0.6).
 - **Coat leveling.** The coat follows the grain relief rather than levelling it. This is one frame per point on
   both readers.
 - **IBL.** Prefiltered environment specular stays isotropic, with r187's bent normal. Only direct-light energy is
