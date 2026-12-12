@@ -13,7 +13,14 @@ import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from 
 export type DiffuseJob = {
 	options: Partial<DiffuseOptions>;
 	/** Effective diffuse reflectance by drawable (Three material uuid, V1 `drawableId`). */
-	reflectance: [string, { rho: [number, number, number]; labels?: string[] }][];
+	reflectance: [
+		string,
+		{
+			rho: [number, number, number];
+			labels?: string[];
+			wet?: import('@portfolio/project-model/materials').Wettable;
+		},
+	][];
 	sources: DiffuseSources;
 	receivers: Receiver[];
 	gatherRays: number;

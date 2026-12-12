@@ -1,3 +1,4 @@
+import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import { it, expect } from 'vitest';
 import { Mesh, BoxGeometry, MeshStandardMaterial } from 'three';
 import {
@@ -46,8 +47,10 @@ const up = [0, 1, 0] as const,
 	eye = [0, 0, 0] as const,
 	forward = [0, 0, 1] as const;
 async function fixture(boxes: number[][] = []) {
-	const roots = boxes.map(([x, y, z, w, h, d]) => {
+	const roots = boxes.map(([x, y, z, w, h, d], index) => {
 		const mesh = new Mesh(new BoxGeometry(w, h, d), new MeshStandardMaterial());
+		// D1 uses occurrence identity to seed its ray sequence across reloads.
+		mesh.uuid = `e2-box-${index}`;
 		mesh.position.set(x!, y!, z!);
 		mesh.updateMatrixWorld();
 		return mesh;
@@ -92,6 +95,14 @@ it('relights the geographic field, receiver and reflection at fixed time', () =>
 	const maxError = Math.max(
 		...points.map((p, i) => Math.abs(trans[i]! - Math.exp(-cloudDepth(layer, p, up, 512)))),
 	);
+	const sun = products[1]!.sun.direction;
+	const offGrid = Math.max(
+		...points.map(([x]) => {
+			const p = [x + 15, 1, x * 0.35 + 7] as const;
+			return Math.abs(shadow(layer, p, sun) - Math.exp(-cloudDepth(layer, p, sun, 512)));
+		}),
+	);
+	expect(offGrid).toBeLessThan(0.02);
 	const L = cloudMiss(w, eye, up, [100, 100, 100]),
 		fine = cloudMiss(w, eye, up, [100, 100, 100], 64);
 	console.log({
@@ -99,6 +110,7 @@ it('relights the geographic field, receiver and reflection at fixed time', () =>
 		diffuse,
 		shadow: [Math.min(...trans), Math.max(...trans)],
 		maxError,
+		offGrid,
 		L,
 		fine,
 	});
@@ -196,3 +208,79 @@ it('shelters stone and suppresses hidden beams through V1', async () => {
 		integrate(up, up, 1),
 	);
 });
+
+it('removes both the direct beam and diffuse escape inside a sealed room', async () => {
+	const sealed = await fixture([
+		[0, 2, 3, 6, 0.1, 6],
+		[0, -2, 3, 6, 0.1, 6],
+		[3, 0, 3, 0.1, 4, 6],
+		[-3, 0, 3, 0.1, 4, 6],
+		[0, 0, 0, 6, 4, 0.1],
+		[0, 0, 6, 6, 4, 0.1],
+	]);
+	const result = march(
+		{
+			scene: sealed,
+			volumes: [bank],
+			lights: [{ kind: 'distant', key: 'sun', direction: up, irradiance: [100, 100, 100] }],
+			diffuse: [12, 12, 12],
+		},
+		[0.23, 0.13, 1],
+		forward,
+		4,
+	);
+	expect(result.S).toEqual(eye);
+});
+it('relights the same D1 ground patches under an eave without changing their geometry', async () => {
+	const scene = await fixture([
+		[0, -0.1, 0, 4, 0.2, 2],
+		[-1, 2, 0, 2, 0.1, 2],
+	]);
+	const engine = new DiffuseEngine({ patch: 0.5, rays: 16, maxRays: 16, shadowRays: 8 });
+	const reflectance = new Map<
+		string,
+		{ rho: [number, number, number]; wet: { uptake: number; porous: boolean } }
+	>();
+	for (const occurrence of scene.occurrences.values())
+		for (const m of occurrence.materials)
+			if (m) reflectance.set(m.id, { rho: [0.5, 0.5, 0.5], wet: { uptake: 1, porous: true } });
+	const product = resolveGeographicOpticalProduct(sky, 'coarse');
+	const { sample: _, ...field } = product.field;
+	const run = async (amount: number) => {
+		const weather = { ...field.weather!, layer: { ...layer, precipitation: amount } };
+		const r = await engine.update(scene, {
+			reflectance,
+			sources: {
+				sky: { field: { ...field, weather } },
+				lights: [
+					{
+						kind: 'distant',
+						key: 'sun',
+						direction: product.sun.direction,
+						irradiance: [100, 100, 100],
+					},
+				],
+				key: String(amount),
+			},
+			changes: [],
+			receivers: [{ position: [1, 1, 0], normal: [0, -1, 0] }],
+			gatherRays: 256,
+		});
+		if (r === 'cancelled') throw Error('unexpected cancellation');
+		return r;
+	};
+	const dry = await run(0),
+		wet = await run(1),
+		repeat = await run(1);
+	expect(wet.patches.keys).toEqual(dry.patches.keys);
+	expect(wet.patches.area).toEqual(dry.patches.area);
+	expect(wet.patches.rho.some((x) => x === 0.5)).toBe(true);
+	expect(wet.patches.rho.some((x) => x < 0.4)).toBe(true);
+	expect(wet.receivers.bounceOne[0]!).toBeLessThan(dry.receivers.bounceOne[0]!);
+	expect(repeat.receivers.bounceOne).toEqual(wet.receivers.bounceOne);
+	console.log({
+		bounceDry: dry.receivers.bounceOne[0],
+		bounceWet: wet.receivers.bounceOne[0],
+		repeat: repeat.receivers.bounceOne[0],
+	});
+}, 30000);

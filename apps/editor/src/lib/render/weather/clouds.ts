@@ -95,7 +95,7 @@ export function cloudMiss(w: Weather, o: Vec3, d: Vec3, clear: Vec3, n = 16) {
 		});
 		tau += dt;
 		T *= Math.exp(-dt);
-		if (T < 1e-8) break;
+		// Even an opaque view still needs the full vertical depth for the column solve.
 	}
 	const vertical = tau * Math.abs(d[1]);
 	const diffuse = column(vertical, 1, 0, 1, 0, n);

@@ -2,7 +2,6 @@ import { Vector3 } from 'three';
 import { cos, exp, float, max, positionWorld, sin, uniform } from 'three/tsl';
 import type { CloudLayer } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
-import { triple } from './clouds';
 
 // Convolution along the layer ray preserves the three horizontal Fourier
 // modes. Integrate complex amplitudes once per body edit instead of marching
@@ -42,8 +41,6 @@ export function projectedModes(c: CloudLayer, d: Vec3) {
 		base,
 		real,
 		imag,
-		x: triple((i) => k * frequencies[i]![0]!),
-		z: triple((i) => k * frequencies[i]![1]!),
 		slope: [d[0] / dy, d[2] / dy] as const,
 	};
 }

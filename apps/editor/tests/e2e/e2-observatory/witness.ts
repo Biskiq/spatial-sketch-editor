@@ -46,6 +46,12 @@ async function run() {
 	const floor = new Mesh(new PlaneGeometry(6, 6), lease.material);
 	floor.rotation.x = -Math.PI / 2;
 	scene.add(floor);
+	// Two pixels wide at this depth. A foreground rail must not inherit the
+	// lamp bank sampled immediately beside it.
+	const rail = new Mesh(new PlaneGeometry(0.07, 2), lease.material);
+	rail.rotation.x = -Math.PI / 2;
+	rail.position.y = 2.5;
+	scene.add(rail);
 	const layer = {
 		base: 400,
 		top: 600,
@@ -97,7 +103,7 @@ async function run() {
 	async function read() {
 		renderer.render(scene, camera);
 		const raw = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, 32, 32)) as Float32Array;
-		return [raw[(16 * 32 + 8) * 4], raw[(16 * 32 + 24) * 4]] as const;
+		return [8, 24, 16, 17].map((x) => raw[(16 * 32 + x) * 4]!);
 	}
 	const dry = await read();
 	const roof = new Mesh(new PlaneGeometry(3, 6));
@@ -139,15 +145,20 @@ async function run() {
 	const wet = await read();
 	bank.set(baked?.fog);
 	const fog = await read();
+	const idle = await read();
 	bank.set(undefined);
 	const restored = await read();
 	const ok =
+		fog.every((v, i) => v === idle[i]) &&
+		Math.abs(wet[2]! - fog[2]!) < 1e-5 &&
+		Math.abs(wet[3]! - fog[3]!) > 1e-4 &&
 		Math.abs(wet[0]! - dry[0]!) < 1e-5 &&
 		Math.abs(wet[1]! - dry[1]!) > 1e-4 &&
 		Math.abs(wet[1]! - fog[1]!) > 1e-4 &&
 		Math.abs(restored[1]! - wet[1]!) < 1e-5;
 	bank.dispose();
 	aerial.dispose();
+	rail.geometry.dispose();
 	target.dispose();
 	lease.release();
 	store.dispose();
