@@ -378,6 +378,8 @@ export function createCraftSurfaceMaterial(
 			material.iorNode = s.mix(float(plan.ior), float(1.333));
 			if (plan.coat) material.clearcoatNode = float(plan.coat.weight).mul(s.oneMinus());
 		} else {
+			// Static weight 1 only enables the coat node; transport reads the dry weight.
+			material.userData.dryClearcoat = plan.coat?.weight ?? 0;
 			material.clearcoat = 1;
 			material.clearcoatNode = s.mix(float(plan.coat?.weight ?? 0), float(1));
 			material.clearcoatRoughnessNode = s.mix(float(plan.coat?.roughness ?? 0.12), float(0.12));

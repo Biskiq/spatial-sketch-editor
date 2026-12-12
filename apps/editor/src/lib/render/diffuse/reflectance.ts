@@ -23,10 +23,13 @@
  * itself is r187 playback, not the physical layering (see the C2 qualification).
  */
 import { Color, type Material } from 'three';
+import { wetDiffuse, type Wettable } from '@portfolio/project-model/materials';
 import { CLEARCOAT_FLUX_FRESNEL, FLUX_NODES } from '../skylight/bounce-material';
 
 export type Reflectance = {
-	wet?: import('@portfolio/project-model/materials').Wettable;
+	wet?: Wettable;
+	/** Fully wet ρ, integrated from the wet parameter set itself (never a scale of the dry ρ). */
+	wetRho?: [number, number, number];
 	rho: [number, number, number];
 	labels: string[];
 };
@@ -180,4 +183,36 @@ export function reflectanceOf(material: Material): Reflectance {
 		return value;
 	}) as [number, number, number];
 	return { rho, labels: [...labels] };
+}
+
+/**
+ * Dry and fully wet ρ of a wettable material, each integrated from its own
+ * parameter set as the raster plays it (`craft-surface-tsl`). A porous body
+ * takes the internal series under a 1.333 film at roughness 0.12 that displaces
+ * any coat; an impermeable body keeps its colour under a full coat, losing only
+ * the coat's flux Fresnel and no fictitious pore darkening. Coverage blends the
+ * two. The raster enables an impermeable film with a static clearcoat of 1, so
+ * the dry state reads its authored weight from `userData.dryClearcoat`.
+ */
+export function wettableReflectance(material: Material, wet: Wettable) {
+	const c = (material as Readable).color ?? new Color(1, 1, 1);
+	const value = (v: unknown) => ({ value: v });
+	const dryCoat = material.userData.dryClearcoat as number | undefined;
+	const dry =
+		dryCoat === undefined ? material : Object.create(material, { clearcoat: value(dryCoat) });
+	const wetView: Material = Object.create(
+		material,
+		wet.porous
+			? {
+					color: value(
+						new Color(wetDiffuse(c.r, 0, 0.5), wetDiffuse(c.g, 0, 0.5), wetDiffuse(c.b, 0, 0.5)),
+					),
+					roughness: value(0.12),
+					roughnessMap: value(null),
+					ior: value(1.333),
+					clearcoat: value(0),
+				}
+			: { clearcoat: value(1) },
+	);
+	return { rho: reflectanceOf(dry).rho, wetRho: reflectanceOf(wetView).rho };
 }

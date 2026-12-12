@@ -170,7 +170,7 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 	for (const [name, volumes] of Object.entries(CASES)) {
 		const bank = await bakeWeather(
 			optical,
-			{ key: 'e2-accuracy', lights, fog: volumes, skyIrradiance },
+			{ key: 'e2-accuracy', sky: null, lights, fog: volumes, skyIrradiance },
 			new Set(),
 			true,
 			async () => false,
@@ -284,7 +284,7 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 		const baked = volumes.length
 			? await bakeWeather(
 					optical,
-					{ key: 'e2-accuracy', lights, fog: volumes, skyIrradiance },
+					{ key: 'e2-accuracy', sky: null, lights, fog: volumes, skyIrradiance },
 					new Set(),
 					true,
 					async () => false,

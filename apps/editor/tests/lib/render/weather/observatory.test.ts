@@ -260,11 +260,12 @@ it('relights the same D1 ground patches under an eave without changing their geo
 	const engine = new DiffuseEngine({ patch: 0.5, rays: 16, maxRays: 16, shadowRays: 8 });
 	const reflectance = new Map<
 		string,
-		{ rho: [number, number, number]; wet: { uptake: number; porous: boolean } }
+		{ rho: [number, number, number]; wetRho: [number, number, number]; wet: { uptake: number; porous: boolean } }
 	>();
+	const wetRho = [0.5, 0.5, 0.5].map((a) => wetDiffuse(a, 0, 0.5)) as [number, number, number];
 	for (const occurrence of scene.occurrences.values())
 		for (const m of occurrence.materials)
-			if (m) reflectance.set(m.id, { rho: [0.5, 0.5, 0.5], wet: { uptake: 1, porous: true } });
+			if (m) reflectance.set(m.id, { rho: [0.5, 0.5, 0.5], wetRho, wet: { uptake: 1, porous: true } });
 	const product = resolveGeographicOpticalProduct(sky, 'coarse');
 	const { sample: _, ...field } = product.field;
 	const run = async (amount: number, fog: FogVolume[] = []) => {
@@ -301,6 +302,7 @@ it('relights the same D1 ground patches under an eave without changing their geo
 	expect(wet.patches.area).toEqual(dry.patches.area);
 	expect(wet.patches.rho.some((x) => x === 0.5)).toBe(true);
 	expect(wet.patches.rho.some((x) => x < 0.4)).toBe(true);
+	expect(wet.labels).not.toContain('missing-wet-reflectance');
 	expect(wet.receivers.bounceOne[0]!).toBeLessThan(dry.receivers.bounceOne[0]!);
 	expect(repeat.receivers.bounceOne).toEqual(wet.receivers.bounceOne);
 	console.log({

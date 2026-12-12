@@ -47,6 +47,7 @@ export type ReflectanceTable = ReadonlyMap<
 	string,
 	{
 		wet?: import('@portfolio/project-model/materials').Wettable;
+		wetRho?: Rgb;
 		rho: Rgb;
 		labels?: readonly string[];
 	}
