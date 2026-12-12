@@ -1,0 +1,438 @@
+/**
+ * The retained D1 engine: one committed solution per accepted V1 epoch.
+ *
+ * An update builds the next patch set, carries retained exchange, shadow and gather
+ * records forward, recasts only invalidated ones against the whole current scene,
+ * replays the deterministic refinement on the retained prefixes, rebuilds the
+ * operator generation when any exchange record changed, re-derives H0, closes the
+ * global residual from a warm start and re-evaluates the gather. Work happens on
+ * copies; nothing is committed unless the whole update completes, so a cancelled
+ * update leaves the previous solution and its dependencies intact. Local
+ * invalidation and global residual closure are separate: any change to F or H0 is
+ * followed by a whole-domain residual check.
+ */
+import type { OpticalScene } from '../optics/scene';
+import type { OccurrenceBoundsChange } from '../optics/types';
+import type { DisplayProduct, DisplayRequest } from './display';
+import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
+import { applyGather, compressGather } from './gather';
+import { buildOperator, disagreement } from './operator';
+import {
+	type DiffuseWork,
+	displayPhase,
+	gatherPhase,
+	newWork,
+	type Pass,
+	type Phase,
+	retainedDiagnostics,
+	retainedTotal,
+	type State,
+	shadowPhase,
+} from './passes';
+import { stream, vec3 } from './random';
+import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
+import { allFinite, type Solution, solve } from './solve';
+import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
+import { memoryLedger } from './memory';
+import {
+	type Components,
+	DEFAULT_OPTIONS,
+	type DiffuseOptions,
+	type ReflectanceTable,
+	type DiffuseSources,
+	type Receiver,
+} from './types';
+
+export type DiffuseRequest = {
+	reflectance: ReflectanceTable;
+	sources: DiffuseSources;
+	receivers: readonly Receiver[];
+	/** Every occurrence bounds change accepted since the last committed update. */
+	changes: readonly OccurrenceBoundsChange[];
+	gatherRays?: number;
+	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
+	display?: DisplayRequest;
+	/** Polled at every checkpoint; true abandons the update without committing. */
+	shouldStop?: () => boolean;
+	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
+	pause?: () => Promise<void>;
+	/** Milliseconds of work between pauses (default 12). */
+	slice?: number;
+};
+
+export type { DiffuseWork, Phase } from './passes';
+
+/**
+ * `qualified`: converged with no unsupported, missing or uncertain participant;
+ * `provisional`: a finite result that is converged with a label a consumer must
+ * surface, or a bounded (finite certificate) unconverged approximation;
+ * `unsupported`: a lossless component withheld its solution; `invalid`: unbounded
+ * or numerically invalid (any non-finite coefficient, solution, receiver or packed
+ * display value). An invalid result is never displayed.
+ */
+export type DiffuseQuality = 'qualified' | 'provisional' | 'unsupported' | 'invalid';
+
+const quality = (status: Solution['status'], labels: ReadonlySet<string>): DiffuseQuality =>
+	status === 'invalid' || status === 'unbounded'
+		? 'invalid'
+		: status === 'unsupported-lossless'
+			? 'unsupported'
+			: status === 'converged' && labels.size === 0
+				? 'qualified'
+				: 'provisional';
+
+export type DiffuseResult = {
+	status: Solution['status'];
+	quality: DiffuseQuality;
+	generation: number;
+	patches: {
+		keys: string[];
+		area: Float64Array;
+		rho: Float64Array;
+		h0: Float64Array;
+		b: Float64Array;
+		withheld: Uint8Array;
+	};
+	receivers: Components;
+	solve: Omit<Solution, 'x' | 'withheld'>;
+	operator: {
+		nonzeros: number;
+		projectionMass: number;
+		rawMass: number;
+		bytes: number;
+		q: number;
+	};
+	labels: string[];
+	work: DiffuseWork;
+	/** LF-packed display bank for `request.display`; fresh arrays. */
+	display: DisplayProduct | null;
+};
+
+class Cancelled extends Error {
+	constructor() {
+		super('cancelled');
+	}
+}
+
+function now() {
+	return performance.now();
+}
+
+export class DiffuseEngine {
+	#state: State | null = null;
+	/** The retained ledger total of `#state` (the next update's coexisting epoch). */
+	#retained = 0;
+	#generation = 0;
+	readonly options: DiffuseOptions;
+
+	constructor(options: Partial<DiffuseOptions> = {}) {
+		this.options = { ...DEFAULT_OPTIONS, ...options };
+	}
+
+	/** Buffers of retained state that must never leave this thread. */
+	retainedBuffers(): ReadonlySet<ArrayBufferLike> {
+		const s = this.#state;
+		if (!s) return new Set();
+		const out = new Set<ArrayBufferLike>([
+			s.x.buffer,
+			s.operator.area.buffer,
+			s.operator.value.buffer,
+			s.operator.col.buffer,
+			s.operator.rowPtr.buffer,
+			s.operator.rowSum.buffer,
+			s.operator.observed.buffer,
+		]);
+		for (const row of s.rows)
+			for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+				out.add(a.buffer);
+		return out;
+	}
+
+	/** Drop every retained dependency (next update is cold). */
+	reset() {
+		this.#state = null;
+	}
+
+	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
+		try {
+			return await this.#update(scene, request);
+		} catch (error) {
+			if (error instanceof Cancelled) return 'cancelled';
+			throw error;
+		}
+	}
+
+	async #update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult> {
+		const o = this.options;
+		const prior = this.#state;
+		const work = newWork();
+		let mark = now();
+		let resumed = mark;
+		const slice = request.slice ?? 12;
+		// The scene may change while paused: stop is checked after every pause, before any read.
+		const checkpoint = async () => {
+			if (request.pause && now() - resumed > slice) {
+				const t = now();
+				await request.pause();
+				resumed = now();
+				mark += resumed - t;
+			}
+			if (request.shouldStop?.()) throw new Cancelled();
+		};
+		const lap = async (phase: Phase) => {
+			const t = now();
+			work.milliseconds[phase] += t - mark;
+			mark = t;
+			await checkpoint();
+		};
+		const optionsKey = JSON.stringify([
+			o.patch,
+			o.rays,
+			o.maxRays,
+			o.shadowRays,
+			o.seed,
+			o.offset,
+			o.projection,
+		]);
+		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
+
+		// Patches.
+		const { set, rebuilt, contact } = buildPatchSet(
+			scene,
+			o.patch,
+			previous?.set ?? null,
+			request.changes,
+		);
+		work.patches = set.patches.length;
+		work.patchesRebuilt = rebuilt;
+		work.contact = contact;
+		const changed = changedBoxes(request.changes, previous?.set ?? null, set).boxes;
+		// Outside the Float32/envelope retention domain nothing is retained.
+		const domain = retentionDomain(set.patches, changed);
+		if (!domain) {
+			previous = null;
+			work.retention = 'outside-domain';
+		}
+		const reused = new Set<string>();
+		for (const [path, { local }] of set.occurrences)
+			if (previous?.set.occurrences.get(path)?.local === local) reused.add(path);
+		const pad = domain?.pad ?? 0;
+		const boxes = changed.map(({ min, max }) => ({
+			min: vec3((k) => min[k]! - pad),
+			max: vec3((k) => max[k]! + pad),
+		}));
+		await lap('patches');
+
+		// Exchange records: carry, invalidate, recast, birth.
+		let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
+		const rows: RayRow[] = [];
+		for (const [i, patch] of set.patches.entries()) {
+			await checkpoint();
+			const old = previous ? samePatch(previous.set, patch, reused) : undefined;
+			if (old === undefined) {
+				exchangeChanged = true;
+				const row = emptyRow(patch.key);
+				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
+				rows.push(row);
+				continue;
+			}
+			const row = cloneRow(previous!.rows[old]!);
+			if (old !== i) exchangeChanged = true;
+			const stale = staleRecords(row, previous!.set, set, reused, boxes);
+			if (stale.length) {
+				exchangeChanged = true;
+				const sample = stream(o.seed, patch.key);
+				const occurrence = scene.occurrences.get(patch.path)!;
+				for (const k of stale)
+					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange);
+				work.exchange.recast += stale.length;
+				recount(row);
+			}
+			work.exchange.retained += row.stored - stale.length;
+			rows.push(row);
+		}
+		await lap('exchange');
+
+		// Deterministic refinement replayed on retained prefixes.
+		const before = rows.map((row) => row.cast);
+		for (const [i, row] of rows.entries()) {
+			await checkpoint();
+			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
+		}
+		for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
+			const z = disagreement(set, rows);
+			let refined = 0;
+			for (const [i, row] of rows.entries())
+				if (z[i]! > 2 && row.cast < o.maxRays) {
+					await checkpoint();
+					extendRow(
+						scene,
+						set,
+						i,
+						row,
+						Math.min(o.maxRays, row.cast * 2),
+						o.seed,
+						o.offset,
+						work.exchange,
+					);
+					refined++;
+				}
+			if (!refined) break;
+		}
+		rows.forEach((row, i) => {
+			if (row.cast !== before[i]) {
+				exchangeChanged = true;
+				if (row.cast > o.rays) work.refinedRows++;
+			}
+		});
+		await lap('refine');
+
+		const operator =
+			!exchangeChanged && previous
+				? previous.operator
+				: buildOperator(set, rows, ++this.#generation, o.projection);
+		work.operatorRebuilt = operator !== previous?.operator;
+		await lap('operator');
+
+		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, checkpoint };
+
+		// H0: sky from exchange escapes, direct from shadow rows.
+		const n = set.patches.length;
+		const h0 = new Float64Array(3 * n);
+		const radiance = skyRadiance(request.sources.sky);
+		rows.forEach((row, i) => {
+			skyIrradiance(row, radiance, h0, i * 3);
+		});
+		const shadows = await shadowPhase(pass, request.sources.lights, h0);
+		await lap('shadows');
+
+		// Reflectance and warm start.
+		const labels = new Set<string>();
+		const rho = new Float64Array(3 * n);
+		set.patches.forEach((patch, i) => {
+			const entry = request.reflectance.get(patch.material);
+			if (!entry) labels.add('missing-reflectance');
+			for (const label of entry?.labels ?? []) labels.add(label);
+			rho.set(entry?.rho ?? [0, 0, 0], i * 3);
+		});
+		let x0: Float64Array | null = null;
+		if (previous) {
+			x0 = new Float64Array(3 * n);
+			set.patches.forEach((patch, i) => {
+				const old = previous.set.index.get(patch.key);
+				if (old !== undefined) x0!.set(previous.x.subarray(old * 3, old * 3 + 3), i * 3);
+			});
+		}
+		const solution = solve(operator, rho, h0, x0, o);
+		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
+		await lap('solve');
+
+		const { lights } = request.sources;
+		const gatherCount = request.gatherRays ?? 256;
+		const { receiverStates, gathered } = await gatherPhase(
+			pass,
+			request.receivers,
+			lights,
+			gatherCount,
+		);
+		const m = request.receivers.length;
+		const W = compressGather(gathered.map((g) => g.row));
+		const first = new Float64Array(3 * n);
+		const rest = new Float64Array(3 * n);
+		for (let k = 0; k < 3 * n; k++) {
+			first[k] = rho[k]! * h0[k]!;
+			rest[k] = solution.x[k]! - first[k]!;
+		}
+		const receivers: Components = {
+			direct: new Float64Array(3 * m),
+			sky: new Float64Array(3 * m),
+			bounceOne: applyGather(W, first),
+			remaining: applyGather(W, rest),
+			uncertain: W.uncertain,
+		};
+		gathered.forEach((g, r) => {
+			skyIrradiance(g.row, radiance, receivers.sky, r * 3);
+			for (const light of lights)
+				addDirect(g.shadows.get(shadowKey(light))!, light, receivers.direct, r * 3);
+		});
+		await lap('gather');
+
+		const { display, product } = await displayPhase(pass, request.display, {
+			x: solution.x,
+			first,
+		});
+		await lap('display');
+
+		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
+		const retained = retainedDiagnostics(rows, shadows, gathered);
+		work.retainedUncertain = retained.uncertain + (product?.stats.uncertain ?? 0);
+		work.retainedLost = retained.lost + (product?.stats.lost ?? 0);
+		if (work.retainedUncertain) labels.add('uncertain-rays');
+		if (work.retainedLost) labels.add('unresolved-contact');
+		if (work.contact.uncertainArea > 0) labels.add('approximate-contact');
+		// Publication safety: a non-finite value anywhere downstream of the solve
+		// invalidates the result (the solve itself checks its operator and solution).
+		let status = solution.status;
+		const finite =
+			allFinite(h0) &&
+			Object.values(receivers).every((v) => typeof v === 'number' || allFinite(v)) &&
+			(product?.stats.nonFinite ?? 0) === 0;
+		if (!finite) {
+			status = 'invalid';
+			labels.add('non-finite');
+		}
+
+		this.#state = {
+			optionsKey,
+			set,
+			rows,
+			shadows,
+			receivers: receiverStates,
+			operator,
+			x: solution.x,
+			display,
+		};
+		work.memory = memoryLedger(
+			{ ...this.#state, receivers: receiverStates.values() },
+			W.bytes,
+			prior ? this.#retained : 0,
+			product,
+		);
+		this.#retained = work.memory.retained;
+		// An invalid or unbounded solution, operator or record set never seeds a later
+		// warm solve: the engine forgets everything and the next update starts cold.
+		if (quality(status, labels) === 'invalid') {
+			this.#state = null;
+			this.#retained = 0;
+			work.retention = 'discarded-invalid';
+		}
+		const { x, withheld, ...stats } = solution;
+		return {
+			status,
+			quality: quality(status, labels),
+			generation: operator.generation,
+			// Never alias retained state (operator.area, state.x): a host may transfer
+			// every array of a result to another thread.
+			patches: {
+				keys: set.patches.map((p) => p.key),
+				area: Float64Array.from(operator.area),
+				rho,
+				h0,
+				b: Float64Array.from(x),
+				withheld,
+			},
+			receivers,
+			solve: stats,
+			operator: {
+				nonzeros: operator.col.length,
+				projectionMass: operator.projectionMass,
+				rawMass: operator.rawMass,
+				bytes: operator.bytes,
+				q: solution.q,
+			},
+			labels: [...labels].sort(),
+			work,
+			display: product,
+		};
+	}
+}

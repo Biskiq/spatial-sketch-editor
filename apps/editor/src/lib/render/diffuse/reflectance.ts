@@ -1,0 +1,176 @@
+/**
+ * Production reflectance adapter: a World material's effective diffuse reflectance
+ * ρ, read through the same lobe contract LF6 captures (bounce-material.ts), so
+ * D1 and the display agree on what a surface keeps and what it reflects.
+ *
+ *   ρ = albedo · (1 − ∫ (FssEss + Fms·Ems)(μ) 2μ dμ) · (1 − c·CLEARCOAT_FLUX_FRESNEL)
+ *
+ * with albedo = colour·(1 − metalness) and the flux integral over three.js's DFG
+ * table at LF6's four Gauss–Legendre nodes. Authored colour is never changed: ρ is
+ * derived, and anything this adapter cannot read as one uniform Lambert lobe is
+ * labelled so the product is not qualified:
+ * - `textured-reflectance`, `vertex-colour`: spatially varying albedo (colour factor used);
+ * - `metallic`: partially metallic diffuse (exact here, but outside uniform-Lambert qualification);
+ * - `unqualified-lobe`: sheen, iridescence, rough-diffuse or retroreflection (ρ = 0, as LF6);
+ * - `emissive`: emission is not a D1 source (G1);
+ * - `transmissive`: transmission/thin sheets (G2);
+ * - `unlit`: a material without diffuse response (ρ = 0).
+ * Declared loss, not a label: one ρ serves every incident direction, so direct light
+ * uses the flux-mean interface factor instead of LF6's per-light 1 − F̄(μ_l); for a
+ * dielectric (f0 = 0.04) the two differ by under 5 % at any μ_l and roughness.
+ */
+import { Color, type Material } from 'three';
+import { CLEARCOAT_FLUX_FRESNEL, FLUX_NODES } from '../skylight/bounce-material';
+
+export type Reflectance = { rho: [number, number, number]; labels: string[] };
+
+/**
+ * three r187 DFG LUT (16 roughness columns, [scale, bias] pairs) sampled at each
+ * FLUX_NODES μ with the texture's linear filtering; `reflectance.test.ts` checks it
+ * against `three/src/renderers/shaders/DFGLUTData.js`.
+ */
+export const DFG_AT_FLUX: readonly (readonly number[])[] = [
+	[
+		0.294677, 0.704991, 0.304533, 0.67335, 0.346998, 0.581996, 0.4232, 0.47598, 0.515768, 0.377047,
+		0.605332, 0.294349, 0.680801, 0.227955, 0.738338, 0.176182, 0.778596, 0.136623, 0.804666,
+		0.106766, 0.818801, 0.084307, 0.824229, 0.067393, 0.822415, 0.054642, 0.816802, 0.044949,
+		0.80788, 0.03748, 0.79573, 0.031668,
+	],
+	[
+		0.86296, 0.137109, 0.862472, 0.137001, 0.859864, 0.135419, 0.854327, 0.130389, 0.842871,
+		0.11917, 0.825975, 0.102204, 0.806246, 0.08305, 0.789887, 0.065188, 0.773791, 0.050196,
+		0.756133, 0.038415, 0.734139, 0.029366, 0.70656, 0.022506, 0.673776, 0.017342, 0.63649,
+		0.013441, 0.596548, 0.010494, 0.554653, 0.008245,
+	],
+	[
+		0.995761, 0.004131, 0.995761, 0.004189, 0.994296, 0.0044, 0.991093, 0.004864, 0.982519, 0.00554,
+		0.965966, 0.006158, 0.938182, 0.0065, 0.898953, 0.006399, 0.849256, 0.005875, 0.793221,
+		0.005096, 0.732304, 0.004235, 0.668623, 0.003416, 0.603966, 0.002699, 0.539035, 0.002106,
+		0.47592, 0.001633, 0.415813, 0.001263,
+	],
+	[
+		1, 0.000004, 1, 0.000005, 0.999213, 0.000011, 0.997559, 0.000025, 0.992567, 0.000052, 0.982015,
+		0.000095, 0.962566, 0.000145, 0.931099, 0.000198, 0.885282, 0.000239, 0.824247, 0.000262,
+		0.750923, 0.000265, 0.669217, 0.00025, 0.584499, 0.000224, 0.501246, 0.000194, 0.423107,
+		0.000162, 0.352821, 0.000133,
+	],
+];
+
+/** Linear filtering along roughness with clamp-to-edge texel centres. */
+function dfg(node: number, roughness: number): [number, number] {
+	const row = DFG_AT_FLUX[node]!;
+	const u = Math.min(15, Math.max(0, roughness * 16 - 0.5));
+	const x0 = Math.floor(u);
+	const x1 = Math.min(15, x0 + 1);
+	const t = u - x0;
+	return [
+		(1 - t) * row[2 * x0]! + t * row[2 * x1]!,
+		(1 - t) * row[2 * x0 + 1]! + t * row[2 * x1 + 1]!,
+	];
+}
+
+/** 1 − flux mean of three.js's multiscatter specular for one channel (LF6 `indirect`). */
+export function interfaceTransmission(f0: number, f90: number, roughness: number): number {
+	const favg = f0 + (1 - f0) / 21;
+	let scattered = 0;
+	FLUX_NODES.forEach(([, weight], node) => {
+		const [a, b] = dfg(node, roughness);
+		const single = f0 * a + f90 * b;
+		const ems = 1 - (a + b);
+		const multiple = (single * favg) / (1 - favg * ems);
+		scattered += (single + multiple * ems) * weight;
+	});
+	return 1 - scattered;
+}
+
+type Readable = Material & {
+	color?: Color;
+	map?: unknown;
+	vertexColors?: boolean;
+	metalness?: number;
+	metalnessMap?: unknown;
+	roughness?: number;
+	roughnessMap?: unknown;
+	emissive?: Color;
+	emissiveIntensity?: number;
+	emissiveMap?: unknown;
+	ior?: number;
+	specularIntensity?: number;
+	specularColor?: Color;
+	clearcoat?: number;
+	transmission?: number;
+	sheen?: number;
+	iridescence?: number;
+	isMeshStandardMaterial?: boolean;
+	isMeshPhysicalMaterial?: boolean;
+	isMeshLambertMaterial?: boolean;
+	isMeshPhongMaterial?: boolean;
+	useSheen?: boolean;
+	useIridescence?: boolean;
+	useDiffuseRoughness?: boolean;
+	useRetroreflection?: boolean;
+};
+
+const pow2 = (v: number) => v * v;
+
+/** Effective diffuse reflectance of one display material (linear working colour space). */
+export function reflectanceOf(material: Material): Reflectance {
+	const m = material as Readable;
+	const labels = new Set<string>();
+	const standard = !!m.isMeshStandardMaterial;
+	const physical = !!m.isMeshPhysicalMaterial;
+	if (!standard && !m.isMeshLambertMaterial && !m.isMeshPhongMaterial)
+		return { rho: [0, 0, 0], labels: ['unlit'] };
+	if (m.map) labels.add('textured-reflectance');
+	if (m.vertexColors) labels.add('vertex-colour');
+	if (
+		m.emissiveMap ||
+		(m.emissive && (m.emissiveIntensity ?? 1) > 0 && m.emissive.r + m.emissive.g + m.emissive.b > 0)
+	)
+		labels.add('emissive');
+	if ((m.transmission ?? 0) > 0 || (m.transparent && m.opacity < 1)) labels.add('transmissive');
+	if (
+		physical &&
+		(m.useSheen ||
+			m.useIridescence ||
+			m.useDiffuseRoughness ||
+			m.useRetroreflection ||
+			(m.sheen ?? 0) > 0 ||
+			(m.iridescence ?? 0) > 0)
+	) {
+		labels.add('unqualified-lobe');
+		return { rho: [0, 0, 0], labels: [...labels] };
+	}
+	const color = m.color ?? new Color(1, 1, 1);
+	const base: [number, number, number] = [color.r, color.g, color.b];
+	if (!standard) {
+		if (m.isMeshPhongMaterial) labels.add('unqualified-lobe');
+		return { rho: base, labels: [...labels] };
+	}
+	const metalness = Math.min(1, Math.max(0, m.metalness ?? 0));
+	if (metalness > 0 || m.metalnessMap) labels.add('metallic');
+	if (m.roughnessMap) labels.add('textured-reflectance');
+	// three.js PhysicalLightingModel: roughness floor 0.0525 (geometry roughness ≈ 0 on flat World faces).
+	const roughness = Math.min(1, Math.max(0.0525, m.roughness ?? 1));
+	const rho = base.map((albedo, c) => {
+		let f0: number;
+		let f90: number;
+		if (physical) {
+			const ior = m.ior ?? 1.5;
+			const tint = m.specularColor
+				? [m.specularColor.r, m.specularColor.g, m.specularColor.b][c]!
+				: 1;
+			const intensity = m.specularIntensity ?? 1;
+			const dielectric = Math.min(pow2((ior - 1) / (ior + 1)) * tint, 1) * intensity;
+			f0 = dielectric * (1 - metalness) + albedo * metalness;
+			f90 = intensity * (1 - metalness) + metalness;
+		} else {
+			f0 = 0.04 * (1 - metalness) + albedo * metalness;
+			f90 = 1;
+		}
+		let value = albedo * (1 - metalness) * interfaceTransmission(f0, f90, roughness);
+		if (physical && (m.clearcoat ?? 0) > 0) value *= 1 - m.clearcoat! * CLEARCOAT_FLUX_FRESNEL;
+		return value;
+	}) as [number, number, number];
+	return { rho, labels: [...labels] };
+}

@@ -1,5 +1,6 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
+import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { Request, Response } from './protocol';
 import {
 	sameEpoch,
@@ -13,6 +14,18 @@ import {
 type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
 type Pending = { resolve(value: Response): void; reject(reason: unknown): void };
 let nextWorldScope = 0;
+
+/** Mesh arrays are fresh capture scratch. Only the worker owns them after posting. */
+function installTransfers(message: WorkRequest): ArrayBuffer[] {
+	if (message.kind !== 'install') return [];
+	return message.update.meshes.flatMap((mesh) =>
+		[
+			mesh.position,
+			mesh.index,
+			...Object.values(mesh.attributes).map(({ values }) => values),
+		].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
+	);
+}
 
 export function createWorldOpticalQueries(
 	roots: () => readonly Object3D[],
@@ -32,6 +45,8 @@ export function createWorldOpticalQueries(
 	let queue = Promise.resolve();
 	const pending = new Map<number, Pending>();
 	let rejectedJobs = 0;
+	const stale = (expected: Epoch, signal: AbortSignal) =>
+		signal.aborted || suspended() || !sameEpoch(epoch, expected);
 
 	function release(reason: unknown) {
 		worker?.terminate();
@@ -74,18 +89,7 @@ export function createWorldOpticalQueries(
 			});
 			signal?.addEventListener('abort', abort, { once: true });
 			try {
-				// Mesh arrays are fresh capture scratch. Only the worker owns them after posting.
-				const transfers =
-					message.kind === 'install'
-						? message.update.meshes.flatMap((mesh) =>
-								[
-									mesh.position,
-									mesh.index,
-									...Object.values(mesh.attributes).map(({ values }) => values),
-								].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
-							)
-						: [];
-				target.postMessage(message, transfers);
+				target.postMessage(message, installTransfers(message));
 			} catch (error) {
 				finish();
 				reject(error);
@@ -157,16 +161,14 @@ export function createWorldOpticalQueries(
 		if (combined.aborted) return unavailable('cancelled');
 		if (queries.length > 4096) return unavailable('query-batch-budget');
 		const install = await accept();
-		if (combined.aborted || suspended() || !sameEpoch(epoch, expected))
-			return unavailable('superseded');
+		if (stale(expected, combined)) return unavailable('superseded');
 		if (install.status !== 'installed') return unavailable(install.reason);
 		try {
 			const response = await request(
 				{ kind: 'query', id: ++serial, epoch: expected, queries },
 				combined,
 			);
-			if (combined.aborted || suspended() || !sameEpoch(epoch, expected))
-				return unavailable('superseded');
+			if (stale(expected, combined)) return unavailable('superseded');
 			const incomplete = incompleteGeometry();
 			if (incomplete !== null) return unavailable('incomplete-world:' + incomplete);
 			return response.kind === 'query'
@@ -178,9 +180,44 @@ export function createWorldOpticalQueries(
 		}
 	}
 
+	/** One retained diffuse epoch on the accepted World; never installs a stale result. */
+	async function diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const refused = (status: 'cancelled' | 'superseded', reason: string): DiffuseOutcome => ({
+			status,
+			epoch: expected,
+			reason,
+		});
+		if (combined.aborted) return refused('cancelled', 'cancelled');
+		const install = await accept();
+		if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+		if (install.status !== 'installed') return refused('superseded', install.reason);
+		try {
+			const response = await request(
+				{ kind: 'diffuse', id: ++serial, epoch: expected, job },
+				combined,
+			);
+			if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+			// Geometry that became incomplete during the solve makes the reply unfit, as for queries.
+			const incomplete = incompleteGeometry();
+			if (incomplete !== null) return refused('superseded', 'incomplete-world:' + incomplete);
+			return response.kind === 'diffuse'
+				? response.outcome
+				: refused('cancelled', 'unexpected-worker-response');
+		} catch {
+			rejectedJobs++;
+			return combined.aborted
+				? refused('cancelled', 'cancelled')
+				: refused('superseded', 'worker-diffuse-error');
+		}
+	}
+
 	return {
 		accept,
 		query,
+		diffuse,
 		invalidate,
 		stats: () => ({ rejectedJobs, install: settled }),
 		dispose() {

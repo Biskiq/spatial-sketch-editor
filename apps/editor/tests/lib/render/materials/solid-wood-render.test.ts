@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BufferAttribute, BufferGeometry, MeshStandardNodeMaterial } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Mesh, MeshStandardNodeMaterial } from 'three/webgpu';
 import {
 	createEmptyWallFirstLayoutDocument,
 	LAYOUT_WALL_FIRST_FORMAT_VERSION,
@@ -37,6 +37,7 @@ import { admitsLocalReflection, runtimeLocalSurface } from '$lib/render/resource
 import { describeSceneRender, type SceneFormSupport } from '$lib/render/scene-render-description';
 import type { SceneSurfaceRef } from '$lib/render/layout/surface-look';
 import { createCaptureVariant, diffuseQualified } from '$lib/render/skylight/bounce-material';
+import { admittedReflectance, participantReflectance } from '$lib/render/diffuse/binding';
 
 function makeFormAnswer(defined: readonly string[], extrusionAxis: readonly [number, number, number] = [0, 1, 0]): SurfaceAnswer {
 	return {
@@ -809,6 +810,17 @@ describe('C1 · S1 correspondence bridge, MaterialStore, Treatment, Capture and 
 		expect(diffuseQualified(woodMat)).toBe(false);
 		expect(createCaptureVariant(woodMat, (() => null) as never, false)).toBeNull();
 		expect(createCaptureVariant(woodMat, (() => null) as never, true)).toBeNull();
+
+		// D1 admits under the same contract: no uniform reflectance from procedural wood.
+		const wood = admittedReflectance(woodMat);
+		expect(wood.rho).toEqual([0, 0, 0]);
+		expect(wood.labels).toContain('procedural-reflectance');
+		const { table } = participantReflectance([
+			{ mesh: new Mesh(), source: [woodMat, pbrMat], uncertain: false },
+		] as never);
+		expect(new Map(table).get(woodMat.uuid)?.labels).toContain('procedural-reflectance');
+		expect(new Map(table).get(pbrMat.uuid)?.labels).not.toContain('procedural-reflectance');
+		expect(new Map(table).get(pbrMat.uuid)!.rho[0]).toBeGreaterThan(0);
 
 		expect(diffuseQualified(pbrMat)).toBe(true);
 		const pbrCapture = createCaptureVariant(pbrMat, (() => null) as never, false);

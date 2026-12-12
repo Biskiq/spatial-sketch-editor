@@ -22,6 +22,7 @@ import { createVisibilityCapture, VISIBILITY_TARGET_BYTES } from './visibility-c
 import { createVisibilityScene } from './visibility-scene';
 import { coverageKey, participants } from './participants';
 import type { createSkylightReceiver } from './receiver';
+import { createD1Stage, type DiffuseClient } from './bounce-d1';
 import { createBounceStage } from './bounce-stage';
 
 type Tier = { grid: SiteGrid; sites: Site[] };
@@ -270,6 +271,13 @@ function createJobQueue(
 	};
 }
 
+/** A lattice small enough to settle at once skips the coarse tier. */
+function tierLevels(tiers: Record<Level, Tier>): readonly Level[] {
+	return tiers.settled.grid.count === tiers.settled.sites.length
+		? ['settled']
+		: ['coarse', 'settled'];
+}
+
 export function createSpatialSkylight(
 	owner: CanvasRendererState,
 	receiver: ReturnType<typeof createSkylightReceiver>,
@@ -277,6 +285,7 @@ export function createSpatialSkylight(
 	scene: () => Scene | null,
 	invalidate: () => void,
 	notifyOpticalChange: () => void,
+	optical?: DiffuseClient,
 ) {
 	const readyRenderer = owner.renderer;
 	if (readyRenderer === null) return null;
@@ -305,7 +314,7 @@ export function createSpatialSkylight(
 		notifyOpticalChange();
 		invalidate();
 	}
-	const bounce = createBounceStage({
+	const stage = {
 		owner,
 		renderer,
 		receiver,
@@ -317,7 +326,8 @@ export function createSpatialSkylight(
 		acceptedAt: () => acceptedAt,
 		publish,
 		request: () => request(),
-	});
+	};
+	const bounce = optical ? createD1Stage({ ...stage, optical }) : createBounceStage(stage);
 
 	function detach(): void {
 		bounce.forget();
@@ -366,14 +376,11 @@ export function createSpatialSkylight(
 			receiver.forget();
 			return publish();
 		}
-		if (installed?.key === key && installed.level === 'settled') {
-			await bounce.run(key, revision, tiers.settled, product, signal);
-			return;
-		}
+		if (installed?.key === key && installed.level === 'settled')
+			return bounce.run(key, revision, tiers.settled, product, signal);
 		failed = null;
 		scratch ??= createVisibilityCapture(renderer);
-		const levels: readonly Level[] =
-			tiers.settled.grid.count === tiers.settled.sites.length ? ['settled'] : ['coarse', 'settled'];
+		const levels = tierLevels(tiers);
 		for (const level of levels) {
 			const tier = tiers[level];
 			if (installed?.key === key && installed.level === level) continue;
@@ -452,7 +459,7 @@ export function createSpatialSkylight(
 			producerStats(
 				stats,
 				{ installed, failed, suspended, animating, visibility, tiers },
-				{ surfaces, retire, jobs, bounce },
+				{ surfaces, retire, jobs, bounce: { stats: () => bounce.stats() } },
 			),
 		async dispose() {
 			disposed = true;

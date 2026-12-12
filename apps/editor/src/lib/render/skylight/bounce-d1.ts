@@ -1,0 +1,347 @@
+/**
+ * D1 in the LF6 slot: the World's optical worker solves multibounce diffuse
+ * transport on V1 and fills LF's display bank (sky plus every diffuse reflection),
+ * coarse first, on either backend. It keeps LF6's stage contract (bounce-stage.ts):
+ * same keys and producer hooks, LF5 direct sky as the fallback, LF3 waiting on the
+ * settled product, and nothing it publishes read back by its own sources.
+ */
+import { DataUtils, type Object3D, type Scene } from 'three';
+import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
+import type { CanvasRendererState } from '../renderer-context';
+import { bounceKey } from './bounce-key';
+import { participants as readParticipants } from './participants';
+import type { createSkylightReceiver } from './receiver';
+import { participantReflectance, punctualSources } from '../diffuse/binding';
+import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
+import type { MemoryLedger } from '../diffuse/memory';
+import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { GeographicOpticalProduct } from '../geographic-environment';
+import type { Site } from './atlas';
+import type { SurfaceVisibility } from './surface-field';
+
+export type DiffuseClient = {
+	diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome>;
+};
+
+export type D1Stats = {
+	level: DisplayLevel;
+	/** `qualified` only when converged with no label (diffuse/engine.ts). */
+	quality: string;
+	status: string;
+	labels: string[];
+	rays: number;
+	recast: number;
+	retained: number;
+	solveMs: number;
+	displayMs: number;
+	retainedBytes: number;
+	/** Worker byte ledger of this level's update (diffuse/memory.ts). */
+	memory: MemoryLedger | null;
+};
+
+export type D1Level =
+	| { status: 'refused'; reason: string }
+	| { status: 'withheld'; reason: string; stats: D1Stats }
+	/** Unbounded or non-finite: never displayed. */
+	| { status: 'invalid'; reason: string; stats: D1Stats }
+	/** `certified`: the solve converged (labels may still make it provisional). */
+	| { status: 'published'; display: DisplayProduct; stats: D1Stats; certified: boolean };
+
+/** The job inputs that stay fixed across one run's levels. */
+export function d1Inputs(
+	world: Scene,
+	entries: ReturnType<typeof readParticipants>,
+	sites: readonly Site[],
+	surface: SurfaceVisibility | undefined,
+	product: GeographicOpticalProduct,
+	direct: string,
+) {
+	const { sample: _sample, ...field } = product.field;
+	const sky = { field, ground: product.groundRadiance };
+	const punctual = punctualSources(world);
+	return {
+		sky,
+		punctual,
+		reflectance: participantReflectance(entries).table,
+		sources: { sky, lights: punctual.lights, key: `${direct}#${punctual.key}` },
+		sites: sites.map((site) => (site.active ? site.origin : null)),
+		charts: surface
+			? {
+					charts: surface.charts,
+					ranges: surface.ranges,
+					samples: surface.samples,
+					omitted: surface.omitted,
+				}
+			: null,
+	};
+}
+
+/**
+ * Mean decoded value of a display bank's lattice texels: a surface-independent
+ * magnitude a detached Preview and the Stage can compare for one World (perf
+ * records only).
+ */
+export function bankMean(display: DisplayProduct): number {
+	let sum = 0;
+	for (const h of display.irradiance) sum += DataUtils.fromHalfFloat(h);
+	return display.irradiance.length ? (sum * 2 ** -display.exponent) / display.irradiance.length : 0;
+}
+
+export async function solveLevel(
+	client: DiffuseClient,
+	inputs: ReturnType<typeof d1Inputs>,
+	level: DisplayLevel,
+	signal: AbortSignal,
+): Promise<D1Level> {
+	const outcome = await client.diffuse(
+		{
+			options: {},
+			reflectance: inputs.reflectance,
+			sources: inputs.sources,
+			receivers: [],
+			gatherRays: 0,
+			display: {
+				level,
+				sites: inputs.sites,
+				charts: inputs.charts,
+				sky: inputs.sky,
+			},
+		},
+		signal,
+	);
+	if (outcome.status !== 'published') return { status: 'refused', reason: outcome.reason };
+	const { result } = outcome;
+	const labels = [...new Set([...result.labels, ...inputs.punctual.labels])].sort();
+	const stats: D1Stats = {
+		level,
+		quality:
+			inputs.punctual.labels.length && result.quality === 'qualified'
+				? 'provisional'
+				: result.quality,
+		status: result.status,
+		labels,
+		rays: result.work.exchange.rays + result.work.shadow.rays + (result.display?.stats.rays ?? 0),
+		recast: result.display?.stats.recast ?? 0,
+		retained: result.display?.stats.retained ?? 0,
+		solveMs: result.work.milliseconds.solve,
+		displayMs: result.work.milliseconds.display,
+		retainedBytes: result.work.retainedBytes,
+		memory: result.work.memory,
+	};
+	// A lossless component withheld its solution: the stage keeps LF5's direct sky.
+	if (result.quality === 'invalid') return { status: 'invalid', reason: result.status, stats };
+	if (result.quality === 'unsupported' || !result.display)
+		return { status: 'withheld', reason: result.status, stats };
+	return {
+		status: 'published',
+		display: result.display,
+		stats,
+		certified: result.status === 'converged',
+	};
+}
+
+/**
+ * What one solved level does to the display bank. A converged level shows. An
+ * invalid (unbounded or non-finite) level never shows. A bounded unconverged coarse
+ * level shows provisionally while fine runs. An unconverged or invalid fine level
+ * never replaces a converged coarse product (`keep-coarse`); with none on screen
+ * LF5's direct sky is the fallback.
+ */
+export function levelDecision(
+	level: DisplayLevel,
+	solved: Exclude<D1Level, { status: 'refused' }>,
+	coarseCertified: boolean,
+): 'show' | 'withhold' | 'skip' | 'keep-coarse' | 'fallback' {
+	if (solved.status === 'withheld') return 'withhold';
+	const usable = solved.status === 'published' && (level === 'coarse' || solved.certified);
+	if (usable) return 'show';
+	if (level === 'coarse') return 'skip';
+	return coarseCertified ? 'keep-coarse' : 'fallback';
+}
+
+export type D1StageOptions = {
+	readonly owner: CanvasRendererState;
+	readonly receiver: ReturnType<typeof createSkylightReceiver>;
+	readonly roots: () => readonly Object3D[];
+	readonly scene: () => Scene | null;
+	readonly surface: () => SurfaceVisibility | undefined;
+	readonly current: (direct: string) => boolean;
+	readonly acceptedAt: () => number;
+	readonly publish: () => void;
+	readonly request: () => void;
+	readonly optical: DiffuseClient;
+};
+
+type Entries = ReturnType<typeof readParticipants>;
+
+export function createD1Stage(options: D1StageOptions) {
+	const { receiver, roots, scene, optical } = options;
+	let installed: string | null = null;
+	/** A coarse publication is showing while the fine one is computed. */
+	let provisional = false;
+	let failed: string | null = null;
+	let lastRadiance: string | null = null;
+	let running = false;
+	let aborted = false;
+	const stats = {
+		transport: 'd1' as const,
+		withheld: false,
+		faces: 0,
+		publications: 0,
+		coarse: 0,
+		fine: 0,
+		superseded: 0,
+		/** Levels not displayed: invalid, or an unconverged fine level. */
+		rejected: 0,
+		cancellations: 0,
+		settledMs: 0,
+		displayBytes: 0,
+		d1: null as D1Stats | null,
+	};
+
+	/** LF6's key plus D1's own reflectance values (roughness, IOR, clearcoat…). */
+	function radianceKey(entries: Entries = readParticipants(roots())): string | null {
+		const world = scene();
+		if (world === null) return null;
+		return `${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
+	}
+
+	function show(display: DisplayProduct | null) {
+		receiver.installDisplay(
+			display && {
+				irradiance: display.irradiance,
+				exponent: display.exponent,
+				surface: display.surface ?? undefined,
+			},
+		);
+	}
+
+	async function levels(
+		world: Scene,
+		direct: string,
+		radiance: string,
+		key: string,
+		entries: Entries,
+		sites: readonly Site[],
+		product: GeographicOpticalProduct,
+		signal: AbortSignal,
+	) {
+		const inputs = d1Inputs(world, entries, sites, options.surface(), product, direct);
+		/** The coarse product on screen in this run converged. */
+		let coarseCertified = false;
+		for (const level of ['coarse', 'fine'] as const) {
+			const solved = await solveLevel(optical, inputs, level, signal);
+			signal.throwIfAborted();
+			if (solved.status === 'refused') {
+				// Suspended capture, obsolete acceptance or worker loss: LF5 stays valid, LF3
+				// may proceed, and the next accepted change or resumption runs again.
+				stats.superseded += 1;
+				failed = solved.reason;
+				if (!provisional) show(null);
+				return options.publish();
+			}
+			if (radianceKey() !== radiance || !options.current(direct)) {
+				// An edit accepted during the work supersedes it; the next job recomputes.
+				stats.superseded += 1;
+				return options.request();
+			}
+			stats.d1 = solved.stats;
+			const decision = levelDecision(level, solved, coarseCertified);
+			if (decision === 'keep-coarse' || decision === 'fallback') {
+				failed = solved.status === 'invalid' ? solved.reason : 'unconverged';
+				stats.rejected += 1;
+				if (decision === 'fallback') show(null);
+				provisional = false;
+				installed = key;
+				return options.publish();
+			}
+			if (decision === 'skip' || solved.status === 'invalid') {
+				stats.rejected += 1;
+				continue;
+			}
+			if (solved.status === 'withheld') {
+				failed = solved.reason;
+				provisional = false;
+				show(null);
+				return options.publish();
+			}
+			show(solved.display);
+			stats[level] += 1;
+			provisional = level === 'coarse';
+			if (level === 'coarse') coarseCertified = solved.certified;
+			if (level === 'fine') installed = key;
+			Object.assign(stats, {
+				settledMs: performance.now() - options.acceptedAt(),
+				publications: stats.publications + 1,
+				displayBytes: receiver.displayBytes(),
+			});
+			if (perfMarksEnabled())
+				perfResult('skylight:bounce', {
+					backend: options.owner.backend,
+					level,
+					quality: solved.stats.quality,
+					irradiance: bankMean(solved.display),
+				});
+			options.publish();
+		}
+	}
+
+	return {
+		async run(
+			direct: string,
+			revision: number,
+			tier: { sites: readonly Site[] },
+			product: GeographicOpticalProduct,
+			signal: AbortSignal,
+		): Promise<void> {
+			const world = scene();
+			if (world === null || !options.current(direct)) return;
+			const entries = readParticipants(roots());
+			const radiance = radianceKey(entries)!;
+			const key = `${direct}#${revision}#${radiance}`;
+			if (installed === key) return;
+			running = true;
+			failed = null;
+			lastRadiance = radiance;
+			try {
+				await levels(world, direct, radiance, key, entries, tier.sites, product, signal);
+			} catch (error) {
+				if (signal.aborted) {
+					stats.cancellations += 1;
+					aborted = true;
+					throw error;
+				}
+				failed = error instanceof Error ? error.message : String(error);
+				options.publish();
+			} finally {
+				running = false;
+			}
+		},
+		/** Diffuse response or a punctual source changed; true when it did. */
+		radianceChanged(entries: Entries): boolean {
+			const radiance = radianceKey(entries);
+			if (radiance === null || radiance === lastRadiance) return false;
+			lastRadiance = radiance;
+			if (installed !== null || provisional) {
+				installed = null;
+				provisional = false;
+				show(null);
+				options.publish();
+			}
+			return true;
+		},
+		forget() {
+			installed = null;
+			provisional = false;
+		},
+		running: () => running,
+		takeAborted() {
+			const value = aborted;
+			aborted = false;
+			return value;
+		},
+		pending: () => installed === null && failed === null && scene() !== null,
+		stats: () => ({ ...stats, installed: installed !== null, provisional, failed }),
+		dispose() {},
+	};
+}
