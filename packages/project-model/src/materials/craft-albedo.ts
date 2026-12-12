@@ -11,7 +11,9 @@
  * and at a 400:1 aspect E changes within ~α_y/α_x of the narrow axis: a uniform
  * φ grid under-estimated E there by up to 0.22, and the coupling `E + (1 − E_tab)`
  * created that much energy. The roughness lattice starts at the r187 floor and
- * clusters toward it, so `r = 0.045` is a node rather than a blend.
+ * clusters toward it, so `r = 0.045` is a node rather than a blend, and each
+ * roughness node spaces anisotropy by its normalised log aspect (see
+ * `anisotropyCoordinate`).
  *
  * They are integrated numerically from the same GGX functions the evaluator
  * uses (visible-normal importance sampling on a Hammersley set), never fitted,
@@ -21,8 +23,10 @@
  *
  * The couplings that read these tables are reciprocal by construction:
  * `(1 − E(ωi))(1 − E(ωo)) / (1 − E_avg)` integrates against `cosθi/π` to
- * exactly `1 − E(ωo)` for the interpolated table, so energy conservation of a
- * layered lobe reduces to the accuracy of `E` itself.
+ * `1 − E(ωo)` up to the tables' own quadrature, so energy conservation of a
+ * layered lobe reduces to the accuracy of `E` itself. Near the floor, where
+ * `1 − E_avg ≈ 3e-5`, that ratio is measured at 0.93 – 1.0: a small loss, not a
+ * gain.
  */
 import {
 	CRAFT_ROUGHNESS_FLOOR,
@@ -39,7 +43,7 @@ import {
 const MU_CELLS = 48;
 const PHI_CELLS = 12;
 const SAMPLES = 384;
-/** Roughness/anisotropy lattice for interpolated tables (roughness √-clustered at the floor). */
+/** Roughness/anisotropy lattice (roughness √-clustered at the floor, anisotropy by log aspect). */
 const R_STEPS = 32;
 const A_STEPS = 16;
 const AVG_MU = 96;
@@ -183,10 +187,31 @@ function roughnessAt(ri: number): number {
 	return CRAFT_ROUGHNESS_FLOOR + (1 - CRAFT_ROUGHNESS_FLOOR) * t * t;
 }
 
+/**
+ * The anisotropy lattice coordinate: the log aspect `ln(α_x/α_y)` normalised by
+ * its `a = 1` value, `t = ln(1 + a²(1/α − 1)) / ln(1/α)`. E follows the log aspect,
+ * which near the floor (α = 0.002) rises steeply at small `a` (aspect 1.5 at
+ * a = 0.031): a lattice uniform in `a` put that rise inside its first bin and
+ * under-estimated E by up to 0.024 there. Tends to `a²` as α → 1.
+ */
+function anisotropyCoordinate(alpha: number, anisotropy: number): number {
+	const span = 1 / alpha - 1;
+	if (span < 1e-9) return anisotropy * anisotropy;
+	return Math.log1p(anisotropy * anisotropy * span) / Math.log1p(span);
+}
+
+/** The inverse of `anisotropyCoordinate`. */
+function anisotropyAt(alpha: number, t: number): number {
+	const span = 1 / alpha - 1;
+	if (span < 1e-9) return Math.sqrt(t);
+	return Math.sqrt(Math.min(1, Math.expm1(t * Math.log1p(span)) / span));
+}
+
 /** `eta === null` integrates the Fresnel-free (white) lobe used by Kulla–Conty. */
 function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
 	return cached(`ggx|${ri}|${aj}|${eta ?? 'white'}`, () => {
-		const alpha = ggxAlpha(roughnessAt(ri), aj / A_STEPS);
+		const r = roughnessAt(ri);
+		const alpha = ggxAlpha(r, anisotropyAt(r * r, aj / A_STEPS));
 		return integrateGgx(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
 	});
 }
@@ -204,17 +229,20 @@ export function ggxLobeAlbedo(
 ): { readonly e: number; readonly average: number } {
 	const r = Math.min(1, Math.max(CRAFT_ROUGHNESS_FLOOR, roughness));
 	const fr = Math.sqrt((r - CRAFT_ROUGHNESS_FLOOR) / (1 - CRAFT_ROUGHNESS_FLOOR)) * R_STEPS;
-	const fa = Math.min(1, Math.max(0, anisotropy)) * A_STEPS;
+	const a = Math.min(1, Math.max(0, anisotropy));
 	const r0 = Math.min(R_STEPS - 1, Math.floor(fr));
-	const a0 = Math.min(A_STEPS - 1, Math.floor(fa));
 	const tr = fr - r0;
-	const ta = fa - a0;
 	let e = 0;
 	let average = 0;
 	for (const [ri, wr] of [
 		[r0, 1 - tr],
 		[r0 + 1, tr],
 	] as const) {
+		// Each roughness node interpolates in its own log-aspect coordinate.
+		const node = roughnessAt(ri);
+		const fa = anisotropyCoordinate(node * node, a) * A_STEPS;
+		const a0 = Math.min(A_STEPS - 1, Math.floor(fa));
+		const ta = fa - a0;
 		for (const [aj, wa] of [
 			[a0, 1 - ta],
 			[a0 + 1, ta],

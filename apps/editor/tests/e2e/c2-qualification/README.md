@@ -56,7 +56,8 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Reciprocity f(i,o) − f(o,i)                                                     | ≈ 3e-15                                      | < 1e-9                   |
 | Sampled estimator vs quadrature (θ = 0.2 / 1.0 / 1.4), worst of coated ceramic, brass (swap), textile (cloth + sheen), coated metal | ≤ 0.0008 / ≤ 0.0008 / ≤ 0.0030 | < 0.015 |
 | Sampled direction histogram vs integrated PDF, same four at θ = 0.3 and 1.25    | χ² 56.5 – 82.1 on 64 bins; upper + rejected mass within 0.01 | χ² < 103; mass ±0.01     |
-| Envelope edges: albedo tables vs VNDF integration (r 0.045 – 0.3, a ≤ 0.9, η white/1.3/2.0, μ 1e-4 – 0.6, φ to π/2) | max 0.0056 | < 0.01 |
+| Envelope edges: albedo tables vs VNDF integration (r 0.045 – 0.3 incl. mid-bin 0.047, a 0 – 0.9 incl. mid-bin 0.031 and 0.3, η white/1.3/2.0, μ 1e-4 – 0.6, φ to π/2) | max 0.0059 | < 0.01 |
+| Kulla–Conty furnace, deterministic, white metal near the floor between lattice nodes (r 0.045 – 0.058, a 0.01 – 0.7, μ 1e-3 – 0.15); review witnesses r 0.045 a 0.031 μ 0.01 and r 0.047 a 0.031 μ 0.02 | 0.9918 – 1.0062; witnesses 0.9973 / 0.9997 | 0.98 – 1.01 |
 | Envelope edges: Monte Carlo furnace (metal/ceramic at the floor, a 0.9, η 1.3/2.0, coated, sheen r 0.1) | max 1.0033; 0 negative pdfs | ≤ 1.01 + 4σ; none |
 | Charlie Λ vs exact projected-area Λ (r 0.1 – 1)                                 | relative 4.7e-5                              | < 2e-3                   |
 | Sheen albedo at r 0.1 (μ 1e-3 – 0.6) / its table                                | ≤ 0.965 / within 0.002                       | ≤ 1.01 / < 0.01          |
@@ -70,7 +71,7 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Filtered weave vs 256² supersampled reference (60 cases)                        | max 0.0038                                   | < 0.01                   |
 | Coat albedo: base / coated                                                      | 0.518 / 0.493                                | coat attenuates          |
 | Sheen albedo: normal / grazing (μ = 1e-4)                                       | 0.0237 / 0.412                               | finite                   |
-| Albedo-table cost: cold build / warm lookup                                     | 69 ms for 2 tables / 0.7 µs                  | recorded                 |
+| Albedo-table cost: cold build / warm lookup (r 0.32, a 0.75)                    | 130 ms for 4 tables (≈ 32 ms each) / 1.1 µs  | ≤ 4 tables               |
 
 The sampler's reported pdf also equals `craftBsdfPdf` to < 1e-12 per sample. That is a consistency check of the
 sampler's bookkeeping, not independent evidence: the quadrature albedo and the histogram are the references.
@@ -104,7 +105,7 @@ Hemispherical albedo at view angle θ (green channel, 96×192 quadrature):
 | ----------------------- | ------------- | ------------- | ------------- | ------------- |
 | ceramic + coat          | 0.695 / 0.648 | 0.694 / 0.646 | 0.701 / 0.592 | 0.521 / 0.369 |
 | ceramic, anisotropic    | 0.689 / 0.692 | 0.691 / 0.694 | 0.749 / 0.716 | 0.873 / 0.754 |
-| brushed brass           | 0.738 / 0.728 | 0.749 / 0.730 | 0.782 / 0.741 | 0.793 / 0.766 |
+| brushed brass           | 0.738 / 0.729 | 0.749 / 0.730 | 0.782 / 0.742 | 0.793 / 0.766 |
 | textile                 | 0.100 / 0.098 | 0.123 / 0.119 | 0.214 / 0.199 | 0.334 / 0.312 |
 | textile at distance     | 0.120 / 0.118 | 0.143 / 0.139 | 0.236 / 0.220 | 0.360 / 0.335 |
 
@@ -201,8 +202,8 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
    returns. A first attempt that overrode `start` was measured to have no effect: the GPU still equalled the
    uncompensated mirror.
 2. **Neubelt visibility in the physical sheen.** The donor's Charlie·Neubelt sheen reached a white furnace of
-   1.025, so it is not energy-bounded. The physical reference uses Charlie D with the height-correlated Λ fit
-   (G₂). Neubelt remains only in the raster mirror, because r187 uses it.
+   1.025, so it is not energy-bounded. The physical reference uses Charlie D with height-correlated G₂ from the
+   exact Charlie Λ (hypothesis 8). Neubelt remains only in the raster mirror, because r187 uses it.
 3. **Uniform μ spacing in the albedo tables.** A uniform grid dipped the furnace near grazing. μ = s² spacing,
    with the exact-roughness key for sheen, removed the dips. It was later replaced by log spacing (hypothesis 9).
 4. **Unclamped sheen base attenuation.** At μ = 1e-4 the factor went negative and produced −215. It is now
@@ -235,6 +236,16 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
    white ceramic at the floor. The tables now use the log projected width ψ = ln(α_φ/α_y)/ln(α_x/α_y) as their
    azimuth axis (12 nodes), log-spaced μ from 1e-5 (48 nodes) and a √-clustered lattice that starts at the floor.
    The worst table error is 0.0056 against VNDF integration over the envelope edges.
+10. **A lattice uniform in anisotropy near the floor.** E follows the log aspect ln(α_x/α_y), which at α_y = 0.002
+    reaches 1.5 by a = 0.031, inside the first of 16 uniform anisotropy bins. Between nodes the tables
+    under-estimated E by up to 0.024, and the Kulla–Conty lobe returned it: a deterministic furnace (single scatter
+    by VNDF quadrature, the compensation inflow by log-μ quadrature, because 1 − E_avg ≈ 3e-5 there and Monte Carlo
+    cannot resolve 1 % at μ = 0.01) gave 1.0126 at r 0.045, a 0.031, μ 0.01 and 1.0119 at r 0.047, μ 0.02, and up
+    to 1.0139 over a mid-bin sweep. The independent review measured 1.0243 and 1.0172 at the same points. Each
+    roughness node now spaces anisotropy uniformly in its normalised log aspect,
+    t = ln(1 + a²(1/α − 1)) / ln(1/α), which tends to a² as α → 1. Over 22 080 views between nodes (r 0.045 – 1,
+    a 0 – 0.9, μ 1e-4 – 1, φ 0 – π/2) the furnace is 0.9911 – 1.0062 (was 0.9820 – 1.0139). Table count, size and
+    per-table cost are unchanged; the cost row's probe anisotropy, a node before, now falls between two.
 
 ## Approximation limits
 
@@ -257,15 +268,23 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
 
 ## Outstanding obligations
 
-- The LF6/D1 capture contract for procedural albedo (timber, cloth) and for sheen is still unproven, so both stay
-  withheld.
-- **Albedo and Λ table cache (E2/G3).** `craft-albedo.ts` and the Charlie Λ tables are lazily built and never
+These are accepted deferrals, not C2 scope. E2 and G3 build on the CPU evaluate/sample/pdf here; neither is
+implemented.
+
+- **Albedo and Λ table residency (E2/G3).** `craft-albedo.ts` and the Charlie Λ tables are lazily built and never
   evicted. They are keyed by the exact (unquantised) IOR and sheen roughness, so a reader that varies either
-  continuously grows the cache without bound. Measured cold costs: a sheen table about 80 ms plus 9 ms for its Λ
-  table, and the four GGX lattice corners of one dielectric about 140 ms. Today only the CPU reference and its tests
-  build them. Before E2 or G3 runs them in transport, quantise the keys or bound the cache, and move the builds
-  off the interactive path.
-- Raster coat entry attenuation and IBL anisotropy are approximations that a later playback revision could close.
-  E2 and G3 build on the CPU evaluate/sample/pdf here; neither is implemented.
+  continuously grows the cache without bound. Measured cold costs: a GGX table about 32 ms (up to four per lobe
+  lookup), a sheen table about 80 ms plus 9 ms for its Λ table. Today only the CPU reference and its tests build
+  them. Before E2 or G3 consumes the CPU evaluator: bound the residency, quantise or pre-bake the tables, share them
+  between readers and prepare them off the interactive thread.
+- **Procedural diffuse capture.** The LF6/D1 capture contract for procedural albedo (timber, cloth) and for sheen
+  is still unproven, so both stay withheld.
+- **Raster layering.** Raster coat entry attenuation, anisotropic IBL and alignment with the physical layered
+  transport are approximations that a later playback revision could close (see Approximation limits and the
+  declared capture losses).
+- **Adjoint shading normals.** The shading-normal contract is the one-sided treatment for unidirectional transport
+  (`craft-transport.ts`). Bidirectional transport needs a symmetric or adjoint treatment first.
+- **Image-based material signals.** Realistic image-based signals feeding the qualified scattering families, read
+  the same way by playback and optical transport.
 - No authoring UI creates a craft Finish. It arrives through Resources (v10) or the Library. The Collector's Cabinet
   composition stays gated behind S2, G1 and G2.

@@ -25,6 +25,7 @@ import {
 	ggxAlpha,
 	ggxG1,
 	ggxG2,
+	halfVector,
 	reflect,
 	sampleGgxVndf,
 	type Dir,
@@ -485,8 +486,9 @@ describe('C2 · envelope edges', { timeout: 120000 }, () => {
 
 	it('the GGX albedo tables track VNDF integration at the floor and full anisotropy', async () => {
 		let worst = 0;
-		for (const roughness of [FLOOR, 0.06, 0.1, 0.3]) {
-			for (const anisotropy of [0, 0.75, CRAFT_ANISOTROPY_LIMIT]) {
+		// Lattice nodes and mid-bin values (0.031, 0.047: the review's floor witnesses).
+		for (const roughness of [FLOOR, 0.047, 0.06, 0.1, 0.3]) {
+			for (const anisotropy of [0, 0.031, 0.3, 0.75, CRAFT_ANISOTROPY_LIMIT]) {
 				await yieldToWorker();
 				for (const eta of [null, 1.3, 2.0]) {
 					for (const view of EDGE_VIEWS) {
@@ -499,6 +501,65 @@ describe('C2 · envelope edges', { timeout: 120000 }, () => {
 		}
 		metric('albedo-table.edge-error', worst);
 		expect(worst).toBeLessThan(0.01);
+	});
+
+	it('the Kulla–Conty furnace stays within 1% between anisotropy and roughness nodes at the floor', async () => {
+		// Deterministic white-conductor furnace: E_ss(ωo) by VNDF quadrature plus the
+		// compensation lobe (1 − E(ωo))·∫(1 − E)μ dω/π / (1 − E_avg), its inflow by log-μ
+		// quadrature of the tables. Near the floor 1 − E_avg ≈ 3e-5, so Monte Carlo cannot
+		// resolve a 1% error at μ = 0.01; this can. Review witnesses (before the
+		// log-aspect anisotropy lattice: 1.0126 and 1.0119) are retained.
+		function inflow(roughness: number, anisotropy: number): number {
+			const nodes = 160;
+			const phis = 32;
+			const lo = Math.log(1e-7);
+			let sum = 0;
+			for (let i = 0; i < nodes; i += 1) {
+				const m0 = Math.exp(lo * (1 - i / nodes));
+				const m1 = Math.exp(lo * (1 - (i + 1) / nodes));
+				const mu = Math.sqrt(m0 * m1);
+				let ring = 0;
+				for (let j = 0; j < phis; j += 1) {
+					ring += 1 - ggxLobeAlbedo(roughness, anisotropy, null, viewOf([mu, (2 * Math.PI * (j + 0.5)) / phis])).e;
+				}
+				sum += ((m1 * m1 - m0 * m0) * ring) / phis;
+			}
+			return sum;
+		}
+		const witnesses: [number, number, number, number][] = [
+			[FLOOR, 0.031, 0.01, 0],
+			[0.047, 0.031, 0.02, 0],
+		];
+		const sweep: [number, number, number, number][] = [];
+		for (const roughness of [FLOOR, 0.046, 0.049, 0.058]) {
+			for (const anisotropy of [0.01, 0.025, 0.04, 0.065, 0.13, 0.3, 0.7]) {
+				for (const mu of [1e-3, 0.004, 0.01, 0.02, 0.15]) {
+					for (const phi of [0, 0.8, 1.5]) sweep.push([roughness, anisotropy, mu, phi]);
+				}
+			}
+		}
+		const inflows = new Map<string, number>();
+		let max = 0;
+		let min = 2;
+		const witnessRows: number[] = [];
+		for (const [index, [roughness, anisotropy, mu, phi]] of [...witnesses, ...sweep].entries()) {
+			const key = `${roughness}|${anisotropy}`;
+			if (!inflows.has(key)) {
+				await yieldToWorker();
+				inflows.set(key, inflow(roughness, anisotropy));
+			}
+			const wo = viewOf([mu, phi]);
+			const table = ggxLobeAlbedo(roughness, anisotropy, null, wo);
+			const value =
+				vndfAlbedo(roughness, anisotropy, null, wo, 4096) +
+				((1 - table.e) * inflows.get(key)!) / (1 - table.average);
+			if (index < witnesses.length) witnessRows.push(value);
+			max = Math.max(max, value);
+			min = Math.min(min, value);
+		}
+		metric('furnace-kc.floor-mid-bin', { witnesses: witnessRows, min, max });
+		expect(max).toBeLessThanOrEqual(1.01);
+		expect(min).toBeGreaterThanOrEqual(0.98);
 	});
 
 	const edgeCases: [string, CraftBsdf][] = [
@@ -585,8 +646,16 @@ describe('C2 · envelope edges', { timeout: 120000 }, () => {
 
 	it('sheen of antiparallel grazing directions (no half vector) evaluates to zero, not a throw', () => {
 		const bsdf: CraftBsdf = { ...cloth(0.3, 0), sheen: { color: WHITE, roughness: CRAFT_SHEEN_ROUGHNESS_MIN } };
-		const f = evaluateCraftBsdf(bsdf, [1, 0, 0], [-1, 0, 0]);
+		// Both directions are above the surface, so evaluation reaches the sheen lobe,
+		// whose half vector is undefined (|ωi + ωo| = 2e-13).
+		const z = 1e-13;
+		const s = Math.sqrt(1 - z * z);
+		const wi: Dir = [s, 0, z];
+		const wo: Dir = [-s, 0, z];
+		expect(halfVector(wi, wo)).toBeNull();
+		const f = evaluateCraftBsdf(bsdf, wi, wo);
 		for (const c of f) expect(Number.isFinite(c) && c >= 0).toBe(true);
-		expect(craftBsdfPdf(bsdf, [1, 0, 0], [-1, 0, 0])).toBeGreaterThanOrEqual(0);
+		expect(f.some((c) => c > 0)).toBe(true);
+		expect(craftBsdfPdf(bsdf, wi, wo)).toBeGreaterThanOrEqual(0);
 	});
 });

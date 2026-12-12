@@ -78,7 +78,8 @@ Raster playback (`craft-surface-tsl.ts`) is r187's physical material with three 
 Measured:
 
 - lossless furnace 0.99–1.0004, with coat and sheen energy-bounded, and ≤ 1.0033 (Monte Carlo) at the envelope
-  edges: roughness floor, anisotropy 0.9, IOR 1.3–2.0, coated conductors, sheen roughness 0.1;
+  edges: roughness floor, anisotropy 0.9, IOR 1.3–2.0, coated conductors, sheen roughness 0.1, and 0.9911–1.0062
+  (deterministic) between lattice nodes near the floor;
 - reciprocity 3e-15;
 - sampling/PDF χ² 56.5–82.1 over 64 bins, and unbiased sampling and MIS with a perturbed shading normal;
 - LF6 site and hit capture of isotropic, anisotropic and IOR-2.0 ceramic within 2e-7 of the contract, with the
