@@ -2,15 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	ASTRONOMICAL_UNIT_METERS,
-	EARTH_ATMOSPHERE,
+	NATURAL_EARTH_RECIPE,
 	FULL_MOON_NORMAL_ILLUMINANCE_LUX,
 	MEAN_MOON_DISTANCE_METERS,
 	SOLAR_NORMAL_ILLUMINANCE_AT_1_AU_LUX,
 	SOLAR_RGB,
 	aboveAtmosphereNormalIlluminance,
 	angularRadiusDegrees,
-	atmosphereSourceOf,
-	directNormalIlluminance,
 	horizontalDirection,
 	illuminatedFraction,
 	lunarPhaseFlux,
@@ -19,10 +17,14 @@ import {
 	refractionDegrees,
 	resolveCelestialBody,
 	siteFrame,
-	visibleDiscFraction
+	visibleDiscFraction,
+	worldColumnOptics,
+	worldTransmittance,
+	type Vec3
 } from '$lib/render/atmosphere';
 
-const observer = { heightMeters: 0 };
+const optics = worldColumnOptics(NATURAL_EARTH_RECIPE);
+const transmittance = (direction: Vec3) => worldTransmittance(optics, direction);
 const frame = siteFrame(0);
 
 describe('LF4 photometric body calibration', () => {
@@ -113,15 +115,14 @@ describe('LF4 photometric body calibration', () => {
 
 	it('resolves the same topocentric state into direction, transmittance and flux', () => {
 		const body = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'sun',
 				azimuthDegrees: 90,
 				geometricAltitudeDegrees: 30,
 				distanceMeters: ASTRONOMICAL_UNIT_METERS
 			},
-			frame
+			frame,
+			{ transmittance }
 		);
 		expect(body.geometricDirection[1]).toBeCloseTo(Math.sin(Math.PI / 6), 12);
 		expect(body.apparentAltitudeDegrees).toBeGreaterThan(body.geometricAltitudeDegrees);
@@ -131,26 +132,27 @@ describe('LF4 photometric body calibration', () => {
 			rec709Luminance(body.aboveAtmosphereNormalIlluminance)
 		);
 		expect(body.blockedByPlanet).toBe(false);
-		expect(atmosphereSourceOf(body).direction).toEqual(body.geometricDirection);
-
-		const source = atmosphereSourceOf(body);
-		const direct = directNormalIlluminance(EARTH_ATMOSPHERE, observer, source);
-		expect(direct[0]).toBeCloseTo(body.directNormalIlluminance[0], 12);
-		expect(direct[1]).toBeCloseTo(body.directNormalIlluminance[1], 12);
-		expect(direct[2]).toBeCloseTo(body.directNormalIlluminance[2], 12);
+		// Direct light is the above-atmosphere flux through the one World transmittance.
+		const path = transmittance(body.geometricDirection);
+		for (const c of [0, 1, 2] as const) {
+			expect(body.transmittance[c]).toBeCloseTo(path.transmittance[c], 12);
+			expect(body.directNormalIlluminance[c]).toBeCloseTo(
+				body.aboveAtmosphereNormalIlluminance[c] * path.transmittance[c] * body.geometricVisibleDiscFraction,
+				6
+			);
+		}
 	});
 
 	it('separates geometric blocking, apparent disc lift and direct flux', () => {
 		const below = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'sun',
 				azimuthDegrees: 90,
 				geometricAltitudeDegrees: -1,
 				distanceMeters: ASTRONOMICAL_UNIT_METERS
 			},
-			frame
+			frame,
+			{ transmittance }
 		);
 		expect(below.blockedByPlanet).toBe(true);
 		expect(below.geometricVisibleDiscFraction).toBe(0);
@@ -161,19 +163,16 @@ describe('LF4 photometric body calibration', () => {
 
 	it('orients the lunar terminator toward the projected effective Sun', () => {
 		const sun = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'sun',
 				azimuthDegrees: 180,
 				geometricAltitudeDegrees: 20,
 				distanceMeters: ASTRONOMICAL_UNIT_METERS
 			},
-			frame
+			frame,
+			{ transmittance }
 		);
 		const moon = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'moon',
 				azimuthDegrees: 90,
@@ -182,7 +181,7 @@ describe('LF4 photometric body calibration', () => {
 				phaseAngleDegrees: 90
 			},
 			frame,
-			{ sunGeometricDirection: sun.geometricDirection }
+			{ sunGeometricDirection: sun.geometricDirection, transmittance }
 		);
 		expect(moon.illuminatedFraction).toBeCloseTo(0.5, 12);
 		expect(moon.brightLimbDirection).not.toBeNull();
@@ -197,8 +196,6 @@ describe('LF4 photometric body calibration', () => {
 
 		expect(() =>
 			resolveCelestialBody(
-				EARTH_ATMOSPHERE,
-				observer,
 				{
 					kind: 'moon',
 					azimuthDegrees: 90,
@@ -206,26 +203,24 @@ describe('LF4 photometric body calibration', () => {
 					distanceMeters: MEAN_MOON_DISTANCE_METERS,
 					phaseAngleDegrees: 181
 				},
-				frame
+				frame,
+				{ transmittance }
 			)
 		).toThrow(RangeError);
 		expect(() =>
 			resolveCelestialBody(
-				EARTH_ATMOSPHERE,
-				observer,
 				{
 					kind: 'moon',
 					azimuthDegrees: 90,
 					geometricAltitudeDegrees: 30,
 					distanceMeters: MEAN_MOON_DISTANCE_METERS
 				},
-				frame
+				frame,
+				{ transmittance }
 			)
 		).toThrow(/phase/);
 
 		const newMoon = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'moon',
 				azimuthDegrees: 90,
@@ -233,13 +228,12 @@ describe('LF4 photometric body calibration', () => {
 				distanceMeters: MEAN_MOON_DISTANCE_METERS,
 				phaseAngleDegrees: 179.9
 			},
-			frame
+			frame,
+			{ transmittance }
 		);
 		expect(newMoon.litDiscRadiance).toEqual([0, 0, 0]);
 
 		const aligned = resolveCelestialBody(
-			EARTH_ATMOSPHERE,
-			observer,
 			{
 				kind: 'moon',
 				azimuthDegrees: 180,
@@ -248,29 +242,28 @@ describe('LF4 photometric body calibration', () => {
 				phaseAngleDegrees: 90
 			},
 			frame,
-			{ sunGeometricDirection: sun.geometricDirection }
+			{ sunGeometricDirection: sun.geometricDirection, transmittance }
 		);
 		expect(aligned.brightLimbDirection).toBeNull();
 	});
 
 	it('keeps a body below the astronomical horizon out of direct illumination', () => {
-		const source = {
-			direction: horizontalDirection(90, -0.5, frame),
-			aboveAtmosphereNormalIlluminance: [1, 1, 1] as const
-		};
-		expect(directNormalIlluminance(EARTH_ATMOSPHERE, observer, source)).toEqual([
-			0, 0, 0
-		]);
-		const above = directNormalIlluminance(EARTH_ATMOSPHERE, observer, {
-			...source,
-			direction: horizontalDirection(90, 1, frame),
-			visibleDiscFraction: 0.5
+		expect(transmittance(horizontalDirection(90, -0.5, frame)).blocked).toBe(true);
+		const state = (altitude: number) => ({
+			kind: 'sun' as const,
+			azimuthDegrees: 90,
+			geometricAltitudeDegrees: altitude,
+			distanceMeters: ASTRONOMICAL_UNIT_METERS
 		});
-		const full = directNormalIlluminance(EARTH_ATMOSPHERE, observer, {
-			...source,
-			direction: horizontalDirection(90, 1, frame),
-			visibleDiscFraction: 1
-		});
-		expect(above[0]).toBeCloseTo(full[0] / 2, 12);
+		const below = resolveCelestialBody(state(-0.5), frame, { transmittance });
+		expect(below.directNormalIlluminance).toEqual([0, 0, 0]);
+		// Half the geometric disc above the horizon carries half the direct flux.
+		const centre = resolveCelestialBody(state(0), frame, { transmittance });
+		expect(centre.geometricVisibleDiscFraction).toBeCloseTo(0.5, 12);
+		const path = transmittance(centre.geometricDirection);
+		expect(centre.directNormalIlluminance[0]).toBeCloseTo(
+			centre.aboveAtmosphereNormalIlluminance[0] * path.transmittance[0] * 0.5,
+			6
+		);
 	});
 });

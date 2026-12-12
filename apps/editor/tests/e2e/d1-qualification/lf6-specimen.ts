@@ -28,7 +28,6 @@ export const skyAt = (night: boolean): SceneGeographicSky =>
 	geographicSkyFrom({
 		site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 		instant: { utcSeconds: NOON + (night ? 12 * 3600 : 0), offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 
 const linear = (hex: number): Vec3 => {
@@ -158,7 +157,7 @@ export function lf6Specimen() {
 		}
 		if (practical.visible) out.push({ kind: 'point', key: 'practical', position: [2.5, 2.2, 2.0], intensity: [practical.color.r * 60, practical.color.g * 60, practical.color.b * 60] });
 		return {
-			sky: { field: product.field, ground: product.groundRadiance as Rgb },
+			sky: { field: product.field },
 			lights: out,
 			key: JSON.stringify([product.opticalKey, out]),
 		};

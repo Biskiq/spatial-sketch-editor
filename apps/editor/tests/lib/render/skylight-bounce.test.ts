@@ -31,6 +31,7 @@ const frame = { up: [0, 1, 0], east: [1, 0, 0], north: [0, 0, -1] } as const;
 function sky(value: number) {
 	return {
 		field: {
+			layout: 'e1-horizon/1' as const,
 			width: 2,
 			height: 2,
 			observerHeightMeters: 0,
@@ -40,7 +41,6 @@ function sky(value: number) {
 			recipeKey: '',
 			data: new Float32Array(12).fill(value),
 		},
-		ground: [value, value, value] as const,
 	};
 }
 

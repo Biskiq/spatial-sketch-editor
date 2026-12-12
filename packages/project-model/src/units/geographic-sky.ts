@@ -1,6 +1,7 @@
 import {
 	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
-	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS,
+	SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE,
 	SCENE_GEOGRAPHIC_SKY_KIND,
 	type SceneArtisticSky,
 	type SceneGeographicAtmosphere,
@@ -45,7 +46,7 @@ export function geographicSkyFrom(start: SceneGeographicSkyStart): SceneGeograph
 			utcSeconds: start.instant.utcSeconds,
 			offsetMinutes: start.instant.offsetMinutes,
 		},
-		atmosphere: { haze: start.atmosphere?.haze ?? SCENE_GEOGRAPHIC_DEFAULT_HAZE },
+		atmosphere: copyAtmosphere(start.atmosphere ?? SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE),
 		ground: {
 			albedo: [
 				start.ground?.albedo[0] ?? SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO[0],
@@ -59,11 +60,65 @@ export function geographicSkyFrom(start: SceneGeographicSkyStart): SceneGeograph
 	};
 }
 
+export function copyAtmosphere(atmosphere: SceneGeographicAtmosphere): SceneGeographicAtmosphere {
+	return {
+		aerosolOpticalDepth: atmosphere.aerosolOpticalDepth,
+		angstromExponent: atmosphere.angstromExponent,
+		aerosolAlbedo: atmosphere.aerosolAlbedo,
+		aerosolAsymmetry: atmosphere.aerosolAsymmetry,
+		aerosolScaleHeight: atmosphere.aerosolScaleHeight,
+		molecularScaleHeight: atmosphere.molecularScaleHeight,
+		ozoneColumn: atmosphere.ozoneColumn,
+	};
+}
+
+export const SCENE_GEOGRAPHIC_ATMOSPHERE_KEYS = [
+	'aerosolOpticalDepth',
+	'angstromExponent',
+	'aerosolAlbedo',
+	'aerosolAsymmetry',
+	'aerosolScaleHeight',
+	'molecularScaleHeight',
+	'ozoneColumn',
+] as const satisfies readonly (keyof SceneGeographicAtmosphere)[];
+
+export function sameAtmosphere(
+	a: SceneGeographicAtmosphere,
+	b: SceneGeographicAtmosphere,
+): boolean {
+	return SCENE_GEOGRAPHIC_ATMOSPHERE_KEYS.every((key) => a[key] === b[key]);
+}
+
+/**
+ * The Haze control's position for an aerosol optical depth. The control is a
+ * logarithmic view of `aerosolOpticalDepth` from 0.005 (position 0) to the
+ * 3.0 bound (position 1); it stores nothing of its own.
+ */
+const HAZE_AOD_LOW = 0.005;
+const HAZE_AOD_HIGH = SCENE_GEOGRAPHIC_ATMOSPHERE_BOUNDS.aerosolOpticalDepth[1];
+
+export function hazeOfAerosolOpticalDepth(aod: number): number {
+	if (!(aod > HAZE_AOD_LOW)) return 0;
+	return Math.min(1, Math.log(aod / HAZE_AOD_LOW) / Math.log(HAZE_AOD_HIGH / HAZE_AOD_LOW));
+}
+
+/** The aerosol optical depth the Haze control writes for a position in [0, 1]. */
+export function aerosolOpticalDepthOfHaze(haze: number): number {
+	const h = Math.min(1, Math.max(0, haze));
+	return Number((HAZE_AOD_LOW * (HAZE_AOD_HIGH / HAZE_AOD_LOW) ** h).toPrecision(4));
+}
+
 export function copyArtistic(artistic: SceneArtisticSky): SceneArtisticSky {
 	return {
 		...(artistic.sunDirection === undefined ? {} : { sunDirection: triple(artistic.sunDirection) }),
 		...(artistic.sunGain === undefined ? {} : { sunGain: artistic.sunGain + 0 }),
 		...(artistic.skyTint === undefined ? {} : { skyTint: triple(artistic.skyTint) }),
+		...(artistic.scatteringScale === undefined
+			? {}
+			: { scatteringScale: artistic.scatteringScale + 0 }),
+		...(artistic.absorptionScale === undefined
+			? {}
+			: { absorptionScale: artistic.absorptionScale + 0 }),
 	};
 }
 
@@ -97,7 +152,7 @@ export function sameArtisticSky(
 	if (a.skyTint === undefined || b.skyTint === undefined) {
 		if (a.skyTint !== b.skyTint) return false;
 	} else if (!sameTriple(a.skyTint, b.skyTint)) return false;
-	return true;
+	return a.scatteringScale === b.scatteringScale && a.absorptionScale === b.absorptionScale;
 }
 
 export function sameGeographicSky(a: SceneGeographicSky, b: SceneGeographicSky): boolean {
@@ -108,7 +163,7 @@ export function sameGeographicSky(a: SceneGeographicSky, b: SceneGeographicSky):
 		a.site.northBearing === b.site.northBearing &&
 		a.instant.utcSeconds === b.instant.utcSeconds &&
 		a.instant.offsetMinutes === b.instant.offsetMinutes &&
-		a.atmosphere.haze === b.atmosphere.haze &&
+		sameAtmosphere(a.atmosphere, b.atmosphere) &&
 		sameTriple(a.ground.albedo, b.ground.albedo) &&
 		sameArtisticSky(a.artistic, b.artistic)
 	);

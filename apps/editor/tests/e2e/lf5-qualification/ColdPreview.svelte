@@ -7,7 +7,6 @@
 	const sky = geographicSkyFrom({
 		site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 		instant: { utcSeconds: 1742472000, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 	const view: NavigationNodeData = {
 		id: 'study', label: 'Study', position: [4, 1.6, 4], cameraTarget: [2, 1.6, 0],

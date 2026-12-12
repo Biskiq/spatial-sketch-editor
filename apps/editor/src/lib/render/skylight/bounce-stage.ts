@@ -287,7 +287,7 @@ export function createBounceStage(options: BounceStageOptions) {
 						grid: tier.grid,
 						sites: tier.sites,
 						radiance: captured,
-						sky: { field, ground: product.groundRadiance },
+						sky: { field },
 						surface,
 						hitRadiance,
 					},

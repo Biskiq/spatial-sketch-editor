@@ -1,5 +1,9 @@
 import type { ViewportEvaluation } from '@portfolio/camera-core/viewport';
-import { isGeographicSky, type SceneSky } from '@portfolio/project-model/units';
+import {
+	hazeOfAerosolOpticalDepth,
+	isGeographicSky,
+	type SceneSky,
+} from '@portfolio/project-model/units';
 import { pointInPolygon } from '@portfolio/layout-core/geometry';
 import {
 	sunMarkAnchor,
@@ -131,7 +135,7 @@ export function createSkyHost(input: {
 		get celestial() {
 			const camera = input.evaluation();
 			const haze = isGeographicSky(look.shownSky)
-				? look.shownSky.atmosphere.haze * 100
+				? hazeOfAerosolOpticalDepth(look.shownSky.atmosphere.aerosolOpticalDepth) * 100
 				: (look.shownSky as SceneSky).haze;
 			return dial && camera ? { dial, camera, haze, owner: look.gesture.owner } : null;
 		},

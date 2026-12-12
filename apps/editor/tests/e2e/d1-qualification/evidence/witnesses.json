@@ -424,7 +424,7 @@
    "iterations": 17,
    "bound": 0.00013169226049882706,
    "status": "converged",
-   "ms": 128
+   "ms": 129
   },
   {
    "patch": 0.25,
@@ -433,7 +433,7 @@
    "iterations": 60,
    "bound": 2.0628691108107378e-10,
    "status": "converged",
-   "ms": 129
+   "ms": 133
   }
  ]
 }

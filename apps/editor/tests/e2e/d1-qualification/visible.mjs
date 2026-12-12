@@ -183,12 +183,13 @@ try {
 		const visitor = await shoot(preview, at, join(output, `${backend}-court-preview.png`));
 		await preview.close();
 		// Frozen higher-density control: identical geometry and light, all 49/64/49
-		// original side charts admitted without joining (see README).
+		// original side charts admitted without joining (see README). Re-frozen under
+		// the E1 directional atmosphere; the Ψ-era control was [41,38,34] / [97,80,61].
 		const i = GRID.findIndex(([x, y]) => x === 0.92 && y === 0.45);
 		const wall = { stage: court[i], withdrawn: courtDirect[i], snapshot, snapshotDirect, preview: visitor[i] };
 		expect(stageBank.backend === backend && previewBank.backend === backend, 'requested court backends');
-		expect(levels(wall.withdrawn, [41, 38, 34]) <= 4, `direct wall vs unmerged strips: ${wall.withdrawn}`);
-		expect(levels(wall.stage, [97, 80, 61]) <= 4, `D1 wall vs unmerged strips: ${wall.stage}`);
+		expect(levels(wall.withdrawn, [43, 43, 43]) <= 4, `direct wall vs unmerged strips: ${wall.withdrawn}`);
+		expect(levels(wall.stage, [97, 84, 69]) <= 4, `D1 wall vs unmerged strips: ${wall.stage}`);
 		expect(levels(snapshot, wall.stage) <= 4 && levels(snapshotDirect, wall.withdrawn) <= 4,
 			'graded wall snapshots track both Stage frames');
 		expect(levels(wall.preview, wall.stage) <= 4, `Preview wall vs Stage: ${wall.preview}`);

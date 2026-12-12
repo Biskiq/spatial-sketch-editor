@@ -14,18 +14,8 @@
  * excludes the opposition surge and eclipses.
  */
 
-import { atmospherePath, transmittanceToTop } from './transmittance';
-import { clamp, dot, expRgb, length, normalize, normalizeLuminance, scaleRgb } from './math';
-import type {
-	AtmosphereObserver,
-	AtmosphereProfile,
-	AtmosphereSource,
-	CelestialBodyState,
-	LocalFrame,
-	ResolvedCelestialBody,
-	Rgb,
-	Vec3,
-} from './types';
+import { clamp, dot, length, normalize, normalizeLuminance, scaleRgb } from './math';
+import type { CelestialBodyState, LocalFrame, ResolvedCelestialBody, Rgb, Vec3 } from './types';
 
 export const ASTRONOMICAL_UNIT_METERS = 149_597_870_700;
 export const MEAN_MOON_DISTANCE_METERS = 384_400_000;
@@ -235,30 +225,40 @@ export function aboveAtmosphereNormalIlluminance(
 	return scaleRgb(SOLAR_RGB, lux);
 }
 
+/**
+ * RGB transmittance toward a body from the observer, under the body spectrum:
+ * the mean over the disc's visible part when given its angular radius.
+ */
+export type BodyTransmittance = (
+	direction: Vec3,
+	angularRadiusRadians: number,
+) => {
+	readonly transmittance: Rgb;
+	/** The observer-to-body ray meets the planet. */
+	readonly blocked: boolean;
+};
+
 export type ResolveCelestialBodyOptions = {
 	/** Effective geometric Sun direction, used to orient a lunar terminator. */
 	readonly sunGeometricDirection?: Vec3;
+	/** The World atmosphere's transmittance (E1 spectral); the one source of extinction. */
+	readonly transmittance: BodyTransmittance;
 };
 
 /**
  * Resolve one topocentric body state against the atmosphere and observer.
  *
  * `aboveAtmosphereNormalIlluminance` is before extinction.
- * `directNormalIlluminance` includes geometric transmittance and the
- * geometric visible-disc fraction, not refraction. The apparent disc
+ * `directNormalIlluminance` includes the transmittance averaged over the
+ * visible part of the disc and the geometric visible-disc fraction, not
+ * refraction; the disc radiances carry the same visible-part transmittance. The apparent disc
  * fraction is reported separately for drawing.
  */
 export function resolveCelestialBody(
-	profile: AtmosphereProfile,
-	observer: AtmosphereObserver,
 	state: CelestialBodyState,
 	frame: LocalFrame,
-	options: ResolveCelestialBodyOptions = {},
+	options: ResolveCelestialBodyOptions,
 ): ResolvedCelestialBody {
-	const up = normalize(observer.up ?? [0, 1, 0]);
-	if (dot(up, frame.up) < 1 - 1e-9) {
-		throw new Error('observer up must match the local frame up');
-	}
 	const geometricAltitude = clampDegrees(state.geometricAltitudeDegrees, 'geometric altitude');
 	if (!Number.isFinite(state.azimuthDegrees)) throw new RangeError('azimuth must be finite');
 	if (!Number.isFinite(state.distanceMeters) || state.distanceMeters <= 0) {
@@ -282,9 +282,8 @@ export function resolveCelestialBody(
 	const apparentFraction = visibleDiscFraction(apparentAltitude, radiusDegrees);
 
 	const above = aboveAtmosphereNormalIlluminance(state.kind, state.distanceMeters, phaseAngle);
-	const mu = dot(geometricDirection, up);
-	const path = atmospherePath(profile, observer.heightMeters, mu);
-	const transmittance = path.groundHit ? ([0, 0, 0] as const) : expRgb(path.opticalDepth);
+	const path = options.transmittance(geometricDirection, radiusRadians);
+	const transmittance: Rgb = path.blocked ? [0, 0, 0] : path.transmittance;
 	const direct: Rgb = [
 		above[0] * transmittance[0] * geometricFraction,
 		above[1] * transmittance[1] * geometricFraction,
@@ -343,51 +342,6 @@ export function resolveCelestialBody(
 		observedDiscRadiance,
 		litDiscRadiance,
 		brightLimbDirection,
-		blockedByPlanet: path.groundHit,
+		blockedByPlanet: path.blocked,
 	};
-}
-
-/** Convert a resolved body to the directional source consumed by the radiance integral. */
-export function atmosphereSourceOf(body: ResolvedCelestialBody): AtmosphereSource {
-	return {
-		direction: body.geometricDirection,
-		aboveAtmosphereNormalIlluminance: body.aboveAtmosphereNormalIlluminance,
-		visibleDiscFraction: body.geometricVisibleDiscFraction,
-	};
-}
-
-/**
- * Direct normal illuminance at the observer: above-atmosphere RGB times
- * geometric transmittance times the visible disc fraction. Zero when the
- * observer-to-body ray meets the planet.
- */
-export function directNormalIlluminance(
-	profile: AtmosphereProfile,
-	observer: AtmosphereObserver,
-	source: AtmosphereSource,
-): Rgb {
-	const up = normalize(observer.up ?? [0, 1, 0]);
-	if (!source.aboveAtmosphereNormalIlluminance.every((c) => Number.isFinite(c) && c >= 0)) {
-		throw new RangeError('source illuminance must be finite and non-negative');
-	}
-	const direction = normalize(source.direction);
-	const path = atmospherePath(profile, observer.heightMeters, dot(direction, up));
-	if (path.groundHit) return [0, 0, 0];
-	const t = expRgb(path.opticalDepth);
-	const fraction = clamp(source.visibleDiscFraction ?? 1, 0, 1);
-	return [
-		source.aboveAtmosphereNormalIlluminance[0] * t[0] * fraction,
-		source.aboveAtmosphereNormalIlluminance[1] * t[1] * fraction,
-		source.aboveAtmosphereNormalIlluminance[2] * t[2] * fraction,
-	];
-}
-
-/** Transmittance toward a source from the observer, or zero when the planet blocks it. */
-export function sourceTransmittance(
-	profile: AtmosphereProfile,
-	observer: AtmosphereObserver,
-	source: AtmosphereSource,
-): Rgb {
-	const up = normalize(observer.up ?? [0, 1, 0]);
-	return transmittanceToTop(profile, observer.heightMeters, dot(normalize(source.direction), up));
 }

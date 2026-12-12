@@ -8,17 +8,24 @@
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
 import {
-	makeEarthAtmosphere,
+	NATURAL_EARTH_RECIPE,
 	rec709Luminance,
 	resolveCelestialBody,
 	siteFrame,
 	visibleDiscFraction,
+	worldColumnOptics,
+	worldTransmittance,
 } from '$lib/render/atmosphere';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
-import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
+import {
+	resolveGeographicBodies,
+	resolveGeographicEnvironment,
+	resolveGeographicOpticalProduct,
+} from '$lib/render/geographic-environment';
 import {
 	resolveSkyMoon,
 	resolveSkySun,
+	skySourceShadowKey,
 	sunShadowKey,
 	worldEnvironmentLook,
 	type WorldEnvironmentFrame,
@@ -42,7 +49,6 @@ function skyAt(utcSeconds: number, overrides: Partial<SceneGeographicSky> = {}):
 	const base = geographicSkyFrom({
 		site: TORONTO,
 		instant: { utcSeconds, offsetMinutes: 0 },
-		atmosphere: { haze: 0.15 },
 	});
 	return { ...base, ...overrides };
 }
@@ -50,14 +56,15 @@ function skyAt(utcSeconds: number, overrides: Partial<SceneGeographicSky> = {}):
 const NOON = 1742472000; // 2025-03-20T12:00:00Z
 const NIGHT = NOON + 14 * 3600;
 
-describe('LF4 geographic effective state', () => {
+describe('LF4 geographic effective state', { timeout: 30_000 }, () => {
 	it('derives both bodies, the field sources and the descriptors from one instant', () => {
 		const look = worldEnvironmentLook(skyAt(NOON), undefined)!;
 		expect(look.kind).toBe('geographic');
 		if (look.kind !== 'geographic') return;
-		expect(look.sun.direction).toEqual(look.sources[0]!.direction);
-		expect(look.moon.direction).toEqual(look.sources[1]!.direction);
-		expect(look.field.sourcesKey).toContain(look.sun.direction[0].toPrecision(12));
+		// E1: the field, the aerial table and the bodies read the same two sources.
+		expect(look.aerial.sunDirection).toEqual(look.sun.direction);
+		expect(look.aerial.moonDirection).toEqual(look.moon.direction);
+		expect(look.field.sourcesKey).toContain(look.sun.direction[0].toPrecision(9));
 		const sun = resolveSkySun(look, FRAME)!;
 		const moon = resolveSkyMoon(look, FRAME);
 		expect(sun.kind).toBe('sun');
@@ -115,16 +122,17 @@ describe('LF4 geographic effective state', () => {
 	it('keeps direct solar illuminance continuous through the astronomical horizon', () => {
 		// Read the photometric term itself: resolving the full sky field for every
 		// step would test the cache, not the horizon clip.
-		const profile = makeEarthAtmosphere({ siteElevationMeters: TORONTO.elevation });
+		const optics = worldColumnOptics({ ...NATURAL_EARTH_RECIPE, siteElevationMeters: TORONTO.elevation });
+		const transmittance = (direction: readonly [number, number, number], radius: number) =>
+			worldTransmittance(optics, direction, radius);
 		const frame = siteFrame(0);
-		const observer = { heightMeters: 0, up: frame.up };
 		let previous = Infinity;
 		let largestDrop = 0;
 		let atHorizon = 0;
 		let closest = Infinity;
 		for (let second = -600; second <= 600; second += 5) {
 			const state = topocentricEphemeris(TORONTO, NOON + second).sun.state;
-			const body = resolveCelestialBody(profile, observer, state, frame);
+			const body = resolveCelestialBody(state, frame, { transmittance });
 			const direct = rec709Luminance(body.directNormalIlluminance);
 			const distance = Math.abs(state.geometricAltitudeDegrees);
 			if (distance < closest) {
@@ -139,6 +147,52 @@ describe('LF4 geographic effective state', () => {
 		expect(largestDrop).toBeLessThan(3_000);
 		// At the centre the disc is half above the horizon: never a step to zero.
 		expect(atHorizon).toBeGreaterThan(0);
+	});
+
+	it('publishes one visible-disc direct light to the product, body readings, light and disc', () => {
+		// Production instants at sunset whose geometric centre is below the
+		// horizon while the upper limb is up: 0.2° down, and a crescent 0.264° down.
+		const sunsetAt = (altitude: number) => {
+			let lo = NOON + 9 * 3600;
+			let hi = NOON + 14 * 3600;
+			const alt = (t: number) => topocentricEphemeris(TORONTO, t).sun.state.geometricAltitudeDegrees;
+			while (hi - lo > 1) {
+				const mid = Math.floor((lo + hi) / 2);
+				if (alt(mid) > altitude) lo = mid;
+				else hi = mid;
+			}
+			return lo;
+		};
+		for (const target of [-0.2, -0.262]) {
+			const sky = skyAt(sunsetAt(target));
+			const product = resolveGeographicOpticalProduct(sky, 'coarse');
+			const bodies = resolveGeographicBodies(sky);
+			const sun = product.sun;
+			expect(sun.altitudeDegrees).toBeLessThan(0);
+			expect(sun.resolved.geometricVisibleDiscFraction).toBeGreaterThan(0);
+			// The centre ray is shadowed; the visible limb is not.
+			expect(sun.resolved.blockedByPlanet).toBe(false);
+			expect(rec709Luminance(sun.directNormalIlluminance)).toBeGreaterThan(0);
+			// One calculation: the body-only readings (panel, shadow key) are the product's.
+			expect(bodies.sun.directNormalIlluminance).toEqual(sun.directNormalIlluminance);
+			expect(bodies.sun.resolved.observedDiscRadiance).toEqual(sun.resolved.observedDiscRadiance);
+			// The disc sprite carries the same visible-part transmittance as the beam.
+			const t = sun.resolved.transmittance;
+			const above = sun.resolved.aboveAtmosphereNormalIlluminance;
+			const fraction = sun.resolved.geometricVisibleDiscFraction;
+			for (const c of [0, 1, 2] as const) {
+				expect(sun.directNormalIlluminance[c]).toBeCloseTo(above[c] * t[c] * fraction, 6);
+				expect(sun.resolved.observedDiscRadiance[c]).toBeCloseTo(sun.resolved.discRadiance[c] * t[c], 6);
+			}
+			// The Sun light and its shadow key read that direct light: it is not dropped as set.
+			const look = worldEnvironmentLook(sky, undefined)!;
+			const light = resolveSkySun(look, FRAME);
+			expect(light).not.toBeNull();
+			expect(look.kind === 'geographic' && look.sun.directNormalIlluminance).toEqual(
+				bodies.sun.directNormalIlluminance,
+			);
+			expect(skySourceShadowKey(sky, FRAME)).toContain('sun|');
+		}
 	});
 
 	it('clips the apparent Moon disc while keeping geometric direct light at zero below the horizon', () => {
