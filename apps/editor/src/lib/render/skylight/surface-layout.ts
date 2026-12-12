@@ -127,6 +127,46 @@ function chartOf(plane: Plane, offset: number): SurfaceChart {
 	};
 }
 
+/**
+ * A tessellated wall can exhaust a mesh's side budget on a single flat face.
+ * Recover contiguous strips before refusing it. Match the full directed weld
+ * and continuation direction, never a bounding box across an opening. Only
+ * the sampling domain changes; visibility still traces the original triangles.
+ */
+function joinStrips(planes: Plane[], axis: 'edgeU' | 'edgeV'): Plane[] {
+	const starts = new Map<string, Plane>();
+	const ends = new Map<string, Plane>();
+	const result = new Set<Plane>();
+	for (const plane of planes) {
+		if (!plane.rectangle) {
+			result.add(plane);
+			continue;
+		}
+		const span = plane[axis === 'edgeU' ? 'edgeV' : 'edgeU'];
+		const direction = vertexKey(unit(plane[axis]));
+		const key = (point: Vec3) => [point, span, direction, vertexKey(plane.normal)].join('|');
+		const start = key(plane.anchor);
+		const end = key(linear(plane.anchor, 1, plane[axis], 1));
+		const before = ends.get(start);
+		const after = starts.get(end);
+		let strip = plane;
+		if (before || after) {
+			const anchor = before?.anchor ?? plane.anchor;
+			const last = after ?? plane;
+			const edge = minus(linear(last.anchor, 1, last[axis], 1), anchor);
+			strip = { ...plane, anchor, [axis]: edge };
+			if (before) result.delete(before);
+			if (after) result.delete(after);
+			ends.delete(start);
+			starts.delete(end);
+		}
+		starts.set(key(strip.anchor), strip);
+		ends.set(key(linear(strip.anchor, 1, strip[axis], 1)), strip);
+		result.add(strip);
+	}
+	return [...result];
+}
+
 const horizontal = (plane: Plane) => Math.abs(plane.normal[1]) > 0.999;
 
 /**
@@ -151,6 +191,9 @@ export function makeSurfaceLayout(snapshot: SurfaceSnapshot): SurfaceLayout {
 	let samples = 0;
 	let omitted = 0;
 	for (const plan of plans) {
+		if (plan.sides.length > MAX_MESH_CHARTS) {
+			plan.sides = joinStrips(joinStrips(plan.sides, 'edgeU'), 'edgeV');
+		}
 		const cost = size(plan.sides);
 		if (
 			plan.sides.length > MAX_MESH_CHARTS ||

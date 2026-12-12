@@ -156,9 +156,7 @@ try {
 		expect(new Set(checked.map((r) => r.patch)).size >= 4, `at least four interior patches carry the ratio (${checked.map((r) => r.patch)})`);
 
 		// B · One compiled Layout on the Stage binding and in a fresh detached Preview.
-		// The Preview's visitor camera owns its own framing, so the surfaces are
-		// compared by the published bank, a camera-free magnitude, and the Stage
-		// canvas shows that bank's lift over LF5's direct sky.
+		// Preview enters the same pose through a Camera Cut.
 		const fine = (p) =>
 			p.waitForFunction(
 				() => window.__BISKIQ_PERF_RECORDS__?.some((r) => r.name === 'skylight:bounce' && r.detail.level === 'fine'),
@@ -173,15 +171,27 @@ try {
 		await stage.evaluate(() => window.d1v.redraw());
 		const at = GRID.map(([x, y]) => ({ x: x * 960, y: y * 600 }));
 		const court = await shoot(stage, at, join(output, `${backend}-court-stage.png`));
+		const snapshot = await stage.evaluate(() => window.d1v.snapshot());
 		await stage.evaluate(() => window.d1v.withdraw());
 		await stage.evaluate(() => window.d1v.redraw());
 		const courtDirect = await shoot(stage, at, join(output, `${backend}-court-withdrawn.png`));
+		const snapshotDirect = await stage.evaluate(() => window.d1v.snapshot());
 		await stage.close();
 		const preview = await page();
 		await preview.goto(`${base}/d1-qualification/visible/index.html?preview`);
 		const previewBank = (await fine(preview)).filter((d) => d.level === 'fine').at(-1);
-		await preview.screenshot({ path: join(output, `${backend}-court-preview.png`) });
+		const visitor = await shoot(preview, at, join(output, `${backend}-court-preview.png`));
 		await preview.close();
+		// Frozen higher-density control: identical geometry and light, all 49/64/49
+		// original side charts admitted without joining (see README).
+		const i = GRID.findIndex(([x, y]) => x === 0.92 && y === 0.45);
+		const wall = { stage: court[i], withdrawn: courtDirect[i], snapshot, snapshotDirect, preview: visitor[i] };
+		expect(stageBank.backend === backend && previewBank.backend === backend, 'requested court backends');
+		expect(levels(wall.withdrawn, [41, 38, 34]) <= 4, `direct wall vs unmerged strips: ${wall.withdrawn}`);
+		expect(levels(wall.stage, [97, 80, 61]) <= 4, `D1 wall vs unmerged strips: ${wall.stage}`);
+		expect(levels(snapshot, wall.stage) <= 4 && levels(snapshotDirect, wall.withdrawn) <= 4,
+			'graded wall snapshots track both Stage frames');
+		expect(levels(wall.preview, wall.stage) <= 4, `Preview wall vs Stage: ${wall.preview}`);
 		const lifted = at.filter((_, i) => court[i].some((v, c) => v - courtDirect[i][c] >= 3 && v < 250)).length;
 		expect(lifted >= 3, `the court's bank lifts the Stage canvas (${lifted}/${GRID.length} grid points)`);
 		expect(stageBank.irradiance > 0, `the Stage court publishes a non-zero bank (${stageBank.irradiance})`);
@@ -191,7 +201,7 @@ try {
 
 		reports[backend] = {
 			specimen,
-			court: { grid: GRID, stage: court, withdrawn: courtDirect, lifted, stageBank, previewBank },
+			court: { wall, grid: GRID, stage: court, withdrawn: courtDirect, lifted, stageBank, previewBank },
 			errors,
 		};
 		expect(errors.length === 0, `no page errors (${errors.slice(0, 3)})`);

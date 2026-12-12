@@ -1,0 +1,61 @@
+{
+  "baseline": "08dcded835b08fea4b7ed36d1bf37ec0f1e85c16",
+  "stageAndPreview": "960x600, rounded 5x5 sRGB mean at (0.92, 0.45), guided Preview",
+  "snapshot": "graded srgb8 pixel at (0.92, 0.45)",
+  "control": "Baseline with MAX_MESH_CHARTS=64, unmerged strips, Stage only",
+  "sideChartsBefore": [49, 64, 49],
+  "reports": {
+    "webgpu": {
+      "before": {
+        "stage": [0, 0, 0],
+        "withdrawn": [0, 0, 0],
+        "preview": [0, 0, 0],
+        "snapshot": [0, 0, 0],
+        "snapshotDirect": [0, 0, 0],
+        "lifted": 12,
+        "stageBank": 11195.673665364584,
+        "previewBank": 11195.673665364584
+      },
+      "control": {
+        "stage": [97, 80, 61],
+        "withdrawn": [41, 38, 34]
+      },
+      "after": {
+        "stage": [97, 80, 61],
+        "withdrawn": [41, 38, 34],
+        "preview": [97, 80, 61],
+        "snapshot": [97, 80, 61],
+        "snapshotDirect": [41, 38, 35],
+        "lifted": 18,
+        "stageBank": 11195.673665364584,
+        "previewBank": 11195.673665364584
+      }
+    },
+    "webgl2": {
+      "before": {
+        "stage": [0, 0, 0],
+        "withdrawn": [0, 0, 0],
+        "preview": [0, 0, 0],
+        "snapshot": [0, 0, 0],
+        "snapshotDirect": [0, 0, 0],
+        "lifted": 12,
+        "stageBank": 11195.673665364584,
+        "previewBank": 11195.673665364584
+      },
+      "control": {
+        "stage": [97, 80, 61],
+        "withdrawn": [41, 38, 34]
+      },
+      "after": {
+        "stage": [97, 80, 61],
+        "withdrawn": [41, 38, 34],
+        "preview": [97, 80, 61],
+        "snapshot": [97, 80, 61],
+        "snapshotDirect": [41, 38, 35],
+        "lifted": 18,
+        "stageBank": 11195.673665364584,
+        "previewBank": 11195.673665364584
+      }
+    }
+  }
+}
