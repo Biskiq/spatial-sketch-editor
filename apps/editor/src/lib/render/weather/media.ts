@@ -4,6 +4,7 @@ import { queryOpticalScene } from '../optics/query';
 import type { OpticalScene } from '../optics/scene';
 import type { DiffuseLight } from '../diffuse/types';
 import { pointAttenuation } from '../diffuse/sources';
+import { interval, ordered, fogDepth } from './bounds';
 import { at, dot, hg, shadow, triple, type Weather } from './clouds';
 
 const black: Vec3 = [0, 0, 0];
@@ -24,7 +25,6 @@ export function integrate(extinction: Vec3, j: Vec3, d: number): Segment {
 		),
 	};
 }
-import { interval, ordered, fogDepth } from './bounds';
 export function visibility(scene: OpticalScene, o: Vec3, d: Vec3, end?: Vec3) {
 	const result = queryOpticalScene(
 		scene,
@@ -63,21 +63,19 @@ export function incidentSource(
 	world: MediumWorld,
 	active: readonly FogVolume[],
 	p: Vec3,
-	d: Vec3 | null,
+	directions: readonly Vec3[],
 ) {
-	const sum = [0, 0, 0];
+	const sum = directions.map(() => [0, 0, 0]);
 	const add = (to: Vec3, rgb: Vec3, scale: number, end?: Vec3, isotropic = false) => {
 		if (!scale || !rgb.some(Boolean)) return;
 		const t = visibility(world.scene, p, to, end);
 		const far = end ? Math.hypot(end[0] - p[0], end[1] - p[1], end[2] - p[2]) : Infinity;
 		const beer = Math.exp(-fogDepth(world.volumes, p, to, far));
 		for (const v of active) {
-			const factor =
-				v.density *
-				scale *
-				beer *
-				(isotropic ? 1 : d === null ? 1 / (4 * Math.PI) : hg(v.g, dot(to, d)));
-			for (let k = 0; k < 3; k++) sum[k] += factor * v.albedo[k]! * t[k]! * rgb[k]!;
+			directions.forEach((d, i) => {
+				const factor = v.density * scale * beer * (isotropic ? 1 : hg(v.g, dot(to, d)));
+				for (let k = 0; k < 3; k++) sum[i]![k] += factor * v.albedo[k]! * t[k]! * rgb[k]!;
+			});
 		}
 	};
 	for (const u of axes) add(u, world.diffuse, 1 / axes.length, undefined, true);
@@ -121,7 +119,9 @@ export function march(world: MediumWorld, o: Vec3, d: Vec3, far: number, steps =
 			const start = a + j * ds;
 			const air = world.air?.(start, start + ds) ?? identity;
 			const ext = triple((k) => -Math.log(Math.max(1e-30, air.T[k]!)) / ds);
-			const local = incidentSource({ ...world, volumes }, active, at(o, d, start + 0.5 * ds), d);
+			const local = incidentSource({ ...world, volumes }, active, at(o, d, start + 0.5 * ds), [
+				d,
+			])[0]!;
 			const combined = triple(
 				(k) =>
 					local[k]! + air.S[k]! * (ext[k] === 0 ? 1 / ds : ext[k]! / -Math.expm1(-ds * ext[k]!)),

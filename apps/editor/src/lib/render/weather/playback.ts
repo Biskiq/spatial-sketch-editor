@@ -30,14 +30,14 @@ function volume(data: Float32Array, n: number) {
 		Uint16Array.from(data, (v) => DataUtils.toHalfFloat(Math.min(65000, v))),
 		n,
 		n,
-		n,
+		n * 6,
 	);
 	t.type = HalfFloatType;
 	t.needsUpdate = true;
 	return t;
 }
 export function fogView() {
-	const grid = texture3D(volume(new Float32Array(4), 1));
+	const grid = texture3D(volume(new Float32Array(24), 1));
 	const lo = uniform(new Vector3()),
 		extent = uniform(new Vector3(1, 1, 1));
 	const enabled = uniform(0);
@@ -81,7 +81,20 @@ export function fogView() {
 				through = ta.toVar();
 			Loop(24, ({ i }) => {
 				const p = cameraPosition.add(dir.mul(start.add(ds.mul(float(i).add(0.5)))));
-				const cell = grid.sample(p.sub(lo).div(extent)).level(float(0)).toVar();
+				const uv = p.sub(lo).div(extent).clamp(0, 0.999999).toVar();
+				const sample = (component: Scalar, axis: number) =>
+					grid
+						.sample(
+							vec3(
+								uv.xy,
+								uv.z
+									.add(select(component.greaterThanEqual(0), float(axis), float(axis + 1)))
+									.div(6),
+							),
+						)
+						.level(float(0))
+						.mul(component.mul(component));
+				const cell = sample(dir.x, 0).add(sample(dir.y, 2)).add(sample(dir.z, 4)).toVar();
 				const sigma = air.add(cell.a);
 				const t = exp(sigma.mul(ds).negate()).toVar();
 				const length = mix(

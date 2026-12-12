@@ -23,8 +23,8 @@ function domain(boxes: { center: Vec3; halfSize: Vec3 }[]) {
 	return { min, size };
 }
 /** V1-only worker products. Rain stores the top exposed height, independently
- * of precipitation amount and material uptake. Fog stores the zeroth angular
- * moment of local lighting and the extinction coefficient. */
+ * of precipitation amount and material uptake. Fog stores the six axial samples
+ * of the HG mixture and the extinction coefficient. */
 export async function bakeWeather(
 	scene: OpticalScene,
 	sources: DiffuseSources,
@@ -80,7 +80,7 @@ export async function bakeWeather(
 			}),
 		);
 		const n = fine ? 24 : 10,
-			data = new Float32Array(n * n * n * 4);
+			data = new Float32Array(n * n * n * 4 * 6);
 		const diffuse = triple((i) => (sources.skyIrradiance?.[i] ?? 0) / Math.PI);
 		const world = { scene, volumes, weather, diffuse, lights: sources.lights };
 		for (let z = 0; z < n; z++) {
@@ -90,8 +90,18 @@ export async function bakeWeather(
 					const p = triple((i) => min[i]! + (size[i]! * ([x, y, z][i]! + 0.5)) / n);
 					const active = volumes.filter((v) => contains(v, p));
 					if (!active.length) continue;
-					const j = incidentSource(world, active, p, null);
-					data.set([...j, active.reduce((s, v) => s + v.density, 0)], 4 * (x + n * (y + n * z)));
+					const j = incidentSource(world, active, p, [
+						[1, 0, 0],
+						[-1, 0, 0],
+						[0, 1, 0],
+						[0, -1, 0],
+						[0, 0, 1],
+						[0, 0, -1],
+					]);
+					const extinction = active.reduce((s, v) => s + v.density, 0);
+					j.forEach((rgb, face) =>
+						data.set([...rgb, extinction], 4 * (x + n * (y + n * (z + n * face)))),
+					);
 				}
 		}
 		bank.fog = { min, size, n, data };
