@@ -6,6 +6,13 @@
  * quadrant (anisotropic GGX is symmetric under `x → -x` and `y → -y`), and its
  * cosine-weighted hemispherical mean `E_avg = (1/π) ∫ E cosθ dω`.
  *
+ * The azimuth axis is the log projected width `ψ = ln(α_φ/α_y) / ln(α_x/α_y)`,
+ * `α_φ² = α_x² cos²φ + α_y² sin²φ`, rather than φ. Masking depends on `α_φ tanθ`,
+ * and at a 400:1 aspect E changes within ~α_y/α_x of the narrow axis: a uniform
+ * φ grid under-estimated E there by up to 0.22, and the coupling `E + (1 − E_tab)`
+ * created that much energy. The roughness lattice starts at the r187 floor and
+ * clusters toward it, so `r = 0.045` is a node rather than a blend.
+ *
  * They are integrated numerically from the same GGX functions the evaluator
  * uses (visible-normal importance sampling on a Hammersley set), never fitted,
  * and computed lazily: only the parameter cells a material touches are built.
@@ -18,6 +25,7 @@
  * layered lobe reduces to the accuracy of `E` itself.
  */
 import {
+	CRAFT_ROUGHNESS_FLOOR,
 	charlieSheen,
 	fresnelDielectric,
 	ggxAlpha,
@@ -28,19 +36,30 @@ import {
 	type Dir,
 } from './craft-microfacet';
 
-const MU_CELLS = 32;
-const PHI_CELLS = 6;
+const MU_CELLS = 48;
+const PHI_CELLS = 12;
 const SAMPLES = 384;
-/** Roughness/anisotropy lattice for interpolated tables. */
+/** Roughness/anisotropy lattice for interpolated tables (roughness √-clustered at the floor). */
 const R_STEPS = 32;
 const A_STEPS = 16;
 const AVG_MU = 96;
-const MU_MIN = 1e-4;
+const AVG_PSI = 48;
+const MU_MIN = 1e-5;
+const LOG_MU_SPAN = Math.log(1 / MU_MIN);
+
+/** The lobe widths a table's azimuth axis is measured in (`null` for an azimuth-free lobe). */
+type TableAxis = { readonly x: number; readonly y: number; readonly logAspect: number } | null;
 
 export type AlbedoTable = {
 	readonly values: Float64Array;
 	readonly average: number;
+	readonly axis: TableAxis;
 };
+
+function axisOf(alpha: { x: number; y: number }): TableAxis {
+	const logAspect = Math.log(alpha.x / alpha.y);
+	return logAspect > 1e-9 ? { x: alpha.x, y: alpha.y, logAspect } : null;
+}
 
 function radicalInverse(i: number): number {
 	let bits = i >>> 0;
@@ -52,14 +71,32 @@ function radicalInverse(i: number): number {
 	return bits / 4294967296;
 }
 
-/** `μ = s²` on a uniform `s` grid: albedo varies fastest toward grazing. */
+/**
+ * `μ` log-spaced from `MU_MIN` to 1. Masking depends on `α_φ tanθ ≈ α_φ/μ`, so a
+ * narrow lobe changes E between `μ ≈ α_φ/20` and `μ ≈ α_φ`: a log grid resolves
+ * that ratio equally for every width (a `μ = s²` grid left ~3 nodes below
+ * `μ = 0.01` and under-estimated E by 0.07 on the narrow axis of `α_y = 0.002`).
+ */
 function muAt(i: number): number {
-	const s = i / (MU_CELLS - 1);
-	return Math.max(MU_MIN, s * s);
+	return MU_MIN * Math.exp((i / (MU_CELLS - 1)) * LOG_MU_SPAN);
 }
 
-function phiAt(j: number): number {
-	return ((Math.PI / 2) * j) / (PHI_CELLS - 1);
+/** ψ ∈ [0, 1] (0 on the narrow `y` axis) → φ ∈ [0, π/2]. */
+function phiOfPsi(axis: TableAxis, psi: number): number {
+	if (axis === null) return (Math.PI / 2) * (1 - psi);
+	const ratio = Math.exp(psi * axis.logAspect) * axis.y;
+	const cos2 = (ratio * ratio - axis.y * axis.y) / (axis.x * axis.x - axis.y * axis.y);
+	return Math.acos(Math.sqrt(Math.min(1, Math.max(0, cos2))));
+}
+
+function psiOf(axis: TableAxis, wo: Dir): number {
+	const x2 = wo[0] * wo[0];
+	const y2 = wo[1] * wo[1];
+	const planar = x2 + y2;
+	if (planar <= 0) return 1;
+	if (axis === null) return 1 - Math.atan2(Math.sqrt(y2), Math.sqrt(x2)) / (Math.PI / 2);
+	const width = Math.sqrt((axis.x * axis.x * x2 + axis.y * axis.y * y2) / planar);
+	return Math.min(1, Math.max(0, Math.log(width / axis.y) / axis.logAspect));
 }
 
 function directionOf(mu: number, phi: number): Dir {
@@ -69,10 +106,9 @@ function directionOf(mu: number, phi: number): Dir {
 
 /** Bilinear lookup of a table at an outgoing direction (quadrant-folded). */
 export function albedoAt(table: AlbedoTable, wo: Dir): number {
-	const mu = Math.min(1, Math.max(0, wo[2]));
-	const phi = Math.atan2(Math.abs(wo[1]), Math.abs(wo[0]));
-	const fi = Math.sqrt(mu) * (MU_CELLS - 1);
-	const fj = (phi / (Math.PI / 2)) * (PHI_CELLS - 1);
+	const mu = Math.min(1, Math.max(MU_MIN, wo[2]));
+	const fi = (Math.log(mu / MU_MIN) / LOG_MU_SPAN) * (MU_CELLS - 1);
+	const fj = psiOf(table.axis, wo) * (PHI_CELLS - 1);
 	const i0 = Math.min(MU_CELLS - 2, Math.floor(fi));
 	const j0 = Math.min(PHI_CELLS - 2, Math.floor(fj));
 	const ti = fi - i0;
@@ -85,22 +121,23 @@ export function albedoAt(table: AlbedoTable, wo: Dir): number {
 	);
 }
 
-function finish(values: Float64Array): AlbedoTable {
-	const partial: AlbedoTable = { values, average: 0 };
-	// E_avg = (1/π)∫E cosθ dω = (2/π)·2∫_0^{π/2}∫_0^1 E μ dμ dφ / … by midpoint
-	// quadrature of the interpolated table, so the coupling closes exactly.
+function finish(values: Float64Array, axis: TableAxis): AlbedoTable {
+	const partial: AlbedoTable = { values, average: 0, axis };
+	// E_avg = (1/π)∫E cosθ dω = (4/π)∫_0^{π/2}∫_0^1 E μ dμ dφ, by midpoint
+	// quadrature of the interpolated table: μ uniform, and ψ bins weighted by
+	// the exact azimuth they span, so the narrow-axis layer is measured.
 	let sum = 0;
-	const phiSteps = 24;
-	for (let a = 0; a < AVG_MU; a += 1) {
-		const mu = (a + 0.5) / AVG_MU;
+	for (let b = 0; b < AVG_PSI; b += 1) {
+		const span = phiOfPsi(axis, b / AVG_PSI) - phiOfPsi(axis, (b + 1) / AVG_PSI);
+		const phi = phiOfPsi(axis, (b + 0.5) / AVG_PSI);
 		let row = 0;
-		for (let b = 0; b < phiSteps; b += 1) {
-			const phi = ((b + 0.5) / phiSteps) * (Math.PI / 2);
-			row += albedoAt(partial, directionOf(mu, phi));
+		for (let a = 0; a < AVG_MU; a += 1) {
+			const mu = (a + 0.5) / AVG_MU;
+			row += albedoAt(partial, directionOf(mu, phi)) * mu;
 		}
-		sum += (row / phiSteps) * mu;
+		sum += (row / AVG_MU) * span;
 	}
-	return { values, average: (2 * sum) / AVG_MU };
+	return { values, average: (4 / Math.PI) * sum, axis };
 }
 
 /** Albedo of a GGX reflection lobe with a per-half-vector Fresnel weight. */
@@ -109,9 +146,10 @@ function integrateGgx(
 	fresnel: (cosVH: number) => number,
 ): AlbedoTable {
 	const values = new Float64Array(MU_CELLS * PHI_CELLS);
+	const axis = axisOf(alpha);
 	for (let i = 0; i < MU_CELLS; i += 1) {
 		for (let j = 0; j < PHI_CELLS; j += 1) {
-			const wo = directionOf(muAt(i), phiAt(j));
+			const wo = directionOf(muAt(i), phiOfPsi(axis, j / (PHI_CELLS - 1)));
 			const g1 = ggxG1(wo, alpha);
 			let sum = 0;
 			for (let s = 0; s < SAMPLES; s += 1) {
@@ -125,7 +163,7 @@ function integrateGgx(
 			values[i * PHI_CELLS + j] = sum / SAMPLES;
 		}
 	}
-	return finish(values);
+	return finish(values, axis);
 }
 
 const cache = new Map<string, AlbedoTable>();
@@ -139,10 +177,16 @@ function cached(key: string, build: () => AlbedoTable): AlbedoTable {
 	return table;
 }
 
+/** Roughness lattice node `ri`: `r = F + (1 − F)(ri/R)²` from the floor `F`. */
+function roughnessAt(ri: number): number {
+	const t = ri / R_STEPS;
+	return CRAFT_ROUGHNESS_FLOOR + (1 - CRAFT_ROUGHNESS_FLOOR) * t * t;
+}
+
 /** `eta === null` integrates the Fresnel-free (white) lobe used by Kulla–Conty. */
 function latticeTable(ri: number, aj: number, eta: number | null): AlbedoTable {
 	return cached(`ggx|${ri}|${aj}|${eta ?? 'white'}`, () => {
-		const alpha = ggxAlpha(ri / R_STEPS, aj / A_STEPS);
+		const alpha = ggxAlpha(roughnessAt(ri), aj / A_STEPS);
 		return integrateGgx(alpha, eta === null ? () => 1 : (cosVH) => fresnelDielectric(cosVH, eta));
 	});
 }
@@ -158,7 +202,8 @@ export function ggxLobeAlbedo(
 	eta: number | null,
 	wo: Dir,
 ): { readonly e: number; readonly average: number } {
-	const fr = Math.min(1, Math.max(0, roughness)) * R_STEPS;
+	const r = Math.min(1, Math.max(CRAFT_ROUGHNESS_FLOOR, roughness));
+	const fr = Math.sqrt((r - CRAFT_ROUGHNESS_FLOOR) / (1 - CRAFT_ROUGHNESS_FLOOR)) * R_STEPS;
 	const fa = Math.min(1, Math.max(0, anisotropy)) * A_STEPS;
 	const r0 = Math.min(R_STEPS - 1, Math.floor(fr));
 	const a0 = Math.min(A_STEPS - 1, Math.floor(fa));
@@ -192,11 +237,14 @@ export function sheenAlbedo(sheenRoughness: number, wo: Dir): number {
 		const n = 128;
 		for (let i = 0; i < MU_CELLS; i += 1) {
 			const wo2 = directionOf(muAt(i), 0);
-			// Midpoint quadrature uniform in θi (dense toward the horizon, where
-			// the Charlie lobe concentrates) and in φi.
+			// Midpoint quadrature in θi clustered toward the horizon, where the
+			// Charlie lobe concentrates at grazing (θ = (π/2)(1 − (1 − u)²)), and
+			// uniform in φi.
 			let sum = 0;
 			for (let a = 0; a < n; a += 1) {
-				const theta = ((a + 0.5) / n) * (Math.PI / 2);
+				const u = (a + 0.5) / n;
+				const theta = (Math.PI / 2) * (1 - (1 - u) * (1 - u));
+				const dTheta = Math.PI * (1 - u);
 				const sinT = Math.sin(theta);
 				const cosT = Math.cos(theta);
 				for (let b = 0; b < n; b += 1) {
@@ -205,13 +253,13 @@ export function sheenAlbedo(sheenRoughness: number, wo: Dir): number {
 					const hy = sinT * Math.sin(phi) + wo2[1];
 					const hz = cosT + wo2[2];
 					const cosH = hz / Math.hypot(hx, hy, hz);
-					sum += charlieSheen(cosT, wo2[2], cosH, r) * cosT * sinT;
+					sum += charlieSheen(cosT, wo2[2], cosH, r) * cosT * sinT * dTheta;
 				}
 			}
-			const e = (sum * (Math.PI / 2) * 2 * Math.PI) / (n * n);
+			const e = (sum * 2 * Math.PI) / (n * n);
 			for (let j = 0; j < PHI_CELLS; j += 1) values[i * PHI_CELLS + j] = e;
 		}
-		return finish(values);
+		return finish(values, null);
 	});
 	return albedoAt(table, wo);
 }

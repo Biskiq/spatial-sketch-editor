@@ -162,31 +162,71 @@ export function charlieD(cosThetaH: number, sheenRoughness: number): number {
 }
 
 /**
- * Estevez & Kulla's fitted Smith Λ for the Charlie distribution (2017, table 1),
- * interpolated between its `α = 0` and `α = 1` fits by `1 − (1 − α)²`.
+ * The exact Smith Λ of the Charlie distribution, from the projected-area
+ * identity `μ(1 + Λ(μ)) = ∫ D(m) ⟨ω·m⟩₊ dm` of a normalised D (Heitz 2014).
+ *
+ * Estevez & Kulla's fitted Λ (2017, table 1) was used before: below `α ≈ 0.09`
+ * (`r ≈ 0.3`) it underestimates masking (Λ 164 against an exact 401 at
+ * `r = 0.1`, `μ = 0.01`) and the sheen albedo reached 2.1. The azimuthal
+ * integral is closed-form, so each roughness costs one 1D quadrature per node
+ * of a `q(μ) = μ(1 + Λ)` table, which is smooth and finite at grazing.
  */
-function charlieL(x: number, alpha: number): number {
-	const t = 1 - (1 - alpha) * (1 - alpha);
-	const a = 25.3245 + (21.5473 - 25.3245) * t;
-	const b = 3.32435 + (3.82987 - 3.32435) * t;
-	const c = 0.16801 + (0.19823 - 0.16801) * t;
-	const d = -1.27393 + (-1.9776 + 1.27393) * t;
-	const e = -4.85967 + (-4.32054 + 4.85967) * t;
-	return a / (1 + b * Math.pow(x, c)) + d * x + e;
+const CHARLIE_MU_NODES = 128;
+const CHARLIE_THETA_STEPS = 2048;
+const charlieTables = new Map<number, Float64Array>();
+
+function charlieProjectedArea(mu: number, sheenRoughness: number): number {
+	const sinO = Math.sqrt(Math.max(0, 1 - mu * mu));
+	const dt = Math.PI / 2 / CHARLIE_THETA_STEPS;
+	let q = 0;
+	for (let k = 0; k < CHARLIE_THETA_STEPS; k += 1) {
+		const t = (k + 0.5) * dt;
+		const st = Math.sin(t);
+		const ct = Math.cos(t);
+		const a = mu * ct;
+		const b = sinO * st;
+		// ∫₀^{2π} max(0, a + b cos φ) dφ.
+		const azimuth =
+			a >= b
+				? 2 * Math.PI * a
+				: 2 * (a * Math.acos(-a / b) + Math.sqrt(Math.max(0, b * b - a * a)));
+		q += charlieD(ct, sheenRoughness) * azimuth * st * dt;
+	}
+	return q;
+}
+
+function charlieTable(sheenRoughness: number): Float64Array {
+	let table = charlieTables.get(sheenRoughness);
+	if (table === undefined) {
+		table = new Float64Array(CHARLIE_MU_NODES + 1);
+		for (let i = 0; i <= CHARLIE_MU_NODES; i += 1) {
+			table[i] = charlieProjectedArea(i / CHARLIE_MU_NODES, sheenRoughness);
+		}
+		charlieTables.set(sheenRoughness, table);
+	}
+	return table;
 }
 
 export function charlieLambda(cosTheta: number, sheenRoughness: number): number {
-	const alpha = Math.max(1e-4, sheenRoughness * sheenRoughness);
 	const mu = Math.min(1, Math.abs(cosTheta));
-	return mu < 0.5
-		? Math.exp(charlieL(mu, alpha))
-		: Math.exp(2 * charlieL(0.5, alpha) - charlieL(1 - mu, alpha));
+	if (mu <= 0) return Number.POSITIVE_INFINITY;
+	const table = charlieTable(sheenRoughness);
+	const f = mu * CHARLIE_MU_NODES;
+	const i = Math.min(CHARLIE_MU_NODES - 1, Math.floor(f));
+	const t = f - i;
+	const q = (1 - t) * table[i]! + t * table[i + 1]!;
+	return Math.max(0, q / mu - 1);
+}
+
+/** Drop the lazily built Charlie Λ tables. */
+export function clearCharlieLambdaTables(): void {
+	charlieTables.clear();
 }
 
 /**
  * The physical sheen lobe `D·G2 / (4 μi μo)` with height-correlated Charlie
- * masking-shadowing. Reciprocal and energy-bounded (unlike Neubelt's
- * visibility, whose albedo exceeds one toward grazing).
+ * masking-shadowing from the exact Λ. Reciprocal and energy-bounded (unlike
+ * Neubelt's visibility, whose albedo exceeds one toward grazing).
  */
 export function charlieSheen(
 	cosI: number,

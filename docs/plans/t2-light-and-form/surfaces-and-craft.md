@@ -66,17 +66,23 @@ Require white-furnace hemispherical integration across incident angle, anisotrop
 - an exact-Fresnel dielectric with a coupled Lambert body;
 - a Kulla–Conty conductor;
 - one IOR-1.5 GGX coat, attenuating on entry and exit;
-- physical Charlie sheen, D·G₂ with the Estevez–Kulla Λ (Neubelt is not energy-bounded, so it is rejected);
+- physical Charlie sheen, D·G₂ with the exact tabulated Charlie Λ (the Estevez–Kulla fit and Neubelt are not
+  energy-bounded at admitted roughness, so both are rejected);
 - filtered metric warp/weft;
-- VNDF spherical-cap sampling with the full mixture PDF.
+- VNDF spherical-cap sampling with the full, nonnegative mixture PDF;
+- one geometric/shading normal contract (`craft-transport.ts`): zero below the geometric surface without pdf
+  renormalisation, and a shading normal bent toward the geometric one for a view below it.
 
 Raster playback (`craft-surface-tsl.ts`) is r187's physical material with three changes. The fabrication tangent is the anisotropy frame. The coat uses the craft shading normal. Direct multiscatter reads Ess at the RMS-equivalent anisotropic width, which corrects a demonstrated rough-metal energy error: brushed brass albedo was 0.59 against 0.73 physical and is now 0.738 against 0.729. LF6 and D1 admit ceramic and metal through the existing PBR contract and withhold timber and cloth (`procedural-reflectance`).
 
 Measured:
 
-- lossless furnace 0.99–1.0004, with coat and sheen energy-bounded;
+- lossless furnace 0.99–1.0004, with coat and sheen energy-bounded, and ≤ 1.0033 (Monte Carlo) at the envelope
+  edges: roughness floor, anisotropy 0.9, IOR 1.3–2.0, coated conductors, sheen roughness 0.1;
 - reciprocity 3e-15;
-- sampling/PDF χ² 69.9 over 64 bins;
+- sampling/PDF χ² 56.5–82.1 over 64 bins, and unbiased sampling and MIS with a perturbed shading normal;
+- LF6 site and hit capture of isotropic, anisotropic and IOR-2.0 ceramic within 2e-7 of the contract, with the
+  declared D1 single-ρ spread (≤ +9.2 % at IOR 2.0) and capture-vs-physical coated loss (+12 % hemispherical);
 - GPU↔r187-mirror per-pixel ≤ 3e-4 on both backends, except a 0.4 % FP32 coat peak;
 - recorded coat (+7 % normal, +41 % grazing), sheen and multiscatter-distribution limits;
 - Artwork bit-identical.

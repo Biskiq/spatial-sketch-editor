@@ -15,13 +15,22 @@ import {
 	type Rgb,
 } from '../../src/materials/craft-bsdf';
 import {
+	charlieD,
+	charlieLambda,
+	charlieSheen,
 	dielectricF0,
 	fresnelConductor,
 	fresnelDielectric,
 	fresnelSchlick,
+	ggxAlpha,
+	ggxG1,
+	ggxG2,
+	reflect,
+	sampleGgxVndf,
 	type Dir,
 } from '../../src/materials/craft-microfacet';
-import { ggxLobeAlbedo } from '../../src/materials/craft-albedo';
+import { ggxLobeAlbedo, sheenAlbedo } from '../../src/materials/craft-albedo';
+import { CRAFT_ANISOTROPY_LIMIT, CRAFT_SHEEN_ROUGHNESS_MIN } from '../../src/materials/craft-surface';
 
 const WHITE: Rgb = [1, 1, 1];
 
@@ -411,5 +420,173 @@ describe('C2 · anisotropy, coat and sheen response', { timeout: 60000 }, () => 
 		expect(grazing[0]).toBeGreaterThan(normal[0]);
 		expect(normal[1] / normal[0]).toBeCloseTo(0.5, 6);
 		expect(grazing[2] / grazing[0]).toBeCloseTo(0.25, 6);
+	});
+});
+
+/**
+ * The admitted envelope's edges: the roughness floor at full anisotropy
+ * (α_y = 0.002, α_x ≈ 0.9), grazing views on the narrow axis, IOR 1.3/2.0,
+ * coated conductors and sheen at its minimum roughness. Quadrature cannot
+ * resolve these lobes, so each check uses an estimator independent of the
+ * albedo tables: VNDF integration of the single-scatter lobe, or the full
+ * BSDF's Monte Carlo furnace with a standard-error bound.
+ */
+describe('C2 · envelope edges', { timeout: 120000 }, () => {
+	const FLOOR = 0.045;
+	const EDGE_VIEWS: [number, number][] = [
+		// [μ = cosθo, φo]: φ near π/2 is the narrow (α_y) axis at a = 0.9.
+		[1e-4, Math.PI / 2],
+		[0.002, Math.PI / 2],
+		[0.005, 1.54],
+		[0.01, 1.52],
+		[0.02, 1.45],
+		[0.05, 1.3],
+		[0.2, 0.7],
+		[0.6, 0],
+	];
+	const viewOf = ([mu, phi]: [number, number]): Dir => dirOf(Math.acos(mu), phi);
+
+	/** Single-scatter albedo of one GGX lobe by stratified VNDF integration (no table). */
+	function vndfAlbedo(roughness: number, anisotropy: number, eta: number | null, wo: Dir, n = 16384): number {
+		const alpha = ggxAlpha(roughness, anisotropy);
+		const g1 = ggxG1(wo, alpha);
+		const side = Math.round(Math.sqrt(n));
+		let sum = 0;
+		for (let a = 0; a < side; a += 1) {
+			for (let b = 0; b < side; b += 1) {
+				const h = sampleGgxVndf(wo, alpha, (a + 0.5) / side, (b + 0.5) / side);
+				const wi = reflect(wo, h);
+				if (wi[2] <= 0) continue;
+				const cosVH = wo[0] * h[0] + wo[1] * h[1] + wo[2] * h[2];
+				const fresnel = eta === null ? 1 : fresnelDielectric(cosVH, eta);
+				sum += (fresnel * ggxG2(wi, wo, alpha)) / g1;
+			}
+		}
+		return sum / (side * side);
+	}
+
+	/** Monte Carlo white furnace of the full BSDF: mean and standard error per channel max. */
+	function furnace(bsdf: CraftBsdf, wo: Dir, n = 60000): { mean: number; se: number; negativePdf: number } {
+		const next = rng(11);
+		let m = 0;
+		let m2 = 0;
+		let negativePdf = 0;
+		for (let k = 0; k < n; k += 1) {
+			const s = sampleCraftBsdf(bsdf, wo, next(), next(), next());
+			if (s === null) continue;
+			if (!(s.pdf >= 0)) negativePdf += 1;
+			const w = Math.max(...s.weight);
+			m += w;
+			m2 += w * w;
+		}
+		const mean = m / n;
+		return { mean, se: Math.sqrt(Math.max(0, m2 / n - mean * mean) / n), negativePdf };
+	}
+
+	it('the GGX albedo tables track VNDF integration at the floor and full anisotropy', async () => {
+		let worst = 0;
+		for (const roughness of [FLOOR, 0.06, 0.1, 0.3]) {
+			for (const anisotropy of [0, 0.75, CRAFT_ANISOTROPY_LIMIT]) {
+				await yieldToWorker();
+				for (const eta of [null, 1.3, 2.0]) {
+					for (const view of EDGE_VIEWS) {
+						const wo = viewOf(view);
+						const error = ggxLobeAlbedo(roughness, anisotropy, eta, wo).e - vndfAlbedo(roughness, anisotropy, eta, wo);
+						worst = Math.max(worst, Math.abs(error));
+					}
+				}
+			}
+		}
+		metric('albedo-table.edge-error', worst);
+		expect(worst).toBeLessThan(0.01);
+	});
+
+	const edgeCases: [string, CraftBsdf][] = [
+		['metal floor a0.9', metal(FLOOR, CRAFT_ANISOTROPY_LIMIT)],
+		['ceramic floor η1.3', ceramic(FLOOR, 0, WHITE, 1.3)],
+		['ceramic floor a0.9 η2.0', ceramic(FLOOR, CRAFT_ANISOTROPY_LIMIT, WHITE, 2.0)],
+		['coated metal floor a0.9', { ...metal(FLOOR, CRAFT_ANISOTROPY_LIMIT), coat: { weight: 1, roughness: FLOOR } }],
+		['coated ceramic a0.9 η2.0', { ...ceramic(0.2, CRAFT_ANISOTROPY_LIMIT, WHITE, 2.0), coat: { weight: 1, roughness: 0.3 } }],
+		[
+			'cloth, minimum sheen roughness',
+			{ ...cloth(0.2, 0.6), sheen: { color: WHITE, roughness: CRAFT_SHEEN_ROUGHNESS_MIN } },
+		],
+	];
+	for (const [name, bsdf] of edgeCases) {
+		it(`${name}: Monte Carlo furnace ≤ 1% + 4σ with a nonnegative mixture pdf`, async () => {
+			const rows: number[] = [];
+			for (const view of EDGE_VIEWS) {
+				await yieldToWorker();
+				const { mean, se, negativePdf } = furnace(bsdf, viewOf(view));
+				rows.push(mean);
+				expect(negativePdf).toBe(0);
+				expect(mean).toBeLessThanOrEqual(1.01 + 4 * se);
+			}
+			metric(`furnace-mc.${name}`, { min: Math.min(...rows), max: Math.max(...rows) });
+		});
+	}
+
+	it('the Charlie Λ is the exact projected-area Λ of its distribution', () => {
+		// Independent: μ(1 + Λ) = ∫ D(m)⟨ω·m⟩₊ dm by 2D midpoint quadrature in (θm, φm).
+		function exact(mu: number, r: number): number {
+			const wo = dirOf(Math.acos(mu), 0);
+			const n = 1200;
+			let q = 0;
+			for (let a = 0; a < n; a += 1) {
+				const t = ((a + 0.5) / n) * (Math.PI / 2);
+				const st = Math.sin(t);
+				const ct = Math.cos(t);
+				for (let b = 0; b < n; b += 1) {
+					const p = ((b + 0.5) / n) * Math.PI;
+					q += 2 * charlieD(ct, r) * Math.max(0, wo[0] * st * Math.cos(p) + wo[2] * ct) * st;
+				}
+			}
+			return (q * (Math.PI / 2) * Math.PI) / (n * n) / mu - 1;
+		}
+		let worst = 0;
+		for (const r of [CRAFT_SHEEN_ROUGHNESS_MIN, 0.2, 0.5, 1]) {
+			for (const mu of [0.003, 0.05, 0.3, 0.8]) {
+				const reference = exact(mu, r);
+				worst = Math.max(worst, Math.abs(charlieLambda(mu, r) - reference) / (1 + reference));
+			}
+		}
+		metric('charlie.lambda-rel-error', worst);
+		expect(worst).toBeLessThan(2e-3);
+	});
+
+	it('sheen at its minimum roughness is energy-bounded at every view and its table tracks quadrature', () => {
+		// Independent half-vector quadrature of D·G₂/(4μiμo)·μi over the hemisphere.
+		function quadrature(mu: number, r: number): number {
+			const wo = dirOf(Math.acos(mu), 0);
+			const n = 900;
+			let sum = 0;
+			for (let a = 0; a < n; a += 1) {
+				const t = ((a + 0.5) / n) * (Math.PI / 2);
+				const st = Math.sin(t);
+				const ct = Math.cos(t);
+				for (let b = 0; b < n; b += 1) {
+					const p = ((b + 0.5) / n) * 2 * Math.PI;
+					const h = [st * Math.cos(p) + wo[0], st * Math.sin(p) + wo[1], ct + wo[2]];
+					sum += charlieSheen(ct, mu, h[2]! / Math.hypot(h[0]!, h[1]!, h[2]!), r) * ct * st;
+				}
+			}
+			return (sum * (Math.PI / 2) * 2 * Math.PI) / (n * n);
+		}
+		const rows: [number, number, number][] = [];
+		for (const mu of [1e-3, 0.01, 0.05, 0.2, 0.6]) {
+			const e = quadrature(mu, CRAFT_SHEEN_ROUGHNESS_MIN);
+			const table = sheenAlbedo(CRAFT_SHEEN_ROUGHNESS_MIN, dirOf(Math.acos(mu), 0));
+			rows.push([mu, e, table]);
+			expect(e).toBeLessThanOrEqual(1.01);
+			expect(Math.abs(table - e)).toBeLessThan(0.01);
+		}
+		metric('sheen.min-roughness', rows);
+	});
+
+	it('sheen of antiparallel grazing directions (no half vector) evaluates to zero, not a throw', () => {
+		const bsdf: CraftBsdf = { ...cloth(0.3, 0), sheen: { color: WHITE, roughness: CRAFT_SHEEN_ROUGHNESS_MIN } };
+		const f = evaluateCraftBsdf(bsdf, [1, 0, 0], [-1, 0, 0]);
+		for (const c of f) expect(Number.isFinite(c) && c >= 0).toBe(true);
+		expect(craftBsdfPdf(bsdf, [1, 0, 0], [-1, 0, 0])).toBeGreaterThanOrEqual(0);
 	});
 });

@@ -1,7 +1,7 @@
 /**
  * C2 · matched swatch comparison: each specimen on a sphere under one unit
  * directional light, rendered by the production raster material (linear FP32)
- * and by the physical CPU BSDF (`evaluateCraftBsdf`) on the same evaluated
+ * and by the physical CPU BSDF (`craftPointResponse`) on the same evaluated
  * point. The image shows raster | physical | signed difference per row, so the
  * coat/sheen and grazing-energy differences are visible, and the numbers split
  * the disc into a centre (n·v ≥ 0.7) and a rim (n·v < 0.3) band.
@@ -9,11 +9,10 @@
 import { DirectionalLight, Mesh, OrthographicCamera, Scene, SphereGeometry, type Camera } from 'three/webgpu';
 import {
 	deriveSolidWoodVariation,
-	evaluateCraftBsdf,
+	craftPointResponse,
 	evaluateCraftPoint,
 	resolveMaterialFrame,
 	resolveSolidWoodSeedKey,
-	toShadingFrame,
 	type CraftSurfaceRecipe,
 } from '@portfolio/project-model/materials';
 import type { Material } from 'three/webgpu';
@@ -52,11 +51,10 @@ function physicalPixel(recipe: CraftSurfaceRecipe, x: number, y: number, step: n
 		dPdy,
 		...(variation === undefined ? {} : { variation }),
 	});
-	const wi = toShadingFrame(point, LIGHT);
-	const wo = toShadingFrame(point, [0, 0, 1]);
-	const f = evaluateCraftBsdf(point.bsdf, wi, wo);
-	const cos = Math.max(0, normal[0] * LIGHT[0] + normal[1] * LIGHT[1] + normal[2] * LIGHT[2]);
-	return [f[0] * cos, f[1] * cos, f[2] * cos];
+	// The transport contract: zero below the geometric surface, the BSDF
+	// measured against the shading-frame cosine ⟨ωi·n_s'⟩ (not n_g·l).
+	const response = craftPointResponse(point, LIGHT, [0, 0, 1]);
+	return [response[0], response[1], response[2]];
 }
 
 const display = (v: number) => {

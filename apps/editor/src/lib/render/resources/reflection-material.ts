@@ -187,6 +187,7 @@ export function runtimeLocalSurface(
 			roughness: remap.roughness,
 			roughnessMapped:
 				remap.solidWood !== undefined ||
+				remap.craftSurface !== undefined ||
 				remap.finish?.entries.some((entry) => entry.role === 'roughness') === true ||
 				(remap.textures !== undefined && remap.textures.roughnessMap !== undefined) ||
 				mapped(scalar),

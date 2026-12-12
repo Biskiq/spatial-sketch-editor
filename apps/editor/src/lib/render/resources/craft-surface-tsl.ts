@@ -83,9 +83,11 @@ class CraftLightingModel extends PhysicalLightingModel {
 				const dotNV = (normalView as TslNode).dot(positionViewDirection).clamp();
 				const dfg = (DFGLUT as TslNode)({ roughness: rEff, dotNV });
 				const ess = dfg.x.add(dfg.y);
+				// One declared constant: each direct light reads it rather than re-inlining the DFG lookup.
 				this.craftCompensation = (specularColorBlended as TslNode)
 					.mul(ess.reciprocal().sub(1.0))
-					.add(1.0);
+					.add(1.0)
+					.toConst();
 			}
 			self.multiScatteringCompensation = this.craftCompensation;
 		}

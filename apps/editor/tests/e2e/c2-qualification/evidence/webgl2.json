@@ -1,6 +1,6 @@
 {
   "backend": "webgl2",
-  "elapsedMs": 12557,
+  "elapsedMs": 13687,
   "checks": {
     "uniformParity": true,
     "proceduralParity": true,
@@ -263,8 +263,8 @@
       "pixels": 17664
     },
     "timber": {
-      "relRmse": 0.007859518573183705,
-      "relP50": 0.0000018127420498512855,
+      "relRmse": 0.007859518571175745,
+      "relP50": 0.0000018146032641906194,
       "relP99": 0.0010199901551528397,
       "relMax": 0.003205799757591206,
       "maxAbs": 0.4099599769846236,
@@ -375,41 +375,41 @@
     "directional": {
       "ceramic": {
         "directional": {
-          "p05": 0.9429260415718113,
-          "median": 1.0363126176601505,
-          "p95": 1.3106454384218167,
+          "p05": 0.9429279822357433,
+          "median": 1.0369327367105687,
+          "p95": 1.3131113876271212,
           "samples": 69
         }
       },
       "ceramic-anisotropic": {
         "directional": {
-          "p05": 0.9153839540396309,
-          "median": 0.9850127984818641,
-          "p95": 1.062959788475323,
+          "p05": 0.9154433010474904,
+          "median": 0.9851060068372398,
+          "p95": 1.060754896645301,
           "samples": 69
         }
       },
       "brass": {
         "directional": {
-          "p05": 0.03227734449139431,
-          "median": 0.39443470572373796,
-          "p95": 1.2532868922933174,
+          "p05": 0.03234643539265498,
+          "median": 0.3964962812618629,
+          "p95": 1.2530058905885055,
           "samples": 69
         }
       },
       "brass-rotated": {
         "directional": {
-          "p05": 0.042826925101239206,
-          "median": 0.8275583565205815,
-          "p95": 1.2517241915817061,
+          "p05": 0.04256427638842698,
+          "median": 0.8339126212252524,
+          "p95": 1.251398016763302,
           "samples": 69
         }
       },
       "textile-distant": {
         "directional": {
-          "p05": 0.8576272886538869,
-          "median": 1.0030956938078925,
-          "p95": 1.199285670182802,
+          "p05": 0.863647447671655,
+          "median": 1.0015817391777195,
+          "p95": 1.1330234374147563,
           "samples": 69
         }
       }
@@ -419,207 +419,221 @@
         {
           "theta": 0.1,
           "raster": 0.6953963392218008,
-          "physical": 0.6488288745544383
+          "physical": 0.648228867433949
         },
         {
           "theta": 0.7,
           "raster": 0.6942607551200973,
-          "physical": 0.6475722586173039
+          "physical": 0.6464213785776199
         },
         {
           "theta": 1.2,
           "raster": 0.7005639432339194,
-          "physical": 0.5924648026022468
+          "physical": 0.5919065355930463
         },
         {
           "theta": 1.45,
           "raster": 0.5214635643255423,
-          "physical": 0.3689718201041708
+          "physical": 0.3693355132908646
         }
       ],
       "ceramic-anisotropic": [
         {
           "theta": 0.1,
           "raster": 0.6888070594766016,
-          "physical": 0.6916152914987992
+          "physical": 0.6915893891999109
         },
         {
           "theta": 0.7,
           "raster": 0.6907714588259771,
-          "physical": 0.6937522454680989
+          "physical": 0.6935044984596546
         },
         {
           "theta": 1.2,
           "raster": 0.7487884017420551,
-          "physical": 0.7160332544650879
+          "physical": 0.7164253720820777
         },
         {
           "theta": 1.45,
           "raster": 0.8734680740611678,
-          "physical": 0.752114182200299
+          "physical": 0.7541575421727726
         }
       ],
       "brass": [
         {
           "theta": 0.1,
           "raster": 0.7378469421015548,
-          "physical": 0.7286590707815448
+          "physical": 0.7284261737238937
         },
         {
           "theta": 0.7,
           "raster": 0.7494610432222607,
-          "physical": 0.7301141750325846
+          "physical": 0.7299639648767119
         },
         {
           "theta": 1.2,
           "raster": 0.7824647746390335,
-          "physical": 0.7420768607221558
+          "physical": 0.7414367727507569
         },
         {
           "theta": 1.45,
           "raster": 0.7927917714284725,
-          "physical": 0.7665993621684765
+          "physical": 0.7662494561153288
         }
       ],
       "brass-rotated": [
         {
           "theta": 0.1,
           "raster": 0.7378456660632791,
-          "physical": 0.7286603140673523
+          "physical": 0.7284155896734972
         },
         {
           "theta": 0.7,
           "raster": 0.7498916037327632,
-          "physical": 0.729960747608772
+          "physical": 0.7298328702823177
         },
         {
           "theta": 1.2,
           "raster": 0.7849805203477124,
-          "physical": 0.741916112563221
+          "physical": 0.7416897924221907
         },
         {
           "theta": 1.45,
           "raster": 0.7945662311690218,
-          "physical": 0.7664612599300195
+          "physical": 0.7665788838098601
         }
       ],
       "textile": [
         {
           "theta": 0.1,
           "raster": 0.09977217060962747,
-          "physical": 0.09799782888979686
+          "physical": 0.09803471524609711
         },
         {
           "theta": 0.7,
           "raster": 0.12274295242638247,
-          "physical": 0.11702805163351968
+          "physical": 0.11869304732201323
         },
         {
           "theta": 1.2,
           "raster": 0.2143466624066132,
-          "physical": 0.1908568861078274
+          "physical": 0.19854318562439802
         },
         {
           "theta": 1.45,
           "raster": 0.33418522333852063,
-          "physical": 0.29364665555954483
+          "physical": 0.31195740096812175
         }
       ],
       "textile-distant": [
         {
           "theta": 0.1,
           "raster": 0.12028327507673309,
-          "physical": 0.11858462790325072
+          "physical": 0.11849895455410991
         },
         {
           "theta": 0.7,
           "raster": 0.14301628252071896,
-          "physical": 0.1375576286718665
+          "physical": 0.13907548396332217
         },
         {
           "theta": 1.2,
           "raster": 0.23569051320728968,
-          "physical": 0.2125332012053825
+          "physical": 0.21988814034078985
         },
         {
           "theta": 1.45,
           "raster": 0.3595306676947528,
-          "physical": 0.31795175551574145
+          "physical": 0.3354207487764491
         }
       ],
       "textile-distant-single-lobe": [
         {
           "theta": 0.1,
           "raster": 0.1250195227710059,
-          "physical": 0.11858462790325072
+          "physical": 0.11849895455410991
         },
         {
           "theta": 0.7,
           "raster": 0.14767128841501823,
-          "physical": 0.1375576286718665
+          "physical": 0.13907548396332217
         },
         {
           "theta": 1.2,
           "raster": 0.2472477511278321,
-          "physical": 0.2125332012053825
+          "physical": 0.21988814034078985
         },
         {
           "theta": 1.45,
           "raster": 0.3829715880560186,
-          "physical": 0.31795175551574145
+          "physical": 0.3354207487764491
         }
       ]
     },
     "spheres": {
       "timber": {
-        "centreRasterOverPhysical": 1.0539938826649506,
-        "rimRasterOverPhysical": 1.1228607897282246
+        "centreRasterOverPhysical": 1.0552785464200498,
+        "rimRasterOverPhysical": 1.1215510642786488
       },
       "brass": {
-        "centreRasterOverPhysical": 0.991235570338007,
-        "rimRasterOverPhysical": 0.972928621031517
+        "centreRasterOverPhysical": 0.9932397700823119,
+        "rimRasterOverPhysical": 0.9743284463493598
       },
       "ceramic": {
-        "centreRasterOverPhysical": 1.0672985193635391,
-        "rimRasterOverPhysical": 1.2627124735888569
+        "centreRasterOverPhysical": 1.0698569295258114,
+        "rimRasterOverPhysical": 1.2638204089057643
       },
       "textile": {
-        "centreRasterOverPhysical": 1.0343308282562473,
-        "rimRasterOverPhysical": 1.2088680845566386
+        "centreRasterOverPhysical": 1.0243271785617623,
+        "rimRasterOverPhysical": 1.1355225712402053
       }
     }
   },
   "capture": {
-    "maxRelativeError": 1.8383034761093597e-7
+    "maxRelativeError": 1.8383034761093597e-7,
+    "cases": {
+      "ceramic": {
+        "site": 1.8383034761093597e-7,
+        "hit": 1.8383034761093597e-7
+      },
+      "ceramic-anisotropic": {
+        "site": 1.3274610233260375e-7,
+        "hit": 1.3274610233260375e-7
+      },
+      "ceramic-ior2-anisotropic": {
+        "site": 1.2820126893409167e-7,
+        "hit": 1.2820126893409167e-7
+      }
+    }
   },
   "artwork": {
     "maxDelta": 0
   },
   "cost": {
     "standardBaseline": {
-      "compileMs": 15.600000023841858,
-      "frameMs": 16.689999997615814
+      "compileMs": 15.899999976158142,
+      "frameMs": 16.755000001192094
     },
     "ceramic": {
-      "compileMs": 27.90000009536743,
-      "frameMs": 16.7
+      "compileMs": 28.09999990463257,
+      "frameMs": 16.725
     },
     "brass": {
-      "compileMs": 26.90000009536743,
-      "frameMs": 16.7
+      "compileMs": 26,
+      "frameMs": 16.689999997615814
     },
     "textile": {
-      "compileMs": 27.600000023841858,
-      "frameMs": 16.735000002384187
+      "compileMs": 28.200000047683716,
+      "frameMs": 16.759999996423723
     },
     "timber": {
-      "compileMs": 58.299999952316284,
-      "frameMs": 16.755000001192094
+      "compileMs": 58.799999952316284,
+      "frameMs": 16.794999998807906
     },
     "edit": {
       "planAndConstructMs": 0.40000009536743164,
-      "compileMs": 27,
-      "reuseAcquireMs": 0.20000004768371582,
+      "compileMs": 26.5,
+      "reuseAcquireMs": 0.10000002384185791,
       "reusedSameMaterial": true
     }
   },

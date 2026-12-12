@@ -13,17 +13,24 @@ node tests/e2e/c2-qualification/run.mjs tests/e2e/c2-qualification/evidence
 
 The runner starts an isolated Vite server and exits non-zero on a failed gate or any page, console or HTTP error
 (`C2_NO_ASSERT=1` records without asserting). The CPU contracts are
-`packages/project-model/tests/materials/craft-{bsdf,eval}.test.ts` and the editor planning and capture contract is
-`apps/editor/tests/lib/render/materials/craft-surface-render.test.ts`.
+`packages/project-model/tests/materials/craft-{bsdf,eval,transport}.test.ts` and the editor planning and capture
+contract is `apps/editor/tests/lib/render/materials/craft-surface-render.test.ts`.
 
 ## What runs where
 
 - **Physical reference (CPU).** `craft-bsdf.ts` evaluates, samples and returns the PDF for the fixed family. The
   dielectric lobe uses exact Fresnel GGX with a coupled Lambert body; the conductor lobe uses Kulla–Conty
   compensation. The coat is one GGX interface at IOR 1.5, attenuating the base on entry and exit. Sheen is the
-  physical Charlie lobe D·G₂/(4μᵢμₒ) with the Estevez–Kulla Λ, and the base is attenuated by
+  physical Charlie lobe D·G₂/(4μᵢμₒ) with the exact Smith Λ of the Charlie distribution (tabulated from
+  μ(1 + Λ) = ∫D⟨ω·m⟩₊ dm with a closed-form azimuth), and the base is attenuated by
   `max(0, 1 − s·max(E(i), E(o)))`. Cloth is a warp, weft and gap mixture from the filtered weave. Sampling draws
-  from VNDF spherical caps and the full mixture PDF.
+  from VNDF spherical caps and the full mixture PDF, whose probabilities are clamped nonnegative.
+- **Geometric and shading normals (CPU).** `craft-transport.ts` is the world-space contract every scattering
+  reader uses. `CraftEvalResult` carries both normals (they differ for timber's grain and bevel). Light with
+  ωi·n_g ≤ 0 contributes zero, and sampling keeps the mixture pdf without renormalising, so MIS uses the sampler's
+  own pdf. A view above the geometric surface but below the shading normal bends the shading normal toward n_g
+  until ωo·n_s′ ≥ 10⁻³. Light below the corrected shading normal is zero (no leak). The cosine is ⟨ωi·n_s′⟩. The
+  swatch spheres and albedo rows read the physical side through this contract.
 - **Raster playback (GPU).** `craft-surface-tsl.ts` reuses r187's `MeshPhysicalNodeMaterial` lobes and changes two
   things. The anisotropy frame is the fabrication tangent from the C1 stock frame, never the UV tangent, with
   signed anisotropy selecting the widened axis. The direct multiscatter compensation reads Ess at the
@@ -47,8 +54,13 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Coat over ceramic                                                               | 0.914 – 0.968                                | 0.85 – 1.01              |
 | Cloth with sheen                                                                | 0.906 – 0.997                                | 0.80 – 1.01              |
 | Reciprocity f(i,o) − f(o,i)                                                     | ≈ 3e-15                                      | < 1e-9                   |
-| Sampled estimator vs quadrature (θ = 0.2 / 1.0 / 1.4), worst of coated ceramic, brass (swap), textile (cloth + sheen), coated metal | ≤ 0.0008 / ≤ 0.0009 / ≤ 0.0030 | < 0.015 |
-| Sampled direction histogram vs integrated PDF, same four at θ = 0.3 and 1.25    | χ² 55.6 – 81.4 on 64 bins; upper + rejected mass within 0.01 | χ² < 103; mass ±0.01     |
+| Sampled estimator vs quadrature (θ = 0.2 / 1.0 / 1.4), worst of coated ceramic, brass (swap), textile (cloth + sheen), coated metal | ≤ 0.0008 / ≤ 0.0008 / ≤ 0.0030 | < 0.015 |
+| Sampled direction histogram vs integrated PDF, same four at θ = 0.3 and 1.25    | χ² 56.5 – 82.1 on 64 bins; upper + rejected mass within 0.01 | χ² < 103; mass ±0.01     |
+| Envelope edges: albedo tables vs VNDF integration (r 0.045 – 0.3, a ≤ 0.9, η white/1.3/2.0, μ 1e-4 – 0.6, φ to π/2) | max 0.0056 | < 0.01 |
+| Envelope edges: Monte Carlo furnace (metal/ceramic at the floor, a 0.9, η 1.3/2.0, coated, sheen r 0.1) | max 1.0033; 0 negative pdfs | ≤ 1.01 + 4σ; none |
+| Charlie Λ vs exact projected-area Λ (r 0.1 – 1)                                 | relative 4.7e-5                              | < 2e-3                   |
+| Sheen albedo at r 0.1 (μ 1e-3 – 0.6) / its table                                | ≤ 0.965 / within 0.002                       | ≤ 1.01 / < 0.01          |
+| Shading ≠ geometric normal (0.45 rad tilt): sampled and MIS estimates vs quadrature | within 4σ; 6 – 24 % rejected mass         | within 4σ                |
 | Normal-incidence dielectric F0 (IOR 1.5)                                        | 0.04 analytic                                | exact                    |
 | Schlick vs exact Fresnel, max over μ                                            | conductor 0.043, dielectric 0.0357           | < 0.08 / < 0.04          |
 | Conductor diffuse                                                               | 0 (black)                                    | < 0.03 off-specular      |
@@ -57,8 +69,8 @@ All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU;
 | Fibre head-on (end grain) anisotropy                                            | 0                                            | 0                        |
 | Filtered weave vs 256² supersampled reference (60 cases)                        | max 0.0038                                   | < 0.01                   |
 | Coat albedo: base / coated                                                      | 0.518 / 0.493                                | coat attenuates          |
-| Sheen albedo: normal / grazing (μ = 1e-4)                                       | 0.0216 / 0.366                               | finite                   |
-| Albedo-table cost: cold build / warm lookup                                     | 21 ms for 2 tables / 0.5 µs                  | recorded                 |
+| Sheen albedo: normal / grazing (μ = 1e-4)                                       | 0.0237 / 0.412                               | finite                   |
+| Albedo-table cost: cold build / warm lookup                                     | 69 ms for 2 tables / 0.7 µs                  | recorded                 |
 
 The sampler's reported pdf also equals `craftBsdfPdf` to < 1e-12 per sample. That is a consistency check of the
 sampler's bookkeeping, not independent evidence: the quadrature albedo and the histogram are the references.
@@ -90,41 +102,57 @@ Hemispherical albedo at view angle θ (green channel, 96×192 quadrature):
 
 | Specimen                | θ = 0.1       | 0.7           | 1.2           | 1.45          |
 | ----------------------- | ------------- | ------------- | ------------- | ------------- |
-| ceramic + coat          | 0.695 / 0.649 | 0.694 / 0.648 | 0.701 / 0.592 | 0.521 / 0.369 |
-| ceramic, anisotropic    | 0.689 / 0.692 | 0.691 / 0.694 | 0.749 / 0.716 | 0.873 / 0.752 |
-| brushed brass           | 0.738 / 0.729 | 0.749 / 0.730 | 0.782 / 0.742 | 0.793 / 0.767 |
-| textile                 | 0.100 / 0.098 | 0.123 / 0.117 | 0.214 / 0.191 | 0.334 / 0.294 |
-| textile at distance     | 0.120 / 0.119 | 0.143 / 0.138 | 0.236 / 0.213 | 0.360 / 0.318 |
+| ceramic + coat          | 0.695 / 0.648 | 0.694 / 0.646 | 0.701 / 0.592 | 0.521 / 0.369 |
+| ceramic, anisotropic    | 0.689 / 0.692 | 0.691 / 0.694 | 0.749 / 0.716 | 0.873 / 0.754 |
+| brushed brass           | 0.738 / 0.728 | 0.749 / 0.730 | 0.782 / 0.741 | 0.793 / 0.766 |
+| textile                 | 0.100 / 0.098 | 0.123 / 0.119 | 0.214 / 0.199 | 0.334 / 0.312 |
+| textile at distance     | 0.120 / 0.118 | 0.143 / 0.139 | 0.236 / 0.220 | 0.360 / 0.335 |
 
 Each cell is raster / physical. "At distance" filters the weave over 12.5 mm pixels against the 1.6 mm pitch, where
 the raster carries one cloth lobe. The gate `uncoatedAlbedoBoundary` requires the uncoated lobes (anisotropic
 ceramic, brass, rotated brass) and the distant textile within 0.05 for θ ≤ 1.2. At the patch centre,
 raster/physical directional ratios (p05 / median / p95) are: ceramic 0.94 / 1.04 / 1.31, anisotropic ceramic
-0.92 / 0.99 / 1.06, brass 0.03 / 0.39 / 1.25, distant textile 0.86 / 1.00 / 1.20.
+0.92 / 0.99 / 1.06, brass 0.03 / 0.40 / 1.25, distant textile 0.86 / 1.00 / 1.13.
 
 Matched spheres (`*-spheres-raster-physical-diff.png`: raster | physical | green difference, red = raster brighter)
 put the grazing difference in view. Each pair is raster / physical, integrated:
 
 | Specimen | centre (n·v ≥ 0.7) | rim (n·v < 0.3) |
 | -------- | -----------------: | --------------: |
-| timber   |               1.05 |            1.12 |
+| timber   |               1.06 |            1.12 |
 | brass    |               0.99 |            0.97 |
 | ceramic  |               1.07 |            1.26 |
-| textile  |               1.03 |            1.21 |
+| textile  |               1.02 |            1.14 |
 
 ### 4. Capture (LF6 / D1) — qualified separately from playback
 
 | Specimen | LF6 bounce                              | D1 reflectance                                   |
 | -------- | --------------------------------------- | ------------------------------------------------ |
-| ceramic  | admitted; GPU capture vs contract 1.2e-7 | admitted, ρ = (0.6185, 0.5841, 0.5154) = `reflectanceOf` |
+| ceramic  | admitted; GPU capture vs contract ≤ 1.8e-7 (site and hit) | admitted, ρ = (0.6185, 0.5841, 0.5154) = `reflectanceOf` |
+| ceramic, anisotropy 0.55 | admitted; ≤ 1.3e-7 (site and hit)  | admitted through the same reading                |
+| ceramic, ior 2.0, anisotropy −0.9, r 1, coated | admitted; ≤ 1.3e-7 (site and hit) | admitted through the same reading      |
 | brass    | admitted as metallic (black diffuse)    | ρ = 0 (metallic)                                 |
 | timber   | withheld (`procedural-reflectance`)     | withheld                                         |
 | textile  | withheld (`procedural-reflectance`)     | withheld                                         |
 
 The capture variant of the admitted ceramic is the existing uniform PBR contract: scalar colour, IOR and
-clearcoat with no texture. The GPU probe matches its closed form. Timber and cloth vary albedo per point, and
-cloth also carries sheen, which LF6 already refuses. No capture contract has been proven for them, so they are
-withheld rather than approximated by a mean.
+clearcoat with no texture. The GPU probe matches its closed form on both LF6 paths: the site variant on a plane,
+and the hit variant (`createCaptureVariant(…, hit = true)`) as one Points draw positioned by `lf6HitClip`, which
+must write exactly one texel. The clones keep `anisotropyNode` and `craftTangentView`; the anisotropic and
+ior 2.0 cases show they do not disturb the diffuse capture. Timber and cloth vary albedo per point, and cloth also
+carries sheen, which LF6 already refuses. No capture contract has been proven for them, so they are withheld
+rather than approximated by a mean.
+
+Two declared losses, measured in `craft-surface-render.test.ts`:
+
+- **D1's single ρ.** D1 serves every incident direction with the flux-mean interface factor, where LF6 applies
+  1 − F̄(μ_l) per light. Over r187's roughness range and μ_l ∈ (0, 1], D1/LF6 − 1 spans −4.8 % to +3.4 % at
+  ior 1.3, −4.8 % to +4.8 % at ior 1.5 and −4.8 % to +9.2 % at ior 2.0. The maximum is at r = 1 and μ_l = 0.01.
+- **Capture is r187 playback, not the physical layering.** The capture lobe keeps
+  `(1 − F̄(μ_l))(1 − c·F̄_coat)` of the body. The physical coated BSDF attenuates the body by both interfaces' exact
+  directional albedos on entry and exit. For the coated ceramic specimen the capture's diffuse flux is +3.5 % at
+  normal incidence, +12 % at μ = 0.5 and rises steeply toward grazing incidence (+165 % at μ = 0.1), where little
+  irradiance arrives. Under uniform radiance it is +12.2 %.
 
 ### 5. Shared lighting, Artwork, cost
 
@@ -176,7 +204,7 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
    1.025, so it is not energy-bounded. The physical reference uses Charlie D with the height-correlated Λ fit
    (G₂). Neubelt remains only in the raster mirror, because r187 uses it.
 3. **Uniform μ spacing in the albedo tables.** A uniform grid dipped the furnace near grazing. μ = s² spacing,
-   with the exact-roughness key for sheen, removed the dips.
+   with the exact-roughness key for sheen, removed the dips. It was later replaced by log spacing (hypothesis 9).
 4. **Unclamped sheen base attenuation.** At μ = 1e-4 the factor went negative and produced −215. It is now
    clamped at 0.
 5. **A sharp test coat and a coarse quadrature** produced a histogram χ² of 2016. This was a measurement artefact,
@@ -192,7 +220,21 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
    textile albedo was 0.125 / 0.148 / 0.247 / 0.383 against physical 0.119 / 0.138 / 0.213 / 0.318 (θ = 0.1, 0.7,
    1.2, 1.45). The adopted lobe takes the share-weighted slope second moments of the two yarn lobes per axis,
    which gives 0.120 / 0.143 / 0.236 / 0.360. Both rows are kept in the evidence (`textile-distant`,
-   `textile-distant-single-lobe`).
+   `textile-distant-single-lobe`). The physical row is now 0.118 / 0.139 / 0.220 / 0.335, after the exact
+   Charlie Λ (hypothesis 8).
+8. **Estevez–Kulla's fitted Charlie Λ.** The fit underestimates masking below α ≈ 0.09 (r ≈ 0.3): Λ 164 against
+   an exact 401 at r = 0.1 and μ = 0.01. Sheen albedo reached 2.10 at r = 0.1. With the unclamped mixture weight
+   `1 − sheenPart`, a cloth at the admitted minimum sheen roughness drew 445 of 20 000 samples with a negative pdf
+   and a furnace of 1.75. The exact Λ is tabulated per roughness (relative error 4.7e-5), the mixture probabilities
+   are clamped and the sheen lobe returns zero where the half vector is undefined (antiparallel grazing), which used
+   to throw.
+9. **A uniform azimuth and an r-from-zero lattice in the GGX tables.** At the floor with anisotropy 0.9
+   (α_y = 0.002, α_x ≈ 0.81), E changes within ~α_y/α_x of the narrow axis. Six uniform φ nodes, μ = s² spacing
+   and a lattice that put r = 0.045 between nodes under-estimated E by up to 0.22, and the coupling created that
+   much energy: furnace 1.1975 ± 0.0013 for white metal at μ = 0.005, φ = 1.54, and 1.026 – 1.030 for isotropic
+   white ceramic at the floor. The tables now use the log projected width ψ = ln(α_φ/α_y)/ln(α_x/α_y) as their
+   azimuth axis (12 nodes), log-spaced μ from 1e-5 (48 nodes) and a √-clustered lattice that starts at the floor.
+   The worst table error is 0.0056 against VNDF integration over the envelope edges.
 
 ## Approximation limits
 
@@ -201,7 +243,8 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
 - **Multiscatter distribution.** Turquin scales the single-scatter peak while Kulla–Conty spreads energy into the
   tails. On brass at normal view the raster/physical peak is 1.25 / 1.04 and the across-brush tail is
   0.056 / 0.088. Albedo agrees, but the lobe shape does not: directional p05 is 0.03.
-- **Sheen.** r187's exponential albedo fit and Neubelt visibility make textile 2–14 % bright toward grazing.
+- **Sheen.** r187's exponential albedo fit and Neubelt visibility make textile 2–8 % bright in albedo toward
+  grazing (sphere rim +14 %).
 - **Cloth raster.** This is one specular lobe whose two widths are the share-weighted slope second moments of the
   warp and weft yarn lobes, with gap-suppressed specular intensity. The CPU uses the two yarn lobes. Parity with the mirror
   is exact at close and distant filtering; the physical difference is inside the textile rows above, and is gated
@@ -216,6 +259,12 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
 
 - The LF6/D1 capture contract for procedural albedo (timber, cloth) and for sheen is still unproven, so both stay
   withheld.
+- **Albedo and Λ table cache (E2/G3).** `craft-albedo.ts` and the Charlie Λ tables are lazily built and never
+  evicted. They are keyed by the exact (unquantised) IOR and sheen roughness, so a reader that varies either
+  continuously grows the cache without bound. Measured cold costs: a sheen table about 80 ms plus 9 ms for its Λ
+  table, and the four GGX lattice corners of one dielectric about 140 ms. Today only the CPU reference and its tests
+  build them. Before E2 or G3 runs them in transport, quantise the keys or bound the cache, and move the builds
+  off the interactive path.
 - Raster coat entry attenuation and IBL anisotropy are approximations that a later playback revision could close.
   E2 and G3 build on the CPU evaluate/sample/pdf here; neither is implemented.
 - No authoring UI creates a craft Finish. It arrives through Resources (v10) or the Library. The Collector's Cabinet

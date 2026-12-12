@@ -165,8 +165,9 @@ export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
 		out = out.map((c) => coat + through * c) as unknown as Rgb;
 	}
 	if (bsdf.sheen !== undefined) {
-		const h = halfVector(wi, wo)!;
-		const lobe = charlieSheen(wi[2], wo[2], h[2], bsdf.sheen.roughness);
+		// Antiparallel grazing directions have no half vector; the lobe is zero there.
+		const h = halfVector(wi, wo);
+		const lobe = h === null ? 0 : charlieSheen(wi[2], wo[2], h[2], bsdf.sheen.roughness);
 		const s = sheenScale(bsdf);
 		const keep = Math.max(
 			0,
@@ -186,9 +187,13 @@ type Strategy =
 /** The sampling mixture at `wo`: one strategy per lobe, weighted by its albedo. */
 function strategies(bsdf: CraftBsdf, wo: Dir): Strategy[] {
 	const raw: { kind: 'cosine' | 'ggx'; w: number; lobe?: CraftSpecLobe }[] = [];
-	const sheenPart =
-		bsdf.sheen === undefined ? 0 : sheenScale(bsdf) * sheenAlbedo(bsdf.sheen.roughness, wo);
-	const coatPart = coatAlbedo(bsdf, wo);
+	// Both parts are albedos in [0, 1]; the clamp keeps every mixture
+	// probability nonnegative even where a table rounds past one.
+	const sheenPart = Math.min(
+		1,
+		bsdf.sheen === undefined ? 0 : sheenScale(bsdf) * sheenAlbedo(bsdf.sheen.roughness, wo),
+	);
+	const coatPart = Math.min(1, coatAlbedo(bsdf, wo));
 	const below = (1 - sheenPart) * (1 - coatPart);
 	let cosine = sheenPart;
 	if (bsdf.coat !== undefined) {

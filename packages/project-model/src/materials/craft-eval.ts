@@ -50,6 +50,9 @@ export type CraftEvalInput = {
 };
 
 export type CraftEvalResult = {
+	/** The unperturbed surface normal (`unit(input.normal)`): the transport's visibility hemisphere. */
+	readonly geometricNormal: Vec3;
+	/** The shading normal (timber's grain/bevel perturbation; otherwise the geometric normal). */
 	readonly normal: Vec3;
 	readonly tangent: Vec3;
 	readonly bitangent: Vec3;
@@ -147,6 +150,7 @@ export function evaluateCraftPoint(input: CraftEvalInput): CraftEvalResult {
 		});
 		const anisotropy = strength * wood.anisotropyWeight;
 		return {
+			geometricNormal: unit(input.normal),
 			normal: wood.normal,
 			tangent: wood.tangent,
 			bitangent: wood.bitangent,
@@ -215,6 +219,7 @@ export function evaluateCraftPoint(input: CraftEvalInput): CraftEvalResult {
 		}
 	}
 	return {
+		geometricNormal: normal,
 		normal,
 		tangent: tangentField.tangent,
 		bitangent: tangentField.bitangent,
@@ -224,7 +229,11 @@ export function evaluateCraftPoint(input: CraftEvalInput): CraftEvalResult {
 	};
 }
 
-/** Express a world direction in the local shading frame of an evaluated point. */
+/**
+ * Express a world direction in the local shading frame of an evaluated point.
+ * This is the raw shading frame: transport goes through `craft-transport.ts`,
+ * which applies the geometric-normal rejection and the grazing rule.
+ */
 export function toShadingFrame(
 	result: CraftEvalResult,
 	w: Vec3,

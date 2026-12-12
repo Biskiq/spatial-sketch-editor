@@ -10,14 +10,16 @@
  *      filtered weave, coat, sheen and the C1 timber field.
  *   2. Approximation boundary: the raster response against the physical CPU
  *      BSDF (`craft-bsdf.ts`), per direction and as hemispherical albedo.
- *   3. Capture probe: the LF6 capture variant of the admitted ceramic against
- *      its contract's closed form.
+ *   3. Capture probe: the LF6 site and hit capture variants of the admitted
+ *      ceramics (isotropic, anisotropic, ior 2.0) against the contract's closed form.
  *   4. Swatches (wood, brushed brass, ceramic, textile, Artwork) under shared
  *      lighting, Artwork preservation, and compile/frame/edit/reuse costs.
  */
 import {
 	ACESFilmicToneMapping,
 	BoxGeometry,
+	BufferAttribute,
+	BufferGeometry,
 	CanvasTexture,
 	CylinderGeometry,
 	DirectionalLight,
@@ -33,6 +35,7 @@ import {
 	Color,
 	PerspectiveCamera,
 	PlaneGeometry,
+	Points,
 	RenderTarget,
 	RGBAFormat,
 	SRGBColorSpace,
@@ -46,11 +49,10 @@ import {
 import {
 	CRAFT_SURFACE_SPECIMENS,
 	deriveSolidWoodVariation,
-	evaluateCraftBsdf,
+	craftPointResponse,
 	evaluateCraftPoint,
 	resolveMaterialFrame,
 	resolveSolidWoodSeedKey,
-	toShadingFrame,
 	type CraftEvalResult,
 	type CraftSurfaceRecipe,
 } from '@portfolio/project-model/materials';
@@ -59,7 +61,15 @@ import { solidWoodContextForEntity } from '$lib/render/materials/solid-wood-plan
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import type { StandardMaterialDescriptor } from '$lib/render/resources/material-descriptor';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createCaptureVariant, CLEARCOAT_FLUX_FRESNEL, GRAZING_POWER, GRAZING_SCALE } from '$lib/render/skylight/bounce-material';
+import {
+	CLEARCOAT_FLUX_FRESNEL,
+	GRAZING_POWER,
+	GRAZING_SCALE,
+	HIT_CHARTS,
+	HIT_CLIP,
+	HIT_FACING,
+	createCaptureVariant,
+} from '$lib/render/skylight/bounce-material';
 import { sphereComparison } from './sphere-compare';
 import { mirrorRadiance, type MirrorPoint, type V3 } from './raster-mirror';
 
@@ -228,8 +238,7 @@ async function rasterParity(readLinear: ReadLinear) {
 						n += 1;
 					}
 					if (px === PATCH / 2 && py === PATCH / 2 && (!c.procedural || c.name === 'textile-distant')) {
-						const f = evaluateCraftBsdf(point.bsdf, toShadingFrame(point, l), toShadingFrame(point, v));
-						const phys = f[1] * l[2];
+						const phys = craftPointResponse(point, l, v)[1];
 						if (phys > 1e-3) ratios.push(cpu[1]! / phys);
 					}
 				}
@@ -275,7 +284,7 @@ function albedoBoundary() {
 				for (let b = 0; b < np; b += 1) {
 					const l = dir(t, ((b + 0.5) / np) * 2 * Math.PI);
 					raster += mirrorRadiance(mirror, l, v)[1] * dw;
-					physical += evaluateCraftBsdf(point.bsdf, toShadingFrame(point, l), toShadingFrame(point, v))[1] * l[2] * dw;
+					physical += craftPointResponse(point, l, v)[1] * dw;
 				}
 			}
 			rows.push({ theta, raster, physical });
@@ -285,33 +294,93 @@ function albedoBoundary() {
 	return out;
 }
 
+/**
+ * LF6 capture of the admitted (uniform) ceramics against the contract's closed
+ * form, on both capture paths: the site variant on a plane, and the hit
+ * variant (`hit = true`) as one Points draw whose clip position is the
+ * `lf6HitClip` attribute, as bounce-hits shades it. Covers the coated
+ * isotropic specimen, the anisotropic one (the clone keeps `anisotropyNode`
+ * and `craftTangentView`) and a coated anisotropic ior 2.0 ceramic.
+ */
+const CAPTURE_CASES: readonly { name: string; recipe: CraftSurfaceRecipe }[] = [
+	{ name: 'ceramic', recipe: CRAFT_SURFACE_SPECIMENS.ceramic },
+	{ name: 'ceramic-anisotropic', recipe: { ...CRAFT_SURFACE_SPECIMENS.ceramic, anisotropy: 0.55, coat: undefined } },
+	{
+		name: 'ceramic-ior2-anisotropic',
+		recipe: {
+			...CRAFT_SURFACE_SPECIMENS.ceramic,
+			substrate: { ...(CRAFT_SURFACE_SPECIMENS.ceramic.substrate as { kind: 'ceramic'; color: [number, number, number]; ior: number }), ior: 2.0 },
+			anisotropy: -0.9,
+			roughness: 1,
+		},
+	},
+];
+
+function hitPoint(): Points {
+	const geometry = new BufferGeometry();
+	geometry.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0]), 3));
+	geometry.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1]), 3));
+	geometry.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0]), 2));
+	geometry.setAttribute('tangent', new BufferAttribute(new Float32Array([1, 0, 0, 1]), 4));
+	geometry.setAttribute(HIT_CLIP, new BufferAttribute(new Float32Array([((8.5 / PATCH) * 2 - 1), 1 - (8.5 / PATCH) * 2]), 2));
+	geometry.setAttribute(HIT_FACING, new BufferAttribute(new Float32Array([0, 0, 1]), 3));
+	geometry.setAttribute(HIT_CHARTS, new BufferAttribute(new Float32Array([0, 0, 0]), 3));
+	const points = new Points(geometry);
+	points.frustumCulled = false;
+	return points;
+}
+
 async function captureProbe(readLinear: ReadLinear) {
-	const recipe = CRAFT_SURFACE_SPECIMENS.ceramic;
-	const lease = store.acquire(descriptorFor(recipe));
-	const variant = createCaptureVariant(lease.material as MeshStandardNodeMaterial, (() => null) as never);
-	if (variant === null) throw new Error('ceramic capture withheld');
-	const scene = new Scene();
-	scene.add(new Mesh(new PlaneGeometry(4, 4), variant));
-	const light = new DirectionalLight(0xffffff, 1);
-	scene.add(light, light.target);
-	const color = (lease.material as MeshStandardNodeMaterial).color;
-	const f0 = ((recipe.substrate as { ior: number }).ior - 1) ** 2 / ((recipe.substrate as { ior: number }).ior + 1) ** 2;
+	const rows: Record<string, { site: number; hit: number }> = {};
 	let worst = 0;
-	for (const theta of [0.1, 0.6, 1.0, 1.3]) {
-		const l = dir(theta, 0.8);
-		light.position.set(l[0], l[1], l[2]);
-		light.updateMatrixWorld();
-		const { cam } = orthoView(dir(0.5, 2.0), 0.01);
-		const px = await readLinear(scene, cam, PATCH, PATCH);
-		const cos = l[2];
-		const grazing = GRAZING_SCALE * (1 - cos) ** GRAZING_POWER;
-		const keep = (1 - (f0 + (1 - f0) * grazing)) * (1 - recipe.coat!.weight * CLEARCOAT_FLUX_FRESNEL);
-		const expected = [color.r, color.g, color.b].map((c) => (cos * c * keep) / Math.PI);
-		for (let ch = 0; ch < 3; ch += 1) worst = Math.max(worst, Math.abs(px[(8 * PATCH + 8) * 4 + ch]! / expected[ch]! - 1));
+	for (const c of CAPTURE_CASES) {
+		const lease = store.acquire(descriptorFor(c.recipe));
+		const material = lease.material as MeshStandardNodeMaterial;
+		const ior = (c.recipe.substrate as { ior: number }).ior;
+		const f0 = (ior - 1) ** 2 / (ior + 1) ** 2;
+		const coat = c.recipe.coat?.weight ?? 0;
+		const row = { site: 0, hit: 0 };
+		for (const path of ['site', 'hit'] as const) {
+			const variant = createCaptureVariant(material, (() => null) as never, path === 'hit');
+			if (variant === null) throw new Error(`${c.name} capture withheld`);
+			const scene = new Scene();
+			const subject = path === 'site' ? new Mesh(new PlaneGeometry(4, 4), variant) : Object.assign(hitPoint(), { material: variant });
+			scene.add(subject);
+			const light = new DirectionalLight(0xffffff, 1);
+			scene.add(light, light.target);
+			for (const theta of [0.1, 0.6, 1.0, 1.3]) {
+				const l = dir(theta, 0.8);
+				light.position.set(l[0], l[1], l[2]);
+				light.updateMatrixWorld();
+				const { cam } = orthoView(dir(0.5, 2.0), 0.01);
+				const px = await readLinear(scene, cam, PATCH, PATCH);
+				// The hit point writes one texel; take the brightest so a backend's row order is irrelevant.
+				let at = (8 * PATCH + 8) * 4;
+				if (path === 'hit') {
+					let lit = 0;
+					for (let k = 0; k < PATCH * PATCH; k += 1) {
+						if (px[k * 4 + 1]! > 0) lit += 1;
+						if (px[k * 4 + 1]! > px[at + 1]!) at = k * 4;
+					}
+					if (lit !== 1) throw new Error(`${c.name} hit capture wrote ${lit} texels, not one`);
+				}
+				const cos = l[2];
+				const grazing = GRAZING_SCALE * (1 - cos) ** GRAZING_POWER;
+				const keep = (1 - (f0 + (1 - f0) * grazing)) * (1 - coat * CLEARCOAT_FLUX_FRESNEL);
+				const expected = [material.color.r, material.color.g, material.color.b].map((v) => (cos * v * keep) / Math.PI);
+				for (let ch = 0; ch < 3; ch += 1) {
+					const error = Math.abs(px[at + ch]! / expected[ch]! - 1);
+					row[path] = Math.max(row[path], error);
+					worst = Math.max(worst, error);
+				}
+			}
+			(subject as Mesh).geometry.dispose();
+			variant.dispose();
+		}
+		rows[c.name] = row;
+		lease.release();
 	}
-	variant.dispose();
-	lease.release();
-	return { maxRelativeError: worst };
+	return { maxRelativeError: worst, cases: rows };
 }
 
 function artworkTexture(): CanvasTexture {

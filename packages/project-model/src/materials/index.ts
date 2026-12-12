@@ -163,6 +163,14 @@ export {
 	type CraftEvalInput,
 	type CraftEvalResult,
 } from './craft-eval';
+export {
+	SHADING_VIEW_EPSILON,
+	craftPointPdf,
+	craftPointResponse,
+	craftShadingFrame,
+	sampleCraftPoint,
+	type CraftPointSample,
+} from './craft-transport';
 export { filteredYarn, weaveWeights, type WeaveWeights } from './craft-weave';
 export {
 	CRAFT_ROUGHNESS_FLOOR,

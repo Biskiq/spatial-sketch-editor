@@ -16,8 +16,11 @@
  * - `transmissive`: transmission/thin sheets (G2);
  * - `unlit`: a material without diffuse response (ρ = 0).
  * Declared loss, not a label: one ρ serves every incident direction, so direct light
- * uses the flux-mean interface factor instead of LF6's per-light 1 − F̄(μ_l); for a
- * dielectric (f0 = 0.04) the two differ by under 5 % at any μ_l and roughness.
+ * uses the flux-mean interface factor instead of LF6's per-light 1 − F̄(μ_l). Over
+ * r187's roughness range and any μ_l the ratio stays within ±4.8 % for ior ≤ 1.5
+ * (f0 ≤ 0.04) but reaches +9.2 % at ior 2.0 (f0 = 0.111, r = 1, μ_l = 0.01), as
+ * measured in `craft-surface-render.test.ts`. For C2 coated ceramic, the capture
+ * itself is r187 playback, not the physical layering (see the C2 qualification).
  */
 import { Color, type Material } from 'three';
 import { CLEARCOAT_FLUX_FRESNEL, FLUX_NODES } from '../skylight/bounce-material';
