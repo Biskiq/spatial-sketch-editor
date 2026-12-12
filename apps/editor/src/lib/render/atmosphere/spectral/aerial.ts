@@ -26,8 +26,11 @@ import { solarSpectrum, toRgb } from './basis';
 import { pathBreakpoints, sampleColumnTable, transmittanceOf } from './columns';
 import { fieldElevationRow, fieldRowElevation } from './field';
 import { densitiesAt } from './medium';
-import { type RecipeTables, transportContext } from './multiple';
+import { MsLookup, sampleMsSource } from './ms-field';
+import { meridianCosine } from './ms-grid';
+import { recipeTransportKey, type RecipeTables, transportContext } from './multiple';
 import {
+	addShadowCrossings,
 	adaptiveSteps,
 	henyeyGreensteinPhase,
 	integrateRay,
@@ -39,7 +42,14 @@ import {
 } from './transport';
 import type { Rgb } from '../types';
 
-export const AERIAL_LEVELS_METERS = [0, 15, 50, 120, 250, 500, 1000, 2000] as const;
+/**
+ * Camera heights above the site ground the table is integrated at. The top
+ * level is the declared camera-height envelope: above it the table clamps to
+ * the top level and is not qualified (`aerialHeightQualified`).
+ */
+export const AERIAL_LEVELS_METERS = [
+	0, 15, 50, 120, 250, 500, 1000, 1500, 2000, 3000, 5000, 8000,
+] as const;
 export const AERIAL_DEFAULTS = {
 	azimuthCount: 16,
 	elevationCount: 32,
@@ -63,6 +73,12 @@ export type AerialTable = {
 	/** Body directions (World) the phase-free tiles were integrated for. */
 	readonly sunDirection: Vec3;
 	readonly moonDirection: Vec3;
+	/**
+	 * World azimuth (radians, east of north at bearing 0) of azimuth column 0:
+	 * the dominant body's azimuth, so its forward-scattering peak (single and
+	 * directional multiple) is a column centre rather than falling between two.
+	 */
+	readonly azimuthOrigin: number;
 	readonly aerosolAsymmetry: number;
 	readonly tint: readonly [number, number, number];
 	/** [level][elevation][azimuth][distance][tile][rgb]. */
@@ -84,6 +100,15 @@ export function aerialSliceDistance(
 	const s = table.distanceScaleMeters;
 	const u = k / (table.distanceCount - 1);
 	return s * Math.expm1(u * Math.log1p(table.maxDistanceMeters / s));
+}
+
+/**
+ * Azimuth of column 0: the Sun's while it lights the sky (altitude ≥ −10°),
+ * else the Moon's. A zenith or nadir body has no azimuth; north is used.
+ */
+export function aerialAzimuthOrigin(sun: Vec3, moon: Vec3): number {
+	const body = sun[1] >= Math.sin((-10 * Math.PI) / 180) ? sun : moon;
+	return Math.hypot(body[0], body[2]) > 1e-9 ? Math.atan2(body[0], -body[2]) : 0;
 }
 
 export type AerialOptions = { readonly [K in keyof typeof AERIAL_DEFAULTS]?: number } & {
@@ -141,6 +166,8 @@ export function buildAerialTable(
 	const tiles = [0, 1, 2, 3, 4].map(() => new Float64Array(n));
 	const bodyT = new Float64Array(n);
 	const psi = new Float64Array(n);
+	const lookup = new MsLookup();
+	const directional = tables.directional;
 	const columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	const d = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	const sourceR = [new Float64Array(n), new Float64Array(n)];
@@ -148,12 +175,13 @@ export function buildAerialTable(
 	const sourceMS = new Float64Array(n);
 	const weighted = new Float64Array(n);
 	const referenceRgb = toRgb(basis, reference);
+	const azimuthOrigin = aerialAzimuthOrigin(sun.direction, moon.direction);
 	for (let level = 0; level < levels.length; level += 1) {
 		const r0 = medium.groundRadius + levels[level]!;
 		for (let ey = 0; ey < o.elevationCount; ey += 1) {
 			const elevation = fieldRowElevation((ey + 0.5) / o.elevationCount);
 			for (let ax = 0; ax < o.azimuthCount; ax += 1) {
-				const azimuth = ((ax + 0.5) / o.azimuthCount) * Math.PI * 2;
+				const azimuth = azimuthOrigin + (ax / o.azimuthCount) * Math.PI * 2;
 				const c = Math.cos(elevation);
 				// World frame: +X east, −Z north at bearing 0; azimuth here is World-relative.
 				const direction: Vec3 = [
@@ -167,7 +195,16 @@ export function buildAerialTable(
 				const discTop = rmu * rmu - (r0 * r0 - medium.topRadius * medium.topRadius);
 				const toTop = Math.max(0, -rmu + Math.sqrt(Math.max(0, discTop)));
 				const end = Math.min(toTop, o.maxDistanceMeters);
-				const points = new Set(pathBreakpoints(medium, r0, mu, end));
+				const breakpoints = pathBreakpoints(medium, r0, mu, end);
+				const nus = bodies.map(
+					(body) =>
+						direction[0] * body.direction[0] +
+						direction[1] * body.direction[1] +
+						direction[2] * body.direction[2],
+				);
+				for (const body of bodies)
+					addShadowCrossings(medium, [0, r0, 0], direction, body.direction, end, breakpoints);
+				const points = new Set(breakpoints);
 				for (const value of distances) if (value > 0 && value < end) points.add(value);
 				const sorted = [...points].sort((a, b) => a - b);
 				T.fill(1);
@@ -219,16 +256,32 @@ export function buildAerialTable(
 								(px * body.direction[0] + py * body.direction[1] + pz * body.direction[2]) / r;
 							const lit = sampleColumnTable(tables.columns, r, muB, columns);
 							if (lit) transmittanceOf(medium, columns, bodyT);
-							sampleRadialTable(tables.multiple, r, muB, 1, psi, false);
+							if (directional !== null) {
+								const muV = (px * direction[0] + py * direction[1] + pz * direction[2]) / r;
+								const cosPhi = meridianCosine(nus[b]!, muV, muB);
+								sampleMsSource(
+									directional,
+									r,
+									muB,
+									muV,
+									cosPhi,
+									d.rayleigh,
+									d.aerosol,
+									lookup,
+									psi,
+								);
+							} else {
+								sampleRadialTable(tables.multiple, r, muB, 1, psi, false);
+								for (let i = 0; i < n; i += 1)
+									psi[i] =
+										(medium.rayleigh[i]! * d.rayleigh + medium.aerosolScattering[i]! * d.aerosol) *
+										psi[i]!;
+							}
 							for (let i = 0; i < n; i += 1) {
 								const e = body.irradiance[i]!;
 								sourceR[b]![i] = lit ? medium.rayleigh[i]! * d.rayleigh * bodyT[i]! * e : 0;
 								sourceM[b]![i] = lit ? medium.aerosolScattering[i]! * d.aerosol * bodyT[i]! * e : 0;
-								sourceMS[i] =
-									sourceMS[i]! +
-									(medium.rayleigh[i]! * d.rayleigh + medium.aerosolScattering[i]! * d.aerosol) *
-										psi[i]! *
-										e;
+								sourceMS[i] = sourceMS[i]! + psi[i]! * e;
 							}
 						}
 						for (let i = 0; i < n; i += 1) {
@@ -264,8 +317,8 @@ export function buildAerialTable(
 	}
 	return {
 		key: [
-			'e1-aerial/1',
-			tables.multiple.key,
+			'e1-aerial/2',
+			recipeTransportKey(tables),
 			levels.join(','),
 			`${o.azimuthCount}x${o.elevationCount}x${o.distanceCount}`,
 			o.maxDistanceMeters,
@@ -288,6 +341,7 @@ export function buildAerialTable(
 		distanceScaleMeters: o.distanceScaleMeters,
 		sunDirection: sun.direction,
 		moonDirection: moon.direction,
+		azimuthOrigin,
 		aerosolAsymmetry: medium.aerosolAsymmetry,
 		tint,
 		data,
@@ -299,7 +353,46 @@ export type AerialSample = {
 	inScatter: [number, number, number];
 };
 
-/** Interpolated cell tiles (trilinear in elevation/azimuth/distance, linear in height). */
+/** Whether a camera height lies inside the table's integrated levels. */
+export function aerialHeightQualified(table: Pick<AerialTable, 'levels'>, height: number): boolean {
+	return height >= 0 && height <= table.levels[table.levels.length - 1]!;
+}
+
+/**
+ * Smallest ratio between two levels' values that is still blended
+ * geometrically; below it (a tile vanishing at one level, as at the planetary
+ * shadow's edge) the blend is linear.
+ */
+export const AERIAL_GEOMETRIC_FLOOR = 1e-6;
+
+/**
+ * Height blend of one tile channel between two levels. A single-scattering
+ * tile is one species' accumulation, which falls exponentially with height, so
+ * a geometric blend reproduces the profile between levels several scale
+ * heights apart where a linear blend overstates it.
+ */
+export function aerialLevelBlend(a: number, b: number, t: number): number {
+	if (t <= 0) return a;
+	if (t >= 1) return b;
+	const lo = Math.min(a, b);
+	const hi = Math.max(a, b);
+	if (lo > hi * AERIAL_GEOMETRIC_FLOOR && lo > 0) return a * (b / a) ** t;
+	return a + (b - a) * t;
+}
+
+/**
+ * Tiles blended geometrically in height: the four single-scattering species
+ * tiles. Transmittance (0) and multiple scattering (5) mix species and paths,
+ * and the qualification envelope measured them best blended linearly.
+ */
+export function aerialTileGeometric(tile: number): boolean {
+	return tile >= 1 && tile <= 4;
+}
+
+/**
+ * Interpolated cell tiles: trilinear in elevation/azimuth/distance; in height,
+ * geometric for the single-scattering tiles and linear otherwise.
+ */
 function sampleTiles(
 	table: AerialTable,
 	height: number,
@@ -307,7 +400,6 @@ function sampleTiles(
 	distance: number,
 	out: Float64Array,
 ): void {
-	out.fill(0);
 	const levels = table.levels;
 	let l0 = 0;
 	while (l0 + 1 < levels.length - 1 && height > levels[l0 + 1]!) l0 += 1;
@@ -316,13 +408,13 @@ function sampleTiles(
 		l1 === l0 ? 0 : Math.min(1, Math.max(0, (height - levels[l0]!) / (levels[l1]! - levels[l0]!)));
 	const length = Math.hypot(direction[0], direction[1], direction[2]) || 1;
 	const elevation = Math.asin(Math.min(1, Math.max(-1, direction[1] / length)));
-	let azimuth = Math.atan2(direction[0], -direction[2]);
-	if (azimuth < 0) azimuth += Math.PI * 2;
+	let azimuth = Math.atan2(direction[0], -direction[2]) - table.azimuthOrigin;
+	azimuth -= Math.floor(azimuth / (Math.PI * 2)) * Math.PI * 2;
 	const fe = Math.min(
 		table.elevationCount - 1,
 		Math.max(0, fieldElevationRow(elevation) * table.elevationCount - 0.5),
 	);
-	const fa = (azimuth / (Math.PI * 2)) * table.azimuthCount - 0.5;
+	const fa = (azimuth / (Math.PI * 2)) * table.azimuthCount;
 	const fd = aerialDistanceCoordinate(table, distance) * (table.distanceCount - 1);
 	const e0 = Math.min(table.elevationCount - 2, Math.floor(fe));
 	const a0 = Math.floor(fa);
@@ -330,11 +422,13 @@ function sampleTiles(
 	const et = fe - e0;
 	const at = fa - a0;
 	const dt = fd - d0;
-	for (const [level, wl] of [
-		[l0, 1 - lt],
-		[l1, lt],
+	const lower = levelScratch[0]!;
+	const upper = levelScratch[1]!;
+	for (const [level, sum] of [
+		[l0, lower],
+		[l1, upper],
 	] as const) {
-		if (wl === 0) continue;
+		sum.fill(0);
 		for (const [e, we] of [
 			[e0, 1 - et],
 			[e0 + 1, et],
@@ -351,17 +445,22 @@ function sampleTiles(
 					[d0 + 1, dt],
 				] as const) {
 					if (wd === 0) continue;
-					const w = wl * we * wa * wd;
+					const w = we * wa * wd;
 					const base =
 						(((level * table.elevationCount + e) * table.azimuthCount + a) * table.distanceCount +
 							k) *
 						CELL;
-					for (let c = 0; c < CELL; c += 1) out[c] = out[c]! + table.data[base + c]! * w;
+					for (let c = 0; c < CELL; c += 1) sum[c] = sum[c]! + table.data[base + c]! * w;
 				}
 			}
 		}
 	}
+	for (let c = 0; c < CELL; c += 1)
+		out[c] = aerialTileGeometric(Math.floor(c / 3))
+			? aerialLevelBlend(lower[c]!, upper[c]!, lt)
+			: lower[c]! + (upper[c]! - lower[c]!) * lt;
 }
+const levelScratch = [new Float64Array(CELL), new Float64Array(CELL)];
 
 /** CPU sample of the table, with the per-pixel phase functions applied. */
 export function sampleAerialTable(

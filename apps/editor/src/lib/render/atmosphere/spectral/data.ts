@@ -14,12 +14,14 @@
  * - **Molecular scattering.** The λ⁻⁴ law already pinned by LF4's Hillaire /
  *   Bruneton Earth table: `1.24062e-6 · λ_µm⁻⁴` m⁻¹ at sea level, which
  *   reproduces the table's 680/550/440 nm values exactly.
- * - **Ozone absorption cross-section.** 10 nm knots, 360–830 nm, m²/molecule,
+ * - **Ozone absorption cross-section.** 10 nm bins, 360–830 nm, m²/molecule,
  *   as distributed in Eric Bruneton's “Precomputed Atmospheric Scattering”
- *   reference (BSD-3-Clause, © 2017 Eric Bruneton), which samples Serdyuchenko
- *   et al. (2014, IUP Bremen) at 293 K. LF4's admitted ozone RGB coefficients
- *   are this table's 680/550/440 nm knots times the 300 DU peak density; E1
- *   ships the same source's full knot list. Linear interpolation.
+ *   reference (BSD-3-Clause, © 2017 Eric Bruneton): bin means of the IUP Bremen
+ *   cross-sections at 233 K (Gorshelev et al. 2014; Serdyuchenko et al. 2014,
+ *   AMT 7). LF4's admitted ozone RGB coefficients are this table's
+ *   680/550/440 nm values times the 300 DU peak density; E1 ships the same
+ *   source's full list. Linear interpolation. Pinned provenance, licence
+ *   notice and citations: `assets-source/licenses/data-ozone-cross-section.md`.
  * - **Solar spectrum.** A 5772 K Planck shape, the spectral form of LF4's
  *   admitted 5772 K Planckian solar chroma. It omits Fraunhofer structure and
  *   the measured UV/blue deficit; a measured top-of-atmosphere table would need

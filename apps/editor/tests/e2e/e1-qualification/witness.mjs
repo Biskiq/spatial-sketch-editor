@@ -97,7 +97,7 @@ try {
 			page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 			page.on('pageerror', (e) => errors.push(String(e)));
 			if (backend === 'webgl2') await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
-			await page.goto(`http://localhost:${port}/tests/e2e/lf-ground-qualification/index.html?response=${response}`);
+			await page.goto(`http://localhost:${port}/tests/e2e/lf-ground-qualification/index.html?response=${response}&directional=1`);
 			await page.waitForFunction(() => window.lfg !== undefined, null, { timeout: 60_000 });
 			const expect = (ok, message) => { if (!ok) failures.push(`${tag}: ${message}`); };
 			if ((await page.evaluate(() => window.lfg.backend)) !== backend) failures.push(`${tag}: backend mismatch`);
@@ -105,7 +105,8 @@ try {
 				const s = window.lfg.state();
 				const k = window.lfg.stats();
 				if (s.kind !== 'geographic') return false;
-				return !s.pending && s.quality === 'full' && s.opticalKey !== previous && (k?.failed || (!k?.work && k?.installed?.level === 'settled'));
+				// E1: the shown product is the qualified directional transport, not the preview.
+				return !s.pending && s.quality === 'full' && s.validity?.transport === 'directional' && s.opticalKey !== previous && (k?.failed || (!k?.work && k?.installed?.level === 'settled'));
 			}, after ?? null, { timeout: 180_000 }).then(() => page.evaluate(() => window.lfg.redraw()));
 			const report = { backend, response, cases: {}, errors };
 			await settled(null);
@@ -162,6 +163,57 @@ try {
 				});
 				report.cases[c.name] = { site: c.site, utcSeconds: c.t, pose, state, readings, checks, settleMs, timings };
 				console.log(`${tag} ${c.name.padEnd(16)} gain ${state.gain.toPrecision(3)} meter ${readings?.meterIlluminance.toPrecision(4)} lx settle ${settleMs} ms evals ${timings.map((t) => `${t.quality[0]}${Math.round(t.ms)}`).join(' ')} worst canvas ${Math.max(...Object.values(checks).map((v) => v.canvasError))} snapshot ${Math.max(...Object.values(checks).map((v) => v.snapshotError ?? 99))}`);
+			}
+			// Orbit: the accepted product at Sun −6° seen from eight azimuths. A camera
+			// change must evaluate nothing and rebuild no skylight, and every pose's
+			// sky and open ground must match the same field and aerial table.
+			{
+				const dusk = CASES.find((c) => c.name === 'sun-6');
+				const previous = await page.evaluate(() => window.lfg.state().opticalKey);
+				await page.evaluate(([site, t]) => window.lfg.setSite(site, t), [dusk.site, dusk.t]);
+				await settled(previous);
+				const before = await page.evaluate(() => ({ evaluations: window.lfg.evaluations(), key: window.lfg.state().opticalKey, scheduler: window.lfg.scheduler(), skylight: window.lfg.stats() }));
+				const orbit = [];
+				const sun = await page.evaluate(() => window.lfg.bodyDirection('sun'));
+				const sunAz = Math.atan2(sun[0], -sun[2]);
+				for (let k = 0; k < 8; k += 1) {
+					const a = sunAz + (k * Math.PI) / 4;
+					const direction = [Math.sin(a), 0, -Math.cos(a)];
+					const pose = framing(direction, 1.6);
+					await page.evaluate(([eye, target]) => window.lfg.lookFrom(eye, target), [pose.eye, pose.target]);
+					await page.evaluate(() => window.lfg.redraw());
+					const points = { ...pose.sky, ...pose.ground };
+					const at = await page.evaluate((p) => window.lfg.project(Object.values(p)), points);
+					const buffer = await page.screenshot();
+					if (k % 2 === 0) await writeFile(join(output, `${tag}-orbit-${k * 45}.png`), buffer);
+					const image = sharp(buffer);
+					const { width } = await image.metadata();
+					const raw = await image.removeAlpha().raw().toBuffer();
+					const gain = (await page.evaluate(() => window.lfg.state())).gain;
+					const skyLinear = await page.evaluate((p) => window.lfg.skyToward(Object.values(p)), pose.sky);
+					const groundLinear = await page.evaluate((p) => window.lfg.viewedGround(Object.values(p)), pose.ground);
+					const errorsAt = {};
+					Object.keys(points).forEach((key, i) => {
+						const acc = [0, 0, 0];
+						for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+							const j = ((Math.round(at[i].y) + dy) * width + Math.round(at[i].x) + dx) * 3;
+							acc[0] += raw[j]; acc[1] += raw[j + 1]; acc[2] += raw[j + 2];
+						}
+						const canvas = acc.map((v) => Math.round(v / 25));
+						const sky = key.startsWith('sky');
+						const linear = sky ? skyLinear[Object.keys(pose.sky).indexOf(key)] : groundLinear[Object.keys(pose.ground).indexOf(key)];
+						const d = worst(canvas, present(linear, gain, response));
+						errorsAt[key] = d;
+						expect(d <= (sky ? 3 : 4), `orbit ${k * 45}° ${key}: canvas ${canvas} vs expected ${present(linear, gain, response)}`);
+					});
+					orbit.push({ azimuthFromSun: k * 45, worst: Math.max(...Object.values(errorsAt)), errors: errorsAt });
+				}
+				const after = await page.evaluate(() => ({ evaluations: window.lfg.evaluations(), key: window.lfg.state().opticalKey, scheduler: window.lfg.scheduler(), skylight: window.lfg.stats() }));
+				expect(after.evaluations === before.evaluations, `orbit evaluated ${after.evaluations - before.evaluations} products`);
+				expect(after.key === before.key, 'orbit changed the optical product');
+				expect(after.scheduler.requested === before.scheduler.requested, 'orbit requested an evaluation');
+				report.orbit = { before, after, poses: orbit };
+				console.log(`${tag} orbit 8 poses worst ${Math.max(...orbit.map((o) => o.worst))} codes, evaluations +${after.evaluations - before.evaluations}`);
 			}
 			expect(errors.length === 0, `console errors: ${errors.join(' | ')}`);
 			reports[tag] = report;

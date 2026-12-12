@@ -29,6 +29,7 @@ export {
 export {
 	AERIAL_TILES,
 	aerialDistanceCoordinate,
+	aerialHeightQualified,
 	sampleAerialTable,
 	type AerialTable,
 } from './spectral/aerial';
@@ -37,6 +38,10 @@ export {
 	WORLD_ATMOSPHERE_QUALITY,
 	WORLD_OBSERVER_HEIGHT_METERS,
 	buildWorldAtmosphere,
+	installWorldDirectional,
+	prepareWorldDirectional,
+	worldDirectional,
+	worldDirectionalResidency,
 	worldRecipeBuilds,
 	worldRecipeTables,
 	worldColumnOptics,
@@ -44,3 +49,11 @@ export {
 	type WorldAtmosphere,
 	type WorldAtmosphereQuality,
 } from './spectral/world';
+export {
+	atmosphereValidity,
+	atmosphereValidityLabel,
+	recipeEnvelope,
+	QUALIFIED_RECIPE_SPAN,
+	type AtmosphereEnvelope,
+	type AtmosphereValidity,
+} from './spectral/validity';

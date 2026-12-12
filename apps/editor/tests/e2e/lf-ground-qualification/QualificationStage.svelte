@@ -15,7 +15,11 @@
 	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
 	import { getGeographicProducerStats, resolveGeographicOpticalProduct } from '$lib/render/geographic-environment';
-	import { sampleAerialTable } from '$lib/render/atmosphere';
+	import { installWorldDirectional, sampleAerialTable } from '$lib/render/atmosphere';
+	import { worldBasis } from '$lib/render/atmosphere/spectral/world';
+	import { createSpectralMedium } from '$lib/render/atmosphere/spectral/medium';
+	import { assembleDirectionalTable } from '$lib/render/atmosphere/spectral/ms-recipe';
+	import { createDirectionalPreparation } from '$lib/render/atmosphere-preparation';
 	import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 	import type { DisplayResponse } from '$lib/render/presentation/reproduction';
 	import StageSnapshotRenderer, { renderStageSnapshot } from '$lib/authoring/stage/shell/StageSnapshotRenderer.svelte';
@@ -52,6 +56,16 @@
 			const product = resolveGeographicOpticalProduct(next, quality);
 			timings.push({ quality, ms: performance.now() - start });
 			return product;
+		},
+		// E1 (`?directional=1`): the production directional preparation pool,
+		// installed in this page's (main-thread) evaluation realm; products
+		// upgrade from the labelled preview. Other witnesses keep one product.
+		directional: new URLSearchParams(location.search).get('directional') !== '1' ? undefined : {
+			preparation: (onReady) => createDirectionalPreparation({ onReady }),
+			install(recipe, blocks) {
+				installWorldDirectional(assembleDirectionalTable(createSpectralMedium(recipe, worldBasis()), blocks));
+				return true;
+			},
 		},
 	});
 	const resolved = createResolvedWorldEnvironment(
@@ -157,6 +171,7 @@
 						kind: look?.kind ?? null,
 						opticalKey: look?.kind === 'geographic' ? look.opticalKey : null,
 						quality: look?.kind === 'geographic' ? look.quality : null,
+						validity: look?.kind === 'geographic' ? look.validity : null,
 						gain: look?.kind === 'geographic' ? look.gain : 1,
 						ground: look?.ground ?? null,
 						albedo: look?.kind === 'geographic' ? look.albedo : null,
@@ -178,6 +193,7 @@
 					held?.open();
 				},
 				evaluations: () => evaluations,
+				scheduler: () => scheduler.stats(),
 				/** Remove (or restore) every World body: deleting the last geometry. */
 				setGeometry(present: boolean) {
 					if (present) root.add(...parts);

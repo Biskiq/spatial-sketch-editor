@@ -8,7 +8,9 @@
  * table. Each consumer reads these, never a second sky.
  *
  * Work splits by what invalidates it:
- * - recipe level (`RecipeTables`): columns, Ψ and ground diffuse; reused across
+ * - recipe level (`RecipeTables`): columns, Ψ and ground diffuse (the labelled
+ *   preview transport) and the asynchronously prepared directional
+ *   multiple-scattering table (the qualified transport); reused across
  *   instants, bodies, observers and cameras and cached here;
  * - instant level: field, irradiances and the aerial table for one pair of
  *   body directions and fluxes.
@@ -19,7 +21,16 @@
 import { RUNTIME_BASIS_COUNT, solarSpectrum, stratifiedBasis, type SpectralBasis } from './basis';
 import { buildColumnTable, type ColumnTable } from './columns';
 import { createSpectralMedium, type EarthRecipe, type SpectralMedium } from './medium';
-import { buildRecipeTables, type RecipeTableOptions, type RecipeTables } from './multiple';
+import {
+	buildRecipeTables,
+	recipeTransport,
+	withDirectional,
+	type RecipeTableOptions,
+	type RecipeTables,
+	type RecipeTransport,
+} from './multiple';
+import type { MsTable } from './ms-field';
+import { buildDirectionalTable, directionalTableBytes } from './ms-recipe';
 import { buildAerialTable, type AerialOptions, type AerialTable } from './aerial';
 import { fieldIrradiance, type SkyRadianceMap } from './field';
 import {
@@ -60,7 +71,7 @@ export const WORLD_ATMOSPHERE_QUALITY: Record<WorldAtmosphereQuality, QualitySpe
 			ground: { muCount: 48, rings: 8, sectors: 16 },
 		},
 		aerial: {
-			levels: [0, 50, 250, 1000, 2000],
+			levels: [0, 50, 250, 1000, 2000, 4000, 8000],
 			azimuthCount: 8,
 			elevationCount: 16,
 			distanceCount: 16,
@@ -108,11 +119,58 @@ export function worldRecipeBuilds(): number {
 	return recipeBuilds;
 }
 
-/** Recipe tables for one recipe and quality, cached; columns reuse by geometry. */
+/** Directional tables resident in this realm (each ~18 MB at the qualified grid). */
+export const DIRECTIONAL_CACHE_MAX = 2;
+const directionalCache = new Map<string, MsTable>();
+
+/** Install a prepared directional table (from the preparation workers); LRU-bounded. */
+export function installWorldDirectional(table: MsTable): void {
+	const recipeKey = table.recipeKey;
+	directionalCache.delete(recipeKey);
+	while (directionalCache.size >= DIRECTIONAL_CACHE_MAX)
+		directionalCache.delete(directionalCache.keys().next().value as string);
+	directionalCache.set(recipeKey, table);
+}
+
+export function worldDirectional(recipe: EarthRecipe): MsTable | null {
+	return directionalCache.get(createSpectralMedium(recipe, worldBasis()).recipeKey) ?? null;
+}
+
+/** Resident directional tables and their bytes (residency diagnostics). */
+export function worldDirectionalResidency(): { readonly tables: number; readonly bytes: number } {
+	let bytes = 0;
+	for (const table of directionalCache.values()) bytes += directionalTableBytes(table);
+	return { tables: directionalCache.size, bytes };
+}
+
+/**
+ * Prepare and install the directional table on the calling thread (tests,
+ * qualification, and realms without workers). Interactive hosts prepare it in
+ * preparation workers instead (`atmosphere-preparation.ts`).
+ */
+export function prepareWorldDirectional(recipe: EarthRecipe): MsTable {
+	const medium = createSpectralMedium(recipe, worldBasis());
+	const cached = directionalCache.get(medium.recipeKey);
+	if (cached !== undefined) return cached;
+	const table = buildDirectionalTable(medium, columnsFor(medium));
+	installWorldDirectional(table);
+	return table;
+}
+
+/**
+ * Recipe tables for one recipe and quality, cached; columns reuse by geometry.
+ * The directional table is attached when one is resident for the recipe.
+ */
 export function worldRecipeTables(
 	recipe: EarthRecipe,
 	quality: WorldAtmosphereQuality,
 ): RecipeTables {
+	const preview = previewRecipeTables(recipe, quality);
+	const directional = directionalCache.get(preview.medium.recipeKey);
+	return directional === undefined ? preview : withDirectional(preview, directional);
+}
+
+function previewRecipeTables(recipe: EarthRecipe, quality: WorldAtmosphereQuality): RecipeTables {
 	const medium = createSpectralMedium(recipe, worldBasis());
 	const key = `${quality}|${medium.recipeKey}`;
 	const cached = recipeCache.get(key);
@@ -142,6 +200,8 @@ export type WorldBodyInput = {
 
 export type WorldAtmosphere = {
 	readonly tables: RecipeTables;
+	/** Multiple-scattering transport evaluated: `preview` is the unqualified isotropic Ψ. */
+	readonly transport: RecipeTransport;
 	readonly observerHeightMeters: number;
 	readonly sun: SpectralDirect;
 	readonly moon: SpectralDirect;
@@ -203,6 +263,7 @@ export function buildWorldAtmosphere(
 	const down: Vec3 = [-frame.up[0], -frame.up[1], -frame.up[2]];
 	return {
 		tables,
+		transport: recipeTransport(tables),
 		observerHeightMeters: height,
 		sun: directSpectral(tables, height, sunBody, sunInput.discFraction),
 		moon: directSpectral(tables, height, moonBody, moonInput.discFraction),

@@ -406,7 +406,7 @@
    "iterations": 17,
    "bound": 0.00011655429651001089,
    "status": "converged",
-   "ms": 34
+   "ms": 27
   },
   {
    "patch": 0.5,
@@ -415,7 +415,7 @@
    "iterations": 58,
    "bound": 3.164302073709437e-10,
    "status": "converged",
-   "ms": 38
+   "ms": 29
   },
   {
    "patch": 0.25,
@@ -424,7 +424,7 @@
    "iterations": 17,
    "bound": 0.00013169226049882706,
    "status": "converged",
-   "ms": 170
+   "ms": 129
   },
   {
    "patch": 0.25,
@@ -433,7 +433,7 @@
    "iterations": 60,
    "bound": 2.0628691108107378e-10,
    "status": "converged",
-   "ms": 180
+   "ms": 133
   }
  ]
 }

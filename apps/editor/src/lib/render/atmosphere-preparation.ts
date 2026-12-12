@@ -1,0 +1,210 @@
+/**
+ * Asynchronous preparation of the E1 directional atmosphere (recipe level).
+ *
+ * The directional multiple-scattering table takes seconds to solve, so it is
+ * prepared in a small pool of dedicated workers, one band block each, while
+ * the World keeps evaluating instants with the labelled isotropic preview.
+ * Contract:
+ * - one recipe at a time, latest-only: a newer recipe abandons the older job
+ *   (its busy workers are terminated, so no stale block is ever delivered);
+ * - bounded residency: at most `poolSize` workers exist, only while a job
+ *   runs; they are terminated when it completes, fails or is abandoned;
+ * - a recipe whose preparation failed is not retried until a different recipe
+ *   has been requested (the product stays an explicitly unqualified preview).
+ * Instants never wait on this: the camera, the time dial and exposure only
+ * read tables that already exist.
+ */
+
+import { createSpectralMedium, type EarthRecipe } from '$lib/render/atmosphere/spectral/medium';
+import type { MsBandSolution } from '$lib/render/atmosphere/spectral/ms-chords';
+import { directionalBlocks } from '$lib/render/atmosphere/spectral/ms-recipe';
+import { worldBasis } from '$lib/render/atmosphere/spectral/world';
+import type {
+	AtmospherePreparationRequest,
+	AtmospherePreparationResponse,
+} from './atmosphere-preparation.worker';
+
+export type DirectionalPreparationStats = {
+	readonly supported: boolean;
+	readonly started: number;
+	readonly completed: number;
+	readonly abandoned: number;
+	readonly failed: number;
+	readonly liveWorkers: number;
+	readonly peakWorkers: number;
+	readonly lastDurationMs: number;
+};
+
+export type DirectionalPreparation = {
+	/** Prepare the recipe's table unless it is ready, running or failed. */
+	prepare(recipe: EarthRecipe): void;
+	/** The recipe whose job is running, if any. */
+	readonly runningKey: string | null;
+	stats(): DirectionalPreparationStats;
+	dispose(): void;
+};
+
+export type DirectionalReady = (recipe: EarthRecipe, blocks: MsBandSolution[]) => void;
+
+type WorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & {
+	onmessage: ((event: MessageEvent<AtmospherePreparationResponse>) => void) | null;
+	onerror: ((event: ErrorEvent) => void) | null;
+};
+
+export function recipeKeyOf(recipe: EarthRecipe): string {
+	return createSpectralMedium(recipe, worldBasis()).recipeKey;
+}
+
+function defaultPoolSize(): number {
+	const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency ?? 2) : 2;
+	return Math.max(1, Math.min(4, cores - 2));
+}
+
+function defaultWorker(): WorkerLike | null {
+	if (typeof Worker === 'undefined') return null;
+	try {
+		return new Worker(new URL('./atmosphere-preparation.worker.ts', import.meta.url), {
+			type: 'module',
+		}) as WorkerLike;
+	} catch {
+		return null;
+	}
+}
+
+type Job = {
+	readonly key: string;
+	readonly recipe: EarthRecipe;
+	readonly queue: number[][];
+	readonly results: MsBandSolution[];
+	readonly total: number;
+	readonly startedAt: number;
+};
+
+export function createDirectionalPreparation(options: {
+	readonly onReady: DirectionalReady;
+	readonly poolSize?: number;
+	readonly createWorker?: () => WorkerLike | null;
+}): DirectionalPreparation {
+	const poolSize = options.poolSize ?? defaultPoolSize();
+	const createWorker = options.createWorker ?? defaultWorker;
+	let supported = createWorker !== defaultWorker || typeof Worker !== 'undefined';
+	const workers = new Set<WorkerLike>();
+	let job: Job | null = null;
+	let failedKey: string | null = null;
+	let nextId = 0;
+	let disposed = false;
+	let started = 0;
+	let completed = 0;
+	let abandoned = 0;
+	let failed = 0;
+	let peakWorkers = 0;
+	let lastDurationMs = 0;
+
+	function release(): void {
+		for (const worker of workers) worker.terminate();
+		workers.clear();
+	}
+
+	function fail(): void {
+		if (job === null) return;
+		failed += 1;
+		failedKey = job.key;
+		job = null;
+		release();
+	}
+
+	function feed(worker: WorkerLike): void {
+		const current = job;
+		if (current === null) return;
+		const bands = current.queue.shift();
+		if (bands === undefined) {
+			workers.delete(worker);
+			worker.terminate();
+			return;
+		}
+		nextId += 1;
+		const request: AtmospherePreparationRequest = { id: nextId, recipe: current.recipe, bands };
+		worker.onmessage = (event) => {
+			if (job !== current) return;
+			const message = event.data;
+			if (!message.ok) {
+				fail();
+				return;
+			}
+			current.results.push(message.solution);
+			if (current.results.length === current.total) {
+				completed += 1;
+				lastDurationMs = now() - current.startedAt;
+				job = null;
+				release();
+				options.onReady(current.recipe, current.results);
+				return;
+			}
+			feed(worker);
+		};
+		worker.onerror = () => {
+			if (job === current) fail();
+		};
+		try {
+			worker.postMessage(request);
+		} catch {
+			// An uncloneable request would otherwise leave the job waiting forever.
+			fail();
+		}
+	}
+
+	return {
+		prepare(recipe) {
+			if (disposed || !supported) return;
+			const key = recipeKeyOf(recipe);
+			if (job?.key === key || failedKey === key) return;
+			if (job !== null) {
+				abandoned += 1;
+				job = null;
+				release();
+			}
+			failedKey = null;
+			const medium = createSpectralMedium(recipe, worldBasis());
+			const queue = directionalBlocks(medium);
+			job = { key, recipe, queue, results: [], total: queue.length, startedAt: now() };
+			started += 1;
+			const count = Math.min(poolSize, queue.length);
+			for (let i = 0; i < count; i += 1) {
+				const worker = createWorker();
+				if (worker === null) {
+					supported = false;
+					job = null;
+					release();
+					return;
+				}
+				workers.add(worker);
+			}
+			peakWorkers = Math.max(peakWorkers, workers.size);
+			for (const worker of [...workers]) feed(worker);
+		},
+		get runningKey() {
+			return job?.key ?? null;
+		},
+		stats() {
+			return {
+				supported,
+				started,
+				completed,
+				abandoned,
+				failed,
+				liveWorkers: workers.size,
+				peakWorkers,
+				lastDurationMs,
+			};
+		},
+		dispose() {
+			disposed = true;
+			job = null;
+			release();
+		},
+	};
+}
+
+function now(): number {
+	return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}

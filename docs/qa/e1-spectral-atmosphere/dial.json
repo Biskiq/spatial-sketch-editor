@@ -1,0 +1,126 @@
+{
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+ "hardwareConcurrency": 8,
+ "heapStart": 27532452,
+ "firstMs": 3629,
+ "firstTransport": "preview",
+ "upgradedAfterMs": 9504.100000023842,
+ "statsAfterUpgrade": {
+  "workerBacked": true,
+  "requested": 184,
+  "started": 23,
+  "completed": 22,
+  "coalesced": 161,
+  "cancelled": 1,
+  "coarseCompleted": 19,
+  "fullCompleted": 3,
+  "lastDurationMs": 1164,
+  "maxDurationMs": 3624,
+  "directionalRecipes": 1,
+  "upgrades": 1,
+  "preparation": {
+   "supported": true,
+   "started": 1,
+   "completed": 1,
+   "abandoned": 0,
+   "failed": 0,
+   "liveWorkers": 0,
+   "peakWorkers": 4,
+   "lastDurationMs": 4710.100000023842
+  }
+ },
+ "drags": [
+  {
+   "label": "during-preparation",
+   "frames": 181,
+   "frameP95Ms": 16.700000000000728,
+   "frameMaxMs": 16.800000000000182,
+   "longTasks": [],
+   "coarseDelivered": 19,
+   "coarseLatencyP50Ms": 106,
+   "coarseLatencyP95Ms": 1028.2999999523163,
+   "coarseTransports": [
+    "preview"
+   ],
+   "settleMs": 851.6000000238419,
+   "settledTransport": "preview",
+   "endInstant": 1742523279
+  },
+  {
+   "label": "directional",
+   "frames": 181,
+   "frameP95Ms": 16.700000000000728,
+   "frameMaxMs": 16.80000000000109,
+   "longTasks": [],
+   "coarseDelivered": 22,
+   "coarseLatencyP50Ms": 139.40000009536743,
+   "coarseLatencyP95Ms": 144.70000004768372,
+   "coarseTransports": [
+    "directional"
+   ],
+   "settleMs": 1119.1999999284744,
+   "settledTransport": "directional",
+   "endInstant": 1742531424
+  }
+ ],
+ "recipeChange": {
+  "upgradeMs": 14976.799999952316
+ },
+ "idle": {
+  "stats": {
+   "workerBacked": true,
+   "requested": 369,
+   "started": 50,
+   "completed": 48,
+   "coalesced": 319,
+   "cancelled": 2,
+   "coarseCompleted": 41,
+   "fullCompleted": 7,
+   "lastDurationMs": 2471.899999976158,
+   "maxDurationMs": 6585.699999928474,
+   "directionalRecipes": 3,
+   "upgrades": 2,
+   "preparation": {
+    "supported": true,
+    "started": 3,
+    "completed": 3,
+    "abandoned": 0,
+    "failed": 0,
+    "liveWorkers": 0,
+    "peakWorkers": 4,
+    "lastDurationMs": 5907.700000047684
+   }
+  },
+  "residency": {
+   "products": 3,
+   "bytes": 42762240
+  },
+  "heap": 170074588,
+  "idleMs": 0.10000002384185791
+ },
+ "disposed": {
+  "workerBacked": true,
+  "requested": 369,
+  "started": 50,
+  "completed": 48,
+  "coalesced": 319,
+  "cancelled": 2,
+  "coarseCompleted": 41,
+  "fullCompleted": 7,
+  "lastDurationMs": 2471.899999976158,
+  "maxDurationMs": 6585.699999928474,
+  "directionalRecipes": 3,
+  "upgrades": 2,
+  "preparation": {
+   "supported": true,
+   "started": 3,
+   "completed": 3,
+   "abandoned": 0,
+   "failed": 0,
+   "liveWorkers": 0,
+   "peakWorkers": 4,
+   "lastDurationMs": 5907.700000047684
+  }
+ },
+ "errors": []
+}

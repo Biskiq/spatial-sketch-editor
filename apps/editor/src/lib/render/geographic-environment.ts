@@ -31,6 +31,7 @@ import {
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
 import {
+	atmosphereValidity,
 	buildWorldAtmosphere,
 	horizontalDirection,
 	illuminatedFraction,
@@ -39,9 +40,11 @@ import {
 	resolveCelestialBody,
 	siteFrame,
 	worldColumnOptics,
+	worldDirectional,
 	worldRecipeTables,
 	worldTransmittance,
 	type AerialTable,
+	type AtmosphereValidity,
 	type CelestialBodyState,
 	type EarthRecipe,
 	type LocalFrame,
@@ -77,9 +80,11 @@ function storageExponentFor(field: SkyRadianceMap, aerial: AerialTable, ground: 
 	return -Math.ceil(Math.log2(peak / HALF_FLOAT_SAFE_MAX));
 }
 
-/** The World's bounded Earth recipe: Natural physics plus any explicit artistic medium scale. */
+/** The World's bounded Earth recipe: Natural physics plus any explicit artistic medium scale.
+ * Plain values only (albedo copied), so it can be posted to a worker from reactive state. */
 export function earthRecipeOf(sky: SceneGeographicSky): EarthRecipe {
 	const atmosphere = sky.atmosphere;
+	const albedo = sky.ground.albedo;
 	return {
 		siteElevationMeters: sky.site.elevation,
 		molecularScaleHeightMeters: atmosphere.molecularScaleHeight,
@@ -89,7 +94,7 @@ export function earthRecipeOf(sky: SceneGeographicSky): EarthRecipe {
 		aerosolAlbedo: atmosphere.aerosolAlbedo,
 		aerosolAsymmetry: atmosphere.aerosolAsymmetry,
 		ozoneColumnDobson: atmosphere.ozoneColumn,
-		groundAlbedo: sky.ground.albedo,
+		groundAlbedo: [albedo[0], albedo[1], albedo[2]],
 		scatteringScale: sky.artistic?.scatteringScale ?? 1,
 		absorptionScale: sky.artistic?.absorptionScale ?? 1,
 	};
@@ -121,6 +126,11 @@ export type GeographicBodyReading = {
 export type GeographicOpticalProduct = {
 	readonly source: SceneGeographicSky;
 	readonly quality: GeographicSkyQuality;
+	/**
+	 * Transport, resolution and recipe envelope of every atmospheric term; a
+	 * `preview` transport or non-`qualified` envelope is explicitly unqualified.
+	 */
+	readonly validity: AtmosphereValidity;
 	readonly artistic: boolean;
 	readonly frame: LocalFrame;
 	/** The resolved Earth recipe every atmospheric term was integrated from. */
@@ -157,8 +167,46 @@ export type GeographicEnvironmentLook = GeographicOpticalProduct & {
 	readonly recipeKey: string;
 };
 
+/**
+ * Optical products resident per realm (main thread and evaluation worker each
+ * hold one cache): at most 16, and at most 48 MiB of field and aerial data, so
+ * a burst of full products (~14 MiB each: 12 aerial levels) cannot accumulate past the budget.
+ */
 const PRODUCT_CACHE_MAX = 16;
+export const PRODUCT_CACHE_BYTES = 48 * 1024 * 1024;
 const productCache = new Map<string, GeographicOpticalProduct>();
+let productCacheBytes = 0;
+
+function productBytes(product: GeographicOpticalProduct): number {
+	return product.field.data.byteLength + product.aerial.data.byteLength;
+}
+
+function cacheProduct(cacheKey: string, product: GeographicOpticalProduct): void {
+	const previous = productCache.get(cacheKey);
+	if (previous !== undefined) {
+		productCache.delete(cacheKey);
+		productCacheBytes -= productBytes(previous);
+	}
+	const bytes = productBytes(product);
+	while (
+		productCache.size > 0 &&
+		(productCache.size >= PRODUCT_CACHE_MAX || productCacheBytes + bytes > PRODUCT_CACHE_BYTES)
+	) {
+		const oldest = productCache.keys().next().value as string;
+		productCacheBytes -= productBytes(productCache.get(oldest)!);
+		productCache.delete(oldest);
+	}
+	productCache.set(cacheKey, product);
+	productCacheBytes += bytes;
+}
+
+/** Resident optical products in this realm and their field and aerial bytes. */
+export function geographicProductResidency(): {
+	readonly products: number;
+	readonly bytes: number;
+} {
+	return { products: productCache.size, bytes: productCacheBytes };
+}
 let producerFullBuilds = 0;
 let producerCoarseBuilds = 0;
 let producerCacheHits = 0;
@@ -191,11 +239,8 @@ export function onGeographicProductInstalled(
 
 /** Install a worker-evaluated optical product into the main-thread cache. */
 export function installGeographicOpticalProduct(product: GeographicOpticalProduct): void {
-	const cacheKey = opticalCacheKeyOf(product.source, product.quality);
-	if (productCache.size >= PRODUCT_CACHE_MAX && !productCache.has(cacheKey)) {
-		productCache.delete(productCache.keys().next().value as string);
-	}
-	productCache.set(cacheKey, product);
+	const cacheKey = opticalCacheKeyOf(product.source, product.quality, product.validity.transport);
+	cacheProduct(cacheKey, product);
 	if (product.quality === 'full' && productInstalledListeners !== null) {
 		for (const listener of productInstalledListeners) listener(product);
 	}
@@ -349,23 +394,37 @@ export function geographicSkySourceKey(sky: SceneGeographicSky): string {
 	});
 }
 
-function opticalCacheKeyOf(sky: SceneGeographicSky, quality: GeographicSkyQuality): string {
+type Transport = AtmosphereValidity['transport'];
+
+function opticalCacheKeyOf(
+	sky: SceneGeographicSky,
+	quality: GeographicSkyQuality,
+	transport: Transport,
+): string {
 	return JSON.stringify({
 		site: sky.site,
 		instant: sky.instant,
 		atmosphere: sky.atmosphere,
 		ground: sky.ground,
 		artistic: sky.artistic ?? null,
-		versions: [SPECTRAL_DATA_VERSION, quality],
+		versions: [SPECTRAL_DATA_VERSION, quality, transport],
 	});
 }
 
-/** Read an already-cached optical product without triggering evaluation. */
+/**
+ * Read an already-cached optical product without triggering evaluation: the
+ * directional product when one is cached, else the preview.
+ */
 export function cachedGeographicOpticalProduct(
 	sky: SceneGeographicSky,
 	quality: GeographicSkyQuality = 'full',
+	transport?: Transport,
 ): GeographicOpticalProduct | undefined {
-	return productCache.get(opticalCacheKeyOf(sky, quality));
+	if (transport !== undefined) return productCache.get(opticalCacheKeyOf(sky, quality, transport));
+	return (
+		productCache.get(opticalCacheKeyOf(sky, quality, 'directional')) ??
+		productCache.get(opticalCacheKeyOf(sky, quality, 'preview'))
+	);
 }
 
 /**
@@ -376,7 +435,9 @@ export function resolveGeographicOpticalProduct(
 	sky: SceneGeographicSky,
 	quality: GeographicSkyQuality = 'full',
 ): GeographicOpticalProduct {
-	const cacheKey = opticalCacheKeyOf(sky, quality);
+	const recipe = earthRecipeOf(sky);
+	const transport: Transport = worldDirectional(recipe) !== null ? 'directional' : 'preview';
+	const cacheKey = opticalCacheKeyOf(sky, quality, transport);
 	const cached = productCache.get(cacheKey);
 	if (cached !== undefined) {
 		producerCacheHits += 1;
@@ -386,7 +447,6 @@ export function resolveGeographicOpticalProduct(
 	else producerFullBuilds += 1;
 
 	const frame = siteFrame(sky.site.northBearing);
-	const recipe = earthRecipeOf(sky);
 	const bodies = resolveBodies(sky, frame);
 	const sunAboveLux = rec709Luminance(bodies.sun.aboveAtmosphereNormalIlluminance);
 	const moonAboveLux = rec709Luminance(bodies.moon.aboveAtmosphereNormalIlluminance);
@@ -445,6 +505,12 @@ export function resolveGeographicOpticalProduct(
 	const product: GeographicOpticalProduct = {
 		source: sky,
 		quality,
+		validity: atmosphereValidity(
+			world.transport,
+			quality,
+			recipe,
+			sky.artistic?.skyTint !== undefined,
+		),
 		artistic: sky.artistic !== undefined && Object.keys(sky.artistic).length > 0,
 		frame,
 		recipe,
@@ -461,10 +527,7 @@ export function resolveGeographicOpticalProduct(
 		storageExponent,
 		opticalKey,
 	};
-	if (productCache.size >= PRODUCT_CACHE_MAX) {
-		productCache.delete(productCache.keys().next().value as string);
-	}
-	productCache.set(cacheKey, product);
+	cacheProduct(cacheKey, product);
 	return product;
 }
 

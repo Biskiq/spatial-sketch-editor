@@ -13,13 +13,15 @@
  *   Earth-intersected ground at the camera's own height, `T·L_g + S`.
  *
  * Texture layout (every axis ≤ 256, the WebGL2 3D-texture floor):
- * x = tile·D + distance slice, y = level·E + elevation row,
- * z = azimuth column with one wrap column each side. Trilinear filtering
- * stays inside one tile and level because lookups never leave the texel
- * centres of their block. Tiles 1–5 are stored × 2^storageExponent.
+ * x = tile·D + distance slice, y = elevation row,
+ * z = level·(N + 2) + azimuth column, with one wrap column each side of every
+ * level's block. Trilinear filtering stays inside one tile and level because
+ * lookups never leave the texel centres of their block. Tiles 1–5 are stored
+ * × 2^storageExponent.
  *
- * The camera's height above the site ground selects and blends two levels;
- * the phases are applied per fragment (ν is constant along the segment).
+ * The camera's height above the site ground selects two levels and blends them
+ * as the CPU sample does (`aerialTileGeometric`, `aerialLevelBlend`); the
+ * phases are applied per fragment (ν is constant along the segment).
  */
 
 import {
@@ -39,16 +41,21 @@ import {
 	cameraProjectionMatrix,
 	clamp,
 	equirectUV,
+	exp,
 	float,
+	floor,
 	Fn,
 	log,
 	max,
+	min,
+	mix,
 	normalWorldGeometry,
 	output,
 	positionWorld,
 	select,
 	sign,
 	sqrt,
+	step,
 	texture,
 	texture3D,
 	uniform,
@@ -57,6 +64,7 @@ import {
 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { AERIAL_TILES, type AerialTable } from './atmosphere';
+import { AERIAL_GEOMETRIC_FLOOR, aerialTileGeometric } from './atmosphere/spectral/aerial';
 import { SEA_LEVEL_RADIUS_METERS } from './atmosphere/spectral/medium';
 
 type Shape = {
@@ -79,6 +87,9 @@ function shapeKey(shape: Shape): string {
 	]);
 }
 
+/** Texture axis floor shared by WebGPU and WebGL2 3D textures. */
+export const AERIAL_TEXTURE_AXIS_LIMIT = 256;
+
 /** Realize the table's tiles as the node's 3D texture. */
 export function aerialTexture(table: AerialTable, storageExponent: number): Data3DTexture {
 	const L = table.levels.length;
@@ -86,21 +97,26 @@ export function aerialTexture(table: AerialTable, storageExponent: number): Data
 	const N = table.azimuthCount;
 	const D = table.distanceCount;
 	const width = AERIAL_TILES * D;
-	const height = L * E;
-	const depth = N + 2;
+	const height = E;
+	const depth = L * (N + 2);
+	if (Math.max(width, height, depth) > AERIAL_TEXTURE_AXIS_LIMIT) {
+		throw new Error(
+			`aerial texture ${width}×${height}×${depth} exceeds ${AERIAL_TEXTURE_AXIS_LIMIT}`,
+		);
+	}
 	const scale = 2 ** storageExponent;
 	const out = new Uint16Array(width * height * depth * 4);
 	const cell = AERIAL_TILES * 3;
-	for (let j = 0; j < depth; j += 1) {
-		const a = (j - 1 + N) % N;
-		for (let level = 0; level < L; level += 1) {
+	for (let level = 0; level < L; level += 1) {
+		for (let column = 0; column < N + 2; column += 1) {
+			const a = (column - 1 + N) % N;
+			const j = level * (N + 2) + column;
 			for (let e = 0; e < E; e += 1) {
-				const y = level * E + e;
 				for (let k = 0; k < D; k += 1) {
 					const source = (((level * E + e) * N + a) * D + k) * cell;
 					for (let tile = 0; tile < AERIAL_TILES; tile += 1) {
 						const x = tile * D + k;
-						const target = ((j * height + y) * width + x) * 4;
+						const target = ((j * height + e) * width + x) * 4;
 						const s = tile === 0 ? 1 : scale;
 						for (let c = 0; c < 3; c += 1) {
 							out[target + c] = DataUtils.toHalfFloat(table.data[source + tile * 3 + c]! * s);
@@ -127,6 +143,31 @@ export function aerialTexture(table: AerialTable, storageExponent: number): Data
 
 const PI = Math.PI;
 
+/**
+ * Height blend of one tile between two levels, as `aerialLevelBlend`:
+ * geometric, linear where the tile vanishes at one level.
+ */
+function levelBlend(a: Node<'vec3'>, b: Node<'vec3'>, t: Node<'float'>): Node<'vec3'> {
+	const linear = mix(a, b, t);
+	const geometric = exp(mix(log(max(a, 1e-30)), log(max(b, 1e-30)), t));
+	const both = step(max(a, b).mul(AERIAL_GEOMETRIC_FLOOR), min(a, b)).mul(step(1e-30, min(a, b)));
+	return mix(linear, geometric, both);
+}
+
+const rayleighPhase = (nu: Node<'float'>) =>
+	nu
+		.mul(nu)
+		.add(1)
+		.mul(3 / (16 * PI));
+
+function hgPhase(nu: Node<'float'>, g: Node<'float'>): Node<'float'> {
+	const denominator = g.mul(g).add(1).sub(g.mul(nu).mul(2));
+	return g
+		.mul(g)
+		.oneMinus()
+		.div(denominator.mul(sqrt(denominator)).mul(4 * PI));
+}
+
 export type AerialPerspectiveState = {
 	readonly table: AerialTable;
 	readonly storageExponent: number;
@@ -144,6 +185,7 @@ export type AerialPerspectiveState = {
 export function createAerialPerspective(initial: AerialPerspectiveState) {
 	const sunDirection = uniform(vec3(0, 1, 0));
 	const moonDirection = uniform(vec3(0, -1, 0));
+	const azimuthOrigin = uniform(0);
 	const asymmetry = uniform(0.8);
 	const decode = uniform(1);
 	const groundY = uniform(0);
@@ -163,6 +205,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 	function apply(state: AerialPerspectiveState): void {
 		sunDirection.value.set(...state.table.sunDirection);
 		moonDirection.value.set(...state.table.moonDirection);
+		azimuthOrigin.value = state.table.azimuthOrigin;
 		asymmetry.value = state.table.aerosolAsymmetry;
 		decode.value = 2 ** -state.storageExponent;
 		groundRadius.value = SEA_LEVEL_RADIUS_METERS + state.siteElevationMeters;
@@ -216,51 +259,42 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 				.add(1)
 				.mul(0.5);
 			const fe = clamp(row.mul(E).sub(0.5), 0, E - 1);
-			const azimuth = atan(dir.x, dir.z.negate());
-			const az = select(azimuth.lessThan(0), azimuth.add(2 * PI), azimuth);
+			// Column a is centred on azimuthOrigin + a·2π/N; texture column a + 1.
+			const relative = atan(dir.x, dir.z.negate()).sub(azimuthOrigin);
+			const az = relative.sub(floor(relative.div(2 * PI)).mul(2 * PI));
 			const fa = az
 				.div(2 * PI)
 				.mul(N)
-				.add(0.5);
+				.add(1);
 			const fd = clamp(log(d.div(table.distanceScaleMeters).add(1)).div(logRange), 0, 1).mul(D - 1);
-			const z = fa.add(0.5).div(N + 2);
+			const y = fe.add(0.5).div(E);
 			const { index, t } = levelOf(h);
 			const upper = index.add(1).min(L - 1);
 			const fetch = (tile: number, level: Node<'float'>) =>
 				tableNode.sample(
 					vec3(
 						fd.add(tile * D + 0.5).div(AERIAL_TILES * D),
+						y,
 						level
-							.mul(E)
-							.add(fe)
+							.mul(N + 2)
+							.add(fa)
 							.add(0.5)
-							.div(L * E),
-						z,
+							.div(L * (N + 2)),
 					),
 				).rgb;
-			const blend = (tile: number) =>
-				fetch(tile, index).mul(t.oneMinus()).add(fetch(tile, upper).mul(t));
+			const blend = (tile: number) => {
+				const a = fetch(tile, index);
+				const b = fetch(tile, upper);
+				return aerialTileGeometric(tile) ? levelBlend(a, b, t) : mix(a, b, t);
+			};
 			if (which === 'T') return blend(0);
 			const nuSun = dir.dot(sunDirection);
 			const nuMoon = dir.dot(moonDirection);
-			const g = asymmetry;
-			const rayleigh = (nu: Node<'float'>) =>
-				nu
-					.mul(nu)
-					.add(1)
-					.mul(3 / (16 * PI));
-			const hg = (nu: Node<'float'>) => {
-				const denominator = g.mul(g).add(1).sub(g.mul(nu).mul(2));
-				return g
-					.mul(g)
-					.oneMinus()
-					.div(denominator.mul(sqrt(denominator)).mul(4 * PI));
-			};
 			return blend(1)
-				.mul(rayleigh(nuSun))
-				.add(blend(2).mul(hg(nuSun)))
-				.add(blend(3).mul(rayleigh(nuMoon)))
-				.add(blend(4).mul(hg(nuMoon)))
+				.mul(rayleighPhase(nuSun))
+				.add(blend(2).mul(hgPhase(nuSun, asymmetry)))
+				.add(blend(3).mul(rayleighPhase(nuMoon)))
+				.add(blend(4).mul(hgPhase(nuMoon, asymmetry)))
 				.add(blend(5))
 				.mul(decode);
 		}

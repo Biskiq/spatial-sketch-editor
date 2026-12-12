@@ -31,6 +31,8 @@ import {
 	type Columns,
 } from './columns';
 import { densitiesAt, type Densities, type SpectralMedium } from './medium';
+import { MsLookup, sampleMsSource, type MsTable } from './ms-field';
+import { meridianCosine } from './ms-grid';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -151,6 +153,11 @@ export type TransportContext = {
 	readonly multiple?: RadialTable | null;
 	/** Diffuse sky irradiance on the ground per unit TOA irradiance; omitted: direct only. */
 	readonly groundDiffuse?: RadialTable | null;
+	/**
+	 * Directional multiple-scattering fields (`ms-field.ts`); replaces Ψ when
+	 * present. Its ground diffuse is supplied through `groundDiffuse`.
+	 */
+	readonly directional?: MsTable | null;
 };
 
 export type RayOptions = {
@@ -168,6 +175,10 @@ export type RayOptions = {
 	readonly ignoreGround?: boolean;
 	/** Replace both body phase functions by the isotropic 1/4π (Hillaire's Ψ convention). */
 	readonly isotropicPhase?: boolean;
+	/** Per-step body optical-depth limit (0 disables). Default `MAX_STEP_BODY_DEPTH`. */
+	readonly maxBodyDepthStep?: number;
+	/** Split the path where it crosses each body's planetary shadow. Default true. */
+	readonly shadowSplits?: boolean;
 };
 
 export type RayResult = {
@@ -190,6 +201,7 @@ export class RayWorkspace {
 	readonly bodyT: Float64Array;
 	readonly source: Float64Array;
 	readonly psi: Float64Array;
+	readonly lookup = new MsLookup();
 	readonly groundSpectrum: Float64Array;
 	readonly densities: Densities = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	readonly columns: Columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
@@ -203,7 +215,14 @@ export class RayWorkspace {
 	}
 }
 
-const DEFAULT_SEGMENT_STEPS = 2;
+/**
+ * Version of the ray integration rules (steps, splits, sources); part of every
+ * derived product key. 2: shadow splits, body-depth steps, 4-step segments,
+ * directional multiple scattering.
+ */
+export const TRANSPORT_VERSION = 'e1-transport/2';
+
+export const DEFAULT_SEGMENT_STEPS = 4;
 /** Largest optical depth of one integration step at any sample wavelength. */
 export const MAX_STEP_OPTICAL_DEPTH = 0.3;
 const MAX_STEPS_PER_SEGMENT = 512;
@@ -237,9 +256,18 @@ function peakCoefficients(medium: SpectralMedium): {
 const stepDensities: Densities = { rayleigh: 0, aerosol: 0, ozone: 0 };
 
 /**
- * Steps for a path piece between radii `ra` and `rb`: at least `minimum`, and
- * enough that no step exceeds `MAX_STEP_OPTICAL_DEPTH` at the denser end.
- * Densities are monotone between consecutive breakpoints, so the ends bound it.
+ * Largest radial span of one step, in molecular scale heights: the midpoint
+ * rule on an exponentially varying source errs by about (Δh/H)²/24, so half a
+ * scale height bounds it near 1 % even on long, optically thin high-altitude
+ * segments (an upward ray's 36 km segment otherwise lost 5–18 %).
+ */
+const MAX_STEP_SCALE_HEIGHTS = 0.5;
+
+/**
+ * Steps for a path piece between radii `ra` and `rb`: at least `minimum`,
+ * enough that no step exceeds `MAX_STEP_OPTICAL_DEPTH` at the denser end, and
+ * no step spans more than `MAX_STEP_SCALE_HEIGHTS` in radius. Densities are
+ * monotone between consecutive breakpoints, so the ends bound it.
  */
 export function adaptiveSteps(
 	medium: SpectralMedium,
@@ -257,9 +285,12 @@ export function adaptiveSteps(
 			peak.rayleigh * d.rayleigh + peak.aerosol * d.aerosol + peak.ozone * d.ozone,
 		);
 	}
+	const radial = Math.ceil(
+		Math.abs(rb - ra) / (MAX_STEP_SCALE_HEIGHTS * medium.rayleighScaleHeight),
+	);
 	return Math.min(
 		MAX_STEPS_PER_SEGMENT,
-		Math.max(minimum, Math.ceil((sigma * width) / MAX_STEP_OPTICAL_DEPTH)),
+		Math.max(minimum, radial, Math.ceil((sigma * width) / MAX_STEP_OPTICAL_DEPTH)),
 	);
 }
 
@@ -268,6 +299,92 @@ function radiusAlong(origin: Vec3, direction: Vec3, t: number): number {
 	const y = origin[1] + direction[1] * t;
 	const z = origin[2] + direction[2] * t;
 	return Math.sqrt(x * x + y * y + z * z);
+}
+
+/**
+ * Append the distances in (0, length) where the ray enters or leaves the
+ * planetary shadow of a body at `s`: the half-cylinder of the ground radius
+ * behind the planet, `p·s < 0` and `|p|² − (p·s)² < R_g²`. The column table
+ * blocks exactly these points, so splitting here keeps the midpoint rule from
+ * straddling the terminator.
+ */
+export function addShadowCrossings(
+	medium: Pick<SpectralMedium, 'groundRadius'>,
+	origin: Vec3,
+	direction: Vec3,
+	s: Vec3,
+	length: number,
+	points: number[],
+): void {
+	const a = origin[0] * s[0] + origin[1] * s[1] + origin[2] * s[2];
+	const b = direction[0] * s[0] + direction[1] * s[1] + direction[2] * s[2];
+	const ow = origin[0] * direction[0] + origin[1] * direction[1] + origin[2] * direction[2];
+	const oo = origin[0] * origin[0] + origin[1] * origin[1] + origin[2] * origin[2];
+	const qa = 1 - b * b;
+	const qb = ow - a * b;
+	const qc = oo - a * a - medium.groundRadius * medium.groundRadius;
+	if (qa < 1e-12) return;
+	const discriminant = qb * qb - qa * qc;
+	if (discriminant < 0) return;
+	const root = Math.sqrt(discriminant);
+	for (const t of [(-qb - root) / qa, (-qb + root) / qa])
+		if (t > 0 && t < length && a + t * b < 0) points.push(t);
+}
+
+/**
+ * Largest change of a body's optical depth (at the most attenuated sample)
+ * across one step. The midpoint rule integrates the body transmittance
+ * exactly only when it is nearly linear over the step; grazing twilight
+ * light crossing the lit layer violates that on long segments.
+ */
+export const MAX_STEP_BODY_DEPTH = 0.2;
+
+function peakBodyDepth(
+	context: TransportContext,
+	p: Vec3,
+	body: SpectralBody,
+	work: RayWorkspace,
+): number {
+	const r = Math.hypot(p[0], p[1], p[2]);
+	const mu = (p[0] * body.direction[0] + p[1] * body.direction[1] + p[2] * body.direction[2]) / r;
+	if (!sampleColumnTable(context.columns, r, mu, work.columns)) return Number.NaN;
+	const peak = peakCoefficients(context.medium);
+	return (
+		peak.rayleigh * work.columns.rayleigh +
+		peak.aerosol * work.columns.aerosol +
+		peak.ozone * work.columns.ozone
+	);
+}
+
+/** Steps that keep every body's optical-depth change per step within `limit`. */
+function bodyDepthSteps(
+	context: TransportContext,
+	origin: Vec3,
+	direction: Vec3,
+	ta: number,
+	tb: number,
+	bodies: readonly SpectralBody[],
+	work: RayWorkspace,
+	limit: number,
+): number {
+	let count = 1;
+	const pa: Vec3 = [
+		origin[0] + direction[0] * ta,
+		origin[1] + direction[1] * ta,
+		origin[2] + direction[2] * ta,
+	];
+	const pb: Vec3 = [
+		origin[0] + direction[0] * tb,
+		origin[1] + direction[1] * tb,
+		origin[2] + direction[2] * tb,
+	];
+	for (const body of bodies) {
+		const da = peakBodyDepth(context, pa, body, work);
+		const db = peakBodyDepth(context, pb, body, work);
+		if (Number.isFinite(da) && Number.isFinite(db))
+			count = Math.max(count, Math.ceil(Math.abs(da - db) / limit));
+	}
+	return Math.min(MAX_STEPS_PER_SEGMENT, count);
 }
 
 /** Transmittance below which every sample is treated as extinguished. */
@@ -330,7 +447,10 @@ export function integrateRay(
 	const groundHit = toGround <= maxLength && Number.isFinite(toGround);
 	const length = Math.max(0, Math.min(maxLength, groundHit ? toGround : toTop));
 	const steps = options.segmentSteps ?? DEFAULT_SEGMENT_STEPS;
-	const withMultiple = options.orders !== 'single' && context.multiple != null;
+	const bodyDepthStep = options.maxBodyDepthStep ?? MAX_STEP_BODY_DEPTH;
+	const directional = options.orders !== 'single' ? (context.directional ?? null) : null;
+	const withMultiple =
+		options.orders !== 'single' && context.multiple != null && directional === null;
 	const g = medium.aerosolAsymmetry;
 	const nus = bodies.map(
 		(b) =>
@@ -343,17 +463,36 @@ export function integrateRay(
 	);
 	if (length > 0) {
 		const points = pathBreakpoints(medium, r0, mu, length);
+		if (options.shadowSplits !== false) {
+			for (const body of bodies)
+				addShadowCrossings(medium, origin, direction, body.direction, length, points);
+			points.sort((a, b) => a - b);
+		}
 		let extinguished = false;
 		for (let s = 0; s + 1 < points.length && !extinguished; s += 1) {
 			const a0 = points[s]!;
 			const span = points[s + 1]! - a0;
-			const count = adaptiveSteps(
+			let count = adaptiveSteps(
 				medium,
 				radiusAlong(origin, direction, a0),
 				radiusAlong(origin, direction, points[s + 1]!),
 				span,
 				steps,
 			);
+			if (bodyDepthStep > 0)
+				count = Math.max(
+					count,
+					bodyDepthSteps(
+						context,
+						origin,
+						direction,
+						a0,
+						points[s + 1]!,
+						bodies,
+						work,
+						bodyDepthStep,
+					),
+				);
 			const width = span / count;
 			for (let k = 0; k < count; k += 1) {
 				const t = a0 + (k + 0.5) * width;
@@ -371,6 +510,21 @@ export function integrateRay(
 					const lit = sampleColumnTable(context.columns, r, muB, work.columns);
 					if (lit) transmittanceOf(medium, work.columns, work.bodyT);
 					if (withMultiple) sampleRadialTable(context.multiple!, r, muB, 1, work.psi, false);
+					if (directional !== null) {
+						const muV = (px * direction[0] + py * direction[1] + pz * direction[2]) / r;
+						const cosPhi = meridianCosine(nus[b]!, muV, muB);
+						sampleMsSource(
+							directional,
+							r,
+							muB,
+							muV,
+							cosPhi,
+							d.rayleigh,
+							d.aerosol,
+							work.lookup,
+							work.psi,
+						);
+					}
 					const pr = phaseR[b]! * d.rayleigh;
 					const pa = phaseA[b]! * d.aerosol;
 					for (let i = 0; i < n; i += 1) {
@@ -378,6 +532,7 @@ export function integrateRay(
 						const sa = medium.aerosolScattering[i]!;
 						let j = lit ? (sr * pr + sa * pa) * work.bodyT[i]! : 0;
 						if (withMultiple) j += (sr * d.rayleigh + sa * d.aerosol) * work.psi[i]!;
+						else if (directional !== null) j += work.psi[i]!;
 						source[i] = source[i]! + j * body.irradiance[i]!;
 					}
 				}

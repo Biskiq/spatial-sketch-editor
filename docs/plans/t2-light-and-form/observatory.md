@@ -43,7 +43,7 @@ The sky field supersedes LF4's interim lower hemisphere and its RGB twilight fil
 **Spectral data.** `e1-spectral-data/1` ships:
 - the Wyman–Sloan–Shirley CIE 1931 fit (formulas only);
 - LF4's λ⁻⁴ Rayleigh law;
-- the ozone cross-section at 10 nm knots, from the BSD-3 Bruneton / Serdyuchenko source whose three knots LF4 admitted;
+- the ozone cross-section at 10 nm knots (Serdyuchenko/Gorshelev 233 K bin means, from the BSD-3 Bruneton source whose three knots LF4 admitted; [provenance and licence](../../../apps/editor/assets-source/licenses/data-ozone-cross-section.md));
 - a 5772 K Planck solar shape normalized to LF4's illuminance.
 
 Transport uses 12 stratified bands over 400–700 nm, with the 360–830 nm tails folded in. Values stay nonnegative per band until one XYZ → linear Rec.709 conversion.
@@ -51,29 +51,15 @@ Transport uses 12 stratified bands over 400–700 nm, with the 360–830 nm tail
 **Transport.**
 - Bruneton-style horizon-aware column tables, with quadratic μ rows and log-domain interpolation.
 - Optical-depth-adaptive single scattering, with planetary shadow and the lit Lambertian ground at the ray end.
-- Hillaire Ψ = L₂/(1−f) on a 32 × 32 radial table with 64 directions, using the medium's phase functions rather than an isotropic L′.
-- A ground-diffuse table for the Earth-intersected lower field.
+- Multiple scattering by a nonlocal directional solver (`e1-ms/2`): a (r, n·s, μ, φ) grid with Rayleigh and aerosol fields to spherical-harmonic degree 12, a long-characteristic first order, short-characteristic higher orders, the Lambertian ground iterated with every order, and a geometric tail once successive order ratios agree within 0.2 %.
+- Hillaire's isotropic Ψ remains only as the labelled preview delivered while a recipe's directional table is prepared.
 - The Moon goes through the same response.
 
-**Aerial perspective.** `L = T·L_surface + S` is the scene fog node. A sky miss is the field through the background node, so the segment is never applied twice. The aerial table is camera-independent: 8 height levels from 0 to 2000 m × 16 azimuth × 32 elevation × 32 log-distance. A camera move, including a change of observer height, evaluates nothing. The 32 × 18 × 32 froxel candidate was rejected for that reason. `aerialSegment` is the exact segment contract for secondary rays and G3.
+**Aerial perspective.** `L = T·L_surface + S` is the scene fog node. A sky miss is the field through the background node, so the segment is never applied twice. The aerial table is camera-independent: 12 height levels from 0 to 8000 m × 16 azimuth (column 0 on the dominant body) × 32 elevation × 32 log-distance, single-scattering tiles blended geometrically in height. Cameras above 8000 m are clamped and reported unqualified. A camera move, including a change of observer height, evaluates nothing. The 32 × 18 × 32 froxel candidate was rejected for that reason. `aerialSegment` is the exact segment contract for secondary rays and G3.
 
-**Retained work.** Recipe tables (columns, Ψ, ground diffuse) are reused across instants, bodies and cameras. Instant work is the field, the irradiance and the aerial table. The LF4 scheduler's coarse scrub, full release and latest-only cancellation are unchanged.
+**Retained work.** Directional tables are prepared per recipe in a bounded worker pool, latest recipe only, and never awaited: the instant is delivered at once with the preview and re-evaluated when the table arrives. Instant work is the field, the irradiance and the aerial table. The LF4 scheduler's coarse scrub, full release and latest-only cancellation are unchanged. Every product carries three validity axes — transport (directional or preview), resolution (full or coarse) and envelope (qualified, artistic or unqualified) — and the Sky panel states them in words.
 
-**Qualification.** The comparison is against an independent spectral Monte Carlo reference built only from predeclared [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md).
-- In the Natural, high-site, no-ozone and aloft recipes, from 45° to −6°:
-  - direct ≤ 1 %;
-  - diffuse illuminance −0.3 to −8 %;
-  - median Δu′v′ 0.0034.
-- Known-length transmittance ≤ 6 × 10⁻⁵ absolute.
-- The 12-band vs 10 nm basis differ by ≤ 1.7 % in Y.
-- The visible-output witness passes 36 of 36 backend × response × case runs.
-
-**Open for the owner.** The isotropic multiple-scattering source is outside the Lab tolerance in these regimes:
-- AOD ≥ 0.4 (−7 to −71 %);
-- Sun ≤ −9° (−20 to −31 %);
-- the low anti-solar sky at −6°.
-
-Bounded successive orders were measured as insufficient at runtime cost. The options are recorded in the QA record's escalations.
+**Qualification.** The comparison is against an independent spectral Monte Carlo reference built only from predeclared [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md), across Natural, hazy (AOD 0.4), dense (AOD 2), high-site, no-ozone and aloft recipes from 45° to −12°. Results, the aerial envelope, the visible and orbit witnesses, the time dial, residency, costs and the accuracy/cost frontier are in the [QA record](../../qa/e1-spectral-atmosphere/README.md).
 
 ## E2 · Cloud shadows, overcast, local media and wet surfaces
 

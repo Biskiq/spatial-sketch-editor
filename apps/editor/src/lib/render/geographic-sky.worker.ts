@@ -11,13 +11,28 @@ import {
 	type GeographicOpticalProduct,
 	type GeographicSkyQuality,
 } from './geographic-environment';
-import type { SkyRadianceMapData } from './atmosphere';
+import { installWorldDirectional, type SkyRadianceMapData } from './atmosphere';
+import { createSpectralMedium, type EarthRecipe } from './atmosphere/spectral/medium';
+import type { MsBandSolution } from './atmosphere/spectral/ms-chords';
+import { assembleDirectionalTable } from './atmosphere/spectral/ms-recipe';
+import { worldBasis } from './atmosphere/spectral/world';
 
-export type GeographicSkyWorkerRequest = {
-	readonly id: number;
-	readonly sky: SceneGeographicSky;
-	readonly quality: GeographicSkyQuality;
-};
+export type GeographicSkyWorkerRequest =
+	| {
+			readonly kind?: 'evaluate';
+			readonly id: number;
+			readonly sky: SceneGeographicSky;
+			readonly quality: GeographicSkyQuality;
+	  }
+	| {
+			/**
+			 * Install a prepared directional table (`atmosphere-preparation.ts`);
+			 * every later evaluation of the recipe uses it. No response.
+			 */
+			readonly kind: 'directional';
+			readonly recipe: EarthRecipe;
+			readonly blocks: MsBandSolution[];
+	  };
 
 export type GeographicSkyWorkerResponse =
 	| {
@@ -39,7 +54,17 @@ const workerScope = globalThis as unknown as {
 };
 
 workerScope.onmessage = (event) => {
-	const { id, sky, quality } = event.data;
+	const message = event.data;
+	if (message.kind === 'directional') {
+		try {
+			const medium = createSpectralMedium(message.recipe, worldBasis());
+			installWorldDirectional(assembleDirectionalTable(medium, message.blocks));
+		} catch {
+			// An unusable table leaves the recipe on its labelled preview transport.
+		}
+		return;
+	}
+	const { id, sky, quality } = message;
 	try {
 		const product = resolveGeographicOpticalProduct(sky, quality);
 		// Clone the Float32Arrays so the worker's own cache retains its buffers

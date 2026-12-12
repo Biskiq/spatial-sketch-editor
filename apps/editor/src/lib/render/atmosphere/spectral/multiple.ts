@@ -17,8 +17,10 @@
 
 import { buildColumnTable, pathBreakpoints, type ColumnTable } from './columns';
 import { densitiesAt, type SpectralMedium } from './medium';
+import type { MsTable } from './ms-field';
 import {
 	adaptiveSteps,
+	TRANSPORT_VERSION,
 	integrateRay,
 	radialTableMu,
 	radialTableRadius,
@@ -279,9 +281,37 @@ export function buildGroundIrradianceTable(
 export type RecipeTables = {
 	readonly medium: SpectralMedium;
 	readonly columns: ColumnTable;
+	/** Hillaire's isotropic Ψ: the labelled preview transport until `directional` is ready. */
 	readonly multiple: RadialTable;
+	/** Ground diffuse of the preview transport. */
 	readonly groundDiffuse: RadialTable;
+	/**
+	 * The qualified directional multiple scattering (`ms-recipe.ts`), prepared
+	 * asynchronously; null while only the preview exists.
+	 */
+	readonly directional: MsTable | null;
 };
+
+/** Which multiple-scattering transport a set of recipe tables evaluates. */
+export type RecipeTransport = 'directional' | 'preview';
+
+export function recipeTransport(tables: RecipeTables): RecipeTransport {
+	return tables.directional === null ? 'preview' : 'directional';
+}
+
+/** The same recipe with its directional table installed. */
+export function withDirectional(tables: RecipeTables, directional: MsTable): RecipeTables {
+	if (directional.recipeKey !== tables.medium.recipeKey)
+		throw new Error('directional table belongs to another recipe');
+	return { ...tables, directional };
+}
+
+/** Identity of the multiple-scattering transport, for derived product keys. */
+export function recipeTransportKey(tables: RecipeTables): string {
+	return tables.directional !== null
+		? `${TRANSPORT_VERSION}|${tables.directional.key}`
+		: `${TRANSPORT_VERSION}|${tables.multiple.key}|${tables.groundDiffuse.key}`;
+}
 
 export type RecipeTableOptions = {
 	readonly columns?: { width?: number; height?: number; subdivide?: number };
@@ -301,14 +331,16 @@ export function buildRecipeTables(
 			: buildColumnTable(medium, options.columns);
 	const multiple = buildMultipleScatteringTable(medium, columns, options.multiple);
 	const groundDiffuse = buildGroundIrradianceTable(medium, columns, multiple, options.ground);
-	return { medium, columns, multiple, groundDiffuse };
+	return { medium, columns, multiple, groundDiffuse, directional: null };
 }
 
 export function transportContext(tables: RecipeTables): TransportContext {
+	const directional = tables.directional;
 	return {
 		medium: tables.medium,
 		columns: tables.columns,
 		multiple: tables.multiple,
-		groundDiffuse: tables.groundDiffuse,
+		groundDiffuse: directional !== null ? directional.groundDiffuse : tables.groundDiffuse,
+		directional,
 	};
 }

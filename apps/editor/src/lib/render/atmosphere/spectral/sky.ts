@@ -18,8 +18,9 @@ import {
 	type SkyRadianceMap,
 } from './field';
 import type { RecipeTables } from './multiple';
-import { transportContext } from './multiple';
+import { recipeTransportKey, transportContext } from './multiple';
 import {
+	DEFAULT_SEGMENT_STEPS,
 	groundRadianceAt,
 	integrateRay,
 	RayWorkspace,
@@ -144,9 +145,8 @@ export function buildSkyField(
 		frame,
 		sourcesKey: options.sourcesKey,
 		recipeKey: [
-			tables.multiple.key,
-			tables.groundDiffuse.key,
-			`field:${width}x${height}:${options.segmentSteps ?? 2}`,
+			recipeTransportKey(tables),
+			`field:${width}x${height}:${options.segmentSteps ?? DEFAULT_SEGMENT_STEPS}`,
 			`tint:${tint.join(',')}`,
 		].join('|'),
 		data,
