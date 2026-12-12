@@ -75,10 +75,12 @@ export function shadow(c: CloudLayer, o: Vec3, d: Vec3) {
 	);
 }
 
-export function cloudMiss(w: Weather, o: Vec3, d: Vec3, clear: Vec3, n = 16) {
-	const { layer: c, bodies, sky, ground } = w;
+/** Scalar weights of each cloud-miss component per unit input, so the
+ * radiance is a fixed linear map and every component is qualified alone. */
+export function cloudMissParts(w: Weather, o: Vec3, d: Vec3, n = 16) {
+	const { layer: c, bodies } = w;
 	const range = span(c, o, d);
-	if (!range || range[1] <= range[0] || !c.coverage || !c.opticalDepth) return clear;
+	if (!range || range[1] <= range[0] || !c.coverage || !c.opticalDepth) return null;
 	const [a, b] = range,
 		ds = (b - a) / n;
 	let T = 1,
@@ -99,16 +101,25 @@ export function cloudMiss(w: Weather, o: Vec3, d: Vec3, clear: Vec3, n = 16) {
 	}
 	const vertical = tau * Math.abs(d[1]);
 	const diffuse = column(vertical, 1, 0, 1, 0, n);
-	const returned = column(vertical, 1, 0, 0, 1, n);
-	const remainder = bodies.map(({ direction }) =>
-		direction[1] > 0 ? column(vertical, direction[1], direction[1], 0, 0, n).multipleDown : 0,
-	);
+	return {
+		transmitted: T,
+		sky: (diffuse.firstDown + diffuse.multipleDown) / Math.PI,
+		ground: column(vertical, 1, 0, 0, 1, n).down / Math.PI,
+		first,
+		multiple: bodies.map(({ direction }) =>
+			direction[1] > 0
+				? column(vertical, direction[1], direction[1], 0, 0, n).multipleDown / Math.PI
+				: 0,
+		),
+	};
+}
+export function cloudMiss(w: Weather, o: Vec3, d: Vec3, clear: Vec3, n = 16) {
+	const parts = cloudMissParts(w, o, d, n);
+	if (!parts) return clear;
 	return triple((k) => {
-		let L =
-			clear[k]! * T +
-			(sky[k]! * (diffuse.firstDown + diffuse.multipleDown) + ground[k]! * returned.down) / Math.PI;
-		bodies.forEach((body, j) => {
-			L += body.directNormalIlluminance[k]! * (first[j]! + remainder[j]! / Math.PI);
+		let L = clear[k]! * parts.transmitted + w.sky[k]! * parts.sky + w.ground[k]! * parts.ground;
+		w.bodies.forEach((body, j) => {
+			L += body.directNormalIlluminance[k]! * (parts.first[j]! + parts.multiple[j]!);
 		});
 		return L;
 	});
