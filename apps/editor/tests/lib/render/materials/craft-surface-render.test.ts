@@ -171,7 +171,7 @@ describe('C2 · craft-surface playback plan, MaterialStore and capture admission
 	 * admitted ior range and r187's roughness range; (2) the capture lobe (r187
 	 * playback) against the physical coated BSDF's diffuse flux.
 	 */
-	it('measures the D1 single-ρ spread and the ceramic capture against the physical BSDF', () => {
+	it('measures the D1 single-ρ spread and the ceramic capture against the physical BSDF', async () => {
 		const lf6Keep = (f0: number, mu: number) => 1 - (f0 + (1 - f0) * GRAZING_SCALE * (1 - mu) ** GRAZING_POWER);
 		const spread: Record<string, { min: number; max: number; at: string }> = {};
 		for (const ior of [1.3, 1.5, 2.0]) {
@@ -226,6 +226,8 @@ describe('C2 · craft-surface playback plan, MaterialStore and capture admission
 		let captureFlux = 0;
 		const nodes = 24;
 		for (let k = 0; k < nodes; k += 1) {
+			// Yield between quadratures so the vitest worker's RPC heartbeat runs.
+			await new Promise((resolve) => setTimeout(resolve, 0));
 			const mu = (k + 0.5) / nodes;
 			const physical = physicalAt(mu);
 			const capture = captureAt(mu);
@@ -243,5 +245,5 @@ describe('C2 · craft-surface playback plan, MaterialStore and capture admission
 		// diffuse flux, overall by a bounded margin and most at grazing incidence.
 		expect(hemispherical).toBeGreaterThan(0);
 		expect(hemispherical).toBeLessThan(0.13);
-	});
+	}, 60000);
 });

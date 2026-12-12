@@ -100,9 +100,11 @@ describe('C2 · geometric and shading normals', { timeout: 60000 }, () => {
 	});
 
 	for (const [name, bsdf] of BSDFS) {
-		it(`${name}: sampling is unbiased, never renormalised, and MIS-consistent with the quadrature`, () => {
+		it(`${name}: sampling is unbiased, never renormalised, and MIS-consistent with the quadrature`, async () => {
 			const p = point(bsdf);
 			for (const wo of VIEWS) {
+				// Yield between views so the vitest worker's RPC heartbeat runs.
+				await new Promise((resolve) => setTimeout(resolve, 0));
 				const reference = quadrature(p, wo);
 				const next = rng(5);
 				const n = 120000;
