@@ -1,118 +1,118 @@
 {
  "west-open": {
-  "scale": 9259.053431664688,
-  "referenceMs": 4682.1627499999995,
+  "scale": 9259.050331940669,
+  "referenceMs": 4349.819542,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9259.053431664688,
-    "referenceRepeat": 4.0604171375798614,
-    "patch": 9273.810252563644,
-    "patchError": 0.0015937720856529132,
-    "patchHalfWidth": 0.0017565800937583281,
-    "point": 9253.174062602217,
-    "pointError": -0.0006349859740915809,
+    "reference": 9259.050331940669,
+    "referenceRepeat": 4.060394569634809,
+    "patch": 9273.80749214653,
+    "patchError": 0.001593809265185024,
+    "patchHalfWidth": 0.0017565801507840304,
+    "point": 9253.17136836692,
+    "pointError": -0.0006349423929004894,
     "rgRatio": {
-     "reference": 0.7697707138708272,
-     "patch": 0.7709809827703245
+     "reference": 0.7697706873626048,
+     "patch": 0.7709809596309588
     }
    },
    {
     "card": "ceiling",
-    "reference": 326.64414404203046,
-    "referenceRepeat": 13.220871986665315,
-    "patch": 320.5456433659591,
-    "patchError": -0.0006586527144573246,
-    "patchHalfWidth": 0.0027160090470560038,
-    "point": 335.5038234053799,
-    "pointError": 0.000956866641794131,
+    "reference": 326.6436834493123,
+    "referenceRepeat": 13.220853185170597,
+    "patch": 320.54518903644606,
+    "patchError": -0.000658652258518179,
+    "patchHalfWidth": 0.0027160065139943367,
+    "point": 335.5033473457645,
+    "pointError": 0.0009568652916692008,
     "rgRatio": {
-     "reference": 1.1161907459586986,
-     "patch": 1.1317774757004575
+     "reference": 1.1161911358792214,
+     "patch": 1.1317779013820146
     }
    },
    {
     "card": "floor-recess",
-    "reference": 458.43113751240855,
-    "referenceRepeat": 44.82473538391707,
-    "patch": 442.28438110524206,
-    "patchError": -0.0017438884575335539,
-    "patchHalfWidth": 0.0012065032729398262,
-    "point": 441.46618488120765,
-    "pointError": -0.0018322556140763914,
+    "reference": 458.4305830387621,
+    "referenceRepeat": 44.82465940427102,
+    "patch": 442.2838505772935,
+    "patchError": -0.0017438864551548787,
+    "patchHalfWidth": 0.0012065013149464108,
+    "point": 441.4656629203285,
+    "pointError": -0.0018322527160166992,
     "rgRatio": {
-     "reference": 1.039732995309317,
-     "patch": 1.0533786975278183
+     "reference": 1.0397332333881417,
+     "patch": 1.0533789608032562
     }
    },
    {
     "card": "floor-east",
-    "reference": 355.0495793452681,
-    "referenceRepeat": 20.89798772730336,
-    "patch": 378.0781216951214,
-    "patchError": 0.002487137861317319,
-    "patchHalfWidth": 0.0029214906985025263,
-    "point": 396.6070747618509,
-    "pointError": 0.004488309277324386,
+    "reference": 355.04917929111673,
+    "referenceRepeat": 20.89795165108916,
+    "patch": 378.0776821357223,
+    "patchError": 0.002487134427292702,
+    "patchHalfWidth": 0.0029214863759428633,
+    "point": 396.60660634491694,
+    "pointError": 0.0044883033965633385,
     "rgRatio": {
-     "reference": 1.0099393981584928,
-     "patch": 1.022244588104006
+     "reference": 1.0099395850498694,
+     "patch": 1.0222447956709422
     }
    },
    {
     "card": "plinth-face",
-    "reference": 3037.235262581856,
-    "referenceRepeat": 48.981056965360494,
-    "patch": 3006.2011316837,
-    "patchError": -0.003351760644562605,
-    "patchHalfWidth": 0.01799542144404329,
-    "point": 3009.8124956149377,
-    "pointError": -0.0029617246697309714,
+    "reference": 3037.2303095958873,
+    "referenceRepeat": 48.98098412047966,
+    "patch": 3006.19622509536,
+    "patchError": -0.003351756755600492,
+    "patchHalfWidth": 0.017995392867513702,
+    "point": 3009.8075914858623,
+    "pointError": -0.0029617203845869254,
     "rgRatio": {
-     "reference": 1.199278546038208,
-     "patch": 1.1970358734454847
+     "reference": 1.199279140177646,
+     "patch": 1.1970364610243494
     }
    },
    {
     "card": "back-wall",
-    "reference": 844.7262602195965,
-    "referenceRepeat": 23.11020314506868,
-    "patch": 837.894054826416,
-    "patchError": -0.0007378945854027922,
-    "patchHalfWidth": 0.003796261816225221,
-    "point": 856.5754865527712,
-    "pointError": 0.0012797448919186433,
+    "reference": 844.7251057665106,
+    "referenceRepeat": 23.110154549442996,
+    "patch": 837.8929089816161,
+    "patchError": -0.0007378939027176187,
+    "patchHalfWidth": 0.003796256831194893,
+    "point": 856.5743021357436,
+    "pointError": 0.001279742084170025,
     "rgRatio": {
-     "reference": 1.0995721395563625,
-     "patch": 1.0949189060898954
+     "reference": 1.0995724936305185,
+     "patch": 1.0949192507918986
     }
    },
    {
     "card": "west-wall",
-    "reference": 789.1853495174004,
-    "referenceRepeat": 19.609347442373632,
-    "patch": 792.7845862952128,
-    "patchError": 0.00038872621314652955,
-    "patchHalfWidth": 0.003956540593602929,
-    "point": 799.8479447930257,
-    "pointError": 0.0011515858888081073,
+    "reference": 789.1843783908275,
+    "referenceRepeat": 19.60931658030063,
+    "patch": 792.7836098963787,
+    "patchError": 0.0003887257738663572,
+    "patchHalfWidth": 0.003956535654127188,
+    "point": 799.8469448618606,
+    "pointError": 0.0011515831633672772,
     "rgRatio": {
-     "reference": 1.0492989769498262,
-     "patch": 1.045892007907879
+     "reference": 1.0492992312558282,
+     "patch": 1.0458922560890098
     }
    },
    {
     "card": "east-wall",
-    "reference": 363.2982125526077,
-    "referenceRepeat": 13.02008946879323,
-    "patch": 353.5700096234518,
-    "patchError": -0.0010506692720755632,
-    "patchHalfWidth": 0.0038737786883538475,
-    "point": 375.06838985457955,
-    "pointError": 0.0012712074067657343,
+    "reference": 363.2978067255645,
+    "referenceRepeat": 13.020075556581219,
+    "patch": 353.56961334723053,
+    "patchError": -0.0010506685923042142,
+    "patchHalfWidth": 0.0038737739897812574,
+    "point": 375.06795959911216,
+    "pointError": 0.0012712051940083438,
     "rgRatio": {
-     "reference": 1.0088427164470342,
-     "patch": 1.001778136185271
+     "reference": 1.0088429000187886,
+     "patch": 1.0017783085230818
     }
    }
   ],
@@ -120,14 +120,14 @@
   "exchangeRays": 64128,
   "refinedRows": 0,
   "ms": {
-   "patches": 280.10141699999986,
-   "exchange": 1941.957542,
-   "refine": 9.770000000000437,
-   "operator": 191.07216599999992,
-   "shadows": 723.3257919999996,
-   "solve": 38.25154199999997,
-   "gather": 2078.5222080000003,
-   "display": 30.7242499999993
+   "patches": 279.2168329999986,
+   "exchange": 1537.2302500000005,
+   "refine": 13.410499999999956,
+   "operator": 132.96266699999978,
+   "shadows": 634.3527909999993,
+   "solve": 31.821500000000015,
+   "gather": 1673.8189590000002,
+   "display": 22.796166000000085
   },
   "labels": [],
   "operator": {
@@ -138,128 +138,128 @@
    "q": 0.7044287812480305
   },
   "solve": {
-   "residual": 10.5305350536878,
-   "bound": 52.78416771317767,
+   "residual": 10.530522859073244,
+   "bound": 52.78410658783347,
    "q": 0.7044287812480305,
    "sweeps": 4,
    "status": "converged",
-   "milliseconds": 37.509791999998924
+   "milliseconds": 31.4030840000014
   }
  },
  "east-open": {
-  "scale": 9259.053431664688,
-  "referenceMs": 4848.81525,
+  "scale": 9259.050331940669,
+  "referenceMs": 3847.6206249999996,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9259.053431664688,
-    "referenceRepeat": 4.0604171375798614,
-    "patch": 9273.810252563644,
-    "patchError": 0.0015937720856529132,
-    "patchHalfWidth": 0.0017565800937583281,
+    "reference": 9259.050331940669,
+    "referenceRepeat": 4.060394569634809,
+    "patch": 9273.80749214653,
+    "patchError": 0.001593809265185024,
+    "patchHalfWidth": 0.0017565801507840304,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.7697707138708272,
-     "patch": 0.7709809827703245
+     "reference": 0.7697706873626048,
+     "patch": 0.7709809596309588
     }
    },
    {
     "card": "ceiling",
-    "reference": 456.96622507650284,
-    "referenceRepeat": 13.65982913623435,
-    "patch": 447.546037143117,
-    "patchError": -0.001017402913041853,
-    "patchHalfWidth": 0.0023736127187041853,
+    "reference": 456.965548073612,
+    "referenceRepeat": 13.659804730826238,
+    "patch": 447.54537679119915,
+    "patchError": -0.001017401455300052,
+    "patchHalfWidth": 0.0023736091023426643,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1430865459463748,
-     "patch": 1.1508507519813347
+     "reference": 1.1430869975821925,
+     "patch": 1.1508512215150908
     }
    },
    {
     "card": "floor-recess",
-    "reference": 323.27374805869164,
-    "referenceRepeat": 6.943806445334985,
-    "patch": 306.6096289771591,
-    "patchError": -0.0017997648684630698,
-    "patchHalfWidth": 0.0017892681715627491,
+    "reference": 323.273326683806,
+    "referenceRepeat": 6.943794100505556,
+    "patch": 306.6092380897159,
+    "patchError": -0.001799762178266215,
+    "patchHalfWidth": 0.0017892655397807298,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.075920682742354,
-     "patch": 1.0736354568109283
+     "reference": 1.0759209882371599,
+     "patch": 1.0736357576016888
     }
    },
    {
     "card": "floor-east",
-    "reference": 813.0358936645504,
-    "referenceRepeat": 21.21840112581299,
-    "patch": 821.9991484803031,
-    "patchError": 0.0009680530393203748,
-    "patchHalfWidth": 0.0025906253487033423,
+    "reference": 813.0348493929441,
+    "referenceRepeat": 21.21836043868882,
+    "patch": 821.9980882584008,
+    "patchError": 0.0009680516407321447,
+    "patchHalfWidth": 0.0025906215608660693,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0681848109179595,
-     "patch": 1.0758536908836323
+     "reference": 1.0681851018573492,
+     "patch": 1.0758539968414773
     }
    },
    {
     "card": "plinth-face",
-    "reference": 787.3478708361232,
-    "referenceRepeat": 5.023131339921747,
-    "patch": 784.1422565093267,
-    "patchError": -0.00034621404341763224,
-    "patchHalfWidth": 0.007857535990557142,
+    "reference": 787.3466240083615,
+    "referenceRepeat": 5.02312516750726,
+    "patch": 784.1410192777537,
+    "patchError": -0.00034621312291061815,
+    "patchHalfWidth": 0.007857528641323575,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1841756143038733,
-     "patch": 1.17984860099719
+     "reference": 1.1841761658240149,
+     "patch": 1.1798491403719567
     }
    },
    {
     "card": "back-wall",
-    "reference": 1097.9428796390664,
-    "referenceRepeat": 56.56121488487884,
-    "patch": 1062.6227920569233,
-    "patchError": -0.003814654256271297,
-    "patchHalfWidth": 0.007359195572923073,
+    "reference": 1097.9412974434424,
+    "referenceRepeat": 56.56112229865835,
+    "patch": 1062.6212692547313,
+    "patchError": -0.003814649118697271,
+    "patchHalfWidth": 0.007359186147295279,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1274089944956298,
-     "patch": 1.1275341324566184
+     "reference": 1.1274094100080505,
+     "patch": 1.1275345481342722
     }
    },
    {
     "card": "west-wall",
-    "reference": 673.6739640466798,
-    "referenceRepeat": 29.979291978841047,
-    "patch": 681.2951005969911,
-    "patchError": 0.0008231010444596972,
-    "patchHalfWidth": 0.0033342783815715035,
+    "reference": 673.6730278971232,
+    "referenceRepeat": 29.97925494435242,
+    "patch": 681.2941525044644,
+    "patchError": 0.0008231000301457229,
+    "patchHalfWidth": 0.003334273364835128,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1091076173568777,
-     "patch": 1.11797086441529
+     "reference": 1.109107991090054,
+     "patch": 1.1179712574891971
     }
    },
    {
     "card": "east-wall",
-    "reference": 1323.6368347508344,
-    "referenceRepeat": 25.104864338663674,
-    "patch": 1329.0051984153552,
-    "patchError": 0.0005797961642776239,
-    "patchHalfWidth": 0.006295644741672875,
+    "reference": 1323.6351285046537,
+    "referenceRepeat": 25.10482181833595,
+    "patch": 1329.0034785529515,
+    "patchError": 0.0005797948877952131,
+    "patchHalfWidth": 0.0062956362793681435,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0710352706200283,
-     "patch": 1.0788850512472963
+     "reference": 1.0710355662904174,
+     "patch": 1.0788853622685066
     }
    }
   ],
@@ -267,14 +267,14 @@
   "exchangeRays": 64128,
   "refinedRows": 0,
   "ms": {
-   "patches": 263.17462499999965,
-   "exchange": 1894.2202089999992,
-   "refine": 17.97270800000115,
-   "operator": 215.68424999999843,
-   "shadows": 796.8687080000018,
-   "solve": 34.85074999999779,
-   "gather": 2094.6314589999965,
-   "display": 25.3403330000001
+   "patches": 191.02141699999993,
+   "exchange": 1302.045083000001,
+   "refine": 7.533041999999114,
+   "operator": 101.79641600000105,
+   "shadows": 881.6906669999989,
+   "solve": 24.975542000000132,
+   "gather": 1629.0713749999995,
+   "display": 22.75470800000039
   },
   "labels": [],
   "operator": {
@@ -285,71 +285,71 @@
    "q": 0.7062924236838958
   },
   "solve": {
-   "residual": 12.137991641293922,
-   "bound": 44.067638241034636,
+   "residual": 12.137978293482092,
+   "bound": 44.067588060659034,
    "q": 0.7062924236838958,
    "sweeps": 4,
    "status": "converged",
-   "milliseconds": 34.705749999993714
+   "milliseconds": 24.80958300000202
   }
  },
  "sealed": {
-  "scale": 9259.053431664688,
-  "referenceMs": 4414.977874999997,
+  "scale": 9259.050331940669,
+  "referenceMs": 4218.548709000002,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9259.053431664688,
-    "referenceRepeat": 4.0604171375798614,
-    "patch": 9273.810252563644,
-    "patchError": 0.0015937720856529132,
-    "patchHalfWidth": 0.0017565800937583281,
+    "reference": 9259.050331940669,
+    "referenceRepeat": 4.060394569634809,
+    "patch": 9273.80749214653,
+    "patchError": 0.001593809265185024,
+    "patchHalfWidth": 0.0017565801507840304,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.7697707138708272,
-     "patch": 0.7709809827703245
+     "reference": 0.7697706873626048,
+     "patch": 0.7709809596309588
     }
    },
    {
     "card": "ceiling",
-    "reference": 0.21439175782831707,
-    "referenceRepeat": 0.6431752734849513,
+    "reference": 0.21439166307806296,
+    "referenceRepeat": 0.6431749892341888,
     "patch": 0,
-    "patchError": -0.000023154824562857232,
+    "patchError": -0.000023154822081318908,
     "patchHalfWidth": 0,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.7893715573645498,
+     "reference": 0.7893715311356738,
      "patch": null
     }
    },
    {
     "card": "floor-recess",
-    "reference": 2.341779523228524,
-    "referenceRepeat": 7.02533856968557,
+    "reference": 2.341775815067778,
+    "referenceRepeat": 7.025327445203333,
     "patch": 0,
-    "patchError": -0.0002529178107148578,
+    "patchError": -0.00025291749489571557,
     "patchHalfWidth": 0,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1837473462291788,
+     "reference": 1.1837478966383053,
      "patch": null
     }
    },
    {
     "card": "floor-east",
-    "reference": 0.1336184562451616,
-    "referenceRepeat": 0.40085536873548483,
+    "reference": 0.1336182532089027,
+    "referenceRepeat": 0.4008547596267081,
     "patch": 0,
-    "patchError": -0.000014431114069199005,
+    "patchError": -0.000014431096972004116,
     "patchHalfWidth": 0,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.158772933562206,
+     "reference": 1.15877342177671,
      "patch": null
     }
    },
@@ -397,15 +397,15 @@
    },
    {
     "card": "east-wall",
-    "reference": 1.2679784533488536,
-    "referenceRepeat": 3.8039353600465606,
+    "reference": 1.267976395877302,
+    "referenceRepeat": 3.8039291876319057,
     "patch": 0,
-    "patchError": -0.00013694471715786216,
+    "patchError": -0.00013694454079196458,
     "patchHalfWidth": 0,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1963313111158806,
+     "reference": 1.1963318971713626,
      "patch": null
     }
    }
@@ -414,14 +414,14 @@
   "exchangeRays": 63872,
   "refinedRows": 0,
   "ms": {
-   "patches": 196.58574999999837,
-   "exchange": 1491.8916660000032,
-   "refine": 7.757041999997455,
-   "operator": 124.76395800000319,
-   "shadows": 624.3587090000001,
-   "solve": 10.446665999996185,
-   "gather": 1886.8817500000005,
-   "display": 23.898833999999624
+   "patches": 198.48379199999908,
+   "exchange": 1358.564416000001,
+   "refine": 11.855624999996508,
+   "operator": 116.94745900000271,
+   "shadows": 594.7357909999992,
+   "solve": 11.837500000001455,
+   "gather": 1731.8612500000017,
+   "display": 24.152708999994502
   },
   "labels": [],
   "operator": {
@@ -432,128 +432,128 @@
    "q": 0.7072590052359604
   },
   "solve": {
-   "residual": 0.6876573072140673,
-   "bound": 6.903828288181351,
+   "residual": 0.6876567455228724,
+   "bound": 6.903822649006838,
    "q": 0.7072590052359604,
    "sweeps": 2,
    "status": "converged",
-   "milliseconds": 10.318708999999217
+   "milliseconds": 11.649124999996275
   }
  },
  "vivid": {
-  "scale": 9255.3874991343,
-  "referenceMs": 4335.487291000005,
+  "scale": 9255.384405281215,
+  "referenceMs": 4279.005291000001,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9255.3874991343,
-    "referenceRepeat": 2.0732653176291933,
-    "patch": 9273.810252563644,
-    "patchError": 0.001990489693820734,
-    "patchHalfWidth": 0.001757275851132997,
-    "point": 9253.174062602217,
-    "pointError": -0.00023915114653930361,
+    "reference": 9255.384405281215,
+    "referenceRepeat": 2.073257273892523,
+    "patch": 9273.80749214653,
+    "patchError": 0.0019905263853550355,
+    "patchHalfWidth": 0.0017572759072996165,
+    "point": 9253.17136836692,
+    "pointError": -0.00023910804969174768,
     "rgRatio": {
-     "reference": 0.7704590647051996,
-     "patch": 0.7709809827703245
+     "reference": 0.7704590374848833,
+     "patch": 0.7709809596309588
     }
    },
    {
     "card": "ceiling",
-    "reference": 149.85898980341267,
-    "referenceRepeat": 5.9690013648153695,
-    "patch": 146.08434733308283,
-    "patchError": -0.00040783192175183344,
-    "patchHalfWidth": 0.0015673001455016875,
-    "point": 153.16613858527973,
-    "pointError": 0.00035732148245293775,
+    "reference": 149.8588585109502,
+    "referenceRepeat": 5.968995973738515,
+    "patch": 146.08421827604062,
+    "patchError": -0.0004078318165538036,
+    "patchHalfWidth": 0.0015672998350205617,
+    "point": 153.1660022562417,
+    "pointError": 0.000357321057719053,
     "rgRatio": {
-     "reference": 8.115256186911294,
-     "patch": 9.61634110904261
+     "reference": 8.115250071644034,
+     "patch": 9.616334459253816
     }
    },
    {
     "card": "floor-recess",
-    "reference": 267.5175918795287,
-    "referenceRepeat": 35.70347509881472,
-    "patch": 257.03037525599376,
-    "patchError": -0.0011330931983686114,
-    "patchHalfWidth": 0.0008709716918339004,
-    "point": 262.3078007086332,
-    "pointError": -0.0005628928201420874,
+    "reference": 267.5173950170196,
+    "referenceRepeat": 35.70341699972542,
+    "patch": 257.03019175752155,
+    "patchError": -0.0011330921332142587,
+    "patchHalfWidth": 0.0008709722885712132,
+    "point": 262.3076140081921,
+    "pointError": -0.0005628919103408354,
     "rgRatio": {
-     "reference": 3.5508487528185806,
-     "patch": 3.9627025395580784
+     "reference": 3.5508466685752866,
+     "patch": 3.962700125307232
     }
    },
    {
     "card": "floor-east",
-    "reference": 219.90391291560036,
-    "referenceRepeat": 23.004921490577857,
-    "patch": 235.6601844783348,
-    "patchError": 0.001702389182971345,
-    "patchHalfWidth": 0.001924847935633334,
-    "point": 254.2069431203573,
-    "pointError": 0.003706277042205468,
+    "reference": 219.903758719106,
+    "referenceRepeat": 23.004880944224595,
+    "patch": 235.6600051648508,
+    "patchError": 0.001702387038268676,
+    "patchHalfWidth": 0.001924845315922058,
+    "point": 254.2067339714953,
+    "pointError": 0.003706272343784628,
     "rgRatio": {
-     "reference": 2.94013674710826,
-     "patch": 3.0081123082201753
+     "reference": 2.9401351919194787,
+     "patch": 3.0081108708677946
     }
    },
    {
     "card": "plinth-face",
-    "reference": 1162.644724671615,
-    "referenceRepeat": 8.165169708723852,
-    "patch": 1156.2344335996274,
-    "patchError": -0.0006926010469672008,
-    "patchHalfWidth": 0.0067716621669502725,
-    "point": 1155.006900090714,
-    "pointError": -0.0008252301247911445,
+    "reference": 1162.643301605576,
+    "referenceRepeat": 8.16516859446574,
+    "patch": 1156.2330165835265,
+    "patchError": -0.0006926006248202636,
+    "patchHalfWidth": 0.006771653682088788,
+    "point": 1155.0054871403338,
+    "pointError": -0.0008252293076972534,
     "rgRatio": {
-     "reference": 26.338276659769182,
-     "patch": 25.057812175871685
+     "reference": 26.33828145243243,
+     "patch": 25.057815021462154
     }
    },
    {
     "card": "back-wall",
-    "reference": 452.52568357185277,
-    "referenceRepeat": 27.793184221558533,
-    "patch": 445.20023953087644,
-    "patchError": -0.0007914789134070838,
-    "patchHalfWidth": 0.002190733980753559,
-    "point": 456.3092707681815,
-    "pointError": 0.0004087983562743977,
+    "reference": 452.5252562614128,
+    "referenceRepeat": 27.793126685653874,
+    "patch": 445.1998228426064,
+    "patchError": -0.0007914780303048682,
+    "patchHalfWidth": 0.002190731623484438,
+    "point": 456.3088283942571,
+    "pointError": 0.00040879686538847253,
     "rgRatio": {
-     "reference": 4.7143187254205845,
-     "patch": 4.9046232578329745
+     "reference": 4.714317036361658,
+     "patch": 4.904621133092717
     }
    },
    {
     "card": "west-wall",
-    "reference": 442.99284428891957,
-    "referenceRepeat": 10.97133787091343,
-    "patch": 446.06641637057976,
-    "patchError": 0.00033208464604509255,
-    "patchHalfWidth": 0.0024985903184932797,
-    "point": 443.2524613985004,
-    "pointError": 0.0000280503771025346,
+    "reference": 442.99251835244047,
+    "referenceRepeat": 10.971324889397067,
+    "patch": 446.06608761808155,
+    "patchError": 0.0003320844527956369,
+    "patchHalfWidth": 0.0024985876991306683,
+    "point": 443.2521275180726,
+    "pointError": 0.00002804952817345892,
     "rgRatio": {
-     "reference": 3.964239923418857,
-     "patch": 3.993853005188282
+     "reference": 3.964237402327506,
+     "patch": 3.9938503162530057
     }
    },
    {
     "card": "east-wall",
-    "reference": 230.79339884531544,
-    "referenceRepeat": 15.753498593839169,
-    "patch": 222.80386612688417,
-    "patchError": -0.0008632304935021427,
-    "patchHalfWidth": 0.0026749346592980696,
-    "point": 234.5862682513388,
-    "pointError": 0.0004098012542833157,
+    "reference": 230.79322844560429,
+    "referenceRepeat": 15.753480211487926,
+    "patch": 222.80370051682885,
+    "patchError": -0.0008632302645600032,
+    "patchHalfWidth": 0.002674932582960683,
+    "point": 234.58608832366508,
+    "pointError": 0.0004098003618192835,
     "rgRatio": {
-     "reference": 2.7307736091980677,
-     "patch": 2.792838379082882
+     "reference": 2.7307724178901642,
+     "patch": 2.792836993184655
     }
    }
   ],
@@ -561,14 +561,14 @@
   "exchangeRays": 64128,
   "refinedRows": 0,
   "ms": {
-   "patches": 196.44391700000415,
-   "exchange": 1593.0032909999936,
-   "refine": 10.568667000006826,
-   "operator": 140.2369999999937,
-   "shadows": 656.4210420000018,
-   "solve": 14.109791000002588,
-   "gather": 1948.1257499999992,
-   "display": 23.437166999996407
+   "patches": 211.11404099999345,
+   "exchange": 1467.3687090000021,
+   "refine": 5.831125000004249,
+   "operator": 130.46199999999953,
+   "shadows": 658.4058329999971,
+   "solve": 14.856458000002021,
+   "gather": 1835.246708999999,
+   "display": 24.872125000001688
   },
   "labels": [],
   "operator": {
@@ -579,17 +579,17 @@
    "q": 0.7062761351348402
   },
   "solve": {
-   "residual": 6.21808411107213,
-   "bound": 27.15443482634205,
+   "residual": 6.218076952006413,
+   "bound": 27.154403325665672,
    "q": 0.7062761351348402,
    "sweeps": 5,
    "status": "converged",
-   "milliseconds": 13.98045799999818
+   "milliseconds": 14.680333000003884
   }
  },
  "practical-night": {
   "scale": 4.742188827575857,
-  "referenceMs": 3601.7098750000005,
+  "referenceMs": 4953.33041699999,
   "rows": [
    {
     "card": "exposed",
@@ -708,14 +708,14 @@
   "exchangeRays": 64128,
   "refinedRows": 0,
   "ms": {
-   "patches": 163.30962500000896,
-   "exchange": 1229.5935839999875,
-   "refine": 5.060958000001847,
-   "operator": 113.87212500000896,
-   "shadows": 454.2567080000008,
-   "solve": 12.059041999993497,
-   "gather": 1443.2204579999961,
-   "display": 19.640750000005937
+   "patches": 243.57908399999724,
+   "exchange": 1673.7533330000006,
+   "refine": 10.383832999999868,
+   "operator": 162.94645899999887,
+   "shadows": 667.2045409999992,
+   "solve": 17.92729199999303,
+   "gather": 2156.7473330000066,
+   "display": 27.144167000005837
   },
   "labels": [],
   "operator": {
@@ -731,123 +731,123 @@
    "q": 0.7044287812480305,
    "sweeps": 6,
    "status": "converged",
-   "milliseconds": 11.940207999999984
+   "milliseconds": 17.72895900000003
   }
  },
  "occluder-near": {
-  "scale": 9259.053431664688,
-  "referenceMs": 3654.278833000004,
+  "scale": 9259.050331940669,
+  "referenceMs": 5491.647041999997,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9259.053431664688,
-    "referenceRepeat": 4.0604171375798614,
-    "patch": 9273.810252563644,
-    "patchError": 0.0015937720856529132,
-    "patchHalfWidth": 0.0017565800937583281,
+    "reference": 9259.050331940669,
+    "referenceRepeat": 4.060394569634809,
+    "patch": 9273.80749214653,
+    "patchError": 0.001593809265185024,
+    "patchHalfWidth": 0.0017565801507840304,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.7697707138708272,
-     "patch": 0.7709809827703245
+     "reference": 0.7697706873626048,
+     "patch": 0.7709809596309588
     }
    },
    {
     "card": "ceiling",
-    "reference": 194.6489051998016,
-    "referenceRepeat": 33.73116769019208,
-    "patch": 193.98930002724657,
-    "patchError": -0.0000712389422334749,
-    "patchHalfWidth": 0.0030529710854098418,
+    "reference": 194.6486611122408,
+    "referenceRepeat": 33.73111220480064,
+    "patch": 193.98905396084515,
+    "patchError": -0.0000712391798022979,
+    "patchHalfWidth": 0.003052968884128831,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0592000702333992,
-     "patch": 1.0793184095056625
+     "reference": 1.0592003421561358,
+     "patch": 1.0793187199402716
     }
    },
    {
     "card": "floor-recess",
-    "reference": 505.84356706135816,
-    "referenceRepeat": 18.044125313677284,
-    "patch": 470.4560453414948,
-    "patchError": -0.0038219373050427476,
-    "patchHalfWidth": 0.0027239877392880914,
+    "reference": 505.84292176627343,
+    "referenceRepeat": 18.044097348090986,
+    "patch": 470.45545820381835,
+    "patchError": -0.003821932303400491,
+    "patchHalfWidth": 0.002723986414390643,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.064303942171266,
-     "patch": 1.0641065077018554
+     "reference": 1.0643042259540103,
+     "patch": 1.0641067907572095
     }
    },
    {
     "card": "floor-east",
-    "reference": 360.9142046980872,
-    "referenceRepeat": 37.31836947709894,
-    "patch": 353.9530274316662,
-    "patchError": -0.0007518238573518441,
-    "patchHalfWidth": 0.0026645570981686925,
+    "reference": 360.91378468645144,
+    "referenceRepeat": 37.31830663164652,
+    "patch": 353.9526184490787,
+    "patchError": -0.0007518229178816516,
+    "patchHalfWidth": 0.002664553792026769,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0233621862171924,
-     "patch": 1.0114290161977448
+     "reference": 1.02336239545935,
+     "patch": 1.0114292057207124
     }
    },
    {
     "card": "plinth-face",
-    "reference": 827.1728295070907,
-    "referenceRepeat": 69.65968126529049,
-    "patch": 854.973957954488,
-    "patchError": 0.0030025886180029267,
-    "patchHalfWidth": 0.010279856095861281,
+    "reference": 827.1715244181769,
+    "referenceRepeat": 69.65955972766801,
+    "patch": 854.9725944285707,
+    "patchError": 0.0030025833118639913,
+    "patchHalfWidth": 0.010279840496643603,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1814143063744034,
-     "patch": 1.1776530881213658
+     "reference": 1.1814148513280305,
+     "patch": 1.1776536226859122
     }
    },
    {
     "card": "back-wall",
-    "reference": 714.9326467840398,
-    "referenceRepeat": 68.72203685446539,
-    "patch": 716.1234771757648,
-    "patchError": 0.00012861254128338666,
-    "patchHalfWidth": 0.005211111099787553,
+    "reference": 714.9317049307165,
+    "referenceRepeat": 68.72191639602784,
+    "patch": 716.1225316920284,
+    "patchError": 0.00012861219224653342,
+    "patchHalfWidth": 0.005211103378460418,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0813200431792171,
-     "patch": 1.0761312032973507
+     "reference": 1.0813203593164096,
+     "patch": 1.0761315087754126
     }
    },
    {
     "card": "west-wall",
-    "reference": 846.4721101422326,
-    "referenceRepeat": 20.639098079292353,
-    "patch": 829.7625444436459,
-    "patchError": -0.001804673212214364,
-    "patchHalfWidth": 0.004822459565165784,
+    "reference": 846.4710227657969,
+    "referenceRepeat": 20.639062804891296,
+    "patch": 829.7614882245861,
+    "patchError": -0.0018046704513062677,
+    "patchHalfWidth": 0.004822452671874138,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0689564857196407,
-     "patch": 1.0590456450432766
+     "reference": 1.0689567775653253,
+     "patch": 1.0590459171318742
     }
    },
    {
     "card": "east-wall",
-    "reference": 261.7272091027451,
-    "referenceRepeat": 26.459458246189996,
-    "patch": 260.41208337718837,
-    "patchError": -0.00014203673574873272,
-    "patchHalfWidth": 0.0028788303520878907,
+    "reference": 261.72696596464664,
+    "referenceRepeat": 26.459421404406754,
+    "patch": 260.4118342445473,
+    "patchError": -0.00014203743072467654,
+    "patchHalfWidth": 0.0028788281131792975,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.9404207482757685,
-     "patch": 0.9374881564815545
+     "reference": 0.940420835389437,
+     "patch": 0.9374882401693176
     }
    }
   ],
@@ -855,14 +855,14 @@
   "exchangeRays": 64640,
   "refinedRows": 0,
   "ms": {
-   "patches": 161.7486249999929,
-   "exchange": 1147.3202080000046,
-   "refine": 5.017832999990787,
-   "operator": 109.11241700001119,
-   "shadows": 510.50258299999405,
-   "solve": 11.58283400000073,
-   "gather": 1450.291333000001,
-   "display": 19.3221249999915
+   "patches": 249.64774999998917,
+   "exchange": 1794.4199170000065,
+   "refine": 6.979374999995343,
+   "operator": 165.30637500000012,
+   "shadows": 786.3914999999979,
+   "solve": 16.19000000000233,
+   "gather": 2257.3389580000076,
+   "display": 29.0163329999923
   },
   "labels": [],
   "operator": {
@@ -873,128 +873,128 @@
    "q": 0.704406560857763
   },
   "solve": {
-   "residual": 8.413707332078673,
-   "bound": 28.86193322027891,
+   "residual": 8.413698044905772,
+   "bound": 28.861901020257054,
    "q": 0.704406560857763,
    "sweeps": 4,
    "status": "converged",
-   "milliseconds": 11.465666999996756
+   "milliseconds": 16.100834000011673
   }
  },
  "remote-moved": {
-  "scale": 9815.08085598755,
-  "referenceMs": 3499.576125000007,
+  "scale": 9815.076659159211,
+  "referenceMs": 5382.052249999993,
   "rows": [
    {
     "card": "exposed",
-    "reference": 9815.08085598755,
-    "referenceRepeat": 13.292682392639108,
-    "patch": 9831.764967898203,
-    "patchError": 0.0016998445713746696,
-    "patchHalfWidth": 0.0034788113179398897,
+    "reference": 9815.076659159211,
+    "referenceRepeat": 13.29265605810724,
+    "patch": 9831.761199834407,
+    "patchError": 0.0016998889824896772,
+    "patchHalfWidth": 0.0034788089317846936,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 0.8007728521102614,
-     "patch": 0.8016239856164
+     "reference": 0.8007728315496401,
+     "patch": 0.8016239675803766
     }
    },
    {
     "card": "ceiling",
-    "reference": 326.64414404203046,
-    "referenceRepeat": 13.220871986665315,
-    "patch": 320.5456433659591,
-    "patchError": -0.0006213398305680844,
-    "patchHalfWidth": 0.002562146278421665,
+    "reference": 326.6436834493123,
+    "referenceRepeat": 13.220853185170597,
+    "patch": 320.54518903644606,
+    "patchError": -0.0006213394581259065,
+    "patchHalfWidth": 0.0025621441266569286,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.1161907459586986,
-     "patch": 1.1317774757004575
+     "reference": 1.1161911358792214,
+     "patch": 1.1317779013820146
     }
    },
    {
     "card": "floor-recess",
-    "reference": 458.43113751240855,
-    "referenceRepeat": 44.82473538391707,
-    "patch": 442.28438110524206,
-    "patchError": -0.0016450966267197275,
-    "patchHalfWidth": 0.0011381544822234876,
+    "reference": 458.4305830387621,
+    "referenceRepeat": 44.82465940427102,
+    "patch": 442.2838505772935,
+    "patchError": -0.0016450948904612828,
+    "patchHalfWidth": 0.0011381527407854565,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.039732995309317,
-     "patch": 1.0533786975278183
+     "reference": 1.0397332333881417,
+     "patch": 1.0533789608032562
     }
    },
    {
     "card": "floor-east",
-    "reference": 355.0495793452681,
-    "referenceRepeat": 20.89798772730336,
-    "patch": 378.0781216951214,
-    "patchError": 0.0023462407174980188,
-    "patchHalfWidth": 0.002755987329543462,
+    "reference": 355.04917929111673,
+    "referenceRepeat": 20.89795165108916,
+    "patch": 378.0776821357223,
+    "patchError": 0.0023462376957714202,
+    "patchHalfWidth": 0.0027559835076470113,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0099393981584928,
-     "patch": 1.022244588104006
+     "reference": 1.0099395850498694,
+     "patch": 1.0222447956709422
     }
    },
    {
     "card": "plinth-face",
-    "reference": 3037.235262581856,
-    "referenceRepeat": 48.981056965360494,
-    "patch": 3006.2011316837,
-    "patchError": -0.0031618823475329915,
-    "patchHalfWidth": 0.016975975146865635,
+    "reference": 3037.2303095958873,
+    "referenceRepeat": 48.98098412047966,
+    "patch": 3006.19622509536,
+    "patchError": -0.0031618789723426967,
+    "patchHalfWidth": 0.01697594976478041,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.199278546038208,
-     "patch": 1.1970358734454847
+     "reference": 1.199279140177646,
+     "patch": 1.1970364610243494
     }
    },
    {
     "card": "back-wall",
-    "reference": 844.7262602195965,
-    "referenceRepeat": 23.11020314506868,
-    "patch": 837.894054826416,
-    "patchError": -0.0006960926245465035,
-    "patchHalfWidth": 0.003581202387708821,
+    "reference": 844.7251057665106,
+    "referenceRepeat": 23.110154549442996,
+    "patch": 837.8929089816161,
+    "patchError": -0.0006960920451414824,
+    "patchHalfWidth": 0.0035811980174608373,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0995721395563625,
-     "patch": 1.0949189060898954
+     "reference": 1.0995724936305185,
+     "patch": 1.0949192507918986
     }
    },
    {
     "card": "west-wall",
-    "reference": 789.1853495174004,
-    "referenceRepeat": 19.609347442373632,
-    "patch": 792.7845862952128,
-    "patchError": 0.0003667047506406155,
-    "patchHalfWidth": 0.00373240132182629,
+    "reference": 789.1843783908275,
+    "referenceRepeat": 19.60931658030063,
+    "patch": 792.7836098963787,
+    "patchError": 0.0003667043702804364,
+    "patchHalfWidth": 0.0037323970085853197,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0492989769498262,
-     "patch": 1.045892007907879
+     "reference": 1.0492992312558282,
+     "patch": 1.0458922560890098
     }
    },
    {
     "card": "east-wall",
-    "reference": 363.2982125526077,
-    "referenceRepeat": 13.02008946879323,
-    "patch": 353.5700096234518,
-    "patchError": -0.0009911485266289309,
-    "patchHalfWidth": 0.0036543279045971135,
+    "reference": 363.2978067255645,
+    "referenceRepeat": 13.020075556581219,
+    "patch": 353.56961334723053,
+    "patchError": -0.00099114797735745,
+    "patchHalfWidth": 0.0036543238113659108,
     "point": null,
     "pointError": null,
     "rgRatio": {
-     "reference": 1.0088427164470342,
-     "patch": 1.001778136185271
+     "reference": 1.0088429000187886,
+     "patch": 1.0017783085230818
     }
    }
   ],
@@ -1002,14 +1002,14 @@
   "exchangeRays": 64128,
   "refinedRows": 0,
   "ms": {
-   "patches": 167.24904199999582,
-   "exchange": 1153.8104170000006,
-   "refine": 4.872875000000931,
-   "operator": 107.25158300000476,
-   "shadows": 504.6190829999978,
-   "solve": 10.59504200000083,
-   "gather": 1452.118082999994,
-   "display": 18.82016700001259
+   "patches": 256.1935000000085,
+   "exchange": 1793.977291999996,
+   "refine": 6.853707999995095,
+   "operator": 165.96199999999953,
+   "shadows": 791.3871250000084,
+   "solve": 17.544542000003275,
+   "gather": 2286.038541999995,
+   "display": 29.629040999992867
   },
   "labels": [],
   "operator": {
@@ -1020,12 +1020,12 @@
    "q": 0.7044287812480305
   },
   "solve": {
-   "residual": 10.5305350536878,
-   "bound": 52.78416771317767,
+   "residual": 10.530522859073244,
+   "bound": 52.78410658783347,
    "q": 0.7044287812480305,
    "sweeps": 4,
    "status": "converged",
-   "milliseconds": 10.462540999986231
+   "milliseconds": 17.333417000001646
   }
  }
 }

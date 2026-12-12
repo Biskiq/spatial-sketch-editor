@@ -5,12 +5,16 @@ import type {
 	StageCardSubject,
 } from '$lib/authoring/stage/stage-adapter-host';
 import { stageScene } from '$lib/authoring/stage/stage-adapter-host';
+import { areaLuminance, fluxLumens } from '@portfolio/project-model/scene';
+import { profiledPointFlux } from '@portfolio/project-model/scene-planning';
 import { sceneEntityReference } from '../scene/placement';
 import { lightForward } from '../../look/light-aim';
 import { lightKindLabel, radiansToDegrees } from '../../look/light-units';
 import {
 	formatDegrees,
 	formatExactIntensity,
+	formatLumens,
+	formatLuminance,
 	formatMeters,
 	formatMultiplier,
 } from '../../look/light-presentation';
@@ -31,6 +35,11 @@ function illuminates(light: Light, bounds: SceneBounds): boolean {
 		if (range === undefined) return true;
 		return distance(light.position, nearestPointInBounds(light.position, bounds)) <= range;
 	}
+	if (light.light === 'area') {
+		// A one-sided panel reaches whatever lies in front of its luminous face.
+		const forward = lightForward(light.rotation);
+		return boundsCorners(bounds).some((corner) => dot(sub(corner, light.position), forward) > 0);
+	}
 	return boundsCorners(bounds).some((corner) => {
 		if (range !== undefined && distance(light.position, corner) > range) return false;
 		const direction = lightForward(light.rotation);
@@ -46,17 +55,49 @@ function illuminates(light: Light, bounds: SceneBounds): boolean {
 	});
 }
 
+/** Brightness, and the G1 size or profile facts, stated in their exact units. */
+function shapedFixtureFacts(light: Light): StageCardFact[] {
+	if (light.light === 'area') {
+		const lumens = fluxLumens(light.flux);
+		const luminance = areaLuminance(light.flux, light.width, light.height);
+		return [
+			{
+				label: 'Brightness',
+				value: `${formatLumens(lumens)} · ${formatLuminance(luminance)}`,
+				fieldId: 'brightness',
+			},
+			{
+				label: 'Size',
+				value: `${formatMeters(light.width)} × ${formatMeters(light.height)}`,
+				fieldId: 'size',
+			},
+		];
+	}
+	const brightness: StageCardFact = {
+		label: 'Brightness',
+		value: `${formatMultiplier(light.intensity)} · ${formatExactIntensity(light.intensity)}`,
+		fieldId: 'brightness',
+	};
+	if (light.light !== 'point' || light.profile === undefined) return [brightness];
+	return [
+		{
+			label: 'Brightness',
+			value: `${formatExactIntensity(light.intensity)} peak · ${formatLumens(profiledPointFlux(light.intensity, light.profile))}`,
+			fieldId: 'brightness',
+		},
+		// The raster preview draws the equal-flux isotropic Point; settled light
+		// follows the pinned table.
+		{ label: 'Profile', value: 'Pinned photometry · even preview', fieldId: 'profile' },
+	];
+}
+
 export function lightFacts(
 	light: Light,
 	adapterContext: StageAdapterContext,
 ): readonly StageCardFact[] {
 	const facts: StageCardFact[] = [
 		{ label: 'Kind', value: lightKindLabel(light.light), fieldId: 'kind' },
-		{
-			label: 'Brightness',
-			value: `${formatMultiplier(light.intensity)} · ${formatExactIntensity(light.intensity)}`,
-			fieldId: 'brightness',
-		},
+		...shapedFixtureFacts(light),
 	];
 	facts.push({
 		label: 'Position',

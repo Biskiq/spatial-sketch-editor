@@ -53,7 +53,7 @@ export type GroupTemplateModelMember = DistributiveOmit<
  * project Finish. `scale` is carried exactly; a form's size is its own source.
  */
 export type GroupTemplateMember =
-	| DistributiveOmit<SceneLightEntity, 'id'>
+	| DistributiveOmit<Exclude<SceneLightEntity, { light: 'area' }>, 'id'>
 	| GroupTemplateModelMember
 	| DistributiveOmit<SceneFormEntity, 'id' | 'materialInstanceId'>
 	| DistributiveOmit<ScenePrimitiveEntity, 'id' | 'materialInstanceId'>;
@@ -94,6 +94,9 @@ export function templateMemberOf(source: TemplateMemberSource): GroupTemplateMem
 		case 'artwork':
 			return null;
 		case 'light':
+			// G1 shaped fixtures (an area emitter or a pinned profile) stay in their project.
+			if (source.light === 'area' || ('profile' in source && source.profile !== undefined))
+				return null;
 			return source.light === 'spot'
 				? {
 						kind: 'light',

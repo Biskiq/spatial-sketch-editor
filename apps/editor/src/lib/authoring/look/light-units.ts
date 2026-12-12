@@ -70,7 +70,7 @@ export function drawableSpotHalfAngle(angle: number): number {
 }
 
 export function lightKindLabel(light: SceneLightEntity['light']): string {
-	return light === 'point' ? 'Point light' : 'Spot light';
+	return light === 'point' ? 'Point light' : light === 'spot' ? 'Spot light' : 'Area light';
 }
 
 /** The Card's Brightness value, e.g. `1× · π cd`. */

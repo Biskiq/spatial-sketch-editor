@@ -87,6 +87,10 @@
     "./scene-codec": {
       "types": "./src/scene-codec/index.ts",
       "default": "./src/scene-codec/index.ts"
+    },
+    "./photometry": {
+      "types": "./src/photometry/index.ts",
+      "default": "./src/photometry/index.ts"
     }
   },
   "files": [

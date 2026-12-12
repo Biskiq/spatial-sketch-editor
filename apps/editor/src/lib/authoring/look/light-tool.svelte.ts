@@ -8,7 +8,8 @@
  */
 import type { SceneLightEntity } from '@portfolio/project-model/scene';
 
-export type ArmedLightKind = SceneLightEntity['light'];
+/** The kinds the creator places; G1 Area lights arrive from documents, not the shelf. */
+export type ArmedLightKind = Exclude<SceneLightEntity['light'], 'area'>;
 
 let armed = $state<{ readonly projectId: string; readonly kind: ArmedLightKind } | null>(null);
 

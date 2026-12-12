@@ -5,8 +5,12 @@
  * estimator π · mean(T · L(ω)), with L the disc-free, Earth-intersected E1 World
  * field in every direction (its lower half is the viewed ground). Distant and point sources use their own shadow rays
  * (separate dependencies from exchange), with admitted sheet transmission applied
- * once. Point sources fall off as I cos θ / max(d², 0.01 m²), matching LF and Three.
- * Emissive surfaces are not admitted (G1); they are reported, never fabricated.
+ * once. Point sources fall off as I cos θ / max(d², 0.01 m²), matching LF and Three;
+ * a G1 profiled Point weights its outgoing direction by its pinned table. A G1
+ * rectangle draws one shared-sampler emitter point per shadow sample (uniform
+ * area, g = cos_r cos_l A / r²) and traces the finite segment to it, pulled back
+ * from the emitter so a flush ceiling never blocks it (the G1 estimator's plain
+ * branch). Emissive surfaces are not admitted; they are reported, never fabricated.
  */
 import type { Vec3 } from '../atmosphere/types';
 import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
@@ -17,6 +21,12 @@ import { queryOpticalScene } from '../optics/query';
 import type { CastWork, RayRow } from './exchange';
 import { vec3 } from './random';
 import { ESCAPE, type DiffuseLight, type Rgb } from './types';
+import { sampleEmitter } from '../emitters/sampling';
+import { profileFactor } from '../emitters/profile';
+
+/** The G1 emitter-end pull-back, metres (`traceSample`'s default). */
+const EMITTER_OFFSET = 1e-5;
+const digits = (values: readonly number[]) => values.map((v) => v.toPrecision(12)).join(',');
 
 /** Distance at which distant-source shadow segments are clipped for invalidation, m. */
 export const ENVELOPE = 1e4;
@@ -56,13 +66,15 @@ export function skyIrradiance(
 export const shadowKey = (light: DiffuseLight) =>
 	light.kind === 'distant'
 		? `distant:${light.direction.map((v) => v.toPrecision(12)).join(',')}`
-		: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${
-				light.cone
-					? [...light.cone.axis, light.cone.cosOuter, light.cone.cosInner]
-							.map((v) => v.toPrecision(12))
-							.join(',')
-					: ''
-			}`;
+		: light.kind === 'rect'
+			? `rect:${digits(light.emitter.center)}:${digits(light.emitter.u)}:${digits(light.emitter.v)}:${light.shadow}`
+			: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${
+					light.cone
+						? [...light.cone.axis, light.cone.cosOuter, light.cone.cosInner]
+								.map((v) => v.toPrecision(12))
+								.join(',')
+						: ''
+				}${light.profile ? `:profile:${light.profile.digest}:${digits(light.profile.axes.flat())}` : ''}`;
 
 const smoothstep = (a: number, b: number, x: number) => {
 	const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -83,12 +95,20 @@ export function pointAttenuation(
 		const cos = -(toLight[0] * axis[0] + toLight[1] * axis[1] + toLight[2] * axis[2]);
 		value *= cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cos) : cos >= cosOuter ? 1 : 0;
 	}
+	if (light.profile) {
+		const { table, peak, axes } = light.profile;
+		value *= profileFactor(table, peak, axes, [-toLight[0], -toLight[1], -toLight[2]]);
+	}
 	return value;
 }
 
 /** Radiometric scale of a source per unit geometric weight. */
 export const radiometry = (light: DiffuseLight): Rgb =>
-	light.kind === 'distant' ? light.irradiance : light.intensity;
+	light.kind === 'distant'
+		? light.irradiance
+		: light.kind === 'rect'
+			? light.radiance
+			: light.intensity;
 
 /** Retained shadow rays from sample points to one source. */
 export type ShadowRow = {
@@ -126,16 +146,43 @@ export function castShadow(
 	k: number,
 	work: CastWork,
 	buried?: (hit: OpticalHit) => boolean,
+	/** The sample's two emitter uniforms (a G1 rectangle only). */
+	uv: readonly [number, number] = [0.5, 0.5],
 ) {
 	let to: Vec3;
 	let weight: number;
-	if (light.kind === 'distant') {
+	let end: Vec3;
+	if (light.kind === 'rect') {
+		row.start.set(origin, k * 3);
+		const sample = sampleEmitter(light.emitter, origin, uv[0], uv[1]);
+		if (sample === null) {
+			// Behind or on the face: no light, and nothing a blocker could change.
+			row.end.set(origin, k * 3);
+			row.uncertain[k] = 0;
+			row.value.fill(0, k * 3, k * 3 + 3);
+			return;
+		}
+		to = sample.direction;
+		weight =
+			((to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) * sample.cosLight) /
+			(sample.distance * sample.distance * sample.pdfArea);
+		const keep = Math.max(0, sample.distance - EMITTER_OFFSET);
+		end = vec3((j) => origin[j]! + to[j]! * keep);
+		row.end.set(end, k * 3);
+		if (!(weight > 0)) {
+			row.value.fill(0, k * 3, k * 3 + 3);
+			return;
+		}
+		if (!light.shadow) {
+			row.uncertain[k] = 0;
+			row.value.set([weight, weight, weight], k * 3);
+			return;
+		}
+	} else if (light.kind === 'distant') {
 		to = light.direction;
 		weight = to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2];
-		row.end.set(
-			origin.map((x, j) => x + to[j]! * ENVELOPE),
-			k * 3,
-		);
+		end = vec3((j) => origin[j]! + to[j]! * ENVELOPE);
+		row.end.set(end, k * 3);
 	} else {
 		const v: Vec3 = vec3((j) => light.position[j]! - origin[j]!);
 		const d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
@@ -144,6 +191,7 @@ export function castShadow(
 		weight =
 			(to[0] * normal[0] + to[1] * normal[1] + to[2] * normal[2]) * pointAttenuation(light, d, to);
 		row.end.set(light.position, k * 3);
+		end = light.position;
 	}
 	row.start.set(origin, k * 3);
 	if (!(weight > 0)) {
@@ -159,7 +207,7 @@ export function castShadow(
 			: queryOpticalScene(scene, {
 					kind: 'segment',
 					start: origin,
-					end: light.position,
+					end,
 					mip: 0,
 					blockBackfaces: true,
 				});

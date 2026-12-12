@@ -13,31 +13,44 @@
  * `placementKey` let the representation tell a changed light from a moved one
  * from an unchanged one.
  *
- * Only Point and Spot exist: the authored Directional kind is retired
- * (Scene format 7) and the Sky owns the only Sun (`resolveSkySun`).
+ * Point, Spot and the G1 Area rectangle exist: the authored Directional kind is
+ * retired (Scene format 7) and the Sky owns the only Sun (`resolveSkySun`). A
+ * Point may carry a pinned Type C profile; its candela stays the peak value.
  */
 import {
+	areaLuminance,
 	isSceneLightEntity,
 	type RuntimeScene,
 	type SceneLightEntity,
+	type SceneLightProfile,
 } from '@portfolio/project-model/scene';
+import { integrateTable, tablePeak } from '@portfolio/project-model/photometry';
 import { localShadowProjection } from '$lib/light/projection';
 import {
 	lightKey,
 	PHYSICAL_LIGHT_DECAY,
+	type AreaLightDescriptor,
+	type PhotometricProfileDescriptor,
 	type PointLightDescriptor,
 	type SpotLightDescriptor,
 } from './resources/light-descriptor';
 import type { SceneTransform } from './resources/scene-render-item';
 import { fixtureRigAssociations } from './fixture-rigs';
+import { linkedGlowEmission } from './materials/glow-emission';
+
+export type SceneLightDescriptor = PointLightDescriptor | SpotLightDescriptor | AreaLightDescriptor;
 
 export type SceneLightItem = {
 	/** The authored entity id. */
 	readonly id: string;
 	/** The light's content key: an unchanged key is an unchanged light. */
 	readonly key: string;
-	readonly light: PointLightDescriptor | SpotLightDescriptor;
-	/** The entity's placement: the light sits at its origin and a Spot aims down its −Z. */
+	readonly light: SceneLightDescriptor;
+	/**
+	 * The entity's placement: the light sits at its origin and a Spot or Area
+	 * aims down its −Z. An Area's size is its authored width and height, so its
+	 * holder is never scaled.
+	 */
 	readonly transform: SceneTransform;
 	readonly placementKey: string;
 };
@@ -50,11 +63,63 @@ export const EMPTY_SCENE_LIGHT_DESCRIPTION: SceneLightDescription = Object.freez
 	items: Object.freeze([]),
 });
 
+const profiles = new WeakMap<SceneLightProfile, PhotometricProfileDescriptor>();
+
+/** FNV-1a over the table's canonical numbers: a stable identity for the key. */
+function digestOf(profile: SceneLightProfile): string {
+	const { table } = profile;
+	let hash = 0x811c9dc5;
+	const text = JSON.stringify([table.vertical, table.horizontal, table.candela, table.multiplier]);
+	for (let i = 0; i < text.length; i++) {
+		hash ^= text.charCodeAt(i);
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	return `${hash.toString(16)}:${text.length}`;
+}
+
+function profileOf(profile: SceneLightProfile): PhotometricProfileDescriptor {
+	const cached = profiles.get(profile);
+	if (cached !== undefined) return cached;
+	const resolved = Object.freeze({
+		table: profile.table,
+		peak: tablePeak(profile.table).value,
+		integral: integrateTable(profile.table),
+		digest: digestOf(profile),
+	});
+	profiles.set(profile, resolved);
+	return resolved;
+}
+
+/** The descriptor an authored Area resolves to. */
+export function resolveAreaLight(
+	entity: Extract<SceneLightEntity, { light: 'area' }>,
+): AreaLightDescriptor {
+	const luminance = areaLuminance(entity.flux, entity.width, entity.height);
+	return {
+		kind: 'area',
+		color: entity.color,
+		width: entity.width,
+		height: entity.height,
+		luminance,
+		castShadow: entity.castShadow,
+		panel: linkedGlowEmission(entity.color, luminance * entity.width * entity.height),
+	};
+}
+
 /** The descriptor an authored light resolves to. */
+export function resolveSceneLight(
+	entity: Extract<SceneLightEntity, { light: 'point' }>,
+	options?: { readonly qualifiedFixture?: boolean },
+): PointLightDescriptor;
+export function resolveSceneLight(
+	entity: SceneLightEntity,
+	options?: { readonly qualifiedFixture?: boolean },
+): SceneLightDescriptor;
 export function resolveSceneLight(
 	entity: SceneLightEntity,
 	options: { readonly qualifiedFixture?: boolean } = {},
-): PointLightDescriptor | SpotLightDescriptor {
+): SceneLightDescriptor {
+	if (entity.light === 'area') return resolveAreaLight(entity);
 	const light: PointLightDescriptor | SpotLightDescriptor =
 		entity.light === 'point'
 			? {
@@ -64,6 +129,7 @@ export function resolveSceneLight(
 					distance: entity.range ?? 0,
 					decay: PHYSICAL_LIGHT_DECAY,
 					castShadow: entity.castShadow,
+					...(entity.profile === undefined ? {} : { profile: profileOf(entity.profile) }),
 				}
 			: {
 					kind: 'spot',
@@ -90,7 +156,7 @@ export function resolveSceneLight(
 
 function itemOf(entity: SceneLightEntity, qualifiedFixture: boolean): SceneLightItem {
 	const light = resolveSceneLight(entity, { qualifiedFixture });
-	const scale = entity.scale ?? 1;
+	const scale = entity.light === 'area' ? 1 : (entity.scale ?? 1);
 	const transform: SceneTransform = {
 		position: [entity.position[0], entity.position[1], entity.position[2]],
 		rotation: [entity.rotation[0], entity.rotation[1], entity.rotation[2]],

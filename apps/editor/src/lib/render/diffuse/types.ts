@@ -9,10 +9,13 @@
  */
 import type { Vec3 } from '../atmosphere/types';
 import type { SkyInput } from '../skylight/atlas';
+import type { PhotometricTable } from '@portfolio/project-model/photometry';
+import type { RectEmitter } from '../emitters/sampling';
+import type { ProfileFrame } from '../emitters/profile';
 
 export type Rgb = [number, number, number];
 
-/** Punctual and distant sources admitted by LF6 and V1 (`punctualLights`). */
+/** Punctual, distant and G1 rectangle sources admitted by LF6 and V1 (`punctualLights`). */
 export type DiffuseLight =
 	| { kind: 'distant'; key: string; direction: Vec3; irradiance: Rgb }
 	| {
@@ -26,6 +29,21 @@ export type DiffuseLight =
 			range?: number;
 			/** A spot light's cone: three.js smoothstep(cos angle, cos(angle·(1 − penumbra)), cos θ). */
 			cone?: { axis: Vec3; cosOuter: number; cosInner: number };
+			/**
+			 * G1 pinned Type C profile: `intensity` is along the table peak and the
+			 * outgoing direction is weighted by h(ω)/peak in the light's frame.
+			 */
+			profile?: { table: PhotometricTable; peak: number; axes: ProfileFrame; digest: string };
+	  }
+	| {
+			/** G1 one-sided rectangle sampled with the shared emitter sampler. */
+			kind: 'rect';
+			key: string;
+			emitter: RectEmitter;
+			/** Luminance × colour (three.js RectAreaLight `color × intensity`). */
+			radiance: Rgb;
+			/** Authored shadow; false evaluates T ≡ 1 and is labelled artistic. */
+			shadow: boolean;
 	  };
 
 export type DiffuseSources = {

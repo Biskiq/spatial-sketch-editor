@@ -254,7 +254,7 @@ describe('group planners', () => {
 			scale: 1,
 		});
 		const base: CameraFreeSceneDocument = {
-			formatVersion: 23,
+			formatVersion: 24,
 			textures: [],
 			materials: [],
 			entities: [member('a'), member('b')],
@@ -502,7 +502,7 @@ describe('group planners', () => {
 			scene: rig.scene,
 		});
 		const lights = rig.scene.entities
-			.filter((candidate) => candidate.kind === 'light')
+			.filter((candidate) => candidate.kind === 'light' && candidate.light !== 'area')
 			.map((light) => ({
 				entityId: `${light.id}-new`,
 				light: light.light,

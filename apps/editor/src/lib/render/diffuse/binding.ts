@@ -6,6 +6,9 @@
  */
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
+import type { PhotometricTable } from '@portfolio/project-model/photometry';
+import { duplicatedProxies } from '../emitters/energy';
+import { rectFromFrame, type Vec3 as EmitterVec3 } from '../emitters/sampling';
 import { punctualLights } from '../skylight/bounce-key';
 import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
@@ -22,8 +25,12 @@ type Punctual = Light & {
 	decay?: number;
 	angle?: number;
 	penumbra?: number;
+	width?: number;
+	height?: number;
 	target?: Object3D;
 };
+
+type Photometric = { table: PhotometricTable; peak: number; digest: string };
 
 function visible(object: Object3D): boolean {
 	for (let node: Object3D | null = object; node !== null; node = node.parent)
@@ -83,7 +90,23 @@ export function participantReflectance(entries: Entries): {
 	return { table: [...table], key: parts.join(';') };
 }
 
-/** three.js punctual lights as D1 sources; area lights are G1 and only labelled. */
+/** World images of a light's local +X, +Y and +Z (unit; holders are unscaled). */
+function axesOf(light: Object3D): [EmitterVec3, EmitterVec3, EmitterVec3] {
+	const e = light.matrixWorld.elements;
+	const unit = (x: number, y: number, z: number): EmitterVec3 => {
+		const n = Math.hypot(x, y, z) || 1;
+		return [x / n, y / n, z / n];
+	};
+	return [unit(e[0]!, e[1]!, e[2]!), unit(e[4]!, e[5]!, e[6]!), unit(e[8]!, e[9]!, e[10]!)];
+}
+
+/**
+ * three.js punctual lights and G1 rectangles as D1 sources. A RectAreaLight is
+ * sampled with the shared G1 emitter sampler; its authored shadow request rides
+ * on `userData.castShadowRequest`. A profiled Point carries its pinned table
+ * (`userData.photometric`) at its authored peak candela, not the raster
+ * preview's equal-flux intensity.
+ */
 export function punctualSources(scene: Scene): {
 	lights: DiffuseLight[];
 	labels: string[];
@@ -102,7 +125,22 @@ export function punctualSources(scene: Scene): {
 		];
 		light.getWorldPosition(position);
 		if (light.isRectAreaLight) {
-			labels.add('unsupported-area-source');
+			const [x, y] = axesOf(light);
+			const shadow = light.userData.castShadowRequest !== false;
+			if (!shadow) labels.add('artistic-shadow-off');
+			lights.push({
+				kind: 'rect',
+				key: light.uuid,
+				emitter: rectFromFrame(
+					[position.x, position.y, position.z],
+					x,
+					y,
+					light.width ?? 0,
+					light.height ?? 0,
+				),
+				radiance: radiant,
+				shadow,
+			});
 			continue;
 		}
 		if (light.isDirectionalLight) {
@@ -116,14 +154,31 @@ export function punctualSources(scene: Scene): {
 			});
 			continue;
 		}
+		const photometric = light.userData.photometric as
+			| (Photometric & { candela: number })
+			| undefined;
 		const point: Extract<DiffuseLight, { kind: 'point' }> = {
 			kind: 'point',
 			key: light.uuid,
 			position: [position.x, position.y, position.z],
-			intensity: radiant,
+			intensity: photometric
+				? [
+						light.color.r * photometric.candela,
+						light.color.g * photometric.candela,
+						light.color.b * photometric.candela,
+					]
+				: radiant,
 			decay: light.decay ?? 2,
 			range: light.distance ?? 0,
 		};
+		if (photometric) {
+			point.profile = {
+				table: photometric.table,
+				peak: photometric.peak,
+				axes: axesOf(light),
+				digest: photometric.digest,
+			};
+		}
 		if (light.isSpotLight) {
 			light.target?.getWorldPosition(target) ?? target.set(0, 0, 0);
 			const axis = target.clone().sub(position).normalize();
@@ -136,6 +191,9 @@ export function punctualSources(scene: Scene): {
 		}
 		lights.push(point);
 	}
+	const rects = lights.filter((light) => light.kind === 'rect');
+	const points = lights.filter((light) => light.kind === 'point');
+	if (duplicatedProxies(rects, points).length > 0) labels.add('duplicate-proxy-energy');
 	return {
 		lights,
 		labels: [...labels],

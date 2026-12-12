@@ -140,6 +140,7 @@ export function fixtureRigAssociations(scene: RuntimeScene): FixtureRigAssociati
 			// another light's map while its own direct light is preserved.
 			if (
 				entity.castShadow &&
+				entity.light !== 'area' &&
 				localShadowProjection({ kind: 'point', distance: entity.range ?? 0 }).kind === 'projected'
 			) {
 				casters.add(model.entity.id);

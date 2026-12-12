@@ -26,11 +26,18 @@
  * at its own target one metre down local −Z. A local shadow camera takes the
  * descriptor's **derived** near and far (P6) and reprojects whenever either
  * changed, so a finite Reach and an Unlimited world never share a stale frustum.
- * Map size, bias and layer rules stay Three's per-kind defaults. The Sun takes
+ * Map size, bias and layer rules stay Three's per-kind defaults. A G1 Area is a
+ * RectAreaLight at its holder's origin, emitting down local −Z with intensity =
+ * luminance (nits) and its authored shadow request on `userData.castShadowRequest`
+ * (raster area light is unshadowed; settled transport samples it). Its visible
+ * luminous face is a world surface, so the representation draws it with a
+ * MaterialStore lease (`area-light-face.ts`). A profiled Point draws, in raster, as the isotropic Point of equal flux
+ * (I = Φ/4π) with its table on `userData.photometric` for settled transport;
+ * the Light Card states that preview. The Sun takes
  * its world position, target and full shadow configuration, and its shadow
  * camera's projection is recomputed whenever the frustum is applied.
  */
-import { DirectionalLight, PointLight, SpotLight } from 'three';
+import { DirectionalLight, PointLight, RectAreaLight, SpotLight } from 'three';
 import { lightKey, type LightDescriptor, type LightKind } from './light-descriptor';
 import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
 
@@ -39,7 +46,9 @@ export type RealizedLight<K extends LightKind = LightKind> = K extends 'point'
 	? PointLight
 	: K extends 'spot'
 		? SpotLight
-		: DirectionalLight;
+		: K extends 'area'
+			? RectAreaLight
+			: DirectionalLight;
 
 export type LightLease<K extends LightKind = LightKind> = {
 	readonly kind: K;
@@ -75,6 +84,9 @@ export type LightStore = {
 
 function construct(kind: LightKind): RealizedLight {
 	switch (kind) {
+		case 'area':
+			// RectAreaLight sits at its holder's origin and emits down local −Z.
+			return new RectAreaLight();
 		case 'point':
 			return new PointLight();
 		case 'spot': {
@@ -114,12 +126,39 @@ function applyLocalShadowCamera(
 	camera.updateProjectionMatrix();
 }
 
+/** Raster intensity of a Point: its candela, or the equal-flux isotropic value when profiled. */
+export function rasterPointIntensity(
+	descriptor: Extract<LightDescriptor, { kind: 'point' }>,
+): number {
+	const { profile } = descriptor;
+	if (profile === undefined) return descriptor.intensity;
+	if (!(profile.peak > 0)) return 0;
+	return (descriptor.intensity * profile.integral) / (profile.peak * 4 * Math.PI);
+}
+
 function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 	light.color.set(descriptor.color);
-	light.intensity = descriptor.intensity;
 	switch (descriptor.kind) {
+		case 'area': {
+			const area = light as RectAreaLight;
+			area.intensity = descriptor.luminance;
+			area.width = descriptor.width;
+			area.height = descriptor.height;
+			area.userData.castShadowRequest = descriptor.castShadow;
+			return;
+		}
 		case 'point': {
 			const point = light as PointLight;
+			point.intensity = rasterPointIntensity(descriptor);
+			point.userData.photometric =
+				descriptor.profile === undefined
+					? undefined
+					: {
+							table: descriptor.profile.table,
+							peak: descriptor.profile.peak,
+							digest: descriptor.profile.digest,
+							candela: descriptor.intensity,
+						};
 			point.distance = descriptor.distance;
 			point.decay = descriptor.decay;
 			point.castShadow = descriptor.castShadow;
@@ -129,6 +168,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 		}
 		case 'spot': {
 			const spot = light as SpotLight;
+			spot.intensity = descriptor.intensity;
 			spot.distance = descriptor.distance;
 			spot.decay = descriptor.decay;
 			spot.angle = descriptor.angle;
@@ -141,6 +181,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 		case 'sun':
 		case 'moon': {
 			const sun = light as DirectionalLight;
+			sun.intensity = descriptor.intensity;
 			const { shadow } = descriptor;
 			sun.position.set(...descriptor.position);
 			sun.castShadow = descriptor.castShadow;

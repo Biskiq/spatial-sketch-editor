@@ -36,6 +36,7 @@
 	} from '$lib/render/scene-render-description';
 	import type { ArtworkScope } from '$lib/render/artwork/artwork-scope';
 	import { createSceneLightRepresentation } from '$lib/render/scene-light-representation';
+	import { createAreaLightFaces } from '$lib/render/area-light-faces';
 	import { describeSceneLights, EMPTY_SCENE_LIGHT_DESCRIPTION } from '$lib/render/scene-light-description';
 	import { carrierChannelsForScene } from '$lib/render/materials/scene-finish';
 
@@ -232,22 +233,28 @@
 	$effect(() => () => entities.dispose());
 
 	/**
-	 * Authored Point and Spot lights: resolved once per Scene identity,
+	 * Authored Point, Spot and Area lights: resolved once per Scene identity,
 	 * realized by this Canvas's light store and placed by one retained root. An
 	 * unrelated edit hands back the same description and touches no light; a
 	 * changed light updates in place; a changed kind is replaced. Paper draws no
-	 * authored light, so it releases them all.
+	 * authored light, so it releases them all. An Area's luminous face is a world
+	 * surface drawn beside it from the material store.
 	 */
 	const lights = createSceneLightRepresentation({ lights: resources.lights });
+	const areaFaces = createAreaLightFaces({ materials: resources.materials });
 	$effect(() => {
 		const description = includeLights ? describeSceneLights(scene) : EMPTY_SCENE_LIGHT_DESCRIPTION;
 		const stats = lights.update(description);
+		areaFaces.update(description, (id) => lights.lightOf(id));
 		if (stats.built + stats.updated + stats.moved + stats.released > 0) {
 			reflections?.markWorldChanged();
 			invalidate();
 		}
 	});
-	$effect(() => () => lights.dispose());
+	$effect(() => () => {
+		areaFaces.dispose();
+		lights.dispose();
+	});
 
 	/**
 	 * The retained Scene root is the capture-visible content: primitives, Forms,
