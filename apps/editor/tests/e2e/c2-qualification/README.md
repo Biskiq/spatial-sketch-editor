@@ -35,7 +35,7 @@ The runner starts an isolated Vite server and exits non-zero on a failed gate or
 
 ## Results
 
-All 7 gates pass on both backends with 0 page errors. Values are WebGPU; WebGL2 agrees to the listed spread.
+All 6 browser gates pass on both backends with 0 page errors. Values are WebGPU; WebGL2 agrees to the listed spread.
 
 ### 1. CPU physical BSDF (`craft-bsdf.test.ts`, `craft-eval.test.ts`)
 
