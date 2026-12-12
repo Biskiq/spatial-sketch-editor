@@ -186,6 +186,11 @@ export type CraftFramePlan = MaterialFramePlan & {
 /** C2 · `craft-surface/v1` raster plan; linear colours, negative anisotropy widens across. */
 export type CraftSurfaceMaterialPlan = {
 	readonly profile: 'craft-surface/v1';
+	readonly wettable?: {
+		readonly porous: boolean;
+		readonly uptake: number;
+		readonly saturation?: number;
+	};
 	readonly substrate: 'timber' | 'ceramic' | 'metal' | 'cloth';
 	readonly solidWood?: SolidWoodMaterialPlan; // timber: C1 owns colour, roughness, frame
 	readonly frame?: CraftFramePlan; // other substrates: the authored stock frame

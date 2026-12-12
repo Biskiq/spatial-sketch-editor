@@ -55,6 +55,7 @@ export type RuntimeScene = {
 	readonly palette?: readonly ScenePaletteSlot[];
 	/** The World's authored Sky and Treatment, when it has any. */
 	readonly environment?: SceneEnvironment;
+	readonly fog?: readonly import('../units/weather').FogVolume[];
 	/**
 	 * All scene entities with room-local transforms (cloned from the document).
 	 * MuseumEntities dispatches by `kind` for shared visitor/editor rendering.

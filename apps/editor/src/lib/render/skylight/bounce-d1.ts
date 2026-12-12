@@ -5,6 +5,8 @@
  * same keys and producer hooks, LF5 direct sky as the fallback, LF3 waiting on the
  * settled product, and nothing it publishes read back by its own sources.
  */
+import { films } from '../resources/craft-surface-tsl';
+import { weatherScenes } from '../weather/playback';
 import { DataUtils, type Object3D, type Scene } from 'three';
 import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
 import type { CanvasRendererState } from '../renderer-context';
@@ -63,7 +65,13 @@ export function d1Inputs(
 		sky,
 		punctual,
 		reflectance: participantReflectance(entries).table,
-		sources: { sky, lights: punctual.lights, key: `${direct}#${punctual.key}` },
+		sources: {
+			sky,
+			fog: weatherScenes.get(world)?.volumes,
+			skyIrradiance: product.skyIrradiance,
+			lights: punctual.lights,
+			key: `${direct}#${punctual.key}`,
+		},
 		sites: sites.map((site) => (site.active ? site.origin : null)),
 		charts: surface
 			? {
@@ -203,10 +211,16 @@ export function createD1Stage(options: D1StageOptions) {
 	function radianceKey(entries: Entries = readParticipants(roots())): string | null {
 		const world = scene();
 		if (world === null) return null;
-		return `${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
+		return `${JSON.stringify(weatherScenes.get(world)?.volumes)}#${bounceKey(entries, world, receiver.contentKey)}#${participantReflectance(entries).key}`;
 	}
 
 	function show(display: DisplayProduct | null) {
+		const world = scene();
+		if (world) {
+			weatherScenes.get(world)?.view.set(display?.weather?.fog);
+			for (const { source } of readParticipants(roots()))
+				for (const material of source) films.get(material)?.set(display?.weather?.rain);
+		}
 		receiver.installDisplay(
 			display && {
 				irradiance: display.irradiance,

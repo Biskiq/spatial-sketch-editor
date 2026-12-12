@@ -348,6 +348,7 @@ export function prepareValidatedUnitRuntime(
 		// so a retained Scene already carries both.
 		const sceneUnit = envelope.units.scene.data;
 		if (
+			sceneUnit.fog !== undefined ||
 			sceneUnit.palette !== undefined ||
 			sceneUnit.environment !== undefined ||
 			sceneUnit.surfaceFinishes !== undefined
@@ -355,6 +356,7 @@ export function prepareValidatedUnitRuntime(
 			runtimeScene = {
 				...runtimeScene,
 				...(sceneUnit.palette === undefined ? {} : { palette: sceneUnit.palette }),
+				...(sceneUnit.fog === undefined ? {} : { fog: sceneUnit.fog }),
 				...(sceneUnit.environment === undefined ? {} : { environment: sceneUnit.environment }),
 				...(sceneUnit.surfaceFinishes === undefined
 					? {}

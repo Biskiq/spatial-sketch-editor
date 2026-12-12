@@ -6,6 +6,7 @@
  * editor, API and visitor can each read a recipe, resolve sparse overrides,
  * bind a target or qualify a delivery from this subpath.
  */
+export { saturation, wetDiffuse, wetBsdf, type Wettable } from './wet';
 export {
 	MATERIAL_CAPABILITY,
 	MATERIAL_MAP_ROLES,

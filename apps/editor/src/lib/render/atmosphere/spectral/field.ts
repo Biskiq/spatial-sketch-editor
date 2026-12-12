@@ -17,6 +17,7 @@ import type { LocalFrame, Rgb, Vec3 } from '../types';
 export const SKY_FIELD_LAYOUT = 'e1-horizon/1' as const;
 
 export type SkyRadianceMap = {
+	readonly weather?: import('../../weather/clouds').Weather & { clear: Float32Array };
 	readonly layout: typeof SKY_FIELD_LAYOUT;
 	readonly width: number;
 	readonly height: number;

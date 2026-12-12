@@ -122,9 +122,9 @@ const MODEL_SNAPSHOT = attachUnitStageSource(
 				data: { formatVersion: SCENE_UNIT_FORMAT_VERSION, textures: [], materials: [], entities: [MODEL] }
 			},
 			resources: {
-				header: { formatVersion: 10, contentRevision: 'sha256-resources' },
+				header: { formatVersion: 11, contentRevision: 'sha256-resources' },
 				data: {
-					formatVersion: 10,
+					formatVersion: 11,
 					resources: [MODEL_RESOURCE, shippedModelResourceEntry('paris-salon-chair')!.resource]
 				}
 			}

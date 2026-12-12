@@ -3,6 +3,7 @@
  * the engine, accumulates the bounds of every installed delta until a solve commits
  * them, and stops a running solve before any install mutates the scene it reads.
  */
+import { bakeWeather } from '../weather/bake';
 import type { OpticalScene } from '../optics/scene';
 import type { Epoch, OccurrenceBoundsChange } from '../optics/types';
 import { DiffuseEngine, type DiffuseResult } from './engine';
@@ -55,6 +56,8 @@ export function resultTransfers(
 	const display = outcome.result.display;
 	if (display) {
 		arrays.push(display.irradiance);
+		if (display.weather?.fog) arrays.push(display.weather.fog.data);
+		if (display.weather?.rain) arrays.push(display.weather.rain.data);
 		if (display.surface) arrays.push(display.surface.values);
 		if (display.components)
 			arrays.push(
@@ -131,6 +134,23 @@ export function createDiffuseHost(scene: OpticalScene) {
 						epoch,
 						reason: 'cancelled',
 					};
+				if (result.display) {
+					const wet = new Set([...reflectance].filter(([, entry]) => entry.wet).map(([id]) => id));
+					if (wet.size || job.sources.fog?.length) {
+						const bank = await bakeWeather(
+							scene,
+							job.sources,
+							wet,
+							job.display?.level === 'fine',
+							async () => {
+								await yieldTask();
+								return token.stopped || !scene.current(epoch);
+							},
+						);
+						if (!bank) return { status: 'superseded', epoch, reason: 'obsolete-weather' };
+						result.display.weather = bank;
+					}
+				}
 				pending = pending.slice(consumed);
 				return {
 					status: 'published',

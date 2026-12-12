@@ -13,6 +13,8 @@
  * crossed yarn lobes at their filtered balance, with specular suppressed over
  * the weave gap and colour from the same filtered weights as the CPU weave.
  */
+import { DataTexture, FloatType, RedFormat, Vector3, type Material } from 'three';
+import { positionWorld, texture, uniform } from 'three/tsl';
 import {
 	type MeshBasicNodeMaterial,
 	MeshPhysicalNodeMaterial,
@@ -48,6 +50,44 @@ import {
 	frameEvaluationTsl,
 	frameTangentTsl,
 } from './solid-wood-tsl';
+
+export const films = new WeakMap<Material, ReturnType<typeof rainFilm>>();
+export function rainFilm() {
+	const height = texture(new DataTexture(new Float32Array(1), 1, 1, RedFormat, FloatType));
+	height.value.needsUpdate = true;
+	const amount = uniform(0),
+		origin = uniform(new Vector3()),
+		extent = uniform(new Vector3(1, 1, 1));
+	const uv = positionWorld.sub(origin).div(extent).xz;
+	const exposure = positionWorld.y.add(0.005).greaterThanEqual(height.sample(uv).r);
+	return {
+		node: select(exposure, amount, float(0)),
+		set(
+			bank:
+				| {
+						min: readonly number[];
+						size: readonly number[];
+						data: Float32Array;
+						n: number;
+						amount: number;
+				  }
+				| undefined,
+		) {
+			amount.value = bank?.amount ?? 0;
+			if (bank) {
+				origin.value.fromArray(bank.min);
+				extent.value.fromArray(bank.size);
+				const t = new DataTexture(bank.data, bank.n, bank.n, RedFormat, FloatType);
+				t.needsUpdate = true;
+				height.value.dispose();
+				height.value = t;
+			}
+		},
+		dispose() {
+			height.value.dispose();
+		},
+	};
+}
 
 // TSL fluent node type is intentionally broad; descriptor types are checked at the boundary.
 type TslNode = any;
@@ -322,6 +362,26 @@ export function createCraftSurfaceMaterial(
 		material.sheen = 1;
 		material.sheenColor.setRGB(plan.sheen.color[0], plan.sheen.color[1], plan.sheen.color[2]);
 		material.sheenRoughness = plan.sheen.roughness;
+	}
+	if (plan.wettable) {
+		const wet = plan.wettable;
+		material.userData.wettable = wet;
+		const film = rainFilm();
+		films.set(material, film);
+		material.addEventListener('dispose', () => film.dispose());
+		const s = wet.saturation === undefined ? film.node.mul(wet.uptake) : float(wet.saturation);
+		const dry = g.color ?? v3(plan.color);
+		if (wet.porous) {
+			const body = dry.mul(0.5).div(vec3(1).sub(dry.mul(0.5)));
+			material.colorNode = s.mix(dry, body);
+			material.roughnessNode = s.mix(g.roughness ?? float(plan.roughness), float(0.12));
+			material.iorNode = s.mix(float(plan.ior), float(1.333));
+			if (plan.coat) material.clearcoatNode = float(plan.coat.weight).mul(s.oneMinus());
+		} else {
+			material.clearcoat = 1;
+			material.clearcoatNode = s.mix(float(plan.coat?.weight ?? 0), float(1));
+			material.clearcoatRoughnessNode = s.mix(float(plan.coat?.roughness ?? 0.12), float(0.12));
+		}
 	}
 	material.userData.craftSurfaceProfile = plan.profile;
 	material.userData.craftSubstrate = plan.substrate;

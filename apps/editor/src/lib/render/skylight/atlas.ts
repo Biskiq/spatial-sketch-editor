@@ -1,3 +1,4 @@
+import { localSky } from '../weather/field';
 import { DataUtils } from 'three';
 import { rehydrateSkyRadianceMap, type SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { Vec3 } from '../atmosphere/types';
@@ -137,6 +138,9 @@ export function integrateAtlas(
 		meta.set([...site.origin, 1], index * 4);
 		depth.set(site.depth, index * DIRECTION_COUNT);
 		writeMoments(moments, index, site.depth);
+		const local = sky.field.weather
+			? directions.map(({ direction }) => localSky(sky.field, direction, site.origin))
+			: samples;
 		const escapes: number[] = [];
 		for (let j = 0; j < DIRECTION_COUNT; j += 1) {
 			if (site.hit[j] === 0) escapes.push(j);
@@ -147,7 +151,7 @@ export function integrateAtlas(
 			let blue = 0;
 			for (const j of escapes) {
 				const weight = weights[j]!;
-				const rgb = samples[j]!;
+				const rgb = local[j]!;
 				red += rgb[0] * weight;
 				green += rgb[1] * weight;
 				blue += rgb[2] * weight;

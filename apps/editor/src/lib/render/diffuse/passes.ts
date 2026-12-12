@@ -162,7 +162,12 @@ export function newWork(): DiffuseWork {
 }
 
 /** Direct H0 per light from shadow rows, retained where still valid; adds into `h0`. */
-export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h0: Float64Array) {
+export async function shadowPhase(
+	pass: Pass,
+	lights: readonly DiffuseLight[],
+	h0: Float64Array,
+	sources?: import('./types').DiffuseSources,
+) {
 	const { set, previous, reused, boxes, options: o, work, checkpoint } = pass;
 	const shadows = new Map<string, ShadowRow[]>();
 	for (const light of lights) {
@@ -191,7 +196,7 @@ export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h
 			list.push(row);
 		}
 		list.forEach((row, i) => {
-			addDirect(row, light, h0, i * 3);
+			addDirect(row, light, h0, i * 3, sources);
 		});
 		shadows.set(key, list);
 	}

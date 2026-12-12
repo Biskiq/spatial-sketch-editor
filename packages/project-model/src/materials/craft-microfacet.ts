@@ -202,6 +202,7 @@ function charlieTable(sheenRoughness: number): Float64Array {
 		for (let i = 0; i <= CHARLIE_MU_NODES; i += 1) {
 			table[i] = charlieProjectedArea(i / CHARLIE_MU_NODES, sheenRoughness);
 		}
+		if (charlieTables.size >= 128) charlieTables.delete(charlieTables.keys().next().value!);
 		charlieTables.set(sheenRoughness, table);
 	}
 	return table;

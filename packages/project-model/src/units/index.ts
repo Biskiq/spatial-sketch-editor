@@ -1,3 +1,4 @@
+export type { CloudLayer, FogVolume } from './weather';
 export {
 	createUnitPlannerRegistry,
 	createUnitTargetInspector,

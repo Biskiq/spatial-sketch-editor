@@ -30,6 +30,7 @@ import {
 	radianceExponent,
 	tileOffset,
 } from '../skylight/atlas';
+import { localSky } from '../weather/field';
 import type { SkyInput } from '../skylight/atlas';
 import {
 	ATLAS_COLUMNS,
@@ -64,6 +65,7 @@ export type DisplayRequest = {
 };
 
 export type DisplayProduct = {
+	weather?: import('../weather/bake').WeatherBank;
 	level: DisplayLevel;
 	/** LF6 `BounceResult` layout: padded octahedral tiles for the lattice. */
 	irradiance: Uint16Array;
@@ -300,6 +302,10 @@ export async function gatherDisplay(
 			: null;
 		for (let k = 0; k < n; k++) {
 			const t = rays.target[k]!;
+			const local =
+				t === ESCAPE && request.sky?.field.weather
+					? localSky(request.sky.field, ds.direction[rays.indices[k]!]!, rays.origin)
+					: null;
 			if (t === UNCERTAIN) stats.uncertain++;
 			else if (t === BURIED || t === REMOVED) stats.lost++;
 			for (let c = 0; c < 3; c++) {
@@ -310,7 +316,7 @@ export async function gatherDisplay(
 					f = solved.first[t * 3 + c]! / Math.PI;
 					r = (solved.x[t * 3 + c]! - solved.first[t * 3 + c]!) / Math.PI;
 				} else if (t === ESCAPE)
-					s = sky[rays.indices[k]!]![c]! * (rays.transmission.get(k)?.[c] ?? 1);
+					s = (local ?? sky[rays.indices[k]!]!)[c]! * (rays.transmission.get(k)?.[c] ?? 1);
 				total[k * 3 + c] = s + f + r;
 				if (parts) {
 					parts.sky[k * 3 + c] = s;

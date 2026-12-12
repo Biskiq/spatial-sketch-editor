@@ -58,7 +58,8 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
  */
 export function admittedReflectance(material: Material): Reflectance {
 	const entry = withAlphaChannel(reflectanceOf(material), material);
-	if (diffuseQualified(material)) return entry;
+	if (diffuseQualified(material))
+		return material.userData.wettable ? { ...entry, wet: material.userData.wettable } : entry;
 	const label = proceduralReflectance(material) ? 'procedural-reflectance' : 'unqualified-lobe';
 	return { rho: [0, 0, 0], labels: [...new Set([...entry.labels, label])].sort() };
 }
@@ -76,7 +77,7 @@ export function participantReflectance(entries: Entries): {
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
 				: admittedReflectance(material);
 			table.set(material.uuid, entry);
-			return `${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
+			return `${JSON.stringify('wet' in entry ? entry.wet : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});
 		parts.push(`${(mesh as Mesh).uuid}=${slots.join('|')}`);
 	}

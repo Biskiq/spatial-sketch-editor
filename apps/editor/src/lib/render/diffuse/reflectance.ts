@@ -25,7 +25,11 @@
 import { Color, type Material } from 'three';
 import { CLEARCOAT_FLUX_FRESNEL, FLUX_NODES } from '../skylight/bounce-material';
 
-export type Reflectance = { rho: [number, number, number]; labels: string[] };
+export type Reflectance = {
+	wet?: import('@portfolio/project-model/materials').Wettable;
+	rho: [number, number, number];
+	labels: string[];
+};
 
 /**
  * three r187 DFG LUT (16 roughness columns, [scale, bias] pairs) sampled at each

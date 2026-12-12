@@ -122,6 +122,7 @@ export type SceneArtisticSky = {
 
 /** The geographic Sky source. `kind` is the only discriminant; presets have none. */
 export type SceneGeographicSky = {
+	readonly clouds?: import('../units/weather').CloudLayer;
 	readonly kind: typeof SCENE_GEOGRAPHIC_SKY_KIND;
 	readonly site: SceneGeographicSite;
 	readonly instant: SceneGeographicInstant;

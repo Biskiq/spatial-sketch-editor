@@ -32,6 +32,8 @@ import {
 import { stream, vec3 } from './random';
 import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
 import { allFinite, type Solution, solve } from './solve';
+import { precipitation } from '../weather/bake';
+import { saturation, wetDiffuse } from '@portfolio/project-model/materials';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import {
@@ -303,17 +305,29 @@ export class DiffuseEngine {
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
-		const shadows = await shadowPhase(pass, request.sources.lights, h0);
+		const shadows = await shadowPhase(pass, request.sources.lights, h0, request.sources);
 		await lap('shadows');
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
+		if (request.sources.fog?.length) labels.add('fog-spatial-quadrature');
+		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
 		const rho = new Float64Array(3 * n);
 		set.patches.forEach((patch, i) => {
 			const entry = request.reflectance.get(patch.material);
 			if (!entry) labels.add('missing-reflectance');
 			for (const label of entry?.labels ?? []) labels.add(label);
-			rho.set(entry?.rho ?? [0, 0, 0], i * 3);
+			if (entry?.wet) {
+				const amount = request.sources.sky?.field.weather?.layer.precipitation ?? 0;
+				const exposure = amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid) : 0;
+				const s = saturation(entry.wet, amount, exposure);
+				const porous = entry.wet.porous;
+				rho.set(
+					entry.rho.map((a) => a * (1 - s) + s * (porous ? wetDiffuse(a, 0, 0.5) : a * 0.94)),
+					i * 3,
+				);
+				labels.add('wet-flux-approximation');
+			} else rho.set(entry?.rho ?? [0, 0, 0], i * 3);
 		});
 		let x0: Float64Array | null = null;
 		if (previous) {
@@ -353,7 +367,13 @@ export class DiffuseEngine {
 		gathered.forEach((g, r) => {
 			skyIrradiance(g.row, radiance, receivers.sky, r * 3);
 			for (const light of lights)
-				addDirect(g.shadows.get(shadowKey(light))!, light, receivers.direct, r * 3);
+				addDirect(
+					g.shadows.get(shadowKey(light))!,
+					light,
+					receivers.direct,
+					r * 3,
+					request.sources,
+				);
 		});
 		await lap('gather');
 
