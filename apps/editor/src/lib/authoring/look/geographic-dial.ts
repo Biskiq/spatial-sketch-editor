@@ -278,7 +278,6 @@ function sourceAt(
 			utcSeconds: Math.round(midnight + localMinute * 60),
 			offsetMinutes,
 		},
-		atmosphere: { haze: 0.15 },
 	});
 }
 
@@ -410,7 +409,6 @@ export function nearestGeographicDialInstant(
 				utcSeconds: annualBest.sample.utcSeconds,
 				offsetMinutes,
 			},
-			atmosphere: { haze: 0.15 },
 		}),
 		point,
 		annualPath?.dayOffset ?? 0,

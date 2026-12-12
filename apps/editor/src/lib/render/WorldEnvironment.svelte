@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { useSkylightPublication } from './skylight/publication.svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import {
@@ -22,6 +22,8 @@
 		type ResolvedWorldEnvironment
 	} from './resolved-world-environment.svelte';
 	import { createGeographicSkyBackground, createSkyBackground } from './sky-background';
+	import { createAerialPerspective } from './aerial-perspective';
+	import type { Node } from 'three/webgpu';
 	import { createSkyBodies } from './sky-bodies';
 	import { tryUseCanvasRendererState } from './renderer-context';
 	import { useWorldReflections } from './world-reflection-context.svelte';
@@ -166,6 +168,19 @@
 	const background = typeof document === 'undefined' ? null : createSkyBackground();
 	let geographicBackground: ReturnType<typeof createGeographicSkyBackground> | null = null;
 	let bodies: ReturnType<typeof createSkyBodies> | null = null;
+	// E1: the geographic World's aerial perspective (scene fog node) and its
+	// camera-height background. Typed loosely: Scene's fog/background node slots
+	// are WebGPU-renderer extensions.
+	let aerial: ReturnType<typeof createAerialPerspective> | null = null;
+	const nodeScene = scene as unknown as { fogNode: Node | null; backgroundNode: Node | null };
+	const previousFogNode = nodeScene.fogNode ?? null;
+	const previousBackgroundNode = nodeScene.backgroundNode ?? null;
+	function releaseAerialNodes(): void {
+		if (aerial !== null && nodeScene.fogNode === aerial.fogNode) nodeScene.fogNode = previousFogNode;
+		if (aerial !== null && nodeScene.backgroundNode === aerial.backgroundNode) {
+			nodeScene.backgroundNode = previousBackgroundNode;
+		}
+	}
 	const bodiesHolder = new Group();
 	const backgroundKey = $derived(look ? JSON.stringify({
 		zenith: look.zenith, horizon: look.horizon, glow: look.glow
@@ -173,6 +188,7 @@
 
 	$effect(() => {
 		const current = look;
+		if (current === null || current.kind !== 'geographic') releaseAerialNodes();
 		if (current === null) {
 			if (scene.background === background?.texture) scene.background = previousBackground;
 			if (geographicBackground && scene.background === geographicBackground.texture) {
@@ -194,6 +210,24 @@
 				scene.background = geographicBackground.texture;
 				// Decode the half-float power-of-two storage scale at lookup/output.
 				scene.backgroundIntensity = 2 ** -current.storageExponent;
+			}
+			if (typeof document !== 'undefined') {
+				const state = {
+					table: current.aerial,
+					storageExponent: current.storageExponent,
+					groundRadiance: current.groundRadiance,
+					siteElevationMeters: current.recipe.siteElevationMeters
+				};
+				if (aerial === null) {
+					aerial = createAerialPerspective(state);
+					aerial.setGroundY(untrack(() => groundY));
+				}
+				else aerial.update(state);
+				if (geographicBackground) aerial.setField(geographicBackground.texture, current.storageExponent);
+				nodeScene.fogNode = aerial.fogNode;
+				nodeScene.backgroundNode = aerial.backgroundNode;
+				// The background node decodes its own storage scale.
+				scene.backgroundIntensity = 1;
 			}
 			if (bodies) {
 				bodies.object.visible = true;
@@ -217,7 +251,12 @@
 		if (bodies?.object.visible) bodies.updateView(camera.current);
 	});
 	$effect(() => {
-		if (look === null) {
+		aerial?.setGroundY(groundY);
+		invalidate();
+	});
+	$effect(() => {
+		if (look === null || look.kind === 'geographic') {
+			// A geographic World's atmosphere is its aerial-perspective fog node.
 			if (scene.fog === fog) scene.fog = previousFog;
 			return;
 		}
@@ -233,6 +272,8 @@
 			scene.backgroundIntensity = previousBackgroundIntensity;
 		}
 		if (scene.fog === fog) scene.fog = previousFog;
+		releaseAerialNodes();
+		aerial?.dispose();
 		background?.texture.dispose();
 		geographicBackground?.texture.dispose();
 		if (bodies) {

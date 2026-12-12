@@ -28,61 +28,6 @@ export type LocalFrame = {
 	readonly east: Vec3;
 };
 
-/** An observer or receiver at a height above the planet's mean ground sphere. */
-export type AtmosphereObserver = {
-	/** Height above the ground sphere in metres, within `[0, top − ground]`. */
-	readonly heightMeters: number;
-	/** Outward planet radial. Defaults to World +Y. */
-	readonly up?: Vec3;
-};
-
-/**
- * One fixed-sphere Earth-like atmosphere.
- *
- * Densities are normalised at the ground: the Rayleigh and Mie components are
- * `exp(-h / scaleHeight)`. Ozone uses a symmetric tent of half-width
- * `ozoneHalfWidthMeters` around `ozonePeakHeightMeters`, matching the pinned
- * Hillaire/Bruneton Earth table. All coefficients are inverse metres.
- *
- * A measured profile is identified by `atmosphereProfileKey`; reusing a table
- * or radiance map with another profile is refused.
- */
-export type AtmosphereProfile = {
-	readonly groundRadiusMeters: number;
-	readonly topRadiusMeters: number;
-	readonly rayleighScatteringPerMeter: Rgb;
-	readonly rayleighScaleHeightMeters: number;
-	readonly mieScatteringPerMeter: Rgb;
-	readonly mieExtinctionPerMeter: Rgb;
-	readonly mieScaleHeightMeters: number;
-	/** Henyey–Greenstein asymmetry, in `(-1, 1)`. */
-	readonly mieAsymmetry: number;
-	readonly ozoneAbsorptionPerMeter: Rgb;
-	readonly ozonePeakHeightMeters: number;
-	readonly ozoneHalfWidthMeters: number;
-	/** Linear Lambertian albedo of the local ground plane. */
-	readonly groundAlbedo: Rgb;
-};
-
-/**
- * A directional celestial source above the atmosphere.
- *
- * `direction` is the geometric direction toward the body. It is not the
- * refracted display direction. `aboveAtmosphereNormalIlluminance` is the
- * RGB normal illuminance at the top of the atmosphere, with Rec.709
- * luminance in lux. The radiance integral applies extinction itself; do not
- * pass an already-extincted illuminance here.
- */
-export type AtmosphereSource = {
-	readonly direction: Vec3;
-	readonly aboveAtmosphereNormalIlluminance: Rgb;
-	/**
-	 * Fraction of the disc above the astronomical horizon. Direct illumination
-	 * uses it; the disc-free atmosphere integral does not.
-	 */
-	readonly visibleDiscFraction?: number;
-};
-
 /** A topocentric body position supplied by the ephemeris boundary. */
 export type CelestialBodyState = {
 	readonly kind: 'sun' | 'moon';

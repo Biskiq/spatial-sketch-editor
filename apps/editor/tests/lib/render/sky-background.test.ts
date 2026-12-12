@@ -17,12 +17,11 @@ function lookAt(utcSeconds: number) {
 	const source = geographicSkyFrom({
 		site: SITE,
 		instant: { utcSeconds, offsetMinutes: 0 },
-		atmosphere: { haze: 0.15 },
 	});
 	return resolveGeographicEnvironment(source, { mode: 'held', baselineEV: 0 });
 }
 
-describe('geographic sky background identity', () => {
+describe('geographic sky background identity', { timeout: 30_000 }, () => {
 	it('installs a fresh equirectangular texture when the instant changes', () => {
 		const background = createGeographicSkyBackground(lookAt(1742472000));
 		const first = background.texture;

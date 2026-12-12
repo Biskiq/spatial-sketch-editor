@@ -1,7 +1,7 @@
 import { type DomainPlanner } from '../f4/types';
 import {
 	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
-	SCENE_GEOGRAPHIC_DEFAULT_HAZE,
+	SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE,
 	SCENE_GEOGRAPHIC_SKY_KIND,
 	type SceneArtisticSky,
 	type SceneExposureHold,
@@ -12,7 +12,12 @@ import {
 	type SceneSkyTriple,
 } from '../scene';
 import { ShapeReader } from '../strict-shape';
-import { isGeographicSky, sameSkySource } from '../units/geographic-sky';
+import {
+	copyAtmosphere,
+	isGeographicSky,
+	SCENE_GEOGRAPHIC_ATMOSPHERE_KEYS,
+	sameSkySource,
+} from '../units/geographic-sky';
 import { prepared } from '../units/planning/experience/update';
 import { envelopeOf, refuse } from '../units/planning/shared';
 import { UNIT_SOURCE_KIND, UNIT_SOURCE_VERSION } from '../units/source';
@@ -24,7 +29,13 @@ export const SCENE_GEOGRAPHIC_SKY_SET_KIND = 'scene-geographic-sky-set';
 export const SCENE_GEOGRAPHIC_SKY_UPDATE_KIND = 'scene-geographic-sky-update';
 export const SCENE_EXPOSURE_HOLD_SET_KIND = 'scene-exposure-hold-set';
 
-const ARTISTIC_KEYS = ['sunDirection', 'sunGain', 'skyTint'] as const;
+const ARTISTIC_KEYS = [
+	'sunDirection',
+	'sunGain',
+	'skyTint',
+	'scatteringScale',
+	'absorptionScale',
+] as const;
 
 /** Complete geographic base state plus optional sparse Artistic pins. */
 export type SceneGeographicSkySetPayload = {
@@ -40,6 +51,8 @@ export type SceneArtisticSkyPatch = {
 	readonly sunDirection?: SceneSkyTriple | null;
 	readonly sunGain?: number | null;
 	readonly skyTint?: SceneSkyTriple | null;
+	readonly scatteringScale?: number | null;
+	readonly absorptionScale?: number | null;
 };
 
 /** Sparse patches. An `artistic: null` clears every pin and restores Natural. */
@@ -55,8 +68,8 @@ export type SceneExposureHoldSetPayload =
 	| { readonly mode: 'metered' }
 	| { readonly mode: 'held'; readonly baselineEV: number };
 
-function defaultAtmosphere(): { haze: number } {
-	return { haze: SCENE_GEOGRAPHIC_DEFAULT_HAZE };
+function defaultAtmosphere(): SceneGeographicAtmosphere {
+	return copyAtmosphere(SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE);
 }
 
 function defaultGround(): { albedo: readonly [number, number, number] } {
@@ -212,7 +225,12 @@ export function createSceneGeographicSkyUpdatePlanner(): DomainPlanner<ProjectEn
 				'atmosphere' in payload
 					? {
 							...previous.atmosphere,
-							...nonEmptyObject(reader, payload.atmosphere, '$.payload.atmosphere', ['haze']),
+							...nonEmptyObject(
+								reader,
+								payload.atmosphere,
+								'$.payload.atmosphere',
+								SCENE_GEOGRAPHIC_ATMOSPHERE_KEYS,
+							),
 						}
 					: previous.atmosphere;
 			const ground =

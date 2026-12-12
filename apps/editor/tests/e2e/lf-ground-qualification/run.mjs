@@ -53,6 +53,12 @@ const unpresent = (rgb, response) => {
 // bounce off the white walls, within 10 % (+3 levels) of open ground in code value.
 const courtWithin = (court, open, backend) => luma(court) <= luma(open) * (backend === 'webgpu' ? 1.1 : 1) + 3;
 const same = (a, b, tolerance) => a.every((v, c) => Math.abs(v - b[c]) <= tolerance);
+// E1: open ground seen through the World's aerial perspective, T·groundRadiance + S,
+// graded by the look gain; one expectation per world point.
+const viewedGround = async (page, points, gain) => {
+	const linear = await page.evaluate((p) => window.lfg.viewedGround(Object.values(p)), points);
+	return Object.fromEntries(Object.keys(points).map((key, i) => [key, linear[i].map((value) => srgb(value * gain))]));
+};
 
 const browser = await chromium.launch({
 	headless: true,
@@ -109,11 +115,12 @@ try {
 				const canvas = await shoot(name, POINTS);
 				const snapshot = await page.evaluate((p) => window.lfg.snapshot(Object.values(p)), POINTS);
 				await page.evaluate(() => window.lfg.redraw());
-				const expected = state.ground.map((value) => srgb(value * state.gain));
-				report.instants[name] = { state, canvas, snapshot, expected };
+				const viewed = await viewedGround(page, POINTS, state.gain);
+				const expected = viewed.open;
+				report.instants[name] = { state, canvas, snapshot, expected, viewed };
 				expect(Math.abs(state.exposure - state.gain) <= 1e-9 * Math.max(1, state.gain) || state.gain === 1, `${name}: presenter exposure is the look gain`);
 				for (const key of ['open', 'openWest', 'openEast']) {
-					expect(canvas[key].every((v, c) => Math.abs(v - expected[c]) <= 4), `${name}: ${key} ${canvas[key]} ≈ graded ground ${expected}`);
+					expect(canvas[key].every((v, c) => Math.abs(v - viewed[key][c]) <= 4), `${name}: ${key} ${canvas[key]} ≈ graded viewed ground ${viewed[key]}`);
 				}
 				expect(luma(canvas.open) >= 20, `${name}: open ground is visible (${canvas.open})`);
 				for (const key of ['court1', 'court2', 'courtEdge']) {
@@ -189,7 +196,7 @@ try {
 				}
 				expect(next.opticalKey !== steady.opticalKey && Math.abs(next.exposure - next.gain) <= 1e-9 * next.gain, `${label}: the next product lands with its own gain`);
 				expect(typeof nextKey === 'string' && nextKey.includes(next.opticalKey), `${label}: the final lattice is the shown product's (${nextKey})`);
-				const expected = next.ground.map((value) => srgb(value * next.gain));
+				const expected = (await viewedGround(page, { open: points.open }, next.gain)).open;
 				expect(same(nextCanvas.open, expected, 4), `${label}: final open ground ${nextCanvas.open} ≈ ${expected}`);
 				for (const key of ['court1', 'court2', 'courtEdge'].filter((k) => k in points)) {
 					expect(courtWithin(nextCanvas[key], nextCanvas.open, backend), `${label}: final courtyard ${key} ${nextCanvas[key]} within open ${nextCanvas.open}`);
@@ -220,7 +227,7 @@ try {
 			const heldDusk = await pendingEdit('held-dusk', INSTANTS.civilDusk + 300);
 			report.heldDusk = heldDusk;
 			expect([heldDusk.next.gain, heldDusk.steady.gain].every((g) => Math.abs(g - noonGain) <= 1e-12 * noonGain), 'held-dusk: the noon gain holds across the edit');
-			const duskLinear = heldDusk.next.ground.map((value) => value * noonGain);
+			const duskLinear = (await page.evaluate((p) => window.lfg.viewedGround([p]), POINTS.open))[0].map((value) => value * noonGain);
 			const openShown = unpresent(heldDusk.nextCanvas.open, response);
 			expect(duskLinear.every((v, c) => Math.abs(openShown[c] - v) <= Math.max(2 / 255 / 12.92, 0.15 * v)), `held-dusk: open ground linear ${openShown.map((v) => v.toExponential(2))} ≈ ${duskLinear.map((v) => v.toExponential(2))}`);
 			expect(luma(heldDusk.nextCanvas.open) <= 12, `held-dusk: open ground is near-black at noon gain (${heldDusk.nextCanvas.open})`);
@@ -235,18 +242,18 @@ try {
 				const k = window.lfg.stats();
 				return !s.pending && !k?.work && k?.installed?.level === want && k.installed.key.includes(s.opticalKey) && k.installed.key !== previous;
 			}, [level, after ?? null], { timeout: 120_000 }).then(() => page.evaluate(() => window.lfg.redraw()));
-			const groundMatches = (label, canvas, state) => {
-				const expected = state.ground.map((value) => srgb(value * state.gain));
+			const groundMatches = async (label, canvas, state) => {
+				const viewed = await viewedGround(page, GROUND, state.gain);
 				for (const key of Object.keys(GROUND)) {
-					expect(same(canvas[key], expected, 4), `${label}: ${key} ${canvas[key]} ≈ open ground ${expected} (no obsolete lattice extent)`);
+					expect(same(canvas[key], viewed[key], 4), `${label}: ${key} ${canvas[key]} ≈ viewed open ground ${viewed[key]} (no obsolete lattice extent)`);
 				}
-				return expected;
+				return viewed.open;
 			};
 			await page.evaluate(() => window.lfg.setGeometry(false));
 			await published('empty');
 			const emptyState = await page.evaluate(() => window.lfg.state());
 			const emptyCanvas = await shoot('empty', GROUND);
-			const emptyExpected = groundMatches('empty', emptyCanvas, emptyState);
+			const emptyExpected = await groundMatches('empty', emptyCanvas, emptyState);
 			const emptyStats = await page.evaluate(() => window.lfg.stats());
 			expect(!emptyStats.failed, `empty: no failure (${emptyStats.failed})`);
 			const emptyKey = emptyStats.installed.key;
@@ -255,7 +262,7 @@ try {
 			const emptyEdit = await page.evaluate(() => window.lfg.state());
 			const emptyEditCanvas = await shoot('empty-edit', GROUND);
 			expect(emptyEdit.opticalKey !== emptyState.opticalKey, 'empty: the edit lands a new product');
-			groundMatches('empty edit', emptyEditCanvas, emptyEdit);
+			await groundMatches('empty edit', emptyEditCanvas, emptyEdit);
 			await page.evaluate(() => window.lfg.setGeometry(true));
 			await published('settled'); // same product, now with its lattice
 			const restored = await page.evaluate(() => window.lfg.state());

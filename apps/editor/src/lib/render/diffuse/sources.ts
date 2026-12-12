@@ -2,14 +2,14 @@
  * H0: direct, transmitted and unreflected sky irradiance on patches and receivers.
  *
  * Sky arrives through the retained exchange (or gather) escapes as the cosine
- * estimator π · mean(T · L(ω)), with L the disc-free LF4 field above the horizon and
- * its ground radiance below. Distant and point sources use their own shadow rays
+ * estimator π · mean(T · L(ω)), with L the disc-free, Earth-intersected E1 World
+ * field in every direction (its lower half is the viewed ground). Distant and point sources use their own shadow rays
  * (separate dependencies from exchange), with admitted sheet transmission applied
  * once. Point sources fall off as I cos θ / max(d², 0.01 m²), matching LF and Three.
  * Emissive surfaces are not admitted (G1); they are reported, never fabricated.
  */
 import type { Vec3 } from '../atmosphere/types';
-import { rehydrateSkyRadianceMap } from '../atmosphere/radiance';
+import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
 import type { SkyInput } from '../skylight/atlas';
 import type { OpticalScene } from '../optics/scene';
 import type { OpticalHit } from '../optics/types';
@@ -24,9 +24,7 @@ export const ENVELOPE = 1e4;
 export function skyRadiance(sky: SkyInput | null): (d: Vec3) => Rgb {
 	if (!sky) return () => [0, 0, 0];
 	const field = rehydrateSkyRadianceMap(sky.field);
-	const up = sky.field.frame.up;
-	return (d) =>
-		(d[0] * up[0] + d[1] * up[1] + d[2] * up[2] < 0 ? [...sky.ground] : field.sample(d)) as Rgb;
+	return (d) => field.sample(d) as Rgb;
 }
 
 /** π · mean over accepted rays of T · L(ω) for escaping rays. */

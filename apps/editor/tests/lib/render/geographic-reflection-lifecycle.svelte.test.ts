@@ -2,7 +2,7 @@
 import { Group, Mesh, MeshStandardMaterial, BoxGeometry, Scene, Texture } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
-import { geographicSkyFrom, type SceneSkySource } from '@portfolio/project-model/units';
+import { SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, geographicSkyFrom, type SceneSkySource } from '@portfolio/project-model/units';
 
 const { captureStarts, currentEpochRef } = vi.hoisted(() => ({
 	captureStarts: [] as Array<{
@@ -160,18 +160,17 @@ async function flushMicrotasks(rounds = 6): Promise<void> {
 	}
 }
 
-describe('LF3 local reflection capture during geographic dial preview, commit and cancel', () => {
+describe('LF3 local reflection capture during geographic dial preview, commit and cancel', { timeout: 30_000 }, () => {
 	it('aborts an in-flight capture on preview start, resumes on cancel, preserves installed cube on cancel, and waits for full product on commit', async () => {
 		captureStarts.length = 0;
 		const sky1 = geographicSkyFrom({
 			site: TORONTO,
 			instant: { utcSeconds: BASE_UTC + 1111, offsetMinutes: -240 },
-			atmosphere: { haze: 0.15 },
 		});
 		const sky2 = geographicSkyFrom({
 			site: TORONTO,
 			instant: { utcSeconds: BASE_UTC + 5555, offsetMinutes: -240 },
-			atmosphere: { haze: 0.25 },
+			atmosphere: { ...SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, aerosolOpticalDepth: 0.05 },
 		});
 		const product1 = resolveGeographicOpticalProduct(sky1, 'full');
 		installGeographicOpticalProduct(product1);

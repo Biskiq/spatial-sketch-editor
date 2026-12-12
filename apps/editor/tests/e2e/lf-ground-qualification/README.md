@@ -21,11 +21,12 @@ Runs WebGPU and forced WebGL2, each under the Calibrated and Spatial responses.
 
 ## Checks
 
-At noon, golden hour and civil dusk (Toronto, 20 March, haze 0.15, default albedo 0.2):
+At noon, golden hour and civil dusk (Toronto, 20 March, the Natural E1 atmosphere, default albedo 0.2):
 
 - Presenter exposure equals the look's gain (exposure applied once, by the presenter).
 - Open ground away from the site, west and east, is within 4 sRGB levels of
-  `srgb(groundRadiance × gain)`, the albedo-predicted graded value, and is visible.
+  `srgb((T·groundRadiance + S) × gain)`: the albedo-predicted radiance seen through E1's aerial
+  perspective along that point's own segment (`lfg.viewedGround`), graded. It must be visible.
 - Courtyard ground inside the lattice is lit and never brighter than open ground plus LF6's one
   bounce (10 % + 3 levels in code value on WebGPU, none on WebGL2). A doubled open-sky term is not
   2× in code value (the OETF and shoulder compress it to ≈ 1.37×), so a negative control passes
@@ -46,8 +47,11 @@ Also:
 - The Experience snapshot service (the Stage's snapshot host and cache) matches the canvas within
   6 levels before the edit, while pending and after publication.
 - Empty World: removing every body (bounds null) publishes LF5's `'empty'` outcome. No obsolete
-  lattice extent remains: every point, including the former courtyard, equals
-  `srgb(groundRadiance × gain)`. A geographic edit while empty publishes again. Restoring the
+  lattice extent remains: every point, including the former courtyard, equals its graded viewed
+  open ground. A geographic edit while empty publishes again. Restoring the
   bodies publishes a settled lattice with the courtyard within the allowance.
 - The stylized Daylight control presents at unit gain.
 - No browser or GPU errors.
+
+[E1's witness](../e1-qualification/README.md) extends this page with sky, twilight, Moon, site and
+camera-height cases.

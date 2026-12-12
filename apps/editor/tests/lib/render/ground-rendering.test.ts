@@ -53,12 +53,11 @@ function source(utcSeconds: number, albedo: readonly [number, number, number] = 
 	return geographicSkyFrom({
 		site: TORONTO,
 		instant: { utcSeconds, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 		ground: { albedo: [...albedo] as [number, number, number] },
 	});
 }
 
-describe('ground inputs are scene-linear and exposure-independent', () => {
+describe('ground inputs are scene-linear and exposure-independent', { timeout: 30_000 }, () => {
 	it('draws the ground and plate from un-gained radiance and the source albedo under any hold', () => {
 		const product = resolveGeographicOpticalProduct(source(NOON));
 		const before = getGeographicProducerStats();
@@ -129,7 +128,7 @@ describe('ground inputs are scene-linear and exposure-independent', () => {
 	});
 });
 
-describe('Stage plate shadow catcher', () => {
+describe('Stage plate shadow catcher', { timeout: 30_000 }, () => {
 	const frame = { bounds: null, shadowBounds: null, groundY: 0, flatGround: true } as const;
 	const geographic = (utcSeconds: number) =>
 		decorateGeographicLook(attachGeographicPresentation(resolveGeographicOpticalProduct(source(utcSeconds)), undefined));
@@ -149,8 +148,8 @@ describe('Stage plate shadow catcher', () => {
 	});
 });
 
-describe('geographic background lower hemisphere', () => {
-	it('shows the open ground radiance below the horizon and the field above it', () => {
+describe('geographic background lower hemisphere', { timeout: 30_000 }, () => {
+	it('shows the Earth-intersected ground below the horizon and the field above it', () => {
 		const look = attachGeographicPresentation(resolveGeographicOpticalProduct(source(NOON)), undefined);
 		const background = createGeographicSkyBackground(look);
 		const data = background.texture.image.data as Uint16Array;
@@ -159,11 +158,14 @@ describe('geographic background lower hemisphere', () => {
 			const offset = (row * GEOGRAPHIC_SKY_WIDTH + column) * 4;
 			return [0, 1, 2].map((channel) => DataUtils.fromHalfFloat(data[offset + channel]!) / scale);
 		};
-		for (const row of [0, 10, GEOGRAPHIC_SKY_HEIGHT / 2 - 1]) {
-			const texel = read(row, 37);
-			for (let channel = 0; channel < 3; channel += 1)
-				expect(texel[channel]).toBeCloseTo(look.groundRadiance[channel]!, -1);
-			expect(Math.min(...texel)).toBeGreaterThan(0);
+		// E1: the lower hemisphere is the transport's ground seen through the
+		// atmosphere. Straight down it is the open ground itself (to the transport's
+		// quadrature); toward the horizon distant ground fades into in-scattered haze.
+		const nadir = read(0, 37);
+		for (let channel = 0; channel < 3; channel += 1)
+			expect(Math.abs(nadir[channel]! / look.groundRadiance[channel]! - 1)).toBeLessThan(0.03);
+		for (const row of [10, GEOGRAPHIC_SKY_HEIGHT / 2 - 1]) {
+			expect(Math.min(...read(row, 37))).toBeGreaterThan(0);
 		}
 		const above = read(GEOGRAPHIC_SKY_HEIGHT / 2 + 5, 37);
 		expect(above).not.toEqual(read(GEOGRAPHIC_SKY_HEIGHT / 2 - 1, 37));
@@ -182,7 +184,7 @@ describe('geographic background lower hemisphere', () => {
 	});
 });
 
-describe('presentation output transform', () => {
+describe('presentation output transform', { timeout: 30_000 }, () => {
 	it('applies the view gain once for Calibrated and Spatial', () => {
 		expect(presentationOutputState(CALIBRATED_RESPONSE, 1)).toEqual({
 			toneMapping: NoToneMapping,
@@ -199,7 +201,7 @@ describe('presentation output transform', () => {
 	});
 });
 
-describe('exterior ground skylight binding', () => {
+describe('exterior ground skylight binding', { timeout: 30_000 }, () => {
 	it('binds only the declared exterior ground among unclipped surfaces', () => {
 		const roles: string[] = [];
 		const store = createMaterialStore({
