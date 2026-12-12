@@ -181,8 +181,8 @@ and textile 14.2–17.4 ms, and one cold run outside that set measured 211 / 265
    clamped at 0.
 5. **A sharp test coat and a coarse quadrature** produced a histogram χ² of 2016. This was a measurement artefact,
    not a sampler defect: an angle-uniform grid and coat roughness 0.25 give χ² 69.9. The same artefact recurred for
-   the coated metal (coat roughness 0.1) at θ = 1.25: χ² 813 with a 48² per-bin pdf quadrature, 60.5 with 400² on
-   the same samples. That case now integrates its bins at 400².
+   the coated metal (coat roughness 0.1) at θ = 1.25: χ² 813 with a 48² per-bin pdf quadrature, 60.8 with 160² on
+   the same samples (60.4 at 200²). That case now integrates its bins at 160².
 6. **The coat on the macro normal.** r187 puts the clearcoat on the unperturbed normal, while the CPU uses one
    shading frame per point. With C1 grain relief the timber coat peak moved by up to 130× radiance between the
    two. The raster now gives the coat the craft shading normal, matching the reference.

@@ -42,6 +42,14 @@ function rng(seed: number): () => number {
 	};
 }
 
+/**
+ * Long synchronous quadrature starves the vitest worker's RPC on slow runners
+ * ("Timeout calling onTaskUpdate"); the long loops yield between rows.
+ */
+function yieldToWorker(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function dirOf(theta: number, phi: number): Dir {
 	return [Math.sin(theta) * Math.cos(phi), Math.sin(theta) * Math.sin(phi), Math.cos(theta)];
 }
@@ -140,9 +148,10 @@ describe('C2 · white furnace (independent quadrature)', { timeout: 60000 }, () 
 		['cloth + sheen', cloth(0.6, 0.6), 0.8],
 	];
 	for (const [name, bsdf, floor] of cases) {
-		it(`${name}: albedo never exceeds incident + 1%`, () => {
+		it(`${name}: albedo never exceeds incident + 1%`, async () => {
 			const rows: number[] = [];
 			for (const theta of VIEW_ANGLES) {
+				await yieldToWorker();
 				for (const phi of [0, 0.7]) {
 					const a = quadratureAlbedo(bsdf, dirOf(theta, phi));
 					rows.push(Math.max(...a));
@@ -184,7 +193,8 @@ describe('C2 · reciprocity', () => {
 describe('C2 · sampling and pdf consistency', { timeout: 120000 }, () => {
 	// [name, bsdf, per-bin pdf quadrature resolution]. A sharp coat lobe near
 	// grazing needs a finer reference grid: at 48² the coated metal's θ1.25 bin
-	// integral is under-resolved (χ² 813), at 400² the same samples give χ² 60.5.
+	// integral is under-resolved (χ² 813); the same samples give χ² 60.8 at 160²
+	// and 60.4 at 200².
 	const cases: [string, CraftBsdf, number][] = [
 		['coated ceramic', { ...ceramic(0.3, 0.7, [0.6, 0.5, 0.4], 1.5), coat: { weight: 0.7, roughness: 0.25 } }, 48],
 		[
@@ -197,14 +207,14 @@ describe('C2 · sampling and pdf consistency', { timeout: 120000 }, () => {
 			48,
 		],
 		['textile cloth + sheen', cloth(0.6, 0.6), 48],
-		['coated metal', { ...metal(0.35, 0.5, [0.95, 0.64, 0.54]), coat: { weight: 0.8, roughness: 0.1 } }, 400],
+		['coated metal', { ...metal(0.35, 0.5, [0.95, 0.64, 0.54]), coat: { weight: 0.8, roughness: 0.1 } }, 160],
 	];
 
 	for (const [name, bsdf, sub] of cases) {
 		// The per-sample pdf comparison is a consistency check of the sampler's
 		// bookkeeping, not evidence of correctness: the histogram and the
 		// quadrature albedo below are the independent references.
-		it(`${name}: the sampler estimates the quadrature albedo and reports its own mixture pdf`, () => {
+		it(`${name}: the sampler estimates the quadrature albedo and reports its own mixture pdf`, async () => {
 			for (const theta of [0.2, 1.0, 1.4]) {
 				const wo = dirOf(theta, 0.4);
 				const next = rng(5);
@@ -224,11 +234,12 @@ describe('C2 · sampling and pdf consistency', { timeout: 120000 }, () => {
 				const err = Math.max(...mean.map((m, c) => Math.abs(m - reference[c]!) / reference[c]!));
 				metric(`sampling.${name}.theta${theta}`, { err, rejected: rejected / n, reference });
 				expect(err).toBeLessThan(0.015);
+				await yieldToWorker();
 			}
 		});
 
 		for (const theta of [0.3, 1.25]) {
-			it(`${name} θ${theta}: the sampled direction histogram matches the integrated pdf, and rejected mass is the below-horizon pdf`, () => {
+			it(`${name} θ${theta}: the sampled direction histogram matches the integrated pdf, and rejected mass is the below-horizon pdf`, async () => {
 				const wo = dirOf(theta, 0.3);
 				const thetaBins = 8;
 				const phiBins = 8;
@@ -251,6 +262,7 @@ describe('C2 · sampling and pdf consistency', { timeout: 120000 }, () => {
 				let chi2 = 0;
 				let upperMass = 0;
 				for (let ti = 0; ti < thetaBins; ti += 1) {
+					await yieldToWorker();
 					for (let pj = 0; pj < phiBins; pj += 1) {
 						let mass = 0;
 						for (let a = 0; a < sub; a += 1) {
