@@ -17,7 +17,6 @@
 		geographicSkyFrom({
 			site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 			instant: { utcSeconds: NOON + (night ? 12 * 3600 : 0), offsetMinutes: -240 },
-			atmosphere: { haze: 0.15 },
 		});
 	const saved = new URLSearchParams(location.search).get('state');
 	const initial: State = saved ? { ...INITIAL, ...JSON.parse(saved) } : INITIAL;

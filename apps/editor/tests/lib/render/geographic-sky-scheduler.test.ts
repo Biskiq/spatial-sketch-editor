@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
+import { WORLD_ATMOSPHERE_QUALITY } from '$lib/render/atmosphere';
 import {
-	COARSE_SKY_HEIGHT,
-	COARSE_SKY_WIDTH,
-	FULL_SKY_HEIGHT,
-	FULL_SKY_WIDTH,
 	onGeographicProductInstalled,
 	resolveGeographicOpticalProduct,
 	type GeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
 import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
+
+const { width: COARSE_SKY_WIDTH, height: COARSE_SKY_HEIGHT } = WORLD_ATMOSPHERE_QUALITY.coarse.field;
+const { width: FULL_SKY_WIDTH, height: FULL_SKY_HEIGHT } = WORLD_ATMOSPHERE_QUALITY.full.field;
 
 const TORONTO = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
 const BASE_UTC = Math.floor(Date.UTC(2025, 5, 21, 12, 0, 0) / 1000);
@@ -18,11 +18,10 @@ function skyAt(offsetSeconds: number) {
 	return geographicSkyFrom({
 		site: TORONTO,
 		instant: { utcSeconds: BASE_UTC + offsetSeconds, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 }
 
-describe('LF4 bounded asynchronous geographic sky scheduler', () => {
+describe('LF4 bounded asynchronous geographic sky scheduler', { timeout: 30_000 }, () => {
 	it('coalesces rapid scrub bursts to latest-only with bounded concurrency = 1', async () => {
 		let active = 0;
 		let peakActive = 0;

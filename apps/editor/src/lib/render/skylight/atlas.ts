@@ -1,6 +1,6 @@
 import { DataUtils } from 'three';
-import { rehydrateSkyRadianceMap, type SkyRadianceMap } from '../atmosphere/radiance';
-import type { Rgb, Vec3 } from '../atmosphere/types';
+import { rehydrateSkyRadianceMap, type SkyRadianceMapData } from '../atmosphere/spectral/field';
+import type { Vec3 } from '../atmosphere/types';
 import {
 	ATLAS_COLUMNS,
 	directions,
@@ -25,9 +25,9 @@ export type Site = {
 };
 
 /** LF4's accepted light field, with no presentation state or body discs. */
+/** The World's Earth-intersected field: every quadrature direction reads it, below the horizon too. */
 export type SkyInput = {
-	readonly field: Omit<SkyRadianceMap, 'sample'>;
-	readonly ground: Rgb;
+	readonly field: SkyRadianceMapData;
 };
 
 export type AtlasRequest = {
@@ -108,9 +108,7 @@ function writeMoments(array: Uint16Array, index: number, depth: Float32Array): v
 
 export function prepareSkyQuadrature(sky: SkyInput) {
 	const field = rehydrateSkyRadianceMap(sky.field);
-	const samples = directions.map(({ direction }) =>
-		dot(direction, sky.field.frame.up) < 0 ? sky.ground : field.sample(direction),
-	);
+	const samples = directions.map(({ direction }) => field.sample(direction));
 	let peak = 0;
 	for (const rgb of samples) peak = Math.max(peak, ...rgb);
 	return { samples, exponent: radianceExponent(peak) };

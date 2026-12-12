@@ -11,7 +11,6 @@
 	let sky = $state(geographicSkyFrom({
 		site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 		instant: { utcSeconds: 1742472000, offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	}));
 	const bounds = { min: [-8, 0, -8], max: [8, 5, 8] } as const;
 	const hold = { mode: 'held', baselineEV: 0 } as const;

@@ -194,7 +194,8 @@ export function decorateGeographicLook(
 			intensity: Math.PI,
 		},
 		ambient: 0,
-		fog: { color: look.fogColor, density: look.fogDensity },
+		// E1 aerial perspective replaces exponential fog for a geographic World.
+		fog: { color: [0, 0, 0], density: 0 },
 	};
 	geographicLooks.set(look, decorated);
 	return decorated;

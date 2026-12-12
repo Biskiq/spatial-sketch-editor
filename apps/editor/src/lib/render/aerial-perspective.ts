@@ -1,0 +1,340 @@
+/**
+ * E1 aerial perspective on the GPU: `L_view = T(0,d)·L_surface + S(0,d)`.
+ *
+ * One camera-independent `AerialTable` (from the World's geographic product)
+ * is realized as a half-float 3D texture and read by two nodes:
+ *
+ * - the scene fog node, run by every NodeMaterial with `fog` on: the segment
+ *   from the rendering camera to the shaded fragment. A reflection or skylight
+ *   capture renders with its own camera, so a secondary view uses its own
+ *   segment. Orthographic views have no viewer distance and pass unchanged.
+ * - the background node: above the camera's geometric horizon the disc-free
+ *   field (already the whole atmosphere, so never fogged again); below it the
+ *   Earth-intersected ground at the camera's own height, `T·L_g + S`.
+ *
+ * Texture layout (every axis ≤ 256, the WebGL2 3D-texture floor):
+ * x = tile·D + distance slice, y = level·E + elevation row,
+ * z = azimuth column with one wrap column each side. Trilinear filtering
+ * stays inside one tile and level because lookups never leave the texel
+ * centres of their block. Tiles 1–5 are stored × 2^storageExponent.
+ *
+ * The camera's height above the site ground selects and blends two levels;
+ * the phases are applied per fragment (ν is constant along the segment).
+ */
+
+import {
+	ClampToEdgeWrapping,
+	Data3DTexture,
+	DataUtils,
+	HalfFloatType,
+	LinearFilter,
+	RGBAFormat,
+	type Texture,
+} from 'three';
+import {
+	abs,
+	asin,
+	atan,
+	cameraPosition,
+	cameraProjectionMatrix,
+	clamp,
+	equirectUV,
+	float,
+	Fn,
+	log,
+	max,
+	normalWorldGeometry,
+	output,
+	positionWorld,
+	select,
+	sign,
+	sqrt,
+	texture,
+	texture3D,
+	uniform,
+	vec3,
+	vec4,
+} from 'three/tsl';
+import type { Node } from 'three/webgpu';
+import { AERIAL_TILES, type AerialTable } from './atmosphere';
+import { SEA_LEVEL_RADIUS_METERS } from './atmosphere/spectral/medium';
+
+type Shape = {
+	readonly levels: readonly number[];
+	readonly elevationCount: number;
+	readonly azimuthCount: number;
+	readonly distanceCount: number;
+	readonly maxDistanceMeters: number;
+	readonly distanceScaleMeters: number;
+};
+
+function shapeKey(shape: Shape): string {
+	return JSON.stringify([
+		shape.levels,
+		shape.elevationCount,
+		shape.azimuthCount,
+		shape.distanceCount,
+		shape.maxDistanceMeters,
+		shape.distanceScaleMeters,
+	]);
+}
+
+/** Realize the table's tiles as the node's 3D texture. */
+export function aerialTexture(table: AerialTable, storageExponent: number): Data3DTexture {
+	const L = table.levels.length;
+	const E = table.elevationCount;
+	const N = table.azimuthCount;
+	const D = table.distanceCount;
+	const width = AERIAL_TILES * D;
+	const height = L * E;
+	const depth = N + 2;
+	const scale = 2 ** storageExponent;
+	const out = new Uint16Array(width * height * depth * 4);
+	const cell = AERIAL_TILES * 3;
+	for (let j = 0; j < depth; j += 1) {
+		const a = (j - 1 + N) % N;
+		for (let level = 0; level < L; level += 1) {
+			for (let e = 0; e < E; e += 1) {
+				const y = level * E + e;
+				for (let k = 0; k < D; k += 1) {
+					const source = (((level * E + e) * N + a) * D + k) * cell;
+					for (let tile = 0; tile < AERIAL_TILES; tile += 1) {
+						const x = tile * D + k;
+						const target = ((j * height + y) * width + x) * 4;
+						const s = tile === 0 ? 1 : scale;
+						for (let c = 0; c < 3; c += 1) {
+							out[target + c] = DataUtils.toHalfFloat(table.data[source + tile * 3 + c]! * s);
+						}
+						out[target + 3] = DataUtils.toHalfFloat(1);
+					}
+				}
+			}
+		}
+	}
+	const result = new Data3DTexture(out, width, height, depth);
+	result.format = RGBAFormat;
+	result.type = HalfFloatType;
+	result.magFilter = LinearFilter;
+	result.minFilter = LinearFilter;
+	result.wrapS = ClampToEdgeWrapping;
+	result.wrapT = ClampToEdgeWrapping;
+	result.wrapR = ClampToEdgeWrapping;
+	result.generateMipmaps = false;
+	result.unpackAlignment = 1;
+	result.needsUpdate = true;
+	return result;
+}
+
+const PI = Math.PI;
+
+export type AerialPerspectiveState = {
+	readonly table: AerialTable;
+	readonly storageExponent: number;
+	/** Open ground's outgoing radiance, cd/m² (the background's lower hemisphere). */
+	readonly groundRadiance: readonly [number, number, number];
+	/** Site ground elevation above sea level, metres. */
+	readonly siteElevationMeters: number;
+};
+
+/**
+ * The World's aerial-perspective nodes. `update` swaps tables and uniforms in
+ * place; a table of another shape (coarse ↔ full) rebuilds the node graph, so
+ * the caller reinstalls `fogNode` and `backgroundNode` when `rebuilt` is true.
+ */
+export function createAerialPerspective(initial: AerialPerspectiveState) {
+	const sunDirection = uniform(vec3(0, 1, 0));
+	const moonDirection = uniform(vec3(0, -1, 0));
+	const asymmetry = uniform(0.8);
+	const decode = uniform(1);
+	const groundY = uniform(0);
+	const groundRadius = uniform(SEA_LEVEL_RADIUS_METERS);
+	const groundRadiance = uniform(vec3(0, 0, 0));
+	const fieldDecode = uniform(1);
+	let current: Data3DTexture = aerialTexture(initial.table, initial.storageExponent);
+	// The table replaced by the last update. A node graph or bind group recorded
+	// before the swap (an uninstalled rebuilt graph, a capture in flight) may still
+	// reference it until its next frame, so it is released one update later.
+	let retired: Data3DTexture | null = null;
+	let shape = shapeKey(initial.table);
+	let field: Texture | null = null;
+	let nodes = build(initial.table);
+	apply(initial);
+
+	function apply(state: AerialPerspectiveState): void {
+		sunDirection.value.set(...state.table.sunDirection);
+		moonDirection.value.set(...state.table.moonDirection);
+		asymmetry.value = state.table.aerosolAsymmetry;
+		decode.value = 2 ** -state.storageExponent;
+		groundRadius.value = SEA_LEVEL_RADIUS_METERS + state.siteElevationMeters;
+		groundRadiance.value.set(...state.groundRadiance);
+	}
+
+	function build(table: Shape) {
+		const L = table.levels.length;
+		const E = table.elevationCount;
+		const N = table.azimuthCount;
+		const D = table.distanceCount;
+		const tableNode = texture3D(current);
+		const levels = table.levels;
+		const logRange = Math.log1p(table.maxDistanceMeters / table.distanceScaleMeters);
+
+		/** Lower level index and blend for a camera height (constant per draw). */
+		const levelOf = (h: Node<'float'>) => {
+			let index: Node<'float'> = float(0);
+			for (let i = 1; i < L - 1; i += 1) index = select(h.greaterThan(levels[i]!), float(i), index);
+			let lo: Node<'float'> = float(levels[0]!);
+			let hi: Node<'float'> = float(levels[Math.min(1, L - 1)]!);
+			for (let i = 1; i < L - 1; i += 1) {
+				lo = select(index.equal(i), float(levels[i]!), lo);
+				hi = select(index.equal(i), float(levels[i + 1]!), hi);
+			}
+			const t = clamp(h.sub(lo).div(max(hi.sub(lo), 1e-3)), 0, 1);
+			return { index, t };
+		};
+
+		const cameraHeight = () => max(cameraPosition.y.sub(groundY), 0);
+		// Three's own orthographic test (Background.js): projection[3][3] is 1.
+		const projection = cameraProjectionMatrix as unknown as {
+			element(i: number): { element(j: number): Node<'float'> };
+		};
+		const isOrtho = projection.element(3).element(3).equal(1);
+
+		const segmentTransmittance = (dir: Node<'vec3'>, d: Node<'float'>, h: Node<'float'>) =>
+			aerialTerm(dir, d, h, 'T');
+		const segmentInScatter = (dir: Node<'vec3'>, d: Node<'float'>, h: Node<'float'>) =>
+			aerialTerm(dir, d, h, 'S');
+
+		function aerialTerm(
+			dir: Node<'vec3'>,
+			d: Node<'float'>,
+			h: Node<'float'>,
+			which: 'T' | 'S',
+		): Node<'vec3'> {
+			const e = clamp(asin(clamp(dir.y, -1, 1)).div(PI / 2), -1, 1);
+			const row = sign(e)
+				.mul(sqrt(abs(e)))
+				.add(1)
+				.mul(0.5);
+			const fe = clamp(row.mul(E).sub(0.5), 0, E - 1);
+			const azimuth = atan(dir.x, dir.z.negate());
+			const az = select(azimuth.lessThan(0), azimuth.add(2 * PI), azimuth);
+			const fa = az
+				.div(2 * PI)
+				.mul(N)
+				.add(0.5);
+			const fd = clamp(log(d.div(table.distanceScaleMeters).add(1)).div(logRange), 0, 1).mul(D - 1);
+			const z = fa.add(0.5).div(N + 2);
+			const { index, t } = levelOf(h);
+			const upper = index.add(1).min(L - 1);
+			const fetch = (tile: number, level: Node<'float'>) =>
+				tableNode.sample(
+					vec3(
+						fd.add(tile * D + 0.5).div(AERIAL_TILES * D),
+						level
+							.mul(E)
+							.add(fe)
+							.add(0.5)
+							.div(L * E),
+						z,
+					),
+				).rgb;
+			const blend = (tile: number) =>
+				fetch(tile, index).mul(t.oneMinus()).add(fetch(tile, upper).mul(t));
+			if (which === 'T') return blend(0);
+			const nuSun = dir.dot(sunDirection);
+			const nuMoon = dir.dot(moonDirection);
+			const g = asymmetry;
+			const rayleigh = (nu: Node<'float'>) =>
+				nu
+					.mul(nu)
+					.add(1)
+					.mul(3 / (16 * PI));
+			const hg = (nu: Node<'float'>) => {
+				const denominator = g.mul(g).add(1).sub(g.mul(nu).mul(2));
+				return g
+					.mul(g)
+					.oneMinus()
+					.div(denominator.mul(sqrt(denominator)).mul(4 * PI));
+			};
+			return blend(1)
+				.mul(rayleigh(nuSun))
+				.add(blend(2).mul(hg(nuSun)))
+				.add(blend(3).mul(rayleigh(nuMoon)))
+				.add(blend(4).mul(hg(nuMoon)))
+				.add(blend(5))
+				.mul(decode);
+		}
+
+		const fogNode = Fn(() => {
+			const offset = positionWorld.sub(cameraPosition);
+			const d = offset.length();
+			const dir = offset.div(max(d, 1e-6));
+			const h = cameraHeight();
+			const T = select(isOrtho, vec3(1), segmentTransmittance(dir, d, h));
+			const S = select(isOrtho, vec3(0), segmentInScatter(dir, d, h));
+			return vec4(output.rgb.mul(T).add(S), output.a);
+		})();
+
+		const fieldNode = texture(field ?? current);
+		const backgroundNode = Fn(() => {
+			const dir = normalWorldGeometry.normalize();
+			const h = cameraHeight();
+			const r = groundRadius.add(h);
+			const c = h.mul(groundRadius.mul(2).add(h));
+			const rmu = r.mul(dir.y);
+			const disc = rmu.mul(rmu).sub(c);
+			const hit = dir.y.lessThan(0).and(disc.greaterThanEqual(0));
+			const d = c.div(max(rmu.negate().add(sqrt(max(disc, 0))), 1e-6));
+			const ground = groundRadiance
+				.mul(segmentTransmittance(dir, d, h))
+				.add(segmentInScatter(dir, d, h));
+			const skyDir = vec3(dir.x, max(dir.y, 1e-4), dir.z).normalize();
+			const sky = fieldNode.sample(equirectUV(skyDir)).rgb.mul(fieldDecode);
+			return vec4(select(hit, ground, sky), 1);
+		})();
+
+		return { fogNode, backgroundNode, tableNode, fieldNode };
+	}
+
+	return {
+		get fogNode(): Node {
+			return nodes.fogNode;
+		},
+		get backgroundNode(): Node {
+			return nodes.backgroundNode;
+		},
+		/** The World's equirectangular field texture and its storage decode. */
+		setField(next: Texture, storageExponent: number): void {
+			field = next;
+			nodes.fieldNode.value = next;
+			fieldDecode.value = 2 ** -storageExponent;
+		},
+		/** World datum: the site ground's World Y. */
+		setGroundY(value: number): void {
+			groundY.value = value;
+		},
+		update(state: AerialPerspectiveState): { readonly rebuilt: boolean } {
+			const next = aerialTexture(state.table, state.storageExponent);
+			const previous = current;
+			current = next;
+			const nextShape = shapeKey(state.table);
+			let rebuilt = false;
+			if (nextShape !== shape) {
+				shape = nextShape;
+				nodes = build(state.table);
+				rebuilt = true;
+			} else {
+				nodes.tableNode.value = next;
+			}
+			retired?.dispose();
+			retired = previous;
+			apply(state);
+			return { rebuilt };
+		},
+		dispose(): void {
+			retired?.dispose();
+			retired = null;
+			current.dispose();
+		},
+	};
+}

@@ -404,6 +404,8 @@ One PR, render layer only; no format or schema change.
 
 ## Implications for E1
 
+E1 has landed ([QA record](../e1-spectral-atmosphere/README.md)). The Earth-intersected field replaces the interim lower hemisphere. Open-ground radiance is ρ/π times the same sky and body irradiance that lights the ground. The final-canvas witness now expects the viewed ground `T·L_g + S`.
+
 - [E1](../../plans/t2-light-and-form/observatory.md#e1--twilight-spectral-extinction-and-aerial-perspective) already owns Earth intersection and ground albedo in the field ("Include ground irradiance/albedo
   and Earth intersection"; "Background, skylight quadrature, reflections and reference export all
   read the effective state"). Step 4 above is the interim rule; E1's field should supersede it so

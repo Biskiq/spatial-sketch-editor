@@ -44,7 +44,7 @@ function pack(
 		new Worker(new URL('./atlas.worker.ts', import.meta.url), {
 			type: 'module',
 		}),
-		{ ...tier, surface, sky: { field, ground: product.groundRadiance } },
+		{ ...tier, surface, sky: { field } },
 		signal,
 	);
 }

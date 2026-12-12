@@ -15,6 +15,7 @@
 	import { provideWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { createResolvedWorldEnvironment } from '$lib/render/resolved-world-environment.svelte';
 	import { getGeographicProducerStats, resolveGeographicOpticalProduct } from '$lib/render/geographic-environment';
+	import { sampleAerialTable } from '$lib/render/atmosphere';
 	import { createGeographicSkyScheduler } from '$lib/render/geographic-sky-scheduler';
 	import type { DisplayResponse } from '$lib/render/presentation/reproduction';
 	import StageSnapshotRenderer, { renderStageSnapshot } from '$lib/authoring/stage/shell/StageSnapshotRenderer.svelte';
@@ -24,8 +25,9 @@
 	let { response }: { response: DisplayResponse } = $props();
 
 	const SITE = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
+	let site = SITE;
 	const geographic = (utcSeconds: number) =>
-		geographicSkyFrom({ site: SITE, instant: { utcSeconds, offsetMinutes: -240 }, atmosphere: { haze: 0.15 } });
+		geographicSkyFrom({ site, instant: { utcSeconds, offsetMinutes: -240 } });
 	let sky = $state<SceneSkySource>(geographic(Math.floor(Date.UTC(2025, 2, 20, 16, 20) / 1000)));
 	let hold = $state<SceneExposureHold | undefined>(undefined);
 	// Two sealed Rooms, x ∈ [0, 4] and [7, 10], z ∈ [0, 4], 3 m tall: the
@@ -39,12 +41,17 @@
 	// (no product is delivered or cached, so LF5 keeps the installed lattice).
 	let gate: { wait: Promise<void>; open: () => void } | null = null;
 	let evaluations = 0;
+	/** E1 cost record: wall time of every optical evaluation, by quality. */
+	const timings: { quality: string; ms: number }[] = [];
 	const scheduler = createGeographicSkyScheduler({
 		evaluate: async (next, quality) => {
 			while (gate !== null) await gate.wait;
 			await new Promise((done) => setTimeout(done, 0));
 			evaluations += 1;
-			return resolveGeographicOpticalProduct(next, quality);
+			const start = performance.now();
+			const product = resolveGeographicOpticalProduct(next, quality);
+			timings.push({ quality, ms: performance.now() - start });
+			return product;
 		},
 	});
 	const resolved = createResolvedWorldEnvironment(
@@ -87,6 +94,9 @@
 	} as const;
 	function pose(name: keyof typeof poses): void {
 		const { eye, target } = poses[name];
+		lookFrom(eye, target);
+	}
+	function lookFrom(eye: readonly number[], target: readonly number[]): void {
 		camera.current.position.set(eye[0], eye[1], eye[2]);
 		camera.current.lookAt(target[0], target[1], target[2]);
 		camera.current.updateMatrixWorld();
@@ -108,8 +118,10 @@
 		points: [number, number, number][],
 	) {
 		return points.map((point) => {
+			// In front of the camera; beyond the far plane is kept (E1 sky directions).
+			if (new Vector3(...point).applyMatrix4(frame.camera.matrixWorldInverse).z >= 0) return null;
 			const v = new Vector3(...point).project(frame.camera);
-			if (Math.abs(v.x) > 0.97 || Math.abs(v.y) > 0.97 || v.z > 1) return null;
+			if (Math.abs(v.x) > 0.97 || Math.abs(v.y) > 0.97) return null;
 			const px = Math.round(((v.x + 1) / 2) * frame.width);
 			const py = Math.round(((1 - v.y) / 2) * frame.height);
 			const acc = [0, 0, 0];
@@ -175,6 +187,52 @@
 					invalidate();
 				},
 				setTime(utcSeconds: number) { sky = geographic(utcSeconds); invalidate(); },
+				/** E1: the site (elevation included) and instant together. */
+				setSite(next: typeof SITE, utcSeconds: number) { site = next; sky = geographic(utcSeconds); invalidate(); },
+				timings: () => timings.slice(),
+				/** E1: World direction toward the shown body (geometric). */
+				bodyDirection(kind: 'sun' | 'moon') {
+					const look = resolved.look;
+					return look?.kind === 'geographic' ? look[kind].direction : null;
+				},
+				/** E1: the served (graded) Stage snapshot at the live pose as a PNG data URL. */
+				async servedPng() {
+					const url = await requestStageSnapshot(snapshotRequest());
+					invalidate();
+					if (url === null) return null;
+					const image = new Image();
+					image.src = url;
+					await image.decode();
+					const canvas = document.createElement('canvas');
+					canvas.width = image.width;
+					canvas.height = image.height;
+					canvas.getContext('2d')!.drawImage(image, 0, 0);
+					return canvas.toDataURL('image/png');
+				},
+				lookFrom,
+				/** E1: the shown disc-free field toward world points from the eye, scene-linear cd/m². */
+				skyToward(points: [number, number, number][]) {
+					const look = resolved.look;
+					if (look?.kind !== 'geographic') return null;
+					const eye = camera.current.position;
+					return points.map((point) => {
+						const ray = new Vector3(point[0] - eye.x, point[1] - eye.y, point[2] - eye.z).normalize();
+						return look.field.sample([ray.x, ray.y, ray.z]);
+					});
+				},
+				/** E1: the product's photometric readings (lux / cd/m², before the view gain). */
+				readings() {
+					const look = resolved.look;
+					if (look?.kind !== 'geographic') return null;
+					return {
+						meterIlluminance: look.meterIlluminance,
+						skyIrradiance: look.skyIrradiance,
+						sun: { altitude: look.sun.altitudeDegrees, direct: look.sun.directNormalIlluminance, horizontal: look.sun.horizontalIlluminance },
+						moon: { altitude: look.moon.altitudeDegrees, direct: look.moon.directNormalIlluminance, horizontal: look.moon.horizontalIlluminance, illuminatedFraction: look.moon.illuminatedFraction },
+						groundRadiance: look.ground,
+						opticalKey: look.opticalKey,
+					};
+				},
 				stylized() { sky = skyFromPreset('daylight', 0); invalidate(); },
 				setHold(baselineEV: number | null) {
 					hold = baselineEV === null ? undefined : { mode: 'held', baselineEV };
@@ -185,6 +243,21 @@
 					invalidate();
 					requestAnimationFrame(() => requestAnimationFrame(() => done()));
 				}),
+				/**
+				 * E1: open ground as seen from the live camera, scene-linear cd/m²:
+				 * `T(0,d)·groundRadiance + S(0,d)` from the shown product's aerial table.
+				 */
+				viewedGround(points: [number, number, number][]) {
+					const look = resolved.look;
+					if (look?.kind !== 'geographic') return null;
+					const eye = camera.current.position;
+					return points.map((point) => {
+						const ray: [number, number, number] = [point[0] - eye.x, point[1] - eye.y, point[2] - eye.z];
+						const distance = Math.hypot(...ray);
+						const { transmittance, inScatter } = sampleAerialTable(look.aerial, Math.max(eye.y, 0), ray, distance);
+						return look.ground.map((g, c) => g * transmittance[c]! + inScatter[c]!);
+					});
+				},
 				project(points: [number, number, number][]) {
 					const rect = owner.renderer!.domElement.getBoundingClientRect();
 					return points.map((point) => {

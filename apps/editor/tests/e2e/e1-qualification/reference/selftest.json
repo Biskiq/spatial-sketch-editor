@@ -1,0 +1,313 @@
+{
+  "date": "2026-12-11T23:22:21.478Z",
+  "node": "v26.7.0",
+  "quick": false,
+  "failed": 0,
+  "results": [
+    {
+      "name": "CMF integral of ybar over 360-830 nm (WSS fit, 1 nm trapezoid) vs CIE 106.86 nm",
+      "pass": true,
+      "intX": 106.7658,
+      "intY": 106.9221,
+      "intZ": 106.875,
+      "relToCIE": 0.000581
+    },
+    {
+      "name": "Photometric normalization 683*int(E*ybar) = 127500 lx",
+      "pass": true,
+      "k": 0.00006912214022439131,
+      "lux_1nm": 127500.00000000007,
+      "lux_continuous_0p01nm": 127500.00485842332,
+      "rel_1nm_vs_continuous": 3.810527888284802e-8
+    },
+    {
+      "name": "Vertical columns natural (aerosol tau_550 = tau_a, Rayleigh, ozone tent area)",
+      "pass": true,
+      "tauA550": 0.00770000000000016,
+      "tauR550": 0.10846169538273394,
+      "tauR550analytic": 0.1084616953827343,
+      "ozoneColumnDU": 299.999999999998
+    },
+    {
+      "name": "Vertical columns highsite (aerosol tau_550 = tau_a, Rayleigh, ozone tent area)",
+      "pass": true,
+      "tauA550": 0.007699999999999341,
+      "tauR550": 0.07454443399817545,
+      "tauR550analytic": 0.07454443399817584,
+      "ozoneColumnDU": 299.999999999998
+    },
+    {
+      "name": "Vertical columns dense (aerosol tau_550 = tau_a, Rayleigh, ozone tent area)",
+      "pass": true,
+      "tauA550": 2.0000000000000013,
+      "tauR550": 0.10846169538273394,
+      "tauR550analytic": 0.1084616953827343,
+      "ozoneColumnDU": 299.999999999998
+    },
+    {
+      "name": "Column integrals (GL6 between shell crossings) vs brute-force midpoint",
+      "pass": true,
+      "maxRelErr": 7.229472426075697e-11,
+      "perRay": {
+        "zenith from 1 km": [
+          1.55e-12,
+          7.23e-11,
+          2.14e-12
+        ],
+        "elev 1 deg": [
+          8.76e-14,
+          4.56e-12,
+          9.91e-13
+        ],
+        "horizontal (tangent) from 1 km": [
+          6.35e-14,
+          2.41e-11,
+          1.57e-12
+        ],
+        "elev -0.9 deg (dips, misses ground)": [
+          1.08e-13,
+          3.76e-12,
+          4.7e-13
+        ],
+        "elev -5 deg (to ground)": [
+          3.09e-14,
+          1.1e-14,
+          0
+        ],
+        "grazing chord tangent at 12.3 km": [
+          3.35e-15,
+          2.55e-12,
+          2.87e-13
+        ]
+      }
+    },
+    {
+      "name": "Phase functions normalized; sampled moments (Rayleigh <mu>=0, <mu^2>=0.4; HG <mu>=g)",
+      "pass": true,
+      "normRayleigh": 0.9999999999999998,
+      "normHG06": 1.0000000000000004,
+      "meanHG06_quadrature": 0.5999999999999995,
+      "rayleighMeanMu": -0.00036992436846054077,
+      "rayleighMeanMu2": 0.39996564284019903,
+      "hgMean": {
+        "0.8": 0.7999097354334641,
+        "0.7": 0.7001601795401727,
+        "0.6": 0.6006306182035778
+      }
+    },
+    {
+      "name": "Free-flight inversion natural 550 nm elev 30: escape fraction, KS of sampled tau, absorption depth",
+      "pass": true,
+      "escapeFraction": 0.7948,
+      "expected": 0.7945581629428613,
+      "sigma": 0.0012776364453307004,
+      "ks": 0.04365058239824675,
+      "ksCrit1pct": 0.07824250380018304,
+      "maxRelErrAbsorptionDepth": 3.4708353872086844e-13
+    },
+    {
+      "name": "Free-flight inversion hazy 700 nm elev 10: escape fraction, KS of sampled tau, absorption depth",
+      "pass": true,
+      "escapeFraction": 0.16756,
+      "expected": 0.16804098421609437,
+      "sigma": 0.0011823840824359093,
+      "ks": 0.018726299573579075,
+      "ksCrit1pct": 0.040091395887377465,
+      "maxRelErrAbsorptionDepth": 3.0838729602508663e-13
+    },
+    {
+      "name": "Free-flight inversion dense 450 nm elev 10: escape fraction, KS of sampled tau, absorption depth",
+      "pass": true,
+      "escapeFraction": 0,
+      "expected": 0.0000016395321225226267,
+      "sigma": 0.000004049110315189061,
+      "ks": 0.011770753629826769,
+      "ksCrit1pct": 0.036447908033246566,
+      "maxRelErrAbsorptionDepth": 2.627074177613325e-13
+    },
+    {
+      "name": "Free-flight inversion natural 360 nm elev 0.5: escape fraction, KS of sampled tau, absorption depth",
+      "pass": true,
+      "escapeFraction": 0,
+      "expected": 1.9434208774891522e-8,
+      "sigma": 4.408424706990361e-7,
+      "ks": 0.033003002094228795,
+      "ksCrit1pct": 0.036447908033246566,
+      "maxRelErrAbsorptionDepth": 5.249193644374655e-13
+    },
+    {
+      "name": "Deterministic single scattering: refinement, GL order, spectral step",
+      "pass": true,
+      "sub": 2,
+      "lastRefinementChange": 1.6124509303257725e-14,
+      "gl6VsGl10": 7.850090055533366e-15,
+      "rel_1nm_vs_0p5nm_Y": 0.0000011981780605825707,
+      "rel_1nm_vs_5nm_Y": 0.000027766084509557333,
+      "twilight_m6_el5_gl6VsGl10": 0.000002573776206776899,
+      "twilight_refinementChange": 0.0000034393024853066906
+    },
+    {
+      "name": "Optically thin limit: deterministic single scattering vs analytic column x phase (zenith, Sun 45)",
+      "pass": true,
+      "analyticY": 0.012977352774923848,
+      "deterministicY": 0.012977333163814138,
+      "rel": 0.0000015111795179070164
+    },
+    {
+      "name": "Vacuum: ground radiance = rho/pi * cos * 127500 (deterministic and MC), sky = 0",
+      "pass": true,
+      "analyticY": 5737.952862321052,
+      "deterministicY": 5737.952862321054,
+      "mcY": 5737.950312678263,
+      "mcHalf95": 0.0050620839159279596,
+      "mcDiffuseY": 0
+    },
+    {
+      "name": "Thin medium (Rayleigh x0.02): MC single vs deterministic; total/single - 1 small",
+      "pass": true,
+      "deterministicY": 25.876392337914876,
+      "mcSingleY": 25.876404342671236,
+      "mcSingleHalf95": 0.0002481133343704631,
+      "mcTotalY": 25.983625660539825,
+      "totalOverSingle": 1.0041435941581642,
+      "zScore": 0.09483296222816309
+    },
+    {
+      "name": "Energy conservation (natural-like, omega=1, no ozone, rho=1): (scattered out + direct through + ground absorbed) / incident = 1",
+      "pass": true,
+      "closure": 0.9999514482556343,
+      "half95": 0.0014646745936635686,
+      "fractions": {
+        "scatteredOut": 0.9754960723098016,
+        "directThrough": 0.024455375945832702,
+        "groundAbsorbed": 0
+      }
+    },
+    {
+      "name": "Energy conservation (dense-like, omega=1, no ozone, rho=1): (scattered out + direct through + ground absorbed) / incident = 1",
+      "pass": true,
+      "closure": 0.9999747352725329,
+      "half95": 0.0044173798138273535,
+      "fractions": {
+        "scatteredOut": 0.975819226772121,
+        "directThrough": 0.024155508500411867,
+        "groundAbsorbed": 0
+      }
+    },
+    {
+      "name": "Energy conservation (hazy-like, omega=1, no ozone, rho=0.2 (ground absorbs)): (scattered out + direct through + ground absorbed) / incident = 1",
+      "pass": true,
+      "closure": 1.0026143767039257,
+      "half95": 0.002955690587126246,
+      "fractions": {
+        "scatteredOut": 0.3105014180220977,
+        "directThrough": 0.02440004974542312,
+        "groundAbsorbed": 0.667712908936405
+      }
+    },
+    {
+      "name": "Energy conservation (natural-like, omega=1, no ozone, rho=1, uniform-collision mixture 0.2): (scattered out + direct through + ground absorbed) / incident = 1",
+      "pass": true,
+      "closure": 0.9996729715783969,
+      "half95": 0.0024622324941325447,
+      "fractions": {
+        "scatteredOut": 0.9752175956325642,
+        "directThrough": 0.024455375945832702,
+        "groundAbsorbed": 0
+      }
+    },
+    {
+      "name": "MC single-scatter vs deterministic natural sun 45 view (90, 0)",
+      "pass": true,
+      "deterministicY": 1078.2923719540227,
+      "mcSingleY": 1078.2553667655627,
+      "relDiff": -0.000034318325365582064,
+      "relHalf95": 0.00009959325807774242,
+      "zScore": 0.6754094351273162
+    },
+    {
+      "name": "MC single-scatter vs deterministic natural sun 0 view (5, 0)",
+      "pass": true,
+      "deterministicY": 2108.6547483499,
+      "mcSingleY": 2108.6679476214845,
+      "relDiff": 0.0000062595698015441045,
+      "relHalf95": 0.0016517176872462619,
+      "zScore": 0.007427831105218607
+    },
+    {
+      "name": "MC single-scatter vs deterministic dense sun 45 view (15, 180)",
+      "pass": true,
+      "deterministicY": 186.4458787594564,
+      "mcSingleY": 186.65433579423382,
+      "relDiff": 0.0011180565436168838,
+      "relHalf95": 0.0014536955863646917,
+      "zScore": 1.5057784335720026
+    },
+    {
+      "name": "MC single-scatter vs deterministic aloft sun 45 view (-30, 180)",
+      "pass": true,
+      "deterministicY": 4842.282423923335,
+      "mcSingleY": 4843.888628676797,
+      "relDiff": 0.00033170406284584717,
+      "relHalf95": 0.0005182203468721791,
+      "zScore": 1.2541467824314747
+    },
+    {
+      "name": "MC single-scatter vs deterministic natural sun -6 view (1, 0)",
+      "pass": true,
+      "deterministicY": 35.16992874110314,
+      "mcSingleY": 35.1583554082494,
+      "relDiff": -0.00032906898785431144,
+      "relHalf95": 0.001240977330666479,
+      "zScore": 0.5199027504028331
+    },
+    {
+      "name": "Estimator cross-check natural sun 10 view (15, 90): segment NEE vs vertex NEE vs uniform mixture",
+      "pass": true,
+      "segmentY": 2256.9512401541083,
+      "segmentRelHalf95": 0.001302961900568833,
+      "vertexY": 2257.8307088563324,
+      "vertexRelHalf95": 0.0016445172652256985,
+      "mixtureY": 2254.2875702410715,
+      "mixtureRelHalf95": 0.0009268004755843896,
+      "zSegVsVertex": 0.3639301725084039,
+      "zSegVsMixture": 1.4472689033087593
+    },
+    {
+      "name": "Estimator cross-check hazy sun 45 view (45, 180): segment NEE vs vertex NEE vs uniform mixture",
+      "pass": true,
+      "segmentY": 3301.4843484313164,
+      "segmentRelHalf95": 0.00217038202321446,
+      "vertexY": 3298.7687885706832,
+      "vertexRelHalf95": 0.002276603995577177,
+      "mixtureY": 3292.8001232419397,
+      "mixtureRelHalf95": 0.0026118890160916858,
+      "zSegVsVertex": 0.5127654146582346,
+      "zSegVsMixture": 1.5205183749105993
+    },
+    {
+      "name": "Estimator cross-check natural sun -3 view (90, 0): segment NEE vs vertex NEE vs uniform mixture",
+      "pass": true,
+      "segmentY": 22.51042805755738,
+      "segmentRelHalf95": 0.004548660973139986,
+      "vertexY": 22.725674210421,
+      "vertexRelHalf95": 0.012593291372704766,
+      "mixtureY": 22.625947874475084,
+      "mixtureRelHalf95": 0.004488187276945295,
+      "zSegVsVertex": 1.387970306973275,
+      "zSegVsMixture": 1.5700649225137584
+    },
+    {
+      "name": "Estimator cross-check aloft sun 0 view (-5, 0): segment NEE vs vertex NEE vs uniform mixture",
+      "pass": true,
+      "segmentY": 474.29324345962397,
+      "segmentRelHalf95": 0.0013906356197582177,
+      "vertexY": 473.5440965557503,
+      "vertexRelHalf95": 0.0033090643149317144,
+      "mixtureY": 474.26585979364086,
+      "mixtureRelHalf95": 0.0009844946565485111,
+      "zSegVsVertex": 0.8636502414511619,
+      "zSegVsMixture": 0.06641685522027874
+    }
+  ]
+}

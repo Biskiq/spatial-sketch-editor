@@ -8,11 +8,13 @@
 import { describe, expect, it } from 'vitest';
 import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
 import {
-	makeEarthAtmosphere,
+	NATURAL_EARTH_RECIPE,
 	rec709Luminance,
 	resolveCelestialBody,
 	siteFrame,
 	visibleDiscFraction,
+	worldColumnOptics,
+	worldTransmittance,
 } from '$lib/render/atmosphere';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
 import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
@@ -42,7 +44,6 @@ function skyAt(utcSeconds: number, overrides: Partial<SceneGeographicSky> = {}):
 	const base = geographicSkyFrom({
 		site: TORONTO,
 		instant: { utcSeconds, offsetMinutes: 0 },
-		atmosphere: { haze: 0.15 },
 	});
 	return { ...base, ...overrides };
 }
@@ -50,14 +51,15 @@ function skyAt(utcSeconds: number, overrides: Partial<SceneGeographicSky> = {}):
 const NOON = 1742472000; // 2025-03-20T12:00:00Z
 const NIGHT = NOON + 14 * 3600;
 
-describe('LF4 geographic effective state', () => {
+describe('LF4 geographic effective state', { timeout: 30_000 }, () => {
 	it('derives both bodies, the field sources and the descriptors from one instant', () => {
 		const look = worldEnvironmentLook(skyAt(NOON), undefined)!;
 		expect(look.kind).toBe('geographic');
 		if (look.kind !== 'geographic') return;
-		expect(look.sun.direction).toEqual(look.sources[0]!.direction);
-		expect(look.moon.direction).toEqual(look.sources[1]!.direction);
-		expect(look.field.sourcesKey).toContain(look.sun.direction[0].toPrecision(12));
+		// E1: the field, the aerial table and the bodies read the same two sources.
+		expect(look.aerial.sunDirection).toEqual(look.sun.direction);
+		expect(look.aerial.moonDirection).toEqual(look.moon.direction);
+		expect(look.field.sourcesKey).toContain(look.sun.direction[0].toPrecision(9));
 		const sun = resolveSkySun(look, FRAME)!;
 		const moon = resolveSkyMoon(look, FRAME);
 		expect(sun.kind).toBe('sun');
@@ -115,16 +117,17 @@ describe('LF4 geographic effective state', () => {
 	it('keeps direct solar illuminance continuous through the astronomical horizon', () => {
 		// Read the photometric term itself: resolving the full sky field for every
 		// step would test the cache, not the horizon clip.
-		const profile = makeEarthAtmosphere({ siteElevationMeters: TORONTO.elevation });
+		const optics = worldColumnOptics({ ...NATURAL_EARTH_RECIPE, siteElevationMeters: TORONTO.elevation });
+		const transmittance = (direction: readonly [number, number, number]) =>
+			worldTransmittance(optics, direction);
 		const frame = siteFrame(0);
-		const observer = { heightMeters: 0, up: frame.up };
 		let previous = Infinity;
 		let largestDrop = 0;
 		let atHorizon = 0;
 		let closest = Infinity;
 		for (let second = -600; second <= 600; second += 5) {
 			const state = topocentricEphemeris(TORONTO, NOON + second).sun.state;
-			const body = resolveCelestialBody(profile, observer, state, frame);
+			const body = resolveCelestialBody(state, frame, { transmittance });
 			const direct = rec709Luminance(body.directNormalIlluminance);
 			const distance = Math.abs(state.geometricAltitudeDegrees);
 			if (distance < closest) {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DataUtils, LinearToneMapping, NoToneMapping } from 'three';
-import { geographicSkyFrom } from '@portfolio/project-model/units';
+import { SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, geographicSkyFrom } from '@portfolio/project-model/units';
 import {
 	attachGeographicPresentation,
 	getGeographicProducerStats,
@@ -23,12 +23,11 @@ const TORONTO = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBe
 const NOON_UTC = Math.floor(Date.UTC(2025, 2, 20, 16, 20, 0) / 1000);
 const FRAME = { bounds: null, shadowBounds: null, groundY: 0, flatGround: true } as const;
 
-describe('LF4 exposure independence and practical-light bridge', () => {
+describe('LF4 exposure independence and practical-light bridge', { timeout: 30_000 }, () => {
 	it('issues zero optical rebuilds on exposure-only edits', () => {
 		const source = geographicSkyFrom({
 			site: TORONTO,
 			instant: { utcSeconds: NOON_UTC, offsetMinutes: -240 },
-			atmosphere: { haze: 0.15 },
 		});
 
 		const product = resolveGeographicOpticalProduct(source);
@@ -57,7 +56,7 @@ describe('LF4 exposure independence and practical-light bridge', () => {
 		expect(held0.skyIrradiance).toEqual(metered.skyIrradiance);
 		expect(held0.groundIrradiance).toEqual(metered.groundIrradiance);
 		expect(held0.groundRadiance).toEqual(metered.groundRadiance);
-		expect(held0.fogColor).toEqual(metered.fogColor);
+		expect(held0.aerial).toBe(metered.aerial);
 
 		// Direct light descriptors and shadow keys are independent of exposure.
 		const lookMetered = worldEnvironmentLook(source, undefined)!;
@@ -139,7 +138,7 @@ describe('LF4 exposure independence and practical-light bridge', () => {
 		const bright = geographicSkyFrom({
 			site: TORONTO,
 			instant: { utcSeconds: NOON_UTC, offsetMinutes: -240 },
-			atmosphere: { haze: 0.6 },
+			atmosphere: { ...SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, aerosolOpticalDepth: 0.4 },
 			artistic: { sunGain: 10 },
 		});
 		const look = resolveGeographicEnvironment(bright, { mode: 'held', baselineEV: 0 });

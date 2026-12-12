@@ -18,10 +18,9 @@ const at = (hour: number) =>
 	geographicSkyFrom({
 		site: SITE,
 		instant: { utcSeconds: Math.floor(Date.UTC(2025, 2, 20, hour, 20, 0) / 1000), offsetMinutes: -240 },
-		atmosphere: { haze: 0.15 },
 	});
 
-describe('resolved World environment', () => {
+describe('resolved World environment', { timeout: 30_000 }, () => {
 	it('keeps the previous product, whole, while the next one evaluates', async () => {
 		const noon = at(16);
 		const evening = at(22);

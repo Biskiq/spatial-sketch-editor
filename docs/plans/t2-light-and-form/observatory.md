@@ -20,6 +20,61 @@ E1 supplies the disc-free radiance and bodies in the existing LF4 frame. A prepa
 
 **Exit.** Fix sites/instants at noon, horizon, −3°, −6°, deeper twilight, two lunar phases and two observer heights. Compare angular radiance samples, chromaticity, direct normal/horizontal diffuse illuminance and transmittance along known lengths with independent high-resolution integration; report photometric and spectral normalization. Compare with the Prague fitted reference only within its matched parameter range. Tune spectral count and table resolution to the Lab tolerances, demonstrate error vs refinement separately from model bias. Test planetary shadow, continuity over the horizon, d=0 and segment composition T₀₂=T₀₁T₁₂, S₀₂=S₀₁+T₀₁S₁₂. Frustum-ground silhouettes remain stable on an orbit. Preserve LF4 ephemeris checks and the measured night/day dynamic range under fixed display.
 
+### E1 landed
+
+[QA record](../../qa/e1-spectral-atmosphere/README.md).
+
+**State and format.** Scene format 23 replaces LF4's scalar haze with `SceneGeographicAtmosphere`. Its fields are:
+- aerosol optical depth at 550 nm, Ångström exponent, single-scattering albedo, asymmetry and scale height;
+- molecular scale height (the surface column is held fixed);
+- ozone column.
+
+The fixed planet radii and the ground albedo come from the existing source. Natural is AOD 0.0077, α 0, ω 0.9, g 0.8, 1200 m, 8000 m, 300 DU. Artistic adds bounded scattering and absorption multipliers in [0, 8]. The Sky panel keeps its existing Haze control as a log view of AOD.
+
+**One effective World atmosphere.** `atmosphere/spectral/world.ts` produces every product the World reads:
+- direct body light;
+- the disc-free, Earth-intersected sky field (`e1-horizon/1`, 128 × 64);
+- sky and ground irradiance;
+- the open-ground radiance;
+- the camera-independent aerial table.
+
+The sky field supersedes LF4's interim lower hemisphere and its RGB twilight fill. Background, sprites, LF5 skylight, LF6 bounce, reflections and the meter read only this product. Display gain stays in the presenter, and the background node decodes only the storage scale.
+
+**Spectral data.** `e1-spectral-data/1` ships:
+- the Wyman–Sloan–Shirley CIE 1931 fit (formulas only);
+- LF4's λ⁻⁴ Rayleigh law;
+- the ozone cross-section at 10 nm knots, from the BSD-3 Bruneton / Serdyuchenko source whose three knots LF4 admitted;
+- a 5772 K Planck solar shape normalized to LF4's illuminance.
+
+Transport uses 12 stratified bands over 400–700 nm, with the 360–830 nm tails folded in. Values stay nonnegative per band until one XYZ → linear Rec.709 conversion.
+
+**Transport.**
+- Bruneton-style horizon-aware column tables, with quadratic μ rows and log-domain interpolation.
+- Optical-depth-adaptive single scattering, with planetary shadow and the lit Lambertian ground at the ray end.
+- Hillaire Ψ = L₂/(1−f) on a 32 × 32 radial table with 64 directions, using the medium's phase functions rather than an isotropic L′.
+- A ground-diffuse table for the Earth-intersected lower field.
+- The Moon goes through the same response.
+
+**Aerial perspective.** `L = T·L_surface + S` is the scene fog node. A sky miss is the field through the background node, so the segment is never applied twice. The aerial table is camera-independent: 8 height levels from 0 to 2000 m × 16 azimuth × 32 elevation × 32 log-distance. A camera move, including a change of observer height, evaluates nothing. The 32 × 18 × 32 froxel candidate was rejected for that reason. `aerialSegment` is the exact segment contract for secondary rays and G3.
+
+**Retained work.** Recipe tables (columns, Ψ, ground diffuse) are reused across instants, bodies and cameras. Instant work is the field, the irradiance and the aerial table. The LF4 scheduler's coarse scrub, full release and latest-only cancellation are unchanged.
+
+**Qualification.** The comparison is against an independent spectral Monte Carlo reference built only from predeclared [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md).
+- In the Natural, high-site, no-ozone and aloft recipes, from 45° to −6°:
+  - direct ≤ 1 %;
+  - diffuse illuminance −0.3 to −8 %;
+  - median Δu′v′ 0.0034.
+- Known-length transmittance ≤ 6 × 10⁻⁵ absolute.
+- The 12-band vs 10 nm basis differ by ≤ 1.7 % in Y.
+- The visible-output witness passes 36 of 36 backend × response × case runs.
+
+**Open for the owner.** The isotropic multiple-scattering source is outside the Lab tolerance in these regimes:
+- AOD ≥ 0.4 (−7 to −71 %);
+- Sun ≤ −9° (−20 to −31 %);
+- the low anti-solar sky at −6°.
+
+Bounded successive orders were measured as insufficient at runtime cost. The options are recorded in the QA record's escalations.
+
 ## E2 · Cloud shadows, overcast, local media and wet surfaces
 
 Use an Earth-local height-bounded cloud layer with a horizontal band-limited coverage field, optical thickness, base/top heights, seed, weather coordinate origin and a fixed authored phase or wind/time displacement. Smooth vertical density vanishes at the boundaries. Overcast is the continuous high-coverage limit. Sample an advected deterministic field at the saved instant; no continuously advancing clock in a stopped World. Add local fog as **Scene-owned bounded density volumes** with world-local transform, density in m⁻¹ (or visibility converted by a declared contrast convention), single-scattering albedo and HG g. Preserve separate ownership of global atmosphere and placed volume records. Intersect ray with the bounds and sum coincident medium coefficients at the same position before integration.

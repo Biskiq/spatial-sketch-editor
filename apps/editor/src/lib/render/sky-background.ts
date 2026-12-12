@@ -46,12 +46,11 @@ export function skyGradientSampler({ zenith, horizon, glow }: SkyColors) {
  * place and disposes the previous texture. Without that, a later instant would
  * keep the first source's sky.
  *
- * Below the local horizon the background is the open ground's outgoing radiance
- * (`groundRadiance`), the same lower hemisphere the exterior reflection, LF5
- * skylight quadrature, LF6 escape and their references read. The disc-free
- * field carries no Earth intersection, so sampling it below the horizon gives
- * near-zero radiance and a black ring beyond the ground disc. E1's field, once
- * it includes ground reflectance and Earth intersection, supersedes this rule.
+ * The E1 field is Earth-intersected: below the horizon it is the open ground
+ * seen through the atmosphere from the World's sky observer, the same lower
+ * hemisphere the exterior reflection, LF5 skylight quadrature, LF6 escape and
+ * their references read. The visible background (`aerial-perspective.ts`)
+ * replaces that lower hemisphere with the ground at the camera's own height.
  */
 export const GEOGRAPHIC_SKY_WIDTH = 256;
 export const GEOGRAPHIC_SKY_HEIGHT = 128;
@@ -61,12 +60,9 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 	let lastKey: string | null = null;
 
 	function update(next: GeographicEnvironmentLook): DataTexture {
-		// Ground albedo is not part of the optical key; the ground radiance is.
-		const key = `${next.opticalKey}|${next.groundRadiance.join(',')}`;
+		const key = next.opticalKey;
 		if (current !== null && lastKey === key) return current;
 		const storageScale = 2 ** next.storageExponent;
-		const up = next.field.frame.up;
-		const ground = next.groundRadiance;
 		const data = new Uint16Array(GEOGRAPHIC_SKY_WIDTH * GEOGRAPHIC_SKY_HEIGHT * 4);
 		for (let row = 0; row < GEOGRAPHIC_SKY_HEIGHT; row += 1) {
 			const v = (row + 0.5) / GEOGRAPHIC_SKY_HEIGHT;
@@ -81,8 +77,7 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 					y,
 					cosLatitude * Math.sin(longitude),
 				];
-				const below = direction[0] * up[0] + direction[1] * up[1] + direction[2] * up[2] < 0;
-				const radiance = below ? ground : next.field.sample(direction);
+				const radiance = next.field.sample(direction);
 				const offset = (row * GEOGRAPHIC_SKY_WIDTH + column) * 4;
 				data[offset] = DataUtils.toHalfFloat(radiance[0] * storageScale);
 				data[offset + 1] = DataUtils.toHalfFloat(radiance[1] * storageScale);

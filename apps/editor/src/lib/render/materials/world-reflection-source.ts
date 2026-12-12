@@ -29,16 +29,12 @@ export function worldReflectionTexture(source: WorldReflectionSource): DataTextu
 			for (let column = 0; column < WIDTH; column++) {
 				const { x, y, z } = directionFor((column + 0.5) / WIDTH, (row + 0.5) / HEIGHT);
 				const offset = (row * WIDTH + column) * 4;
-				if (y < 0) {
-					pixels[offset] = clampHalf(source.ground[0]);
-					pixels[offset + 1] = clampHalf(source.ground[1]);
-					pixels[offset + 2] = clampHalf(source.ground[2]);
-				} else {
-					const radiance = source.field.sample([x, y, z]);
-					pixels[offset] = clampHalf(radiance[0]);
-					pixels[offset + 1] = clampHalf(radiance[1]);
-					pixels[offset + 2] = clampHalf(radiance[2]);
-				}
+				// The E1 field is Earth-intersected: the lower hemisphere is the
+				// aerial-perspective-lit ground, not a separate ground term.
+				const radiance = source.field.sample([x, y, z]);
+				pixels[offset] = clampHalf(radiance[0]);
+				pixels[offset + 1] = clampHalf(radiance[1]);
+				pixels[offset + 2] = clampHalf(radiance[2]);
 				pixels[offset + 3] = 1;
 			}
 		}

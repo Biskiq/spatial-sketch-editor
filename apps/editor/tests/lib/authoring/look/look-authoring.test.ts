@@ -88,7 +88,6 @@ function harness(options: {
 const GEOGRAPHIC_SOURCE = geographicSkyFrom({
 	site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 	instant: { utcSeconds: Date.UTC(2025, 5, 21, 16) / 1000, offsetMinutes: 0 },
-	atmosphere: { haze: 0.15 }
 });
 
 describe('T2 P0 — the Look authoring seam', () => {

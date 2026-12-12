@@ -5,6 +5,8 @@
 		SCENE_GEOGRAPHIC_UTC_MAX,
 		SCENE_GEOGRAPHIC_UTC_MIN,
 		SCENE_SKY_DEFAULT,
+		aerosolOpticalDepthOfHaze,
+		hazeOfAerosolOpticalDepth,
 		isGeographicSky,
 		type SceneSky,
 	} from '@portfolio/project-model/units';
@@ -78,7 +80,6 @@
 		void look.setGeographic({
 			site: { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 },
 			instant: { utcSeconds: now, offsetMinutes: 0 },
-			atmosphere: { haze: 0.15 },
 		});
 	}
 
@@ -387,8 +388,16 @@
 			Moon {geographicBodies ? geographicBodies.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.moon.altitudeDegrees.toFixed(1) : '—'}°
 			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV{/if}
 		</p>
-		<label class="range">Haze<input type="range" min="0" max="1" step="0.01" value={geo.atmosphere.haze} disabled={look.busy}
-			onchange={(event) => void look.updateGeographic({ atmosphere: { haze: event.currentTarget.valueAsNumber } })} /></label>
+		<!-- Haze is a logarithmic view of the physical aerosol optical depth (E1). -->
+		<label class="range">Haze<input type="range" min="0" max="1" step="0.01"
+			value={hazeOfAerosolOpticalDepth(geo.atmosphere.aerosolOpticalDepth)} disabled={look.busy}
+			onchange={(event) => void look.updateGeographic({ atmosphere: { aerosolOpticalDepth: aerosolOpticalDepthOfHaze(event.currentTarget.valueAsNumber) } })} /></label>
+		<label class="range">Aerosol optical depth<input type="number" min="0" max="3" step="0.001"
+			value={geo.atmosphere.aerosolOpticalDepth} disabled={look.busy}
+			onchange={(event) => {
+				const value = event.currentTarget.valueAsNumber;
+				if (Number.isFinite(value)) void look.updateGeographic({ atmosphere: { aerosolOpticalDepth: Math.min(3, Math.max(0, value)) } });
+			}} /></label>
 		<label class="color"><span>Hold display baseline</span>
 			<input type="checkbox" role="switch" checked={geographicReading?.held ?? false} disabled={look.busy}
 				onchange={(event) => holdBaseline(event.currentTarget.checked)} />
