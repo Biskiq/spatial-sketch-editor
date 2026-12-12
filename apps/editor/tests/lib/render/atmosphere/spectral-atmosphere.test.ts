@@ -78,6 +78,27 @@ describe('E1 direct light and planetary shadow', () => {
 		expect(below.blocked).toBe(true);
 	});
 
+	it('lights a disc cut by the horizon with its visible part, not its centre', () => {
+		const radius = (0.2666 * Math.PI) / 180;
+		const setting = (centre: number, fraction: number) =>
+			buildWorldAtmosphere(
+				worldRecipeTables(NATURAL_EARTH_RECIPE, 'coarse'),
+				frame,
+				{ direction: toward(centre), aboveLux: SUN_LUX, discFraction: fraction, angularRadiusRadians: radius },
+				NO_MOON,
+				{ quality: 'coarse', sourcesKey: `disc|${centre}` },
+			).sun;
+		// Upper limb only (centre 0.2° down, 7.2 % visible): the centre is shadowed, the limb is not.
+		const limb = setting(-0.2, 0.072);
+		expect(limb.blocked).toBe(false);
+		expect(Y(limb.normalRgb)).toBeGreaterThan(0);
+		// Half a disc on the horizon carries its upper half's mean transmittance, above the centre's.
+		const half = setting(0, 0.5);
+		const centreOnly = worldTransmittance(worldColumnOptics(NATURAL_EARTH_RECIPE), toward(0));
+		expect(Y(half.transmittanceRgb)).toBeGreaterThan(1.2 * Y(centreOnly.transmittance));
+		expect(Y(half.normalRgb)).toBeLessThan(Y(setting(0.2, 0.928).normalRgb));
+	});
+
 	it('keeps the twilight sky lit from the sunlit upper atmosphere after sunset', () => {
 		let previous = Infinity;
 		for (const altitude of [-1, -3, -6, -9, -12]) {

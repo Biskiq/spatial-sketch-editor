@@ -24,7 +24,7 @@ describe('E1 atmosphere validity', () => {
 		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, scatteringScale: 2 }, false)).toBe('artistic');
 		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, absorptionScale: 0 }, false)).toBe('artistic');
 		const [, aodMax] = QUALIFIED_RECIPE_SPAN.aerosolOpticalDepth;
-		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: aodMax }, false)).toBe('qualified');
+		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: aodMax }, false)).toBe('interpolated');
 		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: aodMax + 0.5 }, false)).toBe(
 			'unqualified',
 		);
@@ -32,7 +32,7 @@ describe('E1 atmosphere validity', () => {
 		expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, aerosolAsymmetry: 0.95 }, false)).toBe('unqualified');
 	});
 
-	it('qualifies every reference recipe (MATCHED-INPUTS) and nothing outside their hull', () => {
+	it('names the reference recipes (MATCHED-INPUTS), interpolates inside their hull, and nothing outside', () => {
 		const references = [
 			{},
 			{ aerosolOpticalDepth: 0.4, angstromExponent: 1.3, aerosolAlbedo: 0.93, aerosolAsymmetry: 0.7, aerosolScaleHeightMeters: 1500 },
@@ -41,7 +41,14 @@ describe('E1 atmosphere validity', () => {
 			{ ozoneColumnDobson: 0 },
 		];
 		for (const patch of references)
-			expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, ...patch }, false)).toBe('qualified');
+			expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, ...patch }, false)).toBe('reference');
+		// Inside the hull but not measured: a mixed combination, or another ground albedo.
+		for (const patch of [
+			{ aerosolOpticalDepth: 1, aerosolAsymmetry: 0.7 },
+			{ siteElevationMeters: 3000, ozoneColumnDobson: 0 },
+			{ groundAlbedo: [0.6, 0.6, 0.6] as const },
+		])
+			expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, ...patch }, false)).toBe('interpolated');
 		for (const patch of [{ molecularScaleHeightMeters: 6000 }, { ozoneColumnDobson: 600 }, { aerosolAlbedo: 1 }])
 			expect(recipeEnvelope({ ...NATURAL_EARTH_RECIPE, ...patch }, false)).toBe('unqualified');
 	});
@@ -51,6 +58,9 @@ describe('E1 atmosphere validity', () => {
 			atmosphereValidityLabel(atmosphereValidity(...args));
 		expect(label('directional', 'full', NATURAL_EARTH_RECIPE, false)).toBe('Atmosphere physical');
 		expect(label('directional', 'coarse', NATURAL_EARTH_RECIPE, false)).toBe('Atmosphere physical, coarse');
+		expect(label('directional', 'full', { ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: 0.1 }, false)).toBe(
+			'Atmosphere physical, interpolated between reference recipes',
+		);
 		expect(label('preview', 'full', NATURAL_EARTH_RECIPE, false)).toBe(
 			'Atmosphere preview, not physically qualified',
 		);

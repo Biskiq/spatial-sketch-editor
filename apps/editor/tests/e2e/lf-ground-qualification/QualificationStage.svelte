@@ -62,9 +62,13 @@
 		// upgrade from the labelled preview. Other witnesses keep one product.
 		directional: new URLSearchParams(location.search).get('directional') !== '1' ? undefined : {
 			preparation: (onReady) => createDirectionalPreparation({ onReady }),
-			install(recipe, blocks) {
-				installWorldDirectional(assembleDirectionalTable(createSpectralMedium(recipe, worldBasis()), blocks));
-				return true;
+			async install(recipe, blocks) {
+				try {
+					installWorldDirectional(assembleDirectionalTable(createSpectralMedium(recipe, worldBasis()), blocks));
+					return 'installed';
+				} catch {
+					return 'rejected';
+				}
 			},
 		},
 	});

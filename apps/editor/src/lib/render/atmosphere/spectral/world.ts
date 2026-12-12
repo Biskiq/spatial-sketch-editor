@@ -196,6 +196,8 @@ export type WorldBodyInput = {
 	readonly direction: Vec3;
 	readonly aboveLux: number;
 	readonly discFraction: number;
+	/** Angular radius, radians: a disc cut by the horizon averages its visible part's transmittance. */
+	readonly angularRadiusRadians?: number;
 };
 
 export type WorldAtmosphere = {
@@ -265,8 +267,20 @@ export function buildWorldAtmosphere(
 		tables,
 		transport: recipeTransport(tables),
 		observerHeightMeters: height,
-		sun: directSpectral(tables, height, sunBody, sunInput.discFraction),
-		moon: directSpectral(tables, height, moonBody, moonInput.discFraction),
+		sun: directSpectral(
+			tables,
+			height,
+			sunBody,
+			sunInput.discFraction,
+			sunInput.angularRadiusRadians,
+		),
+		moon: directSpectral(
+			tables,
+			height,
+			moonBody,
+			moonInput.discFraction,
+			moonInput.angularRadiusRadians,
+		),
 		field,
 		skyIrradiance: fieldIrradiance(field, frame.up),
 		groundIrradiance: fieldIrradiance(field, down),

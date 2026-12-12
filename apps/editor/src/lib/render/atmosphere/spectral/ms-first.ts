@@ -185,6 +185,7 @@ export function firstOrderLong(
 	weights: readonly MsPathWeights[],
 	bands: readonly number[],
 	out: Float32Array,
+	onRadius?: (radius: number, radiusCount: number) => void,
 ): void {
 	const o = grid.options;
 	const N = grid.nodeCount;
@@ -196,6 +197,7 @@ export function firstOrderLong(
 	const albedo = bands.map((b) => medium.groundAlbedo[b]! / Math.PI);
 	const acc = new Float64Array(nb);
 	for (let i = 0; i < o.radiusCount; i += 1) {
+		onRadius?.(i, o.radiusCount);
 		const r = grid.radii[i]!;
 		for (let k = 0; k < grid.viewCount; k += 1) {
 			const c = i * grid.viewCount + k;

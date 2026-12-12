@@ -467,11 +467,13 @@ export function resolveGeographicOpticalProduct(
 			direction: bodies.sun.geometricDirection,
 			aboveLux: sunAboveLux,
 			discFraction: bodies.sun.geometricVisibleDiscFraction,
+			angularRadiusRadians: bodies.sun.angularRadiusRadians,
 		},
 		{
 			direction: bodies.moon.geometricDirection,
 			aboveLux: moonAboveLux,
 			discFraction: bodies.moon.geometricVisibleDiscFraction,
+			angularRadiusRadians: bodies.moon.angularRadiusRadians,
 		},
 		{ quality, tint: sky.artistic?.skyTint, sourcesKey },
 	);

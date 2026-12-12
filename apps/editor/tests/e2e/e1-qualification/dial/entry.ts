@@ -7,6 +7,9 @@
  * - latency of delivered coarse products and release → full settle;
  * - time from the first (preview) product to the directional upgrade;
  * - abandonment when the recipe changes during preparation;
+ * - dense haze (AOD 2) through the browser pool: block progress over time, a
+ *   cancellation (cleared Sky) mid-job and its release latency, then a full
+ *   preparation to the directional upgrade;
  * - worker counts, the main-realm product cache and the JS heap after idle and
  *   after dispose.
  * `window.__e1Dial.run()` returns the record; `dial.mjs` drives it.
@@ -108,6 +111,64 @@ async function run() {
 		};
 	}
 
+	/** Preparation progress, sampled every 250 ms until `done`. */
+	async function progressUntil(done: () => boolean, timeoutMs: number) {
+		const start = performance.now();
+		/** [ms, blocks solved, blocks in all, steps solved]. */
+		const samples: [number, number, number, number][] = [];
+		while (!done() && performance.now() - start < timeoutMs) {
+			const p = scheduler.stats().preparation!;
+			samples.push([Math.round(performance.now() - start), p.blocksDone, p.blocksTotal, p.stepsSolved]);
+			await new Promise((r) => setTimeout(r, 250));
+		}
+		return { ms: done() ? performance.now() - start : null, samples };
+	}
+
+	async function densePreparation() {
+		const sky = skyAt(DUSK + 600, 2);
+		const before = scheduler.stats().preparation!;
+		// Cancelled mid-block, once the workers have solved some steps (the Sky is cleared).
+		request(sky, 'full');
+		const firstSteps = await progressUntil(() => scheduler.stats().preparation!.stepsSolved >= 12, 120_000);
+		const cancelledAt = performance.now();
+		scheduler.cancel();
+		const released = await until(() => scheduler.stats().preparation!.liveWorkers === 0, 10_000);
+		const afterCancel = scheduler.stats().preparation!;
+		await new Promise((r) => setTimeout(r, 300));
+		// Requested again: prepared to the directional upgrade.
+		const t0 = performance.now();
+		request(sky, 'full');
+		const full = await progressUntil(
+			() =>
+				deliveries.some(
+					(d) =>
+						d.at > t0 &&
+						d.product.source.atmosphere.aerosolOpticalDepth === 2 &&
+						d.product.validity.transport === 'directional',
+				),
+			300_000,
+		);
+		const after = scheduler.stats().preparation!;
+		return {
+			aerosolOpticalDepth: 2,
+			firstSteps,
+			cancellation: {
+				releaseMs: released,
+				abandoned: afterCancel.abandoned - before.abandoned,
+				liveWorkersAfter: afterCancel.liveWorkers,
+				noUpgradeAfterCancel: !deliveries.some(
+					(d) =>
+						d.at > cancelledAt &&
+						d.at < t0 &&
+						d.product.source.atmosphere.aerosolOpticalDepth === 2,
+				),
+			},
+			qualifyMs: full.ms,
+			preparationMs: after.lastDurationMs,
+			progress: full.samples,
+		};
+	}
+
 	const heapStart = heap();
 	const t0 = performance.now();
 	request(skyAt(DUSK), 'full');
@@ -139,6 +200,7 @@ async function run() {
 			),
 		180_000,
 	);
+	const dense = await densePreparation();
 	const idleMs = await until(() => scheduler.stats().preparation?.liveWorkers === 0, 30_000);
 	const idle = { stats: scheduler.stats(), residency: geographicProductResidency(), heap: heap(), idleMs };
 	scheduler.dispose();
@@ -154,6 +216,7 @@ async function run() {
 		statsAfterUpgrade,
 		drags: [preparing, directional],
 		recipeChange: { upgradeMs: recipeUpgradeMs, firstRunning, abandoned },
+		dense,
 		idle,
 		disposed: scheduler.stats(),
 	};

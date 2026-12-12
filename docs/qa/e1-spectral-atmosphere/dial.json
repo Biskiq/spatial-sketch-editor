@@ -1,21 +1,21 @@
 {
  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
  "hardwareConcurrency": 8,
- "heapStart": 27559266,
- "firstMs": 3598,
+ "heapStart": 27608932,
+ "firstMs": 3845.100000023842,
  "firstTransport": "preview",
- "upgradedAfterMs": 9055.899999976158,
+ "upgradedAfterMs": 9839.300000071526,
  "statsAfterUpgrade": {
   "workerBacked": true,
   "requested": 184,
-  "started": 26,
-  "completed": 25,
-  "coalesced": 158,
+  "started": 24,
+  "completed": 23,
+  "coalesced": 160,
   "cancelled": 1,
-  "coarseCompleted": 22,
+  "coarseCompleted": 20,
   "fullCompleted": 3,
-  "lastDurationMs": 1115.1000000238419,
-  "maxDurationMs": 3580.100000023842,
+  "lastDurationMs": 1233.3000000715256,
+  "maxDurationMs": 3826.399999976158,
   "directionalRecipes": 1,
   "upgrades": 1,
   "preparation": {
@@ -26,23 +26,26 @@
    "failed": 0,
    "liveWorkers": 0,
    "peakWorkers": 4,
-   "lastDurationMs": 4354.899999976158
+   "lastDurationMs": 4747.199999928474,
+   "blocksDone": 0,
+   "blocksTotal": 0,
+   "stepsSolved": 0
   }
  },
  "drags": [
   {
    "label": "during-preparation",
    "frames": 181,
-   "frameP95Ms": 16.799999999999272,
+   "frameP95Ms": 16.700000000000728,
    "frameMaxMs": 16.800000000000182,
    "longTasks": [],
-   "coarseDelivered": 22,
-   "coarseLatencyP50Ms": 100.69999992847443,
-   "coarseLatencyP95Ms": 189.30000007152557,
+   "coarseDelivered": 20,
+   "coarseLatencyP50Ms": 94.60000002384186,
+   "coarseLatencyP95Ms": 1142,
    "coarseTransports": [
     "preview"
    ],
-   "settleMs": 727.6000000238419,
+   "settleMs": 782.7000000476837,
    "settledTransport": "preview",
    "endInstant": 1742523279
   },
@@ -52,76 +55,706 @@
    "frameP95Ms": 16.700000000000728,
    "frameMaxMs": 16.80000000000109,
    "longTasks": [],
-   "coarseDelivered": 23,
-   "coarseLatencyP50Ms": 138.89999997615814,
-   "coarseLatencyP95Ms": 141.70000004768372,
+   "coarseDelivered": 22,
+   "coarseLatencyP50Ms": 141.5,
+   "coarseLatencyP95Ms": 148,
    "coarseTransports": [
     "directional"
    ],
-   "settleMs": 1142.2999999523163,
+   "settleMs": 1172.5,
    "settledTransport": "directional",
    "endInstant": 1742531424
   }
  ],
  "recipeChange": {
-  "upgradeMs": 8718.700000047684,
+  "upgradeMs": 9917.700000047684,
   "firstRunning": true,
   "abandoned": 1
+ },
+ "dense": {
+  "aerosolOpticalDepth": 2,
+  "firstSteps": {
+   "ms": 9789.800000071526,
+   "samples": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     251,
+     0,
+     0,
+     0
+    ],
+    [
+     502,
+     0,
+     0,
+     0
+    ],
+    [
+     753,
+     0,
+     0,
+     0
+    ],
+    [
+     1005,
+     0,
+     0,
+     0
+    ],
+    [
+     1256,
+     0,
+     0,
+     0
+    ],
+    [
+     1507,
+     0,
+     0,
+     0
+    ],
+    [
+     1758,
+     0,
+     0,
+     0
+    ],
+    [
+     2009,
+     0,
+     0,
+     0
+    ],
+    [
+     2260,
+     0,
+     0,
+     0
+    ],
+    [
+     2511,
+     0,
+     0,
+     0
+    ],
+    [
+     2761,
+     0,
+     0,
+     0
+    ],
+    [
+     3012,
+     0,
+     0,
+     0
+    ],
+    [
+     3263,
+     0,
+     0,
+     0
+    ],
+    [
+     3514,
+     0,
+     0,
+     0
+    ],
+    [
+     3764,
+     0,
+     0,
+     0
+    ],
+    [
+     4015,
+     0,
+     0,
+     0
+    ],
+    [
+     4266,
+     0,
+     0,
+     0
+    ],
+    [
+     4517,
+     0,
+     0,
+     0
+    ],
+    [
+     4768,
+     0,
+     0,
+     0
+    ],
+    [
+     5019,
+     0,
+     0,
+     0
+    ],
+    [
+     5270,
+     0,
+     0,
+     0
+    ],
+    [
+     5521,
+     0,
+     0,
+     0
+    ],
+    [
+     5772,
+     0,
+     0,
+     0
+    ],
+    [
+     6024,
+     0,
+     0,
+     0
+    ],
+    [
+     6275,
+     0,
+     0,
+     0
+    ],
+    [
+     6526,
+     0,
+     0,
+     0
+    ],
+    [
+     6777,
+     0,
+     0,
+     0
+    ],
+    [
+     7028,
+     0,
+     0,
+     0
+    ],
+    [
+     7279,
+     0,
+     0,
+     0
+    ],
+    [
+     7530,
+     0,
+     0,
+     0
+    ],
+    [
+     7780,
+     0,
+     0,
+     0
+    ],
+    [
+     8031,
+     0,
+     0,
+     0
+    ],
+    [
+     8282,
+     0,
+     0,
+     0
+    ],
+    [
+     8533,
+     0,
+     0,
+     0
+    ],
+    [
+     8784,
+     0,
+     0,
+     0
+    ],
+    [
+     9036,
+     0,
+     4,
+     0
+    ],
+    [
+     9287,
+     0,
+     4,
+     4
+    ],
+    [
+     9538,
+     0,
+     4,
+     8
+    ]
+   ]
+  },
+  "cancellation": {
+   "releaseMs": 0,
+   "abandoned": 1,
+   "liveWorkersAfter": 0,
+   "noUpgradeAfterCancel": true
+  },
+  "qualifyMs": 15577.399999976158,
+  "preparationMs": 13121.5,
+  "progress": [
+   [
+    0,
+    0,
+    4,
+    0
+   ],
+   [
+    251,
+    0,
+    4,
+    0
+   ],
+   [
+    503,
+    0,
+    4,
+    0
+   ],
+   [
+    754,
+    0,
+    4,
+    4
+   ],
+   [
+    1005,
+    0,
+    4,
+    5
+   ],
+   [
+    1257,
+    0,
+    4,
+    8
+   ],
+   [
+    1507,
+    0,
+    4,
+    12
+   ],
+   [
+    1759,
+    0,
+    4,
+    12
+   ],
+   [
+    2010,
+    0,
+    4,
+    12
+   ],
+   [
+    2262,
+    0,
+    4,
+    16
+   ],
+   [
+    2513,
+    0,
+    4,
+    16
+   ],
+   [
+    2764,
+    0,
+    4,
+    16
+   ],
+   [
+    3016,
+    0,
+    4,
+    18
+   ],
+   [
+    3267,
+    0,
+    4,
+    20
+   ],
+   [
+    3518,
+    0,
+    4,
+    20
+   ],
+   [
+    3769,
+    0,
+    4,
+    22
+   ],
+   [
+    4021,
+    0,
+    4,
+    24
+   ],
+   [
+    4272,
+    0,
+    4,
+    24
+   ],
+   [
+    4523,
+    0,
+    4,
+    24
+   ],
+   [
+    4774,
+    0,
+    4,
+    28
+   ],
+   [
+    5025,
+    0,
+    4,
+    28
+   ],
+   [
+    5276,
+    0,
+    4,
+    28
+   ],
+   [
+    5527,
+    0,
+    4,
+    28
+   ],
+   [
+    5779,
+    0,
+    4,
+    32
+   ],
+   [
+    6030,
+    0,
+    4,
+    32
+   ],
+   [
+    6281,
+    0,
+    4,
+    32
+   ],
+   [
+    6533,
+    0,
+    4,
+    33
+   ],
+   [
+    6784,
+    0,
+    4,
+    36
+   ],
+   [
+    7035,
+    0,
+    4,
+    36
+   ],
+   [
+    7287,
+    0,
+    4,
+    38
+   ],
+   [
+    7539,
+    0,
+    4,
+    40
+   ],
+   [
+    7790,
+    0,
+    4,
+    40
+   ],
+   [
+    8041,
+    0,
+    4,
+    44
+   ],
+   [
+    8292,
+    0,
+    4,
+    44
+   ],
+   [
+    8543,
+    0,
+    4,
+    46
+   ],
+   [
+    8795,
+    0,
+    4,
+    48
+   ],
+   [
+    9046,
+    0,
+    4,
+    49
+   ],
+   [
+    9298,
+    0,
+    4,
+    52
+   ],
+   [
+    9549,
+    0,
+    4,
+    53
+   ],
+   [
+    9800,
+    0,
+    4,
+    56
+   ],
+   [
+    10052,
+    0,
+    4,
+    57
+   ],
+   [
+    10303,
+    0,
+    4,
+    60
+   ],
+   [
+    10554,
+    0,
+    4,
+    61
+   ],
+   [
+    10806,
+    0,
+    4,
+    65
+   ],
+   [
+    11057,
+    0,
+    4,
+    72
+   ],
+   [
+    11308,
+    0,
+    4,
+    77
+   ],
+   [
+    11559,
+    0,
+    4,
+    84
+   ],
+   [
+    11811,
+    0,
+    4,
+    89
+   ],
+   [
+    12062,
+    0,
+    4,
+    96
+   ],
+   [
+    12313,
+    0,
+    4,
+    101
+   ],
+   [
+    12564,
+    0,
+    4,
+    109
+   ],
+   [
+    12815,
+    0,
+    4,
+    114
+   ],
+   [
+    13067,
+    2,
+    4,
+    120
+   ],
+   [
+    13318,
+    0,
+    0,
+    0
+   ],
+   [
+    13569,
+    0,
+    0,
+    0
+   ],
+   [
+    13820,
+    0,
+    0,
+    0
+   ],
+   [
+    14071,
+    0,
+    0,
+    0
+   ],
+   [
+    14322,
+    0,
+    0,
+    0
+   ],
+   [
+    14573,
+    0,
+    0,
+    0
+   ],
+   [
+    14824,
+    0,
+    0,
+    0
+   ],
+   [
+    15075,
+    0,
+    0,
+    0
+   ],
+   [
+    15326,
+    0,
+    0,
+    0
+   ]
+  ]
  },
  "idle": {
   "stats": {
    "workerBacked": true,
-   "requested": 369,
-   "started": 54,
+   "requested": 372,
+   "started": 53,
    "completed": 51,
-   "coalesced": 315,
-   "cancelled": 3,
-   "coarseCompleted": 45,
-   "fullCompleted": 6,
-   "lastDurationMs": 2421.6999999284744,
-   "maxDurationMs": 4621.399999976158,
+   "coalesced": 318,
+   "cancelled": 2,
+   "coarseCompleted": 42,
+   "fullCompleted": 9,
+   "lastDurationMs": 2380.7999999523163,
+   "maxDurationMs": 8793,
    "directionalRecipes": 2,
-   "upgrades": 2,
+   "upgrades": 3,
    "preparation": {
     "supported": true,
-    "started": 3,
-    "completed": 2,
-    "abandoned": 1,
+    "started": 5,
+    "completed": 3,
+    "abandoned": 2,
     "failed": 0,
     "liveWorkers": 0,
     "peakWorkers": 4,
-    "lastDurationMs": 6083.699999928474
+    "lastDurationMs": 13121.5,
+    "blocksDone": 0,
+    "blocksTotal": 0,
+    "stepsSolved": 0
    }
   },
   "residency": {
-   "products": 10,
-   "bytes": 50084352
+   "products": 3,
+   "bytes": 42762240
   },
-  "heap": 160022054,
+  "heap": 199980300,
   "idleMs": 0
  },
  "disposed": {
   "workerBacked": true,
-  "requested": 369,
-  "started": 54,
+  "requested": 372,
+  "started": 53,
   "completed": 51,
-  "coalesced": 315,
-  "cancelled": 3,
-  "coarseCompleted": 45,
-  "fullCompleted": 6,
-  "lastDurationMs": 2421.6999999284744,
-  "maxDurationMs": 4621.399999976158,
+  "coalesced": 318,
+  "cancelled": 2,
+  "coarseCompleted": 42,
+  "fullCompleted": 9,
+  "lastDurationMs": 2380.7999999523163,
+  "maxDurationMs": 8793,
   "directionalRecipes": 2,
-  "upgrades": 2,
+  "upgrades": 3,
   "preparation": {
    "supported": true,
-   "started": 3,
-   "completed": 2,
-   "abandoned": 1,
+   "started": 5,
+   "completed": 3,
+   "abandoned": 2,
    "failed": 0,
    "liveWorkers": 0,
    "peakWorkers": 4,
-   "lastDurationMs": 6083.699999928474
+   "lastDurationMs": 13121.5,
+   "blocksDone": 0,
+   "blocksTotal": 0,
+   "stepsSolved": 0
   }
  },
  "errors": [],

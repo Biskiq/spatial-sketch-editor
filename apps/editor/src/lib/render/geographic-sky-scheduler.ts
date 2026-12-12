@@ -108,11 +108,22 @@ type PendingRequest = {
 	readonly onResult: (product: GeographicOpticalProduct) => void;
 };
 
+/**
+ * How a prepared table's installation ended: held by the evaluator's realm,
+ * refused by it (assembly failed), or never acknowledged (the realm is gone).
+ */
+export type DirectionalInstallOutcome = 'installed' | 'rejected' | 'unreachable';
+
+type DirectionalInstall = (
+	recipe: EarthRecipe,
+	blocks: MsBandSolution[],
+) => Promise<DirectionalInstallOutcome>;
+
 type OwnedEvaluator = {
 	readonly workerBacked: boolean;
 	readonly evaluate: GeographicSkyEvaluator;
 	/** Hand a prepared directional table to the evaluation worker (transferred). */
-	readonly installDirectional: ((recipe: EarthRecipe, blocks: MsBandSolution[]) => boolean) | null;
+	readonly installDirectional: DirectionalInstall | null;
 	readonly dispose: () => void;
 };
 
@@ -137,8 +148,19 @@ function createWorkerEvaluator(): OwnedEvaluator {
 				readonly reject: (reason: unknown) => void;
 			}
 		>();
+		/** Installs awaiting the realm's acknowledgement. */
+		const installs = new Map<number, (outcome: DirectionalInstallOutcome) => void>();
+		const settleInstalls = () => {
+			for (const settle of installs.values()) settle('unreachable');
+			installs.clear();
+		};
 		worker.onmessage = (event: MessageEvent<GeographicSkyWorkerResponse>) => {
 			const message = event.data;
+			if (message.kind === 'installed') {
+				installs.get(message.id)?.(message.ok ? 'installed' : 'rejected');
+				installs.delete(message.id);
+				return;
+			}
 			const entry = inflight.get(message.id);
 			if (entry === undefined) return;
 			inflight.delete(message.id);
@@ -160,23 +182,29 @@ function createWorkerEvaluator(): OwnedEvaluator {
 				entry.reject(new Error(event.message || 'geographic sky worker error'));
 			}
 			inflight.clear();
+			settleInstalls();
 		};
 		return {
 			workerBacked: true,
 			installDirectional(recipe, blocks) {
-				if (workerBroken) return false;
-				const request: GeographicSkyWorkerRequest = { kind: 'directional', recipe, blocks };
+				if (workerBroken) return Promise.resolve('unreachable');
+				nextId += 1;
+				const id = nextId;
+				const request: GeographicSkyWorkerRequest = { kind: 'directional', id, recipe, blocks };
 				const transfer = blocks.flatMap((b) => [
 					b.rayleigh.buffer,
 					b.aerosol.buffer,
 					b.groundIrradiance.buffer,
 				]);
-				try {
-					worker.postMessage(request, transfer);
-					return true;
-				} catch {
-					return false;
-				}
+				return new Promise<DirectionalInstallOutcome>((settle) => {
+					installs.set(id, settle);
+					try {
+						worker.postMessage(request, transfer);
+					} catch {
+						installs.delete(id);
+						settle('unreachable');
+					}
+				});
 			},
 			evaluate(sky, quality) {
 				// Strip Svelte $state proxies before structuredClone across the worker boundary.
@@ -203,6 +231,7 @@ function createWorkerEvaluator(): OwnedEvaluator {
 					entry.reject(new Error('geographic sky worker disposed'));
 				}
 				inflight.clear();
+				settleInstalls();
 				worker.terminate();
 			},
 		};
@@ -227,7 +256,7 @@ export function createGeographicSkyScheduler(options?: {
 		readonly preparation: (
 			onReady: (recipe: EarthRecipe, blocks: MsBandSolution[]) => void,
 		) => DirectionalPreparation;
-		readonly install: (recipe: EarthRecipe, blocks: MsBandSolution[]) => boolean;
+		readonly install: DirectionalInstall;
 	};
 }): GeographicSkyScheduler {
 	const owned = options?.evaluate ? null : createWorkerEvaluator();
@@ -240,7 +269,11 @@ export function createGeographicSkyScheduler(options?: {
 	 * an evicted recipe is again a preview that prepares, never a stale label.
 	 */
 	const directionalKeys = new Set<string>();
-	/** The realm refused an install (broken or unreachable): preparing more would only repeat work. */
+	/** Prepared tables sent to the realm and not yet acknowledged. */
+	const installing = new Set<string>();
+	/** Recipes whose table the realm refused: preparing them again would repeat the failure. */
+	const rejectedKeys = new Set<string>();
+	/** The realm is unreachable: preparing anything more would only repeat work. */
 	let installRefused = false;
 	let upgrades = 0;
 	let latest: Omit<PendingRequest, 'token'> | null = null;
@@ -254,19 +287,24 @@ export function createGeographicSkyScheduler(options?: {
 
 	function onDirectionalReady(recipe: EarthRecipe, blocks: MsBandSolution[]): void {
 		if (disposed || install === null) return;
-		if (!install(recipe, blocks)) {
-			installRefused = true;
-			return;
-		}
 		const key = recipeKeyOf(recipe);
-		directionalKeys.delete(key);
-		while (directionalKeys.size >= DIRECTIONAL_CACHE_MAX)
-			directionalKeys.delete(directionalKeys.values().next().value as string);
-		directionalKeys.add(key);
-		const current = latest;
-		if (current === null || recipeKeyOf(earthRecipeOf(current.sky)) !== key) return;
-		upgrades += 1;
-		request(current.sky, current.quality, current.onResult);
+		installing.add(key);
+		void install(recipe, blocks).then((outcome) => {
+			installing.delete(key);
+			if (disposed) return;
+			if (outcome === 'unreachable') installRefused = true;
+			if (outcome === 'rejected') rejectedKeys.add(key);
+			if (outcome !== 'installed') return;
+			// Acknowledged in install order, so this mirrors the realm's eviction.
+			directionalKeys.delete(key);
+			while (directionalKeys.size >= DIRECTIONAL_CACHE_MAX)
+				directionalKeys.delete(directionalKeys.values().next().value as string);
+			directionalKeys.add(key);
+			const current = latest;
+			if (current === null || recipeKeyOf(earthRecipeOf(current.sky)) !== key) return;
+			upgrades += 1;
+			request(current.sky, current.quality, current.onResult);
+		});
 	}
 
 	function cachedFor(sky: SceneGeographicSky, quality: GeographicSkyQuality) {
@@ -279,20 +317,30 @@ export function createGeographicSkyScheduler(options?: {
 		);
 	}
 
-	/**
-	 * Prepare a recipe's directional table. An installed recipe (or a realm that
-	 * refused an install) never prepares again.
-	 */
-	function prepareFor(sky: SceneGeographicSky): void {
-		if (preparation === null || installRefused) return;
-		const recipe = earthRecipeOf(sky);
-		if (!directionalKeys.has(recipeKeyOf(recipe))) preparation.prepare(recipe);
+	/** Whether a recipe still needs its table: not held, installing or refused. */
+	function needsPreparation(key: string): boolean {
+		return (
+			!installRefused && !directionalKeys.has(key) && !installing.has(key) && !rejectedKeys.has(key)
+		);
 	}
 
-	/** A request for another recipe abandons the running job at once (latest only). */
+	function prepareFor(sky: SceneGeographicSky): void {
+		const recipe = earthRecipeOf(sky);
+		if (preparation !== null && needsPreparation(recipeKeyOf(recipe))) preparation.prepare(recipe);
+	}
+
+	/**
+	 * A request for another recipe supersedes the running job at once: it prepares
+	 * the new recipe, or only abandons the job when the new one needs no table.
+	 */
 	function switchPreparation(sky: SceneGeographicSky): void {
-		if (preparation?.runningKey == null) return;
-		if (preparation.runningKey !== recipeKeyOf(earthRecipeOf(sky))) prepareFor(sky);
+		const running = preparation?.runningKey;
+		if (preparation == null || running == null) return;
+		const recipe = earthRecipeOf(sky);
+		const key = recipeKeyOf(recipe);
+		if (running === key) return;
+		if (needsPreparation(key)) preparation.prepare(recipe);
+		else preparation.abandon();
 	}
 
 	/** Otherwise a preview starts preparation once delivered, so it never slows the first preview. */
@@ -406,6 +454,9 @@ export function createGeographicSkyScheduler(options?: {
 	return {
 		request,
 		cancel() {
+			// A cleared Sky: no later table may upgrade (resurrect) the cancelled request.
+			latest = null;
+			preparation?.abandon();
 			if (pending !== null || inFlight) {
 				latestToken += 1;
 				cancelFloor = latestToken;

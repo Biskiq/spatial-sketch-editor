@@ -14,6 +14,7 @@ dependencies.
 | `montecarlo.mjs` | Spectral Monte Carlo of all scattering orders, PRNG, seed statistics, `worker_threads` pool. |
 | `run.mjs` | Runs every predeclared case and writes `results.json`. |
 | `selftest.mjs` | Analytic, conservation and cross-estimator checks; writes `selftest.json`. |
+| `bodies.mjs` | Focused partial-disc (Sun centre +0.2°, 0°, −0.2°) and simultaneous Sun −12° + Moon 25° references for the natural atmosphere; writes `bodies.json`. |
 
 ## Deterministic integrals
 

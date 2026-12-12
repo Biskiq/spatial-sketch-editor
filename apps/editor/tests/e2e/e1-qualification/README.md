@@ -22,6 +22,19 @@ npx vite-node tests/e2e/e1-qualification/compare.ts \
   tests/e2e/e1-qualification/comparison.json   # ≈ 2 min
 ```
 
+## Partial disc and simultaneous bodies
+
+`reference/bodies.mjs` (≈ 1 min on 6 workers) averages the point-source reference over a Sun
+disc cut by the horizon and superposes a full Moon at 25° on the Sun at −12°; it writes
+`reference/bodies.json`. `bodies.ts` evaluates production as it ships (geometric disc fraction,
+visible-disc transmittance, disc-free centre-source sky, both bodies in one transport) and
+writes `bodies-comparison.json`.
+
+```sh
+cd apps/editor/tests/e2e/e1-qualification/reference && node bodies.mjs
+cd ../../../.. && npx vite-node tests/e2e/e1-qualification/bodies.ts   # ≈ 1 min
+```
+
 ## Aerial-perspective envelope
 
 `envelope.ts` compares the camera-independent aerial table, as the GPU samples it (trilinear in distance, elevation and azimuth, with single-scattering tiles blended geometrically in height), against the exact per-ray segment `aerialSegment`. It covers the Natural, hazy and dense recipes, full and coarse, at off-node camera heights from 2 m to 10 km, over a coloured-surface set. It also compares RGB-separable against spectral coloured surfaces.

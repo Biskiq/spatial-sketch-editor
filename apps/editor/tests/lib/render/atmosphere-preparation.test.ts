@@ -203,10 +203,10 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 						onReady,
 					});
 				},
-				install: (recipe) => {
+				install: async (recipe) => {
 					installs.push(recipeKeyOf(recipe));
 					prepared.add(recipeKeyOf(recipe));
-					return true;
+					return 'installed';
 				},
 			},
 		});
@@ -254,11 +254,11 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 			directional: {
 				preparation: (onReady) =>
 					createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
-				install: (recipe) => {
+				install: async (recipe) => {
 					const key = recipeKeyOf(recipe);
 					if (realm.length >= DIRECTIONAL_CACHE_MAX) realm.shift();
 					realm.push(key);
-					return true;
+					return 'installed';
 				},
 			},
 		});
@@ -300,7 +300,7 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 			directional: {
 				preparation: (onReady) =>
 					createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
-				install: () => true,
+				install: async () => 'installed',
 			},
 		});
 		// An instant no other test uses: the realm's product cache is shared.
@@ -321,7 +321,7 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 	});
 
 	it('prepares a recipe once: neither a refused install nor a stale preview restarts the job', async () => {
-		for (const refuse of [true, false]) {
+		for (const outcome of ['rejected', 'unreachable', 'installed'] as const) {
 			FakeWorker.live.clear();
 			const scheduler = createGeographicSkyScheduler({
 				// The realm never upgrades: every product is a preview (a refused install,
@@ -337,7 +337,7 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 				directional: {
 					preparation: (onReady) =>
 						createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
-					install: () => !refuse,
+					install: async () => outcome,
 				},
 			});
 			for (let t = 0; t < 3; t += 1) {
@@ -353,5 +353,150 @@ describe('E1 scheduler upgrade from preview to directional', () => {
 			expect(scheduler.stats().preparation).toMatchObject({ started: 1, completed: 1 });
 			scheduler.dispose();
 		}
+	});
+
+	describe('lifecycle', () => {
+		const previewOnly = async (source: typeof sky, quality: 'coarse' | 'full') =>
+			({
+				source,
+				quality,
+				validity: { transport: 'preview' },
+				field: { data: new Float32Array(0) },
+				aerial: { data: new Float32Array(0) },
+			}) as unknown as GeographicOpticalProduct;
+		/** A scheduler whose realm acknowledges installs only when the test says so. */
+		function acknowledgedScheduler() {
+			FakeWorker.live.clear();
+			const acks: ((outcome: 'installed' | 'rejected' | 'unreachable') => void)[] = [];
+			const scheduler = createGeographicSkyScheduler({
+				evaluate: previewOnly,
+				directional: {
+					preparation: (onReady) =>
+						createDirectionalPreparation({ poolSize: 1, createWorker: () => new FakeWorker(), onReady }),
+					install: () => new Promise((settle) => acks.push(settle)),
+				},
+			});
+			return { scheduler, acks };
+		}
+		const tick = () => new Promise((r) => setTimeout(r, 0));
+		const finishBlocks = async () => {
+			while (busy().length > 0) busy()[0]!.reply();
+			await tick();
+		};
+		// Instants no other test uses: the realm's product cache is shared.
+		const at = (t: number, aod = 0.1) => ({
+			...sky,
+			instant: { ...sky.instant, utcSeconds: sky.instant.utcSeconds + 50_000 + t },
+			atmosphere: { ...sky.atmosphere, aerosolOpticalDepth: aod },
+		});
+
+		it('counts a table only once the realm acknowledges it, and never prepares it twice meanwhile', async () => {
+			const { scheduler, acks } = acknowledgedScheduler();
+			const delivered: string[] = [];
+			scheduler.request(at(0), 'full', (p) => delivered.push(p.validity.transport));
+			await tick();
+			await finishBlocks();
+			expect(acks).toHaveLength(1);
+			// Sent, not acknowledged: no upgrade and no residency.
+			expect(scheduler.stats()).toMatchObject({ upgrades: 0, directionalRecipes: 0 });
+			// A further preview of the same recipe while installing does not prepare again.
+			scheduler.request(at(1), 'full', () => {});
+			await tick();
+			expect(scheduler.stats().preparation).toMatchObject({ started: 1, liveWorkers: 0 });
+			acks[0]!('installed');
+			await tick();
+			expect(scheduler.stats()).toMatchObject({ upgrades: 1, directionalRecipes: 1 });
+			scheduler.dispose();
+		});
+
+		it('a rejected acknowledgement leaves the recipe a preview and is not retried', async () => {
+			const { scheduler, acks } = acknowledgedScheduler();
+			scheduler.request(at(10), 'full', () => {});
+			await tick();
+			await finishBlocks();
+			acks[0]!('rejected');
+			await tick();
+			scheduler.request(at(11), 'full', () => {});
+			await tick();
+			expect(scheduler.stats()).toMatchObject({ upgrades: 0, directionalRecipes: 0 });
+			expect(scheduler.stats().preparation).toMatchObject({ started: 1 });
+			// Another recipe still prepares: only that recipe was refused.
+			scheduler.request(at(12, 0.3), 'full', () => {});
+			await tick();
+			expect(scheduler.stats().preparation).toMatchObject({ started: 2 });
+			scheduler.dispose();
+		});
+
+		it('cancellation abandons the job and a later table never resurrects the request', async () => {
+			for (const when of ['preparing', 'installing'] as const) {
+				const { scheduler, acks } = acknowledgedScheduler();
+				const delivered: string[] = [];
+				scheduler.request(at(20), 'full', (p) => delivered.push(p.validity.transport));
+				await tick();
+				expect(scheduler.stats().preparation).toMatchObject({ started: 1, liveWorkers: 1 });
+				if (when === 'installing') await finishBlocks();
+				scheduler.cancel();
+				if (when === 'preparing') {
+					expect(scheduler.stats().preparation).toMatchObject({ abandoned: 1, liveWorkers: 0 });
+					expect(FakeWorker.live.size).toBe(0);
+				} else {
+					acks[0]!('installed');
+					await tick();
+				}
+				expect(delivered).toEqual(['preview']);
+				expect(scheduler.stats().upgrades).toBe(0);
+				scheduler.dispose();
+			}
+		});
+
+		it('reports order progress within a block, and progress keeps a long block alive', () => {
+			vi.useFakeTimers();
+			try {
+				FakeWorker.live.clear();
+				const preparation = createDirectionalPreparation({
+					poolSize: 1,
+					blockTimeoutMs: 1000,
+					createWorker: () => new FakeWorker(),
+					onReady: () => {},
+				});
+				preparation.prepare(NATURAL_EARTH_RECIPE);
+				const worker = busy()[0]!;
+				const id = worker.request!.id;
+				for (let order = 1; order <= 5; order += 1) {
+					vi.advanceTimersByTime(800);
+					worker.onmessage?.({ data: { id, progress: order } } as MessageEvent<AtmospherePreparationResponse>);
+				}
+				// 4 s in all, never 1 s silent: still running, with progress to show.
+				expect(preparation.stats()).toMatchObject({ failed: 0, stepsSolved: 5, blocksDone: 0 });
+				expect(preparation.stats().blocksTotal).toBeGreaterThan(1);
+				vi.advanceTimersByTime(1001);
+				expect(preparation.stats()).toMatchObject({ failed: 1, liveWorkers: 0, stepsSolved: 0 });
+				preparation.dispose();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('switching back to an installed recipe abandons the obsolete job', async () => {
+			const { scheduler, acks } = acknowledgedScheduler();
+			scheduler.request(at(30, 0.1), 'full', () => {});
+			await tick();
+			await finishBlocks();
+			acks[0]!('installed');
+			await tick();
+			scheduler.request(at(30, 0.5), 'full', () => {});
+			await tick();
+			expect(scheduler.stats().preparation).toMatchObject({ started: 2, liveWorkers: 1 });
+			expect(scheduler.stats().preparation!.blocksTotal).toBeGreaterThan(0);
+			scheduler.request(at(30, 0.1), 'full', () => {});
+			expect(scheduler.stats().preparation).toMatchObject({
+				started: 2,
+				abandoned: 1,
+				liveWorkers: 0,
+				blocksTotal: 0,
+			});
+			expect(FakeWorker.live.size).toBe(0);
+			scheduler.dispose();
+		});
 	});
 });

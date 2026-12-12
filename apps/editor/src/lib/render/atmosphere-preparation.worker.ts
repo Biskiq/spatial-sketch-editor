@@ -7,7 +7,10 @@
 import { buildColumnTable, type ColumnTable } from '$lib/render/atmosphere/spectral/columns';
 import { createSpectralMedium, type EarthRecipe } from '$lib/render/atmosphere/spectral/medium';
 import type { MsBandSolution } from '$lib/render/atmosphere/spectral/ms-chords';
-import { solveDirectionalBlock } from '$lib/render/atmosphere/spectral/ms-recipe';
+import {
+	DIRECTIONAL_SOLVER,
+	solveDirectionalBlock,
+} from '$lib/render/atmosphere/spectral/ms-recipe';
 import { worldBasis } from '$lib/render/atmosphere/spectral/world';
 
 export type AtmospherePreparationRequest = {
@@ -23,7 +26,9 @@ export type AtmospherePreparationResponse =
 			readonly solution: MsBandSolution;
 			readonly ms: number;
 	  }
-	| { readonly id: number; readonly ok: false; readonly error: string };
+	| { readonly id: number; readonly ok: false; readonly error: string }
+	/** A step of the block solved: a first-order radius or a later order (liveness and progress). */
+	| { readonly id: number; readonly progress: number };
 
 const scope = globalThis as unknown as {
 	onmessage: ((event: MessageEvent<AtmospherePreparationRequest>) => void) | null;
@@ -38,7 +43,13 @@ scope.onmessage = (event) => {
 		const t0 = performance.now();
 		const medium = createSpectralMedium(recipe, worldBasis());
 		if (columns?.geometryKey !== medium.geometryKey) columns = buildColumnTable(medium);
-		const solution = solveDirectionalBlock(medium, columns, bands);
+		const solution = solveDirectionalBlock(medium, columns, bands, {
+			...DIRECTIONAL_SOLVER,
+			observeFirstOrder: (radius) => {
+				if (radius > 0) scope.postMessage({ id, progress: radius });
+			},
+			observeRadiance: (order) => scope.postMessage({ id, progress: order }),
+		});
 		scope.postMessage({ id, ok: true, solution, ms: performance.now() - t0 }, [
 			solution.rayleigh.buffer,
 			solution.aerosol.buffer,

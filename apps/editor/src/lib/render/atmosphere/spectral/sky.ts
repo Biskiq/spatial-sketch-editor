@@ -53,12 +53,54 @@ export function observerRadius(tables: ColumnOptics, heightMeters: number): numb
 	return tables.medium.groundRadius + Math.max(0, heightMeters);
 }
 
-/** Spectral direct light from one body at the observer. */
+/** Gauss–Chebyshev (second kind) nodes across a disc's vertical diameter: chord-length weights. */
+const DISC_NODES = Array.from({ length: 16 }, (_, k) => {
+	const t = ((k + 1) * Math.PI) / 17;
+	return { x: Math.cos(t), w: Math.sin(t) ** 2 };
+});
+
+/**
+ * Mean spectral transmittance over the part of a disc above the horizontal
+ * plane (centre elevation asin(mu), angular radius in radians). Near the
+ * horizon transmittance changes steeply across the disc, so the centre's alone
+ * misstates a rising or setting body (zero while its upper limb is visible).
+ */
+function visibleDiscTransmittance(
+	tables: ColumnOptics,
+	r: number,
+	mu: number,
+	angularRadius: number,
+	out: Float64Array,
+): boolean {
+	const centre = Math.asin(Math.max(-1, Math.min(1, mu)));
+	const columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
+	const sample = new Float64Array(out.length);
+	let weight = 0;
+	let lit = false;
+	for (const { x, w } of DISC_NODES) {
+		const elevation = centre + x * angularRadius;
+		if (elevation < 0) continue;
+		weight += w;
+		if (!sampleColumnTable(tables.columns, r, Math.sin(elevation), columns)) continue;
+		lit = true;
+		transmittanceOf(tables.medium, columns, sample);
+		for (let i = 0; i < out.length; i += 1) out[i] += w * sample[i]!;
+	}
+	for (let i = 0; i < out.length; i += 1) out[i] = weight > 0 ? out[i]! / weight : 0;
+	return lit;
+}
+
+/**
+ * Spectral direct light from one body at the observer. With the body's angular
+ * radius, a disc cut by the horizon carries its visible part's mean
+ * transmittance; the visible fraction itself stays the caller's (geometric).
+ */
 export function directSpectral(
 	tables: ColumnOptics,
 	heightMeters: number,
 	body: SpectralBody,
 	discFraction: number,
+	angularRadiusRadians = 0,
 ): SpectralDirect {
 	const medium = tables.medium;
 	const n = medium.basis.wavelengths.length;
@@ -66,8 +108,13 @@ export function directSpectral(
 	const mu = body.direction[1];
 	const columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	const transmittance = new Float64Array(n);
-	const blocked = !sampleColumnTable(tables.columns, r, mu, columns);
-	if (!blocked) transmittanceOf(medium, columns, transmittance);
+	let blocked: boolean;
+	if (angularRadiusRadians > 0 && discFraction > 0 && discFraction < 1) {
+		blocked = !visibleDiscTransmittance(tables, r, mu, angularRadiusRadians, transmittance);
+	} else {
+		blocked = !sampleColumnTable(tables.columns, r, mu, columns);
+		if (!blocked) transmittanceOf(medium, columns, transmittance);
+	}
 	const normal = new Float64Array(n);
 	for (let i = 0; i < n; i += 1) normal[i] = body.irradiance[i]! * transmittance[i]! * discFraction;
 	const normalRgb = rgbOf(medium.basis, normal);

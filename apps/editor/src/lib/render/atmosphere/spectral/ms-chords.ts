@@ -31,6 +31,8 @@ export type MsSolverOptions = MsGridOptions & {
 	readonly pathStepLength?: number;
 	/** Diagnostics: receives each order's monopole norm per band. */
 	readonly observe?: (order: number, band: number, norm: number) => void;
+	/** Progress: called as the long-characteristic first order begins each radius (most of a block's time). */
+	readonly observeFirstOrder?: (radius: number, radiusCount: number) => void;
 	/** Diagnostics: receives each order's node radiance for the solved bands ([band][node]). */
 	readonly observeRadiance?: (order: number, radiance: Float32Array) => void;
 };

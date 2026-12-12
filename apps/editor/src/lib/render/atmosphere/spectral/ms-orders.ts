@@ -391,7 +391,16 @@ export function solveMsBands(
 		if (order === 1 && o.firstOrder === 'long') {
 			const paths = buildMsPaths(medium, grid, o);
 			const weights = bands.map((band) => msPathWeights(medium, paths, band));
-			firstOrderLong(medium, columns, grid, paths, weights, bands, block.radiance);
+			firstOrderLong(
+				medium,
+				columns,
+				grid,
+				paths,
+				weights,
+				bands,
+				block.radiance,
+				o.observeFirstOrder,
+			);
 			const g = grid.groupStart;
 			for (let j = 0; j < go.cosineCount; j += 1)
 				for (let k = g[2]; k < g[3]; k += 1)

@@ -13,33 +13,42 @@ The independent advisory report that set this continuation is retained in [`advi
 
 ## Verdict
 
-- **Qualified: the directional transport** (`e1-ms/2`) for every reference recipe — Natural, hazy
-  (AOD 0.4), dense (AOD 2), a 3000 m site, no ozone and a 1 km observer — from 45° to Sun −6°
-  (Natural to −12°). Against an independent spectral Monte Carlo reference (Sun only) over 367 sky
-  directions:
+- **Directly qualified: the directional transport** (`e1-ms/2`) for the six reference recipes —
+  Natural, hazy (AOD 0.4), dense (AOD 2), a 3000 m site, no ozone and a 1 km observer, each with
+  ground albedo 0.2 — at their predeclared Sun elevations (45°, 0°, −3°, −6°; Natural also 10°, −9°,
+  −12°) and view directions. Against an independent spectral Monte Carlo reference (Sun only) over 367
+  sky directions:
   - diffuse horizontal illuminance is within ±2.7 % in every case, except dense at Sun 45° (−3.5 %);
   - per-direction |ΔY| has a median of 0.47 %, p90 2.5 % and max 7.0 %;
   - Δu′v′ has a median of 0.0012 and p90 0.0043;
   - the twilight residual is at the reference noise (median |z| 0.82).
 
-  The advisor's proposed pass rule (≤ 10 % per case, median Δu′v′ ≤ 0.01) holds everywhere outside the proposed negligible-illumination tolerance.
-- **Moonlight** goes through the same transport with the Moon's flux and phase. It is qualified by that
-  linearity (unit-tested) and by the visible-output witness (full and quarter Moon). The reference
-  reports the Sun only, so no lunar row is compared against it.
+  The advisor's pass rule (≤ 10 % per case, median Δu′v′ ≤ 0.01) holds everywhere outside the ratified [negligible-illumination tolerance](#negligible-illumination-ratified-absolute-tolerance), and the one row under it has a bounded absolute error.
+- **Interpolated, not directly qualified.** Other recipes inside `QUALIFIED_RECIPE_SPAN` (the box hull
+  of the reference recipes), other ground albedos, and Sun elevations between the reference ones are
+  inferred from the reference recipes around them. The hull and the stress grid do not establish
+  accuracy at every parameter combination, albedo or solar elevation. The readout says
+  "interpolated between reference recipes" for such a recipe; the record makes no accuracy claim
+  above Sun 45° or below the lowest reference elevation.
+- **Partial disc and two bodies** (Natural, [below](#partial-disc-and-simultaneous-bodies)): a Sun
+  disc cut by the horizon is within 2.7 % in direct normal and 1.2 % in sky luminance; a full Moon at
+  25° on a −12° Sun is within 2.7 % per direction and −1.7 % in diffuse. Moonlight is otherwise
+  qualified by linearity (unit-tested) and the visible-output witness.
 - **Labelled, never claimed physical:**
   - the isotropic Ψ preview, delivered at once while a recipe's directional table is prepared
     (|ΔY| median 7.1 %, p90 66 %, max 95 %);
   - Artistic recipes (scaled scattering or absorption, sky tint), which are held to the stability and energy contract of the [stress grid](#artistic-and-stress-grid);
-  - physical recipes outside `QUALIFIED_RECIPE_SPAN`, the box hull of the reference recipes.
-- **Aerial perspective qualified** for cameras from 0 to 2000 m in every reference recipe (table p95 ≤ 5.2 %), and for 2000–8000 m in Natural (p95 1.7 %). Hazy and dense air between 2000 and 8000 m is approximate (p95 7.9 % and 17.8 %). Above 8000 m the table is clamped and reported unqualified.
+  - physical recipes outside `QUALIFIED_RECIPE_SPAN`.
+- **Aerial perspective qualified** for cameras from 0 to 2000 m in every reference recipe (table p95 ≤ 5.2 %), and for 2000–8000 m in Natural (p95 1.7 %). Hazy and dense air between 2000 and 8000 m is accepted by the owner as approximate (p95 7.9 % and 17.8 %), and `aerialHeightQualified` reports it so. Above 8000 m the table is clamped and reported unqualified.
 - **Preserved and witnessed** on WebGPU and WebGL2:
   - the final canvas and graded snapshot in all 36 backend × response × case runs;
   - an 8-pose orbit per configuration with zero atmospheric work;
   - the time dial at 60 Hz with progressive coarse delivery.
-- **Open for the owner** (see the [frontier](#accuracycost-frontier-owner-decisions)):
-  - full settle exceeds the advisor's proposed 500 ms gate;
-  - a dense recipe's directional table takes 56 s on one thread before it is qualified;
-  - the negligible-illumination tolerance needs ratification.
+- **Owner decisions** ([below](#owner-decisions-and-recorded-obligations)): progressive delivery and the
+  ≈ 1.1 s full settle are accepted; amortized preparation is accepted provisionally (dense AOD 2:
+  13.1 s in the browser pool, with per-step progress and immediate cancellation); the
+  negligible-illumination thresholds are ratified with a bounded absolute-error assessment. Five
+  refinements are deferred as recorded obligations, and LF4 and LF6 failures have their own.
 
 ## What landed
 
@@ -53,8 +62,8 @@ The independent advisory report that set this continuation is retained in [`advi
 | Preview | Hillaire's isotropic Ψ (32 × 32 radial table, 64 directions, the medium's phase) remains only as the labelled preview, shown while a recipe's directional table is prepared. |
 | One World atmosphere | `buildWorldAtmosphere` yields direct body light, the disc-free Earth-intersected field `e1-horizon/1` (128 × 64), sky and ground irradiance, the open-ground radiance and the aerial table. Background, sprites, skylight (LF5/LF6), D1's sky escapes, reflections and the meter read it. |
 | Aerial perspective | `L = T(0,d)·L_surface + S(0,d)` as `scene.fogNode`; sky misses draw the field through `backgroundNode` (no second atmosphere). The table (`e1-aerial/2`) is camera-independent: 12 height levels 0…8000 m × 16 azimuth × 32 elevation × 32 log-distance, evaluated per instant. A camera change therefore invalidates nothing. Azimuth column 0 is centred on the Sun (on the Moon when the Sun is below −10°), so the forward-scattering peak falls on a column centre. Single-scattering tiles are blended geometrically in height; transmittance and multiple scattering linearly. The GPU texture is 192 × 32 × 216 RGBA16F, every axis within the 256-texel floor. `aerialHeightQualified` reports cameras above the top level. `aerialSegment` is the exact per-ray segment contract for secondary rays and G3. |
-| Preparation apart from delivery | Directional tables are prepared per recipe in a worker pool: min(4, cores − 2) workers, 3-band blocks, transferred, latest recipe only. Preparation starts once a recipe's first preview is delivered; a request for another recipe abandons the running job at once. Workers are terminated when idle. A job fails rather than waits on an unpostable request, an unreadable reply or a block silent for 5 minutes. A failed recipe is not retried until another is requested, and a recipe whose table the evaluator holds (or a realm that refused an install) never prepares again. Instants never wait on preparation: the preview is delivered at once and re-evaluated when the table arrives. The scheduler mirrors the evaluator's two-table residency, so an evicted recipe is again a labelled preview that prepares. |
-| Validity | `validity.ts`: three independent axes, never folded into one quality: transport `directional` or `preview`; resolution `full` or `coarse`; envelope `qualified`, `artistic` or `unqualified`. The Sky panel's readout states it in words, e.g. "Atmosphere physical" or "Atmosphere preview, not physically qualified"; there is no new control. |
+| Preparation apart from delivery | Directional tables are prepared per recipe in a worker pool: min(4, cores − 2) workers, 3-band blocks, transferred, latest recipe only. Preparation starts once a recipe's first preview is delivered; a request for another recipe abandons the running job at once. Workers are terminated when idle. A job fails rather than waits on an unpostable request, an unreadable reply or a block silent for 5 minutes. Each worker reports every first-order radius and scattering order, so the pool exposes blocks and steps done and the watchdog re-arms on progress. A table counts only when the evaluator realm acknowledges installing it: a lost post, a rejected table or a realm that has failed leaves the recipe a labelled preview, which is not retried. A failed recipe is not retried until another is requested. Cancelling the scheduler, or switching to a recipe that is already installed, abandons the running job; a table that completes after cancellation never re-delivers. Instants never wait on preparation: the preview is delivered at once and re-evaluated when the table arrives. The scheduler mirrors the evaluator's two-table residency, so an evicted recipe is again a labelled preview that prepares. |
+| Validity | `validity.ts`: three independent axes, never folded into one quality: transport `directional` or `preview`; resolution `full` or `coarse`; envelope `reference` (one of the six reference recipes), `interpolated` (inside their hull, or another ground albedo), `artistic` or `unqualified`. The Sky panel's readout states it in words, e.g. "Atmosphere physical", "Atmosphere physical, interpolated between reference recipes" or "Atmosphere preview, not physically qualified"; there is no new control. |
 
 `QUALIFIED_RECIPE_SPAN` is the hull of the [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md):
 
@@ -69,7 +78,11 @@ The independent advisory report that set this continuation is retained in [`advi
 | Molecular scale height | 8000 m |
 | Ozone | 0 to 300 DU |
 
-Ground albedo is qualified over its whole range by the stress grid.
+The hull bounds which physical recipes are interpolated; it is not a qualification of every point in
+it. Accuracy was measured only at the six reference recipes, all with ground albedo 0.2. The
+[stress grid](#artistic-and-stress-grid) (including albedo 0.9) shows stability, nonnegativity and
+energy bounds, not accuracy. `recipeEnvelope` therefore returns `reference` only for those six
+recipes at albedo 0.2 and `interpolated` for every other recipe inside the hull.
 
 ## Accuracy against the independent reference
 
@@ -91,14 +104,14 @@ For comparison, the Ψ model this replaces was off by −20 to −31 % at −9°
 
 - **Direct normal illuminance** is within 1 % wherever the Sun is above the horizon. The exceptions
   are the turbid horizon: hazy −7.0 % and dense −67 % at Sun 0°. Their absolute values (5 × 10⁻⁹
-  and 10⁻⁵³ lx) fall under the [negligible tolerance](#negligible-illumination-proposed-absolute-tolerance).
+  and 10⁻⁵³ lx) fall under the [negligible tolerance](#negligible-illumination-ratified-absolute-tolerance), with absolute errors far below it.
 - **Zenith luminance** is within 4 % in every case.
 - **Chromaticity.** Median Δu′v′ over all sampled sky directions is 0.0012 (10 nm basis: 0.0011),
   p90 0.0043. Per case the median is ≤ 0.0039.
 - **Twilight against the noise floor.** The median |z| of twilight directions is 0.82, and the p90
   excess beyond the reference's 95 % half-width is 0.5 % of Y. Ψ's residual was systematic (|z| 14.9).
 - **The largest remaining bias is dense at Sun 45°** (−3.5 % diffuse, −3.5 % zenith). It is within the
-  10 % pass rule; its cause is not yet attributed (frontier).
+  10 % pass rule; its cause is not yet attributed (recorded obligation 3).
 - **Transmittance along known lengths** (7-band unfolded medium, no ground): maximum absolute error
   1.8 × 10⁻⁸ at 1 km horizontal, 1.1 × 10⁻⁵ at 10 km, 6.1 × 10⁻⁵ for 5 km at 30°.
 - **Refinement vs model bias.** A 10 nm basis through the same transport scores |ΔY| median 0.49 %,
@@ -107,6 +120,37 @@ For comparison, the Ψ model this replaces was off by −20 to −31 % at −9°
 - **Colour matching and gamut.** The Wyman fit is shared by production and reference, so the
   comparison excludes its residual against the tabulated CIE observer, which is not measured here because no CIE table is admitted. Out-of-gamut working RGB is never clamped in transport; negative channels can only occur at presentation.
 - **Independent historical checks** (unit tests): Toronto twilight lies within the Koomen/Rozenberg ranges. Paranal V-band is 0.24–0.38 mag above production at 7.5–13.5°. The reference also sits above production there, so the excess is climatology and band, not transport.
+
+### Partial disc and simultaneous bodies
+
+`reference/bodies.mjs` and `bodies.ts` ([harness](../../../apps/editor/tests/e2e/e1-qualification/README.md#partial-disc-and-simultaneous-bodies)) compare Natural only. Output:
+`apps/editor/tests/e2e/e1-qualification/bodies-comparison.json`.
+
+**Partial disc.** The reference averages the point-source Sun over a uniform disc of radius 0.2666°
+cut by the horizon: direct normal with a 48-node chord-weighted rule, sky with a 3-node rule.
+Production is shipped behaviour: the geometric visible fraction, and the disc-free sky from the
+centre point.
+
+| Sun centre (visible) | Direct normal | Zenith | 5° toward | 5° away | Diffuse |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| +0.2° (92.8 %) | +0.4 % | +0.7 % | +0.4 % | +0.0 % | +0.2 % |
+| 0° (50 %) | +0.9 % | +1.1 % | +0.4 % | −0.1 % | +0.7 % |
+| −0.2° (7.2 %) | −2.7 % | −0.3 % | −0.1 % | −0.6 % | +0.5 % |
+
+The comparison found a defect, now fixed: direct light used the centre's transmittance times the
+visible fraction. That gave −17.6 % at 0° and no light at −0.2°, where the centre is shadowed but the
+upper limb is not. `directSpectral` now averages transmittance over the visible part of the disc
+(16 chord-weighted nodes) whenever the disc is cut. The fraction stays geometric, and the centre-only
+path is unchanged for a whole disc. The sky needs no disc: centre-point sky luminance is within 1.2 %
+of the disc average, which is at most 0.2 % beyond the reference's 95 % half-width.
+
+**Simultaneous bodies.** Sun at −12° and a full Moon (0.27 lx above the atmosphere, solar spectral
+shape) at 25°, 150° from the Sun; production carries both through one transport. The reference is
+the committed Sun-only −12° run plus the Monte Carlo Moon at 25°, scaled, by linearity. Over the 13
+predeclared directions (the Moon contributes 4–80 % of Y):
+- |ΔY| median 0.73 %, max 2.7 % (5° toward the Sun);
+- at most 0.3 % beyond the reference half-width;
+- diffuse horizontal −1.65 % (field −1.66 %).
 
 ## Aerial-perspective envelope
 
@@ -159,7 +203,7 @@ fraction of the band's peak aerosol field), the ringing is ≤ 0.1 % in every re
 reaches 3.7–7.0 % only at |g| = 0.95: AOD 0.4 g 0.95 −4.5 %, g −0.95 −7.0 %; AOD 3 ω 1 g 0.95 −3.7 %,
 g −0.95 −4.7 %. All of these are outside `QUALIFIED_RECIPE_SPAN`. The energy check below is measured
 after the clamp, so it includes the energy that clamping adds. δ-M truncation or a positivity-preserving
-step for strongly forward-peaked aerosol is on the frontier (item 5).
+step for strongly forward-peaked aerosol is recorded obligation 1.
 
 Every recipe is finite and stops `converged` or `accelerated`, never at the order
 cap. G/bound is the conservative energy check G = T·u + D ≤ u/(1 − ρ) at Sun 90°…2°. It holds
@@ -171,19 +215,23 @@ fixed, see [Rejected hypotheses](#rejected-hypotheses)). A large tail share mean
 remainder of a thick, conservative medium was summed analytically, as intended. Without the
 acceleration, g 0.95 needs 60 orders and 84 s and reaches 0.991 of the bound.
 
-## Negligible illumination: proposed absolute tolerance
+## Negligible illumination: ratified absolute tolerance
 
-**Proposal for owner ratification:** relative errors are not assessed below **1 × 10⁻⁴ cd/m²** sky or
-surface radiance, or **1 × 10⁻³ lx** illuminance. Below these levels the absolute difference is
-reported instead.
+**Ratified by the owner:** below **1 × 10⁻⁴ cd/m²** sky or surface radiance, or **1 × 10⁻³ lx**
+illuminance, a row is assessed by its absolute error instead of its relative error. This is not an
+exemption: the absolute error must itself stay under the same level.
 
 These levels sit below LF4's π-lux meter floor, and below one 8-bit code at any admitted exposure gain
 (the darkest witnessed scene, the quarter Moon at 0.025 lx, needs gain 1).
 
-They explain every out-of-rule row:
-- the turbid-horizon direct beam (5 × 10⁻⁹ and 10⁻⁵³ lx);
-- the advisor's 12-band versus 1 nm direct counterexample (0.919 versus 1.684 µlx at AOD 2, α 3, 600 DU, Sun +2°);
-- aerial rows whose transmittance has extinguished the surface term.
+Bounded assessment of `comparison.json`:
+- No sky-direction row falls below 10⁻⁴ cd/m².
+- 16 illuminance rows fall below 10⁻³ lx; their largest absolute error is 3.6 × 10⁻¹⁰ lx.
+- The only row outside the 10 % rule is the dense direct beam at Sun 0°: 3.5 × 10⁻⁵³ lx reference, |Δ| 2.3 × 10⁻⁵³ lx. The hazy beam at 0° (−7.0 %) is inside the rule.
+- The advisor's 12-band versus 1 nm counterexample (0.919 versus 1.684 µlx at AOD 2, α 3, 600 DU, Sun +2°) has |Δ| 0.77 µlx, under 10⁻³ lx.
+
+The aerial envelope records relative error only. None of its rows is exempted; its bands are
+assessed by relative p95.
 
 ## Identities and invariants (unit tests)
 
@@ -195,6 +243,7 @@ They explain every out-of-rule row:
 - aerial d = 0 and vacuum identities, and T₀₂ = T₀₁T₁₂, S₀₂ = S₀₁ + T₀₁S₁₂;
 - the camera-independent table within 5 % of the exact segment; the texture layout within the 256-texel axis limit with per-level wrap columns; the geometric height blend;
 - the directional solver: grid, block assembly, refusal of an incomplete block set, and preview-then-directional labelling;
+- a disc cut by the horizon lit by its visible part (the upper limb of a −0.2° Sun is not shadowed);
 - preparation:
   - bounded workers, released after completion;
   - abandonment of an older recipe, and no retry after failure;
@@ -202,8 +251,12 @@ They explain every out-of-rule row:
   - a plain, cloneable recipe from reactive sky state;
   - explicit preview without workers;
   - the scheduler's upgrade, and its mirroring of the evaluator's eviction;
+  - a table counted only on the realm's acknowledgement; a rejected or unreachable install leaves a preview that is not retried (also through the real evaluator worker handler);
+  - cancellation abandons the job, and a table finishing after it never re-delivers;
+  - switching to an already-installed recipe abandons the obsolete job;
+  - per-step progress inside a block, which keeps a long block alive past the watchdog;
 - residency: at most the current and one retired aerial texture, the product cache bounded by count and bytes, at most two directional tables;
-- validity: axes, labels, and every reference recipe inside the span.
+- validity: axes, labels, the six reference recipes as `reference`, mixed or other-albedo recipes inside the hull as `interpolated`.
 
 LF4 ephemeris, exposure independence (zero optical rebuilds for exposure edits), the scheduler (including progressive coarse delivery and strict latest-only after release or cancel), reflection lifecycle and Save/Load/Undo round-trips of format 23 keep their tests.
 
@@ -255,21 +308,32 @@ The rise at −6° and −12° is the twilight multiple scattering Ψ lacked. Th
 | --- | ---: | ---: |
 | 3 s dial drag: frames, p95, max | 181, 16.7 ms, 16.8 ms | 181, 16.7 ms, 16.8 ms |
 | Long tasks | 0 | 0 |
-| Coarse products delivered during the drag | 22 | 23 |
-| Coarse latency p50 / p95 | 101 / 189 ms | 139 / 142 ms |
-| Settle after release (full) | 0.73 s | 1.14 s |
+| Coarse products delivered during the drag | 20 | 22 |
+| Coarse latency p50 / p95 | 95 / 1142 ms | 142 / 148 ms |
+| Settle after release (full) | 0.78 s | 1.17 s |
 
-- First product (preview): 3.6 s after load.
-- Preparation: 4 workers, 4.4 s. It starts when the first preview is delivered, so it never slows that
+The p95 coarse latency during preparation includes the drag's first coarse product queued behind a
+preview evaluation; frames stay at 60 Hz either way.
+
+- First product (preview): 3.8 s after load.
+- Preparation: 4 workers, 4.7 s. It starts when the first preview is delivered, so it never slows that
   preview. Starting it with the request was measured and rejected: the first preview took 6.2 s.
-- Upgrade to directional: 9.1 s after load.
-- **Recipe change.** A second recipe requested while the first one's job runs abandons it at once
-  (abandoned 1). The latest recipe is qualified 8.7 s later.
+- Upgrade to directional: 9.8 s after load. A table counts only after the realm acknowledges it.
+- **Recipe change.** A second recipe is requested only once the first one's job is running
+  (`firstRunning`); the job is abandoned at once (abandoned 1) and the latest recipe is directional
+  9.9 s later.
+- **Dense preparation (AOD 2, Sun −6°).** The job starts 9.0 s after the request, once its preview
+  is delivered. Steps (first-order radii and scattering orders, summed over 4 blocks) are sampled
+  every 250 ms and rise at least once a second: 35 distinct values from 0 to 120 over 13.1 s.
+  Cancelling after 12 steps abandons the job within the same tick (`releaseMs` 0), leaves no live
+  worker, and no directional upgrade follows. A new request prepares again and is directional 15.6 s
+  later (preparation 13.1 s).
 - Idle: 0 live workers, and 2 directional recipes held, which mirrors the realm's two tables.
-  10 products are resident (50.1 MB of the 48 MiB = 50.3 MB budget).
+  3 products are resident (42.8 MB of the 48 MiB budget).
 - Disposal leaves nothing running.
 - No errors. `dial.mjs` fails on a missing upgrade, a recipe change that does not abandon, more than two
-  directional recipes, a live worker or any page error.
+  directional recipes, a live worker, dense preparation that does not qualify, report at least five
+  distinct progress values, or cancel cleanly, or any page error.
 
 ## Costs and residency
 
@@ -278,7 +342,7 @@ Node 26, Apple silicon. Browser figures are from the dial and witness pages.
 | Work | Cost |
 | --- | --- |
 | Directional table, one thread (Natural / hazy / dense) | 12.9–15.8 s / 23 s / 56 s |
-| Directional table, browser pool of 4 | 4.4–6.1 s (dial: Natural and AOD 0.4) |
+| Directional table, browser pool of 4 | 4.7 s Natural, 13.1 s dense AOD 2 (dial) |
 | Instant, full (field 128 × 64, irradiance, 12-level aerial table) | 1.46 s median (Node); 1.1 s settle (browser worker) |
 | Instant, coarse (dial drag) | 178 ms median (Node); 139 ms p50 (browser) |
 | Aerial table, of the full instant | ≈ 0.4–0.5 s |
@@ -314,13 +378,15 @@ An E1 regression was found and fixed earlier: on a recipe swap the aerial textur
 a recorded graph still referenced it (WebGPU "Destroyed texture used in a submit"). The previous
 texture is now released one update later.
 
-### Pre-existing failures outside E1
+### Pre-existing failures outside E1: tracked repair obligations
 
-- **LF4 `sunDiscVisible`** fails on `origin/main` (752699a91) in the same headless run, on both backends.
-- **LF6** fails on `origin/main` (752699a91). It reports "every participant has a capture variant"
-  in every phase, a WebGL2 "bounce withheld" display mismatch and a night-practical offset, then times
-  out in step 7. LF6 passed on this branch before `origin/main`'s LF5 wall side-chart recovery (#571)
-  was merged in. The cause is not attributed here.
+- **LF4 `sunDiscVisible`** ([#573](https://github.com/Biskiq/spatial-sketch-editor/issues/573)) fails
+  on `origin/main` (752699a91) in the same headless run, on both backends.
+- **LF6** ([#574](https://github.com/Biskiq/spatial-sketch-editor/issues/574)) fails on `origin/main`
+  (752699a91). It reports "every participant has a capture variant" in every phase, a WebGL2 "bounce
+  withheld" display mismatch and a night-practical offset, then times out in step 7. LF6 passed on
+  this branch before a merge of `origin/main` that brought several changes. That sequence does not
+  attribute the failure to any one of them; #574 calls for a bisection before any repair.
 
 ## Reconciliation with the advisory report
 
@@ -330,38 +396,43 @@ texture is now released one update later.
 | Ψ is not converged in twilight; the successive-orders gain was understated | Accepted. The former record's "Ψ converged" and "insufficient successive orders" statements are withdrawn; the directional solver resolves both. |
 | The blanket 0.3 % single-scattering claim does not reproduce (natural −12°: −13 % of single) | Reproduced. Cause: the radial step was unbounded on grazing rays. Fixed by capping it at half a scale height (`e1-transport/2`); single scattering now matches. |
 | Long characteristics for the first order; geometric treatment across the terminator | Adopted: the long-characteristic first order, and a geometric blend in u (n·s). Short characteristics and a linear u blend were both measured worse ([Rejected hypotheses](#rejected-hypotheses)). |
-| The 12-band spectral basis has a floor; specify an absolute tolerance for negligible light | Spectral floor ≈ 1 % in Y measured. The 0.919 µlx counterexample is reproduced in kind. [Tolerance proposed](#negligible-illumination-proposed-absolute-tolerance). |
-| Field sampling loses the forward peak at large g (25 % at g 0.95, 128 × 64) | Confirmed in kind. g 0.95 is outside `QUALIFIED_RECIPE_SPAN` (g 0.6–0.8), so it is labelled unqualified; source-centred refinement is on the frontier. |
+| The 12-band spectral basis has a floor; specify an absolute tolerance for negligible light | Spectral floor ≈ 1 % in Y measured. The 0.919 µlx counterexample is reproduced in kind. [Tolerance ratified](#negligible-illumination-ratified-absolute-tolerance) with a bounded absolute-error assessment. |
+| Field sampling loses the forward peak at large g (25 % at g 0.95, 128 × 64) | Confirmed in kind. g 0.95 is outside `QUALIFIED_RECIPE_SPAN` (g 0.6–0.8), so it is labelled unqualified; source-centred refinement is recorded obligation 1. |
 | Do not drop deep twilight or AOD 2; flag unqualified combinations | Both qualified; out-of-span recipes carry the `unqualified` label. |
 | Stress design (g ±0.95, ω 0–1, AOD 3, scale heights, Artistic ×0/×8, high albedo); energy and nonnegativity | Run; [stress grid](#artistic-and-stress-grid). It exposed and fixed the tail-acceleration defect. |
-| Timing gate: ≤ 50 ms p95 drag, ≤ 500 ms p95 settle; no atmospheric job on motion | Frame p95 16.7 ms and coarse p95 142 ms, after the table exists. Zero work on camera motion. Full settle is 1.1 s: frontier. |
-| Partial-disc, simultaneous-body and +90° comparisons | Not run here. Disc fractions are unit-tested in direct light only: frontier. |
+| Timing gate: ≤ 50 ms p95 drag, ≤ 500 ms p95 settle; no atmospheric job on motion | Frame p95 16.7 ms and coarse p95 148 ms, after the table exists. Zero work on camera motion. Full settle ≈ 1.2 s, accepted by the owner under progressive delivery. |
+| Partial-disc, simultaneous-body and +90° comparisons | [Run](#partial-disc-and-simultaneous-bodies) for Natural: partial disc within 2.7 % (and a direct-light defect fixed); Sun + Moon within 2.7 % per direction. +90° (the zenith) is in every reference case. |
 | Errors in the former record | Corrected: the aloft observer is **1 km** (not 2 km), and the ozone cross-section is the **233 K** set (not 293 K). |
 
-## Accuracy/cost frontier (owner decisions)
+## Owner decisions and recorded obligations
 
-1. **Full settle above 500 ms.** A full instant takes ≈ 1.1 s in the browser worker; coarse during a drag takes ≈ 140 ms.
+Decided:
+1. **Progressive delivery is accepted**, including the ≈ 1.1 s full settle (coarse ≈ 140 ms during a
+   drag). GPU acceleration is not required for E1.
+2. **Amortized recipe preparation is accepted provisionally.** Dense AOD 2 was measured through the
+   browser pool: 13.1 s, with progress at least once a second and immediate cancellation
+   ([dial](#time-dial-and-preparation-browser)). The labelled preview shows meanwhile.
+3. **Hazy and dense aerial perspective from 2 to 8 km is accepted as approximate** (p95 7.9 % and
+   17.8 %), and is reported as such. Cameras above 8 km stay unqualified.
+4. **Negligible-light thresholds ratified** at 10⁻⁴ cd/m² and 10⁻³ lx, with a
+   [bounded absolute-error assessment](#negligible-illumination-ratified-absolute-tolerance).
 
-   Options:
-   - accept the progressive contract: coarse at once, full within ≈ 1 s;
-   - move the aerial or field accumulation to the GPU. The advisor's backend contract calls for a parity corpus first.
-2. **Time to qualify a turbid recipe.** The dense table takes 56 s on one thread, so roughly a quarter of that on 4 workers. The labelled preview shows meanwhile.
-
-   Options:
-   - accept;
-   - a coarser directional grid for heavy haze, measured against the reference;
-   - a GPU solver.
-3. **Aerial above 2 km in haze.**
-   - Options for hazy/dense p95 between 2 and 8 km (7.9 % and 17.8 %):
-     - accept as approximate;
-     - add height levels. More than 14 levels requires dropping the per-level wrap columns (15 × 18 > 256), or sampling azimuth with manual wrap.
-   - Cameras above 8 km: extend the table, or keep them unqualified.
-4. **Qualified span.** Widen it with targeted reference atmospheres, e.g. g 0.9, ω 1, α 3, Hₐ 8 km, a −400 m site, H_R 6/10 km, 600 DU. `reference/run.mjs` is parameterized and needs about 1 h on 6 workers for the full set.
-5. **Large |g|**: source-centred refinement of the field and aerial azimuth around both bodies, and δ-M truncation or a positivity-preserving step for the ringing measured in the stress grid.
-6. **Negligible-illumination tolerance**: ratify, or set different levels.
-7. **Partial-disc and simultaneous-body comparisons** against the reference.
-8. **Dense 45° bias** (−3.5 %): attribute it with a resolution and harmonic-degree ladder before any change.
-9. **Coarse ↔ full aerial shape.** The coarse table is smaller on every axis (7 levels, 8 × 16 × 16), so the aerial node graph is rebuilt, and materials recompiled, when a drag starts and when it settles. The dial records no long task during drags; a shape-independent graph (levels as uniforms) would remove the recompile.
+Recorded obligations (deferred; none blocks E1):
+1. **Extreme-g refinement.** Source-centred refinement of the field and aerial azimuth around both
+   bodies for large |g|, and δ-M truncation or a positivity-preserving step for the ringing in the
+   stress grid.
+2. **Wider parameter qualification.** Targeted reference atmospheres to make more of the hull, or a
+   wider one, directly qualified: e.g. g 0.9, ω 1, α 3, Hₐ 8 km, a −400 m site, H_R 6/10 km,
+   600 DU, other ground albedos, mixed recipes inside the hull, and Sun elevations above 45°.
+   `reference/run.mjs` is parameterized (≈ 1 h on 6 workers for the full set).
+3. **Dense 45° bias** (−3.5 %): attribute it with a resolution and harmonic-degree ladder before any
+   change.
+4. **Shape-independent aerial graph.** The coarse table is smaller on every axis (7 levels,
+   8 × 16 × 16), so the aerial node graph is rebuilt, and materials recompiled, when a drag starts
+   and settles. The dial records no long task. Levels as uniforms would remove the recompile.
+5. **Lunar reference rows** beyond the one simultaneous-body case.
+6. **LF4** [#573](https://github.com/Biskiq/spatial-sketch-editor/issues/573) and **LF6**
+   [#574](https://github.com/Biskiq/spatial-sketch-editor/issues/574), separately, as above.
 
 ## Rejected hypotheses
 

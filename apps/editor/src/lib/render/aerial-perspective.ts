@@ -168,6 +168,21 @@ function hgPhase(nu: Node<'float'>, g: Node<'float'>): Node<'float'> {
 		.div(denominator.mul(sqrt(denominator)).mul(4 * PI));
 }
 
+/** Lower table level index and blend for a camera height (constant per draw). */
+function levelOf(levels: readonly number[], h: Node<'float'>) {
+	const L = levels.length;
+	let index: Node<'float'> = float(0);
+	for (let i = 1; i < L - 1; i += 1) index = select(h.greaterThan(levels[i]!), float(i), index);
+	let lo: Node<'float'> = float(levels[0]!);
+	let hi: Node<'float'> = float(levels[Math.min(1, L - 1)]!);
+	for (let i = 1; i < L - 1; i += 1) {
+		lo = select(index.equal(i), float(levels[i]!), lo);
+		hi = select(index.equal(i), float(levels[i + 1]!), hi);
+	}
+	const t = clamp(h.sub(lo).div(max(hi.sub(lo), 1e-3)), 0, 1);
+	return { index, t };
+}
+
 export type AerialPerspectiveState = {
 	readonly table: AerialTable;
 	readonly storageExponent: number;
@@ -223,20 +238,6 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 		const levels = table.levels;
 		const logRange = Math.log1p(table.maxDistanceMeters / table.distanceScaleMeters);
 
-		/** Lower level index and blend for a camera height (constant per draw). */
-		const levelOf = (h: Node<'float'>) => {
-			let index: Node<'float'> = float(0);
-			for (let i = 1; i < L - 1; i += 1) index = select(h.greaterThan(levels[i]!), float(i), index);
-			let lo: Node<'float'> = float(levels[0]!);
-			let hi: Node<'float'> = float(levels[Math.min(1, L - 1)]!);
-			for (let i = 1; i < L - 1; i += 1) {
-				lo = select(index.equal(i), float(levels[i]!), lo);
-				hi = select(index.equal(i), float(levels[i + 1]!), hi);
-			}
-			const t = clamp(h.sub(lo).div(max(hi.sub(lo), 1e-3)), 0, 1);
-			return { index, t };
-		};
-
 		const cameraHeight = () => max(cameraPosition.y.sub(groundY), 0);
 		// Three's own orthographic test (Background.js): projection[3][3] is 1.
 		const projection = cameraProjectionMatrix as unknown as {
@@ -270,7 +271,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 				.add(1);
 			const fd = clamp(log(d.div(table.distanceScaleMeters).add(1)).div(logRange), 0, 1).mul(D - 1);
 			const y = fe.add(0.5).div(E);
-			const { index, t } = levelOf(h);
+			const { index, t } = levelOf(levels, h);
 			const upper = index.add(1).min(L - 1);
 			const fetch = (tile: number, level: Node<'float'>) =>
 				tableNode.sample(

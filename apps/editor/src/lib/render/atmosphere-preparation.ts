@@ -33,11 +33,21 @@ export type DirectionalPreparationStats = {
 	readonly liveWorkers: number;
 	readonly peakWorkers: number;
 	readonly lastDurationMs: number;
+	/** The running job's band blocks solved and in all (0 and 0 when idle). */
+	readonly blocksDone: number;
+	readonly blocksTotal: number;
+	/**
+	 * Steps the running job's workers have solved so far: first-order radii and
+	 * later scattering orders. It advances every fraction of a second within a block.
+	 */
+	readonly stepsSolved: number;
 };
 
 export type DirectionalPreparation = {
 	/** Prepare the recipe's table unless it is ready, running or failed. */
 	prepare(recipe: EarthRecipe): void;
+	/** Abandon the running job, if any (a cleared Sky; an installed recipe requested again). */
+	abandon(): void;
 	/** The recipe whose job is running, if any. */
 	readonly runningKey: string | null;
 	stats(): DirectionalPreparationStats;
@@ -52,7 +62,7 @@ type WorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & {
 	onmessageerror?: ((event: MessageEvent) => void) | null;
 };
 
-/** A band block that answers nothing for this long fails its job (a silently dead worker). */
+/** A worker that reports no step and no result for this long fails its job (a silently dead worker). */
 export const PREPARATION_BLOCK_TIMEOUT_MS = 300_000;
 
 export function recipeKeyOf(recipe: EarthRecipe): string {
@@ -82,6 +92,7 @@ type Job = {
 	readonly results: MsBandSolution[];
 	readonly total: number;
 	readonly startedAt: number;
+	steps: number;
 };
 
 export function createDirectionalPreparation(options: {
@@ -114,6 +125,13 @@ export function createDirectionalPreparation(options: {
 		workers.clear();
 	}
 
+	function abandonRunning(): void {
+		if (job === null) return;
+		abandoned += 1;
+		job = null;
+		release();
+	}
+
 	function fail(): void {
 		if (job === null) return;
 		failed += 1;
@@ -135,18 +153,26 @@ export function createDirectionalPreparation(options: {
 		}
 		nextId += 1;
 		const request: AtmospherePreparationRequest = { id: nextId, recipe: current.recipe, bands };
-		clearTimeout(watchdogs.get(worker));
-		watchdogs.set(
-			worker,
-			setTimeout(() => {
-				if (job === current) fail();
-			}, blockTimeoutMs),
-		);
-		worker.onmessage = (event) => {
+		const arm = () => {
 			clearTimeout(watchdogs.get(worker));
-			watchdogs.delete(worker);
+			watchdogs.set(
+				worker,
+				setTimeout(() => {
+					if (job === current) fail();
+				}, blockTimeoutMs),
+			);
+		};
+		arm();
+		worker.onmessage = (event) => {
 			if (job !== current) return;
 			const message = event.data;
+			if ('progress' in message) {
+				current.steps += 1;
+				arm();
+				return;
+			}
+			clearTimeout(watchdogs.get(worker));
+			watchdogs.delete(worker);
 			if (!message.ok) {
 				fail();
 				return;
@@ -181,15 +207,11 @@ export function createDirectionalPreparation(options: {
 			if (disposed || !supported) return;
 			const key = recipeKeyOf(recipe);
 			if (job?.key === key || failedKey === key) return;
-			if (job !== null) {
-				abandoned += 1;
-				job = null;
-				release();
-			}
+			abandonRunning();
 			failedKey = null;
 			const medium = createSpectralMedium(recipe, worldBasis());
 			const queue = directionalBlocks(medium);
-			job = { key, recipe, queue, results: [], total: queue.length, startedAt: now() };
+			job = { key, recipe, queue, results: [], total: queue.length, startedAt: now(), steps: 0 };
 			started += 1;
 			const count = Math.min(poolSize, queue.length);
 			for (let i = 0; i < count; i += 1) {
@@ -205,6 +227,7 @@ export function createDirectionalPreparation(options: {
 			peakWorkers = Math.max(peakWorkers, workers.size);
 			for (const worker of [...workers]) feed(worker);
 		},
+		abandon: abandonRunning,
 		get runningKey() {
 			return job?.key ?? null;
 		},
@@ -218,6 +241,9 @@ export function createDirectionalPreparation(options: {
 				liveWorkers: workers.size,
 				peakWorkers,
 				lastDurationMs,
+				blocksDone: job?.results.length ?? 0,
+				blocksTotal: job?.total ?? 0,
+				stepsSolved: job?.steps ?? 0,
 			};
 		},
 		dispose() {

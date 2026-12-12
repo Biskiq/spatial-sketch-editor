@@ -28,6 +28,14 @@ const checks = {
 	residencyMirrorsRealm: idle.directionalRecipes <= 2,
 	workersReleased: idle.preparation.liveWorkers === 0 && record.disposed.preparation.liveWorkers === 0,
 	noErrors: errors.length === 0,
+	denseQualifies: record.dense.qualifyMs !== null,
+	// Steps advance within blocks: at least 5 distinct progress readings before the table is ready.
+	denseProgresses:
+		new Set(record.dense.progress.filter(([, done, total]) => total > 0 && done < total).map((s) => s[3])).size >= 5,
+	denseCancels:
+		record.dense.cancellation.abandoned === 1 &&
+		record.dense.cancellation.releaseMs !== null &&
+		record.dense.cancellation.noUpgradeAfterCancel,
 };
 record.failures = Object.entries(checks)
 	.filter(([, ok]) => !ok)

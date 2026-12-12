@@ -27,15 +27,25 @@ export type GeographicSkyWorkerRequest =
 	| {
 			/**
 			 * Install a prepared directional table (`atmosphere-preparation.ts`);
-			 * every later evaluation of the recipe uses it. No response.
+			 * every later evaluation of the recipe uses it. Acknowledged with an
+			 * `installed` response once the table is assembled and held (or refused).
 			 */
 			readonly kind: 'directional';
+			readonly id: number;
 			readonly recipe: EarthRecipe;
 			readonly blocks: MsBandSolution[];
 	  };
 
 export type GeographicSkyWorkerResponse =
 	| {
+			readonly kind: 'installed';
+			readonly id: number;
+			/** The table was assembled and is held by this realm. */
+			readonly ok: boolean;
+			readonly error?: string;
+	  }
+	| {
+			readonly kind?: 'evaluated';
 			readonly id: number;
 			readonly ok: true;
 			readonly product: Omit<GeographicOpticalProduct, 'field'> & {
@@ -43,6 +53,7 @@ export type GeographicSkyWorkerResponse =
 			};
 	  }
 	| {
+			readonly kind?: 'evaluated';
 			readonly id: number;
 			readonly ok: false;
 			readonly error: string;
@@ -59,8 +70,15 @@ workerScope.onmessage = (event) => {
 		try {
 			const medium = createSpectralMedium(message.recipe, worldBasis());
 			installWorldDirectional(assembleDirectionalTable(medium, message.blocks));
-		} catch {
+			workerScope.postMessage({ kind: 'installed', id: message.id, ok: true });
+		} catch (error) {
 			// An unusable table leaves the recipe on its labelled preview transport.
+			workerScope.postMessage({
+				kind: 'installed',
+				id: message.id,
+				ok: false,
+				error: error instanceof Error ? error.message : String(error),
+			});
 		}
 		return;
 	}
