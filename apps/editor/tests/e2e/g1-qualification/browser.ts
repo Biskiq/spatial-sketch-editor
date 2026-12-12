@@ -8,8 +8,8 @@
  *
  * - an Area panel lights a Lambert floor (F0 = 0) with Lᵒ = ρ · Lᵥ · F, F the
  *   exact form factor of the rectangle (`polygonFormFactor`);
- * - the luminous face is invisible from behind (one-sided) and shows its
- *   decorative emission from below;
+ * - the luminous face is invisible from behind (one-sided) and shows its own
+ *   scene-linear radiance from below, the same value the LTC source emits;
  * - a profiled Point previews as the isotropic Point of equal flux, I = Φ/4π.
  *
  * Raster RectAreaLight is unshadowed; settled shadows belong to D1 and the G1
@@ -249,8 +249,9 @@ async function run(): Promise<Record<string, unknown>> {
 	const checks = {
 		areaMatchesFormFactor: areaWorst < 0.02,
 		faceOneSided: relative(centre.raster, centre.exact) < 0.02,
-		// The face's material colour is 8-bit sRGB: within half a code of its linear target.
-		faceShowsEmission: Math.abs(faceValue - facePanel) < 5e-3,
+		// The face carries the panel's radiance as a scene-linear colour (no 8-bit
+		// sRGB round trip), so under NoToneMapping it reads its luminance exactly.
+		faceShowsRadiance: Math.abs(faceValue / Math.max(facePanel, 1e-9) - 1) < 1e-3,
 		profilePreviewEqualFlux: pendantWorst < 0.01,
 	};
 	for (const item of [area, pendant, equalPoint, both]) item.dispose();

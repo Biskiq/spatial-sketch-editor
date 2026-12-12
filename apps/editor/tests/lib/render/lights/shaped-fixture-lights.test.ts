@@ -18,7 +18,7 @@ import {
 import { createSceneLightRepresentation } from '$lib/render/scene-light-representation';
 import { AREA_LIGHT_FACE_NAME, createAreaLightFaces } from '$lib/render/area-light-faces';
 import { createMaterialStore } from '$lib/render/resources/material-store';
-import { linkedGlowEmission } from '$lib/render/materials/glow-emission';
+import { panelRadiance } from '$lib/render/materials/glow-emission';
 import { participants } from '$lib/render/skylight/participants';
 import { runtimeScene } from '../fixtures/light-parity-cases';
 
@@ -69,7 +69,9 @@ describe('G1 shaped fixtures in the resolved look', () => {
 			height: 0.6,
 			luminance,
 			castShadow: true,
-			panel: linkedGlowEmission('#fff4e0', luminance * 1.2 * 0.6),
+			// The face shows the panel's own scene-linear radiance in nits, the same
+			// value its LTC light emits (no 8-bit Glow mapping, no clipping).
+			panel: panelRadiance('#fff4e0', luminance),
 		});
 		// Relative flux is calibrated, never guessed.
 		const relative = resolveSceneLight({
@@ -149,20 +151,32 @@ describe('G1 shaped fixtures in the resolved look', () => {
 		const normal = new Vector3(0, 0, 1).transformDirection(face.matrixWorld);
 		expect(normal.toArray().map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, -1, 0]);
 		expect([face.scale.x, face.scale.y]).toEqual([1.2, 0.6]);
+		// The face's scene-linear colour is the panel's radiance, float-exact.
+		const descriptor = resolveSceneLight(AREA);
+		if (descriptor.kind !== 'area') throw new Error('AREA must resolve to an area light');
+		const panel = descriptor.panel;
+		const faceMaterial = face.material as unknown as { color: { r: number; g: number; b: number } };
+		expect([faceMaterial.color.r, faceMaterial.color.g, faceMaterial.color.b]).toEqual([...panel]);
+		expect(panel[0]).toBeCloseTo(3600 / (Math.PI * 0.72), 9);
 		const point = representation.lightOf('pendant')!;
 		expect(point.userData.photometric).toMatchObject({ table: TABLE, peak: 400, candela: 800 });
 		const root = new Group();
 		root.add(representation.object3d);
 		expect(participants([root])).toHaveLength(0);
 
-		// A resize updates the face in place; a colour change swaps its material lease.
+		// A resize changes the panel's luminance (the same flux over more area), so the
+		// face's scene-linear colour is a new material; a move touches nothing, and a
+		// colour change swaps the lease again.
 		const material = face.material;
 		update([{ ...AREA, width: 2 }, PROFILED]);
 		expect(representation.lightOf('panel')).toBe(area);
 		expect(face.scale.x).toBe(2);
-		expect(face.material).toBe(material);
-		update([{ ...AREA, width: 2, color: '#a0c0ff' }, PROFILED]);
 		expect(face.material).not.toBe(material);
+		const resized = face.material;
+		update([{ ...AREA, width: 2, position: [0, 2.6, 0] }, PROFILED]);
+		expect(face.material).toBe(resized);
+		update([{ ...AREA, width: 2, color: '#a0c0ff' }, PROFILED]);
+		expect(face.material).not.toBe(resized);
 		expect(materials.stats().live).toBe(1);
 		// A kind change replaces the light, and the face leaves with it.
 		const { width: _w, height: _h, flux: _f, ...rest } = AREA;

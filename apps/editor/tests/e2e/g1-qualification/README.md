@@ -2,7 +2,8 @@
 
 The G1 exit of [directional optics](../../../../../docs/plans/t2-light-and-form/directional-optics.md):
 a one-sided rectangular Area light and a pinned Type C practical, whose finite size softens contact
-shadows on real receivers. The shared finite-emitter contract that E3 and G4 consume is
+shadows on real receivers. D1 owns their **settled** direct term and installs it on the Stage as a
+correction to the raster preview (below). The shared finite-emitter contract that E3 and G4 consume is
 `apps/editor/src/lib/render/emitters/`. Thresholds are gates; the numbers below were recorded on the
 PR head (Apple M-series, headless Chromium for the browser witness).
 
@@ -12,6 +13,7 @@ PR head (Apple M-series, headless Chromium for the browser witness).
 cd apps/editor
 G1_EVIDENCE=1 npx vitest run tests/e2e/g1-qualification
 node tests/e2e/g1-qualification/run.mjs tests/e2e/g1-qualification/evidence/browser
+G1_DEBUG=1 npx vitest run tests/e2e/g1-qualification/direct.test.ts   # per-site numbers
 ```
 
 The unit contracts are `tests/lib/render/emitters/{sampling,polygon}.test.ts`,
@@ -44,8 +46,9 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
 - **One source id.** The light store realizes the Area's `RectAreaLight`; its luminous face is a
   world surface drawn by `area-light-faces.ts` with a MaterialStore lease, parented to that light,
   so both carry the entity's `userData.sourceId`. The face is decorative: it emits nothing, is
-  excluded from LF5 skylight participants, takes no shadow and is not pickable. Its colour reuses
-  the approved linked-Glow mapping of the panel's peak candela L·A.
+  excluded from LF5 skylight participants, takes no shadow and is not pickable. It shows the panel's
+  own **scene-linear radiance** Lᵥ × colour in nits, carried as a Basic material `linear` colour
+  (`material-descriptor.ts` → `finish-sampling.ts`), so no 8-bit sRGB value clips or dims it.
 - **Raster.** r187's LTC `RectAreaLight` (the product renderer installs the LTC tables once,
   `installAreaLightTables`), unshadowed; the authored shadow request is carried to D1
   in `userData.castShadowRequest`. A profiled Point previews as the isotropic Point of equal flux;
@@ -55,6 +58,22 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
   `unsupported-area-source` label is gone). Each receiver traces `shadowRays` area samples as
   finite V1 segments; a patch traces its stratified sample. `castShadow: false` is labelled
   `artistic-shadow-off`; a proxy Point on a panel face is labelled `duplicate-proxy-energy`.
+
+## Settled direct installation
+
+D1 publishes the settled direct term for the sources whose raster preview it can replace, and the
+raster light stays on. The two add, they never overlap: the raster supplies the **open** preview, D1
+supplies the difference from it.
+
+| Guarantee | How |
+| --- | --- |
+| No new receiver path | The correction is appended to the LF direct display bank (`diffuse/display.ts`, `components.direct`). The Stage's existing display install carries it: no new texture, no receiver or shader change, the same half-float bank. |
+| No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there). For an unshadowed profiled Point it is the analytic redistribution `preview·(4π·h(ω)/∫h dω − 1)` of the equal-flux preview, so preview + correction is the profiled irradiance. |
+| Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
+| Scoped to what needs it | Rects whose `castShadow` is requested, and profiled Points whose `castShadow` is false. A profiled Point with a raster shadow map is withheld with the label `settled-direct-withheld:raster-shadow`; ordinary Points, Spots, cones and the distant Sun/Moon get no correction because their raster term is already physical. |
+| Retention | Direct samples are keyed by source id and geometry and survive a solve: a repaint casts none, a moved blocker recasts only crossing rays, and the result equals a cold rebuild within 1e-9. |
+| Invalidation | `bounce-key.ts` folds `userData.castShadowRequest` and the photometric `{digest, candela, integral}` into the radiance key, so toggling an Area's shadow request or editing a profile detaches and reruns the producer instead of reusing a bank built for the old source. |
+| Finite celestial sources | Sun and Moon stay `distant` delta sources in D1: E1's field is disc-free and the raster shadow map owns their visibility, so sampling their disc here would count it twice. The `cone` sampler remains the one implementation of finite angular extent for E3/G4; the half-covered-disc contract is qualified in `estimator.test.ts`. |
 
 ## Mathematical qualification (`estimator.test.ts`)
 
@@ -91,15 +110,29 @@ the same world.
 All agree within 1σ. Duplicate-proxy and artistic-shadow-off labels are asserted. The three solves run
 in 0.64 s in total.
 
+**Settled direct on display receivers** (`direct.test.ts`, 512 display rays per site against the
+16 384-sample plain estimator on an independent capture; `evidence/direct-install*.json`):
+
+| Site | Open preview | Correction | Installed | Estimator | Difference |
+| --- | --- | --- | --- | --- | --- |
+| open `(3.6, 0.02, 1.8)` | — | exactly 0 | = preview | — | 0 (no double count) |
+| under the slat `(0.8, 0.02, 0.2)` | 50.514 | −50.510 | 0.0037 | 0 | 0.007 % of open |
+| slat edge `(2.3, 0.02, 0.2)` | 11.542 | −6.858 | 4.684 | 4.677 | 0.02 σ (σ = 0.352) |
+| profiled Point, no map | 15.144 (equal flux) | +46.939 | 62.083 | 62.083 | 9.8e-7 |
+
+The packed half-float texel the Stage reads is −50.50 against a −50.510 component (quantization only).
+The completed system adds 32 rays per site: 4 704 display rays and 58 464 bank bytes against 4 608 and
+55 296 for the raster-only fill (+2.1 %, +5.7 %), with 3 168 bytes of retained direct samples.
+
 **Raster on both backends** (`browser.ts`, evidence in `evidence/browser/`):
 
 | Check | Gate | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
-| Lambert floor radiance vs ρ·L·F (exact form factor), 6 texels | ≤ 2 % | worst 0.79 % | worst 0.79 % |
+| Lambert floor radiance vs ρ·L·F (exact form factor), 6 texels | ≤ 2 % | worst 0.788 % | worst 0.788 % |
 | Luminous face one-sided (floor under it unoccluded from above) | ≤ 2 % | pass | pass |
-| Luminous face shows its decorative emission (8-bit material colour) | ≤ 5e-3 | 0.701 (target 0.700) | 0.701 (target 0.700) |
+| Luminous face shows its panel radiance (scene-linear, nits) | ≤ 1e-3 | 2.8e-8 (884.194 nits) | 2.8e-8 (884.194 nits) |
 | Profiled Point preview = equal-flux isotropic Point | ≤ 1 % | 5.7e-6 | 5.8e-6 |
-| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.57 vs 0.75 ms | 16.7 vs 16.7 ms |
+| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.76 vs 0.89 ms | 16.7 vs 16.7 ms |
 
 The 0.79 % is r187's LTC horizon-clip sphere approximation. r187 uses the constant +Z as the view
 direction for an orthographic camera, so a view straight down a receiver's normal collapses the LTC
@@ -117,12 +150,14 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 - **Area authoring Card.** Area lights are admitted, rendered and solved, but `create-light` still makes
   Point and Spot only, and the Light Card shows Area facts read-only. The creation and edit controls
   await an owner-approved design.
-- **Luminous face brightness.** The face uses the approved linked-Glow mapping (capped at 0.7 linear),
-  which reads dim against the floor it lights at physical exposure. A visual target is the owner's.
-- **Raster area shadows and settled-direct installation (owner review).** Raster playback is
-  unshadowed; finite shadows exist only in the settled D1 solve. The plan asks that settled per-source
-  occluded direct replace the corresponding raster direct when installed, but D1's landed contract
-  keeps direct light with the raster lights, and the exit reserves changes to approved shadow
-  behaviour for the owning review. G1 does not install settled direct on the Stage; per-source
-  replacement scoping and its installation belong to that review.
 - **Group templates** refuse Area lights and profiled Points until they gain a member shape.
+- **Specular and per-pixel softness.** The installed term is diffuse irradiance on the LF display bank.
+  The raster's LTC specular preview stays provisional (G3 owns shadowed specular), and penumbra detail
+  follows the LF site/texel resolution rather than the pixel. A per-pixel soft shadow edge is not
+  claimed.
+- **Mounted Stage readback of the installed bank.** The correction is qualified through the engine, the
+  packed bank and the production light path, and the raster rasterisation is witnessed on both
+  backends. A browser readback of the *installed* bank on a mounted Stage (as opposed to the raster
+  witness) is still to record.
+- **Celestial finite discs.** D1 keeps Sun/Moon delta by design (above); E3 owns finite-disc partial
+  coverage, and the cone sampler is the shared implementation it will consume.

@@ -1,0 +1,375 @@
+/**
+ * G1 settled direct on display receivers: the correction replaces only the raster
+ * preview's open term, so the installed bank counts the source's flux once; it is
+ * retained exactly (a repaint traces nothing, a moved blocker recasts only the
+ * segments that cross it); and it is what the Stage's display bank carries.
+ *
+ * The independent reference is the G1 estimator on its own capture of the same
+ * world (`estimateDirect`, 16 384 plain samples). The identity under test is
+ * `preview + correction = settled`, where `preview` is the raster term already on
+ * screen (the LTC Area's exact open form factor, or the equal-flux isotropic
+ * Point).
+ */
+import { describe, expect, it } from 'vitest';
+import { DataUtils } from 'three';
+import { integrateTable, type PhotometricTable } from '@portfolio/project-model/photometry';
+import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import {
+	previewIrradiance,
+	settledDirect,
+	WITHHELD_SHADOWED_PROFILE,
+} from '$lib/render/diffuse/direct';
+import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display';
+import type { DiffuseLight, DiffuseSources, Rgb } from '$lib/render/diffuse/types';
+import { estimateDirect, type DirectSource } from '$lib/render/emitters/estimator';
+import { profileFactor } from '$lib/render/emitters/profile';
+import { rectFromFrame } from '$lib/render/emitters/sampling';
+import { tileOffset } from '$lib/render/skylight/atlas';
+import { IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
+import { card, group } from './world';
+import { opticalWorld } from '../d1-qualification/world';
+
+const NORMALS = paddedOctTile(IRRADIANCE_SIZE);
+/** The tile normal nearest world up: LF's octahedral set has no exact axis. */
+const UP = NORMALS.reduce((best, normal, i) => (normal[1]! > NORMALS[best]![1]! ? i : best), 0);
+const UP_NORMAL = NORMALS[UP]!;
+const STRIDE = IRRADIANCE_SIZE + 2;
+
+const LUMINANCE = 1000 / (Math.PI * 1.44);
+const PANEL: DiffuseLight = {
+	kind: 'rect',
+	key: 'panel',
+	emitter: rectFromFrame([0, 2, 0], [1, 0, 0], [0, 0, -1], 1.2, 1.2),
+	radiance: [LUMINANCE, LUMINANCE, LUMINANCE],
+	shadow: true,
+};
+
+const TABLE: PhotometricTable = {
+	format: 'lm63-type-c',
+	vertical: [0, 30, 60, 90, 180],
+	horizontal: [0, 90],
+	candela: [
+		[600, 520, 260, 40, 0],
+		[600, 420, 160, 20, 0],
+	],
+	multiplier: 1,
+	license: 'CC0 synthetic',
+};
+
+const PENDANT: DiffuseLight = {
+	kind: 'point',
+	key: 'pendant',
+	position: [-1.5, 2, 0],
+	intensity: [300, 300, 300],
+	decay: 2,
+	range: 0,
+	rasterShadow: false,
+	profile: {
+		table: TABLE,
+		peak: 600,
+		// A Point aimed down (local −Z → world −Y): world images of local +X, +Y, +Z.
+		axes: [
+			[1, 0, 0],
+			[0, 0, -1],
+			[0, 1, 0],
+		],
+		digest: 'test',
+		integral: integrateTable(TABLE),
+	},
+};
+
+type Paintable = { material: { color: { setRGB(r: number, g: number, b: number): void } } };
+
+/** Black Lambert floor: the display bank then carries the correction alone. */
+function blackFloor() {
+	const floor = card([0, 0, 0], [0, 1, 0], [8, 8]);
+	(floor as unknown as Paintable).material.color.setRGB(0, 0, 0);
+	return floor;
+}
+
+/**
+ * A black floor and a black horizontal slat: the display bank then carries the
+ * settled direct correction alone (no reflected exitance, no sky), so the packed
+ * value can be compared with the direct component exactly.
+ */
+function occludedWorld() {
+	const slat = card([0.6, 1, 0], [0, 1, 0], [1.4, 1.4]);
+	(slat as unknown as Paintable).material.color.setRGB(0, 0, 0);
+	return { root: group(blackFloor(), slat), slat };
+}
+
+const SITES = [
+	// open: no part of the panel is behind the slat
+	[3.6, 0.02, 1.8] as const,
+	// fully shadowed by the slat
+	[0.8, 0.02, 0.2] as const,
+	// penumbra: the slat's edge clips part of the emitter
+	[2.3, 0.02, 0.2] as const,
+];
+
+function decode(display: DisplayProduct, site: number, texel: number): Rgb {
+	const o = 4 * tileOffset(site, texel, STRIDE);
+	const s = 2 ** -display.exponent;
+	return [
+		DataUtils.fromHalfFloat(display.irradiance[o]!) * s,
+		DataUtils.fromHalfFloat(display.irradiance[o + 1]!) * s,
+		DataUtils.fromHalfFloat(display.irradiance[o + 2]!) * s,
+	];
+}
+
+const directAt = (display: DisplayProduct, site: number) => {
+	const at = (site * NORMALS.length + UP) * 3;
+	return [0, 1, 2].map((c) => display.components!.direct[at + c]!);
+};
+
+const board = (sites: readonly (readonly number[])[], level: DisplayRequest['level']): DisplayRequest => ({
+	level,
+	sites: sites.map((site) => [...site] as [number, number, number]),
+	charts: null,
+	sky: null,
+	components: true,
+});
+
+describe('G1 settled direct on display receivers', () => {
+	it('replaces an Area preview only, and withholds a shadow-mapped profile', () => {
+		const plain: DiffuseLight = {
+			kind: 'point',
+			key: 'plain',
+			position: [0, 2, 0],
+			intensity: [100, 100, 100],
+		};
+		const distant: DiffuseLight = {
+			kind: 'distant',
+			key: 'sun',
+			direction: [0, -1, 0],
+			irradiance: [1, 1, 1],
+		};
+		const scope = settledDirect([PANEL, PENDANT, plain, distant]);
+		expect(scope.sources.map((source) => [source.key, source.preview])).toEqual([
+			['panel', 'area-ltc-open'],
+			['pendant', 'point-equal-flux'],
+		]);
+		expect(scope.withheld).toEqual([]);
+		// A shadow-mapped profiled Point's preview visibility belongs to its map.
+		const shadowed = settledDirect([{ ...PENDANT, rasterShadow: true }]);
+		expect(shadowed.sources).toEqual([]);
+		expect(shadowed.withheld).toEqual([WITHHELD_SHADOWED_PROFILE]);
+	});
+
+	it('adds nothing on an open receiver and the occlusion exactly under a blocker', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const sources: DiffuseSources = { sky: null, lights: [PANEL], key: 'panel' };
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 7 });
+		const result = await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources,
+			receivers: [],
+			changes: world.take(),
+			gatherRays: 0,
+			display: board(SITES, 'fine'),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		const display = result.display!;
+		expect(display.stats.direct.sources).toBe(1);
+		expect(display.stats.direct.withheld).toEqual([]);
+		expect(display.stats.direct.rays).toBe(SITES.length * 512);
+
+		// The open site's preview is the exact settled result: every sample is
+		// unoccluded, so the correction is bitwise zero and nothing double counts.
+		expect(directAt(display, 0)).toEqual([0, 0, 0]);
+
+		// The estimator runs on its own capture of the same geometry.
+		const independent = occludedWorld();
+		const reference = opticalWorld([independent.root]);
+		await reference.install();
+		const source: DirectSource = {
+			kind: 'rect',
+			id: 'panel',
+			emitter: PANEL.emitter,
+			radiance: PANEL.radiance,
+		};
+		const rows: { site: number; open: number; direct: number; installed: number; reference: number; sigma: number }[] = [];
+		SITES.forEach((site, i) => {
+			if (i === 0) return;
+			const receiver = {
+				position: [...site] as [number, number, number],
+				normal: UP_NORMAL,
+				positionError: 0,
+			};
+			const plain = estimateDirect(reference.scene, source, receiver, {
+				samples: 16_384,
+				seed: 5,
+				branch: 'plain',
+			});
+			const open = previewIrradiance(settledDirect([PANEL]), site, UP_NORMAL)[0];
+			const installed = open + directAt(display, i)[0]!;
+			// 512 display samples against 16 384 reference samples: the difference has
+			// sigma sqrt(16384/512 + 1) times the reference's own standard error.
+			const sigma = plain.standardError * Math.sqrt(16_384 / 512 + 1) + 1e-9;
+			// 1 % of the open term: the band a 512-sample finite-source estimate
+			// carries at a penumbra edge, where the reference's own variance is not
+			// a bound on the difference between two independent sample sets.
+			expect(Math.abs(installed - plain.irradiance[0])).toBeLessThan(4 * sigma + 0.01 * open);
+			expect(directAt(display, i)[0]).toBeLessThan(0);
+			rows.push({ site: i, open, direct: directAt(display, i)[0]!, installed, reference: plain.irradiance[0], sigma });
+		});
+		// The fully shadowed site loses at least a tenth of its open light.
+		const shadowedOpen = previewIrradiance(settledDirect([PANEL]), SITES[1], UP_NORMAL)[0];
+		expect(directAt(display, 1)[0]).toBeLessThan(-0.1 * shadowedOpen);
+
+		// The packed bank the Stage reads carries the same value (half-float precision).
+		const packed = decode(display, 1, UP);
+		const component = directAt(display, 1)[0]!;
+
+		expect(Math.abs(packed[0]! - component)).toBeLessThan(2e-3 * Math.abs(component));
+		if (process.env.G1_EVIDENCE) {
+			const { mkdirSync, writeFileSync } = await import('node:fs');
+			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
+			writeFileSync(
+				'tests/e2e/g1-qualification/evidence/direct-install.json',
+				`${JSON.stringify({ rows, packed: packed[0], component }, null, 2)}\n`,
+			);
+		}
+	});
+
+	it('adds the profiled Point\u2019s directional redistribution analytically', { timeout: 300_000 }, async () => {
+		const world = opticalWorld([group(blackFloor())]);
+		await world.install();
+		const site: [number, number, number] = [-1.2, 0.02, 0.3];
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, offset: 0, seed: 11 });
+		const result = await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: { sky: null, lights: [PENDANT], key: 'pendant' },
+			receivers: [],
+			changes: world.take(),
+			gatherRays: 0,
+			display: board([site], 'fine'),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		const display = result.display!;
+		const scope = settledDirect([PENDANT]);
+		const preview = previewIrradiance(scope, site, UP_NORMAL)[0];
+		const installed = preview + directAt(display, 0)[0]!;
+		const source: DirectSource = {
+			kind: 'point',
+			id: 'pendant',
+			position: [-1.5, 2, 0],
+			intensity: PENDANT.intensity as Rgb,
+			profile: (outgoing) => profileFactor(TABLE, 600, PENDANT.profile!.axes, outgoing),
+		};
+		const reference = estimateDirect(
+			world.scene,
+			source,
+			{ position: site, normal: UP_NORMAL, positionError: 0 },
+			{ samples: 1, seed: 1 },
+		);
+		// Float32 component storage: 1e-6 relative is its own resolution at this value.
+		expect(Math.abs(installed - reference.irradiance[0])).toBeLessThan(
+			1e-6 * Math.max(1, reference.irradiance[0]),
+		);
+		// The correction is the profile's own shape: it is not zero and can be signed.
+		expect(Math.abs(directAt(display, 0)[0]!)).toBeGreaterThan(1e-6);
+		if (process.env.G1_EVIDENCE) {
+			const { mkdirSync, writeFileSync } = await import('node:fs');
+			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
+			writeFileSync(
+				'tests/e2e/g1-qualification/evidence/direct-install-profile.json',
+				`${JSON.stringify({ preview, direct: directAt(display, 0)[0], installed, reference: reference.irradiance[0] }, null, 2)}\n`,
+			);
+		}
+	});
+
+	it('reports the completed-system cost beside the raster-only fill', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const run = async (lights: DiffuseLight[]) => {
+			const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 13 });
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources: { sky: null, lights, key: lights.length ? 'panel' : 'none' },
+				receivers: [],
+				changes: world.take(),
+				gatherRays: 0,
+				display: board(SITES, 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.display!;
+		};
+		const installed = await run([PANEL]);
+		const rasterOnly = await run([]);
+		expect(installed.stats.direct.rays).toBe(SITES.length * 32);
+		expect(rasterOnly.stats.direct.rays).toBe(0);
+		expect(installed.stats.direct.sources).toBe(1);
+		expect(installed.stats.bytes).toBeGreaterThan(rasterOnly.stats.bytes);
+		const report = {
+			level: 'fine',
+			sites: SITES.length,
+			direct: {
+				sources: installed.stats.direct.sources,
+				raysPerSite: 32,
+				bytes: installed.stats.direct.points * 32, // DIRECT_STRIDE floats
+			},
+			withCorrection: { rays: installed.stats.rays, bytes: installed.stats.bytes },
+			rasterOnly: { rays: rasterOnly.stats.rays, bytes: rasterOnly.stats.bytes },
+		};
+		if (process.env.G1_EVIDENCE) {
+			const { mkdirSync, writeFileSync } = await import('node:fs');
+			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
+			writeFileSync(
+				'tests/e2e/g1-qualification/evidence/direct-install-cost.json',
+				`${JSON.stringify(report, null, 2)}\n`,
+			);
+		}
+	});
+
+	it('retains direct samples: a repaint traces none, a moved blocker recasts only crossings', { timeout: 300_000 }, async () => {
+		const { root, slat } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const sources: DiffuseSources = { sky: null, lights: [PANEL], key: 'panel' };
+		const options = { rays: 64, maxRays: 64, shadowRays: 128, offset: 0, seed: 3 };
+		const run = async (engine: DiffuseEngine, changes: ReturnType<typeof world.take>) => {
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources,
+				receivers: [],
+				changes,
+				gatherRays: 0,
+				display: board(SITES, 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result;
+		};
+		const warm = new DiffuseEngine(options);
+		const cold = await run(warm, world.take());
+		const samples = cold.display!.stats.direct.rays;
+		expect(samples).toBe(SITES.length * options.shadowRays);
+		expect(cold.display!.stats.direct.recast).toBe(0);
+
+		const repaint = await run(warm, []);
+		expect(repaint.display!.stats.direct.rays).toBe(0);
+		expect(repaint.display!.stats.direct.recast).toBe(0);
+		expect(repaint.display!.stats.direct.retained).toBe(samples);
+		expect(Array.from(repaint.display!.components!.direct)).toEqual(
+			Array.from(cold.display!.components!.direct),
+		);
+
+		slat.position.x += 0.4;
+		await world.install();
+		const moved = await run(warm, world.take());
+		expect(moved.display!.stats.direct.rays).toBeGreaterThan(0);
+		expect(moved.display!.stats.direct.rays).toBeLessThan(0.8 * samples);
+		const movedCold = await run(new DiffuseEngine(options), []);
+		const diff = Array.from(moved.display!.components!.direct).map((value, i) =>
+			Math.abs(value - movedCold.display!.components!.direct[i]!),
+		);
+		expect(Math.max(...diff)).toBeLessThan(1e-9);
+		// The installed value changed with the blocker.
+		expect(Array.from(moved.display!.components!.direct)).not.toEqual(
+			Array.from(cold.display!.components!.direct),
+		);
+	});
+});

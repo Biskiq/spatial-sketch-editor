@@ -1,0 +1,16 @@
+{
+  "level": "fine",
+  "sites": 3,
+  "direct": {
+    "sources": 1,
+    "raysPerSite": 32
+  },
+  "withCorrection": {
+    "rays": 4704,
+    "bytes": 58464
+  },
+  "rasterOnly": {
+    "rays": 4608,
+    "bytes": 55296
+  }
+}

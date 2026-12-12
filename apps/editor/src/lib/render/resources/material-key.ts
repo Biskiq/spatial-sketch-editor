@@ -149,6 +149,11 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 			return [
 				'basic',
 				`color=${canonicalColor(descriptor.color)}`,
+				// Appended only when sampled: an 8-bit basic surface keeps its exact key,
+				// and a scene-linear one can never share it.
+				...(descriptor.linear === undefined
+					? []
+					: [`linear=${descriptor.linear.map(num).join(',')}`]),
 				`wireframe=${bool(descriptor.wireframe, false)}`,
 				`toneMapped=${bool(descriptor.toneMapped, true)}`,
 				`vertexColors=${bool(descriptor.vertexColors, false)}`,

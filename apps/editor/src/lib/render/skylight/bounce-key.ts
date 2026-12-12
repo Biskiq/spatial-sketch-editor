@@ -69,9 +69,19 @@ export function punctualLights(scene: Scene): Punctual[] {
 	return lights;
 }
 
+type SettledInputs = {
+	castShadowRequest?: boolean;
+	photometric?: { digest?: string; candela?: number; integral?: number };
+};
+
 function lightKey(light: Punctual): string {
 	const { shadow } = light as Punctual & { shadow?: DirectionalLight['shadow'] };
 	const cast = light.castShadow;
+	// G1 settled inputs. An Area's authored shadow request and a Point's pinned
+	// profile are not raster light properties: without them a shadow toggle or a
+	// table edit would leave settled transport reading stale shadow rows.
+	const g1 = light.userData as SettledInputs;
+	const profile = g1.photometric;
 	return [
 		light.type,
 		visible(light),
@@ -88,6 +98,10 @@ function lightKey(light: Punctual): string {
 		cast && shadow
 			? [shadow.bias, shadow.normalBias, shadow.radius, shadow.mapSize.x].join(':')
 			: '-',
+		g1.castShadowRequest === undefined ? '-' : g1.castShadowRequest ? 'shadow' : 'no-shadow',
+		profile === undefined
+			? '-'
+			: `${profile.digest ?? '-'}:${profile.candela ?? '-'}:${profile.integral ?? '-'}`,
 	].join(',');
 }
 

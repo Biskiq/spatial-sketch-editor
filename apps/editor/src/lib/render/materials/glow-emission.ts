@@ -1,11 +1,19 @@
 /**
- * The linked-Glow display emission (T2 P7), as a pure function of an emitter's
- * colour and candela. `finish-glow.ts` applies it to linked fixture receivers;
- * a G1 Area's visible luminous face uses the same mapping of its peak candela,
- * so a panel and a linked fixture of equal peak read alike. Decorative: it
- * emits no light.
+ * Display emission of an emitter.
+ *
+ * `linkedGlowEmission` is the linked-Glow mapping (T2 P7) of an emitter's colour
+ * and candela, applied by `finish-glow.ts` to linked fixture receivers: it is an
+ * **artistic** reading of a receiver from its governing light, and it emits
+ * nothing.
  *
  *   linear = srgbToLinear(color) × 0.35 × √(min(4, I / π))
+ *
+ * `panelRadiance` is the different, physical mapping a G1 **source** needs: the
+ * visible luminous face shows its own scene-referred radiance, Lᵥ × colour. The
+ * display shoulder then maps it exactly as it maps every other surface at that
+ * radiance, so the panel can never disagree with the light it emits. A linked
+ * fixture of the same peak is a receiver and keeps its artistic Glow; the two
+ * mappings are deliberately not the same function.
  */
 
 /** The approved conversion factor and intensity ceiling. */
@@ -29,6 +37,16 @@ export function srgbHexToLinear(hex: string): readonly [number, number, number] 
 	if (match === null) throw new Error(`linked Glow colour "${hex}" is not #rrggbb`);
 	const packed = Number.parseInt(match[1]!, 16);
 	return [channel((packed >> 16) & 0xff), channel((packed >> 8) & 0xff), channel(packed & 0xff)];
+}
+
+/**
+ * The visible radiance of a G1 luminous panel, linear RGB: its own luminance in
+ * nits, scaled by the light's colour. Exactly the radiance the LTC source emits.
+ */
+export function panelRadiance(color: string, luminance: number): readonly [number, number, number] {
+	if (!Number.isFinite(luminance) || luminance <= 0) return [0, 0, 0];
+	const [r, g, b] = srgbHexToLinear(color);
+	return [r * luminance, g * luminance, b * luminance];
 }
 
 /** The approved emitted linear RGB for one emitter colour and candela. */

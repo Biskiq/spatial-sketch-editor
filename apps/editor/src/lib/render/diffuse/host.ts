@@ -61,6 +61,7 @@ export function resultTransfers(
 				display.components.sky,
 				display.components.bounceOne,
 				display.components.remaining,
+				display.components.direct,
 			);
 	}
 	const out = new Set<ArrayBuffer>();

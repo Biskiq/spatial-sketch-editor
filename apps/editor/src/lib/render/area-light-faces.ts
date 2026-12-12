@@ -8,8 +8,10 @@
  * The face is one-sided (it looks down the light's local −Z), unit-sized and
  * scaled to the authored width × height.
  *
- * It is decorative: its colour is the approved linked-Glow display mapping of the
- * panel's peak candela (`AreaLightDescriptor.panel`), it emits nothing, casts and
+ * It is the source, not a decorative stand-in: its scene-linear colour is the
+ * panel's own radiance (`AreaLightDescriptor.panel`, Lᵥ × colour in nits), the
+ * same value its LTC light emits, so the display shoulder maps the face exactly
+ * as it maps every other surface at that radiance. It emits nothing, casts and
  * receives no shadow, is not pickable, and is outside optics
  * (`userData.emitterPanel`, read by the skylight participants), so a sampled
  * emitter point never shadows itself.
@@ -18,7 +20,7 @@
  * it, a colour change swaps its material lease, and a replaced light (another
  * kind, or released) takes the face with it.
  */
-import { Color, LinearSRGBColorSpace, Mesh, PlaneGeometry, type Object3D } from 'three';
+import { Mesh, PlaneGeometry, type Object3D } from 'three';
 import type { AreaLightDescriptor } from './resources/light-descriptor';
 import type { BasicMaterialDescriptor } from './resources/material-descriptor';
 import type { MaterialLease, MaterialStore } from './resources/material-store';
@@ -27,10 +29,13 @@ import type { SceneLightDescription } from './scene-light-description';
 /** The one name of an Area's luminous face. */
 export const AREA_LIGHT_FACE_NAME = 'AreaLightFace';
 
-/** The face's material: an unlit colour equal to the panel's linear display emission. */
+/**
+ * The face's material: an unlit scene-linear colour equal to the panel's own
+ * radiance. `linear` carries the nits directly; an 8-bit hex would clip or
+ * quantize them.
+ */
 export function areaFaceMaterial(descriptor: AreaLightDescriptor): BasicMaterialDescriptor {
-	const [r, g, b] = descriptor.panel;
-	return { kind: 'basic', color: new Color().setRGB(r, g, b, LinearSRGBColorSpace).getHex() };
+	return { kind: 'basic', color: 0xffffff, linear: descriptor.panel };
 }
 
 export type AreaLightFaces = {

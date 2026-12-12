@@ -1,10 +1,10 @@
 {
   "backend": "webgl2",
-  "elapsedMs": 1325,
+  "elapsedMs": 1311,
   "checks": {
     "areaMatchesFormFactor": true,
     "faceOneSided": true,
-    "faceShowsEmission": true,
+    "faceShowsRadiance": true,
     "profilePreviewEqualFlux": true
   },
   "area": {
@@ -74,8 +74,8 @@
     ]
   },
   "face": {
-    "measured": 0.7011018991470337,
-    "panel": 0.7
+    "measured": 884.1941528320312,
+    "panel": 884.1941282883074
   },
   "profile": {
     "flux": 977.1094952456106,
@@ -115,9 +115,9 @@
     ]
   },
   "costMs": {
-    "area": 16.716666666666665,
-    "equalFluxPoint": 16.67000000079473,
-    "ratio": 1.0027994400641698
+    "area": 16.7,
+    "equalFluxPoint": 16.680000003178915,
+    "ratio": 1.0011990405765752
   },
   "errors": []
 }

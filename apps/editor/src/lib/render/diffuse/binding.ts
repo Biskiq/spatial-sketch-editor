@@ -1,8 +1,13 @@
 /**
  * Main-thread adapter from the drawn World to a D1 job: each participant's
  * reflectance (reflectance.ts) and every physical punctual source in three.js's
- * own radiometry. Direct light stays with the raster lights; D1 only reads them
- * to form H0, so nothing here is drawn twice.
+ * own radiometry.
+ *
+ * Direct light stays with the raster lights as its **open** term. D1 reads them
+ * to form H0, and publishes only the settled correction (`diffuse/direct.ts`) of
+ * the sources whose raster preview it replaces (an Area's unshadowed LTC open
+ * term, a profiled Point's equal-flux preview), so nothing here is drawn twice:
+ * the raster supplies the preview, the correction supplies the difference.
  */
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
@@ -30,7 +35,7 @@ type Punctual = Light & {
 	target?: Object3D;
 };
 
-type Photometric = { table: PhotometricTable; peak: number; digest: string };
+type Photometric = { table: PhotometricTable; peak: number; digest: string; integral: number };
 
 function visible(object: Object3D): boolean {
 	for (let node: Object3D | null = object; node !== null; node = node.parent)
@@ -170,6 +175,9 @@ export function punctualSources(scene: Scene): {
 				: radiant,
 			decay: light.decay ?? 2,
 			range: light.distance ?? 0,
+			// Whether the raster Point draws a shadow map decides whether the settled
+			// direct correction can separate the preview's open term (direct.ts).
+			rasterShadow: light.castShadow === true,
 		};
 		if (photometric) {
 			point.profile = {
@@ -177,6 +185,7 @@ export function punctualSources(scene: Scene): {
 				peak: photometric.peak,
 				axes: axesOf(light),
 				digest: photometric.digest,
+				integral: photometric.integral,
 			};
 		}
 		if (light.isSpotLight) {

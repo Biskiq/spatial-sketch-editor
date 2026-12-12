@@ -37,6 +37,11 @@ export type D1Stats = {
 	retainedBytes: number;
 	/** Worker byte ledger of this level's update (diffuse/memory.ts). */
 	memory: MemoryLedger | null;
+	/**
+	 * The settled direct install in this level's bank: which raster previews it
+	 * replaces, samples retained and recast, and any withheld preview.
+	 */
+	direct: DisplayProduct['stats']['direct'] | null;
 };
 
 export type D1Level =
@@ -127,6 +132,7 @@ export async function solveLevel(
 		displayMs: result.work.milliseconds.display,
 		retainedBytes: result.work.retainedBytes,
 		memory: result.work.memory,
+		direct: result.display?.stats.direct ?? null,
 	};
 	// A lossless component withheld its solution: the stage keeps LF5's direct sky.
 	if (result.quality === 'invalid') return { status: 'invalid', reason: result.status, stats };

@@ -284,8 +284,9 @@ export async function displayPhase(
 	pass: Pass,
 	request: DisplayRequest | undefined,
 	x: { x: Float64Array; first: Float64Array },
+	lights: readonly DiffuseLight[],
 ) {
-	const { scene, set, previous, boxes, checkpoint } = pass;
+	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
 	for (const [level, kept] of previous?.display ?? [])
 		display.set(level, { ...kept, boxes: [...kept.boxes, ...boxes] });
@@ -308,6 +309,10 @@ export async function displayPhase(
 				boxes: kept?.boxes ?? [],
 			},
 			checkpoint,
+			lights,
+			options.offset,
+			options.shadowRays,
+			options.seed,
 		);
 		product = gathered.product;
 		display.set(request.level, {

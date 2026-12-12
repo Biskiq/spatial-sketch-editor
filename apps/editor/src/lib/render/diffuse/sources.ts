@@ -81,9 +81,14 @@ const smoothstep = (a: number, b: number, x: number) => {
 	return t * t * (3 - 2 * t);
 };
 
-/** three.js punctual attenuation: getDistanceAttenuation × spot cone. */
-export function pointAttenuation(
-	light: Extract<DiffuseLight, { kind: 'point' }>,
+/**
+ * three.js punctual attenuation: getDistanceAttenuation × spot cone, before any
+ * pinned photometric profile. The raster profiled Point previews exactly this
+ * (`rasterPointIntensity` is its equal-flux candela), so the settled direct
+ * correction can name the preview's open term without guessing.
+ */
+export function pointFalloff(
+	light: Pick<Extract<DiffuseLight, { kind: 'point' }>, 'decay' | 'range' | 'cone'>,
 	d: number,
 	toLight: Vec3,
 ) {
@@ -95,6 +100,16 @@ export function pointAttenuation(
 		const cos = -(toLight[0] * axis[0] + toLight[1] * axis[1] + toLight[2] * axis[2]);
 		value *= cosInner > cosOuter ? smoothstep(cosOuter, cosInner, cos) : cos >= cosOuter ? 1 : 0;
 	}
+	return value;
+}
+
+/** three.js punctual attenuation with the pinned Type C profile applied once. */
+export function pointAttenuation(
+	light: Extract<DiffuseLight, { kind: 'point' }>,
+	d: number,
+	toLight: Vec3,
+) {
+	let value = pointFalloff(light, d, toLight);
 	if (light.profile) {
 		const { table, peak, axes } = light.profile;
 		value *= profileFactor(table, peak, axes, [-toLight[0], -toLight[1], -toLight[2]]);

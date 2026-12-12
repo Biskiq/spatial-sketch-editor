@@ -157,6 +157,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 							table: descriptor.profile.table,
 							peak: descriptor.profile.peak,
 							digest: descriptor.profile.digest,
+							integral: descriptor.profile.integral,
 							candela: descriptor.intensity,
 						};
 			point.distance = descriptor.distance;

@@ -357,11 +357,16 @@ export class DiffuseEngine {
 		});
 		await lap('gather');
 
-		const { display, product } = await displayPhase(pass, request.display, {
-			x: solution.x,
-			first,
-		});
+		const { display, product } = await displayPhase(
+			pass,
+			request.display,
+			{ x: solution.x, first },
+			lights,
+		);
 		await lap('display');
+		// A preview D1 cannot separate (a profiled Point drawing its own raster
+		// shadow) is surfaced, never silently replaced or double counted.
+		if (product) for (const withheld of product.stats.direct.withheld) labels.add(withheld);
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
 		const retained = retainedDiagnostics(rows, shadows, gathered);

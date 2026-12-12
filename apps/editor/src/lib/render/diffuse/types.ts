@@ -32,8 +32,22 @@ export type DiffuseLight =
 			/**
 			 * G1 pinned Type C profile: `intensity` is along the table peak and the
 			 * outgoing direction is weighted by h(ω)/peak in the light's frame.
+			 * `integral` is ∫h dω over the sphere (table scale × sr), so the raster
+			 * preview's equal-flux candela and the settled correction share one value.
 			 */
-			profile?: { table: PhotometricTable; peak: number; axes: ProfileFrame; digest: string };
+			profile?: {
+				table: PhotometricTable;
+				peak: number;
+				axes: ProfileFrame;
+				digest: string;
+				integral: number;
+			};
+			/**
+			 * Whether the raster Point draws a shadow map. A profiled Point that does
+			 * is withheld from the settled direct correction: its preview's visibility
+			 * belongs to that map, so D1 cannot separate the open term from it.
+			 */
+			rasterShadow?: boolean;
 	  }
 	| {
 			/** G1 one-sided rectangle sampled with the shared emitter sampler. */

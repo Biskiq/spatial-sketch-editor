@@ -13,14 +13,18 @@
  * - zero for a non-receiving side, an opaque surface behind a sheet, or uncertainty
  *   (counted).
  * The display bank therefore carries unreflected sky plus every diffuse reflection,
- * exactly LF6's meaning, so raster direct light is never counted twice and no
- * gathered value ever becomes an emitter.
+ * plus the G1 **settled direct correction** of the sources whose raster preview it
+ * replaces (`direct.ts`): the raster Area's LTC open term and the profiled Point's
+ * equal-flux preview stay the one open term, and the correction adds only the
+ * difference to the settled finite-source result, so raster direct light is never
+ * counted twice and no gathered value ever becomes an emitter.
  *
  * `stride` 2 is the coarse level: one ray per 2×2 block of LF directions with the
  * block's summed solid angle and mean sky; `stride` 1 is LF's full quadrature.
  * Hits are retained compactly (target and distance per direction; directions are
  * implicit) so repaint and source edits re-evaluate without tracing, and a geometric
- * change recasts only segments that meet its bounds.
+ * change recasts only segments that meet its bounds. The settled direct samples are
+ * retained the same way, one row per replaced source.
  */
 import { DataUtils } from 'three';
 import type { Vec3 } from '../atmosphere/types';
@@ -45,7 +49,19 @@ import type { OpticalScene } from '../optics/scene';
 import { castRay, classify, countHit, type CastWork, type PatchSet } from './exchange';
 import { samePatch, segmentHits, type Box } from './retention';
 import { ENVELOPE } from './sources';
-import { BURIED, ESCAPE, REMOVED, UNCERTAIN } from './types';
+import { BURIED, ESCAPE, REMOVED, type DiffuseLight, type Rgb, UNCERTAIN } from './types';
+import {
+	castDirectSample,
+	cloneDirectRow,
+	directBytes,
+	directCorrection,
+	DIRECT_STRIDE,
+	emptyDirectRow,
+	settledDirect,
+	type DirectRow,
+	type SettledDirect,
+} from './direct';
+import { stream } from './random';
 
 const toHalf = DataUtils.toHalfFloat;
 
@@ -69,11 +85,13 @@ export type DisplayProduct = {
 	irradiance: Uint16Array;
 	exponent: number;
 	surface: { values: Uint16Array; decode: number } | null;
-	/** Linear RGB per (point, normal): sky, one reflection, further reflections. */
+	/** Linear RGB per (point, normal): sky, one reflection, further reflections, and
+	 * the installed settled direct correction. */
 	components: {
 		sky: Float32Array;
 		bounceOne: Float32Array;
 		remaining: Float32Array;
+		direct: Float32Array;
 		normals: number;
 	} | null;
 	stats: {
@@ -87,6 +105,19 @@ export type DisplayProduct = {
 		lost: number;
 		/** Packed half texels that are ±Inf or NaN; any one makes the product invalid. */
 		nonFinite: number;
+		/**
+		 * The settled direct correction installed in this bank: which raster previews
+		 * it replaces, the samples it retained and recast, and any withheld preview.
+		 */
+		direct: {
+			points: number;
+			rays: number;
+			recast: number;
+			retained: number;
+			sources: number;
+			withheld: string[];
+			uncertain: number;
+		};
 	};
 };
 
@@ -144,6 +175,8 @@ type PointRays = {
 	target: Int32Array;
 	distance: Float32Array;
 	transmission: Map<number, Vec3>;
+	/** Retained finite-emitter samples of each replaced G1 source. */
+	direct: Map<string, DirectRow>;
 };
 
 export type DisplayState = {
@@ -211,6 +244,28 @@ function refresh(
 	return recast;
 }
 
+/** Samples whose segment meets a changed box, or whose answer V1 could not certify. */
+function staleDirect(row: DirectRow, start: Vec3, boxes: readonly Box[]): number[] {
+	const stale: number[] = [];
+	const d = new Float64Array(3);
+	for (let k = 0; k < row.count; k++) {
+		if (row.uncertain[k]) {
+			stale.push(k);
+			continue;
+		}
+		if (!boxes.length) continue;
+		const at = k * DIRECT_STRIDE;
+		if (Number.isNaN(row.data[at]!)) continue;
+		const length = row.data[at + 3]!;
+		if (!(length > 0)) continue;
+		d[0] = row.data[at]!;
+		d[1] = row.data[at + 1]!;
+		d[2] = row.data[at + 2]!;
+		if (segmentHits(boxes, start, d, 0, length)) stale.push(k);
+	}
+	return stale;
+}
+
 export async function gatherDisplay(
 	scene: OpticalScene,
 	set: PatchSet,
@@ -223,10 +278,20 @@ export async function gatherDisplay(
 		boxes: readonly Box[];
 	},
 	checkpoint: () => Promise<void>,
+	/** Every physical source: the eligible raster previews are found here (`direct.ts`). */
+	lights: readonly DiffuseLight[],
+	/** Receiver-end geometric offset, metres (the engine's `options.offset`). */
+	offset: number,
+	/** Finite-emitter samples per display point per replaced source. */
+	directSamples: number,
+	/** Sample seed (the engine's `options.seed`). */
+	seed: number,
 ): Promise<{ product: DisplayProduct; state: DisplayState }> {
 	const stride = request.level === 'coarse' ? 2 : 1;
 	const ds = directionSet(stride);
 	const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
+	const directWork: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
+	const settled: SettledDirect = settledDirect(lights);
 	const stats = {
 		rays: 0,
 		recast: 0,
@@ -236,6 +301,15 @@ export async function gatherDisplay(
 		bytes: 0,
 		lost: 0,
 		nonFinite: 0,
+		direct: {
+			points: 0,
+			rays: 0,
+			recast: 0,
+			retained: 0,
+			sources: settled.sources.length,
+			withheld: [...settled.withheld],
+			uncertain: 0,
+		},
 	};
 	// Sky per (merged) direction: LF's own quadrature samples, block-averaged.
 	const lfSky = request.sky ? prepareSkyQuadrature(request.sky).samples : null;
@@ -256,17 +330,47 @@ export async function gatherDisplay(
 	const acquire = async (origin: Vec3, hemisphere: Vec3 | null) => {
 		await checkpoint();
 		const key = pointKey(request.level, origin, hemisphere);
+		// The settled direct samples start off the receiver's own surface, exactly as
+		// D1's shadow rays do; a site in open air needs no offset.
+		const start: Vec3 = hemisphere
+			? [
+					origin[0] + hemisphere[0] * offset,
+					origin[1] + hemisphere[1] * offset,
+					origin[2] + hemisphere[2] * offset,
+				]
+			: origin;
+		const sampleOf = (source: string) => stream(seed, `${key}#direct:${source}`);
 		const old = retained.state.points.get(key);
 		if (old && previous) {
-			const rays = {
+			const rays: PointRays = {
 				...old,
 				target: old.target.slice(),
 				distance: old.distance.slice(),
 				transmission: new Map(old.transmission),
+				direct: new Map(),
 			};
 			const recast = refresh(scene, previous, set, reused, boxes, ds, rays, work);
 			stats.recast += recast;
 			stats.retained += rays.target.length - recast;
+			for (const source of settled.sources) {
+				if (source.kind !== 'rect') continue;
+				const prior = old.direct.get(source.key);
+				const uv = sampleOf(source.key);
+				if (prior === undefined) {
+					const row = emptyDirectRow(source.key, directSamples);
+					for (let k = 0; k < row.count; k++)
+						castDirectSample(scene, source, start, row, k, uv, directWork);
+					stats.direct.points++;
+					rays.direct.set(source.key, row);
+					continue;
+				}
+				const row = cloneDirectRow(prior);
+				const stale = staleDirect(row, start, boxes);
+				for (const k of stale) castDirectSample(scene, source, start, row, k, uv, directWork);
+				stats.direct.recast += stale.length;
+				stats.direct.retained += row.count - stale.length;
+				rays.direct.set(source.key, row);
+			}
 			next.points.set(key, rays);
 			return rays;
 		}
@@ -281,8 +385,18 @@ export async function gatherDisplay(
 			target: new Int32Array(indices.length),
 			distance: new Float32Array(indices.length),
 			transmission: new Map(),
+			direct: new Map(),
 		};
 		for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
+		for (const source of settled.sources) {
+			if (source.kind !== 'rect') continue;
+			const row = emptyDirectRow(source.key, directSamples);
+			const uv = sampleOf(source.key);
+			for (let k = 0; k < row.count; k++)
+				castDirectSample(scene, source, start, row, k, uv, directWork);
+			stats.direct.points++;
+			rays.direct.set(source.key, row);
+		}
 		next.points.set(key, rays);
 		return rays;
 	};
@@ -341,20 +455,31 @@ export async function gatherDisplay(
 	const componentSky: number[] = [];
 	const componentFirst: number[] = [];
 	const componentRest: number[] = [];
+	const componentDirect: number[] = [];
 	let peak = 0;
 	const record = (rays: PointRays, normals: readonly Vec3[]) => {
 		const { total, parts } = radiance(rays);
+		const corrections = normals.map((normal) => {
+			const correction: Rgb = [0, 0, 0];
+			directCorrection(settled, rays.direct, rays.origin, normal, correction);
+			return correction;
+		});
 		for (const v of total) peak = Math.max(peak, v);
+		for (const correction of corrections)
+			for (const v of correction) peak = Math.max(peak, Math.abs(v));
 		const out = new Float64Array(3 * normals.length);
 		normals.forEach((n, i) => {
-			out.set(integrate(rays, total, n), i * 3);
+			const value = integrate(rays, total, n);
+			for (let c = 0; c < 3; c++) value[c] += corrections[i]![c]!;
+			out.set(value, i * 3);
 		});
 		if (parts)
-			for (const n of normals) {
+			normals.forEach((n, i) => {
 				componentSky.push(...integrate(rays, parts.sky, n));
 				componentFirst.push(...integrate(rays, parts.first, n));
 				componentRest.push(...integrate(rays, parts.rest, n));
-			}
+				componentDirect.push(...corrections[i]!);
+			});
 		stats.points++;
 		return out;
 	};
@@ -402,13 +527,23 @@ export async function gatherDisplay(
 		}
 		surface = { values, decode: 2 ** -exponent };
 	}
-	for (const rays of next.points.values())
+	for (const rays of next.points.values()) {
 		stats.bytes +=
 			rays.indices.byteLength +
 			rays.target.byteLength +
 			rays.distance.byteLength +
 			16 * rays.transmission.size;
+		for (const row of rays.direct.values()) {
+			stats.bytes += directBytes(row);
+			for (const uncertain of row.uncertain) stats.direct.uncertain += uncertain;
+		}
+	}
+	work.rays += directWork.rays;
+	work.triangles += directWork.triangles;
+	stats.direct.rays = directWork.rays;
 	stats.rays = work.rays;
+	// A settled-direct sample V1 could not certify is an uncertain ray like any other.
+	stats.uncertain += directWork.uncertain;
 	stats.nonFinite = nonFiniteHalves(irradiance) + nonFiniteHalves(surface?.values);
 	return {
 		product: {
@@ -421,6 +556,7 @@ export async function gatherDisplay(
 						sky: Float32Array.from(componentSky),
 						bounceOne: Float32Array.from(componentFirst),
 						remaining: Float32Array.from(componentRest),
+						direct: Float32Array.from(componentDirect),
 						normals: componentSky.length / 3,
 					}
 				: null,

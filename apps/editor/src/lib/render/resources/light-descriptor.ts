@@ -129,8 +129,9 @@ export type AreaLightDescriptor = {
 	/** Authored shadow request, honoured by settled transport. */
 	readonly castShadow: boolean;
 	/**
-	 * The visible luminous face's display emission, linear RGB: the linked-Glow
-	 * mapping of the panel's peak candela Lᵥ·A. Decorative; it emits nothing.
+	 * The visible luminous face's scene-linear radiance in nits, Lᵥ × colour: the
+	 * same radiance this light emits. The face emits nothing itself; it is the
+	 * source's own visible appearance under the World's display shoulder.
 	 */
 	readonly panel: LightVec3;
 };

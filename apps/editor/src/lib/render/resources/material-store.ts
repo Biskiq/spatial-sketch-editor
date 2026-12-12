@@ -61,6 +61,7 @@ import {
 import { materialKey } from './material-key';
 import {
 	applyLinkedEmission,
+	basicColor,
 	createFinishMaterial,
 	missingFinishViews,
 	type EmissiveMaterial,
@@ -357,7 +358,7 @@ function construct(
 			}
 		case 'basic':
 			return new MeshBasicMaterial({
-				color: descriptor.color,
+				color: basicColor(descriptor),
 				...(descriptor.wireframe === undefined ? {} : { wireframe: descriptor.wireframe }),
 				...(descriptor.toneMapped === undefined ? {} : { toneMapped: descriptor.toneMapped }),
 				...(descriptor.vertexColors === undefined ? {} : { vertexColors: descriptor.vertexColors }),

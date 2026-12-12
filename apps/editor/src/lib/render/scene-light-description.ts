@@ -36,7 +36,7 @@ import {
 } from './resources/light-descriptor';
 import type { SceneTransform } from './resources/scene-render-item';
 import { fixtureRigAssociations } from './fixture-rigs';
-import { linkedGlowEmission } from './materials/glow-emission';
+import { panelRadiance } from './materials/glow-emission';
 
 export type SceneLightDescriptor = PointLightDescriptor | SpotLightDescriptor | AreaLightDescriptor;
 
@@ -102,7 +102,9 @@ export function resolveAreaLight(
 		height: entity.height,
 		luminance,
 		castShadow: entity.castShadow,
-		panel: linkedGlowEmission(entity.color, luminance * entity.width * entity.height),
+		// The visible face shows the panel's own radiance (nits), the same value the
+		// LTC source emits — not the artistic linked-Glow reading of a receiver.
+		panel: panelRadiance(entity.color, luminance),
 	};
 }
 
