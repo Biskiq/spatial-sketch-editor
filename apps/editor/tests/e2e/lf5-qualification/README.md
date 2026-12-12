@@ -44,7 +44,14 @@ solid-angle closure, constant irradiance, chart adjacency and alpha cutoff.
 The retained hybrid uses the sparse field on horizontal receivers and available
 instance support. (Since LF6, horizontal static receivers are also charted from
 the budget the sides leave; see the end of this section.) Static non-horizontal surfaces use triangle charts and exact
-rectangles formed by connected coplanar pairs. Lookup stays inside the drawable
+rectangles formed by connected coplanar pairs. If the side count exceeds 48,
+LF5 joins adjacent rectangles along each chart axis before applying the same
+whole-mesh limits. A join requires a common full directed edge, matching
+orientation and straight continuation within one drawable. Gaps, separate
+sides and unpaired triangles stay separate. Cuts still use the original blocker
+triangles. The [compiled court regression](../d1-qualification/README.md#resolved-lf5-receiver-regression)
+checks both display banks against the higher-density unjoined control.
+Lookup stays inside the drawable
 and oriented chart. Finite cuts from opaque blockers reject interpolation across
 physical wall intersections, including where the receiving mesh is unsplit. A worker traces the geometric hemisphere against a bounded
 triangle hierarchy built from the same registered as-built participants. The

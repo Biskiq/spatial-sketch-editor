@@ -24,6 +24,40 @@ describe('receiver-local sky charts', () => {
 		expect(charts.filter((chart) => chart.rectangle)).toHaveLength(1);
 	});
 
+	it('recovers over-budget strips as equivalent sheets without crossing a gap or flipping sides', () => {
+		// Opposite receiving sides, shuffled so runs must join in both directions.
+		const triangles: SurfaceTriangle[] = [];
+		for (let i = 0; i < 32; i++) {
+			const k = (i * 13) % 32;
+			const x = k / 4 + (k >= 16 ? 1 : 0);
+			triangles.push(
+				{ a: [x,0,0], b: [x+0.25,0,0], c: [x,1,0], coverage: null },
+				{ a: [x,1,0], b: [x+0.25,0,0], c: [x+0.25,1,0], coverage: null },
+			);
+		}
+		const input = snapshot(triangles);
+		const entries = input.meshes[0]!.charts;
+		entries.push(...entries.map(({ triangle }) => ({ triangle, side: -1 as const })));
+		const layout = makeSurfaceLayout(input);
+		expect(layout.omitted).toBe(0);
+		expect([...layout.ranges]).toEqual([0, 4]);
+		for (const side of [-1, 1]) {
+			const sheets = layout.charts.filter((chart) => chart.normal[2] === side);
+			expect(sheets.map((chart) => chart.anchor[0]).sort()).toEqual([4, 9]);
+			for (const sheet of sheets) {
+				expect(sheet.edgeU).toEqual([-4, 0, 0]);
+				expect(sheet.edgeV).toEqual([0, -1, 0]);
+			}
+		}
+	});
+
+	it('still refuses a mesh with too many disconnected side charts', () => {
+		const triangles = Array.from({ length: 49 }, (_, k): SurfaceTriangle => ({
+			a: [2*k,0,0], b: [2*k+1,0,0], c: [2*k,1,0], coverage: null,
+		}));
+		expect(makeSurfaceLayout(snapshot(triangles))).toMatchObject({ omitted: 1, charts: [] });
+	});
+
 	it('integrates constant radiance, including the clipped geometric hemisphere for shading normals', () => {
 		const surface = acquireSurfaceVisibility(snapshot([first, second]));
 		const field = integrateSurfaceField(surface, {

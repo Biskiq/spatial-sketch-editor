@@ -262,23 +262,30 @@ depth-one [60, 24, 31]; ceiling 87 against 54.
 and a detached Preview both publish a fine level of equal quality, and the mean
 decoded irradiance of their banks agrees within 2%. On both backends the two
 means were identical (11195.67). This compares one scalar per bank, not every
-texel. The shaded floor and back wall lift by ≥ 3 levels over the withdrawn frame
-(12 of 18 grid points on each backend; the rest are sunlit or the black face
-below).
+texel. The original grid had 12 of 18 lifted
+points. With the receiver repair all 18 lift on both backends.
 
-## Pre-existing receiver regression (outside D1)
+## Resolved LF5 receiver regression
 
-The court fixture (`visible/fixture.ts` `courtGeometry`, `POSE`, `SKY`, `HOLD`) is
-kept as a reproduction of a separate receiver defect. The shaded inner face of
-the west wall, at grid point (0.92, 0.45), reads [0, 0, 0] on both backends, both
-with the bank and with it withdrawn (`evidence/visible.json`). LF5's direct field
-does not light that Layout shell face either, so the defect predates D1 and
-belongs to the receiver path, not to transport. D1 does not investigate it, and
-its checks neither depend on nor hide that point.
+The original [visible run](evidence/visible.json) on the compiled court recorded
+black at (0.92, 0.45) with D1 installed and withdrawn. [Receiver evidence](evidence/receiver.json)
+compares that reproduction, an admission-only control and the repair. The ray
+hits the inner wall at (7.9, 1.890, 0.474) m with face and shading normals
+(−1, 0, 0) and the same front-sided plaster as the other walls. LF5 paired
+triangles into narrow rectangles, then rejected each whole wall at 49, 64 and
+49 side charts against a limit of 48. The static side had no local chart and
+correctly refused sparse interpolation. Direct sunlight masked this loss on
+the opposite wall.
 
-The Preview's free visitor camera ignores the View target, so its pixels cannot be
-aligned with the Stage. The Preview leg therefore compares the bank it
-publishes, not pixels.
+For the control only, setting `MAX_MESH_CHARTS` to 64 on the original revision
+admitted all strips at their original density. No geometry or lighting changed.
+[LF5](../lf5-qualification/README.md) now joins contiguous strips on oversized
+sides within the original limits. On WebGPU and WebGL2 the 5×5 Stage sRGB
+means match the control at [41, 38, 34] withdrawn and [97, 80, 61] installed.
+The single graded snapshot pixel is within one level. The detached Preview
+uses a guided Camera Cut to the same View and matches the installed Stage.
+`visible.mjs` enforces four code levels per channel against the control and
+between outputs. The lattice mean and provisional quality are unchanged.
 
 ## Stage and detached Preview
 
@@ -340,8 +347,6 @@ keys fall back to mesh UUIDs and reseed.
   owner-approved, and it stays an explicit future transport optimization
   obligation; it is neither completed nor experimentally rejected. The CPU worker
   is the qualified path on both backends.
-- The black inner face of the court's west wall is a separate pre-existing
-  receiver regression (above). It is not fixed here.
 - WebGPU acquisition and SH: D1 runs entirely in the CPU worker on both backends.
   Low-order SH is not used; LF's full angular gather is the representation.
 - Thin panes: no G2 producer admits a sheet yet, so a pane is an occluder.
