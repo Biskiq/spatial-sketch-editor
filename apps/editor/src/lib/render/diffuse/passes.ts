@@ -102,6 +102,7 @@ export type State = {
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
 	operator: Operator;
+	mediumKey?: string;
 	x: Float64Array;
 	display: Map<DisplayLevel, DisplayRetained>;
 };
@@ -293,7 +294,7 @@ export async function gatherPhase(
 export async function displayPhase(
 	pass: Pass,
 	request: DisplayRequest | undefined,
-	x: { x: Float64Array; first: Float64Array },
+	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
 ) {
 	const { scene, set, previous, boxes, checkpoint } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();

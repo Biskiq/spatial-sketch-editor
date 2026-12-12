@@ -90,6 +90,21 @@ it('relights the geographic field, receiver and reflection at fixed time', () =>
 	expect(direct[1]!).toBeGreaterThan(direct[2]!);
 	expect(new Set(diffuse).size).toBe(3);
 	const w = products[1]!.field.weather!;
+	const receiver = (x: number) =>
+		worldReflectionSources(sky, undefined, { origin: [x, 0, 0] })!.exterior;
+	const a = receiver(0),
+		b = receiver(1024);
+	if (a.recipe !== 'exterior-sky/2' || b.recipe !== 'exterior-sky/2')
+		throw Error('geographic source');
+	expect(a.key).not.toBe(b.key);
+	expect(a.field.sample(up)).not.toEqual(b.field.sample(up));
+	const moved = worldReflectionSources(
+		{ ...sky, clouds: { ...layer, phaseX: layer.phaseX - 1024 } },
+		undefined,
+		{ origin: [0, 0, 0] },
+	)!.exterior;
+	if (moved.recipe !== 'exterior-sky/2') throw Error('geographic source');
+	expect(moved.field.sample(up)[1]).toBeCloseTo(b.field.sample(up)[1], 6);
 	const points = Array.from({ length: 65 }, (_, i) => [64 * i, 0, 0] as const);
 	const trans = points.map((p) => shadow(layer, p, up));
 	const maxError = Math.max(
@@ -134,6 +149,8 @@ it('validates and reopens authored weather without derived products', () => {
 	expect(read.success ? read.value : read.issues).toEqual(scene);
 	for (const fog of [
 		[bank, bank],
+		[bank, { ...bank, id: 'far', center: [1000, 0, 3] }],
+		[bank, { ...bank, id: 'thin', halfSize: [0.01, 1, 1] }],
 		[{ ...bank, g: 1 }],
 		[{ ...bank, density: -1 }],
 		Array(33).fill(bank),
@@ -246,12 +263,13 @@ it('relights the same D1 ground patches under an eave without changing their geo
 			if (m) reflectance.set(m.id, { rho: [0.5, 0.5, 0.5], wet: { uptake: 1, porous: true } });
 	const product = resolveGeographicOpticalProduct(sky, 'coarse');
 	const { sample: _, ...field } = product.field;
-	const run = async (amount: number) => {
+	const run = async (amount: number, fog: FogVolume[] = []) => {
 		const weather = { ...field.weather!, layer: { ...layer, precipitation: amount } };
 		const r = await engine.update(scene, {
 			reflectance,
 			sources: {
 				sky: { field: { ...field, weather } },
+				fog,
 				lights: [
 					{
 						kind: 'distant',
@@ -272,6 +290,9 @@ it('relights the same D1 ground patches under an eave without changing their geo
 	const dry = await run(0),
 		wet = await run(1),
 		repeat = await run(1);
+	const dark = await run(1, [{ ...bank, center: [0, 1, 0], halfSize: [3, 2, 3] }]);
+	expect(dark.receivers.bounceOne[0]!).toBeLessThan(wet.receivers.bounceOne[0]!);
+	expect((await run(1)).receivers.bounceOne).toEqual(wet.receivers.bounceOne);
 	expect(wet.patches.keys).toEqual(dry.patches.keys);
 	expect(wet.patches.area).toEqual(dry.patches.area);
 	expect(wet.patches.rho.some((x) => x === 0.5)).toBe(true);
@@ -284,3 +305,30 @@ it('relights the same D1 ground patches under an eave without changing their geo
 		repeat: repeat.receivers.bounceOne[0],
 	});
 }, 30000);
+
+it('compares hemispherical overcast radiance with plane parallel flux', () => {
+	for (const opticalDepth of [0.1, 1, 4, 10]) {
+		const w = {
+			layer: { ...layer, coverage: 1, opticalDepth },
+			bodies: [{ direction: up, directNormalIlluminance: [1, 0, 0] as const }],
+			sky: [0, 1, 0] as const,
+			ground: forward,
+		};
+		const c = column(opticalDepth, 1, 1, 1, 1);
+		const integrateField = (n: number) => {
+			const sums = [0, 0, 0];
+			for (let i = 0; i < n; i++) {
+				const mu = (i + 0.5) / n;
+				const L = cloudMiss(w, eye, [Math.sqrt(1 - mu * mu), mu, 0], [0, 1 / Math.PI, 0]);
+				L.forEach((x, k) => (sums[k] += (2 * Math.PI * mu * x) / n));
+			}
+			return sums;
+		};
+		const fine = integrateField(512),
+			coarse = integrateField(256);
+		const delta = (fine.reduce((a, b) => a + b, 0) - c.down) / 3;
+		console.log({ opticalDepth, fine, down: c.down, delta });
+		expect(Math.abs(delta)).toBeLessThan(0.1);
+		fine.forEach((v, k) => expect(Math.abs(v - coarse[k]!)).toBeLessThan(0.003));
+	}
+});

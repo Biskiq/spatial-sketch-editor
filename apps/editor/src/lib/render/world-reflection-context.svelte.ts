@@ -49,11 +49,11 @@ import {
 	reflectionAt,
 	reflectionForSurface,
 	reflectionRoomForSurface,
-	worldReflectionSources,
 	type ReflectionAnchor,
 	type WorldReflectionOptions,
 } from './world-reflection';
 
+import { spatialSources } from './weather/reflection.svelte';
 const KEY = Symbol('World reflections');
 const ORIGIN_CLEARANCE = 0.02;
 const FALLBACK_WAIT_MS = 1_000;
@@ -88,10 +88,11 @@ export function provideWorldReflections(
 			geographicProductRevision += 1;
 		}),
 	);
-	const sources = $derived.by(() => {
-		void geographicProductRevision;
-		return worldReflectionSources(acceptedSky, undefined, { allowSyncGeographic: false });
-	});
+	const spatial = spatialSources(
+		() => acceptedSky,
+		() => geographicProductRevision,
+	);
+	const sources = $derived(spatial.value);
 	const geometry = $derived(layout());
 
 	let revision = $state(0);
@@ -375,6 +376,7 @@ export function provideWorldReflections(
 	});
 
 	const reflections = {
+		setWeatherOrigin: spatial.set,
 		opticalQueries,
 		forSurface(surface: LayoutSurfaceRef, compiled = geometry) {
 			const owner = localSurfaceOwner(compiled, surface);

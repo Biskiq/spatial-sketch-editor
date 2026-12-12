@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { bindCloud } from './weather/light';
+	import { bindCloud, needsRebind } from './weather/light';
 	import { weatherScenes, fogView } from './weather/playback';
 	import { onDestroy, untrack } from 'svelte';
 	import { useSkylightPublication } from './skylight/publication.svelte';
@@ -102,6 +102,7 @@
 	const { scene, invalidate, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const reflections = useWorldReflections();
+ let weatherOrigin=$state.raw<readonly [number,number,number]|undefined>(undefined);
 	const spatialSkylight = $derived(reflections?.spatialSkylight ?? false);
 	const resolved =
 		// svelte-ignore state_referenced_locally
@@ -217,7 +218,7 @@
 				bodiesHolder.add(bodies.object);
 				scene.add(bodiesHolder);
 			}
-			geographicBackground?.update(current);
+			geographicBackground?.update(current,weatherOrigin);
 			if (geographicBackground) {
 				scene.background = geographicBackground.texture;
 				// Decode the half-float power-of-two storage scale at lookup/output.
@@ -261,6 +262,14 @@
 	});
 
 	useTask(() => {
+		if(localFog.length) bank.updateCamera(camera.current);
+ const p=camera.current.position;
+ const cell=look?.kind==='geographic' && look.field.weather ? [32*Math.round(p.x/32),4*Math.round(p.y/4),32*Math.round(p.z/32)] as const:undefined;
+ if(cell?.join()!==weatherOrigin?.join()){
+ weatherOrigin=cell;
+ reflections?.setWeatherOrigin?.(cell);
+ invalidate();
+ }
 		if (bodies?.object.visible) bodies.updateView(camera.current);
 	});
 	$effect(() => {
@@ -323,7 +332,7 @@
 		const descriptor = sunDescriptor;
 		const geographic = look?.kind === 'geographic' ? look : null;
 		const layer = geographic?.field.weather?.layer;
-		if (layer && sun && !('colorNode' in sun.light)) releaseSun();
+		if (sun && needsRebind(sun.light,layer,localFog)) releaseSun();
 		if (descriptor === null) {
 			if (sun !== null) {
 				releaseSun();
@@ -337,9 +346,9 @@
 		} else if (sun.update(descriptor)) {
 			invalidate();
 		}
-		if (sun) bindCloud(sun.light, layer, geographic?.sun.direction ?? [0,1,0]);
+		if (sun) bindCloud(sun.light, layer, geographic?.sun.direction ?? [0,1,0],localFog);
 		const moonNext = moonDescriptor;
-		if (layer && moon && !('colorNode' in moon.light)) releaseMoon();
+		if (moon && needsRebind(moon.light,layer,localFog)) releaseMoon();
 		if (moonNext === null) {
 			if (moon !== null) {
 				releaseMoon();
@@ -353,8 +362,8 @@
 		} else if (moon.update(moonNext)) {
 			invalidate();
 		}
-		if (moon) bindCloud(moon.light, layer, geographic?.moon.direction ?? [0,1,0]);
-		if (layer) invalidate();
+		if (moon) bindCloud(moon.light, layer, geographic?.moon.direction ?? [0,1,0],localFog);
+		if (layer || localFog.length) invalidate();
 	});
 	onDestroy(releaseSun);
 	onDestroy(releaseMoon);

@@ -25,10 +25,18 @@ import { ESCAPE, type DiffuseLight, type Rgb } from './types';
 /** Distance at which distant-source shadow segments are clipped for invalidation, m. */
 export const ENVELOPE = 1e4;
 
-export function skyRadiance(sky: SkyInput | null): (d: Vec3, o?: Vec3) => Rgb {
+export function skyRadiance(
+	sky: SkyInput | null,
+	fog?: DiffuseSources['fog'],
+): (d: Vec3, o?: Vec3) => Rgb {
 	if (!sky) return () => [0, 0, 0];
 	const field = rehydrateSkyRadianceMap(sky.field);
-	return (d, o) => (o && field.weather ? localSky(field, d, o) : field.sample(d)) as Rgb;
+	return (d, o) => {
+		const L = (o && field.weather ? localSky(field, d, o) : field.sample(d)) as Rgb;
+		if (!o || !fog?.length) return L;
+		const T = Math.exp(-fogDepth(fog, o, d));
+		return vec3((i) => L[i]! * T) as Rgb;
+	};
 }
 
 /** π · mean over accepted rays of T · L(ω) for escaping rays. */

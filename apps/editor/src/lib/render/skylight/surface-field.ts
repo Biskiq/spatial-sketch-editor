@@ -101,7 +101,7 @@ export function acquireSurfaceVisibility(snapshot: SurfaceSnapshot): SurfaceVisi
 
 export function integrateSurfaceField(
 	surface: SurfaceVisibility,
-	{ samples: rgb, exponent }: ReturnType<typeof prepareSkyQuadrature>,
+	{ samples: rgb, at, exponent }: ReturnType<typeof prepareSkyQuadrature>,
 ): SurfaceLight {
 	const scale = 2 ** exponent;
 	const values = new Uint16Array(4 * SURFACE_NORMALS * surface.samples);
@@ -118,6 +118,13 @@ export function integrateSurfaceField(
 				blueWeight[i] = blue * weight;
 			}
 			for (let i = chart.offset; i < chart.offset + chart.width * chart.height; i++) {
+				const origin = at
+					? chartPosition(
+							chart,
+							(i - chart.offset) % chart.width,
+							Math.floor((i - chart.offset) / chart.width),
+						)
+					: null;
 				let red = 0;
 				let green = 0;
 				let blue = 0;
@@ -126,9 +133,18 @@ export function integrateSurfaceField(
 					while (bits !== 0) {
 						const bit = 31 - Math.clz32(bits & -bits);
 						const direction = word * 32 + bit;
-						red += redWeight[direction]!;
-						green += greenWeight[direction]!;
-						blue += blueWeight[direction]!;
+						if (at && origin) {
+							const L = at(origin, direction),
+								d = directions[direction]!;
+							const w = Math.max(0, dot(normal, d.direction)) * d.omega * scale;
+							red += w * L[0];
+							green += w * L[1];
+							blue += w * L[2];
+						} else {
+							red += redWeight[direction]!;
+							green += greenWeight[direction]!;
+							blue += blueWeight[direction]!;
+						}
 						bits &= bits - 1;
 					}
 				}

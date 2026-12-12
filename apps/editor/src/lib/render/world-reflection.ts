@@ -17,6 +17,7 @@ import {
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
 import { horizontalDirection, type SkyRadianceMap } from './atmosphere';
+import { localSky } from './weather/field';
 import { cachedGeographicOpticalProduct } from './geographic-environment';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
@@ -54,9 +55,14 @@ function source<T extends Recipe>(
 export function worldReflectionSources(
 	sky: SceneSkySource | null,
 	_hold?: SceneExposureHold,
-	options?: { readonly allowSyncGeographic?: boolean },
+	options?: { readonly allowSyncGeographic?: boolean; origin?: readonly [number, number, number] },
 ) {
 	if (sky === null) return null;
+	const origin = options?.origin;
+	const spatial = (field: SkyRadianceMap) =>
+		origin && field.weather
+			? { ...field, sample: (d: readonly [number, number, number]) => localSky(field, d, origin) }
+			: field;
 	if (isGeographicSky(sky) && options?.allowSyncGeographic === false) {
 		const product = cachedGeographicOpticalProduct(sky, 'full');
 		if (product === undefined) return null;
@@ -70,10 +76,10 @@ export function worldReflectionSources(
 			exterior: source(
 				{
 					recipe: 'exterior-sky/2',
-					field: product.field,
+					field: spatial(product.field),
 					storageExponent: product.storageExponent,
 				},
-				`exterior-sky/2|${product.opticalKey}`,
+				`exterior-sky/2|${product.opticalKey}${origin ? '@' + origin.join(',') : ''}`,
 			),
 		};
 	}
@@ -90,10 +96,10 @@ export function worldReflectionSources(
 			exterior: source(
 				{
 					recipe: 'exterior-sky/2',
-					field: look.field,
+					field: spatial(look.field),
 					storageExponent: look.storageExponent,
 				},
-				`exterior-sky/2|${look.opticalKey}`,
+				`exterior-sky/2|${look.opticalKey}${origin ? '@' + origin.join(',') : ''}`,
 			),
 		};
 	}

@@ -289,10 +289,12 @@ export class DiffuseEngine {
 		});
 		await lap('refine');
 
+		const fog = request.sources.fog;
+		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
-			!exchangeChanged && previous
+			!exchangeChanged && previous && previous.mediumKey === mediumKey
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection);
+				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
 		work.operatorRebuilt = operator !== previous?.operator;
 		await lap('operator');
 
@@ -301,7 +303,7 @@ export class DiffuseEngine {
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
 		const h0 = new Float64Array(3 * n);
-		const radiance = skyRadiance(request.sources.sky);
+		const radiance = skyRadiance(request.sources.sky, fog);
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
@@ -310,7 +312,10 @@ export class DiffuseEngine {
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
-		if (request.sources.fog?.length) labels.add('fog-spatial-quadrature');
+		if (fog?.length) {
+			labels.add('fog-spatial-quadrature');
+			labels.add('fog-extinction-only-surface-transport');
+		}
 		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
 		const rho = new Float64Array(3 * n);
 		set.patches.forEach((patch, i) => {
@@ -350,7 +355,10 @@ export class DiffuseEngine {
 			gatherCount,
 		);
 		const m = request.receivers.length;
-		const W = compressGather(gathered.map((g) => g.row));
+		const W = compressGather(
+			gathered.map((g) => g.row),
+			fog,
+		);
 		const first = new Float64Array(3 * n);
 		const rest = new Float64Array(3 * n);
 		for (let k = 0; k < 3 * n; k++) {
@@ -379,6 +387,7 @@ export class DiffuseEngine {
 
 		const { display, product } = await displayPhase(pass, request.display, {
 			x: solution.x,
+			fog,
 			first,
 		});
 		await lap('display');
@@ -403,6 +412,7 @@ export class DiffuseEngine {
 		}
 
 		this.#state = {
+			mediumKey,
 			optionsKey,
 			set,
 			rows,

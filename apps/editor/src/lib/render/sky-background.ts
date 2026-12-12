@@ -8,6 +8,7 @@ import {
 	LinearSRGBColorSpace,
 	SRGBColorSpace,
 } from 'three';
+import { localSky } from './weather/field';
 import type { GeographicEnvironmentLook } from './geographic-environment';
 import { srgbByte, type resolveSkyLook } from './sky-atmosphere';
 import { skyDirection } from './sky-time';
@@ -59,8 +60,11 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 	let current: DataTexture | null = null;
 	let lastKey: string | null = null;
 
-	function update(next: GeographicEnvironmentLook): DataTexture {
-		const key = next.opticalKey;
+	function update(
+		next: GeographicEnvironmentLook,
+		origin?: readonly [number, number, number],
+	): DataTexture {
+		const key = next.opticalKey + (origin?.join(',') ?? '');
 		if (current !== null && lastKey === key) return current;
 		const storageScale = 2 ** next.storageExponent;
 		const data = new Uint16Array(GEOGRAPHIC_SKY_WIDTH * GEOGRAPHIC_SKY_HEIGHT * 4);
@@ -77,7 +81,9 @@ export function createGeographicSkyBackground(look: GeographicEnvironmentLook) {
 					y,
 					cosLatitude * Math.sin(longitude),
 				];
-				const radiance = next.field.sample(direction);
+				const radiance = origin
+					? localSky(next.field, direction, origin)
+					: next.field.sample(direction);
 				const offset = (row * GEOGRAPHIC_SKY_WIDTH + column) * 4;
 				data[offset] = DataUtils.toHalfFloat(radiance[0] * storageScale);
 				data[offset + 1] = DataUtils.toHalfFloat(radiance[1] * storageScale);

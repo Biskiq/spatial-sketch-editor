@@ -37,12 +37,13 @@ export type Operator = {
 };
 
 /** Hit counts per (i → j) from retained rows. */
-export function countRows(rows: readonly RayRow[]) {
+import { rayBeer, type Fog } from '../weather/bounds';
+export function countRows(rows: readonly RayRow[], fog?: Fog) {
 	return rows.map((row) => {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
 			const t = row.target[k]!;
-			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + 1);
+			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + rayBeer(fog, row, k));
 		}
 		return counts;
 	});
@@ -62,10 +63,11 @@ export function buildOperator(
 	rows: readonly RayRow[],
 	generation: number,
 	projection: Projection = 'balance',
+	fog?: Fog,
 ): Operator {
 	const n = set.patches.length;
 	const area = coveredArea(set, rows);
-	const counts = countRows(rows);
+	const counts = countRows(rows, fog);
 	const raw = (i: number, j: number) => {
 		const row = rows[i]!;
 		return row.accepted ? (counts[i]!.get(j) ?? 0) / row.accepted : 0;

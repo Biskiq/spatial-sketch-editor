@@ -29,6 +29,7 @@ import {
 	type MaterialStoreOptions,
 } from './material-store';
 import { createCasterChannel, type CasterChannel } from './caster-channel';
+import { mediumLight } from '../weather/punctual';
 import { createLightStore, type LightStore } from './light-store';
 
 export type RenderResources = {
@@ -72,7 +73,7 @@ export function provideRenderResources(
 	);
 	const geometry = createGeometryStore();
 	const casters = createCasterChannel();
-	const lights = createLightStore();
+	const lights = createLightStore(mediumLight);
 	let disposed = false;
 	const resources: RenderResources = {
 		materials,

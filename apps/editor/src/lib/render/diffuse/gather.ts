@@ -84,12 +84,13 @@ export type GatherRows = {
 	bytes: number;
 };
 
-export function compressGather(rows: readonly RayRow[]): GatherRows {
+import { rayBeer, type Fog } from '../weather/bounds';
+export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 	const maps = rows.map((row) => {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
 			const t = row.target[k]!;
-			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + 1);
+			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + rayBeer(fog, row, k));
 		}
 		return counts;
 	});

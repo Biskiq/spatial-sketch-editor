@@ -115,3 +115,41 @@ it('uses one area mixture for f, sampling and density', () => {
 		);
 	}
 });
+
+it('integrates wet directional reflectance with the actual sampling density', () => {
+	const lobe = { roughness: 0.4, anisotropy: 0, swap: false };
+	const bases: CraftBsdf[] = [
+		{ base: [{ kind: 'dielectric', weight: 1, eta: 1.5, lobe, diffuse: [0.75, 0.4, 0.2] }] },
+		{ base: [{ kind: 'conductor', weight: 1, lobe, f0: [0.95, 0.6, 0.1] }] },
+	];
+	for (const dry of bases)
+		for (const amount of [0, 0.4, 1])
+			for (const z of [1, 0.5, 0.1]) {
+				const porous = dry === bases[0],
+					b = wetBsdf(dry, { porous, uptake: 1 }, amount);
+				const wo = [Math.sqrt(1 - z * z), 0, z] as const;
+				const sum = [0, 0, 0];
+				let mismatch = 0;
+				const n = 4096;
+				for (let i = 0; i < n; i++) {
+					const s = sampleCraftBsdf(
+						b,
+						wo,
+						(i + 0.5) / n,
+						(i * 0.754877666 + 0.5) % 1,
+						(i * 0.569840296 + 0.5) % 1,
+					);
+					if (!s) continue;
+					const pdf = craftBsdfPdf(b, s.wi, wo),
+						f = evaluateCraftBsdf(b, s.wi, wo);
+					mismatch = Math.max(mismatch, Math.abs(pdf - s.pdf));
+					s.weight.forEach((v, k) => {
+						mismatch = Math.max(mismatch, Math.abs(v - (f[k]! * s.wi[2]) / pdf));
+						sum[k] += v / n;
+					});
+				}
+				console.log({ porous, amount, z, sum, mismatch });
+				expect(mismatch).toBeLessThan(1e-9);
+				expect(sum.every((x) => x > 0 && x <= 1)).toBe(true);
+			}
+}, 60000);

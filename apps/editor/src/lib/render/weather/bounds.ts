@@ -1,6 +1,18 @@
 import type { FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import { triple } from './clouds';
+export type Fog = readonly FogVolume[] | undefined;
+export function rayBeer(fog: Fog, row: import('../diffuse/exchange').RayRow, k: number) {
+	if (!fog?.length) return 1;
+	return Math.exp(
+		-fogDepth(
+			fog,
+			triple((i) => row.origin[k * 3 + i]!),
+			triple((i) => row.direction[k * 3 + i]!),
+			row.distance[k]!,
+		),
+	);
+}
 export function interval(v: FogVolume, origin: Vec3, d: Vec3, far: number) {
 	const c = Math.cos(v.yaw),
 		s = Math.sin(v.yaw);

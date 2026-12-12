@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { cos, exp, float, max, positionWorld, sin, uniform } from 'three/tsl';
+import { cos, exp, float, max, min, vec3, positionWorld, sin, uniform } from 'three/tsl';
 import type { CloudLayer } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 
@@ -44,7 +44,43 @@ export function projectedModes(c: CloudLayer, d: Vec3) {
 		slope: [d[0] / dy, d[2] / dy] as const,
 	};
 }
-export function cloudLight() {
+// Project each oriented box onto the body ray. Direction is constant per
+// light, so the reciprocals and parallel slab handling stay off the GPU.
+type Banks = readonly import('@portfolio/project-model/units').FogVolume[];
+function extinction() {
+	const center = uniform(new Vector3()),
+		half = uniform(new Vector3()),
+		density = uniform(0),
+		c = uniform(1),
+		s = uniform(0),
+		inv = uniform(new Vector3());
+	const p = positionWorld.sub(center);
+	const local = vec3(p.x.mul(c).sub(p.z.mul(s)), p.y, p.x.mul(s).add(p.z.mul(c)));
+	const a = half.negate().sub(local).mul(inv),
+		b = half.sub(local).mul(inv);
+	const lo = min(a, b),
+		hi = max(a, b);
+	const length = max(0, min(hi.x, min(hi.y, hi.z)).sub(max(0, max(lo.x, max(lo.y, lo.z)))));
+	return {
+		depth: length.mul(density),
+		update(v: Banks[number] | undefined, d: Vec3) {
+			density.value = v?.density ?? 0;
+			if (!v) return;
+			center.value.fromArray(v.center);
+			half.value.fromArray(v.halfSize);
+			c.value = Math.cos(v.yaw);
+			s.value = Math.sin(v.yaw);
+			const reciprocal = (x: number) => 1 / (Math.abs(x) < 1e-9 ? 1e-9 : x);
+			inv.value.set(
+				reciprocal(d[0] * c.value - d[2] * s.value),
+				reciprocal(d[1]),
+				reciprocal(d[0] * s.value + d[2] * c.value),
+			);
+		},
+	};
+}
+export function cloudLight(count = 0) {
+	const banks = Array.from({ length: count }, extinction);
 	const base = uniform(0),
 		real = uniform(new Vector3()),
 		imag = uniform(new Vector3()),
@@ -62,8 +98,12 @@ export function cloudLight() {
 		.add(wave(x.mul(2).sub(z.mul(5)), real.y, imag.y))
 		.add(wave(x.mul(9).add(z.mul(7)), real.z, imag.z));
 	return {
-		node: radiant.mul(exp(max(depth, 0).negate())),
-		update(c: CloudLayer | undefined, d: Vec3, rgb: Vec3) {
+		count,
+		node: radiant.mul(exp(banks.reduce((tau, b) => tau.add(b.depth), max(depth, 0)).negate())),
+		update(c: CloudLayer | undefined, d: Vec3, rgb: Vec3, fog: Banks) {
+			banks.forEach((b, i) => {
+				b.update(fog[i], d);
+			});
 			if (!c) {
 				base.value = 0;
 				real.value.setScalar(0);
@@ -83,18 +123,32 @@ export function cloudLight() {
 }
 
 const bindings = new WeakMap<import('three').DirectionalLight, ReturnType<typeof cloudLight>>();
+export function needsRebind(
+	light: import('three').DirectionalLight,
+	layer: CloudLayer | undefined,
+	fog: Banks,
+) {
+	const b = bindings.get(light);
+	return b ? b.count !== fog.length : !!layer || !!fog.length;
+}
 export function bindCloud(
 	light: import('three').DirectionalLight,
 	layer: CloudLayer | undefined,
 	direction: Vec3,
+	fog: Banks = [],
 ) {
-	if (!layer && !bindings.has(light)) return;
-	const binding = bindings.get(light) ?? cloudLight();
+	if (!layer && !fog.length && !bindings.has(light)) return;
+	const binding = bindings.get(light) ?? cloudLight(fog.length);
 	bindings.set(light, binding);
 	Object.assign(light, { colorNode: binding.node });
-	binding.update(layer, direction, [
-		light.color.r * light.intensity,
-		light.color.g * light.intensity,
-		light.color.b * light.intensity,
-	]);
+	binding.update(
+		layer,
+		direction,
+		[
+			light.color.r * light.intensity,
+			light.color.g * light.intensity,
+			light.color.b * light.intensity,
+		],
+		fog,
+	);
 }

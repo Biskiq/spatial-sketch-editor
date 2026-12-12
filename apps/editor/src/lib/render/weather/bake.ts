@@ -1,4 +1,4 @@
-import type { FogVolume } from '@portfolio/project-model/units';
+import { fogFitsGrid, type FogVolume } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
@@ -71,6 +71,7 @@ export async function bakeWeather(
 		}
 	}
 	if (volumes.length) {
+		if (!fogFitsGrid(volumes)) throw new RangeError('Fog spatial sampling budget exceeded');
 		const { min, size } = domain(
 			volumes.map((v) => {
 				const [x, y, z] = v.halfSize,
@@ -99,9 +100,9 @@ export async function bakeWeather(
 						[0, 0, -1],
 					]);
 					const extinction = active.reduce((s, v) => s + v.density, 0);
-					j.forEach((rgb, face) =>
-						data.set([...rgb, extinction], 4 * (x + n * (y + n * (z + n * face)))),
-					);
+					j.forEach((rgb, face) => {
+						data.set([...rgb, extinction], 4 * (x + n * (y + n * (z + n * face))));
+					});
 				}
 		}
 		bank.fog = { min, size, n, data };

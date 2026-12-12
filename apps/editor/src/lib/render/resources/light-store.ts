@@ -174,7 +174,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 	}
 }
 
-export function createLightStore(): LightStore {
+export function createLightStore(bindLocal?: (light: PointLight | SpotLight) => void): LightStore {
 	const held = new Set<{ release(): void }>();
 	let created = 0;
 	let disposedCount = 0;
@@ -187,6 +187,7 @@ export function createLightStore(): LightStore {
 			const kind = descriptor.kind as D['kind'];
 			const light = construct(kind) as RealizedLight<D['kind']>;
 			apply(light, descriptor);
+			if (light instanceof PointLight || light instanceof SpotLight) bindLocal?.(light);
 			created += 1;
 			let key = lightKey(descriptor);
 			let released = false;
