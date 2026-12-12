@@ -127,7 +127,45 @@ type OwnedEvaluator = {
 	readonly dispose: () => void;
 };
 
-function createWorkerEvaluator(): OwnedEvaluator {
+/**
+ * An evaluation reply that has not arrived after this long means the realm is
+ * hung: a full instant takes about a second there, a recipe's first preview a few.
+ */
+export const EVALUATION_REPLY_TIMEOUT_MS = 120_000;
+/** An installation not acknowledged after this long: the realm is hung (assembly takes well under a second). */
+export const INSTALL_ACK_TIMEOUT_MS = 60_000;
+
+type Inflight = {
+	readonly resolve: (product: GeographicOpticalProduct) => void;
+	readonly reject: (reason: unknown) => void;
+	readonly timer: ReturnType<typeof setTimeout>;
+};
+type PendingInstall = {
+	readonly settle: (outcome: DirectionalInstallOutcome) => void;
+	readonly timer: ReturnType<typeof setTimeout>;
+};
+
+/** A reply the client can act on; anything else means the realm cannot be trusted. */
+function readableReply(data: unknown): GeographicSkyWorkerResponse | null {
+	if (typeof data !== 'object' || data === null) return null;
+	const message = data as Record<string, unknown>;
+	if (typeof message.id !== 'number' || typeof message.ok !== 'boolean') return null;
+	if (message.kind === 'installed') return data as GeographicSkyWorkerResponse;
+	if (message.kind !== undefined && message.kind !== 'evaluated') return null;
+	if (message.ok && (typeof message.product !== 'object' || message.product === null)) return null;
+	return data as GeographicSkyWorkerResponse;
+}
+
+/**
+ * The scheduler's own evaluation worker. Every request it sends ends: with the
+ * realm's reply, or, when the realm errors, sends a reply it cannot read, or
+ * does not reply within its timeout, by abandoning that realm. Abandoning
+ * terminates the worker, rejects every evaluation in flight (each then runs on
+ * this thread, as a labelled preview: this realm holds no directional table)
+ * and settles every installation as `unreachable`; `onBroken` tells the
+ * scheduler so it stops preparing tables nobody can hold.
+ */
+function createWorkerEvaluator(onBroken: () => void): OwnedEvaluator {
 	if (typeof Worker === 'undefined') {
 		return {
 			workerBacked: false,
@@ -141,53 +179,65 @@ function createWorkerEvaluator(): OwnedEvaluator {
 			type: 'module',
 		});
 		let nextId = 0;
-		const inflight = new Map<
-			number,
-			{
-				readonly resolve: (product: GeographicOpticalProduct) => void;
-				readonly reject: (reason: unknown) => void;
-			}
-		>();
+		const inflight = new Map<number, Inflight>();
 		/** Installs awaiting the realm's acknowledgement. */
-		const installs = new Map<number, (outcome: DirectionalInstallOutcome) => void>();
-		const settleInstalls = () => {
-			for (const settle of installs.values()) settle('unreachable');
+		const installs = new Map<number, PendingInstall>();
+		let workerBroken = false;
+		let disposed = false;
+		const settleAll = (reason: string) => {
+			for (const entry of inflight.values()) {
+				clearTimeout(entry.timer);
+				entry.reject(new Error(reason));
+			}
+			inflight.clear();
+			for (const install of installs.values()) {
+				clearTimeout(install.timer);
+				install.settle('unreachable');
+			}
 			installs.clear();
 		};
-		worker.onmessage = (event: MessageEvent<GeographicSkyWorkerResponse>) => {
-			const message = event.data;
+		const abandonRealm = (reason: string) => {
+			if (workerBroken || disposed) return;
+			workerBroken = true;
+			worker.terminate();
+			settleAll(reason);
+			onBroken();
+		};
+		worker.onmessage = (event: MessageEvent<unknown>) => {
+			const message = readableReply(event.data);
+			if (message === null) {
+				abandonRealm('unreadable geographic sky worker reply');
+				return;
+			}
 			if (message.kind === 'installed') {
-				installs.get(message.id)?.(message.ok ? 'installed' : 'rejected');
+				const install = installs.get(message.id);
+				if (install === undefined) return;
 				installs.delete(message.id);
+				clearTimeout(install.timer);
+				install.settle(message.ok ? 'installed' : 'rejected');
 				return;
 			}
 			const entry = inflight.get(message.id);
 			if (entry === undefined) return;
 			inflight.delete(message.id);
+			clearTimeout(entry.timer);
 			if (!message.ok) {
 				entry.reject(new Error(message.error));
 				return;
 			}
-			const { field, ...rest } = message.product;
-			const product: GeographicOpticalProduct = {
-				...rest,
-				field: rehydrateSkyRadianceMap(field),
-			};
-			entry.resolve(product);
-		};
-		let workerBroken = false;
-		worker.onerror = (event) => {
-			workerBroken = true;
-			for (const entry of inflight.values()) {
-				entry.reject(new Error(event.message || 'geographic sky worker error'));
+			try {
+				const { field, ...rest } = message.product;
+				entry.resolve({ ...rest, field: rehydrateSkyRadianceMap(field) });
+			} catch (error) {
+				entry.reject(error);
 			}
-			inflight.clear();
-			settleInstalls();
 		};
+		worker.onmessageerror = () => abandonRealm('unreadable geographic sky worker reply');
+		worker.onerror = (event) => abandonRealm(event.message || 'geographic sky worker error');
 		return {
 			workerBacked: true,
 			installDirectional(recipe, blocks) {
-				if (workerBroken) return Promise.resolve('unreachable');
+				if (workerBroken || disposed) return Promise.resolve('unreachable');
 				nextId += 1;
 				const id = nextId;
 				const request: GeographicSkyWorkerRequest = { kind: 'directional', id, recipe, blocks };
@@ -197,10 +247,15 @@ function createWorkerEvaluator(): OwnedEvaluator {
 					b.groundIrradiance.buffer,
 				]);
 				return new Promise<DirectionalInstallOutcome>((settle) => {
-					installs.set(id, settle);
+					const timer = setTimeout(
+						() => abandonRealm('geographic sky worker did not acknowledge an installation'),
+						INSTALL_ACK_TIMEOUT_MS,
+					);
+					installs.set(id, { settle, timer });
 					try {
 						worker.postMessage(request, transfer);
 					} catch {
+						clearTimeout(timer);
 						installs.delete(id);
 						settle('unreachable');
 					}
@@ -209,29 +264,32 @@ function createWorkerEvaluator(): OwnedEvaluator {
 			evaluate(sky, quality) {
 				// Strip Svelte $state proxies before structuredClone across the worker boundary.
 				const plainSky = JSON.parse(JSON.stringify(sky)) as SceneGeographicSky;
-				if (workerBroken) return defaultAsyncEvaluate(plainSky, quality);
+				if (workerBroken || disposed) return defaultAsyncEvaluate(plainSky, quality);
 				nextId += 1;
 				const id = nextId;
 				const request: GeographicSkyWorkerRequest = { id, sky: plainSky, quality };
 				return new Promise<GeographicOpticalProduct>((resolve, reject) => {
-					inflight.set(id, { resolve, reject });
+					const timer = setTimeout(
+						() => abandonRealm('geographic sky worker did not reply'),
+						EVALUATION_REPLY_TIMEOUT_MS,
+					);
+					inflight.set(id, { resolve, reject, timer });
 					try {
 						worker.postMessage(request);
 					} catch (error) {
+						clearTimeout(timer);
 						inflight.delete(id);
 						reject(error);
 					}
 				}).catch(() => {
-					workerBroken = true;
+					if (disposed) throw new Error('geographic sky worker disposed');
+					abandonRealm('geographic sky worker evaluation failed');
 					return defaultAsyncEvaluate(plainSky, quality);
 				});
 			},
 			dispose() {
-				for (const entry of inflight.values()) {
-					entry.reject(new Error('geographic sky worker disposed'));
-				}
-				inflight.clear();
-				settleInstalls();
+				disposed = true;
+				settleAll('geographic sky worker disposed');
 				worker.terminate();
 			},
 		};
@@ -259,7 +317,7 @@ export function createGeographicSkyScheduler(options?: {
 		readonly install: DirectionalInstall;
 	};
 }): GeographicSkyScheduler {
-	const owned = options?.evaluate ? null : createWorkerEvaluator();
+	const owned = options?.evaluate ? null : createWorkerEvaluator(onRealmLost);
 	const evaluate = options?.evaluate ?? owned!.evaluate;
 	const workerBacked = owned?.workerBacked ?? false;
 	const install = options?.directional?.install ?? owned?.installDirectional ?? null;
@@ -284,6 +342,18 @@ export function createGeographicSkyScheduler(options?: {
 					options?.directional?.preparation ??
 					((onReady) => createDirectionalPreparation({ onReady }))
 				)(onDirectionalReady);
+
+	/**
+	 * The evaluation realm was abandoned: the tables it held are gone and nothing
+	 * can be installed, so every later product is the labelled preview from this
+	 * thread, and preparation stops.
+	 */
+	function onRealmLost(): void {
+		installRefused = true;
+		directionalKeys.clear();
+		installing.clear();
+		preparation?.abandon();
+	}
 
 	function onDirectionalReady(recipe: EarthRecipe, blocks: MsBandSolution[]): void {
 		if (disposed || install === null) return;

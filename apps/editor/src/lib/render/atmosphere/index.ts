@@ -50,10 +50,12 @@ export {
 	type WorldAtmosphereQuality,
 } from './spectral/world';
 export {
+	atmosphereAccuracy,
 	atmosphereValidity,
 	atmosphereValidityLabel,
 	recipeEnvelope,
 	QUALIFIED_RECIPE_SPAN,
+	type AtmosphereAccuracy,
 	type AtmosphereEnvelope,
 	type AtmosphereValidity,
 } from './spectral/validity';

@@ -24,14 +24,14 @@ import {
 	type GeographicOpticalProduct,
 } from '$lib/render/geographic-environment';
 
-const moon = { direction: [0, -1, 0] as [number, number, number], aboveLux: 0, discFraction: 0 };
+const moon = { direction: [0, -1, 0] as [number, number, number], aboveLux: 0 };
 
 function aerialAt(altitude: number) {
 	const a = (altitude * Math.PI) / 180;
 	const world = buildWorldAtmosphere(
 		worldRecipeTables(NATURAL_EARTH_RECIPE, 'coarse'),
 		siteFrame(0),
-		{ direction: [0, Math.sin(a), -Math.cos(a)], aboveLux: 127_500, discFraction: 1 },
+		{ direction: [0, Math.sin(a), -Math.cos(a)], aboveLux: 127_500 },
 		moon,
 		{ quality: 'coarse', sourcesKey: `residency-${altitude}` },
 	);

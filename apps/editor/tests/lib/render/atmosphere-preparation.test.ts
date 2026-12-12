@@ -146,6 +146,22 @@ describe('E1 directional preparation pool', () => {
 			worker.onmessageerror!({} as MessageEvent);
 			expect(garbled.stats()).toMatchObject({ failed: 1, liveWorkers: 0 });
 			expect(vi.getTimerCount()).toBe(0);
+
+			// A reply that arrives but is not a response, or a result without a solution,
+			// fails at once rather than waiting out the watchdog.
+			for (const data of [null, 'x', { id: 1, ok: true, ms: 1 }]) {
+				const malformed = createDirectionalPreparation({
+					poolSize: 1,
+					createWorker: () => new FakeWorker(),
+					onReady: () => {
+						throw new Error('a malformed reply must not complete a table');
+					},
+				});
+				malformed.prepare(hazy);
+				busy()[0]!.onmessage!({ data } as MessageEvent<AtmospherePreparationResponse>);
+				expect(malformed.stats()).toMatchObject({ failed: 1, liveWorkers: 0 });
+			}
+			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.useRealTimers();
 		}

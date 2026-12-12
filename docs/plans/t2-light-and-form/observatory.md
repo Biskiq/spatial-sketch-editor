@@ -32,7 +32,7 @@ E1 supplies the disc-free radiance and bodies in the existing LF4 frame. A prepa
 The fixed planet radii and the ground albedo come from the existing source. Natural is AOD 0.0077, α 0, ω 0.9, g 0.8, 1200 m, 8000 m, 300 DU. Artistic adds bounded scattering and absorption multipliers in [0, 8]. The Sky panel keeps its existing Haze control as a log view of AOD.
 
 **One effective World atmosphere.** `atmosphere/spectral/world.ts` produces every product the World reads:
-- direct body light;
+- direct body light, one calculation (`worldTransmittance` through the resolved bodies) read by the full product, the body-only readings, the disc sprites, the meter and the lights, averaged over the disc's visible part;
 - the disc-free, Earth-intersected sky field (`e1-horizon/1`, 128 × 64);
 - sky and ground irradiance;
 - the open-ground radiance;
@@ -57,7 +57,7 @@ Transport uses 12 stratified bands over 400–700 nm, with the 360–830 nm tail
 
 **Aerial perspective.** `L = T·L_surface + S` is the scene fog node. A sky miss is the field through the background node, so the segment is never applied twice. The aerial table is camera-independent: 12 height levels from 0 to 8000 m × 16 azimuth (column 0 on the dominant body) × 32 elevation × 32 log-distance, single-scattering tiles blended geometrically in height. Cameras above 8000 m are clamped and reported unqualified. A camera move, including a change of observer height, evaluates nothing. The 32 × 18 × 32 froxel candidate was rejected for that reason. `aerialSegment` is the exact segment contract for secondary rays and G3.
 
-**Retained work.** Directional tables are prepared per recipe in a bounded worker pool, latest recipe only, and never awaited: the instant is delivered at once with the preview and re-evaluated when the table arrives. Instant work is the field, the irradiance and the aerial table. The LF4 scheduler's coarse scrub, full release and latest-only cancellation are unchanged. Every product carries three validity axes — transport (directional or preview), resolution (full or coarse) and envelope (qualified, artistic or unqualified) — and the Sky panel states them in words.
+**Retained work.** Directional tables are prepared per recipe in a bounded worker pool, latest recipe only, and never awaited: the instant is delivered at once with the preview and re-evaluated when the table arrives. Instant work is the field, the irradiance and the aerial table. The LF4 scheduler's coarse scrub, full release and latest-only cancellation are unchanged. Every product carries three validity axes — transport (directional or preview), resolution (full or coarse) and envelope (reference, interpolated, artistic or unqualified) — and two statements kept apart: whether it is physically based, and its accuracy for its recipe and Sun elevation (measured, interpolated, extrapolated or unclaimed). The Sky panel states them in words. An evaluation realm that sends an unreadable reply or none is abandoned, and its requests recover as the labelled preview.
 
 **Qualification.** The comparison is against an independent spectral Monte Carlo reference built only from predeclared [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md), across Natural, hazy (AOD 0.4), dense (AOD 2), high-site, no-ozone and aloft recipes from 45° to −12°. Results, the aerial envelope, the visible and orbit witnesses, the time dial, residency, costs and the accuracy/cost frontier are in the [QA record](../../qa/e1-spectral-atmosphere/README.md).
 

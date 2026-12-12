@@ -17,10 +17,15 @@ import {
 	worldTransmittance,
 } from '$lib/render/atmosphere';
 import { topocentricEphemeris } from '$lib/render/environment/ephemeris';
-import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
+import {
+	resolveGeographicBodies,
+	resolveGeographicEnvironment,
+	resolveGeographicOpticalProduct,
+} from '$lib/render/geographic-environment';
 import {
 	resolveSkyMoon,
 	resolveSkySun,
+	skySourceShadowKey,
 	sunShadowKey,
 	worldEnvironmentLook,
 	type WorldEnvironmentFrame,
@@ -118,8 +123,8 @@ describe('LF4 geographic effective state', { timeout: 30_000 }, () => {
 		// Read the photometric term itself: resolving the full sky field for every
 		// step would test the cache, not the horizon clip.
 		const optics = worldColumnOptics({ ...NATURAL_EARTH_RECIPE, siteElevationMeters: TORONTO.elevation });
-		const transmittance = (direction: readonly [number, number, number]) =>
-			worldTransmittance(optics, direction);
+		const transmittance = (direction: readonly [number, number, number], radius: number) =>
+			worldTransmittance(optics, direction, radius);
 		const frame = siteFrame(0);
 		let previous = Infinity;
 		let largestDrop = 0;
@@ -142,6 +147,52 @@ describe('LF4 geographic effective state', { timeout: 30_000 }, () => {
 		expect(largestDrop).toBeLessThan(3_000);
 		// At the centre the disc is half above the horizon: never a step to zero.
 		expect(atHorizon).toBeGreaterThan(0);
+	});
+
+	it('publishes one visible-disc direct light to the product, body readings, light and disc', () => {
+		// Production instants at sunset whose geometric centre is below the
+		// horizon while the upper limb is up: 0.2° down, and a crescent 0.264° down.
+		const sunsetAt = (altitude: number) => {
+			let lo = NOON + 9 * 3600;
+			let hi = NOON + 14 * 3600;
+			const alt = (t: number) => topocentricEphemeris(TORONTO, t).sun.state.geometricAltitudeDegrees;
+			while (hi - lo > 1) {
+				const mid = Math.floor((lo + hi) / 2);
+				if (alt(mid) > altitude) lo = mid;
+				else hi = mid;
+			}
+			return lo;
+		};
+		for (const target of [-0.2, -0.262]) {
+			const sky = skyAt(sunsetAt(target));
+			const product = resolveGeographicOpticalProduct(sky, 'coarse');
+			const bodies = resolveGeographicBodies(sky);
+			const sun = product.sun;
+			expect(sun.altitudeDegrees).toBeLessThan(0);
+			expect(sun.resolved.geometricVisibleDiscFraction).toBeGreaterThan(0);
+			// The centre ray is shadowed; the visible limb is not.
+			expect(sun.resolved.blockedByPlanet).toBe(false);
+			expect(rec709Luminance(sun.directNormalIlluminance)).toBeGreaterThan(0);
+			// One calculation: the body-only readings (panel, shadow key) are the product's.
+			expect(bodies.sun.directNormalIlluminance).toEqual(sun.directNormalIlluminance);
+			expect(bodies.sun.resolved.observedDiscRadiance).toEqual(sun.resolved.observedDiscRadiance);
+			// The disc sprite carries the same visible-part transmittance as the beam.
+			const t = sun.resolved.transmittance;
+			const above = sun.resolved.aboveAtmosphereNormalIlluminance;
+			const fraction = sun.resolved.geometricVisibleDiscFraction;
+			for (const c of [0, 1, 2] as const) {
+				expect(sun.directNormalIlluminance[c]).toBeCloseTo(above[c] * t[c] * fraction, 6);
+				expect(sun.resolved.observedDiscRadiance[c]).toBeCloseTo(sun.resolved.discRadiance[c] * t[c], 6);
+			}
+			// The Sun light and its shadow key read that direct light: it is not dropped as set.
+			const look = worldEnvironmentLook(sky, undefined)!;
+			const light = resolveSkySun(look, FRAME);
+			expect(light).not.toBeNull();
+			expect(look.kind === 'geographic' && look.sun.directNormalIlluminance).toEqual(
+				bodies.sun.directNormalIlluminance,
+			);
+			expect(skySourceShadowKey(sky, FRAME)).toContain('sun|');
+		}
 	});
 
 	it('clips the apparent Moon disc while keeping geometric direct light at zero below the horizon', () => {

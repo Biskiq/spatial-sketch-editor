@@ -53,17 +53,58 @@ export function observerRadius(tables: ColumnOptics, heightMeters: number): numb
 	return tables.medium.groundRadius + Math.max(0, heightMeters);
 }
 
-/** Gauss–Chebyshev (second kind) nodes across a disc's vertical diameter: chord-length weights. */
-const DISC_NODES = Array.from({ length: 16 }, (_, k) => {
-	const t = ((k + 1) * Math.PI) / 17;
-	return { x: Math.cos(t), w: Math.sin(t) ** 2 };
-});
+/** Gauss–Legendre nodes and weights on [−1, 1] (Golub–Welsch-free Newton iteration). */
+function gaussLegendre(count: number): readonly { readonly x: number; readonly w: number }[] {
+	const nodes: { x: number; w: number }[] = [];
+	for (let i = 1; i <= count; i += 1) {
+		let x = Math.cos((Math.PI * (i - 0.25)) / (count + 0.5));
+		let derivative = 1;
+		for (let iteration = 0; iteration < 100; iteration += 1) {
+			let p0 = 1;
+			let p1 = x;
+			for (let k = 2; k <= count; k += 1) {
+				const p2 = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k;
+				p0 = p1;
+				p1 = p2;
+			}
+			derivative = (count * (x * p1 - p0)) / (x * x - 1);
+			const step = p1 / derivative;
+			x -= step;
+			if (Math.abs(step) < 1e-15) break;
+		}
+		nodes.push({ x, w: 2 / ((1 - x * x) * derivative * derivative) });
+	}
+	return nodes;
+}
+
+/** Nodes across the visible part of a disc: enough for the steep horizon gradient. */
+export const DISC_QUADRATURE_NODES = 16;
+const DISC_NODES = gaussLegendre(DISC_QUADRATURE_NODES);
+
+/**
+ * The visible part of a disc of angular radius `radius` whose centre sits at
+ * elevation `centre` (radians), above the astronomical horizon. A point at
+ * height `cos t` (in radii, t ∈ [0, π] from the upper limb) has a horizontal
+ * chord of width `2 sin t`, so `dA ∝ sin² t dt` and the visible part is
+ * `t ∈ [0, t₀]` with `cos t₀ = −centre/radius`. Its area fraction
+ * `(t₀ − sin t₀ cos t₀)/π` is exactly `visibleDiscFraction`.
+ */
+export function visibleDiscExtent(centre: number, radius: number): number {
+	if (!(radius > 0)) return centre >= 0 ? Math.PI : 0;
+	return Math.acos(Math.max(-1, Math.min(1, -centre / radius)));
+}
 
 /**
  * Mean spectral transmittance over the part of a disc above the horizontal
  * plane (centre elevation asin(mu), angular radius in radians). Near the
  * horizon transmittance changes steeply across the disc, so the centre's alone
  * misstates a rising or setting body (zero while its upper limb is visible).
+ *
+ * The nodes span only the visible interval `t ∈ [0, t₀]` (Gauss–Legendre in t
+ * with the chord weight sin² t), so a crescent of any thickness is sampled; as
+ * the disc sets (t₀ → 0) every node converges on the upper limb, and a whole
+ * disc (t₀ = π) is the same rule over the full diameter, so the mean is
+ * continuous at both contacts. Returns false when no node sees the sky.
  */
 function visibleDiscTransmittance(
 	tables: ColumnOptics,
@@ -73,13 +114,17 @@ function visibleDiscTransmittance(
 	out: Float64Array,
 ): boolean {
 	const centre = Math.asin(Math.max(-1, Math.min(1, mu)));
+	const extent = visibleDiscExtent(centre, angularRadius);
+	if (!(extent > 0)) return false;
 	const columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	const sample = new Float64Array(out.length);
 	let weight = 0;
 	let lit = false;
-	for (const { x, w } of DISC_NODES) {
-		const elevation = centre + x * angularRadius;
-		if (elevation < 0) continue;
+	const half = extent / 2;
+	for (const node of DISC_NODES) {
+		const t = half * (node.x + 1);
+		const w = node.w * Math.sin(t) ** 2;
+		const elevation = Math.max(0, centre + Math.cos(t) * angularRadius);
 		weight += w;
 		if (!sampleColumnTable(tables.columns, r, Math.sin(elevation), columns)) continue;
 		lit = true;
@@ -92,8 +137,10 @@ function visibleDiscTransmittance(
 
 /**
  * Spectral direct light from one body at the observer. With the body's angular
- * radius, a disc cut by the horizon carries its visible part's mean
- * transmittance; the visible fraction itself stays the caller's (geometric).
+ * radius the transmittance is the mean over the disc's visible part (a whole
+ * disc included, so the value is continuous as the lower limb touches the
+ * horizon); the visible fraction itself stays the caller's (geometric). With
+ * radius 0 the body is a point at its centre.
  */
 export function directSpectral(
 	tables: ColumnOptics,
@@ -109,7 +156,7 @@ export function directSpectral(
 	const columns = { rayleigh: 0, aerosol: 0, ozone: 0 };
 	const transmittance = new Float64Array(n);
 	let blocked: boolean;
-	if (angularRadiusRadians > 0 && discFraction > 0 && discFraction < 1) {
+	if (angularRadiusRadians > 0) {
 		blocked = !visibleDiscTransmittance(tables, r, mu, angularRadiusRadians, transmittance);
 	} else {
 		blocked = !sampleColumnTable(tables.columns, r, mu, columns);

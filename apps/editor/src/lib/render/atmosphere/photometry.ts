@@ -225,8 +225,14 @@ export function aboveAtmosphereNormalIlluminance(
 	return scaleRgb(SOLAR_RGB, lux);
 }
 
-/** RGB transmittance toward a World direction from the observer, under the body spectrum. */
-export type BodyTransmittance = (direction: Vec3) => {
+/**
+ * RGB transmittance toward a body from the observer, under the body spectrum:
+ * the mean over the disc's visible part when given its angular radius.
+ */
+export type BodyTransmittance = (
+	direction: Vec3,
+	angularRadiusRadians: number,
+) => {
 	readonly transmittance: Rgb;
 	/** The observer-to-body ray meets the planet. */
 	readonly blocked: boolean;
@@ -243,8 +249,9 @@ export type ResolveCelestialBodyOptions = {
  * Resolve one topocentric body state against the atmosphere and observer.
  *
  * `aboveAtmosphereNormalIlluminance` is before extinction.
- * `directNormalIlluminance` includes geometric transmittance and the
- * geometric visible-disc fraction, not refraction. The apparent disc
+ * `directNormalIlluminance` includes the transmittance averaged over the
+ * visible part of the disc and the geometric visible-disc fraction, not
+ * refraction; the disc radiances carry the same visible-part transmittance. The apparent disc
  * fraction is reported separately for drawing.
  */
 export function resolveCelestialBody(
@@ -275,7 +282,7 @@ export function resolveCelestialBody(
 	const apparentFraction = visibleDiscFraction(apparentAltitude, radiusDegrees);
 
 	const above = aboveAtmosphereNormalIlluminance(state.kind, state.distanceMeters, phaseAngle);
-	const path = options.transmittance(geometricDirection);
+	const path = options.transmittance(geometricDirection, radiusRadians);
 	const transmittance: Rgb = path.blocked ? [0, 0, 0] : path.transmittance;
 	const direct: Rgb = [
 		above[0] * transmittance[0] * geometricFraction,

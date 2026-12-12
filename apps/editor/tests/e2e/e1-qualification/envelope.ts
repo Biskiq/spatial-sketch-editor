@@ -16,10 +16,12 @@ import { fileURLToPath } from 'node:url';
 import { reflectanceSpectrum, solarSpectrum, toXyz } from '../../../src/lib/render/atmosphere/spectral/basis';
 import { aerialSegment, sampleAerialTable } from '../../../src/lib/render/atmosphere/spectral/aerial';
 import { NATURAL_EARTH_RECIPE, type EarthRecipe } from '../../../src/lib/render/atmosphere/spectral/medium';
+import { directSpectral } from '../../../src/lib/render/atmosphere/spectral/sky';
 import type { Vec3 } from '../../../src/lib/render/atmosphere/spectral/transport';
 import {
 	buildWorldAtmosphere,
 	prepareWorldDirectional,
+	WORLD_OBSERVER_HEIGHT_METERS,
 	worldRecipeTables,
 	type WorldAtmosphereQuality,
 } from '../../../src/lib/render/atmosphere/spectral/world';
@@ -108,12 +110,13 @@ for (const [name, recipe] of Object.entries(RECIPES)) {
 			const world = buildWorldAtmosphere(
 				tables,
 				FRAME,
-				{ direction, aboveLux: SUN_LUX, discFraction: sun > 0 ? 1 : 0 },
-				{ direction: [0, -1, 0], aboveLux: 0, discFraction: 0 },
+				{ direction, aboveLux: SUN_LUX },
+				{ direction: [0, -1, 0], aboveLux: 0 },
 				{ quality, sourcesKey: `envelope|${sun}` },
 			);
 			const horizontalLux =
-				xyzOfRgb(world.sun.normalRgb)[1] * Math.max(0, Math.sin(sun * DEG)) +
+				xyzOfRgb(directSpectral(tables, WORLD_OBSERVER_HEIGHT_METERS, { direction, irradiance: solarSpectrum(basis, SUN_LUX) }, sun > 0 ? 1 : 0).normalRgb)[1] *
+					Math.max(0, Math.sin(sun * DEG)) +
 				xyzOfRgb(world.skyIrradiance)[1];
 			const illumination = solarSpectrum(basis, horizontalLux);
 			const surfaces = Object.values(SURFACES).map((rgb) => {

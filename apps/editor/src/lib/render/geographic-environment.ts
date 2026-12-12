@@ -127,8 +127,9 @@ export type GeographicOpticalProduct = {
 	readonly source: SceneGeographicSky;
 	readonly quality: GeographicSkyQuality;
 	/**
-	 * Transport, resolution and recipe envelope of every atmospheric term; a
-	 * `preview` transport or non-`qualified` envelope is explicitly unqualified.
+	 * Transport, resolution and recipe envelope of every atmospheric term, whether
+	 * it is physically based, and the accuracy the reference supports for this
+	 * recipe at this instant's Sun elevation.
 	 */
 	readonly validity: AtmosphereValidity;
 	readonly artistic: boolean;
@@ -276,7 +277,10 @@ function openGroundRadiance(
 
 function resolveBodies(sky: SceneGeographicSky, frame: LocalFrame): ResolvedBodies {
 	const optics = worldColumnOptics(earthRecipeOf(sky));
-	const transmittance = (direction: Vec3) => worldTransmittance(optics, direction);
+	// The one direct-light calculation (visible-disc transmittance); every reading
+	// of the bodies, full product or body-only, comes from here.
+	const transmittance = (direction: Vec3, angularRadiusRadians: number) =>
+		worldTransmittance(optics, direction, angularRadiusRadians);
 	const ephemeris = topocentricEphemeris(sky.site, sky.instant.utcSeconds);
 	const sunDirection = artisticDirection(sky.artistic);
 	const sunState: CelestialBodyState =
@@ -463,18 +467,8 @@ export function resolveGeographicOpticalProduct(
 	const world = buildWorldAtmosphere(
 		worldRecipeTables(recipe, quality),
 		frame,
-		{
-			direction: bodies.sun.geometricDirection,
-			aboveLux: sunAboveLux,
-			discFraction: bodies.sun.geometricVisibleDiscFraction,
-			angularRadiusRadians: bodies.sun.angularRadiusRadians,
-		},
-		{
-			direction: bodies.moon.geometricDirection,
-			aboveLux: moonAboveLux,
-			discFraction: bodies.moon.geometricVisibleDiscFraction,
-			angularRadiusRadians: bodies.moon.angularRadiusRadians,
-		},
+		{ direction: bodies.sun.geometricDirection, aboveLux: sunAboveLux },
+		{ direction: bodies.moon.geometricDirection, aboveLux: moonAboveLux },
 		{ quality, tint: sky.artistic?.skyTint, sourcesKey },
 	);
 	const sun = readingOfResolved(bodies.sun, frame);
@@ -512,6 +506,7 @@ export function resolveGeographicOpticalProduct(
 			quality,
 			recipe,
 			sky.artistic?.skyTint !== undefined,
+			sun.altitudeDegrees,
 		),
 		artistic: sky.artistic !== undefined && Object.keys(sky.artistic).length > 0,
 		frame,

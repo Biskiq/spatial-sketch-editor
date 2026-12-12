@@ -27,12 +27,13 @@ The independent advisory report that set this continuation is retained in [`advi
 - **Interpolated, not directly qualified.** Other recipes inside `QUALIFIED_RECIPE_SPAN` (the box hull
   of the reference recipes), other ground albedos, and Sun elevations between the reference ones are
   inferred from the reference recipes around them. The hull and the stress grid do not establish
-  accuracy at every parameter combination, albedo or solar elevation. The readout says
-  "interpolated between reference recipes" for such a recipe; the record makes no accuracy claim
-  above Sun 45° or below the lowest reference elevation.
+  accuracy at every parameter combination, albedo or solar elevation. Every product states whether
+  it is physically based and, separately, its accuracy for its recipe **and its Sun elevation**:
+  measured, interpolated, or extrapolated (no claim above Sun 45°, below the lowest reference
+  elevation, or outside the hull); see [Validity](#what-landed).
 - **Partial disc and two bodies** (Natural, [below](#partial-disc-and-simultaneous-bodies)): a Sun
-  disc cut by the horizon is within 2.7 % in direct normal and 1.2 % in sky luminance; a full Moon at
-  25° on a −12° Sun is within 2.7 % per direction and −1.7 % in diffuse. Moonlight is otherwise
+  disc cut by the horizon is within 4.3 % in direct normal (−4.3 % at −0.2°, mostly the reference's
+  own disc quadrature) and 1.2 % in sky luminance; a full Moon at 25° on a −12° Sun is within 2.7 % per direction and −1.7 % in diffuse. Moonlight is otherwise
   qualified by linearity (unit-tested) and the visible-output witness.
 - **Labelled, never claimed physical:**
   - the isotropic Ψ preview, delivered at once while a recipe's directional table is prepared
@@ -62,8 +63,8 @@ The independent advisory report that set this continuation is retained in [`advi
 | Preview | Hillaire's isotropic Ψ (32 × 32 radial table, 64 directions, the medium's phase) remains only as the labelled preview, shown while a recipe's directional table is prepared. |
 | One World atmosphere | `buildWorldAtmosphere` yields direct body light, the disc-free Earth-intersected field `e1-horizon/1` (128 × 64), sky and ground irradiance, the open-ground radiance and the aerial table. Background, sprites, skylight (LF5/LF6), D1's sky escapes, reflections and the meter read it. |
 | Aerial perspective | `L = T(0,d)·L_surface + S(0,d)` as `scene.fogNode`; sky misses draw the field through `backgroundNode` (no second atmosphere). The table (`e1-aerial/2`) is camera-independent: 12 height levels 0…8000 m × 16 azimuth × 32 elevation × 32 log-distance, evaluated per instant. A camera change therefore invalidates nothing. Azimuth column 0 is centred on the Sun (on the Moon when the Sun is below −10°), so the forward-scattering peak falls on a column centre. Single-scattering tiles are blended geometrically in height; transmittance and multiple scattering linearly. The GPU texture is 192 × 32 × 216 RGBA16F, every axis within the 256-texel floor. `aerialHeightQualified` reports cameras above the top level. `aerialSegment` is the exact per-ray segment contract for secondary rays and G3. |
-| Preparation apart from delivery | Directional tables are prepared per recipe in a worker pool: min(4, cores − 2) workers, 3-band blocks, transferred, latest recipe only. Preparation starts once a recipe's first preview is delivered; a request for another recipe abandons the running job at once. Workers are terminated when idle. A job fails rather than waits on an unpostable request, an unreadable reply or a block silent for 5 minutes. Each worker reports every first-order radius and scattering order, so the pool exposes blocks and steps done and the watchdog re-arms on progress. A table counts only when the evaluator realm acknowledges installing it: a lost post, a rejected table or a realm that has failed leaves the recipe a labelled preview, which is not retried. A failed recipe is not retried until another is requested. Cancelling the scheduler, or switching to a recipe that is already installed, abandons the running job; a table that completes after cancellation never re-delivers. Instants never wait on preparation: the preview is delivered at once and re-evaluated when the table arrives. The scheduler mirrors the evaluator's two-table residency, so an evicted recipe is again a labelled preview that prepares. |
-| Validity | `validity.ts`: three independent axes, never folded into one quality: transport `directional` or `preview`; resolution `full` or `coarse`; envelope `reference` (one of the six reference recipes), `interpolated` (inside their hull, or another ground albedo), `artistic` or `unqualified`. The Sky panel's readout states it in words, e.g. "Atmosphere physical", "Atmosphere physical, interpolated between reference recipes" or "Atmosphere preview, not physically qualified"; there is no new control. |
+| Preparation apart from delivery | Directional tables are prepared per recipe in a worker pool: min(4, cores − 2) workers, 3-band blocks, transferred, latest recipe only. Preparation starts once a recipe's first preview is delivered; a request for another recipe abandons the running job at once. Workers are terminated when idle. A job fails rather than waits on an unpostable request, an unreadable reply or a block silent for 5 minutes. Each worker reports every first-order radius and scattering order, so the pool exposes blocks and steps done and the watchdog re-arms on progress. A table counts only when the evaluator realm acknowledges installing it: a lost post, a rejected table or a realm that has failed leaves the recipe a labelled preview, which is not retried. The evaluation worker client ends every request: a reply it cannot read (`messageerror` or a malformed message), an evaluation not answered within 120 s (`EVALUATION_REPLY_TIMEOUT_MS`) or an installation not acknowledged within 60 s (`INSTALL_ACK_TIMEOUT_MS`) abandons and terminates that realm. In-flight evaluations then run on the main thread as the labelled preview, installations settle `unreachable`, and the scheduler forgets the realm's tables and abandons preparation. A failed recipe is not retried until another is requested. Cancelling the scheduler, or switching to a recipe that is already installed, abandons the running job; a table that completes after cancellation never re-delivers. Instants never wait on preparation: the preview is delivered at once and re-evaluated when the table arrives. The scheduler mirrors the evaluator's two-table residency, so an evicted recipe is again a labelled preview that prepares. |
+| Validity | `validity.ts`: three independent axes, never folded into one quality: transport `directional` or `preview`; resolution `full` or `coarse`; envelope `reference` (one of the six reference recipes), `interpolated` (inside their hull, or another ground albedo), `artistic` or `unqualified`. Two statements are derived and kept apart. `physicallyBased`: the directional transport on a non-artistic recipe, inside the hull or not. `accuracy`, from the recipe and the instant's effective Sun elevation: `measured` (a reference recipe within 0.05° of one of its reference elevations), `interpolated` (inside the hull, between −6° and 45°; Natural −12° to 45°), `extrapolated` (physically based, but outside the hull or those elevations, night included) or `unclaimed` (preview or artistic). The Sky panel's readout states both in words, e.g. "Atmosphere physical, accuracy interpolated between reference cases", "Atmosphere physical, Sun outside the reference elevations, accuracy not established" or "Atmosphere preview, not physically based"; there is no new control. |
 
 `QUALIFIED_RECIPE_SPAN` is the hull of the [matched inputs](../../../apps/editor/tests/e2e/e1-qualification/reference/MATCHED-INPUTS.md):
 
@@ -82,7 +83,9 @@ The hull bounds which physical recipes are interpolated; it is not a qualificati
 it. Accuracy was measured only at the six reference recipes, all with ground albedo 0.2. The
 [stress grid](#artistic-and-stress-grid) (including albedo 0.9) shows stability, nonnegativity and
 energy bounds, not accuracy. `recipeEnvelope` therefore returns `reference` only for those six
-recipes at albedo 0.2 and `interpolated` for every other recipe inside the hull.
+recipes at albedo 0.2 and `interpolated` for every other recipe inside the hull, and
+`atmosphereAccuracy` returns `measured` only for a reference recipe at one of its measured Sun
+elevations.
 
 ## Accuracy against the independent reference
 
@@ -128,20 +131,29 @@ For comparison, the Ψ model this replaces was off by −20 to −31 % at −9°
 
 **Partial disc.** The reference averages the point-source Sun over a uniform disc of radius 0.2666°
 cut by the horizon: direct normal with a 48-node chord-weighted rule, sky with a 3-node rule.
-Production is shipped behaviour: the geometric visible fraction, and the disc-free sky from the
-centre point.
+Production is shipped behaviour: the geometric visible fraction times transmittance averaged over
+the visible part of the disc, and the disc-free sky from the centre point.
 
 | Sun centre (visible) | Direct normal | Zenith | 5° toward | 5° away | Diffuse |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| +0.2° (92.8 %) | +0.4 % | +0.7 % | +0.4 % | +0.0 % | +0.2 % |
+| +0.2° (92.8 %) | +1.1 % | +0.7 % | +0.4 % | +0.0 % | +0.2 % |
 | 0° (50 %) | +0.9 % | +1.1 % | +0.4 % | −0.1 % | +0.7 % |
-| −0.2° (7.2 %) | −2.7 % | −0.3 % | −0.1 % | −0.6 % | +0.5 % |
+| −0.2° (7.2 %) | −4.3 % | −0.3 % | −0.1 % | −0.6 % | +0.5 % |
 
 The comparison found a defect, now fixed: direct light used the centre's transmittance times the
 visible fraction. That gave −17.6 % at 0° and no light at −0.2°, where the centre is shadowed but the
-upper limb is not. `directSpectral` now averages transmittance over the visible part of the disc
-(16 chord-weighted nodes) whenever the disc is cut. The fraction stays geometric, and the centre-only
-path is unchanged for a whole disc. The sky needs no disc: centre-point sky luminance is within 1.2 %
+upper limb is not. `directSpectral` now averages transmittance over the visible part of the disc for
+every body with a radius: a 16-node Gauss–Legendre rule in the limb angle t over [0, t₀], with
+cos t₀ = −centre / radius and chord weight sin² t. The rule spans only the visible interval, so a
+crescent thinner than any fixed node spacing is still lit (centre −0.264°), and direct light is
+continuous through both contacts. The fraction stays geometric.
+
+The rule is converged; the reference's is not. Against a 4000-point integral of production's own
+point-source transmittance over the visible disc, the 16-node rule is within +0.01 % at +0.2° and 0°,
+−0.1 % at −0.2° and −0.6 % at −0.25°. The reference's 48-node full-disc rule, applied to the same
+integrand, is −0.3 %, +0.0 %, +5.3 % and −3.0 %: its nodes straddle the horizon cut. So most of the
+−4.3 % at −0.2° is the reference's quadrature; on a common rule the residual would be about +1 %. No
+reference row is added for thinner crescents, which the reference rule cannot resolve. The sky needs no disc: centre-point sky luminance is within 1.2 %
 of the disc average, which is at most 0.2 % beyond the reference's 95 % half-width.
 
 **Simultaneous bodies.** Sun at −12° and a full Moon (0.27 lx above the atmosphere, solar spectral
@@ -256,7 +268,10 @@ assessed by relative p95.
   - switching to an already-installed recipe abandons the obsolete job;
   - per-step progress inside a block, which keeps a long block alive past the watchdog;
 - residency: at most the current and one retired aerial texture, the product cache bounded by count and bytes, at most two directional tables;
-- validity: axes, labels, the six reference recipes as `reference`, mixed or other-albedo recipes inside the hull as `interpolated`.
+- validity: axes, labels, the six reference recipes as `reference`, mixed or other-albedo recipes inside the hull as `interpolated`; physically based versus accuracy, measured only at a reference recipe's reference elevations, interpolated between them, extrapolated above 45°, below the lowest reference elevation or outside the hull;
+- one direct light in production: at real sunset instants with the Sun's centre 0.2° and 0.264° below the horizon, the full product, the body-only readings (panel, shadow key), the Sun light and the disc sprite carry the same nonzero visible-limb light;
+- a crescent thinner than any fixed node spacing (centre −0.264°, radius 0.2666°) is lit, with its upper limb's transmittance, and direct light is continuous and monotonic through both disc contacts;
+- the evaluation worker client: an unreadable (`messageerror`), malformed or missing reply to an evaluation or an installation ends the request, abandons and terminates the realm, recovers a labelled preview on the main thread and prepares nothing more; a superseded request whose reply never comes still delivers only the latest; a preparation reply that is not a response fails the job at once.
 
 LF4 ephemeris, exposure independence (zero optical rebuilds for exposure edits), the scheduler (including progressive coarse delivery and strict latest-only after release or cancel), reflection lifecycle and Save/Load/Undo round-trips of format 23 keep their tests.
 
@@ -401,7 +416,7 @@ texture is now released one update later.
 | Do not drop deep twilight or AOD 2; flag unqualified combinations | Both qualified; out-of-span recipes carry the `unqualified` label. |
 | Stress design (g ±0.95, ω 0–1, AOD 3, scale heights, Artistic ×0/×8, high albedo); energy and nonnegativity | Run; [stress grid](#artistic-and-stress-grid). It exposed and fixed the tail-acceleration defect. |
 | Timing gate: ≤ 50 ms p95 drag, ≤ 500 ms p95 settle; no atmospheric job on motion | Frame p95 16.7 ms and coarse p95 148 ms, after the table exists. Zero work on camera motion. Full settle ≈ 1.2 s, accepted by the owner under progressive delivery. |
-| Partial-disc, simultaneous-body and +90° comparisons | [Run](#partial-disc-and-simultaneous-bodies) for Natural: partial disc within 2.7 % (and a direct-light defect fixed); Sun + Moon within 2.7 % per direction. +90° (the zenith) is in every reference case. |
+| Partial-disc, simultaneous-body and +90° comparisons | [Run](#partial-disc-and-simultaneous-bodies) for Natural: partial disc within 4.3 %, mostly reference quadrature (and a direct-light defect fixed); Sun + Moon within 2.7 % per direction. +90° (the zenith) is in every reference case. |
 | Errors in the former record | Corrected: the aloft observer is **1 km** (not 2 km), and the ozone cross-section is the **233 K** set (not 293 K). |
 
 ## Owner decisions and recorded obligations

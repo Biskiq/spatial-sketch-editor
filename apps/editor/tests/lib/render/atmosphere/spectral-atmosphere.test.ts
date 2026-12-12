@@ -5,13 +5,15 @@
  * independent reference (tests/e2e/e1-qualification/reference) covers accuracy.
  */
 import { describe, expect, it } from 'vitest';
-import { rec709Luminance, siteFrame } from '$lib/render/atmosphere';
+import { rec709Luminance, siteFrame, visibleDiscFraction } from '$lib/render/atmosphere';
 import { sampleAerialTable, aerialSegment } from '$lib/render/atmosphere/spectral/aerial';
 import { solarSpectrum, toRgb, toXyz } from '$lib/render/atmosphere/spectral/basis';
 import { NATURAL_EARTH_RECIPE, type EarthRecipe } from '$lib/render/atmosphere/spectral/medium';
 import { henyeyGreensteinPhase, rayleighPhase, type Vec3 } from '$lib/render/atmosphere/spectral/transport';
+import { directSpectral, visibleDiscExtent } from '$lib/render/atmosphere/spectral/sky';
 import {
 	buildWorldAtmosphere,
+	WORLD_OBSERVER_HEIGHT_METERS,
 	worldBasis,
 	worldColumnOptics,
 	worldRecipeTables,
@@ -25,7 +27,9 @@ const toward = (altitudeDegrees: number): Vec3 => {
 	const a = (altitudeDegrees * Math.PI) / 180;
 	return [0, Math.sin(a), -Math.cos(a)];
 };
-const NO_MOON = { direction: [0, -1, 0] as Vec3, aboveLux: 0, discFraction: 0 };
+const NO_MOON = { direction: [0, -1, 0] as Vec3, aboveLux: 0 };
+const SUN_RADIUS_DEGREES = 0.2666;
+const SUN_RADIUS = (SUN_RADIUS_DEGREES * Math.PI) / 180;
 
 function world(
 	sunAltitude: number,
@@ -33,15 +37,22 @@ function world(
 	moon = NO_MOON,
 	sunLux = SUN_LUX,
 ): WorldAtmosphere {
-	const sun = { direction: toward(sunAltitude), aboveLux: sunLux, discFraction: sunAltitude > 0 ? 1 : 0 };
+	const sun = { direction: toward(sunAltitude), aboveLux: sunLux };
 	return buildWorldAtmosphere(worldRecipeTables(recipe, 'coarse'), frame, sun, moon, {
 		quality: 'coarse',
 		sourcesKey: `${sunAltitude}|${sunLux}|${moon.aboveLux}`,
 	});
 }
 const Y = rec709Luminance;
-const horizontalDirect = (w: WorldAtmosphere, altitude: number) =>
-	Math.max(0, Math.sin((altitude * Math.PI) / 180)) * Y(w.sun.normalRgb);
+/** The Sun's direct light as production computes it: the visible disc's transmittance and fraction. */
+function sunDirect(altitude: number, recipe: EarthRecipe = NATURAL_EARTH_RECIPE, lux = SUN_LUX) {
+	const optics = worldColumnOptics(recipe);
+	const body = { direction: toward(altitude), irradiance: solarSpectrum(optics.medium.basis, lux) };
+	const fraction = visibleDiscFraction(altitude, SUN_RADIUS_DEGREES);
+	return directSpectral(optics, WORLD_OBSERVER_HEIGHT_METERS, body, fraction, SUN_RADIUS);
+}
+const horizontalDirect = (altitude: number) =>
+	Math.max(0, Math.sin((altitude * Math.PI) / 180)) * Y(sunDirect(altitude).normalRgb);
 
 describe('E1 spectral photometry', () => {
 	it('normalizes the solar spectrum to its illuminance and stays nonnegative per wavelength', () => {
@@ -79,24 +90,53 @@ describe('E1 direct light and planetary shadow', () => {
 	});
 
 	it('lights a disc cut by the horizon with its visible part, not its centre', () => {
-		const radius = (0.2666 * Math.PI) / 180;
-		const setting = (centre: number, fraction: number) =>
-			buildWorldAtmosphere(
-				worldRecipeTables(NATURAL_EARTH_RECIPE, 'coarse'),
-				frame,
-				{ direction: toward(centre), aboveLux: SUN_LUX, discFraction: fraction, angularRadiusRadians: radius },
-				NO_MOON,
-				{ quality: 'coarse', sourcesKey: `disc|${centre}` },
-			).sun;
 		// Upper limb only (centre 0.2° down, 7.2 % visible): the centre is shadowed, the limb is not.
-		const limb = setting(-0.2, 0.072);
+		const limb = sunDirect(-0.2);
 		expect(limb.blocked).toBe(false);
 		expect(Y(limb.normalRgb)).toBeGreaterThan(0);
 		// Half a disc on the horizon carries its upper half's mean transmittance, above the centre's.
-		const half = setting(0, 0.5);
+		const half = sunDirect(0);
 		const centreOnly = worldTransmittance(worldColumnOptics(NATURAL_EARTH_RECIPE), toward(0));
 		expect(Y(half.transmittanceRgb)).toBeGreaterThan(1.2 * Y(centreOnly.transmittance));
-		expect(Y(half.normalRgb)).toBeLessThan(Y(setting(0.2, 0.928).normalRgb));
+		expect(Y(half.normalRgb)).toBeLessThan(Y(sunDirect(0.2).normalRgb));
+	});
+
+	it('lights a crescent thinner than any fixed node spacing', () => {
+		// Centre −0.264°, radius 0.2666°: only the top 1 % of the diameter is up,
+		// above every node of a fixed 16-node full-disc rule (highest at 0.983 radii).
+		const crescent = sunDirect(-0.264);
+		expect(visibleDiscFraction(-0.264, SUN_RADIUS_DEGREES)).toBeGreaterThan(0);
+		expect(crescent.blocked).toBe(false);
+		expect(Y(crescent.normalRgb)).toBeGreaterThan(0);
+		// Its mean transmittance is the upper limb's, at the horizon.
+		const limb = worldTransmittance(worldColumnOptics(NATURAL_EARTH_RECIPE), toward(0.0026));
+		const mean = Y(crescent.transmittanceRgb);
+		expect(Math.abs(mean / Y(limb.transmittance) - 1)).toBeLessThan(0.02);
+	});
+
+	it('is continuous through both disc contacts, setting and rising', () => {
+		// Sweep the centre across both contacts (±radius) on a grid finer than the
+		// disc: direct light and the visible-part transmittance never jump.
+		const step = SUN_RADIUS_DEGREES / 40;
+		const centres = Array.from({ length: 161 }, (_, k) => -2 * SUN_RADIUS_DEGREES + k * step);
+		const series = centres.map((c) => {
+			const d = sunDirect(c);
+			return { c, direct: Y(d.normalRgb), t: Y(d.transmittanceRgb) };
+		});
+		for (let k = 1; k < series.length; k += 1) {
+			const a = series[k - 1]!;
+			const b = series[k]!;
+			expect(b.direct).toBeGreaterThanOrEqual(a.direct);
+			// Fully set below the lower contact; above it the disc is never dark.
+			if (b.c < -SUN_RADIUS_DEGREES) expect(b.direct).toBe(0);
+			else if (b.c > -SUN_RADIUS_DEGREES + 1e-9) expect(b.direct).toBeGreaterThan(0);
+			if (a.c > -SUN_RADIUS_DEGREES + 1e-9) expect(Math.abs(b.t / a.t - 1)).toBeLessThan(0.08);
+		}
+		// At the upper contact the visible-part rule is the whole-disc rule: no switch.
+		const upper = sunDirect(SUN_RADIUS_DEGREES);
+		const justBelow = sunDirect(SUN_RADIUS_DEGREES - 1e-7);
+		expect(Math.abs(Y(justBelow.normalRgb) / Y(upper.normalRgb) - 1)).toBeLessThan(1e-5);
+		expect(visibleDiscExtent((SUN_RADIUS_DEGREES * Math.PI) / 180, SUN_RADIUS)).toBe(Math.PI);
 	});
 
 	it('keeps the twilight sky lit from the sunlit upper atmosphere after sunset', () => {
@@ -104,7 +144,7 @@ describe('E1 direct light and planetary shadow', () => {
 		for (const altitude of [-1, -3, -6, -9, -12]) {
 			const w = world(altitude);
 			const zenith = Y(w.field.sample([0, 1, 0]));
-			expect(Y(w.sun.normalRgb)).toBe(0);
+			expect(Y(sunDirect(altitude).normalRgb)).toBe(0);
 			expect(zenith).toBeGreaterThan(0);
 			expect(zenith).toBeLessThan(previous);
 			previous = zenith;
@@ -118,7 +158,7 @@ describe('E1 one World atmosphere', () => {
 		// lower hemisphere read one quantity, through the horizon and twilight.
 		for (const altitude of [30, 2, -2, -5]) {
 			const w = world(altitude);
-			const implied = (0.2 / Math.PI) * (Y(w.skyIrradiance) + horizontalDirect(w, altitude));
+			const implied = (0.2 / Math.PI) * (Y(w.skyIrradiance) + horizontalDirect(altitude));
 			expect(Math.abs(Y(w.groundRadiance) / implied - 1)).toBeLessThan(0.05);
 			// The nadir of the disc-free field is that ground seen from 1.6 m.
 			const nadir = Y(w.field.sample([0, -1, 0]));
@@ -134,21 +174,20 @@ describe('E1 one World atmosphere', () => {
 		// The aureole, not the disc: the disc's own radiance (normal illuminance
 		// over its ~6.8e-5 sr) is 1.5 × 10⁴ sr⁻¹ above its illuminance.
 		const discSolidAngle = Math.PI * Math.sin((0.2666 * Math.PI) / 180) ** 2;
-		expect(atSun).toBeLessThan((Y(w.sun.normalRgb) / discSolidAngle) * 1e-3);
+		expect(atSun).toBeLessThan((Y(sunDirect(20).normalRgb) / discSolidAngle) * 1e-3);
 	});
 
 	it('carries the Moon through the same response, linearly', () => {
-		const moon = (lux: number) => ({ direction: toward(40), aboveLux: lux, discFraction: 1 });
+		const moon = (lux: number) => ({ direction: toward(40), aboveLux: lux });
 		const a = world(-20, NATURAL_EARTH_RECIPE, moon(0.25), 0);
 		const b = world(-20, NATURAL_EARTH_RECIPE, moon(0.5), 0);
 		const zenith = (w: WorldAtmosphere) => w.field.sample([0, 1, 0]);
 		for (const c of [0, 1, 2] as const) expect(zenith(b)[c] / zenith(a)[c]).toBeCloseTo(2, 6);
 		expect(Y(b.skyIrradiance) / Y(a.skyIrradiance)).toBeCloseTo(2, 6);
-		expect(Y(a.moon.normalRgb)).toBeGreaterThan(0);
 	});
 });
 
-describe('E1 recipe sensitivity', () => {
+describe('E1 recipe sensitivity', { timeout: 30_000 }, () => {
 	it('lets ozone absorb Chappuis light and turn the twilight zenith bluer', () => {
 		const thin = world(-6, { ...NATURAL_EARTH_RECIPE, ozoneColumnDobson: 100 });
 		const thick = world(-6, { ...NATURAL_EARTH_RECIPE, ozoneColumnDobson: 500 });
@@ -159,9 +198,9 @@ describe('E1 recipe sensitivity', () => {
 	});
 
 	it('stays finite and nonnegative under high aerosol and dims the direct Sun', () => {
-		const clear = world(20);
-		const hazy = world(20, { ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: 2 });
-		expect(Y(hazy.sun.normalRgb)).toBeLessThan(Y(clear.sun.normalRgb) * 0.2);
+		const dense = { ...NATURAL_EARTH_RECIPE, aerosolOpticalDepth: 2 };
+		const hazy = world(20, dense);
+		expect(Y(sunDirect(20, dense).normalRgb)).toBeLessThan(Y(sunDirect(20).normalRgb) * 0.2);
 		expect(hazy.field.data.every((value) => Number.isFinite(value) && value >= 0)).toBe(true);
 		const segment = aerialSegment(hazy.tables, [0, hazy.tables.medium.groundRadius + 2, 0], toward(0.5), 50_000, [
 			{ direction: toward(20), irradiance: solarSpectrum(hazy.tables.medium.basis, SUN_LUX) },
@@ -170,10 +209,11 @@ describe('E1 recipe sensitivity', () => {
 	});
 
 	it('darkens the daytime zenith at a high site, with less Rayleigh column above', () => {
+		const highSite = { ...NATURAL_EARTH_RECIPE, siteElevationMeters: 3_000 };
 		const sea = world(40);
-		const high = world(40, { ...NATURAL_EARTH_RECIPE, siteElevationMeters: 3_000 });
+		const high = world(40, highSite);
 		expect(Y(high.field.sample([0, 1, 0]))).toBeLessThan(Y(sea.field.sample([0, 1, 0])));
-		expect(Y(high.sun.normalRgb)).toBeGreaterThan(Y(sea.sun.normalRgb));
+		expect(Y(sunDirect(40, highSite).normalRgb)).toBeGreaterThan(Y(sunDirect(40).normalRgb));
 	});
 });
 

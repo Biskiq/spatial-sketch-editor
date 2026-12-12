@@ -388,7 +388,7 @@
 			Sun {geographicBodies ? geographicBodies.sun.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.sun.altitudeDegrees.toFixed(1) : '—'}° ·
 			Moon {geographicBodies ? geographicBodies.moon.azimuthDegrees.toFixed(1) : '—'}° / {geographicBodies ? geographicBodies.moon.altitudeDegrees.toFixed(1) : '—'}°
 			{#if geographicReading}<br />Meter {formatLux(geographicReading.meterIlluminance)} · baseline {geographicReading.baselineEV.toFixed(2)} EV
-				<br /><span data-atmosphere-validity={geographicReading.validity.physicallyQualified ? 'physical' : 'unqualified'}>{atmosphereValidityLabel(geographicReading.validity)}</span>{/if}
+				<br /><span data-atmosphere-validity={geographicReading.validity.physicallyBased ? 'physical' : 'not-physical'} data-atmosphere-accuracy={geographicReading.validity.accuracy}>{atmosphereValidityLabel(geographicReading.validity)}</span>{/if}
 		</p>
 		<!-- Haze is a logarithmic view of the physical aerosol optical depth (E1). -->
 		<label class="range">Haze<input type="range" min="0" max="1" step="0.01"

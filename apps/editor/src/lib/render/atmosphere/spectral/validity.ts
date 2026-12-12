@@ -1,7 +1,12 @@
 /**
  * Declared validity of an E1 atmospheric product.
  *
- * Three independent axes, never folded into one "quality":
+ * Three independent axes, never folded into one "quality", and two derived
+ * statements that are never confused with each other: whether the product is
+ * physically based (`physicallyBased`), and what accuracy the independent
+ * reference supports for it (`accuracy`).
+ *
+ * Axes:
  * - transport: `directional` is the qualified multiple-scattering model;
  *   `preview` is Hillaire's isotropic Ψ, shown while the directional table is
  *   prepared and never claimed as physical (QA record: up to −95 % in twilight
@@ -16,9 +21,15 @@
  *   and energy contract without a physical claim; `unqualified` physical
  *   recipes are admitted but outside the hull.
  *
- * The envelope is per recipe. The reference measures the Sun at 45°, 0°, −3°
- * and −6° (Natural also 10°, −9°, −12°) and no Moon rows; other elevations are
- * interpolated or extrapolated and the record makes no accuracy claim for them.
+ * The envelope is per recipe; accuracy also reads the instant's Sun
+ * elevation. The reference measures the Sun at 45°, 0°, −3° and −6° (Natural
+ * also 10°, −9°, −12°) and one Moon case:
+ * - `measured`: a reference recipe at one of its reference Sun elevations;
+ * - `interpolated`: inside the hull and between the reference elevations
+ *   (−6° to 45°; Natural −12° to 45°), so inferred from measured cases around it;
+ * - `extrapolated`: physically based, but outside the hull or with the Sun above
+ *   45° or below the lowest reference elevation (night included): no accuracy claim;
+ * - `unclaimed`: the preview transport or an artistic recipe, not physically based.
  */
 
 import type { EarthRecipe } from './medium';
@@ -26,12 +37,19 @@ import type { RecipeTransport } from './multiple';
 
 export type AtmosphereEnvelope = 'reference' | 'interpolated' | 'artistic' | 'unqualified';
 
+export type AtmosphereAccuracy = 'measured' | 'interpolated' | 'extrapolated' | 'unclaimed';
+
 export type AtmosphereValidity = {
 	readonly transport: RecipeTransport;
 	readonly resolution: 'full' | 'coarse';
 	readonly envelope: AtmosphereEnvelope;
-	/** Directional transport for a reference or interpolated recipe (at either resolution). */
-	readonly physicallyQualified: boolean;
+	/**
+	 * The directional transport on a physical (non-artistic) recipe, inside the
+	 * hull or not: a physically based product. Not an accuracy claim.
+	 */
+	readonly physicallyBased: boolean;
+	/** The accuracy the independent reference supports for this recipe and Sun elevation. */
+	readonly accuracy: AtmosphereAccuracy;
 };
 
 /**
@@ -87,18 +105,51 @@ const REFERENCE_RECIPES: readonly Record<SpanKey, number>[] = [
 	{ ...NATURAL_REFERENCE, ozoneColumnDobson: 0 },
 ];
 const REFERENCE_ALBEDO = 0.2;
+/** Reference Sun elevations, degrees: Natural's (the first recipe), then every other's. */
+const NATURAL_REFERENCE_ELEVATIONS = [45, 10, 0, -3, -6, -9, -12] as const;
+const REFERENCE_ELEVATIONS = [45, 0, -3, -6] as const;
+/** A Sun this close to a reference elevation is that measured case (instants are whole seconds). */
+const REFERENCE_ELEVATION_TOLERANCE_DEGREES = 0.05;
 const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+
+const KEYS = Object.keys(QUALIFIED_RECIPE_SPAN) as SpanKey[];
+
+function referenceIndex(recipe: EarthRecipe): number {
+	if (!recipe.groundAlbedo.every((c) => same(c, REFERENCE_ALBEDO))) return -1;
+	return REFERENCE_RECIPES.findIndex((r) => KEYS.every((key) => same(recipe[key], r[key])));
+}
 
 export function recipeEnvelope(recipe: EarthRecipe, tinted: boolean): AtmosphereEnvelope {
 	if (tinted || recipe.scatteringScale !== 1 || recipe.absorptionScale !== 1) return 'artistic';
-	const keys = Object.keys(QUALIFIED_RECIPE_SPAN) as SpanKey[];
-	for (const key of keys) {
+	for (const key of KEYS) {
 		const [lo, hi] = QUALIFIED_RECIPE_SPAN[key];
 		if (!(recipe[key] >= lo && recipe[key] <= hi)) return 'unqualified';
 	}
-	const referenceAlbedo = recipe.groundAlbedo.every((c) => same(c, REFERENCE_ALBEDO));
-	const reference = REFERENCE_RECIPES.some((r) => keys.every((key) => same(recipe[key], r[key])));
-	return referenceAlbedo && reference ? 'reference' : 'interpolated';
+	return referenceIndex(recipe) >= 0 ? 'reference' : 'interpolated';
+}
+
+/**
+ * The accuracy the reference supports for a recipe and the instant's (effective,
+ * geometric) Sun elevation in degrees.
+ */
+export function atmosphereAccuracy(
+	transport: RecipeTransport,
+	envelope: AtmosphereEnvelope,
+	recipe: EarthRecipe,
+	sunElevationDegrees: number,
+): AtmosphereAccuracy {
+	if (transport !== 'directional' || envelope === 'artistic') return 'unclaimed';
+	if (envelope === 'unqualified' || !Number.isFinite(sunElevationDegrees)) return 'extrapolated';
+	const index = referenceIndex(recipe);
+	const elevations: readonly number[] =
+		index === 0 ? NATURAL_REFERENCE_ELEVATIONS : REFERENCE_ELEVATIONS;
+	const top = Math.max(...elevations);
+	const bottom = Math.min(...elevations);
+	const tolerance = REFERENCE_ELEVATION_TOLERANCE_DEGREES;
+	if (sunElevationDegrees > top + tolerance || sunElevationDegrees < bottom - tolerance)
+		return 'extrapolated';
+	const atReference = elevations.some((e) => Math.abs(sunElevationDegrees - e) <= tolerance);
+	return envelope === 'reference' && atReference ? 'measured' : 'interpolated';
 }
 
 export function atmosphereValidity(
@@ -106,30 +157,37 @@ export function atmosphereValidity(
 	resolution: 'full' | 'coarse',
 	recipe: EarthRecipe,
 	tinted: boolean,
+	sunElevationDegrees: number,
 ): AtmosphereValidity {
 	const envelope = recipeEnvelope(recipe, tinted);
 	return {
 		transport,
 		resolution,
 		envelope,
-		physicallyQualified:
-			transport === 'directional' && (envelope === 'reference' || envelope === 'interpolated'),
+		physicallyBased: transport === 'directional' && envelope !== 'artistic',
+		accuracy: atmosphereAccuracy(transport, envelope, recipe, sunElevationDegrees),
 	};
 }
 
 /**
- * Plain-language statement of a product's validity for readouts. Every state
- * that is not physically qualified says so; resolution is named only when
- * coarse, since a coarse product is the same model sampled lower.
+ * Plain-language statement of a product's validity for readouts: whether it is
+ * physically based, then the accuracy the reference supports. Resolution is
+ * named only when coarse, since a coarse product is the same model sampled lower.
  */
 export function atmosphereValidityLabel(validity: AtmosphereValidity): string {
 	const parts: string[] = [];
 	if (validity.transport === 'preview') parts.push('preview');
 	if (validity.envelope === 'artistic') parts.push('artistic');
-	else if (validity.envelope === 'unqualified') parts.push('outside the qualified range');
-	parts.push(validity.physicallyQualified ? 'physical' : 'not physically qualified');
-	if (validity.physicallyQualified && validity.envelope === 'interpolated')
-		parts.push('interpolated between reference recipes');
+	parts.push(validity.physicallyBased ? 'physical' : 'not physically based');
+	if (validity.accuracy === 'measured') parts.push('measured against the reference');
+	else if (validity.accuracy === 'interpolated')
+		parts.push('accuracy interpolated between reference cases');
+	else if (validity.accuracy === 'extrapolated')
+		parts.push(
+			validity.envelope === 'unqualified'
+				? 'outside the reference recipes, accuracy not established'
+				: 'Sun outside the reference elevations, accuracy not established',
+		);
 	if (validity.resolution === 'coarse') parts.push('coarse');
 	return `Atmosphere ${parts.join(', ')}`;
 }

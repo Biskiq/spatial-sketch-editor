@@ -33,13 +33,7 @@ import type { MsTable } from './ms-field';
 import { buildDirectionalTable, directionalTableBytes } from './ms-recipe';
 import { buildAerialTable, type AerialOptions, type AerialTable } from './aerial';
 import { fieldIrradiance, type SkyRadianceMap } from './field';
-import {
-	buildSkyField,
-	directSpectral,
-	groundRadianceRgb,
-	type ColumnOptics,
-	type SpectralDirect,
-} from './sky';
+import { buildSkyField, directSpectral, groundRadianceRgb, type ColumnOptics } from './sky';
 import type { SpectralBody, Vec3 } from './transport';
 import type { LocalFrame, Rgb } from '../types';
 
@@ -191,13 +185,15 @@ function previewRecipeTables(recipe: EarthRecipe, quality: WorldAtmosphereQualit
 	return tables;
 }
 
-/** One effective body: World direction, above-atmosphere lux and visible disc fraction. */
+/**
+ * One effective body as an in-scattering source: World direction and
+ * above-atmosphere lux. Its direct light is not part of the World atmosphere:
+ * `worldTransmittance` is the one direct-light calculation, read through the
+ * resolved bodies by every consumer.
+ */
 export type WorldBodyInput = {
 	readonly direction: Vec3;
 	readonly aboveLux: number;
-	readonly discFraction: number;
-	/** Angular radius, radians: a disc cut by the horizon averages its visible part's transmittance. */
-	readonly angularRadiusRadians?: number;
 };
 
 export type WorldAtmosphere = {
@@ -205,8 +201,6 @@ export type WorldAtmosphere = {
 	/** Multiple-scattering transport evaluated: `preview` is the unqualified isotropic Ψ. */
 	readonly transport: RecipeTransport;
 	readonly observerHeightMeters: number;
-	readonly sun: SpectralDirect;
-	readonly moon: SpectralDirect;
 	/** Disc-free, Earth-intersected field, cd/m² before any view gain. */
 	readonly field: SkyRadianceMap;
 	/** Diffuse open-sky irradiance on the local up direction (upper hemisphere), lux. */
@@ -223,15 +217,27 @@ function spectralBody(basis: SpectralBasis, body: WorldBodyInput): SpectralBody 
 }
 
 /**
- * RGB transmittance toward `direction` from the World observer, under the
- * solar spectrum. LF4 body geometry multiplies it by the above-atmosphere flux.
+ * The one direct-light transmittance: RGB transmittance toward a body from the
+ * World observer, under the solar spectrum. With the body's angular radius it
+ * is the mean over the disc's visible part (`directSpectral`), so a disc cut by
+ * the horizon is lit by its visible limb. LF4 body geometry
+ * (`resolveCelestialBody`) multiplies it by the above-atmosphere flux and the
+ * geometric visible fraction; full products, body-only readings, the disc
+ * sprites, the meter and the lights all read that one result.
  */
 export function worldTransmittance(
 	tables: ColumnOptics,
 	direction: Vec3,
+	angularRadiusRadians = 0,
 ): { readonly transmittance: Rgb; readonly blocked: boolean } {
 	const unit = { direction, irradiance: solarSpectrum(tables.medium.basis, 1) };
-	const direct = directSpectral(tables, WORLD_OBSERVER_HEIGHT_METERS, unit, 1);
+	const direct = directSpectral(
+		tables,
+		WORLD_OBSERVER_HEIGHT_METERS,
+		unit,
+		1,
+		angularRadiusRadians,
+	);
 	return { transmittance: direct.transmittanceRgb, blocked: direct.blocked };
 }
 
@@ -253,9 +259,9 @@ export function buildWorldAtmosphere(
 	const height = WORLD_OBSERVER_HEIGHT_METERS;
 	const sunBody = spectralBody(basis, sunInput);
 	const moonBody = spectralBody(basis, moonInput);
-	// Direct light carries the visible disc fraction; in-scattering does not:
-	// the upper atmosphere stays sunlit after sunset, and the planet's shadow
-	// is the transport's own visibility test.
+	// In-scattering carries no visible disc fraction: the upper atmosphere stays
+	// sunlit after sunset, and the planet's shadow is the transport's own
+	// visibility test. Direct light is the resolved bodies' (`worldTransmittance`).
 	const sources = [sunBody, moonBody];
 	const field = buildSkyField(tables, height, frame, sources, {
 		...spec.field,
@@ -267,20 +273,6 @@ export function buildWorldAtmosphere(
 		tables,
 		transport: recipeTransport(tables),
 		observerHeightMeters: height,
-		sun: directSpectral(
-			tables,
-			height,
-			sunBody,
-			sunInput.discFraction,
-			sunInput.angularRadiusRadians,
-		),
-		moon: directSpectral(
-			tables,
-			height,
-			moonBody,
-			moonInput.discFraction,
-			moonInput.angularRadiusRadians,
-		),
 		field,
 		skyIrradiance: fieldIrradiance(field, frame.up),
 		groundIrradiance: fieldIrradiance(field, down),

@@ -1,8 +1,9 @@
 // E1 focused partial-disc and simultaneous-body comparison: production against
 // reference/bodies.json (see reference/bodies.mjs for the reference quantities).
 //
-// Production is evaluated as it ships: direct light is the centre's transmittance
-// times the geometric visible disc fraction (`visibleDiscFraction`); the
+// Production is evaluated as it ships: direct light is the geometric visible disc
+// fraction (`visibleDiscFraction`) times the transmittance averaged over the
+// visible part of the disc (`directSpectral` with the disc radius); the
 // disc-free sky is the point source at the disc centre; two bodies are two
 // sources of one transport. Radiance uses the exact ray integrator on the 12-band
 // basis and the directional table; illuminance also uses the shipped 128 × 64 field.

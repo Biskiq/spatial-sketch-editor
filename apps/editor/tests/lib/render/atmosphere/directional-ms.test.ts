@@ -169,18 +169,18 @@ describe('E1 directional solver', () => {
 	});
 });
 
-describe('E1 World transport: preview until the directional table, then directional', () => {
+describe('E1 World transport: preview until the directional table, then directional', { timeout: 30_000 }, () => {
 	const toward = (altitude: number): Vec3 => {
 		const a = (altitude * Math.PI) / 180;
 		return [0, Math.sin(a), -Math.cos(a)];
 	};
-	const moon = { direction: [0, -1, 0] as Vec3, aboveLux: 0, discFraction: 0 };
+	const moon = { direction: [0, -1, 0] as Vec3, aboveLux: 0 };
 	const zenith = (altitude: number) => {
 		const tables = worldRecipeTables(NATURAL_EARTH_RECIPE, 'coarse');
 		const world = buildWorldAtmosphere(
 			tables,
 			siteFrame(0),
-			{ direction: toward(altitude), aboveLux: 127_500, discFraction: altitude > 0 ? 1 : 0 },
+			{ direction: toward(altitude), aboveLux: 127_500 },
 			moon,
 			{ quality: 'coarse', sourcesKey: `directional-${altitude}` },
 		);

@@ -165,7 +165,12 @@ export function createDirectionalPreparation(options: {
 		arm();
 		worker.onmessage = (event) => {
 			if (job !== current) return;
-			const message = event.data;
+			const message = event.data as AtmospherePreparationResponse | null | undefined;
+			// An unreadable reply fails the job at once rather than at the watchdog.
+			if (typeof message !== 'object' || message === null) {
+				fail();
+				return;
+			}
 			if ('progress' in message) {
 				current.steps += 1;
 				arm();
@@ -173,7 +178,12 @@ export function createDirectionalPreparation(options: {
 			}
 			clearTimeout(watchdogs.get(worker));
 			watchdogs.delete(worker);
-			if (!message.ok) {
+			if (
+				!('ok' in message) ||
+				message.ok !== true ||
+				typeof message.solution !== 'object' ||
+				message.solution === null
+			) {
 				fail();
 				return;
 			}
