@@ -7,6 +7,13 @@ bounce one and remaining as separate sums. On Stage and detached Preview it fill
 LF's display bank in the slot LF6 used. This folder holds its Laboratory
 qualification.
 
+**E1 sky.** Since [E1](../../../../../docs/qa/e1-spectral-atmosphere/README.md), H0's sky is the
+Earth-intersected spectral World field in every direction, and the specimens use the Natural
+atmosphere instead of haze 0.15. The committed `evidence/*.json` were regenerated on that sky. The
+exposed west-open card's reference rose from 6 550 to 9 240, and every error stayed within tolerance.
+Absolute values quoted in the sections below record the pre-E1 run; the tolerances and verdicts are
+unchanged.
+
 ## Lanes
 
 | File | Lane | What it decides |

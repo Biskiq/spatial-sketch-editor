@@ -38,7 +38,7 @@ The fixed planet radii and the ground albedo come from the existing source. Natu
 - the open-ground radiance;
 - the camera-independent aerial table.
 
-The sky field supersedes LF4's interim lower hemisphere and its RGB twilight fill. Background, sprites, LF5 skylight, LF6 bounce, reflections and the meter read only this product. Display gain stays in the presenter, and the background node decodes only the storage scale.
+The sky field supersedes LF4's interim lower hemisphere and its RGB twilight fill. Background, sprites, LF5 skylight, LF6 bounce, D1's sky escapes and receivers, reflections and the meter read only this product. D1 reads the field in every direction, including below the horizon. Display gain stays in the presenter, and the background node decodes only the storage scale.
 
 **Spectral data.** `e1-spectral-data/1` ships:
 - the Wyman–Sloan–Shirley CIE 1931 fit (formulas only);

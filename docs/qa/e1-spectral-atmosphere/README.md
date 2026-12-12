@@ -29,7 +29,7 @@ Harnesses: [`tests/e2e/e1-qualification`](../../../apps/editor/tests/e2e/e1-qual
 | Pinned spectral data | `e1-spectral-data/1` in `spectral/data.ts`: Wyman–Sloan–Shirley CIE 1931 fit (formulas, no CIE table ships), the LF4 λ⁻⁴ Rayleigh law, the 48-knot ozone cross-section from the same Bruneton BSD-3 / Serdyuchenko source as LF4's three admitted knots, a 5772 K Planck solar shape normalized to LF4's 127 500 lx, XYZ → linear Rec.709 once. |
 | Spectral integration | 12 stratified bands 400–700 nm with the 360–400 and 700–830 nm tails folded into the edge bands; nonnegative per band until one XYZ → RGB conversion. Reference: 1 nm (Monte Carlo) and a 10 nm basis through the same transport. |
 | Transport | Spherical Earth (ground = sea level + site elevation), horizon-aware column table, optical-depth-adaptive stepping, single scattering with planetary shadow and Earth intersection, Hillaire Ψ = L₂/(1−f) on a 32 × 32 radial table with 64 directions and the medium's phase, a ground-diffuse table for the lit Lambertian ground. The Moon uses the same response with its own flux and phase. |
-| One World atmosphere | `buildWorldAtmosphere` yields direct body light, the disc-free Earth-intersected field `e1-horizon/1` (128 × 64), sky and ground irradiance, the open-ground radiance and the aerial table. Background, sprites, skylight (LF5/LF6), reflections and the meter read it; the LF4 interim lower hemisphere and the RGB twilight fill are removed. |
+| One World atmosphere | `buildWorldAtmosphere` yields direct body light, the disc-free Earth-intersected field `e1-horizon/1` (128 × 64), sky and ground irradiance, the open-ground radiance and the aerial table. Background, sprites, skylight (LF5/LF6), D1's sky escapes, reflections and the meter read it; the LF4 interim lower hemisphere and the RGB twilight fill are removed. |
 | Aerial perspective | `L = T(0,d)·L_surface + S(0,d)` as `scene.fogNode`; sky misses draw the field through `backgroundNode` (no second atmosphere). A camera-independent table (levels 0…2000 m × 16 azimuth × 32 elevation × 32 log-distance) is evaluated per instant, so a camera change invalidates nothing. `aerialSegment` is the exact per-ray segment contract for secondary rays and G3. |
 | Retained computation | Recipe tables (columns, Ψ, ground diffuse) are cached by recipe; instant work (field, irradiance, aerial table) reruns per instant. The LF4 scheduler keeps one evaluation in flight, latest-only, with coarse (48 × 24, reduced tables) during a dial drag and full on release. |
 
@@ -116,6 +116,11 @@ The witnesses were rerun on this branch against the same Natural recipe that rep
 | `lf4-qualification` | All checks pass except `sunDiscVisible`. That check also fails on `main` at 22ea52fce in the same headless run (peak 11 902 vs 12 119 here), so it is pre-existing and not E1's. `nonzeroStorageExponentPassed` was adapted: the background node now decodes the storage scale itself, so `backgroundIntensity` stays 1. The rendered sky matches the field within 0.66 % at storage exponent −5. |
 | `lf5-qualification` (sealed, cut-out, open; plus penetration) | Pass on WebGPU and WebGL2 with no failures or console errors. |
 | `lf6-qualification` | Passes on WebGPU and WebGL2. Neutral bleed is 1.197 against a reference of 1.198; vivid bleed is 23.7 against 25.5. Viewport p95 is 16.8 ms. |
+| D1 (landed on main during E1; merged here) | D1 reads the same Earth-intersected field in every direction: H0 sky escapes and receivers. The interim flat ground below the horizon is gone. All of these pass:
+- the `d1-qualification` unit suite (42 tests);
+- the heavy chain, depth-one, incremental and witness lanes;
+- `visible.mjs` on both backends: 4 checked, 12 lifted, 0 failures;
+- `stage.mjs` on both backends: no failures. Neutral bleed is 1.193 and vivid 29.4, against the depth-one 25.5. |
 
 An E1 regression was found and fixed here. On a recipe swap the aerial texture was destroyed while a recorded graph still referenced it, causing WebGPU "Destroyed texture used in a submit" errors and a non-monotonic card. The previous table is now released one update later.
 

@@ -10,7 +10,8 @@
 //
 //   npx vite-node tests/e2e/e1-qualification/compare.ts [results.json] [out.json]
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
 	stratifiedBasis,
 	solarSpectrum,
@@ -61,7 +62,7 @@ type RefAtmosphere = {
 	sunElevations: Record<string, RefSun>;
 };
 
-const here = resolve(import.meta.dirname ?? '.', '.');
+const here = dirname(fileURLToPath(import.meta.url));
 const resultsPath = process.argv[2] ?? resolve(here, 'reference/results.json');
 const outPath = process.argv[3] ?? resolve(here, 'comparison.json');
 const reference = JSON.parse(readFileSync(resultsPath, 'utf8')) as {
