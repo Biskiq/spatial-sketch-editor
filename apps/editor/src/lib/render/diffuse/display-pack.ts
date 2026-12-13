@@ -62,9 +62,9 @@ export function packBank(
 }
 
 /**
- * The settled direct correction is signed and can exceed the display bank (a
- * profiled Point adds several times its preview), so it gets its own peak and
- * exponent. `null` when no raster preview is replaced.
+ * The settled direct correction is signed and can exceed the display bank (an
+ * Area's occluded correction is negative and can exceed its open preview), so it
+ * gets its own peak and exponent. `null` when no raster preview is replaced.
  */
 export function packDirectBank(
 	active: boolean,

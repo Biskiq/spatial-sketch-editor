@@ -250,9 +250,16 @@ function installPreview(light: PointLight, descriptor: PointLightDescriptor): vo
 	previews.set(light, { preview, base });
 }
 
-/** Update an installed preview in place; the light node keeps the same color node. */
+/** Update an installed preview, install one, or restore the unprofiled base color. */
 function updatePreview(light: PointLight, descriptor: PointLightDescriptor): void {
 	const entry = previews.get(light);
+	if (descriptor.profile === undefined) {
+		if (entry === undefined) return;
+		(light as ColorNodeLight).colorNode = entry.base as ColorNodeLight['colorNode'];
+		entry.preview.dispose();
+		previews.delete(light);
+		return;
+	}
 	if (entry === undefined) {
 		installPreview(light, descriptor);
 		return;
@@ -277,7 +284,9 @@ export function createLightStore(
 			const light = construct(kind) as RealizedLight<D['kind']>;
 			apply(light, descriptor);
 			if (light instanceof PointLight || light instanceof SpotLight) bindLocal?.(light);
-			if (light instanceof PointLight) installPreview(light, descriptor as PointLightDescriptor);
+			if (light instanceof PointLight && (descriptor as PointLightDescriptor).profile) {
+				installPreview(light, descriptor as PointLightDescriptor);
+			}
 			created += 1;
 			let key = lightKey(descriptor);
 			let released = false;

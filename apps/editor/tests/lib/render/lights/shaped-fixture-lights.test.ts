@@ -124,7 +124,16 @@ describe('G1 shaped fixtures in the resolved look', () => {
 		expect(node).toBeDefined();
 		expect(node).not.toBe(hookNode);
 		expect(typeof node?.mul).toBe('function');
+		// Removing the profile restores the hook's node, not a stale profile wrap.
+		const { profile: _profile, ...plain } = PROFILED;
+		expect(lease.update(resolveSceneLight(plain) as never)).toBe(true);
+		expect((lease.light as unknown as { colorNode?: unknown }).colorNode).toBe(hookNode);
 		lease.release();
+		// A store with no hook leaves an unprofiled Point on Three's own node.
+		const bare = createLightStore();
+		const bareLease = bare.acquire(resolveSceneLight(plain));
+		expect((bareLease.light as unknown as { colorNode?: unknown }).colorNode).toBeUndefined();
+		bareLease.release();
 	});
 
 	it('realizes an Area as one RectAreaLight, updated in place', () => {

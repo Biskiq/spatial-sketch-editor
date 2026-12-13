@@ -85,9 +85,9 @@ function shapedFixtureFacts(light: Light): StageCardFact[] {
 			value: `${formatExactIntensity(light.intensity)} peak · ${formatLumens(profiledPointFlux(light.intensity, light.profile))}`,
 			fieldId: 'brightness',
 		},
-		// The raster preview draws the equal-flux isotropic Point; settled light
-		// follows the pinned table.
-		{ label: 'Profile', value: 'Pinned photometry · even preview', fieldId: 'profile' },
+		// The raster preview draws the pinned Type C distribution at peak candela;
+		// settled light follows the same table.
+		{ label: 'Profile', value: 'Pinned photometry · directional preview', fieldId: 'profile' },
 	];
 }
 

@@ -13,7 +13,7 @@
  * γ from the table axis (local −Z) and C about it. A Point covers the full
  * sphere, so the LUT is a 360×181 lookup with the horizontal seam wrapped. The
  * stored uniform is `candela` along the table peak; the LUT is normalized by
- * that peak, so the node's mean radiant intensity is the authored flux.
+ * that peak, and its integral over the sphere is the table's flux.
  *
  * The node composes with any color node a realization hook already set (E2's
  * fog transmittance, for example): `base × h/peak`, never a replacement. When no
@@ -53,22 +53,14 @@ type TslNode = any;
 const LUT_WIDTH = 360;
 const LUT_HEIGHT = 181;
 
-const luts = new Map<string, DataTexture>();
-
 /** A 1×1 white texture for the unprofiled pass-through. */
 function emptyLut(): DataTexture {
 	return new DataTexture(new Uint16Array([DataUtils.toHalfFloat(1)]), 1, 1, RedFormat);
 }
 
-/**
- * The profile's LUT in the table's own scale, normalized by `peak`. The cached
- * texture depends on the canonical table digest, the peak and the LUT size.
- */
+/** The profile's LUT in the table's own scale, normalized by `peak`. */
 function profileLut(profile: PhotometricProfileDescriptor): DataTexture {
-	const { table, peak, digest } = profile;
-	const key = `${digest}:${peak}:${table.vertical.length}:${table.horizontal.length}`;
-	const cached = luts.get(key);
-	if (cached !== undefined) return cached;
+	const { table, peak } = profile;
 	const data = new Uint16Array(LUT_WIDTH * LUT_HEIGHT);
 	const scale = peak > 0 ? 1 / peak : 0;
 	for (let y = 0; y < LUT_HEIGHT; y++) {
@@ -87,7 +79,6 @@ function profileLut(profile: PhotometricProfileDescriptor): DataTexture {
 	lut.magFilter = LinearFilter;
 	lut.generateMipmaps = false;
 	lut.needsUpdate = true;
-	luts.set(key, lut);
 	return lut;
 }
 
@@ -107,6 +98,7 @@ export function createPhotometricPreview(light: PointLight): PhotometricPreview 
 	const empty = emptyLut();
 	const lut = texture(empty);
 	const enabled = uniform(0);
+	let current: DataTexture | null = null;
 	const position = uniform(new Vector3()).onRenderUpdate(function (this: {
 		value: Vector3;
 	}) {
@@ -137,15 +129,22 @@ export function createPhotometricPreview(light: PointLight): PhotometricPreview 
 		update(profile) {
 			if (profile === undefined) {
 				enabled.value = 0;
+				lut.value = empty;
+				current?.dispose();
+				current = null;
 				return;
 			}
-			lut.value = profileLut(profile);
+			const next = profileLut(profile);
+			lut.value = next;
+			current?.dispose();
+			current = next;
 			enabled.value = 1;
 		},
 		dispose() {
-			// The LUT is shared by every light with the same profile; the empty
-			// texture is per node and has no GPU allocation until it is bound.
 			enabled.value = 0;
+			current?.dispose();
+			current = null;
+			empty.dispose();
 		},
 	};
 }

@@ -6,9 +6,9 @@
  *
  * The independent reference is the G1 estimator on its own capture of the same
  * world (`estimateDirect`, 16 384 plain samples). The identity under test is
- * `preview + correction = settled`, where `preview` is the raster term already on
- * screen (the LTC Area's exact open form factor, or the equal-flux isotropic
- * Point).
+ * `preview + correction = settled`, where `preview` is the LTC Area's exact open
+ * form factor. A profiled Point is not replaced: its raster color node carries
+ * the Type C factor before the shadow map.
  */
 import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';

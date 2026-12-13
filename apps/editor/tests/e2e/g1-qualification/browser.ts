@@ -89,8 +89,16 @@ const PANEL: Extract<SceneLightEntity, { light: 'area' }> = {
 const TABLE: PhotometricTable = {
 	format: 'lm63-type-c',
 	vertical: [0, 30, 60, 90, 180],
-	horizontal: [0],
-	candela: [[600, 520, 260, 40, 0]],
+	// Full Type C: the four quadrants differ, so a C-axis swap cannot pass the
+	// profile ratios. C = 360 repeats C = 0 as LM-63 requires.
+	horizontal: [0, 90, 180, 270, 360],
+	candela: [
+		[600, 520, 260, 40, 0],
+		[600, 300, 120, 20, 0],
+		[600, 420, 180, 30, 0],
+		[600, 350, 150, 10, 0],
+		[600, 520, 260, 40, 0],
+	],
 	multiplier: 1,
 	license: 'CC0 synthetic',
 };
@@ -105,7 +113,8 @@ const PENDANT: Extract<SceneLightEntity, { light: 'point' }> = {
 	profile: { table: TABLE },
 	castShadow: false,
 	position: [0, 2, 0],
-	rotation: [-Math.PI / 2, 0, 0],
+	// A yaw about the photometric axis turns C without tilting the axis.
+	rotation: [-Math.PI / 2, 0, 0.7],
 };
 
 const runtime = (entities: SceneLightEntity[]) =>
@@ -234,7 +243,8 @@ async function pointProfileWitness(
 	material: RasterPointMaterial,
 	castShadow: boolean,
 ) {
-	const shadowOptions = castShadow ? { castShadow: true, range: 8 } : { castShadow: false };
+	// The same Reach in both states: only the authored shadow switch differs.
+	const shadowOptions = { castShadow, range: 8 } as const;
 	const profiledEntity = { ...PENDANT, ...shadowOptions } as SceneLightEntity;
 	const { profile: _profile, ...plainPendant } = PENDANT;
 	const plainEntity = { ...plainPendant, ...shadowOptions } as SceneLightEntity;

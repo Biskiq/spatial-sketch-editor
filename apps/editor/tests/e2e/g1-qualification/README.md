@@ -183,14 +183,14 @@ raster light and a real D1 solve; `evidence/browser/*.json`):
 | --- | --- | --- | --- |
 | Open site: installed / withdrawn raster preview | ≤ 2 % | 1.0272 / 1.0256 (+0.16 %) | 1.0272 / 1.0256 |
 | Contact under the slat: installed / withdrawn | < 15 % | 0 / 17.596 | 0 / 17.596 |
-| Slat edge: installed / withdrawn | 5–90 % | 1.7676 / 5.1002 (34.7 %) | 1.7697 / 5.1002 (34.7 %) |
+| Slat edge: installed / withdrawn | 5–90 % | 1.8033 / 5.1002 (35.4 %) | 1.8113 / 5.1002 (35.5 %) |
 | Provisional `installDisplay(null)` restores the preview; reinstall restores the bank | exact | pass | pass |
-| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.85 installed, 0.71 display fallback, 0.643 receiver detached ms | 16.70 / 16.68 / 16.66 ms (readback-bound) |
+| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.833 installed, 0.713 display fallback, 0.590 receiver detached ms | 16.70 / 16.67 / 16.68 ms (readback-bound) |
 
 The witness mounts the production display receiver and light path, not the editor's CanvasHost
 shell. The open site is farther from the panel than the penumbra site, so the absolute values are
 not monotone; each gate compares that site's installed/withdrawn ratio. The installed display bank
-costs ≈ +0.21 ms over the detached receiver on this small WebGPU scene (run-to-run spread ≈ 0.1 ms);
+costs ≈ +0.24 ms over the detached receiver on this small WebGPU scene (run-to-run spread ≈ 0.1 ms);
 WebGL2 is readback-bound at this size. `direct.test.ts` also witnesses the host transfer of both
 signed-bank arrays and the chart-pack branch at the corrector's own scale; the Stage witness uses
 lattice sites only.
@@ -202,9 +202,9 @@ lattice sites only.
 | Lambert floor radiance vs ρ·L·F (exact form factor), 6 texels | ≤ 2 % | worst 0.788 % | worst 0.788 % |
 | Luminous face one-sided (floor under it unoccluded from above) | ≤ 2 % | pass | pass |
 | Luminous face shows its panel radiance (scene-linear, nits) | ≤ 1e-3 | 2.8e-8 (884.194 nits) | 2.8e-8 (884.194 nits) |
-| Profiled Point / plain Point, map off: worst relative over 3 sites, Lambert and C2 | ≤ 2 % | 0.484 % | 0.484 % |
-| Profiled Point, map on: two blocked sites / open site, Lambert and C2 | < 2 % of open / ≤ 3 % | 0 / 0.609863 vs 0.606924 (0.48 %) | 0 / same |
-| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.70 vs 0.62 ms | 16.62 vs 16.69 ms |
+| Profiled Point / plain Point, map off: worst relative over 3 sites, Lambert and C2 | ≤ 2 % | 0.446 % | 0.446 % |
+| Profiled Point, map on: two blocked sites / open site, Lambert and C2 | < 2 % of open / ≤ 3 % | 0 / 0.440674 vs 0.438717 (0.446 %) | 0 / same |
+| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.60 vs 0.59 ms | 16.77 vs 16.71 ms |
 
 The 0.79 % is r187's LTC horizon-clip sphere approximation. r187 uses the constant +Z as the view
 direction for an orthographic camera, so a view straight down a receiver's normal collapses the LTC
@@ -215,15 +215,19 @@ views are perspective.
 
 `pointProfileWitness` (`browser.ts`) compares one profiled Point with one plain Point of the same
 authored peak candela on the same receiver. Their ratio is the table's `h(ω)/h_peak`; the
-receiver's diffuse response divides out. With a shadow map on, the same two lights are measured
-under a thin slab and beside it: both blocked sites must collapse on both lights, while the open
-site keeps the profile ratio. The caster is a thin box, not a single-sided plane: in r187 a plane
-writes no raster shadow depth in this path, which is a harness property, not a profile property.
+receiver's diffuse response divides out. The table is asymmetric across C and the Point is yawed
+about its photometric axis, so a C-axis swap cannot pass: the three sites' expected ratios are
+0.988982, 0.668977 and 0.438717. With a shadow map on, the same two lights are measured under a
+thin slab and beside it: both blocked sites must collapse on both lights, while the open site
+keeps the profile ratio. The caster is a thin box, not a single-sided plane: r187 renders a
+`FrontSide` caster with `BackSide` for shadow depth, so a plane writes no raster depth. That is a
+raster shadow-side property, not a profile property; the estimator owns the product's single-sided
+contact shadows.
 
 | Receiver | Map off, worst relative (3 sites) | Map on, blocked (2 sites) | Map on, open ratio / expected |
 | --- | --- | --- | --- |
-| Lambert | 0.484 % | 0 / 0 | 0.609863 / 0.606924 (0.48 %) |
-| C2 dielectric (roughness 0.6) | 0.484 % | 0 / 0 | 0.609863 / 0.606924 (0.48 %) |
+| Lambert | 0.446 % | 0 / 0 | 0.440674 / 0.438717 (0.446 %) |
+| C2 dielectric (roughness 0.6) | 0.446 % | 0 / 0 | 0.440674 / 0.438717 (0.446 %) |
 
 Both backends record the same ratios (`evidence/browser/{webgpu,webgl2}.json`). The witness also
 records the state: with `castShadow: true`, `renderer.shadowMap.enabled` is true, the realized
