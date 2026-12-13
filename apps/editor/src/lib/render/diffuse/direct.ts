@@ -77,6 +77,13 @@ export type SettledRectSource = {
 	readonly radiance: Rgb;
 	/** Emitting area, m². */
 	readonly area: number;
+	/**
+	 * Geometric identity: the emitter frame the retained samples were drawn in.
+	 * A different centre, orientation or size invalidates every sample; radiance
+	 * and profile edits do not, because those are applied when the correction is
+	 * summed.
+	 */
+	readonly geometry: string;
 };
 
 export type SettledProfileSource = {
@@ -113,6 +120,10 @@ export type SettledDirect = {
 /** The preview label of a profiled Point that draws its own raster shadow. */
 export const WITHHELD_SHADOWED_PROFILE = 'settled-direct-withheld:raster-shadow';
 
+/** The emitter frame a retained rectangle sample depends on. */
+const rectGeometry = (emitter: RectEmitter): string =>
+	[...emitter.center, ...emitter.u, ...emitter.v].map((v) => v.toPrecision(12)).join(',');
+
 /**
  * The raster previews a settled correction replaces. A source whose raster term is
  * already the exact physical term (an ordinary Point, a Spot, the Sun/Moon distant
@@ -123,6 +134,9 @@ export function settledDirect(lights: readonly DiffuseLight[]): SettledDirect {
 	const withheld: string[] = [];
 	for (const light of lights) {
 		if (light.kind === 'rect') {
+			// An authored `castShadow: false` is a policy, not an optimisation: the
+			// raster open term is the whole term, so nothing may darken it.
+			if (!light.shadow) continue;
 			sources.push({
 				kind: 'rect',
 				key: light.key,
@@ -130,6 +144,7 @@ export function settledDirect(lights: readonly DiffuseLight[]): SettledDirect {
 				emitter: light.emitter,
 				radiance: light.radiance,
 				area: emitterArea(light.emitter),
+				geometry: rectGeometry(light.emitter),
 			});
 			continue;
 		}

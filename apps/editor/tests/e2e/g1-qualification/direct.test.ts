@@ -130,6 +130,30 @@ const board = (sites: readonly (readonly number[])[], level: DisplayRequest['lev
 	components: true,
 });
 
+type World = Awaited<ReturnType<typeof opticalWorld>>;
+
+async function solve(
+	world: World,
+	engine: DiffuseEngine,
+	lights: readonly DiffuseLight[],
+	sites: readonly (readonly number[])[] = SITES,
+) {
+	const result = await engine.update(world.scene, {
+		reflectance: world.reflectance(),
+		sources: {
+			sky: null,
+			lights,
+			key: lights.map((light) => `${light.key}:${'shadow' in light ? light.shadow : 'p'}`).join('|'),
+		},
+		receivers: [],
+		changes: world.take(),
+		gatherRays: 0,
+		display: board(sites, 'fine'),
+	});
+	if (result === 'cancelled') throw new Error('cancelled');
+	return result.display!;
+}
+
 describe('G1 settled direct on display receivers', () => {
 	it('replaces an Area preview only, and withholds a shadow-mapped profile', () => {
 		const plain: DiffuseLight = {
@@ -154,6 +178,83 @@ describe('G1 settled direct on display receivers', () => {
 		const shadowed = settledDirect([{ ...PENDANT, rasterShadow: true }]);
 		expect(shadowed.sources).toEqual([]);
 		expect(shadowed.withheld).toEqual([WITHHELD_SHADOWED_PROFILE]);
+		// An authored `castShadow: false` is policy: the raster open term stands and
+		// no correction may darken it.
+		const artistic = settledDirect([{ ...PANEL, shadow: false }]);
+		expect(artistic.sources).toEqual([]);
+		expect(artistic.withheld).toEqual([]);
+	});
+
+	it('respects castShadow:false and returns to the settled term on/off/on', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 3 });
+		const shadowed = await solve(world, engine, [PANEL]);
+		expect(shadowed.stats.direct.sources).toBe(1);
+		expect(directAt(shadowed, 1)[0]!).toBeLessThan(-0.9 * previewIrradiance(settledDirect([PANEL]), SITES[1], UP_NORMAL)[0]);
+
+		// Off: the panel is an artistic, unshadowed light. The bank carries no
+		// correction and the preview is the whole term; nothing is darkened.
+		const off = await solve(world, engine, [{ ...PANEL, shadow: false }]);
+		expect(off.stats.direct.sources).toBe(0);
+		expect(off.stats.direct.rays).toBe(0);
+		expect(directAt(off, 1)).toEqual([0, 0, 0]);
+
+		// On again: the term is recast and equals a cold solve exactly.
+		const on = await solve(world, engine, [PANEL]);
+		const cold = await solve(world, new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 3 }), [PANEL]);
+		expect(on.stats.direct.sources).toBe(1);
+		expect(directAt(on, 1)).toEqual(directAt(cold, 1));
+		expect(directAt(on, 2)).toEqual(directAt(cold, 2));
+	});
+
+	it('invalidates retained samples when the emitter frame changes', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 64, offset: 0, seed: 9 });
+		await solve(world, engine, [PANEL]);
+
+		// Moved: every sample was drawn in the old frame, so all are recast.
+		const moved: DiffuseLight = {
+			...PANEL,
+			emitter: rectFromFrame([0.4, 2, 0], [1, 0, 0], [0, 0, -1], 1.2, 1.2),
+		};
+		const warm = await solve(world, engine, [moved]);
+		expect(warm.stats.direct.recast).toBe(SITES.length * 64);
+		expect(warm.stats.direct.retained).toBe(0);
+		const cold = await solve(
+			world,
+			new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 64, offset: 0, seed: 9 }),
+			[moved],
+		);
+		expect(directAt(warm, 1)).toEqual(directAt(cold, 1));
+		expect(directAt(warm, 2)).toEqual(directAt(cold, 2));
+
+		// Rotated in its own plane: the same area and normal, a different frame.
+		const turned: DiffuseLight = {
+			...moved,
+			emitter: rectFromFrame([0.4, 2, 0], [0, 0, 1], [1, 0, 0], 1.2, 1.2),
+		};
+		const rotated = await solve(world, engine, [turned]);
+		expect(rotated.stats.direct.recast).toBe(SITES.length * 64);
+	});
+
+	it('keeps retained samples for radiometric edits', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 64, offset: 0, seed: 21 });
+		const first = await solve(world, engine, [PANEL]);
+		const brighter: DiffuseLight = {
+			...PANEL,
+			radiance: [PANEL.radiance[0] * 2, PANEL.radiance[1] * 2, PANEL.radiance[2] * 2],
+		};
+		const warm = await solve(world, engine, [brighter]);
+		expect(warm.stats.direct.recast).toBe(0);
+		expect(warm.stats.direct.retained).toBe(SITES.length * 64);
+		expect(directAt(warm, 2)[0]!).toBeCloseTo(2 * directAt(first, 2)[0]!, 5);
 	});
 
 	it('adds nothing on an open receiver and the occlusion exactly under a blocker', { timeout: 300_000 }, async () => {
@@ -271,6 +372,21 @@ describe('G1 settled direct on display receivers', () => {
 		);
 		// The correction is the profile's own shape: it is not zero and can be signed.
 		expect(Math.abs(directAt(display, 0)[0]!)).toBeGreaterThan(1e-6);
+		// A raster-shadowed profiled Point is withheld, and the displayed residual
+		// is bounded: the isotropic preview stands, so it differs from the profiled
+		// term by at most |4πh/∫h − 1| × the preview at that point.
+		const withheld = settledDirect([{ ...PENDANT, rasterShadow: true }]);
+		expect(withheld.withheld).toEqual([WITHHELD_SHADOWED_PROFILE]);
+		const v: [number, number, number] = [
+			PENDANT.position[0] - site[0],
+			PENDANT.position[1] - site[1],
+			PENDANT.position[2] - site[2],
+		];
+		const distance = Math.hypot(...v);
+		const to: [number, number, number] = [v[0] / distance, v[1] / distance, v[2] / distance];
+		const h = profileFactor(TABLE, 600, PENDANT.profile!.axes, [-to[0], -to[1], -to[2]]);
+		const ratio = (4 * Math.PI * h) / (PENDANT.profile!.integral / PENDANT.profile!.peak);
+		expect(Math.abs(installed - preview)).toBeCloseTo(Math.abs(ratio - 1) * preview, 5);
 		if (process.env.G1_EVIDENCE) {
 			const { mkdirSync, writeFileSync } = await import('node:fs');
 			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });

@@ -71,9 +71,31 @@ supplies the difference from it.
 | No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there). For an unshadowed profiled Point it is the analytic redistribution `preview·(4π·h(ω)/∫h dω − 1)` of the equal-flux preview, so preview + correction is the profiled irradiance. |
 | Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
 | Scoped to what needs it | Rects whose `castShadow` is requested, and profiled Points whose `castShadow` is false. A profiled Point with a raster shadow map is withheld with the label `settled-direct-withheld:raster-shadow`; ordinary Points, Spots, cones and the distant Sun/Moon get no correction because their raster term is already physical. |
-| Retention | Direct samples are keyed by source id and geometry and survive a solve: a repaint casts none, a moved blocker recasts only crossing rays, and the result equals a cold rebuild within 1e-9. |
+| Authored shadow policy | A rectangle with `castShadow: false` is out of scope: its raster open term is the whole term, so no correction may darken it (`settledDirect`). Toggling off then on recasts the term and equals a cold solve exactly (`direct.test.ts`). |
+| Retention | Direct samples survive a solve. The row keys on the emitter **frame** (centre, u, v): a move, turn or resize recasts every sample; a radiometric edit (colour, flux, intensity, table) keeps every sample, because radiance and the profile factor are applied when the correction is summed. A blocker edit recasts only crossing rays, and every path equals a cold rebuild within 1e-9. |
 | Invalidation | `bounce-key.ts` folds `userData.castShadowRequest` and the photometric `{digest, candela, integral}` into the radiance key, so toggling an Area's shadow request or editing a profile detaches and reruns the producer instead of reusing a bank built for the old source. |
 | Finite celestial sources | Sun and Moon stay `distant` delta sources in D1: E1's field is disc-free and the raster shadow map owns their visibility, so sampling their disc here would count it twice. The `cone` sampler remains the one implementation of finite angular extent for E3/G4; the half-covered-disc contract is qualified in `estimator.test.ts`. |
+
+## Shading response
+
+The bank carries **irradiance**, not radiance. Three's indirect path multiplies it by the
+receiver's diffuse BRDF:
+
+- a **Lambert** receiver (`MeshLambertNodeMaterial`) adds it to `context.irradiance`, and the
+  Lambert model emits `ρ/π · E`. A raster direct light emits the same `ρ/π · E`, so the
+  installed term is **exact** on Lambert.
+- a **`MeshPhysicalNodeMaterial`** receiver — the C2 craft surface — gets the bank in
+  `iblIrradiance`, and `PhysicalLightingModel.indirectDiffuse` emits `ρ/π · E · (1 − ss − ms)`,
+  the dielectric single- and multi-scattering albedos. A raster direct light emits
+  `ρ/π · E · (1 − F(θ_h))` instead. At normal incidence both are ≈ 0.96 for F0 = 0.04; at
+  grazing views the direct Fresnel rises while the compensation does not, so the installed
+  shadow differs from a shadowed raster direct by `(F − ss − ms)` of the correction.
+
+The difference is zero on Lambert and a few percent at most on a C2 dielectric at normal
+views; it is not zero at grazing views. An exact fix puts the correction in its own
+**direct-response channel** (a second bank added to `reflectedLight.directDiffuse` with
+`ρ/π`, never through the environment compensation). That channel is not implemented, so
+this is recorded as an obligation, not claimed as equivalence.
 
 ## Mathematical qualification (`estimator.test.ts`)
 
@@ -147,17 +169,28 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 
 ## Remaining obligations
 
+- **Shading equivalence on C2 dielectrics (unresolved integration).** Exact on Lambert; on
+  `MeshPhysicalNodeMaterial` the indirect response applies `(1 − ss − ms)` where raster direct
+  applies `(1 − F)`. See *Shading response*. The fix is a direct-response channel; it is not
+  implemented, and no equivalence is claimed at grazing views.
+- **Mounted Stage settled witnesses.** The correction is qualified through the engine, the packed
+  bank and the production light path, and the raster is witnessed on both backends. Browser
+  witnesses for contact shadows, penumbrae, photometric redistribution and the
+  provisional/settled transition on a mounted Stage are **not recorded**, and the
+  installed-system frame cost is **not measured** on the Stage.
+- **Shadowed profiled Points (bounded deferral).** The preview's visibility lives in the raster
+  shadow map, which D1 cannot read, so a correction cannot subtract it exactly. The source is
+  withheld (`settled-direct-withheld:raster-shadow`), and the displayed residual is bounded by
+  `|4π·h(ω)/∫h dω − 1| × E_preview` at each receiver (0.4 × the preview at the witness point).
+  The isotropic preview is shown at its own visibility; the table's directional shape reaches
+  bounce only. Resolution needs the raster's shadowed direct published as a term, not a
+  correction.
+- **Finite celestial production sampling (unresolved).** D1 keeps Sun and Moon as `distant` delta
+  sources; the shared `cone` sampler is complete and qualified for E3/G4 (the half-covered-disc
+  contract), but no production path samples a celestial disc.
 - **Area authoring Card.** Area lights are admitted, rendered and solved, but `create-light` still makes
   Point and Spot only, and the Light Card shows Area facts read-only. The creation and edit controls
   await an owner-approved design.
 - **Group templates** refuse Area lights and profiled Points until they gain a member shape.
-- **Specular and per-pixel softness.** The installed term is diffuse irradiance on the LF display bank.
-  The raster's LTC specular preview stays provisional (G3 owns shadowed specular), and penumbra detail
-  follows the LF site/texel resolution rather than the pixel. A per-pixel soft shadow edge is not
-  claimed.
-- **Mounted Stage readback of the installed bank.** The correction is qualified through the engine, the
-  packed bank and the production light path, and the raster rasterisation is witnessed on both
-  backends. A browser readback of the *installed* bank on a mounted Stage (as opposed to the raster
-  witness) is still to record.
-- **Celestial finite discs.** D1 keeps Sun/Moon delta by design (above); E3 owns finite-disc partial
-  coverage, and the cone sampler is the shared implementation it will consume.
+- **Specular and per-pixel softness.** The raster's LTC specular preview stays provisional (G3 owns
+  shadowed specular), and penumbra detail follows the LF site/texel resolution rather than the pixel.

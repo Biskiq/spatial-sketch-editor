@@ -356,8 +356,19 @@ export async function gatherDisplay(
 				if (source.kind !== 'rect') continue;
 				const prior = old.direct.get(source.key);
 				const uv = sampleOf(source.key);
+				// A changed emitter frame invalidates every sample; an unchanged one
+				// keeps them, and only blockers that cross a segment recast.
+				if (prior !== undefined && prior.key !== source.geometry) {
+					const row = emptyDirectRow(source.geometry, directSamples);
+					for (let k = 0; k < row.count; k++)
+						castDirectSample(scene, source, start, row, k, uv, directWork);
+					stats.direct.recast += row.count;
+					stats.direct.points++;
+					rays.direct.set(source.key, row);
+					continue;
+				}
 				if (prior === undefined) {
-					const row = emptyDirectRow(source.key, directSamples);
+					const row = emptyDirectRow(source.geometry, directSamples);
 					for (let k = 0; k < row.count; k++)
 						castDirectSample(scene, source, start, row, k, uv, directWork);
 					stats.direct.points++;
@@ -390,7 +401,7 @@ export async function gatherDisplay(
 		for (let k = 0; k < indices.length; k++) castPoint(scene, set, ds, rays, k, work);
 		for (const source of settled.sources) {
 			if (source.kind !== 'rect') continue;
-			const row = emptyDirectRow(source.key, directSamples);
+			const row = emptyDirectRow(source.geometry, directSamples);
 			const uv = sampleOf(source.key);
 			for (let k = 0; k < row.count; k++)
 				castDirectSample(scene, source, start, row, k, uv, directWork);
