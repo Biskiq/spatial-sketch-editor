@@ -297,7 +297,7 @@ export async function gatherDisplay(
 	const ds = directionSet(stride);
 	const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
 	const directWork: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
-	const settled: SettledDirect = settledDirect(lights);
+	const settled: SettledDirect = settledDirect(lights, solved.fog);
 	const stats = {
 		rays: 0,
 		recast: 0,
@@ -488,7 +488,7 @@ export async function gatherDisplay(
 		const { total, parts } = radiance(rays);
 		const corrections = normals.map((normal) => {
 			const correction: Rgb = [0, 0, 0];
-			directCorrection(settled, rays.direct, rays.origin, normal, correction);
+			directCorrection(settled, rays.direct, rays.origin, normal, correction, solved.fog);
 			return correction;
 		});
 		for (const v of total) peak = Math.max(peak, v);

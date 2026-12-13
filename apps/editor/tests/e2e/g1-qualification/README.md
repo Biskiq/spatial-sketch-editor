@@ -36,7 +36,7 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
 
 ## Authored state and playback
 
-- **Scene format 24.** `light:'area'` `{color, width, height, flux, castShadow}`, emitting along local
+- **Scene format 25.** `light:'area'` `{color, width, height, flux, castShadow}`, emitting along local
   −Z, no `intensity`, `range`, cone or entity `scale`; `flux` in lm or `relative` with
   `lumensPerUnit`; Lᵥ = Φᵥ/(π·w·h) is derived. A Point may pin `profile {table}`: IES LM-63 Type C,
   `TILT=NONE`, declared symmetry, positive multiplier, licence. `intensity` remains candela along the
@@ -65,10 +65,11 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
 
 ## Settled direct installation
 
-D1 publishes the settled direct term for a shadowed rectangular Area whose raster preview it can
-correct, and the raster light stays on. The two add, they never overlap: the raster supplies the
-**open** preview, D1 supplies the difference from it, in a second, signed bank. A profiled Point is
-not corrected: its colour node and shadow map already carry the complete directional term.
+D1 publishes the settled direct term for a rectangular Area whose raster preview it can correct, and
+the raster light stays on. The two add, they never overlap: in clear air the raster supplies the
+**open** preview and D1 supplies the signed occlusion difference; in dense fog D1 replaces the whole
+preview because the raster has no transmittance node. A profiled Point is not corrected: its colour
+node and shadow map already carry the complete directional term.
 
 | Guarantee | How |
 | --- | --- |
@@ -76,8 +77,8 @@ not corrected: its colour node and shadow map already carry the complete directi
 | No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there; the diagnostic display bank is `[0,0,0]` under a blocker while the direct bank carries the occlusion). |
 | Direct response | The direct bank is shaded with the material's diffuse BRDF (`ρ_d/π`) and never through the environment's indirect response; see *Shading response*. |
 | Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), or the direct bank is retired (`installDisplay(null)`), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
-| Scoped to what needs it | Rects whose `castShadow` is requested. A profiled Point gets no correction: its profile and shadow map are already one raster term. Ordinary Points, Spots, cones and the distant Sun/Moon likewise get no correction. |
-| Authored shadow policy | A rectangle with `castShadow: false` is out of scope: its raster open term is the whole term, so no correction may darken it (`settledDirect`). Toggling off then on recasts the term and equals a cold solve exactly (`direct.test.ts`). |
+| Scoped to what needs it | Shadowed Rects in clear air, and every Rect in dense fog where the preview must be replaced. A profiled Point gets no correction: its profile and shadow map are already one raster term. Ordinary Points, Spots, cones and the distant Sun/Moon likewise get no correction. |
+| Authored shadow policy | In clear air a rectangle with `castShadow: false` is out of scope: its raster open term is the whole term, so no correction may darken it (`settledDirect`). In fog it is in scope because the preview has no medium term; the correction replaces it with the finite V1 result. Toggling shadow off then on recasts the term and equals a cold solve exactly (`direct.test.ts`). |
 | Retention | Direct samples survive a solve. The row's `frame` is the emitter frame (centre, u, v): a move, turn or resize recasts every sample; a radiometric edit (colour, flux, intensity, table) keeps every sample, because radiance and the profile factor are applied when the correction is summed. A blocker edit recasts only crossing rays, and every path equals a cold rebuild within 1e-9. |
 | Invalidation | `bounce-key.ts` folds `userData.castShadowRequest` and the photometric `{digest, candela, integral}` into the radiance key, so toggling an Area's shadow request or editing a profile detaches and reruns the producer instead of reusing a bank built for the old source. |
 | Finite celestial sources | Sun and Moon stay `distant` delta sources in D1: E1's field is disc-free and the raster shadow map owns their visibility, so sampling their disc here would count it twice. The `cone` sampler remains the one implementation of finite angular extent for E3/G4; the half-covered-disc contract is qualified in `estimator.test.ts`. |
@@ -247,9 +248,29 @@ after `apply` and before the profile wrap. The profile multiplies any `colorNode
 never replaces it, so E2's punctual-light medium transmittance and the photometric factor compose
 in one light node. The unit contract is
 *composes the profile with the local light hook instead of replacing its node* in
-`shaped-fixture-lights.test.ts`. E2's medium in-scatter stays punctual (Point/Spot); a finite Area
-is not approximated there, so fog never becomes a second Area modulation path. E2's
-`weather/punctual.ts` composes through the same hook; this branch adds no second modulation path.
+`shaped-fixture-lights.test.ts`. E2's `weather/punctual.ts` composes through the same hook; this
+branch adds no second modulation path.
+
+A finite Area is **not** replaced by a punctual proxy in the medium. `weather/media.ts`
+`incidentSource` draws `areaSamples` uniform points from the shared G1 `sampleEmitter` (default 8),
+traces one finite V1 segment per sample, applies that segment's medium transmittance and divides the
+per-sample weight by the sample count. The rectangle's size, orientation and distance set the
+weight; the independent reference is direct quadrature of the same integral with 256² area samples.
+`tests/lib/render/weather/area-medium.test.ts` gates the two overlapping banks at < 3 %, the
+authored shadow policy around a finite blocker at < 6 % (open < 3 %), and the profiled Point Type C
+factor in the same medium path at 1e-12. This is the combined E2/G1 path; no Area face, proxy or
+second fog modulation is introduced.
+
+**Area in fog.** The raster Area preview has no source-transmittance node. In dense fog D1 therefore
+replaces the **whole** preview term: `correction = mean(g·T_medium·T_V1) − E_open_polygon`, so
+`preview + correction` equals the fogged settled direct term and medium attenuation is applied once.
+This also covers an Area authored with `castShadow: false`: fog is the physical term, not an
+occlusion policy. Clear air keeps the accepted rule (`mean g·(T − 1)`, exactly zero when open). The
+browser fog witness compares the rendered surface at three sites, with the authored shadow on and
+off, against the same finite-area quadrature and `march` view path; both backends pass all three fog
+gates. The CPU `direct.test.ts` gate is 2.5 % against an independent capture; the browser's direct
+component is a separate 512-sample estimate, so the witness gates the **rendered** surface (≤ 10 %),
+which is the observable contract, and records the component/preview split for diagnosis.
 
 ## Accelerators
 

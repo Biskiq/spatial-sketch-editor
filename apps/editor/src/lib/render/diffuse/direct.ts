@@ -2,18 +2,25 @@
  * G1 settled direct on display receivers: the correction the raster preview cannot
  * supply, and the reason the installed result counts every photon once.
  *
- * A raster Area light draws its one-sided LTC diffuse with no shadow at all. It
- * already puts one **open** term on screen, so the settled solve publishes only
- * the difference to the finite-source result, per display point and normal:
+ * A raster Area light draws its one-sided LTC diffuse with no shadow or medium
+ * transmittance at all. It already puts one **open** term on screen. In clear air
+ * the settled solve publishes only the occlusion difference; in dense fog it
+ * replaces the whole preview term, because the raster has no transmittance node:
  *
- * - `correction = mean g (T − 1)`, `g = L cos_r cos_l A / r²` — the control
- *   estimator's signed occlusion term (`emitters/estimator.ts`). Adding it to the
- *   preview's LTC open term gives the settled occluded irradiance: where the
- *   receiver is open every sample has `T = 1`, so the correction is exactly zero
- *   and the lit region is never perturbed by sampling noise; where a blocker
- *   covers the emitter it is negative. The residual is the raster LTC open term
- *   against the exact horizon-clipped polygon integral (`polygon.ts`), measured at
- *   0.79 % worst case by the G1 browser witness.
+ * - clear air: `correction = mean g (T − 1)`, `g = L cos_r cos_l A / r²` — the
+ *   control estimator's signed occlusion term (`emitters/estimator.ts`). Adding
+ *   it to the preview's LTC open term gives the settled occluded irradiance:
+ *   where the receiver is open every sample has `T = 1`, so the correction is
+ *   exactly zero and the lit region is never perturbed by sampling noise; where
+ *   a blocker covers the emitter it is negative.
+ * - dense fog: `correction = mean g T_medium T_V1 − E_open`, so preview +
+ *   correction equals the fogged settled direct term and medium attenuation is
+ *   applied once. An authored shadow-off Area is in scope here too: fog is the
+ *   physical term, not an occlusion policy.
+ *
+ * The residual is the raster LTC open term against the exact horizon-clipped
+ * polygon integral (`polygon.ts`), measured at 0.79 % worst case by the G1
+ * browser witness.
  *
  * **Replacement scope.** Only an Area rectangle is replaced: its raster LTC term
  * is open, so D1 can name the difference. A profiled Point is not replaced —
@@ -32,8 +39,10 @@
  * and finite length are taken, and the emitter end is pulled back by
  * `EMITTER_OFFSET`, so a flush-mounted panel never blocks its own light.
  */
+import type { FogVolume } from '@portfolio/project-model/units';
 import type { OpticalScene } from '../optics/scene';
 import { queryOpticalScene } from '../optics/query';
+import { fogDepth } from '../weather/bounds';
 import { polygonFormFactor, rectCorners } from '../emitters/polygon';
 import {
 	emitterArea,
@@ -62,6 +71,8 @@ export type SettledRectSource = {
 	readonly emitter: RectEmitter;
 	/** Luminance × colour. */
 	readonly radiance: Rgb;
+	/** Authored shadow; false is an unshadowed policy source, included only in fog. */
+	readonly shadow: boolean;
 	/** Emitting area, m². */
 	readonly area: number;
 	/**
@@ -87,20 +98,30 @@ const rectGeometry = (emitter: RectEmitter): string =>
  * The raster previews a settled correction replaces. A source whose raster term is
  * already the physical term (a profiled Point's color node, an ordinary Point, a
  * Spot, the Sun/Moon distant body) is absent: its raster term stays the one direct
- * term. An Area whose authored shadow is off is policy: its open term is the whole
- * term, so nothing may darken it.
+ * term. In clear air an Area whose authored shadow is off is policy: its open term
+ * is the whole term. In fog every Area is in scope, because the preview has no
+ * source-transmittance term to stand for the settled result.
  */
-export function settledDirect(lights: readonly DiffuseLight[]): SettledDirect {
+export function settledDirect(
+	lights: readonly DiffuseLight[],
+	fog?: readonly FogVolume[],
+): SettledDirect {
 	const sources: SettledRectSource[] = [];
+	// The raster Area preview has no source-transmittance node. In fog the
+	// correction must replace its whole open term, not only the occluded part,
+	// so even an authored shadow-off Area is in scope. Clear air keeps the
+	// accepted policy: an unshadowed Area's open preview is the whole term.
+	const volumetric = fog?.some((volume) => volume.density > 0) ?? false;
 	for (const light of lights) {
 		if (light.kind !== 'rect') continue;
-		if (!light.shadow) continue;
+		if (!light.shadow && !volumetric) continue;
 		sources.push({
 			kind: 'rect',
 			key: light.key,
 			preview: 'area-ltc-open',
 			emitter: light.emitter,
 			radiance: light.radiance,
+			shadow: light.shadow,
 			area: emitterArea(light.emitter),
 			geometry: rectGeometry(light.emitter),
 		});
@@ -169,6 +190,17 @@ export function castDirectSample(
 		start[1] + hit.direction[1] * keep,
 		start[2] + hit.direction[2] * keep,
 	];
+	data.set(hit.direction, at);
+	data[at + 3] = hit.distance;
+	data[at + 4] = hit.cosLight;
+	// An authored shadow-off Area is open: T = 1, and no segment is traced.
+	// It is retained in fog, where the correction replaces the preview's open
+	// term with the medium-attenuated settled term.
+	if (!source.shadow) {
+		row.uncertain[k] = 0;
+		data.set([1, 1, 1], at + 5);
+		return;
+	}
 	const result = queryOpticalScene(scene, {
 		kind: 'segment',
 		start,
@@ -178,9 +210,6 @@ export function castDirectSample(
 	});
 	work.rays++;
 	work.triangles += result.work.triangles;
-	data.set(hit.direction, at);
-	data[at + 3] = hit.distance;
-	data[at + 4] = hit.cosLight;
 	if (result.status === 'uncertain') {
 		// Never read as occlusion: the preview's open term stands and the sample is
 		// recast on the next update.
@@ -205,7 +234,9 @@ export function directCorrection(
 	origin: Vec3,
 	normal: Vec3,
 	out: Rgb,
+	fog?: readonly FogVolume[],
 ): void {
+	const volumetric = fog?.some((volume) => volume.density > 0) ?? false;
 	for (const source of settled.sources) {
 		const row = rows.get(source.key);
 		if (row === undefined) continue;
@@ -218,15 +249,24 @@ export function directCorrection(
 			accepted++;
 			const distance = data[at + 3]!;
 			if (!(distance > 0)) continue;
-			const cos = normal[0] * data[at]! + normal[1] * data[at + 1]! + normal[2] * data[at + 2]!;
+			const to: Vec3 = [data[at]!, data[at + 1]!, data[at + 2]!];
+			const cos = normal[0] * to[0] + normal[1] * to[1] + normal[2] * to[2];
 			if (!(cos > 0)) continue;
 			const g = (cos * data[at + 4]! * source.area) / (distance * distance);
-			// g (T − 1): the control estimator's signed occlusion term. An open
-			// sample has T = 1 and contributes exactly zero.
-			for (let c = 0; c < 3; c++) sum[c] += g * (data[at + 5 + c]! - 1);
+			if (volumetric) {
+				// The same medium transmittance D1 applies to a patch's direct term.
+				// The correction replaces the unattenuated raster preview below.
+				const medium = Math.exp(-fogDepth(fog!, origin, to, distance));
+				for (let c = 0; c < 3; c++) sum[c] += g * medium * data[at + 5 + c]!;
+			} else {
+				// g (T − 1): the control estimator's signed occlusion term. An open
+				// sample has T = 1 and contributes exactly zero.
+				for (let c = 0; c < 3; c++) sum[c] += g * (data[at + 5 + c]! - 1);
+			}
 		}
 		if (accepted === 0) continue;
-		for (let c = 0; c < 3; c++) out[c] += (source.radiance[c]! * sum[c]!) / accepted;
+		const open = volumetric ? openIrradiance(source, origin, normal) : [0, 0, 0];
+		for (let c = 0; c < 3; c++) out[c] += (source.radiance[c]! * sum[c]!) / accepted - open[c]!;
 	}
 }
 
@@ -235,17 +275,23 @@ export function directCorrection(
  * LTC Area draws (exactly the horizon-clipped polygon integral). Reported for
  * qualification; never added to the correction.
  */
+/** The raster LTC preview's unblocked irradiance of one source at one point. */
+function openIrradiance(source: SettledRectSource, origin: Vec3, normal: Vec3): Rgb {
+	const f = polygonFormFactor(
+		origin,
+		normal,
+		rectCorners(source.emitter),
+		emitterNormal(source.emitter),
+	);
+	const e = Math.PI * f;
+	return [e * source.radiance[0]!, e * source.radiance[1]!, e * source.radiance[2]!];
+}
+
 export function previewIrradiance(settled: SettledDirect, origin: Vec3, normal: Vec3): Rgb {
 	const out: Rgb = [0, 0, 0];
 	for (const source of settled.sources) {
-		const f = polygonFormFactor(
-			origin,
-			normal,
-			rectCorners(source.emitter),
-			emitterNormal(source.emitter),
-		);
-		const e = Math.PI * f;
-		for (let c = 0; c < 3; c++) out[c] += e * source.radiance[c]!;
+		const open = openIrradiance(source, origin, normal);
+		for (let c = 0; c < 3; c++) out[c] += open[c]!;
 	}
 	return out;
 }

@@ -209,11 +209,12 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-The current Scene unit is format 24; format 17 lacked authored holes, format 18 lacked the optional
+The current Scene unit is format 25; format 17 lacked authored holes, format 18 lacked the optional
 `environment.reproduction` display response, format 19 added `reproduction`, format 20 admits
-the `revolve` native form generator alongside `extrude` (`holes` array required on `extrude`),
-formats 21–23 carry the LF4 geographic sky and the E1 atmosphere, and format 24 admits the G1
-Area light and pinned Point profile. Another Scene version refuses with `unsupported_format_version`; no
+the `revolute` native form generator alongside `extrude` (`holes` array required on `extrude`),
+formats 21–23 carry the LF4 geographic sky and the E1 atmosphere, format 24 admits the G1
+Area light and pinned Point profile, and format 25 admits the E2/G1 finite Area in-scatter path
+over fog volumes. Another Scene version refuses with `unsupported_format_version`; no
 reader converts a Scene 12 cluster into a group or a pre-17 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;

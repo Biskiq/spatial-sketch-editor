@@ -4,6 +4,7 @@ import { queryOpticalScene } from '../optics/query';
 import type { OpticalScene } from '../optics/scene';
 import type { DiffuseLight } from '../diffuse/types';
 import { pointAttenuation } from '../diffuse/sources';
+import { sampleEmitter } from '../emitters/sampling';
 import { interval, ordered, fogDepth } from './bounds';
 import { at, dot, hg, shadow, triple, type Weather } from './clouds';
 
@@ -67,6 +68,12 @@ export type MediumWorld = {
 	air?: (start: number, end: number) => Segment;
 	/** Counts uncertain visibility as occluded (see `visibility`); absent, it is refused. */
 	work?: { uncertain: number };
+	/**
+	 * Finite-emitter samples per Area and direction for local in-scatter. Uniform
+	 * area samples use the shared G1 sampler, so a finite Area is never replaced by
+	 * a punctual source here. Default 8; a CPU reference may raise it.
+	 */
+	areaSamples?: number;
 };
 const axes: Vec3[] = [
 	[0, 1, 0],
@@ -83,9 +90,18 @@ export function incidentSource(
 	directions: readonly Vec3[],
 ) {
 	const sum = directions.map(() => [0, 0, 0]);
-	const add = (to: Vec3, rgb: Vec3, scale: number, end?: Vec3, isotropic = false) => {
+	const add = (
+		to: Vec3,
+		rgb: Vec3,
+		scale: number,
+		end?: Vec3,
+		isotropic = false,
+		shadowed = true,
+	) => {
 		if (!scale || !rgb.some(Boolean)) return;
-		const t = visibility(world.scene, p, to, end, world.work);
+		// A finite sample's `end` is its emitter point: the same segment certifies
+		// V1 visibility and carries the medium transmittance to that point.
+		const t = shadowed ? visibility(world.scene, p, to, end, world.work) : white;
 		const far = end ? Math.hypot(end[0] - p[0], end[1] - p[1], end[2] - p[2]) : Infinity;
 		const beer = Math.exp(-fogDepth(world.volumes, p, to, far));
 		for (const v of active) {
@@ -104,13 +120,37 @@ export function incidentSource(
 				world.weather ? shadow(world.weather.layer, p, light.direction) : 1,
 			);
 		} else if (light.kind === 'point') {
-			// E2's medium in-scatter is punctual. A finite Area is not approximated
-			// here, so fog never becomes a second light-modulation path for it.
 			const delta = triple((k) => light.position[k]! - p[k]!),
 				len = Math.hypot(...delta);
 			if (len === 0) continue;
 			const u = triple((k) => delta[k]! / len);
-			add(u, light.intensity, pointAttenuation(light, len, u), light.position);
+			add(
+				u,
+				light.intensity,
+				pointAttenuation(light, len, u),
+				light.position,
+				false,
+				light.shadow !== false,
+			);
+		} else {
+			// A finite Area contributes its own sampled radiance: uniform by area
+			// through the shared G1 sampler, finite V1 visibility to each emitter
+			// point, and that segment's medium transmittance. No punctual substitute.
+			const count = Math.max(1, Math.min(64, Math.floor(world.areaSamples ?? 8)));
+			const columns = Math.max(1, Math.round(Math.sqrt(count)));
+			const rows = Math.max(1, Math.ceil(count / columns));
+			for (let i = 0; i < count; i++) {
+				const sample = sampleEmitter(
+					light.emitter,
+					p,
+					((i % columns) + 0.5) / columns,
+					(Math.floor(i / columns) + 0.5) / rows,
+				);
+				if (sample === null) continue;
+				const scale =
+					sample.cosLight / (count * sample.distance * sample.distance * sample.pdfArea);
+				add(sample.direction, light.radiance, scale, sample.point, false, light.shadow);
+			}
 		}
 	}
 	return sum;

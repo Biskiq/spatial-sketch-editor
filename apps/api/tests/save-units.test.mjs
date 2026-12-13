@@ -219,7 +219,7 @@ test('a Scene unit carrying a native form saves canonically and reloads identica
 		[projectId]
 	);
 	// Save stores the captured canonical bytes at the admitted unit versions.
-	assert.equal(SCENE_UNIT_FORMAT_VERSION, 24);
+	assert.equal(SCENE_UNIT_FORMAT_VERSION, 25);
 	assert.equal(RESOURCE_UNIT_FORMAT_VERSION, 11);
 	const storedScene = stored.rows[0].document.units.scene;
 	const canonicalScene = JSON.parse(request.capture.canonicalJson).units.scene;

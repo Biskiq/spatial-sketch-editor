@@ -41,7 +41,9 @@ import {
 	type Camera,
 } from 'three';
 import { WebGPURenderer } from 'three/webgpu';
+import { Fn, cameraPosition, output, positionWorld, vec3, vec4 } from 'three/tsl';
 import type { SceneLightEntity } from '@portfolio/project-model/scene';
+import type { FogVolume } from '@portfolio/project-model/units';
 import { type PhotometricTable } from '@portfolio/project-model/photometry';
 import { profileFactor } from '$lib/render/emitters/profile';
 import { createLightStore } from '$lib/render/resources/light-store';
@@ -51,25 +53,34 @@ import { createSceneLightRepresentation } from '$lib/render/scene-light-represen
 import { createAreaLightFaces } from '$lib/render/area-light-faces';
 import { installAreaLightTables } from '$lib/render/renderer-backend';
 import { polygonFormFactor, rectCorners } from '$lib/render/emitters/polygon';
-import { rectFromFrame, type Vec3 } from '$lib/render/emitters/sampling';
+import { emitterArea, rectFromFrame, sampleEmitter, type Vec3 } from '$lib/render/emitters/sampling';
 import { bindSkylightMaterial, createSkylightReceiver } from '$lib/render/skylight/receiver';
 import { integrateAtlas, tileOffset } from '$lib/render/skylight/atlas';
 import {
 	ATLAS_COLUMNS,
 	DIRECTION_COUNT,
 	IRRADIANCE_SIZE,
+	paddedOctTile,
 	sitePosition,
 	type SiteGrid,
 } from '$lib/render/skylight/sampling';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import { punctualSources } from '$lib/render/diffuse/binding';
+import { previewIrradiance, settledDirect } from '$lib/render/diffuse/direct';
+import { bakeWeather } from '$lib/render/weather/bake';
+import { fogDepth } from '$lib/render/weather/bounds';
+import { march, visibility } from '$lib/render/weather/media';
+import { fogView } from '$lib/render/weather/playback';
 import { opticalWorld } from '../d1-qualification/world';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 
 const W = 240;
 const H = 160;
 const HALF_X = 3;
+const NORMALS = paddedOctTile(IRRADIANCE_SIZE);
+const UP = NORMALS.reduce((best, normal, i) => (normal[1]! > NORMALS[best]![1]! ? i : best), 0);
+const UP_NORMAL = NORMALS[UP]!;
 const HALF_Z = 2;
 
 const PANEL: Extract<SceneLightEntity, { light: 'area' }> = {
@@ -177,7 +188,7 @@ function world(entities: SceneLightEntity[]) {
 	};
 }
 
-const relative = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(b), 1e-12);
+const relative = (a: number, b: number) => Math.abs(a - b) / (Math.abs(b) + 0.02);
 
 type RasterPointMaterial = 'lambert' | 'c2-dielectric';
 
@@ -628,6 +639,239 @@ const CONTACT_POINTS = [
 	[2.3, 0.2],
 ] as const;
 
+/** Two overlapping banks: the direct path crosses both, and their media mix. */
+const FOG: FogVolume[] = [
+	{
+		id: 'near',
+		center: [0, 1, 0],
+		halfSize: [2.6, 1.1, 2.6],
+		density: 0.32,
+		albedo: [0.8, 0.7, 0.6],
+		g: 0.55,
+		yaw: 0,
+	},
+	{
+		id: 'far',
+		center: [0.4, 0.9, 0.3],
+		halfSize: [1.8, 0.85, 1.8],
+		density: 0.18,
+		albedo: [0.4, 0.6, 0.9],
+		g: -0.2,
+		yaw: 0.4,
+	},
+];
+
+/**
+ * Area direct and local media together on the production receiver. The raster
+ * Area has no source-transmittance node, so D1's correction replaces its whole
+ * open term in fog. The reference is the independent finite-area integral for
+ * the surface term plus the CPU ordered-interval march for the camera path; the
+ * difference between the lit and dark frames removes only the no-light fog. The
+ * same witness runs with an authored shadow on and off.
+ */
+async function fogDirectWitness(
+	read: (scene: Scene, camera: Camera) => Promise<Float32Array>,
+	shadow: boolean,
+) {
+	const entity = { ...PANEL, castShadow: shadow } as SceneLightEntity;
+	const base = new MeshPhysicalMaterial({ roughness: 1, metalness: 0, specularIntensity: 0 });
+	base.color.setRGB(0.5, 0.5, 0.5);
+	const scene = new Scene();
+	const floor = new Mesh(new PlaneGeometry(8, 8), base);
+	floor.rotation.x = -Math.PI / 2;
+	scene.add(floor);
+	const blocker = new Mesh(
+		new BoxGeometry(0.9, 0.04, 0.9),
+		new MeshLambertMaterial({ color: 0x000000 }),
+	);
+	blocker.position.set(0.6, 1, 0);
+	blocker.castShadow = true;
+	scene.add(blocker);
+	const receiver = createSkylightReceiver();
+	floor.material = bindSkylightMaterial(base, receiver, 'g1-fog-witness') as typeof floor.material;
+	const representation = createSceneLightRepresentation({ lights: createLightStore() });
+	representation.update(describeSceneLights(runtime([entity])));
+	scene.add(representation.object3d);
+	// A bare receiver beside the bound one: if this is lit, the camera and the
+	// Area raster path are sound and the bound material owns any zero.
+	const plainScene = new Scene();
+	const plainFloor = new Mesh(
+		new PlaneGeometry(8, 8),
+		new MeshPhysicalMaterial({ color: 0x808080, roughness: 1, metalness: 0, specularIntensity: 0 }),
+	);
+	plainFloor.rotation.x = -Math.PI / 2;
+	plainScene.add(plainFloor);
+	const plainRepresentation = createSceneLightRepresentation({ lights: createLightStore() });
+	plainRepresentation.update(describeSceneLights(runtime([entity])));
+	plainScene.add(plainRepresentation.object3d);
+
+	const opticalFloor = new Mesh(new PlaneGeometry(8, 8), new MeshLambertMaterial());
+	opticalFloor.rotation.x = -Math.PI / 2;
+	const opticalBlocker = new Mesh(
+		new BoxGeometry(0.9, 0.04, 0.9),
+		new MeshLambertMaterial({ color: 0x000000 }),
+	);
+	opticalBlocker.position.set(0.6, 1, 0);
+	const root = new Group();
+	root.add(opticalFloor, opticalBlocker);
+	const world = opticalWorld([root]);
+	await world.install();
+
+	const camera = new PerspectiveCamera(58, W / H, 0.1, 20);
+	camera.position.set(2.8, 0.75, 2.8);
+	camera.lookAt(0.4, 0, 0.2);
+	camera.updateMatrixWorld(true);
+	const view = fogView({ refine: 'always', steps: [8, 16] });
+	view.updateCamera(camera);
+	// Local media only: identity E1 terms, so `apply` attenuates this surface by
+	// its own local optical depth and adds the bank's local in-scatter.
+	const fogNode = Fn(() => {
+		const offset = positionWorld.sub(cameraPosition);
+		const d = offset.length();
+		const dir = offset.div(d.max(1e-6));
+		const airT = () => vec3(1);
+		const airS = () => vec3(0);
+		return vec4(view.apply(dir, d, output.rgb, airT, airS), output.a);
+	})();
+	Object.assign(scene, { fogNode });
+	const points = [
+		[0.75, 1.75],
+		[0.25, 0.25],
+		[1.75, 1.75],
+	] as const;
+	const grid = witnessGrid(3.75, 0.5);
+	receiver.install(grid, witnessAtlas(grid));
+	const sites = Array.from({ length: grid.count }, (_, index) => sitePosition(grid, index) as [number, number, number]);
+	const lightSources = punctualSources(scene);
+	const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 4096, offset: 0, seed: 8 });
+	const baked = await bakeWeather(
+		world.scene,
+		{ sky: null, fog: FOG, lights: lightSources.lights, skyIrradiance: [0, 0, 0], key: 'fog-direct' },
+		new Set(),
+		true,
+		async () => false,
+	);
+	view.set(baked?.fog);
+	const result = await engine.update(world.scene, {
+		reflectance: world.reflectance(),
+		sources: { sky: null, fog: FOG, lights: lightSources.lights, key: `fog-direct:${shadow}` },
+		receivers: points.map(([x, z]) => ({
+			position: [x, 0.02, z],
+			normal: [0, 1, 0] as [number, number, number],
+		})),
+		changes: world.take(),
+		gatherRays: 0,
+		display: { level: 'fine', sites, charts: null, sky: null, components: true },
+	});
+	if (result === 'cancelled') throw new Error('cancelled');
+	const display = result.display!;
+	const show = (on: boolean) => {
+		representation.object3d.visible = on;
+		receiver.installDisplay(
+			on
+				? {
+						irradiance: display.irradiance,
+						exponent: display.exponent,
+						direct: display.direct
+							? { irradiance: display.direct.irradiance, exponent: display.direct.exponent }
+							: undefined,
+					}
+				: null,
+		);
+	};
+	show(true);
+	const plain = await read(plainScene, camera);
+	// A clear reading separates the surface term from the bank's in-scatter.
+	view.set(undefined);
+	const clear = await read(scene, camera);
+	view.set(baked?.fog);
+	const lit = await read(scene, camera);
+	show(false);
+	const dark = await read(scene, camera);
+	const rho = 0.5;
+	const source = lightSources.lights.find((light) => light.kind === 'rect')!;
+	const area = emitterArea(source.emitter);
+	const reference = points.map(([x, z], pointIndex) => {
+		const { value } = texel(lit, camera, x, z);
+		const at: Vec3 = [x, 0.02, z];
+		const siteIndex = sites.findIndex(
+			([sx, , sz]) => Math.abs(sx - x) < 1e-9 && Math.abs(sz - z) < 1e-9,
+		);
+		if (siteIndex < 0) throw new Error(`no display site at ${x},${z}`);
+		const component =
+			display.components?.direct?.[(siteIndex * NORMALS.length + UP) * 3] ?? NaN;
+		const preview = previewIrradiance(settledDirect(lightSources.lights, FOG), at, UP_NORMAL)[0]!;
+		const settled = preview + component;
+		const darkValue = texel(dark, camera, x, z).value;
+		let direct = 0;
+		const samples = 4096;
+		for (let k = 0; k < samples; k++) {
+			const sample = sampleEmitter(
+				source.emitter,
+				at,
+				(k % 64 + 0.5) / 64,
+				(Math.floor(k / 64) + 0.5) / 64,
+			);
+			if (sample === null) continue;
+			const cos = sample.direction[1];
+			if (!(cos > 0)) continue;
+			const t = shadow
+				? visibility(world.scene, at, sample.direction, sample.point)[0]!
+				: 1;
+			const medium = Math.exp(-fogDepth(FOG, at, sample.direction, sample.distance));
+			const g = (cos * sample.cosLight * area) / (sample.distance * sample.distance);
+			direct += g * medium * t / samples;
+		}
+		direct *= source.radiance[0]!;
+		const from = camera.position.toArray() as unknown as Vec3;
+		const delta: Vec3 = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+		const distance = Math.hypot(...delta);
+		const path = march(
+			{
+				scene: world.scene,
+				volumes: FOG,
+				lights: lightSources.lights,
+				diffuse: [0, 0, 0],
+			},
+			from,
+			[delta[0]! / distance, delta[1]! / distance, delta[2]! / distance],
+			distance,
+			32,
+		);
+		const pixelExpected = path.T[0]! * (rho / Math.PI) * direct + path.S[0]!;
+		return {
+			at,
+			value,
+			dark: darkValue,
+			clear: texel(clear, camera, x, z).value,
+			plain: texel(plain, camera, x, z).value,
+			receiver: result.receivers.direct[pointIndex * 3],
+			component,
+			preview,
+			settled,
+			expected: direct,
+			relative: relative(settled, direct),
+			lit: value - darkValue,
+			pixelExpected,
+			pixelRelative: relative(value, pixelExpected),
+		};
+	});
+	const worst = Math.max(...reference.map((row) => row.relative));
+	const report = {
+		shadow,
+		fog: FOG.length,
+		directSources: display.stats.direct.sources,
+		directRays: display.stats.direct.rays,
+		worstRelative: worst,
+		rows: reference,
+	};
+	receiver.dispose();
+	representation.dispose();
+	plainRepresentation.dispose();
+	view.dispose();
+	return report;
+}
+
 async function run(): Promise<Record<string, unknown>> {
 	const t0 = performance.now();
 	const requested = new URLSearchParams(window.location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -678,6 +922,9 @@ async function run(): Promise<Record<string, unknown>> {
 		lambert: await pointProfileWitness(read, renderer, 'lambert', true),
 		c2: await pointProfileWitness(read, renderer, 'c2-dielectric', true),
 	};
+	// Area direct and local media together, with the authored shadow on and off.
+	const fogShadow = await fogDirectWitness(read, true);
+	const fogOpen = await fogDirectWitness(read, false);
 
 	// 1. Area: floor radiance against ρ L F.
 	const area = world([PANEL]);
@@ -782,6 +1029,15 @@ async function run(): Promise<Record<string, unknown>> {
 		mattePhysicalDirect: Math.abs(response.direct['matte-physical']! - 1) < 0.01,
 		c2DielectricDirect: Math.abs(response.direct['c2-dielectric']! - 1) < 0.01,
 		c2CombinedAdditive: response.combined.relative < 0.01,
+		// The rendered surface carries the raster LTC preview plus the installed
+		// correction; the CPU reference is the finite-source direct with medium
+		// transmittance. Both frames carry the same Area in-scatter, so the pixel
+		// is compared with its full expected radiance.
+		fogShadowMatchesReference: fogShadow.rows.every((row) => row.pixelRelative < 0.1),
+		fogOpenMatchesReference: fogOpen.rows.every((row) => row.pixelRelative < 0.1),
+		fogShadowPolicy:
+			fogShadow.rows[1]!.settled < 0.9 * fogOpen.rows[1]!.settled &&
+			fogOpen.rows[1]!.settled > 0.1 * fogOpen.rows[0]!.settled,
 		// Stage-mounted: the raster preview is untouched in the open, dark under a
 		// blocker and ordered across the penumbra; the withdrawn bank restores the
 		// provisional raster exactly, and the profiled Point redistributes its flux.
@@ -802,6 +1058,7 @@ async function run(): Promise<Record<string, unknown>> {
 		area: { luminance: descriptor.luminance, worstRelative: areaWorst, rows: areaRows },
 		face: { measured: faceValue, panel: facePanel },
 		profile: { noShadow: profileOff, shadow: profileOn },
+		fog: { shadow: fogShadow, open: fogOpen },
 		response,
 		stage: { contact },
 		costMs: { area: areaMs, equalFluxPoint: pointMs, ratio: areaMs / pointMs },

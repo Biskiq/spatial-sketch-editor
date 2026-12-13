@@ -20,7 +20,10 @@ import { packDirectBank } from '$lib/render/diffuse/display-pack';
 import { resultTransfers, type DiffuseOutcome } from '$lib/render/diffuse/host';
 import type { DiffuseLight, DiffuseSources, Rgb } from '$lib/render/diffuse/types';
 import { estimateDirect, type DirectSource } from '$lib/render/emitters/estimator';
-import { rectFromFrame } from '$lib/render/emitters/sampling';
+import { rectFromFrame, sampleEmitter } from '$lib/render/emitters/sampling';
+import { fogDepth } from '$lib/render/weather/bounds';
+import { visibility } from '$lib/render/weather/media';
+import type { FogVolume } from '@portfolio/project-model/units';
 import { tileOffset } from '$lib/render/skylight/atlas';
 import { ATLAS_COLUMNS, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
 import { SURFACE_NORMALS, type SurfaceLayout } from '$lib/render/skylight/surface-layout';
@@ -354,6 +357,62 @@ describe('G1 settled direct on display receivers', () => {
 					2,
 				)}\n`,
 			);
+		}
+	});
+
+	it('replaces the unattenuated Area preview with the fogged settled term', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const fog: FogVolume[] = [
+			{
+				id: 'fog',
+				center: [0, 1, 0],
+				halfSize: [3, 1.1, 3],
+				density: 0.3,
+				albedo: [0, 0, 0],
+				g: 0,
+				yaw: 0,
+			},
+		];
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 12 });
+		const result = await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: { sky: null, fog, lights: [PANEL], key: 'fogged-panel' },
+			receivers: [],
+			changes: world.take(),
+			gatherRays: 0,
+			display: board(SITES, 'fine'),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		const display = result.display!;
+		// A shadow-off Area is in scope only because fog must replace its preview.
+		expect(settledDirect([{ ...PANEL, shadow: false }], fog).sources).toHaveLength(1);
+		expect(settledDirect([{ ...PANEL, shadow: false }]).sources).toHaveLength(0);
+		// The open site carries a nonzero correction: it cancels the unattenuated
+		// preview and adds the medium-attenuated settled term.
+		expect(directAt(display, 0)[0]).not.toBe(0);
+
+		const independent = occludedWorld();
+		const reference = opticalWorld([independent.root]);
+		await reference.install();
+		const samples = 4096;
+		for (const [i, site] of SITES.entries()) {
+			let sum = 0;
+			for (let k = 0; k < samples; k++) {
+				const sample = sampleEmitter(PANEL.emitter, site, (k % 64 + 0.5) / 64, (Math.floor(k / 64) + 0.5) / 64);
+				if (sample === null) continue;
+				const cos = UP_NORMAL[0] * sample.direction[0] + UP_NORMAL[1] * sample.direction[1] + UP_NORMAL[2] * sample.direction[2];
+				if (!(cos > 0)) continue;
+				const medium = Math.exp(-fogDepth(fog, site, sample.direction, sample.distance));
+				const t = visibility(reference.scene, site, sample.direction, sample.point);
+				const g = (cos * sample.cosLight) / (sample.distance * sample.distance * sample.pdfArea);
+				sum += g * medium * t[0]! / samples;
+			}
+			const installed = previewIrradiance(settledDirect([PANEL], fog), site, UP_NORMAL)[0]! + directAt(display, i)[0]!;
+			const expected = PANEL.radiance[0]! * sum;
+
+			expect(Math.abs(installed - expected)).toBeLessThan(0.025 * Math.max(expected, 1));
 		}
 	});
 
