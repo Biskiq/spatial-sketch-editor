@@ -33,23 +33,29 @@ it('quantizes receivers to the cloud miss footprint', () => {
 
 it('binds each receiver footprint, never the viewer, and bounds residency', () => {
 	const pool = receiverReflections({ sky: () => sky, renderer: () => null, onInstall: () => {} });
+	const hold = (anchor: readonly [number, number, number]) => pool.bindingAt(anchor).subscribe(() => {});
 	const a = pool.bindingAt([1, 0, 1]);
 	expect(pool.bindingAt([3, 1, -2])).toBe(a);
+	// A surface that never subscribes (a non-reflecting wall face) holds no residency.
+	for (let i = 0; i < 8; i++) pool.bindingAt([64 * i, 4, 999]);
+	expect(pool.stats().cells).toHaveLength(0);
+	const offA = a.subscribe(() => {});
 	const b = pool.bindingAt([200, 0, 0]);
 	expect(b).not.toBe(a);
-	for (let i = 2; i < MAX_RECEIVER_CELLS; i++) pool.bindingAt([0, 0, 200 * i]);
+	hold([200, 0, 0]);
+	for (let i = 2; i < MAX_RECEIVER_CELLS; i++) hold([0, 0, 200 * i]);
 	expect(pool.stats().cells).toHaveLength(MAX_RECEIVER_CELLS);
-	// Full and every resident cell current: the next receiver coalesces, counted.
-	expect(pool.bindingAt([210, 0, 30])).toBe(b);
-	expect(pool.stats().coalesced).toBe(1);
-	// After receivers move, a stale cell yields its residency to a new footprint.
+	// Full and every resident cell held: the next receiver coalesces, counted.
+	hold([210, 0, 230]);
+	expect(pool.stats()).toMatchObject({ coalesced: 1, evicted: 0 });
+	expect(pool.stats().cells).not.toContainEqual([224, 0, 224]);
+	// A receiver that moves away releases its cell for a new footprint.
 	expect(pool.regenerate()).toBe(true);
-	pool.bindingAt([1, 0, 1]);
-	const c = pool.bindingAt([5000, 0, 0]);
-	expect(c).not.toBe(a);
+	offA();
+	hold([5000, 0, 0]);
 	expect(pool.stats()).toMatchObject({ evicted: 1, coalesced: 1 });
 	expect(pool.stats().cells).toContainEqual([4992, 0, 0]);
-	expect(pool.stats().cells).toContainEqual([0, 0, 0]);
+	expect(pool.stats().cells).not.toContainEqual([0, 0, 0]);
 	pool.dispose();
 });
 

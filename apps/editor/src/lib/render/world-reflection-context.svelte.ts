@@ -109,6 +109,7 @@ export function provideWorldReflections(
 	let layoutIdentity: CompiledLayoutGeometry | null = null;
 	let skyIdentity: SceneSkySource | null | undefined;
 	let appliedSourcesKey: string | null | undefined;
+	let receiverMode = false;
 	const registrations: Registration[] = [];
 	let selection: SelectedLocal | null = null;
 	let selectionRevision = $state(0);
@@ -138,9 +139,7 @@ export function provideWorldReflections(
 		onInstall: installed,
 	});
 	/** Moved receivers re-resolve their footprint binding; materials only. */
-	function receiversMoved(): void {
-		if (receivers.regenerate()) selectionRevision += 1;
-	}
+	const receiversMoved = () => receivers.regenerate() && (selectionRevision += 1);
 	function exterior(anchor: ReflectionAnchor | null) {
 		return weathered && anchor !== null ? receivers.bindingAt(anchor) : handles.exterior.binding;
 	}
@@ -379,8 +378,9 @@ export function provideWorldReflections(
 			next === null || renderer === null ? null : `${next.interior.key}|${next.exterior.key}`;
 		if (appliedSourcesKey === nextSourcesKey) return;
 		appliedSourcesKey = nextSourcesKey;
-		if (untrack(() => weathered)) receivers.refresh();
-		else receivers.clear();
+		// Receivers resolved before the weather arrived re-resolve onto their footprint.
+		if (receiverMode !== (receiverMode = untrack(() => weathered))) selectionRevision += 1;
+		void (receiverMode ? receivers.refresh() : receivers.clear());
 		const key = next === null ? undefined : JSON.stringify(acceptedSky);
 		for (const choice of ['interior', 'exterior'] as const) {
 			handles[choice].request(

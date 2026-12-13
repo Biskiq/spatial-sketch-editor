@@ -6,9 +6,11 @@
  * is evaluated at the viewer.
  *
  * Receivers quantize to the 32 m horizontal / 4 m vertical footprint the cloud
- * miss cache uses. At most `MAX_RECEIVER_CELLS` prefiltered fields are
- * resident; a further receiver reuses the nearest resident cell, and that
- * coalescing is counted rather than hidden.
+ * miss cache uses. A footprint claims residency only while a reflecting
+ * material subscribes, so surfaces that never reflect hold no cell. At most
+ * `MAX_RECEIVER_CELLS` prefiltered fields are resident; an unsubscribed cell
+ * yields its slot, otherwise a further receiver reuses the nearest resident
+ * cell, and that coalescing is counted rather than hidden.
  */
 import type { WebGPURenderer } from 'three/webgpu';
 import type { SceneSkySource } from '@portfolio/project-model/units';
@@ -29,7 +31,7 @@ export type ReceiverReflectionStats = {
 	readonly cells: readonly ReflectionAnchor[];
 	/** Receivers bound to the nearest resident cell instead of their own, monotone. */
 	readonly coalesced: number;
-	/** Cells withdrawn because no current receiver named them, monotone. */
+	/** Cells withdrawn because no subscribed receiver held them, monotone. */
 	readonly evicted: number;
 };
 
@@ -37,9 +39,12 @@ type Handle = ReturnType<ReturnType<typeof createReflectionStore>['createHandle'
 type Cell = {
 	readonly origin: ReflectionAnchor;
 	readonly handle: Handle;
-	generation: number;
+	users: number;
 	sourceKey: string | null;
 };
+/** One footprint's binding. It claims residency only while a receiver subscribes. */
+type Claim = { readonly binding: ReflectionBinding; subscribers: number; cell: Cell | null };
+let claimIds = 0;
 
 export function receiverReflections(options: {
 	readonly sky: () => SceneSkySource | null;
@@ -48,7 +53,7 @@ export function receiverReflections(options: {
 }) {
 	const store = createReflectionStore(options.onInstall, MAX_RECEIVER_CELLS);
 	const cells = new Map<string, Cell>();
-	let generation = 0;
+	const claims = new Map<string, Claim>();
 	let coalesced = 0;
 	let evicted = 0;
 
@@ -91,51 +96,77 @@ export function receiverReflections(options: {
 		return best!;
 	}
 
+	/** Resident cell for a subscribed footprint: own, a freed slot, or the nearest (counted). */
+	function acquire(origin: ReflectionAnchor): Cell {
+		const key = origin.join(',');
+		let cell = cells.get(key);
+		if (cell === undefined && cells.size >= MAX_RECEIVER_CELLS) {
+			const idle = [...cells].find(([, c]) => c.users === 0);
+			if (idle === undefined) {
+				coalesced += 1;
+				cell = nearest(origin);
+			} else {
+				release(idle[0]);
+				evicted += 1;
+			}
+		}
+		if (cell === undefined) {
+			cell = { origin, handle: store.createHandle('analytic'), users: 0, sourceKey: null };
+			cells.set(key, cell);
+			request(cell);
+		}
+		cell.users += 1;
+		return cell;
+	}
+
 	return {
 		/** The prefiltered exterior field evaluated at this receiver's footprint. */
 		bindingAt(anchor: ReflectionAnchor): ReflectionBinding {
 			const origin = receiverCell(anchor);
 			const key = origin.join(',');
-			const hit = cells.get(key);
-			if (hit) {
-				hit.generation = generation;
-				return hit.handle.binding;
-			}
-			if (cells.size >= MAX_RECEIVER_CELLS) {
-				const stale = [...cells].find(([, cell]) => cell.generation < generation);
-				if (stale === undefined) {
-					coalesced += 1;
-					const near = nearest(origin);
-					near.generation = generation;
-					return near.handle.binding;
-				}
-				release(stale[0]);
-				evicted += 1;
-			}
-			const cell: Cell = {
-				origin,
-				handle: store.createHandle('analytic'),
-				generation,
-				sourceKey: null,
+			const existing = claims.get(key);
+			if (existing) return existing.binding;
+			const claim: Claim = {
+				subscribers: 0,
+				cell: null,
+				binding: {
+					id: -++claimIds,
+					kind: 'analytic',
+					subscribe(update) {
+						claims.set(key, claim);
+						claim.subscribers += 1;
+						claim.cell ??= acquire(origin);
+						const off = claim.cell.handle.binding.subscribe(update);
+						let live = true;
+						return () => {
+							if (!live) return;
+							live = false;
+							off();
+							claim.subscribers -= 1;
+							if (claim.subscribers === 0 && claim.cell) {
+								claim.cell.users -= 1;
+								claim.cell = null;
+								claims.delete(key);
+							}
+						};
+					},
+				},
 			};
-			cells.set(key, cell);
-			request(cell);
-			return cell.handle.binding;
+			claims.set(key, claim);
+			return claim.binding;
 		},
 		/** A changed accepted sky or arrived product re-evaluates resident cells in place. */
 		refresh() {
 			for (const cell of cells.values()) request(cell);
 		},
-		/**
-		 * Receivers may have moved. Resident cells stay bound until a current
-		 * receiver needs the room; true when receivers must re-resolve.
-		 */
+		/** Receivers may have moved; true when bound receivers must re-resolve. */
 		regenerate(): boolean {
-			generation += 1;
-			return cells.size > 0;
+			return claims.size > 0;
 		},
 		clear() {
 			for (const key of [...cells.keys()]) release(key);
+			for (const claim of claims.values()) claim.cell = null;
+			claims.clear();
 		},
 		settled: store.settled,
 		stats(): ReceiverReflectionStats & ReturnType<typeof store.stats> {
@@ -148,6 +179,7 @@ export function receiverReflections(options: {
 		},
 		dispose() {
 			cells.clear();
+			claims.clear();
 			store.dispose();
 		},
 	};
