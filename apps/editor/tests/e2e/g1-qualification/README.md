@@ -78,24 +78,21 @@ supplies the difference from it.
 
 ## Shading response
 
-The bank carries **irradiance**, not radiance. Three's indirect path multiplies it by the
-receiver's diffuse BRDF:
+The bank carries **irradiance**, not radiance, and the display path binds it as an
+environment term (`receiver.ts`: `context.irradiance` for a Lambert receiver,
+`context.iblIrradiance` for a `MeshStandardNodeMaterial`, which the C2 craft surface is).
 
-- a **Lambert** receiver (`MeshLambertNodeMaterial`) adds it to `context.irradiance`, and the
-  Lambert model emits `ρ/π · E`. A raster direct light emits the same `ρ/π · E`, so the
-  installed term is **exact** on Lambert.
-- a **`MeshPhysicalNodeMaterial`** receiver — the C2 craft surface — gets the bank in
-  `iblIrradiance`, and `PhysicalLightingModel.indirectDiffuse` emits `ρ/π · E · (1 − ss − ms)`,
-  the dielectric single- and multi-scattering albedos. A raster direct light emits
-  `ρ/π · E · (1 − F(θ_h))` instead. At normal incidence both are ≈ 0.96 for F0 = 0.04; at
-  grazing views the direct Fresnel rises while the compensation does not, so the installed
-  shadow differs from a shadowed raster direct by `(F − ss − ms)` of the correction.
+- On a **Lambert** receiver that path is the diffuse irradiance itself, so the correction
+  takes the same `ρ/π` as a raster direct light.
+- On a **physical** receiver, three's `indirectDiffuse` reads `context.irradiance` and applies
+  `(1 − ss − ms)`, while a raster direct light applies `(1 − F(θ_h))`. Whether the display
+  bank reaches `indirectDiffuse` at all on that path has **not** been established by a probe;
+  the response law is therefore stated as an open question, not as a qualified equivalence.
 
-The difference is zero on Lambert and a few percent at most on a C2 dielectric at normal
-views; it is not zero at grazing views. An exact fix puts the correction in its own
-**direct-response channel** (a second bank added to `reflectedLight.directDiffuse` with
-`ρ/π`, never through the environment compensation). That channel is not implemented, so
-this is recorded as an obligation, not claimed as equivalence.
+The exact integration is a **direct-response channel**: the correction in its own bank, added
+to `reflectedLight.directDiffuse` with the material's diffuse BRDF, never through the
+environment compensation. It is not implemented. A GPU probe on a mounted Lambert and a C2
+dielectric is the next qualification step.
 
 ## Mathematical qualification (`estimator.test.ts`)
 
@@ -169,10 +166,10 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 
 ## Remaining obligations
 
-- **Shading equivalence on C2 dielectrics (unresolved integration).** Exact on Lambert; on
-  `MeshPhysicalNodeMaterial` the indirect response applies `(1 − ss − ms)` where raster direct
-  applies `(1 − F)`. See *Shading response*. The fix is a direct-response channel; it is not
-  implemented, and no equivalence is claimed at grazing views.
+- **Shading equivalence (unresolved integration).** The bank is irradiance; its route into
+  `indirectDiffuse` on a physical receiver is unverified, and on the physical path the indirect
+  response applies `(1 − ss − ms)` where raster direct applies `(1 − F)`. No equivalence is
+  claimed for C2 dielectrics. The fix is a direct-response channel (see *Shading response*).
 - **Mounted Stage settled witnesses.** The correction is qualified through the engine, the packed
   bank and the production light path, and the raster is witnessed on both backends. Browser
   witnesses for contact shadows, penumbrae, photometric redistribution and the
@@ -181,9 +178,10 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 - **Shadowed profiled Points (bounded deferral).** The preview's visibility lives in the raster
   shadow map, which D1 cannot read, so a correction cannot subtract it exactly. The source is
   withheld (`settled-direct-withheld:raster-shadow`), and the displayed residual is bounded by
-  `|4π·h(ω)/∫h dω − 1| × E_preview` at each receiver (0.4 × the preview at the witness point).
-  The isotropic preview is shown at its own visibility; the table's directional shape reaches
-  bounce only. Resolution needs the raster's shadowed direct published as a term, not a
+  `|4π·h(ω)/∫h dω − 1| × E_preview` at each receiver — **3.1 × preview** at the witness point
+  (`evidence/direct-install-profile.json`: preview 15.144, profiled 62.083), because the table's
+  peak is 4.1 × its equal-flux candela. The isotropic preview is shown at its own visibility;
+  the table's directional shape reaches bounce only. Resolution needs the raster's shadowed direct published as a term, not a
   correction.
 - **Finite celestial production sampling (unresolved).** D1 keeps Sun and Moon as `distant` delta
   sources; the shared `cone` sampler is complete and qualified for E3/G4 (the half-covered-disc

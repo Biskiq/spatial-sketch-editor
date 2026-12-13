@@ -149,7 +149,10 @@ export function settledDirect(lights: readonly DiffuseLight[]): SettledDirect {
 			continue;
 		}
 		if (light.kind !== 'point' || light.profile === undefined) continue;
-		if (light.cone !== undefined || light.rasterShadow === true) {
+		// A Spot cone is out of scope for its own reason; only a raster shadow map
+		// makes the preview's visibility unnameable, and only that is withheld.
+		if (light.cone !== undefined) continue;
+		if (light.rasterShadow === true) {
 			if (!withheld.includes(WITHHELD_SHADOWED_PROFILE)) withheld.push(WITHHELD_SHADOWED_PROFILE);
 			continue;
 		}
