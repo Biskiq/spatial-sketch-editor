@@ -29,10 +29,10 @@
  * entity-scoped `key`, so an installed correction is attributable to the raster
  * source it replaces.
  *
- * **Provisional raster.** The correction lives in the display bank, which the
- * Stage shows only once a level is installed. While interaction suspends or
- * invalidates that bank, the raster preview alone lights the World — the same
- * fallback LF5 already uses — so no frame loses its direct light.
+ * **Provisional raster.** The correction travels in its own signed direct bank,
+ * which the Stage installs beside the display bank. While interaction suspends
+ * or invalidates the display publication, the raster preview alone lights the
+ * World — the same fallback LF5 already uses — so no frame loses its direct light.
  *
  * Segments follow the G1 estimator: both endpoints are offset before the direction
  * and finite length are taken, and the emitter end is pulled back by
@@ -182,22 +182,23 @@ export function settledDirect(lights: readonly DiffuseLight[]): SettledDirect {
 
 /** Retained finite-emitter samples of one area source from one display point. */
 export type DirectRow = {
-	readonly key: string;
+	/** The emitter frame the samples were drawn in (`SettledRectSource.geometry`). */
+	readonly frame: string;
 	readonly count: number;
 	readonly data: Float32Array;
 	/** V1 returned uncertainty: the sample contributes no correction and is recast. */
 	readonly uncertain: Uint8Array;
 };
 
-export function emptyDirectRow(key: string, count: number): DirectRow {
+export function emptyDirectRow(frame: string, count: number): DirectRow {
 	const data = new Float32Array(count * DIRECT_STRIDE);
 	data.fill(Number.NaN);
-	return { key, count, data, uncertain: new Uint8Array(count) };
+	return { frame, count, data, uncertain: new Uint8Array(count) };
 }
 
 export function cloneDirectRow(row: DirectRow): DirectRow {
 	return {
-		key: row.key,
+		frame: row.frame,
 		count: row.count,
 		data: row.data.slice(),
 		uncertain: row.uncertain.slice(),

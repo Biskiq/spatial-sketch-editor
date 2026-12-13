@@ -1,12 +1,23 @@
 {
   "webgpu": {
     "backend": "webgpu",
-    "elapsedMs": 157,
+    "elapsedMs": 1669,
     "checks": {
       "areaMatchesFormFactor": true,
       "faceOneSided": true,
       "faceShowsRadiance": true,
-      "profilePreviewEqualFlux": true
+      "profilePreviewEqualFlux": true,
+      "lambertEnvironment": true,
+      "mattePhysicalEnvironment": true,
+      "lambertDirect": true,
+      "mattePhysicalDirect": true,
+      "c2DielectricDirect": true,
+      "c2CombinedAdditive": true,
+      "stageOpenUnchanged": true,
+      "stageContactShadow": true,
+      "stagePenumbraBetween": true,
+      "stageProvisionalRestores": true,
+      "stageProfileRedistribution": true
     },
     "area": {
       "luminance": 884.1941282883074,
@@ -115,21 +126,211 @@
         }
       ]
     },
+    "response": {
+      "E": 4,
+      "D": 1.5,
+      "rho": 0.5,
+      "bare": 1.2732394933700562,
+      "environment": {
+        "lambert": 0.9999999596579396,
+        "lambertMeasured": 0.6366197466850281,
+        "lambertDirectional": 1,
+        "lambertReference": 0.6366197466850281,
+        "matte-physical": 0.9999999596579396,
+        "matte-physicalMeasured": 0.6366197466850281,
+        "matte-physicalDirectional": 1,
+        "matte-physicalReference": 0.6366197466850281,
+        "c2-dielectric": 0.9675810396340798,
+        "c2-dielectricMeasured": 0.6159812211990356
+      },
+      "direct": {
+        "lambert": 0.9999999284490206,
+        "matte-physical": 0.9999999284490206,
+        "c2-dielectric": 0.9999999284490206
+      },
+      "combined": {
+        "c2Dielectric": 0.8547136187553406,
+        "expected": 0.8547136358368786,
+        "relative": 1.998510068950616e-8
+      }
+    },
+    "stage": {
+      "contact": {
+        "kind": "matte-physical",
+        "grid": {
+          "sites": 256,
+          "spacing": 0.5,
+          "half": 3.75
+        },
+        "installed": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.027231216430664
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 1.8104759454727173
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.0256409645080566
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 17.59579849243164
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 5.100247859954834
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.027231216430664
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 1.8104759454727173
+          }
+        ],
+        "expectedProfileRatio": null,
+        "correction": {
+          "bytes": 131072,
+          "exponent": 5,
+          "rays": 32768,
+          "withheld": []
+        },
+        "costMs": {
+          "installed": 0.9799999992052714,
+          "withdrawn": 0.6066666682561238,
+          "bare": 0.6833333333333333
+        }
+      },
+      "profile": {
+        "kind": "lambert",
+        "grid": {
+          "sites": 81,
+          "spacing": 0.5,
+          "half": 2
+        },
+        "installed": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 11.920208930969238
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 3.092090129852295
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 11.920208930969238
+          }
+        ],
+        "expectedProfileRatio": 3.858227969998521,
+        "correction": {
+          "bytes": 49152,
+          "exponent": 7,
+          "rays": 0,
+          "withheld": []
+        },
+        "costMs": {
+          "installed": 0.9399999976158142,
+          "withdrawn": 0.6233333349227905,
+          "bare": 0.6100000023841858
+        }
+      },
+      "profileRatio": 3.8550651599339543
+    },
     "costMs": {
-      "area": 0.7600000023841857,
-      "equalFluxPoint": 0.8866666634877522,
-      "ratio": 0.8571428629048529
+      "area": 0.6400000015894572,
+      "equalFluxPoint": 0.6233333349227905,
+      "ratio": 1.0267379678462587
     },
     "errors": []
   },
   "webgl2": {
     "backend": "webgl2",
-    "elapsedMs": 1311,
+    "elapsedMs": 6475,
     "checks": {
       "areaMatchesFormFactor": true,
       "faceOneSided": true,
       "faceShowsRadiance": true,
-      "profilePreviewEqualFlux": true
+      "profilePreviewEqualFlux": true,
+      "lambertEnvironment": true,
+      "mattePhysicalEnvironment": true,
+      "lambertDirect": true,
+      "mattePhysicalDirect": true,
+      "c2DielectricDirect": true,
+      "c2CombinedAdditive": true,
+      "stageOpenUnchanged": true,
+      "stageContactShadow": true,
+      "stagePenumbraBetween": true,
+      "stageProvisionalRestores": true,
+      "stageProfileRedistribution": true
     },
     "area": {
       "luminance": 884.1941282883074,
@@ -238,10 +439,189 @@
         }
       ]
     },
+    "response": {
+      "E": 4,
+      "D": 1.5,
+      "rho": 0.5,
+      "bare": 1.2732394933700562,
+      "environment": {
+        "lambert": 0.9999999596579396,
+        "lambertMeasured": 0.6366197466850281,
+        "lambertDirectional": 1,
+        "lambertReference": 0.6366197466850281,
+        "matte-physical": 0.9999999596579396,
+        "matte-physicalMeasured": 0.6366197466850281,
+        "matte-physicalDirectional": 1,
+        "matte-physicalReference": 0.6366197466850281,
+        "c2-dielectric": 0.967581133260837,
+        "c2-dielectricMeasured": 0.6159812808036804
+      },
+      "direct": {
+        "lambert": 0.9999999284490206,
+        "matte-physical": 0.9999999284490206,
+        "c2-dielectric": 0.9999999284490206
+      },
+      "combined": {
+        "c2Dielectric": 0.8547136783599854,
+        "expected": 0.8547136954415234,
+        "relative": 1.998509929581745e-8
+      }
+    },
+    "stage": {
+      "contact": {
+        "kind": "matte-physical",
+        "grid": {
+          "sites": 256,
+          "spacing": 0.5,
+          "half": 3.75
+        },
+        "installed": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0272290706634521
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 1.7935246229171753
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0256388187408447
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 17.59579849243164
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 5.100246906280518
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0272290706634521
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 1.7935246229171753
+          }
+        ],
+        "expectedProfileRatio": null,
+        "correction": {
+          "bytes": 131072,
+          "exponent": 5,
+          "rays": 32768,
+          "withheld": []
+        },
+        "costMs": {
+          "installed": 16.67000000079473,
+          "withdrawn": 16.67000000079473,
+          "bare": 16.67000000079473
+        }
+      },
+      "profile": {
+        "kind": "lambert",
+        "grid": {
+          "sites": 81,
+          "spacing": 0.5,
+          "half": 2
+        },
+        "installed": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 11.920209884643555
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 3.0920908451080322
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              -0.03349990476610021,
+              0,
+              -0.018744816757275462
+            ],
+            "value": 11.920209884643555
+          }
+        ],
+        "expectedProfileRatio": 3.858227969998521,
+        "correction": {
+          "bytes": 49152,
+          "exponent": 7,
+          "rays": 0,
+          "withheld": []
+        },
+        "costMs": {
+          "installed": 16.67333333492279,
+          "withdrawn": 16.676666669050853,
+          "bare": 16.666666666666668
+        }
+      },
+      "profileRatio": 3.855064576612426
+    },
     "costMs": {
-      "area": 16.7,
-      "equalFluxPoint": 16.680000003178915,
-      "ratio": 1.0011990405765752
+      "area": 16.666666666666668,
+      "equalFluxPoint": 16.65333333412806,
+      "ratio": 1.00080064046465
     },
     "errors": []
   }

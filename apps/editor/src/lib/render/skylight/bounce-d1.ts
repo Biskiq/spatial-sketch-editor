@@ -218,6 +218,13 @@ export function createD1Stage(options: D1StageOptions) {
 				irradiance: display.irradiance,
 				exponent: display.exponent,
 				surface: display.surface ?? undefined,
+				direct: display.direct
+					? {
+							irradiance: display.direct.irradiance,
+							exponent: display.direct.exponent,
+							surface: display.direct.surface ?? undefined,
+						}
+					: undefined,
 			},
 		);
 	}

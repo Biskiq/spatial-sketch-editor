@@ -56,6 +56,10 @@ export function resultTransfers(
 	if (display) {
 		arrays.push(display.irradiance);
 		if (display.surface) arrays.push(display.surface.values);
+		if (display.direct) {
+			arrays.push(display.direct.irradiance);
+			if (display.direct.surface) arrays.push(display.direct.surface.values);
+		}
 		if (display.components)
 			arrays.push(
 				display.components.sky,

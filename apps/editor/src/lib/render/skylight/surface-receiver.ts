@@ -30,14 +30,14 @@ import {
 } from './surface-layout';
 import { chartTapWeights } from './surface-taps';
 
-/** Chart geometry is shared; the direct-sky and display value banks are not. */
+/** Chart geometry is shared; the direct-sky, display and direct-response banks are not. */
 export const SURFACE_GPU_BYTES =
 	MAX_SURFACE_CHARTS * (20 + MAX_CHART_CUTS * 4) * 4 +
-	2 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
+	3 * SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
 
 export const SURFACE_DISPLAY_BYTES = SURFACE_COLUMNS * SURFACE_ROWS * SURFACE_NORMALS * 8;
 
-export type SurfaceBank = 'direct' | 'display';
+export type SurfaceBank = 'direct' | 'display' | 'correction';
 
 function makeValues() {
 	return new DataTexture(
@@ -176,9 +176,11 @@ export function createSurfaceReceiver() {
 	const meta = uniformTexture(empty);
 	const cuts = uniformTexture(empty);
 	// LF6 captures read only the direct-sky bank, so a bounce can never sample itself.
+	// The correction bank serves the direct-response channel alone.
 	const banks = {
 		direct: { values: uniformTexture(empty), decode: uniform(1) },
 		display: { values: uniformTexture(empty), decode: uniform(1) },
+		correction: { values: uniformTexture(empty), decode: uniform(1) },
 	};
 	let candidates = new WeakSet<Object3D>();
 	const objectRanges = new Map<Object3D, Vector3>();
@@ -194,6 +196,7 @@ export function createSurfaceReceiver() {
 		cuts: DataTexture;
 		direct: DataTexture;
 		display: DataTexture;
+		correction: DataTexture;
 	} | null = null;
 
 	const textures = { range, meta, cuts };
@@ -202,6 +205,7 @@ export function createSurfaceReceiver() {
 		read: {
 			direct: chartRead(textures, banks.direct.values, banks.direct.decode),
 			display: chartRead(textures, banks.display.values, banks.display.decode),
+			correction: chartRead(textures, banks.correction.values, banks.correction.decode),
 		},
 		/** Sides wait for their chart; horizontal receivers keep the sparse
 		 * field until their chart installs, so coarse recovery is unchanged. */
@@ -240,10 +244,12 @@ export function createSurfaceReceiver() {
 					),
 					direct: makeValues(),
 					display: makeValues(),
+					correction: makeValues(),
 				};
 				meta.value = storage.meta;
 				banks.direct.values.value = storage.direct;
 				banks.display.values.value = storage.display;
+				banks.correction.values.value = storage.correction;
 				cuts.value = storage.cuts;
 			}
 			if (installedVisibility !== visibility) {
@@ -270,6 +276,10 @@ export function createSurfaceReceiver() {
 				storage[bank].needsUpdate = true;
 				banks[bank].decode.value = light.decode;
 			}
+			// A new LF5 publication retires any correction built against the old one.
+			(storage.correction.image.data as Uint16Array).fill(0);
+			storage.correction.needsUpdate = true;
+			banks.correction.decode.value = 1;
 		},
 		/** Publish sky plus one diffuse bounce for display; `null` restores direct sky. */
 		installDisplay(light: SurfaceLight | null) {
@@ -279,12 +289,26 @@ export function createSurfaceReceiver() {
 			storage.display.needsUpdate = true;
 			banks.display.decode.value = light?.decode ?? banks.direct.decode.value;
 		},
+		/** The signed settled direct correction; `null` clears it. */
+		installDisplayCorrection(light: SurfaceLight | null) {
+			if (storage === null) return;
+			const values = storage.correction.image.data as Uint16Array;
+			if (light) {
+				values.set(light.values);
+				banks.correction.decode.value = light.decode;
+			} else {
+				values.fill(0);
+				banks.correction.decode.value = 1;
+			}
+			storage.correction.needsUpdate = true;
+		},
 		dispose() {
 			objectRanges.clear();
 			storage?.meta.dispose();
 			storage?.cuts.dispose();
 			storage?.direct.dispose();
 			storage?.display.dispose();
+			storage?.correction.dispose();
 			empty.dispose();
 		},
 	};

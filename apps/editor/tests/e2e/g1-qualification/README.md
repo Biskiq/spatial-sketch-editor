@@ -63,36 +63,58 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
 
 D1 publishes the settled direct term for the sources whose raster preview it can replace, and the
 raster light stays on. The two add, they never overlap: the raster supplies the **open** preview, D1
-supplies the difference from it.
+supplies the difference from it, in a second, signed bank.
 
 | Guarantee | How |
 | --- | --- |
-| No new receiver path | The correction is appended to the LF direct display bank (`diffuse/display.ts`, `components.direct`). The Stage's existing display install carries it: no new texture, no receiver or shader change, the same half-float bank. |
-| No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there). For an unshadowed profiled Point it is the analytic redistribution `preview·(4π·h(ω)/∫h dω − 1)` of the equal-flux preview, so preview + correction is the profiled irradiance. |
-| Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
+| One receiver, two banks | The correction is packed beside the display bank (`diffuse/display-pack.ts`: `packDirectBank`, its own signed half-float tiles and exponent) and installed through the existing display receiver (`receiver.ts`: `correctionField`). A `SpatialEnvironmentNode` adds it to `reflectedLight.directDiffuse`; the environment bank is unchanged. No new pass or material class is needed. |
+| No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there; the diagnostic display bank is `[0,0,0]` under a blocker while the direct bank carries the occlusion). For an unshadowed profiled Point it is the analytic redistribution `preview·(4π·h(ω)/∫h dω − 1)` of the equal-flux preview, so preview + correction is the profiled irradiance. |
+| Direct response | The direct bank is shaded with the material's diffuse BRDF (`ρ_d/π`) and never through the environment's indirect response; see *Shading response*. |
+| Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), or the direct bank is retired (`installDisplay(null)`), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
 | Scoped to what needs it | Rects whose `castShadow` is requested, and profiled Points whose `castShadow` is false. A profiled Point with a raster shadow map is withheld with the label `settled-direct-withheld:raster-shadow`; ordinary Points, Spots, cones and the distant Sun/Moon get no correction because their raster term is already physical. |
 | Authored shadow policy | A rectangle with `castShadow: false` is out of scope: its raster open term is the whole term, so no correction may darken it (`settledDirect`). Toggling off then on recasts the term and equals a cold solve exactly (`direct.test.ts`). |
-| Retention | Direct samples survive a solve. The row keys on the emitter **frame** (centre, u, v): a move, turn or resize recasts every sample; a radiometric edit (colour, flux, intensity, table) keeps every sample, because radiance and the profile factor are applied when the correction is summed. A blocker edit recasts only crossing rays, and every path equals a cold rebuild within 1e-9. |
+| Retention | Direct samples survive a solve. The row's `frame` is the emitter frame (centre, u, v): a move, turn or resize recasts every sample; a radiometric edit (colour, flux, intensity, table) keeps every sample, because radiance and the profile factor are applied when the correction is summed. A blocker edit recasts only crossing rays, and every path equals a cold rebuild within 1e-9. |
 | Invalidation | `bounce-key.ts` folds `userData.castShadowRequest` and the photometric `{digest, candela, integral}` into the radiance key, so toggling an Area's shadow request or editing a profile detaches and reruns the producer instead of reusing a bank built for the old source. |
 | Finite celestial sources | Sun and Moon stay `distant` delta sources in D1: E1's field is disc-free and the raster shadow map owns their visibility, so sampling their disc here would count it twice. The `cone` sampler remains the one implementation of finite angular extent for E3/G4; the half-covered-disc contract is qualified in `estimator.test.ts`. |
 
 ## Shading response
 
-The bank carries **irradiance**, not radiance, and the display path binds it as an
-environment term (`receiver.ts`: `context.irradiance` for a Lambert receiver,
-`context.iblIrradiance` for a `MeshStandardNodeMaterial`, which the C2 craft surface is).
+The display bank carries **irradiance**, not radiance. Its route is the environment term
+(`context.irradiance` for Lambert, `context.iblIrradiance` for a `MeshStandardNodeMaterial`,
+which the C2 craft surface is), and three's physical model applies the indirect response to it:
+`(1 − ss − ms)` on diffuse plus the specular multiscatter that `iblIrradiance` also feeds.
+That is correct for sky and bounce, but it is **not** the response a raster direct light gets.
 
-- On a **Lambert** receiver that path is the diffuse irradiance itself, so the correction
-  takes the same `ρ/π` as a raster direct light.
-- On a **physical** receiver, three's `indirectDiffuse` reads `context.irradiance` and applies
-  `(1 − ss − ms)`, while a raster direct light applies `(1 − F(θ_h))`. Whether the display
-  bank reaches `indirectDiffuse` at all on that path has **not** been established by a probe;
-  the response law is therefore stated as an open question, not as a qualified equivalence.
+The correction therefore has its own **direct-response channel**: a second, signed half-float
+bank per receiver, added to `reflectedLight.directDiffuse` with the material's own diffuse
+BRDF — `diffuseContribution/π` on a physical receiver (C2 included), `diffuseColor.rgb/π` on
+Lambert. The correction never enters `indirectDiffuse`, specular multiscattering, sheen or
+clearcoat. LF6 capture and hit variants never read the correction, or the bounce would count
+D1's direct light a second time.
 
-The exact integration is a **direct-response channel**: the correction in its own bank, added
-to `reflectedLight.directDiffuse` with the material's diffuse BRDF, never through the
-environment compensation. It is not implemented. A GPU probe on a mounted Lambert and a C2
-dielectric is the next qualification step.
+GPU probe on the production binding (`responseProbe` in `browser.ts`, both backends,
+`evidence/browser/{webgpu,webgl2}.json`): a constant `E = 4` in the display bank and
+`D = 1.5` in the direct bank, `ρ = 0.5`.
+
+| Term | Lambert | matte physical | C2 dielectric (roughness 0.6) |
+| --- | --- | --- | --- |
+| Environment bank / directional light of the same `E` | 1.000000 | 1.000000 | — |
+| Environment bank / analytical `E·ρ/π` | 1.000000 | 1.000000 | 0.967581 |
+| Direct bank / analytical `D·ρ/π` | 1.000000 | 1.000000 | 1.000000 |
+| Both banks, measured / each one's own law | — | — | 0.854714 / 0.854714 (2e-8) |
+
+The C2 environment factor is three's own indirect response, including the specular
+multiscatter of `iblIrradiance`. Carrying the correction there would have shaded it by
+0.967581; the direct channel shades it by exactly 1.000000. The raster Area's LTC diffuse
+(`directRectArea`) also applies no Fresnel to diffuse, so preview + correction is one direct
+term on every material class for the Area fixture.
+
+A raster **Point** preview does apply `(1 − F(θ_h))` to its diffuse, while the correction takes
+the material's full direct diffuse response. On a physical receiver the remaining difference is
+at most `F(θ_h) × |correction|` at each receiver: zero on Lambert and at most the dielectric
+Fresnel on C2. That is the raster's own direct-model difference (G3 owns the specular/direct
+model), not an environment-response error; the profiled Point Stage witness below is on
+Lambert, where it is exactly zero.
 
 ## Mathematical qualification (`estimator.test.ts`)
 
@@ -139,9 +161,33 @@ in 0.64 s in total.
 | slat edge `(2.3, 0.02, 0.2)` | 11.542 | −6.858 | 4.684 | 4.677 | 0.02 σ (σ = 0.352) |
 | profiled Point, no map | 15.144 (equal flux) | +46.939 | 62.083 | 62.083 | 9.8e-7 |
 
-The packed half-float texel the Stage reads is −50.50 against a −50.510 component (quantization only).
-The completed system adds 32 rays per site: 4 704 display rays and 58 464 bank bytes against 4 608 and
-55 296 for the raster-only fill (+2.1 %, +5.7 %), with 3 168 bytes of retained direct samples.
+The packed half-float texel in the **direct** bank is −50.50 against a −50.510 component
+(quantization only); the diagnostic display bank stays `[0,0,0]` under the slat, so the two banks
+never mix. The completed system adds 32 rays per site: 4 704 display rays and 58 464 retained
+engine bytes against 4 608 and 55 296 for the raster-only fill (+2.1 %, +5.7 %), with 3 168 bytes
+of retained direct samples. On the GPU the direct bank is the same size as the display bank
+(131 072 bytes at 256 sites, 49 152 at 81).
+
+**Stage-mounted display witness** (`stageWitness` in `browser.ts`: the production receiver binding
+`bindSkylightMaterial`, the path MaterialStore uses, on a Stage-style floor with the production
+raster light and a real D1 solve; `evidence/browser/*.json`):
+
+| Check | Gate | WebGPU | WebGL2 |
+| --- | --- | --- | --- |
+| Open site: installed / withdrawn raster preview | ≤ 2 % | 1.0272 / 1.0256 (+0.16 %) | 1.0272 / 1.0256 |
+| Contact under the slat: installed / withdrawn | < 15 % | 0 / 17.596 | 0 / 17.596 |
+| Slat edge: installed / withdrawn | 5–90 % | 1.810 / 5.100 (35.5 %) | 1.794 / 5.100 (35.2 %) |
+| Provisional `installDisplay(null)` restores the preview; reinstall restores the bank | exact | pass | pass |
+| Profiled Point at its peak: installed / withdrawn vs the raster's own candela ratio | ≤ 8 % | 3.8551 vs 3.8582 (−0.08 %) | 3.8551 vs 3.8582 |
+| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.98 installed, 0.61 display fallback, 0.68 receiver detached ms | 16.67 / 16.67 / 16.67 ms (readback-bound) |
+
+The witness mounts the production display receiver and light path, not the editor's CanvasHost
+shell. The open site is farther from the panel than the penumbra site, so the absolute values are
+not monotone; each gate compares that site's installed/withdrawn ratio. The installed display bank
+costs ≈ +0.30 ms over the detached receiver on this small WebGPU scene (run-to-run spread ≈ 0.1 ms);
+WebGL2 is readback-bound at this size. `direct.test.ts` also witnesses the host transfer of both
+signed-bank arrays and the chart-pack branch at the corrector's own scale; the Stage witness uses
+lattice sites only.
 
 **Raster on both backends** (`browser.ts`, evidence in `evidence/browser/`):
 
@@ -166,15 +212,10 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 
 ## Remaining obligations
 
-- **Shading equivalence (unresolved integration).** The bank is irradiance; its route into
-  `indirectDiffuse` on a physical receiver is unverified, and on the physical path the indirect
-  response applies `(1 − ss − ms)` where raster direct applies `(1 − F)`. No equivalence is
-  claimed for C2 dielectrics. The fix is a direct-response channel (see *Shading response*).
-- **Mounted Stage settled witnesses.** The correction is qualified through the engine, the packed
-  bank and the production light path, and the raster is witnessed on both backends. Browser
-  witnesses for contact shadows, penumbrae, photometric redistribution and the
-  provisional/settled transition on a mounted Stage are **not recorded**, and the
-  installed-system frame cost is **not measured** on the Stage.
+- **Profiled Point Fresnel residual (bounded).** On a physical receiver the raster Point preview
+  shades diffuse by `(1 − F(θ_h))`, the correction by the direct BRDF; the difference is at most
+  `F(θ_h) × |correction|`. The Area fixture is exact and Lambert has `F = 0`. This is the raster's
+  own direct-model difference (G3 owns it), not an environment-bank error.
 - **Shadowed profiled Points (bounded deferral).** The preview's visibility lives in the raster
   shadow map, which D1 cannot read, so a correction cannot subtract it exactly. The source is
   withheld (`settled-direct-withheld:raster-shadow`), and the displayed residual is bounded by

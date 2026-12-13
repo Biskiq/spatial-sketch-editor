@@ -3,7 +3,8 @@
   "sites": 3,
   "direct": {
     "sources": 1,
-    "raysPerSite": 32
+    "raysPerSite": 32,
+    "bytes": 96
   },
   "withCorrection": {
     "rays": 4704,

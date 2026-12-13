@@ -15,17 +15,21 @@ import { DataUtils } from 'three';
 import { integrateTable, type PhotometricTable } from '@portfolio/project-model/photometry';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import {
+	DIRECT_STRIDE,
 	previewIrradiance,
 	settledDirect,
 	WITHHELD_SHADOWED_PROFILE,
 } from '$lib/render/diffuse/direct';
 import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display';
+import { packDirectBank } from '$lib/render/diffuse/display-pack';
+import { resultTransfers, type DiffuseOutcome } from '$lib/render/diffuse/host';
 import type { DiffuseLight, DiffuseSources, Rgb } from '$lib/render/diffuse/types';
 import { estimateDirect, type DirectSource } from '$lib/render/emitters/estimator';
 import { profileFactor } from '$lib/render/emitters/profile';
 import { rectFromFrame } from '$lib/render/emitters/sampling';
 import { tileOffset } from '$lib/render/skylight/atlas';
-import { IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
+import { ATLAS_COLUMNS, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
+import { SURFACE_NORMALS, type SurfaceLayout } from '$lib/render/skylight/surface-layout';
 import { card, group } from './world';
 import { opticalWorld } from '../d1-qualification/world';
 
@@ -117,6 +121,19 @@ function decode(display: DisplayProduct, site: number, texel: number): Rgb {
 	];
 }
 
+/** The signed direct-response bank the Stage adds to direct diffuse. */
+function decodeDirect(display: DisplayProduct, site: number, texel: number): Rgb {
+	const bank = display.direct;
+	if (bank === null) throw new Error('no direct-response bank was published');
+	const o = 4 * tileOffset(site, texel, STRIDE);
+	const s = 2 ** -bank.exponent;
+	return [
+		DataUtils.fromHalfFloat(bank.irradiance[o]!) * s,
+		DataUtils.fromHalfFloat(bank.irradiance[o + 1]!) * s,
+		DataUtils.fromHalfFloat(bank.irradiance[o + 2]!) * s,
+	];
+}
+
 const directAt = (display: DisplayProduct, site: number) => {
 	const at = (site * NORMALS.length + UP) * 3;
 	return [0, 1, 2].map((c) => display.components!.direct[at + c]!);
@@ -192,6 +209,7 @@ describe('G1 settled direct on display receivers', () => {
 		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 3 });
 		const shadowed = await solve(world, engine, [PANEL]);
 		expect(shadowed.stats.direct.sources).toBe(1);
+		expect(shadowed.direct).not.toBeNull();
 		expect(directAt(shadowed, 1)[0]!).toBeLessThan(-0.9 * previewIrradiance(settledDirect([PANEL]), SITES[1], UP_NORMAL)[0]);
 
 		// Off: the panel is an artistic, unshadowed light. The bank carries no
@@ -199,6 +217,7 @@ describe('G1 settled direct on display receivers', () => {
 		const off = await solve(world, engine, [{ ...PANEL, shadow: false }]);
 		expect(off.stats.direct.sources).toBe(0);
 		expect(off.stats.direct.rays).toBe(0);
+		expect(off.direct).toBeNull();
 		expect(directAt(off, 1)).toEqual([0, 0, 0]);
 
 		// On again: the term is recast and equals a cold solve exactly.
@@ -284,6 +303,7 @@ describe('G1 settled direct on display receivers', () => {
 		expect(display.stats.direct.sources).toBe(1);
 		expect(display.stats.direct.withheld).toEqual([]);
 		expect(display.stats.direct.rays).toBe(SITES.length * 512);
+		expect(display.direct).not.toBeNull();
 
 		// The open site's preview is the exact settled result: every sample is
 		// unoccluded, so the correction is bitwise zero and nothing double counts.
@@ -328,19 +348,71 @@ describe('G1 settled direct on display receivers', () => {
 		const shadowedOpen = previewIrradiance(settledDirect([PANEL]), SITES[1], UP_NORMAL)[0];
 		expect(directAt(display, 1)[0]).toBeLessThan(-0.1 * shadowedOpen);
 
-		// The packed bank the Stage reads carries the same value (half-float precision).
-		const packed = decode(display, 1, UP);
+		// The packed direct-response bank the Stage reads carries the same value
+		// (half-float precision); the environment bank carries none of it.
+		const packed = decodeDirect(display, 1, UP);
 		const component = directAt(display, 1)[0]!;
-
 		expect(Math.abs(packed[0]! - component)).toBeLessThan(2e-3 * Math.abs(component));
+		expect(decode(display, 1, UP)).toEqual([0, 0, 0]);
 		if (process.env.G1_EVIDENCE) {
 			const { mkdirSync, writeFileSync } = await import('node:fs');
 			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
 			writeFileSync(
 				'tests/e2e/g1-qualification/evidence/direct-install.json',
-				`${JSON.stringify({ rows, packed: packed[0], component }, null, 2)}\n`,
+				`${JSON.stringify(
+					{ rows, packed: packed[0], component, displayBank: decode(display, 1, UP)[0] },
+					null,
+					2,
+				)}\n`,
 			);
 		}
+	});
+
+	it('transfers the signed direct bank to the display host', () => {
+		const direct = new Uint16Array(4);
+		const surface = new Uint16Array(4);
+		const display = {
+			irradiance: new Uint16Array(4),
+			exponent: 0,
+			surface: null,
+			direct: { irradiance: direct, exponent: 0, surface: { values: surface, decode: 1 } },
+		} as unknown as DisplayProduct;
+		const outcome = {
+			status: 'published',
+			epoch: 0,
+			result: {
+				display,
+				receivers: {
+					direct: new Float32Array(1),
+					sky: new Float32Array(1),
+					bounceOne: new Float32Array(1),
+					remaining: new Float32Array(1),
+					uncertain: new Uint8Array(1),
+				},
+				patches: null,
+			},
+		} as unknown as DiffuseOutcome;
+		const transfers = resultTransfers(outcome);
+		expect(transfers).toContain(direct.buffer);
+		expect(transfers).toContain(surface.buffer);
+	});
+
+	it('packs a chart correction with the corrector\u2019s own scale', () => {
+		const values = new Float64Array(3 * SURFACE_NORMALS);
+		values[0] = 2;
+		values[1] = -1;
+		values[2] = 0.5;
+		// Only the fields `packDirectBank` reads are needed to witness the branch.
+		const layout = {
+			samples: 1,
+			charts: [{ cuts: {}, offset: 0, width: 1, height: 1 }],
+		} as unknown as SurfaceLayout;
+		const packed = packDirectBank(true, [], [values], 1, layout)!;
+		expect(packed.irradiance.length).toBe(4 * ATLAS_COLUMNS * (IRRADIANCE_SIZE + 2) ** 2);
+		expect(packed.surface).not.toBeNull();
+		const surface = packed.surface!;
+		const decoded = DataUtils.fromHalfFloat(surface.values[0]!) * surface.decode;
+		expect(decoded).toBeCloseTo(2, 2);
 	});
 
 	it('adds the profiled Point\u2019s directional redistribution analytically', { timeout: 300_000 }, async () => {
@@ -358,6 +430,7 @@ describe('G1 settled direct on display receivers', () => {
 		});
 		if (result === 'cancelled') throw new Error('cancelled');
 		const display = result.display!;
+		expect(display.direct).not.toBeNull();
 		const scope = settledDirect([PENDANT]);
 		const preview = previewIrradiance(scope, site, UP_NORMAL)[0];
 		const installed = preview + directAt(display, 0)[0]!;
@@ -429,13 +502,15 @@ describe('G1 settled direct on display receivers', () => {
 		expect(rasterOnly.stats.direct.rays).toBe(0);
 		expect(installed.stats.direct.sources).toBe(1);
 		expect(installed.stats.bytes).toBeGreaterThan(rasterOnly.stats.bytes);
+		expect(installed.direct).not.toBeNull();
+		expect(rasterOnly.direct).toBeNull();
 		const report = {
 			level: 'fine',
 			sites: SITES.length,
 			direct: {
 				sources: installed.stats.direct.sources,
 				raysPerSite: 32,
-				bytes: installed.stats.direct.points * 32, // DIRECT_STRIDE floats
+				bytes: installed.stats.direct.points * DIRECT_STRIDE * 4,
 			},
 			withCorrection: { rays: installed.stats.rays, bytes: installed.stats.bytes },
 			rasterOnly: { rays: rasterOnly.stats.rays, bytes: rasterOnly.stats.bytes },
