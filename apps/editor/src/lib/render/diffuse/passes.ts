@@ -102,6 +102,7 @@ export type State = {
 	shadows: Map<string, ShadowRow[]>;
 	receivers: Map<string, ReceiverState>;
 	operator: Operator;
+	mediumKey?: string;
 	x: Float64Array;
 	display: Map<DisplayLevel, DisplayRetained>;
 };
@@ -162,7 +163,12 @@ export function newWork(): DiffuseWork {
 }
 
 /** Direct H0 per light from shadow rows, retained where still valid; adds into `h0`. */
-export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h0: Float64Array) {
+export async function shadowPhase(
+	pass: Pass,
+	lights: readonly DiffuseLight[],
+	h0: Float64Array,
+	sources?: import('./types').DiffuseSources,
+) {
 	const { set, previous, reused, boxes, options: o, work, checkpoint } = pass;
 	const shadows = new Map<string, ShadowRow[]>();
 	for (const light of lights) {
@@ -191,7 +197,7 @@ export async function shadowPhase(pass: Pass, lights: readonly DiffuseLight[], h
 			list.push(row);
 		}
 		list.forEach((row, i) => {
-			addDirect(row, light, h0, i * 3);
+			addDirect(row, light, h0, i * 3, sources);
 		});
 		shadows.set(key, list);
 	}
@@ -288,7 +294,7 @@ export async function gatherPhase(
 export async function displayPhase(
 	pass: Pass,
 	request: DisplayRequest | undefined,
-	x: { x: Float64Array; first: Float64Array },
+	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
 ) {
 	const { scene, set, previous, boxes, checkpoint } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();

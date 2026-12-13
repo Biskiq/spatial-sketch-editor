@@ -297,8 +297,12 @@ function bodyLight(
 	frame: WorldEnvironmentFrame,
 	castShadow: boolean,
 	shadowRadius: number,
+	weather?: GeographicEnvironmentLook['field']['weather'],
 ): SunLightDescriptor | MoonLightDescriptor | null {
-	const { color, intensity } = directLight(reading);
+	const raw = weather?.bodies[kind === 'sun' ? 0 : 1];
+	const { color, intensity } = directLight(
+		raw ? { ...reading, directNormalIlluminance: raw.directNormalIlluminance } : reading,
+	);
 	// A body whose disc is fully below the astronomical horizon contributes no
 	// direct light. A partially visible disc keeps its continuous flux.
 	if (!(intensity > 0)) return null;
@@ -311,6 +315,7 @@ function bodyLight(
 	];
 	return {
 		kind,
+
 		color,
 		intensity,
 		castShadow,
@@ -344,6 +349,7 @@ export function resolveSkySun(
 			frame,
 			look.castShadow,
 			look.shadowRadius,
+			look.field.weather,
 		) as SunLightDescriptor | null;
 	}
 	const { reach, target, distance } = lightFrame(frame);
@@ -382,6 +388,7 @@ export function resolveSkyMoon(
 		frame,
 		look.castShadow,
 		look.shadowRadius,
+		look.field.weather,
 	) as MoonLightDescriptor | null;
 }
 

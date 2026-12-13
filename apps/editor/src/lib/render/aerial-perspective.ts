@@ -183,7 +183,32 @@ function levelOf(levels: readonly number[], h: Node<'float'>) {
 	return { index, t };
 }
 
+type AerialRead = (dir: Node<'vec3'>, d: Node<'float'>, h: Node<'float'>) => Node<'vec3'>;
+function shadedSegment(
+	h: Node<'float'>,
+	isOrtho: Node<'bool'>,
+	bank: AerialPerspectiveState['bank'],
+	segmentTransmittance: AerialRead,
+	segmentInScatter: AerialRead,
+) {
+	const offset = positionWorld.sub(cameraPosition);
+	const d = offset.length();
+	const dir = offset.div(max(d, 1e-6));
+
+	const T = select(isOrtho, vec3(1), segmentTransmittance(dir, d, h));
+	const S = select(isOrtho, vec3(0), segmentInScatter(dir, d, h));
+	const L = output.rgb.mul(T).add(S);
+	const media = bank?.apply(
+		dir,
+		d,
+		L,
+		(r) => segmentTransmittance(dir, r, h),
+		(r) => segmentInScatter(dir, r, h),
+	);
+	return vec4(media ? select(isOrtho, L, media) : L, output.a);
+}
 export type AerialPerspectiveState = {
+	bank?: ReturnType<typeof import('./weather/playback').fogView>;
 	readonly table: AerialTable;
 	readonly storageExponent: number;
 	/** Open ground's outgoing radiance, cd/m² (the background's lower hemisphere). */
@@ -216,6 +241,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 	/** The uploaded table's identity: an unchanged table (an exposure edit) reuses its texture. */
 	let uploaded = `${initial.table.key}|${initial.storageExponent}`;
 	let field: Texture | null = null;
+	let bank = initial.bank;
 	let nodes = build(initial.table);
 	apply(initial);
 
@@ -303,13 +329,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 		}
 
 		const fogNode = Fn(() => {
-			const offset = positionWorld.sub(cameraPosition);
-			const d = offset.length();
-			const dir = offset.div(max(d, 1e-6));
-			const h = cameraHeight();
-			const T = select(isOrtho, vec3(1), segmentTransmittance(dir, d, h));
-			const S = select(isOrtho, vec3(0), segmentInScatter(dir, d, h));
-			return vec4(output.rgb.mul(T).add(S), output.a);
+			return shadedSegment(cameraHeight(), isOrtho, bank, segmentTransmittance, segmentInScatter);
 		})();
 
 		const fieldNode = texture(field ?? current);
@@ -327,7 +347,17 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 				.add(segmentInScatter(dir, d, h));
 			const skyDir = vec3(dir.x, max(dir.y, 1e-4), dir.z).normalize();
 			const sky = fieldNode.sample(equirectUV(skyDir)).rgb.mul(fieldDecode);
-			return vec4(select(hit, ground, sky), 1);
+			const L = select(hit, ground, sky);
+			return vec4(
+				bank?.apply(
+					dir,
+					select(hit, d, float(1e5)),
+					L,
+					(r) => segmentTransmittance(dir, r, h),
+					(r) => segmentInScatter(dir, r, h),
+				) ?? L,
+				1,
+			);
 		})();
 
 		return { fogNode, backgroundNode, tableNode, fieldNode };
@@ -355,9 +385,12 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 			readonly uploaded: boolean;
 		} {
 			const identity = `${state.table.key}|${state.storageExponent}`;
+			const changed = bank !== state.bank;
+			bank = state.bank;
 			if (identity === uploaded) {
+				if (changed) nodes = build(state.table);
 				apply(state);
-				return { rebuilt: false, uploaded: false };
+				return { rebuilt: changed, uploaded: false };
 			}
 			uploaded = identity;
 			const next = aerialTexture(state.table, state.storageExponent);
@@ -365,7 +398,7 @@ export function createAerialPerspective(initial: AerialPerspectiveState) {
 			current = next;
 			const nextShape = shapeKey(state.table);
 			let rebuilt = false;
-			if (nextShape !== shape) {
+			if (changed || nextShape !== shape) {
 				shape = nextShape;
 				nodes = build(state.table);
 				rebuilt = true;

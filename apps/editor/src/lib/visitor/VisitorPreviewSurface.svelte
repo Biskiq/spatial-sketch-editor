@@ -392,7 +392,7 @@
 					<StoreMaterial descriptor={PAPER_GROUND} />
 				</T.Mesh>
 			{:else}
-				<WorldEnvironment {sky} exposureHold={scene.environment?.exposureHold} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
+				<WorldEnvironment {sky} fog={scene.fog} exposureHold={scene.environment?.exposureHold} bounds={geometry.bounds ?? null} groundY={physicalGroundDatum(geometry)} />
 			{/if}
 			{#if visitorState}
 				<VisitorCameraDirector

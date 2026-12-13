@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { bindCloud, needsRebind } from './weather/light';
+	import { weatherScenes, fogView, FOG_REFINE } from './weather/playback';
 	import { onDestroy, untrack } from 'svelte';
 	import { useSkylightPublication } from './skylight/publication.svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
@@ -32,6 +34,7 @@
 	import type { WorldEnvironmentBounds } from './world-environment';
 	import StoreMaterial from './resources/StoreMaterial.svelte';
 	import type { BasicMaterialDescriptor, LambertMaterialDescriptor } from './resources/material-descriptor';
+	import { receiverCell } from './weather/receivers';
 
 	/**
 	 * The ground's two looks, from the Canvas store. The colours are the
@@ -64,6 +67,7 @@
 
 	let {
 		sky = null,
+		fog: localFog = [],
 		exposureHold = undefined,
 		previewing = false,
 		bounds = null,
@@ -74,6 +78,7 @@
 	}: {
 		/** The World's stored Sky; `null` is Paper. */
 		sky?: SceneSkySource | null;
+		fog?: readonly import('@portfolio/project-model/units').FogVolume[];
 		/** Persisted presentation intent for a geographic Sky; absence is metered. */
 		exposureHold?: SceneExposureHold;
 		/** True during continuous geographic dial scrubbing (uses coarse latest-only evaluation). */
@@ -98,6 +103,7 @@
 	const { scene, invalidate, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const reflections = useWorldReflections();
+ let weatherOrigin=$state.raw<readonly [number,number,number]|undefined>(undefined);
 	const spatialSkylight = $derived(reflections?.spatialSkylight ?? false);
 	const resolved =
 		// svelte-ignore state_referenced_locally
@@ -171,6 +177,15 @@
 	// E1: the geographic World's aerial perspective (scene fog node) and its
 	// camera-height background. Typed loosely: Scene's fog/background node slots
 	// are WebGPU-renderer extensions.
+	// Children mount after the Canvas observed its backend; a new generation remounts.
+	const bank = fogView({ refine: FOG_REFINE[rendererState?.backend ?? 'webgpu'] });
+	$effect(() => {
+		const volumes = $state.snapshot(localFog);
+		bank.set(undefined);
+		weatherScenes.set(scene, { volumes, view: bank });
+		return () => { weatherScenes.delete(scene); };
+	});
+	onDestroy(() => bank.dispose());
 	let aerial: ReturnType<typeof createAerialPerspective> | null = null;
 	const nodeScene = scene as unknown as { fogNode: Node | null; backgroundNode: Node | null };
 	const previousFogNode = nodeScene.fogNode ?? null;
@@ -205,7 +220,7 @@
 				bodiesHolder.add(bodies.object);
 				scene.add(bodiesHolder);
 			}
-			geographicBackground?.update(current);
+			geographicBackground?.update(current,weatherOrigin);
 			if (geographicBackground) {
 				scene.background = geographicBackground.texture;
 				// Decode the half-float power-of-two storage scale at lookup/output.
@@ -214,6 +229,7 @@
 			if (typeof document !== 'undefined') {
 				const state = {
 					table: current.aerial,
+					bank: localFog.length ? bank : undefined,
 					storageExponent: current.storageExponent,
 					groundRadiance: current.groundRadiance,
 					siteElevationMeters: current.recipe.siteElevationMeters
@@ -248,6 +264,13 @@
 	});
 
 	useTask(() => {
+		if(localFog.length) bank.updateCamera(camera.current);
+ const p=camera.current.position;
+ const cell=look?.kind==='geographic' && look.field.weather ? receiverCell([p.x, p.y, p.z]) : undefined;
+ if(cell?.join()!==weatherOrigin?.join()){
+ weatherOrigin=cell;
+ invalidate();
+ }
 		if (bodies?.object.visible) bodies.updateView(camera.current);
 	});
 	$effect(() => {
@@ -308,6 +331,9 @@
 	}
 	$effect(() => {
 		const descriptor = sunDescriptor;
+		const geographic = look?.kind === 'geographic' ? look : null;
+		const layer = geographic?.field.weather?.layer;
+		if (sun && needsRebind(sun.light,layer,localFog)) releaseSun();
 		if (descriptor === null) {
 			if (sun !== null) {
 				releaseSun();
@@ -321,7 +347,9 @@
 		} else if (sun.update(descriptor)) {
 			invalidate();
 		}
+		if (sun) bindCloud(sun.light, layer, geographic?.sun.direction ?? [0,1,0],localFog);
 		const moonNext = moonDescriptor;
+		if (moon && needsRebind(moon.light,layer,localFog)) releaseMoon();
 		if (moonNext === null) {
 			if (moon !== null) {
 				releaseMoon();
@@ -335,6 +363,8 @@
 		} else if (moon.update(moonNext)) {
 			invalidate();
 		}
+		if (moon) bindCloud(moon.light, layer, geographic?.moon.direction ?? [0,1,0],localFog);
+		if (layer || localFog.length) invalidate();
 	});
 	onDestroy(releaseSun);
 	onDestroy(releaseMoon);

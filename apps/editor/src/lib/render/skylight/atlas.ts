@@ -1,3 +1,5 @@
+import { fogDepth } from '../weather/bounds';
+import { localSky } from '../weather/field';
 import { DataUtils } from 'three';
 import { rehydrateSkyRadianceMap, type SkyRadianceMapData } from '../atmosphere/spectral/field';
 import type { Vec3 } from '../atmosphere/types';
@@ -111,7 +113,16 @@ export function prepareSkyQuadrature(sky: SkyInput) {
 	const samples = directions.map(({ direction }) => field.sample(direction));
 	let peak = 0;
 	for (const rgb of samples) peak = Math.max(peak, ...rgb);
-	return { samples, exponent: radianceExponent(peak) };
+	const at =
+		field.weather || field.fog?.length
+			? (origin: Vec3, i: number) => {
+					const d = directions[i]!.direction;
+					const L = field.weather ? localSky(sky.field, d, origin) : samples[i]!;
+					const t = field.fog?.length ? Math.exp(-fogDepth(field.fog, origin, d)) : 1;
+					return [L[0] * t, L[1] * t, L[2] * t] as const;
+				}
+			: undefined;
+	return { samples, ...(at ? { at } : {}), exponent: radianceExponent(peak) };
 }
 
 /** Reserve a factor of four for the cosine integral and half-float headroom.
@@ -122,7 +133,7 @@ export function radianceExponent(peak: number): number {
 
 export function integrateAtlas(
 	{ grid, sites, sky }: AtlasRequest,
-	{ samples, exponent } = prepareSkyQuadrature(sky),
+	{ samples, at, exponent } = prepareSkyQuadrature(sky),
 ): AtlasResult {
 	const is = IRRADIANCE_SIZE + 2;
 	const ms = MOMENT_SIZE + 2;
@@ -137,6 +148,7 @@ export function integrateAtlas(
 		meta.set([...site.origin, 1], index * 4);
 		depth.set(site.depth, index * DIRECTION_COUNT);
 		writeMoments(moments, index, site.depth);
+		const local = at ? directions.map((_, i) => at(site.origin, i)) : samples;
 		const escapes: number[] = [];
 		for (let j = 0; j < DIRECTION_COUNT; j += 1) {
 			if (site.hit[j] === 0) escapes.push(j);
@@ -147,7 +159,7 @@ export function integrateAtlas(
 			let blue = 0;
 			for (const j of escapes) {
 				const weight = weights[j]!;
-				const rgb = samples[j]!;
+				const rgb = local[j]!;
 				red += rgb[0] * weight;
 				green += rgb[1] * weight;
 				blue += rgb[2] * weight;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { geographicSkyFrom } from '@portfolio/project-model/units';
 import { horizontalDirection, rec709Luminance } from '$lib/render/atmosphere';
 import { resolveGeographicEnvironment } from '$lib/render/geographic-environment';
@@ -44,6 +44,11 @@ function torontoEveningInstantForAltitude(targetAltitudeDegrees: number): number
 // at 15°, where the unmodelled night-sky floor (airglow, zodiacal light,
 // starlight) dominates the measurement, only the direction is asserted.
 const HALF_MAGNITUDE = 10 ** 0.2;
+
+// Each reference is a long synchronous quadrature, and the file runs past
+// vitest's 60 s worker RPC timeout ("Timeout calling onTaskUpdate") on slow
+// runners; yield a macrotask between tests so the worker can answer.
+beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 describe('twilight against the Patat & Ugolnikov Paranal V-band law', () => {
 	it('stays within half a magnitude of the measured mean law through nautical twilight', { timeout: 60_000 }, () => {

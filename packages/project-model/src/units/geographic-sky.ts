@@ -22,6 +22,7 @@ export function isGeographicSky(sky: SceneSkySource | null | undefined): sky is 
 
 /** The source members a caller supplies; atmosphere and ground have pinned defaults. */
 export type SceneGeographicSkyStart = {
+	readonly clouds?: SceneGeographicSky['clouds'];
 	readonly site: SceneGeographicSite;
 	readonly instant: SceneGeographicInstant;
 	readonly atmosphere?: SceneGeographicAtmosphere;
@@ -36,6 +37,7 @@ export type SceneGeographicSkyStart = {
 export function geographicSkyFrom(start: SceneGeographicSkyStart): SceneGeographicSky {
 	return {
 		kind: SCENE_GEOGRAPHIC_SKY_KIND,
+		...(start.clouds ? { clouds: { ...start.clouds } } : {}),
 		site: {
 			latitude: start.site.latitude,
 			longitude: start.site.longitude,
@@ -163,6 +165,7 @@ export function sameGeographicSky(a: SceneGeographicSky, b: SceneGeographicSky):
 		a.site.northBearing === b.site.northBearing &&
 		a.instant.utcSeconds === b.instant.utcSeconds &&
 		a.instant.offsetMinutes === b.instant.offsetMinutes &&
+		JSON.stringify(a.clouds) === JSON.stringify(b.clouds) &&
 		sameAtmosphere(a.atmosphere, b.atmosphere) &&
 		sameTriple(a.ground.albedo, b.ground.albedo) &&
 		sameArtisticSky(a.artistic, b.artistic)

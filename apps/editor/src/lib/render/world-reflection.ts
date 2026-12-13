@@ -17,6 +17,7 @@ import {
 	type SceneSkySource,
 } from '@portfolio/project-model/units';
 import { horizontalDirection, type SkyRadianceMap } from './atmosphere';
+import { localSky } from './weather/field';
 import { cachedGeographicOpticalProduct } from './geographic-environment';
 import type { SkyColors } from './sky-background';
 import { worldEnvironmentLook } from './world-environment';
@@ -54,9 +55,14 @@ function source<T extends Recipe>(
 export function worldReflectionSources(
 	sky: SceneSkySource | null,
 	_hold?: SceneExposureHold,
-	options?: { readonly allowSyncGeographic?: boolean },
+	options?: { readonly allowSyncGeographic?: boolean; origin?: readonly [number, number, number] },
 ) {
 	if (sky === null) return null;
+	const origin = options?.origin;
+	const spatial = (field: SkyRadianceMap) =>
+		origin && field.weather
+			? { ...field, sample: (d: readonly [number, number, number]) => localSky(field, d, origin) }
+			: field;
 	if (isGeographicSky(sky) && options?.allowSyncGeographic === false) {
 		const product = cachedGeographicOpticalProduct(sky, 'full');
 		if (product === undefined) return null;
@@ -70,10 +76,10 @@ export function worldReflectionSources(
 			exterior: source(
 				{
 					recipe: 'exterior-sky/2',
-					field: product.field,
+					field: spatial(product.field),
 					storageExponent: product.storageExponent,
 				},
-				`exterior-sky/2|${product.opticalKey}`,
+				`exterior-sky/2|${product.opticalKey}${origin ? '@' + origin.join(',') : ''}`,
 			),
 		};
 	}
@@ -90,10 +96,10 @@ export function worldReflectionSources(
 			exterior: source(
 				{
 					recipe: 'exterior-sky/2',
-					field: look.field,
+					field: spatial(look.field),
 					storageExponent: look.storageExponent,
 				},
-				`exterior-sky/2|${look.opticalKey}`,
+				`exterior-sky/2|${look.opticalKey}${origin ? '@' + origin.join(',') : ''}`,
 			),
 		};
 	}
@@ -306,13 +312,52 @@ export function reflectionForSurface(
 					: next.tangent[0] * start.tangent[0] + next.tangent[1] * start.tangent[1];
 			if (aligned * sign > 0) return 'interior';
 		}
-		const middle = wall.samples[Math.floor((wall.samples.length - 1) / 2)]!;
-		const after = wall.samples[Math.floor((wall.samples.length - 1) / 2) + 1]!;
-		return reflectionAt(layout, [
-			(middle.point[0] + after.point[0]) / 2 + (middle.normal[0] * sign * wall.thickness) / 2,
-			(wall.bounds3.min[1] + wall.bounds3.max[1]) / 2,
-			(middle.point[1] + after.point[1]) / 2 + (middle.normal[1] * sign * wall.thickness) / 2,
-		]);
+		return reflectionAt(layout, wallFaceAnchor(wall, sign));
 	}
 	return regionReflection(layout, surface)?.category ?? null;
+}
+
+function wallFaceAnchor(
+	wall: CompiledLayoutGeometry['walls'][number],
+	sign: number,
+): ReflectionAnchor {
+	const middle = wall.samples[Math.floor((wall.samples.length - 1) / 2)]!;
+	const after = wall.samples[Math.floor((wall.samples.length - 1) / 2) + 1]!;
+	return [
+		(middle.point[0] + after.point[0]) / 2 + (middle.normal[0] * sign * wall.thickness) / 2,
+		(wall.bounds3.min[1] + wall.bounds3.max[1]) / 2,
+		(middle.point[1] + after.point[1]) / 2 + (middle.normal[1] * sign * wall.thickness) / 2,
+	];
+}
+
+/**
+ * One World point standing for a surface receiver. E2 reflections evaluate the
+ * cloud layer from here, so a reflected cloud belongs to the receiver, not to
+ * whichever camera is looking at it.
+ */
+export function reflectionAnchorForSurface(
+	layout: CompiledLayoutGeometry,
+	surface: LayoutSurfaceRef,
+): ReflectionAnchor | null {
+	if (surface.kind === 'room-floor' || surface.kind === 'room-lid') {
+		const room = layout.rooms.find((candidate) => candidate.roomId === surface.roomId);
+		if (!room) return null;
+		return [
+			(room.bounds2.min[0] + room.bounds2.max[0]) / 2,
+			surface.kind === 'room-floor' ? room.floorElevation : room.ceilingElevation,
+			(room.bounds2.min[1] + room.bounds2.max[1]) / 2,
+		];
+	}
+	if (surface.kind === 'wall-side') {
+		const wall = layout.walls.find((candidate) => candidate.wallId === surface.wallId);
+		return wall && wall.samples.length >= 2
+			? wallFaceAnchor(wall, wallSideSign(surface.side))
+			: null;
+	}
+	const resolved = resolveLayoutSurfaceReference(layout, surface);
+	if (resolved.kind !== 'resolved') return null;
+	const anchors = resolved.faces.map(layoutSurfaceFaceAnchor).filter((a) => a !== null);
+	if (anchors.length === 0) return null;
+	const mean = (i: number) => anchors.reduce((s, a) => s + a[i]!, 0) / anchors.length;
+	return [mean(0), mean(1), mean(2)];
 }

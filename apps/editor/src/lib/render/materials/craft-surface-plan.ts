@@ -62,6 +62,7 @@ export function buildCraftSurfaceMaterialPlan(
 	const common = {
 		profile: MATERIAL_CRAFT_SURFACE_PROFILE,
 		anisotropy: recipe.anisotropy,
+		...(recipe.wettable ? { wettable: recipe.wettable } : {}),
 		...(recipe.coat === undefined ? {} : { coat: recipe.coat }),
 		...(recipe.sheen === undefined ? {} : { sheen: recipe.sheen }),
 	} as const;

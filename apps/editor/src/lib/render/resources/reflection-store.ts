@@ -110,7 +110,10 @@ const MAX_SELECTIONS = 3;
 
 let bindingSerial = 0;
 
-export function createReflectionStore(onInstall: () => void = () => {}) {
+export function createReflectionStore(
+	onInstall: () => void = () => {},
+	maxSelections = MAX_SELECTIONS,
+) {
 	const ready = new Map<string, ReflectionTarget>();
 	const slots: Slot[] = [];
 	const lifetime = new AbortController();
@@ -229,8 +232,10 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 
 	return {
 		createHandle(kind: ReflectionBinding['kind'] = 'analytic') {
-			if (slots.length === MAX_SELECTIONS)
-				throw new Error('Reflection store allows three live selections');
+			if (slots.length === maxSelections)
+				throw new Error(
+					`Reflection store allows ${maxSelections === 3 ? 'three' : maxSelections} live selections`,
+				);
 			const slot: Slot = {
 				request: null,
 				active: null,
@@ -269,6 +274,18 @@ export function createReflectionStore(onInstall: () => void = () => {}) {
 					// A changed selection supersedes the build it no longer wants
 					// before another microtask can start new work.
 					supersedeIfUnwanted();
+				},
+				/** Withdraw this selection: its listeners see none and its product retires. */
+				release() {
+					const index = slots.indexOf(slot);
+					if (index < 0) return;
+					slot.request = null;
+					install(slot, null);
+					slot.listeners.clear();
+					slots.splice(index, 1);
+					retire();
+					supersedeIfUnwanted();
+					schedule();
 				},
 			};
 		},

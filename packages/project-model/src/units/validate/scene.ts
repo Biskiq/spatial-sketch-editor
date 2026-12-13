@@ -1,3 +1,4 @@
+import { readFog } from '../weather';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import {
 	SCENE_WORLD_LOCAL_FORMAT_VERSION,
@@ -526,6 +527,7 @@ export function validateCameraFreeScenePayload(
 		'entities',
 		'palette',
 		'clusters',
+		'fog',
 		'environment',
 		'artworkLibrary',
 		'surfaceFinishes',
@@ -539,6 +541,7 @@ export function validateCameraFreeScenePayload(
 		);
 		return failed(reader);
 	}
+	const fog = record.fog === undefined ? undefined : readFog(reader, record.fog);
 	const palette = record.palette === undefined ? undefined : readPalette(reader, record.palette);
 	const environment =
 		record.environment === undefined ? undefined : readEnvironment(reader, record.environment);
@@ -589,6 +592,7 @@ export function validateCameraFreeScenePayload(
 			...(library.length === 0 ? {} : { artworkLibrary: library }),
 			...(palette === undefined ? {} : { palette }),
 			...(document.clusters === undefined ? {} : { clusters: document.clusters }),
+			...(fog === undefined ? {} : { fog }),
 			...(environment === undefined ? {} : { environment }),
 		},
 		ignoredOptionalExtensions: [],

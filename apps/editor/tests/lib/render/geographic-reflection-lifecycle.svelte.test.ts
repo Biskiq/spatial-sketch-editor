@@ -161,13 +161,17 @@ async function flushMicrotasks(rounds = 6): Promise<void> {
 }
 
 describe('LF3 local reflection capture during geographic dial preview, commit and cancel', { timeout: 30_000 }, () => {
-	it('aborts an in-flight capture on preview start, resumes on cancel, preserves installed cube on cancel, and waits for full product on commit', async () => {
+	it.each(['dial', 'cloud phase'])('%s aborts an in-flight capture on preview start, resumes on cancel, preserves installed cube on cancel, and waits for full product on commit', async (edit) => {
 		captureStarts.length = 0;
+		const clouds = { base: 420, top: 640, originX: 12, originZ: -3, phaseX: 0, phaseZ: 4, seed: 15, coverage: 0.5, opticalDepth: 3, precipitation: 0 };
 		const sky1 = geographicSkyFrom({
+			...(edit === 'cloud phase' ? { clouds } : {}),
 			site: TORONTO,
 			instant: { utcSeconds: BASE_UTC + 1111, offsetMinutes: -240 },
 		});
-		const sky2 = geographicSkyFrom({
+		const sky2 = edit === 'cloud phase'
+			? geographicSkyFrom({ ...sky1, clouds: { ...clouds, phaseX: 512 } })
+			: geographicSkyFrom({
 			site: TORONTO,
 			instant: { utcSeconds: BASE_UTC + 5555, offsetMinutes: -240 },
 			atmosphere: { ...SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE, aerosolOpticalDepth: 0.05 },
@@ -279,6 +283,11 @@ describe('LF3 local reflection capture during geographic dial preview, commit an
 			expect(captureStarts).toHaveLength(3);
 			const commitCapture = captureStarts[2]!;
 			expect(commitCapture.signal.aborted).toBe(false);
+			expect(commitCapture.contentKey).not.toBe(resumedCapture.contentKey);
+			expect(product2.opticalKey).not.toBe(product1.opticalKey);
+			if (edit === 'cloud phase') {
+				expect(product2.field.sample([0, 1, 0])).not.toEqual(product1.field.sample([0, 1, 0]));
+			}
 			commitCapture.resolve();
 			await flushMicrotasks();
 			expect(reflections.localPhase).toBe('local');

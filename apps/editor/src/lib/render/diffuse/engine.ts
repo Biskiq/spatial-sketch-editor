@@ -32,6 +32,8 @@ import {
 import { stream, vec3 } from './random';
 import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
 import { allFinite, type Solution, solve } from './solve';
+import { precipitation } from '../weather/bake';
+import { saturation } from '@portfolio/project-model/materials';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
 import {
@@ -287,10 +289,12 @@ export class DiffuseEngine {
 		});
 		await lap('refine');
 
+		const fog = request.sources.fog;
+		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
-			!exchangeChanged && previous
+			!exchangeChanged && previous && previous.mediumKey === mediumKey
 				? previous.operator
-				: buildOperator(set, rows, ++this.#generation, o.projection);
+				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
 		work.operatorRebuilt = operator !== previous?.operator;
 		await lap('operator');
 
@@ -299,22 +303,42 @@ export class DiffuseEngine {
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
 		const h0 = new Float64Array(3 * n);
-		const radiance = skyRadiance(request.sources.sky);
+		const radiance = skyRadiance(request.sources.sky, fog);
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
-		const shadows = await shadowPhase(pass, request.sources.lights, h0);
+		const shadows = await shadowPhase(pass, request.sources.lights, h0, request.sources);
 		await lap('shadows');
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
+		if (fog?.length) {
+			labels.add('fog-spatial-quadrature');
+			labels.add('fog-extinction-only-surface-transport');
+		}
+		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
 		const rho = new Float64Array(3 * n);
+		const sheltering = { uncertain: 0 };
 		set.patches.forEach((patch, i) => {
 			const entry = request.reflectance.get(patch.material);
 			if (!entry) labels.add('missing-reflectance');
 			for (const label of entry?.labels ?? []) labels.add(label);
-			rho.set(entry?.rho ?? [0, 0, 0], i * 3);
+			if (entry?.wet) {
+				const amount = request.sources.sky?.field.weather?.layer.precipitation ?? 0;
+				const exposure =
+					amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid, sheltering) : 0;
+				const s = saturation(entry.wet, amount, exposure);
+				// A wet entry without its own integrated ρ is reported, never guessed.
+				if (!entry.wetRho) labels.add('missing-wet-reflectance');
+				const wet = entry.wetRho ?? entry.rho;
+				rho.set(
+					entry.rho.map((a, c) => a * (1 - s) + s * wet[c]!),
+					i * 3,
+				);
+				labels.add('wet-flux-approximation');
+			} else rho.set(entry?.rho ?? [0, 0, 0], i * 3);
 		});
+		if (sheltering.uncertain) labels.add('uncertain-rays');
 		let x0: Float64Array | null = null;
 		if (previous) {
 			x0 = new Float64Array(3 * n);
@@ -336,7 +360,10 @@ export class DiffuseEngine {
 			gatherCount,
 		);
 		const m = request.receivers.length;
-		const W = compressGather(gathered.map((g) => g.row));
+		const W = compressGather(
+			gathered.map((g) => g.row),
+			fog,
+		);
 		const first = new Float64Array(3 * n);
 		const rest = new Float64Array(3 * n);
 		for (let k = 0; k < 3 * n; k++) {
@@ -353,12 +380,19 @@ export class DiffuseEngine {
 		gathered.forEach((g, r) => {
 			skyIrradiance(g.row, radiance, receivers.sky, r * 3);
 			for (const light of lights)
-				addDirect(g.shadows.get(shadowKey(light))!, light, receivers.direct, r * 3);
+				addDirect(
+					g.shadows.get(shadowKey(light))!,
+					light,
+					receivers.direct,
+					r * 3,
+					request.sources,
+				);
 		});
 		await lap('gather');
 
 		const { display, product } = await displayPhase(pass, request.display, {
 			x: solution.x,
+			fog,
 			first,
 		});
 		await lap('display');
@@ -383,6 +417,7 @@ export class DiffuseEngine {
 		}
 
 		this.#state = {
+			mediumKey,
 			optionsKey,
 			set,
 			rows,
