@@ -68,10 +68,12 @@ import { uniformSky } from '../d1-qualification/fixtures';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
 import { punctualSources } from '$lib/render/diffuse/binding';
 import { previewIrradiance, settledDirect } from '$lib/render/diffuse/direct';
+import { pointAttenuation } from '$lib/render/diffuse/sources';
 import { bakeWeather } from '$lib/render/weather/bake';
 import { fogDepth } from '$lib/render/weather/bounds';
 import { march, visibility } from '$lib/render/weather/media';
-import { fogView } from '$lib/render/weather/playback';
+import { fogView, weatherScenes } from '$lib/render/weather/playback';
+import { mediumLight } from '$lib/render/weather/punctual';
 import { opticalWorld } from '../d1-qualification/world';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
 
@@ -664,10 +666,13 @@ const FOG: FogVolume[] = [
 /**
  * Area direct and local media together on the production receiver. The raster
  * Area has no source-transmittance node, so D1's correction replaces its whole
- * open term in fog. The reference is the independent finite-area integral for
- * the surface term plus the CPU ordered-interval march for the camera path; the
- * difference between the lit and dark frames removes only the no-light fog. The
- * same witness runs with an authored shadow on and off.
+ * open term in fog. A profiled Point shares the medium: E2's transmittance is
+ * the light color node's base and the Type C factor multiplies it, so one node
+ * carries both modulations. The reference is the independent finite-area
+ * integral and point segment for the surface term plus the CPU ordered-interval
+ * march for the camera path; the difference between the lit and dark frames
+ * removes only the no-light fog. The same witness runs with the Area's authored
+ * shadow on and off.
  */
 async function fogDirectWitness(
 	read: (scene: Scene, camera: Camera) => Promise<Float32Array>,
@@ -689,21 +694,12 @@ async function fogDirectWitness(
 	scene.add(blocker);
 	const receiver = createSkylightReceiver();
 	floor.material = bindSkylightMaterial(base, receiver, 'g1-fog-witness') as typeof floor.material;
-	const representation = createSceneLightRepresentation({ lights: createLightStore() });
-	representation.update(describeSceneLights(runtime([entity])));
+	// The production binding: E2's transmittance is the Point's base color node,
+	// and the Type C factor multiplies it in the same light node.
+	const representation = createSceneLightRepresentation({ lights: createLightStore(mediumLight) });
+	const pendant = { ...PENDANT, castShadow: false } as SceneLightEntity;
+	representation.update(describeSceneLights(runtime([entity, pendant])));
 	scene.add(representation.object3d);
-	// A bare receiver beside the bound one: if this is lit, the camera and the
-	// Area raster path are sound and the bound material owns any zero.
-	const plainScene = new Scene();
-	const plainFloor = new Mesh(
-		new PlaneGeometry(8, 8),
-		new MeshPhysicalMaterial({ color: 0x808080, roughness: 1, metalness: 0, specularIntensity: 0 }),
-	);
-	plainFloor.rotation.x = -Math.PI / 2;
-	plainScene.add(plainFloor);
-	const plainRepresentation = createSceneLightRepresentation({ lights: createLightStore() });
-	plainRepresentation.update(describeSceneLights(runtime([entity])));
-	plainScene.add(plainRepresentation.object3d);
 
 	const opticalFloor = new Mesh(new PlaneGeometry(8, 8), new MeshLambertMaterial());
 	opticalFloor.rotation.x = -Math.PI / 2;
@@ -723,6 +719,8 @@ async function fogDirectWitness(
 	camera.updateMatrixWorld(true);
 	const view = fogView({ refine: 'always', steps: [8, 16] });
 	view.updateCamera(camera);
+	// The production medium hook reads this render Scene's volumes.
+	weatherScenes.set(scene, { volumes: FOG, view });
 	// Local media only: identity E1 terms, so `apply` attenuates this surface by
 	// its own local optical depth and adds the bank's local in-scatter.
 	const fogNode = Fn(() => {
@@ -780,18 +778,28 @@ async function fogDirectWitness(
 		);
 	};
 	show(true);
-	const plain = await read(plainScene, camera);
 	// A clear reading separates the surface term from the bank's in-scatter.
 	view.set(undefined);
 	const clear = await read(scene, camera);
 	view.set(baked?.fog);
 	const lit = await read(scene, camera);
+	// Isolate the Point term: the Area's preview + correction, the surface
+	// environment bank and the fog in-scatter are identical in both frames, so
+	// the difference is the Point's profile × medium × cosine through the same
+	// camera path. The baked local in-scatter does not depend on raster light
+	// visibility and so cancels.
+	const realizedPendant = representation.lightOf(pendant.id) as unknown as {
+		visible: boolean;
+	} | null;
+	if (realizedPendant) realizedPendant.visible = false;
+	const withoutPoint = await read(scene, camera);
+	if (realizedPendant) realizedPendant.visible = true;
 	show(false);
 	const dark = await read(scene, camera);
 	const rho = 0.5;
 	const source = lightSources.lights.find((light) => light.kind === 'rect')!;
 	const area = emitterArea(source.emitter);
-	const reference = points.map(([x, z], pointIndex) => {
+	const reference = points.map(([x, z]) => {
 		const { value } = texel(lit, camera, x, z);
 		const at: Vec3 = [x, 0.02, z];
 		const siteIndex = sites.findIndex(
@@ -801,6 +809,8 @@ async function fogDirectWitness(
 		const component =
 			display.components?.direct?.[(siteIndex * NORMALS.length + UP) * 3] ?? NaN;
 		const preview = previewIrradiance(settledDirect(lightSources.lights, FOG), at, UP_NORMAL)[0]!;
+		// D1 owns only the Area's settled term; the profiled Point stays in the
+		// raster light node, where its profile and medium transmission compose.
 		const settled = preview + component;
 		const darkValue = texel(dark, camera, x, z).value;
 		let direct = 0;
@@ -823,6 +833,35 @@ async function fogDirectWitness(
 			direct += g * medium * t / samples;
 		}
 		direct *= source.radiance[0]!;
+		const pendantSource = lightSources.lights.find((light) => light.kind === 'point')!;
+		const toPendant: Vec3 = [
+			pendantSource.position[0] - at[0],
+			pendantSource.position[1] - at[1],
+			pendantSource.position[2] - at[2],
+		];
+		const pendantDistance = Math.hypot(...toPendant);
+		const pendantDirection: Vec3 = [
+			toPendant[0]! / pendantDistance,
+			toPendant[1]! / pendantDistance,
+			toPendant[2]! / pendantDistance,
+		];
+		const pendantCos = Math.max(0, pendantDirection[1]);
+		// `pointAttenuation` applies the Type C factor once; the authored shadow
+		// is off, so the raster light and this reference both omit V1.
+		const pendantMedium = Math.exp(-fogDepth(FOG, at, pendantDirection, pendantDistance));
+		const pendantDirect =
+			pendantSource.intensity[0]! *
+			pointAttenuation(pendantSource, pendantDistance, pendantDirection) *
+			pendantCos *
+			pendantMedium;
+		const pointProfile = pendantSource.profile
+			? profileFactor(
+					pendantSource.profile.table,
+					pendantSource.profile.peak,
+					profileAxes(PENDANT.rotation),
+					[-pendantDirection[0]!, -pendantDirection[1]!, -pendantDirection[2]!],
+				)
+			: 1;
 		const from = camera.position.toArray() as unknown as Vec3;
 		const delta: Vec3 = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
 		const distance = Math.hypot(...delta);
@@ -838,19 +877,25 @@ async function fogDirectWitness(
 			distance,
 			32,
 		);
-		const pixelExpected = path.T[0]! * (rho / Math.PI) * direct + path.S[0]!;
+		const pointExpectedPixel = path.T[0]! * (rho / Math.PI) * pendantDirect;
+		const pointPixel = value - texel(withoutPoint, camera, x, z).value;
+		const pixelExpected =
+			path.T[0]! * (rho / Math.PI) * (direct + pendantDirect) + path.S[0]!;
 		return {
 			at,
 			value,
 			dark: darkValue,
 			clear: texel(clear, camera, x, z).value,
-			plain: texel(plain, camera, x, z).value,
-			receiver: result.receivers.direct[pointIndex * 3],
 			component,
 			preview,
 			settled,
 			expected: direct,
 			relative: relative(settled, direct),
+			point: pendantDirect,
+			pointProfile,
+			pointPixel,
+			pointExpectedPixel,
+			pointRelative: relative(pointPixel, pointExpectedPixel),
 			lit: value - darkValue,
 			pixelExpected,
 			pixelRelative: relative(value, pixelExpected),
@@ -867,7 +912,7 @@ async function fogDirectWitness(
 	};
 	receiver.dispose();
 	representation.dispose();
-	plainRepresentation.dispose();
+	weatherScenes.delete(scene);
 	view.dispose();
 	return report;
 }
@@ -1038,6 +1083,15 @@ async function run(): Promise<Record<string, unknown>> {
 		fogShadowPolicy:
 			fogShadow.rows[1]!.settled < 0.9 * fogOpen.rows[1]!.settled &&
 			fogOpen.rows[1]!.settled > 0.1 * fogOpen.rows[0]!.settled,
+		// The profiled Point's Type C factor multiplies E2's transmittance in the
+		// same light node; the rendered pixel carries both. At least one site is
+		// off the profile peak, so an isotropic substitute cannot pass.
+		fogProfiledPoint:
+			fogShadow.rows.every(
+				(row) =>
+					row.point > 0.1 && row.pointPixel > 0.02 && row.pointRelative < 0.05,
+			) &&
+			fogShadow.rows.some((row) => Math.abs(row.pointProfile - 1) > 0.05),
 		// Stage-mounted: the raster preview is untouched in the open, dark under a
 		// blocker and ordered across the penumbra; the withdrawn bank restores the
 		// provisional raster exactly, and the profiled Point redistributes its flux.

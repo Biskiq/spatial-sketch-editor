@@ -51,6 +51,7 @@ import {
 	cloneDirectRow,
 	directBytes,
 	directCorrection,
+	directFrame,
 	DIRECT_STRIDE,
 	emptyDirectRow,
 	settledDirect,
@@ -347,7 +348,7 @@ export async function gatherDisplay(
 		const sampleOf = (source: string) => stream(seed, `${key}#direct:${source}`);
 		/** A fresh row: every sample drawn in the current emitter frame. */
 		const rebuild = (source: SettledRectSource, recast: boolean) => {
-			const row = emptyDirectRow(source.geometry, directSamples);
+			const row = emptyDirectRow(directFrame(source), directSamples);
 			const uv = sampleOf(source.key);
 			for (let k = 0; k < row.count; k++)
 				castDirectSample(scene, source, start, row, k, uv, directWork);
@@ -372,7 +373,7 @@ export async function gatherDisplay(
 				const prior = old.direct.get(source.key);
 				// A changed emitter frame invalidates every sample; an unchanged one
 				// keeps them, and only blockers that cross a segment recast.
-				if (prior === undefined || prior.frame !== source.geometry) {
+				if (prior === undefined || prior.frame !== directFrame(source)) {
 					rays.direct.set(source.key, rebuild(source, prior !== undefined));
 					continue;
 				}

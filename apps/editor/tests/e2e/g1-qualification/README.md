@@ -265,12 +265,28 @@ second fog modulation is introduced.
 replaces the **whole** preview term: `correction = mean(g·T_medium·T_V1) − E_open_polygon`, so
 `preview + correction` equals the fogged settled direct term and medium attenuation is applied once.
 This also covers an Area authored with `castShadow: false`: fog is the physical term, not an
-occlusion policy. Clear air keeps the accepted rule (`mean g·(T − 1)`, exactly zero when open). The
-browser fog witness compares the rendered surface at three sites, with the authored shadow on and
-off, against the same finite-area quadrature and `march` view path; both backends pass all three fog
-gates. The CPU `direct.test.ts` gate is 2.5 % against an independent capture; the browser's direct
-component is a separate 512-sample estimate, so the witness gates the **rendered** surface (≤ 10 %),
-which is the observable contract, and records the component/preview split for diagnosis.
+occlusion policy. Clear air keeps the accepted rule (`mean g·(T − 1)`, exactly zero when open).
+
+The same browser fog scene carries a profiled Point with the same authored peak candela. The
+production light store binds E2's transmittance as the Point's base color node, and the Type C
+factor multiplies that node, so profile and medium compose in one light node. The reference is the
+point segment with its profile factor, medium transmittance and cosine, plus the same `march` view
+path. The witness compares the rendered surface at three sites, with the Area's authored shadow on
+and off. Hiding only the Point light cancels the Area, the environment bank and the local in-scatter,
+leaving the Point's Type C factor times E2's transmittance through the same camera path. The CPU
+`direct.test.ts` gate is 2.5 %
+against an independent capture. The browser's direct component is a separate 4 096-area-sample
+estimate per site (1 048 576 V1 rays at 256 sites with the authored shadow on), so the witness gates
+the **rendered** surface (≤ 10 %), which is the observable contract, and records the
+component/preview/Point split for diagnosis.
+
+| Fog check | Gate | WebGPU | WebGL2 |
+| --- | --- | --- | --- |
+| Rendered surface, shadow on (worst of 3 sites) | ≤ 10 % | 7.03 % | 7.03 % |
+| Rendered surface, shadow off (worst of 3 sites) | ≤ 10 % | 6.05 % | 6.05 % |
+| Isolated Point term, profile × medium (worst of 3 sites) | < 5 % | 0.33 % | 0.33 % |
+| Area shadow policy: shadowed / open settled term at site 1 | shadowed < 0.9 × open | 25.06 / 52.03 | 25.06 / 52.03 |
+| Point profile factor at the 3 sites | at least one ≠ 1 | 0.445, 0.865, 0.358 | same |
 
 ## Accelerators
 

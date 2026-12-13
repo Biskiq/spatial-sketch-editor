@@ -57,6 +57,9 @@ export function visibility(
 		return result.transmission;
 	return black;
 }
+/** Pull the emitter endpoint back so its own mounting surface cannot block it. */
+const EMITTER_OFFSET = 1e-5;
+
 export type MediumWorld = {
 	scene: OpticalScene;
 	volumes: readonly FogVolume[];
@@ -132,7 +135,7 @@ export function incidentSource(
 				false,
 				light.shadow !== false,
 			);
-		} else {
+		} else if (light.kind === 'rect') {
 			// A finite Area contributes its own sampled radiance: uniform by area
 			// through the shared G1 sampler, finite V1 visibility to each emitter
 			// point, and that segment's medium transmittance. No punctual substitute.
@@ -149,8 +152,16 @@ export function incidentSource(
 				if (sample === null) continue;
 				const scale =
 					sample.cosLight / (count * sample.distance * sample.distance * sample.pdfArea);
-				add(sample.direction, light.radiance, scale, sample.point, false, light.shadow);
+				const end: Vec3 = [
+					sample.point[0] - sample.direction[0] * EMITTER_OFFSET,
+					sample.point[1] - sample.direction[1] * EMITTER_OFFSET,
+					sample.point[2] - sample.direction[2] * EMITTER_OFFSET,
+				];
+				add(sample.direction, light.radiance, scale, end, false, light.shadow);
 			}
+		} else {
+			const exhaustive: never = light;
+			void exhaustive;
 		}
 	}
 	return sum;

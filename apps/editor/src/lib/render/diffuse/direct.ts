@@ -86,9 +86,15 @@ export type SettledRectSource = {
 
 export type SettledDirect = {
 	readonly sources: readonly SettledRectSource[];
+	/** Dense fog owns one replacement mode for both the bank and its consumer. */
+	readonly volumetric: boolean;
 	/** Stable identity of the replaced set (sources and their previews). */
 	readonly key: string;
 };
+
+/** Retained-sample identity: emitter frame plus the V1 policy that produced T. */
+export const directFrame = (source: SettledRectSource): string =>
+	`${source.geometry}|shadow:${source.shadow ? 1 : 0}`;
 
 /** The emitter frame a retained rectangle sample depends on. */
 const rectGeometry = (emitter: RectEmitter): string =>
@@ -128,6 +134,7 @@ export function settledDirect(
 	}
 	return {
 		sources,
+		volumetric,
 		key: JSON.stringify(sources.map((source) => [source.key, source.preview])),
 	};
 }
@@ -236,7 +243,7 @@ export function directCorrection(
 	out: Rgb,
 	fog?: readonly FogVolume[],
 ): void {
-	const volumetric = fog?.some((volume) => volume.density > 0) ?? false;
+	const volumetric = settled.volumetric;
 	for (const source of settled.sources) {
 		const row = rows.get(source.key);
 		if (row === undefined) continue;
@@ -270,11 +277,6 @@ export function directCorrection(
 	}
 }
 
-/**
- * The raster preview's own unblocked irradiance at this point and normal: what the
- * LTC Area draws (exactly the horizon-clipped polygon integral). Reported for
- * qualification; never added to the correction.
- */
 /** The raster LTC preview's unblocked irradiance of one source at one point. */
 function openIrradiance(source: SettledRectSource, origin: Vec3, normal: Vec3): Rgb {
 	const f = polygonFormFactor(
@@ -287,6 +289,11 @@ function openIrradiance(source: SettledRectSource, origin: Vec3, normal: Vec3): 
 	return [e * source.radiance[0]!, e * source.radiance[1]!, e * source.radiance[2]!];
 }
 
+/**
+ * The raster preview's whole unblocked irradiance: what the LTC Areas draw at
+ * this point, exactly the horizon-clipped polygon integral. Reported for
+ * qualification; never added to the correction.
+ */
 export function previewIrradiance(settled: SettledDirect, origin: Vec3, normal: Vec3): Rgb {
 	const out: Rgb = [0, 0, 0];
 	for (const source of settled.sources) {

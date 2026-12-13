@@ -414,6 +414,32 @@ describe('G1 settled direct on display receivers', () => {
 
 			expect(Math.abs(installed - expected)).toBeLessThan(0.025 * Math.max(expected, 1));
 		}
+
+		// A warm authored-shadow toggle in fog must recast the retained rows: the
+		// V1 policy that produced T is part of the row identity, not only geometry.
+		const fogged = async (shadow: boolean, warm: boolean) => {
+			const lights = [{ ...PANEL, shadow }];
+			const result = await (warm
+				? engine
+				: new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 12 })
+			).update(world.scene, {
+				reflectance: world.reflectance(),
+				sources: { sky: null, fog, lights, key: `fogged-toggle:${shadow}` },
+				receivers: [],
+				changes: world.take(),
+				gatherRays: 0,
+				display: board(SITES, 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.display!;
+		};
+		const off = await fogged(false, true);
+		const open = await fogged(false, false);
+		expect(directAt(off, 1)).toEqual(directAt(open, 1));
+		const on = await fogged(true, true);
+		const shadowedCold = await fogged(true, false);
+		expect(directAt(on, 1)).toEqual(directAt(shadowedCold, 1));
+		expect(directAt(on, 1)).not.toEqual(directAt(off, 1));
 	});
 
 	it('transfers the signed direct bank to the display host', () => {
