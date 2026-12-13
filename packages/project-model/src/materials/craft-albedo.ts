@@ -170,11 +170,15 @@ function integrateGgx(
 	return finish(values, axis);
 }
 
+// Per realm, including arbitrary authored dielectric IORs and sheen
+// roughness. One fixed-size values array per entry, at most 4.5 MiB.
+export const CRAFT_TABLE_LIMIT = 1024;
 const cache = new Map<string, AlbedoTable>();
 
 function cached(key: string, build: () => AlbedoTable): AlbedoTable {
 	let table = cache.get(key);
 	if (table === undefined) {
+		if (cache.size >= CRAFT_TABLE_LIMIT) cache.delete(cache.keys().next().value!);
 		table = build();
 		cache.set(key, table);
 	}

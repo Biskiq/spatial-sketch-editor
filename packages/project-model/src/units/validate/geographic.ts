@@ -1,3 +1,4 @@
+import { readCloud } from '../weather';
 import {
 	SCENE_EXPOSURE_BASELINE_EV_MAX,
 	SCENE_EXPOSURE_BASELINE_EV_MIN,
@@ -153,6 +154,7 @@ export function readGeographicSky(
 		'site',
 		'instant',
 		'atmosphere',
+		'clouds',
 		'ground',
 		'artistic',
 	]);
@@ -230,6 +232,9 @@ export function readGeographicSky(
 			: readArtisticSky(reader, record.artistic, `${path}.artistic`);
 
 	const sky: SceneGeographicSky = {
+		...(record.clouds === undefined
+			? {}
+			: { clouds: readCloud(reader, record.clouds, path + '.clouds') }),
 		kind: SCENE_GEOGRAPHIC_SKY_KIND,
 		site,
 		instant,

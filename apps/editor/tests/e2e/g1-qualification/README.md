@@ -183,9 +183,9 @@ raster light and a real D1 solve; `evidence/browser/*.json`):
 | --- | --- | --- | --- |
 | Open site: installed / withdrawn raster preview | ≤ 2 % | 1.0272 / 1.0256 (+0.16 %) | 1.0272 / 1.0256 |
 | Contact under the slat: installed / withdrawn | < 15 % | 0 / 17.596 | 0 / 17.596 |
-| Slat edge: installed / withdrawn | 5–90 % | 1.8033 / 5.1002 (35.4 %) | 1.8113 / 5.1002 (35.5 %) |
+| Slat edge: installed / withdrawn | 5–90 % | 1.7988 / 5.1002 (35.3 %) | 1.8032 / 5.1002 (35.4 %) |
 | Provisional `installDisplay(null)` restores the preview; reinstall restores the bank | exact | pass | pass |
-| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.833 installed, 0.713 display fallback, 0.590 receiver detached ms | 16.70 / 16.67 / 16.68 ms (readback-bound) |
+| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.807 installed, 0.730 display fallback, 0.570 receiver detached ms | 16.72 / 16.65 / 16.62 ms (readback-bound) |
 
 The witness mounts the production display receiver and light path, not the editor's CanvasHost
 shell. The open site is farther from the panel than the penumbra site, so the absolute values are
@@ -204,7 +204,7 @@ lattice sites only.
 | Luminous face shows its panel radiance (scene-linear, nits) | ≤ 1e-3 | 2.8e-8 (884.194 nits) | 2.8e-8 (884.194 nits) |
 | Profiled Point / plain Point, map off: worst relative over 3 sites, Lambert and C2 | ≤ 2 % | 0.446 % | 0.446 % |
 | Profiled Point, map on: two blocked sites / open site, Lambert and C2 | < 2 % of open / ≤ 3 % | 0 / 0.440674 vs 0.438717 (0.446 %) | 0 / same |
-| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.60 vs 0.59 ms | 16.77 vs 16.71 ms |
+| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.61 vs 0.63 ms | 16.77 vs 16.73 ms |
 
 The 0.79 % is r187's LTC horizon-clip sphere approximation. r187 uses the constant +Z as the view
 direction for an orthographic camera, so a view straight down a receiver's normal collapses the LTC
@@ -247,8 +247,9 @@ after `apply` and before the profile wrap. The profile multiplies any `colorNode
 never replaces it, so E2's punctual-light medium transmittance and the photometric factor compose
 in one light node. The unit contract is
 *composes the profile with the local light hook instead of replacing its node* in
-`shaped-fixture-lights.test.ts`. E2's `weather/punctual.ts` is not in this worktree; the hook is
-the compatible seam, and this branch does not add a second modulation path.
+`shaped-fixture-lights.test.ts`. E2's medium in-scatter stays punctual (Point/Spot); a finite Area
+is not approximated there, so fog never becomes a second Area modulation path. E2's
+`weather/punctual.ts` composes through the same hook; this branch adds no second modulation path.
 
 ## Accelerators
 

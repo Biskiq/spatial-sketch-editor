@@ -24,6 +24,7 @@ import {
 	CAMERA_UNIT_FORMAT_VERSION,
 	EXPERIENCE_UNIT_FORMAT_VERSION,
 	RESOURCE_UNIT_FORMAT_VERSION,
+	geographicSkyFrom,
 	skyFromPreset,
 	SCENE_UNIT_FORMAT_VERSION,
 	UNIT_ENVELOPE_SOURCE_KIND,
@@ -77,6 +78,7 @@ async function unitEnvelope(projectId, label = 'S05 unit', options = {}) {
 				textures: options.textures ?? [],
 				materials: options.materials ?? [],
 				entities: options.sceneEntities ?? [],
+				...(options.fog === undefined ? {} : { fog: options.fog }),
 				...(options.palette === undefined ? {} : { palette: options.palette }),
 				...(options.environment === undefined ? {} : { environment: options.environment }),
 				...(options.artworkLibrary === undefined ? {} : { artworkLibrary: options.artworkLibrary })
@@ -218,7 +220,7 @@ test('a Scene unit carrying a native form saves canonically and reloads identica
 	);
 	// Save stores the captured canonical bytes at the admitted unit versions.
 	assert.equal(SCENE_UNIT_FORMAT_VERSION, 24);
-	assert.equal(RESOURCE_UNIT_FORMAT_VERSION, 10);
+	assert.equal(RESOURCE_UNIT_FORMAT_VERSION, 11);
 	const storedScene = stored.rows[0].document.units.scene;
 	const canonicalScene = JSON.parse(request.capture.canonicalJson).units.scene;
 	assert.equal(storedScene.header.formatVersion, SCENE_UNIT_FORMAT_VERSION);
@@ -1098,4 +1100,23 @@ test('a shipped asset record whose revision is not the production pin refuses be
 	assert.ok(captured.issues.some((issue) => issue.code === 'asset-revision-mismatch'));
 	const exists = await pool.query('SELECT 1 FROM projects WHERE id = $1', [projectId]);
 	assert.equal(exists.rows.length, 0);
+});
+
+test('weather reopens with the same phase and fog occurrences, excluding derived fields', async () => {
+	const projectId = nextProjectId();
+	createdProjects.push(projectId);
+	const owner = `owner:${randomUUID()}`;
+	const sky = geographicSkyFrom({
+		site: { latitude: 43, longitude: -79, elevation: 76, northBearing: 0 },
+		instant: { utcSeconds: 1750525200, offsetMinutes: -240 },
+		clouds: {
+			base: 400, top: 650, opticalDepth: 4, coverage: 0.5, seed: 14,
+			originX: 7, originZ: 15, phaseX: 30, phaseZ: -51, precipitation: 0.8
+		}
+	});
+	const fog = [{ id: 'bank', center: [0, 0, 3], halfSize: [2, 2, 1], density: 0.4, yaw: 0, albedo: [0.9, 0.7, 0.5], g: 0.6 }];
+	const envelope = await unitEnvelope(projectId, 'Observatory', { environment: { sky }, fog });
+	await saveAcceptedSource(pool, owner, await requestFor(envelope));
+	const reopened = await loadProject(pool, owner, projectId);
+	assert.deepEqual(reopened.document.units.scene.data, envelope.units.scene.data);
 });

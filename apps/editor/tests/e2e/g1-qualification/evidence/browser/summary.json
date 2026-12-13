@@ -1,7 +1,7 @@
 {
   "webgpu": {
     "backend": "webgpu",
-    "elapsedMs": 2242,
+    "elapsedMs": 1393,
     "checks": {
       "areaMatchesFormFactor": true,
       "faceOneSided": true,
@@ -352,7 +352,7 @@
               0,
               0.175376941437821
             ],
-            "value": 1.8033218383789062
+            "value": 1.7988321781158447
           }
         ],
         "withdrawn": [
@@ -404,7 +404,7 @@
               0,
               0.175376941437821
             ],
-            "value": 1.8033218383789062
+            "value": 1.7988321781158447
           }
         ],
         "correction": {
@@ -413,22 +413,22 @@
           "rays": 32768
         },
         "costMs": {
-          "installed": 0.8333333333333334,
-          "withdrawn": 0.7133333325386048,
-          "bare": 0.5899999976158142
+          "installed": 0.8066666682561239,
+          "withdrawn": 0.7299999992052714,
+          "bare": 0.5700000007947286
         }
       }
     },
     "costMs": {
-      "area": 0.6033333341280619,
-      "equalFluxPoint": 0.5900000015894572,
-      "ratio": 1.0225988686486183
+      "area": 0.6100000023841858,
+      "equalFluxPoint": 0.6299999992052714,
+      "ratio": 0.9682539732598174
     },
     "errors": []
   },
   "webgl2": {
     "backend": "webgl2",
-    "elapsedMs": 4957,
+    "elapsedMs": 4561,
     "checks": {
       "areaMatchesFormFactor": true,
       "faceOneSided": true,
@@ -779,7 +779,7 @@
               0,
               0.1753769414378219
             ],
-            "value": 1.8113471269607544
+            "value": 1.8032270669937134
           }
         ],
         "withdrawn": [
@@ -831,7 +831,7 @@
               0,
               0.1753769414378219
             ],
-            "value": 1.8113471269607544
+            "value": 1.8032270669937134
           }
         ],
         "correction": {
@@ -840,16 +840,16 @@
           "rays": 32768
         },
         "costMs": {
-          "installed": 16.696666665871938,
-          "withdrawn": 16.67000000079473,
-          "bare": 16.67666666507721
+          "installed": 16.72333333094915,
+          "withdrawn": 16.65,
+          "bare": 16.62333333492279
         }
       }
     },
     "costMs": {
-      "area": 16.770000000794727,
-      "equalFluxPoint": 16.710000002384184,
-      "ratio": 1.003590664177258
+      "area": 16.769999996821085,
+      "equalFluxPoint": 16.72666666507721,
+      "ratio": 1.0025906734803502
     },
     "errors": []
   }

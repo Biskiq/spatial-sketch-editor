@@ -110,7 +110,7 @@ export const LAYOUT_UNIT_FORMAT_VERSION = LAYOUT_WALL_FIRST_FORMAT_VERSION;
 export const SCENE_UNIT_FORMAT_VERSION = 24 as const;
 export const CAMERA_UNIT_FORMAT_VERSION = 1 as const;
 export const EXPERIENCE_UNIT_FORMAT_VERSION = 4 as const;
-export const RESOURCE_UNIT_FORMAT_VERSION = 10 as const;
+export const RESOURCE_UNIT_FORMAT_VERSION = 11 as const;
 
 /** The five admitted unit domains, in stable order. */
 export const UNIT_DOMAINS = ['layout', 'scene', 'camera', 'experience', 'resources'] as const;
@@ -231,6 +231,7 @@ export type CameraFreeSceneDocument = {
 	 * means Paper (no Sky) and Natural (no treatment). The internal world-local
 	 * format-1 document keeps its envelope and does not carry this record.
 	 */
+	fog?: readonly import('./weather').FogVolume[];
 	environment?: SceneEnvironment;
 };
 

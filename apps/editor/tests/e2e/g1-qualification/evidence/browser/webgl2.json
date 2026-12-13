@@ -1,6 +1,6 @@
 {
   "backend": "webgl2",
-  "elapsedMs": 4957,
+  "elapsedMs": 4561,
   "checks": {
     "areaMatchesFormFactor": true,
     "faceOneSided": true,
@@ -351,7 +351,7 @@
             0,
             0.1753769414378219
           ],
-          "value": 1.8113471269607544
+          "value": 1.8032270669937134
         }
       ],
       "withdrawn": [
@@ -403,7 +403,7 @@
             0,
             0.1753769414378219
           ],
-          "value": 1.8113471269607544
+          "value": 1.8032270669937134
         }
       ],
       "correction": {
@@ -412,16 +412,16 @@
         "rays": 32768
       },
       "costMs": {
-        "installed": 16.696666665871938,
-        "withdrawn": 16.67000000079473,
-        "bare": 16.67666666507721
+        "installed": 16.72333333094915,
+        "withdrawn": 16.65,
+        "bare": 16.62333333492279
       }
     }
   },
   "costMs": {
-    "area": 16.770000000794727,
-    "equalFluxPoint": 16.710000002384184,
-    "ratio": 1.003590664177258
+    "area": 16.769999996821085,
+    "equalFluxPoint": 16.72666666507721,
+    "ratio": 1.0025906734803502
   },
   "errors": []
 }

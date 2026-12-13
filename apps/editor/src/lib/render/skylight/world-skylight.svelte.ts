@@ -1,3 +1,4 @@
+import { weatherScenes } from '../weather/playback';
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 import { useThrelte } from '@threlte/core';
 import { onDestroy, untrack } from 'svelte';
@@ -33,6 +34,15 @@ export function provideSpatialSkylight(
 	if (!owner || !resources?.skylight) return null;
 	const { scene: world } = useThrelte();
 	const scene = (): Scene => world;
+	function local(product: GeographicOpticalProduct | null) {
+		const fog = weatherScenes.get(world)?.volumes;
+		if (!product || !fog?.length) return product;
+		return {
+			...product,
+			opticalKey: product.opticalKey + '|fog=' + JSON.stringify(fog),
+			field: { ...product.field, fog },
+		};
+	}
 	// Bumped on every publication or detach, so `presents` is reactive.
 	let publications = $state(0);
 	const bump = () => {
@@ -63,7 +73,7 @@ export function provideSpatialSkylight(
 		const geographic = sky !== null && isGeographicSky(sky);
 		producer.source(
 			geographic,
-			geographic ? (cachedGeographicOpticalProduct(sky) ?? null) : null,
+			geographic ? local(cachedGeographicOpticalProduct(sky) ?? null) : null,
 			paused,
 		);
 		bump();
@@ -74,7 +84,7 @@ export function provideSpatialSkylight(
 	});
 	attachSkylight(publication, readSky, (product: GeographicOpticalProduct) => {
 		void publications;
-		return producer.presents(product);
+		return producer.presents(local(product)!);
 	});
 	return producer;
 }

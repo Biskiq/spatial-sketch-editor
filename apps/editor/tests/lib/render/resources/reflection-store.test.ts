@@ -159,4 +159,33 @@ describe('Canvas reflection ownership', () => {
 		exterior.request(null);
 		store.dispose();
 	});
+
+	it('releases a withdrawn selection, retires its product and frees its residency', async () => {
+		const store = createReflectionStore(() => {}, 2);
+		const a = store.createHandle();
+		const b = store.createHandle();
+		expect(() => store.createHandle()).toThrow('2 live selections');
+		const owned = target();
+		const shared = target();
+		const seen: (InstalledReflection | null)[] = [];
+		a.binding.subscribe((value) => seen.push(value));
+		b.binding.subscribe(() => {});
+		a.request({ key: 'a', realize: async () => owned });
+		b.request({ key: 'b', realize: async () => shared });
+		await store.settled();
+		expect(seen.at(-1)).toBe(owned);
+		a.release();
+		expect(seen.at(-1)).toBe(null);
+		expect(owned.dispose).toHaveBeenCalledTimes(1);
+		expect(shared.dispose).not.toHaveBeenCalled();
+		expect(store.stats().ready).toBe(1);
+		const c = store.createHandle();
+		c.binding.subscribe(() => {});
+		c.request({ key: 'b', realize: async () => target() });
+		await store.settled();
+		expect(store.stats()).toMatchObject({ ready: 1, builds: 2 });
+		a.release();
+		store.dispose();
+		expect(shared.dispose).toHaveBeenCalledTimes(1);
+	});
 });

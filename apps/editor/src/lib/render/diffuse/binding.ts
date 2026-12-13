@@ -19,7 +19,7 @@ import { rectFromFrame, type Vec3 as EmitterVec3 } from '../emitters/sampling';
 import { punctualLights } from '../skylight/bounce-key';
 import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
-import { reflectanceOf, type Reflectance } from './reflectance';
+import { reflectanceOf, wettableReflectance, type Reflectance } from './reflectance';
 import type { DiffuseLight, Rgb } from './types';
 
 type Entries = ReturnType<typeof participants>;
@@ -72,7 +72,10 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
  */
 export function admittedReflectance(material: Material): Reflectance {
 	const entry = withAlphaChannel(reflectanceOf(material), material);
-	if (diffuseQualified(material)) return entry;
+	if (diffuseQualified(material)) {
+		const wet = material.userData.wettable;
+		return wet ? { ...entry, wet, ...wettableReflectance(material, wet) } : entry;
+	}
 	const label = proceduralReflectance(material) ? 'procedural-reflectance' : 'unqualified-lobe';
 	return { rho: [0, 0, 0], labels: [...new Set([...entry.labels, label])].sort() };
 }
@@ -90,7 +93,7 @@ export function participantReflectance(entries: Entries): {
 				? { rho: [0, 0, 0] as Rgb, labels: ['uncertain-participant'] }
 				: admittedReflectance(material);
 			table.set(material.uuid, entry);
-			return `${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
+			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});
 		parts.push(`${(mesh as Mesh).uuid}=${slots.join('|')}`);
 	}

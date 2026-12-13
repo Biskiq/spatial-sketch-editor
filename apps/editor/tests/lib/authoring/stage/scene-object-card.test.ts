@@ -94,8 +94,8 @@ function snapshotOf(entities: readonly unknown[] = [BOX]): StageReadSnapshot {
 					}
 				},
 				resources: {
-					header: { formatVersion: 10, contentRevision: 'sha256-resources' },
-					data: { formatVersion: 10, resources: [] }
+					header: { formatVersion: 11, contentRevision: 'sha256-resources' },
+					data: { formatVersion: 11, resources: [] }
 				}
 			}
 		} as unknown as ProjectEnvelope

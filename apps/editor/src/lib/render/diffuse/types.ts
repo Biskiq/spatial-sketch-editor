@@ -62,6 +62,8 @@ export type DiffuseLight =
 	  };
 
 export type DiffuseSources = {
+	fog?: readonly import('@portfolio/project-model/units').FogVolume[];
+	skyIrradiance?: Vec3;
 	/** The disc-free, Earth-intersected World sky field; `null` for an unlit (night or interior) World. */
 	sky: SkyInput | null;
 	lights: readonly DiffuseLight[];
@@ -74,7 +76,15 @@ export type DiffuseSources = {
  * flux-averaged Lambert share LF6 admits; a material without an entry is an occluder
  * that reflects nothing diffusely, and is reported.
  */
-export type ReflectanceTable = ReadonlyMap<string, { rho: Rgb; labels?: readonly string[] }>;
+export type ReflectanceTable = ReadonlyMap<
+	string,
+	{
+		wet?: import('@portfolio/project-model/materials').Wettable;
+		wetRho?: Rgb;
+		rho: Rgb;
+		labels?: readonly string[];
+	}
+>;
 
 export type DiffuseOptions = {
 	/** Solver patch edge, metres. */

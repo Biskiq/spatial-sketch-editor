@@ -15,6 +15,7 @@
  *   fibre axis and `v` along whichever cross axis lies in the surface (exact
  *   for planar panels, a documented approximation on curved ones).
  */
+import { saturation, wetBsdf } from './wet';
 import { type CraftBaseComponent, type CraftBsdf, type Rgb } from './craft-bsdf';
 import { weaveWeights, type WeaveWeights } from './craft-weave';
 import {
@@ -36,6 +37,8 @@ import type { Vec3 } from './solid-wood';
 export const CRAFT_TIMBER_IOR = 1.5;
 
 export type CraftEvalInput = {
+	readonly precipitation?: number;
+	readonly exposure?: number;
 	readonly recipe: CraftSurfaceRecipe;
 	/** The resolved frame of `recipe.frame` (or of the wood's stock frame for timber). */
 	readonly frame: ResolvedMaterialFrame;
@@ -130,6 +133,16 @@ function coatAndSheen(recipe: CraftSurfaceRecipe): Pick<CraftBsdf, 'coat' | 'she
 
 /** Evaluate one craft surface point. */
 export function evaluateCraftPoint(input: CraftEvalInput): CraftEvalResult {
+	const dry = dryPoint(input);
+	const w = input.recipe.wettable;
+	return w
+		? {
+				...dry,
+				bsdf: wetBsdf(dry.bsdf, w, saturation(w, input.precipitation ?? 0, input.exposure ?? 0)),
+			}
+		: dry;
+}
+function dryPoint(input: CraftEvalInput): CraftEvalResult {
 	const { recipe, frame } = input;
 	const parity = input.transformParity ?? 1;
 	const substrate = recipe.substrate;

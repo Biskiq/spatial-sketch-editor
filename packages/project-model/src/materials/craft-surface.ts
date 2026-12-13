@@ -98,6 +98,7 @@ export type CraftSurfaceRecipe = {
 	/** Non-timber only; timber uses its wood roughness field. */
 	readonly roughness?: number;
 	readonly anisotropy: number;
+	readonly wettable?: import('./wet').Wettable;
 	readonly coat?: CraftCoat;
 	readonly sheen?: CraftSheen;
 };
@@ -123,6 +124,7 @@ export const CRAFT_SURFACE_RECIPE_KEYS = [
 	'tangent',
 	'roughness',
 	'anisotropy',
+	'wettable',
 	'coat',
 	'sheen',
 ] as const;
@@ -401,6 +403,28 @@ export function readCraftSurfaceRecipe(
 			tangent = null;
 		}
 	}
+	let wettable: CraftSurfaceRecipe['wettable'];
+	if (record.wettable !== undefined) {
+		const w = reader.object(record.wettable, '$.wettable');
+		if (w) {
+			reader.keys(w, '$.wettable', ['uptake', 'porous', 'saturation']);
+			const uptake = reader.unit(w.uptake, '$.wettable.uptake');
+			const saturation =
+				w.saturation === undefined ? undefined : reader.unit(w.saturation, '$.wettable.saturation');
+			if (typeof w.porous !== 'boolean' || (substrate.kind === 'metal' && w.porous))
+				reader.problem(
+					'$.wettable.porous',
+					'out-of-range',
+					'Expected porosity flag, false for metals.',
+				);
+			else if (uptake !== null && saturation !== null)
+				wettable = {
+					uptake,
+					porous: w.porous,
+					...(saturation === undefined ? {} : { saturation }),
+				};
+		}
+	}
 	let coat: CraftCoat | null | undefined;
 	if (record.coat !== undefined) {
 		if (substrate.kind === 'cloth') {
@@ -436,6 +460,7 @@ export function readCraftSurfaceRecipe(
 		...(tangent === undefined ? {} : { tangent }),
 		...(roughness === undefined ? {} : { roughness }),
 		anisotropy: clean(anisotropy),
+		...(wettable ? { wettable } : {}),
 		...(coat === undefined ? {} : { coat }),
 		...(sheen === undefined ? {} : { sheen }),
 	};

@@ -12,6 +12,10 @@
  * from the emitter so a flush ceiling never blocks it (the G1 estimator's plain
  * branch). Emissive surfaces are not admitted; they are reported, never fabricated.
  */
+import { fogDepth } from '../weather/bounds';
+import type { DiffuseSources } from './types';
+import { localSky } from '../weather/field';
+import { shadow, dot } from '../weather/clouds';
 import type { Vec3 } from '../atmosphere/types';
 import { rehydrateSkyRadianceMap } from '../atmosphere/spectral/field';
 import type { SkyInput } from '../skylight/atlas';
@@ -31,16 +35,24 @@ const digits = (values: readonly number[]) => values.map((v) => v.toPrecision(12
 /** Distance at which distant-source shadow segments are clipped for invalidation, m. */
 export const ENVELOPE = 1e4;
 
-export function skyRadiance(sky: SkyInput | null): (d: Vec3) => Rgb {
+export function skyRadiance(
+	sky: SkyInput | null,
+	fog?: DiffuseSources['fog'],
+): (d: Vec3, o?: Vec3) => Rgb {
 	if (!sky) return () => [0, 0, 0];
 	const field = rehydrateSkyRadianceMap(sky.field);
-	return (d) => field.sample(d) as Rgb;
+	return (d, o) => {
+		const L = (o && field.weather ? localSky(field, d, o) : field.sample(d)) as Rgb;
+		if (!o || !fog?.length) return L;
+		const T = Math.exp(-fogDepth(fog, o, d));
+		return vec3((i) => L[i]! * T) as Rgb;
+	};
 }
 
 /** π · mean over accepted rays of T · L(ω) for escaping rays. */
 export function skyIrradiance(
 	row: RayRow,
-	radiance: (d: Vec3) => Rgb,
+	radiance: (d: Vec3, o?: Vec3) => Rgb,
 	out: Float64Array,
 	at: number,
 ) {
@@ -50,7 +62,10 @@ export function skyIrradiance(
 	for (let k = 0; k < row.cast; k++) {
 		if (row.target[k] !== ESCAPE) continue;
 		const d = row.direction;
-		const l = radiance([d[k * 3]!, d[k * 3 + 1]!, d[k * 3 + 2]!]);
+		const l = radiance(
+			[d[k * 3]!, d[k * 3 + 1]!, d[k * 3 + 2]!],
+			vec3((i) => row.origin[k * 3 + i]!),
+		);
 		const t = row.transmission;
 		r += t[k * 3]! * l[0];
 		g += t[k * 3 + 1]! * l[1];
@@ -265,14 +280,45 @@ export function rejectShadow(row: ShadowRow, k: number) {
 }
 
 /** Mean over accepted samples of a shadow row times the source's radiometry, added into `out[at..]`. */
-export function addDirect(row: ShadowRow, light: DiffuseLight, out: Float64Array, at: number) {
+export function addDirect(
+	row: ShadowRow,
+	light: DiffuseLight,
+	out: Float64Array,
+	at: number,
+	sources?: DiffuseSources,
+) {
 	const scale = radiometry(light);
+	const weather = sources?.sky?.field.weather;
 	let accepted = 0;
 	const sum = [0, 0, 0];
 	for (let k = 0; k < row.count; k++) {
 		if (Number.isNaN(row.start[k * 3]!) || Number.isNaN(row.value[k * 3]!)) continue;
 		accepted++;
-		for (let c = 0; c < 3; c++) sum[c] += row.value[k * 3 + c]!;
+		let t =
+			weather &&
+			light.kind === 'distant' &&
+			weather.bodies.some((b) => dot(b.direction, light.direction) > 0.999999)
+				? shadow(
+						weather.layer,
+						vec3((i) => row.start[k * 3 + i]!),
+						light.direction,
+					)
+				: 1;
+		if (sources?.fog?.length) {
+			const o = vec3((i) => row.start[k * 3 + i]!);
+			const delta = vec3((i) => row.end[k * 3 + i]! - o[i]!);
+			const dist = Math.hypot(...delta);
+			if (dist > 0)
+				t *= Math.exp(
+					-fogDepth(
+						sources.fog,
+						o,
+						light.kind === 'distant' ? light.direction : vec3((i) => delta[i]! / dist),
+						light.kind === 'distant' ? Infinity : dist,
+					),
+				);
+		}
+		for (let c = 0; c < 3; c++) sum[c] += t * row.value[k * 3 + c]!;
 	}
 	if (accepted) for (let c = 0; c < 3; c++) out[at + c] += (scale[c]! * sum[c]!) / accepted;
 }

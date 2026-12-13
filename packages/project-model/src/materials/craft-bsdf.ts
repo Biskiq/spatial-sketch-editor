@@ -67,7 +67,8 @@ export type CraftBaseComponent =
 
 export type CraftBsdf = {
 	readonly base: readonly CraftBaseComponent[];
-	readonly coat?: { readonly weight: number; readonly roughness: number };
+	readonly film?: { coverage: number; covered: CraftBsdf };
+	readonly coat?: { readonly eta?: number; readonly weight: number; readonly roughness: number };
 	readonly sheen?: { readonly color: Rgb; readonly roughness: number };
 };
 
@@ -141,7 +142,10 @@ const COAT_LOBE = (roughness: number): CraftSpecLobe => ({ roughness, anisotropy
 /** Directional albedo of the coat interface at `w` (zero without a coat). */
 function coatAlbedo(bsdf: CraftBsdf, w: Dir): number {
 	if (bsdf.coat === undefined) return 0;
-	return bsdf.coat.weight * lobeAlbedo(COAT_LOBE(bsdf.coat.roughness), CRAFT_COAT_IOR, w).e;
+	return (
+		bsdf.coat.weight *
+		lobeAlbedo(COAT_LOBE(bsdf.coat.roughness), bsdf.coat.eta ?? CRAFT_COAT_IOR, w).e
+	);
 }
 
 function sheenScale(bsdf: CraftBsdf): number {
@@ -160,7 +164,10 @@ export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
 	if (bsdf.coat !== undefined) {
 		const lobe = COAT_LOBE(bsdf.coat.roughness);
 		const spec = ggxSpecular(wi, wo, lobe);
-		const coat = bsdf.coat.weight * spec.value * fresnelDielectric(spec.cosVH, CRAFT_COAT_IOR);
+		const coat =
+			bsdf.coat.weight *
+			spec.value *
+			fresnelDielectric(spec.cosVH, bsdf.coat.eta ?? CRAFT_COAT_IOR);
 		const through = (1 - coatAlbedo(bsdf, wi)) * (1 - coatAlbedo(bsdf, wo));
 		out = out.map((c) => coat + through * c) as unknown as Rgb;
 	}
@@ -177,6 +184,11 @@ export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
 		const color = bsdf.sheen.color;
 		out = out.map((c, k) => color[k]! * lobe + keep * c) as unknown as Rgb;
 	}
+	if (bsdf.film) {
+		const { coverage, covered } = bsdf.film;
+		const wet = evaluateCraftBsdf(covered, wi, wo);
+		return out.map((v, i) => v * (1 - coverage) + coverage * wet[i]!) as unknown as Rgb;
+	}
 	return out;
 }
 
@@ -186,6 +198,13 @@ type Strategy =
 
 /** The sampling mixture at `wo`: one strategy per lobe, weighted by its albedo. */
 function strategies(bsdf: CraftBsdf, wo: Dir): Strategy[] {
+	if (bsdf.film) {
+		const { film, ...dry } = bsdf;
+		return [
+			...strategies(dry, wo).map((s) => ({ ...s, p: s.p * (1 - film.coverage) })),
+			...strategies(film.covered, wo).map((s) => ({ ...s, p: s.p * film.coverage })),
+		];
+	}
 	const raw: { kind: 'cosine' | 'ggx'; w: number; lobe?: CraftSpecLobe }[] = [];
 	// Both parts are albedos in [0, 1]; the clamp keeps every mixture
 	// probability nonnegative even where a table rounds past one.

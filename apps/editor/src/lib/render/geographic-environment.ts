@@ -23,6 +23,7 @@
  * applied by consumers (shader uniform, light intensity, hemisphere colour).
  */
 
+import { bodyAt, cloudyWorld } from './weather/field';
 import {
 	isGeographicSky,
 	type SceneArtisticSky,
@@ -179,7 +180,11 @@ const productCache = new Map<string, GeographicOpticalProduct>();
 let productCacheBytes = 0;
 
 function productBytes(product: GeographicOpticalProduct): number {
-	return product.field.data.byteLength + product.aerial.data.byteLength;
+	return (
+		(product.field.weather?.clear.byteLength ?? 0) +
+		product.field.data.byteLength +
+		product.aerial.data.byteLength
+	);
 }
 
 function cacheProduct(cacheKey: string, product: GeographicOpticalProduct): void {
@@ -331,8 +336,8 @@ export function resolveGeographicBodies(sky: SceneGeographicSky): {
 	const bodies = resolveBodies(sky, frame);
 	return {
 		frame,
-		sun: readingOfResolved(bodies.sun, frame),
-		moon: readingOfResolved(bodies.moon, frame),
+		sun: bodyAt(readingOfResolved(bodies.sun, frame), sky.clouds),
+		moon: bodyAt(readingOfResolved(bodies.moon, frame), sky.clouds),
 	};
 }
 
@@ -393,6 +398,7 @@ export function geographicSkySourceKey(sky: SceneGeographicSky): string {
 		site: sky.site,
 		instant: sky.instant,
 		atmosphere: sky.atmosphere,
+		clouds: sky.clouds,
 		ground: sky.ground,
 		artistic: sky.artistic ?? null,
 	});
@@ -405,14 +411,7 @@ function opticalCacheKeyOf(
 	quality: GeographicSkyQuality,
 	transport: Transport,
 ): string {
-	return JSON.stringify({
-		site: sky.site,
-		instant: sky.instant,
-		atmosphere: sky.atmosphere,
-		ground: sky.ground,
-		artistic: sky.artistic ?? null,
-		versions: [SPECTRAL_DATA_VERSION, quality, transport],
-	});
+	return JSON.stringify([geographicSkySourceKey(sky), SPECTRAL_DATA_VERSION, quality, transport]);
 }
 
 /**
@@ -464,15 +463,20 @@ export function resolveGeographicOpticalProduct(
 	]
 		.map((value) => value.toPrecision(9))
 		.join(',');
-	const world = buildWorldAtmosphere(
+	const clear = buildWorldAtmosphere(
 		worldRecipeTables(recipe, quality),
 		frame,
 		{ direction: bodies.sun.geometricDirection, aboveLux: sunAboveLux },
 		{ direction: bodies.moon.geometricDirection, aboveLux: moonAboveLux },
 		{ quality, tint: sky.artistic?.skyTint, sourcesKey },
 	);
-	const sun = readingOfResolved(bodies.sun, frame);
-	const moon = readingOfResolved(bodies.moon, frame);
+	const unshaded = [
+		readingOfResolved(bodies.sun, frame),
+		readingOfResolved(bodies.moon, frame),
+	] as const;
+	const world = cloudyWorld(clear, sky.clouds, unshaded);
+	const sun = bodyAt(unshaded[0], sky.clouds);
+	const moon = bodyAt(unshaded[1], sky.clouds);
 
 	// Metered gain: effective open-sky horizontal illuminance from both bodies'
 	// spectral direct light and the disc-free field's upper hemisphere.
