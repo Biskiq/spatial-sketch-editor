@@ -254,12 +254,14 @@ branch adds no second modulation path.
 A finite Area is **not** replaced by a punctual proxy in the medium. `weather/media.ts`
 `incidentSource` draws `areaSamples` uniform points from the shared G1 `sampleEmitter` (default 8),
 traces one finite V1 segment per sample, applies that segment's medium transmittance and divides the
-per-sample weight by the sample count. The rectangle's size, orientation and distance set the
-weight; the independent reference is direct quadrature of the same integral with 256² area samples.
-`tests/lib/render/weather/area-medium.test.ts` gates the two overlapping banks at < 3 %, the
-authored shadow policy around a finite blocker at < 6 % (open < 3 %), and the profiled Point Type C
-factor in the same medium path at 1e-12. This is the combined E2/G1 path; no Area face, proxy or
-second fog modulation is introduced.
+per-sample weight by the sample count. The grid is a complete divisor pair (8 → 2 × 4), so every
+emitter cell is sampled. The rectangle's size, orientation and distance set the weight; the
+independent reference is direct quadrature of the same integral with 256² area samples.
+`tests/lib/render/weather/area-medium.test.ts` gates the two overlapping banks at < 3 %, the default
+8-sample grid around a blocker over the corner a 3 × 3 grid missed at < 15 %, the authored shadow
+policy around a finite blocker at < 6 % (open < 3 %), and the profiled Point Type C factor in the
+same medium path at 1e-12. This is the combined E2/G1 path; no Area face, proxy or second fog
+modulation is introduced.
 
 **Area in fog.** The raster Area preview has no source-transmittance node. In dense fog D1 therefore
 replaces the **whole** preview term: `correction = mean(g·T_medium·T_V1) − E_open_polygon`, so
@@ -274,16 +276,15 @@ point segment with its profile factor, medium transmittance and cosine, plus the
 path. The witness compares the rendered surface at three sites, with the Area's authored shadow on
 and off. Hiding only the Point light cancels the Area, the environment bank and the local in-scatter,
 leaving the Point's Type C factor times E2's transmittance through the same camera path. The CPU
-`direct.test.ts` gate is 2.5 %
-against an independent capture. The browser's direct component is a separate 4 096-area-sample
-estimate per site (1 048 576 V1 rays at 256 sites with the authored shadow on), so the witness gates
-the **rendered** surface (≤ 10 %), which is the observable contract, and records the
+`direct.test.ts` gate is 2.5 % against an independent capture. The display's direct component uses
+4 096 samples per site (1 048 576 V1 rays over the 256-site display with the shadow on), so the
+witness gates the **rendered** surface (≤ 10 %), which is the observable contract, and records the
 component/preview/Point split for diagnosis.
 
 | Fog check | Gate | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
-| Rendered surface, shadow on (worst of 3 sites) | ≤ 10 % | 7.03 % | 7.03 % |
-| Rendered surface, shadow off (worst of 3 sites) | ≤ 10 % | 6.05 % | 6.05 % |
+| Rendered surface, shadow on (worst of 3 sites) | ≤ 10 % | 7.11 % | 7.03 % |
+| Rendered surface, shadow off (worst of 3 sites) | ≤ 10 % | 6.08 % | 6.08 % |
 | Isolated Point term, profile × medium (worst of 3 sites) | < 5 % | 0.33 % | 0.33 % |
 | Area shadow policy: shadowed / open settled term at site 1 | shadowed < 0.9 × open | 25.06 / 52.03 | 25.06 / 52.03 |
 | Point profile factor at the 3 sites | at least one ≠ 1 | 0.445, 0.865, 0.358 | same |

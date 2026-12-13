@@ -489,7 +489,7 @@ export async function gatherDisplay(
 		const { total, parts } = radiance(rays);
 		const corrections = normals.map((normal) => {
 			const correction: Rgb = [0, 0, 0];
-			directCorrection(settled, rays.direct, rays.origin, normal, correction, solved.fog);
+			directCorrection(settled, rays.direct, rays.origin, normal, correction);
 			return correction;
 		});
 		for (const v of total) peak = Math.max(peak, v);

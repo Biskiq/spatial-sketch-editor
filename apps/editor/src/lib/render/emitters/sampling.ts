@@ -33,6 +33,9 @@
 
 export type Vec3 = readonly [number, number, number];
 
+/** The G1 emitter-end pull-back, metres: a flush panel must not block itself. */
+export const EMITTER_OFFSET = 1e-5;
+
 export type RectEmitter = {
 	readonly kind: 'rect';
 	readonly center: Vec3;

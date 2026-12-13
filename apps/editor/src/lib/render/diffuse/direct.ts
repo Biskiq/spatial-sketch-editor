@@ -47,15 +47,13 @@ import { polygonFormFactor, rectCorners } from '../emitters/polygon';
 import {
 	emitterArea,
 	emitterNormal,
+	EMITTER_OFFSET,
 	sampleEmitter,
 	type RectEmitter,
 	type Vec3,
 } from '../emitters/sampling';
 import type { CastWork } from './exchange';
 import type { DiffuseLight, Rgb } from './types';
-
-/** The emitter-end pull-back, metres (`estimator.ts` `traceSample`). */
-export const EMITTER_OFFSET = 1e-5;
 
 /**
  * Per-sample floats: direction to the light (3), distance, |n_L · −ω|, and the
@@ -88,8 +86,8 @@ export type SettledDirect = {
 	readonly sources: readonly SettledRectSource[];
 	/** Dense fog owns one replacement mode for both the bank and its consumer. */
 	readonly volumetric: boolean;
-	/** Stable identity of the replaced set (sources and their previews). */
-	readonly key: string;
+	/** The volumes the replacement was built for; present when `volumetric`. */
+	readonly fog?: readonly FogVolume[];
 };
 
 /** Retained-sample identity: emitter frame plus the V1 policy that produced T. */
@@ -135,13 +133,13 @@ export function settledDirect(
 	return {
 		sources,
 		volumetric,
-		key: JSON.stringify(sources.map((source) => [source.key, source.preview])),
+		fog: volumetric ? fog : undefined,
 	};
 }
 
 /** Retained finite-emitter samples of one area source from one display point. */
 export type DirectRow = {
-	/** The emitter frame the samples were drawn in (`SettledRectSource.geometry`). */
+	/** The emitter frame and authored shadow policy (`directFrame`). */
 	readonly frame: string;
 	readonly count: number;
 	readonly data: Float32Array;
@@ -241,9 +239,9 @@ export function directCorrection(
 	origin: Vec3,
 	normal: Vec3,
 	out: Rgb,
-	fog?: readonly FogVolume[],
 ): void {
 	const volumetric = settled.volumetric;
+	const fog = settled.fog ?? [];
 	for (const source of settled.sources) {
 		const row = rows.get(source.key);
 		if (row === undefined) continue;
@@ -263,7 +261,7 @@ export function directCorrection(
 			if (volumetric) {
 				// The same medium transmittance D1 applies to a patch's direct term.
 				// The correction replaces the unattenuated raster preview below.
-				const medium = Math.exp(-fogDepth(fog!, origin, to, distance));
+				const medium = Math.exp(-fogDepth(fog, origin, to, distance));
 				for (let c = 0; c < 3; c++) sum[c] += g * medium * data[at + 5 + c]!;
 			} else {
 				// g (T − 1): the control estimator's signed occlusion term. An open

@@ -4,12 +4,13 @@
  * The production `incidentSource` samples the rectangle uniformly by area with
  * the shared G1 sampler, traces one finite V1 segment per sample and applies
  * that segment's medium transmittance. The independent reference is the same
- * integral by direct quadrature with 256 area samples. No punctual substitute
+ * integral by direct quadrature with 256 × 256 area samples. No punctual substitute
  * exists: the rectangle's own size, orientation and distance set the weight.
  *
  * Overlapping media are qualified together, and the authored Area shadow policy
- * is checked off and on. A profiled Point shares the medium path and keeps its
- * Type C factor exactly once.
+ * is checked off and on. The default 8-sample grid is a complete 2 × 4 cover, so
+ * a blocker over any emitter cell is sampled. A profiled Point shares the medium
+ * path and keeps its Type C factor exactly once.
  */
 import { describe, expect, it } from 'vitest';
 import { Mesh, BoxGeometry, MeshStandardMaterial } from 'three';
@@ -171,6 +172,29 @@ describe('E2/G1 finite Area in local media', () => {
 		// 256² quadrature differ by the clipped emitter fraction, not by policy.
 		expect(Math.abs(shadowed[0]! / shadowRef[0]! - 1)).toBeLessThan(0.06);
 		expect(Math.abs(open[0]! / openRef[0]! - 1)).toBeLessThan(0.03);
+	});
+
+	it('covers the default 8-sample grid around a finite V1 blocker', async () => {
+		// The blocker covers the emitter corner that an incomplete 3 × 3 grid
+		// omitted entirely (u and v above 2/3). A complete 2 × 4 grid samples it.
+		const scene = await fixture([[0.227, 1.35, 2.387, 0.3, 0.05, 0.16]]);
+		const world: MediumWorld = {
+			scene,
+			volumes: [near],
+			lights: [panel],
+			diffuse: [0, 0, 0],
+		};
+		const openWorld: MediumWorld = { ...world, lights: [{ ...panel, shadow: false }] };
+		const shadowed = incidentSource(world, [near], p, [view])[0]!;
+		const open = incidentSource(openWorld, [near], p, [view])[0]!;
+		const shadowRef = reference(world, [near], 256, true);
+		const openRef = reference(openWorld, [near], 256, false);
+		const shadowRel = Math.abs(shadowed[0]! / shadowRef[0]! - 1);
+		const openRel = Math.abs(open[0]! / openRef[0]! - 1);
+		expect(shadowed[0]!).toBeGreaterThan(0);
+		expect(shadowed[0]!).toBeLessThan(0.9 * open[0]!);
+		expect(shadowRel).toBeLessThan(0.15);
+		expect(openRel).toBeLessThan(0.03);
 	});
 
 	it('keeps a profiled Point Type C factor in the same medium path', async () => {

@@ -25,11 +25,9 @@ import { queryOpticalScene } from '../optics/query';
 import type { CastWork, RayRow } from './exchange';
 import { vec3 } from './random';
 import { ESCAPE, type DiffuseLight, type Rgb } from './types';
-import { sampleEmitter } from '../emitters/sampling';
+import { EMITTER_OFFSET, sampleEmitter } from '../emitters/sampling';
 import { profileFactor } from '../emitters/profile';
 
-/** The G1 emitter-end pull-back, metres (`traceSample`'s default). */
-const EMITTER_OFFSET = 1e-5;
 const digits = (values: readonly number[]) => values.map((v) => v.toPrecision(12)).join(',');
 
 /** Distance at which distant-source shadow segments are clipped for invalidation, m. */

@@ -4,7 +4,7 @@ import { queryOpticalScene } from '../optics/query';
 import type { OpticalScene } from '../optics/scene';
 import type { DiffuseLight } from '../diffuse/types';
 import { pointAttenuation } from '../diffuse/sources';
-import { sampleEmitter } from '../emitters/sampling';
+import { EMITTER_OFFSET, sampleEmitter } from '../emitters/sampling';
 import { interval, ordered, fogDepth } from './bounds';
 import { at, dot, hg, shadow, triple, type Weather } from './clouds';
 
@@ -57,9 +57,6 @@ export function visibility(
 		return result.transmission;
 	return black;
 }
-/** Pull the emitter endpoint back so its own mounting surface cannot block it. */
-const EMITTER_OFFSET = 1e-5;
-
 export type MediumWorld = {
 	scene: OpticalScene;
 	volumes: readonly FogVolume[];
@@ -72,9 +69,10 @@ export type MediumWorld = {
 	/** Counts uncertain visibility as occluded (see `visibility`); absent, it is refused. */
 	work?: { uncertain: number };
 	/**
-	 * Finite-emitter samples per Area and direction for local in-scatter. Uniform
-	 * area samples use the shared G1 sampler, so a finite Area is never replaced by
-	 * a punctual source here. Default 8; a CPU reference may raise it.
+	 * Finite-emitter samples per Area for local in-scatter. Uniform area samples
+	 * use the shared G1 sampler and one complete grid serves every view direction,
+	 * so a finite Area is never replaced by a punctual source here. Default 8; a
+	 * CPU reference may raise it.
 	 */
 	areaSamples?: number;
 };
@@ -140,8 +138,11 @@ export function incidentSource(
 			// through the shared G1 sampler, finite V1 visibility to each emitter
 			// point, and that segment's medium transmittance. No punctual substitute.
 			const count = Math.max(1, Math.min(64, Math.floor(world.areaSamples ?? 8)));
-			const columns = Math.max(1, Math.round(Math.sqrt(count)));
-			const rows = Math.max(1, Math.ceil(count / columns));
+			// A complete divisor grid: every cell is sampled. The nearest square is
+			// rounded down to a divisor, so 8 is 2 × 4 rather than an incomplete 3 × 3.
+			let columns = Math.max(1, Math.round(Math.sqrt(count)));
+			while (columns > 1 && count % columns !== 0) columns--;
+			const rows = count / columns;
 			for (let i = 0; i < count; i++) {
 				const sample = sampleEmitter(
 					light.emitter,
@@ -152,10 +153,13 @@ export function incidentSource(
 				if (sample === null) continue;
 				const scale =
 					sample.cosLight / (count * sample.distance * sample.distance * sample.pdfArea);
+				// Clamp as the estimator does: a degenerate sample cannot put the
+				// finite endpoint behind the receiver.
+				const keep = Math.max(0, sample.distance - EMITTER_OFFSET);
 				const end: Vec3 = [
-					sample.point[0] - sample.direction[0] * EMITTER_OFFSET,
-					sample.point[1] - sample.direction[1] * EMITTER_OFFSET,
-					sample.point[2] - sample.direction[2] * EMITTER_OFFSET,
+					p[0] + sample.direction[0] * keep,
+					p[1] + sample.direction[1] * keep,
+					p[2] + sample.direction[2] * keep,
 				];
 				add(sample.direction, light.radiance, scale, end, false, light.shadow);
 			}
