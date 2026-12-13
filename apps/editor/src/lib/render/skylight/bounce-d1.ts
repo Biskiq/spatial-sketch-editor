@@ -205,6 +205,8 @@ export function createD1Stage(options: D1StageOptions) {
 		settledMs: 0,
 		displayBytes: 0,
 		d1: null as D1Stats | null,
+		/** The weather product the shown level installed: fog occurrences and rain amount. */
+		weather: null as { fog: number; rain: number } | null,
 	};
 
 	/** LF6's key plus D1's own reflectance values (roughness, IOR, clearcoat…). */
@@ -215,6 +217,10 @@ export function createD1Stage(options: D1StageOptions) {
 	}
 
 	function show(display: DisplayProduct | null) {
+		const weather = display?.weather;
+		stats.weather = weather
+			? { fog: weather.fog?.volumes.length ?? 0, rain: weather.rain?.amount ?? 0 }
+			: null;
 		const world = scene();
 		if (world) {
 			weatherScenes.get(world)?.view.set(display?.weather?.fog);

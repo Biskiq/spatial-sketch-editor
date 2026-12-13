@@ -27,7 +27,7 @@ import { createOpticalCapture } from '$lib/render/optics/capture';
 import { OpticalScene } from '$lib/render/optics/scene';
 import { bakeWeather } from '$lib/render/weather/bake';
 import { march } from '$lib/render/weather/media';
-import { fogView } from '$lib/render/weather/playback';
+import { FOG_REFINE, fogView } from '$lib/render/weather/playback';
 
 type Product = ReturnType<typeof resolveGeographicOpticalProduct>;
 type Vec3 = readonly [number, number, number];
@@ -107,6 +107,8 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 		// Error against refinement of the chord quadrature alone.
 		fixed8: fogView({ refine: 'always', steps: [8, 8] }),
 		fixed64: fogView({ refine: 'always', steps: [64, 64] }),
+		// The execution WorldEnvironment selects on this backend.
+		selected: fogView({ refine: FOG_REFINE[backend as keyof typeof FOG_REFINE] }),
 	};
 	const aerials = Object.fromEntries(
 		Object.entries(views).map(([name, bank]) => [
@@ -183,6 +185,7 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 			always: (await render('always', SIZE)).pixels,
 			fixed8: (await render('fixed8', SIZE)).pixels,
 			fixed64: (await render('fixed64', SIZE)).pixels,
+			selected: (await render('selected', SIZE)).pixels,
 		};
 		const { auto, always } = images;
 		const world = {
@@ -271,7 +274,8 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 	}
 
 	// Cost at 512²: GPU render-pass time (timestamp queries; NaN where the
-	// backend has none) and wall time, averaged over 20 frames after warm-up.
+	// backend has none) and wall time per frame, the median of five interleaved
+	// 20-frame rounds after warm-up.
 	const budget = Array.from({ length: 32 }, (_, i) =>
 		box(`b${i}`, [-7 + 2 * (i % 8), 1.2, 1 + 3 * Math.floor(i / 8)], [0.75, 0.8, 1], 0.5, 0.6, [0.9, 0.9, 0.9], 0.1 * i),
 	);
@@ -291,11 +295,21 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 				)
 			: undefined;
 		for (const view of Object.values(views)) view.set(baked?.fog);
-		for (const name of ['auto', 'always'] as const) {
-			await render(name, COST_SIZE, 3);
-			const { gpuMs, ms } = await render(name, COST_SIZE, 20);
-			cost[`${label}.${name}`] = { gpuMs: +gpuMs.toFixed(3), wallMs: +ms.toFixed(3) };
-		}
+		// Five interleaved rounds of 20 frames per path; the median of each.
+		const paths = ['auto', 'always', 'selected'] as const;
+		const rounds = { auto: [], always: [], selected: [] } as Record<
+			(typeof paths)[number],
+			{ gpuMs: number; ms: number }[]
+		>;
+		for (const name of paths) await render(name, COST_SIZE, 3);
+		for (let round = 0; round < 5; round++)
+			for (const name of paths) rounds[name].push(await render(name, COST_SIZE, 20));
+		const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!;
+		for (const name of paths)
+			cost[`${label}.${name}`] = {
+				gpuMs: +median(rounds[name].map((r) => r.gpuMs)).toFixed(3),
+				wallMs: +median(rounds[name].map((r) => r.ms)).toFixed(3),
+			};
 	}
 
 	for (const view of Object.values(views)) view.dispose();
@@ -309,7 +323,18 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 		presentation: { refinedFraction: number; broadError: { p95: number; max: number } };
 	};
 	const read = results as Record<string, Summary>;
+	const worstSelected = Math.max(
+		...Object.values(results).map(
+			(c) => (c as { mediaError: Record<string, { p95: number }> }).mediaError.selected!.p95,
+		),
+	);
+	// The selected execution never costs more than the alternative at the budget.
+	const pick = FOG_REFINE[backend as keyof typeof FOG_REFINE];
+	const other = pick === 'auto' ? 'always' : 'auto';
+	const cheaper = cost['budget32.selected']!.wallMs <= cost[`budget32.${other}`]!.wallMs * 1.05;
 	const qualified =
+		cheaper &&
+		worstSelected <= 0.05 &&
 		worstAlways <= 0.05 &&
 		worstAuto <= 0.05 &&
 		Object.values(read).every(
@@ -323,7 +348,8 @@ export async function fogAccuracy(renderer: WebGPURenderer, backend: string, pro
 	return {
 		cases: results,
 		cost,
-		worst: { alwaysP95: worstAlways, autoP95: worstAuto },
+		worst: { alwaysP95: worstAlways, autoP95: worstAuto, selectedP95: worstSelected },
+		selected: { path: pick, cheaper },
 		qualified,
 	};
 }

@@ -54,6 +54,20 @@ export const FOG_CHORD_STEPS = [8, 32] as const;
 export const FOG_STEP_DEPTH = 0.25;
 /** E1 optical depth across the bank interval above which the broad estimate is refined. */
 export const FOG_AIR_REFINE = 0.01;
+/**
+ * The cheaper of two qualified executions per backend, chosen from the E2
+ * witness's measured cost (512², median of five interleaved 20-frame rounds,
+ * GPU / wall ms). At 32 banks WebGPU's half-resolution estimate with refinement
+ * costs 2.9 / 3.7 against 3.5 / 4.7 at full rate, while WebGL2's costs
+ * 10.8 / 24.1 against 8.4 / 20.8; lighter loads are within noise on both. Both
+ * executions are held to the same accuracy bounds. A static choice per
+ * backend, fixed when the World's view is built (children of a Canvas mount
+ * once its backend is observed), not a runtime cost model.
+ */
+export const FOG_REFINE: Readonly<Record<'webgpu' | 'webgl2', 'auto' | 'always'>> = {
+	webgpu: 'auto',
+	webgl2: 'always',
+};
 function volume(data: Float32Array, n: number, layers: number) {
 	const t = new Data3DTexture(
 		Uint16Array.from(data, (v) => DataUtils.toHalfFloat(Math.min(65000, v))),
@@ -66,8 +80,9 @@ function volume(data: Float32Array, n: number, layers: number) {
 	return t;
 }
 /**
- * `refine: 'always'` evaluates every bank pixel at full rate; qualification
- * uses it as the reference for the half-resolution reconstruction.
+ * `refine: 'always'` evaluates every bank pixel at full rate and builds no
+ * half-resolution pass; qualification uses it as the reference for the
+ * reconstruction, and WebGL2 executes it (`FOG_REFINE`).
  */
 export function fogView({
 	refine = 'auto',
@@ -76,7 +91,13 @@ export function fogView({
 	readonly refine?: 'auto' | 'always';
 	readonly steps?: readonly [number, number];
 } = {}) {
-	const grid = texture3D(volume(new Float32Array(24), 1, 1));
+	// Render objects built before the first publication keep binding the
+	// placeholder (observed on WebGPU), so it lives as long as the view.
+	const placeholder = volume(new Float32Array(24), 1, 1);
+	const grid = texture3D(placeholder);
+	// Replaced grids, destroyed only once two later frames have been prepared.
+	const retired: { texture: { dispose(): void }; at: number }[] = [];
+	let prepared = 0;
 	const rows = Array.from({ length: 96 }, () => new Vector4());
 	const boxes = uniformArray(rows, 'vec4' as const);
 	const count = uniform(0, 'int'),
@@ -133,12 +154,13 @@ export function fogView({
 	 * sampled at its own steps, so a thin or distant bank is never skipped.
 	 * Optical depth from the eye is exact (sum of box chords); within a step the
 	 * coincident extinction is constant at its midpoint value, with the Δ → 0
-	 * limit. Returns the local in-scatter, ∫(1 − e^{−τ}) over the media and the
-	 * total local optical depth with the union interval.
+	 * limit. Returns the local in-scatter S, the total local optical depth with
+	 * the union interval and, given E1's in-scatter `remaining` from a point to
+	 * the union's end, R = ∫ σ(t)·T_local(t)·remaining(t) dt over the media.
 	 */
-	function march(o: Color, dir: Color, far: Scalar, air: Read | null) {
+	function march(o: Color, dir: Color, far: Scalar, air: Read | null, remaining: Read | null) {
 		const S = vec3(0).toVar(),
-			U = float(0).toVar(),
+			R = vec3(0).toVar(),
 			tau = float(0).toVar(),
 			start = far.toVar(),
 			end = float(0).toVar();
@@ -161,16 +183,13 @@ export function fogView({
 						mid = a.add(ds.mul(0.5)).toVar();
 					const p = o.add(dir.mul(mid)).toVar();
 					const front = float(0).toVar(),
-						sigma = float(0).toVar(),
-						cover = float(0).toVar();
+						sigma = float(0).toVar();
 					each((u) => {
 						const g = frame(u);
 						const c = chord(g, o, dir, float(0), a);
 						front.addAssign(max(0, c.y.sub(c.x)).mul(g.center.w));
 						const l = rotate(g, p.sub(g.center.xyz)).abs().sub(g.box.xyz);
-						const inside = step(max(l.x, max(l.y, l.z)), float(0));
-						sigma.addAssign(inside.mul(g.center.w));
-						cover.addAssign(inside);
+						sigma.addAssign(step(max(l.x, max(l.y, l.z)), float(0)).mul(g.center.w));
 					});
 					const e = exp(front.negate()).toVar();
 					const w = select(
@@ -180,11 +199,12 @@ export function fogView({
 					).toVar();
 					const through = air === null ? vec3(1) : air(mid);
 					S.addAssign(through.mul(e.mul(w)).mul(lookup(k, f, p, dir)));
-					U.addAssign(ds.sub(e.mul(w)).div(max(cover, 1)));
+					// This occurrence's own share of the extinction σ·T_local in the step.
+					if (remaining) R.addAssign(remaining(mid).mul(e.mul(w).mul(f.center.w)));
 				});
 			});
 		});
-		return { S, U, tau, start, end };
+		return { S, R, tau, start, end };
 	}
 	// Half-resolution estimate of whole-bank rays, without the surface behind.
 	const broad =
@@ -195,7 +215,7 @@ export function fogView({
 						const ndc = screenUV.mul(2).sub(1);
 						const h = inverse.mul(vec4(ndc.x, ndc.y.negate(), 0.5, 1));
 						const dir = h.xyz.div(h.w).sub(eye).normalize().toVar();
-						const m = march(eye, dir, float(1e6), null);
+						const m = march(eye, dir, float(1e6), null, null);
 						return vec4(m.S, exp(m.tau.negate()));
 					})(),
 					null,
@@ -208,6 +228,8 @@ export function fogView({
 			camera.updateWorldMatrix(true, false);
 			eye.value.setFromMatrixPosition(camera.matrixWorld);
 			inverse.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+			prepared++;
+			while (retired.length && retired[0]!.at <= prepared - 2) retired.shift()!.texture.dispose();
 		},
 		set(fog: WeatherBank['fog']) {
 			count.value = fog?.volumes.length ?? 0;
@@ -223,18 +245,27 @@ export function fogView({
 			if ((boxes as unknown as { value: unknown }).value) boxes.updateBuffer();
 			layers.value = fog.volumes.length;
 			cells.value = fog.n;
-			grid.value.dispose();
+			// A cached binding may still name the replaced grid in the next frame:
+			// it is destroyed from `updateCamera`, never in the tick that swaps it.
+			if (grid.value !== placeholder) retired.push({ texture: grid.value, at: prepared });
 			grid.value = volume(fog.data, fog.n, fog.volumes.length);
 		},
 		dispose() {
 			broad?.renderTarget?.dispose();
+			for (const r of retired.splice(0)) r.texture.dispose();
 			grid.value.dispose();
+			placeholder.dispose();
 		},
 		/**
 		 * Insert the local media into E1's composite L = T(far)·L_surface + S(far).
-		 * The surface term is attenuated by the exact local depth, local in-scatter
-		 * is weighted by E1 and local transmission, and E1's own in-scatter is
-		 * removed where local media already attenuate it, never added twice.
+		 * The surface term is attenuated by the exact local depth and local
+		 * in-scatter is weighted by E1 and local transmission. E1's own in-scatter
+		 * is attenuated by the local media in front of it, wherever it arises:
+		 * inside a bank, in clear air between banks, or behind them. Over the
+		 * union [a, b], by parts with T_local(a) = 1,
+		 *   ∫ (1 − T_local) dS_E1 = ∫ σ·T_local·(S_E1(b) − S_E1(t)) dt,
+		 * which is non-zero only inside the media, so the clear air between banks
+		 * needs no samples of its own.
 		 */
 		apply(dir: Color, far: Scalar, L: Color, T: Read, S: Read) {
 			const result = L.toVar();
@@ -276,11 +307,10 @@ export function fogView({
 					const full = broad === null ? float(1).greaterThan(0) : auto;
 					const through = exp(tau.negate()).toVar();
 					If(full, () => {
-						const m = march(cameraPosition, dir, far, T);
-						const rate = sb.sub(sa).div(max(end.sub(start), 1e-6));
+						const m = march(cameraPosition, dir, far, T, (t) => sb.sub(S(t)));
 						result.assign(
 							sf
-								.sub(rate.mul(m.U))
+								.sub(m.R)
 								.sub(sf.sub(sb).mul(through.oneMinus()))
 								.add(m.S)
 								.add(L.sub(sf).mul(through)),

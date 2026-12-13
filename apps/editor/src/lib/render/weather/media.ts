@@ -25,15 +25,30 @@ export function integrate(extinction: Vec3, j: Vec3, d: number): Segment {
 		),
 	};
 }
-export function visibility(scene: OpticalScene, o: Vec3, d: Vec3, end?: Vec3) {
+/**
+ * Unoccluded transmission from `o` along `d` (or to `end`). Given `work`, an
+ * uncertain query (a grazing coplanar ray) is counted and treated as occluded,
+ * as D1's own source and exchange rays are, and the product carries
+ * `uncertain-rays`; without it (the CPU reference) uncertainty is refused.
+ */
+export function visibility(
+	scene: OpticalScene,
+	o: Vec3,
+	d: Vec3,
+	end?: Vec3,
+	work?: { uncertain: number },
+) {
 	const result = queryOpticalScene(
 		scene,
 		end
 			? { kind: 'segment', start: o, end, mip: 0, blockBackfaces: true }
 			: { kind: 'incident', ray: { origin: o, direction: d, mip: 0, blockBackfaces: true } },
 	);
-	if (result.status === 'uncertain')
-		throw new Error('uncertain medium visibility ' + result.reason);
+	if (result.status === 'uncertain') {
+		if (!work) throw new Error('uncertain medium visibility ' + result.reason);
+		work.uncertain++;
+		return black;
+	}
 	if (
 		(result.status === 'incident' && result.termination === 'environment') ||
 		(result.status === 'segment' && result.termination === 'endpoint')
@@ -50,6 +65,8 @@ export type MediumWorld = {
 	diffuse: Vec3;
 	/** E1 interval only, with front transmittance divided out. */
 	air?: (start: number, end: number) => Segment;
+	/** Counts uncertain visibility as occluded (see `visibility`); absent, it is refused. */
+	work?: { uncertain: number };
 };
 const axes: Vec3[] = [
 	[0, 1, 0],
@@ -68,7 +85,7 @@ export function incidentSource(
 	const sum = directions.map(() => [0, 0, 0]);
 	const add = (to: Vec3, rgb: Vec3, scale: number, end?: Vec3, isotropic = false) => {
 		if (!scale || !rgb.some(Boolean)) return;
-		const t = visibility(world.scene, p, to, end);
+		const t = visibility(world.scene, p, to, end, world.work);
 		const far = end ? Math.hypot(end[0] - p[0], end[1] - p[1], end[2] - p[2]) : Infinity;
 		const beer = Math.exp(-fogDepth(world.volumes, p, to, far));
 		for (const v of active) {

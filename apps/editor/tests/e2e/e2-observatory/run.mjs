@@ -26,9 +26,9 @@ try {
 			}
 		});
 		await page.goto(
-			server.resolvedUrls.local[0] + 'tests/e2e/e2-observatory/index.html?' + backend,
+			server.resolvedUrls.local[0] + 'tests/e2e/e2-observatory/index.html?' + backend + (process.argv.includes('--composition') ? '&composition' : ''),
 		);
-		await page.waitForFunction(() => window.witness !== undefined, null, { timeout: 30000 });
+		await page.waitForFunction(() => window.witness !== undefined, null, { timeout: 300000 });
 		const r = await page.evaluate(() => window.witness);
 		console.log(backend, JSON.stringify(r, null, 1));
 		if (errors.length || r.backend !== backend || !r.ok) process.exitCode = 1;

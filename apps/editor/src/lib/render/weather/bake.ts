@@ -11,6 +11,8 @@ export type WeatherBank = {
 	/** Per occurrence, in `volumes` order: n³ cells × 6 axial view samples, RGBA. */
 	fog?: { n: number; data: Float32Array; volumes: readonly FogVolume[] };
 	rain?: { min: Vec3; size: Vec3; n: number; data: Float32Array; amount: number };
+	/** Uncertain (grazing coplanar) rays counted as occluded: a dry or shadowed sample. */
+	uncertain?: number;
 };
 const AXES: Vec3[] = [
 	[1, 0, 0],
@@ -25,8 +27,8 @@ export function fogResolution(count: number, fine: boolean) {
 	const [budget, most, least] = fine ? [24 ** 3, 24, 6] : [10 ** 3, 10, 4];
 	return Math.max(least, Math.min(most, Math.floor(Math.cbrt(budget / Math.max(1, count)))));
 }
-export function precipitation(scene: OpticalScene, p: Vec3) {
-	const t = visibility(scene, [p[0], p[1] + 1e-5, p[2]], [0, 1, 0]);
+export function precipitation(scene: OpticalScene, p: Vec3, work?: { uncertain: number }) {
+	const t = visibility(scene, [p[0], p[1] + 1e-5, p[2]], [0, 1, 0], undefined, work);
 	return (t[0] + t[1] + t[2]) / 3;
 }
 function domain(boxes: { center: Vec3; halfSize: Vec3 }[]) {
@@ -47,6 +49,7 @@ export async function bakeWeather(
 	checkpoint: () => Promise<boolean>,
 ) {
 	const bank: WeatherBank = {};
+	const work = { uncertain: 0 };
 	const volumes = ordered(sources.fog ?? []);
 	const weather = sources.sky?.field.weather;
 	const amount = weather?.layer.precipitation ?? 0;
@@ -77,8 +80,9 @@ export async function bakeWeather(
 						kind: 'incident',
 						ray: { origin, direction: [0, -1, 0], mip: 0, blockBackfaces: true },
 					});
-					if (r.status !== 'incident') throw new Error('uncertain precipitation');
-					data[x + n * z] = r.hit?.position[1] ?? min[1] - 1;
+					// Uncertain is sheltered (dry) from the top down, as an occluded V1 ray.
+					if (r.status !== 'incident') work.uncertain++;
+					data[x + n * z] = r.status !== 'incident' ? top : (r.hit?.position[1] ?? min[1] - 1);
 				}
 			}
 			bank.rain = { min, size, n, data, amount };
@@ -94,7 +98,7 @@ export async function bakeWeather(
 			block = n * n * n * 6,
 			data = new Float32Array(block * 4 * volumes.length);
 		const diffuse = triple((i) => (sources.skyIrradiance?.[i] ?? 0) / Math.PI);
-		const world = { scene, volumes, weather, diffuse, lights: sources.lights };
+		const world = { scene, volumes, weather, diffuse, lights: sources.lights, work };
 		for (const [o, v] of volumes.entries()) {
 			const c = Math.cos(v.yaw),
 				s = Math.sin(v.yaw);
@@ -118,5 +122,6 @@ export async function bakeWeather(
 		}
 		bank.fog = { n, data, volumes };
 	}
+	if (work.uncertain) bank.uncertain = work.uncertain;
 	return bank;
 }

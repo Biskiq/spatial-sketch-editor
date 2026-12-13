@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { bindCloud, needsRebind } from './weather/light';
-	import { weatherScenes, fogView } from './weather/playback';
+	import { weatherScenes, fogView, FOG_REFINE } from './weather/playback';
 	import { onDestroy, untrack } from 'svelte';
 	import { useSkylightPublication } from './skylight/publication.svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
@@ -177,7 +177,8 @@
 	// E1: the geographic World's aerial perspective (scene fog node) and its
 	// camera-height background. Typed loosely: Scene's fog/background node slots
 	// are WebGPU-renderer extensions.
-	const bank = fogView();
+	// Children mount after the Canvas observed its backend; a new generation remounts.
+	const bank = fogView({ refine: FOG_REFINE[rendererState?.backend ?? 'webgpu'] });
 	$effect(() => {
 		const volumes = $state.snapshot(localFog);
 		bank.set(undefined);

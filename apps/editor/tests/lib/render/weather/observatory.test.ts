@@ -12,7 +12,9 @@ import { createOpticalCapture } from '$lib/render/optics/capture';
 import { OpticalScene } from '$lib/render/optics/scene';
 import { ordered } from '$lib/render/weather/bounds';
 import { column } from '$lib/render/weather/column';
-import { march, visibility, resolveMedia, integrate } from '$lib/render/weather/media';
+import { march, visibility, resolveMedia, integrate, incidentSource } from '$lib/render/weather/media';
+import { bakeWeather } from '$lib/render/weather/bake';
+import type { DiffuseSources } from '$lib/render/diffuse/types';
 import { cloudDepth, shadow, cloudMiss } from '$lib/render/weather/clouds';
 import { resolveGeographicOpticalProduct } from '$lib/render/geographic-environment';
 import { worldReflectionSources } from '$lib/render/world-reflection';
@@ -230,6 +232,24 @@ it('shelters stone and suppresses hidden beams through V1', async () => {
 	);
 });
 
+it('counts a grazing coplanar medium ray as occluded in the bake and refuses it in the reference', async () => {
+	// A block whose top face (y = 2.5) holds fog samples: their horizontal axial
+	// rays are coplanar with it, which V1 reports as uncertain.
+	const scene = await fixture([[0, 2, 3, 4, 1, 6]]);
+	const onFace = [0, 2.5, 3] as const;
+	expect(() => visibility(scene, onFace, [1, 0, 0])).toThrow(/grazing-coplanar-ray/);
+	const work = { uncertain: 0 };
+	expect(visibility(scene, onFace, [1, 0, 0], undefined, work)).toEqual([0, 0, 0]);
+	expect(work.uncertain).toBe(1);
+	const world = { scene, volumes: [bank], lights: [], diffuse: [1, 1, 1] as const, work };
+	expect(incidentSource(world, [bank], onFace, [forward]).flat().every(Number.isFinite)).toBe(true);
+	// The worker bake publishes with the count instead of failing the D1 level.
+	const shelf: FogVolume = { ...bank, center: [0, 3, 3], halfSize: [1, 5, 1] };
+	const sources = { fog: [shelf], skyIrradiance: [1, 1, 1], lights: [] } as unknown as DiffuseSources;
+	const baked = await bakeWeather(scene, sources, new Set(), false, async () => false);
+	expect(baked?.fog?.n).toBe(10);
+	expect(baked?.uncertain).toBeGreaterThan(0);
+});
 it('removes both the direct beam and diffuse escape inside a sealed room', async () => {
 	const sealed = await fixture([
 		[0, 2, 3, 6, 0.1, 6],

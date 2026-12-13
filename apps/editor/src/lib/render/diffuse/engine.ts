@@ -318,13 +318,15 @@ export class DiffuseEngine {
 		}
 		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
 		const rho = new Float64Array(3 * n);
+		const sheltering = { uncertain: 0 };
 		set.patches.forEach((patch, i) => {
 			const entry = request.reflectance.get(patch.material);
 			if (!entry) labels.add('missing-reflectance');
 			for (const label of entry?.labels ?? []) labels.add(label);
 			if (entry?.wet) {
 				const amount = request.sources.sky?.field.weather?.layer.precipitation ?? 0;
-				const exposure = amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid) : 0;
+				const exposure =
+					amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid, sheltering) : 0;
 				const s = saturation(entry.wet, amount, exposure);
 				// A wet entry without its own integrated ρ is reported, never guessed.
 				if (!entry.wetRho) labels.add('missing-wet-reflectance');
@@ -336,6 +338,7 @@ export class DiffuseEngine {
 				labels.add('wet-flux-approximation');
 			} else rho.set(entry?.rho ?? [0, 0, 0], i * 3);
 		});
+		if (sheltering.uncertain) labels.add('uncertain-rays');
 		let x0: Float64Array | null = null;
 		if (previous) {
 			x0 = new Float64Array(3 * n);

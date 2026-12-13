@@ -15,7 +15,8 @@
 		runtime: UnitRuntimeReady;
 		camera: { position: [number, number, number]; target: [number, number, number]; fov: number };
 	} = $props();
-	const resources = provideRenderResources();
+	// As the visitor preview: D1 diffuse transport, which installs the weather product.
+	const resources = provideRenderResources({ spatialSkylight: true });
 	onDestroy(resources.dispose);
 	const scene = $derived(runtime.runtimeScene);
 	const sky = $derived(scene.environment?.sky ?? null);

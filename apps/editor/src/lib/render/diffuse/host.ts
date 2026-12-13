@@ -156,6 +156,11 @@ export function createDiffuseHost(scene: OpticalScene) {
 						);
 						if (!bank) return { status: 'superseded', epoch, reason: 'obsolete-weather' };
 						result.display.weather = bank;
+						// As the engine's own uncertain rays: counted as occluded, never qualified.
+						if (bank.uncertain) {
+							result.labels = [...new Set([...result.labels, 'uncertain-rays'])].sort();
+							if (result.quality === 'qualified') result.quality = 'provisional';
+						}
 					}
 				}
 				pending = pending.slice(consumed);

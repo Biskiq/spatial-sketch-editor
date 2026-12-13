@@ -28,6 +28,12 @@
 			receivers.push({ centre, cell: receiverCell(centre as [number, number, number]), texture });
 		});
 		receivers.sort((a, b) => a.centre.join().localeCompare(b.centre.join()));
+		const wet: string[] = [];
+		scene.traverse((object) => {
+			const material = (object as Mesh).material as { userData?: { wettable?: unknown } } | undefined;
+			if ((object as Mesh).isMesh && material?.userData?.wettable) wet.push(object.name || object.uuid);
+		});
+		const skylight = reflection.skylightStats() as { bounce?: Record<string, unknown> } | undefined;
 		const view = camera();
 		return {
 			backend,
@@ -35,6 +41,8 @@
 			receivers,
 			stats: reflection.receiverStats(),
 			world: reflection.stats(),
+			wet,
+			bounce: skylight?.bounce ?? null,
 		};
 	}
 	Object.assign(window, {

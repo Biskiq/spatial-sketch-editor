@@ -28,8 +28,9 @@ import { bakeWeather } from '$lib/render/weather/bake';
 import { createOpticalCapture } from '$lib/render/optics/capture';
 import { OpticalScene } from '$lib/render/optics/scene';
 import { fogAccuracy } from './accuracy';
+import { fogComposition } from './composition';
 async function run() {
-	const renderer = new WebGPURenderer({ forceWebGL: location.search === '?webgl2', trackTimestamp: true });
+	const renderer = new WebGPURenderer({ forceWebGL: location.search.startsWith('?webgl2'), trackTimestamp: true });
 	await renderer.init();
 	const backend = (renderer.backend as unknown as { isWebGPUBackend: boolean }).isWebGPUBackend
 		? 'webgpu'
@@ -78,6 +79,10 @@ async function run() {
 		clouds: layer,
 	});
 	const product = resolveGeographicOpticalProduct(sky, 'coarse');
+	if (location.search.endsWith('&composition')) {
+		const composition = await fogComposition(renderer, backend, product);
+		return { backend, composition, ok: composition.qualified };
+	}
 	const light = lights.acquire({
 		kind: 'sun',
 		color: '#ffffff',
@@ -261,6 +266,7 @@ async function run() {
 	}, specimens);
 	for (const s of specimens) s.item.release();
 	const accuracy = await fogAccuracy(renderer, backend, product);
+	const composition = await fogComposition(renderer, backend, product);
 	bank.dispose();
 	aerial.dispose();
 	rail.geometry.dispose();
@@ -284,7 +290,8 @@ async function run() {
 		throughBank,
 		restored,
 		accuracy,
-		ok: ok && bounded && accuracy.qualified,
+		composition,
+		ok: ok && bounded && accuracy.qualified && composition.qualified,
 	};
 }
 Object.assign(window, { witness: run() });
