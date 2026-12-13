@@ -13,12 +13,13 @@
  * - zero for a non-receiving side, an opaque surface behind a sheet, or uncertainty
  *   (counted).
  * The display bank therefore carries unreflected sky plus every diffuse reflection.
- * The G1 **settled direct correction** of the sources whose raster preview it
- * replaces (`direct.ts`) travels in a second, signed bank: the raster Area's LTC
- * open term and the profiled Point's equal-flux preview stay the one open term,
- * and the correction adds only the difference to the settled finite-source result,
- * so raster direct light is never counted twice. It has its own bank because it
- * must take the **direct** diffuse response; the environment bank takes the
+ * The G1 **settled direct correction** of the raster Area whose LTC open term it
+ * replaces (`direct.ts`) travels in a second, signed bank: the raster Area's
+ * open term stays the one open term, and the correction adds only the difference
+ * to the settled finite-source result, so raster direct light is never counted
+ * twice. A profiled Point needs no correction: its light color node applies the
+ * Type C factor before the shadow map. The correction has its own bank because
+ * it must take the **direct** diffuse response; the environment bank takes the
  * indirect response, and mixing them would shade the correction as bounce.
  *
  * `stride` 2 merges 2×2 blocks per cube face; `stride` 1 is the full quadrature.
@@ -105,7 +106,7 @@ export type DisplayProduct = {
 		nonFinite: number;
 		/**
 		 * The settled direct correction installed in this bank: which raster previews
-		 * it replaces, the samples it retained and recast, and any withheld preview.
+		 * it replaces, the samples it retained and recast.
 		 */
 		direct: {
 			points: number;
@@ -113,7 +114,6 @@ export type DisplayProduct = {
 			recast: number;
 			retained: number;
 			sources: number;
-			withheld: string[];
 			uncertain: number;
 		};
 	};
@@ -305,7 +305,6 @@ export async function gatherDisplay(
 			recast: 0,
 			retained: 0,
 			sources: settled.sources.length,
-			withheld: [...settled.withheld],
 			uncertain: 0,
 		},
 	};

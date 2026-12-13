@@ -6,9 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Group, Mesh, RectAreaLight, Vector3 } from 'three';
+import { vec3 } from 'three/tsl';
 import type { SceneLightEntity } from '@portfolio/project-model/scene';
 import { integrateTable, type PhotometricTable } from '@portfolio/project-model/photometry';
-import { profiledPointFlux } from '@portfolio/project-model/scene-planning';
 import { describeSceneLights, resolveSceneLight } from '$lib/render/scene-light-description';
 import { lightKey } from '$lib/render/resources/light-descriptor';
 import {
@@ -102,13 +102,29 @@ describe('G1 shaped fixtures in the resolved look', () => {
 		});
 		expect(lightKey(other)).not.toBe(lightKey(light));
 		expect(lightKey(resolveSceneLight({ ...PROFILED }))).toBe(lightKey(light));
-		// The raster preview is the isotropic Point of equal flux.
-		expect(rasterPointIntensity(light) * 4 * Math.PI).toBeCloseTo(
-			profiledPointFlux(800, { table: TABLE }),
-			9,
-		);
+		// The raster light keeps the authored peak candela; the realized color node
+		// carries h/peak, so the shadow map scales the directional term as a whole.
+		expect(rasterPointIntensity(light)).toBe(800);
 		const { profile: _, ...plain } = PROFILED;
 		expect(rasterPointIntensity(resolveSceneLight(plain))).toBe(800);
+	});
+
+	it('composes the profile with the local light hook instead of replacing its node', () => {
+		// E2 binds its medium transmittance in this hook. The profile multiplies
+		// that node after the hook, so the two modulations share one light path.
+		const hookNode = vec3(0.5, 0.75, 1);
+		let calls = 0;
+		const store = createLightStore((light) => {
+			calls += 1;
+			(light as unknown as { colorNode?: unknown }).colorNode = hookNode;
+		});
+		const lease = store.acquire(resolveSceneLight(PROFILED));
+		expect(calls).toBe(1);
+		const node = (lease.light as unknown as { colorNode?: { mul?: unknown } }).colorNode;
+		expect(node).toBeDefined();
+		expect(node).not.toBe(hookNode);
+		expect(typeof node?.mul).toBe('function');
+		lease.release();
 	});
 
 	it('realizes an Area as one RectAreaLight, updated in place', () => {
@@ -160,6 +176,7 @@ describe('G1 shaped fixtures in the resolved look', () => {
 		expect(panel[0]).toBeCloseTo(3600 / (Math.PI * 0.72), 9);
 		const point = representation.lightOf('pendant')!;
 		expect(point.userData.photometric).toMatchObject({ table: TABLE, peak: 400, candela: 800 });
+		expect((point as unknown as { colorNode?: unknown }).colorNode).toBeDefined();
 		const root = new Group();
 		root.add(representation.object3d);
 		expect(participants([root])).toHaveLength(0);

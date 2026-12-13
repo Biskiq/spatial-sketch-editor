@@ -10,23 +10,28 @@
  *   exact form factor of the rectangle (`polygonFormFactor`);
  * - the luminous face is invisible from behind (one-sided) and shows its own
  *   scene-linear radiance from below, the same value the LTC source emits;
- * - a profiled Point previews as the isotropic Point of equal flux, I = Φ/4π.
+ * - a profiled Point draws its Type C distribution before the shadow map, on a
+ *   Lambert and a C2 dielectric receiver, with shadows enabled and disabled.
  *
  * Raster RectAreaLight is unshadowed; settled shadows belong to D1 and the G1
  * estimator (`d1-integration.test.ts`, `estimator.test.ts`).
  */
 import {
 	AgXToneMapping,
+	BoxGeometry,
 	DataUtils,
 	DirectionalLight,
+	Euler,
 	FloatType,
 	Group,
 	LinearSRGBColorSpace,
+	Matrix4,
 	Mesh,
 	MeshLambertMaterial,
 	MeshPhysicalMaterial,
 	NoToneMapping,
 	OrthographicCamera,
+	PCFShadowMap,
 	PerspectiveCamera,
 	PlaneGeometry,
 	RGBAFormat,
@@ -37,7 +42,8 @@ import {
 } from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import type { SceneLightEntity } from '@portfolio/project-model/scene';
-import { integrateTable, type PhotometricTable } from '@portfolio/project-model/photometry';
+import { type PhotometricTable } from '@portfolio/project-model/photometry';
+import { profileFactor } from '$lib/render/emitters/profile';
 import { createLightStore } from '$lib/render/resources/light-store';
 import { createMaterialStore } from '$lib/render/resources/material-store';
 import { describeSceneLights, resolveSceneLight } from '$lib/render/scene-light-description';
@@ -163,6 +169,118 @@ function world(entities: SceneLightEntity[]) {
 }
 
 const relative = (a: number, b: number) => Math.abs(a - b) / Math.max(Math.abs(b), 1e-12);
+
+type RasterPointMaterial = 'lambert' | 'c2-dielectric';
+
+/** World images of the light's local +X, +Y and +Z from its authored rotation. */
+function profileAxes(rotation: readonly [number, number, number]) {
+	const m = new Matrix4().makeRotationFromEuler(new Euler(rotation[0], rotation[1], rotation[2]));
+	const e = m.elements;
+	const axis = (i: number): [number, number, number] => {
+		const n = Math.hypot(e[i]!, e[i + 1]!, e[i + 2]!) || 1;
+		return [e[i]! / n, e[i + 1]! / n, e[i + 2]! / n];
+	};
+	return [axis(0), axis(4), axis(8)] as const;
+}
+
+/** One profiled or plain Point over a receiver; the slab casts when the light has a map. */
+function rasterPointWorld(material: RasterPointMaterial, entity: SceneLightEntity) {
+	const base =
+		material === 'lambert'
+			? new MeshLambertMaterial({ color: 0xffffff })
+			: new MeshPhysicalMaterial({
+					color: 0xffffff,
+					roughness: 0.6,
+					metalness: 0,
+					specularIntensity: 1,
+				});
+	const scene = new Scene();
+	const floor = new Mesh(new PlaneGeometry(2 * HALF_X + 2, 2 * HALF_Z + 2), base);
+	floor.rotation.x = -Math.PI / 2;
+	floor.receiveShadow = true;
+	scene.add(floor);
+	// The slab is always present; the light's authored shadow switch decides
+	// whether its map darkens the floor under it.
+	const blocker = new Mesh(
+		new BoxGeometry(1.4, 0.04, 1.4),
+		new MeshLambertMaterial({ color: 0x000000 }),
+	);
+	blocker.position.set(0.6, 1, 0);
+	blocker.castShadow = true;
+	blocker.receiveShadow = true;
+	scene.add(blocker);
+	const representation = createSceneLightRepresentation({ lights: createLightStore() });
+	representation.update(describeSceneLights(runtime([entity])));
+	scene.add(representation.object3d);
+	return { scene, floor, blocker, representation, dispose: () => representation.dispose() };
+}
+
+const PROFILE_POINTS = [
+	[0, 0],
+	[1, 0.5],
+	[-2, 1],
+] as const;
+
+/**
+ * The profiled Point against a plain Point of the same peak candela on one
+ * receiver. Their ratio is the table's `h/peak`; the receiver's own diffuse
+ * response (Lambert, or a C2 dielectric's `(1 − F)`) divides out. With a shadow
+ * map, the blocked site must collapse on both lights and the open site must keep
+ * the same ratio: the profile is upstream of visibility.
+ */
+async function pointProfileWitness(
+	read: (scene: Scene, camera: Camera) => Promise<Float32Array>,
+	renderer: WebGPURenderer,
+	material: RasterPointMaterial,
+	castShadow: boolean,
+) {
+	const shadowOptions = castShadow ? { castShadow: true, range: 8 } : { castShadow: false };
+	const profiledEntity = { ...PENDANT, ...shadowOptions } as SceneLightEntity;
+	const { profile: _profile, ...plainPendant } = PENDANT;
+	const plainEntity = { ...plainPendant, ...shadowOptions } as SceneLightEntity;
+	const profiled = rasterPointWorld(material, profiledEntity);
+	const plain = rasterPointWorld(material, plainEntity);
+	// Below the slat plane, so the floor under the blocker is not hidden by it.
+	const camera = new PerspectiveCamera(58, W / H, 0.05, 30);
+	camera.position.set(-2.8, 0.6, 2.8);
+	camera.lookAt(0.4, 0, 0.2);
+	camera.updateMatrixWorld(true);
+	const profiledPixels = await read(profiled.scene, camera);
+	const plainPixels = await read(plain.scene, camera);
+	const realized = profiled.representation.lightOf(PENDANT.id) as unknown as {
+		castShadow?: boolean;
+		shadow?: { map: { width: number; height: number } | null };
+	} | null;
+	const state = {
+		shadowMapEnabled: renderer.shadowMap.enabled,
+		lightCastShadow: realized?.castShadow ?? false,
+		lightShadowMap: realized?.shadow?.map
+			? `${realized.shadow.map.width}x${realized.shadow.map.height}`
+			: null,
+		floorReceives: profiled.floor.receiveShadow,
+		blockerCasts: profiled.blocker?.castShadow ?? false,
+	};
+	const axes = profileAxes(PENDANT.rotation);
+	const rows = PROFILE_POINTS.map(([x, z]) => {
+		const { at, value } = texel(profiledPixels, camera, x, z);
+		const plainValue = texel(plainPixels, camera, x, z).value;
+		const v = [at[0] - PENDANT.position[0], at[1] - PENDANT.position[1], at[2] - PENDANT.position[2]];
+		const d = Math.hypot(v[0]!, v[1]!, v[2]!);
+		const expected = profileFactor(TABLE, 600, axes, [v[0]! / d, v[1]! / d, v[2]! / d]);
+		const ratio = value / Math.max(plainValue, 1e-12);
+		return {
+			at,
+			profiled: value,
+			plain: plainValue,
+			expected,
+			ratio,
+			relative: Math.abs(ratio / Math.max(expected, 1e-12) - 1),
+		};
+	});
+	profiled.dispose();
+	plain.dispose();
+	return { material, castShadow, state, rows };
+}
 
 /**
  * Shading-response probe, on the production receiver binding.
@@ -393,14 +511,6 @@ async function stageWitness(
 	const representation = createSceneLightRepresentation({ lights: createLightStore() });
 	representation.update(describeSceneLights(runtime(entities)));
 	scene.add(representation.object3d);
-	// The raster preview's own candela: a profiled Point previews at equal flux,
-	// so the expected redistribution at its peak is authored candela / preview.
-	const realized = entities[0] ? representation.lightOf(entities[0].id) : null;
-	const photometric = realized?.userData.photometric as { candela?: number } | undefined;
-	const expectedProfileRatio =
-		photometric?.candela !== undefined && realized !== null && 'intensity' in realized
-			? photometric.candela / (realized as { intensity: number }).intensity
-			: null;
 
 	const opticalFloor = new Mesh(new PlaneGeometry(options.size, options.size), new MeshLambertMaterial());
 	(opticalFloor.material as MeshLambertMaterial).color.setRGB(0.5, 0.5, 0.5);
@@ -488,13 +598,11 @@ async function stageWitness(
 		installed,
 		withdrawn,
 		reinstalled,
-		expectedProfileRatio,
 		correction: display.direct
 			? {
 					bytes: display.direct.irradiance.byteLength,
 					exponent: display.direct.exponent,
 					rays: display.stats.direct.rays,
-					withheld: display.stats.direct.withheld,
 				}
 			: null,
 		costMs: { installed: installedMs, withdrawn: withdrawnMs, bare: bareMs },
@@ -521,6 +629,10 @@ async function run(): Promise<Record<string, unknown>> {
 	installAreaLightTables();
 	document.body.appendChild(renderer.domElement);
 	await renderer.init();
+	// The product renderer enables shadows; profiled Points are qualified with
+	// their authored shadow map on and off.
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = PCFShadowMap;
 	const backend = (renderer.backend as { isWebGLBackend?: boolean }).isWebGLBackend ? 'webgl2' : 'webgpu';
 	const read = readerFor(renderer, backend === 'webgl2');
 
@@ -546,12 +658,16 @@ async function run(): Promise<Record<string, unknown>> {
 		points: CONTACT_POINTS,
 		slat: true,
 	});
-	const profileSite = await stageWitness(read, 'lambert', [PENDANT], {
-		half: 2,
-		spacing: 0.5,
-		size: 4,
-		points: [[0, 0]],
-	});
+	// Profiled Point: the Type C factor before the raster shadow map, on the
+	// two receiver classes the display must shade, with the map on and off.
+	const profileOff = {
+		lambert: await pointProfileWitness(read, renderer, 'lambert', false),
+		c2: await pointProfileWitness(read, renderer, 'c2-dielectric', false),
+	};
+	const profileOn = {
+		lambert: await pointProfileWitness(read, renderer, 'lambert', true),
+		c2: await pointProfileWitness(read, renderer, 'c2-dielectric', true),
+	};
 
 	// 1. Area: floor radiance against ρ L F.
 	const area = world([PANEL]);
@@ -586,22 +702,6 @@ async function run(): Promise<Record<string, unknown>> {
 	// Directly under the panel the floor itself is the exact value: no face occludes it from above.
 	const centre = areaRows[0]!;
 
-	// 3. Profiled Point preview: the equal-flux isotropic Point.
-	const pendant = world([PENDANT]);
-	const flux = (PENDANT.intensity * integrateTable(TABLE)) / 600;
-	const isotropic = flux / (4 * Math.PI);
-	const pendantPixels = await read(pendant.scene, top);
-	const pendantRows = [
-		[0, 0],
-		[1, 0.5],
-		[-2, 1],
-	].map(([x, z]) => {
-		const { at, value } = texel(pendantPixels, top, x!, z!);
-		const d2 = at[0] ** 2 + 4 + at[2] ** 2;
-		const exact = ((isotropic / Math.max(d2, 0.01)) * (2 / Math.sqrt(d2))) / Math.PI;
-		return { at, raster: value, exact, relative: relative(value, exact) };
-	});
-	const pendantWorst = Math.max(...pendantRows.map((row) => row.relative));
 
 	// 4. Cost: the Area against an equal-flux Point on the same floor, per frame.
 	const timing = async (scene: Scene) => {
@@ -635,11 +735,20 @@ async function run(): Promise<Record<string, unknown>> {
 	const openWithdrawn = contactValue(contact.withdrawn, 0);
 	const shadowWithdrawn = contactValue(contact.withdrawn, 1);
 	const penumbraWithdrawn = contactValue(contact.withdrawn, 2);
-	const profileInstalled = contactValue(profileSite.installed, 0);
-	const profileWithdrawn = contactValue(profileSite.withdrawn, 0);
-	const profileRatio = profileInstalled / Math.max(profileWithdrawn, 1e-12);
 	const openRatio = open / Math.max(openWithdrawn, 1e-12);
 	const penumbraRatio = penumbra / Math.max(penumbraWithdrawn, 1e-12);
+	const profileWorst = (witness: { rows: { relative: number }[] }) =>
+		Math.max(...witness.rows.map((row) => row.relative));
+	// Under the slat both lights collapse; the open site keeps the table ratio.
+	const shadowGate = (witness: { rows: { profiled: number; plain: number; relative: number }[] }) => {
+		const blocked = witness.rows[0]!;
+		const openProfile = witness.rows[2]!;
+		return (
+			blocked.profiled < 0.02 * openProfile.profiled &&
+			blocked.plain < 0.02 * openProfile.plain &&
+			openProfile.relative < 0.03
+		);
+	};
 
 	const checks = {
 		areaMatchesFormFactor: areaWorst < 0.02,
@@ -647,7 +756,12 @@ async function run(): Promise<Record<string, unknown>> {
 		// The face carries the panel's radiance as a scene-linear colour (no 8-bit
 		// sRGB round trip), so under NoToneMapping it reads its luminance exactly.
 		faceShowsRadiance: Math.abs(faceValue / Math.max(facePanel, 1e-9) - 1) < 1e-3,
-		profilePreviewEqualFlux: pendantWorst < 0.01,
+		// The profiled Point's raster ratio to a plain Point of the same peak is
+		// h/peak on both receiver classes; a shadow map scales the whole term.
+		profileLambertNoShadow: profileWorst(profileOff.lambert) < 0.02,
+		profileC2NoShadow: profileWorst(profileOff.c2) < 0.02,
+		profileLambertShadow: shadowGate(profileOn.lambert),
+		profileC2Shadow: shadowGate(profileOn.c2),
 		// The environment bank is the indirect diffuse response on both material
 		// classes when no specular lobe can take part (specularIntensity 0).
 		lambertEnvironment: Math.abs(response.environment.lambert! - 1) < 0.02,
@@ -669,20 +783,17 @@ async function run(): Promise<Record<string, unknown>> {
 		stageProvisionalRestores:
 			Math.abs(contactValue(contact.reinstalled, 1) - shadow) < 1e-6 &&
 			Math.abs(contactValue(contact.reinstalled, 2) - penumbra) < 1e-6,
-		stageProfileRedistribution:
-			profileSite.expectedProfileRatio !== null &&
-			Math.abs(profileRatio / profileSite.expectedProfileRatio - 1) < 0.08,
 	};
-	for (const item of [area, pendant, equalPoint, both]) item.dispose();
+	for (const item of [area, equalPoint, both]) item.dispose();
 	return {
 		backend,
 		elapsedMs: Math.round(performance.now() - t0),
 		checks,
 		area: { luminance: descriptor.luminance, worstRelative: areaWorst, rows: areaRows },
 		face: { measured: faceValue, panel: facePanel },
-		profile: { flux, isotropicCandela: isotropic, worstRelative: pendantWorst, rows: pendantRows },
+		profile: { noShadow: profileOff, shadow: profileOn },
 		response,
-		stage: { contact, profile: profileSite, profileRatio },
+		stage: { contact },
 		costMs: { area: areaMs, equalFluxPoint: pointMs, ratio: areaMs / pointMs },
 		frames,
 	};

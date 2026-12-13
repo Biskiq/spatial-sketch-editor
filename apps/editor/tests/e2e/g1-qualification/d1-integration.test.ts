@@ -100,8 +100,12 @@ describe('G1 sources in D1 settled direct light', () => {
 			{ kind: 'point' }
 		>;
 		expect(rect.radiance[0]).toBeCloseTo(1000 / (Math.PI * 0.36), 9);
+		expect(rect.shadow).toBe(true);
 		expect(point.intensity[0]).toBe(300);
 		expect(point.profile?.peak).toBe(500);
+		// The authored `castShadow: false` reaches D1, so settled transport cannot
+		// keep occluding a source whose raster map is off.
+		expect(point.shadow).toBe(false);
 
 		// D1 on the captured roots, light face included.
 		const d1 = d1World([solids, lightRoot]);

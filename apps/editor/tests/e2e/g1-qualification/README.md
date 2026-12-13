@@ -51,9 +51,13 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
   (`material-descriptor.ts` → `finish-sampling.ts`), so no 8-bit sRGB value clips or dims it.
 - **Raster.** r187's LTC `RectAreaLight` (the product renderer installs the LTC tables once,
   `installAreaLightTables`), unshadowed; the authored shadow request is carried to D1
-  in `userData.castShadowRequest`. A profiled Point previews as the isotropic Point of equal flux;
-  D1 reads the true profile from `userData.photometric`. Interaction keeps the LF direct path and
-  per-light map conventions unchanged.
+  in `userData.castShadowRequest`. A profiled Point keeps its authored peak candela and carries
+  the Type C factor `h(ω)/h_peak` in a TSL `light.colorNode`; `AnalyticLightNode` multiplies that
+  colour by the shadow node afterwards, so the distribution is **upstream of visibility** and the
+  raster shadow map scales the whole directional term. The table also stays on
+  `userData.photometric` for D1's settled source. The authored Point `castShadow` switch sets both
+  the raster shadow map and the D1 source's `shadow` flag. Interaction keeps the LF direct path
+  and per-light map conventions unchanged.
 - **Settled transport (D1).** `binding.ts` turns a `RectAreaLight` into a `rect` source (the old
   `unsupported-area-source` label is gone). Each receiver traces `shadowRays` area samples as
   finite V1 segments; a patch traces its stratified sample. `castShadow: false` is labelled
@@ -61,17 +65,18 @@ isolated Vite server and exits non-zero on a failed gate or any page, console or
 
 ## Settled direct installation
 
-D1 publishes the settled direct term for the sources whose raster preview it can replace, and the
-raster light stays on. The two add, they never overlap: the raster supplies the **open** preview, D1
-supplies the difference from it, in a second, signed bank.
+D1 publishes the settled direct term for a shadowed rectangular Area whose raster preview it can
+correct, and the raster light stays on. The two add, they never overlap: the raster supplies the
+**open** preview, D1 supplies the difference from it, in a second, signed bank. A profiled Point is
+not corrected: its colour node and shadow map already carry the complete directional term.
 
 | Guarantee | How |
 | --- | --- |
 | One receiver, two banks | The correction is packed beside the display bank (`diffuse/display-pack.ts`: `packDirectBank`, its own signed half-float tiles and exponent) and installed through the existing display receiver (`receiver.ts`: `correctionField`). A `SpatialEnvironmentNode` adds it to `reflectedLight.directDiffuse`; the environment bank is unchanged. No new pass or material class is needed. |
-| No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there; the diagnostic display bank is `[0,0,0]` under a blocker while the direct bank carries the occlusion). For an unshadowed profiled Point it is the analytic redistribution `preview·(4π·h(ω)/∫h dω − 1)` of the equal-flux preview, so preview + correction is the profiled irradiance. |
+| No double counting | The correction is the control estimator's signed occlusion term, `mean g·(T − 1)` over `shadowRays` area samples, which is exactly 0 where the receiver is open (`directAt` is bitwise `[0,0,0]` there; the diagnostic display bank is `[0,0,0]` under a blocker while the direct bank carries the occlusion). |
 | Direct response | The direct bank is shaded with the material's diffuse BRDF (`ρ_d/π`) and never through the environment's indirect response; see *Shading response*. |
 | Provisional raster during interaction | When the display bank is detached or withheld (LF5 fallback), or the direct bank is retired (`installDisplay(null)`), only the raster preview shows. Raster playback keeps its LTC and map conventions; nothing waits on D1. |
-| Scoped to what needs it | Rects whose `castShadow` is requested, and profiled Points whose `castShadow` is false. A profiled Point with a raster shadow map is withheld with the label `settled-direct-withheld:raster-shadow`; ordinary Points, Spots, cones and the distant Sun/Moon get no correction because their raster term is already physical. |
+| Scoped to what needs it | Rects whose `castShadow` is requested. A profiled Point gets no correction: its profile and shadow map are already one raster term. Ordinary Points, Spots, cones and the distant Sun/Moon likewise get no correction. |
 | Authored shadow policy | A rectangle with `castShadow: false` is out of scope: its raster open term is the whole term, so no correction may darken it (`settledDirect`). Toggling off then on recasts the term and equals a cold solve exactly (`direct.test.ts`). |
 | Retention | Direct samples survive a solve. The row's `frame` is the emitter frame (centre, u, v): a move, turn or resize recasts every sample; a radiometric edit (colour, flux, intensity, table) keeps every sample, because radiance and the profile factor are applied when the correction is summed. A blocker edit recasts only crossing rays, and every path equals a cold rebuild within 1e-9. |
 | Invalidation | `bounce-key.ts` folds `userData.castShadowRequest` and the photometric `{digest, candela, integral}` into the radiance key, so toggling an Area's shadow request or editing a profile detaches and reruns the producer instead of reusing a bank built for the old source. |
@@ -109,12 +114,10 @@ multiscatter of `iblIrradiance`. Carrying the correction there would have shaded
 (`directRectArea`) also applies no Fresnel to diffuse, so preview + correction is one direct
 term on every material class for the Area fixture.
 
-A raster **Point** preview does apply `(1 − F(θ_h))` to its diffuse, while the correction takes
-the material's full direct diffuse response. On a physical receiver the remaining difference is
-at most `F(θ_h) × |correction|` at each receiver: zero on Lambert and at most the dielectric
-Fresnel on C2. That is the raster's own direct-model difference (G3 owns the specular/direct
-model), not an environment-response error; the profiled Point Stage witness below is on
-Lambert, where it is exactly zero.
+A raster **Point** applies `(1 − F(θ_h))` to its diffuse. That is the raster's own direct-model
+difference (G3 owns the specular/direct model), not an environment-response error, and it is
+orthogonal to the profile factor, which is applied before visibility. The raster Point witnesses
+below cover Lambert and a C2 dielectric, with the shadow map on and off.
 
 ## Mathematical qualification (`estimator.test.ts`)
 
@@ -159,7 +162,11 @@ in 0.64 s in total.
 | open `(3.6, 0.02, 1.8)` | — | exactly 0 | = preview | — | 0 (no double count) |
 | under the slat `(0.8, 0.02, 0.2)` | 50.514 | −50.510 | 0.0037 | 0 | 0.007 % of open |
 | slat edge `(2.3, 0.02, 0.2)` | 11.542 | −6.858 | 4.684 | 4.677 | 0.02 σ (σ = 0.352) |
-| profiled Point, no map | 15.144 (equal flux) | +46.939 | 62.083 | 62.083 | 9.8e-7 |
+
+`settledDirect` now scopes the display correction to shadowed Rect Areas. A profiled Point has no
+correction entry: its Type C factor is in the raster colour node upstream of the shadow map, so
+with or without a shadow map the raster term is the whole term. `direct.test.ts` asserts that
+scope, and the C2/Lambert raster gates below qualify the profile under both shadow states.
 
 The packed half-float texel in the **direct** bank is −50.50 against a −50.510 component
 (quantization only); the diagnostic display bank stays `[0,0,0]` under the slat, so the two banks
@@ -176,15 +183,14 @@ raster light and a real D1 solve; `evidence/browser/*.json`):
 | --- | --- | --- | --- |
 | Open site: installed / withdrawn raster preview | ≤ 2 % | 1.0272 / 1.0256 (+0.16 %) | 1.0272 / 1.0256 |
 | Contact under the slat: installed / withdrawn | < 15 % | 0 / 17.596 | 0 / 17.596 |
-| Slat edge: installed / withdrawn | 5–90 % | 1.810 / 5.100 (35.5 %) | 1.794 / 5.100 (35.2 %) |
+| Slat edge: installed / withdrawn | 5–90 % | 1.7676 / 5.1002 (34.7 %) | 1.7697 / 5.1002 (34.7 %) |
 | Provisional `installDisplay(null)` restores the preview; reinstall restores the bank | exact | pass | pass |
-| Profiled Point at its peak: installed / withdrawn vs the raster's own candela ratio | ≤ 8 % | 3.8551 vs 3.8582 (−0.08 %) | 3.8551 vs 3.8582 |
-| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.98 installed, 0.61 display fallback, 0.68 receiver detached ms | 16.67 / 16.67 / 16.67 ms (readback-bound) |
+| Frame cost, 256-site floor (30 frames + readback) | recorded | 0.85 installed, 0.71 display fallback, 0.643 receiver detached ms | 16.70 / 16.68 / 16.66 ms (readback-bound) |
 
 The witness mounts the production display receiver and light path, not the editor's CanvasHost
 shell. The open site is farther from the panel than the penumbra site, so the absolute values are
 not monotone; each gate compares that site's installed/withdrawn ratio. The installed display bank
-costs ≈ +0.30 ms over the detached receiver on this small WebGPU scene (run-to-run spread ≈ 0.1 ms);
+costs ≈ +0.21 ms over the detached receiver on this small WebGPU scene (run-to-run spread ≈ 0.1 ms);
 WebGL2 is readback-bound at this size. `direct.test.ts` also witnesses the host transfer of both
 signed-bank arrays and the chart-pack branch at the corrector's own scale; the Stage witness uses
 lattice sites only.
@@ -196,13 +202,49 @@ lattice sites only.
 | Lambert floor radiance vs ρ·L·F (exact form factor), 6 texels | ≤ 2 % | worst 0.788 % | worst 0.788 % |
 | Luminous face one-sided (floor under it unoccluded from above) | ≤ 2 % | pass | pass |
 | Luminous face shows its panel radiance (scene-linear, nits) | ≤ 1e-3 | 2.8e-8 (884.194 nits) | 2.8e-8 (884.194 nits) |
-| Profiled Point preview = equal-flux isotropic Point | ≤ 1 % | 5.7e-6 | 5.8e-6 |
-| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.76 vs 0.89 ms | 16.7 vs 16.7 ms |
+| Profiled Point / plain Point, map off: worst relative over 3 sites, Lambert and C2 | ≤ 2 % | 0.484 % | 0.484 % |
+| Profiled Point, map on: two blocked sites / open site, Lambert and C2 | < 2 % of open / ≤ 3 % | 0 / 0.609863 vs 0.606924 (0.48 %) | 0 / same |
+| Frame cost, Area vs equal-flux Point (240×160 + readback) | recorded | 0.70 vs 0.62 ms | 16.62 vs 16.69 ms |
 
 The 0.79 % is r187's LTC horizon-clip sphere approximation. r187 uses the constant +Z as the view
 direction for an orthographic camera, so a view straight down a receiver's normal collapses the LTC
 tangent frame (V ∥ N) and returns zero; the witness tilts its orthographic camera 20°. Stage lit
 views are perspective.
+
+## Profile before visibility
+
+`pointProfileWitness` (`browser.ts`) compares one profiled Point with one plain Point of the same
+authored peak candela on the same receiver. Their ratio is the table's `h(ω)/h_peak`; the
+receiver's diffuse response divides out. With a shadow map on, the same two lights are measured
+under a thin slab and beside it: both blocked sites must collapse on both lights, while the open
+site keeps the profile ratio. The caster is a thin box, not a single-sided plane: in r187 a plane
+writes no raster shadow depth in this path, which is a harness property, not a profile property.
+
+| Receiver | Map off, worst relative (3 sites) | Map on, blocked (2 sites) | Map on, open ratio / expected |
+| --- | --- | --- | --- |
+| Lambert | 0.484 % | 0 / 0 | 0.609863 / 0.606924 (0.48 %) |
+| C2 dielectric (roughness 0.6) | 0.484 % | 0 / 0 | 0.609863 / 0.606924 (0.48 %) |
+
+Both backends record the same ratios (`evidence/browser/{webgpu,webgl2}.json`). The witness also
+records the state: with `castShadow: true`, `renderer.shadowMap.enabled` is true, the realized
+light reports `castShadow` and a 512×512 shadow map, the floor receives and the slab casts; with
+`castShadow: false`, the map is absent and both blocked sites are lit; the slab is mounted in both
+states, so only the authored switch differs. This is the directional
+factor **upstream of shadow evaluation**, not a correction: `AnalyticLightNode` multiplies the
+colour node by the shadow node, so visibility scales the whole Type C term.
+
+The D1 path follows the same authored switch (`direct.test.ts`, *follows the authored shadow
+switch for a Point in D1*): a shadowed Point's blocked site is under 1 % of its open site, the
+same Point with `shadow: false` is more than 1.5× the open site, and a warm toggle equals a cold
+solve exactly. No profile correction or withhold label remains in `settledDirect`.
+
+**E2 composition.** `createLightStore(bindLocal?)` calls the hook once per realized Point/Spot,
+after `apply` and before the profile wrap. The profile multiplies any `colorNode` the hook set; it
+never replaces it, so E2's punctual-light medium transmittance and the photometric factor compose
+in one light node. The unit contract is
+*composes the profile with the local light hook instead of replacing its node* in
+`shaped-fixture-lights.test.ts`. E2's `weather/punctual.ts` is not in this worktree; the hook is
+the compatible seam, and this branch does not add a second modulation path.
 
 ## Accelerators
 
@@ -212,18 +254,10 @@ after rebuilds; no such scene exists yet, so uniform selection stands.
 
 ## Remaining obligations
 
-- **Profiled Point Fresnel residual (bounded).** On a physical receiver the raster Point preview
-  shades diffuse by `(1 − F(θ_h))`, the correction by the direct BRDF; the difference is at most
-  `F(θ_h) × |correction|`. The Area fixture is exact and Lambert has `F = 0`. This is the raster's
-  own direct-model difference (G3 owns it), not an environment-bank error.
-- **Shadowed profiled Points (bounded deferral).** The preview's visibility lives in the raster
-  shadow map, which D1 cannot read, so a correction cannot subtract it exactly. The source is
-  withheld (`settled-direct-withheld:raster-shadow`), and the displayed residual is bounded by
-  `|4π·h(ω)/∫h dω − 1| × E_preview` at each receiver — **3.1 × preview** at the witness point
-  (`evidence/direct-install-profile.json`: preview 15.144, profiled 62.083), because the table's
-  peak is 4.1 × its equal-flux candela. The isotropic preview is shown at its own visibility;
-  the table's directional shape reaches bounce only. Resolution needs the raster's shadowed direct published as a term, not a
-  correction.
+- **Profiled Point Fresnel residual (bounded).** On a physical receiver the raster Point shades
+  diffuse by `(1 − F(θ_h))`; that is the raster's own direct-model difference (G3 owns it), not an
+  environment-bank error. It is orthogonal to the profile factor, which is upstream of the shadow
+  map, and it remains a raster-model deferral rather than a D1 correction residual.
 - **Finite celestial production sampling (unresolved).** D1 keeps Sun and Moon as `distant` delta
   sources; the shared `cone` sampler is complete and qualified for E3/G4 (the half-covered-disc
   contract), but no production path samples a celestial disc.

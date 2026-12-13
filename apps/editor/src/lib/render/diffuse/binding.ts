@@ -6,8 +6,10 @@
  * Direct light stays with the raster lights as its **open** term. D1 reads them
  * to form H0, and publishes only the settled correction (`diffuse/direct.ts`) of
  * the sources whose raster preview it replaces (an Area's unshadowed LTC open
- * term, a profiled Point's equal-flux preview), so nothing here is drawn twice:
- * the raster supplies the preview, the correction supplies the difference.
+ * term), so nothing here is drawn twice: the raster supplies the preview, the
+ * correction supplies the difference. A profiled Point is not replaced: its
+ * raster color node already applies the Type C factor before the shadow map,
+ * so its raster direct is the physical term.
  */
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
@@ -109,8 +111,8 @@ function axesOf(light: Object3D): [EmitterVec3, EmitterVec3, EmitterVec3] {
  * three.js punctual lights and G1 rectangles as D1 sources. A RectAreaLight is
  * sampled with the shared G1 emitter sampler; its authored shadow request rides
  * on `userData.castShadowRequest`. A profiled Point carries its pinned table
- * (`userData.photometric`) at its authored peak candela, not the raster
- * preview's equal-flux intensity.
+ * (`userData.photometric`) at its authored peak candela; its raster color node
+ * applies the same profile before the shadow map.
  */
 export function punctualSources(scene: Scene): {
 	lights: DiffuseLight[];
@@ -175,9 +177,9 @@ export function punctualSources(scene: Scene): {
 				: radiant,
 			decay: light.decay ?? 2,
 			range: light.distance ?? 0,
-			// Whether the raster Point draws a shadow map decides whether the settled
-			// direct correction can separate the preview's open term (direct.ts).
-			rasterShadow: light.castShadow === true,
+			// The same authored switch the raster light applies: D1 must not keep
+			// occluding a source whose map is off, nor drop one whose map is on.
+			shadow: light.castShadow === true,
 		};
 		if (photometric) {
 			point.profile = {

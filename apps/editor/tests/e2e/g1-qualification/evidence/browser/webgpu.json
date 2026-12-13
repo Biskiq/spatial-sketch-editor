@@ -1,11 +1,14 @@
 {
   "backend": "webgpu",
-  "elapsedMs": 1669,
+  "elapsedMs": 1425,
   "checks": {
     "areaMatchesFormFactor": true,
     "faceOneSided": true,
     "faceShowsRadiance": true,
-    "profilePreviewEqualFlux": true,
+    "profileLambertNoShadow": true,
+    "profileC2NoShadow": true,
+    "profileLambertShadow": true,
+    "profileC2Shadow": true,
     "lambertEnvironment": true,
     "mattePhysicalEnvironment": true,
     "lambertDirect": true,
@@ -15,8 +18,7 @@
     "stageOpenUnchanged": true,
     "stageContactShadow": true,
     "stagePenumbraBetween": true,
-    "stageProvisionalRestores": true,
-    "stageProfileRedistribution": true
+    "stageProvisionalRestores": true
   },
   "area": {
     "luminance": 884.1941282883074,
@@ -89,41 +91,206 @@
     "panel": 884.1941282883074
   },
   "profile": {
-    "flux": 977.1094952456106,
-    "isotropicCandela": 77.75590305518287,
-    "worstRelative": 0.000005661957061003669,
-    "rows": [
-      {
-        "at": [
-          0.012499999999999957,
-          0,
-          0.013306752292294277
-        ],
-        "raster": 6.18684720993042,
-        "exact": 6.186844822921396,
-        "relative": 3.8582008964809747e-7
+    "noShadow": {
+      "lambert": {
+        "material": "lambert",
+        "castShadow": false,
+        "state": {
+          "shadowMapEnabled": true,
+          "lightCastShadow": false,
+          "lightShadowMap": null,
+          "floorReceives": true,
+          "blockerCasts": true
+        },
+        "rows": [
+          {
+            "at": [
+              0.06618195721267117,
+              0,
+              -0.05559158784084417
+            ],
+            "profiled": 23.585142135620117,
+            "plain": 23.80599594116211,
+            "expected": 0.9890019899563551,
+            "ratio": 0.9907227655550372,
+            "relative": 0.0017399111590847838
+          },
+          {
+            "at": [
+              1.033635708547341,
+              0,
+              0.4663078262533631
+            ],
+            "profiled": 13.672547340393066,
+            "plain": 15.713455200195312,
+            "expected": 0.8686569645931886,
+            "ratio": 0.8701171808618592,
+            "relative": 0.0016810045025708042
+          },
+          {
+            "at": [
+              -1.9904320758533915,
+              0,
+              0.9827774140169974
+            ],
+            "profiled": 4.366560935974121,
+            "plain": 7.1599016189575195,
+            "expected": 0.6069241310377114,
+            "ratio": 0.6098632590722513,
+            "relative": 0.004842661354582445
+          }
+        ]
       },
-      {
-        "at": [
-          1.0125,
-          0,
-          0.49234983481486516
-        ],
-        "raster": 4.0944905281066895,
-        "exact": 4.094479356162101,
-        "relative": 0.000002728538506682885
-      },
-      {
-        "at": [
-          -1.9875000000000003,
-          0,
-          0.9980064219220264
-        ],
-        "raster": 1.8499500751495361,
-        "exact": 1.8499396008709506,
-        "relative": 0.000005661957061003669
+      "c2": {
+        "material": "c2-dielectric",
+        "castShadow": false,
+        "state": {
+          "shadowMapEnabled": true,
+          "lightCastShadow": false,
+          "lightShadowMap": null,
+          "floorReceives": true,
+          "blockerCasts": true
+        },
+        "rows": [
+          {
+            "at": [
+              0.06618195721267117,
+              0,
+              -0.05559158784084417
+            ],
+            "profiled": 23.040870666503906,
+            "plain": 23.256629943847656,
+            "expected": 0.9890019899563551,
+            "ratio": 0.9907226765930965,
+            "relative": 0.0017398212078596487
+          },
+          {
+            "at": [
+              1.033635708547341,
+              0,
+              0.4663078262533631
+            ],
+            "profiled": 13.283672332763672,
+            "plain": 15.266530990600586,
+            "expected": 0.8686569645931886,
+            "ratio": 0.8701172742479785,
+            "relative": 0.001681112008897312
+          },
+          {
+            "at": [
+              -1.9904320758533915,
+              0,
+              0.9827774140169974
+            ],
+            "profiled": 4.3369975090026855,
+            "plain": 7.111425876617432,
+            "expected": 0.6069241310377114,
+            "ratio": 0.6098632797766838,
+            "relative": 0.004842695468290303
+          }
+        ]
       }
-    ]
+    },
+    "shadow": {
+      "lambert": {
+        "material": "lambert",
+        "castShadow": true,
+        "state": {
+          "shadowMapEnabled": true,
+          "lightCastShadow": true,
+          "lightShadowMap": "512x512",
+          "floorReceives": true,
+          "blockerCasts": true
+        },
+        "rows": [
+          {
+            "at": [
+              0.06618195721267117,
+              0,
+              -0.05559158784084417
+            ],
+            "profiled": 0,
+            "plain": 0,
+            "expected": 0.9890019899563551,
+            "ratio": 0,
+            "relative": 1
+          },
+          {
+            "at": [
+              1.033635708547341,
+              0,
+              0.4663078262533631
+            ],
+            "profiled": 0,
+            "plain": 0,
+            "expected": 0.8686569645931886,
+            "ratio": 0,
+            "relative": 1
+          },
+          {
+            "at": [
+              -1.9904320758533915,
+              0,
+              0.9827774140169974
+            ],
+            "profiled": 4.198284149169922,
+            "plain": 6.883976459503174,
+            "expected": 0.6069241310377114,
+            "ratio": 0.6098632344063707,
+            "relative": 0.004842620713785273
+          }
+        ]
+      },
+      "c2": {
+        "material": "c2-dielectric",
+        "castShadow": true,
+        "state": {
+          "shadowMapEnabled": true,
+          "lightCastShadow": true,
+          "lightShadowMap": "512x512",
+          "floorReceives": true,
+          "blockerCasts": true
+        },
+        "rows": [
+          {
+            "at": [
+              0.06618195721267117,
+              0,
+              -0.05559158784084417
+            ],
+            "profiled": 0,
+            "plain": 0,
+            "expected": 0.9890019899563551,
+            "ratio": 0,
+            "relative": 1
+          },
+          {
+            "at": [
+              1.033635708547341,
+              0,
+              0.4663078262533631
+            ],
+            "profiled": 0,
+            "plain": 0,
+            "expected": 0.8686569645931886,
+            "ratio": 0,
+            "relative": 1
+          },
+          {
+            "at": [
+              -1.9904320758533915,
+              0,
+              0.9827774140169974
+            ],
+            "profiled": 4.169860363006592,
+            "plain": 6.837368965148926,
+            "expected": 0.6069241310377114,
+            "ratio": 0.6098632945305399,
+            "relative": 0.004842719777516713
+          }
+        ]
+      }
+    }
   },
   "response": {
     "E": 4,
@@ -184,7 +351,7 @@
             0,
             0.175376941437821
           ],
-          "value": 1.8104759454727173
+          "value": 1.7675747871398926
         }
       ],
       "withdrawn": [
@@ -236,78 +403,25 @@
             0,
             0.175376941437821
           ],
-          "value": 1.8104759454727173
+          "value": 1.7675747871398926
         }
       ],
-      "expectedProfileRatio": null,
       "correction": {
         "bytes": 131072,
         "exponent": 5,
-        "rays": 32768,
-        "withheld": []
+        "rays": 32768
       },
       "costMs": {
-        "installed": 0.9799999992052714,
-        "withdrawn": 0.6066666682561238,
-        "bare": 0.6833333333333333
+        "installed": 0.85,
+        "withdrawn": 0.7100000023841858,
+        "bare": 0.6433333317438762
       }
-    },
-    "profile": {
-      "kind": "lambert",
-      "grid": {
-        "sites": 81,
-        "spacing": 0.5,
-        "half": 2
-      },
-      "installed": [
-        {
-          "at": [
-            -0.03349990476610021,
-            0,
-            -0.018744816757275462
-          ],
-          "value": 11.920208930969238
-        }
-      ],
-      "withdrawn": [
-        {
-          "at": [
-            -0.03349990476610021,
-            0,
-            -0.018744816757275462
-          ],
-          "value": 3.092090129852295
-        }
-      ],
-      "reinstalled": [
-        {
-          "at": [
-            -0.03349990476610021,
-            0,
-            -0.018744816757275462
-          ],
-          "value": 11.920208930969238
-        }
-      ],
-      "expectedProfileRatio": 3.858227969998521,
-      "correction": {
-        "bytes": 49152,
-        "exponent": 7,
-        "rays": 0,
-        "withheld": []
-      },
-      "costMs": {
-        "installed": 0.9399999976158142,
-        "withdrawn": 0.6233333349227905,
-        "bare": 0.6100000023841858
-      }
-    },
-    "profileRatio": 3.8550651599339543
+    }
   },
   "costMs": {
-    "area": 0.6400000015894572,
-    "equalFluxPoint": 0.6233333349227905,
-    "ratio": 1.0267379678462587
+    "area": 0.703333334128062,
+    "equalFluxPoint": 0.6200000007947286,
+    "ratio": 1.13440860197825
   },
   "errors": []
 }

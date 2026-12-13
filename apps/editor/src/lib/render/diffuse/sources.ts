@@ -68,7 +68,7 @@ export const shadowKey = (light: DiffuseLight) =>
 		? `distant:${light.direction.map((v) => v.toPrecision(12)).join(',')}`
 		: light.kind === 'rect'
 			? `rect:${digits(light.emitter.center)}:${digits(light.emitter.u)}:${digits(light.emitter.v)}:${light.shadow}`
-			: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${
+			: `point:${light.position.map((v) => v.toPrecision(12)).join(',')}:${light.decay ?? 2}:${light.range ?? 0}:${light.shadow === false ? 0 : 1}:${
 					light.cone
 						? [...light.cone.axis, light.cone.cosOuter, light.cone.cosInner]
 								.map((v) => v.toPrecision(12))
@@ -83,9 +83,9 @@ const smoothstep = (a: number, b: number, x: number) => {
 
 /**
  * three.js punctual attenuation: getDistanceAttenuation × spot cone, before any
- * pinned photometric profile. The raster profiled Point previews exactly this
- * (`rasterPointIntensity` is its equal-flux candela), so the settled direct
- * correction can name the preview's open term without guessing.
+ * pinned photometric profile. The raster profiled Point applies the same falloff
+ * at its authored peak candela and carries h/peak in its color node, so raster
+ * playback and D1 name the same intensity.
  */
 export function pointFalloff(
 	light: Pick<Extract<DiffuseLight, { kind: 'point' }>, 'decay' | 'range' | 'cone'>,
@@ -211,6 +211,14 @@ export function castShadow(
 	row.start.set(origin, k * 3);
 	if (!(weight > 0)) {
 		row.value.fill(0, k * 3, k * 3 + 3);
+		return;
+	}
+	// An authored shadow-off Point is open: T = 1, and no segment is traced or
+	// retained as a blocker dependency. The raster light draws the same source
+	// without a shadow map, so settled transport and playback agree.
+	if (light.kind === 'point' && light.shadow === false) {
+		row.uncertain[k] = 0;
+		row.value.set([weight, weight, weight], k * 3);
 		return;
 	}
 	const result =

@@ -14,18 +14,12 @@ import { describe, expect, it } from 'vitest';
 import { DataUtils } from 'three';
 import { integrateTable, type PhotometricTable } from '@portfolio/project-model/photometry';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
-import {
-	DIRECT_STRIDE,
-	previewIrradiance,
-	settledDirect,
-	WITHHELD_SHADOWED_PROFILE,
-} from '$lib/render/diffuse/direct';
+import { DIRECT_STRIDE, previewIrradiance, settledDirect } from '$lib/render/diffuse/direct';
 import type { DisplayProduct, DisplayRequest } from '$lib/render/diffuse/display';
 import { packDirectBank } from '$lib/render/diffuse/display-pack';
 import { resultTransfers, type DiffuseOutcome } from '$lib/render/diffuse/host';
 import type { DiffuseLight, DiffuseSources, Rgb } from '$lib/render/diffuse/types';
 import { estimateDirect, type DirectSource } from '$lib/render/emitters/estimator';
-import { profileFactor } from '$lib/render/emitters/profile';
 import { rectFromFrame } from '$lib/render/emitters/sampling';
 import { tileOffset } from '$lib/render/skylight/atlas';
 import { ATLAS_COLUMNS, IRRADIANCE_SIZE, paddedOctTile } from '$lib/render/skylight/sampling';
@@ -67,7 +61,7 @@ const PENDANT: DiffuseLight = {
 	intensity: [300, 300, 300],
 	decay: 2,
 	range: 0,
-	rasterShadow: false,
+	shadow: false,
 	profile: {
 		table: TABLE,
 		peak: 600,
@@ -172,7 +166,7 @@ async function solve(
 }
 
 describe('G1 settled direct on display receivers', () => {
-	it('replaces an Area preview only, and withholds a shadow-mapped profile', () => {
+	it('replaces an Area preview only', () => {
 		const plain: DiffuseLight = {
 			kind: 'point',
 			key: 'plain',
@@ -188,18 +182,14 @@ describe('G1 settled direct on display receivers', () => {
 		const scope = settledDirect([PANEL, PENDANT, plain, distant]);
 		expect(scope.sources.map((source) => [source.key, source.preview])).toEqual([
 			['panel', 'area-ltc-open'],
-			['pendant', 'point-equal-flux'],
 		]);
-		expect(scope.withheld).toEqual([]);
-		// A shadow-mapped profiled Point's preview visibility belongs to its map.
-		const shadowed = settledDirect([{ ...PENDANT, rasterShadow: true }]);
-		expect(shadowed.sources).toEqual([]);
-		expect(shadowed.withheld).toEqual([WITHHELD_SHADOWED_PROFILE]);
+		// A profiled Point's raster color node already carries the Type C factor
+		// before its shadow map, so D1 has no preview to replace.
+		expect(settledDirect([PENDANT]).sources).toEqual([]);
 		// An authored `castShadow: false` is policy: the raster open term stands and
 		// no correction may darken it.
 		const artistic = settledDirect([{ ...PANEL, shadow: false }]);
 		expect(artistic.sources).toEqual([]);
-		expect(artistic.withheld).toEqual([]);
 	});
 
 	it('respects castShadow:false and returns to the settled term on/off/on', { timeout: 300_000 }, async () => {
@@ -301,7 +291,6 @@ describe('G1 settled direct on display receivers', () => {
 		if (result === 'cancelled') throw new Error('cancelled');
 		const display = result.display!;
 		expect(display.stats.direct.sources).toBe(1);
-		expect(display.stats.direct.withheld).toEqual([]);
 		expect(display.stats.direct.rays).toBe(SITES.length * 512);
 		expect(display.direct).not.toBeNull();
 
@@ -415,68 +404,48 @@ describe('G1 settled direct on display receivers', () => {
 		expect(decoded).toBeCloseTo(2, 2);
 	});
 
-	it('adds the profiled Point\u2019s directional redistribution analytically', { timeout: 300_000 }, async () => {
-		const world = opticalWorld([group(blackFloor())]);
+	it('follows the authored shadow switch for a Point in D1', { timeout: 300_000 }, async () => {
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
 		await world.install();
-		const site: [number, number, number] = [-1.2, 0.02, 0.3];
-		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, offset: 0, seed: 11 });
-		const result = await engine.update(world.scene, {
-			reflectance: world.reflectance(),
-			sources: { sky: null, lights: [PENDANT], key: 'pendant' },
-			receivers: [],
-			changes: world.take(),
-			gatherRays: 0,
-			display: board([site], 'fine'),
-		});
-		if (result === 'cancelled') throw new Error('cancelled');
-		const display = result.display!;
-		expect(display.direct).not.toBeNull();
-		const scope = settledDirect([PENDANT]);
-		const preview = previewIrradiance(scope, site, UP_NORMAL)[0];
-		const installed = preview + directAt(display, 0)[0]!;
-		const source: DirectSource = {
+		const lamp: DiffuseLight = {
 			kind: 'point',
-			id: 'pendant',
-			position: [-1.5, 2, 0],
-			intensity: PENDANT.intensity as Rgb,
-			profile: (outgoing) => profileFactor(TABLE, 600, PENDANT.profile!.axes, outgoing),
+			key: 'lamp',
+			position: [0.6, 2, 0],
+			intensity: [100, 100, 100],
+			decay: 2,
+			range: 0,
+			shadow: true,
 		};
-		const reference = estimateDirect(
-			world.scene,
-			source,
-			{ position: site, normal: UP_NORMAL, positionError: 0 },
-			{ samples: 1, seed: 1 },
-		);
-		// Float32 component storage: 1e-6 relative is its own resolution at this value.
-		expect(Math.abs(installed - reference.irradiance[0])).toBeLessThan(
-			1e-6 * Math.max(1, reference.irradiance[0]),
-		);
-		// The correction is the profile's own shape: it is not zero and can be signed.
-		expect(Math.abs(directAt(display, 0)[0]!)).toBeGreaterThan(1e-6);
-		// A raster-shadowed profiled Point is withheld, and the displayed residual
-		// is bounded: the isotropic preview stands, so it differs from the profiled
-		// term by at most |4πh/∫h − 1| × the preview at that point.
-		const withheld = settledDirect([{ ...PENDANT, rasterShadow: true }]);
-		expect(withheld.withheld).toEqual([WITHHELD_SHADOWED_PROFILE]);
-		const v: [number, number, number] = [
-			PENDANT.position[0] - site[0],
-			PENDANT.position[1] - site[1],
-			PENDANT.position[2] - site[2],
+		// Receiver 0 is directly under the slat; receiver 1 is open beside it.
+		const receivers = [
+			{ position: [0.6, 0.02, 0.2] as [number, number, number], normal: [0, 1, 0] as [number, number, number] },
+			{ position: [2.3, 0.02, 0.2] as [number, number, number], normal: [0, 1, 0] as [number, number, number] },
 		];
-		const distance = Math.hypot(...v);
-		const to: [number, number, number] = [v[0] / distance, v[1] / distance, v[2] / distance];
-		const h = profileFactor(TABLE, 600, PENDANT.profile!.axes, [-to[0], -to[1], -to[2]]);
-		const ratio = (4 * Math.PI * h) / (PENDANT.profile!.integral / PENDANT.profile!.peak);
-		// The bound is the table's own directional ratio, not a measured equivalence.
-		expect(Math.abs(ratio - 1)).toBeGreaterThan(1);
-		if (process.env.G1_EVIDENCE) {
-			const { mkdirSync, writeFileSync } = await import('node:fs');
-			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
-			writeFileSync(
-				'tests/e2e/g1-qualification/evidence/direct-install-profile.json',
-				`${JSON.stringify({ preview, direct: directAt(display, 0)[0], installed, reference: reference.irradiance[0] }, null, 2)}\n`,
-			);
-		}
+		const engine = () => new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 128, offset: 0, seed: 4 });
+		const run = async (lights: DiffuseLight[], solve = engine()) => {
+			const result = await solve.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources: { sky: null, lights, key: lights.map((light) => `${light.key}:${'shadow' in light ? light.shadow : '-'}`).join('|') },
+				receivers,
+				changes: world.take(),
+				gatherRays: 0,
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.receivers.direct;
+		};
+		const shadowed = await run([lamp]);
+		expect(shadowed[0]!).toBeLessThan(0.01 * shadowed[3]!);
+		const open = await run([{ ...lamp, shadow: false }]);
+		expect(open[0]!).toBeGreaterThan(1.5 * open[3]!);
+		// Off then on with a warm engine equals a cold solve: the switch is part of
+		// the shadow row's identity, not a stale retained visibility.
+		const warm = engine();
+		await run([lamp], warm);
+		await run([{ ...lamp, shadow: false }], warm);
+		const on = await run([lamp], warm);
+		const cold = await run([lamp]);
+		expect(Array.from(on)).toEqual(Array.from(cold));
 	});
 
 	it('reports the completed-system cost beside the raster-only fill', { timeout: 300_000 }, async () => {
