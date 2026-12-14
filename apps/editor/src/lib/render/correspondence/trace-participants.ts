@@ -11,6 +11,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import {
 	FORM_SURFACE_CHART_VERSION,
+	REVOLVE_SURFACE_CHART_VERSION,
 	formSurfacePoint,
 	type FormChartFrame,
 	type FormMesh,
@@ -31,6 +32,15 @@ import {
 } from './trace-primitive';
 
 export const FORM_EVALUATOR = FORM_SURFACE_CHART_VERSION;
+/**
+ * The evaluator that produced a mesh: the S2 turned chart for a revolve, the S1
+ * extrusion chart otherwise. One answer shape covers both.
+ */
+export const FORM_REVOLVE_EVALUATOR = REVOLVE_SURFACE_CHART_VERSION;
+
+export function formEvaluatorOf(mesh: FormMesh): string {
+	return mesh.revolve === undefined ? FORM_EVALUATOR : FORM_REVOLVE_EVALUATOR;
+}
 
 export type TraceParticipant = {
 	readonly occurrence: TraceOccurrence;
@@ -89,7 +99,16 @@ export function formSurfaceAnswer(mesh: FormMesh, frame: FormChartFrame): Surfac
 			owner: 'form',
 			roleKey: point.roleKey,
 			chartKind: point.chart,
-			orientedSide: role.kind === 'cap' ? role.cap : role.loopKind === 'outer' ? 'outward' : 'hole',
+			orientedSide:
+				role.kind === 'cap'
+					? role.cap
+					: role.kind === 'side'
+						? role.loopKind === 'outer'
+							? 'outward'
+							: 'hole'
+						: // A turned role presents the outward stock surface; its pole
+							// end is reported through the construction hints, not the side.
+							'outward',
 			intrinsic: point.intrinsic,
 			position: point.position,
 			normal: point.normal,

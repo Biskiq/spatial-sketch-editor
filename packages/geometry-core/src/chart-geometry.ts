@@ -13,6 +13,42 @@ export function orient(a: Chart2, b: Chart2, c: Chart2): number {
 	return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
+/** A local evaluated position in metres. */
+export type ChartVec3 = readonly [number, number, number];
+
+/**
+ * First derivatives of a linear chart triangle: positions `p` against chart
+ * coordinates `c`, so `P(c) = p0 + J (c − c0)`. Null for a collapsed chart.
+ *
+ * The same routine serves every chart family, so an extrusion's
+ * `(segment, height)` and a revolution's `(meridian, angle)` are measured by
+ * exactly one implementation.
+ */
+export function chartJacobian(
+	p: readonly [ChartVec3, ChartVec3, ChartVec3],
+	c: readonly [Chart2, Chart2, Chart2],
+): { dPda: ChartVec3; dPdb: ChartVec3 } | null {
+	const e1: ChartVec3 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+	const e2: ChartVec3 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+	const da1 = c[1][0] - c[0][0];
+	const db1 = c[1][1] - c[0][1];
+	const da2 = c[2][0] - c[0][0];
+	const db2 = c[2][1] - c[0][1];
+	const det = da1 * db2 - da2 * db1;
+	if (!(Math.abs(det) > 1e-300)) return null;
+	const dPda: ChartVec3 = [
+		(e1[0] * db2 - e2[0] * db1) / det,
+		(e1[1] * db2 - e2[1] * db1) / det,
+		(e1[2] * db2 - e2[2] * db1) / det,
+	];
+	const dPdb: ChartVec3 = [
+		(e2[0] * da1 - e1[0] * da2) / det,
+		(e2[1] * da1 - e1[1] * da2) / det,
+		(e2[2] * da1 - e1[2] * da2) / det,
+	];
+	return { dPda, dPdb };
+}
+
 /**
  * Barycentric weights of `p` in the chart triangle `abc`, weighting `(a, b, c)`
  * in that order. Null for a degenerate triangle.

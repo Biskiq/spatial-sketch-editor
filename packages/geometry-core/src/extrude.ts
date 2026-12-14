@@ -93,6 +93,24 @@ export type FormMeshRevolveMetadata = {
 	readonly meridianPointCount: number;
 	/** Per emitted vertex: `0..angularSteps - 1`, or `-1` for a pole vertex. */
 	readonly vertexStep: Int32Array;
+	/**
+	 * Per emitted vertex: the meridian point that emitted it. Provenance for the
+	 * S2 keyed meridian chart, never a position lookup. A realisation that
+	 * carries a chart must keep it aligned with every position it emits.
+	 */
+	readonly vertexMeridian: Int32Array;
+	/** Authored meridian radius per meridian point, in source profile units. */
+	readonly meridianRadius: Float64Array;
+	/** Authored meridian height along the turning axis, per meridian point. */
+	readonly meridianHeight: Float64Array;
+	/**
+	 * Cumulative authored meridian arclength: `meridianPointCount + 1` entries.
+	 * Entry `i` is the arclength from the first meridian point to point `i`; the
+	 * last entry closes the loop. Radius and height changes therefore preserve a
+	 * keyed segment's own `(0, length)` interval rather than shifting every
+	 * later meridian coordinate.
+	 */
+	readonly meridianArclength: Float64Array;
 	/** Per emitted vertex: local radius in evaluated object metres. */
 	readonly vertexRadius: Float64Array;
 	/** Per emitted vertex: cumulative metric circumferential arclength from seam, in metres. */

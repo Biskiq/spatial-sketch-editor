@@ -14,11 +14,22 @@
  *
  * Keys are read from kernel provenance only. A position is never rounded into
  * a key; a vertex whose provenance does not match its triangle's edge refuses.
- * Revolved bodies belong to S2 and refuse here.
+ *
+ * S2 extends the same reader to a full-turn revolve: a turned role reads
+ * `(s, θ)` from `revolve-chart.ts` — keyed meridian arclength and the periodic
+ * authored angle. Callers see one chart entry point and one answer shape.
  */
-import { chartBarycentric, type Chart2 } from './chart-geometry';
+import { chartBarycentric, chartJacobian, type Chart2 } from './chart-geometry';
 import { degenerateChartTriangle, validBarycentric } from './chart-validity';
 import type { FormMesh } from './extrude';
+import {
+	locateRevolvePoint,
+	revolveSurfacePoint,
+	revolveTriangleChart,
+	type RevolvePoleEnd,
+} from './revolve-chart';
+
+export { chartJacobian } from './chart-geometry';
 
 export const FORM_SURFACE_CHART_VERSION = 'geometry-core/form-chart/1';
 
@@ -40,20 +51,36 @@ export type FormSurfaceRole =
 			readonly loopKey: number;
 			readonly segmentKey: number;
 			readonly run: number;
+	  }
+	| {
+			readonly kind: 'meridian';
+			readonly meridian: number;
+			readonly segmentKey: number;
+			readonly pole: RevolvePoleEnd;
 	  };
 
 export type FormTriangleChart = {
 	readonly triangle: number;
 	readonly role: FormSurfaceRole;
-	/** Stable across revisions: `cap:base`, `cap:top` or `side:<loopKey>:<segmentKey>`. */
+	/**
+	 * Stable across revisions: `cap:base`, `cap:top`, `side:<loopKey>:<segmentKey>`
+	 * or `meridian:<segmentKey>`.
+	 */
 	readonly roleKey: string;
-	readonly chart: 'profile-plane' | 'segment-height';
+	readonly chart: 'profile-plane' | 'segment-height' | 'meridian-angle';
 	/** Ordered vertex ids `(a, b, c)` exactly as the index buffer lists them. */
 	readonly vertices: readonly [number, number, number];
 	/** Intrinsic coordinates of `(a, b, c)`. */
 	readonly intrinsic: readonly [Chart2, Chart2, Chart2];
 	/** The keyed segment's parameter interval on this evaluated edge (sides only). */
 	readonly segmentInterval?: readonly [number, number];
+	/** A turned role's segment-local meridian interval in authored units. */
+	readonly meridianInterval?: readonly [number, number];
+	/** A turned role's unwrapped angular interval; it reaches `2π` at the seam. */
+	readonly angleInterval?: readonly [number, number];
+	readonly seamCrossing?: boolean;
+	/** Per corner: the corner is a pole, where `θ` has no direction. */
+	readonly atPole?: readonly [boolean, boolean, boolean];
 };
 
 export type FormSurfacePoint = {
@@ -71,13 +98,40 @@ export type FormSurfacePoint = {
 	/** Sign of `(∂P/∂a × ∂P/∂b) · normal`; discrete, never interpolated. */
 	readonly parity: 1 | -1;
 	readonly hints: FormConstructionHints;
+	/** First fundamental form in metres; present for a turned role. */
+	readonly metric?: readonly [readonly [number, number], readonly [number, number]];
+	/** Metres per radian for a turned role; equals the local radius. */
+	readonly metresPerRadian?: number;
+	/** Interpolated evaluated radius in metres for a turned role. */
+	readonly radius?: number;
+	/** The point sits on the turning axis; its azimuth has no direction. */
+	readonly pole?: boolean;
 };
 
 /** Which construction directions are defined at the point. */
 export type FormConstructionHints = {
-	readonly extrusionAxis: Vec3;
+	readonly extrusionAxis?: Vec3;
 	readonly segment?: { readonly key: number; readonly interval: readonly [number, number] };
-	readonly defined: readonly ('extrusion' | 'segment' | 'profile-plane')[];
+	/** Unit authored turning axis of a revolved role. */
+	readonly turningAxis?: Vec3;
+	/** Keyed meridian segment of a revolved role. */
+	readonly meridian?: {
+		readonly key: number;
+		readonly index: number;
+		readonly interval: readonly [number, number];
+	};
+	/** `θ` period in radians for a revolved role. */
+	readonly anglePeriod?: number;
+	/** `degenerate` exactly where the point sits on the turning axis. */
+	readonly azimuthal?: 'defined' | 'degenerate';
+	readonly defined: readonly (
+		| 'extrusion'
+		| 'segment'
+		| 'profile-plane'
+		| 'turning'
+		| 'meridian'
+		| 'angle'
+	)[];
 };
 
 export type FormChartRefusal = {
@@ -90,6 +144,32 @@ export type FormChartRefusal = {
 		| 'bad-barycentric';
 	readonly message: string;
 };
+
+function turnedChart(
+	mesh: FormMesh,
+	triangle: number,
+): FormTriangleChart | FormChartRefusal {
+	const chart = revolveTriangleChart(mesh, triangle);
+	if ('kind' in chart) {
+		return {
+			kind: 'refused',
+			code: chart.code === 'not-revolved' ? 'missing-provenance' : chart.code,
+			message: chart.message,
+		};
+	}
+	return {
+		triangle: chart.triangle,
+		role: chart.role,
+		roleKey: chart.roleKey,
+		chart: chart.chart,
+		vertices: chart.vertices,
+		intrinsic: chart.intrinsic,
+		meridianInterval: chart.meridianInterval,
+		angleInterval: chart.angleInterval,
+		seamCrossing: chart.seamCrossing,
+		atPole: chart.atPole,
+	};
+}
 
 /** Profile-plane scales and the extrusion axis scale for a frame. */
 export function frameScales(frame: FormChartFrame): {
@@ -139,13 +219,7 @@ export function formTriangleChart(
 	frame: FormChartFrame,
 	triangle: number,
 ): FormTriangleChart | FormChartRefusal {
-	if (mesh.revolve !== undefined) {
-		return {
-			kind: 'refused',
-			code: 'revolved',
-			message: 'A revolved body is charted by S2.',
-		};
-	}
+	if (mesh.revolve !== undefined) return turnedChart(mesh, triangle);
 	if (mesh.vertexPoint === undefined || mesh.segmentParams.length !== mesh.segmentKeys.length * 2) {
 		return {
 			kind: 'refused',
@@ -218,42 +292,13 @@ export function formTriangleChart(
 	};
 }
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]] as Vec3;
 const cross = (a: Vec3, b: Vec3): Vec3 => [
 	a[1] * b[2] - a[2] * b[1],
 	a[2] * b[0] - a[0] * b[2],
 	a[0] * b[1] - a[1] * b[0],
 ];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
-/**
- * The first derivatives of a linear chart triangle: positions `p` against
- * chart coordinates `c`, so `P(c) = p0 + J (c − c0)`.
- */
-export function chartJacobian(
-	p: readonly [Vec3, Vec3, Vec3],
-	c: readonly [Chart2, Chart2, Chart2],
-): { dPda: Vec3; dPdb: Vec3 } | null {
-	const e1 = sub(p[1], p[0]);
-	const e2 = sub(p[2], p[0]);
-	const da1 = c[1][0] - c[0][0];
-	const db1 = c[1][1] - c[0][1];
-	const da2 = c[2][0] - c[0][0];
-	const db2 = c[2][1] - c[0][1];
-	const det = da1 * db2 - da2 * db1;
-	if (!(Math.abs(det) > 1e-300)) return null;
-	const dPda: Vec3 = [
-		(e1[0] * db2 - e2[0] * db1) / det,
-		(e1[1] * db2 - e2[1] * db1) / det,
-		(e1[2] * db2 - e2[2] * db1) / det,
-	];
-	const dPdb: Vec3 = [
-		(e2[0] * da1 - e1[0] * da2) / det,
-		(e2[1] * da1 - e1[1] * da2) / det,
-		(e2[2] * da1 - e1[2] * da2) / det,
-	];
-	return { dPda, dPdb };
-}
 
 /** Read one built hit: triangle plus barycentric weights of `(a, b, c)`. */
 export function formSurfacePoint(
@@ -267,6 +312,32 @@ export function formSurfacePoint(
 			kind: 'refused',
 			code: 'bad-barycentric',
 			message: `Barycentric ${barycentric.join(',')} leaves triangle ${triangle}.`,
+		};
+	}
+	if (mesh.revolve !== undefined) {
+		const turned = revolveSurfacePoint(mesh, triangle, barycentric);
+		if ('kind' in turned) {
+			return {
+				kind: 'refused',
+				code: turned.code === 'not-revolved' ? 'missing-provenance' : turned.code,
+				message: turned.message,
+			};
+		}
+		return {
+			role: turned.role,
+			roleKey: turned.roleKey,
+			chart: turned.chart,
+			intrinsic: turned.intrinsic,
+			position: turned.position,
+			normal: turned.normal,
+			dPda: turned.dPda,
+			dPdb: turned.dPdb,
+			parity: turned.parity,
+			hints: turned.hints,
+			metric: turned.metric,
+			metresPerRadian: turned.metresPerRadian,
+			radius: turned.radius,
+			pole: turned.pole,
 		};
 	}
 	const chart = formTriangleChart(mesh, frame, triangle);
@@ -307,7 +378,7 @@ export function formSurfacePoint(
 						extrusionAxis: axis,
 						segment: { key: chart.role.segmentKey, interval: chart.segmentInterval! },
 						defined: ['extrusion', 'segment'],
-					}
+				  }
 				: { extrusionAxis: axis, defined: ['extrusion', 'profile-plane'] },
 	};
 }
@@ -326,6 +397,7 @@ export function locateFormPoint(
 ): { triangle: number; barycentric: [number, number, number] } | null {
 	let best: { triangle: number; barycentric: [number, number, number]; slack: number } | null =
 		null;
+	if (mesh.revolve !== undefined) return locateRevolvePoint(mesh, roleKey, intrinsic, tolerance);
 	for (let triangle = 0; triangle < mesh.indices.length / 3; triangle += 1) {
 		const chart = formTriangleChart(mesh, frame, triangle);
 		if ('kind' in chart || chart.roleKey !== roleKey) continue;

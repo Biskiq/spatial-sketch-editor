@@ -58,6 +58,7 @@ export function constructionFrameHintsFromSurfaceAnswer(
 	let segmentAxis: Vec3 | undefined;
 	let chainageAxis: Vec3 | undefined;
 	let heightAxis: Vec3 | undefined;
+	let turningAxis: Vec3 | undefined;
 
 	if (answer.owner === 'form') {
 		extrusionAxis = normalizeOrUndefined(answer.hints.extrusionAxis);
@@ -66,6 +67,12 @@ export function constructionFrameHintsFromSurfaceAnswer(
 		}
 		if (defined.has('segment')) {
 			segmentAxis = normalizeOrUndefined(answer.dPda);
+		}
+		// S2: a turned role advertises its authored turning axis, so a stock grain
+		// can follow the lathe axis and the meridian tangent. At a pole the answer
+		// advertises neither an angle nor a meridian tangent.
+		if (defined.has('turning')) {
+			turningAxis = normalizeOrUndefined(answer.hints.turningAxis);
 		}
 	} else if (answer.owner === 'layout') {
 		if (answer.kind === 'persistent') {
@@ -95,6 +102,7 @@ export function constructionFrameHintsFromSurfaceAnswer(
 		...(segmentAxis === undefined ? {} : { segmentAxis }),
 		...(chainageAxis === undefined ? {} : { chainageAxis }),
 		...(heightAxis === undefined ? {} : { heightAxis }),
+		...(turningAxis === undefined ? {} : { turningAxis }),
 	};
 }
 
