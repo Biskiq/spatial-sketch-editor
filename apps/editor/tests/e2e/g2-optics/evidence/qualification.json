@@ -235,16 +235,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.2300000011920929,
-      "bareMs": 0.07000000476837158,
-      "extraMs": 0.1599999964237213,
+      "paneMs": 0.28500000238418577,
+      "bareMs": 0.06999999880790711,
+      "extraMs": 0.21500000357627866,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.35799999952316286,
-      "costBareMs": 0.06,
-      "costExtraMs": 0.29799999952316286
+      "costPaneMs": 0.9039999985694885,
+      "costBareMs": 0.07200000047683716,
+      "costExtraMs": 0.8319999980926513
     },
     "production": {
       "sharedRecipes": true,
@@ -266,14 +266,14 @@
       },
       "fallback": {
         "nonplanar": [
-          "pane-nonplanar:94504e37-e588-4dc2-845b-a2bc0ecedd90"
+          "pane-nonplanar:feb24c41-38b3-4de9-b80a-d627ce3cdfb2"
         ],
         "thick": [
-          "pane-thick:273aaabd-6064-4cf3-a9b1-6b197d4fd4d7"
+          "pane-thick:27815dfa-dc4c-47ae-8e04-ab896e7c4b4c"
         ],
         "overlap": [
-          "pane-overlapping:90d01a10-8c58-4160-94c6-91873c8320ee",
-          "pane-overlapping:19eca0a1-471f-4acc-96f1-0a1e500a3175"
+          "pane-overlapping:03254ab8-547b-41be-84cb-178876f3162f",
+          "pane-overlapping:56d1e84a-4797-4b1a-bef9-053be3d8733c"
         ]
       },
       "inkInReflection": 0,
@@ -282,8 +282,8 @@
       "redShadow": true,
       "stack": {
         "refused": [
-          "pane-overlapping-view:36c0e41e-7684-4fc4-a7ab-0e01b182b900",
-          "pane-overlapping-view:1b56f89d-abc2-4e1c-9bad-daaca62357e6"
+          "pane-overlapping-view:ace8c869-1fec-4c86-b24e-69d80a3ac961",
+          "pane-overlapping-view:0ee56c01-2d51-4f11-a7c8-fd963fc7d51c"
         ],
         "recovered": 2
       },
@@ -297,7 +297,7 @@
       },
       "transition": {
         "unsupported": [
-          "pane-nonplanar:c06d8d20-6a4e-44c0-8d7b-9c3fb60216cb"
+          "pane-nonplanar:8a32ffc8-579f-4b21-b0b2-c59bdea762a6"
         ],
         "bytes": 524288,
         "recovered": [
@@ -642,16 +642,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.7799999952316284,
-      "bareMs": 0.8,
-      "extraMs": -0.020000004768371604,
+      "paneMs": 0.8100000023841858,
+      "bareMs": 0.8399999976158142,
+      "extraMs": -0.02999999523162844,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6640000009536743,
-      "costBareMs": 0.33200000047683714,
-      "costExtraMs": 0.33200000047683714
+      "costPaneMs": 0.6859999990463257,
+      "costBareMs": 0.33199999809265135,
+      "costExtraMs": 0.35400000095367434
     },
     "production": {
       "sharedRecipes": true,
@@ -673,14 +673,14 @@
       },
       "fallback": {
         "nonplanar": [
-          "pane-nonplanar:1e8ad2a7-7433-423d-89e2-0285e40d6783"
+          "pane-nonplanar:d8c6d700-68a0-4165-afaf-87515d6fc4d8"
         ],
         "thick": [
-          "pane-thick:105871dd-4a73-45ac-8953-51d7edc86a58"
+          "pane-thick:28166bda-ed1f-40ec-bfbf-45452a1d0161"
         ],
         "overlap": [
-          "pane-overlapping:1eb3a41e-b457-4913-a6d8-1e431bcf9649",
-          "pane-overlapping:f7fffdec-3a7a-477d-b4cc-4cccc17f4ab2"
+          "pane-overlapping:2ccc9b20-ffd7-41c4-ab61-e199bacde5d4",
+          "pane-overlapping:af599557-d424-4b4a-ab49-9caab52cf4ca"
         ]
       },
       "inkInReflection": 0,
@@ -689,8 +689,8 @@
       "redShadow": true,
       "stack": {
         "refused": [
-          "pane-overlapping-view:5b2be728-77aa-4de4-a4b7-a08df4207a65",
-          "pane-overlapping-view:471d9484-02fe-4724-9ff1-ec4382e1f81d"
+          "pane-overlapping-view:c713b86b-9b5a-49b0-90ec-a7210b3b10e7",
+          "pane-overlapping-view:7a38c24f-1e15-4d18-b60a-6d8909509ae1"
         ],
         "recovered": 2
       },
@@ -704,7 +704,7 @@
       },
       "transition": {
         "unsupported": [
-          "pane-nonplanar:0d0e1922-9eb2-4313-a72a-95ce7908edea"
+          "pane-nonplanar:c11a1170-3f0e-4279-933f-49766ccef5dc"
         ],
         "bytes": 524288,
         "recovered": [
