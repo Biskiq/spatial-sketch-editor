@@ -79,7 +79,7 @@ export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
  * pass per view. The probe is recorded on the PR; a failing lane ships cutout
  * and Glow and the existing opaque frame/mat, with no substitute effect.
  */
-export const THIN_PANE_ADMITTED = false as const;
+export const THIN_PANE_ADMITTED = true as const;
 
 /** Every profile this build admits to persisted and user-facing paths. */
 export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
@@ -140,6 +140,7 @@ export function expectedMaterialLockCapability(profile: string): {
 	const family = materialFamily(profile);
 	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
 	if (family === 'craft-surface') return MATERIAL_CRAFT_SURFACE_CAPABILITY;
+	if (family === 'thin-pane') return { id: 'pbr-thin-pane', version: '1' };
 	return { id: 'pbr-metallic-roughness', version: '1' };
 }
 
@@ -182,6 +183,10 @@ export function familyAdmitsRepresentation(
 	representation: 'native' | 'imported',
 ): boolean {
 	if (family === 'cutout') return representation === 'native';
+	// A qualified pane needs the app's own evaluated planar surface and its
+	// single transformed UV-free interface; an imported remap keeps its opaque
+	// route rather than becoming a pane no producer admitted.
+	if (family === 'thin-pane') return representation === 'native';
 	return true;
 }
 

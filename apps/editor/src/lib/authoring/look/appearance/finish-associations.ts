@@ -5,6 +5,7 @@ import type {
 	TypedResource,
 } from '@portfolio/project-model/units';
 import {
+	isPbrRecipe,
 	isProceduralRecipe,
 	materialImageIndex,
 	type MapRole,
@@ -128,7 +129,7 @@ export function assetIdForFinishRole(
 	}
 	if (!('material' in instance.base)) return null;
 	const definition = materialDefinition(envelope, instance.base.material);
-	if (definition === null || isProceduralRecipe(definition.recipe)) return null;
+	if (definition === null || !isPbrRecipe(definition.recipe)) return null;
 	const hash = definition.recipe.maps[role]?.image;
 	if (typeof hash !== 'string') return null;
 	const source = materialImageIndex(definition.images).byHash(hash)?.source ?? null;

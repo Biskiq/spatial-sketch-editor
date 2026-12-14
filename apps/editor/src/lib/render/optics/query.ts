@@ -4,6 +4,7 @@ import { opticalTriangleCast } from '../bvh-adapter';
 import { boxEntry, normalized } from './bounds';
 import { evaluateHit } from './hit';
 import type { OpticalScene } from './scene';
+import { sheetTransmissionLinear } from '../optical/sheet-optics';
 import {
 	uncertainty,
 	type OpticalHit,
@@ -176,6 +177,25 @@ function order(a: OpticalHit, b: OpticalHit) {
 	);
 }
 
+/**
+ * One thin-sheet crossing's attenuation, at the segment's actual incidence.
+ *
+ * The producer stores the pane's linear colour filter; the query evaluates the
+ * same `T_sheet` model the renderer draws, from the hit's own oriented normal.
+ * A constant `transmission` (a homogeneous sheet) is used unchanged.
+ */
+function sheetAttenuation(hit: OpticalHit, direction: Vector3): readonly [number, number, number] {
+	const face = hit.mediumInterface;
+	if (face.kind !== 'thin-sheet') return [1, 1, 1];
+	if (face.sheetColour === undefined) return face.transmission;
+	const cosine = Math.abs(
+		direction.x * hit.normal[0] +
+			direction.y * hit.normal[1] +
+			direction.z * hit.normal[2],
+	);
+	return sheetTransmissionLinear(Math.min(1, cosine), face.sheetColour);
+}
+
 function sameSheetFace(a: OpticalHit, b: OpticalHit) {
 	return (
 		a.sourceTriangle === b.sourceTriangle ||
@@ -266,7 +286,8 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 				continue;
 			}
 			seen.set(key, hit);
-			hit.mediumInterface.transmission.forEach((value, k) => {
+			const attenuation = sheetAttenuation(hit, ray.direction);
+			attenuation.forEach((value, k) => {
 				transmission[k]! *= value;
 			});
 		}

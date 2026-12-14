@@ -14,6 +14,7 @@ import { isSliceClipMask } from '../clip/slice-clip-mask';
 import { participants, uncertainCoverage, type SourceMaterial } from '../skylight/participants';
 import { captureCoverage, type CoveragePlanes } from './coverage';
 import type { Epoch, MeshBytes, Occurrence, OpticalMaterial, Update } from './types';
+import { sheetTransmission, srgbToLinear } from '../optical/sheet-optics';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
 const ALL_ATTRIBUTES = ['position', ...ATTRIBUTES];
@@ -222,10 +223,20 @@ export function createOpticalCapture() {
 		const coverage = captureCoverage(previous?.coveragePlanes);
 		let bytes = 0;
 
+		/** A qualified pane's plain-data tag, or null for every other surface. */
+		function paneSurface(material: SourceMaterial): { colour: string; roughness: number } | null {
+			const tag = (material.userData as { biskiqOpticalPane?: unknown } | undefined)
+				?.biskiqOpticalPane as { colour?: unknown; roughness?: unknown } | undefined;
+			if (!tag) return null;
+			if (typeof tag.colour !== 'string' || typeof tag.roughness !== 'number') return null;
+			return { colour: tag.colour, roughness: tag.roughness };
+		}
+
 		function snapshotMaterial(material: SourceMaterial | undefined) {
 			if (!material?.visible || material.isShadowMaterial) return null;
+			const pane = paneSurface(material);
 			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
-			const unsupportedMaterial = procedural || uncertainCoverage(material);
+			const unsupportedMaterial = pane === null && (procedural || uncertainCoverage(material));
 			const key = JSON.stringify([
 				material.uuid,
 				material.side,
@@ -238,6 +249,7 @@ export function createOpticalCapture() {
 				material.alphaTestNode?.uuid,
 				textureIdentity(material.map),
 				textureIdentity(material.alphaMap),
+				pane,
 			]);
 			const prior = resolved.get(key);
 			if (prior) return prior.id;
@@ -254,7 +266,18 @@ export function createOpticalCapture() {
 				id,
 				drawableId: material.uuid,
 				side: material.side,
-				surface: unsupported ? { kind: 'unsupported', reason: unsupported } : { kind: 'opaque' },
+				surface:
+					pane !== null
+						? {
+								kind: 'thin-sheet',
+								// Normal incidence is the canonical carrier; a query multiplies
+								// the actual incidence through the same sheet model.
+								transmission: sheetTransmission(1, pane.colour),
+								sheetColour: srgbToLinear(pane.colour),
+							}
+						: unsupported
+							? { kind: 'unsupported', reason: unsupported }
+							: { kind: 'opaque' },
 				coverage: layers.coverage,
 			};
 			coverage.keep(result.coverage);

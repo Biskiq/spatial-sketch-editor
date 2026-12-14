@@ -1,0 +1,492 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "gates": {
+      "patchDelta": true,
+      "outsideSpecular": true,
+      "backgroundPasses": true,
+      "oblique": true,
+      "occluderBehindPane": true,
+      "mirrorOffCameraColour": true,
+      "mirrorPixel": true,
+      "mirrorParallax": true,
+      "mirrorOccluderDepth": true,
+      "v1Producer": true,
+      "v1Normal": true,
+      "v1Oblique": true,
+      "recovery": true
+    },
+    "pane": {
+      "rows": [
+        {
+          "pan": -0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        }
+      ],
+      "worstPatch": 1.6935852666986109,
+      "worstOutside": 1.6935852666986249,
+      "maxBackgroundPasses": 1,
+      "oblique": {
+        "cosine": 0.6877662429203466,
+        "referenceRatio": 0.9008528801638663,
+        "measuredRatio": [
+          0.9064803827000775,
+          0.9073500716043544,
+          0.9090909090909299
+        ],
+        "worstError": 0.008238028927063601
+      },
+      "occluderBehindPane": {
+        "pixel": [
+          0,
+          0,
+          0
+        ],
+        "dark": true,
+        "resolvedPixel": [
+          0,
+          0,
+          0
+        ],
+        "resolvedDark": true
+      },
+      "recovery": {
+        "offPasses": 0,
+        "onPasses": 2
+      }
+    },
+    "mirror": {
+      "markerExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "flippedExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "markerMeasured": {
+        "x": 148,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "markerDisplacement": 1.4142135623730951,
+      "physicalMiss": 0.03982872674405501,
+      "physicalNdcDistance": 5.928593550334434e-17,
+      "redPixel": [
+        0.9999999999999999,
+        0.13180380330527972,
+        0
+      ],
+      "offCameraReflected": true,
+      "movedExpected": {
+        "x": 154,
+        "y": 122
+      },
+      "movedMeasured": {
+        "x": 154,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "parallaxDisplacement": 1,
+      "markerMoved": 5,
+      "occluderInFront": true,
+      "screenTexels": 1
+    },
+    "v1": {
+      "installStatus": "installed",
+      "installReason": null,
+      "paneMaterialKind": "thin-sheet",
+      "paneNormalIncidence": [
+        0.923076923076923,
+        0.923076923076923,
+        0.923076923076923
+      ],
+      "v1Normal": 0.923076923076923,
+      "v1Oblique": 0.9183420764187005,
+      "v1Reference": 0.9183420764187005,
+      "expectedNormal": 0.9230769230769231
+    },
+    "residency": {
+      "at": [
+        256,
+        256
+      ],
+      "backgroundBytes": 524288,
+      "reflectionBytes": 1048576,
+      "depthBytes": 524288,
+      "reflectedViews": 1
+    },
+    "frameCost": {
+      "paneMs": 0.275,
+      "bareMs": 0.06999999880790711,
+      "extraMs": 0.2050000011920929,
+      "costResolution": [
+        1280,
+        720
+      ],
+      "costPaneMs": 0.41600000143051147,
+      "costBareMs": 0.07200000047683716,
+      "costExtraMs": 0.34400000095367433
+    },
+    "unsupported": [],
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "gates": {
+      "patchDelta": true,
+      "outsideSpecular": true,
+      "backgroundPasses": true,
+      "oblique": true,
+      "occluderBehindPane": true,
+      "mirrorOffCameraColour": true,
+      "mirrorPixel": true,
+      "mirrorParallax": true,
+      "mirrorOccluderDepth": true,
+      "v1Producer": true,
+      "v1Normal": true,
+      "v1Oblique": true,
+      "recovery": true
+    },
+    "pane": {
+      "rows": [
+        {
+          "pan": -0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        }
+      ],
+      "worstPatch": 1.6935852666986109,
+      "worstOutside": 1.6935852666986249,
+      "maxBackgroundPasses": 1,
+      "oblique": {
+        "cosine": 0.687766242920346,
+        "referenceRatio": 0.9008528801638662,
+        "measuredRatio": [
+          0.9064803827000775,
+          0.9073500716043544,
+          0.9090909090909299
+        ],
+        "worstError": 0.008238028927063712
+      },
+      "occluderBehindPane": {
+        "pixel": [
+          0,
+          0,
+          0
+        ],
+        "dark": true,
+        "resolvedPixel": [
+          0,
+          0,
+          0
+        ],
+        "resolvedDark": true
+      },
+      "recovery": {
+        "offPasses": 0,
+        "onPasses": 2
+      }
+    },
+    "mirror": {
+      "markerExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "flippedExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "markerMeasured": {
+        "x": 148,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "markerDisplacement": 1.4142135623730951,
+      "physicalMiss": 0.03982872674405501,
+      "physicalNdcDistance": 5.928593550334434e-17,
+      "redPixel": [
+        0.9999999999999999,
+        0.13180380330527972,
+        0
+      ],
+      "offCameraReflected": true,
+      "movedExpected": {
+        "x": 154,
+        "y": 122
+      },
+      "movedMeasured": {
+        "x": 154,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "parallaxDisplacement": 1,
+      "markerMoved": 5,
+      "occluderInFront": true,
+      "screenTexels": 1
+    },
+    "v1": {
+      "installStatus": "installed",
+      "installReason": null,
+      "paneMaterialKind": "thin-sheet",
+      "paneNormalIncidence": [
+        0.923076923076923,
+        0.923076923076923,
+        0.923076923076923
+      ],
+      "v1Normal": 0.923076923076923,
+      "v1Oblique": 0.9183420764187005,
+      "v1Reference": 0.9183420764187005,
+      "expectedNormal": 0.9230769230769231
+    },
+    "residency": {
+      "at": [
+        256,
+        256
+      ],
+      "backgroundBytes": 524288,
+      "reflectionBytes": 1048576,
+      "depthBytes": 524288,
+      "reflectedViews": 1
+    },
+    "frameCost": {
+      "paneMs": 0.8349999964237214,
+      "bareMs": 0.8350000023841858,
+      "extraMs": -5.960464455334602e-9,
+      "costResolution": [
+        1280,
+        720
+      ],
+      "costPaneMs": 0.6640000009536743,
+      "costBareMs": 0.33599999904632566,
+      "costExtraMs": 0.3280000019073486
+    },
+    "unsupported": [],
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  }
+]

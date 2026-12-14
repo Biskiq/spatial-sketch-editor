@@ -1848,7 +1848,7 @@ describe('scene-finish-edit — Scale and Direction', () => {
 describe('applyFinishEdit preserves authored mapping meaning', () => {
 	it('keeps an explicit value even when it equals the catalogue base', () => {
 		const recipe = catalogueRecipe('plaster-warm')!;
-		if (recipe.profile === 'solid-wood/v1' || recipe.profile === 'craft-surface/v1') throw new Error('expected 2D PBR fixture');
+		if (recipe.profile === 'solid-wood/v1' || recipe.profile === 'craft-surface/v1' || recipe.profile === 'pbr-thin-pane/v1') throw new Error('expected 2D PBR fixture');
 		const base = recipe.mapping;
 		if (base.kind !== 'target') throw new Error('fixture base is not target-mapped');
 		const edited = applyFinishEdit(

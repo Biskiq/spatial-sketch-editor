@@ -51,6 +51,7 @@ import {
 } from './reproduction';
 import { createMixedPass, type MixedPassStats } from './mixed-pass';
 import { SPATIAL_TONE_MAPPING } from './spatial-shoulder';
+import { createFrameOptics, type OpticalFrameStats } from '../optical/frame-optics';
 
 /** How the last draw reached the canvas; read by the witness and arch tests. */
 export type PresentationPath =
@@ -70,6 +71,8 @@ export type PresentationStats = {
 	/** Internal draws issued by the last mixed frame: world, grade, writeback, ink, present. */
 	readonly lastFrameDraws: number;
 	readonly disposed: boolean;
+	/** The qualified optical stage's last resolved frame (G2). */
+	readonly optics: OpticalFrameStats;
 };
 
 export type FramePresenterOptions = {
@@ -127,6 +130,9 @@ export function presentationOutputState(
 export function createFramePresenter(options: FramePresenterOptions): FramePresenter {
 	const { renderer, rawRender } = options;
 	const mixed = createMixedPass({ renderer, rawRender });
+	// The one optical stage. It resolves nothing when the scene has no qualified
+	// pane or planar mirror, so an ordinary World pays a graph walk only.
+	const optics = createFrameOptics({ renderer, rawRender });
 	let response: DisplayResponse = CALIBRATED_RESPONSE;
 	let viewGain = 1;
 	let inkLayer: number | null = null;
@@ -166,6 +172,10 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 		},
 		draw(scene, camera, forward) {
 			if (disposed) return;
+			// Resolve the sources the pane and mirror materials sample. This is the
+			// plan's one extra background pass and the secondary reflected views;
+			// the World draw below stays the single output.
+			optics.prepare(scene, camera, inkLayer);
 			if (response.kind === 'calibrated') {
 				path = 'calibrated';
 				forward();
@@ -196,12 +206,13 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			mixed.run(scene, camera, inkLayer as number, forward);
 		},
 		stats() {
-			return { path, ...mixed.stats(), disposed };
+			return { path, ...mixed.stats(), disposed, optics: optics.stats() };
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
 			mixed.dispose();
+			optics.dispose();
 		},
 	};
 }

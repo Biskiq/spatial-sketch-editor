@@ -172,7 +172,7 @@ describe('the model resource format', () => {
 		);
 	});
 
-	it('refuses an unadmitted nested material profile as a format version', () => {
+	it('admits the qualified thin pane as an ordinary nested material', () => {
 		const id = `sha256-${'c'.repeat(64)}`;
 		const result = validateResourcePayload({
 			formatVersion: RESOURCE_UNIT_FORMAT_VERSION,
@@ -190,14 +190,7 @@ describe('the model resource format', () => {
 				}
 			]
 		});
-		expect(result.success).toBe(false);
-		if (result.success) return;
-		expect(result.issues).toContainEqual(
-			expect.objectContaining({
-				code: 'unsupported_format_version',
-				path: '$.resources[0].material.recipe.profile'
-			})
-		);
+		expect(result.success).toBe(true);
 	});
 
 	it('refuses a model resource with no approved derivative pin or no detail', () => {

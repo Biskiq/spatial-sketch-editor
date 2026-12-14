@@ -44,6 +44,7 @@ import {
 } from './reflection-material';
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
+import { createThinPaneMaterial, paneBindingOf } from '../optical/frame-optics';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
 import {
 	CLAY_COLOR,
@@ -58,7 +59,7 @@ import {
 	skylightRole,
 	type SkylightRole,
 } from './material-descriptor';
-import { materialKey } from './material-key';
+import { canonicalColor, materialKey } from './material-key';
 import {
 	applyLinkedEmission,
 	createFinishMaterial,
@@ -312,6 +313,15 @@ function construct(
 	const bound = boundMaps(descriptor, maps);
 	switch (descriptor.kind) {
 		case 'standard':
+			if (descriptor.thinPane !== undefined) {
+				// One production pane material. It is not lit and not standard: it
+				// combines the frame's resolved background and reflected view through
+				// the sheet coefficients in `sheet-optics.ts`.
+				return createThinPaneMaterial({
+					colour: canonicalColor(descriptor.thinPane.colour),
+					roughness: descriptor.thinPane.roughness,
+				}).material;
+			}
 			if (hasNodePlan(descriptor)) {
 				if (descriptor.finish !== undefined) {
 					const missing = missingFinishViews(descriptor, views);
@@ -463,7 +473,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				(descriptor.kind === 'standard' && descriptor.finish !== undefined) ||
 				(descriptor.kind === 'imported' && descriptor.remap?.finish !== undefined);
 			const candidateSurface: LocalReflectionSurface | null =
-				descriptor.kind === 'standard'
+				descriptor.kind === 'standard' && descriptor.thinPane === undefined
 					? {
 							metalness: descriptor.metalness,
 							roughness: descriptor.roughness,
@@ -488,6 +498,8 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				let material = construct(descriptor, maps, source, views);
 				let unbind: (() => void) | undefined;
 				if (descriptor.kind === 'standard' && hasNodePlan(descriptor)) sampled += 1;
+				const pane = paneBindingOf(material);
+				if (pane) unbind = () => pane.dispose();
 				if (
 					descriptor.kind === 'imported' &&
 					descriptor.remap === undefined &&

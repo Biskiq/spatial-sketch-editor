@@ -19,6 +19,7 @@
  */
 import {
 	bindFinish,
+	MATERIAL_THIN_PANE_PROFILE,
 	materialImageIndex,
 	mergeImageIndexes,
 	pruneOverrides,
@@ -426,6 +427,40 @@ export function sceneFinishFor(
 			'$.base.catalogue',
 			'Use an admitted catalogue base.',
 		);
+	}
+	if (baseRecipe !== null && baseRecipe.profile === MATERIAL_THIN_PANE_PROFILE) {
+		// The qualified thin pane is an optical interface, not a PBR surface. Its
+		// own adapter hands the store one pane descriptor: no maps, no metalness
+		// and no standard construction, so no opaque path can read it as glass
+		// with a transmission scalar. A representation that cannot carry the
+		// app's evaluated planar sheet keeps its opaque repair and says why.
+		if (representation !== 'native') {
+			return repairLook({
+				catalogue: null,
+				fallback: { color: baseRecipe.color, roughness: baseRecipe.roughness, metalness: 0 },
+				issues: [
+					{
+						code: 'unsupported-representation',
+						path: '$.base.material.profile',
+						action: 'Assign the pane to a native Form or Layout surface on a single planar face.',
+					},
+				],
+			});
+		}
+		return {
+			catalogue: null,
+			material: {
+				kind: 'standard',
+				color: baseRecipe.color,
+				roughness: baseRecipe.roughness,
+				metalness: 0,
+				toneMapped: true,
+				thinPane: { colour: baseRecipe.color, roughness: baseRecipe.roughness },
+			},
+			textures: null,
+			inputs: null,
+			issues: [],
+		};
 	}
 
 	const issues: MaterialIssue[] = [];

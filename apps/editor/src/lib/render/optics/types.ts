@@ -15,7 +15,19 @@ export type MeshBytes = {
 
 export type Interface =
 	| { kind: 'opaque' }
-	| { kind: 'thin-sheet'; transmission: Vec3 }
+	| {
+			kind: 'thin-sheet';
+			/** The normal-incidence transmitted RGB; the fallback for a constant sheet. */
+			transmission: Vec3;
+			/**
+			 * The qualified pane's linear colour filter. Present only on a pane the
+			 * G2 producer admitted; a query then evaluates `T_sheet × colour` at the
+			 * segment's actual incidence with `sheet-optics.ts`, the same model the
+			 * renderer draws. `transmission` stays the normal-incidence value so a
+			 * consumer that ignores incidence cannot read a brighter sheet.
+			 */
+			sheetColour?: Vec3;
+	  }
 	| { kind: 'unsupported'; reason: string };
 
 export type OpticalMaterial = {

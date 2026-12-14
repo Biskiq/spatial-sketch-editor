@@ -259,6 +259,17 @@ export type StandardMaterialDescriptor = {
 	readonly solidWood?: SolidWoodMaterialPlan;
 	readonly craftSurface?: CraftSurfaceMaterialPlan;
 	/**
+	 * The qualified thin-pane interface (T2 G2).
+	 *
+	 * Present only on a surface the material store must realize as an optical
+	 * sheet: the store builds the one production pane material, which samples the
+	 * frame's resolved background and reflected view. The colour is an optical
+	 * filter in linear light and the roughness is the qualified lobe width. A
+	 * pane has no maps, metalness, emission or transmission scalar, so it can
+	 * never enter an opaque transport path by accident.
+	 */
+	readonly thinPane?: { readonly colour: string; readonly roughness: number };
+	/**
 	 * The cutout coverage threshold: a fragment is covered when the carrier's
 	 * sampled alpha is above this value.
 	 *

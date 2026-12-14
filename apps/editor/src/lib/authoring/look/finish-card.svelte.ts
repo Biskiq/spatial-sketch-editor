@@ -44,7 +44,7 @@ import {
 	type SheenStepId,
 } from '@portfolio/project-model/scene-planning';
 import type { MaterialId, SceneColor, SceneSurfaceRef } from '@portfolio/project-model/scene';
-import { isProceduralRecipe } from '@portfolio/project-model/materials';
+import { isPbrRecipe } from '@portfolio/project-model/materials';
 import type { MapRole, Mapping, Recipe } from '@portfolio/project-model/materials';
 import type { LibraryOpticalEdit } from '@portfolio/project-model/library';
 import { surfaceKey } from '@portfolio/layout-core/plan';
@@ -272,7 +272,7 @@ export function createFinishCard(host: FinishCardHost) {
 		const recipe = recipeOfSource(source, inspected.recipes);
 		const textured =
 			recipe === undefined ||
-			(!isProceduralRecipe(recipe) && Object.keys(recipe.maps).length > 0) ||
+			(isPbrRecipe(recipe) && Object.keys(recipe.maps).length > 0) ||
 			Object.keys(source.overrides?.maps ?? {}).some(
 				(role) => source.overrides?.maps?.[role as 'color'] !== null,
 			);
