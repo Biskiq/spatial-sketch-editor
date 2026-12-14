@@ -111,7 +111,7 @@ async function copyMesh(
 	return { ...data, key: await contentKey(data) };
 }
 
-function occurrencePath(mesh: Mesh) {
+export function occurrencePath(mesh: Mesh) {
 	const children: number[] = [];
 	const component: unknown = mesh.userData.sceneComponentId;
 	for (let item: Object3D | null = mesh; item; item = item.parent) {

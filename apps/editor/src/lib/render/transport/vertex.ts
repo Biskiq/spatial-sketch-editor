@@ -2,11 +2,30 @@
  * G3 · one scattering vertex of a path, per interface kind (see `path.ts` for
  * the ownership and media rules). Each handler updates the path state in
  * place and returns false when the path ends here.
+ *
+ * Scattering measure (`delta`) is tracked separately from competing-technique
+ * availability (`neeEligible`, `neeOrigin`, `bsdfPdf`):
+ *
+ * - Straight-through thin-sheet transmission preserves the originating vertex's
+ *   `neeEligible`, `neeOrigin`, `bsdfPdf` and `continuation`, because NEE's
+ *   straight shadow segment (`visibility`) traverses the same sheet with
+ *   `T_sheet`. Sheet reflection bends the ray and is therefore a delta event
+ *   with `neeEligible = false`.
+ * - Rough dielectric vertices run air-side NEE *before* sampling the BSDF
+ *   continuation (eliminating conditioning bias), on the reflected air
+ *   hemisphere when entering from air and on the transmitted air hemisphere
+ *   when exiting into air. `neeEligible` is set true only when the sampled
+ *   continuation actually leaves into air where NEE competed.
+ * - Opaque vertices with a matching D1 closure add D1's `B/π` for the diffuse
+ *   lobe alone and continue with the remaining specular/coat/sheen lobes (never
+ *   dropping glossy dielectric highlights and never duplicating diffuse energy).
  */
 import {
 	dielectricPdf,
 	evaluateDielectric,
 	isDispersive,
+	isMatchedIndex,
+	isSmoothDielectric,
 	sampleDielectric,
 } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
@@ -29,7 +48,7 @@ import {
 } from './context';
 import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
-import { evaluateSurface, lobes, sampleSurface, specularOwned } from './surface';
+import { evaluateSurface, hasSpecularLobe, lobes, sampleSurface } from './surface';
 
 export const MAX_STACK = 8;
 
@@ -43,11 +62,15 @@ export type PathState = {
 	direction: Vec3;
 	from: From | null;
 	stack: StackEntry[];
-	/** The previous scattering vertex was a delta event (or the camera). */
+	/** Whether the previous scattering event was a Dirac delta measure. */
 	delta: boolean;
-	/** BSDF solid-angle density of the current ray, for MIS at an emitter hit. */
+	/** Whether NEE at `neeOrigin` competes with this ray on emitter/sky hits. */
+	neeEligible: boolean;
+	/** World origin of the vertex whose NEE competes with this ray. */
+	neeOrigin: Vec3;
+	/** BSDF solid-angle density at `neeOrigin`, for MIS at an emitter hit. */
 	bsdfPdf: number;
-	/** The current ray continues a non-delta lobe: a closure point may end it. */
+	/** The current ray continues from an earlier vertex: diffuse lobe may close on D1. */
 	continuation: boolean;
 	/** The occurrence of the previous scattering vertex (coincident-boundary rule). */
 	lastPath: string | null;
@@ -55,17 +78,26 @@ export type PathState = {
 	rotation: number;
 };
 
+type NextRay = {
+	delta: boolean;
+	neeEligible: boolean;
+	bsdfPdf: number;
+	continuation: boolean;
+};
+
 function scale(beta: Rgb, f: readonly number[], k: number) {
 	for (let c = 0; c < 3; c++) beta[c] = beta[c]! * f[c]! * k;
 }
 
-function continueFrom(p: PathState, hit: OpticalHit, direction: Vec3, delta: boolean, pdf: number) {
+function continueFrom(p: PathState, hit: OpticalHit, direction: Vec3, next: NextRay) {
 	p.direction = direction;
 	p.origin = hit.position;
 	p.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
-	p.delta = delta;
-	p.bsdfPdf = pdf;
-	p.continuation = !delta;
+	p.delta = next.delta;
+	p.neeEligible = next.neeEligible;
+	p.neeOrigin = hit.position;
+	p.bsdfPdf = next.neeEligible ? next.bsdfPdf : 0;
+	p.continuation = next.continuation;
 	p.lastPath = hit.instancePath;
 }
 
@@ -73,8 +105,7 @@ function continueFrom(p: PathState, hit: OpticalHit, direction: Vec3, delta: boo
  * A boundary of the occurrence just scattered at, met again at (numerically)
  * zero distance: the ray is at an edge or vertex shared by two of its faces.
  * The second face is a genuine crossing when its side agrees with the stack
- * (a front entry while outside, a back exit while inside: the ray leaves or
- * enters through the neighbouring face at the same point). A double entry or
+ * (a front entry while outside, a back exit while inside). A double entry or
  * an exit without an entry is the same crossing seen twice, so the ray
  * continues unchanged.
  */
@@ -83,13 +114,13 @@ function duplicateCrossing(p: PathState, hit: OpticalHit): boolean {
 	if (hit.instancePath !== p.lastPath) return false;
 	const inside = p.stack.some((e) => e.path === hit.instancePath);
 	if ((hit.side === 'front') !== inside) return false;
-	const scale = Math.max(
+	const s = Math.max(
 		1,
 		Math.abs(hit.position[0]),
 		Math.abs(hit.position[1]),
 		Math.abs(hit.position[2]),
 	);
-	return hit.distance <= Math.max(COINCIDENT_RELATIVE * scale, 64 * hit.positionError);
+	return hit.distance <= Math.max(COINCIDENT_RELATIVE * s, 64 * hit.positionError);
 }
 
 /**
@@ -124,7 +155,12 @@ function nextEvent(
 	band.add(p.out, [0, 1, 2].map((c) => beta[c]! * response.f[c]! * l[c]! * v[c]! * k) as Rgb);
 }
 
-/** A G2 pane: an incoherent R/T delta at the actual incidence. */
+/**
+ * A G2 pane: an incoherent R_sheet/T_sheet interface at the actual incidence.
+ * Straight-through transmission preserves the preceding vertex's MIS provenance
+ * (`neeEligible`, `neeOrigin`, `bsdfPdf`, `continuation`), because NEE's
+ * shadow segment crosses the same sheet with `T_sheet`.
+ */
 export function sheetVertex(
 	ctx: TraceContext,
 	p: PathState,
@@ -137,25 +173,36 @@ export function sheetVertex(
 	>;
 	const ng = hit.normal as Vec3;
 	const cos = Math.min(1, Math.abs(dot(p.direction, ng)));
-	// A constant (unqualified) sheet keeps V1's straight-through attenuation only.
 	const r = face.sheetColour ? sheetReflectance(cos) : 0;
 	if (!face.sheetColour) ctx.stats.labels.add('sheet-constant-fallback');
 	const t = p.band.tint(
 		face.sheetColour ? sheetTransmissionLinear(cos, face.sheetColour) : face.transmission,
 	);
-	const pr = r + luminance(t) > 0 ? r / (r + luminance(t)) : 1;
-	let direction = p.direction;
+	const total = r + luminance(t);
+	const pr = total > 0 ? r / total : 1;
+	ctx.stats.labels.add('pane-delta-roughness');
 	if (rng.next() < pr) {
 		const k = 2 * dot(p.direction, ng);
-		direction = [
+		const direction: Vec3 = [
 			p.direction[0] - k * ng[0],
 			p.direction[1] - k * ng[1],
 			p.direction[2] - k * ng[2],
 		];
 		scale(p.beta, [r, r, r], 1 / pr);
-	} else scale(p.beta, t, 1 / (1 - pr));
-	ctx.stats.labels.add('pane-delta-roughness');
-	continueFrom(p, hit, direction, true, 0);
+		continueFrom(p, hit, direction, {
+			delta: true,
+			neeEligible: false,
+			bsdfPdf: 0,
+			continuation: true,
+		});
+		return true;
+	}
+	if (!(1 - pr > 0)) return false;
+	scale(p.beta, t, 1 / (1 - pr));
+	// Straight-through transmission: keep direction, delta, neeEligible, neeOrigin, bsdfPdf, continuation.
+	p.origin = hit.position;
+	p.from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
+	p.lastPath = hit.instancePath;
 	return true;
 }
 
@@ -201,19 +248,22 @@ export function dielectricVertex(
 	const surface = { eta: entering ? inner / outer : outer / inner, roughness: medium.roughness };
 	const n = hit.shading.normal as Vec3;
 	const ng = hit.normal as Vec3;
-	const [tx, bx] = tangentFrame(n);
 	const wo = neg(p.direction);
-	const woL = toLocal(wo, tx, bx, n);
-	const sample = sampleDielectric(surface, woL, rng.next(), rng.next(), rng.next(), 'radiance');
-	if (!sample) return false;
-	const wi = toWorld(sample.wi, tx, bx, n);
-	if (dot(wi, ng) * dot(wo, ng) < 0 !== (sample.event === 'transmission')) {
+	if (dot(wo, n) <= 0) {
 		stats.shadingLeak++;
 		return false;
 	}
-	// Next-event only from air on the reflected side: any other segment
-	// re-crosses a boundary and belongs to the refracted (G4) class.
-	if (!sample.delta && entering && p.stack.length === 0)
+	const [tx, bx] = tangentFrame(n);
+	const woL = toLocal(wo, tx, bx, n);
+	const rough = !isSmoothDielectric(surface) && !isMatchedIndex(surface);
+
+	// Air-side next-event runs BEFORE BSDF sampling (zero conditioning bias):
+	// - entering from air: reflection hemisphere (l[2] > 0, dot(d, ng) > 0);
+	// - exiting into air: transmission hemisphere (l[2] < 0, dot(d, ng) > 0).
+	const airReflectionNee = rough && entering && p.stack.length === 0;
+	const airExitNee = rough && !entering && rest.length === 0;
+	if (airReflectionNee || airExitNee) {
+		const wantPositiveZ = airReflectionNee;
 		nextEvent(
 			ctx,
 			p,
@@ -221,11 +271,22 @@ export function dielectricVertex(
 			ng,
 			(d) => {
 				const l = toLocal(d, tx, bx, n);
+				if (wantPositiveZ ? l[2] <= 0 : l[2] >= 0) return null;
 				const f = evaluateDielectric(surface, woL, l, 'radiance');
+				if (!(f > 0)) return null;
 				return { f: [f, f, f], pdf: dielectricPdf(surface, woL, l), cos: Math.abs(l[2]) };
 			},
 			rng,
 		);
+	}
+
+	const sample = sampleDielectric(surface, woL, rng.next(), rng.next(), rng.next(), 'radiance');
+	if (!sample) return false;
+	const wi = toWorld(sample.wi, tx, bx, n);
+	if (dot(wi, ng) * dot(wo, ng) < 0 !== (sample.event === 'transmission')) {
+		stats.shadingLeak++;
+		return false;
+	}
 	const weight = (sample.f * Math.abs(sample.wi[2])) / sample.pdf;
 	scale(p.beta, [weight, weight, weight], 1);
 	if (sample.event === 'transmission') {
@@ -238,11 +299,17 @@ export function dielectricVertex(
 			p.stack.push({ path: hit.instancePath, medium });
 		} else p.stack = rest;
 	}
-	continueFrom(p, hit, wi, sample.delta, sample.pdf);
+	const neeEligible = sample.event === 'reflection' ? airReflectionNee : airExitNee;
+	continueFrom(p, hit, wi, {
+		delta: sample.delta,
+		neeEligible,
+		bsdfPdf: sample.pdf,
+		continuation: true,
+	});
 	return true;
 }
 
-/** An opaque surface: emission, the D1 closure, next-event, then one lobe sample. */
+/** An opaque surface: emission, D1 diffuse closure, next-event, then one lobe sample. */
 export function opaqueVertex(
 	ctx: TraceContext,
 	p: PathState,
@@ -256,24 +323,11 @@ export function opaqueVertex(
 		if (!shading) uncertain(ctx, 'unshaded-material');
 		return false;
 	}
+	for (const label of shading.labels) stats.labels.add(label);
 	if (shading.emission.some((e) => e > 0)) {
 		const e = band.tint(shading.emission);
 		band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * e[c]!) as Rgb);
 	}
-	// A continuation landing on a diffuse-dominant receiver closes on D1.
-	if (p.continuation && !specularOwned(shading)) {
-		if (ctx.closure) {
-			const b = ctx.closure.radiance(hit);
-			if (b) {
-				stats.closures++;
-				const l = band.tint(b);
-				band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * l[c]!) as Rgb);
-				return false;
-			}
-			stats.closureMisses++;
-		} else stats.tracedIndirect++;
-	}
-	// V1's shading normal is on the arrival side (the geometric one is outward).
 	const n = hit.shading.normal as Vec3;
 	const ng = hit.normal as Vec3;
 	const wo = neg(p.direction);
@@ -281,10 +335,29 @@ export function opaqueVertex(
 		stats.shadingLeak++;
 		return false;
 	}
+	// Close the diffuse lobe on D1's retained B/π when available; preserve any
+	// remaining specular/coat/sheen lobe without duplicating diffuse energy.
+	let diffuseClosed = false;
+	const hasDiffuse = shading.rho[0] > 0 || shading.rho[1] > 0 || shading.rho[2] > 0;
+	if (p.continuation && hasDiffuse) {
+		if (ctx.closure) {
+			const b = ctx.closure.radiance(hit);
+			if (b) {
+				stats.closures++;
+				const l = band.tint(b);
+				band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * l[c]!) as Rgb);
+				diffuseClosed = true;
+				if (!hasSpecularLobe(shading)) return false;
+			} else {
+				stats.closureMisses++;
+			}
+		} else stats.tracedIndirect++;
+	}
 	const side: Vec3 = dot(wo, ng) > 0 ? ng : neg(ng);
 	const [tx, bx] = tangentFrame(n);
 	const woL = toLocal(wo, tx, bx, n);
-	const lobe = lobes(shading, woL);
+	const lobe = lobes(shading, woL, diffuseClosed);
+	const inAir = p.stack.length === 0;
 	nextEvent(
 		ctx,
 		p,
@@ -306,6 +379,11 @@ export function opaqueVertex(
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
-	continueFrom(p, hit, wi, false, sample.pdf);
+	continueFrom(p, hit, wi, {
+		delta: false,
+		neeEligible: inAir,
+		bsdfPdf: sample.pdf,
+		continuation: true,
+	});
 	return true;
 }

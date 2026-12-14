@@ -83,8 +83,8 @@ const PANE_RECIPE: Record<string, { count: number; owner: string }> = {
 		owner: 'Material recipe · G2 qualified thin pane'
 	},
 	'lib/render/resources/optical-solid-material.ts': {
-		count: 1,
-		owner: 'Material recipe · G3 qualified optical solid'
+		count: 2,
+		owner: 'Material recipe · G3 qualified optical solid and refused-solid fallback'
 	}
 };
 

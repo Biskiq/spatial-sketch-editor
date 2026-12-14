@@ -116,6 +116,59 @@ export type TraceClosureSource = (
 	sources: string,
 ) => { closure: DiffuseClosure; reflectance: string } | null;
 
+const PROBE_OFFSETS = [
+	[0.25, 0.25],
+	[0.75, 0.25],
+	[0.25, 0.75],
+	[0.75, 0.75],
+] as const;
+
+async function findOwnedPixels(
+	scene: OpticalScene,
+	view: TraceView,
+	width: number,
+	height: number,
+	shading: ReadonlyMap<string, SurfaceShading>,
+	labels: Set<string>,
+	stopped: () => boolean,
+): Promise<{ owned: number[]; unresolved: number } | null> {
+	const owned: number[] = [];
+	let unresolved = 0;
+	for (let y = 0; y < height; y++) {
+		if (y % 16 === 0) {
+			await yieldTask();
+			if (stopped()) return null;
+		}
+		for (let x = 0; x < width; x++) {
+			let hitsOwned = false;
+			let hasUncertain = false;
+			for (const [ox, oy] of PROBE_OFFSETS) {
+				const { origin, direction } = primaryRay(
+					view,
+					((x + ox) / width) * 2 - 1,
+					1 - ((y + oy) / height) * 2,
+				);
+				const r = queryOpticalScene(scene, {
+					kind: 'nearest',
+					ray: { origin, direction, mip: 0 },
+				});
+				if (r.status === 'uncertain') {
+					hasUncertain = true;
+					if (r.reason.startsWith('solid-')) labels.add(r.reason);
+					break;
+				}
+				if (r.status !== 'hit') continue;
+				const face = r.hit.mediumInterface;
+				const sh = shading.get(r.hit.materialId);
+				if (face.kind !== 'opaque' || (sh && specularOwned(sh))) hitsOwned = true;
+			}
+			if (hasUncertain) unresolved++;
+			else if (hitsOwned) owned.push(y * width + x);
+		}
+	}
+	return { owned, unresolved };
+}
+
 export function createTraceHost(scene: OpticalScene, closureSource: TraceClosureSource) {
 	let running: { id: number; stopped: boolean } | null = null;
 	return {
@@ -196,35 +249,17 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					return { status: 'refused', epoch, reason: 'camera-medium-uncertain' };
 				if (stack.length) labels.add('camera-in-solid');
 
-				// Ownership from the centre primary ray.
-				const owned: number[] = [];
-				let unresolved = 0;
-				for (let y = 0; y < height; y++) {
-					if (y % 32 === 0) {
-						await yieldTask();
-						if (stopped()) return stop(epoch, scene);
-					}
-					for (let x = 0; x < width; x++) {
-						const { origin, direction } = primaryRay(
-							view,
-							((x + 0.5) / width) * 2 - 1,
-							1 - ((y + 0.5) / height) * 2,
-						);
-						const r = queryOpticalScene(scene, {
-							kind: 'nearest',
-							ray: { origin, direction, mip: 0 },
-						});
-						if (r.status === 'uncertain') unresolved++;
-						if (r.status !== 'hit') continue;
-						const face = r.hit.mediumInterface;
-						const sh = shading.get(r.hit.materialId);
-						if (face.kind !== 'opaque' || (sh && specularOwned(sh))) owned.push(y * width + x);
-					}
-				}
+				// Ownership from a 2×2 stratified sub-pixel probe: captures partial
+				// silhouettes and foreground occluders; any uncertain sub-ray hands
+				// the pixel cleanly back to the raster fallback.
+				const probe = await findOwnedPixels(scene, view, width, height, shading, labels, stopped);
+				if (!probe) return stop(epoch, scene);
+				const { owned, unresolved } = probe;
 
 				const passes = (job.passes ?? DEFAULT_PASSES).filter((n) => n > 0);
 				const final = passes[passes.length - 1] ?? 0;
 				const sum = new Float64Array(width * height * 3);
+				const validCount = new Uint32Array(width * height);
 				const seed = hashKey(view.key);
 				let done = 0;
 				let paths = 0;
@@ -255,14 +290,19 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							sum[pixel * 3] += v[0];
 							sum[pixel * 3 + 1] += v[1];
 							sum[pixel * 3 + 2] += v[2];
+							validCount[pixel]! += 1;
 						}
 					done = target;
 					const radiance = new Float32Array(width * height * 4);
+					let validOwned = 0;
 					for (const pixel of owned) {
-						radiance[pixel * 4] = sum[pixel * 3]! / done;
-						radiance[pixel * 4 + 1] = sum[pixel * 3 + 1]! / done;
-						radiance[pixel * 4 + 2] = sum[pixel * 3 + 2]! / done;
+						const count = validCount[pixel]!;
+						if (count === 0) continue;
+						radiance[pixel * 4] = sum[pixel * 3]! / count;
+						radiance[pixel * 4 + 1] = sum[pixel * 3 + 1]! / count;
+						radiance[pixel * 4 + 2] = sum[pixel * 3 + 2]! / count;
 						radiance[pixel * 4 + 3] = 1;
+						validOwned++;
 					}
 					for (const label of stats.labels) labels.add(label);
 					if (stats.causticOmitted) labels.add('caustic-omitted');
@@ -279,14 +319,14 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							height,
 							spp: done,
 							radiance,
-							owned: owned.length,
+							owned: validOwned,
 							unresolved,
 							final: target === final,
 							labels: [...labels].sort(),
 							closure: closure ? 'd1' : 'traced',
 							stats: { ...stats, uncertain: { ...stats.uncertain }, labels: [...stats.labels] },
 							milliseconds: performance.now() - started,
-							bytes: sum.byteLength + radiance.byteLength + lights.bytes,
+							bytes: sum.byteLength + validCount.byteLength + radiance.byteLength + lights.bytes,
 						},
 					};
 					if (target !== final) publish(last);

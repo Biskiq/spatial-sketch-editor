@@ -20,9 +20,9 @@ node tests/e2e/g3-optics/run.mjs tests/e2e/g3-optics/evidence/qualification.json
 
 | Contribution | Producer |
 | --- | --- |
-| Pixel whose centre ray meets a qualified solid, a thin sheet, or a sharp metal (metalness ≥ 0.5, roughness ≤ 0.5) | G3 view tile: complete path radiance replaces raster + D1 + PMREM |
-| Every other pixel | Raster direct + D1 retained diffuse, unchanged |
-| Diffuse continuation inside a G3 path | D1's settled radiance B/π (closure) when D1's reflectance matches the tile's shading; otherwise traced and labelled `closure-unavailable` / `closure-reflectance-mismatch` |
+| Pixel whose 2×2 sub-pixel probe meets a qualified solid, a thin sheet, or a sharp metal (metalness ≥ 0.5, roughness ≤ 0.5) | G3 view tile: complete path radiance replaces raster + D1 + PMREM via premultiplied-alpha compositing |
+| Every other pixel (and any uncertain primary probe) | Raster direct + D1 retained diffuse, unchanged; refused solids fall back to safe opaque presentation |
+| Diffuse continuation inside a G3 path | D1's settled radiance B/π (closure) for the diffuse lobe alone when D1's reflectance matches the tile's shading, while remaining specular/coat/sheen lobes continue; otherwise traced and labelled `closure-unavailable` / `closure-reflectance-mismatch` |
 | Light focused through glass onto a diffuse receiver | G4. G3 counts NEE through dielectrics as `caustic-omitted` and never adds it |
 | Thin pane on a straight segment | G2's `T_sheet`. G3 traverses a sheet as a sheet, not as a solid |
 | Navigation (camera moving) | G2 mirror / LF3 / r187 physical transmission (`solid-navigation-approximate`). The tile is hidden and its job aborted |
@@ -51,6 +51,7 @@ shadow passes never see it.
 | D1 closure exclusivity | `g3-media` | mirror → wall equals B exactly; zero traced indirect |
 | Ownership mask, cumulative passes, determinism, cancel, supersede, obsolete epoch, closure labels | `g3-host` | exact |
 | Camera-motion restart, stale tile after Undo, D1 serial change, no D1, dispose | `g3-host` (stage) | exact |
+| Thin-sheet MIS provenance, rough-dielectric exit MIS, grazing NEE unbiasedness, D1 diffuse-only closure with glossy specular, opaque dielectric & C2 clearcoat energy conservation, zero-transmittance Beer robustness, winding-number pocket containment, identical/touching solid refusal, stage pause/material-edit/superseded/renderer-swap/refused-fallback/non-geo withholding | `g3-adversarial` | emissive controls, analytic, exact |
 
 ## Measured at the installed configuration
 
@@ -60,31 +61,36 @@ Packaged Playwright Chromium (HeadlessChrome 153) on this macOS laptop, with
 
 **Convergence (WebGPU page, production worker).** Furnace: a rotated box and a
 dispersive torus (Cauchy A = 1.5, B = 0.008 µm²) in a uniform sky. 96×64 tile,
-731 owned pixels. Error is relative to the exact L.
+790 owned pixels (2×2 stratified probe). Error is relative to the exact L.
 
 | spp | bias | RMSE | cumulative ms |
 | ---: | ---: | ---: | ---: |
-| 1 | +2.2 % | 1.50 | 38 |
-| 4 | −0.29 % | 0.29 | 78 |
-| 16 | −0.18 % | 0.088 | 220 |
-| 64 | −0.02 % | 0.044 | 835 |
-| 256 | −0.08 % | 0.024 | 3123 |
+| 1 | +1.74 % | 1.47 | 98 |
+| 4 | −0.63 % | 0.30 | 164 |
+| 16 | −0.42 % | 0.099 | 469 |
+| 64 | −0.15 % | 0.051 | 1619 |
+| 256 | −0.19 % | 0.028 | 4637 |
 
-The first pass arrives at about 110 ms. RMSE falls as about 1/√spp. The large
+The first pass arrives at about 267 ms. RMSE falls as about 1/√spp. The large
 per-sample spread at low spp comes from the dispersive pixels: one sampled
 wavelength projects to signed RGB.
 
-**Composite (both backends).** 192×128 tile, 64 spp, 2942 owned pixels.
+**Composite (both backends).** 192×128 tile, 64 spp, 3042 owned pixels, with real
+D1 worker solve + G3 closure and 640×420 (>480 px capped-res) premultiplied
+upsampling check.
 
 | | WebGPU | WebGL2 |
 | --- | ---: | ---: |
-| Tile ownership vs raster silhouette (mismatched pixels) | 0 | 0 |
-| Owned pixel vs tile radiance (max rel.) | 9.7e-4 (half float) | 9.6e-4 |
+| Tile ownership vs raster silhouette (1-px 2×2 boundary band) | 100 / 3042 | 100 / 3042 |
+| Owned pixel vs tile radiance (max rel.) | 9.5e-4 (half float) | 9.6e-4 |
 | Unowned pixel vs raster-only (max abs.) | 0 | 0 |
-| Tile settle (worker ms) | ≈3.9 s | ≈4.3 s |
-| Frame (CPU submit, ms) without / with overlay | 0.14 / 0.17 | 0.35 / 0.58 |
+| Real D1 closure hits in worker | 129 911 | 130 145 |
+| Secondary camera (capture) isolation error | 0 | 0 |
+| 640×420 capped upsample furnace range (target 1.500) | 1.499–1.500 | 1.499–1.500 |
+| Tile settle (worker ms) | ≈4.5 s | ≈4.0 s |
+| Frame (CPU submit, ms) without / with overlay | 0.13 / 0.13 | 0.37 / 0.55 |
 | Overlay texture | 196 608 B | 196 608 B |
-| Worker tile buffer | 1 032 192 B | 1 032 192 B |
+| Worker tile buffer | 1 130 496 B | 1 130 496 B |
 | Motion hides + aborts; restarts at rest; Undo hides; recovers; no D1 → no tile | ✓ | ✓ |
 
 The WebGL readback is bottom-up and the WebGPU readback is top-down. The probe

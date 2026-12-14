@@ -58,6 +58,13 @@ export type SurfaceShading = {
 	f0: Vec3;
 	roughness: number;
 	metalness: number;
+	/** Optional physical coat/sheen/anisotropy parameters (C2 ceramic, coated wood, brushed metal, cloth). */
+	anisotropy?: number;
+	clearcoat?: number;
+	clearcoatRoughness?: number;
+	sheen?: Vec3;
+	sheenRoughness?: number;
+	ior?: number;
 	/** Emitted radiance of a non-linked decorative surface (zero for a linked Glow). */
 	emission: Vec3;
 	labels: readonly string[];

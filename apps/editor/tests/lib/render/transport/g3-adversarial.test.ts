@@ -1,0 +1,414 @@
+/**
+ * G3 · discriminating adversarial witnesses covering MIS conservation across
+ * thin sheets and rough dielectrics, NEE unbiasedness, geometric solid
+ * admission, D1 diffuse-only closure reconciliation, opaque energy
+ * conservation, zero-transmittance Beer robustness, C2 layered shading, and
+ * stage lifecycle (pause/abort, material edits, supersession, renderer swap,
+ * refused-solid fallback, non-geographic withholding).
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	BoxGeometry,
+	BufferGeometry,
+	Float32BufferAttribute,
+	Mesh,
+	MeshStandardMaterial,
+	PerspectiveCamera,
+	PlaneGeometry,
+	Scene,
+	TorusGeometry,
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { evaluateDielectric } from '@portfolio/project-model/materials';
+import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-material';
+import { createThinPaneMaterial } from '$lib/render/resources/thin-pane-material';
+import { occurrencePath } from '$lib/render/optics/capture';
+import { admitLocalSolid } from '$lib/render/optics/solid-admission';
+import type { DiffuseLight, DiffuseSources } from '$lib/render/diffuse/types';
+import type { Epoch, Install, SurfaceShading } from '$lib/render/optics/types';
+import type { TraceJob, TraceOutcome } from '$lib/render/transport/host';
+import { createG3Stage, REST_MS, type G3LightInputs, type TraceClient } from '$lib/render/transport/stage';
+import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
+import { context, estimate, glass, world, type Vec3 } from './fixtures';
+
+const opaque = (over: Partial<SurfaceShading>): SurfaceShading => ({
+	rho: [0, 0, 0],
+	f0: [0, 0, 0],
+	roughness: 1,
+	metalness: 0,
+	emission: [0, 0, 0],
+	labels: [],
+	...over,
+});
+
+function invertGeometry(g: BufferGeometry) {
+	const non = g.toNonIndexed();
+	const p = non.getAttribute('position');
+	const flipped = new Float32Array(p.count * 3);
+	for (let t = 0; t < p.count; t += 3)
+		for (const [to, from] of [
+			[0, 0],
+			[1, 2],
+			[2, 1],
+		] as const)
+			for (let k = 0; k < 3; k++) flipped[3 * (t + to) + k] = p.getComponent(t + from, k);
+	const out = new BufferGeometry();
+	out.setAttribute('position', new Float32BufferAttribute(flipped, 3));
+	return out;
+}
+
+describe('G3 adversarial transport & MIS conservation', () => {
+	it('CE1: thin-sheet transmission preserves MIS provenance without double counting', async () => {
+		const wall = new MeshStandardMaterial();
+		const pane = createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material;
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(100, 100, 1), material: wall, at: [0, 0, -0.5] },
+			{ geometry: new PlaneGeometry(100, 100), material: pane, at: [0, 0, 1] },
+		]);
+		const lamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'lamp',
+			emitter: { kind: 'rect', center: [0, 0, 2], u: [0, 1.5, 0], v: [1.5, 0, 0] },
+			radiance: [10, 10, 10],
+			shadow: true,
+		};
+		const shading = new Map([[wall.uuid, opaque({ rho: [0.8, 0.8, 0.8] })]]);
+		const ctx = context(scene, [lamp], shading);
+		const measured = estimate(ctx, [0, 0, 0.5], [0, 0, -1], 20_000);
+
+		const emissiveMat = new MeshStandardMaterial();
+		const { scene: refScene } = await world([
+			{ geometry: new BoxGeometry(100, 100, 1), material: wall, at: [0, 0, -0.5] },
+			{ geometry: new PlaneGeometry(100, 100), material: pane, at: [0, 0, 1] },
+			{ geometry: new BoxGeometry(3, 3, 0.02), material: emissiveMat, at: [0, 0, 2.01] },
+		]);
+		const refShading = new Map([
+			[wall.uuid, opaque({ rho: [0.8, 0.8, 0.8] })],
+			[emissiveMat.uuid, opaque({ emission: [10, 10, 10] })],
+		]);
+		const ref = estimate(context(refScene, [], refShading), [0, 0, 0.5], [0, 0, -1], 20_000);
+		const sigma = Math.hypot(measured.sigma[0]!, ref.sigma[0]!);
+		expect(Math.abs(measured.mean[0]! - ref.mean[0]!)).toBeLessThan(4 * sigma + 0.02 * ref.mean[0]!);
+	});
+
+	it('CE2: rough dielectric exit to air matches unbiased emissive control (no MIS energy loss)', async () => {
+		const d = 0.5;
+		const { scene } = await world([
+			{
+				geometry: new BoxGeometry(20, 20, d),
+				material: createOpticalSolidMaterial(glass({ roughness: 0.7 })),
+				at: [0, 0, 0],
+			},
+		]);
+		const lamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'lamp',
+			emitter: { kind: 'rect', center: [0, 0, -2.5], u: [0.5, 0, 0], v: [0, 0.5, 0] },
+			radiance: [100, 100, 100],
+			shadow: true,
+		};
+		const measured = estimate(context(scene, [lamp]), [0, 0, 2], [0, 0, -1], 30_000);
+
+		const emissiveMat = new MeshStandardMaterial();
+		const { scene: refScene } = await world([
+			{
+				geometry: new BoxGeometry(20, 20, d),
+				material: createOpticalSolidMaterial(glass({ roughness: 0.7 })),
+				at: [0, 0, 0],
+			},
+			{ geometry: new BoxGeometry(1, 1, 0.02), material: emissiveMat, at: [0, 0, -2.51] },
+		]);
+		const refShading = new Map([[emissiveMat.uuid, opaque({ emission: [100, 100, 100] })]]);
+		const ref = estimate(context(refScene, [], refShading), [0, 0, 2], [0, 0, -1], 30_000);
+		const sigma = Math.hypot(measured.sigma[0]!, ref.sigma[0]!);
+		expect(Math.abs(measured.mean[0]! - ref.mean[0]!)).toBeLessThan(4 * sigma + 0.02 * ref.mean[0]!);
+	});
+
+	it('CE2b: rough dielectric entry NEE has zero conditioning bias at grazing incidence', async () => {
+		const { scene } = await world([
+			{
+				geometry: new BoxGeometry(20, 20, 1),
+				// Opaque interior isolates entry-side reflection NEE from multi-bounce exit NEE.
+				material: createOpticalSolidMaterial(
+					glass({ roughness: 0.8, transmittance: [0, 0, 0] }),
+				),
+				at: [0, 0, -0.5],
+			},
+		]);
+		const point: Extract<DiffuseLight, { kind: 'point' }> = {
+			kind: 'point',
+			key: 'pt',
+			position: [0, 0, 2],
+			intensity: [100, 100, 100],
+			decay: 2,
+			range: 0,
+			shadow: true,
+		};
+		const theta = (82 * Math.PI) / 180;
+		const dir: Vec3 = [Math.sin(theta), 0, -Math.cos(theta)];
+		const origin: Vec3 = [-2 * dir[0], 0, -2 * dir[2]];
+		const { mean, sigma } = estimate(context(scene, [point]), origin, dir, 30_000);
+		const wo: Vec3 = [-dir[0], -dir[1], -dir[2]];
+		const exact = evaluateDielectric({ eta: 1.5, roughness: 0.8 }, wo, [0, 0, 1], 'radiance') * (100 / 4);
+		expect(Math.abs(mean[0]! - exact)).toBeLessThan(4 * sigma[0]! + 1e-4 * exact);
+	});
+
+	it('CE4: D1 diffuse-only closure preserves glossy dielectric specular highlights', async () => {
+		const roughMetal = new MeshStandardMaterial();
+		const glossyCard = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(50, 50, 1), material: roughMetal, at: [0, 0, -0.5] },
+			{ geometry: new BoxGeometry(1, 50, 50), material: glossyCard, at: [4, 0, 0] },
+		]);
+		const shading = new Map([
+			[roughMetal.uuid, opaque({ f0: [0.95, 0.95, 0.95], roughness: 0.05, metalness: 1 })],
+			[
+				glossyCard.uuid,
+				opaque({
+					rho: [0.05, 0.05, 0.05],
+					f0: [0.04, 0.04, 0.04],
+					roughness: 0.05,
+					metalness: 0,
+				}),
+			],
+		]);
+		const lamp: DiffuseLight = {
+			kind: 'rect',
+			key: 'lamp',
+			emitter: { kind: 'rect', center: [0, 0, 4], u: [0, 2, 0], v: [2, 0, 0] },
+			radiance: [500, 500, 500],
+			shadow: true,
+		};
+		const B: Vec3 = [0.5, 0.5, 0.5];
+		const withClosure = context(scene, [lamp], shading, {
+			closure: { radiance: () => [...B], patches: 1 },
+		});
+		const specOnlyShading = new Map([
+			[roughMetal.uuid, opaque({ f0: [0.95, 0.95, 0.95], roughness: 0.05, metalness: 1 })],
+			[glossyCard.uuid, opaque({ rho: [0, 0, 0], f0: [0.04, 0.04, 0.04], roughness: 0.05, metalness: 0 })],
+		]);
+		const specOnly = context(scene, [lamp], specOnlyShading);
+		const dir: Vec3 = [Math.SQRT1_2, 0, -Math.SQRT1_2];
+		const closed = estimate(withClosure, [0, 0, 2], dir, 8000);
+		const specRef = estimate(specOnly, [0, 0, 2], dir, 8000);
+		expect(withClosure.stats.closures).toBeGreaterThan(7500);
+		// Closed estimate equals D1's diffuse B (weighted by metal Fresnel ~0.95) plus the full specular highlight!
+		const expected = 0.95 * B[0] + specRef.mean[0]!;
+		const sigma = Math.hypot(closed.sigma[0]!, specRef.sigma[0]!);
+		expect(closed.mean[0]!).toBeGreaterThan(15);
+		expect(Math.abs(closed.mean[0]! - expected)).toBeLessThan(4 * sigma + 0.05 * expected);
+	});
+
+	it('CE5: opaque dielectric grazing reflection and C2 clearcoat conserve energy (≤ L)', async () => {
+		const m = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(50, 50, 1), material: m, at: [0, 0, -0.5] },
+		]);
+		const sky = uniformSky(1);
+		const theta = (84 * Math.PI) / 180;
+		for (const sh of [
+			opaque({ rho: [1, 1, 1], f0: [0.04, 0.04, 0.04], roughness: 0.1, metalness: 0 }),
+			opaque({
+				rho: [0.9, 0.9, 0.9],
+				f0: [0.04, 0.04, 0.04],
+				roughness: 0.4,
+				metalness: 0,
+				clearcoat: 1,
+				clearcoatRoughness: 0.08,
+			}),
+		]) {
+			const ctx = context(scene, [], new Map([[m.uuid, sh]]), { sky });
+			const { mean, sigma } = estimate(ctx, [0, 0, 2], [Math.sin(theta), 0, -Math.cos(theta)], 8000);
+			expect(mean[0]!).toBeLessThan(1.0 + 4 * sigma[0]! + 0.01);
+			expect(mean[0]!).toBeGreaterThan(0.5);
+		}
+	});
+
+	it('CE6: zero-transmittance channel at coincident box edge produces zero NaN throughput', async () => {
+		const sky = uniformSky(3);
+		const { scene } = await world([
+			{
+				geometry: new BoxGeometry(2, 2, 2),
+				material: createOpticalSolidMaterial(glass({ transmittance: [0, 1, 1], roughness: 0 })),
+				at: [0, 0, 0],
+			},
+		]);
+		const ctx = context(scene, [], new Map(), { sky });
+		for (let i = 0; i < 200; i++) {
+			const eps = (i - 100) * 1e-9;
+			estimate(ctx, [0, 0, 0], [Math.SQRT1_2, Math.SQRT1_2 + eps, 0], 10);
+		}
+		expect(ctx.stats.uncertain['non-finite-throughput'] ?? 0).toBe(0);
+	});
+});
+
+describe('G3 adversarial solid admission', () => {
+	it('CE3a: refuses an inverted pocket in a torus hole (inside AABB, outside solid)', () => {
+		const torus = new TorusGeometry(1, 0.3, 16, 32).toNonIndexed();
+		const outer = new BufferGeometry();
+		outer.setAttribute('position', torus.getAttribute('position'));
+		const pocketInHole = invertGeometry(new BoxGeometry(0.4, 0.4, 0.4));
+		const merged = mergeGeometries([outer, pocketInHole])!;
+		const pos = merged.getAttribute('position').array as Float32Array;
+		const idx = Array.from({ length: pos.length / 3 }, (_, i) => i);
+		expect(admitLocalSolid(pos, idx)).toEqual({ status: 'refused', reason: 'unenclosed-pocket' });
+	});
+
+	it('CE3b/c: refuses identical overlapping solids and touching coplanar distinct solids', async () => {
+		const matA = createOpticalSolidMaterial(glass({ refraction: { kind: 'constant', ior: 1.5 } }));
+		const matB = createOpticalSolidMaterial(glass({ refraction: { kind: 'constant', ior: 1.33 } }));
+		const { installed: identical } = await world([
+			{ geometry: new BoxGeometry(1, 1, 1), material: matA, at: [0, 0, 0] },
+			{ geometry: new BoxGeometry(1, 1, 1), material: matB, at: [0, 0, 0] },
+		]);
+		expect(
+			identical.status === 'installed' &&
+				identical.solids.every(([, a]) => a.status === 'refused' && a.reason === 'solid-overlapping-media'),
+		).toBe(true);
+
+		const { installed: touching } = await world([
+			{ geometry: new BoxGeometry(1, 2, 2), material: matA, at: [-0.5, 0, 0] },
+			{ geometry: new BoxGeometry(1, 2, 2), material: matB, at: [0.5, 0, 0] },
+		]);
+		expect(
+			touching.status === 'installed' &&
+				touching.solids.every(([, a]) => a.status === 'refused' && a.reason === 'solid-overlapping-media'),
+		).toBe(true);
+	});
+});
+
+describe('G3 stage lifecycle, refused fallback & non-geographic withholding', () => {
+	afterEach(() => vi.useRealTimers());
+
+	it('aborts on pause, invalidates immediately on material edit, retries after superseded, swaps refused solid to opaque fallback', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+		const epoch: Epoch = { project: 'g3', source: 1, assets: 0, acceptance: 1 };
+		const sources = {
+			fog: [],
+			skyIrradiance: [0, 0, 0],
+			sky: uniformSky(2),
+			lights: [],
+			key: 'sky',
+		} as unknown as DiffuseSources & G3LightInputs['sources'];
+
+		const openBox = new BoxGeometry(1, 1, 1);
+		openBox.setIndex(Array.from(openBox.getIndex()!.array).slice(0, 30));
+		const solidMat = createOpticalSolidMaterial(glass());
+		const openMesh = new Mesh(openBox, solidMat);
+		const metalMat = new MeshStandardMaterial({ metalness: 1, roughness: 0.2 });
+		const metalMesh = new Mesh(new BoxGeometry(1, 1, 1), metalMat);
+		const world3 = new Scene();
+		world3.add(openMesh, metalMesh);
+		const openPath = occurrencePath(openMesh).path;
+
+		let install: Install = {
+			status: 'installed',
+			epoch,
+			bounds: [],
+			solids: [[openPath, { status: 'refused', reason: 'solid-open' }]],
+			work: {} as never,
+		};
+		const jobs: { job: TraceJob; signal?: AbortSignal; resolve: (o: TraceOutcome) => void }[] = [];
+		const client: TraceClient = {
+			epoch: () => epoch,
+			stats: () => ({ install }),
+			trace: (job, _onPass, signal) =>
+				new Promise((resolve) => {
+					jobs.push({ job, signal, resolve });
+					signal?.addEventListener('abort', () =>
+						resolve({ status: 'cancelled', epoch, reason: 'cancelled' }),
+					);
+				}),
+		};
+		const camera = new PerspectiveCamera(40, 1.5, 0.1, 100);
+		camera.position.set(0, 0, 6);
+		let paused = false;
+		let rendererToken: object = {};
+		let withheld: string | null = null;
+		const settled: G3LightInputs = { serial: 1, sources, reflectance: [], labels: [] };
+
+		const stage = createG3Stage({
+			client,
+			scene: () => (paused ? null : world3),
+			camera: () => camera,
+			roots: () => [openMesh, metalMesh],
+			settled: () => settled,
+			withheld: () => withheld,
+			renderer: () => rendererToken,
+			size: () => [48, 32],
+			invalidate: () => {},
+		});
+
+		const pass = (job: TraceJob): TraceOutcome => ({
+			status: 'pass',
+			epoch,
+			pass: {
+				view: job.view.key,
+				width: 48,
+				height: 32,
+				spp: 1,
+				radiance: new Float32Array(48 * 32 * 4).fill(1),
+				owned: 48 * 32,
+				unresolved: 0,
+				final: true,
+				labels: [],
+				closure: 'd1',
+				stats: {} as never,
+				milliseconds: 1,
+				bytes: 0,
+			},
+		});
+
+		// Refused solid gets safe opaque fallback on first frame.
+		stage.frame();
+		expect((openMesh.material as { userData: Record<string, unknown> }).userData.biskiqSolidRefusedFallback).toBe(true);
+		expect(stage.stats().refusedSolids).toEqual(['solid-open']);
+
+		// Rest and start job 1.
+		vi.advanceTimersByTime(REST_MS + 1);
+		stage.frame();
+		expect(jobs).toHaveLength(1);
+
+		// Pause must abort the running job immediately.
+		paused = true;
+		stage.frame();
+		expect(jobs[0]!.signal?.aborted).toBe(true);
+
+		// Resume -> starts job 2; transient superseded must NOT lock out retry.
+		paused = false;
+		stage.frame();
+		expect(jobs).toHaveLength(2);
+		jobs[1]!.resolve({ status: 'superseded', epoch, reason: 'obsolete-acceptance' });
+		await Promise.resolve();
+		await Promise.resolve();
+		stage.frame();
+		expect(jobs).toHaveLength(3);
+
+		// Complete job 3, then do a material-only roughness edit -> invalidates on next frame (0 ms).
+		jobs[2]!.resolve(pass(jobs[2]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(stage.stats().shown).toBe(true);
+		metalMat.roughness = 0.45;
+		stage.frame();
+		expect(stage.stats().shown).toBe(false);
+		expect(jobs).toHaveLength(4);
+
+		// Renderer generation swap hides, aborts job 3, and restarts as job 4 at rest.
+		rendererToken = {};
+		stage.frame();
+		expect(jobs[3]!.signal?.aborted).toBe(true);
+		expect(jobs).toHaveLength(5);
+
+		// Explicit non-geographic withholding aborts job 4, reports reason, and starts no new job.
+		withheld = 'unsupported-non-geographic-sky';
+		stage.frame();
+		expect(jobs[4]!.signal?.aborted).toBe(true);
+		expect(stage.stats().withheldReason).toBe('unsupported-non-geographic-sky');
+		expect(jobs).toHaveLength(5);
+
+		// Dispose restores refused solid's authored material.
+		stage.dispose();
+		expect(openMesh.material).toBe(solidMat);
+	});
+});

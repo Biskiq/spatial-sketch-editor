@@ -162,6 +162,7 @@ export {
 	type CraftBsdfSample,
 	type CraftSpecLobe,
 } from './craft-bsdf';
+export { ggxLobeAlbedo } from './craft-albedo';
 export {
 	CRAFT_TIMBER_IOR,
 	clothGapColor,

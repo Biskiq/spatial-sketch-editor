@@ -19,8 +19,8 @@
  * from this flag.
  */
 import { Color, DoubleSide } from 'three';
-import { MeshPhysicalNodeMaterial } from 'three/webgpu';
-import { mediumIndex, solidMedium } from '../optical/solid-medium';
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
+import { mediumIndex, solidMedium, type SolidMedium } from '../optical/solid-medium';
 import type { OpticalSolidDescriptor } from './material-descriptor';
 
 /** three's physical IOR range. A higher recipe index is previewed at the cap. */
@@ -46,5 +46,24 @@ export function createOpticalSolidMaterial(
 	material.name = 'biskiq.optical-solid';
 	material.side = DoubleSide;
 	material.userData.biskiqOpticalSolid = medium;
+	return material;
+}
+
+/**
+ * Safe opaque fallback for a solid occurrence whose evaluated geometry V1
+ * refused (`solid-open`, `solid-overlapping-media`, …). Keeps the plain-data
+ * medium tag so V1 admission stays stable while preventing the raster from
+ * drawing a refused mesh as fake physical transmission.
+ */
+export function createRefusedSolidFallback(medium: SolidMedium): MeshStandardNodeMaterial {
+	const material = new MeshStandardNodeMaterial({
+		color: new Color().setRGB(...medium.transmittance),
+		roughness: 0.85,
+		metalness: 0,
+	});
+	material.name = 'biskiq.optical-solid.refused-fallback';
+	material.side = DoubleSide;
+	material.userData.biskiqOpticalSolid = medium;
+	material.userData.biskiqSolidRefusedFallback = true;
 	return material;
 }

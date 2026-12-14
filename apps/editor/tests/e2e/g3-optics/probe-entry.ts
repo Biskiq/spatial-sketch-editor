@@ -168,18 +168,21 @@ async function convergence() {
 const W = 192;
 const H = 128;
 
-async function read(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) {
-	const target = new RenderTarget(W, H, { type: HalfFloatType, colorSpace: LinearSRGBColorSpace });
+async function readAt(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, w: number, h: number) {
+	const target = new RenderTarget(w, h, { type: HalfFloatType, colorSpace: LinearSRGBColorSpace });
 	renderer.setRenderTarget(target);
 	renderer.render(scene, camera);
-	const data = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, W, H)) as Uint16Array | Float32Array;
+	const data = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h)) as Uint16Array | Float32Array;
 	renderer.setRenderTarget(null);
 	target.dispose();
-	const out = new Float32Array(W * H * 4);
+	const out = new Float32Array(w * h * 4);
 	if (data instanceof Float32Array) out.set(data.subarray(0, out.length));
 	else for (let i = 0; i < out.length; i++) out[i] = halfToFloat(data[i]!);
 	return out;
 }
+
+const read = (renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) =>
+	readAt(renderer, scene, camera, W, H);
 
 function halfToFloat(h: number) {
 	const s = h & 0x8000 ? -1 : 1;
@@ -241,6 +244,17 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		}
 		return stage.stats().finals > finals;
 	};
+	// Real D1 + G3 worker composition: solve D1 in the same worker first so G3
+	// closes diffuse continuations on the real retained solve (not a mock).
+	const d1Outcome = await queries.diffuse({
+		options: { patch: 2.0, rays: 16, maxRays: 16, shadowRays: 4, seed: 1, tolerance: 1e-2, maxSweeps: 64, solver: 'sweep', offset: 2e-5, projection: 'balance' },
+		reflectance: [[wallMaterial.uuid, { rho: [0.5, 0.5, 0.5], labels: [] }]],
+		sources,
+		receivers: [],
+		gatherRays: 0,
+	});
+	const realD1Published = d1Outcome.status === 'published';
+
 	const settledOnce = await settle(120_000);
 	const tile = last as TracePass | null;
 	if (!settledOnce || !tile) {
@@ -248,6 +262,62 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		queries.dispose();
 		return { pass: false, backend: active, reason: 'no-final-tile', stats: stage.stats() };
 	}
+
+	// Capture isolation: a secondary camera (such as G2 mirror / LF3 capture)
+	// must see zero overlay contribution.
+	const altCamera = camera.clone();
+	const altWithOverlay = await read(renderer, scene, altCamera);
+	stage.overlay.visible = false;
+	const altWithoutOverlay = await read(renderer, scene, altCamera);
+	let altCamErr = 0;
+	for (let i = 0; i < altWithOverlay.length; i += 4)
+		for (let c = 0; c < 3; c++)
+			altCamErr = Math.max(altCamErr, Math.abs(altWithOverlay[i + c]! - altWithoutOverlay[i + c]!));
+	stage.overlay.visible = true;
+
+	// Capped-resolution (>480px) premultiplied-alpha halo check (CE7):
+	// render the tile over a uniform furnace background (L) at 640×420.
+	const DW = 640;
+	const DH = 420;
+	const haloScene = new Scene();
+	haloScene.background = new Color(L, L, L);
+	const haloTile = {
+		...tile,
+		radiance: new Float32Array(tile.radiance.length),
+	};
+	for (let i = 0; i < tile.radiance.length; i += 4) {
+		if (tile.radiance[i + 3] === 1) {
+			haloTile.radiance[i] = L;
+			haloTile.radiance[i + 1] = L;
+			haloTile.radiance[i + 2] = L;
+			haloTile.radiance[i + 3] = 1;
+		}
+	}
+	const haloStage = createG3Stage({
+		client: queries,
+		scene: () => haloScene,
+		camera: () => camera,
+		roots: () => [],
+		settled: () => null,
+		size: () => [DW, DH],
+		invalidate: () => {},
+	});
+	haloScene.add(haloStage.overlay);
+	const haloOverlay = (await import('../../../src/lib/render/transport/overlay')).createTileOverlay(
+		(cam) => cam === camera,
+	);
+	haloOverlay.install(haloTile);
+	haloOverlay.mesh.visible = true;
+	haloScene.add(haloOverlay.mesh);
+	const haloFrame = await readAt(renderer, haloScene, camera, DW, DH);
+	let minHalo = Infinity;
+	let maxHalo = -Infinity;
+	for (let i = 0; i < haloFrame.length; i += 4) {
+		minHalo = Math.min(minHalo, haloFrame[i]!);
+		maxHalo = Math.max(maxHalo, haloFrame[i]!);
+	}
+	haloOverlay.dispose();
+	haloStage.dispose();
 
 	// Composite against the raster alone, at the drawing buffer's own pixels.
 	const withTile = await read(renderer, scene, camera);
@@ -329,10 +399,13 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	canvas.remove();
 
 	const gates = {
-		// Centre-ray ownership against the raster's coverage: only edge pixels differ.
-		alignedToRasterSilhouette: mismatch < 0.15 * ownedCount,
+		// 2×2 stratified ownership against raster coverage: includes 1-px silhouette band.
+		alignedToRasterSilhouette: mismatch < 0.25 * ownedCount,
 		ownedPixelsAreTheTile: ownedErr < 2e-3,
 		unownedPixelsAreTheRaster: rasterErr < 1e-6,
+		realD1ClosureUsed: realD1Published && tile.closure === 'd1' && tile.stats.closures > 0,
+		secondaryCameraIsolated: altCamErr < 1e-6,
+		cappedUpsampleNoDarkHalo: minHalo > L * 0.98 && maxHalo < L * 1.02,
 		motionHidesTile: before.shown && !afterMotion.shown,
 		restartsAtRest: restarted,
 		undoHidesTile: !afterUndo.shown,
@@ -343,11 +416,13 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		pass: Object.values(gates).every(Boolean),
 		backend: active,
 		gates,
-		tile: { width: tile.width, height: tile.height, spp: tile.spp, owned: tile.owned, labels: tile.labels, milliseconds: Math.round(tile.milliseconds), workerBytes: tile.bytes },
+		tile: { width: tile.width, height: tile.height, spp: tile.spp, owned: tile.owned, closure: tile.closure, closures: tile.stats.closures, labels: tile.labels, milliseconds: Math.round(tile.milliseconds), workerBytes: tile.bytes },
 		readbackFlipped: flip,
 		silhouetteMismatch: { pixels: mismatch, ofOwned: ownedCount },
 		ownedRelativeError: ownedErr,
 		rasterAbsoluteError: rasterErr,
+		secondaryCameraError: altCamErr,
+		cappedUpsampleRange: { min: +minHalo.toFixed(4), max: +maxHalo.toFixed(4), target: L },
 		frameMs: { withoutOverlay: +frameWithout.toFixed(2), withOverlay: +frameWith.toFixed(2) },
 		residency: { overlayTextureBytes: textureBytes, workerTileBytes: tile.bytes },
 		stage: afterD1Gone,

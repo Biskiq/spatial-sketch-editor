@@ -89,6 +89,7 @@ export type LightSet = {
 		origin: Vec3,
 		direction: Vec3,
 		far: number,
+		neeOrigin?: Vec3,
 	): { distance: number; value: Rgb; pdf: number } | null;
 	readonly bytes: number;
 };
@@ -247,18 +248,25 @@ export function createLightSet(sources: DiffuseSources, sceneRadius: number): Li
 			}
 			return { value, pdf, distant, distantPdf };
 		},
-		rectHit(origin, direction, far) {
+		rectHit(origin, direction, far, neeOrigin) {
 			let best: { distance: number; value: Rgb; pdf: number } | null = null;
 			for (const i of rectIndex) {
 				const light = lights[i] as Extract<TransportLight, { kind: 'rect' }>;
 				const hit = intersectEmitter(light.emitter, origin, direction);
 				if (!hit || !(hit.distance < far) || (best && hit.distance >= best.distance)) continue;
+				// For MIS after straight-through thin-sheet transmission, the competing
+				// NEE solid-angle density is measured from the originating NEE vertex.
+				let d = hit.distance;
+				if (neeOrigin) {
+					const hx = origin[0] + hit.distance * direction[0];
+					const hy = origin[1] + hit.distance * direction[1];
+					const hz = origin[2] + hit.distance * direction[2];
+					d = Math.hypot(hx - neeOrigin[0], hy - neeOrigin[1], hz - neeOrigin[2]);
+				}
 				best = {
 					distance: hit.distance,
 					value: light.radiance,
-					pdf:
-						((hit.distance * hit.distance) / (emitterArea(light.emitter) * hit.cosLight)) *
-						probability[i]!,
+					pdf: ((d * d) / (emitterArea(light.emitter) * hit.cosLight)) * probability[i]!,
 				};
 			}
 			return best;

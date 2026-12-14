@@ -78,26 +78,28 @@ export function createSkySampler(radiance: (d: Vec3) => Rgb): SkySampler {
 		bytes: mass.byteLength + omega.byteLength + cdf.byteLength,
 		pdf,
 		sample(u0, u1, u2) {
-			let d: Vec3;
 			if (u0 >= table) {
 				const z = 1 - 2 * u1;
-				d = direction(z, 2 * Math.PI * u2);
-			} else {
-				const u = (u0 / table) * 1;
-				let lo = 0;
-				let hi = n - 1;
-				while (lo < hi) {
-					const mid = (lo + hi) >> 1;
-					if (cdf[mid]! <= u) lo = mid + 1;
-					else hi = mid;
-				}
-				const j = Math.floor(lo / SKY_COLUMNS);
-				const i = lo % SKY_COLUMNS;
-				const c0 = Math.cos((j * Math.PI) / SKY_ROWS);
-				const c1 = Math.cos(((j + 1) * Math.PI) / SKY_ROWS);
-				d = direction(c0 + u1 * (c1 - c0), (i + u2) * dPhi);
+				const d = direction(z, 2 * Math.PI * u2);
+				return { direction: d, pdf: pdf(d) };
 			}
-			return { direction: d, pdf: pdf(d) };
+			const u = u0 / table;
+			let lo = 0;
+			let hi = n - 1;
+			while (lo < hi) {
+				const mid = (lo + hi) >> 1;
+				if (cdf[mid]! <= u) lo = mid + 1;
+				else hi = mid;
+			}
+			const j = Math.floor(lo / SKY_COLUMNS);
+			const i = lo % SKY_COLUMNS;
+			const c0 = Math.cos((j * Math.PI) / SKY_ROWS);
+			const c1 = Math.cos(((j + 1) * Math.PI) / SKY_ROWS);
+			const d = direction(c0 + u1 * (c1 - c0), (i + u2) * dPhi);
+			// Evaluate the tabled term from the chosen cell directly so acos
+			// rounding at cell edges never jumps to an adjacent cell's density.
+			const tabled = total > 0 ? mass[lo]! / (total * omega[lo]!) : 0;
+			return { direction: d, pdf: table * tabled + (1 - table) / (4 * Math.PI) };
 		},
 	};
 }

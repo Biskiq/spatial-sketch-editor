@@ -107,13 +107,23 @@ export function createDiffuseHost(scene: OpticalScene) {
 		closure(
 			epoch: Epoch,
 			sources: string,
-		): { closure: DiffuseClosure; quality: string; labels: readonly string[]; reflectance: string } | null {
+		): {
+			closure: DiffuseClosure;
+			quality: string;
+			labels: readonly string[];
+			reflectance: string;
+		} | null {
 			if (!engine || !solved || running || !scene.current(epoch)) return null;
 			if (!sameEpoch(solved.epoch, epoch) || solved.sources !== sources) return null;
 			if (solved.quality === 'invalid' || solved.quality === 'unsupported') return null;
 			const closure = engine.closure();
 			return closure
-				? { closure, quality: solved.quality, labels: solved.labels, reflectance: solved.reflectance }
+				? {
+						closure,
+						quality: solved.quality,
+						labels: solved.labels,
+						reflectance: solved.reflectance,
+					}
 				: null;
 		},
 		/** Called before an install touches the scene. */

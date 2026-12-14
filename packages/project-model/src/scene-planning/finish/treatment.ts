@@ -184,7 +184,9 @@ export function finishSheenScan(
 	const recipe = recipeOf(source.base, recipes);
 	if (
 		recipe !== undefined &&
-		(isProceduralRecipe(recipe) || isOpticalInterfaceRecipe(recipe) || recipe.maps.roughness === undefined)
+		(isProceduralRecipe(recipe) ||
+			isOpticalInterfaceRecipe(recipe) ||
+			recipe.maps.roughness === undefined)
 	)
 		return { mean: 1, approximate: false };
 	const mean =
@@ -301,7 +303,8 @@ export function baseTileMeters(
 	recipes: ReadonlyMap<string, Recipe> = new Map(),
 ): readonly [number, number] | null {
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe === undefined || isProceduralRecipe(recipe) || isOpticalInterfaceRecipe(recipe)) return null;
+	if (recipe === undefined || isProceduralRecipe(recipe) || isOpticalInterfaceRecipe(recipe))
+		return null;
 	const mapping = recipe.mapping;
 	return mapping.kind !== 'uv' ? mapping.metric.tileMeters : null;
 }

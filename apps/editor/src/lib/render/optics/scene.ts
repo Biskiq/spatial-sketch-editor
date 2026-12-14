@@ -33,7 +33,10 @@ const MAX_SOLIDS = 256;
 const localSolids = new WeakMap<object, Map<string, LocalSolid>>();
 
 /** The occurrence's solid boundary: its dielectric ranges, admitted in its local frame. */
-function localSolidOf(mesh: Mesh, materials: readonly (OpticalMaterial | null)[]): LocalSolid | null {
+function localSolidOf(
+	mesh: Mesh,
+	materials: readonly (OpticalMaterial | null)[],
+): LocalSolid | null {
 	const ranges = mesh.ranges.filter(
 		({ range }) => materials[range.materialIndex]?.surface.kind === 'dielectric',
 	);
@@ -180,7 +183,9 @@ function buildMesh(data: MeshBytes) {
 
 type Mesh = ReturnType<typeof buildMesh>;
 
-function validMedium(medium: Extract<OpticalMaterial['surface'], { kind: 'dielectric' }>['medium']) {
+function validMedium(
+	medium: Extract<OpticalMaterial['surface'], { kind: 'dielectric' }>['medium'],
+) {
 	const r = medium.refraction;
 	return (
 		typeof medium.key === 'string' &&

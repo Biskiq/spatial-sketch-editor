@@ -47,6 +47,7 @@
  * throughput times the accumulated η² (radiance mode); a hard depth cap and a
  * per-path triangle budget report truncation.
  */
+import { beerTransmittance } from '@portfolio/project-model/materials';
 import type { Vec3 } from '../atmosphere/types';
 import type { Rgb } from '../diffuse/types';
 import type { OpticalHit, SolidMedium } from '../optics/types';
@@ -127,6 +128,8 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		from: null,
 		stack: [...input.stack],
 		delta: true,
+		neeEligible: false,
+		neeOrigin: input.origin,
 		bsdfPdf: 0,
 		continuation: false,
 		lastPath: null,
@@ -153,10 +156,10 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		const top = p.stack[p.stack.length - 1] ?? null;
 		const { band, beta, out } = p;
 		// A G1 Area in air, nearer than the surface (V1 excludes its panel).
-		const rect = top ? null : lights.rectHit(p.origin, p.direction, far);
+		const rect = top ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
 		if (rect) {
 			const t = airSegment(ctx, band, beta, p.origin, p.direction, rect.distance, out);
-			const w = p.delta ? 1 : powerHeuristic(p.bsdfPdf, rect.pdf);
+			const w = p.neeEligible ? powerHeuristic(p.bsdfPdf, rect.pdf) : 1;
 			const l = band.tint(rect.value);
 			band.add(out, [0, 1, 2].map((c) => beta[c]! * t[c]! * l[c]! * w) as Rgb);
 			break;
@@ -168,16 +171,15 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 				break;
 			}
 			const sigma = band.sigma(top.medium);
-			for (let c = 0; c < 3; c++)
-				if (sigma[c] !== 0) beta[c] = beta[c]! * Math.exp(-sigma[c]! * far);
+			for (let c = 0; c < 3; c++) beta[c] = beta[c]! * beerTransmittance(sigma[c]!, far);
 		} else {
 			const t = airSegment(ctx, band, beta, p.origin, p.direction, far, out);
 			for (let c = 0; c < 3; c++) beta[c] = beta[c]! * t[c]!;
 		}
 		if (!hit) {
 			const sky = lights.escape(p.direction, p.origin);
-			const ws = p.delta ? 1 : powerHeuristic(p.bsdfPdf, sky.pdf);
-			const wd = p.delta ? 1 : powerHeuristic(p.bsdfPdf, sky.distantPdf);
+			const ws = p.neeEligible ? powerHeuristic(p.bsdfPdf, sky.pdf) : 1;
+			const wd = p.neeEligible ? powerHeuristic(p.bsdfPdf, sky.distantPdf) : 1;
 			const l = band.tint(sky.value);
 			const d = band.tint(sky.distant);
 			band.add(out, [0, 1, 2].map((c) => beta[c]! * (l[c]! * ws + d[c]! * wd)) as Rgb);

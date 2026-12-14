@@ -63,8 +63,9 @@ export function provideSpatialSkylight(
 		optical,
 	);
 	if (producer === null) return null;
-	// G3 composes exclusively with D1's settled level, so it lives with this producer.
-	if (optical) provideG3Stage(optical, producer.settledDiffuse, roots, readPaused, invalidate);
+	// G3 composes exclusively with D1's settled level, or punctual non-geo sources.
+	if (optical)
+		provideG3Stage(optical, producer.settledDiffuse, roots, readPaused, invalidate, readSky);
 	const casters = resources.casters;
 	const release = casters.subscribe(() => {
 		producer.setAnimating(casters.playing() > 0);
