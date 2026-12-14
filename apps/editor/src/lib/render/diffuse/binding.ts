@@ -1,11 +1,21 @@
 /**
  * Main-thread adapter from the drawn World to a D1 job: each participant's
  * reflectance (reflectance.ts) and every physical punctual source in three.js's
- * own radiometry. Direct light stays with the raster lights; D1 only reads them
- * to form H0, so nothing here is drawn twice.
+ * own radiometry.
+ *
+ * Direct light stays with the raster lights as its **open** term. D1 reads them
+ * to form H0, and publishes only the settled correction (`diffuse/direct.ts`) of
+ * the sources whose raster preview it replaces (an Area's unshadowed LTC open
+ * term), so nothing here is drawn twice: the raster supplies the preview, the
+ * correction supplies the difference. A profiled Point is not replaced: its
+ * raster color node already applies the Type C factor before the shadow map,
+ * so its raster direct is the physical term.
  */
 import type { Light, Material, Mesh, Object3D, Scene } from 'three';
 import { Vector3 } from 'three';
+import type { PhotometricTable } from '@portfolio/project-model/photometry';
+import { duplicatedProxies } from '../emitters/energy';
+import { rectFromFrame, type Vec3 as EmitterVec3 } from '../emitters/sampling';
 import { punctualLights } from '../skylight/bounce-key';
 import { diffuseQualified, proceduralReflectance } from '../skylight/bounce-material';
 import type { participants } from '../skylight/participants';
@@ -22,8 +32,12 @@ type Punctual = Light & {
 	decay?: number;
 	angle?: number;
 	penumbra?: number;
+	width?: number;
+	height?: number;
 	target?: Object3D;
 };
+
+type Photometric = { table: PhotometricTable; peak: number; digest: string; integral: number };
 
 function visible(object: Object3D): boolean {
 	for (let node: Object3D | null = object; node !== null; node = node.parent)
@@ -86,7 +100,23 @@ export function participantReflectance(entries: Entries): {
 	return { table: [...table], key: parts.join(';') };
 }
 
-/** three.js punctual lights as D1 sources; area lights are G1 and only labelled. */
+/** World images of a light's local +X, +Y and +Z (unit; holders are unscaled). */
+function axesOf(light: Object3D): [EmitterVec3, EmitterVec3, EmitterVec3] {
+	const e = light.matrixWorld.elements;
+	const unit = (x: number, y: number, z: number): EmitterVec3 => {
+		const n = Math.hypot(x, y, z) || 1;
+		return [x / n, y / n, z / n];
+	};
+	return [unit(e[0]!, e[1]!, e[2]!), unit(e[4]!, e[5]!, e[6]!), unit(e[8]!, e[9]!, e[10]!)];
+}
+
+/**
+ * three.js punctual lights and G1 rectangles as D1 sources. A RectAreaLight is
+ * sampled with the shared G1 emitter sampler; its authored shadow request rides
+ * on `userData.castShadowRequest`. A profiled Point carries its pinned table
+ * (`userData.photometric`) at its authored peak candela; its raster color node
+ * applies the same profile before the shadow map.
+ */
 export function punctualSources(scene: Scene): {
 	lights: DiffuseLight[];
 	labels: string[];
@@ -105,7 +135,22 @@ export function punctualSources(scene: Scene): {
 		];
 		light.getWorldPosition(position);
 		if (light.isRectAreaLight) {
-			labels.add('unsupported-area-source');
+			const [x, y] = axesOf(light);
+			const shadow = light.userData.castShadowRequest !== false;
+			if (!shadow) labels.add('artistic-shadow-off');
+			lights.push({
+				kind: 'rect',
+				key: light.uuid,
+				emitter: rectFromFrame(
+					[position.x, position.y, position.z],
+					x,
+					y,
+					light.width ?? 0,
+					light.height ?? 0,
+				),
+				radiance: radiant,
+				shadow,
+			});
 			continue;
 		}
 		if (light.isDirectionalLight) {
@@ -119,14 +164,35 @@ export function punctualSources(scene: Scene): {
 			});
 			continue;
 		}
+		const photometric = light.userData.photometric as
+			| (Photometric & { candela: number })
+			| undefined;
 		const point: Extract<DiffuseLight, { kind: 'point' }> = {
 			kind: 'point',
 			key: light.uuid,
 			position: [position.x, position.y, position.z],
-			intensity: radiant,
+			intensity: photometric
+				? [
+						light.color.r * photometric.candela,
+						light.color.g * photometric.candela,
+						light.color.b * photometric.candela,
+					]
+				: radiant,
 			decay: light.decay ?? 2,
 			range: light.distance ?? 0,
+			// The same authored switch the raster light applies: D1 must not keep
+			// occluding a source whose map is off, nor drop one whose map is on.
+			shadow: light.castShadow === true,
 		};
+		if (photometric) {
+			point.profile = {
+				table: photometric.table,
+				peak: photometric.peak,
+				axes: axesOf(light),
+				digest: photometric.digest,
+				integral: photometric.integral,
+			};
+		}
 		if (light.isSpotLight) {
 			light.target?.getWorldPosition(target) ?? target.set(0, 0, 0);
 			const axis = target.clone().sub(position).normalize();
@@ -139,6 +205,9 @@ export function punctualSources(scene: Scene): {
 		}
 		lights.push(point);
 	}
+	const rects = lights.filter((light) => light.kind === 'rect');
+	const points = lights.filter((light) => light.kind === 'point');
+	if (duplicatedProxies(rects, points).length > 0) labels.add('duplicate-proxy-energy');
 	return {
 		lights,
 		labels: [...labels],

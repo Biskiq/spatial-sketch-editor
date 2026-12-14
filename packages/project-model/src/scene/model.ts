@@ -19,6 +19,7 @@ import type {
 	SceneWaypoint,
 	Vec3,
 } from './contracts';
+import { cloneLightFlux, cloneLightProfile } from './light-sources';
 
 /**
  * The Camera-owned runtime navigation value.
@@ -208,6 +209,21 @@ export function cloneSceneEntity(entity: SceneEntity): SceneEntity {
 			intensity: entity.intensity,
 			castShadow: entity.castShadow,
 			...(entity.range === undefined ? {} : { range: entity.range }),
+			...(entity.profile === undefined ? {} : { profile: cloneLightProfile(entity.profile) }),
+		};
+	}
+
+	if (entity.light === 'area') {
+		const { scale: _scale, ...placement } = transform;
+		return {
+			...placement,
+			kind: 'light',
+			light: 'area',
+			color: entity.color,
+			width: entity.width,
+			height: entity.height,
+			flux: cloneLightFlux(entity.flux),
+			castShadow: entity.castShadow,
 		};
 	}
 

@@ -188,6 +188,13 @@ export function planResizeOnFloor(input: {
 			[input.entityId],
 		);
 	}
+	if (target.entity.kind === 'light' && target.entity.light === 'area') {
+		return refusal(
+			'unsupported-transform',
+			`Entity "${input.entityId}" is an Area light; it is sized by its width and height, never by a uniform entity scale.`,
+			[input.entityId],
+		);
+	}
 	const contact = readContactMinY(target.entity, input.contactMinY);
 	if (contact.kind !== 'value') return contact;
 	if (!upright(target.entity)) return unsupportedTransform(input.entityId, 'resize-on-floor');

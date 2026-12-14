@@ -9,6 +9,7 @@ import {
 	type SceneRevolveAxis,
 	type Vec3,
 } from '../../scene';
+import { type SceneLightFlux, type SceneLightProfile } from '../../scene/light-sources';
 import { type CreatorModelResourcePayload } from '../model-resource';
 import { type SceneLightSpec } from '../light-operations';
 import { type SceneSupportChoice } from '../support';
@@ -206,6 +207,11 @@ export type SceneOperationPayload =
 			readonly angle?: number;
 			readonly penumbra?: number | null;
 			readonly castShadow?: boolean;
+			readonly width?: number;
+			readonly height?: number;
+			readonly flux?: SceneLightFlux;
+			readonly profile?: SceneLightProfile | null;
+			readonly profileFluxLumens?: number;
 	  }
 	| { readonly kind: 'duplicate-light'; readonly entityId: string }
 	| {

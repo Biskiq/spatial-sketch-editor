@@ -161,8 +161,10 @@ keeps its legacy green channel. The two agree only when red and green match.
 
 Punctual sources follow three's radiometry: directional irradiance, point and
 spot intensity with three's distance falloff `1/max(d^decay, 0.01)·window(range)`
-and spot smoothstep. Rect-area lights are G1 and labelled
-`unsupported-area-source`. G2 sheets enter only as admitted transmission on sky
+and spot smoothstep. G1 Area lights enter as sampled rectangles (`rect` sources,
+one finite shadow segment per area sample, see
+[G1 qualification](../g1-qualification/README.md)), and a profiled Point scales its
+intensity by its Type C profile. G2 sheets enter only as admitted transmission on sky
 and shadow segments (`types.ts` transmission), never as patches.
 
 ## Publication safety

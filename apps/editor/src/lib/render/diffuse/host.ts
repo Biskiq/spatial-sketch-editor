@@ -66,11 +66,16 @@ export function resultTransfers(
 		if (display.weather?.fog) arrays.push(display.weather.fog.data);
 		if (display.weather?.rain) arrays.push(display.weather.rain.data);
 		if (display.surface) arrays.push(display.surface.values);
+		if (display.direct) {
+			arrays.push(display.direct.irradiance);
+			if (display.direct.surface) arrays.push(display.direct.surface.values);
+		}
 		if (display.components)
 			arrays.push(
 				display.components.sky,
 				display.components.bounceOne,
 				display.components.remaining,
+				display.components.direct,
 			);
 	}
 	const out = new Set<ArrayBuffer>();

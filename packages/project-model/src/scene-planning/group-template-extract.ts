@@ -110,7 +110,9 @@ export function groupTemplateFromCluster(input: {
 		if (member === null) {
 			return refusal(
 				'ineligible-member',
-				`"${entity.name}" cannot be saved in a group: Artwork stays in its project.`,
+				entity.kind === 'light'
+					? `"${entity.name}" cannot be saved in a group: shaped fixtures stay in their project.`
+					: `"${entity.name}" cannot be saved in a group: Artwork stays in its project.`,
 				[memberId],
 			);
 		}

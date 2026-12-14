@@ -4,6 +4,7 @@ import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
 import type { SceneSurfaceAlignment } from './surface-alignment';
 import type { SceneExposureHold, SceneGeographicSky } from './geographic-contracts';
 import type { SceneSky, SceneTreatment } from './sky-contracts';
+import type { SceneAreaLightFields, SceneLightProfile } from './light-sources';
 export { SCENE_SKY_PRESETS, SCENE_TREATMENTS } from './sky-contracts';
 export type { SceneSky, SceneSkyPreset, SceneTreatment } from './sky-contracts';
 export type { SceneSurfaceAlignment } from './surface-alignment';
@@ -272,7 +273,7 @@ export type SceneEnvironment = {
 
 export type ScenePrimitiveKind = 'box' | 'plane' | 'cylinder' | 'sphere';
 
-export type SceneLightKind = 'point' | 'spot';
+export type SceneLightKind = 'point' | 'spot' | 'area';
 
 export type SceneEntityTransform = {
 	position: Vec3;
@@ -439,8 +440,11 @@ export type SceneLightEntity =
 			kind: 'light';
 			light: 'point';
 			color: string;
+			/** Candela; with a profile, the candela along the profile's peak. */
 			intensity: number;
 			range?: number;
+			/** G1: a practical's pinned Type C angular profile. */
+			profile?: SceneLightProfile;
 			castShadow: boolean;
 	  })
 	| (SceneEntityBase & {
@@ -452,7 +456,8 @@ export type SceneLightEntity =
 			angle: number;
 			penumbra?: number;
 			castShadow: boolean;
-	  });
+	  })
+	| (Omit<SceneEntityBase, 'scale'> & SceneAreaLightFields);
 
 export type SceneArtworkEntity = Omit<SceneEntityBase, 'scale'> & {
 	kind: 'artwork';

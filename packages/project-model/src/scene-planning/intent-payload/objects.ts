@@ -1,5 +1,10 @@
 import { type Vec3 } from '../../scene';
 import {
+	readSceneLightFlux,
+	readSceneLightProfile,
+	type LightFieldReport,
+} from '../../scene/light-sources';
+import {
 	readNullableNumber,
 	readPoint,
 	readFrame,
@@ -254,8 +259,15 @@ export function readUpdateLightPayload(
 		'angle',
 		'penumbra',
 		'castShadow',
+		'width',
+		'height',
+		'flux',
+		'profile',
+		'profileFluxLumens',
 	]);
 	if (record === null) return null;
+	const shaped = readShapedLightUpdate(reader, record, path);
+	if (shaped === null) return null;
 	const entityId = reader.opaqueId(record.entityId, `${path}.entityId`);
 	const position =
 		record.position === undefined ? undefined : reader.vector3(record.position, `${path}.position`);
@@ -299,6 +311,36 @@ export function readUpdateLightPayload(
 		...(angle === undefined ? {} : { angle: angle as number }),
 		...(penumbra.present ? { penumbra: penumbra.value } : {}),
 		...(castShadow === undefined ? {} : { castShadow: castShadow as boolean }),
+		...shaped,
+	};
+}
+
+/** G1 update fields: area size and flux, a pinned profile and the profiled flux edit. */
+function readShapedLightUpdate(reader: ShapeReader, record: Record<string, unknown>, path: string) {
+	const report: LightFieldReport = (at, code, message) => reader.problem(at, code, message);
+	const optionalNumber = (key: string) =>
+		record[key] === undefined ? undefined : reader.number(record[key], `${path}.${key}`);
+	const width = optionalNumber('width');
+	const height = optionalNumber('height');
+	const lumens = optionalNumber('profileFluxLumens');
+	const flux =
+		record.flux === undefined ? undefined : readSceneLightFlux(record.flux, `${path}.flux`, report);
+	const profile =
+		record.profile === undefined || record.profile === null
+			? record.profile
+			: readSceneLightProfile(record.profile, `${path}.profile`, report);
+	if (width === null || height === null || lumens === null) return null;
+	if (
+		(record.flux !== undefined && flux === undefined) ||
+		(record.profile && profile === undefined)
+	)
+		return null;
+	return {
+		...(width === undefined ? {} : { width }),
+		...(height === undefined ? {} : { height }),
+		...(flux === undefined ? {} : { flux }),
+		...(profile === undefined ? {} : { profile: profile as Exclude<typeof profile, undefined> }),
+		...(lumens === undefined ? {} : { profileFluxLumens: lumens }),
 	};
 }
 

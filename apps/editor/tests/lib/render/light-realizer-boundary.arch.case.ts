@@ -31,8 +31,8 @@ const DESCRIPTOR = 'lib/render/resources/light-descriptor.ts';
 const DESCRIPTION = 'lib/render/scene-light-description.ts';
 const REPRESENTATION = 'lib/render/scene-light-representation.ts';
 
-/** The store's own three: Point, Spot and the Sun. */
-const STORE_SITES = { PointLight: 1, SpotLight: 1, DirectionalLight: 1 };
+/** The store's own: Point, Spot, the Sun and the G1 Area. */
+const STORE_SITES = { PointLight: 1, SpotLight: 1, DirectionalLight: 1, RectAreaLight: 1 };
 
 /**
  * Host fills and dev benches: lights that are not resolved-look world lights.
@@ -153,13 +153,15 @@ describe('light-realizer-boundary: layer direction', () => {
 		expect(withoutComments(read(DESCRIPTOR))).not.toMatch(/\bnew\s+\w/);
 	});
 
-	it('the store imports only Three, its descriptor and the one render layer it must cover', () => {
+	it('the store imports only Three, its descriptor and render resources', () => {
 		// T2 §10 / X1: a lifted overhead still casts. The shadow camera must enable
 		// the same layer a representation uses to lift it, so the store names that
-		// layer; it still never imports a representation or a Stage drawing module.
+		// layer; its profile preview is its own render resource. It still never
+		// imports a representation or a Stage drawing module.
 		expect(parseModuleSpecifiers(read(STORE)).sort()).toEqual([
 			'$lib/render/render-layers',
 			'./light-descriptor',
+			'./photometric-preview',
 			'three'
 		]);
 	});
@@ -179,6 +181,27 @@ describe('light-realizer-boundary: layer direction', () => {
 			if (edge.kind === 'import-named' && edge.specifier !== 'three') expect(edge.typeOnly, edge.imported).toBe(true);
 		}
 		expect(withoutComments(read(REPRESENTATION))).toContain('lights.acquire(');
+	});
+
+	it('an Area face is a material-store lease beside the representation, never a store light', () => {
+		const file = 'lib/render/area-light-faces.ts';
+		expect(parseModuleSpecifiers(read(file)).sort()).toEqual(
+			[
+				'./resources/light-descriptor',
+				'./resources/material-descriptor',
+				'./resources/material-store',
+				'./scene-light-description',
+				'three'
+			].sort()
+		);
+		const edges = moduleBindingEdges(path.join(EDITOR_SRC, file), read(file));
+		for (const edge of edges) {
+			if (edge.kind === 'import-named' && edge.specifier !== 'three') expect(edge.typeOnly, edge.imported).toBe(true);
+		}
+		expect(withoutComments(read(file))).toContain('materials.acquire(');
+		expect(withoutComments(read('lib/visitor/VisitorEntityGroups.svelte'))).toMatch(
+			/createAreaLightFaces\(\{\s*materials:\s*resources\.materials\s*\}\)/
+		);
 	});
 
 	it('both consumers lease from the Canvas light store', () => {

@@ -107,7 +107,7 @@ re-identify every part rather than sharing a mutable definition.
 | **Model** | Catalogue asset or a model resource pinned in the same envelope; world-local. Catalogue models may declare `Asset.footprint {width, depth, outline?}` in metres relative to the pivot; a missing or invalid footprint is ineligible for Plan projection. `defaultScale` and `defaultRotation` are already reflected and are not applied again. |
 | **Primitive** | `box \| plane \| cylinder \| sphere`; dimensions finite and greater than zero. |
 | **Form** | Authored native outline, optionally pierced by explicit inner hole loops, evaluated by `@portfolio/geometry-core`. `FormMesh` is derived, deterministic, renderer-neutral and never serialized; the editor derives normals and metre UVs. |
-| **Light** | Point or Spot. The Sky owns the only Sun; a `directional` entity refuses with `unsupported_light_kind`. |
+| **Light** | Point, Spot or Area (G1). A Point may pin a Type C photometric profile. The Sky owns the only Sun; a `directional` entity refuses with `unsupported_light_kind`. |
 | **Artwork** | World-local centre and rotation, tagged image source with its immutable P20 id and oriented pixel dimensions, one authored width in metres; height follows the image aspect. Optional frame `{style: none\|thin\|gallery\|float, mat, color}`; absent is the canonical no-frame/no-Mat default, and a present none/no-Mat record canonicalizes away. Frame/Mat dimensions, generated geometry and physical colours are never serialized; they come from one real-world table at render. Artwork Library entries live in the Scene unit and survive deletion of a hanging. A hanging carries its own entity id and pose; it has no Finish, uniform scale or persistent wall host. Wall snapping sets the placement pose from compiled wall geometry; eye-line and neighbour guides are editor-only. Undo/redo restore accepted Scene records while P20 retains the bytes. **Replace image** changes the hanging's source in one accepted write and preserves identity, pose, frame and a custom name; the old shelf entry and bytes remain. |
 
 **Native forms.** `form` holds either `generator {kind:'extrude', plane:'plan'|'elevation', outline, extent, holes}` or `generator {kind:'revolve', axis:'x'|'y'|'z', seam, outline}`, a keyed
@@ -209,9 +209,12 @@ Each member position and rotation is composed rigidly with the captured yaw. Mod
 reuse their distinct shipped asset records under the Resources identity and grant invariant. A held
 incompatible grant refuses the whole placement; the planner never rewrites it.
 
-The current Scene unit is format 20; format 17 lacked authored holes, format 18 lacked the optional
-`environment.reproduction` display response, format 19 added `reproduction`, and format 20 admits
-the `revolve` native form generator alongside `extrude` (`holes` array required on `extrude`). Another Scene version refuses with `unsupported_format_version`; no
+The current Scene unit is format 25; format 17 lacked authored holes, format 18 lacked the optional
+`environment.reproduction` display response, format 19 added `reproduction`, format 20 admits
+the `revolute` native form generator alongside `extrude` (`holes` array required on `extrude`),
+formats 21–23 carry the LF4 geographic sky and the E1 atmosphere, format 24 admits the G1
+Area light and pinned Point profile, and format 25 admits the E2/G1 finite Area in-scatter path
+over fog volumes. Another Scene version refuses with `unsupported_format_version`; no
 reader converts a Scene 12 cluster into a group or a pre-17 form into a pierced one.
 
 **Lights.** `color` is `#rrggbb`; `intensity` finite ≥ 0; `range` finite > 0; `angle` in `(0, π]`;
@@ -221,6 +224,22 @@ control and no screen-space range gizmo; a selected Point may show a derived rea
 Spot a derived far-cap rim plus cone edges. Those are line-only frustum instruments, not handles that
 scale the light. Exact Reach remains a Card field. An editable spot half-angle is presented in
 degrees against canonical radians.
+
+**Shaped fixtures (G1).** An Area light `{light:'area', color, width, height, flux, castShadow}` is
+a one-sided uniform Lambert rectangle of `width × height` metres, each in `(0, 20]`, centred on its
+holder and emitting along the holder's local −Z. It refuses `intensity`, `range`, `angle`,
+`penumbra`, `profile` and an entity `scale`: size has one writer. `flux` is `{unit:'lm', value}` or
+`{unit:'relative', value, lumensPerUnit}` (the calibration that makes a relative value physical);
+luminance is derived, never stored: Lᵥ = Φᵥ / (π · width · height). A Point may carry
+`profile {table}`, a bounded IES LM-63 Type C table (`TILT=NONE`, ascending vertical angles from 0
+to 90 or 180°, a horizontal set of 0, 0–90, 0–180 or 0–360° with its declared symmetry, a positive
+candela multiplier and a non-empty licence). Its `intensity` keeps the candela unit and names the
+intensity along the table peak, so I(ω) = intensity · h(ω) / h_peak; admission preserves the
+table's absolute candela, and only an explicit flux edit renormalizes. Group templates refuse both kinds until they gain a member shape. Raster playback draws an
+Area as an unshadowed analytic `RectAreaLight` with a decorative, non-emitting luminous face that
+shares its source id, and a profiled Point as the isotropic Point of equal flux. The settled
+transport (D1) samples the true rectangle and profile with finite shadow segments; see
+[G1 qualification](../../apps/editor/tests/e2e/g1-qualification/README.md).
 
 ## Transforms and validation
 

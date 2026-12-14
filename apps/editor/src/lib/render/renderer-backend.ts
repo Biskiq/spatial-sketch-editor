@@ -37,10 +37,24 @@ import {
 	WebGPUCoordinateSystem,
 } from 'three';
 import type { Camera, Matrix4, Object3D, WebGPURenderer } from 'three/webgpu';
-import { WebGPURenderer as ThreeWebGPURenderer } from 'three/webgpu';
+import { RectAreaLightNode, WebGPURenderer as ThreeWebGPURenderer } from 'three/webgpu';
+import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js';
 import { countWork } from '@portfolio/layout-core/kernel';
 import { perfRenderer } from '$lib/platform/perf-marks';
 import { registerSpatialToneMapping } from './presentation/spatial-shoulder';
+
+let areaLightTables = false;
+
+/**
+ * Install three's LTC tables for `RectAreaLight` (G1 Area lights) once per page.
+ * Both node backends read the same tables; a renderer that may draw an Area light
+ * calls this before its first frame. Idempotent.
+ */
+export function installAreaLightTables(): void {
+	if (areaLightTables) return;
+	RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
+	areaLightTables = true;
+}
 
 /** An observed, initialized backend. */
 export type RendererBackend = 'webgpu' | 'webgl2';
@@ -116,6 +130,7 @@ export function createProductRenderer(
 	// The named `spatial-v1` shoulder, registered once on this generation's real
 	// renderer. Calibrated frames never select it, so the default is unchanged.
 	registerSpatialToneMapping(renderer);
+	installAreaLightTables();
 	// Internal presentation passes (grade, write-back, ink, present) must not be
 	// counted as frames or seen as enclosing renders: keep the unwrapped draw.
 	RAW_RENDER.set(renderer, renderer.render.bind(renderer) as RawRender);

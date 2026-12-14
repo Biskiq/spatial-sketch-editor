@@ -24,8 +24,8 @@ export {
 	parseEntityTransform,
 	parseModelEntity,
 	parsePrimitiveEntity,
-	parseLightEntity,
 	parseArtworkLibraryEntry,
 	parseEntity,
 	parseCluster,
 } from './parse-entities/entities';
+export { parseLightEntity } from './parse-entities/lights';
