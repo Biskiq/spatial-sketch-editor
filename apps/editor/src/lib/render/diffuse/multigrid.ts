@@ -53,6 +53,7 @@ export type MultigridStats = {
 	/** Construction of the fine graph, the partition and the coarse operator, ms. */
 	constructionMs: number;
 	coarseMs: number;
+	/** Elapsed time of every attempted cycle, accepted or refused. */
 	cycleMs: number;
 	cycles: number;
 	/** Corrections actually attempted (a coarse direction was formed). */
@@ -252,10 +253,17 @@ export class Multigrid {
 
 	/**
 	 * One cycle. Returns the number of fine sweeps spent (always two here: the
-	 * pre-sweep plus either the post-sweep or the fallback sweep).
+	 * pre-sweep plus either the post-sweep or the fallback sweep). The elapsed time
+	 * covers the entire attempt, accepted or refused, including a fallback sweep.
 	 */
 	cycle(x: Float64Array, r: Float64Array): number {
 		const start = performance.now();
+		const spent = this.#runCycle(x, r);
+		this.stats.cycleMs += performance.now() - start;
+		return spent;
+	}
+
+	#runCycle(x: Float64Array, r: Float64Array): number {
 		const op = this.#op;
 		const rho = this.#rho;
 		const b = this.#b;
@@ -408,7 +416,6 @@ export class Multigrid {
 			this.stats.fallsBack++;
 			this.#failures++;
 			if (this.#failures >= FAIL_LIMIT) this.stats.disabled = true;
-			this.stats.cycleMs += performance.now() - start;
 			return 2;
 		}
 		this.stats.accepted++;
@@ -421,20 +428,17 @@ export class Multigrid {
 			this.stats.worstIncrease,
 			Math.max(0, normStep / Math.max(normBase, 1e-300) - 1),
 		);
-		this.stats.cycleMs += performance.now() - start;
 		return 2;
 	}
 
 	/** The pre-sweep state is coherent: one plain D1 sweep and an exact residual. */
 	#fallback(x: Float64Array, r: Float64Array, sweeps: number) {
-		const start = performance.now();
 		sweep(this.#op, this.#rho, this.#b, x, this.#withheld, r);
 		this.stats.fineSweeps += sweeps;
 		this.stats.fallsBack++;
 		this.#failures++;
 		if (this.#failures >= FAIL_LIMIT) this.stats.disabled = true;
 		this.#lastNorm = residual(this.#op, this.#rho, this.#b, x, r);
-		this.stats.cycleMs += performance.now() - start;
 		// The pre-sweep of this cycle is work already spent; report it as well as the
 		// fallback sweep, so the caller's maxSweeps budget counts every fine sweep.
 		return sweeps + 1;

@@ -5,7 +5,7 @@
  * independently line-searched step. A cycle with no correction to offer (a solved
  * system) refuses, spends one plain sweep and leaves a coherent state.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyFine } from '$lib/render/diffuse/compress';
 import { buildCoarseOperator, solveCoarse } from '$lib/render/diffuse/coarse';
 import { buildHierarchy } from '$lib/render/diffuse/hierarchy';
@@ -129,7 +129,18 @@ describe('D2 correction-only acceptance', () => {
     const mg = new Multigrid(op, rho, b, withheld, { graph, hierarchy });
     expect(mg.enabled).toBe(true);
     const before = Float64Array.from(x);
-    expect(mg.cycle(x, r)).toBe(2);
+    // One refused cycle must time the whole attempt, not only the fallback sweep:
+    // the wrapper reads the clock once at entry and once at return.
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValueOnce(1_000).mockReturnValue(1_040);
+    let spent = 0;
+    try {
+      spent = mg.cycle(x, r);
+    } finally {
+      now.mockRestore();
+    }
+    expect(spent).toBe(2);
+    expect(mg.stats.cycleMs).toBe(40);
     	    expect(mg.stats.cycles).toBe(1);
 	    expect(mg.stats.attempted).toBe(0);
 	    expect(mg.stats.accepted).toBe(0);

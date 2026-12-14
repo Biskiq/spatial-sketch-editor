@@ -193,6 +193,7 @@ refused without allocating its dense LU.
 | factor reuse across equal albedo | `engine.test.ts`, `factor.test.ts` | a repeat hits; a repaint misses; a dipole split changes the key |
 | digest collision | `factor.test.ts` | two distinct 12-patch, four-aggregate partitions with the same digest and albedo factor separately; each returned matrix matches its own uncached `R A P` |
 | refused-cycle work | `guard.test.ts`, heavy evidence | `attempted` counts formed corrections; `acceptedSweeps + rejectedSweeps = fineSweeps`; a rounding refusal reports 2 rejected sweeps and 0 attempts |
+| refused-cycle timing | `guard.test.ts` | `cycleMs` spans the whole attempted cycle, including the pre-sweep, coarse work and guard; a refused cycle is not timed as its fallback sweep alone |
 | warm-repaint timing | heavy lane | both arms cold-solved and timed in alternating order per round; paired solve and end-to-end deltas reported |
 | bright sealed room | heavy lane | 376 patches, ρ 0.95, 1e-9: every arm 2.2–3.8× faster than the matched conventional control at 4.1e-10 relative |
 | unstructured Hall | Hall chain | 1,484 patches, all arms converged and matched |
