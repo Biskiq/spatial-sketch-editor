@@ -85,41 +85,67 @@ ranges are meaningful.
 
 | Arm | Coarse | Fine sweeps | Cycles | Solve ms (min–max) | NRMSE vs D1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| off | — | 17 | — | 27.4 (24.8–37.3) | — |
-| geometric | 74 | 16 | 8 | 30.6 (27.2–63.4) | 2.2e-7 |
-| graph | 113 | 16 | 8 | 27.1 (24.5–27.7) | 2.2e-7 |
-| room | 64 | 16 | 8 | 26.7 (25.6–30.2) | 2.3e-7 |
-| constructive | 105 | 16 | 8 | 32.7 (27.3–33.0) | 2.0e-7 |
+| off | — | 17 | — | 27.6 (26.9–45.1) | — |
+| geometric | 74 | 16 | 8 | 44.7 (28.0–45.8) | 2.2e-7 |
+| graph | 113 | 16 | 8 | 27.8 (27.8–29.3) | 2.2e-7 |
+| room | 64 | 16 | 8 | 28.1 (24.9–31.8) | 2.3e-7 |
+| constructive | 105 | 16 | 8 | 44.8 (29.5–74.7) | 2.0e-7 |
 
 All arms converge at D1's status and quality. The corrected coarse correction is
 much weaker than the previously recorded one: an accepted cycle removes only
 0.6% of the area-weighted residual (`reduction` 0.9935–0.9938), so the two fine
 sweeps in every cycle do almost all the work while the cycle also pays a fine
-matvec, the coarse solve and the construction. The room arm's median is inside
-D1's range, as is the graph arm's; no arm shows a net benefit.
+matvec, the coarse solve and the construction. No arm's median beats D1's; the
+graph and room medians are within a millisecond and inside D1's range, while
+geometric and constructive ran slower at the median in this run. No arm shows a
+net benefit.
 
 At the requested target of 64 the achieved dimensions are geometric 74, graph 113,
 room 64 and constructive 105. At the graph arm's connected-component floor of 113
 every arm lands on 113. The target lane is reported for dimension, not for
 ranking: its single-run times are noisier than the paired Hall lane.
 
+## Bright sealed-room discriminator
+
+The original high-coupling discriminator, rerun on the corrected operator: a
+4 × 3 × 5 sealed room (376 patches) at ρ = 0.95, one point light, patch 0.5, 64
+rays, target 32 and tolerance 1e-9. The conventional arm is the matched control on
+the same scene, sources and stopping rule; the median of two runs is reported.
+
+| Arm | Coarse | Fine sweeps | Cycles | Reduction | Solve ms | Relative to off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| off | — | 209 | — | — | 55.3 | 0 |
+| geometric | 32 | 20 | 10 | 0.806 | 14.9 | 4.1e-10 |
+| graph | 32 | 20 | 10 | 0.878 | 14.3 | 4.1e-10 |
+| room | 32 | 20 | 10 | 0.863 | 14.7 | 4.1e-10 |
+| constructive | 34 | 20 | 10 | 0.848 | 18.9 | 4.1e-10 |
+
+All corrections were accepted (`attempted: 10`, `accepted: 10`,
+`rejectedSweeps: 0`) and no accepted step increased the fine residual. This lane
+is positive; it does not by itself establish a net benefit at Hall scale, where
+the same arms do not beat the conventional sweep.
+
 ## High-contrast warm repaint
 
 Room 1 is bright (ρ ≈ 0.95) and rooms 2–4 are dark (ρ ≈ 0.07); the repaint turns
 room 1 dark through a stale warm start. Both arms keep the same patch set, operator
-and receiver rows, and cast **0 exchange rays**. Median of three rounds, tolerance
-1e-7.
+and receiver rows, and cast **0 exchange rays**. Four rounds; in each round both
+engines are cold-solved against the same world, then the warm repaints are timed in
+alternating order on that same cold state. The table reports the median of the
+paired rounds; the paired deltas are `geometric − off`. Tolerance 1e-7.
 
-| Arm | Warm sweeps | Cycles | Accepted | Refused | Warm solve ms | End-to-end ms |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| off | 4 | — | — | — | 17.9 | 39.6 |
-| geometric | 4 | 2 | 0 | 2 | 18.9 | 49.2 |
+| Arm | Warm sweeps | Cycles | Attempted | Accepted | Refused | Warm solve ms | End-to-end ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| off | 4 | — | — | — | — | 16.0 | 36.0 |
+| geometric | 4 | 2 | 2 | 0 | 2 | 17.3 | 44.0 |
 
-The geometric hierarchy is reused (`built: false`) and the factorization is
-recomputed for the new albedo. Both corrections were refused as an
-inadmissible/ineffective step (`refusedStep: 2`), so the cycle fell back to D1
-sweeps and then stopped. Receiver luminance agrees with the conventional warm
-repaint to 2.8e-10 NRMS. This is the expected honest outcome of the corrected
+Median paired deltas: warm solve +1.3 ms, end-to-end +7.9 ms. The geometric
+hierarchy is reused (`built: false`) and the factorization is recomputed for the
+new albedo. Both corrections were refused as an inadmissible/ineffective step
+(`refusedStep: 2`), so the cycle fell back to D1 sweeps and then stopped; the work
+counters report `attempted: 2`, `acceptedSweeps: 0`, `rejectedSweeps: 4`, which
+reconciles with `fineSweeps: 4`. Receiver luminance agrees with the conventional
+warm repaint to 2.8e-10 NRMS. This is the expected honest outcome of the corrected
 operator: on a nearly settled repaint the coarse direction is not worth its cost,
 and the guard refuses it instead of publishing it.
 
@@ -129,16 +155,18 @@ Budget 1, 4 and 16 packed entries per row on the geometric arm at 1e-6:
 
 | Budget | Entries | Leaf visits | Construction ms | Cut ms | α error | Identical solve |
 | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | 756 | 1.35 M | 163.5 | 2.68 | 0.3925 | yes |
-| 4 | 3,024 | 2.71 M | 165.0 | 0.68 | 0.3925 | yes |
-| 16 | 12,096 | 10.75 M | 289.9 | 0.92 | 0.3925 | yes |
+| 1 | 756 | 1.35 M | 147.9 | 2.23 | 0.3925 | yes |
+| 4 | 3,024 | 2.71 M | 158.3 | 0.63 | 0.3925 | yes |
+| 16 | 12,096 | 10.75 M | 284.8 | 14.35 | 0.3925 | yes |
 
 The cut never forms an accepted proposal: `mode: 'diagnostic'`, `proposal: false`.
 The `α` estimate differs from the exact one by up to 0.3925, so it cannot replace
 the guard's exact fine matvec; the published solutions are bit-for-bit identical
 to the flat solve and the sweep count and residual are unchanged. Construction
-dominates. Compression stays a measured negative and a Laboratory diagnostic, not
-an accelerator.
+dominates. This lane establishes the construction cost and approximation error of
+the diagnostic cut. It is not a general negative result for compressed
+acceleration: no compressed proposal was qualified, accepted or timed end to end.
+Compression stays a Laboratory diagnostic, not an accelerator.
 
 ## Retention
 
@@ -164,13 +192,18 @@ refused without allocating its dense LU.
 | incorrect coarse operator | `discriminator.test.ts` | stale, crossed and NaN coarse directions never increase the measured residual |
 | noisy fine samples | `discriminator.test.ts`, `engine.test.ts` | 8% perturbation and 16-ray samples: no increase; refusals fall back to D1 |
 | factor reuse across equal albedo | `engine.test.ts`, `factor.test.ts` | a repeat hits; a repaint misses; a dipole split changes the key |
+| digest collision | `factor.test.ts` | two distinct 12-patch, four-aggregate partitions with the same digest and albedo factor separately; each returned matrix matches its own uncached `R A P` |
+| refused-cycle work | `guard.test.ts`, heavy evidence | `attempted` counts formed corrections; `acceptedSweeps + rejectedSweeps = fineSweeps`; a rounding refusal reports 2 rejected sweeps and 0 attempts |
+| warm-repaint timing | heavy lane | both arms cold-solved and timed in alternating order per round; paired solve and end-to-end deltas reported |
+| bright sealed room | heavy lane | 376 patches, ρ 0.95, 1e-9: every arm 2.9–3.9× faster than the matched conventional control at 4.1e-10 relative |
 | unstructured Hall | Hall chain | 1,484 patches, all arms converged and matched |
 
 ## Limitations
 
-- One machine, one Hall chain and one repaint fixture. The timings vary by several
-  milliseconds; the negative result is "no net benefit outside the ranges", not a
-  precise ranking.
+- One machine, one Hall chain, one repaint fixture and one bright sealed room. The
+  timings vary by several milliseconds; the negative Hall/repaint result is "no net
+  benefit outside the ranges", not a precise ranking. The bright-room positive comes
+  from a different fixture; neither result alone is a general acceleration claim.
 - The coarse correction is weak on this Hall with the true Galerkin operator. That
   is a measured property of piecewise-constant aggregation here, not a proof that
   no other hierarchy could help.
@@ -181,8 +214,10 @@ refused without allocating its dense LU.
 - The `room` arm uses containers the role table provides. Production roles name a
   room for floor/lid/soffit faces and a wall by its own id, so the arm is a
   coarse-container grouping, not a guaranteed one aggregate per room.
-- Compression is a diagnostic only; its `α` error is reported and it has no
-  accepted production use. FP16 packing is not used (weights stay FP32).
+- Compression is a diagnostic only; its construction cost and `α` error are
+  measured, and it has no accepted production use. That is not a general negative
+  result for compressed acceleration: no compressed proposal was qualified,
+  accepted or timed end to end. FP16 packing is not used (weights stay FP32).
 - WebGPU projection and iteration remain D1's deferred obligation; D2 runs on the
   CPU worker on both backends.
 - G3 and E3 optical interfaces are unchanged. D3 sampling, D4 assembly response and

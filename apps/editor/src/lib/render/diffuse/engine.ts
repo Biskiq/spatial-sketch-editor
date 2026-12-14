@@ -17,7 +17,9 @@ import type { DisplayProduct, DisplayRequest } from './display';
 import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
 import { applyGather, compressGather } from './gather';
 import { buildOperator, disagreement } from './operator';
-import { buildHierarchy, buildFineGraph, FactorCache, type Hierarchy } from './hierarchy';
+import { buildHierarchy, type Hierarchy } from './hierarchy';
+import { buildFineGraph } from './graph';
+import { FactorCache } from './coarse';
 import { buildPatchTree, buildPlan, type CompressionPlan, type PatchTree } from './compress';
 import type { Accelerator } from './multigrid';
 import {

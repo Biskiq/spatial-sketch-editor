@@ -13,7 +13,7 @@
  * source in it: those entries are withheld and labelled, never solved by changing ρ.
  */
 import type { Operator } from './operator';
-import { cloneHierarchy, splitDipoles } from './hierarchy';
+import { cloneHierarchy, splitDipoles } from './dipole';
 import { type Accelerator, Multigrid, type MultigridStats } from './multigrid';
 
 export function allFinite(values: ArrayLike<number>): boolean {

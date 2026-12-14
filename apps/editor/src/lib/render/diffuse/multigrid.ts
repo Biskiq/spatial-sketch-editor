@@ -21,12 +21,12 @@
 import {
 	type CoarseOperator,
 	type FactorCache,
-	type FineGraph,
-	type Hierarchy,
 	buildCoarseOperator,
 	factorKey,
 	solveCoarse,
-} from './hierarchy';
+} from './coarse';
+import type { FineGraph } from './graph';
+import type { Hierarchy } from './hierarchy';
 import { type CompressionPlan, type PatchTree, applyFine, approximateMatvec } from './compress';
 import type { Operator } from './operator';
 import { residual, sweep } from './solve';
@@ -55,6 +55,8 @@ export type MultigridStats = {
 	coarseMs: number;
 	cycleMs: number;
 	cycles: number;
+	/** Corrections actually attempted (a coarse direction was formed). */
+	attempted: number;
 	/** Corrections accepted on their own measured residual reduction. */
 	accepted: number;
 	/** Corrections refused by the guard (including a failed coarse solve). */
@@ -83,6 +85,9 @@ export type MultigridStats = {
 	basis: string;
 	/** Fine sweeps actually performed (pre, post and fallback), and exact matvecs. */
 	fineSweeps: number;
+	/** Sweeps spent by accepted cycles and by refused cycles; their sum is fineSweeps. */
+	acceptedSweeps: number;
+	rejectedSweeps: number;
 	preSweeps: number;
 	postSweeps: number;
 	fineMatvecs: number;
@@ -185,6 +190,7 @@ export class Multigrid {
 			coarseMs: this.#coarse.ms,
 			cycleMs: 0,
 			cycles: 0,
+			attempted: 0,
 			accepted: 0,
 			refused: 0,
 			coarseFailures: 0,
@@ -201,6 +207,8 @@ export class Multigrid {
 			pivot: this.#coarse.pivot,
 			basis: this.#coarse.basis,
 			fineSweeps: 0,
+			acceptedSweeps: 0,
+			rejectedSweeps: 0,
 			preSweeps: 0,
 			postSweeps: 0,
 			fineMatvecs: 0,
@@ -269,6 +277,7 @@ export class Multigrid {
 		if (!(normBase > 1e-12 * Math.max(1, maxAbsOf(base)))) {
 			this.stats.refused++;
 			this.stats.refusedRounding++;
+			this.stats.rejectedSweeps += 2;
 			return this.#fallback(x, r, 1);
 		}
 		// 2. Restrict that exact residual with the mass weights R = Pᵀ diag(area).
@@ -296,8 +305,10 @@ export class Multigrid {
 		if (!solved) {
 			this.stats.refused++;
 			this.stats.coarseFailures++;
+			this.stats.rejectedSweeps += 2;
 			return this.#fallback(x, r, 1);
 		}
+		this.stats.attempted++;
 		// 3. Prolong the coarse error and form the exact fine direction A d.
 		const d = this.#d;
 		for (let i = 0; i < n; i++) {
@@ -353,6 +364,7 @@ export class Multigrid {
 		if (!admissible || !effective || !(scale > 1e-6)) {
 			this.stats.refused++;
 			this.stats.refusedStep++;
+			this.stats.rejectedSweeps += 2;
 			return this.#fallback(x, r, 1);
 		}
 		// 5. Accept the correction on its own measured reduction: r − α v must fall
@@ -370,6 +382,7 @@ export class Multigrid {
 		if (!Number.isFinite(normStep) || !(normStep < normBase * (1 - 1e-12))) {
 			this.stats.refused++;
 			this.stats.refusedReduction++;
+			this.stats.rejectedSweeps += 2;
 			residual(op, rho, b, base, r);
 			return this.#fallback(x, r, 1);
 		}
@@ -391,6 +404,7 @@ export class Multigrid {
 			this.#lastNorm = residual(op, rho, b, x, r);
 			this.stats.refused++;
 			this.stats.refusedPublish++;
+			this.stats.rejectedSweeps += 2;
 			this.stats.fallsBack++;
 			this.#failures++;
 			if (this.#failures >= FAIL_LIMIT) this.stats.disabled = true;
@@ -398,6 +412,7 @@ export class Multigrid {
 			return 2;
 		}
 		this.stats.accepted++;
+		this.stats.acceptedSweeps += 2;
 		this.#failures = 0;
 		const ratio = normBase > 0 ? normStep / normBase : 1;
 		this.#reductionSum += ratio;

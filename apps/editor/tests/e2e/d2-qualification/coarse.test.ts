@@ -6,7 +6,7 @@
  * separately, and the coarse solve is compared with a dense solve.
  */
 import { describe, expect, it } from 'vitest';
-import { buildCoarseOperator, solveCoarse } from '$lib/render/diffuse/hierarchy';
+import { buildCoarseOperator, solveCoarse } from '$lib/render/diffuse/coarse';
 import { fromCoarse, galerkin, levelOf, operatorOf, solveDense } from './model';
 
 /** 10 unequal patches in four aggregates, with strong exchange inside each group. */

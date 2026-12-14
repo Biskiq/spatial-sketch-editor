@@ -6,7 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyFine } from '$lib/render/diffuse/compress';
-import { buildCoarseOperator, buildHierarchy, solveCoarse, splitDipoles } from '$lib/render/diffuse/hierarchy';
+import { buildCoarseOperator, solveCoarse } from '$lib/render/diffuse/coarse';
+import { buildHierarchy } from '$lib/render/diffuse/hierarchy';
+import { splitDipoles } from '$lib/render/diffuse/dipole';
 import {
   applyDense,
   fourPatch,

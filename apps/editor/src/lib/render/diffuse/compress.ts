@@ -16,7 +16,7 @@
  * is evaluated against the original reciprocal fine operator. Bytes of that fine
  * operator stay in the comparison.
  */
-import type { FineGraph } from './hierarchy';
+import type { FineGraph } from './graph';
 import type { Operator } from './operator';
 
 export type PatchTree = {

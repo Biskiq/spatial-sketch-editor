@@ -16,7 +16,7 @@ import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { ARMS, type Arm } from '$lib/render/diffuse/hierarchy';
 import type { DiffuseOptions } from '$lib/render/diffuse/types';
 import { chainScene, CHAIN_RECEIVERS } from '../../../e2e/d1-qualification/chain';
-import { lambert } from '../../../e2e/d1-qualification/fixtures';
+import { group, lambert, sealedRoom } from '../../../e2e/d1-qualification/fixtures';
 import { opticalWorld } from '../../../e2e/d1-qualification/world';
 
 const report: Record<string, unknown> = {};
@@ -152,8 +152,12 @@ function fields(result: DiffuseResult) {
     levels: mg?.levels ?? null,
     fineSweeps: result.solve.sweeps,
     cycles: mg?.cycles ?? null,
+    attempted: mg?.attempted ?? null,
     accepted: mg?.accepted ?? null,
     refused: mg?.refused ?? null,
+    acceptedSweeps: mg?.acceptedSweeps ?? null,
+    rejectedSweeps: mg?.rejectedSweeps ?? null,
+    fineMatvecs: mg?.fineMatvecs ?? null,
     coarseFailures: mg?.coarseFailures ?? null,
 	    refusedRounding: mg?.refusedRounding ?? null,
 	    refusedStep: mg?.refusedStep ?? null,
@@ -229,6 +233,17 @@ it('compares the four arms with the conventional sweep on the Hall at 1e-6', {
 	        (row.refusedReduction as number) +
 	        (row.refusedPublish as number),
 	    );
+	    expect(row.attempted as number).toBe(
+	      (row.accepted as number) +
+	        (row.refusedStep as number) +
+	        (row.refusedReduction as number) +
+	        (row.refusedPublish as number),
+	    );
+	    expect(row.acceptedSweeps as number).toBe(2 * (row.accepted as number));
+	    expect(row.rejectedSweeps as number).toBe(2 * (row.refused as number));
+	    expect((row.acceptedSweeps as number) + (row.rejectedSweeps as number)).toBe(
+	      row.fineSweeps,
+	    );
 	  }
 });
 
@@ -278,12 +293,85 @@ it('compares the specified 64 target and the matched connected-component floor',
   console.log('targets', JSON.stringify(reportRows));
 });
 
+it('re-runs the original bright sealed-room discriminator on the corrected operator', {
+  timeout: 1_800_000,
+}, async () => {
+  // The original lane: a 4 × 3 × 5 sealed room (376 patches) at ρ = 0.95, one point
+  // light, target 32 and tolerance 1e-9. The conventional arm is the matched
+  // control; the outcome is recorded whether or not it favours acceleration.
+  const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(0.95)))]);
+  await world.install();
+  const changes = world.take();
+  const sources = {
+    sky: null,
+    lights: [
+      {
+        kind: 'point' as const,
+        key: 'p',
+        position: [1.3, 1.7, 2.1] as [number, number, number],
+        intensity: [40, 38, 34] as [number, number, number],
+      },
+    ],
+    key: 'p',
+  };
+  const rows: Record<string, unknown>[] = [];
+  const values = new Map<string, number>();
+  for (const arm of ['off', ...ARMS] as const) {
+    const times: number[] = [];
+    let result: DiffuseResult | null = null;
+    for (let rep = 0; rep < 2; rep++) {
+      const engine = new DiffuseEngine({
+        patch: 0.5,
+        rays: 64,
+        maxRays: 64,
+        tolerance: 1e-9,
+        maxSweeps: 4096,
+        multigrid: arm,
+        mgTarget: 32,
+      });
+      const run = await engine.update(world.scene, {
+        reflectance: world.reflectance(),
+        sources,
+        receivers: [{ position: [2, 1, 2.5], normal: [0, 1, 0] }],
+        changes,
+        gatherRays: 64,
+      });
+      if (run === 'cancelled') throw new Error('cancelled');
+      result = run;
+      times.push(run.solve.milliseconds);
+      if (arm !== 'off') expect(run.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
+    }
+    if (!result) throw new Error('no run');
+    expect(result.status).toBe('converged');
+    values.set(arm, luminance(result, 0));
+    rows.push({
+      arm,
+      ...fields(result),
+      solveMs: median(times),
+      solveMin: Math.min(...times),
+      solveMax: Math.max(...times),
+    });
+  }
+  const reference = values.get('off')!;
+  report.bright = {
+    rows,
+    relative: Object.fromEntries(
+      rows.map((row) => [
+        row.arm,
+        Math.abs(values.get(row.arm as string)! - reference) / Math.max(Math.abs(reference), 1e-30),
+      ]),
+    ),
+  };
+  console.log('bright', JSON.stringify(report.bright));
+});
+
 it('holds a high-contrast bright-to-dark repaint against a matched conventional control', {
   timeout: 1_800_000,
 }, async () => {
-  // Room 1 is bright, rooms 2–4 are dark. The repaint publishes room 1 dark through
-  // a stale warm start; both arms keep the same operator, patch set and receiver
-  // rows, so the latency compares the two warm solves directly.
+  // Room 1 is bright, rooms 2–4 are dark. Each round builds fresh engines, then
+  // times the warm repaint of both arms in alternating order on the same world and
+  // the same cold state, so the comparison is paired rather than two medians from
+  // separate runs. The solve time and the end-to-end update time are both recorded.
   const bright = [0.95, 0.9, 0.82] as [number, number, number];
   const dark = [0.07, 0.07, 0.08] as [number, number, number];
   const scene = chainScene({
@@ -297,86 +385,117 @@ it('holds a high-contrast bright-to-dark repaint against a matched conventional 
     const colour = (material as MeshLambertMaterial).color;
     return colour.r > 0.5 ? [0.04, 0.05, 0.05] : [colour.r, colour.g, colour.b];
   });
-  const rows: Record<string, unknown>[] = [];
-  const results = new Map<string, DiffuseResult>();
-  for (const arm of ['off', 'geometric'] as const) {
-    const latencies: number[] = [];
-    let warm: DiffuseResult | null = null;
-    let cold: DiffuseResult | null = null;
-    for (let round = 0; round < 3; round++) {
-      const engine = new DiffuseEngine({
+  type Sample = { latency: number; solveMs: number; sweeps: number; result: DiffuseResult };
+  const rounds: Record<'off' | 'geometric', Sample>[] = [];
+  const colds = new Map<'off' | 'geometric', DiffuseResult>();
+  for (let round = 0; round < 4; round++) {
+    const engines = {
+      off: new DiffuseEngine({ ...optionBase, tolerance: 1e-7, maxSweeps: 4096, multigrid: 'off' }),
+      geometric: new DiffuseEngine({
         ...optionBase,
         tolerance: 1e-7,
         maxSweeps: 4096,
-        multigrid: arm,
-      });
-      const coldResult = await engine.update(world.scene, {
+        multigrid: 'geometric',
+      }),
+    };
+    const cold = new Map<'off' | 'geometric', DiffuseResult>();
+    for (const arm of ['off', 'geometric'] as const) {
+      const result = await engines[arm].update(world.scene, {
         reflectance: basis,
         sources: { sky: null, lights: scene.lights, key: 'warm' },
         receivers,
         changes,
         gatherRays: 64,
       });
-      if (coldResult === 'cancelled') throw new Error('cancelled');
+      if (result === 'cancelled') throw new Error('cancelled');
+      cold.set(arm, result);
+      colds.set(arm, result);
+    }
+    const order = round % 2 ? (['geometric', 'off'] as const) : (['off', 'geometric'] as const);
+    const samples = {} as Record<'off' | 'geometric', Sample>;
+    for (const arm of order) {
       const start = performance.now();
-      const warmResult = await engine.update(world.scene, {
+      const warm = await engines[arm].update(world.scene, {
         reflectance: repainted,
         sources: { sky: null, lights: scene.lights, key: 'warm' },
         receivers,
         changes: [],
         gatherRays: 64,
       });
-      latencies.push(performance.now() - start);
-      if (warmResult === 'cancelled') throw new Error('cancelled');
-      expect(warmResult.work.exchange.rays).toBe(0);
-      expect(warmResult.status).toBe(coldResult.status);
-      if (arm !== 'off')
-        expect(warmResult.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
-      expect(Math.max(...warmResult.patches.b)).toBeLessThan(Math.max(...coldResult.patches.b));
-      warm = warmResult;
-      cold = coldResult;
+      const latency = performance.now() - start;
+      if (warm === 'cancelled') throw new Error('cancelled');
+      const reference = cold.get(arm)!;
+      expect(warm.work.exchange.rays).toBe(0);
+      expect(warm.status).toBe(reference.status);
+      if (arm !== 'off') expect(warm.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
+      expect(Math.max(...warm.patches.b)).toBeLessThan(Math.max(...reference.patches.b));
+      samples[arm] = {
+        latency,
+        solveMs: warm.solve.milliseconds,
+        sweeps: warm.solve.sweeps,
+        result: warm,
+      };
     }
-    if (!warm || !cold) throw new Error('no repaint');
-    results.set(arm, warm);
+    rounds.push(samples);
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (const arm of ['off', 'geometric'] as const) {
+    const own = rounds.map((round) => round[arm]);
+    const last = own[own.length - 1]!.result;
     rows.push({
       arm,
-      ...fields(warm),
-      latencyMs: median(latencies),
-	      warmMs: warm.solve.milliseconds,
-	      coldSweeps: cold.solve.sweeps,
-      coldMs: cold.solve.milliseconds,
-      exchangeRays: warm.work.exchange.rays,
-      hierarchyBuilt: warm.work.hierarchy?.built ?? null,
-      dipoleSplit: warm.solve.multigrid?.dipoles ?? null,
+      ...fields(last),
+      rounds: own.length,
+      latencyMs: median(own.map((sample) => sample.latency)),
+      latencyMin: Math.min(...own.map((sample) => sample.latency)),
+      latencyMax: Math.max(...own.map((sample) => sample.latency)),
+      warmMs: median(own.map((sample) => sample.solveMs)),
+      coldSweeps: colds.get(arm)!.solve.sweeps,
+      coldMs: colds.get(arm)!.solve.milliseconds,
+      exchangeRays: last.work.exchange.rays,
+      hierarchyBuilt: last.work.hierarchy?.built ?? null,
+      dipoleSplit: last.solve.multigrid?.dipoles ?? null,
     });
   }
-  const off = results.get('off')!;
-  const accelerated = results.get('geometric')!;
-  const offLum = CHAIN_RECEIVERS.map((_, i) => luminance(off, i));
-  const mgLum = CHAIN_RECEIVERS.map((_, i) => luminance(accelerated, i));
+  const latencyDelta = rounds.map((round) => round.geometric.latency - round.off.latency);
+  const solveDelta = rounds.map((round) => round.geometric.solveMs - round.off.solveMs);
+  const offLum = CHAIN_RECEIVERS.map((_, i) => luminance(rounds[rounds.length - 1]!.off.result, i));
+  const mgLum = CHAIN_RECEIVERS.map((_, i) =>
+    luminance(rounds[rounds.length - 1]!.geometric.result, i),
+  );
   report.highContrast = {
     rows,
-    nrmse:
-      nrm(
-        mgLum.map((v, i) => v - offLum[i]!),
-        offLum,
-      ),
+    paired: {
+      order: 'alternating per round',
+      rounds: rounds.length,
+      latencyDeltaMs: latencyDelta,
+      medianLatencyDeltaMs: median(latencyDelta),
+      solveDeltaMs: solveDelta,
+      medianSolveDeltaMs: median(solveDelta),
+    },
+    nrmse: nrm(
+      mgLum.map((v, i) => v - offLum[i]!),
+      offLum,
+    ),
   };
   console.log('highContrast', JSON.stringify(report.highContrast));
-  // The corrected accelerator is allowed to refuse a correction that does not
-	  // pay on a nearly settled repaint; the evidence records why.
-	  for (const row of rows) {
-	    const refused = row.refused as number | null;
-	    if (refused === null) continue;
-	    expect(refused).toBe(
-	      (row.coarseFailures as number) +
-	        (row.refusedRounding as number) +
-	        (row.refusedStep as number) +
-	        (row.refusedReduction as number) +
-	        (row.refusedPublish as number),
-	    );
-	    expect(refused + (row.accepted as number)).toBe(row.cycles);
-	  }
+  // The corrected accelerator is allowed to refuse a correction that does not pay
+  // on a nearly settled repaint; the evidence records why, and the work counters
+  // separate attempted corrections from accepted ones.
+  for (const row of rows) {
+    if (row.arm === 'off') continue;
+    expect(row.attempted as number).toBe(
+      (row.accepted as number) +
+        (row.refusedStep as number) +
+        (row.refusedReduction as number) +
+        (row.refusedPublish as number),
+    );
+    expect(row.acceptedSweeps as number).toBe(2 * (row.accepted as number));
+    expect(row.rejectedSweeps as number).toBe(2 * (row.refused as number));
+    expect((row.acceptedSweeps as number) + (row.rejectedSweeps as number)).toBe(
+      row.fineSweeps,
+    );
+  }
 });
 
 it('measures the compression cut as a diagnostic, not a proposal', {

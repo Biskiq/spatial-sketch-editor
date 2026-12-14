@@ -1,5 +1,6 @@
 /** Exact small systems for the D2 hierarchy, guard and compression discriminators. */
-import type { FineGraph, Level } from '$lib/render/diffuse/hierarchy';
+import type { FineGraph } from '$lib/render/diffuse/graph';
+import type { Level } from '$lib/render/diffuse/hierarchy';
 import type { Operator } from '$lib/render/diffuse/operator';
 import type { PatchTree } from '$lib/render/diffuse/compress';
 

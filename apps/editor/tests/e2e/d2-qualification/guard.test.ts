@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyFine } from '$lib/render/diffuse/compress';
-import { buildCoarseOperator, buildHierarchy, solveCoarse } from '$lib/render/diffuse/hierarchy';
+import { buildCoarseOperator, solveCoarse } from '$lib/render/diffuse/coarse';
+import { buildHierarchy } from '$lib/render/diffuse/hierarchy';
 import { Multigrid, areaNorm } from '$lib/render/diffuse/multigrid';
 import { residual, solve, sweep } from '$lib/render/diffuse/solve';
 import { fourPatch, graphOf, levelOf, operatorOf } from './model';
@@ -79,12 +80,15 @@ describe('D2 correction-only acceptance', () => {
       { graph, hierarchy },
     );
     const mg = result.multigrid!;
-    expect(mg.cycles).toBe(1);
-    expect(mg.accepted).toBe(1);
-    expect(mg.refused).toBe(0);
-    expect(mg.preSweeps).toBe(1);
-    expect(mg.postSweeps).toBe(1);
-    expect(mg.fineSweeps).toBe(2);
+    	    expect(mg.cycles).toBe(1);
+	    expect(mg.attempted).toBe(1);
+	    expect(mg.accepted).toBe(1);
+	    expect(mg.refused).toBe(0);
+	    expect(mg.preSweeps).toBe(1);
+	    expect(mg.postSweeps).toBe(1);
+	    expect(mg.fineSweeps).toBe(2);
+	    expect(mg.acceptedSweeps).toBe(2);
+	    expect(mg.rejectedSweeps).toBe(0);
     expect(mg.reduction).toBeCloseTo(ratio, 12);
     expect(mg.worstIncrease).toBe(0);
 
@@ -126,13 +130,16 @@ describe('D2 correction-only acceptance', () => {
     expect(mg.enabled).toBe(true);
     const before = Float64Array.from(x);
     expect(mg.cycle(x, r)).toBe(2);
-    expect(mg.stats.cycles).toBe(1);
-    expect(mg.stats.accepted).toBe(0);
-    expect(mg.stats.refused).toBe(1);
-    expect(mg.stats.fallsBack).toBe(1);
-    expect(mg.stats.preSweeps).toBe(1);
-    expect(mg.stats.postSweeps).toBe(0);
-    expect(mg.stats.fineSweeps).toBe(2);
+    	    expect(mg.stats.cycles).toBe(1);
+	    expect(mg.stats.attempted).toBe(0);
+	    expect(mg.stats.accepted).toBe(0);
+	    expect(mg.stats.refused).toBe(1);
+	    expect(mg.stats.fallsBack).toBe(1);
+	    expect(mg.stats.preSweeps).toBe(1);
+	    expect(mg.stats.postSweeps).toBe(0);
+	    expect(mg.stats.fineSweeps).toBe(2);
+	    expect(mg.stats.acceptedSweeps).toBe(0);
+	    expect(mg.stats.rejectedSweeps).toBe(2);
     expect(mg.stats.worstIncrease).toBe(0);
     // The solved state is a fixed point of the sweep: the refusal preserves it,
     // and the stored residual is the exact residual of the published state.

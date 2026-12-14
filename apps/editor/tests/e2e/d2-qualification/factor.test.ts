@@ -5,15 +5,9 @@
  * path is exercised through `solve`, which appends the post-split basis to the key.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  buildCoarseOperator,
-  buildHierarchy,
-  cloneHierarchy,
-  digest,
-  FactorCache,
-  factorKey,
-  splitDipoles,
-} from '$lib/render/diffuse/hierarchy';
+import { digest, FactorCache, buildCoarseOperator, factorKey } from '$lib/render/diffuse/coarse';
+import { buildHierarchy } from '$lib/render/diffuse/hierarchy';
+import { cloneHierarchy, splitDipoles } from '$lib/render/diffuse/dipole';
 import { solve } from '$lib/render/diffuse/solve';
 import { graphOf, levelOf, operatorOf } from './model';
 
@@ -120,5 +114,51 @@ describe('D2 factor key', () => {
     expect(a.count).toBe(b.count);
     expect(factorKey('k', a, rho)).not.toBe(factorKey('k', b, rho));
     expect(factorKey('k', a, rho)).toBe(factorKey('k', a, rho));
+  });
+
+  it('rejects a digest collision between distinct same-dimension partitions', () => {
+    // Found by search over 12-patch, 4-aggregate partitions. Both pools have the
+    // same count, length and digest, so the key alone cannot tell them apart.
+    const poolA = [1, 3, 0, 0, 2, 2, 0, 3, 2, 3, 3, 3];
+    const poolB = [2, 2, 1, 3, 0, 3, 0, 3, 1, 1, 0, 2];
+    expect(poolA).not.toEqual(poolB);
+    expect(digest(poolA)).toBe(digest(poolB));
+    expect(digest(poolA)).toBe('1erbt2t');
+    const n = 12;
+    const areas = Array.from({ length: n }, () => 1);
+    const S = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+    for (let i = 0; i + 1 < n; i++) {
+      S[i]![i + 1] = 0.2;
+      S[i + 1]![i] = 0.2;
+    }
+    const op = operatorOf(areas, S);
+    const rho = new Float64Array(3 * n).fill(0.6);
+    const a = levelOf(poolA, op.area);
+    const b = levelOf(poolB, op.area);
+    expect(a.count).toBe(4);
+    expect(b.count).toBe(4);
+    const key = factorKey('collision', a, rho);
+    expect(factorKey('collision', b, rho)).toBe(key);
+    const cache = new FactorCache();
+    const first = buildCoarseOperator(op, rho, a, cache, key);
+    expect(first.factored).toBe(true);
+    // Same key, same albedo, different complete partition: this must not reuse A.
+    const second = buildCoarseOperator(op, rho, b, cache, key);
+    expect(second.fromCache).toBe(false);
+    expect(second.factored).toBe(true);
+    const reference = buildCoarseOperator(op, rho, b);
+    for (let c = 0; c < 3; c++)
+      for (let k = 0; k < 16; k++)
+        expect(second.dense[c]![k]!).toBeCloseTo(reference.dense[c]![k]!, 15);
+    let gap = 0;
+    for (let c = 0; c < 3; c++)
+      for (let k = 0; k < 16; k++)
+        gap = Math.max(gap, Math.abs(first.dense[c]![k]! - reference.dense[c]![k]!));
+    expect(gap).toBeGreaterThan(1e-3);
+    expect(cache.hits).toBe(0);
+    // The second partition now has its own exact factor.
+    const third = buildCoarseOperator(op, rho, b, cache, key);
+    expect(third.fromCache).toBe(true);
+    expect(cache.hits).toBe(1);
   });
 });
