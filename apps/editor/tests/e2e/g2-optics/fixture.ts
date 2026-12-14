@@ -28,6 +28,7 @@ import {
 	MeshBasicMaterial,
 	MeshLambertMaterial,
 	MeshStandardMaterial,
+	OrthographicCamera,
 	PerspectiveCamera,
 	PlaneGeometry,
 	Quaternion,
@@ -99,6 +100,12 @@ export type FixtureContext = {
 	): Promise<Uint8Array>;
 	/** Draw with the real renderer, outside the presenter (a capture unit). */
 	raw(scene: Scene, camera: PerspectiveCamera): Promise<Uint8Array>;
+	/** Draw through the Stage snapshot's own scene seam; return the pixels. */
+	snapshot(
+		scene: Scene,
+		camera: PerspectiveCamera,
+		inspect?: () => boolean,
+	): Promise<{ pixels: Uint8Array; inspected: boolean }>;
 	half(bits: number): number;
 };
 
@@ -360,7 +367,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		stackBack.material === sharedPane &&
 		stackFront.castShadow &&
 		stackBack.castShadow;
-	stackBack.position.x = 4.5;
+	stackBack.position.set(0, 2.6, -1);
 	stackBack.updateMatrixWorld(true);
 	await context.draw(presenter, stackScene, refusalCamera);
 	const stackRecovered = presenter.stats().optics;
@@ -704,8 +711,12 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	sunPane.castShadow = true;
 	sunScene.add(sunPane);
 	// The secondary passes render no shadow map; the World draw refreshes it with
-	// the pane visible. Warm the pipeline, then read the settled frame.
-	for (let frame = 0; frame < 3; frame += 1) await context.draw(presenter, sunScene, sunCamera);
+	// the pane visible. Mark the map due and warm the pipeline, then read the
+	// settled frame: the newly admitted occurrence's depth pipeline can spend its
+	// first draw compiling, and WebGPU does not always show a new caster on the
+	// frame that first binds it.
+	sun.shadow.needsUpdate = true;
+	for (let frame = 0; frame < 8; frame += 1) await context.draw(presenter, sunScene, sunCamera);
 	const sunThrough = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
 	const sunStats = presenter.stats().optics;
 	const rasterLabels = sunStats.unsupported.filter((reason) =>
@@ -722,7 +733,8 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	sunControl.position.y = 1.5;
 	sunControl.castShadow = true;
 	sunScene.add(sunControl);
-	for (let frame = 0; frame < 3; frame += 1) await context.draw(presenter, sunScene, sunCamera);
+	sun.shadow.needsUpdate = true;
+	for (let frame = 0; frame < 8; frame += 1) await context.draw(presenter, sunScene, sunCamera);
 	const sunOpaque = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
 	const shadowMapState = {
 		enabled: context.renderer.shadowMap.enabled,
@@ -786,6 +798,153 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	w9Sun.shadow.needsUpdate = true;
 	const w9Open = mean(await context.draw(presenter, w9Scene, w9Camera), SIZE / 2, SIZE / 2);
 	w9Scene.remove(w9Floor, w9Pane, w9Sun, w9Sun.target);
+
+	// ------------------------------- a Stage snapshot draws the authored pane
+	// A snapshot has its own camera and screen coordinates. A bound occurrence
+	// samples the live frame's resolved sources, so the snapshot would read the
+	// wrong pixel. The production snapshot seam swaps every occurrence back to
+	// its authored response for the draw. The map is due (a light move) before the
+	// snapshot: its own full draw must refresh it, not reuse the stale one.
+	const snapScene = new Scene();
+	snapScene.background = new Color(0x000000);
+	const snapFloor = new Mesh(
+		new PlaneGeometry(8, 8),
+		new MeshStandardNodeMaterial({ color: 0x808080, roughness: 1, metalness: 0 }),
+	);
+	snapFloor.rotation.x = -Math.PI / 2;
+	snapFloor.receiveShadow = true;
+	const snapSun = new DirectionalLight(0xffffff, Math.PI);
+	snapSun.position.set(0, 6, 0.001);
+	snapSun.target.position.set(0, 0, 0);
+	snapSun.castShadow = true;
+	snapSun.shadow.mapSize.set(512, 512);
+	snapSun.shadow.camera.left = -3;
+	snapSun.shadow.camera.right = 3;
+	snapSun.shadow.camera.top = 3;
+	snapSun.shadow.camera.bottom = -3;
+	snapSun.shadow.camera.near = 0.1;
+	snapSun.shadow.camera.far = 20;
+	snapSun.shadow.camera.updateProjectionMatrix();
+	snapSun.shadow.autoUpdate = false;
+	snapSun.shadow.needsUpdate = true;
+	const snapPane = new Mesh(new PlaneGeometry(1, 1), redPane.material);
+	snapPane.rotation.x = -Math.PI / 2;
+	snapPane.position.set(0, 1.5, 0);
+	snapPane.castShadow = true;
+	snapScene.add(snapFloor, snapPane, snapSun, snapSun.target);
+	const snapCamera = cameraAt([0, 3, 3], [0, 0, 0]);
+	// The live presenter admits the pane and refreshes the due map with the pane
+	// visible. The floor at the origin is under the pane in that overhead map.
+	for (let frame = 0; frame < 2; frame += 1) await context.draw(presenter, snapScene, snapCamera);
+	const snapLive = presenter.stats().optics;
+	const snapFloorAt = pixelOf(snapCamera, new Vector3(0, 0, 0));
+	const snapShadowed = mean(
+		await context.draw(presenter, snapScene, snapCamera),
+		snapFloorAt.x,
+		snapFloorAt.y,
+	);
+	// Move the light: the origin is now lit along the new direction, and the map is
+	// due. Only a snapshot that refreshes it can show the lit floor.
+	snapSun.position.set(8, 6, 0);
+	snapSun.updateMatrixWorld(true);
+	snapSun.shadow.needsUpdate = true;
+	let snapshotAuthored = false;
+	const snapshot = await context.snapshot(snapScene, snapCamera, () => {
+		snapshotAuthored = snapPane.material === redPane.material;
+		return snapshotAuthored;
+	});
+	const snapshotFloor = mean(snapshot.pixels, snapFloorAt.x, snapFloorAt.y);
+	const snapPaneAt = pixelOf(snapCamera, new Vector3(0, 1.5, 0));
+	const snapshotPane = mean(snapshot.pixels, snapPaneAt.x, snapPaneAt.y);
+	const snapRestored = await context.draw(presenter, snapScene, snapCamera);
+	const snapLiveAfter = presenter.stats().optics;
+	const snapshotPaneRestored = mean(snapRestored, snapPaneAt.x, snapPaneAt.y);
+	snapScene.remove(snapFloor, snapPane, snapSun, snapSun.target);
+
+	// ---------------------- off-screen receivers take no reflection slot (M1)
+	// Two large panes behind the camera would sort first by area and consume the
+	// reflection cap without drawing a pixel. Two small on-screen panes must keep
+	// both slots. The same rule picks the largest mirror the camera can see.
+	const offscreenScene = new Scene();
+	offscreenScene.background = new Color(0x000000);
+	const offscreenPane = (x: number, z: number, size: number) => {
+		const mesh = new Mesh(new PlaneGeometry(size, size), sharedPane);
+		mesh.position.set(x, 0, z);
+		offscreenScene.add(mesh);
+		return mesh;
+	};
+	const behindLeft = offscreenPane(-4, 20, 6);
+	const behindRight = offscreenPane(4, 20, 6);
+	const visibleLeft = offscreenPane(-1.2, 0, 0.8);
+	const visibleRight = offscreenPane(1.2, 0, 0.8);
+	const offscreenCamera = cameraAt([0, 0, 5], [0, 0, 0]);
+	await context.draw(presenter, offscreenScene, offscreenCamera);
+	const offscreenPanes = presenter.stats().optics;
+	const offscreenPaneGate =
+		offscreenPanes.offscreenPanes === 2 &&
+		offscreenPanes.admittedPanes === 2 &&
+		offscreenPanes.unsupported.every((reason) => !reason.startsWith('pane-reflection-cap:')) &&
+		visibleLeft.material !== sharedPane &&
+		visibleRight.material !== sharedPane &&
+		behindLeft.material === sharedPane &&
+		behindRight.material === sharedPane;
+	const offscreenMirrorScene = new Scene();
+	const offscreenLargeMirror = new Mesh(new PlaneGeometry(12, 12), sharedMetal);
+	offscreenLargeMirror.position.set(0, 0, 20);
+	const visibleSmallMirror = new Mesh(new PlaneGeometry(2, 2), sharedMetal);
+	visibleSmallMirror.position.set(0, 0, -2);
+	offscreenMirrorScene.add(offscreenLargeMirror, visibleSmallMirror, new AmbientLight(0xffffff, 2));
+	await context.draw(presenter, offscreenMirrorScene, offscreenCamera);
+	const offscreenMirrorStats = presenter.stats().optics;
+	const offscreenMirrorGate =
+		offscreenMirrorStats.offscreenMirror &&
+		offscreenMirrorStats.mirror &&
+		offscreenLargeMirror.material === sharedMetal &&
+		visibleSmallMirror.material !== sharedMetal;
+	offscreenMirrorScene.remove(offscreenLargeMirror, visibleSmallMirror);
+	offscreenScene.remove(behindLeft, behindRight, visibleLeft, visibleRight);
+
+	// -------------------- an orthographic camera keeps the authored fallback
+	// The oblique near-plane clip needs a perspective projection. An orthographic
+	// camera draws no optical pass and labels each qualified receiver instead of
+	// showing the half-space behind the receiver as a silent wrong image.
+	const orthoScene = new Scene();
+	orthoScene.background = new Color(0x000000);
+	const orthoPane = new Mesh(new PlaneGeometry(2, 2), sharedPane);
+	const orthoMirror = new Mesh(new PlaneGeometry(4, 4), sharedMetal);
+	orthoMirror.position.set(0, 0, -2);
+	orthoScene.add(orthoPane, orthoMirror, new AmbientLight(0xffffff, 2));
+	const orthoCamera = new OrthographicCamera(-2, 2, 2, -2, 0.1, 20);
+	orthoCamera.position.set(0, 0, 5);
+	orthoCamera.lookAt(0, 0, 0);
+	orthoCamera.updateMatrixWorld(true);
+	await context.draw(presenter, orthoScene, orthoCamera as unknown as PerspectiveCamera);
+	const orthoStats = presenter.stats().optics;
+	const orthoLabels = orthoStats.unsupported;
+	const orthoFallback =
+		orthoStats.admittedPanes === 0 &&
+		orthoStats.fallbackPanes === 1 &&
+		!orthoStats.mirror &&
+		orthoStats.passes === 0 &&
+		orthoStats.backgroundBytes === 0 &&
+		orthoStats.reflectionBytes === 0 &&
+		orthoPane.material === sharedPane &&
+		orthoMirror.material === sharedMetal &&
+		orthoLabels.includes(`pane-orthographic-clip:${orthoPane.uuid}`) &&
+		orthoLabels.includes(`mirror-orthographic-clip:${orthoMirror.uuid}`);
+	const orthoRecoveryFrame = await context.draw(
+		presenter,
+		orthoScene,
+		cameraAt([0, 0, 5], [0, 0, 0]),
+	);
+	const orthoRecovered = presenter.stats().optics;
+	const orthoRecovery =
+		orthoRecovered.admittedPanes === 1 &&
+		orthoRecovered.mirror &&
+		orthoPane.material !== sharedPane &&
+		orthoRecovered.unsupported.every((reason) => !reason.includes('orthographic-clip')) &&
+		orthoRecoveryFrame.length === SIZE * SIZE * 4;
+	orthoScene.remove(orthoPane, orthoMirror);
 
 	// ------------------------------------------ an instanced pane is refused
 	// One InstancedMesh has one transform per instance; the evaluated geometry
@@ -1009,6 +1168,17 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			instancedStats.admittedPanes === 0 &&
 			instancedStats.unsupported.filter((reason) => reason.startsWith('pane-instanced:')).length === 1 &&
 			instancedReleased,
+		offscreenPanesSkipped: offscreenPaneGate,
+		offscreenMirrorSkipped: offscreenMirrorGate,
+		orthographicFallback: orthoFallback,
+		orthographicRecovery: orthoRecovery,
+		stageSnapshotAuthored:
+			snapshot.inspected && snapshotAuthored && snapshotPane[0]! > 40 && snapshotPane[1]! < 80,
+		stageSnapshotFreshShadow: snapShadowed[0]! < 30 && snapshotFloor[0]! > 20,
+		stageSnapshotLiveBinding:
+			snapLive.admittedPanes === 1 &&
+			snapLiveAfter.admittedPanes === 1 &&
+			snapshotPaneRestored[0]! > 0,
 		w9FollowUp: w9FirstRequests >= 1 && w9First[0]! < 3,
 		// The follow-up frame must move the pane off the stale map without
 		// exceeding the open control; the 8-bit patch makes a transmission ratio
@@ -1181,6 +1351,28 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				settled: w9Settled,
 				open: w9Open,
 				requests: w9FirstRequests,
+			},
+			offscreen: {
+				panes: offscreenPanes.offscreenPanes,
+				admitted: offscreenPanes.admittedPanes,
+				mirror: {
+					offscreen: offscreenMirrorStats.offscreenMirror,
+					bound: offscreenMirrorStats.mirror,
+				},
+			},
+			orthographic: {
+				unsupported: orthoLabels,
+				admitted: orthoStats.admittedPanes,
+				passes: orthoStats.passes,
+				recovered: orthoRecovered.admittedPanes,
+			},
+			snapshot: {
+				authored: snapshotAuthored,
+				live: snapLive.admittedPanes,
+				after: snapLiveAfter.admittedPanes,
+				pane: snapshotPane,
+				restoredPane: snapshotPaneRestored,
+				floor: { stale: snapShadowed, fresh: snapshotFloor },
 			},
 			greenInReflection,
 			greenInBackground,

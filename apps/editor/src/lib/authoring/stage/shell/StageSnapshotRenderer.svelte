@@ -30,6 +30,7 @@
 		Vector4,
 		type Scene
 	} from 'three';
+	import { drawStageSnapshotScene } from './stage-snapshot-scene';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { createViewportCameraState, evaluateViewport, inspectionPoseFromView } from '@portfolio/camera-core/viewport';
 	import { PAPER_GROUND_INK, STAGE_LIFTED_LAYER, STAGE_WORLD_LAYER } from '../paper-plan';
@@ -202,8 +203,15 @@
 				renderer.setRenderTarget(target);
 				renderer.clear();
 			}
-			if (asBuilt === null) renderer.render(scene, camera);
-			else asBuilt(() => renderer.render(scene, camera));
+			// A bound pane or mirror samples the live camera's sources; the snapshot's
+			// own pose would read the wrong pixel. The shared seam draws the authored
+			// response for this one synchronous draw and restores the live bindings.
+			drawStageSnapshotScene(
+				scene,
+				camera,
+				(drawScene, drawCamera) => renderer.render(drawScene, drawCamera),
+				asBuilt
+			);
 			// Start the packed copy while the target is still current, then restore all
 			// renderer state before yielding: a pending read must never hold the Stage's
 			// live uniforms or its viewport hostage.

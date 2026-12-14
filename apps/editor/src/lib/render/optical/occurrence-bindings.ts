@@ -50,8 +50,10 @@ export function createPaneBinding(mesh: Mesh, surface: OpticalPaneSurface): Pane
 	const recipe = paneRecipeOf(authored);
 	if (!recipe) return null;
 	const occurrence = recipe.instantiate();
-	// The capture sees the world the sheet transmits, as the background pass does.
-	const untag = tagCaptureQuiet(occurrence.material, { kind: 'hide' });
+	// A capture sees the world the sheet transmits, as the background pass does;
+	// a Stage snapshot swaps this story's authored sheet back instead. Both read
+	// the one tag, so a snapshot cannot draw a stale screen-space sample.
+	const untag = tagCaptureQuiet(occurrence.material, { kind: 'hide', authored });
 	mesh.material = occurrence.material;
 	return { mesh, original: authored, occurrence, untag };
 }
