@@ -235,16 +235,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.2600000023841858,
-      "bareMs": 0.08500000238418579,
-      "extraMs": 0.17500000000000002,
+      "paneMs": 0.2300000011920929,
+      "bareMs": 0.06999999880790711,
+      "extraMs": 0.1600000023841858,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 1.2419999980926513,
-      "costBareMs": 0.07599999904632568,
-      "costExtraMs": 1.1659999990463257
+      "costPaneMs": 0.3240000009536743,
+      "costBareMs": 0.06200000047683716,
+      "costExtraMs": 0.26200000047683714
     },
     "production": {
       "gates": {
@@ -326,8 +326,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:dc8a468c-5a78-49cc-9b6e-76b2d1350e1b",
-            "pane-overlapping-view:e9583701-328a-44b6-a7df-a54127c2b771"
+            "pane-overlapping-view:50bfce3c-0e86-490d-a0f9-820815948ce4",
+            "pane-overlapping-view:fdc94671-ab3d-4449-9508-a9d9209bdff5"
           ],
           "recovered": 2
         },
@@ -341,7 +341,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:a9342236-5109-49a4-a22c-779f4ec62792"
+            "pane-nonplanar:cf318710-eaa1-4281-a0b5-c489487cacfe"
           ],
           "bytes": 524288,
           "recovered": [
@@ -413,7 +413,7 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:1ded06d4-cea9-4713-94b1-22ce0a60dd73"
+            "pane-raster-direct:e4a18929-c971-46a1-a026-7c88f5a4c604"
           ],
           "admitted": 1
         },
@@ -485,14 +485,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:9511b3c3-54b0-4950-a3e2-3d2028287a24"
+            "pane-nonplanar:f8b82d91-a18c-4228-ace4-820a4fa422b1"
           ],
           "thick": [
-            "pane-thick:4b6d689f-eeff-4462-82c7-79e829cd1b6d"
+            "pane-thick:39a90a40-aba9-47d4-a5d7-796f9b98db68"
           ],
           "overlap": [
-            "pane-overlapping:5f3ef0d8-6a14-412b-87a5-9502ec46c9cd",
-            "pane-overlapping:8422a56e-d243-495e-b2c8-9c2afdf8aec3"
+            "pane-overlapping:6d77d3ca-5ebd-410a-b6ac-5ca7120109cb",
+            "pane-overlapping:94711382-1c86-46df-9bb5-f11380c5bd25"
           ],
           "centre": [
             0,
@@ -503,7 +503,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:2f12c1b1-3169-4fea-8994-480102cfa8af"
+            "pane-instanced:fa0c2aee-7dec-47c4-888f-995b2a778550"
           ]
         },
         "w9": {
@@ -825,16 +825,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.8099999964237213,
-      "bareMs": 0.8100000023841858,
-      "extraMs": -5.960464455334602e-9,
+      "paneMs": 0.8449999988079071,
+      "bareMs": 0.8349999964237214,
+      "extraMs": 0.010000002384185747,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6679999995231628,
-      "costBareMs": 0.33,
-      "costExtraMs": 0.3379999995231628
+      "costPaneMs": 0.6659999990463257,
+      "costBareMs": 0.32,
+      "costExtraMs": 0.34599999904632567
     },
     "production": {
       "gates": {
@@ -916,8 +916,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:bf78090a-4998-47f6-b5f8-4b8d50067273",
-            "pane-overlapping-view:0b2b40b1-bdad-414e-ab20-7c239bb2c1b6"
+            "pane-overlapping-view:692c3635-a7f3-407c-ac96-f11b49171c94",
+            "pane-overlapping-view:6ff8483a-6280-49ea-843c-1908dc02a8ec"
           ],
           "recovered": 2
         },
@@ -931,7 +931,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:655eeb51-236a-4ec9-87ed-d7492c2e3172"
+            "pane-nonplanar:bbf1a4f5-4f66-4aa1-9ab5-a7517589d547"
           ],
           "bytes": 524288,
           "recovered": [
@@ -1003,7 +1003,7 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:cc5060ee-bc80-47e4-9212-6190a47b294d"
+            "pane-raster-direct:0af1cf92-c488-41d1-b8fc-ed571bd712e4"
           ],
           "admitted": 1
         },
@@ -1075,14 +1075,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:bf018ceb-2999-4cd3-bc43-9606c01f6c8c"
+            "pane-nonplanar:99818892-1a6c-4c82-b448-0a1d1936d3c6"
           ],
           "thick": [
-            "pane-thick:1a61a31a-938c-4801-b4f4-a95814f0fa9c"
+            "pane-thick:bc9ddc83-66d7-4f37-aea1-25566f1b9a5f"
           ],
           "overlap": [
-            "pane-overlapping:02ce73ff-16ca-4fd4-bcd3-c0da3b2b4aaa",
-            "pane-overlapping:baeaf15b-073a-4305-9962-0a0bda2f7301"
+            "pane-overlapping:601896b7-5fd1-489f-80db-3978640bea27",
+            "pane-overlapping:727cf401-5e81-410f-a57d-ffd5a3e4a07b"
           ],
           "centre": [
             0,
@@ -1093,7 +1093,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:d0430113-8316-4f99-83b8-c06d32146e96"
+            "pane-instanced:5cf0dc2b-2400-4d5c-b020-a48204c8b50f"
           ]
         },
         "w9": {
