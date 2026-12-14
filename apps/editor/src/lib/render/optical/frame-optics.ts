@@ -44,6 +44,16 @@
  * label, never a silent hole. The Area term is D1's settled replacement, which
  * carries `T_sheet` exactly once; V1 reports the same sheet to every other
  * transport.
+ *
+ * ## Eligibility and the orthographic fallback
+ *
+ * Receivers wholly outside the camera frustum are skipped before the reflection
+ * cap (`receiver-discovery.ts`), so they take no pass slot. A non-perspective
+ * camera cannot use the oblique near-plane clip the reflected view needs; the
+ * stage then keeps every receiver on its authored opaque/metal response, draws
+ * no optical pass, and labels each qualified receiver with
+ * `pane-orthographic-clip:<uuid>` or `mirror-orthographic-clip:<uuid>`. The
+ * fallback is explicit and costs no target residency.
  */
 import {
 	NoToneMapping,
@@ -87,6 +97,10 @@ export type OpticalFrameStats = {
 	/** Panes that keep their authored opaque response and a reported reason. */
 	readonly fallbackPanes: number;
 	readonly mirror: boolean;
+	/** Wholly off-screen panes skipped before the reflection cap. */
+	readonly offscreenPanes: number;
+	/** A qualified mirror was skipped as wholly off-screen; it took no slot. */
+	readonly offscreenMirror: boolean;
 	/** World passes this stage added, including the one background resolve. */
 	readonly passes: number;
 	readonly backgroundBytes: number;
@@ -135,6 +149,8 @@ export function createFrameOptics(options: {
 		reflectedPanes: 0,
 		fallbackPanes: 0,
 		mirror: false,
+		offscreenPanes: 0,
+		offscreenMirror: false,
 		passes: 0,
 		backgroundBytes: 0,
 		reflectionBytes: 0,
@@ -288,8 +304,50 @@ export function createFrameOptics(options: {
 		const receivers = discoverOpticalReceivers(scene, camera);
 		lastReceivers = receivers;
 		const unsupported = [...receivers.unsupported];
+		const offscreen = new Set(receivers.offscreen);
+		const offscreenPanes = receivers.offscreen.filter((reason) =>
+			reason.startsWith('pane-offscreen:'),
+		).length;
+		const offscreenMirror = receivers.offscreen.some((reason) =>
+			reason.startsWith('mirror-offscreen:'),
+		);
 		const present = new Set(receivers.panes.map((pane) => pane.mesh));
 		for (const [mesh, binding] of [...paneBindings]) if (!present.has(mesh)) releasePane(binding);
+
+		// The oblique near-plane clip needs a perspective projection. Without it a
+		// reflected view would draw the half-space behind the receiver, so the
+		// stage keeps the authored response and says why, on both receiver kinds.
+		// The fallback owns no target and draws no pass.
+		const perspective =
+			(camera as Camera & { isPerspectiveCamera?: boolean }).isPerspectiveCamera === true;
+		if (!perspective) {
+			for (const binding of [...paneBindings.values()]) releasePane(binding);
+			releaseMirror();
+			background?.target.dispose();
+			background = null;
+			for (const item of reflections.values()) item.target.dispose();
+			reflections.clear();
+			if (receivers.mirror !== null)
+				unsupported.push(`mirror-orthographic-clip:${receivers.mirror.mesh.uuid}`);
+			for (const pane of receivers.panes)
+				if (pane.plane !== null && !offscreen.has(`pane-offscreen:${pane.mesh.uuid}`))
+					unsupported.push(`pane-orthographic-clip:${pane.mesh.uuid}`);
+			stats = {
+				panes: receivers.panes.length,
+				admittedPanes: 0,
+				reflectedPanes: 0,
+				fallbackPanes: receivers.panes.length,
+				mirror: false,
+				offscreenPanes,
+				offscreenMirror,
+				passes: 0,
+				backgroundBytes: 0,
+				reflectionBytes: 0,
+				size: null,
+				unsupported,
+			};
+			return false;
+		}
 
 		const buffer = renderer.getDrawingBufferSize(new Vector2());
 		const width = Math.max(1, Math.round(buffer.x));
@@ -433,6 +491,8 @@ export function createFrameOptics(options: {
 			reflectedPanes: admitted.length,
 			fallbackPanes: receivers.panes.length - admitted.length,
 			mirror: mirror !== null && mirrorBinding.current !== null,
+			offscreenPanes,
+			offscreenMirror,
 			passes: signal.passes,
 			// Colour bytes only; each target also owns a depth buffer.
 			backgroundBytes: resolved ? width * height * 8 : 0,

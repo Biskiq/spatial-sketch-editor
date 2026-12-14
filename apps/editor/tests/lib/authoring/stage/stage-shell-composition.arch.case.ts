@@ -296,6 +296,9 @@ describe('Stage shell composition', () => {
 			// selection ink and the ghost. Pure Three reads, no camera, control object or
 			// second renderer.
 			'apps/editor/src/lib/authoring/stage/shell/stage-selection-source.ts',
+			// The Stage snapshot's scene seam. Three supplies only the Scene/Camera
+			// types; the host owns the camera, draw and renderer.
+			'apps/editor/src/lib/authoring/stage/shell/stage-snapshot-scene.ts',
 			'apps/editor/src/lib/authoring/stage/shell/StageFormGhost.svelte',
 			// C3 checkpoint 5 — the unfolded Wall sheet. It draws the checkpoint-4
 			// developed mesh on the existing Canvas and owns no camera or pick root.
