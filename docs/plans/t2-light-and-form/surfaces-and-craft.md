@@ -52,7 +52,7 @@ Measured on the Cabinet fixture ([qualification and evidence](../../../apps/edit
 - A finial radius edit adds exactly 1 tree and 1 evaluation; the other bodies reuse.
 - Finial `θ` drift `< 1e-12` and radius ratio 1.25 under a radius edit; 640 turned triangles.
 - Pierced bay 12 → 32 triangles, 4 bounded hole sides, nonzero `orientedSide: 'hole'` triangles only after the pierce.
-- Pole fan: `θ` equals the physical azimuth within 1e-9, `metresPerRadian` equals the evaluated radius, and `locateRevolvePoint` answers an interior `(s, θ)` near the pole.
+- Pole fan: `θ` follows the physical azimuth within 1.4e-5 rad across the fan. That is the flat-edge approximation, the same size as on an ordinary ring triangle, not an exact bound. `metresPerRadian` equals the evaluated radius, and `locateRevolvePoint` answers an interior `(s, θ)` near the pole.
 
 **What production uses, and what is a library contract.** `sceneDrawSubjects` evaluates through `evaluatedDefinitionOf`; `OpticalScene.install` owns the acceleration store; the C1/C2 chain consumes `formSolidWoodContext` → `revolveContextFromFormMesh` for a real turning frame. `definition-hit.ts`, the `evaluatedDefinition` / `sharedAcceleration` / `traceOccurrenceOf` facades and `definition-correspondence.ts` are S2's library contracts: the qualification tests drive them through the production owners, but no shipped route imports them yet. They are not described here as live UI behaviour.
 

@@ -35,6 +35,11 @@ import {
 	geometrySourceKey,
 	objectDefinitionContentKey,
 } from './object-definition-content';
+import {
+	type ObjectDefinitionIgnoredReplacement,
+	type ObjectDefinitionReplacement,
+	resolveReplacementRecords,
+} from './object-definition-replacements';
 import type { SceneFormSource, Vec3 } from './scene';
 
 export { objectDefinitionContentKey } from './object-definition-content';
@@ -251,14 +256,19 @@ export type ObjectDefinitionRevisionRelation = {
 	readonly preservedMemberPaths: readonly ObjectMemberPath[];
 	/** Every member path that is not preserved: created, retired, replaced, dormant, moved or reshaped. */
 	readonly touchedMemberPaths: readonly ObjectMemberPath[];
+	/**
+	 * Explicit replacement records the relation refused. A one-to-many claim
+	 * (`from` repeated) is ambiguous: every record for that predecessor is
+	 * refused, so no successor is picked silently.
+	 */
+	readonly ignoredReplacements: readonly ObjectDefinitionIgnoredReplacement[];
 };
 
-export type ObjectDefinitionReplacement = {
-	/** The member that stopped being drawn. */
-	readonly fromMemberId: string;
-	/** The fresh member that carries its content forward. */
-	readonly toMemberId: string;
-};
+export type {
+	ObjectDefinitionIgnoredReplacement,
+	ObjectDefinitionReplacement,
+	ObjectDefinitionReplacementRefusal,
+} from './object-definition-replacements';
 
 export type ObjectDefinitionRevisionOptions = {
 	/**
@@ -344,22 +354,11 @@ export function objectDefinitionRevisionRelation(
 	// and drawn now, and no two predecessors claim the same successor. An
 	// inexact witness is ignored, so the pair reads as suppression plus creation
 	// and a singular target cannot silently resolve to the wrong member.
-	const replacementByFrom = new Map<string, string>();
-	const claimedSuccessors = new Set<string>();
-	for (const replacement of options?.replacements ?? []) {
-		const from = replacement.fromMemberId;
-		const to = replacement.toMemberId;
-		if (from === to || replacementByFrom.has(from) || claimedSuccessors.has(to)) continue;
-		const fromBefore = beforeFacts.byId.get(from);
-		const fromAfter = afterFacts.byId.get(from);
-		const toBefore = beforeFacts.byId.get(to);
-		const toAfter = afterFacts.byId.get(to);
-		if (fromBefore === undefined || fromBefore.suppressed) continue;
-		if (fromAfter !== undefined && !fromAfter.suppressed) continue;
-		if (toAfter === undefined || toAfter.suppressed || toBefore !== undefined) continue;
-		replacementByFrom.set(from, to);
-		claimedSuccessors.add(to);
-	}
+	const { byFrom: replacementByFrom, ignored: ignoredReplacements } = resolveReplacementRecords(
+		beforeFacts.byId,
+		afterFacts.byId,
+		options?.replacements,
+	);
 
 	const members: ObjectMemberRelation[] = [];
 	const preservedMemberPaths: ObjectMemberPath[] = [];
@@ -468,6 +467,7 @@ export function objectDefinitionRevisionRelation(
 		bindingIdsRemoved: added(afterBindings, beforeBindings),
 		preservedMemberPaths,
 		touchedMemberPaths,
+		ignoredReplacements,
 	};
 }
 
