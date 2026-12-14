@@ -52,6 +52,8 @@ const SOLID_WOOD_TSL = `${LIB}/render/resources/solid-wood-tsl.ts`;
 const SOLID_WOOD_TSL_NOISE = `${LIB}/render/resources/solid-wood-tsl-noise.ts`;
 const REFLECTION_STORE = `${LIB}/render/resources/reflection-store.ts`;
 const REFLECTION_BINDER = `${LIB}/render/resources/reflection-material.ts`;
+/** The store-delegated imported-material Treatment tuner. */
+const TREATMENT = `${LIB}/render/resources/material-treatment.ts`;
 /** The store-delegated pane recipe and its pure sheet mathematics. */
 const THIN_PANE = `${LIB}/render/resources/thin-pane-material.ts`;
 const SHEET = `${LIB}/render/optical/sheet-optics.ts`;
@@ -149,8 +151,9 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 					specifier !== './material-descriptor' &&
 					specifier !== './material-key' &&
 					specifier !== './finish-sampling' &&
-					specifier !== './reflection-material' &&
-				specifier !== './thin-pane-material' &&
+										specifier !== './reflection-material' &&
+					specifier !== './material-treatment' &&
+					specifier !== './thin-pane-material' &&
 					specifier !== './reflection-store' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
@@ -170,6 +173,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 				CLIP,
 				REFLECTION_STORE,
 				REFLECTION_BINDER,
+				TREATMENT,
 				THIN_PANE,
 				SHEET
 			].sort()

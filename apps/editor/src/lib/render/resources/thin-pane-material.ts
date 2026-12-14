@@ -1,21 +1,36 @@
 /**
  * The qualified thin-pane material recipe.
  *
- * A recipe is the store's immutable look: sheet colour and roughness, an authored
+ * A recipe is the store's immutable look: sheet colour and roughness, a lit
  * opaque fallback, and no resolved texture. Every pane occurrence gets its own
  * binding material from `instantiate`, with its own uniforms, so identical
  * recipes on distinct panes never share a source. The frame stage owns those
  * occurrence bindings; the store owns the recipe.
  *
- * The shader combines the resolved background (filtered by the incoherent
- * two-interface sheet transmission and the authored colour in linear light) with
- * the Fresnel-weighted reflected view, filtered by a deterministic five-tap
- * kernel. The blend factor is the binding's own `optical` uniform: zero renders
- * the authored opaque response, one the resolved optical response. A pane drawn
- * without a frame bind is therefore opaque, never white or stale.
+ * ## Two responses, one occurrence
+ *
+ * The recipe's own material is the **authored opaque fallback**: an ordinary lit
+ * standard surface. A refused pane, a pane with no frame bind and a pane drawn by
+ * any other consumer (a capture, a preview, an inspection) therefore shows a
+ * shaded surface under the scene's own lights, never a flat self-luminous
+ * colour. It is double-sided and its shadow side is double-sided too, so a
+ * single-quad sheet looks and shadows the same from either face.
+ *
+ * The occurrence material is the **optical response**: it combines the resolved
+ * background (filtered by the incoherent two-interface sheet transmission and
+ * the authored colour in linear light) with the Fresnel-weighted reflected view,
+ * filtered by a deterministic five-tap kernel. The blend factor is the binding's
+ * own `optical` uniform: zero renders the authored opaque response, one the
+ * resolved optical response. A pane drawn without a frame bind is therefore
+ * opaque, never white or stale.
+ *
+ * Both materials are double-sided: a zero-thickness interface has no "outside",
+ * and a front-face-only draw would turn an admitted pane seen from behind into a
+ * silent hole. The Fresnel term uses the absolute cosine, so both faces evaluate
+ * the same coefficients.
  */
-import { DataTexture, FrontSide, Vector2, type Material, type Texture } from 'three';
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { DataTexture, DoubleSide, Vector2, type Material, type Texture } from 'three';
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
 import {
 	abs,
 	clamp,
@@ -62,7 +77,8 @@ export type PaneOccurrenceMaterial = {
  * share it; the stage never writes a source into it.
  */
 export type PaneRecipe = {
-	readonly material: MeshBasicNodeMaterial;
+	/** The authored lit opaque fallback, and what the store leases. */
+	readonly material: MeshStandardNodeMaterial;
 	readonly surface: OpticalPaneSurface;
 	/** A fresh occurrence material with its own uniforms. */
 	instantiate(): PaneOccurrenceMaterial;
@@ -106,36 +122,51 @@ function fresnelNode(cosIncident: TslNode): { reflected: TslNode; transmitted: T
 	const eta = float(SHEET_IOR);
 	const sin2 = one.sub(cosIncident.mul(cosIncident)).div(eta.mul(eta));
 	const cosTransmitted = sqrt(max(float(0), one.sub(sin2)));
-	const rs = cosIncident
-		.sub(eta.mul(cosTransmitted))
-		.div(cosIncident.add(eta.mul(cosTransmitted)));
-	const rp = eta
-		.mul(cosIncident)
-		.sub(cosTransmitted)
-		.div(eta.mul(cosIncident).add(cosTransmitted));
+	const rs = cosIncident.sub(eta.mul(cosTransmitted)).div(cosIncident.add(eta.mul(cosTransmitted)));
+	const rp = eta.mul(cosIncident).sub(cosTransmitted).div(eta.mul(cosIncident).add(cosTransmitted));
 	const f = clamp(rs.mul(rs).add(rp.mul(rp)).mul(0.5), float(0), one);
 	const denominator = one.add(f);
 	return { reflected: f.mul(2).div(denominator), transmitted: one.sub(f).div(denominator) };
 }
 
-function buildPaneMaterial(surface: OpticalPaneSurface): PaneMaterialHandle {
-	if (!isQualifiedSheetRoughness(surface.roughness))
-		throw new Error('unqualified-sheet-roughness');
-	const material = new MeshBasicNodeMaterial();
-	material.name = 'biskiq.thin-pane';
-	// The plain-data interface tag. The optical capture reads it in the worker
-	// without importing any renderer module, so V1 cannot invent a second pane
-	// model from a shader it does not understand.
+/** The plain-data tag V1's capture reads without importing a renderer module. */
+function tag(material: Material, surface: OpticalPaneSurface): void {
 	material.userData.biskiqOpticalPane = {
 		colour: surface.colour,
 		roughness: surface.roughness,
 	};
+}
+
+function buildPaneFallback(surface: OpticalPaneSurface): MeshStandardNodeMaterial {
+	const material = new MeshStandardNodeMaterial({
+		color: surface.colour,
+		roughness: surface.roughness,
+		metalness: 0,
+	});
+	material.name = 'biskiq.thin-pane.fallback';
+	tag(material, surface);
+	material.side = DoubleSide;
+	// A one-quad sheet has no outside face: an orientation-dependent shadow side
+	// would make the same pane a caster from one side and not the other.
+	material.shadowSide = DoubleSide;
+	material.fog = false;
+	return material;
+}
+
+function buildPaneMaterial(surface: OpticalPaneSurface): PaneMaterialHandle {
+	if (!isQualifiedSheetRoughness(surface.roughness)) throw new Error('unqualified-sheet-roughness');
+	const material = new MeshBasicNodeMaterial();
+	material.name = 'biskiq.thin-pane';
+	tag(material, surface);
 	// A sheet writes depth: ordinary parallax and occlusion stay the raster's.
 	// It is not blended, so it cannot invent a second output path.
 	material.transparent = false;
 	material.depthWrite = true;
 	material.fog = false;
-	material.side = FrontSide;
+	// A zero-thickness interface has no back face; the shader's Fresnel already
+	// uses the absolute cosine, so both sides are the same physical sheet.
+	material.side = DoubleSide;
+	material.shadowSide = DoubleSide;
 
 	const resolution = uniform(new Vector2(1, 1));
 	const texel = vec2(float(1).div(resolution.x), float(1).div(resolution.y));
@@ -162,8 +193,8 @@ function buildPaneMaterial(surface: OpticalPaneSurface): PaneMaterialHandle {
 	const toViewer = cameraPosition.sub(positionWorld).normalize();
 	const cosine = clamp(abs(dot(normalWorld, toViewer)), float(0), float(1));
 	const { reflected: rSheet, transmitted: tSheet } = fresnelNode(cosine);
-	const blurred = taps[0]!
-		.rgb.mul(2)
+	const blurred = taps[0]!.rgb
+		.mul(2)
 		.add(taps[1]!.rgb)
 		.add(taps[2]!.rgb)
 		.add(taps[3]!.rgb)
@@ -197,14 +228,14 @@ function buildPaneMaterial(surface: OpticalPaneSurface): PaneMaterialHandle {
 }
 
 /**
- * The store's one pane recipe for a look. It owns the material the store leases
- * and the immutable surface descriptor; every occurrence binding is built from
- * it with `instantiate`.
+ * The store's one pane recipe for a look. It owns the authored fallback the store
+ * leases and the immutable surface descriptor; every occurrence binding is built
+ * from it with `instantiate`.
  */
 export function createThinPaneMaterial(surface: OpticalPaneSurface): PaneRecipe {
-	const base = buildPaneMaterial(surface);
+	const fallback = buildPaneFallback(surface);
 	const recipe: PaneRecipe = {
-		material: base.material,
+		material: fallback,
 		surface,
 		instantiate() {
 			const own = buildPaneMaterial(surface);
@@ -225,7 +256,6 @@ export function createThinPaneMaterial(surface: OpticalPaneSurface): PaneRecipe 
 			return result;
 		},
 	};
-	PANE_RECIPES.set(base.material, recipe);
+	PANE_RECIPES.set(fallback, recipe);
 	return recipe;
 }
-

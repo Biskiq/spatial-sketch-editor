@@ -135,7 +135,8 @@ export function evaluatePaneGeometry(
 		const a: Vec3 = [points[ia * 3]!, points[ia * 3 + 1]!, points[ia * 3 + 2]!];
 		const b: Vec3 = [points[ib * 3]!, points[ib * 3 + 1]!, points[ib * 3 + 2]!];
 		const c: Vec3 = [points[ic * 3]!, points[ic * 3 + 1]!, points[ic * 3 + 2]!];
-		if (![...a, ...b, ...c].every(Number.isFinite)) return { status: 'refused', reason: 'nonplanar' };
+		if (![...a, ...b, ...c].every(Number.isFinite))
+			return { status: 'refused', reason: 'nonplanar' };
 		const normal = cross(sub(b, a), sub(c, a));
 		const area = length(normal) / 2;
 		if (!(area > DEGENERATE_AREA)) continue;
@@ -153,8 +154,7 @@ export function evaluatePaneGeometry(
 	const sum: [number, number, number] = [0, 0, 0];
 	for (const face of faces) {
 		const sign = dot(face.normal, anchor.normal) < 0 ? -1 : 1;
-		for (let axis = 0; axis < 3; axis += 1)
-			sum[axis]! += face.normal[axis]! * face.area * sign;
+		for (let axis = 0; axis < 3; axis += 1) sum[axis]! += face.normal[axis]! * face.area * sign;
 	}
 	const fitted = unit(sum);
 	if (fitted === null) return { status: 'refused', reason: 'nonplanar' };
@@ -312,7 +312,6 @@ export function findPaneOverlaps(panes: readonly (PaneQualified | null)[]): Set<
 	return refused;
 }
 
-
 /**
  * Whether two qualified panes' projected footprints overlap on screen.
  *
@@ -334,8 +333,7 @@ export function projectedPaneOverlap(
 	// Coplanar pairs are the admission's business, not the single-interface
 	// playback boundary; a ray crosses one plane at most once.
 	if (panesCoplanar(a, b)) return false;
-	const project = (footprint: PaneFootprint) =>
-		clipToScreen(viewProjection, footprint.corners);
+	const project = (footprint: PaneFootprint) => clipToScreen(viewProjection, footprint.corners);
 	const left = project(a.footprint);
 	const right = project(b.footprint);
 	if (left.length < 3 || right.length < 3) return false;
@@ -345,11 +343,7 @@ export function projectedPaneOverlap(
 		[1, 1],
 		[-1, 1],
 	];
-	return (
-		convexOverlap(left, screen) &&
-		convexOverlap(right, screen) &&
-		convexOverlap(left, right)
-	);
+	return convexOverlap(left, screen) && convexOverlap(right, screen) && convexOverlap(left, right);
 }
 
 type ScreenPoint = readonly [number, number];

@@ -6,8 +6,9 @@
  * layers and shadow-camera policy. No scene state is held across an idle yield,
  * so a presented frame between faces sees the accepted world unchanged.
  */
-import type { Scene, Object3D } from 'three';
+import type { Scene, Object3D, Material, Mesh } from 'three';
 import { CAPTURE_RENDER_LAYER, LIFTED_RENDER_LAYER } from '../render-layers';
+import { captureQuietOf } from './capture-fallback';
 
 type MutableMaterial = {
 	envMapIntensity?: number;
@@ -37,8 +38,30 @@ type CameraLayers = { readonly layers: { mask: number }; readonly mask: number }
 export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () => void {
 	const materials: MutedMaterial[] = [];
 	const seen = new Set<unknown>();
+	// A stage binding samples the primary frame at its own screen coordinates.
+	// A capture camera has different coordinates, so a bound pane is hidden (the
+	// capture sees the world it transmits) and the mirror draws its authored metal
+	// for the whole synchronous unit.
+	const swapped: { mesh: Mesh; previous: Material }[] = [];
+	const hidden: Mesh[] = [];
 	scene.traverse((object) => {
 		const mesh = object as Object3D & { material?: unknown };
+		if (!Array.isArray(mesh.material)) {
+			const quiet = captureQuietOf(mesh.material);
+			const current = mesh.material as Material | null | undefined;
+			if (quiet?.kind === 'hide') {
+				hidden.push(mesh as unknown as Mesh);
+				(mesh as unknown as Mesh).visible = false;
+			} else if (
+				quiet?.kind === 'material' &&
+				current !== null &&
+				current !== undefined &&
+				quiet.material !== current
+			) {
+				swapped.push({ mesh: mesh as unknown as Mesh, previous: current });
+				swapped[swapped.length - 1]!.mesh.material = quiet.material;
+			}
+		}
 		const candidates = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 		for (const candidate of candidates) {
 			if (candidate === undefined || candidate === null || seen.has(candidate)) continue;
@@ -101,6 +124,8 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 	}
 
 	return () => {
+		for (const mesh of hidden) mesh.visible = true;
+		for (const record of swapped) record.mesh.material = record.previous;
 		for (const record of materials) {
 			if (record.envMapIntensity !== undefined)
 				record.material.envMapIntensity = record.envMapIntensity;

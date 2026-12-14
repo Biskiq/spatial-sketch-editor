@@ -13,9 +13,12 @@
  * Every successful value is deeply frozen: a definition's bytes and its
  * identity cannot diverge after admission.
  */
-import { dedupeMaterialIssues, type MaterialIssue } from './issues';
+import type { MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
-import { MATERIAL_PROFILE, MATERIAL_THIN_PANE_PROFILE, materialFamily } from './family';
+import { MATERIAL_PROFILE, materialFamily } from './family';
+import { readThinPaneRecipe, resultIssues } from './read-thin-pane';
+
+export { resultIssues };
 import { PROCEDURAL_READERS, completeFamilyRecipe } from './read-families';
 import { METRIC_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
 import {
@@ -56,10 +59,6 @@ const CUTOUT_RECIPE_KEYS = [...RECIPE_KEYS, 'alphaCutoff'] as const;
 
 /** `pbr-glow/v1` adds exactly its emission colour and strength. */
 const GLOW_RECIPE_KEYS = [...RECIPE_KEYS, 'emissionColor', 'emissionStrength'] as const;
-
-/** `pbr-thin-pane/v1` adds nothing: literal colour and roughness only. */
-const THIN_PANE_RECIPE_KEYS = ['profile', 'color', 'roughness'] as const;
-const THIN_PANE_MAX_ROUGHNESS = 0.2;
 
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/;
 const HASH_IDENTITY = /^sha256-[0-9a-f]{64}$/;
@@ -251,10 +250,6 @@ export class MaterialReader {
 		}
 		return input;
 	}
-}
-
-export function resultIssues(reader: MaterialReader): readonly MaterialIssue[] {
-	return dedupeMaterialIssues(reader.issues);
 }
 
 export function readMapping(
@@ -641,28 +636,7 @@ export function readRecipe(input: unknown): RecipeReadResult {
 			? { success: false, issues: resultIssues(reader) }
 			: { success: true, recipe: deepFreeze(recipe) };
 	}
-	if (family === 'thin-pane') {
-		reader.keys(record, '$', THIN_PANE_RECIPE_KEYS);
-		const colour = reader.colour(record.color, '$.color');
-		const roughness = reader.unit(record.roughness, '$.roughness');
-		if (roughness !== null && roughness > THIN_PANE_MAX_ROUGHNESS)
-			reader.problem('$.roughness', 'out-of-range', 'Use a roughness in [0, 0.2]; a qualified pane is smooth.');
-		if (
-			colour === null ||
-			roughness === null ||
-			roughness > THIN_PANE_MAX_ROUGHNESS ||
-			reader.issues.length > 0
-		)
-			return { success: false, issues: resultIssues(reader) };
-		return {
-			success: true,
-			recipe: deepFreeze({
-				profile: MATERIAL_THIN_PANE_PROFILE as typeof MATERIAL_THIN_PANE_PROFILE,
-				color: colour,
-				roughness,
-			}),
-		};
-	}
+	if (family === 'thin-pane') return readThinPaneRecipe(reader, record);
 	const keys =
 		family === 'cutout' ? CUTOUT_RECIPE_KEYS : family === 'glow' ? GLOW_RECIPE_KEYS : RECIPE_KEYS;
 	reader.keys(record, '$', keys);

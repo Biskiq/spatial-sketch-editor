@@ -26,6 +26,18 @@ occurrence **binding**:
   recipe (a polished chair, say) keeps its own response. Store-built classic
   materials are converted here; the mirror path no longer depends on the mesh
   already holding a node material.
+- The clone carries **plain reflected radiance**. The physical mirror model
+  applies `F0` once; the stage does not tint the radiance by `colour × metalness`
+  as well. A store material built from a classic `MeshStandardMaterial` converts
+  on the occurrence without a second colour authority.
+- A refused pane's authored material is a lit `MeshStandardNodeMaterial`
+  (`shadowSide = DoubleSide`), not a flat self-luminous colour. In an unlit scene
+  it is black, and its shadow does not depend on which face points at the light.
+  An admitted pane draws double-sided, so a view of its back face is a sheet with
+  Fresnel on the facing normal, never a hole.
+- Secondary draws that bypass the stage (the local-reflection capture) quiet the
+  bound panes: each pane returns to its authored opaque material and the mirror to
+  its authored metal for that capture, then the binding is reasserted.
 - Bindings, clones and render targets are owned by the stage: keyed by mesh,
   released when the receiver leaves, disposed exactly once with the presenter.
   Nothing is module-global, so two presenter generations can share the store and
@@ -57,18 +69,44 @@ pane samples a placeholder or a neighbour's reflection.
 
 ### Frame stage
 
-Before the single ordinary World draw: one background resolve for every admitted
-pane, and one reflected view per receiver (the mirror, then up to
-`MAX_PANE_REFLECTIONS = 2` panes). Only **admitted** panes are hidden in the
-secondary views, so recursion stops at depth one. A refused pane is never hidden:
-it keeps its authored material, depth and `castShadow` in the primary view, in
-every secondary view and in every other receiver's resolved background. The ink
+Admission is settled **before any pass**: the mirror, every pane's bind or
+refusal (geometry, projected overlap, the reflection cap, the near clip, an
+edge-on plane) and the released material of every refused pane. The hidden set
+is derived from that final admitted set, never from an earlier guess, so a frame
+depends only on the scene in front of it. A refused pane keeps its authored lit
+material, depth and `castShadow` in the primary view, in every secondary view and
+in every other receiver's resolved background.
+
+Before the single ordinary World draw: one reflected view per receiver (the
+mirror, then up to `MAX_PANE_REFLECTIONS = 2` panes), then one background
+resolve for the admitted panes. Only **admitted** panes are hidden in the
+secondary views, so recursion stops at depth one. The mirror is hidden only in
+its own pass: the background resolve keeps it, so a pane in front of the mirror
+transmits the mirror's resolved image, not the world behind the mirror. The ink
 mask is read from the camera actually rendered (`view.layers.mask`), and the
-reflected clone copies that mask, so an ink layer cannot leak into a reflection. A pane whose reflected view cannot resolve this
-frame (cap, near clip, edge-on) falls back to opaque with a reason rather than
-sampling a stale image. The World draw itself is unchanged: tone mapping,
-shoulder and ink stay on the one output. Targets unused by the frame are
-released in that frame, so residency returns to zero when the receivers leave.
+reflected clone copies that mask, so an ink layer cannot leak into a reflection.
+The background resolve draws from its own camera instance: the renderer
+de-duplicates shadow-map renders per camera and frame, and a resolve drawn from
+the presenting camera would consume the pane's own shadow before the World draw.
+
+No secondary pass renders a shadow map. Every light's policy is saved, held off
+for the pass, and restored, so the World draw refreshes the due maps with the
+panes visible, in the same pass as the shading that samples them.
+
+The World draw itself is unchanged: tone mapping, shoulder and ink stay on the
+one output. Targets unused by the frame are released in that frame, so residency
+returns to zero when the receivers leave.
+
+### Raster direct light through an admitted pane
+
+A shadow-casting raster source other than an Area cannot carry a sheet's
+transmission: its shadow path is one opaque segment. The admitted pane therefore
+keeps its authored `castShadow`, which makes that segment opaque, and the stage
+reports `pane-raster-direct:<uuid>` for every admitted pane in the scene. This is
+the approved rule in `transport.md:50` and `directional-optics.md:25`: an opaque
+shadow plus the explicit unsupported-transmission label, never a silent hole and
+never a second application of `T`. The Area term is D1's settled replacement and
+carries `T_sheet` exactly once.
 
 ### V1 and D1
 
@@ -116,7 +154,7 @@ scenes are 256²; the frame-cost batch is 1280×720.
 ## Measured — 2026-12-14
 
 Both backends pass all 13 original optical gates plus the production-integration
-gate (37 fixture sub-gates). Values are from `evidence/qualification.json`.
+gate (50 fixture sub-gates). Values are from `evidence/qualification.json`.
 
 | Gate | Bound | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
@@ -144,7 +182,14 @@ Production integration (`fixture.ts`), both backends:
 | Dominant mirror, then swap | large cloned → small cloned, large restored |
 | Mirror reflection contains the off-camera red card | yes |
 | Nonplanar / thick / overlapping refusal | `pane-nonplanar`, `pane-thick`, 2 × `pane-overlapping` |
-| Refused pane pixel | authored opaque white (255), not the background |
+| Refused pane pixel, unlit scene | lit black (0, 0, 0), not a self-luminous flat colour |
+| Refused pane shadow side | `DoubleSide`; the shadow does not depend on the facing normal |
+| Admitted back face | (0, 3, 0): the sheet filters red, not a hole |
+| Pane in front of the mirror | mirror image (255, 4, 0) through the pane, not the card behind it |
+| Raster direct, admitted pane / opaque control | 0 / 0 against open 57; one `pane-raster-direct` label; authored `castShadow` kept |
+| Gold mirror tint | (255, 147, 30) against `F0` (255, 147.4, 29.8); `F0` applied once |
+| Capture during a live binding | (255, 4, 0) and (0, 255, 4): match the presenter reference exactly |
+| Refusal releases the binding | authored material and `castShadow` restored before the next frame |
 | Capture reason parity | same `pane-<reason>` surfaces |
 | Ink card in a reflected view | 0 pixels (excluded) |
 | Card behind the pane in the reflected view | 0 green pixels (clipped); 18 906 in the background |
@@ -248,7 +293,20 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   occluder. They qualify the bindings and the optics, not the shipped editor UI.
 - **The frame cost is the added passes only** (fill-bound two-mesh scene at
   720p), measured with one pane; the mirror pass has the same shape and one
-  extra receiver.
+  extra receiver. The worst case (mirror, two panes, background: 4
+  full-resolution passes) is not measured; at 4K each half-float target is
+  ≈ 63 MiB colour plus 32 MiB depth. A reduced reflection resolution is the first
+  lever if a budget is set.
+- **Raster direct light is an opaque segment.** A shadow-casting non-Area light
+  does not transmit a sheet; the pane keeps its authored `castShadow` and the
+  stage reports `pane-raster-direct:<uuid>`. The Area term (D1) carries `T` once.
+  A coloured transmissive shadow path is not implemented.
+- **Secondary passes render no shadow map.** The stage holds the maps off during
+  a pass and restores every light's policy, so the World draw refreshes them with
+  the panes visible. A capture that must show a pane's shadow needs the same
+  treatment.
+- **A pane has no thickness in playback.** The back face draws the same sheet
+  with the facing normal; there is no second interface.
 
 ## Unresolved obligations
 
@@ -261,6 +319,13 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - Real-project residency at 4K was not measured. The targets scale with the
   drawing buffer: 4K colour is ≈ 63 MiB per target plus 32 MiB depth, so a
   reduced reflection resolution is the first lever if a budget is set.
+- **Deferred follow-ups (M1–M6 of the G2 acceptance review).** Mirror and pane
+  dominance ignore camera visibility; an off-screen receiver can take a pass slot
+  and pay for it. Instanced panes are not supported per instance and are refused
+  in playback. Orthographic cameras get no oblique clip and no label. A
+  `castShadow` change inside the World draw bypasses shadow invalidation. Binding
+  reuse now reasserts the occurrence material instead of accepting the authored
+  one. Worst-case residency and frame cost (4 passes) are not measured.
 - The thin-pane codec promotion is serialized against current main here; it
   still needs the owner's review of the admission and of the pane's native-only
   representation rule.
@@ -269,6 +334,11 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 
 - `src/lib/render/optical/{frame-optics,sheet-optics,mirror-geometry}.ts` —
   stage, sheet model, plane and reflected-camera mathematics.
+- `src/lib/render/optical/{receiver-discovery,occurrence-bindings,secondary-view,mirror-radiance}.ts`
+  — the four stage seams: discovery and admission, bindings, virtual cameras and
+  targets, the mirror's radiance node.
+- `src/lib/render/resources/{material-treatment,capture-fallback}.ts` — the
+  treatment tuner and the capture-quiet swap.
 - `src/lib/render/resources/thin-pane-material.ts` — the store-delegated pane
   recipe and its per-occurrence binding material.
 - `src/lib/render/optical/{pane-admission,pane-geometry}.ts` — the shared

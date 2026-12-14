@@ -16,13 +16,16 @@
  *   reported as uncertainty (the labelled omission).
  */
 import {
+	AmbientLight,
 	BufferGeometry,
 	Color,
+	DirectionalLight,
 	DoubleSide,
 	Float32BufferAttribute,
 	Mesh,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
+	MeshStandardMaterial,
 	PerspectiveCamera,
 	PlaneGeometry,
 	Quaternion,
@@ -32,7 +35,8 @@ import {
 	type Object3D,
 	type RenderTarget,
 } from 'three';
-import type { WebGPURenderer } from 'three/webgpu';
+import { MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
+import { beginCaptureScene } from '../../../src/lib/render/resources/local-reflection-capture-scene';
 import {
 	createFramePresenter,
 	type FramePresenter,
@@ -71,6 +75,12 @@ const METAL: MaterialDescriptor = {
 	roughness: 0.02,
 	metalness: 1,
 };
+const GOLD: MaterialDescriptor = {
+	kind: 'standard',
+	color: '#ffc860',
+	roughness: 0.02,
+	metalness: 1,
+};
 const EPOCH = { project: 'fixture', source: 1, assets: 1, acceptance: 1 };
 
 export type FixtureContext = {
@@ -85,6 +95,8 @@ export type FixtureContext = {
 		camera: PerspectiveCamera,
 		inkLayer?: number | null,
 	): Promise<Uint8Array>;
+	/** Draw with the real renderer, outside the presenter (a capture unit). */
+	raw(scene: Scene, camera: PerspectiveCamera): Promise<Uint8Array>;
 	half(bits: number): number;
 };
 
@@ -93,8 +105,8 @@ type FixtureResult = {
 	readonly detail: Readonly<Record<string, unknown>>;
 };
 
-function cameraAt(position: [number, number, number], lookAt: [number, number, number]) {
-	const camera = new PerspectiveCamera(50, 1, 0.1, 20);
+function cameraAt(position: [number, number, number], lookAt: [number, number, number], fov = 50) {
+	const camera = new PerspectiveCamera(fov, 1, 0.1, 20);
 	camera.position.set(...position);
 	camera.lookAt(...lookAt);
 	camera.updateMatrixWorld(true);
@@ -150,6 +162,15 @@ function panePixelOf(
 	};
 }
 
+/** NDC to top-left pixel of the readback. */
+function pixelOf(camera: Camera, point: Vector3) {
+	const ndc = point.clone().project(camera);
+	return {
+		x: Math.round((ndc.x * 0.5 + 0.5) * SIZE),
+		y: Math.round((0.5 - ndc.y * 0.5) * SIZE),
+	};
+}
+
 function mean(frame: Uint8Array, x: number, y: number) {
 	const at = (Math.min(SIZE - 1, Math.max(0, y)) * SIZE + Math.min(SIZE - 1, Math.max(0, x))) * 4;
 	return [frame[at]!, frame[at + 1]!, frame[at + 2]!];
@@ -187,6 +208,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	const paneB = store.acquire(PANE);
 	const metalA = store.acquire(METAL);
 	const metalB = store.acquire(METAL);
+	const goldMetal = store.acquire(GOLD);
 	const altPane = store.acquire(ALT_PANE);
 	const redPane = store.acquire(RED_PANE);
 	const sharedPane = paneA.material;
@@ -259,10 +281,11 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	mirrorRedTarget.position.set(0, 0, -1.2);
 	const redRefused = new Mesh(benchGeometry(), redPane.material);
 	redRefused.position.set(0, 0, 0.2);
-	// The mirror sees the pane's front, not its single-sided back.
-	redRefused.rotation.y = Math.PI;
+	// The mirror sees the pane's back. A zero-thickness sheet has no outside
+	// face, so the double-sided fallback must be visible from there.
 	redRefused.castShadow = true;
-	mirrorRedScene.add(mirrorRedTarget, redRefused);
+	// The fallback is a lit surface: the scene must light it like any other.
+	mirrorRedScene.add(mirrorRedTarget, redRefused, new AmbientLight(0xffffff, 3));
 	await context.draw(presenter, mirrorRedScene, mirrorCamera);
 	const redTarget = presenter.sources().reflections[0] ?? null;
 	const redPixels = redTarget ? ((await context.read(redTarget)) as Uint16Array) : null;
@@ -319,18 +342,27 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	stackScene.background = new Color(0x000000);
 	const stackFront = new Mesh(new PlaneGeometry(3, 3), sharedPane);
 	stackFront.position.set(0, 0, 0);
+	stackFront.castShadow = true;
 	const stackBack = new Mesh(new PlaneGeometry(1.5, 1.5), sharedPane);
 	stackBack.position.set(0, 0, -1);
+	stackBack.castShadow = true;
 	stackScene.add(stackFront, stackBack);
 	await context.draw(presenter, stackScene, refusalCamera);
 	const stackRefused = presenter.stats().optics;
 	const stackReasons = stackRefused.unsupported.filter((reason) =>
 		reason.startsWith('pane-overlapping-view:'),
 	);
+	// A refusal releases both bindings in the same frame it refuses them.
+	const stackReleased =
+		stackFront.material === sharedPane &&
+		stackBack.material === sharedPane &&
+		stackFront.castShadow &&
+		stackBack.castShadow;
 	stackBack.position.x = 4.5;
 	stackBack.updateMatrixWorld(true);
 	await context.draw(presenter, stackScene, refusalCamera);
 	const stackRecovered = presenter.stats().optics;
+	const stackRebound = stackFront.material !== sharedPane && stackBack.material !== sharedPane;
 	stackScene.remove(stackFront, stackBack);
 
 	refusalScene.remove(overlapLeft, overlapRight);
@@ -420,9 +452,13 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	await context.draw(presenter, scene, camera);
 	const replacedBack =
 		presenter.stats().optics.admittedPanes === 2 && paneLeft.material !== sharedPane;
+	// The authored shadow policy is the mesh's, never the stage's: a refusal
+	// restores the authored material without touching `castShadow`.
+	paneLeft.castShadow = true;
 	paneLeft.geometry = benchGeometry();
 	await context.draw(presenter, scene, camera);
 	const transitionRefused = presenter.stats().optics;
+	const transitionReleased = paneLeft.material === sharedPane && paneLeft.castShadow;
 	paneLeft.geometry = planarGeometry;
 	await context.draw(presenter, scene, camera);
 	const recovered = mean(
@@ -629,6 +665,219 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	const displayDouble = await installedDisplay('double');
 	const displayRefused = await installedDisplay('refused');
 
+	// ----------------------------- raster direct light: the labelled omission
+	// A shadow-casting raster source cannot transmit a sheet. Its shadow path is
+	// an opaque segment, so an admitted pane keeps the authored shadow and every
+	// admitted pane reports the unsupported label. The receiver is fully shadowed
+	// and the frame never claims transmission it cannot apply.
+	context.renderer.shadowMap.enabled = true;
+	const sunScene = new Scene();
+	sunScene.background = new Color(0x000000);
+	const sunFloor = new Mesh(
+		new PlaneGeometry(12, 12),
+		new MeshStandardNodeMaterial({ color: 0x808080, roughness: 1, metalness: 0 }),
+	);
+	sunFloor.rotation.x = -Math.PI / 2;
+	sunFloor.receiveShadow = true;
+	const sun = new DirectionalLight(0xffffff, Math.PI);
+	sun.position.set(0, 6, 0);
+	sun.target.position.set(0, 0, 0);
+	sun.castShadow = true;
+	sun.shadow.mapSize.set(1024, 1024);
+	sun.shadow.camera.left = -4;
+	sun.shadow.camera.right = 4;
+	sun.shadow.camera.top = 4;
+	sun.shadow.camera.bottom = -4;
+	sun.shadow.camera.near = 0.1;
+	sun.shadow.camera.far = 20;
+	sun.shadow.camera.updateProjectionMatrix();
+	sunScene.add(sunFloor, sun, sun.target);
+	const sunCamera = cameraAt([0, 0.7, 4], [0, 0, 0]);
+	// The first shadowed frame also compiles the receiving pipeline; measure after it.
+	await context.draw(presenter, sunScene, sunCamera);
+	const sunOpen = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
+	const sunPane = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+	sunPane.rotation.x = -Math.PI / 2;
+	sunPane.position.y = 1.5;
+	sunPane.castShadow = true;
+	sunScene.add(sunPane);
+	// The secondary passes render no shadow map; the World draw refreshes it with
+	// the pane visible. Warm the pipeline, then read the settled frame.
+	for (let frame = 0; frame < 3; frame += 1) await context.draw(presenter, sunScene, sunCamera);
+	const sunThrough = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
+	const sunStats = presenter.stats().optics;
+	const rasterLabels = sunStats.unsupported.filter((reason) =>
+		reason.startsWith('pane-raster-direct:'),
+	);
+	// The control: an ordinary lit sheet at the same place must cast the shadow,
+	// so the witness distinguishes "shadows are off" from "this material cannot".
+	sunPane.visible = false;
+	const sunControl = new Mesh(
+		new PlaneGeometry(4, 4),
+		new MeshStandardNodeMaterial({ color: 0x808080, side: DoubleSide }),
+	);
+	sunControl.rotation.x = -Math.PI / 2;
+	sunControl.position.y = 1.5;
+	sunControl.castShadow = true;
+	sunScene.add(sunControl);
+	for (let frame = 0; frame < 3; frame += 1) await context.draw(presenter, sunScene, sunCamera);
+	const sunOpaque = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
+	const shadowMapState = {
+		enabled: context.renderer.shadowMap.enabled,
+		map: Boolean(sun.shadow.map),
+		// The admitted pane keeps the authored shadow policy: the raster direct
+		// term is an opaque block, labelled, never a silent hole.
+		cast: sunPane.castShadow,
+	};
+	sunScene.remove(sunPane, sunControl, sun, sun.target, sunFloor);
+
+	// --------------------------- cap and near clip settle before the hidden set
+	// A qualified pane beyond the reflection cap falls back to opaque. That
+	// fallback must also be opaque in the mirror's view: it is released before
+	// any pass, so the mirror draws the authored lit sheet, never a hole.
+	const capScene = new Scene();
+	capScene.background = new Color(0x000000);
+	const capMirror = new Mesh(new PlaneGeometry(10, 10), sharedMetal);
+	capMirror.position.z = -2;
+	capScene.add(capMirror, new AmbientLight(0xffffff, 3));
+	const capPane = (x: number, size: number, material: typeof sharedPane) => {
+		const mesh = new Mesh(new PlaneGeometry(size, size), material);
+		mesh.rotation.x = -Math.PI / 2;
+		mesh.position.set(x, -1.2, 0.5);
+		capScene.add(mesh);
+		return mesh;
+	};
+	const capWhiteA = capPane(-1.8, 1.4, sharedPane);
+	const capWhiteB = capPane(1.8, 1.3, sharedPane);
+	const capRed = capPane(0, 0.8, redPane.material);
+	const capCamera = cameraAt([0, 0.4, 4], [0, -0.4, 0]);
+	const countRed = (frame: Uint8Array) => {
+		let count = 0;
+		for (let i = 0; i < frame.length; i += 4)
+			if (frame[i]! > 120 && frame[i + 1]! < 40) count += 1;
+		return count;
+	};
+	const capFrame = await context.draw(presenter, capScene, capCamera);
+	const capStats = presenter.stats().optics;
+	const capMirrorTarget = presenter.sources().reflections[0] ?? null;
+	const capMirrorPixels = capMirrorTarget
+		? ((await context.read(capMirrorTarget)) as Uint16Array)
+		: null;
+	let capRedInMirror = 0;
+	if (capMirrorPixels)
+		for (let i = 0; i < capMirrorPixels.length; i += 4)
+			if (context.half(capMirrorPixels[i]!) > 0.5 && context.half(capMirrorPixels[i + 1]!) < 0.15)
+				capRedInMirror += 1;
+	const capRedInPrimary = countRed(capFrame);
+	const capReported = capStats.unsupported.includes(`pane-reflection-cap:${capRed.uuid}`);
+	// The control: the same red pane refused for being bent instead of capped.
+	capRed.geometry = benchGeometry();
+	await context.draw(presenter, capScene, capCamera);
+	const capControlTarget = presenter.sources().reflections[0] ?? null;
+	const capControlPixels = capControlTarget
+		? ((await context.read(capControlTarget)) as Uint16Array)
+		: null;
+	let controlRedInMirror = 0;
+	if (capControlPixels)
+		for (let i = 0; i < capControlPixels.length; i += 4)
+			if (
+				context.half(capControlPixels[i]!) > 0.5 &&
+				context.half(capControlPixels[i + 1]!) < 0.15
+			)
+				controlRedInMirror += 1;
+	capScene.remove(capWhiteA, capWhiteB, capRed);
+
+	// ------------------------------- a pane in front of the dominant mirror
+	// The background resolve keeps the mirror: the pane transmits the mirror's
+	// resolved image, not the world behind the mirror.
+	const mirrorPaneScene = new Scene();
+	mirrorPaneScene.background = new Color(0x000000);
+	const paneMirror = new Mesh(new PlaneGeometry(8, 8), sharedMetal);
+	paneMirror.position.z = -2;
+	const behindCamera = card('#ff2000', 8, 8);
+	behindCamera.position.z = 7;
+	const behindMirror = card('#00ff20', 8, 8);
+	behindMirror.position.z = -3;
+	mirrorPaneScene.add(paneMirror, behindCamera, behindMirror);
+	const mirrorPaneCamera = cameraAt([0, 0, 4], [0, 0, 0]);
+	const mirrorOpen = mean(
+		await context.draw(presenter, mirrorPaneScene, mirrorPaneCamera),
+		SIZE / 2,
+		SIZE / 2,
+	);
+	const frontPane = new Mesh(new PlaneGeometry(2, 2), sharedPane);
+	mirrorPaneScene.add(frontPane);
+	const mirrorThrough = mean(
+		await context.draw(presenter, mirrorPaneScene, mirrorPaneCamera),
+		SIZE / 2,
+		SIZE / 2,
+	);
+	const mirrorThroughStats = presenter.stats().optics;
+	mirrorPaneScene.remove(frontPane, paneMirror, behindCamera, behindMirror);
+
+	// ------------------------------ an admitted pane seen from its back face
+	// A zero-thickness sheet has no outside: the back face is the same sheet.
+	const backScene = new Scene();
+	backScene.background = new Color(0x000000);
+	const backCard = card('#00ffff', 6, 6);
+	backCard.position.z = 3;
+	backScene.add(backCard);
+	const backCamera = cameraAt([0, 0, -4], [0, 0, 0]);
+	const backOpen = mean(await context.draw(presenter, backScene, backCamera), SIZE / 2, SIZE / 2);
+	const backPane = new Mesh(new PlaneGeometry(3, 3), redPane.material);
+	backScene.add(backPane);
+	const backThrough = mean(await context.draw(presenter, backScene, backCamera), SIZE / 2, SIZE / 2);
+	const backStats = presenter.stats().optics;
+	backScene.remove(backPane, backCard);
+
+	// -------------------------- a capture draws the authored world, not a bind
+	// A capture camera has its own screen coordinates, so a bound occurrence
+	// samples the wrong place. Bound panes are hidden for the capture unit; the
+	// capture then shows the same world the presented frame transmits.
+	const captureScene = new Scene();
+	captureScene.background = new Color(0x000000);
+	const captureRed = card('#ff2000', 1, 1);
+	captureRed.position.set(-1.5, 0, -2);
+	const captureGreen = card('#00ff20', 1, 1);
+	captureGreen.position.set(1.5, 0, -2);
+	const capturePane = new Mesh(new PlaneGeometry(6, 6), sharedPane);
+	captureScene.add(captureRed, captureGreen, capturePane);
+	const capturePrimary = cameraAt([0, 0, 4], [0, 0, 0], 50);
+	const captureFace = cameraAt([0, 0, 4], [0, 0, 0], 90);
+	await context.draw(presenter, captureScene, capturePrimary);
+	const boundBeforeCapture = presenter.sources().panes.length;
+	const restoreCapture = beginCaptureScene(captureScene, []);
+	let captured: Uint8Array;
+	try {
+		captured = await context.raw(captureScene, captureFace);
+	} finally {
+		restoreCapture();
+	}
+	captureScene.remove(capturePane);
+	const captureReference = await context.draw(presenter, captureScene, captureFace);
+	const redAt = pixelOf(captureFace, captureRed.position);
+	const greenAt = pixelOf(captureFace, captureGreen.position);
+	const capturedRed = mean(captured, redAt.x, redAt.y);
+	const capturedGreen = mean(captured, greenAt.x, greenAt.y);
+	const referenceRed = mean(captureReference, redAt.x, redAt.y);
+	const referenceGreen = mean(captureReference, greenAt.x, greenAt.y);
+	captureScene.remove(captureRed, captureGreen);
+
+	// ---------------------------------------- one tint authority on the mirror
+	// The clone adds plain reflected radiance; the physical model applies F0 once.
+	const tintScene = new Scene();
+	tintScene.background = new Color(0x000000);
+	const tintMirror = new Mesh(new PlaneGeometry(8, 8), goldMetal.material);
+	tintMirror.position.z = -2;
+	const tintCard = card('#ffffff', 12, 12);
+	tintCard.position.z = 7;
+	tintScene.add(tintMirror, tintCard);
+	const tintCamera = cameraAt([0, 0, 4], [0, 0, 0]);
+	const tintPixel = mean(await context.draw(presenter, tintScene, tintCamera), SIZE / 2, SIZE / 2);
+	const tintMirrorBound = presenter.stats().optics.mirror;
+	tintScene.remove(tintMirror, tintCard);
+	const goldF0 = [1, 0.578, 0.117];
+
 	// The final rendered receiver: the pane must multiply the combined
 	// background once, not twice and not zero times.
 	const compScene = new Scene();
@@ -657,6 +906,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	paneB.release();
 	metalA.release();
 	metalB.release();
+	goldMetal.release();
 	altPane.release();
 	redPane.release();
 	store.dispose();
@@ -668,10 +918,13 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		dominantMirrorFirst: firstMirror.large && firstMirror.small && firstMirror.stats,
 		dominantMirrorReflection: redInReflection > 100,
 		dominantMirrorSwap: secondMirror.large && secondMirror.small && secondMirror.stats,
+		// A refused pane draws the authored lit surface. In an unlit scene that is
+		// black, never a self-luminous flat colour.
 		nonplanarFallback:
 			bentStats.fallbackPanes === 1 &&
 			bentStats.unsupported.some((reason) => reason.startsWith('pane-nonplanar:')) &&
-			bentCentre.every((channel) => channel > 200),
+			Math.max(...bentCentre) <= 2,
+		fallbackShadowSide: (sharedPane as MeshStandardMaterial).shadowSide === DoubleSide,
 		nonplanarCapture:
 			bentSurface?.kind === 'unsupported' && bentSurface.reason === 'pane-nonplanar',
 		thickFallback:
@@ -686,6 +939,36 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		stackViewRefusal: stackRefused.fallbackPanes === 2 && stackReasons.length === 2,
 		stackViewRecovery: stackRecovered.admittedPanes === 2 && stackRecovered.fallbackPanes === 0,
 		mirrorRefusedPane: redInMirror > 100 && redShadow,
+		rasterDirectShadowed:
+			sunStats.admittedPanes === 1 && sunOpen[0]! > 40 && sunThrough[0]! < 3,
+		rasterDirectControl: sunOpaque[0]! < 3,
+		rasterDirectLabelled: rasterLabels.length === 1,
+		refusalReleasesBinding: transitionReleased,
+		overlapRefusalReleases: stackReleased && stackRebound,
+		capFallbackPrimary: capReported && capRedInPrimary > 20,
+		capFallbackMirror: capStats.admittedPanes === 2 && capRedInMirror > 20,
+		capFallbackControl: controlRedInMirror > 20,
+		mirrorBehindPane:
+			mirrorThroughStats.admittedPanes === 1 &&
+			mirrorOpen[0]! > 150 &&
+			mirrorThrough[0]! > mirrorOpen[0]! * 0.85 &&
+			mirrorThrough[1]! < mirrorThrough[0]! * 0.1,
+		backFace:
+			backStats.admittedPanes === 1 &&
+			backThrough[0]! < 30 &&
+			backThrough[1]! < backOpen[1]! * 0.3,
+		captureQuiet:
+			boundBeforeCapture === 1 &&
+			capturedRed[0]! > 100 &&
+			capturedRed[1]! < 40 &&
+			capturedGreen[1]! > 100 &&
+			Math.abs(capturedRed[0]! - referenceRed[0]!) < 40 &&
+			Math.abs(capturedGreen[1]! - referenceGreen[1]!) < 40,
+		mirrorTintOnce:
+			tintMirrorBound &&
+			tintPixel[0]! > 240 &&
+			Math.abs(tintPixel[1]! - goldF0[1]! * 255) < 25 &&
+			Math.abs(tintPixel[2]! - goldF0[2]! * 255) < 20,
 		materialReplacement: replaced,
 		materialRestoration: replacedBack,
 		fallbackTransition:
@@ -748,11 +1031,6 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				empty: empty.reflectionBytes,
 				background: empty.backgroundBytes,
 			},
-			fallback: {
-				nonplanar: bentStats.unsupported,
-				thick: slabStats.unsupported,
-				overlap: overlapStats.unsupported,
-			},
 			inkInReflection,
 			worldInReflection,
 			redInMirror,
@@ -782,6 +1060,37 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			panePixels: {
 				through: mean(throughPane, SIZE / 2, SIZE / 2),
 				clear: mean(withoutPane, SIZE / 2, SIZE / 2),
+			},
+			raster: {
+				open: sunOpen,
+				through: sunThrough,
+				opaque: sunOpaque,
+				shadowMap: shadowMapState,
+				labels: rasterLabels,
+				admitted: sunStats.admittedPanes,
+			},
+			cap: {
+				reported: capReported,
+				redInPrimary: capRedInPrimary,
+				redInMirror: capRedInMirror,
+				controlRedInMirror,
+				admitted: capStats.admittedPanes,
+			},
+			mirrorThrough: { open: mirrorOpen, through: mirrorThrough },
+			back: { open: backOpen, through: backThrough },
+			capture: {
+				boundBeforeCapture,
+				capturedRed,
+				capturedGreen,
+				referenceRed,
+				referenceGreen,
+			},
+			tint: { pixel: tintPixel, expected: goldF0.map((value) => value * 255) },
+			fallback: {
+				nonplanar: bentStats.unsupported,
+				thick: slabStats.unsupported,
+				overlap: overlapStats.unsupported,
+				centre: bentCentre,
 			},
 			greenInReflection,
 			greenInBackground,

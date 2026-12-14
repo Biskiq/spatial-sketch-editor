@@ -217,7 +217,10 @@ export function isThinPaneRecipe(recipe: Recipe): recipe is ThinPaneRecipe {
 
 /** Whether one recipe is a procedural 3D craft family (no maps, a 3D material frame). */
 export function isProceduralRecipe(recipe: Recipe): recipe is ProceduralRecipe {
-	return recipe.profile === MATERIAL_SOLID_WOOD_PROFILE || recipe.profile === MATERIAL_CRAFT_SURFACE_PROFILE;
+	return (
+		recipe.profile === MATERIAL_SOLID_WOOD_PROFILE ||
+		recipe.profile === MATERIAL_CRAFT_SURFACE_PROFILE
+	);
 }
 
 export type CatalogueBaseRef = { readonly catalogue: string };

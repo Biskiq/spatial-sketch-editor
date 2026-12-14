@@ -208,41 +208,79 @@ export type CaptureLease = {
 	coveragePlanes: CoveragePlanes;
 };
 
-export function createOpticalCapture() {
-	const meshCache = new WeakMap<
-		BufferGeometry,
-		Map<boolean, { stamp: unknown[]; key: string; bytes: number }>
-	>();
-	return async function capture(
-		roots: readonly Object3D[],
-		epoch: Epoch,
-		previous: CaptureLease | null,
-		signal?: AbortSignal,
-	) {
-		const occurrences = new Map<string, { structure: string; transform: string }>();
-		const meshes = new Set<string>();
-		const materials = new Set<string>();
-		const changed: Occurrence[] = [];
-		const moved: Pick<Occurrence, 'path' | 'world'>[] = [];
-		const payload = new Map<string, MeshBytes>();
-		const resolved = new Map<string, OpticalMaterial>();
-		const unqualified: string[] = [];
-		const coverage = captureCoverage(previous?.coveragePlanes);
-		let bytes = 0;
+type PaneLook = { colour: string; roughness: number };
 
-		/** A qualified pane's plain-data tag, or null for every other surface. */
-		function paneSurface(material: SourceMaterial): { colour: string; roughness: number } | null {
-			const tag = (material.userData as { biskiqOpticalPane?: unknown } | undefined)
-				?.biskiqOpticalPane as { colour?: unknown; roughness?: unknown } | undefined;
-			if (!tag) return null;
-			if (typeof tag.colour !== 'string' || typeof tag.roughness !== 'number') return null;
-			return { colour: tag.colour, roughness: tag.roughness };
+/** A qualified pane's plain-data tag, or null for every other surface. */
+function paneSurface(material: SourceMaterial): PaneLook | null {
+	const tag = (material.userData as { biskiqOpticalPane?: unknown } | undefined)
+		?.biskiqOpticalPane as { colour?: unknown; roughness?: unknown } | undefined;
+	if (!tag) return null;
+	if (typeof tag.colour !== 'string' || typeof tag.roughness !== 'number') return null;
+	return { colour: tag.colour, roughness: tag.roughness };
+}
+
+/**
+ * One evaluated pane admission per occurrence, before any material is
+ * snapshotted. The stage runs the same `pane-admission.ts` on the same world
+ * triangles, so V1 cannot admit a pane playback refuses (or the reverse). A
+ * refused occurrence becomes an `unsupported` surface with the shared reason; D1
+ * labels every receiver behind it.
+ */
+function paneAdmissions(
+	sources: readonly { mesh: Mesh; source: readonly SourceMaterial[] }[],
+	paneSurface: (material: SourceMaterial) => PaneLook | null,
+): Map<string, PaneRefusal | null> {
+	const paneDecisions = new Map<string, PaneRefusal | null>();
+	const admitted: { key: string; admission: PaneQualified }[] = [];
+	const local = new Matrix4();
+	for (const { mesh, source } of sources) {
+		const paneIndices = source
+			.map((material, index) => (paneSurface(material) !== null ? index : -1))
+			.filter((index) => index >= 0);
+		if (paneIndices.length === 0) continue;
+		// Multi-material panes are handled per occurrence below; their geometry is
+		// still evaluated only when they are single-material.
+		if (Array.isArray(mesh.material)) continue;
+		const { path } = occurrencePath(mesh);
+		const instanced = mesh as InstancedMesh;
+		const instances = instanced.isInstancedMesh ? instanced.count : 1;
+		for (let instance = 0; instance < instances; instance += 1) {
+			const world = mesh.matrixWorld.clone();
+			if (instanced.isInstancedMesh) {
+				instanced.getMatrixAt(instance, local);
+				if (!(local.determinant() > 0)) continue;
+				world.multiply(local);
+			}
+			const id = instanced.isInstancedMesh ? path + '/instance/' + instance : path;
+			const triangles = worldTriangles(mesh, world);
+			const admission = triangles
+				? evaluatePaneGeometry(triangles.points, triangles.triangles)
+				: ({ status: 'refused', reason: 'nonplanar' } as const);
+			for (const materialIndex of paneIndices) {
+				const key = id + '\0' + materialIndex;
+				paneDecisions.set(key, admission.status === 'qualified' ? null : admission.reason);
+				if (admission.status === 'qualified') admitted.push({ key, admission });
+			}
 		}
+	}
+	const overlaps = findPaneOverlaps(admitted.map((entry) => entry.admission));
+	for (const [index, entry] of admitted.entries())
+		if (overlaps.has(index)) paneDecisions.set(entry.key, 'overlapping');
+	return paneDecisions;
+}
 
-		function snapshotMaterial(
-			material: SourceMaterial | undefined,
-			paneRefusal?: PaneRefusal,
-		) {
+type MaterialResolver = {
+	snapshot(material: SourceMaterial | undefined, paneRefusal?: PaneRefusal): string | null;
+};
+
+/** The per-material identity and surface resolution of one capture. */
+function createMaterialResolver(
+	coverage: ReturnType<typeof captureCoverage>,
+	resolved: Map<string, OpticalMaterial>,
+	materials: Set<string>,
+): MaterialResolver {
+	return {
+		snapshot(material, paneRefusal) {
 			if (!material?.visible || material.isShadowMaterial) return null;
 			const pane = paneSurface(material);
 			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
@@ -268,9 +306,10 @@ export function createOpticalCapture() {
 			if (prior) return prior.id;
 			// A refused pane is an unsupported interface: it keeps no coverage and
 			// it never carries a thin-sheet transmission into V1 or D1.
-			const layers = unsupportedMaterial || paneRefusal
-				? { coverage: null, provisional: false }
-				: coverage.read(material);
+			const layers =
+				unsupportedMaterial || paneRefusal
+					? { coverage: null, provisional: false }
+					: coverage.read(material);
 			const unsupported = layers.provisional
 				? 'unavailable-coverage'
 				: unsupportedMaterial
@@ -301,56 +340,37 @@ export function createOpticalCapture() {
 			resolved.set(key, result);
 			materials.add(id);
 			return id;
-		}
+		},
+	};
+}
+
+export function createOpticalCapture() {
+	const meshCache = new WeakMap<
+		BufferGeometry,
+		Map<boolean, { stamp: unknown[]; key: string; bytes: number }>
+	>();
+	return async function capture(
+		roots: readonly Object3D[],
+		epoch: Epoch,
+		previous: CaptureLease | null,
+		signal?: AbortSignal,
+	) {
+		const occurrences = new Map<string, { structure: string; transform: string }>();
+		const meshes = new Set<string>();
+		const materials = new Set<string>();
+		const changed: Occurrence[] = [];
+		const moved: Pick<Occurrence, 'path' | 'world'>[] = [];
+		const payload = new Map<string, MeshBytes>();
+		const resolved = new Map<string, OpticalMaterial>();
+		const unqualified: string[] = [];
+		const coverage = captureCoverage(previous?.coveragePlanes);
+		let bytes = 0;
+
+		const resolver = createMaterialResolver(coverage, resolved, materials);
 
 		const sources = participants(roots);
 
-		// One evaluated pane admission per occurrence, before any material is
-		// snapshotted. The stage runs the same `pane-admission.ts` on the same
-		// world triangles, so V1 cannot admit a pane playback refuses (or the
-		// reverse). A refused occurrence becomes an `unsupported` surface with
-		// the shared reason; D1 labels every receiver behind it.
-		const paneDecisions = new Map<string, PaneRefusal | null>();
-		{
-			const admitted: { key: string; admission: PaneQualified }[] = [];
-			const local = new Matrix4();
-			for (const { mesh, source } of sources) {
-				const paneIndices = source
-					.map((material, index) => (paneSurface(material) !== null ? index : -1))
-					.filter((index) => index >= 0);
-				if (paneIndices.length === 0) continue;
-				// Multi-material panes are handled per occurrence below; their
-				// geometry is still evaluated only when they are single-material.
-				if (Array.isArray(mesh.material)) continue;
-				const { path } = occurrencePath(mesh);
-				const instanced = mesh as InstancedMesh;
-				const instances = instanced.isInstancedMesh ? instanced.count : 1;
-				for (let instance = 0; instance < instances; instance += 1) {
-					const world = mesh.matrixWorld.clone();
-					if (instanced.isInstancedMesh) {
-						instanced.getMatrixAt(instance, local);
-						if (!(local.determinant() > 0)) continue;
-						world.multiply(local);
-					}
-					const id = instanced.isInstancedMesh ? path + '/instance/' + instance : path;
-					const triangles = worldTriangles(mesh, world);
-					const admission = triangles
-						? evaluatePaneGeometry(triangles.points, triangles.triangles)
-						: ({ status: 'refused', reason: 'nonplanar' } as const);
-					for (const materialIndex of paneIndices) {
-						const key = id + '\0' + materialIndex;
-						paneDecisions.set(
-							key,
-							admission.status === 'qualified' ? null : admission.reason,
-						);
-						if (admission.status === 'qualified') admitted.push({ key, admission });
-					}
-				}
-			}
-			const overlaps = findPaneOverlaps(admitted.map((entry) => entry.admission));
-			for (const [index, entry] of admitted.entries())
-				if (overlaps.has(index)) paneDecisions.set(entry.key, 'overlapping');
-		}
+		const paneDecisions = paneAdmissions(sources, paneSurface);
 
 		for (const { mesh, source } of sources) {
 			signal?.throwIfAborted();
@@ -406,7 +426,7 @@ export function createOpticalCapture() {
 			const activeMaterials = new Set(ranges.map(({ materialIndex }) => materialIndex));
 			const paneMultiMaterial = Array.isArray(mesh.material);
 			const baseIds = source.map((material, index) =>
-				activeMaterials.has(index) ? snapshotMaterial(material) : null,
+				activeMaterials.has(index) ? resolver.snapshot(material) : null,
 			);
 			if (ranges.every(({ materialIndex }) => baseIds[materialIndex] == null)) continue;
 			if (!meshes.has(entry.key)) {
@@ -443,7 +463,7 @@ export function createOpticalCapture() {
 								: paneDecisions.get(id + '\0' + materialIndex);
 						if (decision === undefined || decision === null) return base;
 						overridden = true;
-						return snapshotMaterial(material, decision);
+						return resolver.snapshot(material, decision);
 					});
 					if (overridden) materialIds = variants;
 				}

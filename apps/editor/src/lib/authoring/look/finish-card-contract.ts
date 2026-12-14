@@ -381,9 +381,7 @@ export function factorEdits(
 }
 
 export function pbrRecipeOf(recipe: Recipe | null | undefined) {
-	return recipe !== undefined && recipe !== null && isPbrRecipe(recipe)
-		? recipe
-		: undefined;
+	return recipe !== undefined && recipe !== null && isPbrRecipe(recipe) ? recipe : undefined;
 }
 
 export function recipeMetalnessOf(recipe: Recipe | null | undefined): number {

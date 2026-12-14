@@ -189,9 +189,7 @@ function sheetAttenuation(hit: OpticalHit, direction: Vector3): readonly [number
 	if (face.kind !== 'thin-sheet') return [1, 1, 1];
 	if (face.sheetColour === undefined) return face.transmission;
 	const cosine = Math.abs(
-		direction.x * hit.normal[0] +
-			direction.y * hit.normal[1] +
-			direction.z * hit.normal[2],
+		direction.x * hit.normal[0] + direction.y * hit.normal[1] + direction.z * hit.normal[2],
 	);
 	return sheetTransmissionLinear(Math.min(1, cosine), face.sheetColour);
 }

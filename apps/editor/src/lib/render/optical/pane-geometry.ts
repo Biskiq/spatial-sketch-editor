@@ -12,7 +12,10 @@ export type WorldTriangles = {
 	readonly triangles: Uint32Array;
 };
 
-export function worldTriangles(mesh: Mesh, matrix: Matrix4 = mesh.matrixWorld): WorldTriangles | null {
+export function worldTriangles(
+	mesh: Mesh,
+	matrix: Matrix4 = mesh.matrixWorld,
+): WorldTriangles | null {
 	const geometry = mesh.geometry;
 	const position = geometry.getAttribute('position');
 	if (!position) return null;
@@ -25,10 +28,8 @@ export function worldTriangles(mesh: Mesh, matrix: Matrix4 = mesh.matrixWorld): 
 		const x = position.getX(vertex);
 		const y = position.getY(vertex);
 		const z = position.getZ(vertex);
-		points[vertex * 3] =
-			elements[0]! * x + elements[4]! * y + elements[8]! * z + elements[12]!;
-		points[vertex * 3 + 1] =
-			elements[1]! * x + elements[5]! * y + elements[9]! * z + elements[13]!;
+		points[vertex * 3] = elements[0]! * x + elements[4]! * y + elements[8]! * z + elements[12]!;
+		points[vertex * 3 + 1] = elements[1]! * x + elements[5]! * y + elements[9]! * z + elements[13]!;
 		points[vertex * 3 + 2] =
 			elements[2]! * x + elements[6]! * y + elements[10]! * z + elements[14]!;
 	}

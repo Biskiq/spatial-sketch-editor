@@ -201,6 +201,9 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	renderer.setSize(SIZE, SIZE, false);
 	renderer.toneMapping = NoToneMapping;
 	renderer.outputColorSpace = SRGBColorSpace;
+	// The raster direct witness needs the shadow path the Stage enables. Set it
+	// before any material compiles, so no light node is built without shadows.
+	renderer.shadowMap.enabled = true;
 	await renderer.init();
 	const rawRender = renderer.render.bind(renderer);
 	const optics = createFrameOptics({ renderer, rawRender });
@@ -277,9 +280,31 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		camera.updateMatrixWorld(true);
 		renderer.setRenderTarget(target);
 		presenter.draw(scene, camera, () => renderer.render(scene, camera));
+		// A one-pixel read forces the draw to complete before the full readback;
+		// the WebGPU backend otherwise hands back the previous map's shading.
+		await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
 		pixels.set(await readRows(target));
 		return pixels.slice();
 	}
+
+	// The production fixture runs on the renderer before the optical probes. Its
+	// raster witness needs a shadow map the renderer has not already consumed on
+	// this canvas, and the probes' own many-scene history leaves one that the
+	// WebGPU backend will not refresh.
+	const production = await runProductionFixture({
+		renderer,
+		rawRender,
+		draw: drawWith,
+		raw: async (scene, camera) => {
+			scene.updateMatrixWorld(true);
+			camera.updateMatrixWorld(true);
+			renderer.setRenderTarget(target);
+			rawRender(scene, camera);
+			return readRows(target);
+		},
+		read: readHalf,
+		half: halfToFloat,
+	});
 
 	function patchMeans(frame: Frame) {
 		const means: Record<string, number[]> = {};
@@ -672,13 +697,6 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	camera.aspect = 1;
 	camera.updateProjectionMatrix();
 	costTarget.dispose();
-	const production = await runProductionFixture({
-		renderer,
-		rawRender,
-		draw: drawWith,
-		read: readHalf,
-		half: halfToFloat,
-	});
 	const frameCost = {
 		paneMs,
 		bareMs,
@@ -763,7 +781,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		},
 		residency,
 		frameCost,
-		production: production.detail,
+		production: { gates: production.gates, detail: production.detail },
 		unsupported: [...stats.unsupported, ...paneRows.flatMap(() => [])],
 		debug: { images: debugImages },
 	};

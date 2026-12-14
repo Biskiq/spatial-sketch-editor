@@ -72,10 +72,13 @@ const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
 const STORE = 'lib/render/resources/material-store.ts';
 /** The one sampled material builder; the store delegates the node constructor to it. */
 const FINISH = 'lib/render/resources/finish-sampling.ts';
-/** The store-delegated pane recipe: one node surface, no resolved sources. */
+/**
+ * The store-delegated pane recipe: the authored lit fallback and the optical
+ * occurrence. Both are one recipe's responses, so both live in this module.
+ */
 const PANE_RECIPE: Record<string, { count: number; owner: string }> = {
 	'lib/render/resources/thin-pane-material.ts': {
-		count: 1,
+		count: 2,
 		owner: 'Material recipe · G2 qualified thin pane'
 	}
 };
