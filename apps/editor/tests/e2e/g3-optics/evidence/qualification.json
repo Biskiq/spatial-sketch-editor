@@ -12,15 +12,15 @@
         "shadingLeakBelowHalfPercent": true,
         "ownedPixels": true
       },
-      "firstPassMs": 168,
-      "totalMs": 5559,
+      "firstPassMs": 147,
+      "totalMs": 3615,
       "passes": [
         {
           "spp": 1,
           "owned": 790,
           "bias": 0.01737195084336503,
           "rmse": 1.465252903051553,
-          "milliseconds": 74,
+          "milliseconds": 65,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -38,7 +38,7 @@
           "owned": 790,
           "bias": -0.006270005404634828,
           "rmse": 0.3022611930085319,
-          "milliseconds": 124,
+          "milliseconds": 106,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -57,7 +57,7 @@
           "owned": 790,
           "bias": -0.004224653317790845,
           "rmse": 0.09924137292154799,
-          "milliseconds": 333,
+          "milliseconds": 266,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -76,7 +76,7 @@
           "owned": 790,
           "bias": -0.0014873929164580645,
           "rmse": 0.05119839323957177,
-          "milliseconds": 1269,
+          "milliseconds": 869,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -95,7 +95,7 @@
           "owned": 790,
           "bias": -0.0019256194097247987,
           "rmse": 0.027801140077372343,
-          "milliseconds": 5463,
+          "milliseconds": 3531,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -137,14 +137,14 @@
         "spp": 64,
         "owned": 3042,
         "closure": "d1",
-        "closures": 129911,
+        "closures": 129914,
         "labels": [
           "caustic-omitted",
           "closure-diffuse-only",
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 8278,
+        "milliseconds": 4221,
         "workerBytes": 1228800
       },
       "readbackFlipped": false,
@@ -152,7 +152,7 @@
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009391628837825019,
+      "ownedRelativeError": 0.0009560647199934677,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
       "desktopMixedRes": {
@@ -171,8 +171,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.26,
-        "withOverlay": 0.18
+        "withoutOverlay": 0.13,
+        "withOverlay": 0.1
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -207,25 +207,25 @@
           "closure": "traced",
           "stats": {
             "paths": 194752,
-            "vertices": 621359,
-            "queries": 820814,
-            "triangles": 9411519,
+            "vertices": 621485,
+            "queries": 820890,
+            "triangles": 9409523,
             "truncatedDepth": 2,
             "truncatedWork": 0,
-            "roulette": 58902,
-            "spectral": 80168,
+            "roulette": 58978,
+            "spectral": 80151,
             "closures": 0,
             "closureMisses": 0,
-            "tracedIndirect": 131319,
-            "causticOmitted": 4696,
+            "tracedIndirect": 131358,
+            "causticOmitted": 4778,
             "stackOverflow": 0,
             "stackMismatch": 0,
             "coincident": 0,
-            "shadingLeak": 434,
+            "shadingLeak": 435,
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 7075.299999952316,
+          "milliseconds": 3981.2999999523163,
           "bytes": 1228800
         },
         "textureBytes": 196608
@@ -268,14 +268,14 @@
         "spp": 64,
         "owned": 3042,
         "closure": "d1",
-        "closures": 130145,
+        "closures": 130144,
         "labels": [
           "caustic-omitted",
           "closure-diffuse-only",
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 7212,
+        "milliseconds": 4594,
         "workerBytes": 1228800
       },
       "readbackFlipped": true,
@@ -283,7 +283,7 @@
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009416572473969177,
+      "ownedRelativeError": 0.000969191235731913,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
       "desktopMixedRes": {
@@ -302,8 +302,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.35,
-        "withOverlay": 0.52
+        "withoutOverlay": 0.42,
+        "withOverlay": 0.54
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -337,25 +337,25 @@
           "closure": "traced",
           "stats": {
             "paths": 194752,
-            "vertices": 621327,
-            "queries": 821030,
-            "triangles": 9411093,
+            "vertices": 621447,
+            "queries": 821282,
+            "triangles": 9415063,
             "truncatedDepth": 0,
             "truncatedWork": 0,
-            "roulette": 59050,
-            "spectral": 80256,
+            "roulette": 58934,
+            "spectral": 80274,
             "closures": 0,
             "closureMisses": 0,
-            "tracedIndirect": 131425,
-            "causticOmitted": 4660,
+            "tracedIndirect": 131438,
+            "causticOmitted": 4848,
             "stackOverflow": 0,
             "stackMismatch": 0,
             "coincident": 0,
-            "shadingLeak": 418,
+            "shadingLeak": 419,
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 5991.200000047684,
+          "milliseconds": 3982,
           "bytes": 1228800
         },
         "textureBytes": 196608

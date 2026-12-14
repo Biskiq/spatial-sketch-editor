@@ -26,7 +26,7 @@
       "unresolved": 0,
       "final": true,
       "closure": "d1",
-      "closures": 314484,
+      "closures": 314586,
       "labels": [
         "caustic-omitted",
         "closure-diffuse-only",
@@ -64,7 +64,7 @@
       "unresolved": 0,
       "final": true,
       "closure": "d1",
-      "closures": 313725,
+      "closures": 313683,
       "labels": [
         "caustic-omitted",
         "closure-diffuse-only",

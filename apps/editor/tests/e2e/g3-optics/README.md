@@ -67,13 +67,13 @@ dispersive torus (Cauchy A = 1.5, B = 0.008 µm²) in a uniform sky. 96×64 tile
 
 | spp | bias | RMSE | cumulative ms |
 | ---: | ---: | ---: | ---: |
-| 1 | +1.74 % | 1.47 | 98 |
-| 4 | −0.63 % | 0.30 | 164 |
-| 16 | −0.42 % | 0.099 | 469 |
-| 64 | −0.15 % | 0.051 | 1619 |
-| 256 | −0.19 % | 0.028 | 4637 |
+| 1 | +1.74 % | 1.47 | 65 |
+| 4 | −0.63 % | 0.30 | 171 |
+| 16 | −0.42 % | 0.099 | 437 |
+| 64 | −0.15 % | 0.051 | 1306 |
+| 256 | −0.19 % | 0.028 | 4837 |
 
-The first pass arrives at about 267 ms. RMSE falls as about 1/√spp. The large
+The first pass arrives at about 147 ms. RMSE falls as about 1/√spp. The large
 per-sample spread at low spp comes from the dispersive pixels: one sampled
 wavelength projects to signed RGB.
 
@@ -85,17 +85,17 @@ ownership) optical glass block occluded by a thin opaque foreground bar.
 | | WebGPU | WebGL2 |
 | --- | ---: | ---: |
 | Tile ownership vs raster silhouette (1-px 2×2 boundary band) | 100 / 3042 | 100 / 3042 |
-| Owned pixel vs tile radiance (max rel.) | 9.5e-4 (half float) | 9.6e-4 |
+| Owned pixel vs tile radiance (max rel.) | 9.6e-4 (half float) | 9.7e-4 |
 | Unowned pixel vs raster-only (max abs.) | 0 | 0 |
-| Real D1 closure hits in worker | 129 911 | 130 145 |
+| Real D1 closure hits in worker | 129 914 | 130 144 |
 | Secondary camera (capture) isolation error | 0 | 0 |
 | Desktop `640×420` → `480×315` thin foreground bar preservation (84 px, max err) | 0 | 0 |
 | Desktop `640×420` interior glass furnace mean (target `1.500`) | 1.4996 | 1.4998 |
 | Desktop `640×420` silhouette max halo dip vs `min(raster, interior)` (bound `< 0.075`) | 0.0113 | 0.0105 |
-| Tile settle (worker ms) | ≈4.5 s | ≈4.0 s |
-| Frame (CPU submit, ms) without / with overlay | 0.13 / 0.13 | 0.37 / 0.55 |
+| Tile settle (worker ms) | ≈4.2 s | ≈4.6 s |
+| Frame (CPU submit, ms) without / with overlay | 0.13 / 0.10 | 0.42 / 0.54 |
 | Overlay texture | 196 608 B | 196 608 B |
-| Worker tile buffer | 1 130 496 B | 1 130 496 B |
+| Worker tile buffer | 1 228 800 B | 1 228 800 B |
 | Motion hides + aborts; restarts at rest; Undo hides; recovers; no D1 → no tile | ✓ | ✓ |
 
 **Live Preview (`VisitorPreviewSurface`, both backends, `evidence/live-preview.json`).**
@@ -106,7 +106,7 @@ court and a closed `optical-solid/v1` glass box (`640×420` → `480×315`, `64 
 | --- | ---: | ---: |
 | D1 fine published (`skylight:bounce`) | ✓ (`12765.05`) | ✓ (`12765.05`) |
 | G3 final tile published (`g3:pass`, `closure: "d1"`) | ✓ (`8277` owned, `0` unresolved) | ✓ (`8277` owned, `0` unresolved) |
-| Real D1 closure hits | 314 484 | 313 725 |
+| Real D1 closure hits | 314 586 | 313 683 |
 | Labels | `caustic-omitted`, `closure-diffuse-only`, `closure-directional-coupling`, `mixed-resolution-conservative-ownership`, `tile-resolution-capped` | same |
 | Page errors | 0 | 0 |
 
@@ -137,9 +137,12 @@ derives the row order from the raster's own coverage and does not assume it.
   from the arrival side. It is counted, and the furnace gate keeps it below 0.5 %
   of paths.
 - **Deliberately bounded path truncation** (`path-truncated`: `MAX_DEPTH = 48`
-  or `PATH_TRIANGLE_BUDGET = 4e6` triangle tests): truncates remaining bounces,
-  labels the tile `path-truncated`, and retains the accumulated finite sample
-  radiance as qualified (analogous to Russian roulette).
+  or `PATH_TRIANGLE_BUDGET = 4e6` triangle tests): truncates the remaining
+  bounces, labels the tile `path-truncated`, and retains the accumulated finite
+  sample radiance as qualified. This is a labelled biased approximation: it
+  discards the truncated tail instead of continuing it, so it is not Russian
+  roulette, which keeps the mean unbiased by dividing the surviving throughput
+  by the survival probability.
 - **Unresolved transport termination** (`uncertain-paths`, `solid-stack-mismatch`,
   `stackOverflow`, `unshaded-material`, `non-finite-throughput`): marks
   `sample.qualified = false` (`invalidCount > 0`), withholds tile replacement
