@@ -45,7 +45,6 @@ export {
 export { formMeshDigest } from './digest';
 export {
 	FORM_SURFACE_CHART_VERSION,
-	chartJacobian,
 	formSurfacePoint,
 	formTriangleChart,
 	frameScales,
@@ -66,14 +65,42 @@ export {
 } from './surface-transition';
 export {
 	chartBarycentric,
+	chartJacobian,
 	clipConvex,
 	polygonArea,
 	ringContains,
 	ringStrictlyContains,
 	triangleSetOverlap,
 	type Chart2,
+	type ChartVec3,
 } from './chart-geometry';
+export {
+	REVOLVE_ANGLE_PERIOD,
+	REVOLVE_POLE_RADIUS_EPSILON,
+	REVOLVE_SURFACE_CHART_VERSION,
+	locateRevolvePoint,
+	meridianSegmentLength,
+	revolveAngleOfStep,
+	revolveSurfacePoint,
+	revolveTriangleChart,
+	revolveTurningAxis,
+	wrapRevolveAngle,
+	type RevolveChartRefusal,
+	type RevolveConstructionHints,
+	type RevolvePoleEnd,
+	type RevolveSurfacePoint,
+	type RevolveSurfaceRole,
+	type RevolveTriangleChart,
+} from './revolve-chart';
+export {
+	revolvePointAt,
+	revolveSurfaceTransition,
+	type RevolveEvaluation,
+	type RevolveTransition,
+	type RevolveTransitionPiece,
+} from './revolve-transition';
 export { GeometryCoreError } from './errors';
+export type { TransitionClass as ChartTransitionClass } from './chart-transition';
 export {
 	chartDomainPoint,
 	chartDomainTransition,

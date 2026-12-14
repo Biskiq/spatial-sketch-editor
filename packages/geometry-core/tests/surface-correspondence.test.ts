@@ -164,7 +164,12 @@ describe('S1 · Form kernel provenance', () => {
 		expect(corrupted).toMatchObject({ kind: 'refused', code: 'missing-provenance' });
 		const { vertexPoint: _dropped, ...bare } = mesh;
 		expect(formTriangleChart(bare, frame, side)).toMatchObject({ kind: 'refused', code: 'missing-provenance' });
-		expect(formTriangleChart({ ...mesh, revolve: {} as never }, frame, side)).toMatchObject({ code: 'revolved' });
+		// S2 admits a real revolved chart; unusable revolve metadata refuses instead of
+		// reading a position, and never falls back to the extrusion chart.
+		expect(formTriangleChart({ ...mesh, revolve: {} as never }, frame, side)).toMatchObject({
+			kind: 'refused',
+			code: 'missing-provenance',
+		});
 	});
 });
 

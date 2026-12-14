@@ -6,7 +6,7 @@
  * status (`defined`, `ambiguous-roll`, `undefined-orientation`) and evaluates
  * the surface tangent at the hit.
  */
-import type { FormChartFrame, FormMesh } from '@portfolio/geometry-core';
+import { type FormChartFrame, type FormMesh } from '@portfolio/geometry-core';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import { surfaceKey } from '@portfolio/layout-core/plan';
 import type { SceneSurfaceRef } from '@portfolio/project-model/scene';
@@ -33,6 +33,13 @@ import {
 import { layoutWallAnswer } from './layout-surface-answers';
 import type { SurfaceAnswer } from './trace-correspondence';
 import { formSurfaceAnswer } from './trace-participants';
+import { revolveContextFromFormMesh } from './material-frame-revolve';
+
+export {
+	revolveContextFromFormMesh,
+	scanRevolveMesh,
+	type RevolveScan,
+} from './material-frame-revolve';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -58,6 +65,7 @@ export function constructionFrameHintsFromSurfaceAnswer(
 	let segmentAxis: Vec3 | undefined;
 	let chainageAxis: Vec3 | undefined;
 	let heightAxis: Vec3 | undefined;
+	let turningAxis: Vec3 | undefined;
 
 	if (answer.owner === 'form') {
 		extrusionAxis = normalizeOrUndefined(answer.hints.extrusionAxis);
@@ -66,6 +74,12 @@ export function constructionFrameHintsFromSurfaceAnswer(
 		}
 		if (defined.has('segment')) {
 			segmentAxis = normalizeOrUndefined(answer.dPda);
+		}
+		// S2: a turned role advertises its authored turning axis, so a stock grain
+		// can follow the lathe axis and the meridian tangent. At a pole the answer
+		// advertises neither an angle nor a meridian tangent.
+		if (defined.has('turning')) {
+			turningAxis = normalizeOrUndefined(answer.hints.turningAxis);
 		}
 	} else if (answer.owner === 'layout') {
 		if (answer.kind === 'persistent') {
@@ -95,6 +109,7 @@ export function constructionFrameHintsFromSurfaceAnswer(
 		...(segmentAxis === undefined ? {} : { segmentAxis }),
 		...(chainageAxis === undefined ? {} : { chainageAxis }),
 		...(heightAxis === undefined ? {} : { heightAxis }),
+		...(turningAxis === undefined ? {} : { turningAxis }),
 	};
 }
 
@@ -366,6 +381,7 @@ export function formSolidWoodContext(
 			readonly scale: readonly [number, number, number];
 			readonly generator: {
 				readonly kind: string;
+				readonly axis?: 'x' | 'y' | 'z';
 				readonly plane?: 'plan' | 'elevation';
 				readonly extent?: number;
 			};
@@ -374,8 +390,15 @@ export function formSolidWoodContext(
 	evaluated: { readonly mesh: FormMesh; readonly plane: 'plan' | 'elevation' },
 ): LazySolidWoodContext {
 	return lazySolidWoodContext(entity.materialFrame, () => {
+		if (entity.form.generator.kind === 'revolve') {
+			return revolveContextFromFormMesh({
+				entityId: entity.id,
+				materialFrame: entity.materialFrame,
+				mesh: evaluated.mesh,
+			});
+		}
 		if (entity.form.generator.kind !== 'extrude') {
-			// S2 owns repeated and revolved surfaces; no C1 chart exists for them.
+			// A family this editor does not build has no construction evidence.
 			return {
 				...(entity.materialFrame === undefined ? {} : { materialFrame: entity.materialFrame }),
 				hints: { defined: [] },

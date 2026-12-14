@@ -26,6 +26,7 @@ import {
 	type WorldBounds,
 } from './chart-transition';
 import type { FormMesh } from './extrude';
+import { revolveSurfaceTransition } from './revolve-transition';
 import { formTriangleChart, frameScales, sideRun, type FormChartFrame } from './surface-chart';
 
 export type FormEvaluation = {
@@ -35,7 +36,9 @@ export type FormEvaluation = {
 	readonly contentId: string;
 };
 
-export type TransitionClass = 'isometry' | 'deformation' | 'birth' | 'death' | 'ambiguous';
+import type { TransitionClass } from './chart-transition';
+
+export type { TransitionClass } from './chart-transition';
 
 export type FormTransitionPiece = {
 	readonly roleKey: string;
@@ -204,6 +207,11 @@ export function formSurfaceTransition(
 	previous: FormEvaluation,
 	next: FormEvaluation,
 ): FormTransition {
+	// A turned body reads its keyed meridian roles through the S2 reader. A
+	// generator-kind change has no shared chart family and is fully ambiguous.
+	if (previous.mesh.revolve !== undefined || next.mesh.revolve !== undefined) {
+		return revolveSurfaceTransition(previous, next);
+	}
 	const oldDomains = roleDomains(previous);
 	const newDomains = roleDomains(next);
 	const planeChanged = previous.frame.plane !== next.frame.plane;
