@@ -26,12 +26,30 @@
  * at its own target one metre down local −Z. A local shadow camera takes the
  * descriptor's **derived** near and far (P6) and reprojects whenever either
  * changed, so a finite Reach and an Unlimited world never share a stale frustum.
- * Map size, bias and layer rules stay Three's per-kind defaults. The Sun takes
- * its world position, target and full shadow configuration, and its shadow
- * camera's projection is recomputed whenever the frustum is applied.
+ * Map size, bias and layer rules stay Three's per-kind defaults. A G1 Area is a
+ * RectAreaLight at its holder's origin, emitting down local −Z with intensity =
+ * luminance (nits) and its authored shadow request on `userData.castShadowRequest`
+ * (raster area light is unshadowed; settled transport samples it). Its visible
+ * luminous face is a world surface, so the representation draws it with a
+ * MaterialStore lease (`area-light-face.ts`). A profiled Point draws its pinned
+ * Type C distribution as a light color node, applied before the raster shadow
+ * map, at its authored peak candela; the table also stays on
+ * `userData.photometric` for settled transport. The Sun takes its world
+ * position, target and full shadow configuration, and its shadow camera's
+ * projection is recomputed whenever the frustum is applied.
  */
-import { DirectionalLight, PointLight, SpotLight } from 'three';
-import { lightKey, type LightDescriptor, type LightKind } from './light-descriptor';
+import { DirectionalLight, PointLight, RectAreaLight, SpotLight } from 'three';
+import {
+	lightKey,
+	type LightDescriptor,
+	type LightKind,
+	type PointLightDescriptor,
+} from './light-descriptor';
+import {
+	createPhotometricPreview,
+	radiantColorNode,
+	type PhotometricPreview,
+} from './photometric-preview';
 import { LIFTED_RENDER_LAYER } from '$lib/render/render-layers';
 
 /** The realized light for each descriptor kind. */
@@ -39,7 +57,9 @@ export type RealizedLight<K extends LightKind = LightKind> = K extends 'point'
 	? PointLight
 	: K extends 'spot'
 		? SpotLight
-		: DirectionalLight;
+		: K extends 'area'
+			? RectAreaLight
+			: DirectionalLight;
 
 export type LightLease<K extends LightKind = LightKind> = {
 	readonly kind: K;
@@ -75,6 +95,9 @@ export type LightStore = {
 
 function construct(kind: LightKind): RealizedLight {
 	switch (kind) {
+		case 'area':
+			// RectAreaLight sits at its holder's origin and emits down local −Z.
+			return new RectAreaLight();
 		case 'point':
 			return new PointLight();
 		case 'spot': {
@@ -114,12 +137,41 @@ function applyLocalShadowCamera(
 	camera.updateProjectionMatrix();
 }
 
+/**
+ * Raster intensity of a Point: its authored candela along the table peak. A
+ * profiled Point's angular factor is the light color node, not an intensity
+ * reduction, so the shadow map scales the directional term as a whole.
+ */
+export function rasterPointIntensity(
+	descriptor: Extract<LightDescriptor, { kind: 'point' }>,
+): number {
+	return descriptor.intensity;
+}
+
 function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 	light.color.set(descriptor.color);
-	light.intensity = descriptor.intensity;
 	switch (descriptor.kind) {
+		case 'area': {
+			const area = light as RectAreaLight;
+			area.intensity = descriptor.luminance;
+			area.width = descriptor.width;
+			area.height = descriptor.height;
+			area.userData.castShadowRequest = descriptor.castShadow;
+			return;
+		}
 		case 'point': {
 			const point = light as PointLight;
+			point.intensity = rasterPointIntensity(descriptor);
+			point.userData.photometric =
+				descriptor.profile === undefined
+					? undefined
+					: {
+							table: descriptor.profile.table,
+							peak: descriptor.profile.peak,
+							digest: descriptor.profile.digest,
+							integral: descriptor.profile.integral,
+							candela: descriptor.intensity,
+						};
 			point.distance = descriptor.distance;
 			point.decay = descriptor.decay;
 			point.castShadow = descriptor.castShadow;
@@ -129,6 +181,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 		}
 		case 'spot': {
 			const spot = light as SpotLight;
+			spot.intensity = descriptor.intensity;
 			spot.distance = descriptor.distance;
 			spot.decay = descriptor.decay;
 			spot.angle = descriptor.angle;
@@ -141,6 +194,7 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 		case 'sun':
 		case 'moon': {
 			const sun = light as DirectionalLight;
+			sun.intensity = descriptor.intensity;
 			const { shadow } = descriptor;
 			sun.position.set(...descriptor.position);
 			sun.castShadow = descriptor.castShadow;
@@ -174,7 +228,49 @@ function apply(light: RealizedLight, descriptor: LightDescriptor): void {
 	}
 }
 
-export function createLightStore(bindLocal?: (light: PointLight | SpotLight) => void): LightStore {
+/** The raster profile node of each realized Point, and its unwrapped base color. */
+const previews = new WeakMap<
+	PointLight,
+	{ readonly preview: PhotometricPreview; readonly base: unknown }
+>();
+
+/**
+ * Install the profile factor after any realization hook. `bindLocal` may set a
+ * color node (E2's fog transmittance does); the factor multiplies it and never
+ * replaces it, so the two light modulations compose in one path.
+ */
+type ColorNodeLight = PointLight & { colorNode?: { mul(node: unknown): unknown } };
+
+function installPreview(light: PointLight, descriptor: PointLightDescriptor): void {
+	const point = light as ColorNodeLight;
+	const base: unknown = point.colorNode ?? radiantColorNode(light);
+	const preview = createPhotometricPreview(light);
+	preview.update(descriptor.profile);
+	Object.assign(light, { colorNode: (base as { mul(node: unknown): unknown }).mul(preview.node) });
+	previews.set(light, { preview, base });
+}
+
+/** Update an installed preview, install one, or restore the unprofiled base color. */
+function updatePreview(light: PointLight, descriptor: PointLightDescriptor): void {
+	const entry = previews.get(light);
+	if (descriptor.profile === undefined) {
+		if (entry === undefined) return;
+		(light as ColorNodeLight).colorNode = entry.base as ColorNodeLight['colorNode'];
+		entry.preview.dispose();
+		previews.delete(light);
+		return;
+	}
+	if (entry === undefined) {
+		installPreview(light, descriptor);
+		return;
+	}
+	entry.preview.update(descriptor.profile);
+}
+
+export function createLightStore(
+	/** Called once per realized Point/Spot, after `apply` and before the profile. */
+	bindLocal?: (light: PointLight | SpotLight) => void,
+): LightStore {
 	const held = new Set<{ release(): void }>();
 	let created = 0;
 	let disposedCount = 0;
@@ -188,6 +284,9 @@ export function createLightStore(bindLocal?: (light: PointLight | SpotLight) => 
 			const light = construct(kind) as RealizedLight<D['kind']>;
 			apply(light, descriptor);
 			if (light instanceof PointLight || light instanceof SpotLight) bindLocal?.(light);
+			if (light instanceof PointLight && (descriptor as PointLightDescriptor).profile) {
+				installPreview(light, descriptor as PointLightDescriptor);
+			}
 			created += 1;
 			let key = lightKey(descriptor);
 			let released = false;
@@ -207,6 +306,7 @@ export function createLightStore(bindLocal?: (light: PointLight | SpotLight) => 
 					const nextKey = lightKey(next);
 					if (nextKey === key) return false;
 					apply(light, next);
+					if (light instanceof PointLight) updatePreview(light, next as PointLightDescriptor);
 					key = nextKey;
 					updated += 1;
 					return true;
@@ -215,6 +315,8 @@ export function createLightStore(bindLocal?: (light: PointLight | SpotLight) => 
 					if (released) return;
 					released = true;
 					held.delete(lease);
+					if (light instanceof PointLight) previews.get(light)?.preview.dispose();
+					previews.delete(light as PointLight);
 					light.removeFromParent();
 					if (light instanceof DirectionalLight) light.target.removeFromParent();
 					light.dispose();

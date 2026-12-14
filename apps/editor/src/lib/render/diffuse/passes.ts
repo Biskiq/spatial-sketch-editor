@@ -222,7 +222,10 @@ function castPatchShadows(
 			continue;
 		}
 		const origin = vec3((j) => point.position[j]! + point.normal[j]! * options.offset);
-		castShadow(scene, light, origin, point.normal, row, k, pass.work.shadow);
+		castShadow(scene, light, origin, point.normal, row, k, pass.work.shadow, undefined, [
+			sample(k, 3),
+			sample(k, 4),
+		]);
 	}
 }
 
@@ -252,35 +255,27 @@ export async function gatherPhase(
 			row = gatherRays(scene, set, receiver, row, gatherCount, o.seed, o.offset, work.gather);
 		} else row = gatherRays(scene, set, receiver, null, gatherCount, o.seed, o.offset, work.gather);
 		const state: ReceiverState = { row, shadows: new Map() };
+		const origin = vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset);
 		for (const light of lights) {
 			const lk = shadowKey(light);
 			const prior = old?.shadows.get(lk);
+			// A G1 rectangle is a finite source: its receiver averages shadowRays
+			// shared-sampler emitter points; a punctual or distant source is one segment.
+			const uv = stream(o.seed, `${key}#emitter:${lk}`);
+			const cast = (row: ShadowRow, k: number) =>
+				castShadow(scene, light, origin, receiver.normal, row, k, work.shadow, undefined, [
+					uv(k, 0),
+					uv(k, 1),
+				]);
 			let s: ShadowRow;
 			if (prior) {
 				s = cloneShadow(prior);
 				const stale = staleShadows(s, boxes);
-				for (const k of stale)
-					castShadow(
-						scene,
-						light,
-						vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset),
-						receiver.normal,
-						s,
-						k,
-						work.shadow,
-					);
+				for (const k of stale) cast(s, k);
 				work.shadow.recast += stale.length;
 			} else {
-				s = emptyShadow(1);
-				castShadow(
-					scene,
-					light,
-					vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset),
-					receiver.normal,
-					s,
-					0,
-					work.shadow,
-				);
+				s = emptyShadow(light.kind === 'rect' ? o.shadowRays : 1);
+				for (let k = 0; k < s.count; k++) cast(s, k);
 			}
 			state.shadows.set(lk, s);
 		}
@@ -295,8 +290,9 @@ export async function displayPhase(
 	pass: Pass,
 	request: DisplayRequest | undefined,
 	x: { x: Float64Array; first: Float64Array; fog?: import('../weather/bounds').Fog },
+	lights: readonly DiffuseLight[],
 ) {
-	const { scene, set, previous, boxes, checkpoint } = pass;
+	const { scene, set, previous, boxes, checkpoint, options } = pass;
 	const display = new Map<DisplayLevel, DisplayRetained>();
 	for (const [level, kept] of previous?.display ?? [])
 		display.set(level, { ...kept, boxes: [...kept.boxes, ...boxes] });
@@ -319,6 +315,10 @@ export async function displayPhase(
 				boxes: kept?.boxes ?? [],
 			},
 			checkpoint,
+			lights,
+			options.offset,
+			options.shadowRays,
+			options.seed,
 		);
 		product = gathered.product;
 		display.set(request.level, {

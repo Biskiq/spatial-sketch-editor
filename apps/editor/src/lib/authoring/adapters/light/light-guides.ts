@@ -9,7 +9,7 @@
 import { sceneEntityBaseY } from '$lib/authoring/stage/stage-adapter-host';
 import type { Vec3 } from '@portfolio/project-model/scene';
 import type { StageAdapterContext } from '$lib/authoring/stage/stage-adapter-host';
-import { lightForward } from '../../look/light-aim';
+import { lightAxes, lightForward } from '../../look/light-aim';
 import {
 	drawableSpotAngle,
 	isWideBeam,
@@ -158,6 +158,25 @@ export function guideSegments(
 			derivedSegments.push([light.position, capCenter]);
 			segments.push([add(capCenter, scale(right, 0.07)), add(capCenter, scale(right, -0.07))]);
 		}
+	} else if (light.light === 'area') {
+		// The luminous rectangle's outline and a short stroke along its emitting face.
+		const [x, y] = lightAxes(light.rotation);
+		const hx = scale(x, light.width / 2);
+		const hy = scale(y, light.height / 2);
+		const corners = [
+			add(add(light.position, hx), hy),
+			add(sub(light.position, hx), hy),
+			sub(sub(light.position, hx), hy),
+			sub(add(light.position, hx), hy),
+		];
+		for (let index = 0; index < 4; index += 1) {
+			segments.push([corners[index]!, corners[(index + 1) % 4]!]);
+		}
+		const forward = normalize(lightForward(light.rotation));
+		derivedSegments.push([
+			light.position,
+			add(light.position, scale(forward, Math.max(light.width, light.height) / 2)),
+		]);
 	} else if (light.light === 'point') {
 		const range = lightRange(light);
 		const height = Math.max(0, light.position[1] - datumMeters);

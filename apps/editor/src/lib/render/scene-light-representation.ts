@@ -1,7 +1,7 @@
 /**
  * The retained representation of authored Scene lights.
  *
- * Authored Point and Spot lights are items of the resolved light description,
+ * Authored Point, Spot and Area lights are items of the resolved light description,
  * realized by the Canvas `LightStore` and placed here, with the representation
  * contract every other retained family has:
  *
@@ -14,8 +14,10 @@
  *  item releases its lease, and `dispose` releases every lease.
  *
  * The holder carries the entity's position, Euler rotation and uniform scale;
- * the light sits at its origin and a Spot aims down its local −Z (the store's
- * realization), so an authored rotation steers the cone.
+ * the light sits at its origin and a Spot or Area aims down its local −Z (the
+ * store's realization), so an authored rotation steers the cone or the panel.
+ * Every realized light carries its entity id as `userData.sourceId`; an Area's
+ * luminous face (`area-light-faces.ts`) shares it.
  */
 import { Group } from 'three';
 import type { LightLease, LightStore } from './resources/light-store';
@@ -51,7 +53,7 @@ export type SceneLightRepresentation = {
 
 type Entry = {
 	readonly holder: Group;
-	lease: LightLease<'point' | 'spot'>;
+	lease: LightLease<'point' | 'spot' | 'area'>;
 	key: string;
 	placementKey: string;
 };
@@ -73,8 +75,9 @@ export function createSceneLightRepresentation(options: {
 	let last: SceneLightDescription | null = null;
 	let disposed = false;
 
-	function acquire(holder: Group, item: SceneLightItem): LightLease<'point' | 'spot'> {
+	function acquire(holder: Group, item: SceneLightItem): LightLease<'point' | 'spot' | 'area'> {
 		const lease = lights.acquire(item.light);
+		lease.light.userData.sourceId = item.id;
 		holder.add(lease.light);
 		return lease;
 	}

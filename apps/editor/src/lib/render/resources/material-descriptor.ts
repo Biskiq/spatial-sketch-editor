@@ -295,6 +295,12 @@ export type StandardMaterialDescriptor = {
 export type BasicMaterialDescriptor = {
 	readonly kind: 'basic';
 	readonly color: MaterialColor;
+	/**
+	 * A scene-linear colour applied without 8-bit quantization, in the renderer's
+	 * working space. A G1 luminous face carries its panel's radiance in nits
+	 * (Lᵥ = Φ/(πA)), which no sRGB hex can represent; absent keeps `color` exactly.
+	 */
+	readonly linear?: readonly [number, number, number];
 	readonly wireframe?: boolean;
 	readonly toneMapped?: boolean;
 	/** Absent means `false`: the geometry's colour attribute is ignored. */

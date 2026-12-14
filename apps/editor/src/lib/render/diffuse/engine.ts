@@ -390,11 +390,12 @@ export class DiffuseEngine {
 		});
 		await lap('gather');
 
-		const { display, product } = await displayPhase(pass, request.display, {
-			x: solution.x,
-			fog,
-			first,
-		});
+		const { display, product } = await displayPhase(
+			pass,
+			request.display,
+			{ x: solution.x, fog, first },
+			lights,
+		);
 		await lap('display');
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);

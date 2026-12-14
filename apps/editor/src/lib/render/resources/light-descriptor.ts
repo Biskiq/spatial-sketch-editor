@@ -7,8 +7,9 @@
  * it can be compared, keyed and tested without a renderer, exactly like a
  * material descriptor (`material-descriptor.ts`).
  *
- * The kinds are the T2 kinds and nothing more: an authored **Point** and
- * **Spot**, and the Sky's one **Sun**. Authored Directional is retired (Scene
+ * The kinds are the T2 kinds and the G1 shaped fixtures: an authored **Point**
+ * (optionally with a pinned Type C profile), **Spot** and **Area** rectangle,
+ * and the Sky's one **Sun**. Authored Directional is retired (Scene
  * format 7); the Sun is not an authored kind and is never reachable from
  * a Scene entity.
  *
@@ -38,12 +39,41 @@ export const PHYSICAL_LIGHT_DECAY = 2;
 /** Why a requested local shadow has no finite projection; see `$lib/light/projection`. */
 export type LocalShadowRefusal = 'reach-out-of-range' | 'spot-half-angle-out-of-range';
 
+/**
+ * A pinned IES LM-63 Type C table as plain data: structurally the project
+ * model's `PhotometricTable`, spelled here so the descriptor imports nothing.
+ */
+export type PhotometricTableData = {
+	readonly format: 'lm63-type-c';
+	readonly vertical: readonly number[];
+	readonly horizontal: readonly number[];
+	readonly candela: readonly (readonly number[])[];
+	readonly multiplier: number;
+	readonly license: string;
+};
+
+/**
+ * A Point's pinned Type C profile (G1). `intensity` stays the authored candela
+ * along the table peak; I(ω) = intensity · h(ω) / peak. `flux` is the emitted
+ * lumens that implies, and `digest` identifies the table in the key.
+ */
+export type PhotometricProfileDescriptor = {
+	readonly table: PhotometricTableData;
+	/** The table's own peak value, in its own candela scale. */
+	readonly peak: number;
+	/** ∫h dω over the sphere, in the table's scale × sr. */
+	readonly integral: number;
+	readonly digest: string;
+};
+
 export type PointLightDescriptor = {
 	readonly kind: 'point';
 	/** sRGB CSS colour. */
 	readonly color: string;
-	/** Candela. */
+	/** Candela (along the profile peak when profiled). */
 	readonly intensity: number;
+	/** G1 pinned profile; absent for an isotropic Point. */
+	readonly profile?: PhotometricProfileDescriptor;
 	/** Metres; 0 is unbounded. */
 	readonly distance: number;
 	readonly decay: number;
@@ -78,6 +108,32 @@ export type SpotLightDescriptor = {
 	readonly shadowFar?: number;
 	/** Why a requested shadow is not drawn; the authored light is unchanged. */
 	readonly shadowRefused?: LocalShadowRefusal;
+};
+
+/**
+ * A G1 one-sided rectangular emitter, centred on its holder and emitting down
+ * local −Z (Three's RectAreaLight). `luminance` is Lᵥ = Φᵥ / (π · width ·
+ * height), which is Three's RectAreaLight `intensity`. Raster RectAreaLight
+ * draws unshadowed direct light; the authored shadow request is carried for the
+ * settled transport (the G1 estimator), never silently dropped.
+ */
+export type AreaLightDescriptor = {
+	readonly kind: 'area';
+	readonly color: string;
+	/** Metres along local X. */
+	readonly width: number;
+	/** Metres along local Y. */
+	readonly height: number;
+	/** cd/m² (nits). */
+	readonly luminance: number;
+	/** Authored shadow request, honoured by settled transport. */
+	readonly castShadow: boolean;
+	/**
+	 * The visible luminous face's scene-linear radiance in nits, Lᵥ × colour: the
+	 * same radiance this light emits. The face emits nothing itself; it is the
+	 * source's own visible appearance under the World's display shoulder.
+	 */
+	readonly panel: LightVec3;
 };
 
 export type SunShadowDescriptor = {
@@ -119,6 +175,7 @@ export type MoonLightDescriptor = Omit<SunLightDescriptor, 'kind'> & { readonly 
 export type LightDescriptor =
 	| PointLightDescriptor
 	| SpotLightDescriptor
+	| AreaLightDescriptor
 	| SunLightDescriptor
 	| MoonLightDescriptor;
 export type LightKind = LightDescriptor['kind'];
@@ -135,7 +192,9 @@ function vec(value: LightVec3): string {
 export function lightKey(descriptor: LightDescriptor): string {
 	switch (descriptor.kind) {
 		case 'point':
-			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
+			return `point|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}|${descriptor.profile?.digest ?? '-'}`;
+		case 'area':
+			return `area|${descriptor.color}|${descriptor.width}|${descriptor.height}|${descriptor.luminance}|${descriptor.castShadow}|${vec(descriptor.panel)}`;
 		case 'spot':
 			return `spot|${descriptor.color}|${descriptor.intensity}|${descriptor.distance}|${descriptor.decay}|${descriptor.angle}|${descriptor.penumbra}|${descriptor.castShadow}|${descriptor.shadowNear ?? '-'}|${descriptor.shadowFar ?? '-'}|${descriptor.shadowRefused ?? '-'}`;
 		case 'sun':

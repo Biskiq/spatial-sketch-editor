@@ -10,6 +10,7 @@
  * Tagged `@internal` — never imported outside `scene-codec/`.
  */
 import { cloneFormSource, cloneSceneEntity } from '../scene';
+import { cloneLightFlux, cloneLightProfile } from '../scene/light-sources';
 import type {
 	CameraFramingEnvelope,
 	SceneCameraViewKeyframe,
@@ -111,6 +112,21 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 				: { materialFrame: structuredClone(entity.materialFrame) }),
 		} as SceneFormEntity;
 	}
+	if (entity.light === 'area') {
+		return {
+			kind: 'light',
+			id: entity.id,
+			name: entity.name,
+			light: 'area',
+			color: entity.color,
+			width: entity.width,
+			height: entity.height,
+			flux: cloneLightFlux(entity.flux),
+			castShadow: entity.castShadow,
+			position: [...entity.position],
+			rotation: [...entity.rotation],
+		};
+	}
 	if (entity.light === 'spot') {
 		return {
 			kind: 'light',
@@ -140,6 +156,7 @@ export function cloneEntity(entity: SceneEntity): SceneEntity {
 		rotation: [...entity.rotation],
 		...(entity.scale === undefined ? {} : { scale: entity.scale }),
 		...(entity.range === undefined ? {} : { range: entity.range }),
+		...(entity.profile === undefined ? {} : { profile: cloneLightProfile(entity.profile) }),
 	};
 }
 

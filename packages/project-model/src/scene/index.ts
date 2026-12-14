@@ -126,6 +126,20 @@ export {
 	surfaceAlignmentIsIdentity,
 } from '../scene/surface-alignment';
 
+export {
+	areaLuminance,
+	cloneLightFlux,
+	cloneLightProfile,
+	fluxLumens,
+	MAX_AREA_LIGHT_EDGE_METERS,
+	MAX_LIGHT_FLUX_LUMENS,
+	readSceneLightFlux,
+	readSceneLightProfile,
+	type LightFieldReport,
+	type SceneLightFlux,
+	type SceneLightProfile,
+} from './light-sources';
+
 export type { SceneValidationOptions } from '../scene-validation';
 
 export {

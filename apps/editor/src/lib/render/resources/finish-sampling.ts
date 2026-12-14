@@ -26,9 +26,11 @@
  * `metalnessNode`, `aoNode` and `normalNode` carry the whole plan.
  */
 import {
+	Color,
 	LinearSRGBColorSpace,
 	MeshBasicNodeMaterial,
 	MeshStandardNodeMaterial,
+	type ColorRepresentation,
 	type Texture,
 } from 'three/webgpu';
 import {
@@ -81,6 +83,21 @@ export type EmissiveMaterial = {
 	emissive?: { setRGB(r: number, g: number, b: number, colorSpace: string): void };
 	emissiveIntensity?: number;
 };
+
+/**
+ * Writes a Basic surface's colour: the authored hex, or a scene-linear colour —
+ * a G1 luminous face's panel radiance in nits — with no 8-bit sRGB round trip.
+ * A Basic descriptor is never a sampled Finish, so this stays beside the one
+ * emission writer rather than in a second material factory.
+ */
+export function basicColor(descriptor: {
+	readonly color: number | string;
+	readonly linear?: readonly [number, number, number];
+}): ColorRepresentation {
+	if (descriptor.linear === undefined) return descriptor.color;
+	const [r, g, b] = descriptor.linear;
+	return new Color().setRGB(r, g, b, LinearSRGBColorSpace);
+}
 
 export function applyLinkedEmission(
 	material: EmissiveMaterial,
