@@ -121,8 +121,10 @@ export type FrameOptics = {
 export function createFrameOptics(options: {
 	readonly renderer: WebGPURenderer;
 	readonly rawRender: (scene: Object3D, camera: Camera) => void;
+	/** Ask the surface for one more frame when a secondary pass held a due map off. */
+	readonly requestFrame?: () => void;
 }): FrameOptics {
-	const { renderer, rawRender } = options;
+	const { renderer, rawRender, requestFrame } = options;
 	let background: Target | null = null;
 	const reflections = new Map<string, Target>();
 	const paneBindings = new Map<Mesh, PaneBinding>();
@@ -208,7 +210,10 @@ export function createFrameOptics(options: {
 	 * the ink layer excluded and the receiver plane clipped.
 	 *
 	 * The renderer state this pass touches is restored before returning: target,
-	 * tone mapping, auto-clear and the camera's layer mask.
+	 * tone mapping, auto-clear and the camera's layer mask. Returns whether the
+	 * pass had to hold a due shadow map off; the caller then asks for one more
+	 * frame, because this pass sampled the previous map and only the World draw
+	 * after it refreshes the due one.
 	 */
 	function renderView(
 		scene: Object3D,
@@ -217,7 +222,7 @@ export function createFrameOptics(options: {
 		hidden: readonly Object3D[],
 		inkLayer: number | null,
 		signal: { passes: number },
-	): void {
+	): boolean {
 		const previousTarget = renderer.getRenderTarget();
 		const previousTone = renderer.toneMapping;
 		const previousAutoClear = renderer.autoClear;
@@ -242,6 +247,10 @@ export function createFrameOptics(options: {
 			autoUpdate: shadow.autoUpdate,
 			needsUpdate: shadow.needsUpdate,
 		}));
+		// A map with `autoUpdate` on is refreshed every frame, so a follow-up
+		// request would add a frame without ever catching up. Only a one-shot due
+		// map (the on-demand Stage) needs the follow-up.
+		const suppressedDue = shadows.some((shadow) => !shadow.autoUpdate && shadow.needsUpdate);
 		try {
 			for (const object of visible) object.visible = false;
 			// No secondary pass renders a shadow map: a map drawn while a pane is
@@ -271,6 +280,7 @@ export function createFrameOptics(options: {
 			renderer.toneMapping = previousTone;
 			renderer.setRenderTarget(previousTarget);
 		}
+		return suppressedDue;
 	}
 
 	function prepare(scene: Object3D, camera: Camera, inkLayer: number | null): boolean {
@@ -358,12 +368,15 @@ export function createFrameOptics(options: {
 		// The mirror draws itself hidden, then panes draw their reflected views.
 		// The background resolve keeps the mirror: a pane in front of it transmits
 		// the mirror's resolved image, not the world behind the mirror.
+		let suppressedDue = false;
 		if (mirrorView !== null && mirrorTarget !== null && mirrorBinding.current !== null) {
-			renderView(scene, mirrorView, mirrorTarget, withMirror, inkLayer, signal);
+			suppressedDue =
+				renderView(scene, mirrorView, mirrorTarget, withMirror, inkLayer, signal) || suppressedDue;
 			mirrorBinding.current.radiance.setSource(mirrorTarget.target.texture);
 		}
 		for (const entry of admitted)
-			renderView(scene, entry.view, entry.target, withMirror, inkLayer, signal);
+			suppressedDue =
+				renderView(scene, entry.view, entry.target, withMirror, inkLayer, signal) || suppressedDue;
 
 		let resolved: Target | null = null;
 		if (admitted.length > 0) {
@@ -374,7 +387,8 @@ export function createFrameOptics(options: {
 			// leave the pane's own shadow out of it.
 			const resolveView = camera.clone() as Camera;
 			resolveView.layers.mask = camera.layers.mask;
-			renderView(scene, resolveView, resolved, hidden, inkLayer, signal);
+			suppressedDue =
+				renderView(scene, resolveView, resolved, hidden, inkLayer, signal) || suppressedDue;
 			const resolution = new Vector2(width, height);
 			for (const entry of admitted)
 				entry.binding.occurrence.setSources(
@@ -393,6 +407,13 @@ export function createFrameOptics(options: {
 		// applies instead of presenting an opaque segment as transmission.
 		if (receivers.rasterShadow)
 			for (const entry of admitted) unsupported.push(`pane-raster-direct:${entry.pane.mesh.uuid}`);
+
+		// A secondary pass sampled the previous map because it had to keep the
+		// due one for the World draw. The World draw refreshes it just below; ask
+		// for one more frame so the pane and mirror settle on the fresh map. An
+		// on-demand Stage would otherwise hold the stale image until an unrelated
+		// redraw.
+		if (suppressedDue) requestFrame?.();
 
 		// Release every target this frame did not use: a removed pane must not
 		// leave a surface-sized float target resident.

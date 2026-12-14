@@ -22,6 +22,8 @@ import {
 	DirectionalLight,
 	DoubleSide,
 	Float32BufferAttribute,
+	InstancedMesh,
+	Matrix4,
 	Mesh,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
@@ -731,6 +733,74 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	};
 	sunScene.remove(sunPane, sunControl, sun, sun.target, sunFloor);
 
+	// ---------------------------------- a due map must not stay stale (W9)
+	// The Stage renders shadow maps on change. Secondary passes hold a due map
+	// off so the World draw can refresh it with the receivers visible; the pass
+	// itself therefore samples the previous map. Without one follow-up frame the
+	// pane keeps the stale shadow until an unrelated redraw.
+	const w9Scene = new Scene();
+	w9Scene.background = new Color(0x000000);
+	const w9Floor = new Mesh(
+		new PlaneGeometry(12, 12),
+		new MeshStandardNodeMaterial({ color: 0x808080, roughness: 1, metalness: 0 }),
+	);
+	w9Floor.rotation.x = -Math.PI / 2;
+	w9Floor.receiveShadow = true;
+	const w9Sun = new DirectionalLight(0xffffff, Math.PI);
+	w9Sun.position.set(0, 8, 0);
+	w9Sun.target.position.set(0, 0, 0);
+	w9Sun.castShadow = true;
+	w9Sun.shadow.mapSize.set(1024, 1024);
+	w9Sun.shadow.camera.left = -4;
+	w9Sun.shadow.camera.right = 4;
+	w9Sun.shadow.camera.top = 4;
+	w9Sun.shadow.camera.bottom = -4;
+	w9Sun.shadow.camera.near = 0.1;
+	w9Sun.shadow.camera.far = 30;
+	w9Sun.shadow.camera.updateProjectionMatrix();
+	// The production Stage updates on change, not every frame.
+	w9Sun.shadow.autoUpdate = false;
+	w9Sun.shadow.needsUpdate = true;
+	const w9Pane = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+	w9Pane.rotation.x = -Math.PI / 2;
+	w9Pane.position.y = 2;
+	w9Pane.castShadow = true;
+	w9Scene.add(w9Floor, w9Pane, w9Sun, w9Sun.target);
+	const w9Camera = cameraAt([0, 5, 0.01], [0, 0, 0]);
+	for (let frame = 0; frame < 3; frame += 1) await context.draw(presenter, w9Scene, w9Camera);
+	const w9Shadowed = mean(await context.draw(presenter, w9Scene, w9Camera), SIZE / 2, SIZE / 2);
+	// Move the light: the floor under the pane is now lit, and the map is due.
+	w9Sun.position.set(24, 8, 0);
+	w9Sun.updateMatrixWorld(true);
+	w9Sun.shadow.needsUpdate = true;
+	let w9Requests = 0;
+	presenter.setFrameRequester(() => {
+		w9Requests += 1;
+	});
+	const w9First = mean(await context.draw(presenter, w9Scene, w9Camera), SIZE / 2, SIZE / 2);
+	const w9FirstRequests = w9Requests;
+	const w9Settled = mean(await context.draw(presenter, w9Scene, w9Camera), SIZE / 2, SIZE / 2);
+	presenter.setFrameRequester(null);
+	// The open control: hide the pane, refresh the map once, then read the same patch.
+	w9Pane.visible = false;
+	w9Sun.shadow.needsUpdate = true;
+	const w9Open = mean(await context.draw(presenter, w9Scene, w9Camera), SIZE / 2, SIZE / 2);
+	w9Scene.remove(w9Floor, w9Pane, w9Sun, w9Sun.target);
+
+	// ------------------------------------------ an instanced pane is refused
+	// One InstancedMesh has one transform per instance; the evaluated geometry
+	// reads the mesh's own matrix. Two non-coplanar instances would otherwise be
+	// reflected with one plane, so the occurrence is refused and labelled.
+	const instancedPane = new InstancedMesh(new PlaneGeometry(2, 2), sharedPane, 2);
+	instancedPane.setMatrixAt(0, new Matrix4());
+	instancedPane.setMatrixAt(1, new Matrix4().makeRotationY(Math.PI / 2).setPosition(3, 0, 0));
+	instancedPane.instanceMatrix.needsUpdate = true;
+	refusalScene.add(instancedPane);
+	await context.draw(presenter, refusalScene, refusalCamera);
+	const instancedStats = presenter.stats().optics;
+	const instancedReleased = instancedPane.material === sharedPane;
+	refusalScene.remove(instancedPane);
+
 	// --------------------------- cap and near clip settle before the hidden set
 	// A qualified pane beyond the reflection cap falls back to opaque. That
 	// fallback must also be opaque in the mirror's view: it is released before
@@ -935,6 +1005,15 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			overlapStats.unsupported.filter((reason) => reason.startsWith('pane-overlapping:')).length === 2,
 		overlapCapture:
 			overlapSurfaces.length > 0 && overlapSurfaces.every((reason) => reason === 'pane-overlapping'),
+		instancedRefused:
+			instancedStats.admittedPanes === 0 &&
+			instancedStats.unsupported.filter((reason) => reason.startsWith('pane-instanced:')).length === 1 &&
+			instancedReleased,
+		w9FollowUp: w9FirstRequests >= 1 && w9First[0]! < 3,
+		// The follow-up frame must move the pane off the stale map without
+		// exceeding the open control; the 8-bit patch makes a transmission ratio
+		// a weaker assertion than this difference.
+		w9SettledOnFreshMap: w9Settled[0]! > w9First[0]! + 8 && w9Settled[0]! <= w9Open[0]!,
 		inkExcluded: inkPixels !== null && inkInReflection === 0 && worldInReflection > 50,
 		stackViewRefusal: stackRefused.fallbackPanes === 2 && stackReasons.length === 2,
 		stackViewRecovery: stackRecovered.admittedPanes === 2 && stackRecovered.fallbackPanes === 0,
@@ -1091,6 +1170,17 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				thick: slabStats.unsupported,
 				overlap: overlapStats.unsupported,
 				centre: bentCentre,
+			},
+			instanced: {
+				admitted: instancedStats.admittedPanes,
+				unsupported: instancedStats.unsupported,
+			},
+			w9: {
+				shadowed: w9Shadowed,
+				first: w9First,
+				settled: w9Settled,
+				open: w9Open,
+				requests: w9FirstRequests,
 			},
 			greenInReflection,
 			greenInBackground,

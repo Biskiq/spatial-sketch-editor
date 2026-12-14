@@ -9,9 +9,12 @@
  *
  * ## Refusal order
  *
- * 1. Geometry: `evaluatePaneGeometry` refuses a nonplanar or thick occurrence.
- * 2. Coplanar footprint overlap: both panes are refused (`overlapping`).
- * 3. Projected overlap on distinct planes: the primary camera draws one sheet per
+ * 1. Instancing: one `InstancedMesh` has one transform per instance, and the
+ *    evaluated geometry below reads the mesh's own matrix only. It is refused
+ *    (`instanced`) rather than reflected with one instance's plane.
+ * 2. Geometry: `evaluatePaneGeometry` refuses a nonplanar or thick occurrence.
+ * 3. Coplanar footprint overlap: both panes are refused (`overlapping`).
+ * 4. Projected overlap on distinct planes: the primary camera draws one sheet per
  *    pixel, so both panes are refused (`overlapping`, playback-only). V1 keeps
  *    the physical sheets; G3 owns multi-interface traversal.
  *
@@ -102,6 +105,13 @@ function collectCandidates(
 		const material = object.material as Material;
 		const surface = paneSurfaceOf(material);
 		if (surface) {
+			// Per-instance transforms are not part of the evaluated geometry, so an
+			// instanced occurrence would be admitted with the mesh's plane even when
+			// its instances are not coplanar. Refuse it with a stable reason.
+			if ((object as Mesh & { isInstancedMesh?: boolean }).isInstancedMesh === true) {
+				unsupported.push(`pane-instanced:${object.uuid}`);
+				return;
+			}
 			const world = worldTriangles(object);
 			const admission = world
 				? evaluatePaneGeometry(world.points, world.triangles)

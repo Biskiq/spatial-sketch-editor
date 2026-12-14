@@ -17,6 +17,7 @@ import {
 } from '$lib/authoring/look/finish-editor.svelte';
 import { materialTreatmentFacts } from '$lib/content/material-presentation';
 import { getMaterial, materialById } from '$lib/content/materials';
+import { MATERIAL_PROFILE } from '@portfolio/project-model/materials';
 import type { MaterialId } from '@portfolio/project-model/scene';
 
 const facts = materialTreatmentFacts((id: MaterialId) => (materialById.has(id) ? getMaterial(id).label : id));
@@ -219,7 +220,7 @@ describe('Material editor facet (T2.S8 U6)', () => {
 
 		it('names the material when the offending mapping is its own binding mapping', () => {
 			const recipe = {
-				profile: 'standard',
+				profile: MATERIAL_PROFILE,
 				color: '#ffffff',
 				roughness: 1,
 				metalness: 0,
@@ -300,7 +301,7 @@ describe('Material editor facet (T2.S8 U6)', () => {
 
 		it('uses the verified local image and keeps convention and channel conversion', () => {
 			const recipe = {
-				profile: 'standard',
+				profile: MATERIAL_PROFILE,
 				color: '#ffffff',
 				roughness: 1,
 				metalness: 0,

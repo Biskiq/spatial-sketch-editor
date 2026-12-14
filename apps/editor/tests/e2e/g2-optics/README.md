@@ -53,7 +53,8 @@ producer on the **same evaluated world triangles** (`pane-geometry.ts`):
   another qualified pane;
 - **refused**: `nonplanar`, `thick` (a second parallel layer ≥ 1 mm away or ≥ 5 %
   of the area), `overlapping` (two coplanar panes with intersecting footprints),
-  or `multi-material`;
+  `multi-material`, or `instanced` (an `InstancedMesh` occurrence, whose
+  per-instance transforms playback does not read);
 - **refused in playback only**: `pane-overlapping-view:<uuid>`. Two distinct
   planes whose *projected* footprints overlap would make the raster show one
   sheet where V1 sees several interfaces. Playback refuses both panes and keeps
@@ -91,7 +92,11 @@ the presenting camera would consume the pane's own shadow before the World draw.
 
 No secondary pass renders a shadow map. Every light's policy is saved, held off
 for the pass, and restored, so the World draw refreshes the due maps with the
-panes visible, in the same pass as the shading that samples them.
+panes visible, in the same pass as the shading that samples them. A pass that had
+to hold a **due** map off sampled the previous one; the stage therefore asks the
+presenter for one follow-up frame, and the secondary views settle on the fresh
+map instead of holding a stale shadow on an on-demand Stage. A per-frame shadow
+update (`autoUpdate`) needs no such request because frames continue.
 
 The World draw itself is unchanged: tone mapping, shoulder and ink stay on the
 one output. Targets unused by the frame are released in that frame, so residency
@@ -154,7 +159,7 @@ scenes are 256²; the frame-cost batch is 1280×720.
 ## Measured — 2026-12-14
 
 Both backends pass all 13 original optical gates plus the production-integration
-gate (50 fixture sub-gates). Values are from `evidence/qualification.json`.
+gate (53 fixture sub-gates). Values are from `evidence/qualification.json`.
 
 | Gate | Bound | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
@@ -190,6 +195,8 @@ Production integration (`fixture.ts`), both backends:
 | Gold mirror tint | (255, 147, 30) against `F0` (255, 147.4, 29.8); `F0` applied once |
 | Capture during a live binding | (255, 4, 0) and (0, 255, 4): match the presenter reference exactly |
 | Refusal releases the binding | authored material and `castShadow` restored before the next frame |
+| Instanced pane, two non-coplanar instances | refused (`pane-instanced`), 0 admitted, authored material kept |
+| Due shadow after a light move (W9) | one follow-up frame requested; through-pane 0 → 17 against open 18 |
 | Capture reason parity | same `pane-<reason>` surfaces |
 | Ink card in a reflected view | 0 pixels (excluded) |
 | Card behind the pane in the reflected view | 0 green pixels (clipped); 18 906 in the background |
@@ -228,9 +235,9 @@ backend; the fixture scenes are the ones that exercise the refusal reasons.
 
 - **Admitted**: planar, one-interface panes with qualified roughness
   (`isQualifiedSheetRoughness`) and a resolved reflection view.
-- **Refused, opaque fallback, labelled**: nonplanar, thick, overlapping and
-  multi-material panes. Playback keeps the authored material; V1 emits
-  `unsupported`; D1 reports uncertainty. Nothing is silently approximated.
+- **Refused, opaque fallback, labelled**: nonplanar, thick, overlapping,
+  multi-material and instanced panes. Playback keeps the authored material; V1
+  emits `unsupported`; D1 reports uncertainty. Nothing is silently approximated.
 - **Codec**: `pbr-thin-pane/v1` stays native-only. No new authoring surface,
   no imported pane representation.
 - **Mirror**: one dominant planar metal; a classic store material is converted
@@ -300,10 +307,15 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - **Raster direct light is an opaque segment.** A shadow-casting non-Area light
   does not transmit a sheet; the pane keeps its authored `castShadow` and the
   stage reports `pane-raster-direct:<uuid>`. The Area term (D1) carries `T` once.
-  A coloured transmissive shadow path is not implemented.
+  A coloured transmissive shadow path is not implemented. Raster direct treats
+  the pane as opaque while D1's incident term applies the sheet once, so D1 can
+  light a floor patch that the raster shows in shadow. Nothing is counted twice;
+  the split is explicit and the pane is labelled.
 - **Secondary passes render no shadow map.** The stage holds the maps off during
   a pass and restores every light's policy, so the World draw refreshes them with
-  the panes visible. A capture that must show a pane's shadow needs the same
+  the panes visible. A due map sampled by such a pass is one frame behind; the
+  stage asks for one follow-up frame, so an on-demand Stage settles without an
+  unrelated redraw. A capture that must show a pane's shadow needs the same
   treatment.
 - **A pane has no thickness in playback.** The back face draws the same sheet
   with the facing normal; there is no second interface.
@@ -321,8 +333,9 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   reduced reflection resolution is the first lever if a budget is set.
 - **Deferred follow-ups (M1–M6 of the G2 acceptance review).** Mirror and pane
   dominance ignore camera visibility; an off-screen receiver can take a pass slot
-  and pay for it. Instanced panes are not supported per instance and are refused
-  in playback. Orthographic cameras get no oblique clip and no label. A
+  and pay for it. Instanced panes stay unsupported per instance; playback refuses
+  them (`pane-instanced`) instead of reflecting the mesh's plane. Orthographic
+  cameras get no oblique clip and no label. A
   `castShadow` change inside the World draw bypasses shadow invalidation. Binding
   reuse now reasserts the occurrence material instead of accepting the authored
   one. Worst-case residency and frame cost (4 passes) are not measured.
