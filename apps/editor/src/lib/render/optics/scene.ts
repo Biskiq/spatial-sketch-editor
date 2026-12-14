@@ -36,7 +36,7 @@ function buildMesh(data: MeshBytes) {
 	let bytes = data.position.byteLength + (data.index?.byteLength ?? 0);
 	let accelerationBytes = 0;
 	const point = new Vector3();
-	const ranges = data.ranges.map((range, rangeIndex) => {
+	const ranges = data.ranges.map((range) => {
 		if (
 			!Number.isInteger(range.start / 3) ||
 			!Number.isInteger(range.count / 3) ||

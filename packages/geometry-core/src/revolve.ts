@@ -210,7 +210,8 @@ function validateMeridian(input: RevolveFormInput): ValidatedMeridian {
 	const scaledClosingDr = closingDr * avgRadialScale;
 	const scaledClosingDh = closingDh * axialScale;
 	const perimeter =
-		arclength[count - 1]! + Math.sqrt(scaledClosingDr * scaledClosingDr + scaledClosingDh * scaledClosingDh);
+		arclength[count - 1]! +
+		Math.sqrt(scaledClosingDr * scaledClosingDr + scaledClosingDh * scaledClosingDh);
 
 	return {
 		count,

@@ -119,7 +119,9 @@ export type DefinitionGeometryStats = {
 	readonly accelerationsReused: number;
 };
 
-const definitionCache = new Map<string, EvaluatedDefinition | null>();
+type DefinitionBase = Omit<EvaluatedDefinition, 'revision'>;
+/** The content-derived evaluation only; a revision is supplied per request. */
+const definitionCache = new Map<string, DefinitionBase | null>();
 const surfaceCache = new Map<string, MemberSurface>();
 const chartCache = new WeakMap<FormMesh, readonly MemberChart[] | null>();
 
@@ -245,13 +247,27 @@ export function evaluatedDefinition(
 	revision?: string,
 ): EvaluatedDefinition | null {
 	const contentKey = objectDefinitionContentKey(definition);
-	const hit = definitionCache.get(contentKey);
-	if (hit !== undefined) return hit;
-	const evaluated = evaluatedDefinitionOf(definition);
-	if (evaluated === null) {
-		remember(definitionCache, contentKey, null, DEFINITION_EVALUATION_CACHE_LIMIT);
-		return null;
+	let base = definitionCache.get(contentKey);
+	if (base === undefined) {
+		const evaluated = evaluatedDefinitionOf(definition);
+		if (evaluated === null) {
+			remember(definitionCache, contentKey, null, DEFINITION_EVALUATION_CACHE_LIMIT);
+			return null;
+		}
+		base = memberTableOf(contentKey, definition, evaluated);
+		remember(definitionCache, contentKey, base, DEFINITION_EVALUATION_CACHE_LIMIT);
 	}
+	// The revision is the caller's accepted identity, never part of the shared
+	// content-derived table: equal content under a new revision must report the
+	// new revision, and an unversioned read must not poison a later one.
+	return base === null ? null : revision === undefined ? base : { ...base, revision };
+}
+
+function memberTableOf(
+	contentKey: string,
+	definition: ObjectDefinition,
+	evaluated: NonNullable<ReturnType<typeof evaluatedDefinitionOf>>,
+): DefinitionBase {
 	const uses = new Map<string, ObjectMemberUse>();
 	for (const use of objectMemberUses(definition)) uses.set(use.memberId, use);
 	const members: EvaluatedMember[] = [];
@@ -270,13 +286,12 @@ export function evaluatedDefinition(
 			surface: surface === null ? null : { surface, charts: chartTableOf(surface) },
 		});
 	}
-	const result: EvaluatedDefinition = {
+	const drawn = members.some((member) => member.surface !== null);
+	return {
 		contentKey,
 		members,
-		contactMinY: evaluated.bounds.min[1],
-		...(revision === undefined ? {} : { revision }),
-	};
-	return remember(definitionCache, contentKey, result, DEFINITION_EVALUATION_CACHE_LIMIT);
+		contactMinY: drawn ? evaluated.bounds.min[1] : null,
+	} as DefinitionBase;
 }
 
 /** The evaluated member that owns one definition path, or null. */
@@ -354,7 +369,7 @@ export function sharedAcceleration(surface: MemberSurface): SharedAcceleration |
 	}
 	// A coverage disagreement is a defect, not a refusal: let it surface.
 	const acceleration: OpticalAcceleration = opticalAccelerationStore.intern(
-		() => opticalAccelerationOf(owned, primitive, claim, { targetLeafSize: 1 }),
+		() => opticalAccelerationOf(owned, primitive, claim),
 		claim,
 		's2',
 	);

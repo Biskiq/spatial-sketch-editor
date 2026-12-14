@@ -664,24 +664,13 @@ describe('revolve chart · revision relation', () => {
 });
 
 /* ------------------------------------------------------------------------- *
- * BLOCKED · kernel defects pinned as known failures
+ * Correspondence contract: the turned transition over the same chart.
  *
- * The correspondence layer in `revolve-transition.ts` cannot answer today. Two
- * independent defects, both precise and both reported to the S2 owner:
- *
- * 1. `weightsIn` computes `wa`/`wb` with the opposite winding from its own
- *    `area`, so every interior point is rejected (`wa < -tolerance`) and
- *    `rolePoint` returns null for *every* role. `chartBarycentric` in
- *    `chart-geometry.ts` is already correct and should be used instead.
- * 2. `SAMPLE_ANGLE = Math.PI * 0.37` is one fixed angle. A pole fan's chart
- *    pinches to a point at `s = 0`, so that angle leaves the fan for small `s`
- *    even with correct barycentrics. Sampling a sector mid-angle,
- *    `(k + 0.5) * 2π / 64`, is covered by every fan and quad at every `s`.
- *
- * Each test below states the required contract. Flip `it.fails` to `it` when
- * the owning fix lands; the pinned assertions are then the acceptance.
+ * These tests read every role of an unchanged turn as an isometry, refuse a
+ * pole or an out-of-domain point, and sample every sector mid-angle so a fan
+ * triangle is covered at every `s`. They are ordinary `it` tests: the kernel
+ * defects they once pinned are fixed.
  * ------------------------------------------------------------------------- */
-
 describe('revolve chart · correspondence contract', () => {
 	it('treats every role of an unchanged turn as an isometry', () => {
 		const rebuilt = revolveSurfaceTransition(

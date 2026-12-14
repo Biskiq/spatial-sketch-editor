@@ -145,10 +145,7 @@ export type FormChartRefusal = {
 	readonly message: string;
 };
 
-function turnedChart(
-	mesh: FormMesh,
-	triangle: number,
-): FormTriangleChart | FormChartRefusal {
+function turnedChart(mesh: FormMesh, triangle: number): FormTriangleChart | FormChartRefusal {
 	const chart = revolveTriangleChart(mesh, triangle);
 	if ('kind' in chart) {
 		return {
@@ -378,7 +375,7 @@ export function formSurfacePoint(
 						extrusionAxis: axis,
 						segment: { key: chart.role.segmentKey, interval: chart.segmentInterval! },
 						defined: ['extrusion', 'segment'],
-				  }
+					}
 				: { extrusionAxis: axis, defined: ['extrusion', 'profile-plane'] },
 	};
 }

@@ -566,11 +566,11 @@ export type {
 } from '../object-definition';
 export {
 	OBJECT_DEFINITION_CORRESPONDENCE_VERSION,
-	objectDefinitionContentKey,
 	objectDefinitionRevisionRelation,
 	objectMemberUses,
 	resolveAuthoredMemberTargets,
 } from '../object-definition-correspondence';
+export { objectDefinitionContentKey } from '../object-definition-content';
 export type {
 	AuthoredMemberResolution,
 	AuthoredMemberResolutionOptions,

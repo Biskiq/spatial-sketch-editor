@@ -54,6 +54,9 @@ export type OpticalAccelerationClaim = {
 	readonly coverage: string;
 	readonly triangles: number;
 	readonly indexLength: number;
+	/** The exact values `coverage` fingerprints; compared again on a hit. */
+	readonly positions: ArrayLike<number>;
+	readonly index: ArrayLike<number> | null;
 };
 
 export type OpticalAcceleration = OpticalAccelerationClaim & {
@@ -88,10 +91,18 @@ const fnv = (seed: number, bytes: Uint8Array): number => {
 	return hash >>> 0;
 };
 
-const bytesOf = (values: ArrayLike<number>): Uint8Array =>
-	values instanceof Float32Array || values instanceof Uint32Array || values instanceof Int32Array
-		? new Uint8Array(values.buffer, values.byteOffset, values.byteLength)
-		: Uint8Array.from(values, (value) => value & 0xff);
+const bytesOf = (values: ArrayLike<number>): Uint8Array => {
+	// Only a typed array has exact bytes. A plain array is refused rather than
+	// silently collapsed through `value & 0xff`.
+	if (!ArrayBuffer.isView(values)) throw new Error('acceleration-unsupported-array');
+	return new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
+};
+
+const sameValues = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+	if (a.length !== b.length) return false;
+	for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false;
+	return true;
+};
 
 /**
  * The coverage identity of one tree: exact position and index bytes plus the
@@ -122,13 +133,27 @@ export function accelerationClaimOf(
 		coverage: accelerationCoverageKey(coverage),
 		triangles: primitive.triangleCount,
 		indexLength: primitive.indices.length,
+		positions: coverage.positions,
+		index: coverage.index,
 	};
 }
 
+/**
+ * A literal agreement, not the fingerprint's word: the resident tree must have
+ * been built over exactly these position and index values. `agrees` is only the
+ * cheap pre-check; `sameCoverage` compares every value again on a hit.
+ */
 const agrees = (record: OpticalAccelerationClaim, claim: OpticalAccelerationClaim) =>
 	record.coverage === claim.coverage &&
 	record.triangles === claim.triangles &&
 	record.indexLength === claim.indexLength;
+
+const sameCoverage = (record: OpticalAccelerationClaim, claim: OpticalAccelerationClaim) =>
+	agrees(record, claim) &&
+	sameValues(record.positions, claim.positions) &&
+	(record.index === null
+		? claim.index === null
+		: claim.index !== null && sameValues(record.index, claim.index));
 
 export class OpticalAccelerationStore {
 	#entries = new Map<string, OpticalAcceleration>();
@@ -160,14 +185,20 @@ export class OpticalAccelerationStore {
 		claim: OpticalAccelerationClaim,
 		owner = 'v1',
 	): OpticalAcceleration {
-		const key = `cov:${claim.coverage}`;
+		const base = `cov:${claim.coverage}`;
 		const counters = this.#owner(owner);
 		this.#installs += 1;
 		counters.installs += 1;
-		const hit = this.#entries.get(key);
-		if (hit !== undefined) {
-			if (!agrees(hit, claim))
-				throw new Error('acceleration-coverage-mismatch');
+		// A fingerprint collision must not serve a tree over other triangles. An
+		// inexact key keeps probing its own chain and otherwise builds separately.
+		let key = base;
+		for (let slot = 1; ; slot += 1) {
+			const hit = this.#entries.get(key);
+			if (hit === undefined) break;
+			if (!sameCoverage(hit, claim)) {
+				key = `${base}#${slot}`;
+				continue;
+			}
 			this.#reuses += 1;
 			counters.reuses += 1;
 			// Refresh recency: move to the tail of the insertion order.
@@ -176,7 +207,7 @@ export class OpticalAccelerationStore {
 			return hit;
 		}
 		const built = build();
-		if (!agrees(built, claim)) throw new Error('acceleration-claim-mismatch');
+		if (!sameCoverage(built, claim)) throw new Error('acceleration-claim-mismatch');
 		this.#builds += 1;
 		counters.builds += 1;
 		this.#entries.set(key, built);
@@ -190,22 +221,16 @@ export class OpticalAccelerationStore {
 		return built;
 	}
 
-	/** A live entry, or null when it was evicted or released. */
+	/** A live entry for the base coverage key, or null. */
 	get(key: string): OpticalAcceleration | null {
-		const hit = this.#entries.get(`cov:${key.startsWith('cov:') ? key.slice(4) : key}`) ?? null;
-		return hit;
+		const base = `cov:${key.startsWith('cov:') ? key.slice(4) : key}`;
+		return this.#entries.get(base) ?? null;
 	}
 
-	/** True while this exact record is the store's resident entry. */
+	/** True while this exact record is resident under any slot of its coverage. */
 	holds(record: OpticalAcceleration): boolean {
-		return this.#entries.get(`cov:${record.coverage}`) === record;
-	}
-
-	/** Drop this owner's keys and counters, for example when a cache resets. */
-	releasePrefix(prefix: string): void {
-		for (const key of [...this.#entries.keys()]) {
-			if (key.startsWith(prefix)) this.#entries.delete(key);
-		}
+		for (const entry of this.#entries.values()) if (entry === record) return true;
+		return false;
 	}
 
 	stats(owner?: string): OpticalAccelerationStats {

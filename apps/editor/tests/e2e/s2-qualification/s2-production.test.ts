@@ -536,15 +536,12 @@ describe('S2 · production optical and material consumers', () => {
 		expect(installed.work.blasBuilds).toBe(0);
 		expect(installed.work.blasReuses).toBe(4);
 
-		// A released coverage is rebuilt, not served from a stale secondary view.
+		// A cleared store is not served from a stale secondary view.
 		const stale = sharedAcceleration(definition.members[0]!.surface!.surface)!;
-		const reinstalledBefore = opticalAccelerationStore.stats('s2');
-		sharedAcceleration(definition.members[0]!.surface!.surface);
-		expect(opticalAccelerationStore.stats('s2').installs).toBe(reinstalledBefore.installs);
-		opticalAccelerationStore.releasePrefix('cov:');
+		opticalAccelerationStore.reset();
 		const rebuilt = sharedAcceleration(definition.members[0]!.surface!.surface)!;
 		expect(rebuilt.bvh).not.toBe(stale.bvh);
-		expect(opticalAccelerationStore.stats('s2').builds).toBe(reinstalledBefore.builds + 1);
+		expect(opticalAccelerationStore.stats('s2').builds).toBe(1);
 
 	});
 

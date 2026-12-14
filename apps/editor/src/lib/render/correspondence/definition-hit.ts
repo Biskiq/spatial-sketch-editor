@@ -15,7 +15,11 @@
  */
 import { formSurfacePoint, type FormMesh } from '@portfolio/geometry-core';
 import type { ObjectMemberPath } from '@portfolio/project-model/scene-planning';
-import { memberFrame, type EvaluatedDefinition, type EvaluatedMember } from '../definition-geometry';
+import {
+	memberFrame,
+	type EvaluatedDefinition,
+	type EvaluatedMember,
+} from '../definition-geometry';
 import type { SurfaceAnswer } from './trace-correspondence';
 
 export const DEFINITION_HIT_VERSION = 'editor/definition-hit/1';
@@ -48,7 +52,8 @@ export function definitionOccurrenceOf(
 	}
 	if (!Array.isArray(parsed) || parsed.length < 3) return null;
 	const [kind, rootId, memberId] = parsed;
-	if (kind !== 'scene-entity' || typeof rootId !== 'string' || typeof memberId !== 'string') return null;
+	if (kind !== 'scene-entity' || typeof rootId !== 'string' || typeof memberId !== 'string')
+		return null;
 	return { rootId, memberId };
 }
 
@@ -156,7 +161,8 @@ export function definitionSurfaceHit(input: {
 	if (input.binding.meshRevision !== input.meshRevision) return refuse('stale-mesh');
 	if (member.surface === null) return refuse('no-surface');
 	const mesh: FormMesh = member.surface.surface.mesh;
-	if (!Number.isInteger(input.sourceTriangle) || input.sourceTriangle < 0) return refuse('unknown-triangle');
+	if (!Number.isInteger(input.sourceTriangle) || input.sourceTriangle < 0)
+		return refuse('unknown-triangle');
 	if (input.sourceTriangle * 3 + 2 >= mesh.indices.length) return refuse('unknown-triangle');
 	if (
 		!input.barycentric.every(
@@ -164,7 +170,12 @@ export function definitionSurfaceHit(input: {
 		)
 	)
 		return refuse('bad-barycentric');
-	const point = formSurfacePoint(mesh, memberFrame(member.surface.surface), input.sourceTriangle, input.barycentric);
+	const point = formSurfacePoint(
+		mesh,
+		memberFrame(member.surface.surface),
+		input.sourceTriangle,
+		input.barycentric,
+	);
 	if ('kind' in point) return refuse('chart-refused');
 	const chartParity = point.parity;
 	return {

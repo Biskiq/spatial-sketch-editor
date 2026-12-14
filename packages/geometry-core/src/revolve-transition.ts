@@ -21,11 +21,7 @@
  */
 import { chartBarycentric, chartJacobian, type Chart2 } from './chart-geometry';
 import { placementUnchanged } from './chart-placement';
-import {
-	METRIC_TOLERANCE,
-	type TransitionClass,
-	type WorldBounds,
-} from './chart-transition';
+import { METRIC_TOLERANCE, type TransitionClass, type WorldBounds } from './chart-transition';
 import { degenerateChartTriangle } from './chart-validity';
 import type { FormMesh } from './extrude';
 import {
@@ -161,7 +157,10 @@ function unionBounds(boxes: readonly (WorldBounds | null)[]): WorldBounds | null
 }
 
 /** Chart-space weights, inside the triangle within a small tolerance. */
-function weightsIn(point: Chart2, triangle: readonly [Chart2, Chart2, Chart2]): [number, number, number] | null {
+function weightsIn(
+	point: Chart2,
+	triangle: readonly [Chart2, Chart2, Chart2],
+): [number, number, number] | null {
 	const weights = chartBarycentric(point, triangle[0], triangle[1], triangle[2]);
 	if (weights === null) return null;
 	const tolerance = 1e-9;
@@ -200,7 +199,9 @@ function rolePoint(role: RoleChart, s: number, angle: number): RolePoint | null 
 				weights[2] * triangle.positions[2][2],
 		];
 		const radius =
-			weights[0] * triangle.radii[0] + weights[1] * triangle.radii[1] + weights[2] * triangle.radii[2];
+			weights[0] * triangle.radii[0] +
+			weights[1] * triangle.radii[1] +
+			weights[2] * triangle.radii[2];
 		const dPda = jacobian.dPda;
 		const dPdb = jacobian.dPdb;
 		return {
@@ -228,17 +229,16 @@ function radiusAt(role: RoleChart, s: number): number {
 		if (!(high > low)) continue;
 		if (s < low - 1e-12 || s > high + 1e-12) continue;
 		const t = Math.min(1, Math.max(0, (s - low) / (high - low)));
-		return triangle.radii[lowCorner]! + t * (triangle.radii[highCorner]! - triangle.radii[lowCorner]!);
+		return (
+			triangle.radii[lowCorner]! + t * (triangle.radii[highCorner]! - triangle.radii[lowCorner]!)
+		);
 	}
 	return 0;
 }
 
 /** Angular steps per turn; both sides of one body use the pinned kernel count. */
 function angularStepsOf(previous: FormMesh, next: FormMesh): number {
-	return Math.min(
-		previous.revolve?.angularSteps ?? 0,
-		next.revolve?.angularSteps ?? 0,
-	) || 64;
+	return Math.min(previous.revolve?.angularSteps ?? 0, next.revolve?.angularSteps ?? 0) || 64;
 }
 
 function relativeDelta(left: number, right: number): number {
@@ -263,8 +263,7 @@ export function revolveSurfaceTransition(
 		roleKey: string,
 		before: RoleChart | undefined,
 		after: RoleChart | undefined,
-		values: Partial<RevolveTransitionPiece> &
-			Pick<RevolveTransitionPiece, 'class' | 'reason'>,
+		values: Partial<RevolveTransitionPiece> & Pick<RevolveTransitionPiece, 'class' | 'reason'>,
 	): RevolveTransitionPiece => ({
 		roleKey,
 		oldArea: (before?.length ?? 0) * REVOLVE_ANGLE_PERIOD,
@@ -308,7 +307,8 @@ export function revolveSurfaceTransition(
 		let worstMetricError = 0;
 		let worstDisplacement = 0;
 		let sampled = overlap !== null;
-		const poleOverlap = overlap !== null && (before.poleStart || after.poleStart || before.poleEnd || after.poleEnd);
+		const poleOverlap =
+			overlap !== null && (before.poleStart || after.poleStart || before.poleEnd || after.poleEnd);
 		if (overlap !== null) {
 			for (const sector of SAMPLE_SECTORS) {
 				const angle = (sector * REVOLVE_ANGLE_PERIOD) / angularStepsOf(previous.mesh, next.mesh);
@@ -331,7 +331,11 @@ export function revolveSurfaceTransition(
 					for (let axis = 0; axis < 3; axis += 1) {
 						const delta = newPoint.position[axis]! - oldPoint.position[axis]!;
 						squared += delta * delta;
-						scale = Math.max(scale, Math.abs(newPoint.position[axis]!), Math.abs(oldPoint.position[axis]!));
+						scale = Math.max(
+							scale,
+							Math.abs(newPoint.position[axis]!),
+							Math.abs(oldPoint.position[axis]!),
+						);
 					}
 					worstDisplacement = Math.max(worstDisplacement, Math.sqrt(squared) / scale);
 				}
@@ -361,13 +365,14 @@ export function revolveSurfaceTransition(
 			bijective,
 			mapEligible: bijective,
 			inverseEligible: bijective,
-			reason: overlap === null
-				? 'no-meridian-overlap'
-				: !sampled
-					? 'sample-refused'
-					: unchanged
-						? 'same-key-same-metric'
-						: 'same-key-new-radius',
+			reason:
+				overlap === null
+					? 'no-meridian-overlap'
+					: !sampled
+						? 'sample-refused'
+						: unchanged
+							? 'same-key-same-metric'
+							: 'same-key-new-radius',
 			worstMetricError,
 			worstDisplacement,
 			physicallyUnchanged: placementUnchanged(physical),
@@ -393,7 +398,8 @@ export function revolveSurfaceTransition(
 			if (!(intrinsic[0] >= -1e-12 && intrinsic[0] <= shared + 1e-12)) return null;
 			// At a pole the angle has no direction: refuse rather than invent one.
 			if (radiusAt(role, intrinsic[0]) <= REVOLVE_POLE_RADIUS_EPSILON) return null;
-			const wrapped = intrinsic[1] - Math.floor(intrinsic[1] / REVOLVE_ANGLE_PERIOD) * REVOLVE_ANGLE_PERIOD;
+			const wrapped =
+				intrinsic[1] - Math.floor(intrinsic[1] / REVOLVE_ANGLE_PERIOD) * REVOLVE_ANGLE_PERIOD;
 			return [intrinsic[0], wrapped >= REVOLVE_ANGLE_PERIOD ? 0 : wrapped];
 		};
 

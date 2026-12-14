@@ -26,10 +26,14 @@
  * seam vertices are duplicated with identical positions by the render adapter;
  * that duplication never creates a second surface role.
  *
- * Poles: an on-axis meridian point collapses its ring to one vertex. `θ` has no
- * direction there. The chart marks the corner as a pole, keeps a cap/solid frame
- * from the meridian direction, and reports the azimuthal coordinate as
- * degenerate so azimuthal marks are invalidated rather than interpolated.
+ * Poles: an on-axis meridian point collapses its ring to one vertex. A pole
+ * fan triangle is charted as a collapsed quad: `s` is linear in the barycentric
+ * weights, while `θ` is the azimuth of the blended ring corners,
+ * `θ = θA + (θB − θA)·wB/(wA + wB)`. The tangent frame comes from that exact
+ * map, so `metresPerRadian` is the local radius rather than the ring chord, and
+ * `locateRevolvePoint` inverts the same map. `θ` has no direction exactly at the
+ * pole, which is reported as degenerate so azimuthal marks are invalidated
+ * rather than interpolated.
  *
  * Every coordinate comes from kernel provenance (`vertexMeridian`,
  * `meridianArclength`, `vertexStep`). No key is ever recovered by rounding a
@@ -260,6 +264,18 @@ export function revolveTriangleChart(
 		}
 		angles[corner] = unwrapped;
 	}
+	// A seam triangle always reaches the closing edge from below, so the chart
+	// keeps one unwrapped domain whether the corner order lands on 0 or on 2π.
+	const stepValues = vertices
+		.map((vertex) => revolve.vertexStep[vertex]!)
+		.filter((step) => step >= 0);
+	const crossesSeam = stepValues.includes(0) && stepValues.includes(revolve.angularSteps - 1);
+	if (crossesSeam && !(high > 1e-12)) {
+		for (const [corner, angle] of angles.entries())
+			if (!Number.isNaN(angle)) angles[corner] = angle + REVOLVE_ANGLE_PERIOD;
+		low += REVOLVE_ANGLE_PERIOD;
+		high += REVOLVE_ANGLE_PERIOD;
+	}
 	// A pole has no azimuth. Give it the interior mean of the ring corners so
 	// the chart triangle keeps a positive area and a locate target, and report
 	// the degeneracy separately.
@@ -277,6 +293,9 @@ export function revolveTriangleChart(
 	}
 	const poleStart = revolve.meridianRadius[meridian]! <= REVOLVE_POLE_RADIUS_EPSILON;
 	const poleEnd = revolve.meridianRadius[end]! <= REVOLVE_POLE_RADIUS_EPSILON;
+	// The closing seam is an edge of the authored meridian, not the number 0:
+	// a triangle is a seam triangle when its ring corners sit on step 0 and the
+	// last step, whatever the authored seam angle is. Corner order cannot flip it.
 	return {
 		triangle,
 		role: {
@@ -292,7 +311,7 @@ export function revolveTriangleChart(
 		atPole: atPole as unknown as [boolean, boolean, boolean],
 		meridianInterval: [0, length],
 		angleInterval: [low, high],
-		seamCrossing: high >= REVOLVE_ANGLE_PERIOD - 1e-12,
+		seamCrossing: crossesSeam,
 	};
 }
 
@@ -316,6 +335,81 @@ const lengthOf = (a: Vec3): number => Math.sqrt(dot(a, a));
 /** The authored turning axis as a unit definition-frame vector. */
 export function revolveTurningAxis(axis: 'x' | 'y' | 'z'): Vec3 {
 	return axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1];
+}
+
+const normalize = (a: Vec3): Vec3 => {
+	const length = lengthOf(a);
+	return length > 0 ? [a[0] / length, a[1] / length, a[2] / length] : [0, 0, 0];
+};
+
+const radialOf = (point: Vec3, axis: Vec3): Vec3 => {
+	const height = dot(point, axis);
+	return [point[0] - axis[0] * height, point[1] - axis[1] * height, point[2] - axis[2] * height];
+};
+
+/**
+ * The exact tangent frame of a pole fan triangle at one barycentric point.
+ *
+ * A fan triangle has one pole corner and two ring corners at the same meridian
+ * s and at angles `θA`, `θB`. The surface there is a collapsed quad: `s` is
+ * linear in the weights, `θ` is the azimuth of the blended ring corners, and the
+ * point sits at the interpolated radius. Differentiating that map gives the
+ * local radius as `|∂P/∂θ|` and the meridian derivative as `∂P/∂s`, instead of
+ * the affine triangle's ring chord.
+ */
+function fanFrame(
+	mesh: FormMesh,
+	chart: RevolveTriangleChart,
+	weights: readonly [number, number, number],
+	p: readonly [Vec3, Vec3, Vec3],
+): { intrinsic: Chart2; dPda: Vec3; dPdb: Vec3 } {
+	const pole = chart.atPole.indexOf(true);
+	const a = pole === 0 ? 1 : 0;
+	const b = pole === 2 ? 1 : 2;
+	const axis = revolveTurningAxis(mesh.revolve!.axis);
+	const sPole = chart.intrinsic[pole]![0];
+	const sA = chart.intrinsic[a]![0];
+	const angleA = chart.intrinsic[a]![1];
+	const angleB = chart.intrinsic[b]![1];
+	const wP = weights[pole]!;
+	const w = 1 - wP;
+	const atPole = w <= 1e-12;
+	const u = atPole ? 0 : weights[b]! / w;
+	const delta = angleB - angleA;
+	const angle = atPole ? (angleA + angleB) * 0.5 : angleA + delta * u;
+	const s = wP * sPole + w * sA;
+	const radialA = normalize(radialOf(p[a]!, axis));
+	const radialB = normalize(radialOf(p[b]!, axis));
+	// The blended ring point is the exact azimuth: no trigonometric round trip.
+	const mixed: Vec3 = [
+		radialA[0] * weights[a]! + radialB[0] * weights[b]!,
+		radialA[1] * weights[a]! + radialB[1]! * weights[b]!,
+		radialA[2] * weights[a]! + radialB[2]! * weights[b]!,
+	];
+	const mixedLength = lengthOf(mixed);
+	const radial: Vec3 =
+		mixedLength > 1e-12
+			? [mixed[0] / mixedLength, mixed[1] / mixedLength, mixed[2] / mixedLength]
+			: radialA;
+	let tangential = normalize(cross(axis, radial));
+	// Point the angular tangent toward increasing θ, from corner a to corner b.
+	if (dot(tangential, sub(radialB, radialA)) < 0) {
+		tangential = [-tangential[0], -tangential[1], -tangential[2]];
+	}
+	const ringRadius = mesh.revolve!.vertexRadius[chart.vertices[a]!]!;
+	const radius = w * ringRadius;
+	const segment = sPole - sA;
+	const dh = (dot(p[pole]!, axis) - dot(p[a]!, axis)) / segment;
+	const dr = (0 - ringRadius) / segment;
+	return {
+		intrinsic: [s, angle],
+		dPda: [
+			axis[0] * dh + radial[0] * dr,
+			axis[1] * dh + radial[1] * dr,
+			axis[2] * dh + radial[2] * dr,
+		],
+		dPdb: [tangential[0] * radius, tangential[1] * radius, tangential[2] * radius],
+	};
 }
 
 /** Read one revolved hit: triangle plus barycentric weights of `(a, b, c)`. */
@@ -344,8 +438,7 @@ export function revolveSurfacePoint(
 	];
 	const n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
 	const nLength = lengthOf(n);
-	const jacobian = chartJacobian(p, c);
-	if (!(nLength > 0) || jacobian === null) {
+	if (!(nLength > 0)) {
 		return { kind: 'refused', code: 'degenerate', message: `Triangle ${triangle} is degenerate.` };
 	}
 	const normal: Vec3 = [n[0] / nLength, n[1] / nLength, n[2] / nLength];
@@ -353,14 +446,33 @@ export function revolveSurfacePoint(
 		(total, vertex, corner) => total + barycentric[corner]! * revolve.vertexRadius[vertex]!,
 		0,
 	);
-	// A fan triangle's affine turn is the ring chord, which is small but not
-	// zero at its pole corner. The pole is decided by the evaluated radius, and
-	// the chart then reports the *surface* limit: a vanishing angular tangent,
-	// no angular direction and no angular metric. This is a statement about the
-	// point, not about the affine triangle that happens to carry it.
+	// A fan triangle is a collapsed quad: its exact map gives the authored angle
+	// and the local radius. An ordinary ring triangle keeps the affine chart.
 	const pole = radius <= REVOLVE_POLE_RADIUS_EPSILON;
-	const dPda = jacobian.dPda;
-	const dPdb: Vec3 = pole ? [0, 0, 0] : jacobian.dPdb;
+	let intrinsic: Chart2;
+	let dPda: Vec3;
+	let dPdb: Vec3;
+	if (chart.atPole.some(Boolean)) {
+		const fan = fanFrame(mesh, chart, barycentric, p);
+		intrinsic = fan.intrinsic;
+		dPda = fan.dPda;
+		dPdb = pole ? [0, 0, 0] : fan.dPdb;
+	} else {
+		const jacobian = chartJacobian(p, c);
+		if (jacobian === null) {
+			return {
+				kind: 'refused',
+				code: 'degenerate',
+				message: `Triangle ${triangle} is degenerate.`,
+			};
+		}
+		intrinsic = [
+			wa * c[0][0] + wb * c[1][0] + wc * c[2][0],
+			wa * c[0][1] + wb * c[1][1] + wc * c[2][1],
+		];
+		dPda = jacobian.dPda;
+		dPdb = pole ? [0, 0, 0] : jacobian.dPdb;
+	}
 	const dPdaLength = lengthOf(dPda);
 	const dPdbLength = lengthOf(dPdb);
 	const metric: readonly [readonly [number, number], readonly [number, number]] = [
@@ -372,10 +484,7 @@ export function revolveSurfacePoint(
 		role: chart.role,
 		roleKey: chart.roleKey,
 		chart: 'meridian-angle',
-		intrinsic: [
-			wa * c[0][0] + wb * c[1][0] + wc * c[2][0],
-			wa * c[0][1] + wb * c[1][1] + wc * c[2][1],
-		],
+		intrinsic,
 		position,
 		normal,
 		dPda,
@@ -430,12 +539,33 @@ export function locateRevolvePoint(
 		const chart = revolveTriangleChart(mesh, triangle);
 		if ('kind' in chart || chart.roleKey !== roleKey) continue;
 		const angle = intoInterval(intrinsic[1], chart.angleInterval);
-		const weights = chartBarycentric(
-			[intrinsic[0], angle],
-			chart.intrinsic[0],
-			chart.intrinsic[1],
-			chart.intrinsic[2],
-		);
+		let weights: [number, number, number] | null;
+		if (chart.atPole.some(Boolean)) {
+			// Invert the collapsed quad: s fixes wP, and θ fixes the ring split.
+			const pole = chart.atPole.indexOf(true);
+			const a = pole === 0 ? 1 : 0;
+			const b = pole === 2 ? 1 : 2;
+			const sPole = chart.intrinsic[pole]![0];
+			const sRing = chart.intrinsic[a]![0];
+			const wP = (intrinsic[0] - sRing) / (sPole - sRing);
+			// Exactly at the pole there is no azimuth, so there is nothing to locate.
+			if (wP >= 1 - 1e-12) continue;
+			const delta = chart.intrinsic[b]![1] - chart.intrinsic[a]![1];
+			const u = delta === 0 ? 0 : (angle - chart.intrinsic[a]![1]) / delta;
+			const ring = 1 - wP;
+			const candidate: [number, number, number] = [0, 0, 0];
+			candidate[pole] = wP;
+			candidate[a] = ring * (1 - u);
+			candidate[b] = ring * u;
+			weights = candidate;
+		} else {
+			weights = chartBarycentric(
+				[intrinsic[0], angle],
+				chart.intrinsic[0],
+				chart.intrinsic[1],
+				chart.intrinsic[2],
+			);
+		}
 		if (weights === null) continue;
 		const slack = Math.min(...weights);
 		if (slack < -tolerance) continue;

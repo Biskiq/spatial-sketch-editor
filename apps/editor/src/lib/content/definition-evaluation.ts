@@ -17,10 +17,10 @@
  */
 import {
 	evaluateObjectDefinition,
+	objectDefinitionContentKey,
 	type EvaluatedObjectDefinition,
 	type ObjectDefinition,
-} from '@portfolio/project-model/scene-planning';
-import { objectDefinitionContentKey } from '@portfolio/project-model/scene-planning';
+} from '@portfolio/project-model/scene';
 
 /** Highest number of distinct definitions retained before the oldest is evicted. */
 export const DEFINITION_EVALUATION_LIMIT = 64;

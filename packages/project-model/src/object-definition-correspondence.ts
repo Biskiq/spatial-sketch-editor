@@ -30,7 +30,14 @@
 import type { ObjectComponent, ObjectDefinition } from './object-definition';
 import { evaluateObjectDefinition } from './object-definition-evaluate';
 import type { ObjectLinearRepeat, ObjectRepeatAxis } from './object-definition-parametric';
+import {
+	canonicalJson,
+	geometrySourceKey,
+	objectDefinitionContentKey,
+} from './object-definition-content';
 import type { SceneFormSource, Vec3 } from './scene';
+
+export { objectDefinitionContentKey } from './object-definition-content';
 
 export const OBJECT_DEFINITION_CORRESPONDENCE_VERSION = 'project-model/definition-correspondence/1';
 
@@ -196,66 +203,6 @@ export function objectMemberUses(definition: ObjectDefinition): readonly ObjectM
 	return cachedFacts(definition).uses;
 }
 
-/** Canonical JSON text: sorted object keys, deterministic array order. */
-function canonical(value: unknown): string {
-	if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-	if (Array.isArray(value)) return `[${value.map((entry) => canonical(entry)).join(',')}]`;
-	const record = value as Record<string, unknown>;
-	const keys = Object.keys(record).sort();
-	return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`).join(',')}}`;
-}
-
-function componentContent(component: ObjectComponent): unknown {
-	return {
-		id: component.id,
-		name: component.name,
-		position: vec3(component.position),
-		rotation: vec3(component.rotation),
-		leaf: {
-			kind: component.leaf.kind,
-			form: component.leaf.form,
-			materialId: component.leaf.materialId,
-			castShadow: component.leaf.castShadow,
-			receiveShadow: component.leaf.receiveShadow,
-		},
-	};
-}
-
-function repeatContent(repeat: ObjectLinearRepeat): unknown {
-	return {
-		id: repeat.id,
-		name: repeat.name,
-		template: {
-			rotation: vec3(repeat.template.rotation),
-			leaf: {
-				kind: repeat.template.leaf.kind,
-				form: repeat.template.leaf.form,
-				materialId: repeat.template.leaf.materialId,
-				castShadow: repeat.template.leaf.castShadow,
-				receiveShadow: repeat.template.leaf.receiveShadow,
-			},
-		},
-		origin: vec3(repeat.origin),
-		axis: repeat.axis,
-		spacing: repeat.spacing,
-		members: repeat.members.map((member) => ({ id: member.id, suppressed: member.suppressed })),
-	};
-}
-
-/**
- * Exact canonical content key. Equal keys mean equal definitions; the key is
- * the text itself, so it cannot collide. Two independent copies have different
- * keys because their ids differ.
- */
-export function objectDefinitionContentKey(definition: ObjectDefinition): string {
-	return canonical({
-		components: definition.components.map(componentContent),
-		parameters: definition.parameters ?? [],
-		bindings: definition.bindings ?? [],
-		repeats: (definition.repeats ?? []).map(repeatContent),
-	});
-}
-
 export type ObjectMemberOutcome =
 	| 'preserved'
 	| 'suppressed'
@@ -322,16 +269,11 @@ export type ObjectDefinitionRevisionOptions = {
 };
 
 function frameKey(frame: ObjectMemberFrame): string {
-	return canonical({ position: vec3(frame.position), rotation: vec3(frame.rotation) });
-}
-
-/** The geometry source only: a repeat's own allocation cursor is not shape. */
-function geometryKey(form: SceneFormSource): string {
-	return canonical({ generator: form.generator, scale: form.scale });
+	return canonicalJson({ position: vec3(frame.position), rotation: vec3(frame.rotation) });
 }
 
 function trajectoryOf(repeat: ObjectLinearRepeat): string {
-	return canonical({
+	return canonicalJson({
 		origin: vec3(repeat.origin),
 		axis: repeat.axis,
 		spacing: repeat.spacing,
@@ -341,7 +283,7 @@ function trajectoryOf(repeat: ObjectLinearRepeat): string {
 }
 
 function templateKey(repeat: ObjectLinearRepeat): string {
-	return canonical({
+	return canonicalJson({
 		rotation: vec3(repeat.template.rotation),
 		kind: repeat.template.leaf.kind,
 		form: repeat.template.leaf.form,
@@ -397,11 +339,26 @@ export function objectDefinitionRevisionRelation(
 	options?: ObjectDefinitionRevisionOptions,
 ): ObjectDefinitionRevisionRelation {
 	const { before: beforeFacts, after: afterFacts } = pairedFacts(before, after);
+	// An explicit replacement must be a one-to-one birth: the predecessor was
+	// drawn before and is suppressed or gone now, the successor is newly created
+	// and drawn now, and no two predecessors claim the same successor. An
+	// inexact witness is ignored, so the pair reads as suppression plus creation
+	// and a singular target cannot silently resolve to the wrong member.
 	const replacementByFrom = new Map<string, string>();
+	const claimedSuccessors = new Set<string>();
 	for (const replacement of options?.replacements ?? []) {
-		if (replacement.fromMemberId !== replacement.toMemberId) {
-			replacementByFrom.set(replacement.fromMemberId, replacement.toMemberId);
-		}
+		const from = replacement.fromMemberId;
+		const to = replacement.toMemberId;
+		if (from === to || replacementByFrom.has(from) || claimedSuccessors.has(to)) continue;
+		const fromBefore = beforeFacts.byId.get(from);
+		const fromAfter = afterFacts.byId.get(from);
+		const toBefore = beforeFacts.byId.get(to);
+		const toAfter = afterFacts.byId.get(to);
+		if (fromBefore === undefined || fromBefore.suppressed) continue;
+		if (fromAfter !== undefined && !fromAfter.suppressed) continue;
+		if (toAfter === undefined || toAfter.suppressed || toBefore !== undefined) continue;
+		replacementByFrom.set(from, to);
+		claimedSuccessors.add(to);
 	}
 
 	const members: ObjectMemberRelation[] = [];
@@ -444,7 +401,7 @@ export function objectDefinitionRevisionRelation(
 		const shapeChanged =
 			beforeLeaf !== undefined &&
 			afterLeaf !== undefined &&
-			geometryKey(beforeLeaf) !== geometryKey(afterLeaf);
+			geometrySourceKey(beforeLeaf) !== geometrySourceKey(afterLeaf);
 
 		members.push({
 			memberId,
