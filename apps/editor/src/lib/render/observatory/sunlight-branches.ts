@@ -32,10 +32,14 @@ export function certifyBranches(
 ): {
 	candidates: SunlightCandidate[];
 	rejected: SunlightCandidate[];
+	unresolved: SunlightCandidate[];
 	branches: SunlightBranch[];
 } {
 	const candidates: SunlightCandidate[] = [];
 	const rejected: SunlightCandidate[] = [];
+	// An unresolved visibility decision is neither a proposal nor a negative.
+	// It is kept apart so a better-ranked decided negative cannot hide it.
+	const unresolved: SunlightCandidate[] = [];
 	const branches: SunlightBranch[] = [];
 	for (const branch of search.branches) {
 		let tested = 0;
@@ -45,6 +49,7 @@ export function certifyBranches(
 		let runTo: number | null = null;
 		let runBest: SunlightCandidate | null = null;
 		let rejectedBest: SunlightCandidate | null = null;
+		let unresolvedBest: SunlightCandidate | null = null;
 		const identity = { branchKey: branch.branchKey, branchRank: branch.rank, source };
 		const flushRun = () => {
 			if (runFrom === null || runTo === null || runBest === null) return;
@@ -89,10 +94,16 @@ export function certifyBranches(
 				);
 				if (!rejectedBest || compareCandidates(candidate, rejectedBest) < 0)
 					rejectedBest = candidate;
+				if (
+					certificate.status === 'indeterminate' &&
+					(!unresolvedBest || compareCandidates(candidate, unresolvedBest) < 0)
+				)
+					unresolvedBest = candidate;
 			}
 		}
 		flushRun();
 		if (rejectedBest) rejected.push(rejectedBest);
+		if (unresolvedBest) unresolved.push(unresolvedBest);
 		branches.push({
 			startUtc: branch.startUtc,
 			endUtc: branch.endUtc,
@@ -107,5 +118,5 @@ export function certifyBranches(
 		});
 		if (!complete()) break;
 	}
-	return { candidates, rejected, branches };
+	return { candidates, rejected, unresolved, branches };
 }

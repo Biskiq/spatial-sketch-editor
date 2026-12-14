@@ -87,6 +87,9 @@ describe('E3 natural query', () => {
 		expect(result.reason).toBe('no-qualified-visibility-model');
 		expect(result.temporalComplete).toBe(true);
 		expect(result.opticalComplete).toBe(true);
+		expect(result.budgetExhausted).toBe(false);
+		expect(result.opticalResolved).toBe(true);
+		expect(result.unresolved).toEqual([]);
 		expect(result.branches).toHaveLength(1);
 		expect(result.candidates.length).toBe(1);
 		const candidate = result.candidates[0]!;
@@ -167,6 +170,7 @@ describe('E3 natural query', () => {
 		const bounded = natural('2026-06-21', { maxCertifications: 1 });
 		expect(bounded.temporalComplete).toBe(true);
 		expect(bounded.opticalComplete).toBe(false);
+		expect(bounded.budgetExhausted).toBe(true);
 		expect(bounded.visibilityCost.seconds).toBe(1);
 	});
 

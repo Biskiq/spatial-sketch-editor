@@ -294,6 +294,13 @@ describe('E3 partial-disc threshold and uncertainty', () => {
 		const result = natural(uncertain);
 		expect(result.candidates).toEqual([]);
 		expect(result.status).toBe('indeterminate');
+		// The requested evaluations all ran; the budget is intact. What is
+		// missing is the resolution of the optical decision itself.
+		expect(result.temporalComplete).toBe(true);
+		expect(result.opticalComplete).toBe(true);
+		expect(result.budgetExhausted).toBe(false);
+		expect(result.opticalResolved).toBe(false);
+		expect(result.unresolved.length).toBeGreaterThan(0);
 		const witness = result.rejected[0]!;
 		expect(witness.certificate.status).toBe('indeterminate');
 		expect(witness.certificate.definitive).toBe(false);

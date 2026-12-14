@@ -22,6 +22,12 @@ Tests: `apps/editor/tests/lib/render/observatory/` and the added cases in
   recurse to one second. A sub-second dip is outside the declared one-second temporal resolution.
 - Temporal enumeration and optical certification are separate completion statements. A complete
   search with an exhausted certification budget is `indeterminate`, never `unreachable`.
+- Optical completion and optical resolution are separate statements too. `opticalComplete` says
+  every branch second the temporal result selected was certified; `budgetExhausted` says the
+  certification budget ran out instead; `opticalResolved` says every tested second reached a
+  resolved visibility decision. A tested second whose disc stays unresolved is kept in
+  `unresolved` and is never folded into a negative, so a better-ranked decided negative cannot
+  hide it and produce a definitive negative result.
 - Every candidate is certified with the actual `topocentricSun` direction, E1
   `worldTransmittance`/`resolveCelestialBody`, E2 `shadow` at the receiver, V1
   `queryOpticalScene` for the aperture path and each disc sample, and G1 `sampleEmitter` with a
@@ -61,7 +67,7 @@ Tests: `apps/editor/tests/lib/render/observatory/` and the added cases in
 | Aperture | `aperture.ts` validates the compiled opening against its host wall and selected point against the authored cross-section/profile. `apertureCrossing` intersects a receiver-to-Sun ray with that finite opening plane. Local tangent spread over the opening width is reported; above 1° the centre-frame approximation is explicitly non-definitive. No second opening representation is authored. |
 | Certification | `certify.ts` reports angular error, miss/limit and projection, compiled aperture identity/point/crossing, centre-frame qualification, G1 disc fraction with visible/blocked/sampled-uncertain/quadrature uncertainty/outside-opening counts, E1 direct/effective illuminance, E2 cloud transmission, grazing sensitivity, separate causes and a definitive flag. |
 | Threshold policy | The caller declares the required clear fraction (> 0). The certificate keeps two uncertainty statements: `sampledFractionLower/Upper` from unresolved V1 samples, and `quadratureUncertainty` from the grid cell floor plus coarse/fine convergence. Their combined interval is `fractionLower/Upper`; `thresholdDecision` is `pass`, `fail` or `unresolved`. A near-threshold grid refines 64 → 256 → 1,024 samples and then stops; an unresolved cap is `indeterminate`, never definitive. The default is 0.5. |
-| Completion | `inverseSunlight` returns `temporalComplete` and `opticalComplete` separately. `outcomeOf` reports `bounded-search-unresolved` or `visibility-budget-exhausted` before any negative reachability status. |
+| Completion | `inverseSunlight` keeps three completion statements apart: `temporalComplete` (every integer second enumerated or pruned by proof), `opticalComplete` (every branch second the temporal result selected was certified) with `budgetExhausted` as the budget fact, and `opticalResolved` (every tested second reached a resolved visibility decision) with its `unresolved` witnesses. `sunlightOutcome` reports `bounded-search-unresolved`, `visibility-budget-exhausted` or `visibility-uncertainty` before any negative reachability status. |
 | Branch representative | `sunlight-branches.ts` creates a candidate for each visible second and selects the run representative with `compareCandidates` — angular error, miss, distance from the accepted instant, then UTC — not angular error alone. |
 | Binding | `sunlightProvenance` stamps `revision`, `sourceContentId`, semantic Sky key, compiled opening/point key and `OpticalScene.epoch()`. `sunlightAcceptance` calls the caller's live dependency provider at acceptance time and returns `stale-source-revision`, `stale-source-content`, `stale-sky`, `stale-aperture` or `stale-optical-scene`. |
 | Outcomes | `certified`, `approximate`, `indeterminate`, `unreachable`, `occluded`, `atmospheric`, `partial-disc`, `missed-receiver`, `out-of-tolerance`, `below-horizon`, `invalid`, `artistic-pin`. Angular tolerance is reported separately from the finite-receiver metric miss. |
@@ -147,7 +153,8 @@ the result reports only those searched days.
 | Narrow slit | 31 of 64 clear, 23 paths miss the selected finite opening, fraction 0.484375; threshold 0.2 passes, 0.95 refuses. |
 | Missed finite receiver | Beam hits outside a 5 mm receiver, `missed-receiver`, no proposal. |
 | Point above the lintel | `invalid-aperture`, reason `point-outside-opening`; acceptance refused even with the real opening named. |
-| Unqualified V1 scene | All disc directions unresolved, status `indeterminate`, `definitive: false`, no candidate. |
+| Unqualified V1 scene | All disc directions unresolved, status `indeterminate`, `definitive: false`, no candidate. `opticalComplete` stays true while `opticalResolved` is false. |
+| Mixed decided and unresolved | `inverse-sunlight.mixed.test.ts` composes one `visible` candidate, one definitive `occluded` witness that ranks first in `rejected`, and one `indeterminate` witness in `unresolved`. The outcome is `certified` while the candidate survives and `indeterminate` / `visibility-uncertainty` without it; the same rejected witness alone is `occluded`. |
 
 ### Production optical consumer
 
@@ -221,9 +228,11 @@ authority.
 8. **V1 absence is approximate.** Without a scene, the aperture path and disc are not qualified.
    Such a candidate is `approximate`, `definitive: false`, and refused unless the caller explicitly
    allows approximation.
-9. **Bounded budgets.** `maxNodes` defaults to 200 000 and `maxCertifications` to 20 000. A budget
-   exhaustion returns `indeterminate` (or `complete: false`) with the tested witness; it never
-   reports `unreachable`.
+9. **Bounded budgets and completion.** `maxNodes` defaults to 200 000 and `maxCertifications` to
+   20 000. A temporal budget exhaustion returns `complete: false`; a certification budget
+   exhaustion returns `opticalComplete: false`, `budgetExhausted: true`. Either is `indeterminate`
+   and never `unreachable`. A completed evaluation that leaves a visibility decision unresolved
+   returns `opticalResolved: false` and is also `indeterminate`.
 10. **Search vs. oracle scope.** The exhaustive one-second oracle covers full civil days for the
     narrow, near-zenith and polar witnesses, and ±1 day around each seasonal candidate. It does not
     scan all 123 days at one-second resolution; multi-month completeness rests on the Lipschitz
@@ -259,6 +268,6 @@ npm run check                                              # svelte-check: 0 err
 npm run test:arch                                          # 478 arch tests pass, budgets hold
 ```
 
-Observed at the qualifying head: 63/63 E3 and Look tests, 22/22 geographic planner tests, 0
+Observed at the qualifying head: 64/64 E3 and Look tests, 22/22 geographic planner tests, 0
 svelte-check errors (12 pre-existing warnings), and 478/478 architecture tests with the file and
 function budgets at their shrink-only counts.

@@ -165,6 +165,16 @@ export type InverseSunlightResult = {
 	readonly temporalComplete: boolean;
 	/** Every branch second selected by the temporal result was certified. */
 	readonly opticalComplete: boolean;
+	/** The certification evaluation budget ran out before that completion. */
+	readonly budgetExhausted: boolean;
+	/** Every tested branch second reached a resolved optical visibility decision. */
+	readonly opticalResolved: boolean;
+	/**
+	 * The best unresolved visibility witness of each branch. It is never a
+	 * proposal and never a negative: an unresolved decision stays visible even
+	 * when a better-ranked rejected witness exists.
+	 */
+	readonly unresolved: readonly SunlightCandidate[];
 	readonly pinnedDirection?: Vec3;
 };
 
@@ -196,6 +206,9 @@ function emptyResult(
 		seeds: null,
 		temporalComplete: false,
 		opticalComplete: false,
+		budgetExhausted: false,
+		opticalResolved: true,
+		unresolved: [],
 	};
 }
 
@@ -253,14 +266,22 @@ function pinnedResult(
 	};
 }
 
-function outcomeOf(
-	candidates: readonly SunlightCandidate[],
-	rejected: readonly SunlightCandidate[],
-	closest: SunlightCandidate | null,
-	temporalComplete: boolean,
-	opticalComplete: boolean,
-	branchCount: number,
-): { status: InverseSunlightStatus; reason: string } {
+export type SunlightOutcomeInput = {
+	readonly candidates: readonly SunlightCandidate[];
+	readonly rejected: readonly SunlightCandidate[];
+	/** Tested seconds whose visibility decision stayed unresolved. */
+	readonly unresolved: readonly SunlightCandidate[];
+	readonly closest: SunlightCandidate | null;
+	readonly temporalComplete: boolean;
+	readonly opticalComplete: boolean;
+	readonly branchCount: number;
+};
+
+export type SunlightOutcome = { readonly status: InverseSunlightStatus; readonly reason: string };
+
+export function sunlightOutcome(input: SunlightOutcomeInput): SunlightOutcome {
+	const { candidates, rejected, unresolved, closest } = input;
+	const { temporalComplete, opticalComplete, branchCount } = input;
 	const definitive = candidates.filter((candidate) => candidate.certificate.definitive);
 	if (definitive.length > 0)
 		return {
@@ -274,6 +295,10 @@ function outcomeOf(
 	// indeterminate, not a negative result.
 	if (!temporalComplete) return { status: 'indeterminate', reason: 'bounded-search-unresolved' };
 	if (!opticalComplete) return { status: 'indeterminate', reason: 'visibility-budget-exhausted' };
+	// Completion is not resolution. A tested second whose visibility decision
+	// stayed unresolved keeps the result indeterminate even when every requested
+	// evaluation ran, and even when another rejected witness ranks first.
+	if (unresolved.length > 0) return { status: 'indeterminate', reason: 'visibility-uncertainty' };
 	if (branchCount === 0)
 		return { status: 'unreachable', reason: 'no-sun-within-tolerance-in-the-requested-calendar' };
 	const witness = rejected[0] ?? closest;
@@ -429,7 +454,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		return certificate;
 	};
 
-	const { candidates, rejected, branches } = certifyBranches(
+	const { candidates, rejected, unresolved, branches } = certifyBranches(
 		search,
 		request.sky,
 		request.sky.instant.utcSeconds,
@@ -455,14 +480,17 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		: null;
 	const temporalComplete = search.complete;
 	const opticalComplete = certificationComplete;
-	const { status, reason } = outcomeOf(
+	const budgetExhausted = !certificationComplete;
+	const opticalResolved = unresolved.length === 0;
+	const { status, reason } = sunlightOutcome({
 		candidates,
 		rejected,
+		unresolved,
 		closest,
 		temporalComplete,
 		opticalComplete,
-		search.branches.length,
-	);
+		branchCount: search.branches.length,
+	});
 
 	return {
 		status,
@@ -490,6 +518,9 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		seeds: search.seeds,
 		temporalComplete,
 		opticalComplete,
+		budgetExhausted,
+		opticalResolved,
+		unresolved,
 	};
 }
 
