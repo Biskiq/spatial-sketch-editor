@@ -22,6 +22,7 @@ import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/u
 import {
 	clearArtisticSunlight,
 	sunlightAcceptance,
+	type SunlightAcceptanceContext,
 	type SunlightCandidate,
 	type SunlightLocks,
 } from '$lib/render/observatory/inverse-sunlight';
@@ -43,14 +44,23 @@ export function createGeographicAuthoring(input: {
 	const { write, gesture, revision, sky } = input;
 	const acceptProposal = async (
 		proposal: SunlightCandidate,
-		options: { readonly locks?: SunlightLocks; readonly allowApproximate?: boolean } = {},
+		options: {
+			readonly locks?: SunlightLocks;
+			readonly allowApproximate?: boolean;
+			readonly current?: SunlightAcceptanceContext;
+		} = {},
 	): Promise<boolean> => {
 		const current = sky();
 		if (!isGeographicSky(current)) return false;
 		const accepted = sunlightAcceptance(current, proposal, options);
 		if (accepted.kind !== 'accepted') return false;
+		// F.4 checks this same expected revision. Using the candidate's stamp, not
+		// the live revision, makes a proposal computed before a source change
+		// fail at the acceptance authority rather than being re-based silently.
+		const expected = proposal.source?.revision;
+		if (!expected) return false;
 		gesture.cancel();
-		return write(SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, accepted.patch, revision(), 'clear');
+		return write(SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, accepted.patch, expected, 'clear');
 	};
 	return {
 		/** Replace the Sky with one geographic place and instant. */
@@ -76,7 +86,11 @@ export function createGeographicAuthoring(input: {
 		 */
 		acceptSunlight(
 			proposal: SunlightCandidate,
-			options?: { readonly locks?: SunlightLocks; readonly allowApproximate?: boolean },
+			options?: {
+				readonly locks?: SunlightLocks;
+				readonly allowApproximate?: boolean;
+				readonly current?: SunlightAcceptanceContext;
+			},
 		): Promise<boolean> {
 			return acceptProposal(proposal, options);
 		},

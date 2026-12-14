@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
 import { resolveGeographicBodies } from '$lib/render/geographic-environment';
 import { certifySunlightAt } from '$lib/render/observatory/certify';
+import { apertureKey } from '$lib/render/observatory/aperture';
 import {
 	inverseSunlight,
 	proposeArtisticSunlight,
@@ -56,7 +57,7 @@ function query(fixture: ApertureFixture, overrides: Record<string, unknown> = {}
 	return inverseSunlight({
 		sky,
 		calendar: { kind: 'date', date: DAY },
-		aperture: { id: 'opening', point: fixture.a },
+		aperture: { id: 'opening', point: fixture.a, evaluated: fixture.evaluated },
 		receiver: upwardReceiver(fixture.p),
 		receiverPoint: fixture.p,
 		angularToleranceDegrees: 0.05,
@@ -91,22 +92,63 @@ describe('E3 V1/G1 natural certification', () => {
 		const bodies = resolveGeographicBodies(accepted);
 		for (let axis = 0; axis < 3; axis++)
 			expect(bodies.sun.direction[axis]).toBeCloseTo(candidate.certificate.direction[axis]!, 9);
+
+		// The same compiled opening, selected point and V1 generation bind the
+		// proposal to the accepted source before F.4 writes it.
+		const binding = {
+			revision: { projectId: 'e3-v1', revisionId: 'revision-1' },
+			sourceContentId: 'content-1',
+		};
+		const bound = query(open, { binding });
+		const boundCandidate = bound.candidates[0]!;
+		const acceptance = sunlightAcceptance(sky, boundCandidate, {
+			current: {
+				revision: binding.revision,
+				sourceContentId: binding.sourceContentId,
+				apertureKey: apertureKey({
+					id: 'opening',
+					point: open.a,
+					evaluated: open.evaluated,
+				}),
+				opticalEpoch: open.scene.epoch(),
+			},
+		});
+		expect(acceptance.kind).toBe('accepted');
+		const movedPoint = sunlightAcceptance(sky, boundCandidate, {
+			current: {
+				revision: binding.revision,
+				sourceContentId: binding.sourceContentId,
+				apertureKey: apertureKey({
+					id: 'opening',
+					point: [open.a[0], open.a[1] + 0.01, open.a[2]],
+					evaluated: open.evaluated,
+				}),
+				opticalEpoch: open.scene.epoch(),
+			},
+		});
+		expect(movedPoint).toEqual({ kind: 'refused', reason: 'stale-aperture' });
 	});
 
-	it('refuses an Artistic pin that crosses an opaque wall', () => {
-		// The authored point is outside and above the wall; the aperture beam
-		// reaches p through the lintel, so V1 must report occlusion.
+	it('refuses a selected point that is outside the evaluated opening', () => {
+		// The point is above the lintel. The request still names the real
+		// compiled opening, so identity and cross-section admission refuse it
+		// before any V1 path can be counted as passage through that opening.
 		const pinned = proposeArtisticSunlight({
 			sky,
 			scene: open.scene,
-			aperture: { id: 'outside', point: [-1, 3, 0] },
+			aperture: {
+				id: 'opening',
+				point: [0, 2.1, 0],
+				evaluated: open.evaluated,
+			},
 			receiver: upwardReceiver(open.p),
 			receiverPoint: open.p,
+			direction: [-0.8444, 0.5358, 0],
 		});
 		expect(pinned).not.toBeNull();
-		expect(pinned!.certificate.status).toBe('occluded');
-		expect(pinned!.certificate.causes).toContain('occlusion');
-		expect(pinned!.certificate.disc.fraction).toBe(0);
+		expect(pinned!.certificate.status).toBe('invalid-aperture');
+		expect(pinned!.certificate.causes).toContain('invalid-aperture');
+		expect(pinned!.certificate.aperture.reason).toBe('point-outside-opening');
 		expect(sunlightAcceptance(sky, pinned!).kind).toBe('refused');
 	});
 
@@ -160,7 +202,7 @@ describe('E3 V1/G1 natural certification', () => {
 		const result = inverseSunlight({
 			sky: cloudy,
 			calendar: { kind: 'date', date: DAY },
-			aperture: { id: 'opening', point: open.a },
+			aperture: { id: 'opening', point: open.a, evaluated: open.evaluated },
 			receiver: upwardReceiver(open.p),
 			receiverPoint: open.p,
 			angularToleranceDegrees: 0.05,
@@ -181,7 +223,7 @@ describe('E3 V1/G1 natural certification', () => {
 		const missed = certifySunlightAt({
 			sky,
 			scene: open.scene,
-			aperture: open.a,
+			aperture: { id: 'opening', point: open.a, evaluated: open.evaluated },
 			receiver: {
 				kind: 'plane',
 				plane: {

@@ -154,6 +154,7 @@ describe('T2 P0 — the Look authoring seam', () => {
 			sky: GEOGRAPHIC_SOURCE,
 			calendar: { kind: 'date', date: '2025-06-21' },
 			aperture: { id: 'opening', point: aperture },
+			binding: { revision: 7 as never, sourceContentId: 'look-test' },
 			receiver: {
 				kind: 'plane',
 				plane: {
@@ -173,7 +174,15 @@ describe('T2 P0 — the Look authoring seam', () => {
 		expect(host.accept).not.toHaveBeenCalled();
 		expect(await host.look.acceptSunlight(candidate)).toBe(false);
 		expect(host.accept).not.toHaveBeenCalled();
-		const written = host.look.acceptSunlight(candidate, { allowApproximate: true });
+		const written = host.look.acceptSunlight(candidate, {
+			allowApproximate: true,
+			current: {
+				revision: 7 as never,
+				sourceContentId: 'look-test',
+				apertureKey: 'opening:unqualified',
+				opticalEpoch: null,
+			},
+		});
 		expect(host.accept).toHaveBeenCalledTimes(1);
 		expect(host.accept).toHaveBeenCalledWith(
 			expect.objectContaining({

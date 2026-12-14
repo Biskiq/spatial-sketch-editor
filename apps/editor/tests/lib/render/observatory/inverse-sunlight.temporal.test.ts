@@ -14,6 +14,7 @@ import type { Vec3 } from '$lib/render/atmosphere/types';
 import { topocentricSun } from '$lib/render/environment/ephemeris';
 import {
 	inverseSunlight,
+	retainSunlightCandidate,
 	type InverseSunlightResult,
 } from '$lib/render/observatory/inverse-sunlight';
 import { angularDistance } from '$lib/render/observatory/search';
@@ -218,6 +219,34 @@ describe('E3 exhaustive temporal qualification', () => {
 		});
 		expect(result.complete).toBe(true);
 		expect(result.candidates.length).toBeGreaterThanOrEqual(2);
+		// Deterministic branch ranking: lower best error first, then earlier start.
+		expect(result.branches.map((branch) => branch.rank)).toEqual(
+			result.branches.map((_, index) => index),
+		);
+		for (let index = 1; index < result.branches.length; index++) {
+			const before = result.branches[index - 1]!;
+			const after = result.branches[index]!;
+			expect(
+				before.bestErrorDegrees < after.bestErrorDegrees ||
+					(before.bestErrorDegrees === after.bestErrorDegrees &&
+						before.startUtc <= after.startUtc),
+			).toBe(true);
+		}
+		for (const candidate of result.candidates) {
+			expect(result.branches[candidate.branchRank]?.branchKey).toBe(candidate.branchKey);
+		}
+
+		// Retain the current branch during a gesture even when another branch
+		// ranks first; switch only after the branch disappears.
+		const previous = result.candidates.at(-1)!;
+		const kept = retainSunlightCandidate(previous, result);
+		expect(kept.retained).toBe(true);
+		expect(kept.candidate?.branchKey).toBe(previous.branchKey);
+		const otherDay = inverseSunlight(requestFor(sky, target, tolerance, '2026-05-20'));
+		const switched = retainSunlightCandidate(previous, otherDay);
+		expect(switched.retained).toBe(false);
+		expect(switched.switched).toBe(true);
+		expect(switched.candidate).not.toBeNull();
 		const dates = new Set(result.candidates.map((candidate) => candidate.civilDate));
 		const seasons = new Set(result.candidates.map((candidate) => candidate.season));
 		expect(dates.size).toBeGreaterThanOrEqual(2);

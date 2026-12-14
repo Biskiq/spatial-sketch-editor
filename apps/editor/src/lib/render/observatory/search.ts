@@ -135,6 +135,10 @@ export type GeometricBranch = {
 	readonly bestErrorDegrees: number;
 	/** Declination trend at the branch: the seasonal alternative marker. */
 	readonly season: SunSeason;
+	/** Stable identity of this coalesced interval. */
+	readonly branchKey: string;
+	/** Zero-based deterministic rank: error, then start time. */
+	readonly rank: number;
 };
 
 export type SeasonalSeeds = {
@@ -185,6 +189,28 @@ export type SearchRequest = {
 };
 
 type Interval = { start: number; end: number };
+
+/**
+ * Distance bounds over an inclusive integer-second interval.
+ *
+ * The Lipschitz centre is the sampled midpoint, but the farthest admissible
+ * time is `max(mid - lo, hi - mid)`, not half the span. For an odd span the
+ * floored midpoint is one second farther from `hi`, and using half the span
+ * would under-estimate the lower bound by `rate × 0.5 s` and prune a real
+ * solution.
+ */
+export function intervalAngularBounds(
+	midErrorDegrees: number,
+	halfSpanSeconds: number,
+	angularRateDegreesPerSecond: number,
+): { readonly lowerDegrees: number; readonly upperDegrees: number; readonly slackDegrees: number } {
+	const slackDegrees = angularRateDegreesPerSecond * Math.max(0, halfSpanSeconds);
+	return {
+		lowerDegrees: Math.max(0, midErrorDegrees - slackDegrees),
+		upperDegrees: midErrorDegrees + slackDegrees,
+		slackDegrees,
+	};
+}
 
 function mergeIntervals(intervals: Interval[]): Interval[] {
 	if (intervals.length === 0) return [];
@@ -247,11 +273,13 @@ export function searchSunlight(request: SearchRequest): SunlightSearch {
 	const rateDegreesPerSecond =
 		request.angularRateDegreesPerSecond ?? DEFAULT_ANGULAR_RATE_DEGREES_PER_SECOND;
 	const tolerance = toleranceDegrees * DEGREES;
-	const rate = rateDegreesPerSecond * DEGREES;
+	if (!(rateDegreesPerSecond > 0) || !Number.isFinite(rateDegreesPerSecond))
+		throw new RangeError('angularRateDegreesPerSecond must be finite and positive');
 	const coarse = Math.max(1, Math.floor(request.coarseSeconds ?? DEFAULT_COARSE_SECONDS));
 	const maxNodes = Math.max(1, Math.floor(request.maxNodes ?? 200_000));
 	const startUtc = Math.ceil(request.startUtc);
 	const endUtc = Math.floor(request.endUtc);
+	if (!(startUtc <= endUtc)) throw new RangeError('search interval must contain an integer second');
 	const cache = new Map<number, SunProbe>();
 	let evaluations = 0;
 	let nodes = 0;
@@ -299,14 +327,15 @@ export function searchSunlight(request: SearchRequest): SunlightSearch {
 		}
 		const middle = lo + Math.floor((hi - lo) / 2);
 		const atMiddle = probe(middle);
-		const halfSpan = (hi - lo) / 2;
-		const lower = Math.max(0, atMiddle.errorDegrees * DEGREES - rate * halfSpan);
-		const upper = atMiddle.errorDegrees * DEGREES + rate * halfSpan;
-		if (lower > tolerance + 1e-15) {
+		// The sampled centre is the floored midpoint. The interval's farthest
+		// admissible time is its farther endpoint, not half of an odd span.
+		const halfSpan = Math.max(middle - lo, hi - middle);
+		const bounds = intervalAngularBounds(atMiddle.errorDegrees, halfSpan, rateDegreesPerSecond);
+		if (bounds.lowerDegrees * DEGREES > tolerance + 1e-15) {
 			pruned++;
 			return;
 		}
-		if (upper <= tolerance) {
+		if (bounds.upperDegrees * DEGREES <= tolerance) {
 			intervals.push({ start: lo, end: hi });
 			return;
 		}
@@ -356,16 +385,24 @@ export function searchSunlight(request: SearchRequest): SunlightSearch {
 		cursor = end + 1;
 	}
 
-	const branches: GeometricBranch[] = mergeIntervals(intervals).map((interval) => {
-		const best = refineBest(interval.start, interval.end, probe);
-		return {
-			startUtc: interval.start,
-			endUtc: interval.end,
-			bestUtc: best.utcSeconds,
-			bestErrorDegrees: best.errorDegrees,
-			season: seasonAt(best.utcSeconds, startUtc, endUtc, probe),
-		};
-	});
+	const branches: GeometricBranch[] = mergeIntervals(intervals)
+		.map((interval) => {
+			const best = refineBest(interval.start, interval.end, probe);
+			return {
+				startUtc: interval.start,
+				endUtc: interval.end,
+				bestUtc: best.utcSeconds,
+				bestErrorDegrees: best.errorDegrees,
+				season: seasonAt(best.utcSeconds, startUtc, endUtc, probe),
+				branchKey: `${interval.start}-${interval.end}`,
+				rank: 0,
+			};
+		})
+		.sort(
+			(a, b) =>
+				a.bestErrorDegrees - b.bestErrorDegrees || a.startUtc - b.startUtc || a.endUtc - b.endUtc,
+		)
+		.map((branch, rank) => ({ ...branch, rank }));
 
 	const days = civilDaysBetween(
 		civilDateAt(startUtc, request.offsetMinutes),

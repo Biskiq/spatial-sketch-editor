@@ -27,14 +27,14 @@ import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalScene } from '../optics/scene';
 import { certifySunlightAt, type SunlightCertificate } from './certify';
+import type { ApertureReference } from './aperture';
 import {
-	civilDateKey,
-	searchSunlight,
-	type SeasonalSeeds,
-	type SearchCost,
-	type SunlightSearch,
-	type SunSeason,
-} from './search';
+	pinnedCandidateIdentity,
+	sunlightProvenance,
+	type SunlightBinding,
+} from './sunlight-binding';
+import { certifyBranches, type SunlightBranch } from './sunlight-branches';
+import { civilDateKey, searchSunlight, type SeasonalSeeds, type SearchCost } from './search';
 import { receiverIssue, receiverNormal, receiverPoint, type Receiver } from './receiver';
 import { domainOf, type SunlightDomain } from './sunlight-domain';
 import {
@@ -46,8 +46,22 @@ import {
 import type { SunlightLocks } from './sunlight-acceptance';
 
 export { clearArtisticSunlight, sunlightAcceptance } from './sunlight-acceptance';
-export type { SunlightAcceptance, SunlightLocks } from './sunlight-acceptance';
+export type {
+	SunlightAcceptance,
+	SunlightAcceptanceContext,
+	SunlightLocks,
+} from './sunlight-acceptance';
 export type { SunlightCandidate } from './sunlight-candidate';
+export { retainSunlightCandidate } from './sunlight-retention';
+export type { SunlightRetention } from './sunlight-retention';
+export type { SunlightBinding, SunlightProvenance } from './sunlight-binding';
+export type { SunlightBranch } from './sunlight-branches';
+export { apertureKey } from './aperture';
+export type {
+	ApertureEvaluation,
+	ApertureReference,
+	EvaluatedAperture,
+} from './aperture';
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -55,6 +69,11 @@ const length = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 
 export const DEFAULT_ANGULAR_TOLERANCE_DEGREES = 0.05;
 export const DEFAULT_METRIC_TOLERANCE_METERS = 0.01;
+/**
+ * Default majority of the finite disc. A definitive pass needs the resolved
+ * clear samples to meet this fraction; any unresolved sample keeps the result
+ * non-definitive even when the current count cannot change that verdict.
+ */
 export const DEFAULT_CLEAR_FRACTION = 0.5;
 export const DEFAULT_DISC_SAMPLES = 64;
 export const DEFAULT_MAX_CERTIFICATIONS = 20_000;
@@ -72,7 +91,9 @@ export type InverseSunlightRequest = {
 	readonly sky: SceneGeographicSky;
 	readonly calendar?: SunlightCalendar;
 	readonly locks?: SunlightLocks;
-	readonly aperture: { readonly id: string; readonly point: Vec3 };
+	readonly aperture: ApertureReference;
+	/** The accepted source the proposal is bound to; absence is non-acceptable. */
+	readonly binding?: SunlightBinding;
 	readonly receiver: Receiver;
 	/** The authored receiver point; defaults to the receiver's own point. */
 	readonly receiverPoint?: Vec3;
@@ -99,16 +120,6 @@ export type InverseSunlightStatus =
 	| 'out-of-tolerance'
 	| 'invalid'
 	| 'artistic-pin';
-
-export type SunlightBranch = {
-	readonly startUtc: number;
-	readonly endUtc: number;
-	readonly bestUtc: number;
-	readonly season: SunSeason;
-	readonly visibleFromUtc: number | null;
-	readonly visibleToUtc: number | null;
-	readonly testedSeconds: number;
-};
 
 export type VisibilityCost = {
 	readonly seconds: number;
@@ -191,7 +202,7 @@ function pinnedResult(
 		? certifySunlightAt({
 				sky: request.sky,
 				scene: request.scene,
-				aperture: request.aperture.point,
+				aperture: request.aperture,
 				receiver: request.receiver,
 				receiverPoint: p,
 				target,
@@ -214,6 +225,9 @@ function pinnedResult(
 					certificate.utcSeconds,
 					certificate.utcSeconds,
 					'turning',
+					pinnedCandidateIdentity(
+						sunlightProvenance(request.sky, request.aperture, request.scene, request.binding),
+					),
 				)
 			: null,
 		domain: {
@@ -253,19 +267,21 @@ function outcomeOf(
 		return { status: 'unreachable', reason: 'no-sun-within-tolerance-in-the-requested-calendar' };
 	const witness = rejected[0] ?? closest;
 	const status: InverseSunlightStatus =
-		witness?.certificate.status === 'below-horizon'
-			? 'below-horizon'
-			: witness?.certificate.status === 'atmospheric'
-				? 'atmospheric'
-				: witness?.certificate.status === 'partial-disc'
-					? 'partial-disc'
-					: witness?.certificate.status === 'missed-receiver'
-						? 'missed-receiver'
-						: witness?.certificate.status === 'out-of-tolerance'
-							? 'out-of-tolerance'
-							: witness?.certificate.status === 'indeterminate'
-								? 'indeterminate'
-								: 'occluded';
+		witness?.certificate.status === 'invalid-aperture'
+			? 'invalid'
+			: witness?.certificate.status === 'below-horizon'
+				? 'below-horizon'
+				: witness?.certificate.status === 'atmospheric'
+					? 'atmospheric'
+					: witness?.certificate.status === 'partial-disc'
+						? 'partial-disc'
+						: witness?.certificate.status === 'missed-receiver'
+							? 'missed-receiver'
+							: witness?.certificate.status === 'out-of-tolerance'
+								? 'out-of-tolerance'
+								: witness?.certificate.status === 'indeterminate'
+									? 'indeterminate'
+									: 'occluded';
 	const reason =
 		status === 'atmospheric'
 			? 'cloud-attenuation-below-threshold'
@@ -279,7 +295,9 @@ function outcomeOf(
 							? 'angular-or-metric-tolerance-not-reached'
 							: status === 'indeterminate'
 								? 'visibility-uncertainty'
-								: 'aperture-or-disc-occluded';
+								: status === 'invalid'
+									? 'selected-opening-not-qualified'
+									: 'aperture-or-disc-occluded';
 	return { status, reason };
 }
 
@@ -293,79 +311,6 @@ const toleranceOf = (request: InverseSunlightRequest): InverseSunlightResult['to
 	clearFraction: request.clearFraction ?? DEFAULT_CLEAR_FRACTION,
 });
 
-function certifyBranches(
-	search: SunlightSearch,
-	sky: SceneGeographicSky,
-	baseUtc: number,
-	certify: (utc: number) => SunlightCertificate | null,
-	complete: () => boolean,
-): {
-	candidates: SunlightCandidate[];
-	rejected: SunlightCandidate[];
-	branches: SunlightBranch[];
-} {
-	const candidates: SunlightCandidate[] = [];
-	const rejected: SunlightCandidate[] = [];
-	const branches: SunlightBranch[] = [];
-	for (const branch of search.branches) {
-		let tested = 0;
-		let visibleFrom: number | null = null;
-		let visibleTo: number | null = null;
-		let runFrom: number | null = null;
-		let runTo: number | null = null;
-		let runBest: SunlightCertificate | null = null;
-		let rejectedBest: SunlightCertificate | null = null;
-		const flushRun = () => {
-			if (runFrom === null || runTo === null || runBest === null) return;
-			if (visibleFrom === null) visibleFrom = runFrom;
-			visibleTo = runTo;
-			candidates.push(candidateOf(runBest, 'natural', sky, baseUtc, runFrom, runTo, branch.season));
-			runFrom = null;
-			runTo = null;
-			runBest = null;
-		};
-		for (let seconds = branch.startUtc; seconds <= branch.endUtc; seconds++) {
-			const certificate = certify(seconds);
-			if (!certificate) break;
-			tested++;
-			if (certificate.status === 'visible' || certificate.status === 'approximate') {
-				if (runFrom === null) runFrom = seconds;
-				runTo = seconds;
-				if (!runBest || certificate.angularErrorDegrees < runBest.angularErrorDegrees)
-					runBest = certificate;
-			} else {
-				flushRun();
-				if (!rejectedBest || certificate.angularErrorDegrees < rejectedBest.angularErrorDegrees)
-					rejectedBest = certificate;
-			}
-		}
-		flushRun();
-		if (rejectedBest)
-			rejected.push(
-				candidateOf(
-					rejectedBest,
-					'natural',
-					sky,
-					baseUtc,
-					rejectedBest.utcSeconds,
-					rejectedBest.utcSeconds,
-					branch.season,
-				),
-			);
-		branches.push({
-			startUtc: branch.startUtc,
-			endUtc: branch.endUtc,
-			bestUtc: branch.bestUtc,
-			season: branch.season,
-			visibleFromUtc: visibleFrom,
-			visibleToUtc: visibleTo,
-			testedSeconds: tested,
-		});
-		if (!complete()) break;
-	}
-	return { candidates, rejected, branches };
-}
-
 export function inverseSunlight(request: InverseSunlightRequest): InverseSunlightResult {
 	const tolerance = toleranceOf(request);
 	if (!(tolerance.angularDegrees > 0) || tolerance.angularDegrees > 5)
@@ -374,6 +319,12 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		return emptyResult('invalid', 'metric-tolerance-out-of-range', tolerance);
 	if (!(tolerance.clearFraction >= 0) || tolerance.clearFraction > 1)
 		return emptyResult('invalid', 'clear-fraction-out-of-range', tolerance);
+	if (
+		request.angularRateDegreesPerSecond !== undefined &&
+		(!(request.angularRateDegreesPerSecond > 0) ||
+			!Number.isFinite(request.angularRateDegreesPerSecond))
+	)
+		return emptyResult('invalid', 'angular-rate-bound-out-of-range', tolerance);
 	const discSamples = Math.round(request.discSamples ?? DEFAULT_DISC_SAMPLES);
 	if (discSamples < 4 || discSamples > 4096)
 		return emptyResult('invalid', 'disc-samples-out-of-range', tolerance);
@@ -397,6 +348,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 	const domain = domainOf(request.sky, calendar, locks);
 	if (typeof domain === 'string') return emptyResult('invalid', domain, tolerance);
 	const startedAt = performance.now();
+	const source = sunlightProvenance(request.sky, request.aperture, request.scene, request.binding);
 
 	// An Artistic direction overrides the ephemeris. A natural time search has
 	// no authority while it is pinned; report the pin's predicted certificate
@@ -437,7 +389,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		const certificate = certifySunlightAt({
 			sky: request.sky,
 			scene: request.scene,
-			aperture: request.aperture.point,
+			aperture: request.aperture,
 			receiver: request.receiver,
 			receiverPoint: p,
 			target,
@@ -458,6 +410,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		search,
 		request.sky,
 		request.sky.instant.utcSeconds,
+		source,
 		certify,
 		() => certificationComplete,
 	);
@@ -474,6 +427,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 				closestCertificate.utcSeconds,
 				closestCertificate.utcSeconds,
 				'turning',
+				pinnedCandidateIdentity(source),
 			)
 		: null;
 	const complete = search.complete && certificationComplete;
@@ -516,7 +470,8 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 
 export type ArtisticSunlightRequest = {
 	readonly sky: SceneGeographicSky;
-	readonly aperture: { readonly id: string; readonly point: Vec3 };
+	readonly aperture: ApertureReference;
+	readonly binding?: SunlightBinding;
 	readonly receiver: Receiver;
 	readonly receiverPoint?: Vec3;
 	/** The explicit Artistic direction; defaults to the aperture-beam target. */
@@ -546,7 +501,7 @@ export function proposeArtisticSunlight(
 	const certificate = certifySunlightAt({
 		sky: request.sky,
 		scene: request.scene,
-		aperture: request.aperture.point,
+		aperture: request.aperture,
 		receiver: request.receiver,
 		receiverPoint: p,
 		target,
@@ -565,6 +520,9 @@ export function proposeArtisticSunlight(
 		certificate.utcSeconds,
 		certificate.utcSeconds,
 		'turning',
+		pinnedCandidateIdentity(
+			sunlightProvenance(request.sky, request.aperture, request.scene, request.binding),
+		),
 	);
 }
 

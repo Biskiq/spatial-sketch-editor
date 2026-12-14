@@ -9,6 +9,7 @@ import {
 	inverseSunlight,
 	proposeArtisticSunlight,
 	sunlightAcceptance,
+	type SunlightAcceptanceContext,
 	type SunlightCandidate,
 } from '$lib/render/observatory/inverse-sunlight';
 import { horizontalDirection, siteFrame } from '$lib/render/atmosphere';
@@ -36,6 +37,14 @@ function sunAt(utcSeconds: number): Vec3 {
 
 const P: Vec3 = [0, 0, 0];
 const NORMAL: Vec3 = [0, 1, 0];
+const REVISION = { projectId: 'e3-test', revisionId: 'revision-1' } as const;
+const BINDING = { revision: REVISION, sourceContentId: 'content-1' } as const;
+const CURRENT: SunlightAcceptanceContext = {
+	revision: REVISION,
+	sourceContentId: 'content-1',
+	apertureKey: 'window:unqualified',
+	opticalEpoch: null,
+};
 const targetInstant = DAY + 14 * 3600;
 const target = sunAt(targetInstant);
 const A: Vec3 = [20 * target[0], 20 * target[1], 20 * target[2]];
@@ -57,6 +66,7 @@ function natural(date: string, overrides: Record<string, unknown> = {}) {
 		sky: skyFor(date),
 		calendar: { kind: 'date', date },
 		aperture: { id: 'window', point: A },
+		binding: BINDING,
 		receiver,
 		receiverPoint: P,
 		angularToleranceDegrees: 0.02,
@@ -108,6 +118,15 @@ describe('E3 natural query', () => {
 		expect(result.alternates.length).toBe(result.candidates.length - 1);
 	});
 
+	it('reports an exhausted node budget as indeterminate, never unreachable', () => {
+		const bounded = natural('2026-06-21', { maxNodes: 1 });
+		expect(bounded.complete).toBe(false);
+		expect(bounded.searchCost.exhausted).toBe(true);
+		expect(bounded.searchCost.unresolvedSeconds).toBeGreaterThan(0);
+		expect(bounded.status).toBe('indeterminate');
+		expect(bounded.reason).toBe('bounded-search-unresolved');
+	});
+
 	it('refuses a target below the horizon and a backwards receiver side', () => {
 		const low = inverseSunlight({
 			sky: skyFor('2026-01-15'),
@@ -148,6 +167,9 @@ describe('E3 natural query', () => {
 			receiverPoint: P,
 		});
 		expect(reversed.reason).toBe('calendar-interval-reversed');
+		const badRate = natural('2026-06-21', { angularRateDegreesPerSecond: 0 });
+		expect(badRate.status).toBe('invalid');
+		expect(badRate.reason).toBe('angular-rate-bound-out-of-range');
 	});
 
 	it('keeps environment locks and a fixed civil date explicit', () => {
@@ -164,6 +186,7 @@ describe('E3 natural query', () => {
 			sky: skyFor('2026-06-21'),
 			locks: { environment: false },
 			aperture: { id: 'window', point: A },
+			binding: BINDING,
 			receiver,
 			receiverPoint: P,
 		});
@@ -177,10 +200,13 @@ describe('E3 acceptance policy', () => {
 	const candidate = result.candidates[0]!;
 
 	it('writes one UTC second for Natural and refuses an uncertified proposal by default', () => {
-		const accepted = sunlightAcceptance(sky, candidate);
+		const accepted = sunlightAcceptance(sky, candidate, { current: CURRENT });
 		expect(accepted.kind).toBe('refused');
 		if (accepted.kind === 'refused') expect(accepted.reason).toBe('candidate-not-certified');
-		const approximate = sunlightAcceptance(sky, candidate, { allowApproximate: true });
+		const approximate = sunlightAcceptance(sky, candidate, {
+			allowApproximate: true,
+			current: CURRENT,
+		});
 		expect(approximate.kind).toBe('accepted');
 		if (approximate.kind === 'accepted') {
 			expect(approximate.patch).toEqual({ instant: { utcSeconds: candidate.utcSeconds } });
@@ -194,8 +220,14 @@ describe('E3 acceptance policy', () => {
 			utcSeconds: candidate.utcSeconds + 86_400,
 			civilDate: '2026-06-22',
 		};
-		expect(sunlightAcceptance(sky, other, { allowApproximate: true }).kind).toBe('accepted');
-		const moved = sunlightAcceptance(sky, other, { allowApproximate: true, locks: { civilDate: true } });
+		expect(
+			sunlightAcceptance(sky, other, { allowApproximate: true, current: CURRENT }).kind,
+		).toBe('accepted');
+		const moved = sunlightAcceptance(sky, other, {
+			allowApproximate: true,
+			locks: { civilDate: true },
+			current: CURRENT,
+		});
 		expect(moved.kind).toBe('refused');
 		if (moved.kind === 'refused') expect(moved.reason).toBe('civil-date-locked');
 	});
@@ -205,8 +237,57 @@ describe('E3 acceptance policy', () => {
 			...candidate,
 			certificate: { ...candidate.certificate, status: 'occluded' },
 		};
-		const accepted = sunlightAcceptance(sky, occluded, { allowApproximate: true });
+		const accepted = sunlightAcceptance(sky, occluded, {
+			allowApproximate: true,
+			current: CURRENT,
+		});
 		expect(accepted).toEqual({ kind: 'refused', reason: 'candidate-not-visible' });
+	});
+
+	it('refuses an unbound proposal and a caller that omits current dependencies', () => {
+		const unbound = { ...candidate, source: null };
+		expect(sunlightAcceptance(sky, unbound, { current: CURRENT })).toEqual({
+			kind: 'refused',
+			reason: 'candidate-unbound',
+		});
+		expect(sunlightAcceptance(sky, candidate)).toEqual({
+			kind: 'refused',
+			reason: 'current-dependencies-required',
+		});
+	});
+
+	it('refuses a proposal whose revision, Sky, opening or optical scene moved', () => {
+		const context = (patch: Partial<SunlightAcceptanceContext>): SunlightAcceptanceContext => ({
+			...CURRENT,
+			...patch,
+		});
+		const cases: SunlightAcceptanceContext[] = [
+			context({ revision: { projectId: 'e3-test', revisionId: 'revision-2' } }),
+			context({ sourceContentId: 'content-2' }),
+			context({ apertureKey: 'window:other-opening' }),
+			context({
+				opticalEpoch: { project: 'p', source: 2, assets: 0, acceptance: 1 },
+			}),
+		];
+		const expected = [
+			'stale-source-revision',
+			'stale-source-content',
+			'stale-aperture',
+			'stale-optical-scene',
+		];
+		for (const [index, current] of cases.entries()) {
+			const refused = sunlightAcceptance(sky, candidate, {
+				allowApproximate: true,
+				current,
+			});
+			expect(refused).toEqual({ kind: 'refused', reason: expected[index] });
+		}
+		const movedSky = { ...sky, clouds: { ...sky.clouds, coverage: 0.5 } } as typeof sky;
+		const staleSky = sunlightAcceptance(movedSky, candidate, {
+			allowApproximate: true,
+			current: CURRENT,
+		});
+		expect(staleSky).toEqual({ kind: 'refused', reason: 'stale-sky' });
 	});
 
 	it('clears an Artistic pin without changing the authored instant', () => {

@@ -5,6 +5,7 @@
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
 import type { Vec3 } from '../atmosphere/types';
 import type { SunlightCertificate } from './certify';
+import type { SunlightProvenance } from './sunlight-binding';
 import { civilDateAt, civilDateKey, type SunSeason } from './search';
 
 export type SunlightCandidate = {
@@ -29,6 +30,11 @@ export type SunlightCandidate = {
 	/** Contiguous seconds where the certificate is accept-eligible. */
 	readonly visibleFromUtc: number;
 	readonly visibleToUtc: number;
+	/** Stable branch identity; `pinned` for an Artistic prediction. */
+	readonly branchKey: string;
+	readonly branchRank: number;
+	/** Null when the caller supplied no accepted source binding. */
+	readonly source: SunlightProvenance | null;
 };
 
 function localTimeOf(utcSeconds: number, offsetMinutes: number): { text: string; minutes: number } {
@@ -42,6 +48,14 @@ function localTimeOf(utcSeconds: number, offsetMinutes: number): { text: string;
 	};
 }
 
+export type CandidateIdentity = {
+	readonly branchKey: string;
+	readonly branchRank: number;
+	readonly source: SunlightProvenance | null;
+};
+
+const PINNED: CandidateIdentity = { branchKey: 'pinned', branchRank: 0, source: null };
+
 export function candidateOf(
 	certificate: SunlightCertificate,
 	kind: 'natural' | 'artistic',
@@ -50,6 +64,7 @@ export function candidateOf(
 	visibleFromUtc: number,
 	visibleToUtc: number,
 	season: SunSeason,
+	identity: CandidateIdentity = PINNED,
 ): SunlightCandidate {
 	const local = localTimeOf(certificate.utcSeconds, sky.instant.offsetMinutes);
 	return {
@@ -74,6 +89,9 @@ export function candidateOf(
 		signedSeconds: certificate.utcSeconds - baseUtc,
 		visibleFromUtc,
 		visibleToUtc,
+		branchKey: identity.branchKey,
+		branchRank: identity.branchRank,
+		source: identity.source,
 	};
 }
 

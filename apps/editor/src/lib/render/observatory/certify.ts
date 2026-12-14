@@ -20,7 +20,6 @@
 
 import type { CloudLayer, SceneGeographicSky } from '@portfolio/project-model/units';
 import type { OpticalScene } from '../optics/scene';
-import { queryOpticalScene } from '../optics/query';
 import {
 	angularRadiusDegrees as bodyAngularRadiusDegrees,
 	horizontalDirection,
@@ -37,7 +36,7 @@ import {
 } from '../atmosphere';
 import { earthRecipeOf } from '../geographic-environment';
 import { topocentricSun } from '../environment/ephemeris';
-import { coneSolidAngle, sampleEmitter, type ConeEmitter } from '../emitters/sampling';
+import { coneSolidAngle } from '../emitters/sampling';
 import { shadow } from '../weather/clouds';
 import {
 	projectApertureBeam,
@@ -47,6 +46,11 @@ import {
 	type Projection,
 	type Receiver,
 } from './receiver';
+import type { ApertureReference } from './aperture';
+import { certifyAperture } from './sunlight-aperture';
+import { certifyDisc, type DiscCertificate } from './sunlight-disc';
+
+export type { DiscCertificate } from './sunlight-disc';
 
 const DEGREES = Math.PI / 180;
 const RADIANS = 180 / Math.PI;
@@ -65,6 +69,8 @@ export type SunlightCause =
 	| 'partial-disc'
 	| 'atmospheric-attenuation'
 	| 'grazing-sensitivity'
+	| 'invalid-aperture'
+	| 'aperture-unqualified'
 	| 'no-visibility-model'
 	| 'indeterminate';
 
@@ -77,27 +83,19 @@ export type CertificateStatus =
 	| 'partial-disc'
 	| 'atmospheric'
 	| 'approximate'
+	| 'invalid-aperture'
 	| 'indeterminate';
 
-export type DiscCertificate = {
-	readonly fraction: number;
-	readonly samples: number;
-	readonly visible: number;
-	readonly blocked: number;
-	readonly uncertain: number;
-	/** Mean V1 transmission luminance over the visible samples. */
-	readonly meanTransmission: number;
-	readonly threshold: number;
-	readonly passed: boolean;
-	/** False when no V1 scene was supplied and only the horizon fraction is known. */
-	readonly qualified: boolean;
+export type ApertureCertificate = {
+	readonly status: 'clear' | 'blocked' | 'uncertain' | 'unqualified' | 'invalid';
+	readonly transmission: number;
+	readonly reason?: string;
+	readonly identity: string;
+	/** The selected point lies on this opening's open cross-section. */
+	readonly pointValid: boolean;
+	/** The central beam crosses the finite selected opening. */
+	readonly crossed: boolean;
 };
-
-export type ApertureCertificate =
-	| { readonly status: 'clear'; readonly transmission: number }
-	| { readonly status: 'blocked'; readonly reason: 'surface' | 'opaque-sheet' }
-	| { readonly status: 'uncertain'; readonly reason: string }
-	| { readonly status: 'unqualified' };
 
 export type SunlightCertificate = {
 	readonly utcSeconds: number;
@@ -144,7 +142,7 @@ export type CertificationRequest = {
 	readonly sky: SceneGeographicSky;
 	readonly frame?: LocalFrame;
 	readonly scene?: OpticalScene;
-	readonly aperture: Vec3;
+	readonly aperture: ApertureReference;
 	readonly receiver: Receiver;
 	/** The authored receiver point; defaults to the receiver's own point. */
 	readonly receiverPoint?: Vec3;
@@ -187,132 +185,6 @@ function directionAngles(
 	return { azimuth, altitude };
 }
 
-type Trace =
-	| { readonly status: 'clear'; readonly transmission: Rgb }
-	| { readonly status: 'blocked'; readonly reason: 'surface' | 'opaque-sheet' }
-	| { readonly status: 'uncertain'; readonly reason: string };
-
-function trace(
-	scene: OpticalScene,
-	origin: Vec3,
-	normal: Vec3,
-	direction: Vec3,
-	positionError: number,
-	work: { rays: number; triangles: number },
-	far?: number,
-): Trace {
-	const side = dot(normal, direction) >= 0 ? 1 : -1;
-	const shift = 2 * positionError * side;
-	const start: Vec3 = [
-		origin[0] + normal[0] * shift,
-		origin[1] + normal[1] * shift,
-		origin[2] + normal[2] * shift,
-	];
-	const result = queryOpticalScene(scene, {
-		kind: 'incident',
-		ray: {
-			origin: start,
-			direction,
-			mip: 0,
-			blockBackfaces: true,
-			...(far === undefined ? {} : { far }),
-		},
-	});
-	work.rays++;
-	work.triangles += result.work.triangles;
-	if (result.status === 'uncertain') return { status: 'uncertain', reason: result.reason };
-	if (result.status !== 'incident')
-		return { status: 'uncertain', reason: `unexpected-${result.status}` };
-	if (result.termination === 'surface') return { status: 'blocked', reason: 'surface' };
-	const luminance = rec709Luminance(result.transmission);
-	return luminance > 0
-		? { status: 'clear', transmission: result.transmission }
-		: { status: 'blocked', reason: 'opaque-sheet' };
-}
-
-function discSamplesOf(count: number): { side: number; total: number } {
-	const side = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, Math.floor(count)))));
-	return { side, total: side * side };
-}
-
-function certifyDisc(
-	request: CertificationRequest,
-	authoredPoint: Vec3,
-	frame: LocalFrame,
-	sunDirection: Vec3,
-	angularRadiusRadians: number,
-	aperture: ApertureCertificate,
-	geometricFraction: number,
-	work: { rays: number; triangles: number },
-): DiscCertificate {
-	const sampleCount = discSamplesOf(request.discSamples);
-	const threshold = Math.min(1, Math.max(0, request.clearFraction));
-	const sampleTransmission = request.sampleTransmission ?? 0.01;
-	const receiverSide = receiverNormal(request.receiver);
-	let visible = 0;
-	let blocked = 0;
-	let uncertain = 0;
-	let transmissionSum = 0;
-	if (request.scene) {
-		const emitter: ConeEmitter = {
-			kind: 'cone',
-			direction: sunDirection,
-			angularRadius: angularRadiusRadians,
-		};
-		for (let y = 0; y < sampleCount.side; y++) {
-			for (let x = 0; x < sampleCount.side; x++) {
-				const sample = sampleEmitter(
-					emitter,
-					authoredPoint,
-					(x + 0.5) / sampleCount.side,
-					(y + 0.5) / sampleCount.side,
-				);
-				if (!sample) {
-					blocked++;
-					continue;
-				}
-				if (dot(sample.direction, frame.up) <= 0) {
-					blocked++;
-					continue;
-				}
-				const result = trace(
-					request.scene,
-					authoredPoint,
-					receiverSide,
-					sample.direction,
-					request.positionError ?? 1e-7,
-					work,
-				);
-				if (result.status === 'clear') {
-					const luminance = rec709Luminance(result.transmission);
-					if (luminance >= sampleTransmission) {
-						visible++;
-						transmissionSum += luminance;
-					} else blocked++;
-				} else if (result.status === 'blocked') blocked++;
-				else uncertain++;
-			}
-		}
-	}
-	const apertureClear = aperture.status !== 'blocked' && aperture.status !== 'uncertain';
-	const fraction = request.scene
-		? visible / sampleCount.total
-		: geometricFraction *
-			(apertureClear ? (aperture.status === 'clear' ? aperture.transmission : 1) : 0);
-	const passed = fraction >= threshold - 1e-12;
-	return {
-		fraction,
-		samples: request.scene ? sampleCount.total : 0,
-		visible,
-		blocked,
-		uncertain,
-		meanTransmission: visible > 0 ? transmissionSum / visible : 0,
-		threshold,
-		passed,
-		qualified: request.scene !== undefined,
-	};
-}
-
 function verdictOf(input: {
 	readonly request: CertificationRequest;
 	readonly belowHorizon: boolean;
@@ -332,6 +204,8 @@ function verdictOf(input: {
 	const outsideAngle = input.angularErrorDegrees > request.angularToleranceDegrees;
 	if (projection.status === 'hit' && !belowHorizon && !outsideAngle)
 		causes.push('geometric-reachability');
+	if (input.aperture.status === 'invalid') causes.push('invalid-aperture');
+	else if (input.aperture.status === 'unqualified') causes.push('aperture-unqualified');
 	if (belowHorizon) causes.push('below-horizon');
 	else if (geometricFraction < 1 - 1e-9) causes.push('partial-horizon');
 	if (projection.status === 'miss') causes.push('missed-receiver');
@@ -339,7 +213,7 @@ function verdictOf(input: {
 	else if (outsideAngle) causes.push('angular-outside-tolerance');
 	if (input.aperture.status === 'blocked') causes.push('occlusion');
 	if (input.aperture.status === 'uncertain') causes.push('indeterminate');
-	if (!disc.passed) causes.push(disc.visible > 0 ? 'partial-disc' : 'occlusion');
+	if (disc.qualified && !disc.passed) causes.push(disc.visible > 0 ? 'partial-disc' : 'occlusion');
 	else if (disc.fraction > 0 && disc.fraction < 1 - 1e-9) causes.push('partial-disc');
 	if (input.heavyCloud) causes.push('atmospheric-attenuation');
 	if (input.sensitive) causes.push('grazing-sensitivity');
@@ -347,20 +221,20 @@ function verdictOf(input: {
 	if (disc.uncertain > 0 && disc.passed) causes.push('indeterminate');
 
 	const needed = Math.ceil(disc.threshold * disc.samples);
-	const couldFlipToPass =
-		request.scene !== undefined && !disc.passed && disc.visible + disc.uncertain >= needed;
-	const couldFlipToFail =
-		request.scene !== undefined && disc.passed && disc.visible - disc.uncertain < needed;
+	const couldFlipToPass = disc.qualified && !disc.passed && disc.visible + disc.uncertain >= needed;
+	const couldFlipToFail = disc.qualified && disc.passed && disc.visible - disc.uncertain < needed;
 	const indeterminate =
 		input.aperture.status === 'uncertain' ||
-		(disc.uncertain > 0 && (couldFlipToPass || couldFlipToFail));
+		(disc.qualified && disc.uncertain > 0 && (couldFlipToPass || couldFlipToFail));
 
 	let status: CertificateStatus;
-	if (belowHorizon) status = 'below-horizon';
+	if (input.aperture.status === 'invalid') status = 'invalid-aperture';
+	else if (belowHorizon) status = 'below-horizon';
 	else if (projection.status === 'miss' || !metricPassed) status = 'missed-receiver';
 	else if (outsideAngle) status = 'out-of-tolerance';
 	else if (input.aperture.status === 'blocked') status = 'occluded';
 	else if (indeterminate) status = 'indeterminate';
+	else if (!disc.qualified) status = 'approximate';
 	else if (!disc.passed) status = disc.visible > 0 ? 'partial-disc' : 'occluded';
 	else if (input.heavyCloud) status = 'atmospheric';
 	else if (!request.scene) status = 'approximate';
@@ -368,14 +242,17 @@ function verdictOf(input: {
 
 	const definitive =
 		!indeterminate &&
-		request.scene !== undefined &&
-		(status === 'visible' ||
-			status === 'below-horizon' ||
-			status === 'missed-receiver' ||
-			status === 'out-of-tolerance' ||
-			status === 'occluded' ||
-			status === 'partial-disc' ||
-			status === 'atmospheric');
+		disc.uncertain === 0 &&
+		(status === 'invalid-aperture' ||
+			(request.scene !== undefined &&
+				disc.qualified &&
+				(status === 'visible' ||
+					status === 'below-horizon' ||
+					status === 'missed-receiver' ||
+					status === 'out-of-tolerance' ||
+					status === 'occluded' ||
+					status === 'partial-disc' ||
+					status === 'atmospheric')));
 	return { causes: [...new Set(causes)], status, definitive };
 }
 
@@ -428,11 +305,11 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 
 	const projection = projectApertureBeam(
 		request.receiver,
-		request.aperture,
+		request.aperture.point,
 		sunDirection,
 		authoredPoint,
 	);
-	const apertureDistance = length(sub(request.aperture, authoredPoint));
+	const apertureDistance = length(sub(request.aperture.point, authoredPoint));
 	const distance = projection.status === 'hit' ? projection.distance : apertureDistance;
 	const receiverSide = receiverNormal(request.receiver);
 	const incidence =
@@ -452,30 +329,14 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 	// the V1 surface-clearance contract of 1e-6 m.
 	const positionError = Math.min(5e-7, Math.max(0, request.positionError ?? 1e-7));
 	const work = { rays: 0, triangles: 0 };
-	let aperture: ApertureCertificate = { status: 'unqualified' };
-	if (request.scene) {
-		const towardAperture = sub(request.aperture, authoredPoint);
-		const apertureDirection =
-			length(towardAperture) > 0
-				? ([
-						towardAperture[0] / length(towardAperture),
-						towardAperture[1] / length(towardAperture),
-						towardAperture[2] / length(towardAperture),
-					] as Vec3)
-				: sunDirection;
-		const result = trace(
-			request.scene,
-			authoredPoint,
-			receiverSide,
-			apertureDirection,
-			positionError,
-			work,
-			length(towardAperture) + 1e-3,
-		);
-		if (result.status === 'clear')
-			aperture = { status: 'clear', transmission: rec709Luminance(result.transmission) };
-		else aperture = result;
-	}
+	const { certificate: aperture, frame: apertureFrame } = certifyAperture({
+		request,
+		authoredPoint,
+		receiverSide,
+		sunDirection,
+		positionError,
+		work,
+	});
 
 	const geometricFraction = resolved.geometricVisibleDiscFraction;
 	const disc = certifyDisc(
@@ -485,6 +346,7 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 		sunDirection,
 		angularRadiusRadians,
 		aperture,
+		apertureFrame,
 		geometricFraction,
 		work,
 	);
@@ -501,7 +363,7 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 		(cloudTransmission < (request.minCloudTransmission ?? 0.05) ||
 			effectiveLux < (request.minIlluminanceLux ?? 1));
 
-	const drop = Math.max(0, request.aperture[1] - authoredPoint[1]);
+	const drop = Math.max(0, request.aperture.point[1] - authoredPoint[1]);
 	const altitudeRad = Math.max(0, angles.altitude * DEGREES);
 	const perRadianMeters =
 		altitudeRad > 1e-9 ? drop / Math.sin(altitudeRad) ** 2 : Number.POSITIVE_INFINITY;
