@@ -46,6 +46,7 @@ import { proceduralPlansForInputs } from './craft-surface-plan';
 import { solidWoodBindingTarget, type SolidWoodContextSource } from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
+import { thinPaneFinish } from './thin-pane-finish';
 import type { SceneFinishRepresentation } from './finish-family';
 
 const SLOT_ORDER: MaterialTextureSlot[] = [
@@ -427,6 +428,8 @@ export function sceneFinishFor(
 			'Use an admitted catalogue base.',
 		);
 	}
+	const pane = baseRecipe === null ? null : thinPaneFinish(baseRecipe, representation);
+	if (pane !== null) return pane;
 
 	const issues: MaterialIssue[] = [];
 	const sanitized = instance === undefined ? undefined : sanitizeInstance(document, instance);
@@ -487,8 +490,7 @@ export function sceneFinishFor(
 	const { slotUris, uris } = slotUrisFor(document, inputs.maps);
 
 	const metric = mappingMetric(inputs);
-	// The legacy repeat is the surface span divided by the tile on a normalized
-	// chart and 1/tile on a metre chart; the metric basis already encodes which.
+	// Normalized charts repeat by span/tile, metre charts by 1/tile.
 	const legacyRepeat: [number, number] =
 		geometry.kind === 'metric'
 			? computeTextureRepeat(
@@ -504,9 +506,8 @@ export function sceneFinishFor(
 
 	const carrierSurvives = carrierSurvivesTreatment(inputs, treatment);
 	const bound = binding.bound;
-	// A Treatment is not a textured look: Clay and Flat Colour drop every sample.
-	// The one exception is a cutout's carrier alpha, which is its silhouette and
-	// must survive colour, depth and shadow exactly as authored.
+	// A Treatment drops every sample except a cutout's carrier alpha, which is
+	// its silhouette and must survive colour, depth and shadow exactly as authored.
 	const sampled =
 		bound !== null && (treatment === undefined || carrierSurvives)
 			? sampledFinish({ bound, uris, inputs, carrierSurvives })
@@ -547,8 +548,7 @@ export function sceneFinishFor(
 		...(glowKey === undefined ? {} : { glowKey }),
 	});
 
-	// Keep the legacy slot map for the frozen projection and the sampled views
-	// for the new path.
+	// The frozen projection keeps its slot map; the sampled path keeps its views.
 	const effectiveSlotUris: Partial<Record<MaterialTextureSlot, string>> = {};
 	if (treatment === undefined) {
 		for (const slot of SLOT_ORDER) {

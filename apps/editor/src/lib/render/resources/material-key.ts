@@ -135,6 +135,13 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 				...(['solidWood', 'craftSurface'] as const).flatMap((k) =>
 					descriptor[k] ? [planKey(k, descriptor[k])] : [],
 				),
+				...(descriptor.thinPane === undefined
+					? []
+					: [
+							`thinPane=${canonicalColor(descriptor.thinPane.colour)},${num(
+								descriptor.thinPane.roughness,
+							)}`,
+						]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct

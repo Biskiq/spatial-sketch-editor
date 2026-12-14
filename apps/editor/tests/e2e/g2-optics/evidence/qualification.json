@@ -1,0 +1,1182 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "gates": {
+      "patchDelta": true,
+      "outsideSpecular": true,
+      "backgroundPasses": true,
+      "oblique": true,
+      "occluderBehindPane": true,
+      "mirrorOffCameraColour": true,
+      "mirrorPixel": true,
+      "mirrorParallax": true,
+      "mirrorOccluderDepth": true,
+      "v1Producer": true,
+      "v1Normal": true,
+      "v1Oblique": true,
+      "recovery": true,
+      "production": true
+    },
+    "pane": {
+      "rows": [
+        {
+          "pan": -0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        }
+      ],
+      "worstPatch": 1.6935852666986109,
+      "worstOutside": 1.6935852666986249,
+      "maxBackgroundPasses": 1,
+      "oblique": {
+        "cosine": 0.6877662429203466,
+        "referenceRatio": 0.9008528801638663,
+        "measuredRatio": [
+          0.9064803827000775,
+          0.9073500716043544,
+          0.9090909090909299
+        ],
+        "worstError": 0.008238028927063601
+      },
+      "occluderBehindPane": {
+        "pixel": [
+          0,
+          0,
+          0
+        ],
+        "dark": true,
+        "resolvedPixel": [
+          0,
+          0,
+          0
+        ],
+        "resolvedDark": true
+      },
+      "recovery": {
+        "offPasses": 0,
+        "onPasses": 2
+      }
+    },
+    "mirror": {
+      "plane": {
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "constant": 1.2000000476837158
+      },
+      "markerExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "flippedExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "markerMeasured": {
+        "x": 148,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "markerDisplacement": 1.4142135623730951,
+      "physicalMiss": 0.03982872674405501,
+      "physicalNdcDistance": 5.928593550334434e-17,
+      "redPixel": [
+        0.9999999999999999,
+        0.13180380330527972,
+        0
+      ],
+      "offCameraReflected": true,
+      "movedExpected": {
+        "x": 154,
+        "y": 122
+      },
+      "movedMeasured": {
+        "x": 154,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "parallaxDisplacement": 1,
+      "markerMoved": 5,
+      "occluderInFront": true,
+      "screenTexels": 1
+    },
+    "v1": {
+      "installStatus": "installed",
+      "installReason": null,
+      "paneMaterialKind": "thin-sheet",
+      "paneNormalIncidence": [
+        0.923076923076923,
+        0.923076923076923,
+        0.923076923076923
+      ],
+      "v1Normal": 0.923076923076923,
+      "v1Oblique": 0.9183420764187005,
+      "v1Reference": 0.9183420764187005,
+      "expectedNormal": 0.9230769230769231
+    },
+    "residency": {
+      "at": [
+        256,
+        256
+      ],
+      "backgroundBytes": 0,
+      "reflectionBytes": 524288,
+      "depthBytes": 524288,
+      "reflectedViews": 1
+    },
+    "frameCost": {
+      "paneMs": 0.2300000011920929,
+      "bareMs": 0.06999999880790711,
+      "extraMs": 0.1600000023841858,
+      "costResolution": [
+        1280,
+        720
+      ],
+      "costPaneMs": 0.3240000009536743,
+      "costBareMs": 0.06200000047683716,
+      "costExtraMs": 0.26200000047683714
+    },
+    "production": {
+      "gates": {
+        "sharedPaneRecipe": true,
+        "distinctPaneBindings": true,
+        "markerOnFirstPane": true,
+        "dominantMirrorFirst": true,
+        "dominantMirrorReflection": true,
+        "dominantMirrorSwap": true,
+        "nonplanarFallback": true,
+        "fallbackShadowSide": true,
+        "nonplanarCapture": true,
+        "thickFallback": true,
+        "overlapFallback": true,
+        "overlapCapture": true,
+        "instancedRefused": true,
+        "w9FollowUp": true,
+        "w9SettledOnFreshMap": true,
+        "inkExcluded": true,
+        "stackViewRefusal": true,
+        "stackViewRecovery": true,
+        "mirrorRefusedPane": true,
+        "rasterDirectShadowed": true,
+        "rasterDirectControl": true,
+        "rasterDirectLabelled": true,
+        "refusalReleasesBinding": true,
+        "overlapRefusalReleases": true,
+        "capFallbackPrimary": true,
+        "capFallbackMirror": true,
+        "capFallbackControl": true,
+        "mirrorBehindPane": true,
+        "backFace": true,
+        "captureQuiet": true,
+        "mirrorTintOnce": true,
+        "materialReplacement": true,
+        "materialRestoration": true,
+        "fallbackTransition": true,
+        "fallbackRecovery": true,
+        "boundedTransition": true,
+        "d1InstalledSingle": true,
+        "d1InstalledDouble": true,
+        "d1InstalledRefused": true,
+        "d1DisplayOnce": true,
+        "d1DisplayStacked": true,
+        "d1DisplayRefused": true,
+        "finalPaneComposition": true,
+        "clipExcludesBehind": true,
+        "clipKeepsBackground": true,
+        "removalReleases": true,
+        "removalBytes": true,
+        "reinsertion": true,
+        "independentDisposal": true,
+        "d1Single": true,
+        "d1Double": true,
+        "d1Refused": true,
+        "d1TerminalOnce": true
+      },
+      "detail": {
+        "sharedRecipes": true,
+        "leftExpected": {
+          "x": 142,
+          "y": 121
+        },
+        "leftPixel": [
+          20,
+          20,
+          20
+        ],
+        "panes": 2,
+        "reflectionBytes": {
+          "live": 1048576,
+          "afterRemove": 524288,
+          "empty": 0,
+          "background": 0
+        },
+        "inkInReflection": 0,
+        "worldInReflection": 441,
+        "redInMirror": 26628,
+        "redShadow": true,
+        "stack": {
+          "refused": [
+            "pane-overlapping-view:50bfce3c-0e86-490d-a0f9-820815948ce4",
+            "pane-overlapping-view:fdc94671-ab3d-4449-9508-a9d9209bdff5"
+          ],
+          "recovered": 2
+        },
+        "reinsertAdmitted": 2,
+        "recoveredAdmitted": 2,
+        "transitionAdmitted": 1,
+        "transitionFallback": 1,
+        "material": {
+          "replaced": true,
+          "replacedBack": true
+        },
+        "transition": {
+          "unsupported": [
+            "pane-nonplanar:cf318710-eaa1-4281-a0b5-c489487cacfe"
+          ],
+          "bytes": 524288,
+          "recovered": [
+            20,
+            20,
+            20
+          ]
+        },
+        "installed": {
+          "single": {
+            "direct": 0.9230769276618958,
+            "uncertain": 0
+          },
+          "double": {
+            "direct": 0.8520709872245789,
+            "uncertain": 0
+          },
+          "refused": {
+            "direct": 0,
+            "uncertain": 17
+          }
+        },
+        "display": {
+          "single": {
+            "value": 28.72437858581543,
+            "uncertain": 0
+          },
+          "double": {
+            "value": 25.178791046142578,
+            "uncertain": 0
+          },
+          "refused": {
+            "value": 5.1001667976379395,
+            "uncertain": 544
+          }
+        },
+        "paneRatio": 0.9272727272727272,
+        "panePixels": {
+          "through": [
+            51,
+            51,
+            51
+          ],
+          "clear": [
+            55,
+            55,
+            55
+          ]
+        },
+        "raster": {
+          "open": [
+            57,
+            57,
+            57
+          ],
+          "through": [
+            0,
+            0,
+            0
+          ],
+          "opaque": [
+            0,
+            0,
+            0
+          ],
+          "shadowMap": {
+            "enabled": true,
+            "map": true,
+            "cast": true
+          },
+          "labels": [
+            "pane-raster-direct:e4a18929-c971-46a1-a026-7c88f5a4c604"
+          ],
+          "admitted": 1
+        },
+        "cap": {
+          "reported": true,
+          "redInPrimary": 1644,
+          "redInMirror": 102,
+          "controlRedInMirror": 2006,
+          "admitted": 2
+        },
+        "mirrorThrough": {
+          "open": [
+            255,
+            4,
+            0
+          ],
+          "through": [
+            255,
+            4,
+            0
+          ]
+        },
+        "back": {
+          "open": [
+            0,
+            255,
+            255
+          ],
+          "through": [
+            0,
+            3,
+            0
+          ]
+        },
+        "capture": {
+          "boundBeforeCapture": 1,
+          "capturedRed": [
+            255,
+            4,
+            0
+          ],
+          "capturedGreen": [
+            0,
+            255,
+            4
+          ],
+          "referenceRed": [
+            255,
+            4,
+            0
+          ],
+          "referenceGreen": [
+            0,
+            255,
+            4
+          ]
+        },
+        "tint": {
+          "pixel": [
+            255,
+            147,
+            30
+          ],
+          "expected": [
+            255,
+            147.39,
+            29.835
+          ]
+        },
+        "fallback": {
+          "nonplanar": [
+            "pane-nonplanar:f8b82d91-a18c-4228-ace4-820a4fa422b1"
+          ],
+          "thick": [
+            "pane-thick:39a90a40-aba9-47d4-a5d7-796f9b98db68"
+          ],
+          "overlap": [
+            "pane-overlapping:6d77d3ca-5ebd-410a-b6ac-5ca7120109cb",
+            "pane-overlapping:94711382-1c86-46df-9bb5-f11380c5bd25"
+          ],
+          "centre": [
+            0,
+            0,
+            0
+          ]
+        },
+        "instanced": {
+          "admitted": 0,
+          "unsupported": [
+            "pane-instanced:fa0c2aee-7dec-47c4-888f-995b2a778550"
+          ]
+        },
+        "w9": {
+          "shadowed": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            0,
+            0,
+            0
+          ],
+          "settled": [
+            17,
+            17,
+            17
+          ],
+          "open": [
+            18,
+            18,
+            18
+          ],
+          "requests": 1
+        },
+        "greenInReflection": 0,
+        "greenInBackground": 18906,
+        "independent": {
+          "bDisposed": true,
+          "aAlive": true,
+          "aAdmitted": 2
+        },
+        "d1": {
+          "single": {
+            "value": 0.9230769276618958,
+            "uncertain": 0,
+            "work": {
+              "rays": 1,
+              "triangles": 2,
+              "uncertain": 0
+            },
+            "terminal": "surface",
+            "segmentTransmission": 0
+          },
+          "double": {
+            "value": 0.8520709872245789,
+            "uncertain": 0,
+            "work": {
+              "rays": 1,
+              "triangles": 4,
+              "uncertain": 0
+            },
+            "terminal": "surface",
+            "segmentTransmission": 0
+          },
+          "refused": {
+            "value": 0,
+            "uncertain": 1,
+            "work": {
+              "rays": 1,
+              "triangles": 2,
+              "uncertain": 1
+            },
+            "terminal": "uncertain",
+            "segmentTransmission": null
+          }
+        },
+        "store": {
+          "live": 0,
+          "created": 5,
+          "disposed": 5,
+          "acquired": 7,
+          "treated": 0,
+          "treatmentSkipped": 0,
+          "sampled": 0
+        }
+      }
+    },
+    "unsupported": [],
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "gates": {
+      "patchDelta": true,
+      "outsideSpecular": true,
+      "backgroundPasses": true,
+      "oblique": true,
+      "occluderBehindPane": true,
+      "mirrorOffCameraColour": true,
+      "mirrorPixel": true,
+      "mirrorParallax": true,
+      "mirrorOccluderDepth": true,
+      "v1Producer": true,
+      "v1Normal": true,
+      "v1Oblique": true,
+      "recovery": true,
+      "production": true
+    },
+    "pane": {
+      "rows": [
+        {
+          "pan": -0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        },
+        {
+          "pan": 0.2,
+          "deltas": {
+            "left": 1.6935852666986109,
+            "right": 1.5266229722272626
+          },
+          "outsideSpecularP99": 1.6935852666986249,
+          "changedFraction": 1,
+          "coveredPasses": 2,
+          "barePasses": 0,
+          "backgroundPasses": 1,
+          "reflectionPasses": 1,
+          "barePatches": {
+            "left": [
+              0.5017734339912843,
+              0.5017734339912843,
+              0.5017734339912843
+            ],
+            "right": [
+              0.6910111048674706,
+              0.31027774743239517,
+              0.13180380330527972
+            ]
+          },
+          "coveredPatches": {
+            "left": [
+              0.4845292044817069,
+              0.4845292044817069,
+              0.4845292044817069
+            ],
+            "right": [
+              0.6651850846308365,
+              0.3025537891868693,
+              0.13180380330527972
+            ]
+          }
+        }
+      ],
+      "worstPatch": 1.6935852666986109,
+      "worstOutside": 1.6935852666986249,
+      "maxBackgroundPasses": 1,
+      "oblique": {
+        "cosine": 0.687766242920346,
+        "referenceRatio": 0.9008528801638662,
+        "measuredRatio": [
+          0.9064803827000775,
+          0.9073500716043544,
+          0.9090909090909299
+        ],
+        "worstError": 0.008238028927063712
+      },
+      "occluderBehindPane": {
+        "pixel": [
+          0,
+          0,
+          0
+        ],
+        "dark": true,
+        "resolvedPixel": [
+          0,
+          0,
+          0
+        ],
+        "resolvedDark": true
+      },
+      "recovery": {
+        "offPasses": 0,
+        "onPasses": 2
+      }
+    },
+    "mirror": {
+      "plane": {
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "constant": 1.2000000476837158
+      },
+      "markerExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "flippedExpected": {
+        "x": 149,
+        "y": 122
+      },
+      "markerMeasured": {
+        "x": 148,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "markerDisplacement": 1.4142135623730951,
+      "physicalMiss": 0.03982872674405501,
+      "physicalNdcDistance": 5.928593550334434e-17,
+      "redPixel": [
+        0.9999999999999999,
+        0.13180380330527972,
+        0
+      ],
+      "offCameraReflected": true,
+      "movedExpected": {
+        "x": 154,
+        "y": 122
+      },
+      "movedMeasured": {
+        "x": 154,
+        "y": 121,
+        "luminance": 254.99999999999997
+      },
+      "parallaxDisplacement": 1,
+      "markerMoved": 5,
+      "occluderInFront": true,
+      "screenTexels": 1
+    },
+    "v1": {
+      "installStatus": "installed",
+      "installReason": null,
+      "paneMaterialKind": "thin-sheet",
+      "paneNormalIncidence": [
+        0.923076923076923,
+        0.923076923076923,
+        0.923076923076923
+      ],
+      "v1Normal": 0.923076923076923,
+      "v1Oblique": 0.9183420764187005,
+      "v1Reference": 0.9183420764187005,
+      "expectedNormal": 0.9230769230769231
+    },
+    "residency": {
+      "at": [
+        256,
+        256
+      ],
+      "backgroundBytes": 0,
+      "reflectionBytes": 524288,
+      "depthBytes": 524288,
+      "reflectedViews": 1
+    },
+    "frameCost": {
+      "paneMs": 0.8449999988079071,
+      "bareMs": 0.8349999964237214,
+      "extraMs": 0.010000002384185747,
+      "costResolution": [
+        1280,
+        720
+      ],
+      "costPaneMs": 0.6659999990463257,
+      "costBareMs": 0.32,
+      "costExtraMs": 0.34599999904632567
+    },
+    "production": {
+      "gates": {
+        "sharedPaneRecipe": true,
+        "distinctPaneBindings": true,
+        "markerOnFirstPane": true,
+        "dominantMirrorFirst": true,
+        "dominantMirrorReflection": true,
+        "dominantMirrorSwap": true,
+        "nonplanarFallback": true,
+        "fallbackShadowSide": true,
+        "nonplanarCapture": true,
+        "thickFallback": true,
+        "overlapFallback": true,
+        "overlapCapture": true,
+        "instancedRefused": true,
+        "w9FollowUp": true,
+        "w9SettledOnFreshMap": true,
+        "inkExcluded": true,
+        "stackViewRefusal": true,
+        "stackViewRecovery": true,
+        "mirrorRefusedPane": true,
+        "rasterDirectShadowed": true,
+        "rasterDirectControl": true,
+        "rasterDirectLabelled": true,
+        "refusalReleasesBinding": true,
+        "overlapRefusalReleases": true,
+        "capFallbackPrimary": true,
+        "capFallbackMirror": true,
+        "capFallbackControl": true,
+        "mirrorBehindPane": true,
+        "backFace": true,
+        "captureQuiet": true,
+        "mirrorTintOnce": true,
+        "materialReplacement": true,
+        "materialRestoration": true,
+        "fallbackTransition": true,
+        "fallbackRecovery": true,
+        "boundedTransition": true,
+        "d1InstalledSingle": true,
+        "d1InstalledDouble": true,
+        "d1InstalledRefused": true,
+        "d1DisplayOnce": true,
+        "d1DisplayStacked": true,
+        "d1DisplayRefused": true,
+        "finalPaneComposition": true,
+        "clipExcludesBehind": true,
+        "clipKeepsBackground": true,
+        "removalReleases": true,
+        "removalBytes": true,
+        "reinsertion": true,
+        "independentDisposal": true,
+        "d1Single": true,
+        "d1Double": true,
+        "d1Refused": true,
+        "d1TerminalOnce": true
+      },
+      "detail": {
+        "sharedRecipes": true,
+        "leftExpected": {
+          "x": 142,
+          "y": 121
+        },
+        "leftPixel": [
+          20,
+          20,
+          20
+        ],
+        "panes": 2,
+        "reflectionBytes": {
+          "live": 1048576,
+          "afterRemove": 524288,
+          "empty": 0,
+          "background": 0
+        },
+        "inkInReflection": 0,
+        "worldInReflection": 441,
+        "redInMirror": 26628,
+        "redShadow": true,
+        "stack": {
+          "refused": [
+            "pane-overlapping-view:692c3635-a7f3-407c-ac96-f11b49171c94",
+            "pane-overlapping-view:6ff8483a-6280-49ea-843c-1908dc02a8ec"
+          ],
+          "recovered": 2
+        },
+        "reinsertAdmitted": 2,
+        "recoveredAdmitted": 2,
+        "transitionAdmitted": 1,
+        "transitionFallback": 1,
+        "material": {
+          "replaced": true,
+          "replacedBack": true
+        },
+        "transition": {
+          "unsupported": [
+            "pane-nonplanar:bbf1a4f5-4f66-4aa1-9ab5-a7517589d547"
+          ],
+          "bytes": 524288,
+          "recovered": [
+            20,
+            20,
+            20
+          ]
+        },
+        "installed": {
+          "single": {
+            "direct": 0.9230769276618958,
+            "uncertain": 0
+          },
+          "double": {
+            "direct": 0.8520709872245789,
+            "uncertain": 0
+          },
+          "refused": {
+            "direct": 0,
+            "uncertain": 17
+          }
+        },
+        "display": {
+          "single": {
+            "value": 28.72437858581543,
+            "uncertain": 0
+          },
+          "double": {
+            "value": 25.178791046142578,
+            "uncertain": 0
+          },
+          "refused": {
+            "value": 5.1001667976379395,
+            "uncertain": 544
+          }
+        },
+        "paneRatio": 0.9272727272727272,
+        "panePixels": {
+          "through": [
+            51,
+            51,
+            51
+          ],
+          "clear": [
+            55,
+            55,
+            55
+          ]
+        },
+        "raster": {
+          "open": [
+            57,
+            57,
+            57
+          ],
+          "through": [
+            0,
+            0,
+            0
+          ],
+          "opaque": [
+            0,
+            0,
+            0
+          ],
+          "shadowMap": {
+            "enabled": true,
+            "map": true,
+            "cast": true
+          },
+          "labels": [
+            "pane-raster-direct:0af1cf92-c488-41d1-b8fc-ed571bd712e4"
+          ],
+          "admitted": 1
+        },
+        "cap": {
+          "reported": true,
+          "redInPrimary": 1644,
+          "redInMirror": 102,
+          "controlRedInMirror": 2006,
+          "admitted": 2
+        },
+        "mirrorThrough": {
+          "open": [
+            255,
+            4,
+            0
+          ],
+          "through": [
+            255,
+            4,
+            0
+          ]
+        },
+        "back": {
+          "open": [
+            0,
+            255,
+            255
+          ],
+          "through": [
+            0,
+            3,
+            0
+          ]
+        },
+        "capture": {
+          "boundBeforeCapture": 1,
+          "capturedRed": [
+            255,
+            4,
+            0
+          ],
+          "capturedGreen": [
+            0,
+            255,
+            4
+          ],
+          "referenceRed": [
+            255,
+            4,
+            0
+          ],
+          "referenceGreen": [
+            0,
+            255,
+            4
+          ]
+        },
+        "tint": {
+          "pixel": [
+            255,
+            147,
+            30
+          ],
+          "expected": [
+            255,
+            147.39,
+            29.835
+          ]
+        },
+        "fallback": {
+          "nonplanar": [
+            "pane-nonplanar:99818892-1a6c-4c82-b448-0a1d1936d3c6"
+          ],
+          "thick": [
+            "pane-thick:bc9ddc83-66d7-4f37-aea1-25566f1b9a5f"
+          ],
+          "overlap": [
+            "pane-overlapping:601896b7-5fd1-489f-80db-3978640bea27",
+            "pane-overlapping:727cf401-5e81-410f-a57d-ffd5a3e4a07b"
+          ],
+          "centre": [
+            0,
+            0,
+            0
+          ]
+        },
+        "instanced": {
+          "admitted": 0,
+          "unsupported": [
+            "pane-instanced:5cf0dc2b-2400-4d5c-b020-a48204c8b50f"
+          ]
+        },
+        "w9": {
+          "shadowed": [
+            0,
+            0,
+            0
+          ],
+          "first": [
+            0,
+            0,
+            0
+          ],
+          "settled": [
+            17,
+            17,
+            17
+          ],
+          "open": [
+            18,
+            18,
+            18
+          ],
+          "requests": 1
+        },
+        "greenInReflection": 0,
+        "greenInBackground": 18906,
+        "independent": {
+          "bDisposed": true,
+          "aAlive": true,
+          "aAdmitted": 2
+        },
+        "d1": {
+          "single": {
+            "value": 0.9230769276618958,
+            "uncertain": 0,
+            "work": {
+              "rays": 1,
+              "triangles": 2,
+              "uncertain": 0
+            },
+            "terminal": "surface",
+            "segmentTransmission": 0
+          },
+          "double": {
+            "value": 0.8520709872245789,
+            "uncertain": 0,
+            "work": {
+              "rays": 1,
+              "triangles": 4,
+              "uncertain": 0
+            },
+            "terminal": "surface",
+            "segmentTransmission": 0
+          },
+          "refused": {
+            "value": 0,
+            "uncertain": 1,
+            "work": {
+              "rays": 1,
+              "triangles": 2,
+              "uncertain": 1
+            },
+            "terminal": "uncertain",
+            "segmentTransmission": null
+          }
+        },
+        "store": {
+          "live": 0,
+          "created": 5,
+          "disposed": 5,
+          "acquired": 7,
+          "treated": 0,
+          "treatmentSkipped": 0,
+          "sampled": 0
+        }
+      }
+    },
+    "unsupported": [],
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  }
+]

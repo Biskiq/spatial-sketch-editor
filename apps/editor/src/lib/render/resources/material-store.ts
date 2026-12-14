@@ -44,21 +44,19 @@ import {
 } from './reflection-material';
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
+import { createThinPaneMaterial } from './thin-pane-material';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
 import {
-	CLAY_COLOR,
-	CLAY_ROUGHNESS,
-	FLAT_MIN_ROUGHNESS,
 	MATERIAL_TEXTURE_SLOTS,
 	hasNodePlan,
 	type ImportedMaterialDescriptor,
 	type MaterialDescriptor,
 	type MaterialTextureSlotKey,
-	type MaterialTreatment,
 	skylightRole,
 	type SkylightRole,
 } from './material-descriptor';
-import { materialKey } from './material-key';
+import { tuneImported } from './material-treatment';
+import { canonicalColor, materialKey } from './material-key';
 import {
 	applyLinkedEmission,
 	basicColor,
@@ -228,81 +226,6 @@ function descriptorEmission(
 	return descriptor.remap ?? descriptor;
 }
 
-/**
- * Tune one cloned imported material for a Treatment, in place. Only the fields a
- * stylised surface owns change: colour, roughness, metalness and, when it cannot
- * carry alpha, the base colour map. Transparency, opacity, alpha test, side,
- * depth flags, vertex colours, other maps and skinning survive untouched, so an
- * alpha-masked silhouette is exactly as authored.
- *
- * A material class that has no colour (Shader, RawShader, Normal, Matcap) is
- * unsupported and left as authored; the store counts it.
- */
-/** Appearance maps a neutral Treatment suppresses. Geometry and alpha maps are not here. */
-const APPEARANCE_MAPS = [
-	'normalMap',
-	'bumpMap',
-	'roughnessMap',
-	'metalnessMap',
-	'aoMap',
-	'emissiveMap',
-	'lightMap',
-	'specularMap',
-	'specularColorMap',
-	'specularIntensityMap',
-	'clearcoatMap',
-	'clearcoatNormalMap',
-	'clearcoatRoughnessMap',
-	'sheenColorMap',
-	'sheenRoughnessMap',
-	'transmissionMap',
-	'thicknessMap',
-	'iridescenceMap',
-	'iridescenceThicknessMap',
-	'anisotropyMap',
-] as const;
-
-function tuneImported(material: Material, treatment: MaterialTreatment): boolean {
-	if (!('color' in material)) return false;
-	const target = material as Material & {
-		color: { set(value: string): void };
-		roughness?: number;
-		metalness?: number;
-		map?: Texture | null;
-		alphaMap?: Texture | null;
-		alphaTest?: number;
-		transparent?: boolean;
-		emissive?: { set(value: number): void };
-		emissiveIntensity?: number;
-	};
-	if (treatment === 'clay') {
-		target.color.set(CLAY_COLOR);
-		if (typeof target.roughness === 'number') target.roughness = CLAY_ROUGHNESS;
-	} else if (typeof target.roughness === 'number') {
-		target.roughness = Math.max(target.roughness, FLAT_MIN_ROUGHNESS);
-	}
-	if (typeof target.metalness === 'number') target.metalness = 0;
-	if (target.emissive !== undefined) target.emissive.set(0x000000);
-	if (typeof target.emissiveIntensity === 'number') target.emissiveIntensity = 0;
-
-	// A stylised surface is not a textured one. Only maps that carry geometry or
-	// alpha survive: displacement moves the silhouette, alphaMap and a base colour
-	// map that carries alphaTest/transparency keep the mask. Everything else is an
-	// appearance channel this Treatment replaces.
-	for (const key of APPEARANCE_MAPS) {
-		if (key in target) (target as unknown as Record<string, unknown>)[key] = null;
-	}
-	if (
-		target.map !== undefined &&
-		target.map !== null &&
-		(target.alphaTest ?? 0) === 0 &&
-		target.transparent !== true
-	) {
-		target.map = null;
-	}
-	return true;
-}
-
 function construct(
 	descriptor: MaterialDescriptor,
 	maps: MaterialTextureMaps | undefined,
@@ -313,6 +236,14 @@ function construct(
 	const bound = boundMaps(descriptor, maps);
 	switch (descriptor.kind) {
 		case 'standard':
+			if (descriptor.thinPane !== undefined) {
+				// The authored lit fallback; the frame stage binds the optical
+				// occurrence from the same recipe.
+				return createThinPaneMaterial({
+					colour: canonicalColor(descriptor.thinPane.colour),
+					roughness: descriptor.thinPane.roughness,
+				}).material;
+			}
 			if (hasNodePlan(descriptor)) {
 				if (descriptor.finish !== undefined) {
 					const missing = missingFinishViews(descriptor, views);
@@ -464,7 +395,7 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				(descriptor.kind === 'standard' && descriptor.finish !== undefined) ||
 				(descriptor.kind === 'imported' && descriptor.remap?.finish !== undefined);
 			const candidateSurface: LocalReflectionSurface | null =
-				descriptor.kind === 'standard'
+				descriptor.kind === 'standard' && descriptor.thinPane === undefined
 					? {
 							metalness: descriptor.metalness,
 							roughness: descriptor.roughness,

@@ -51,6 +51,11 @@ import {
 } from './reproduction';
 import { createMixedPass, type MixedPassStats } from './mixed-pass';
 import { SPATIAL_TONE_MAPPING } from './spatial-shoulder';
+import {
+	createFrameOptics,
+	type FrameOptics,
+	type OpticalFrameStats,
+} from '../optical/frame-optics';
 
 /** How the last draw reached the canvas; read by the witness and arch tests. */
 export type PresentationPath =
@@ -70,6 +75,8 @@ export type PresentationStats = {
 	/** Internal draws issued by the last mixed frame: world, grade, writeback, ink, present. */
 	readonly lastFrameDraws: number;
 	readonly disposed: boolean;
+	/** The qualified optical stage's last resolved frame (G2). */
+	readonly optics: OpticalFrameStats;
 };
 
 export type FramePresenterOptions = {
@@ -95,6 +102,8 @@ export type FramePresenter = {
 	 * this one gain.
 	 */
 	setViewGain(gain: number): void;
+	/** The optical stage's resolved sources, for witnesses and diagnostics. */
+	sources(): ReturnType<FrameOptics['sources']>;
 	/**
 	 * Route one scene draw. `forward` is the surface's ordinary counted draw; the
 	 * presenter calls it exactly once.
@@ -127,11 +136,23 @@ export function presentationOutputState(
 export function createFramePresenter(options: FramePresenterOptions): FramePresenter {
 	const { renderer, rawRender } = options;
 	const mixed = createMixedPass({ renderer, rawRender });
+	let requestFrame = options.requestFrame ?? null;
+	// The one optical stage. It resolves nothing when the scene has no qualified
+	// pane or planar mirror, so an ordinary World pays a graph walk only. A
+	// secondary pass that had to hold a due shadow map off asks for one follow-up
+	// frame, so the reflected view settles instead of keeping the previous map.
+	const optics = createFrameOptics({
+		renderer,
+		rawRender,
+		// The surface's scheduler clears a request made during its own draw
+		// (Threlte resets its invalidation after the render task returns), so the
+		// follow-up lands on the next task, not the frame that just cleared it.
+		requestFrame: () => queueMicrotask(() => requestFrame?.()),
+	});
 	let response: DisplayResponse = CALIBRATED_RESPONSE;
 	let viewGain = 1;
 	let inkLayer: number | null = null;
 	let disposed = false;
-	let requestFrame = options.requestFrame ?? null;
 	let path: PresentationPath | null = null;
 
 	function applyRendererState(): void {
@@ -166,6 +187,13 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 		},
 		draw(scene, camera, forward) {
 			if (disposed) return;
+			// Resolve the sources the pane and mirror materials sample. This is the
+			// plan's one extra background pass and the secondary reflected views;
+			// the World draw below stays the single output. A draw without a real
+			// scene and camera carries no optics (the generation facade's hidden
+			// surface forwards placeholder arguments); the World draw is unchanged.
+			if (scene.isObject3D === true && camera.isCamera === true)
+				optics.prepare(scene, camera, inkLayer);
 			if (response.kind === 'calibrated') {
 				path = 'calibrated';
 				forward();
@@ -195,13 +223,15 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			applyRendererState();
 			mixed.run(scene, camera, inkLayer as number, forward);
 		},
+		sources: () => optics.sources(),
 		stats() {
-			return { path, ...mixed.stats(), disposed };
+			return { path, ...mixed.stats(), disposed, optics: optics.stats() };
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
 			mixed.dispose();
+			optics.dispose();
 		},
 	};
 }

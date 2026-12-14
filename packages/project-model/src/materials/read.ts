@@ -13,9 +13,12 @@
  * Every successful value is deeply frozen: a definition's bytes and its
  * identity cannot diverge after admission.
  */
-import { dedupeMaterialIssues, type MaterialIssue } from './issues';
+import type { MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
 import { MATERIAL_PROFILE, materialFamily } from './family';
+import { readThinPaneRecipe, resultIssues } from './read-thin-pane';
+
+export { resultIssues };
 import { PROCEDURAL_READERS, completeFamilyRecipe } from './read-families';
 import { METRIC_KEYS, ROLE_SELECTORS, UV_KEYS } from './read-keys';
 import {
@@ -247,10 +250,6 @@ export class MaterialReader {
 		}
 		return input;
 	}
-}
-
-export function resultIssues(reader: MaterialReader): readonly MaterialIssue[] {
-	return dedupeMaterialIssues(reader.issues);
 }
 
 export function readMapping(
@@ -637,6 +636,7 @@ export function readRecipe(input: unknown): RecipeReadResult {
 			? { success: false, issues: resultIssues(reader) }
 			: { success: true, recipe: deepFreeze(recipe) };
 	}
+	if (family === 'thin-pane') return readThinPaneRecipe(reader, record);
 	const keys =
 		family === 'cutout' ? CUTOUT_RECIPE_KEYS : family === 'glow' ? GLOW_RECIPE_KEYS : RECIPE_KEYS;
 	reader.keys(record, '$', keys);

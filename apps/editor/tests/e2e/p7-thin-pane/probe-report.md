@@ -58,3 +58,14 @@ after the renderer path is corrected; the harness is retained for that purpose.
 cd apps/editor/tests/e2e/p7-thin-pane
 node run.mjs   # prints one JSON result per backend; exits 0 only if both pass
 ```
+
+## Superseded by the G2 production qualification
+
+The G2 stage (`../g2-optics/`) draws the pane through the existing World pass
+with one resolved background and a Fresnel-weighted reflected view. On the
+production bindings (Chromium 153, WebGPU/Metal and forced WebGL2) both original
+failures are resolved: the behind-pane patches are within ΔE00 1.69 outside
+specular on **both** backends at pans −0.2 / 0 / +0.2, including WebGL2, and the
+pane still adds exactly one background pass. See `../g2-optics/README.md` and
+`../g2-optics/evidence/qualification.json` for the measured run, limits and
+remaining obligations. This P7 harness and its report are retained as history.

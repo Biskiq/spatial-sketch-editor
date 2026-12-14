@@ -23,6 +23,7 @@ import type {
 } from '@portfolio/project-model/scene';
 import {
 	NEUTRAL_RECIPE,
+	isPbrRecipe,
 	isProceduralRecipe,
 	proceduralRecipeSummary,
 	type Hash,
@@ -278,7 +279,7 @@ export function mappingOf(
 		'catalogue' in source.base
 			? baseRecipeOf({ id: '', name: '', base: source.base }, recipes)
 			: recipes.get(source.base.material);
-	return recipe && !isProceduralRecipe(recipe) ? recipe.mapping : undefined;
+	return recipe && isPbrRecipe(recipe) ? recipe.mapping : undefined;
 }
 
 export function recipeOfSource(
@@ -320,7 +321,7 @@ export function roleImageBinding(
 	const override = source.overrides?.maps?.[role];
 	const baseRecipe = recipeOfSource(source, recipes);
 	const current = (override ??
-		(baseRecipe && !isProceduralRecipe(baseRecipe) ? baseRecipe.maps[role] : undefined) ??
+		(baseRecipe && isPbrRecipe(baseRecipe) ? baseRecipe.maps[role] : undefined) ??
 		null) as {
 		readonly mapping?: Mapping;
 		readonly convention?: '+Y' | '-Y';
@@ -346,7 +347,7 @@ export function mappingEdits(
 	next: Mapping,
 ): FinishPatchEdit[] {
 	const recipe = recipeOfSource(source, recipes);
-	const base = recipe && !isProceduralRecipe(recipe) ? recipe.mapping : undefined;
+	const base = recipe && isPbrRecipe(recipe) ? recipe.mapping : undefined;
 	const overrides = { ...(source.overrides ?? {}) } as Record<string, unknown>;
 	if (base !== undefined && JSON.stringify(base) === JSON.stringify(next)) delete overrides.mapping;
 	else overrides.mapping = next;
@@ -363,11 +364,15 @@ export function factorEdits(
 	const base =
 		recipe === undefined
 			? undefined
-			: isProceduralRecipe(recipe)
-				? field === 'roughness'
-					? proceduralRecipeSummary(recipe).roughness
-					: 0
-				: recipe[field];
+			: isPbrRecipe(recipe)
+				? recipe[field]
+				: isProceduralRecipe(recipe)
+					? field === 'roughness'
+						? proceduralRecipeSummary(recipe).roughness
+						: 0
+					: field === 'roughness'
+						? recipe.roughness
+						: undefined;
 	const overrides = { ...(source.overrides ?? {}) } as Record<string, unknown>;
 	const rounded = Math.round(value * 1000) / 1000;
 	if (base !== undefined && Math.abs(base - rounded) < 0.0005) delete overrides[field];
@@ -376,9 +381,7 @@ export function factorEdits(
 }
 
 export function pbrRecipeOf(recipe: Recipe | null | undefined) {
-	return recipe !== undefined && recipe !== null && !isProceduralRecipe(recipe)
-		? recipe
-		: undefined;
+	return recipe !== undefined && recipe !== null && isPbrRecipe(recipe) ? recipe : undefined;
 }
 
 export function recipeMetalnessOf(recipe: Recipe | null | undefined): number {
@@ -399,13 +402,14 @@ export function recipeRoughnessOf(recipe: Recipe | undefined): number | undefine
 export function definitionMetalnessOf(
 	definition: Recipe | null,
 ): { readonly metalness: number } | null {
-	return definition && isProceduralRecipe(definition)
-		? { metalness: proceduralRecipeSummary(definition).metalness }
-		: definition;
+	if (definition === null) return null;
+	if (isProceduralRecipe(definition))
+		return { metalness: proceduralRecipeSummary(definition).metalness };
+	return isPbrRecipe(definition) ? definition : { metalness: 0 };
 }
 
 export function woodFactors(base: Recipe) {
-	if (!isProceduralRecipe(base)) {
+	if (isPbrRecipe(base)) {
 		return {
 			pbrBase: base,
 			baseRoughness: base.roughness,
@@ -413,25 +417,38 @@ export function woodFactors(base: Recipe) {
 			baseNormalScale: base.normalScale,
 		};
 	}
+	if (isProceduralRecipe(base)) {
+		return {
+			pbrBase: null,
+			baseRoughness: proceduralRecipeSummary(base).roughness,
+			baseMetalness: proceduralRecipeSummary(base).metalness,
+			baseNormalScale: 1,
+		};
+	}
+	// A qualified pane has no coat factors to author; it keeps its own colour and
+	// roughness and no metalness.
 	return {
 		pbrBase: null,
-		baseRoughness: proceduralRecipeSummary(base).roughness,
-		baseMetalness: proceduralRecipeSummary(base).metalness,
+		baseRoughness: base.roughness,
+		baseMetalness: 0,
 		baseNormalScale: 1,
 	};
 }
 
 export function woodPbrBase(recipe: Recipe | undefined): PbrSurfaceRecipe {
 	if (recipe === undefined) return NEUTRAL_RECIPE;
-	if (!isProceduralRecipe(recipe)) return recipe;
-	return { ...NEUTRAL_RECIPE, roughness: proceduralRecipeSummary(recipe).roughness };
+	if (isPbrRecipe(recipe)) return recipe;
+	if (isProceduralRecipe(recipe))
+		return { ...NEUTRAL_RECIPE, roughness: proceduralRecipeSummary(recipe).roughness };
+	return { ...NEUTRAL_RECIPE, color: recipe.color, roughness: recipe.roughness };
 }
 
 export function importedFinishMeta(recipe: Recipe | undefined, materialLabel: string): string {
 	if (recipe?.profile === 'solid-wood/v1') return 'Solid Wood · solid-wood/v1';
 	if (recipe?.profile === 'craft-surface/v1') return 'Craft Surface · craft-surface/v1';
 	const images = new Set<string>();
-	for (const binding of Object.values(recipe?.maps ?? {})) {
+	const maps = recipe !== undefined && isPbrRecipe(recipe) ? recipe.maps : {};
+	for (const binding of Object.values(maps)) {
 		const image = (binding as { readonly image?: unknown } | undefined)?.image;
 		if (typeof image === 'string') images.add(image);
 	}

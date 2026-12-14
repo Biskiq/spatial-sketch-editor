@@ -1,0 +1,469 @@
+/**
+ * G2 · the production optical frame stage.
+ *
+ * This module adds **one** resolved background and the reflected secondary views
+ * that qualified panes and the single dominant planar mirror need, immediately
+ * before the ordinary World draw. The World draw itself is unchanged: the pane
+ * and the mirror are drawn once, by the existing renderer, at their actual depth,
+ * through the existing presentation. The stage never adds a second World output.
+ *
+ * ## One frame, one order
+ *
+ * Admission is settled **before** any pass draws:
+ *
+ * 1. Every receiver's geometry, coplanar overlap and projected overlap is
+ *    evaluated (`receiver-discovery.ts`).
+ * 2. The dominant mirror's occurrence and reflected camera are decided.
+ * 3. Every pane is decided: bind, or release back to its authored lit fallback.
+ *    A pane refused this frame — by geometry, overlap, the reflection cap or the
+ *    near clip — is released now, so it keeps no stale binding, no hidden state
+ *    and no stale `castShadow`. A frame therefore depends only on the scene in
+ *    front of it, never on an earlier frame.
+ * 4. `hidden` is derived from the final admitted set.
+ * 5. Passes run: the mirror (which hides itself), each admitted pane's reflected
+ *    view (which hides the admitted panes and the mirror), then one background
+ *    resolve from the primary camera (which hides only the admitted panes, so a
+ *    pane in front of the mirror transmits the mirror's resolved image rather
+ *    than what is behind the mirror).
+ *
+ * ## Bindings and ownership
+ *
+ * The material store owns one **recipe** per pane look and the authored metal of
+ * every mirror. Every occurrence the stage adopts gets its own binding material
+ * with fresh uniforms (`occurrence-bindings.ts`). Bindings are keyed by mesh and
+ * released here: restoring the authored material, disposing the occurrence and
+ * dropping its targets. Ownership is per Canvas/generation, never module-global.
+ *
+ * ## What the raster can and cannot say
+ *
+ * An admitted pane's own pixel is the resolved background times the sheet
+ * transmission plus its reflected lobe. A shadow-casting raster source other
+ * than an Area cannot carry that transmission: its shadow path is an opaque
+ * segment. Such a pane keeps the authored shadow policy and every admitted pane
+ * in that scene reports `pane-raster-direct:<uuid>`, an explicit unsupported
+ * label, never a silent hole. The Area term is D1's settled replacement, which
+ * carries `T_sheet` exactly once; V1 reports the same sheet to every other
+ * transport.
+ */
+import {
+	NoToneMapping,
+	Vector2,
+	type Camera,
+	type Mesh,
+	type Object3D,
+	type RenderTarget,
+} from 'three';
+import type { WebGPURenderer } from 'three/webgpu';
+import { MAX_PANE_REFLECTIONS } from './sheet-optics';
+import {
+	discoverOpticalReceivers,
+	type OpticalReceivers,
+	type PaneReceiver,
+} from './receiver-discovery';
+import {
+	createMirrorBinding,
+	createPaneBinding,
+	reassertPaneBinding,
+	releaseMirrorBinding,
+	releasePaneBinding,
+	type MirrorBinding,
+	type PaneBinding,
+} from './occurrence-bindings';
+import {
+	makeTarget,
+	virtualCamera,
+	type ProjectionConvention,
+	type Target,
+} from './secondary-view';
+
+export { discoverOpticalReceivers } from './receiver-discovery';
+export type { MirrorReceiver, OpticalReceivers, PaneReceiver } from './receiver-discovery';
+
+export type OpticalFrameStats = {
+	readonly panes: number;
+	/** Panes whose optical response (background + reflection) is bound. */
+	readonly admittedPanes: number;
+	readonly reflectedPanes: number;
+	/** Panes that keep their authored opaque response and a reported reason. */
+	readonly fallbackPanes: number;
+	readonly mirror: boolean;
+	/** World passes this stage added, including the one background resolve. */
+	readonly passes: number;
+	readonly backgroundBytes: number;
+	readonly reflectionBytes: number;
+	readonly size: readonly [number, number] | null;
+	readonly unsupported: readonly string[];
+};
+
+export type FrameOptics = {
+	/** Resolve the sources the World draw samples. Returns true when it ran. */
+	prepare(scene: Object3D, camera: Camera, inkLayer: number | null): boolean;
+	stats(): OpticalFrameStats;
+	/** The receivers of the last prepared frame, for witnesses and diagnostics. */
+	receivers(): OpticalReceivers | null;
+	/**
+	 * The last frame's resolved sources. Qualification reads them directly so it
+	 * can prove a pane transmits the actual background and a mirror the actual
+	 * reflected view, rather than a re-render the probe made itself.
+	 */
+	sources(): {
+		readonly background: RenderTarget | null;
+		readonly reflections: readonly RenderTarget[];
+		/** Each adopted pane's own reflected view, keyed by occurrence mesh. */
+		readonly panes: readonly {
+			readonly meshUuid: string;
+			readonly reflection: RenderTarget | null;
+		}[];
+	};
+	dispose(): void;
+};
+
+export function createFrameOptics(options: {
+	readonly renderer: WebGPURenderer;
+	readonly rawRender: (scene: Object3D, camera: Camera) => void;
+	/** Ask the surface for one more frame when a secondary pass held a due map off. */
+	readonly requestFrame?: () => void;
+}): FrameOptics {
+	const { renderer, rawRender, requestFrame } = options;
+	let background: Target | null = null;
+	const reflections = new Map<string, Target>();
+	const paneBindings = new Map<Mesh, PaneBinding>();
+	const mirrorBinding: { current: MirrorBinding | null } = { current: null };
+	let stats: OpticalFrameStats = {
+		panes: 0,
+		admittedPanes: 0,
+		reflectedPanes: 0,
+		fallbackPanes: 0,
+		mirror: false,
+		passes: 0,
+		backgroundBytes: 0,
+		reflectionBytes: 0,
+		size: null,
+		unsupported: [],
+	};
+	let lastReceivers: OpticalReceivers | null = null;
+	let disposed = false;
+
+	function releasePane(binding: PaneBinding): void {
+		releasePaneBinding(binding);
+		paneBindings.delete(binding.mesh);
+	}
+
+	/**
+	 * The occurrence for one admitted pane. A live binding is re-asserted on the
+	 * mesh: after its owner replaced the material and restored it, accepting the
+	 * authored material without re-applying the occurrence would silently drop
+	 * the optical response.
+	 */
+	function paneBindingFor(pane: PaneReceiver): PaneBinding | null {
+		const existing = paneBindings.get(pane.mesh);
+		if (existing && existing.occurrence.surface === pane.surface) {
+			reassertPaneBinding(existing);
+			return existing;
+		}
+		if (existing) releasePane(existing);
+		const created = createPaneBinding(pane.mesh, pane.surface);
+		if (!created) return null;
+		paneBindings.set(pane.mesh, created);
+		return created;
+	}
+
+	function releaseMirror(): void {
+		const binding = mirrorBinding.current;
+		if (!binding) return;
+		mirrorBinding.current = null;
+		releaseMirrorBinding(binding);
+	}
+
+	function bindMirror(receiver: NonNullable<OpticalReceivers['mirror']>): MirrorBinding | null {
+		const existing = mirrorBinding.current;
+		if (existing && existing.mesh === receiver.mesh) {
+			if (existing.mesh.material !== existing.clone) existing.mesh.material = existing.clone;
+			return existing;
+		}
+		releaseMirror();
+		const created = createMirrorBinding(receiver.mesh, receiver.material);
+		if (!created) return null;
+		mirrorBinding.current = created;
+		return created;
+	}
+
+	function ensureBackground(width: number, height: number): Target {
+		if (background === null || background.size[0] !== width || background.size[1] !== height) {
+			background?.target.dispose();
+			background = makeTarget(width, height);
+		}
+		return background;
+	}
+
+	function reflectionTarget(key: string, width: number, height: number): Target {
+		const existing = reflections.get(key);
+		if (existing && existing.size[0] === width && existing.size[1] === height) return existing;
+		existing?.target.dispose();
+		const created = makeTarget(width, height);
+		reflections.set(key, created);
+		return created;
+	}
+
+	/**
+	 * One secondary pass into `target`, from `view`, with `hidden` out of the draw,
+	 * the ink layer excluded and the receiver plane clipped.
+	 *
+	 * The renderer state this pass touches is restored before returning: target,
+	 * tone mapping, auto-clear and the camera's layer mask. Returns whether the
+	 * pass had to hold a due shadow map off; the caller then asks for one more
+	 * frame, because this pass sampled the previous map and only the World draw
+	 * after it refreshes the due one.
+	 */
+	function renderView(
+		scene: Object3D,
+		view: Camera,
+		target: Target,
+		hidden: readonly Object3D[],
+		inkLayer: number | null,
+		signal: { passes: number },
+	): boolean {
+		const previousTarget = renderer.getRenderTarget();
+		const previousTone = renderer.toneMapping;
+		const previousAutoClear = renderer.autoClear;
+		// The camera actually drawn owns the mask: a cloned secondary camera keeps
+		// its own layers, so excluding ink on the presenting camera would not reach
+		// the reflected view.
+		const mask = view.layers.mask;
+		const visible = hidden.filter((object) => object.visible);
+		const wasVisible = visible.map((object) => object.visible);
+		// A shadow map rendered while a receiver is hidden would be consumed by this
+		// pass and reused by the World draw, so the pane's own shadow would be
+		// missing. Save every light's policy, restore it, and the due map renders
+		// again on the World draw with the panes visible.
+		const shadows: { autoUpdate: boolean; needsUpdate: boolean }[] = [];
+		scene.traverse((object) => {
+			const light = object as Object3D & {
+				shadow?: { autoUpdate: boolean; needsUpdate: boolean };
+			};
+			if (light.shadow !== undefined) shadows.push(light.shadow);
+		});
+		const savedShadows = shadows.map((shadow) => ({
+			autoUpdate: shadow.autoUpdate,
+			needsUpdate: shadow.needsUpdate,
+		}));
+		// A map with `autoUpdate` on is refreshed every frame, so a follow-up
+		// request would add a frame without ever catching up. Only a one-shot due
+		// map (the on-demand Stage) needs the follow-up.
+		const suppressedDue = shadows.some((shadow) => !shadow.autoUpdate && shadow.needsUpdate);
+		try {
+			for (const object of visible) object.visible = false;
+			// No secondary pass renders a shadow map: a map drawn while a pane is
+			// hidden would be the one the World draw samples. The policy is restored
+			// below, so the World draw renders the due maps with the panes visible,
+			// in the same pass as the shading that samples them.
+			for (const shadow of shadows) {
+				shadow.autoUpdate = false;
+				shadow.needsUpdate = false;
+			}
+			if (inkLayer !== null) view.layers.mask = mask & ~(1 << inkLayer);
+			renderer.setRenderTarget(target.target);
+			renderer.toneMapping = NoToneMapping;
+			renderer.autoClear = true;
+			rawRender(scene, view);
+			signal.passes += 1;
+		} finally {
+			visible.forEach((object, index) => {
+				object.visible = wasVisible[index]!;
+			});
+			shadows.forEach((shadow, index) => {
+				shadow.autoUpdate = savedShadows[index]!.autoUpdate;
+				shadow.needsUpdate = savedShadows[index]!.needsUpdate;
+			});
+			view.layers.mask = mask;
+			renderer.autoClear = previousAutoClear;
+			renderer.toneMapping = previousTone;
+			renderer.setRenderTarget(previousTarget);
+		}
+		return suppressedDue;
+	}
+
+	function prepare(scene: Object3D, camera: Camera, inkLayer: number | null): boolean {
+		if (disposed) return false;
+		const receivers = discoverOpticalReceivers(scene, camera);
+		lastReceivers = receivers;
+		const unsupported = [...receivers.unsupported];
+		const present = new Set(receivers.panes.map((pane) => pane.mesh));
+		for (const [mesh, binding] of [...paneBindings]) if (!present.has(mesh)) releasePane(binding);
+
+		const buffer = renderer.getDrawingBufferSize(new Vector2());
+		const width = Math.max(1, Math.round(buffer.x));
+		const height = Math.max(1, Math.round(buffer.y));
+		const signal = { passes: 0 };
+		const used = new Set<string>();
+		const convention: ProjectionConvention = {
+			coordinateSystem: (
+				renderer as unknown as {
+					coordinateSystem: ProjectionConvention['coordinateSystem'];
+				}
+			).coordinateSystem,
+			reversedDepth: (renderer as unknown as { reversedDepthBuffer: boolean }).reversedDepthBuffer,
+		};
+
+		// The dominant mirror: one clone, one clipped pass. A mirror whose view is
+		// unusable this frame releases the clone rather than sampling a placeholder.
+		const mirror = receivers.mirror;
+		let mirrorView: Camera | null = null;
+		let mirrorTarget: Target | null = null;
+		if (mirror === null) releaseMirror();
+		else {
+			const binding = bindMirror(mirror);
+			if (!binding) {
+				unsupported.push(`unqualified-mirror-material:${mirror.mesh.uuid}`);
+			} else {
+				mirrorView = virtualCamera(camera, mirror.plane, convention);
+				if (mirrorView === null) {
+					releaseMirror();
+					unsupported.push('mirror-near-clip');
+				} else {
+					mirrorTarget = reflectionTarget(`mirror:${mirror.mesh.uuid}`, width, height);
+					used.add(`mirror:${mirror.mesh.uuid}`);
+				}
+			}
+		}
+
+		// Every pane is settled here, before any pass: an admitted pane owns a
+		// binding and a reflected view; every other pane is released to its
+		// authored lit fallback and reports why.
+		type Admitted = { pane: PaneReceiver; binding: PaneBinding; target: Target; view: Camera };
+		const admitted: Admitted[] = [];
+		for (const pane of receivers.panes) {
+			if (pane.admission.status === 'refused' || pane.plane === null) {
+				const stale = paneBindings.get(pane.mesh);
+				if (stale) releasePane(stale);
+				continue;
+			}
+			const binding = paneBindingFor(pane);
+			if (!binding) {
+				unsupported.push(`unqualified-pane-material:${pane.mesh.uuid}`);
+				continue;
+			}
+			binding.occurrence.setInactive();
+			if (admitted.length >= MAX_PANE_REFLECTIONS) {
+				releasePane(binding);
+				unsupported.push(`pane-reflection-cap:${pane.mesh.uuid}`);
+				continue;
+			}
+			const view = virtualCamera(camera, pane.plane, convention);
+			if (view === null) {
+				releasePane(binding);
+				unsupported.push(`pane-near-clip:${pane.mesh.uuid}`);
+				continue;
+			}
+			const key = `pane:${pane.mesh.uuid}`;
+			const target = reflectionTarget(key, width, height);
+			used.add(key);
+			admitted.push({ pane, binding, target, view });
+		}
+
+		// The hidden set is the final admitted set, never an earlier guess.
+		const hidden: Object3D[] = admitted.map((entry) => entry.binding.mesh);
+		const withMirror = mirror === null ? hidden : [...hidden, mirror.mesh];
+
+		// The mirror draws itself hidden, then panes draw their reflected views.
+		// The background resolve keeps the mirror: a pane in front of it transmits
+		// the mirror's resolved image, not the world behind the mirror.
+		let suppressedDue = false;
+		if (mirrorView !== null && mirrorTarget !== null && mirrorBinding.current !== null) {
+			suppressedDue =
+				renderView(scene, mirrorView, mirrorTarget, withMirror, inkLayer, signal) || suppressedDue;
+			mirrorBinding.current.radiance.setSource(mirrorTarget.target.texture);
+		}
+		for (const entry of admitted)
+			suppressedDue =
+				renderView(scene, entry.view, entry.target, withMirror, inkLayer, signal) || suppressedDue;
+
+		let resolved: Target | null = null;
+		if (admitted.length > 0) {
+			resolved = ensureBackground(width, height);
+			// The resolve uses its own camera instance. The renderer de-duplicates
+			// shadow-map renders per camera and frame, so a resolve drawn from the
+			// presenting camera would consume the map before the World draw and
+			// leave the pane's own shadow out of it.
+			const resolveView = camera.clone() as Camera;
+			resolveView.layers.mask = camera.layers.mask;
+			suppressedDue =
+				renderView(scene, resolveView, resolved, hidden, inkLayer, signal) || suppressedDue;
+			const resolution = new Vector2(width, height);
+			for (const entry of admitted)
+				entry.binding.occurrence.setSources(
+					resolved.target.texture,
+					entry.target.target.texture,
+					resolution,
+				);
+		} else if (background !== null) {
+			// No admitted pane needs a background this frame. Releasing it keeps
+			// residency proportional to the work the frame actually did.
+			background.target.dispose();
+			background = null;
+		}
+
+		// A raster shadow-casting source cannot transmit a sheet. Say so where it
+		// applies instead of presenting an opaque segment as transmission.
+		if (receivers.rasterShadow)
+			for (const entry of admitted) unsupported.push(`pane-raster-direct:${entry.pane.mesh.uuid}`);
+
+		// A secondary pass sampled the previous map because it had to keep the
+		// due one for the World draw. The World draw refreshes it just below; ask
+		// for one more frame so the pane and mirror settle on the fresh map. An
+		// on-demand Stage would otherwise hold the stale image until an unrelated
+		// redraw.
+		if (suppressedDue) requestFrame?.();
+
+		// Release every target this frame did not use: a removed pane must not
+		// leave a surface-sized float target resident.
+		for (const [key, item] of [...reflections]) {
+			if (used.has(key)) continue;
+			item.target.dispose();
+			reflections.delete(key);
+		}
+
+		const reflectionBytes = [...reflections.values()].reduce(
+			(total, item) => total + item.target.width * item.target.height * 8,
+			0,
+		);
+		stats = {
+			panes: receivers.panes.length,
+			admittedPanes: admitted.length,
+			reflectedPanes: admitted.length,
+			fallbackPanes: receivers.panes.length - admitted.length,
+			mirror: mirror !== null && mirrorBinding.current !== null,
+			passes: signal.passes,
+			// Colour bytes only; each target also owns a depth buffer.
+			backgroundBytes: resolved ? width * height * 8 : 0,
+			reflectionBytes,
+			size: [width, height],
+			unsupported,
+		};
+		return signal.passes > 0;
+	}
+
+	return {
+		prepare,
+		stats: () => stats,
+		receivers: () => lastReceivers,
+		sources: () => ({
+			background: background?.target ?? null,
+			reflections: [...reflections.values()].map((item) => item.target),
+			panes: [...paneBindings.values()].map((binding) => ({
+				meshUuid: binding.mesh.uuid,
+				reflection: reflections.get(`pane:${binding.mesh.uuid}`)?.target ?? null,
+			})),
+		}),
+		dispose() {
+			if (disposed) return;
+			disposed = true;
+			background?.target.dispose();
+			background = null;
+			for (const item of reflections.values()) item.target.dispose();
+			reflections.clear();
+			for (const binding of [...paneBindings.values()]) releasePane(binding);
+			releaseMirror();
+		},
+	};
+}

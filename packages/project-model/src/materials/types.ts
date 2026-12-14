@@ -191,6 +191,7 @@ export type Recipe =
 	| OpaqueRecipe
 	| CutoutRecipe
 	| GlowRecipe
+	| ThinPaneRecipe
 	| SolidWoodRecipe
 	| CraftSurfaceRecipe;
 
@@ -203,14 +204,23 @@ export type ProceduralRecipe = SolidWoodRecipe | CraftSurfaceRecipe;
 /** Whether one recipe is a 2D-mapped PBR family (the guard every map reader uses). */
 export function isPbrRecipe(recipe: Recipe): recipe is PbrRecipe {
 	return (
-		recipe.profile !== MATERIAL_SOLID_WOOD_PROFILE &&
-		recipe.profile !== MATERIAL_CRAFT_SURFACE_PROFILE
+		recipe.profile === MATERIAL_PROFILE ||
+		recipe.profile === MATERIAL_CUTOUT_PROFILE ||
+		recipe.profile === MATERIAL_GLOW_PROFILE
 	);
+}
+
+/** Whether one recipe is the qualified thin-pane family (no maps, no surface grammar). */
+export function isThinPaneRecipe(recipe: Recipe): recipe is ThinPaneRecipe {
+	return recipe.profile === MATERIAL_THIN_PANE_PROFILE;
 }
 
 /** Whether one recipe is a procedural 3D craft family (no maps, a 3D material frame). */
 export function isProceduralRecipe(recipe: Recipe): recipe is ProceduralRecipe {
-	return !isPbrRecipe(recipe);
+	return (
+		recipe.profile === MATERIAL_SOLID_WOOD_PROFILE ||
+		recipe.profile === MATERIAL_CRAFT_SURFACE_PROFILE
+	);
 }
 
 export type CatalogueBaseRef = { readonly catalogue: string };

@@ -12,7 +12,11 @@ import {
 	paletteHasRoom,
 	usersOfFinish,
 } from '@portfolio/project-model/scene-planning';
-import { isProceduralRecipe, proceduralRecipeSummary } from '@portfolio/project-model/materials';
+import {
+	isPbrRecipe,
+	isProceduralRecipe,
+	proceduralRecipeSummary,
+} from '@portfolio/project-model/materials';
 import type {
 	MaterialId,
 	SceneEntity,
@@ -69,7 +73,7 @@ export function finishTextureId(
 		return 'textureId' in override.image ? override.image.textureId : null;
 	}
 	const definition = finishDefinition(current, instance);
-	if (definition === null || isProceduralRecipe(definition)) return null;
+	if (definition === null || !isPbrRecipe(definition)) return null;
 	const binding = definition.maps[role];
 	if (binding === undefined) return null;
 	const hash =
@@ -149,7 +153,7 @@ export function readFinishEntity(
 			: isProceduralRecipe(definition)
 				? proceduralRecipeSummary(definition)
 				: null;
-	const pbrDef = definition !== null && !isProceduralRecipe(definition) ? definition : null;
+	const pbrDef = definition !== null && isPbrRecipe(definition) ? definition : null;
 	const roughness =
 		instance?.overrides?.roughness ??
 		defSummary?.roughness ??

@@ -24,7 +24,7 @@
  * Runtime-safe and catalogue-agnostic: presentation facts (labels, families,
  * scanned means, per-family targets) arrive through `FinishTreatmentFacts`.
  */
-import { isPbrRecipe, isProceduralRecipe } from '../../materials/types';
+import { isPbrRecipe, isProceduralRecipe, isThinPaneRecipe } from '../../materials/types';
 import type { MaterialId, SceneColor, SceneMaterialInstance, ScenePaletteSlot } from '../../scene';
 import { catalogueRecipe } from '../../materials/catalogue';
 import { proceduralRecipeSummary } from '../../materials/craft-surface';
@@ -182,7 +182,10 @@ export function finishSheenScan(
 	if (override === null) return { mean: 1, approximate: false };
 	if (override !== undefined) return { mean: 1, approximate: true };
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe !== undefined && (isProceduralRecipe(recipe) || recipe.maps.roughness === undefined))
+	if (
+		recipe !== undefined &&
+		(isProceduralRecipe(recipe) || isThinPaneRecipe(recipe) || recipe.maps.roughness === undefined)
+	)
 		return { mean: 1, approximate: false };
 	const mean =
 		'catalogue' in source.base
@@ -298,7 +301,7 @@ export function baseTileMeters(
 	recipes: ReadonlyMap<string, Recipe> = new Map(),
 ): readonly [number, number] | null {
 	const recipe = recipeOf(source.base, recipes);
-	if (recipe === undefined || isProceduralRecipe(recipe)) return null;
+	if (recipe === undefined || isProceduralRecipe(recipe) || isThinPaneRecipe(recipe)) return null;
 	const mapping = recipe.mapping;
 	return mapping.kind !== 'uv' ? mapping.metric.tileMeters : null;
 }
@@ -337,7 +340,9 @@ export function swapOverrides(
 			? undefined
 			: isProceduralRecipe(nextRecipe)
 				? proceduralRecipeSummary(nextRecipe).metalness
-				: nextRecipe.metalness;
+				: isThinPaneRecipe(nextRecipe)
+					? undefined
+					: nextRecipe.metalness;
 	if (current.metalness !== undefined && current.metalness !== nextMetalness)
 		next.metalness = current.metalness;
 	const mapping = current.mapping;

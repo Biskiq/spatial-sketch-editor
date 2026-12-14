@@ -9,6 +9,7 @@ import { isSolidWoodRecipe } from './solid-wood';
 import { isCraftSurfaceRecipe } from './craft-surface';
 import {
 	MATERIAL_MAP_ROLES,
+	isThinPaneRecipe,
 	type FinishOverrides,
 	type MapRole,
 	type Mapping,
@@ -42,6 +43,13 @@ export function finishAlignmentEligibility(
 			kind: 'refused',
 			code: 'no-mapped-role',
 			message: `P4 Align applies to admitted 2D maps only; ${base.profile} uses a 3D material frame.`,
+		};
+	}
+	if (isThinPaneRecipe(base)) {
+		return {
+			kind: 'refused',
+			code: 'no-mapped-role',
+			message: 'A qualified thin pane reads no map; its colour is an optical filter.',
 		};
 	}
 	const setMapping = overrides?.mapping ?? base.mapping;

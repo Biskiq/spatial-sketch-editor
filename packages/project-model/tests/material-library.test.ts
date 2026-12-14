@@ -19,6 +19,7 @@ import {
 } from '@portfolio/project-model/library';
 import {
 	materialImageIndex,
+	readRecipe,
 	shippedImageIndex,
 	type Recipe
 } from '@portfolio/project-model/materials';
@@ -427,21 +428,39 @@ describe('T2 P7 — the saved-item optical draft', () => {
 		expect(glow.recipe.emissionStrength).toBe(0.75);
 	});
 
-	test('an unadmitted nested profile refuses as a format version at the recipe profile path', async () => {
+	test('admits the qualified thin pane only inside its closed grammar', async () => {
 		const read = await readMaterialLibraryPayload({
 			formatVersion: 1,
 			kind: 'material',
 			name: 'Pane',
 			recipe: { profile: 'pbr-thin-pane/v1', color: '#ffffff', roughness: 0.1 }
 		});
-		expect(read.success).toBe(false);
-		if (read.success) return;
-		expect(read.issues).toContainEqual(
-			expect.objectContaining({
-				code: 'unsupported_format_version',
-				path: '$.recipe.profile'
-			})
-		);
+		expect(read.success).toBe(true);
+		if (!read.success) return;
+		expect(read.payload.recipe).toEqual({
+			profile: 'pbr-thin-pane/v1',
+			color: '#ffffff',
+			roughness: 0.1
+		});
+	});
+
+	test('refuses a pane roughness or key outside the conditional grammar', async () => {
+		const rough = await readMaterialLibraryPayload({
+			formatVersion: 1,
+			kind: 'material',
+			name: 'Rough pane',
+			recipe: { profile: 'pbr-thin-pane/v1', color: '#ffffff', roughness: 0.35 }
+		});
+		expect(rough.success).toBe(false);
+		// The recipe reader is the grammar authority: a pane carries no metalness,
+		// maps or mapping, so an extra signal is a structural refusal.
+		const mapped = readRecipe({
+			profile: 'pbr-thin-pane/v1',
+			color: '#ffffff',
+			roughness: 0.1,
+			metalness: 0
+		});
+		expect(mapped.success).toBe(false);
 	});
 
 	test('a cutout optical edit writes the required cutoff and keeps every other signal', async () => {

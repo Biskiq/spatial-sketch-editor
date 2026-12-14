@@ -11,6 +11,7 @@ import { SHIPPED_MATERIAL_IMAGES, catalogueRecipe, shippedImage } from './catalo
 import {
 	MATERIAL_CUTOUT_PROFILE,
 	MATERIAL_GLOW_PROFILE,
+	MATERIAL_THIN_PANE_PROFILE,
 	MATERIAL_SOLID_WOOD_PROFILE,
 	MATERIAL_CRAFT_SURFACE_PROFILE,
 } from './family';
@@ -414,6 +415,17 @@ export function resolveFinish(
 		else issues.push(...prefixIssues(read.issues, '$.overrides'));
 	}
 	if (baseRecipe === null) {
+		return { inputs: null, issues: dedupeMaterialIssues(issues) };
+	}
+	if (baseRecipe.profile === MATERIAL_THIN_PANE_PROFILE) {
+		// A pane is an optical interface, not a surface: it has no diffuse lobe,
+		// no map and no PBR factors to resolve onto a standard descriptor. The
+		// renderer's finish adapter branches on the definition recipe itself.
+		issues.push({
+			code: 'unsupported-representation',
+			path: '$.base.material.profile',
+			action: 'Use the qualified thin-pane adapter; a pane has no surface inputs.',
+		});
 		return { inputs: null, issues: dedupeMaterialIssues(issues) };
 	}
 	if (isSolidWoodRecipe(baseRecipe) || isCraftSurfaceRecipe(baseRecipe)) {
