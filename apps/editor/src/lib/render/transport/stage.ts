@@ -328,6 +328,8 @@ export function createG3Stage(options: G3StageOptions) {
 			if (!scene || !camera || !size) {
 				hide();
 				abort();
+				// Clear `endedFor` so resuming with unchanged inputs recovers the settled tile.
+				endedFor = '';
 				return;
 			}
 			attach(scene);

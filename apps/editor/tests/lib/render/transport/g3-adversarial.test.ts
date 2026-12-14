@@ -26,7 +26,13 @@ import { occurrencePath } from '$lib/render/optics/capture';
 import { admitLocalSolid } from '$lib/render/optics/solid-admission';
 import type { DiffuseLight, DiffuseSources } from '$lib/render/diffuse/types';
 import type { Epoch, Install, SurfaceShading } from '$lib/render/optics/types';
-import type { TraceJob, TraceOutcome } from '$lib/render/transport/host';
+import {
+	createTraceHost,
+	type TraceJob,
+	type TraceOutcome,
+} from '$lib/render/transport/host';
+import { tracePathSample } from '$lib/render/transport/path';
+import { sampler } from '$lib/render/transport/random';
 import { createG3Stage, REST_MS, type G3LightInputs, type TraceClient } from '$lib/render/transport/stage';
 import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
 import { context, estimate, glass, world, type Vec3 } from './fixtures';
@@ -240,6 +246,134 @@ describe('G3 adversarial transport & MIS conservation', () => {
 		}
 		expect(ctx.stats.uncertain['non-finite-throughput'] ?? 0).toBe(0);
 	});
+
+	it('G3/G4 contract: excludes caustic class (L S+ D E) from both NEE and BSDF paths while preserving L S+ E', async () => {
+		const floor = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(40, 40, 0.2), material: floor, at: [0, 0, -0.1] },
+			{
+				geometry: new BoxGeometry(40, 40, 0.2),
+				material: createOpticalSolidMaterial(glass({ roughness: 0 })),
+				at: [0, 0, 1.0],
+			},
+		]);
+		const lamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'overhead',
+			emitter: { kind: 'rect', center: [0, 0, 2.5], u: [0, 6, 0], v: [6, 0, 0] },
+			radiance: [200, 200, 200],
+			shadow: true,
+		};
+		const shading = new Map([[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })]]);
+		// Eye -> Floor (D) -> Glass (S+) -> Lamp (L): G4 caustic class, must be 0!
+		const causticCtx = context(scene, [lamp], shading);
+		const caustic = estimate(causticCtx, [0, 0, 0.4], [0, 0, -1], 4000);
+		expect(caustic.mean[0]).toBe(0);
+		expect(causticCtx.stats.causticOmitted).toBeGreaterThan(2000);
+
+		// Positive control: Eye -> Glass (S+) -> Lamp (L) is G3's class and stays bright!
+		const directGlassCtx = context(scene, [lamp], shading);
+		const directGlass = estimate(directGlassCtx, [0, 0, 0.4], [0, 0, 1], 1000);
+		expect(directGlass.mean[0]!).toBeGreaterThan(150);
+	});
+
+	it('D1 directional closure coupling conserves energy at grazing incidence on glossy dielectrics', async () => {
+		const mirror = new MeshStandardMaterial();
+		const glossy = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(50, 50, 0.2), material: mirror, at: [0, 0, -0.5] },
+			{ geometry: new BoxGeometry(50, 50, 0.2), material: glossy, at: [0, 0, 0.5] },
+		]);
+		const sky = uniformSky(1);
+		const shading = new Map([
+			[mirror.uuid, opaque({ f0: [1, 1, 1], roughness: 0, metalness: 1 })],
+			[
+				glossy.uuid,
+				opaque({
+					rho: [0.95, 0.95, 0.95],
+					f0: [0.04, 0.04, 0.04],
+					roughness: 0.1,
+					metalness: 0,
+				}),
+			],
+		]);
+		// Mirror reflects at 84 deg onto the glossy plate; D1 supplies B/pi = 0.95 * 1.
+		const ctx = context(scene, [], shading, {
+			sky,
+			closure: { radiance: () => [0.95, 0.95, 0.95], patches: 1 },
+		});
+		const theta = (84 * Math.PI) / 180;
+		const { mean, sigma } = estimate(ctx, [0, 0, 0], [Math.sin(theta), 0, -Math.cos(theta)], 4000);
+		expect(ctx.stats.closures).toBeGreaterThan(3000);
+		expect(ctx.stats.labels.has('closure-directional-coupling')).toBe(true);
+		// Without directional exit coupling κ(wo), grazing B/π + F_spec would exceed 1.5!
+		expect(mean[0]!).toBeLessThan(1.0 + 4 * sigma[0]! + 0.02);
+	});
+
+	it('qualified sample gate withholds pixels whose mid-path hits an uncertain refused solid', async () => {
+		const openBox = new BoxGeometry(4, 4, 0.4);
+		openBox.setIndex(Array.from(openBox.getIndex()!.array).slice(0, 30)); // open -> solid-open
+		const { scene } = await world([
+			{
+				geometry: new BoxGeometry(1, 1, 0.4),
+				// Matched IOR transmits 100% straight into the refused open solid behind it.
+				material: createOpticalSolidMaterial(
+					glass({ roughness: 0, refraction: { kind: 'constant', ior: 1 } }),
+				),
+				at: [0, 0, 0],
+			},
+			{
+				geometry: openBox,
+				material: createOpticalSolidMaterial(glass({ roughness: 0 })),
+				at: [0, 0, -1.5],
+			},
+		]);
+		const sky = uniformSky(2);
+		const ctx = context(scene, [], new Map(), { sky });
+		const sample = tracePathSample(
+			ctx,
+			{ origin: [0, 0, 3], direction: [0, 0, -1], stack: [], stratum: 0, rotation: 0 },
+			sampler(1, 0, 0),
+		);
+		expect(sample.qualified).toBe(false);
+
+		const epoch: Epoch = { project: 'g3', source: 1, assets: 0, acceptance: 1 };
+		const host = createTraceHost(scene, () => null);
+		const cam = new PerspectiveCamera(40, 1, 0.1, 50);
+		cam.position.set(0, 0, 4);
+		cam.lookAt(0, 0, 0);
+		cam.updateMatrixWorld();
+		cam.updateProjectionMatrix();
+		const out = await host.run(
+			1,
+			epoch,
+			{
+				view: {
+					key: 'uncertain-behind-glass',
+					width: 16,
+					height: 16,
+					inverseProjection: cam.projectionMatrixInverse.elements.slice(),
+					world: cam.matrixWorld.elements.slice(),
+				},
+				sources: {
+					fog: [],
+					skyIrradiance: [0, 0, 0],
+					sky,
+					lights: [],
+					key: 'sky',
+				} as unknown as DiffuseSources,
+				shading: [],
+				passes: [2],
+			},
+			() => {},
+		);
+		expect(out.status).toBe('pass');
+		if (out.status === 'pass') {
+			// Pixels whose transmitted rays hit the refused open solid behind glass are withheld (alpha 0).
+			expect(out.pass.unresolved).toBeGreaterThan(0);
+			expect(out.pass.owned).toBe(0);
+		}
+	});
 });
 
 describe('G3 adversarial solid admission', () => {
@@ -384,28 +518,42 @@ describe('G3 stage lifecycle, refused fallback & non-geographic withholding', ()
 		stage.frame();
 		expect(jobs).toHaveLength(3);
 
-		// Complete job 3, then do a material-only roughness edit -> invalidates on next frame (0 ms).
+		// Complete job 3 (settled), then pause and resume with UNCHANGED inputs -> must recover tile!
 		jobs[2]!.resolve(pass(jobs[2]!.job));
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(stage.stats().shown).toBe(true);
+		expect(stage.stats().finals).toBe(1);
+		paused = true;
+		stage.frame();
+		expect(stage.stats().shown).toBe(false);
+		paused = false;
+		stage.frame();
+		expect(jobs).toHaveLength(4);
+		jobs[3]!.resolve(pass(jobs[3]!.job));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(stage.stats().shown).toBe(true);
+		expect(stage.stats().finals).toBe(2);
+
+		// Material-only roughness edit -> invalidates on next frame (0 ms).
 		metalMat.roughness = 0.45;
 		stage.frame();
 		expect(stage.stats().shown).toBe(false);
-		expect(jobs).toHaveLength(4);
+		expect(jobs).toHaveLength(5);
 
-		// Renderer generation swap hides, aborts job 3, and restarts as job 4 at rest.
+		// Renderer generation swap hides, aborts job 4, and restarts as job 5 at rest.
 		rendererToken = {};
 		stage.frame();
-		expect(jobs[3]!.signal?.aborted).toBe(true);
-		expect(jobs).toHaveLength(5);
+		expect(jobs[4]!.signal?.aborted).toBe(true);
+		expect(jobs).toHaveLength(6);
 
-		// Explicit non-geographic withholding aborts job 4, reports reason, and starts no new job.
+		// Explicit non-geographic withholding aborts job 5, reports reason, and starts no new job.
 		withheld = 'unsupported-non-geographic-sky';
 		stage.frame();
-		expect(jobs[4]!.signal?.aborted).toBe(true);
+		expect(jobs[5]!.signal?.aborted).toBe(true);
 		expect(stage.stats().withheldReason).toBe('unsupported-non-geographic-sky');
-		expect(jobs).toHaveLength(5);
+		expect(jobs).toHaveLength(6);
 
 		// Dispose restores refused solid's authored material.
 		stage.dispose();

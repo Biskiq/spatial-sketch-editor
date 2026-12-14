@@ -15,6 +15,7 @@
  *   duplicating diffuse energy.
  */
 import {
+	CRAFT_COAT_IOR,
 	craftBsdfPdf,
 	evaluateCraftBsdf,
 	fresnelDielectric,
@@ -26,6 +27,7 @@ import {
 	sampleCosine,
 	sampleCraftBsdf,
 	sampleGgxVndf,
+	sheenAlbedo,
 	type CraftBaseComponent,
 	type CraftBsdf,
 } from '@portfolio/project-model/materials';
@@ -66,6 +68,39 @@ export function hasSpecularLobe(shading: SurfaceShading): boolean {
 		(shading.clearcoat ?? 0) > 0 ||
 		(shading.sheen !== undefined && shading.sheen.some((v) => v > 0))
 	);
+}
+
+/**
+ * Directional exit transmission ratio mapping D1's hemispherical-mean diffuse
+ * radiance `B/π` to the outgoing direction `wo` under G3's energy-coupled
+ * dielectric, clearcoat and sheen layers. Equals 1 for pure Lambertian
+ * surfaces; scales smoothly to 0 at grazing Fresnel so `κ(wo)·(B/π) + L_spec`
+ * conserves energy at every angle without redesigning D1.
+ */
+export function diffuseClosureScale(
+	shading: SurfaceShading,
+	wo: Dir,
+): { scale: number; approximate: boolean } {
+	let factor = 1;
+	let approximate = false;
+	const eta = shading.metalness < 1 ? effectiveEta(shading) : null;
+	if (eta !== null) {
+		const eo = ggxLobeAlbedo(shading.roughness, shading.anisotropy ?? 0, eta, wo);
+		factor *= (1 - eo.e) / Math.max(1e-6, 1 - eo.average);
+		approximate = true;
+	}
+	const coat = shading.clearcoat ?? 0;
+	if (coat > 0) {
+		const ec = ggxLobeAlbedo(shading.clearcoatRoughness ?? 0, 0, CRAFT_COAT_IOR, wo);
+		factor *= (1 - coat * ec.e) / Math.max(1e-6, 1 - coat * ec.average);
+		approximate = true;
+	}
+	if (shading.sheen && shading.sheen.some((v) => v > 0)) {
+		const s = Math.max(shading.sheen[0], shading.sheen[1], shading.sheen[2]);
+		factor *= Math.max(0, 1 - s * sheenAlbedo(shading.sheenRoughness ?? 1, wo));
+		approximate = true;
+	}
+	return { scale: Math.max(0, factor), approximate };
 }
 
 function effectiveEta(shading: SurfaceShading): number | null {
@@ -116,7 +151,7 @@ export function lobes(shading: SurfaceShading, wo: Dir, diffuseClosed = false): 
 	const total = spec + diff;
 	// A lobe with no albedo gets no samples; two live lobes keep a 5 % floor each.
 	const specular = diff <= 0 ? 1 : spec <= 0 ? 0 : Math.min(0.95, Math.max(0.05, spec / total));
-	const couplingEta = !diffuseClosed && diff > 0 && spec > 0 ? effectiveEta(shading) : null;
+	const couplingEta = shading.metalness === 0 && spec > 0 ? effectiveEta(shading) : null;
 	return { shading, specular, diffuseClosed, couplingEta, craft: null };
 }
 

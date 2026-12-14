@@ -22,7 +22,13 @@ import type { DiffuseSources, Rgb } from '../diffuse/types';
 import type { DiffuseClosure } from '../diffuse/engine';
 import type { Vec3 } from '../atmosphere/types';
 import { createLightSet } from './lights';
-import { mediumStackAt, newStats, tracePath, type TraceContext, type TraceStats } from './path';
+import {
+	mediumStackAt,
+	newStats,
+	tracePathSample,
+	type TraceContext,
+	type TraceStats,
+} from './path';
 import { hashKey, sampler } from './random';
 import { specularOwned } from './surface';
 
@@ -116,7 +122,15 @@ export type TraceClosureSource = (
 	sources: string,
 ) => { closure: DiffuseClosure; reflectance: string } | null;
 
-const PROBE_OFFSETS = [
+const NATIVE_PROBES = [
+	[0.25, 0.25],
+	[0.75, 0.25],
+	[0.25, 0.75],
+	[0.75, 0.75],
+] as const;
+
+const CAPPED_PROBES = [
+	[0.5, 0.5],
 	[0.25, 0.25],
 	[0.75, 0.25],
 	[0.25, 0.75],
@@ -128,21 +142,24 @@ async function findOwnedPixels(
 	view: TraceView,
 	width: number,
 	height: number,
+	capped: boolean,
 	shading: ReadonlyMap<string, SurfaceShading>,
 	labels: Set<string>,
 	stopped: () => boolean,
 ): Promise<{ owned: number[]; unresolved: number } | null> {
 	const owned: number[] = [];
 	let unresolved = 0;
+	let deferredPartial = 0;
+	const probes = capped ? CAPPED_PROBES : NATIVE_PROBES;
 	for (let y = 0; y < height; y++) {
 		if (y % 16 === 0) {
 			await yieldTask();
 			if (stopped()) return null;
 		}
 		for (let x = 0; x < width; x++) {
-			let hitsOwned = false;
+			let ownedHits = 0;
 			let hasUncertain = false;
-			for (const [ox, oy] of PROBE_OFFSETS) {
+			for (const [ox, oy] of probes) {
 				const { origin, direction } = primaryRay(
 					view,
 					((x + ox) / width) * 2 - 1,
@@ -160,12 +177,18 @@ async function findOwnedPixels(
 				if (r.status !== 'hit') continue;
 				const face = r.hit.mediumInterface;
 				const sh = shading.get(r.hit.materialId);
-				if (face.kind !== 'opaque' || (sh && specularOwned(sh))) hitsOwned = true;
+				if (face.kind !== 'opaque' || (sh && specularOwned(sh))) ownedHits++;
 			}
 			if (hasUncertain) unresolved++;
-			else if (hitsOwned) owned.push(y * width + x);
+			else if (capped) {
+				// At capped resolution, own only strictly interior texels (5/5 owned) so
+				// partial silhouettes and thin foreground occluders keep crisp native raster.
+				if (ownedHits === probes.length) owned.push(y * width + x);
+				else if (ownedHits > 0) deferredPartial++;
+			} else if (ownedHits > 0) owned.push(y * width + x);
 		}
 	}
+	if (deferredPartial > 0) labels.add('mixed-resolution-conservative-ownership');
 	return { owned, unresolved };
 }
 
@@ -249,10 +272,19 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					return { status: 'refused', epoch, reason: 'camera-medium-uncertain' };
 				if (stack.length) labels.add('camera-in-solid');
 
-				// Ownership from a 2×2 stratified sub-pixel probe: captures partial
-				// silhouettes and foreground occluders; any uncertain sub-ray hands
-				// the pixel cleanly back to the raster fallback.
-				const probe = await findOwnedPixels(scene, view, width, height, shading, labels, stopped);
+				// Ownership: 2×2 at native resolution; conservative 5/5 interior-only
+				// when capped below viewport resolution so thin foreground occluders and
+				// partial silhouettes stay crisp in the native raster.
+				const probe = await findOwnedPixels(
+					scene,
+					view,
+					width,
+					height,
+					scale < 1,
+					shading,
+					labels,
+					stopped,
+				);
 				if (!probe) return stop(epoch, scene);
 				const { owned, unresolved } = probe;
 
@@ -260,6 +292,7 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 				const final = passes[passes.length - 1] ?? 0;
 				const sum = new Float64Array(width * height * 3);
 				const validCount = new Uint32Array(width * height);
+				const invalidCount = new Uint32Array(width * height);
 				const seed = hashKey(view.key);
 				let done = 0;
 				let paths = 0;
@@ -281,12 +314,16 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							);
 							// The pixel's own rotation of its wavelength sequence.
 							const rotation = sampler(seed, pixel, WAVELENGTH_STREAM).next();
-							const v = tracePath(ctx, { origin, direction, stack, stratum: s, rotation }, rng);
-							if (!(Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]))) {
-								stats.uncertain['non-finite-sample'] =
-									(stats.uncertain['non-finite-sample'] ?? 0) + 1;
+							const sample = tracePathSample(
+								ctx,
+								{ origin, direction, stack, stratum: s, rotation },
+								rng,
+							);
+							if (!sample.qualified) {
+								invalidCount[pixel]! += 1;
 								continue;
 							}
+							const v = sample.radiance;
 							sum[pixel * 3] += v[0];
 							sum[pixel * 3 + 1] += v[1];
 							sum[pixel * 3 + 2] += v[2];
@@ -295,9 +332,13 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 					done = target;
 					const radiance = new Float32Array(width * height * 4);
 					let validOwned = 0;
+					let withheldPixels = 0;
 					for (const pixel of owned) {
 						const count = validCount[pixel]!;
-						if (count === 0) continue;
+						if (count === 0 || invalidCount[pixel]! > 0) {
+							withheldPixels++;
+							continue;
+						}
 						radiance[pixel * 4] = sum[pixel * 3]! / count;
 						radiance[pixel * 4 + 1] = sum[pixel * 3 + 1]! / count;
 						radiance[pixel * 4 + 2] = sum[pixel * 3 + 2]! / count;
@@ -320,13 +361,18 @@ export function createTraceHost(scene: OpticalScene, closureSource: TraceClosure
 							spp: done,
 							radiance,
 							owned: validOwned,
-							unresolved,
+							unresolved: unresolved + withheldPixels,
 							final: target === final,
 							labels: [...labels].sort(),
 							closure: closure ? 'd1' : 'traced',
 							stats: { ...stats, uncertain: { ...stats.uncertain }, labels: [...stats.labels] },
 							milliseconds: performance.now() - started,
-							bytes: sum.byteLength + validCount.byteLength + radiance.byteLength + lights.bytes,
+							bytes:
+								sum.byteLength +
+								validCount.byteLength +
+								invalidCount.byteLength +
+								radiance.byteLength +
+								lights.bytes,
 						},
 					};
 					if (target !== final) publish(last);

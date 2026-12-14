@@ -48,7 +48,14 @@ import {
 } from './context';
 import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
-import { evaluateSurface, hasSpecularLobe, lobes, sampleSurface } from './surface';
+import {
+	diffuseClosureScale,
+	evaluateSurface,
+	hasSpecularLobe,
+	lobes,
+	sampleSurface,
+	specularOwned,
+} from './surface';
 
 export const MAX_STACK = 8;
 
@@ -72,6 +79,16 @@ export type PathState = {
 	bsdfPdf: number;
 	/** The current ray continues from an earlier vertex: diffuse lobe may close on D1. */
 	continuation: boolean;
+	/** Eye-to-light history: true once a diffuse lobe has been sampled on this path. */
+	seenDiffuse: boolean;
+	/**
+	 * G4 caustic path-class flag (`L S+ D ... E` in light-to-eye order): true
+	 * when a designated specular/dielectric event follows a diffuse lobe. Both
+	 * NEE and BSDF-sampled emitter/sky hits are excluded while true.
+	 */
+	causticPrefix: boolean;
+	/** False if this path encountered any uncertain intersection or stack failure. */
+	qualified: boolean;
 	/** The occurrence of the previous scattering vertex (coincident-boundary rule). */
 	lastPath: string | null;
 	stratum: number;
@@ -144,7 +161,9 @@ function nextEvent(
 	if (!response || !response.f.some((v) => v > 0)) return;
 	const from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 	const vis = ls.shadow
-		? visibility(ctx, hit.position, from, ls.direction, ls.end, ls.cloud)
+		? visibility(ctx, hit.position, from, ls.direction, ls.end, ls.cloud, () => {
+				p.qualified = false;
+			})
 		: ([1, 1, 1] as Rgb);
 	if (!vis) return;
 	const w = ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
@@ -226,6 +245,7 @@ export function dielectricVertex(
 	const at = entering ? -1 : p.stack.findLastIndex((e) => e.path === hit.instancePath);
 	if (!entering && at < 0) {
 		stats.stackMismatch++;
+		p.qualified = false;
 		return false;
 	}
 	const rest = entering ? p.stack : p.stack.filter((_, i) => i !== at);
@@ -257,11 +277,16 @@ export function dielectricVertex(
 	const woL = toLocal(wo, tx, bx, n);
 	const rough = !isSmoothDielectric(surface) && !isMatchedIndex(surface);
 
+	// A dielectric event following a diffuse lobe enters G4's caustic class
+	// (L S+ D ... E): exclude both NEE here and subsequent BSDF emitter hits.
+	const caustic = p.seenDiffuse;
 	// Air-side next-event runs BEFORE BSDF sampling (zero conditioning bias):
 	// - entering from air: reflection hemisphere (l[2] > 0, dot(d, ng) > 0);
 	// - exiting into air: transmission hemisphere (l[2] < 0, dot(d, ng) > 0).
-	const airReflectionNee = rough && entering && p.stack.length === 0;
-	const airExitNee = rough && !entering && rest.length === 0;
+	const airReflectionNee = !caustic && rough && entering && p.stack.length === 0;
+	const airExitNee = !caustic && rough && !entering && rest.length === 0;
+	if (caustic && rough && ((entering && p.stack.length === 0) || (!entering && rest.length === 0)))
+		stats.causticOmitted++;
 	if (airReflectionNee || airExitNee) {
 		const wantPositiveZ = airReflectionNee;
 		nextEvent(
@@ -294,12 +319,14 @@ export function dielectricVertex(
 		if (entering) {
 			if (p.stack.length >= MAX_STACK) {
 				stats.stackOverflow++;
+				p.qualified = false;
 				return false;
 			}
 			p.stack.push({ path: hit.instancePath, medium });
 		} else p.stack = rest;
 	}
 	const neeEligible = sample.event === 'reflection' ? airReflectionNee : airExitNee;
+	p.causticPrefix = caustic;
 	continueFrom(p, hit, wi, {
 		delta: sample.delta,
 		neeEligible,
@@ -320,7 +347,10 @@ export function opaqueVertex(
 	const { band } = p;
 	const shading = ctx.shading.get(hit.materialId);
 	if (!shading || !hit.receives) {
-		if (!shading) uncertain(ctx, 'unshaded-material');
+		if (!shading) {
+			uncertain(ctx, 'unshaded-material');
+			p.qualified = false;
+		}
 		return false;
 	}
 	for (const label of shading.labels) stats.labels.add(label);
@@ -335,8 +365,12 @@ export function opaqueVertex(
 		stats.shadingLeak++;
 		return false;
 	}
-	// Close the diffuse lobe on D1's retained B/π when available; preserve any
-	// remaining specular/coat/sheen lobe without duplicating diffuse energy.
+	const side: Vec3 = dot(wo, ng) > 0 ? ng : neg(ng);
+	const [tx, bx] = tangentFrame(n);
+	const woL = toLocal(wo, tx, bx, n);
+	// Close the diffuse lobe on D1's retained B/π scaled by G3's directional exit
+	// transmission κ(wo); preserve any remaining specular/coat/sheen lobe without
+	// duplicating diffuse energy.
 	let diffuseClosed = false;
 	const hasDiffuse = shading.rho[0] > 0 || shading.rho[1] > 0 || shading.rho[2] > 0;
 	if (p.continuation && hasDiffuse) {
@@ -344,8 +378,10 @@ export function opaqueVertex(
 			const b = ctx.closure.radiance(hit);
 			if (b) {
 				stats.closures++;
+				const { scale: k, approximate } = diffuseClosureScale(shading, woL);
+				if (approximate) stats.labels.add('closure-directional-coupling');
 				const l = band.tint(b);
-				band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * l[c]!) as Rgb);
+				band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * l[c]! * k) as Rgb);
 				diffuseClosed = true;
 				if (!hasSpecularLobe(shading)) return false;
 			} else {
@@ -353,24 +389,24 @@ export function opaqueVertex(
 			}
 		} else stats.tracedIndirect++;
 	}
-	const side: Vec3 = dot(wo, ng) > 0 ? ng : neg(ng);
-	const [tx, bx] = tangentFrame(n);
-	const woL = toLocal(wo, tx, bx, n);
 	const lobe = lobes(shading, woL, diffuseClosed);
 	const inAir = p.stack.length === 0;
-	nextEvent(
-		ctx,
-		p,
-		hit,
-		side,
-		(d) => {
-			const l = toLocal(d, tx, bx, n);
-			if (l[2] <= 0) return null;
-			const { f, pdf } = evaluateSurface(lobe, woL, l);
-			return { f: band.tint(f), pdf, cos: l[2] };
-		},
-		rng,
-	);
+	const mirrorCaustic = p.seenDiffuse && specularOwned(shading);
+	if (mirrorCaustic) stats.causticOmitted++;
+	else
+		nextEvent(
+			ctx,
+			p,
+			hit,
+			side,
+			(d) => {
+				const l = toLocal(d, tx, bx, n);
+				if (l[2] <= 0) return null;
+				const { f, pdf } = evaluateSurface(lobe, woL, l);
+				return { f: band.tint(f), pdf, cos: l[2] };
+			},
+			rng,
+		);
 	const sample = sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next());
 	if (!sample) return false;
 	const wi = toWorld(sample.wi, tx, bx, n);
@@ -379,9 +415,15 @@ export function opaqueVertex(
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
+	if (!sample.specular) {
+		p.seenDiffuse = true;
+		p.causticPrefix = false;
+	} else if (mirrorCaustic) {
+		p.causticPrefix = true;
+	}
 	continueFrom(p, hit, wi, {
 		delta: false,
-		neeEligible: inAir,
+		neeEligible: inAir && !mirrorCaustic,
 		bsdfPdf: sample.pdf,
 		continuation: true,
 	});

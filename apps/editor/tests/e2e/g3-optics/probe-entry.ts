@@ -275,49 +275,93 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 			altCamErr = Math.max(altCamErr, Math.abs(altWithOverlay[i + c]! - altWithoutOverlay[i + c]!));
 	stage.overlay.visible = true;
 
-	// Capped-resolution (>480px) premultiplied-alpha halo check (CE7):
-	// render the tile over a uniform furnace background (L) at 640×420.
+	// Actual desktop-resolution (>480px) optical scene with a thin foreground
+	// opaque bar in front of a closed glass box + partial silhouettes.
 	const DW = 640;
 	const DH = 420;
-	const haloScene = new Scene();
-	haloScene.background = new Color(L, L, L);
-	const haloTile = {
-		...tile,
-		radiance: new Float32Array(tile.radiance.length),
-	};
-	for (let i = 0; i < tile.radiance.length; i += 4) {
-		if (tile.radiance[i + 3] === 1) {
-			haloTile.radiance[i] = L;
-			haloTile.radiance[i + 1] = L;
-			haloTile.radiance[i + 2] = L;
-			haloTile.radiance[i + 3] = 1;
-		}
-	}
-	const haloStage = createG3Stage({
-		client: queries,
-		scene: () => haloScene,
-		camera: () => camera,
-		roots: () => [],
-		settled: () => null,
+	const desktopScene = new Scene();
+	desktopScene.background = new Color(L, L, L);
+	const desktopGroup = new Group();
+	const glassBlock = new Mesh(new BoxGeometry(1.6, 1.0, 0.6), glass());
+	glassBlock.position.set(0, 0, 0);
+	const fgBarMaterial = new MeshBasicNodeMaterial({ color: new Color(0.9, 0.1, 0.1) });
+	const fgBar = new Mesh(new BoxGeometry(0.08, 1.8, 0.08), fgBarMaterial);
+	fgBar.position.set(0, 0, 1.0);
+	desktopGroup.add(glassBlock, fgBar);
+	desktopGroup.updateMatrixWorld(true);
+	desktopScene.add(desktopGroup);
+	const desktopCam = new PerspectiveCamera(40, DW / DH, 0.1, 50);
+	desktopCam.position.set(0, 0, 4.0);
+	desktopCam.lookAt(0, 0, 0);
+	desktopCam.updateMatrixWorld();
+	desktopCam.updateProjectionMatrix();
+
+	const desktopQueries = createWorldOpticalQueries(() => [desktopGroup]);
+	const desktopSettled: D1Settled = settledFor(desktopGroup, [
+		[fgBarMaterial.uuid, { rho: [0, 0, 0] }],
+	]);
+	let desktopTile: TracePass | null = null;
+	const desktopStage = createG3Stage({
+		client: desktopQueries,
+		scene: () => desktopScene,
+		camera: () => desktopCam,
+		roots: () => [desktopGroup],
+		settled: () => desktopSettled,
 		size: () => [DW, DH],
 		invalidate: () => {},
+		onPass: (pass) => {
+			desktopTile = pass;
+		},
 	});
-	haloScene.add(haloStage.overlay);
-	const haloOverlay = (await import('../../../src/lib/render/transport/overlay')).createTileOverlay(
-		(cam) => cam === camera,
-	);
-	haloOverlay.install(haloTile);
-	haloOverlay.mesh.visible = true;
-	haloScene.add(haloOverlay.mesh);
-	const haloFrame = await readAt(renderer, haloScene, camera, DW, DH);
-	let minHalo = Infinity;
-	let maxHalo = -Infinity;
-	for (let i = 0; i < haloFrame.length; i += 4) {
-		minHalo = Math.min(minHalo, haloFrame[i]!);
-		maxHalo = Math.max(maxHalo, haloFrame[i]!);
+	const desktopUntil = performance.now() + 120_000;
+	while (performance.now() < desktopUntil && desktopStage.stats().finals === 0) {
+		desktopStage.frame();
+		renderer.render(desktopScene, desktopCam);
+		await frame();
 	}
-	haloOverlay.dispose();
-	haloStage.dispose();
+	const desktopWithTile = await readAt(renderer, desktopScene, desktopCam, DW, DH);
+	desktopStage.overlay.visible = false;
+	const desktopRasterOnly = await readAt(renderer, desktopScene, desktopCam, DW, DH);
+	desktopStage.overlay.visible = true;
+
+	// Sample the centre column of the thin red foreground bar (x = DW/2, y in middle 20%):
+	// conservative mixed-resolution ownership must keep it 100% crisp native raster.
+	let fgBarMaxErr = 0;
+	let fgBarSamples = 0;
+	for (let y = Math.floor(DH * 0.4); y < Math.floor(DH * 0.6); y++) {
+		const idx = (y * DW + Math.floor(DW / 2)) * 4;
+		if (desktopRasterOnly[idx]! > 0.7 && desktopRasterOnly[idx + 1]! < 0.2) {
+			for (let c = 0; c < 3; c++)
+				fgBarMaxErr = Math.max(
+					fgBarMaxErr,
+					Math.abs(desktopWithTile[idx + c]! - desktopRasterOnly[idx + c]!),
+				);
+			fgBarSamples++;
+		}
+	}
+	// Sample interior glass pixels to the left of the foreground bar (uniform furnace L = 1.5):
+	// must be replaced by G3 (~1.5) with zero dark halo (< 0.90*L) anywhere on the glass-sky silhouette.
+	let interiorGlassMean = 0;
+	let interiorGlassCount = 0;
+	for (let y = Math.floor(DH * 0.45); y < Math.floor(DH * 0.55); y++)
+		for (let x = Math.floor(DW * 0.38); x < Math.floor(DW * 0.44); x++) {
+			interiorGlassMean += desktopWithTile[(y * DW + x) * 4]!;
+			interiorGlassCount++;
+		}
+	interiorGlassMean /= Math.max(1, interiorGlassCount);
+	// Verify premultiplied upsampling never creates a dark halo below the darker
+	// of the two composited producers (raster vs G3 tile) across the silhouette.
+	let maxHaloDip = 0;
+	for (let y = Math.floor(DH * 0.2); y < Math.floor(DH * 0.8); y++)
+		for (let x = Math.floor(DW * 0.15); x < Math.floor(DW * 0.45); x++) {
+			const idx = (y * DW + x) * 4;
+			const expectedFloor = Math.min(desktopRasterOnly[idx]!, interiorGlassMean);
+			maxHaloDip = Math.max(maxHaloDip, expectedFloor - desktopWithTile[idx]!);
+		}
+	const dt = desktopTile as TracePass | null;
+	desktopStage.dispose();
+	desktopQueries.dispose();
+	fgBarMaterial.dispose();
 
 	// Composite against the raster alone, at the drawing buffer's own pixels.
 	const withTile = await read(renderer, scene, camera);
@@ -405,7 +449,15 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		unownedPixelsAreTheRaster: rasterErr < 1e-6,
 		realD1ClosureUsed: realD1Published && tile.closure === 'd1' && tile.stats.closures > 0,
 		secondaryCameraIsolated: altCamErr < 1e-6,
-		cappedUpsampleNoDarkHalo: minHalo > L * 0.98 && maxHalo < L * 1.02,
+		desktopTileCappedConservative:
+			dt !== null &&
+			dt.width === 480 &&
+			dt.height === 315 &&
+			dt.labels.includes('tile-resolution-capped') &&
+			dt.labels.includes('mixed-resolution-conservative-ownership'),
+		desktopThinForegroundPreserved: fgBarSamples > 20 && fgBarMaxErr < 1e-3,
+		desktopInteriorGlassFurnace: Math.abs(interiorGlassMean - L) < 0.06 * L,
+		desktopSilhouetteNoDarkHalo: maxHaloDip < 0.05 * L,
 		motionHidesTile: before.shown && !afterMotion.shown,
 		restartsAtRest: restarted,
 		undoHidesTile: !afterUndo.shown,
@@ -422,7 +474,15 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		ownedRelativeError: ownedErr,
 		rasterAbsoluteError: rasterErr,
 		secondaryCameraError: altCamErr,
-		cappedUpsampleRange: { min: +minHalo.toFixed(4), max: +maxHalo.toFixed(4), target: L },
+		desktopMixedRes: {
+			viewport: [DW, DH],
+			tile: dt ? [dt.width, dt.height] : null,
+			fgBarSamples,
+			fgBarMaxErr,
+			interiorGlassMean: +interiorGlassMean.toFixed(4),
+			maxHaloDip: +maxHaloDip.toFixed(4),
+			target: L,
+		},
 		frameMs: { withoutOverlay: +frameWithout.toFixed(2), withOverlay: +frameWith.toFixed(2) },
 		residency: { overlayTextureBytes: textureBytes, workerTileBytes: tile.bytes },
 		stage: afterD1Gone,

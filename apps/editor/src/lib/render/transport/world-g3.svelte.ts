@@ -6,6 +6,7 @@
  * contracts directly; stylized non-geographic skies with no physical sky field
  * are explicitly withheld.
  */
+import { perfMarksEnabled, perfResult } from '$lib/platform/perf-marks';
 import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
 import { useTask, useThrelte } from '@threlte/core';
 import { onDestroy } from 'svelte';
@@ -83,6 +84,21 @@ export function provideG3Stage(
 			if (!renderer) return null;
 			renderer.getDrawingBufferSize(drawingBuffer);
 			return drawingBuffer.x > 0 && drawingBuffer.y > 0 ? [drawingBuffer.x, drawingBuffer.y] : null;
+		},
+		onPass: (pass) => {
+			if (!perfMarksEnabled()) return;
+			perfResult('g3:pass', {
+				backend: rendererState?.backend ?? 'unknown',
+				width: pass.width,
+				height: pass.height,
+				spp: pass.spp,
+				owned: pass.owned,
+				unresolved: pass.unresolved,
+				final: pass.final,
+				closure: pass.closure,
+				closures: pass.stats.closures,
+				labels: pass.labels,
+			});
 		},
 		invalidate,
 	});

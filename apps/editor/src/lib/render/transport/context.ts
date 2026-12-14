@@ -155,6 +155,7 @@ export function visibility(
 	direction: Vec3,
 	end: Vec3 | null,
 	cloud: boolean,
+	onUncertain?: () => void,
 ): Rgb | null {
 	const result: QueryResult = end
 		? queryOpticalScene(ctx.scene, {
@@ -173,7 +174,10 @@ export function visibility(
 	ctx.stats.triangles += result.work.triangles;
 	if (result.status === 'uncertain') {
 		if (result.reason === 'refracted-path-required') ctx.stats.causticOmitted++;
-		else uncertain(ctx, result.reason);
+		else {
+			uncertain(ctx, result.reason);
+			onUncertain?.();
+		}
 		return null;
 	}
 	const open =

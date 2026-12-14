@@ -12,16 +12,16 @@
         "shadingLeakBelowHalfPercent": true,
         "ownedPixels": true
       },
-      "firstPassMs": 267,
-      "totalMs": 4809,
+      "firstPassMs": 168,
+      "totalMs": 5559,
       "passes": [
         {
           "spp": 1,
           "owned": 790,
           "bias": 0.01737195084336503,
           "rmse": 1.465252903051553,
-          "milliseconds": 98,
-          "workerBytes": 319488,
+          "milliseconds": 74,
+          "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
             "traced-indirect"
@@ -38,8 +38,8 @@
           "owned": 790,
           "bias": -0.006270005404634828,
           "rmse": 0.3022611930085319,
-          "milliseconds": 164,
-          "workerBytes": 319488,
+          "milliseconds": 124,
+          "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
             "shading-normal-leak",
@@ -57,8 +57,8 @@
           "owned": 790,
           "bias": -0.004224653317790845,
           "rmse": 0.09924137292154799,
-          "milliseconds": 469,
-          "workerBytes": 319488,
+          "milliseconds": 333,
+          "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
             "shading-normal-leak",
@@ -76,8 +76,8 @@
           "owned": 790,
           "bias": -0.0014873929164580645,
           "rmse": 0.05119839323957177,
-          "milliseconds": 1619,
-          "workerBytes": 319488,
+          "milliseconds": 1269,
+          "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
             "shading-normal-leak",
@@ -95,8 +95,8 @@
           "owned": 790,
           "bias": -0.0019256194097247987,
           "rmse": 0.027801140077372343,
-          "milliseconds": 4637,
-          "workerBytes": 319488,
+          "milliseconds": 5463,
+          "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
             "path-truncated",
@@ -121,7 +121,10 @@
         "unownedPixelsAreTheRaster": true,
         "realD1ClosureUsed": true,
         "secondaryCameraIsolated": true,
-        "cappedUpsampleNoDarkHalo": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
         "motionHidesTile": true,
         "restartsAtRest": true,
         "undoHidesTile": true,
@@ -138,31 +141,42 @@
         "labels": [
           "caustic-omitted",
           "closure-diffuse-only",
+          "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 4473,
-        "workerBytes": 1130496
+        "milliseconds": 8278,
+        "workerBytes": 1228800
       },
       "readbackFlipped": false,
       "silhouetteMismatch": {
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009500655313090956,
+      "ownedRelativeError": 0.0009391628837825019,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
-      "cappedUpsampleRange": {
-        "min": 1.499,
-        "max": 1.5,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4996,
+        "maxHaloDip": 0.0113,
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.13,
-        "withOverlay": 0.13
+        "withoutOverlay": 0.26,
+        "withOverlay": 0.18
       },
       "residency": {
         "overlayTextureBytes": 196608,
-        "workerTileBytes": 1130496
+        "workerTileBytes": 1228800
       },
       "stage": {
         "requested": 3,
@@ -203,7 +217,7 @@
             "closures": 0,
             "closureMisses": 0,
             "tracedIndirect": 131319,
-            "causticOmitted": 1976,
+            "causticOmitted": 4696,
             "stackOverflow": 0,
             "stackMismatch": 0,
             "coincident": 0,
@@ -211,8 +225,8 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 4193.600000023842,
-          "bytes": 1130496
+          "milliseconds": 7075.299999952316,
+          "bytes": 1228800
         },
         "textureBytes": 196608
       }
@@ -238,7 +252,10 @@
         "unownedPixelsAreTheRaster": true,
         "realD1ClosureUsed": true,
         "secondaryCameraIsolated": true,
-        "cappedUpsampleNoDarkHalo": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
         "motionHidesTile": true,
         "restartsAtRest": true,
         "undoHidesTile": true,
@@ -255,31 +272,42 @@
         "labels": [
           "caustic-omitted",
           "closure-diffuse-only",
+          "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 3977,
-        "workerBytes": 1130496
+        "milliseconds": 7212,
+        "workerBytes": 1228800
       },
       "readbackFlipped": true,
       "silhouetteMismatch": {
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.000955070564949471,
+      "ownedRelativeError": 0.0009416572473969177,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
-      "cappedUpsampleRange": {
-        "min": 1.499,
-        "max": 1.5,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4998,
+        "maxHaloDip": 0.0105,
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.37,
-        "withOverlay": 0.55
+        "withoutOverlay": 0.35,
+        "withOverlay": 0.52
       },
       "residency": {
         "overlayTextureBytes": 196608,
-        "workerTileBytes": 1130496
+        "workerTileBytes": 1228800
       },
       "stage": {
         "requested": 3,
@@ -319,7 +347,7 @@
             "closures": 0,
             "closureMisses": 0,
             "tracedIndirect": 131425,
-            "causticOmitted": 2008,
+            "causticOmitted": 4660,
             "stackOverflow": 0,
             "stackMismatch": 0,
             "coincident": 0,
@@ -327,8 +355,8 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 3983.5,
-          "bytes": 1130496
+          "milliseconds": 5991.200000047684,
+          "bytes": 1228800
         },
         "textureBytes": 196608
       }

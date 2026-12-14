@@ -114,8 +114,14 @@ export type PathInput = {
 	rotation: number;
 };
 
-/** Trace one path; returns its linear RGB radiance estimate. */
-export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rgb {
+export type PathSample = {
+	radiance: Rgb;
+	/** False when any uncertain intersection, stack failure or non-finite throughput occurred. */
+	qualified: boolean;
+};
+
+/** Trace one path, distinguishing qualified radiance from unresolved terminations. */
+export function tracePathSample(ctx: TraceContext, input: PathInput, rng: Sampler): PathSample {
 	const { stats, lights } = ctx;
 	stats.paths++;
 	const p: PathState = {
@@ -132,6 +138,9 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		neeOrigin: input.origin,
 		bsdfPdf: 0,
 		continuation: false,
+		seenDiffuse: false,
+		causticPrefix: false,
+		qualified: true,
 		lastPath: null,
 		stratum: input.stratum,
 		rotation: input.rotation,
@@ -149,6 +158,7 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		const result = nearest(ctx, p.origin, p.direction, p.from);
 		if (result.status === 'uncertain') {
 			uncertain(ctx, result.reason);
+			p.qualified = false;
 			break;
 		}
 		const hit: OpticalHit | null = result.status === 'hit' ? result.hit : null;
@@ -158,6 +168,10 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		// A G1 Area in air, nearer than the surface (V1 excludes its panel).
 		const rect = top ? null : lights.rectHit(p.origin, p.direction, far, p.neeOrigin);
 		if (rect) {
+			if (p.causticPrefix) {
+				stats.causticOmitted++;
+				break;
+			}
 			const t = airSegment(ctx, band, beta, p.origin, p.direction, rect.distance, out);
 			const w = p.neeEligible ? powerHeuristic(p.bsdfPdf, rect.pdf) : 1;
 			const l = band.tint(rect.value);
@@ -168,6 +182,7 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 			// Inside a closed boundary nothing escapes: the stack is inconsistent.
 			if (!hit) {
 				stats.stackMismatch++;
+				p.qualified = false;
 				break;
 			}
 			const sigma = band.sigma(top.medium);
@@ -177,6 +192,10 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 			for (let c = 0; c < 3; c++) beta[c] = beta[c]! * t[c]!;
 		}
 		if (!hit) {
+			if (p.causticPrefix) {
+				stats.causticOmitted++;
+				break;
+			}
 			const sky = lights.escape(p.direction, p.origin);
 			const ws = p.neeEligible ? powerHeuristic(p.bsdfPdf, sky.pdf) : 1;
 			const wd = p.neeEligible ? powerHeuristic(p.bsdfPdf, sky.distantPdf) : 1;
@@ -197,6 +216,7 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 		if (!(p.beta[0] > 0 || p.beta[1] > 0 || p.beta[2] > 0)) break;
 		if (!p.beta.every(Number.isFinite)) {
 			uncertain(ctx, 'non-finite-throughput');
+			p.qualified = false;
 			break;
 		}
 		if (depth + 1 >= ROULETTE_DEPTH) {
@@ -208,5 +228,10 @@ export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rg
 			for (let c = 0; c < 3; c++) p.beta[c] = p.beta[c]! / q;
 		}
 	}
-	return p.out;
+	return { radiance: p.out, qualified: p.qualified && p.out.every(Number.isFinite) };
+}
+
+/** Trace one path; returns its linear RGB radiance estimate. */
+export function tracePath(ctx: TraceContext, input: PathInput, rng: Sampler): Rgb {
+	return tracePathSample(ctx, input, rng).radiance;
 }
