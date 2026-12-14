@@ -161,9 +161,9 @@ pane reports `pane-reflection-cap` and stays opaque.
 | Admitted receivers | 3 (1 mirror + 2 panes) | 3 (1 mirror + 2 panes) |
 | Pane refused by the cap | 1 | 1 |
 | Optical passes | 4 | 4 |
-| Frame cost at 1280×720, cap scene | 0.67 ms | 1.11 ms |
-| Bare control (receivers hidden) | 0.07 ms | 0.56 ms |
-| Difference vs bare | 0.60 ms | 0.55 ms |
+| Frame cost at 1280×720, cap scene | 0.64 ms | 1.08 ms |
+| Bare control (receivers hidden) | 0.08 ms | 0.59 ms |
+| Difference vs bare | 0.56 ms | 0.49 ms |
 | Target residency at 1280×720 | 42.19 MiB | 42.19 MiB |
 | Target residency at 256² | 3.00 MiB | 3.00 MiB |
 | Target residency at 512² | 12.00 MiB | 12.00 MiB |
@@ -172,7 +172,8 @@ pane reports `pane-reflection-cap` and stays opaque.
 The difference is not optical passes alone. The bare control hides the mirror
 and all three panes, so it also removes their primary receiver draws. The
 measured difference therefore includes those four World draws and the four
-optical passes. Residency is colour plus depth for four targets: the background
+optical passes. Frame timing varies by a few hundredths of a millisecond between
+runs; this table is the committed run. Residency is colour plus depth for four targets: the background
 and three reflected views. The 720p colour share is 28.13 MiB and the depth
 share is 14.06 MiB. A resize reallocates every target at the drawing buffer's
 size and restores the previous bytes when the buffer returns; the transmitted
@@ -388,8 +389,8 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - **Probe scenes are fixtures**, 256², with a plane, a backdrop, a card and an
   occluder. They qualify the bindings and the optics, not the shipped editor UI.
 - **The M6 frame cost is one populated Cabinet at the cap** (mirror, two
-  panes, background: 4 full-resolution passes) at 1280×720: +0.60 ms WebGPU and
-  +0.55 ms WebGL2 over the same scene with the receiver meshes hidden. The bare
+  panes, background: 4 full-resolution passes) at 1280×720: +0.56 ms WebGPU and
+  +0.49 ms WebGL2 over the same scene with the receiver meshes hidden. The bare
   control hides the mirror and all three panes, so the difference includes their
   primary World draws as well as the optical passes. The scene is fill-bound and
   small, so it bounds that added work, not full World throughput. At 4K each
