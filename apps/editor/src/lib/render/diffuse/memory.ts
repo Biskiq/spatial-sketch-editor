@@ -28,6 +28,8 @@ const SCRATCH_PER_PATCH = 34;
 export type MemoryLedger = {
 	operator: number;
 	solution: number;
+	/** D2 hierarchy, compression cuts and cached factorizations. */
+	multigrid: number;
 	exchange: number;
 	shadows: number;
 	receivers: number;
@@ -77,6 +79,7 @@ function patchBytes(patch: PatchGeometry): number {
 export function retainedBytes(
 	state: Retained,
 	gatherBytes = 0,
+	multigridBytes = 0,
 ): Omit<MemoryLedger, 'scratch' | 'previous' | 'peak' | 'transfer'> {
 	let exchange = 0;
 	for (const row of state.rows) exchange += rowBytes(row);
@@ -109,12 +112,23 @@ export function retainedBytes(
 	const retained =
 		operator +
 		solution +
+		multigridBytes +
 		exchange +
 		shadows +
 		receivers +
 		geometry +
 		Object.values(display).reduce((a, b) => a + b, 0);
-	return { operator, solution, exchange, shadows, receivers, display, geometry, retained };
+	return {
+		operator,
+		solution,
+		multigrid: multigridBytes,
+		exchange,
+		shadows,
+		receivers,
+		display,
+		geometry,
+		retained,
+	};
 }
 
 export function memoryLedger(
@@ -122,8 +136,9 @@ export function memoryLedger(
 	gatherBytes: number,
 	previous: number,
 	product: DisplayProduct | null,
+	multigridBytes = 0,
 ): MemoryLedger {
-	const held = retainedBytes(next, gatherBytes);
+	const held = retainedBytes(next, gatherBytes, multigridBytes);
 	const n = next.set.patches.length;
 	const points = product?.stats.points ?? 0;
 	const scratch = 8 * (SCRATCH_PER_PATCH * n + (product?.components ? 12 : 3) * points);
