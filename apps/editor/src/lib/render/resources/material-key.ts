@@ -142,6 +142,9 @@ export function materialKey(descriptor: MaterialDescriptor): string {
 								descriptor.thinPane.roughness,
 							)}`,
 						]),
+				...(descriptor.opticalSolid === undefined
+					? []
+					: [`opticalSolid=${JSON.stringify(descriptor.opticalSolid)}`]),
 				// Appended only for a cutout: an opaque descriptor keeps its key.
 				...(descriptor.alphaTest === undefined ? [] : [`alphaTest=${num(descriptor.alphaTest)}`]),
 				// Absent keeps the normal surface's key exactly; a twin is a distinct

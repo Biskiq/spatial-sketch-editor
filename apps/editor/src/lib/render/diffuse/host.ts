@@ -6,7 +6,8 @@
 import { bakeWeather } from '../weather/bake';
 import type { OpticalScene } from '../optics/scene';
 import type { Epoch, OccurrenceBoundsChange } from '../optics/types';
-import { DiffuseEngine, type DiffuseResult } from './engine';
+import { DiffuseEngine, type DiffuseClosure, type DiffuseResult } from './engine';
+import { sameEpoch } from '../optics/types';
 import type { DisplayRequest } from './display';
 import type { DiffuseOptions, DiffuseSources, Receiver, ReflectanceTable } from './types';
 
@@ -88,8 +89,33 @@ export function createDiffuseHost(scene: OpticalScene) {
 	let optionsKey = '';
 	let pending: OccurrenceBoundsChange[] = [];
 	let running: { id: number; stopped: boolean } | null = null;
+	/** What the engine's retained solution was published for. */
+	let solved: {
+		epoch: Epoch;
+		sources: string;
+		reflectance: string;
+		quality: DiffuseResult['quality'];
+		labels: readonly string[];
+	} | null = null;
 
 	return {
+		/**
+		 * G3's closure: the retained solve, only when it was published for this
+		 * exact accepted epoch and source key and is bounded. Anything else is
+		 * null, and G3 traces its diffuse continuation instead.
+		 */
+		closure(
+			epoch: Epoch,
+			sources: string,
+		): { closure: DiffuseClosure; quality: string; labels: readonly string[]; reflectance: string } | null {
+			if (!engine || !solved || running || !scene.current(epoch)) return null;
+			if (!sameEpoch(solved.epoch, epoch) || solved.sources !== sources) return null;
+			if (solved.quality === 'invalid' || solved.quality === 'unsupported') return null;
+			const closure = engine.closure();
+			return closure
+				? { closure, quality: solved.quality, labels: solved.labels, reflectance: solved.reflectance }
+				: null;
+		},
 		/** Called before an install touches the scene. */
 		interrupt() {
 			if (running) running.stopped = true;
@@ -100,6 +126,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 		/** A failed install leaves no trustworthy retained dependency. */
 		reset() {
 			engine = null;
+			solved = null;
 			pending = [];
 		},
 		/** Buffers the engine keeps for the next warm update (never transferred). */
@@ -111,6 +138,7 @@ export function createDiffuseHost(scene: OpticalScene) {
 			if (!scene.current(epoch))
 				return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
 			if (running) running.stopped = true;
+			solved = null;
 			const token = { id, stopped: false };
 			running = token;
 			const key = JSON.stringify(job.options);
@@ -169,6 +197,13 @@ export function createDiffuseHost(scene: OpticalScene) {
 					}
 				}
 				pending = pending.slice(consumed);
+				solved = {
+					epoch,
+					sources: job.sources.key,
+					reflectance: JSON.stringify(job.reflectance),
+					quality: result.quality,
+					labels: result.labels,
+				};
 				return {
 					status: 'published',
 					epoch,

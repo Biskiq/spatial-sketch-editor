@@ -29,6 +29,19 @@
  * silent fallback for a third spelling is how a key stops being a proof.
  */
 
+/**
+ * An `optical-solid/v1` recipe as the store reads it: the project-model
+ * recipe is structurally one (the descriptor imports nothing).
+ */
+export type OpticalSolidDescriptor = {
+	readonly transmittance: readonly [number, number, number];
+	readonly distance: number;
+	readonly refraction:
+		| { readonly kind: 'constant'; readonly ior: number }
+		| { readonly kind: 'cauchy'; readonly a: number; readonly b: number };
+	readonly roughness: number;
+};
+
 /** A colour as Three accepts it at the constructor: a packed RGB number or `#rgb`/`#rrggbb`. */
 export type MaterialColor = number | string;
 
@@ -269,6 +282,14 @@ export type StandardMaterialDescriptor = {
 	 * never enter an opaque transport path by accident.
 	 */
 	readonly thinPane?: { readonly colour: string; readonly roughness: number };
+	/**
+	 * A qualified `optical-solid/v1` boundary (T2 G3).
+	 *
+	 * The store realizes it as the one optical-solid material: a navigation
+	 * refraction preview for the raster and a plain-data medium tag V1 reads.
+	 * Settled pixels whose primary ray meets the solid are G3's.
+	 */
+	readonly opticalSolid?: OpticalSolidDescriptor;
 	/**
 	 * The cutout coverage threshold: a fragment is covered when the carrier's
 	 * sampled alpha is above this value.

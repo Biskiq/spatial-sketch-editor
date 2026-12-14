@@ -46,7 +46,7 @@ import { proceduralPlansForInputs } from './craft-surface-plan';
 import { solidWoodBindingTarget, type SolidWoodContextSource } from './solid-wood-plan';
 import { applyTreatment } from './treatment';
 import { carrierSurvivesTreatment, repairLook, standardDescriptor } from './finish-family';
-import { thinPaneFinish } from './thin-pane-finish';
+import { dedicatedFinish } from './optical-solid-finish';
 import type { SceneFinishRepresentation } from './finish-family';
 
 const SLOT_ORDER: MaterialTextureSlot[] = [
@@ -428,8 +428,8 @@ export function sceneFinishFor(
 			'Use an admitted catalogue base.',
 		);
 	}
-	const pane = baseRecipe === null ? null : thinPaneFinish(baseRecipe, representation);
-	if (pane !== null) return pane;
+	const dedicated = baseRecipe === null ? null : dedicatedFinish(baseRecipe, representation);
+	if (dedicated !== null) return dedicated;
 
 	const issues: MaterialIssue[] = [];
 	const sanitized = instance === undefined ? undefined : sanitizeInstance(document, instance);

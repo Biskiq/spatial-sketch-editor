@@ -14,6 +14,7 @@ import {
 	residentCoveragePlanes,
 } from './coverage';
 import { buildOccurrenceTree } from './tlas';
+import { admitLocalSolid, solidsCross, type LocalSolid } from './solid-admission';
 import {
 	sameEpoch,
 	type Epoch,
@@ -22,8 +23,100 @@ import {
 	type Occurrence,
 	type OccurrenceBoundsChange,
 	type OpticalMaterial,
+	type SolidAdmission,
 	type Update,
 } from './types';
+
+/** Distinct solids V1 pairs for the crossing test in one install. */
+const MAX_SOLIDS = 256;
+
+const localSolids = new WeakMap<object, Map<string, LocalSolid>>();
+
+/** The occurrence's solid boundary: its dielectric ranges, admitted in its local frame. */
+function localSolidOf(mesh: Mesh, materials: readonly (OpticalMaterial | null)[]): LocalSolid | null {
+	const ranges = mesh.ranges.filter(
+		({ range }) => materials[range.materialIndex]?.surface.kind === 'dielectric',
+	);
+	if (ranges.length === 0) return null;
+	const media = new Set(
+		ranges.map(({ range }) => {
+			const surface = materials[range.materialIndex]!.surface;
+			return surface.kind === 'dielectric' ? surface.medium.key : '';
+		}),
+	);
+	// One occurrence bounds one medium; two recipes on one closed body have no
+	// declared interface between them.
+	if (media.size > 1) return { status: 'refused', reason: 'mixed-media' };
+	const key = ranges.map(({ range }) => range.materialIndex).join(',');
+	const cache = localSolids.get(mesh) ?? new Map<string, LocalSolid>();
+	localSolids.set(mesh, cache);
+	let solid = cache.get(key);
+	if (!solid) {
+		const indices = ranges.flatMap(({ primitive }) => Array.from(primitive.indices));
+		solid = admitLocalSolid(mesh.data.position, indices);
+		cache.set(key, solid);
+	}
+	return solid;
+}
+
+/**
+ * Every solid occurrence's admission: its local boundary, then the crossing
+ * test between distinct qualified solids whose world bounds meet.
+ */
+function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidAdmission][] {
+	const result: [string, SolidAdmission][] = [];
+	const qualified: BuiltOccurrence[] = [];
+	for (const [path, occurrence] of occurrences) {
+		const local = localSolidOf(occurrence.mesh, occurrence.materials);
+		occurrence.solid = null;
+		if (!local) continue;
+		if (local.status === 'refused') {
+			occurrence.solid = { status: 'refused', reason: `solid-${local.reason}` };
+		} else {
+			occurrence.solid = {
+				status: 'qualified',
+				volume: local.volume * Math.abs(occurrence.world.determinant()),
+				components: local.components,
+				min: occurrence.bounds.min.toArray(),
+				max: occurrence.bounds.max.toArray(),
+			};
+			qualified.push(occurrence);
+		}
+		result.push([path, occurrence.solid]);
+	}
+	if (qualified.length > MAX_SOLIDS) {
+		for (const occurrence of qualified)
+			occurrence.solid = { status: 'refused', reason: 'solid-budget' };
+		return result.map(([path]) => [path, occurrences.get(path)!.solid!]);
+	}
+	const crossing = new Set<BuiltOccurrence>();
+	const toFirst = new Matrix4();
+	for (let i = 0; i < qualified.length; i += 1) {
+		const a = qualified[i]!;
+		for (let j = i + 1; j < qualified.length; j += 1) {
+			const b = qualified[j]!;
+			if (!a.bounds.intersectsBox(b.bounds)) continue;
+			toFirst.multiplyMatrices(a.inverse, b.world);
+			const size = a.mesh.bounds.getSize(new Vector3()).length();
+			const crosses = a.mesh.ranges.some(
+				(ra) =>
+					a.materials[ra.range.materialIndex]?.surface.kind === 'dielectric' &&
+					b.mesh.ranges.some(
+						(rb) =>
+							b.materials[rb.range.materialIndex]?.surface.kind === 'dielectric' &&
+							solidsCross(ra.tree, rb.tree, toFirst, size),
+					),
+			);
+			if (crosses) {
+				crossing.add(a);
+				crossing.add(b);
+			}
+		}
+	}
+	for (const occurrence of crossing)
+		occurrence.solid = { status: 'refused', reason: 'solid-overlapping-media' };
+	return result.map(([path]) => [path, occurrences.get(path)!.solid!]);
+}
 
 const plainBounds = (box: Box3 | null | undefined) =>
 	box ? { min: box.min.toArray(), max: box.max.toArray() } : null;
@@ -87,6 +180,23 @@ function buildMesh(data: MeshBytes) {
 
 type Mesh = ReturnType<typeof buildMesh>;
 
+function validMedium(medium: Extract<OpticalMaterial['surface'], { kind: 'dielectric' }>['medium']) {
+	const r = medium.refraction;
+	return (
+		typeof medium.key === 'string' &&
+		medium.transmittance.length === 3 &&
+		medium.transmittance.every((t) => Number.isFinite(t) && t >= 0 && t <= 1) &&
+		Number.isFinite(medium.distance) &&
+		medium.distance > 0 &&
+		Number.isFinite(medium.roughness) &&
+		medium.roughness >= 0 &&
+		medium.roughness <= 1 &&
+		(r.kind === 'constant'
+			? Number.isFinite(r.ior) && r.ior >= 1 && r.ior <= 2.5
+			: Number.isFinite(r.a) && Number.isFinite(r.b) && r.b >= 0)
+	);
+}
+
 function buildOccurrence(
 	record: Occurrence,
 	mesh: Mesh,
@@ -108,6 +218,8 @@ function buildOccurrence(
 		previousBounds: previous ?? null,
 		normal: new Matrix3().getNormalMatrix(world),
 		parity: world.determinant() < 0 ? (-1 as const) : (1 as const),
+		/** G3: this occurrence's solid admission (null when it bounds no optical solid). */
+		solid: null as SolidAdmission | null,
 		materials: record.materials.map((key) => {
 			if (key === null) return null;
 			const value = materials.get(key);
@@ -161,6 +273,8 @@ export class OpticalScene {
 			const planes = residentCoveragePlanes(materials.values());
 			for (const material of update.materials) {
 				if (![0, 1, 2].includes(material.side)) throw new Error('invalid-material-side');
+				if (material.surface.kind === 'dielectric' && !validMedium(material.surface.medium))
+					throw new Error('invalid-solid-medium');
 				if (
 					material.surface.kind === 'thin-sheet' &&
 					material.surface.transmission.some(
@@ -215,6 +329,7 @@ export class OpticalScene {
 				tlasBuilds++;
 				return buildOccurrenceTree([...next].map(([path, { bounds }]) => ({ path, bounds })));
 			};
+			const solids = admitSolids(next);
 			let index = this.index;
 			if (topology) index = rebuild();
 			else if (boundsChanged.length) {
@@ -236,6 +351,7 @@ export class OpticalScene {
 				status: 'installed',
 				epoch,
 				bounds: transitions,
+				solids,
 				work: {
 					occurrenceRecords: changed.length,
 					transformRecords: update.moved.length,

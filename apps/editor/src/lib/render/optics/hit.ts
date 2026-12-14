@@ -82,6 +82,9 @@ export function evaluateHit(
 	receives: boolean,
 ): OpticalHit | null | string {
 	if (material.surface.kind === 'unsupported') return material.surface.reason;
+	// A dielectric face is a medium boundary only on an admitted solid.
+	if (material.surface.kind === 'dielectric' && occurrence.solid?.status !== 'qualified')
+		return occurrence.solid?.status === 'refused' ? occurrence.solid.reason : 'solid-unadmitted';
 	const { attributes } = occurrence.mesh.data;
 	const weights = triangle.getBarycoord(localPosition, new Vector3())?.toArray();
 	if (

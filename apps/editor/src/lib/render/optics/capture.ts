@@ -13,7 +13,7 @@ import { hasOpticalStandIn, opticalIdentityOf, type OpticalIdentity } from './id
 import { isSliceClipMask } from '../clip/slice-clip-mask';
 import { participants, uncertainCoverage, type SourceMaterial } from '../skylight/participants';
 import { captureCoverage, type CoveragePlanes } from './coverage';
-import type { Epoch, MeshBytes, Occurrence, OpticalMaterial, Update } from './types';
+import type { Epoch, MeshBytes, Occurrence, OpticalMaterial, SolidMedium, Update } from './types';
 import { sheetTransmission, srgbToLinear } from '../optical/sheet-optics';
 import {
 	evaluatePaneGeometry,
@@ -272,6 +272,13 @@ function paneAdmissions(
 	return paneDecisions;
 }
 
+/** A qualified solid's plain-data medium tag, or null for every other surface. */
+function solidSurface(material: SourceMaterial): SolidMedium | null {
+	const tag = (material.userData as { biskiqOpticalSolid?: SolidMedium } | undefined)
+		?.biskiqOpticalSolid;
+	return tag && typeof tag.key === 'string' ? tag : null;
+}
+
 type MaterialResolver = {
 	snapshot(material: SourceMaterial | undefined, paneRefusal?: PaneRefusal): string | null;
 };
@@ -286,8 +293,10 @@ function createMaterialResolver(
 		snapshot(material, paneRefusal) {
 			if (!material?.visible || material.isShadowMaterial) return null;
 			const pane = paneSurface(material);
+			const solid = solidSurface(material);
 			const procedural = material.maskNode != null && !isSliceClipMask(material.maskNode);
-			const unsupportedMaterial = pane === null && (procedural || uncertainCoverage(material));
+			const unsupportedMaterial =
+				pane === null && solid === null && (procedural || uncertainCoverage(material));
 			const key = JSON.stringify([
 				material.uuid,
 				material.side,
@@ -301,6 +310,7 @@ function createMaterialResolver(
 				textureIdentity(material.map),
 				textureIdentity(material.alphaMap),
 				pane,
+				solid?.key ?? null,
 				// The shared admission decision is part of the material identity: a
 				// refused occurrence must not reuse a qualified occurrence's sheet.
 				paneRefusal ?? null,
@@ -310,7 +320,7 @@ function createMaterialResolver(
 			// A refused pane is an unsupported interface: it keeps no coverage and
 			// it never carries a thin-sheet transmission into V1 or D1.
 			const layers =
-				unsupportedMaterial || paneRefusal
+				unsupportedMaterial || paneRefusal || solid !== null
 					? { coverage: null, provisional: false }
 					: coverage.read(material);
 			const unsupported = layers.provisional
@@ -334,9 +344,11 @@ function createMaterialResolver(
 									transmission: sheetTransmission(1, pane.colour),
 									sheetColour: srgbToLinear(pane.colour),
 								}
-						: unsupported
-							? { kind: 'unsupported', reason: unsupported }
-							: { kind: 'opaque' },
+						: solid !== null
+							? { kind: 'dielectric', medium: solid }
+							: unsupported
+								? { kind: 'unsupported', reason: unsupported }
+								: { kind: 'opaque' },
 				coverage: layers.coverage,
 			};
 			coverage.keep(result.coverage);

@@ -14,7 +14,9 @@ import {
 } from '@portfolio/project-model/scene-planning';
 import {
 	isPbrRecipe,
+	isOpticalSolidRecipe,
 	isProceduralRecipe,
+	opticalSolidSwatchColor,
 	proceduralRecipeSummary,
 } from '@portfolio/project-model/materials';
 import type {
@@ -103,8 +105,9 @@ export function finishColour(current: SceneNow | null, key: string): string {
 		const base = catalogueBaseOf(instance);
 		const definition = finishDefinition(current, instance);
 		if (definition !== null) {
-			return isProceduralRecipe(definition)
-				? proceduralRecipeSummary(definition).color
+			if (isProceduralRecipe(definition)) return proceduralRecipeSummary(definition).color;
+			return isOpticalSolidRecipe(definition)
+				? opticalSolidSwatchColor(definition)
 				: definition.color;
 		}
 		if (base === null || !materialById.has(base)) return '#c4b4a0';

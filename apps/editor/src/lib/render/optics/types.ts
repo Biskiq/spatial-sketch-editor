@@ -2,6 +2,9 @@ import type { Vec3 } from '../atmosphere/types';
 import type { ActiveTraceRange } from '../correspondence/trace-primitive';
 import type { OpticalIdentity } from './identity';
 import type { Coverage } from '../skylight/surface-coverage';
+import type { SolidMedium } from '../optical/solid-medium';
+
+export type { SolidMedium };
 
 export type Epoch = { project: string; source: number; assets: number; acceptance: number };
 
@@ -29,7 +32,36 @@ export type Interface =
 			 */
 			sheetColour?: Vec3;
 	  }
+	| {
+			/**
+			 * One boundary of a qualified `optical-solid/v1` volume (T2 G3). The
+			 * occurrence's front side faces the exterior; crossing it from the
+			 * front enters `medium`. Only G3's refracted path may cross it: a
+			 * straight segment or incident query refuses with
+			 * `refracted-path-required`, so no consumer reads a solid as a
+			 * colour-filter sheet or an opaque blocker.
+			 */
+			kind: 'dielectric';
+			medium: SolidMedium;
+	  }
 	| { kind: 'unsupported'; reason: string };
+
+/**
+ * The settled surface response G3 evaluates at an opaque vertex (linear
+ * light). `rho` is D1's own admitted Lambert share for the material, so the
+ * diffuse lobe G3 shades and the closure it reads are one lobe; the glossy
+ * lobe is r187's metallic-roughness specular.
+ */
+export type SurfaceShading = {
+	rho: Vec3;
+	/** Normal-incidence specular colour. */
+	f0: Vec3;
+	roughness: number;
+	metalness: number;
+	/** Emitted radiance of a non-linked decorative surface (zero for a linked Glow). */
+	emission: Vec3;
+	labels: readonly string[];
+};
 
 export type OpticalMaterial = {
 	id: string;
@@ -41,6 +73,20 @@ export type OpticalMaterial = {
 	/** LF may intentionally block both sides of a one-sided drawing. */
 	blockBothSides?: boolean;
 };
+
+/** A solid occurrence's admission, decided by V1 on its evaluated geometry. */
+export type SolidAdmission =
+	| {
+			status: 'qualified';
+			/** Enclosed volume, m³ (orders nested media). */
+			volume: number;
+			/** Closed shells, outer and pocket. */
+			components: number;
+			/** The occurrence's world bounds. */
+			min: Vec3;
+			max: Vec3;
+	  }
+	| { status: 'refused'; reason: string };
 
 export type Occurrence = {
 	path: string;
@@ -176,6 +222,8 @@ export type Install =
 			epoch: Epoch;
 			work: UpdateWork;
 			bounds: readonly OccurrenceBoundsChange[];
+			/** Every solid occurrence's admission, by path. */
+			solids: readonly [string, SolidAdmission][];
 	  }
 	| { status: 'refused' | 'superseded'; epoch: Epoch; reason: string };
 

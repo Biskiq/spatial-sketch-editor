@@ -274,6 +274,10 @@ export function queryOpticalScene(scene: OpticalScene, query: Query): QueryResul
 			terminal = first;
 			break;
 		}
+		// A straight segment cannot cross a refracting boundary: the path that
+		// reaches the far side bends, and only G3's refracted path carries it.
+		if (coincident.some((hit) => hit.mediumInterface.kind === 'dielectric'))
+			return uncertainty('refracted-path-required', work);
 		const seen = new Map<string, OpticalHit>();
 		for (const hit of coincident) {
 			if (hit.mediumInterface.kind !== 'thin-sheet') continue;

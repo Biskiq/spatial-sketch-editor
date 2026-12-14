@@ -7,7 +7,7 @@
 // of WebGL2 and ordinary startup.
 
 import { estimateMemoryInBytes, MeshBVH, ObjectBVH, REVISION, SAH } from 'biskiq-optics-bvh';
-import { Box3, BufferGeometry, Mesh, Sphere, type Triangle } from 'three';
+import { Box3, BufferGeometry, Mesh, Sphere, type Matrix4, type Triangle } from 'three';
 
 /** The revision reported by the installed optics package, not a copied literal. */
 export const OPTICS_BVH_REVISION: string = REVISION;
@@ -59,6 +59,22 @@ export function opticalTriangleCast(
 		boundsTraverseOrder: entry,
 		intersectsBounds: intersects,
 		intersectsTriangle: triangle,
+	});
+}
+
+/**
+ * G3 · every triangle pair of two optical trees whose bounds overlap, with the
+ * second tree's triangles in the first tree's local frame. `visit` returns true
+ * to stop. Triangles are pooled: copy what must outlive the call.
+ */
+export function opticalTreePairs(
+	first: MeshBVH,
+	second: MeshBVH,
+	secondToFirst: Matrix4,
+	visit: (a: Triangle, b: Triangle, faceA: number, faceB: number) => boolean,
+): boolean {
+	return first.bvhcast(second, secondToFirst, {
+		intersectsTriangles: (a, b, faceA, faceB) => visit(a, b, faceA, faceB),
 	});
 }
 

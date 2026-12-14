@@ -45,6 +45,7 @@ import {
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
 import { createThinPaneMaterial } from './thin-pane-material';
+import { createOpticalSolidMaterial } from './optical-solid-material';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
 import {
 	MATERIAL_TEXTURE_SLOTS,
@@ -236,6 +237,8 @@ function construct(
 	const bound = boundMaps(descriptor, maps);
 	switch (descriptor.kind) {
 		case 'standard':
+			if (descriptor.opticalSolid !== undefined)
+				return createOpticalSolidMaterial(descriptor.opticalSolid);
 			if (descriptor.thinPane !== undefined) {
 				// The authored lit fallback; the frame stage binds the optical
 				// occurrence from the same recipe.
@@ -395,7 +398,9 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				(descriptor.kind === 'standard' && descriptor.finish !== undefined) ||
 				(descriptor.kind === 'imported' && descriptor.remap?.finish !== undefined);
 			const candidateSurface: LocalReflectionSurface | null =
-				descriptor.kind === 'standard' && descriptor.thinPane === undefined
+				descriptor.kind === 'standard' &&
+				descriptor.thinPane === undefined &&
+				descriptor.opticalSolid === undefined
 					? {
 							metalness: descriptor.metalness,
 							roughness: descriptor.roughness,

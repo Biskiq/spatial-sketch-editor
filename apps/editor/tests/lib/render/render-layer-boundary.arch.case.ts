@@ -57,6 +57,9 @@ const TREATMENT = `${LIB}/render/resources/material-treatment.ts`;
 /** The store-delegated pane recipe and its pure sheet mathematics. */
 const THIN_PANE = `${LIB}/render/resources/thin-pane-material.ts`;
 const SHEET = `${LIB}/render/optical/sheet-optics.ts`;
+/** G3: the store-delegated optical-solid recipe and its plain medium record. */
+const OPTICAL_SOLID = `${LIB}/render/resources/optical-solid-material.ts`;
+const SOLID_MEDIUM = `${LIB}/render/optical/solid-medium.ts`;
 const TEXTURE_STORE = `${LIB}/render/resources/texture-store.ts`;
 const DESCRIPTION = `${LIB}/render/scene-render-description.ts`;
 const REPRESENTATIONS = [
@@ -154,6 +157,7 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 										specifier !== './reflection-material' &&
 					specifier !== './material-treatment' &&
 					specifier !== './thin-pane-material' &&
+					specifier !== './optical-solid-material' &&
 					specifier !== './reflection-store' &&
 					specifier !== '$lib/render/clip/slice-clip-mask'
 			)
@@ -175,7 +179,9 @@ describe('render-layer-boundary: stores read no authoring layer', () => {
 				REFLECTION_BINDER,
 				TREATMENT,
 				THIN_PANE,
-				SHEET
+				SHEET,
+				OPTICAL_SOLID,
+				SOLID_MEDIUM
 			].sort()
 		);
 	});

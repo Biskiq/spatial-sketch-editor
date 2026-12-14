@@ -9,6 +9,7 @@ import { isSolidWoodRecipe } from './solid-wood';
 import { isCraftSurfaceRecipe } from './craft-surface';
 import {
 	MATERIAL_MAP_ROLES,
+	isOpticalSolidRecipe,
 	isThinPaneRecipe,
 	type FinishOverrides,
 	type MapRole,
@@ -50,6 +51,13 @@ export function finishAlignmentEligibility(
 			kind: 'refused',
 			code: 'no-mapped-role',
 			message: 'A qualified thin pane reads no map; its colour is an optical filter.',
+		};
+	}
+	if (isOpticalSolidRecipe(base)) {
+		return {
+			kind: 'refused',
+			code: 'no-mapped-role',
+			message: 'An optical solid reads no map; its colour is volume absorption.',
 		};
 	}
 	const setMapping = overrides?.mapping ?? base.mapping;

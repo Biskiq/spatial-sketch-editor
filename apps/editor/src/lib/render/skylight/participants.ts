@@ -8,6 +8,8 @@ export type SourceMaterial = MeshStandardNodeMaterial & {
 };
 
 export function uncertainCoverage(material: SourceMaterial): boolean {
+	// A G3 optical solid's coverage is its V1 dielectric boundary, not raster transmission.
+	if (material.visible && material.userData.biskiqOpticalSolid) return false;
 	return (
 		material.visible &&
 		Boolean(
