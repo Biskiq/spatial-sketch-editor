@@ -50,11 +50,10 @@ import type { Sampler } from './random';
 import { sampleWavelength, upsample } from './spectrum';
 import {
 	diffuseClosureScale,
-	evaluateSurface,
+	evaluateSurfaceSplit,
 	hasSpecularLobe,
 	lobes,
 	sampleSurface,
-	specularOwned,
 } from './surface';
 
 export const MAX_STACK = 8;
@@ -150,14 +149,18 @@ function nextEvent(
 	p: PathState,
 	hit: OpticalHit,
 	side: Vec3,
-	bsdf: (wi: Vec3) => { f: readonly number[]; pdf: number; cos: number } | null,
+	bsdf: (
+		wi: Vec3,
+		deltaLight: boolean,
+		lightPdf: number,
+	) => { f: readonly number[]; pdf: number; cos: number; weighted?: boolean } | null,
 	rng: Sampler,
 ) {
 	const { lights } = ctx;
 	if (!lights.lights.length) return;
 	const ls = lights.sample(hit.position, rng.next(), rng.next(), rng.next());
 	if (!ls || dot(ls.direction, side) <= 0) return;
-	const response = bsdf(ls.direction);
+	const response = bsdf(ls.direction, ls.delta, ls.pdf);
 	if (!response || !response.f.some((v) => v > 0)) return;
 	const from = { position: hit.position, normal: hit.normal, positionError: hit.positionError };
 	const vis = ls.shadow
@@ -166,7 +169,7 @@ function nextEvent(
 			})
 		: ([1, 1, 1] as Rgb);
 	if (!vis) return;
-	const w = ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
+	const w = response.weighted ? 1 : ls.delta ? 1 : powerHeuristic(ls.pdf, response.pdf);
 	const k = (response.cos * w) / (ls.delta ? lights.probability[ls.light]! : ls.pdf);
 	const { band, beta } = p;
 	const l = band.tint(ls.value);
@@ -208,6 +211,7 @@ export function sheetVertex(
 			p.direction[2] - k * ng[2],
 		];
 		scale(p.beta, [r, r, r], 1 / pr);
+		p.causticPrefix = p.seenDiffuse;
 		continueFrom(p, hit, direction, {
 			delta: true,
 			neeEligible: false,
@@ -355,8 +359,11 @@ export function opaqueVertex(
 	}
 	for (const label of shading.labels) stats.labels.add(label);
 	if (shading.emission.some((e) => e > 0)) {
-		const e = band.tint(shading.emission);
-		band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * e[c]!) as Rgb);
+		if (p.causticPrefix) stats.causticOmitted++;
+		else {
+			const e = band.tint(shading.emission);
+			band.add(p.out, [0, 1, 2].map((c) => p.beta[c]! * e[c]!) as Rgb);
+		}
 	}
 	const n = hit.shading.normal as Vec3;
 	const ng = hit.normal as Vec3;
@@ -391,23 +398,36 @@ export function opaqueVertex(
 	}
 	const lobe = lobes(shading, woL, diffuseClosed);
 	const inAir = p.stack.length === 0;
-	const mirrorCaustic = p.seenDiffuse && specularOwned(shading);
-	if (mirrorCaustic) stats.causticOmitted++;
-	else
-		nextEvent(
-			ctx,
-			p,
-			hit,
-			side,
-			(d) => {
-				const l = toLocal(d, tx, bx, n);
-				if (l[2] <= 0) return null;
-				const { f, pdf } = evaluateSurface(lobe, woL, l);
-				return { f: band.tint(f), pdf, cos: l[2] };
-			},
-			rng,
-		);
-	const sample = sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next());
+	nextEvent(
+		ctx,
+		p,
+		hit,
+		side,
+		(d, deltaLight, lightPdf) => {
+			const l = toLocal(d, tx, bx, n);
+			if (l[2] <= 0) return null;
+			const { diffuse, specular, pdf } = evaluateSurfaceSplit(lobe, woL, l);
+			if (!(pdf > 0)) return null;
+			const lumD = luminance(diffuse);
+			const lumS = luminance(specular);
+			const lumTot = lumD + lumS;
+			if (!(lumTot > 0)) return null;
+			const pD = lumD / lumTot;
+			const pS = lumS / lumTot;
+			if (p.seenDiffuse && lumS > 0) stats.causticOmitted++;
+			const wD = lumD > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pD * pdf)) : 0;
+			const wS =
+				!p.seenDiffuse && lumS > 0 ? (deltaLight ? 1 : powerHeuristic(lightPdf, pS * pdf)) : 0;
+			const fWeighted: Rgb = [
+				diffuse[0] * wD + specular[0] * wS,
+				diffuse[1] * wD + specular[1] * wS,
+				diffuse[2] * wD + specular[2] * wS,
+			];
+			return { f: band.tint(fWeighted), pdf: 0, cos: l[2], weighted: true };
+		},
+		rng,
+	);
+	const sample = sampleSurface(lobe, woL, rng.next(), rng.next(), rng.next(), rng.next());
 	if (!sample) return false;
 	const wi = toWorld(sample.wi, tx, bx, n);
 	if (dot(wi, side) <= 0) {
@@ -415,15 +435,16 @@ export function opaqueVertex(
 		return false;
 	}
 	scale(p.beta, band.tint(sample.f), sample.wi[2] / sample.pdf);
-	if (!sample.specular) {
+	const specularCaustic = sample.lobe === 'specular' && p.seenDiffuse;
+	if (sample.lobe === 'diffuse') {
 		p.seenDiffuse = true;
 		p.causticPrefix = false;
-	} else if (mirrorCaustic) {
-		p.causticPrefix = true;
+	} else {
+		p.causticPrefix = p.seenDiffuse;
 	}
 	continueFrom(p, hit, wi, {
 		delta: false,
-		neeEligible: inAir && !mirrorCaustic,
+		neeEligible: inAir && !specularCaustic,
 		bsdfPdf: sample.pdf,
 		continuation: true,
 	});

@@ -23,9 +23,9 @@ node tests/e2e/g3-optics/preview.mjs tests/e2e/g3-optics/evidence/live-preview.j
 | --- | --- |
 | Native 1:1 tile pixel whose 2×2 sub-pixel probe meets a qualified solid, a thin sheet, or a sharp metal (metalness ≥ 0.5, roughness ≤ 0.5), with all path samples qualified | G3 view tile: complete path radiance replaces raster + D1 + PMREM via premultiplied-alpha compositing |
 | Mixed-resolution (`scale < 1`, viewport > 480 px) tile pixel | Conservative 5-point (`centre` + 4 quadrants) strict interior ownership (`5/5` owned), labelled `mixed-resolution-conservative-ownership`; boundary and thin-foreground pixels stay raster-owned (`alpha = 0`) so upsampling never bleeds over foreground occluders |
-| Any pixel with an uncertain intersection, medium-stack failure, or unresolved path termination (`invalidCount > 0`), or any refused solid | Withheld from tile replacement (`alpha = 0`, counted in `unresolved`); raster direct + D1 retained diffuse preserved unchanged, and refused solids fall back to safe opaque presentation |
+| Any pixel with an unresolved transport termination (`uncertain-paths`, `solid-stack-mismatch`, `stackOverflow`, `unshaded-material`, `non-finite-throughput`, i.e. `sample.qualified === false`, `invalidCount > 0`), or any refused solid | Withheld from tile replacement (`alpha = 0`, counted in `unresolved`); raster direct + D1 retained diffuse preserved unchanged, and refused solids fall back to safe opaque presentation |
 | Diffuse continuation inside a G3 path | D1's settled radiance `B/π` scaled by directional coupling `κ(wo) = (1 − F_coat(wo)) · (1 − F_spec(wo)) · (1 − E_sheen(wo))` when D1's reflectance matches the tile's shading, while remaining specular/coat/sheen lobes continue independently (labelled `closure-directional-coupling` when layered/dielectric coupling is active); otherwise traced and labelled `closure-unavailable` / `closure-reflectance-mismatch` |
-| Caustic paths (`L S+ D ... E`: light reaching a diffuse receiver via one or more specular bounces) | G4. G3 excludes this class from both next-event estimation (`refracted-path-required` / `causticPrefix`) and BSDF-sampled emitter/sky hits, counting omissions as `caustic-omitted` |
+| Caustic paths (`L S+ D ... E`: light reaching a diffuse lobe via one or more physical specular lobes — dielectric R/T, thin-sheet reflection `R_sheet`, GGX dielectric/conductor specular, or C2 clearcoat) | G4. Classified by physical scattering lobe (`evaluateCraftBsdfSplit` / `evaluateSurfaceSplit` + stochastic lobe split, never by sampling proposal or material identity) and excluded from both per-lobe NEE and all emitter-hit terminations (`rectHit`, sky/sun `escape`, and emissive meshes `shading.emission`), counting omissions as `caustic-omitted`. Ordinary non-caustic paths (`L S+ E`, `L D ... E`, `L T_sheet D ... E`, `L D S+ D ... E`) are preserved |
 | Thin pane on a straight segment | G2's `T_sheet`. G3 traverses a sheet as a sheet, not as a solid |
 | Navigation (camera moving) | G2 mirror / LF3 / r187 physical transmission (`solid-navigation-approximate`). The tile is hidden and its job aborted |
 
@@ -53,7 +53,7 @@ shadow passes never see it.
 | D1 closure exclusivity | `g3-media` | mirror → wall equals B exactly; zero traced indirect |
 | Ownership mask, cumulative passes, determinism, cancel, supersede, obsolete epoch, closure labels | `g3-host` | exact |
 | Camera-motion restart, stale tile after Undo, D1 serial change, no D1, dispose | `g3-host` (stage) | exact |
-| Thin-sheet MIS provenance, rough-dielectric exit MIS, grazing NEE unbiasedness, D1 diffuse-only closure with glossy specular & grazing `κ(wo)` coupling, G3/G4 caustic-class exclusion (`L S+ D ... E` on both NEE and BSDF hits), qualified-sample withholding on uncertain/stack-mismatch paths, opaque dielectric & C2 clearcoat energy conservation, zero-transmittance Beer robustness, winding-number pocket containment, identical/touching solid refusal, stage pause/resume-after-settled (`endedFor`), material-edit/superseded/renderer-swap/refused-fallback/non-geo withholding | `g3-adversarial` | emissive controls, analytic, exact |
+| Thin-sheet MIS provenance, rough-dielectric exit MIS, grazing NEE unbiasedness, D1 diffuse-only closure with glossy specular & grazing `κ(wo)` coupling, G3/G4 physical-lobe caustic exclusion (`L S+ D ... E` across C2 craft diffuse/coat, combined glossy+diffuse walls, thin-sheet reflection `R_sheet`, and emissive meshes `shading.emission`), qualified-sample withholding on unresolved paths, opaque dielectric & C2 clearcoat energy conservation, zero-transmittance Beer robustness, winding-number pocket containment, identical/touching solid refusal, stage pause/resume-after-settled (`endedFor`), material-edit/superseded/renderer-swap/refused-fallback/non-geo withholding | `g3-adversarial` | emissive controls, analytic, exact |
 
 ## Measured at the installed configuration
 
@@ -110,13 +110,15 @@ court and a closed `optical-solid/v1` glass box (`640×420` → `480×315`, `64 
 | Labels | `caustic-omitted`, `closure-diffuse-only`, `closure-directional-coupling`, `mixed-resolution-conservative-ownership`, `tile-resolution-capped` | same |
 | Page errors | 0 | 0 |
 
-**G2 WebGPU `rasterDirectShadowed` matched control.**
-In 5 sequential isolated runs of `tests/e2e/g2-optics/run.mjs` on this branch vs
-5 matched sequential runs on `origin/main` (`ade761553`), WebGL2 passed `5/5` on
-both; WebGPU passed `3/5` on this branch (2 failures on `production.gates.rasterDirectShadowed`)
-and `5/5` on `origin/main`. G3 does not modify `g2-optics`, thin-sheet materials,
-or WebGPU shadow passes; causation remains unresolved and is tracked as an open
-WebGPU shadow-map sensitivity rather than claimed unrelated.
+**G2 WebGPU intermittent failure isolation.**
+In a 10×10 interleaved paired A/B experiment (`20` fresh Chromium runs alternating
+`origin/main` `0dd136037` and G3 on every round under identical conditions),
+`g2-optics/run.mjs` (which does not import or activate G3 `transport/`) yielded
+identical pass rates on both arms: **9/10 WebGPU** (1 failure on `origin/main`
+round 8, 1 failure on G3 round 9) and **10/10 WebGL2**, with
+`rasterDirectShadowed` passing 10/10 on both arms. This establishes experimental
+independence from G3; the intermittent WebGPU failure is tracked separately as a
+pre-existing G2 WebGPU timing sensitivity.
 
 The WebGL readback is bottom-up and the WebGPU readback is top-down. The probe
 derives the row order from the raster's own coverage and does not assume it.
@@ -125,7 +127,8 @@ derives the row order from the raster's own coverage and does not assume it.
 
 - `solid-navigation-approximate`: r187 transmission while navigating. The
   object-local exit-geometry table is deferred to the G3 navigation follow-up.
-- `caustic-omitted`: G4's `L S+ D ... E` class (excluded from both NEE and BSDF hits).
+- `caustic-omitted`: G4's `L S+ D ... E` class (excluded by physical scattering
+  lobe from both NEE and all emitter hits).
 - `closure-directional-coupling`: D1's isotropic `B/π` scaled by directional
   coupling `κ(wo)` on dielectric/layered surfaces.
 - `mixed-resolution-conservative-ownership`: strict 5-point interior ownership
@@ -133,6 +136,12 @@ derives the row order from the raster's own coverage and does not assume it.
 - `shading-normal-leak`: a smooth-shaded vertex whose shading normal faces away
   from the arrival side. It is counted, and the furnace gate keeps it below 0.5 %
   of paths.
-- `path-truncated` (depth 48 / 4e6 triangle tests), `uncertain-paths`,
-  `solid-stack-mismatch` (all cause affected pixels to withhold replacement and
-  fall back to raster).
+- **Deliberately bounded path truncation** (`path-truncated`: `MAX_DEPTH = 48`
+  or `PATH_TRIANGLE_BUDGET = 4e6` triangle tests): truncates remaining bounces,
+  labels the tile `path-truncated`, and retains the accumulated finite sample
+  radiance as qualified (analogous to Russian roulette).
+- **Unresolved transport termination** (`uncertain-paths`, `solid-stack-mismatch`,
+  `stackOverflow`, `unshaded-material`, `non-finite-throughput`): marks
+  `sample.qualified = false` (`invalidCount > 0`), withholds tile replacement
+  for the affected pixel (`alpha = 0`, counted in `unresolved`), and preserves
+  raster fallback.

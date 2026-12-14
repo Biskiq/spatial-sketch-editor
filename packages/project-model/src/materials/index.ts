@@ -156,6 +156,7 @@ export {
 export {
 	craftBsdfPdf,
 	evaluateCraftBsdf,
+	evaluateCraftBsdfSplit,
 	sampleCraftBsdf,
 	type CraftBaseComponent,
 	type CraftBsdf,

@@ -277,6 +277,213 @@ describe('G3 adversarial transport & MIS conservation', () => {
 		expect(directGlass.mean[0]!).toBeGreaterThan(150);
 	});
 
+	it('G3/G4 physical-lobe: C2 craft diffuse excludes L S+ D_craft E while preserving L S_coat S E', async () => {
+		// Floor is a C2 clearcoated diffuse material (diffuse base + sharp clearcoat).
+		// Glass slab sits above it; overhead lamp illuminates through the glass.
+		const craftFloor = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(40, 40, 0.2), material: craftFloor, at: [0, 0, -0.1] },
+			{
+				geometry: new BoxGeometry(40, 40, 0.2),
+				material: createOpticalSolidMaterial(glass({ roughness: 0 })),
+				at: [0, 0, 1.0],
+			},
+		]);
+		const lamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'overhead',
+			emitter: { kind: 'rect', center: [0, 0, 2.5], u: [0, 6, 0], v: [6, 0, 0] },
+			radiance: [200, 200, 200],
+			shadow: true,
+		};
+		// Pure C2 diffuse-base with zero coat (sheen triggers CraftBsdf with diffuse-only lobes):
+		// Eye -> Craft(diffuse) -> Glass(S+) -> Lamp(L) MUST be 0 (caustic excluded)!
+		const diffuseCraftShading = new Map([
+			[
+				craftFloor.uuid,
+				opaque({
+					rho: [0.8, 0.8, 0.8],
+					f0: [0, 0, 0],
+					roughness: 0.9,
+					metalness: 0,
+					sheen: [0.2, 0.2, 0.2],
+					sheenRoughness: 0.8,
+				}),
+			],
+		]);
+		const diffCtx = context(scene, [lamp], diffuseCraftShading);
+		const diffRes = estimate(diffCtx, [0, 0, 0.4], [0, 0, -1], 2000);
+		expect(diffRes.mean[0]).toBe(0);
+		expect(diffCtx.stats.causticOmitted).toBeGreaterThan(1000);
+
+		// Coated C2 craft surface: coat specular path Eye -> Craft(coat S) -> Glass(S+) -> Lamp(L)
+		// is L S+ E (non-caustic) and MUST remain bright, while its diffuse base through glass is 0.
+		const coatedShading = new Map([
+			[
+				craftFloor.uuid,
+				opaque({
+					rho: [0.8, 0.8, 0.8],
+					f0: [0.04, 0.04, 0.04],
+					roughness: 0.8,
+					metalness: 0,
+					clearcoat: 1,
+					clearcoatRoughness: 0.02,
+				}),
+			],
+		]);
+		const coatedOnlyCoatShading = new Map([
+			[
+				craftFloor.uuid,
+				opaque({
+					rho: [0, 0, 0],
+					f0: [0.04, 0.04, 0.04],
+					roughness: 0.8,
+					metalness: 0,
+					clearcoat: 1,
+					clearcoatRoughness: 0.02,
+				}),
+			],
+		]);
+		const coatedCtx = context(scene, [lamp], coatedShading);
+		const coatControlCtx = context(scene, [lamp], coatedOnlyCoatShading);
+		const coatedRes = estimate(coatedCtx, [0, 0, 0.4], [0, 0, -1], 4000);
+		const coatCtrl = estimate(coatControlCtx, [0, 0, 0.4], [0, 0, -1], 4000);
+		// Specular coat chain L S_glass S_coat E is preserved (> 0) and diffuse adds zero caustic!
+		expect(coatedRes.mean[0]!).toBeGreaterThan(2);
+		expect(Math.abs(coatedRes.mean[0]! - coatCtrl.mean[0]!)).toBeLessThan(
+			4 * Math.hypot(coatedRes.sigma[0]!, coatCtrl.sigma[0]!) + 0.5,
+		);
+	});
+
+	it('G3/G4 physical-lobe: combined glossy+diffuse wall excludes specular caustic while preserving diffuse bounce', async () => {
+		// Floor (diffuse) views a mixed glossy+diffuse wall (metalness=0, rho=0.6, f0=0.04, r=0.03)
+		// lit by a bright small area light; floor is shielded from direct light by a baffle so the
+		// only paths are E -> D_floor -> wall -> L.
+		const floor = new MeshStandardMaterial();
+		const wall = new MeshStandardMaterial();
+		const baffle = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(10, 10, 0.2), material: floor, at: [0, 0, -0.1] },
+			{ geometry: new BoxGeometry(0.2, 10, 6), material: wall, at: [2.0, 0, 3.0] },
+			{ geometry: new BoxGeometry(10, 10, 0.2), material: baffle, at: [-4.5, 0, 1.8] },
+		]);
+		const lamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'spot',
+			emitter: { kind: 'rect', center: [-1.0, 0, 3.0], u: [0, 0.6, 0], v: [0, 0, 0.6] },
+			radiance: [400, 400, 400],
+			shadow: true,
+		};
+		const mixedShading = new Map([
+			[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })],
+			[wall.uuid, opaque({ rho: [0.6, 0.6, 0.6], f0: [0.04, 0.04, 0.04], roughness: 0.03, metalness: 0 })],
+			[baffle.uuid, opaque({ rho: [0, 0, 0] })],
+		]);
+		const diffuseOnlyShading = new Map([
+			[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })],
+			[wall.uuid, opaque({ rho: [0.6, 0.6, 0.6], f0: [0, 0, 0], roughness: 0.9, metalness: 0 })],
+			[baffle.uuid, opaque({ rho: [0, 0, 0] })],
+		]);
+		const mixedCtx = context(scene, [lamp], mixedShading);
+		const diffCtx = context(scene, [lamp], diffuseOnlyShading);
+		const mixedRes = estimate(mixedCtx, [0, 0, 0.5], [0, 0, -1], 6000);
+		const diffRes = estimate(diffCtx, [0, 0, 0.5], [0, 0, -1], 6000);
+		// Diffuse bounce L -> D_wall -> D_floor -> E is preserved (> 0.5).
+		expect(mixedRes.mean[0]!).toBeGreaterThan(0.5);
+		// Specular bounce L -> S_wall -> D_floor -> E is excluded (causticOmitted > 0) and
+		// mixed result never exceeds the diffuse-only wall (coupling slightly reduces diffuse by ~4%).
+		expect(mixedCtx.stats.causticOmitted).toBeGreaterThan(100);
+		expect(mixedRes.mean[0]!).toBeLessThanOrEqual(
+			diffRes.mean[0]! + 4 * Math.hypot(mixedRes.sigma[0]!, diffRes.sigma[0]!) + 0.1,
+		);
+	});
+
+	it('G3/G4 physical-lobe: thin-sheet reflection excludes L R_sheet D E while preserving L R_sheet E and L T_sheet D E', async () => {
+		const floor = new MeshStandardMaterial();
+		const baffle = new MeshStandardMaterial();
+		const sheetMat = createThinPaneMaterial({ colour: '#ffffff', roughness: 0 }).material;
+		// Thin sheet at z = 1.0 facing +/-z; baffle at z = 2.0 blocks transmission to overhead sky
+		// while a downward-facing lamp at z = 0.6 illuminates the sheet from below (only R_sheet
+		// can bounce light from z = 0.6 back down to the floor at z = 0).
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(20, 20, 0.2), material: floor, at: [0, 0, -0.1] },
+			{ geometry: new PlaneGeometry(20, 20), material: sheetMat, at: [0, 0, 1.0] },
+			{ geometry: new BoxGeometry(20, 20, 0.2), material: baffle, at: [0, 0, 2.0] },
+		]);
+		const upwardLamp: Extract<DiffuseLight, { kind: 'rect' }> = {
+			kind: 'rect',
+			key: 'upward',
+			// Normal points +z (toward the sheet above, away from the floor below).
+			emitter: { kind: 'rect', center: [0, 0, 0.6], u: [4, 0, 0], v: [0, 4, 0] },
+			radiance: [200, 200, 200],
+			shadow: true,
+		};
+		const shading = new Map([
+			[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })],
+			[baffle.uuid, opaque({ rho: [0, 0, 0] })],
+		]);
+		// 1. E -> Floor (D) -> Sheet (R_sheet) -> UpwardLamp (L): reflected caustic MUST be 0!
+		const causticCtx = context(scene, [upwardLamp], shading);
+		const causticRes = estimate(causticCtx, [0, 0, 0.3], [0, 0, -1], 4000);
+		expect(causticRes.mean[0]).toBe(0);
+		expect(causticCtx.stats.causticOmitted).toBeGreaterThan(50);
+
+		// 2. E -> Sheet (R_sheet) -> UpwardLamp (L): direct reflection of lamp in pane is preserved!
+		const directReflCtx = context(scene, [upwardLamp], shading);
+		const directRefl = estimate(directReflCtx, [0, 0, 0.8], [0, 0, 1], 2000);
+		expect(directRefl.mean[0]!).toBeGreaterThan(5);
+
+		// 3. E -> Floor (D) -> Sheet (T_sheet) -> Sky (L): straight-through pane transmission is preserved!
+		const openPaneScene = (
+			await world([
+				{ geometry: new BoxGeometry(20, 20, 0.2), material: floor, at: [0, 0, -0.1] },
+				{ geometry: new PlaneGeometry(20, 20), material: sheetMat, at: [0, 0, 1.0] },
+			])
+		).scene;
+		const transCtx = context(openPaneScene, [], shading, { sky: uniformSky(2) });
+		const transRes = estimate(transCtx, [0, 0, 0.3], [0, 0, -1], 1000);
+		expect(transRes.mean[0]!).toBeGreaterThan(0.8);
+	});
+
+	it('G3/G4 emitter-type: emissive mesh excludes L_mesh S+ D E while preserving L_mesh S+ E and L_mesh D E', async () => {
+		const floor = new MeshStandardMaterial();
+		const glow = new MeshStandardMaterial();
+		const { scene } = await world([
+			{ geometry: new BoxGeometry(40, 40, 0.2), material: floor, at: [0, 0, -0.1] },
+			{
+				geometry: new BoxGeometry(40, 40, 0.2),
+				material: createOpticalSolidMaterial(glass({ roughness: 0 })),
+				at: [0, 0, 1.0],
+			},
+			{ geometry: new BoxGeometry(40, 40, 0.2), material: glow, at: [0, 0, 2.5] },
+		]);
+		const shading = new Map([
+			[floor.uuid, opaque({ rho: [0.8, 0.8, 0.8] })],
+			[glow.uuid, opaque({ rho: [0, 0, 0], emission: [50, 50, 50] })],
+		]);
+		// 1. E -> Floor (D) -> Glass (S+) -> EmissiveMesh (L_mesh): MUST be 0!
+		const causticCtx = context(scene, [], shading);
+		const causticRes = estimate(causticCtx, [0, 0, 0.4], [0, 0, -1], 2000);
+		expect(causticRes.mean[0]).toBe(0);
+		expect(causticCtx.stats.causticOmitted).toBeGreaterThan(1000);
+
+		// 2. E -> Glass (S+) -> EmissiveMesh (L_mesh): direct view through glass MUST be preserved!
+		const throughGlassCtx = context(scene, [], shading);
+		const throughGlass = estimate(throughGlassCtx, [0, 0, 0.4], [0, 0, 1], 1000);
+		expect(throughGlass.mean[0]!).toBeGreaterThan(40);
+
+		// 3. E -> Floor (D) -> EmissiveMesh (L_mesh) without glass: direct diffuse illumination preserved!
+		const noGlassScene = (
+			await world([
+				{ geometry: new BoxGeometry(40, 40, 0.2), material: floor, at: [0, 0, -0.1] },
+				{ geometry: new BoxGeometry(40, 40, 0.2), material: glow, at: [0, 0, 2.5] },
+			])
+		).scene;
+		const directDiffCtx = context(noGlassScene, [], shading);
+		const directDiff = estimate(directDiffCtx, [0, 0, 0.4], [0, 0, -1], 1000);
+		expect(directDiff.mean[0]!).toBeGreaterThan(30);
+	});
+
 	it('D1 directional closure coupling conserves energy at grazing incidence on glossy dielectrics', async () => {
 		const mirror = new MeshStandardMaterial();
 		const glossy = new MeshStandardMaterial();

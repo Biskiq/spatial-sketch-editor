@@ -17,7 +17,7 @@
 import {
 	CRAFT_COAT_IOR,
 	craftBsdfPdf,
-	evaluateCraftBsdf,
+	evaluateCraftBsdfSplit,
 	fresnelDielectric,
 	ggxAlpha,
 	ggxD,
@@ -125,12 +125,19 @@ function buildCraftBsdf(shading: SurfaceShading, diffuseClosed: boolean): CraftB
 	const m = shading.metalness;
 	if (m > 0) base.push({ kind: 'conductor', weight: m, f0: shading.f0, lobe });
 	if (m < 1) {
-		const eta = effectiveEta(shading) ?? 1.5;
-		const avg = ggxLobeAlbedo(shading.roughness, lobe.anisotropy, eta, [0, 0, 1]).average;
-		const diffuse: Rgb = diffuseClosed
-			? [0, 0, 0]
-			: (shading.rho.map((r) => Math.min(1, r / Math.max(1e-6, (1 - m) * (1 - avg)))) as Rgb);
-		base.push({ kind: 'dielectric', weight: 1 - m, diffuse, eta, lobe });
+		const eta = effectiveEta(shading);
+		if (eta === null) {
+			const diffuse: Rgb = diffuseClosed
+				? [0, 0, 0]
+				: (shading.rho.map((r) => Math.min(1, r / Math.max(1e-6, 1 - m))) as Rgb);
+			base.push({ kind: 'lambert', weight: 1 - m, diffuse });
+		} else {
+			const avg = ggxLobeAlbedo(shading.roughness, lobe.anisotropy, eta, [0, 0, 1]).average;
+			const diffuse: Rgb = diffuseClosed
+				? [0, 0, 0]
+				: (shading.rho.map((r) => Math.min(1, r / Math.max(1e-6, (1 - m) * (1 - avg)))) as Rgb);
+			base.push({ kind: 'dielectric', weight: 1 - m, diffuse, eta, lobe });
+		}
 	}
 	return {
 		base,
@@ -155,15 +162,29 @@ export function lobes(shading: SurfaceShading, wo: Dir, diffuseClosed = false): 
 	return { shading, specular, diffuseClosed, couplingEta, craft: null };
 }
 
-export function evaluateSurface(lobe: SurfaceLobes, wo: Dir, wi: Dir): { f: Rgb; pdf: number } {
-	if (wo[2] <= 0 || wi[2] <= 0) return { f: [0, 0, 0], pdf: 0 };
+/**
+ * Evaluate the opaque BSDF split by physical scattering lobe: diffuse/sheen
+ * (`diffuse`) vs GGX specular/conductor/clearcoat (`specular`), plus the
+ * shared sampling mixture density `pdf`.
+ */
+export function evaluateSurfaceSplit(
+	lobe: SurfaceLobes,
+	wo: Dir,
+	wi: Dir,
+): { diffuse: Rgb; specular: Rgb; pdf: number } {
+	if (wo[2] <= 0 || wi[2] <= 0) return { diffuse: [0, 0, 0], specular: [0, 0, 0], pdf: 0 };
 	if (lobe.craft) {
-		const v = evaluateCraftBsdf(lobe.craft, wi, wo);
-		return { f: [v[0], v[1], v[2]], pdf: craftBsdfPdf(lobe.craft, wi, wo) };
+		const { diffuse, specular } = evaluateCraftBsdfSplit(lobe.craft, wi, wo);
+		return {
+			diffuse: [diffuse[0], diffuse[1], diffuse[2]],
+			specular: [specular[0], specular[1], specular[2]],
+			pdf: craftBsdfPdf(lobe.craft, wi, wo),
+		};
 	}
 	const { shading } = lobe;
 	const alpha = ggxAlpha(shading.roughness, 0);
-	const f: Rgb = [0, 0, 0];
+	const diffuse: Rgb = [0, 0, 0];
+	const specular: Rgb = [0, 0, 0];
 	if (!lobe.diffuseClosed && (shading.rho[0] > 0 || shading.rho[1] > 0 || shading.rho[2] > 0)) {
 		if (lobe.couplingEta !== null) {
 			const ei = ggxLobeAlbedo(shading.roughness, 0, lobe.couplingEta, wi);
@@ -172,12 +193,12 @@ export function evaluateSurface(lobe: SurfaceLobes, wo: Dir, wi: Dir): { f: Rgb;
 			const coupling = ((1 - ei.e) * (1 - eo.e)) / (Math.PI * denom);
 			for (let c = 0; c < 3; c++) {
 				const albedo = Math.min(1, shading.rho[c]! / denom);
-				f[c] = albedo * coupling;
+				diffuse[c] = albedo * coupling;
 			}
 		} else {
-			f[0] = shading.rho[0] / Math.PI;
-			f[1] = shading.rho[1] / Math.PI;
-			f[2] = shading.rho[2] / Math.PI;
+			diffuse[0] = shading.rho[0] / Math.PI;
+			diffuse[1] = shading.rho[1] / Math.PI;
+			diffuse[2] = shading.rho[2] / Math.PI;
 		}
 	}
 	const h0: Dir = [wo[0] + wi[0], wo[1] + wi[1], wo[2] + wi[2]];
@@ -188,42 +209,67 @@ export function evaluateSurface(lobe: SurfaceLobes, wo: Dir, wi: Dir): { f: Rgb;
 		const s = (ggxD(h, alpha) * ggxG2(wi, wo, alpha)) / (4 * wo[2] * wi[2]);
 		if (lobe.couplingEta !== null && shading.metalness === 0) {
 			const fd = fresnelDielectric(cosVH, lobe.couplingEta);
-			for (let c = 0; c < 3; c++) f[c] += fd * s;
+			for (let c = 0; c < 3; c++) specular[c] = fd * s;
 		} else {
 			const F = schlick(shading.f0, cosVH);
-			for (let c = 0; c < 3; c++) f[c] += F[c]! * s;
+			for (let c = 0; c < 3; c++) specular[c] = F[c]! * s;
 		}
 	}
 	const pdf =
 		lobe.specular * ggxVndfReflectionPdf(wi, wo, alpha) + (1 - lobe.specular) * (wi[2] / Math.PI);
-	return { f, pdf };
+	return { diffuse, specular, pdf };
 }
 
+export function evaluateSurface(lobe: SurfaceLobes, wo: Dir, wi: Dir): { f: Rgb; pdf: number } {
+	const { diffuse, specular, pdf } = evaluateSurfaceSplit(lobe, wo, wi);
+	return {
+		f: [diffuse[0] + specular[0], diffuse[1] + specular[1], diffuse[2] + specular[2]],
+		pdf,
+	};
+}
+
+/**
+ * Sample one continuation direction from the mixture proposal, then select one
+ * physical lobe (`diffuse` vs `specular`) in proportion to its evaluated
+ * luminance at `(wo, wi)`. The returned `f` and `pdf` belong exclusively to
+ * that physical lobe so G3/G4 path classification never mixes diffuse and
+ * specular energy.
+ */
 export function sampleSurface(
 	lobe: SurfaceLobes,
 	wo: Dir,
 	u0: number,
 	u1: number,
 	u2: number,
-): { wi: Dir; f: Rgb; pdf: number; specular: boolean } | null {
+	u3 = 0.5,
+): { wi: Dir; f: Rgb; pdf: number; lobe: 'diffuse' | 'specular' } | null {
 	if (wo[2] <= 0) return null;
+	let wi: Dir;
 	if (lobe.craft) {
 		const s = sampleCraftBsdf(lobe.craft, wo, u0, u1, u2);
 		if (!s || s.wi[2] <= 0 || !(s.pdf > 0)) return null;
-		const f = evaluateCraftBsdf(lobe.craft, s.wi, wo);
-		return { wi: s.wi, f: [f[0], f[1], f[2]], pdf: s.pdf, specular: true };
+		wi = s.wi;
+	} else {
+		if (u0 < lobe.specular) {
+			const alpha = ggxAlpha(lobe.shading.roughness, 0);
+			const m = sampleGgxVndf(wo, alpha, u1, u2);
+			const d = 2 * (wo[0] * m[0] + wo[1] * m[1] + wo[2] * m[2]);
+			wi = [d * m[0] - wo[0], d * m[1] - wo[1], d * m[2] - wo[2]];
+		} else wi = sampleCosine(u1, u2);
+		if (wi[2] <= 0) return null;
 	}
-	let wi: Dir;
-	const specular = u0 < lobe.specular;
-	if (specular) {
-		const alpha = ggxAlpha(lobe.shading.roughness, 0);
-		const m = sampleGgxVndf(wo, alpha, u1, u2);
-		const d = 2 * (wo[0] * m[0] + wo[1] * m[1] + wo[2] * m[2]);
-		wi = [d * m[0] - wo[0], d * m[1] - wo[1], d * m[2] - wo[2]];
-	} else wi = sampleCosine(u1, u2);
-	if (wi[2] <= 0) return null;
-	const { f, pdf } = evaluateSurface(lobe, wo, wi);
-	return pdf > 0 ? { wi, f, pdf, specular } : null;
+	const { diffuse, specular, pdf } = evaluateSurfaceSplit(lobe, wo, wi);
+	if (!(pdf > 0)) return null;
+	const lumD = luminance(diffuse);
+	const lumS = luminance(specular);
+	const lumTot = lumD + lumS;
+	if (!(lumTot > 0)) return null;
+	const pS = lumS / lumTot;
+	const pD = 1 - pS;
+	if (pD <= 0 || (pS > 0 && u3 < pS)) {
+		return { wi, f: specular, pdf: pS * pdf, lobe: 'specular' };
+	}
+	return { wi, f: diffuse, pdf: pD * pdf, lobe: 'diffuse' };
 }
 
 /** G3's sharp-view class: owned at rest, and never a diffuse closure point. */
