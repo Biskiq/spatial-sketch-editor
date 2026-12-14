@@ -202,6 +202,16 @@ export function formatExactIntensity(intensity: number): string {
 	return `${intensity.toFixed(3)} cd`;
 }
 
+/** Luminous flux, exact to the lumen: `1200 lm`. */
+export function formatLumens(lumens: number): string {
+	return `${Math.round(lumens)} lm`;
+}
+
+/** Surface luminance, `cd/m²`, three significant figures. */
+export function formatLuminance(luminance: number): string {
+	return `${Number(luminance.toPrecision(3))} cd/m²`;
+}
+
 function normalize(value: Vec3): Vec3 {
 	const length = Math.hypot(value[0], value[1], value[2]);
 	if (!(length > 1e-9)) return [0, -1, 0];

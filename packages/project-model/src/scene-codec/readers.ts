@@ -16,7 +16,7 @@ import type { SceneDocumentIssue } from './types';
 export type JsonRecord = Record<string, unknown>;
 
 export const SCENE_PRIMITIVE_KINDS = ['box', 'plane', 'cylinder', 'sphere'] as const;
-export const SCENE_LIGHT_KINDS = ['point', 'spot'] as const;
+export const SCENE_LIGHT_KINDS = ['point', 'spot', 'area'] as const;
 export const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 /** New Scene 8 colours are lowercase only; light colours keep either case. */
 export const LOWER_HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/;

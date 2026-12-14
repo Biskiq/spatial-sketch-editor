@@ -107,6 +107,13 @@ export function planUpdateLightIntent(
 		...(payload.angle === undefined ? {} : { angle: payload.angle }),
 		...(payload.penumbra === undefined ? {} : { penumbra: payload.penumbra }),
 		...(payload.castShadow === undefined ? {} : { castShadow: payload.castShadow }),
+		...(payload.width === undefined ? {} : { width: payload.width }),
+		...(payload.height === undefined ? {} : { height: payload.height }),
+		...(payload.flux === undefined ? {} : { flux: payload.flux }),
+		...(payload.profile === undefined ? {} : { profile: payload.profile }),
+		...(payload.profileFluxLumens === undefined
+			? {}
+			: { profileFluxLumens: payload.profileFluxLumens }),
 	};
 	let result: SceneOperationResult;
 	try {

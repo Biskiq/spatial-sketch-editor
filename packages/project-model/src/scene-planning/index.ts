@@ -223,6 +223,8 @@ export {
 	planUpdateLight,
 } from './light-operations';
 
+export { profiledIntensityForFlux, profiledPointFlux } from './light-shaped';
+
 export type {
 	LightUpdate,
 	SceneLightKind,

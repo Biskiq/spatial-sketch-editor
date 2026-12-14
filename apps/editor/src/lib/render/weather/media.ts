@@ -4,6 +4,7 @@ import { queryOpticalScene } from '../optics/query';
 import type { OpticalScene } from '../optics/scene';
 import type { DiffuseLight } from '../diffuse/types';
 import { pointAttenuation } from '../diffuse/sources';
+import { EMITTER_OFFSET, sampleEmitter } from '../emitters/sampling';
 import { interval, ordered, fogDepth } from './bounds';
 import { at, dot, hg, shadow, triple, type Weather } from './clouds';
 
@@ -67,6 +68,13 @@ export type MediumWorld = {
 	air?: (start: number, end: number) => Segment;
 	/** Counts uncertain visibility as occluded (see `visibility`); absent, it is refused. */
 	work?: { uncertain: number };
+	/**
+	 * Finite-emitter samples per Area for local in-scatter. Uniform area samples
+	 * use the shared G1 sampler and one complete grid serves every view direction,
+	 * so a finite Area is never replaced by a punctual source here. Default 8; a
+	 * CPU reference may raise it.
+	 */
+	areaSamples?: number;
 };
 const axes: Vec3[] = [
 	[0, 1, 0],
@@ -83,9 +91,18 @@ export function incidentSource(
 	directions: readonly Vec3[],
 ) {
 	const sum = directions.map(() => [0, 0, 0]);
-	const add = (to: Vec3, rgb: Vec3, scale: number, end?: Vec3, isotropic = false) => {
+	const add = (
+		to: Vec3,
+		rgb: Vec3,
+		scale: number,
+		end?: Vec3,
+		isotropic = false,
+		shadowed = true,
+	) => {
 		if (!scale || !rgb.some(Boolean)) return;
-		const t = visibility(world.scene, p, to, end, world.work);
+		// A finite sample's `end` is its emitter point: the same segment certifies
+		// V1 visibility and carries the medium transmittance to that point.
+		const t = shadowed ? visibility(world.scene, p, to, end, world.work) : white;
 		const far = end ? Math.hypot(end[0] - p[0], end[1] - p[1], end[2] - p[2]) : Infinity;
 		const beer = Math.exp(-fogDepth(world.volumes, p, to, far));
 		for (const v of active) {
@@ -103,12 +120,52 @@ export function incidentSource(
 				light.irradiance,
 				world.weather ? shadow(world.weather.layer, p, light.direction) : 1,
 			);
-		} else {
+		} else if (light.kind === 'point') {
 			const delta = triple((k) => light.position[k]! - p[k]!),
 				len = Math.hypot(...delta);
 			if (len === 0) continue;
 			const u = triple((k) => delta[k]! / len);
-			add(u, light.intensity, pointAttenuation(light, len, u), light.position);
+			add(
+				u,
+				light.intensity,
+				pointAttenuation(light, len, u),
+				light.position,
+				false,
+				light.shadow !== false,
+			);
+		} else if (light.kind === 'rect') {
+			// A finite Area contributes its own sampled radiance: uniform by area
+			// through the shared G1 sampler, finite V1 visibility to each emitter
+			// point, and that segment's medium transmittance. No punctual substitute.
+			const count = Math.max(1, Math.min(64, Math.floor(world.areaSamples ?? 8)));
+			// A complete divisor grid: every cell is sampled. The nearest square is
+			// rounded down to a divisor, so 8 is 2 × 4 rather than an incomplete 3 × 3.
+			let columns = Math.max(1, Math.round(Math.sqrt(count)));
+			while (columns > 1 && count % columns !== 0) columns--;
+			const rows = count / columns;
+			for (let i = 0; i < count; i++) {
+				const sample = sampleEmitter(
+					light.emitter,
+					p,
+					((i % columns) + 0.5) / columns,
+					(Math.floor(i / columns) + 0.5) / rows,
+				);
+				if (sample === null) continue;
+				const scale =
+					sample.cosLight / (count * sample.distance * sample.distance * sample.pdfArea);
+				// Clamp as the estimator does: a degenerate sample cannot put the
+				// finite endpoint behind the receiver.
+				const keep = Math.max(0, sample.distance - EMITTER_OFFSET);
+				const end: Vec3 = [
+					p[0] + sample.direction[0] * keep,
+					p[1] + sample.direction[1] * keep,
+					p[2] + sample.direction[2] * keep,
+				];
+				add(sample.direction, light.radiance, scale, end, false, light.shadow);
+			}
+		} else {
+			const exhaustive: never = light;
+			void exhaustive;
 		}
 	}
 	return sum;

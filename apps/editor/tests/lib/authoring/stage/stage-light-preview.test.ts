@@ -13,7 +13,7 @@ import {
 	mergeLightPreview
 } from '$lib/authoring/stage/stage-light-preview.svelte';
 
-function light(id: string, intensity = Math.PI): SceneLightEntity {
+function light(id: string, intensity = Math.PI): Extract<SceneLightEntity, { light: 'point' }> {
 	return {
 		kind: 'light',
 		light: 'point',

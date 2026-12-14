@@ -13,14 +13,17 @@ import type { RuntimeScene, SceneLightEntity } from '@portfolio/project-model/sc
 /** The reserved id a placement candidate renders under. Never persisted. */
 export const LIGHT_PREVIEW_CANDIDATE_ID = 'stage-light-preview:candidate';
 
+/** A placement candidate is a creatable kind: Point or Spot. */
+export type LightPreviewCandidate = Exclude<SceneLightEntity, { light: 'area' }>;
+
 export type StageLightPreview = {
 	/** The current overrides, keyed by the accepted entity id. */
 	readonly overrides: ReadonlyMap<string, SceneLightEntity>;
 	/** The placement candidate, or `null`. */
-	readonly candidate: SceneLightEntity | null;
+	readonly candidate: LightPreviewCandidate | null;
 	setOverride(id: string, light: SceneLightEntity): void;
 	clearOverride(id: string): void;
-	setCandidate(light: SceneLightEntity | null): void;
+	setCandidate(light: LightPreviewCandidate | null): void;
 	/** Drop every preview value. */
 	clear(): void;
 	/** Apply a coalesced write now; release calls this before it commits. */
@@ -36,7 +39,7 @@ export type StageLightPreview = {
  */
 export function createStageLightPreview(): StageLightPreview {
 	let overrides = $state<ReadonlyMap<string, SceneLightEntity>>(new Map());
-	let candidate = $state<SceneLightEntity | null>(null);
+	let candidate = $state<LightPreviewCandidate | null>(null);
 	let pending: (() => void) | null = null;
 	let frame: number | null = null;
 

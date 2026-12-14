@@ -16,6 +16,14 @@
  */
 import type { CameraFreeSceneDocument as SceneDocument } from '../units/types';
 import type { SceneLightEntity, Vec3 } from '../scene';
+import { tablePeak } from '../photometry/type-c';
+import {
+	cloneLightFlux,
+	cloneLightProfile,
+	type SceneLightFlux,
+	type SceneLightProfile,
+} from '../scene/light-sources';
+import { profiledIntensityForFlux, shapedFixtureRefusal } from './light-shaped';
 import { finalizeSceneCandidate, sameSceneValues, type SceneRecordScope } from './record-scope';
 import { DUPLICATE_OFFSET_METERS, SCENE_NAME_LIMIT } from './operations';
 import type {
@@ -65,10 +73,12 @@ export function buildLightEntity(
 	if (!finiteVec3(input.rotation)) return invalid('A light needs a finite rotation.', ['rotation']);
 
 	if (input.light !== 'point' && input.light !== 'spot') {
-		// Directional was retired (the Sky owns the only Sun); no other kind exists.
-		return invalid(`Unsupported light kind "${String(input.light)}"; lights are Point or Spot.`, [
-			'light',
-		]);
+		// Directional was retired (the Sky owns the only Sun). An area light is
+		// admitted from a document or a fixture until its authoring Card is approved.
+		return invalid(
+			`Unsupported light kind "${String(input.light)}"; create-light makes Point or Spot lights.`,
+			['light'],
+		);
 	}
 	if (input.light === 'point') {
 		if (input.angle !== undefined || input.penumbra !== undefined) {
@@ -163,6 +173,19 @@ export type LightUpdate = {
 	/** `null` removes an authored penumbra; omitted leaves it unchanged. */
 	readonly penumbra?: number | null;
 	readonly castShadow?: boolean;
+	/** Area light only: edge lengths in metres. */
+	readonly width?: number;
+	readonly height?: number;
+	/** Area light only: lumens or calibrated relative flux. */
+	readonly flux?: SceneLightFlux;
+	/**
+	 * Point only. A table pins the profile in exact mode: intensity becomes the
+	 * table's absolute peak candela unless this update also names intensity.
+	 * `null` removes the profile and keeps the stored intensity.
+	 */
+	readonly profile?: SceneLightProfile | null;
+	/** Profiled Point only: the explicit flux edit that renormalizes intensity. */
+	readonly profileFluxLumens?: number;
 };
 
 export function planUpdateLight(input: {
@@ -186,6 +209,8 @@ export function planUpdateLight(input: {
 		);
 	}
 	const update = input.update;
+	const shaped = shapedFixtureRefusal(existing, update);
+	if (shaped) return shaped;
 	const hasRange = Object.hasOwn(update, 'range');
 	const hasAngle = Object.hasOwn(update, 'angle');
 	const hasPenumbra = Object.hasOwn(update, 'penumbra');
@@ -241,9 +266,40 @@ export function planUpdateLight(input: {
 		next.color = update.color;
 		fields.push('color');
 	}
-	if (update.intensity !== undefined) {
-		next.intensity = update.intensity;
-		fields.push('intensity');
+	if (next.light === 'area') {
+		if (update.width !== undefined) {
+			next.width = update.width;
+			fields.push('width');
+		}
+		if (update.height !== undefined) {
+			next.height = update.height;
+			fields.push('height');
+		}
+		if (update.flux !== undefined) {
+			next.flux = cloneLightFlux(update.flux);
+			fields.push('flux');
+		}
+	} else {
+		if (next.light === 'point' && Object.hasOwn(update, 'profile')) {
+			if (update.profile === null || update.profile === undefined) delete next.profile;
+			else {
+				next.profile = cloneLightProfile(update.profile);
+				if (update.intensity === undefined && update.profileFluxLumens === undefined) {
+					const table = update.profile.table;
+					next.intensity = tablePeak(table).value * table.multiplier;
+					fields.push('intensity');
+				}
+			}
+			fields.push('profile');
+		}
+		if (update.intensity !== undefined) {
+			next.intensity = update.intensity;
+			fields.push('intensity');
+		}
+		if (next.light === 'point' && next.profile && update.profileFluxLumens !== undefined) {
+			next.intensity = profiledIntensityForFlux(next.profile, update.profileFluxLumens);
+			fields.push('intensity');
+		}
 	}
 	if (update.castShadow !== undefined) {
 		next.castShadow = update.castShadow;
@@ -432,7 +488,7 @@ function finiteVec3(value: Vec3): boolean {
 	return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
 }
 
-function invalid(
+export function invalid(
 	message: string,
 	diagnostics: readonly string[],
 ): Extract<SceneOperationResult, { kind: 'rejected' }> {

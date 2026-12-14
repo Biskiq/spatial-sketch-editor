@@ -28,6 +28,17 @@ export function lightForward(rotation: Vec3): Vec3 {
 	return [direction.x, direction.y, direction.z];
 }
 
+/** World images of a stored Euler's local +X and +Y (an Area light's edges). */
+export function lightAxes(rotation: Vec3): readonly [Vec3, Vec3] {
+	const euler = new Euler(rotation[0], rotation[1], rotation[2], 'XYZ');
+	const x = new Vector3(1, 0, 0).applyEuler(euler);
+	const y = new Vector3(0, 1, 0).applyEuler(euler);
+	return [
+		[x.x, x.y, x.z],
+		[y.x, y.y, y.z],
+	];
+}
+
 /**
  * The stable pitch/yaw Euler that points local −Z along `direction`.
  *

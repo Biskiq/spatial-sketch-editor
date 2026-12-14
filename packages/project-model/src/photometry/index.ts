@@ -1,0 +1,20 @@
+export {
+	candelaScale,
+	integrateTable,
+	MAX_CANDELA_VALUES,
+	MAX_HORIZONTAL_ANGLES,
+	MAX_LICENSE_LENGTH,
+	MAX_VERTICAL_ANGLES,
+	PHOTOMETRIC_FORMAT,
+	photometricAngles,
+	photometricSymmetry,
+	tableFlux,
+	tableIntensity,
+	tablePeak,
+	validatePhotometricTable,
+	type PhotometricIssue,
+	type PhotometricIssueCode,
+	type PhotometricSymmetry,
+	type PhotometricTable,
+} from './type-c';
+export { MAX_LM63_LENGTH, parseLm63, type Lm63Issue, type Lm63ParseResult } from './lm63';

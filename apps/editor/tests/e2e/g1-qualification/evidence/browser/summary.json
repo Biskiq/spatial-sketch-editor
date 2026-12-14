@@ -1,0 +1,1702 @@
+{
+  "webgpu": {
+    "backend": "webgpu",
+    "elapsedMs": 29623,
+    "checks": {
+      "areaMatchesFormFactor": true,
+      "faceOneSided": true,
+      "faceShowsRadiance": true,
+      "profileLambertNoShadow": true,
+      "profileC2NoShadow": true,
+      "profileLambertShadow": true,
+      "profileC2Shadow": true,
+      "lambertEnvironment": true,
+      "mattePhysicalEnvironment": true,
+      "lambertDirect": true,
+      "mattePhysicalDirect": true,
+      "c2DielectricDirect": true,
+      "c2CombinedAdditive": true,
+      "fogProductionMatchesReference": true,
+      "fogProductionBudget": true,
+      "fogReferenceBudget": true,
+      "fogProductionPolicy": true,
+      "fogProfiledPoint": true,
+      "fogUnaffectedExact": true,
+      "fogUnaffectedRendered": true,
+      "stageOpenUnchanged": true,
+      "stageContactShadow": true,
+      "stagePenumbraBetween": true,
+      "stageProvisionalRestores": true
+    },
+    "area": {
+      "luminance": 884.1941282883074,
+      "worstRelative": 0.00785997540186284,
+      "rows": [
+        {
+          "at": [
+            0.012499999999999957,
+            0,
+            0.013306752292294277
+          ],
+          "raster": 47.156288146972656,
+          "exact": 47.15619796321132,
+          "relative": 0.000001911636910784671
+        },
+        {
+          "at": [
+            0.4124999999999999,
+            0,
+            0.19960128438440528
+          ],
+          "raster": 43.31057357788086,
+          "exact": 43.2661076809214,
+          "relative": 0.0010272556102117968
+        },
+        {
+          "at": [
+            1.0125,
+            0,
+            0.013306752292294277
+          ],
+          "raster": 32.06623077392578,
+          "exact": 31.94241707018819,
+          "relative": 0.0038737278055568478
+        },
+        {
+          "at": [
+            1.8125000000000004,
+            0,
+            -0.5988038531532176
+          ],
+          "raster": 14.566304206848145,
+          "exact": 14.458498512401551,
+          "relative": 0.007445916740209807
+        },
+        {
+          "at": [
+            2.6125000000000003,
+            0,
+            1.210914458598726
+          ],
+          "raster": 5.646435260772705,
+          "exact": 5.603405350655425,
+          "relative": 0.007651931069181187
+        },
+        {
+          "at": [
+            -2.2125000000000004,
+            0,
+            -1.397208990690837
+          ],
+          "raster": 7.207517147064209,
+          "exact": 7.151152068205099,
+          "relative": 0.00785997540186284
+        }
+      ]
+    },
+    "face": {
+      "measured": 884.1941528320312,
+      "panel": 884.1941282883074
+    },
+    "profile": {
+      "noShadow": {
+        "lambert": {
+          "material": "lambert",
+          "castShadow": false,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": false,
+            "lightShadowMap": null,
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267117,
+                0,
+                -0.05559158784084417
+              ],
+              "profiled": 23.400548934936523,
+              "plain": 23.619678497314453,
+              "expected": 0.9889818848539852,
+              "ratio": 0.9907225848818033,
+              "relative": 0.0017600929344374627
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 10.398776054382324,
+              "plain": 15.499775886535645,
+              "expected": 0.6689773704590649,
+              "ratio": 0.6708984781783548,
+              "relative": 0.0028717080788123184
+            },
+            {
+              "at": [
+                -1.9904320758533915,
+                0,
+                0.9827774140169974
+              ],
+              "profiled": 3.033588171005249,
+              "plain": 6.883976459503174,
+              "expected": 0.43871651492824254,
+              "ratio": 0.44067381532332944,
+              "relative": 0.004461424014108539
+            }
+          ]
+        },
+        "c2": {
+          "material": "c2-dielectric",
+          "castShadow": false,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": false,
+            "lightShadowMap": null,
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267117,
+                0,
+                -0.05559158784084417
+              ],
+              "profiled": 22.860538482666016,
+              "plain": 23.074607849121094,
+              "expected": 0.9889818848539852,
+              "ratio": 0.9907227300305677,
+              "relative": 0.0017602397002847159
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 10.103012084960938,
+              "plain": 15.058929443359375,
+              "expected": 0.6689773704590649,
+              "ratio": 0.6708984276047673,
+              "relative": 0.0028716324804589632
+            },
+            {
+              "at": [
+                -1.9904320758533915,
+                0,
+                0.9827774140169974
+              ],
+              "profiled": 3.013049602508545,
+              "plain": 6.837369441986084,
+              "expected": 0.43871651492824254,
+              "ratio": 0.4406738041689509,
+              "relative": 0.004461398589083121
+            }
+          ]
+        }
+      },
+      "shadow": {
+        "lambert": {
+          "material": "lambert",
+          "castShadow": true,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": true,
+            "lightShadowMap": "512x512",
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267117,
+                0,
+                -0.05559158784084417
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.9889818848539852,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.6689773704590649,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                -1.9904320758533915,
+                0,
+                0.9827774140169974
+              ],
+              "profiled": 3.033588171005249,
+              "plain": 6.883976459503174,
+              "expected": 0.43871651492824254,
+              "ratio": 0.44067381532332944,
+              "relative": 0.004461424014108539
+            }
+          ]
+        },
+        "c2": {
+          "material": "c2-dielectric",
+          "castShadow": true,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": true,
+            "lightShadowMap": "512x512",
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267117,
+                0,
+                -0.05559158784084417
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.9889818848539852,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.6689773704590649,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                -1.9904320758533915,
+                0,
+                0.9827774140169974
+              ],
+              "profiled": 3.013049602508545,
+              "plain": 6.837369441986084,
+              "expected": 0.43871651492824254,
+              "ratio": 0.4406738041689509,
+              "relative": 0.004461398589083121
+            }
+          ]
+        }
+      }
+    },
+    "fog": {
+      "production": {
+        "shadow": {
+          "shadow": true,
+          "samples": 32,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 16384,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 245,
+            "control": 11
+          },
+          "worstRelative": 0.16292780685988803,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.612809658050537,
+              "dark": 0.3228406608104706,
+              "clear": 2.522451400756836,
+              "component": -28.66265869140625,
+              "preview": 39.670945553277924,
+              "settled": 11.008286861871674,
+              "expected": 11.892693052585317,
+              "relative": 0.07424065967365011,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792608737945557,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032787149759168134,
+              "lit": 1.2899689972400665,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.016567689182649625
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 2.697909355163574,
+              "dark": 0.769984781742096,
+              "clear": 7.960623264312744,
+              "component": -112.52017974853516,
+              "preview": 137.0009011806214,
+              "settled": 24.480721432086256,
+              "expected": 26.937447802184654,
+              "relative": 0.09113349261124426,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178431034088135,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.003037897272973742,
+              "lit": 1.9279245734214783,
+              "pixelExpected": 2.9405613915343065,
+              "pixelRelative": 0.08196149455457778
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.999858021736145,
+              "dark": 0.17561885714530945,
+              "clear": 1.2659744024276733,
+              "component": -15.799135208129883,
+              "preview": 20.656837488435244,
+              "settled": 4.857702280305361,
+              "expected": 5.807098690266629,
+              "relative": 0.16292780685988803,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.15421605110168457,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.0033447468024403212,
+              "lit": 0.8242391645908356,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.05854556623043402
+            }
+          ]
+        },
+        "open": {
+          "shadow": false,
+          "samples": 32,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 0,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 249,
+            "control": 7
+          },
+          "worstRelative": 0.19869317943904277,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.5971734523773193,
+              "dark": 0.3228406608104706,
+              "clear": 2.4918758869171143,
+              "component": -28.899600982666016,
+              "preview": 39.670945553277924,
+              "settled": 10.771344570611909,
+              "expected": 11.892693052585317,
+              "relative": 0.09413056116056401,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792608737945557,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032787149759168134,
+              "lit": 1.2743327915668488,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.00683277526268575
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 3.8717617988586426,
+              "dark": 0.8814635276794434,
+              "clear": 12.347286224365234,
+              "component": -85.10982513427734,
+              "preview": 137.0009011806214,
+              "settled": 51.89107604634407,
+              "expected": 54.2503907462052,
+              "relative": 0.043473331726952835,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178433418273926,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030376438251559926,
+              "lit": 2.990298271179199,
+              "pixelExpected": 4.131399019687261,
+              "pixelRelative": 0.06254210197510178
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9817469120025635,
+              "dark": 0.17561885714530945,
+              "clear": 1.238157033920288,
+              "component": -16.007543563842773,
+              "preview": 20.656837488435244,
+              "settled": 4.64929392459247,
+              "expected": 5.807098690266629,
+              "relative": 0.19869317943904277,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.15421605110168457,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.0033447468024403212,
+              "lit": 0.806128054857254,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.039747425215315754
+            }
+          ]
+        }
+      },
+      "reference": {
+        "shadow": {
+          "shadow": true,
+          "samples": 4096,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 1056768,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 244,
+            "control": 12
+          },
+          "worstRelative": 0.18108184465741958,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.5988415479660034,
+              "dark": 0.3228406608104706,
+              "clear": 2.4951376914978027,
+              "component": -28.822433471679688,
+              "preview": 39.670945553277924,
+              "settled": 10.848512081598237,
+              "expected": 11.892693052585317,
+              "relative": 0.08765280582466362,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792584896087646,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.003277912091255818,
+              "lit": 1.2760008871555328,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.007871311548629169
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 2.7195584774017334,
+              "dark": 0.769984781742096,
+              "clear": 8.05001449584961,
+              "component": -111.93829345703125,
+              "preview": 137.0009011806214,
+              "settled": 25.062607723590162,
+              "expected": 26.937447802184654,
+              "relative": 0.06954812979152103,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178433418273926,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030376438251559926,
+              "lit": 1.9495736956596375,
+              "pixelExpected": 2.9405613915343065,
+              "pixelRelative": 0.07464898879129092
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9901441335678101,
+              "dark": 0.17561885714530945,
+              "clear": 1.2510545253753662,
+              "component": -15.90492057800293,
+              "preview": 20.656837488435244,
+              "settled": 4.751916910432314,
+              "expected": 5.807098690266629,
+              "relative": 0.18108184465741958,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.15421605110168457,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.0033447468024403212,
+              "lit": 0.8145252764225006,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.048463189044299054
+            }
+          ]
+        },
+        "open": {
+          "shadow": false,
+          "samples": 4096,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 0,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 250,
+            "control": 6
+          },
+          "worstRelative": 0.18130377025741104,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.606383204460144,
+              "dark": 0.3228406608104706,
+              "clear": 2.509884834289551,
+              "component": -28.817848205566406,
+              "preview": 39.670945553277924,
+              "settled": 10.853097347711518,
+              "expected": 11.892693052585317,
+              "relative": 0.08726789990179287,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792584896087646,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.003277912091255818,
+              "lit": 1.2835425436496735,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.012566656334874039
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 3.878876209259033,
+              "dark": 0.8814635276794434,
+              "clear": 12.376662254333496,
+              "component": -84.9688949584961,
+              "preview": 137.0009011806214,
+              "settled": 52.03200622212532,
+              "expected": 54.2503907462052,
+              "relative": 0.04087651652360728,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178433418273926,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030376438251559926,
+              "lit": 2.99741268157959,
+              "pixelExpected": 4.131399019687261,
+              "pixelRelative": 0.0608283639396463
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9949336051940918,
+              "dark": 0.17561885714530945,
+              "clear": 1.2584108114242554,
+              "component": -15.906213760375977,
+              "preview": 20.656837488435244,
+              "settled": 4.750623728059267,
+              "expected": 5.807098690266629,
+              "relative": 0.18130377025741104,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.15421605110168457,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.0033447468024403212,
+              "lit": 0.8193147480487823,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.05343434566270399
+            }
+          ]
+        }
+      },
+      "clear": {
+        "production": {
+          "samples": 32,
+          "pilotSamples": 32,
+          "directSources": 1,
+          "directRays": 16384,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 151,
+            "control": 105
+          },
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "correctionExact": true,
+          "preview": 148.03453274019,
+          "pathT": 1,
+          "pathS": 0,
+          "pixel": 23.5814151763916,
+          "visible": 23.5814151763916,
+          "expected": 23.560427633900257,
+          "relative": 0.000890040792185276,
+          "clear": 23.5814151763916
+        },
+        "reference": {
+          "samples": 4096,
+          "pilotSamples": 32,
+          "directSources": 1,
+          "directRays": 1056768,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 152,
+            "control": 104
+          },
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "correctionExact": true,
+          "preview": 148.03453274019,
+          "pathT": 1,
+          "pathS": 0,
+          "pixel": 23.5814151763916,
+          "visible": 23.5814151763916,
+          "expected": 23.560427633900257,
+          "relative": 0.000890040792185276,
+          "clear": 23.5814151763916
+        }
+      }
+    },
+    "response": {
+      "E": 4,
+      "D": 1.5,
+      "rho": 0.5,
+      "bare": 1.2732394933700562,
+      "environment": {
+        "lambert": 0.9999999596579396,
+        "lambertMeasured": 0.6366197466850281,
+        "lambertDirectional": 1,
+        "lambertReference": 0.6366197466850281,
+        "matte-physical": 0.9999999596579396,
+        "matte-physicalMeasured": 0.6366197466850281,
+        "matte-physicalDirectional": 1,
+        "matte-physicalReference": 0.6366197466850281,
+        "c2-dielectric": 0.9675810396340798,
+        "c2-dielectricMeasured": 0.6159812211990356
+      },
+      "direct": {
+        "lambert": 0.9999999284490206,
+        "matte-physical": 0.9999999284490206,
+        "c2-dielectric": 0.9999999284490206
+      },
+      "combined": {
+        "c2Dielectric": 0.8547136187553406,
+        "expected": 0.8547136358368786,
+        "relative": 1.9528148839878585e-8
+      }
+    },
+    "stage": {
+      "contact": {
+        "kind": "matte-physical",
+        "grid": {
+          "sites": 256,
+          "spacing": 0.5,
+          "half": 3.75
+        },
+        "installed": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.027231216430664
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 1.7986688613891602
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.0256409645080566
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 17.59579849243164
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 5.100247859954834
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              3.6086313957679614,
+              0,
+              1.8042025695444575
+            ],
+            "value": 1.027231216430664
+          },
+          {
+            "at": [
+              0.8359509420993732,
+              0,
+              0.24459706158921524
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.175376941437821
+            ],
+            "value": 1.7986688613891602
+          }
+        ],
+        "correction": {
+          "bytes": 131072,
+          "exponent": 5,
+          "rays": 32768
+        },
+        "costMs": {
+          "installed": 0.8199999968210856,
+          "withdrawn": 0.7933333317438761,
+          "bare": 0.6333333333333333
+        }
+      }
+    },
+    "costMs": {
+      "area": 0.6766666690508525,
+      "equalFluxPoint": 0.553333330154419,
+      "ratio": 1.2228915775993736
+    },
+    "errors": []
+  },
+  "webgl2": {
+    "backend": "webgl2",
+    "elapsedMs": 33395,
+    "checks": {
+      "areaMatchesFormFactor": true,
+      "faceOneSided": true,
+      "faceShowsRadiance": true,
+      "profileLambertNoShadow": true,
+      "profileC2NoShadow": true,
+      "profileLambertShadow": true,
+      "profileC2Shadow": true,
+      "lambertEnvironment": true,
+      "mattePhysicalEnvironment": true,
+      "lambertDirect": true,
+      "mattePhysicalDirect": true,
+      "c2DielectricDirect": true,
+      "c2CombinedAdditive": true,
+      "fogProductionMatchesReference": true,
+      "fogProductionBudget": true,
+      "fogReferenceBudget": true,
+      "fogProductionPolicy": true,
+      "fogProfiledPoint": true,
+      "fogUnaffectedExact": true,
+      "fogUnaffectedRendered": true,
+      "stageOpenUnchanged": true,
+      "stageContactShadow": true,
+      "stagePenumbraBetween": true,
+      "stageProvisionalRestores": true
+    },
+    "area": {
+      "luminance": 884.1941282883074,
+      "worstRelative": 0.007859509945254195,
+      "rows": [
+        {
+          "at": [
+            0.012499999999999957,
+            0,
+            0.013306752292294277
+          ],
+          "raster": 47.15629196166992,
+          "exact": 47.15619796321132,
+          "relative": 0.0000019924975445432403
+        },
+        {
+          "at": [
+            0.4124999999999999,
+            0,
+            0.19960128438440505
+          ],
+          "raster": 43.31057357788086,
+          "exact": 43.2661076809214,
+          "relative": 0.0010272556102117968
+        },
+        {
+          "at": [
+            1.0125,
+            0,
+            0.013306752292294277
+          ],
+          "raster": 32.06623458862305,
+          "exact": 31.94241707018819,
+          "relative": 0.0038738471550183494
+        },
+        {
+          "at": [
+            1.8125000000000004,
+            0,
+            -0.598803853153216
+          ],
+          "raster": 14.566302299499512,
+          "exact": 14.458498512401563,
+          "relative": 0.007445785003576778
+        },
+        {
+          "at": [
+            2.6125000000000003,
+            0,
+            1.2109144585987262
+          ],
+          "raster": 5.64642858505249,
+          "exact": 5.603405350655418,
+          "relative": 0.007650743937933942
+        },
+        {
+          "at": [
+            -2.2125000000000004,
+            0,
+            -1.3972089906908371
+          ],
+          "raster": 7.207513809204102,
+          "exact": 7.151152068205113,
+          "relative": 0.007859509945254195
+        }
+      ]
+    },
+    "face": {
+      "measured": 884.1941528320312,
+      "panel": 884.1941282883074
+    },
+    "profile": {
+      "noShadow": {
+        "lambert": {
+          "material": "lambert",
+          "castShadow": false,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": false,
+            "lightShadowMap": null,
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267162,
+                0,
+                -0.0555915878408455
+              ],
+              "profiled": 23.401582717895508,
+              "plain": 23.6207218170166,
+              "expected": 0.9889818848539852,
+              "ratio": 0.9907225909174705,
+              "relative": 0.0017600990373471959
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 10.40172290802002,
+              "plain": 15.504170417785645,
+              "expected": 0.6689773704590649,
+              "ratio": 0.670898385900587,
+              "relative": 0.002871570140263291
+            },
+            {
+              "at": [
+                -1.990432075853391,
+                0,
+                0.9827774140169971
+              ],
+              "profiled": 3.033390998840332,
+              "plain": 6.883527755737305,
+              "expected": 0.43871651492824254,
+              "ratio": 0.4406738966530718,
+              "relative": 0.004461609395190802
+            }
+          ]
+        },
+        "c2": {
+          "material": "c2-dielectric",
+          "castShadow": false,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": false,
+            "lightShadowMap": null,
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267162,
+                0,
+                -0.0555915878408455
+              ],
+              "profiled": 22.861757278442383,
+              "plain": 23.07583999633789,
+              "expected": 0.9889818848539852,
+              "ratio": 0.9907226468059459,
+              "relative": 0.0017601555484685338
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 10.105897903442383,
+              "plain": 15.063231468200684,
+              "expected": 0.6689773704590649,
+              "ratio": 0.6708984008362676,
+              "relative": 0.002871592466400452
+            },
+            {
+              "at": [
+                -1.990432075853391,
+                0,
+                0.9827774140169971
+              ],
+              "profiled": 3.0128626823425293,
+              "plain": 6.836944580078125,
+              "expected": 0.43871651492824254,
+              "ratio": 0.44067384883030625,
+              "relative": 0.004461500389115303
+            }
+          ]
+        }
+      },
+      "shadow": {
+        "lambert": {
+          "material": "lambert",
+          "castShadow": true,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": true,
+            "lightShadowMap": "512x512",
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267162,
+                0,
+                -0.0555915878408455
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.9889818848539852,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.6689773704590649,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                -1.990432075853391,
+                0,
+                0.9827774140169971
+              ],
+              "profiled": 3.033390760421753,
+              "plain": 6.883528232574463,
+              "expected": 0.43871651492824254,
+              "ratio": 0.4406738314905196,
+              "relative": 0.0044614608652175924
+            }
+          ]
+        },
+        "c2": {
+          "material": "c2-dielectric",
+          "castShadow": true,
+          "state": {
+            "shadowMapEnabled": true,
+            "lightCastShadow": true,
+            "lightShadowMap": "512x512",
+            "floorReceives": true,
+            "blockerCasts": true
+          },
+          "rows": [
+            {
+              "at": [
+                0.06618195721267162,
+                0,
+                -0.0555915878408455
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.9889818848539852,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                1.033635708547341,
+                0,
+                0.4663078262533631
+              ],
+              "profiled": 0,
+              "plain": 0,
+              "expected": 0.6689773704590649,
+              "ratio": 0,
+              "relative": 1
+            },
+            {
+              "at": [
+                -1.990432075853391,
+                0,
+                0.9827774140169971
+              ],
+              "profiled": 3.01286244392395,
+              "plain": 6.836944580078125,
+              "expected": 0.43871651492824254,
+              "ratio": 0.44067381395821154,
+              "relative": 0.004461420902491353
+            }
+          ]
+        }
+      }
+    },
+    "fog": {
+      "production": {
+        "shadow": {
+          "shadow": true,
+          "samples": 32,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 16384,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 247,
+            "control": 9
+          },
+          "worstRelative": 0.15431460591862656,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.6191771030426025,
+              "dark": 0.32284075021743774,
+              "clear": 2.5349032878875732,
+              "component": -28.5732421875,
+              "preview": 39.670945553277924,
+              "settled": 11.097703365777924,
+              "expected": 11.892693052585317,
+              "relative": 0.06673467395643692,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792608737945557,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032787149759168134,
+              "lit": 1.2963363528251648,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.02053198398557836
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 2.721987247467041,
+              "dark": 0.7699849009513855,
+              "clear": 8.060046195983887,
+              "component": -111.83894348144531,
+              "preview": 137.0009011806214,
+              "settled": 25.1619576991761,
+              "expected": 26.937447802184654,
+              "relative": 0.06586269279040084,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178428649902344,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030381507207914915,
+              "lit": 1.9520023465156555,
+              "pixelExpected": 2.9405613915343065,
+              "pixelRelative": 0.07382861395554097
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.0079442262649536,
+              "dark": 0.17561885714530945,
+              "clear": 1.2783946990966797,
+              "component": -15.748945236206055,
+              "preview": 20.656837488435244,
+              "settled": 4.907892252229189,
+              "expected": 5.807098690266629,
+              "relative": 0.15431460591862656,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.1542159914970398,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.003345087788715436,
+              "lit": 0.8323253691196442,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.066938514826388
+            }
+          ]
+        },
+        "open": {
+          "shadow": false,
+          "samples": 32,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 0,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 251,
+            "control": 5
+          },
+          "worstRelative": 0.17418480289131327,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.6060526371002197,
+              "dark": 0.32284075021743774,
+              "clear": 2.5092391967773438,
+              "component": -28.82796287536621,
+              "preview": 39.670945553277924,
+              "settled": 10.842982677911714,
+              "expected": 11.892693052585317,
+              "relative": 0.08811696650286756,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.2779262065887451,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032791164182473112,
+              "lit": 1.283211886882782,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.012360849065459253
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 3.883807897567749,
+              "dark": 0.8814637064933777,
+              "clear": 12.397029876708984,
+              "component": -84.7873764038086,
+              "preview": 137.0009011806214,
+              "settled": 52.21352477681282,
+              "expected": 54.2503907462052,
+              "relative": 0.03753180954450389,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178428649902344,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030381507207914915,
+              "lit": 3.0023441910743713,
+              "pixelExpected": 4.131399019687261,
+              "pixelRelative": 0.059640405787387704
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9979208111763,
+              "dark": 0.17561885714530945,
+              "clear": 1.2629992961883545,
+              "component": -15.864730834960938,
+              "preview": 20.656837488435244,
+              "settled": 4.792106653474306,
+              "expected": 5.807098690266629,
+              "relative": 0.17418480289131327,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.1542159914970398,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.003345087788715436,
+              "lit": 0.8223019540309906,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.05653486904977371
+            }
+          ]
+        }
+      },
+      "reference": {
+        "shadow": {
+          "shadow": true,
+          "samples": 4096,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 1056768,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 245,
+            "control": 11
+          },
+          "worstRelative": 0.18096171678839765,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.5988447666168213,
+              "dark": 0.32284075021743774,
+              "clear": 2.4951446056365967,
+              "component": -28.821340560913086,
+              "preview": 39.670945553277924,
+              "settled": 10.849604992364839,
+              "expected": 11.892693052585317,
+              "relative": 0.0875610624412173,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792608737945557,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032787149759168134,
+              "lit": 1.2760040163993835,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.007873315441984451
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 2.7195565700531006,
+              "dark": 0.7699849009513855,
+              "clear": 8.050009727478027,
+              "component": -111.9419174194336,
+              "preview": 137.0009011806214,
+              "settled": 25.058983761187818,
+              "expected": 26.937447802184654,
+              "relative": 0.06968256248815227,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178427457809448,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.003038277444700366,
+              "lit": 1.949571669101715,
+              "pixelExpected": 2.9405613915343065,
+              "pixelRelative": 0.07464963304364058
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9901441931724548,
+              "dark": 0.17561885714530945,
+              "clear": 1.2510550022125244,
+              "component": -15.904220581054688,
+              "preview": 20.656837488435244,
+              "settled": 4.752616907380556,
+              "expected": 5.807098690266629,
+              "relative": 0.18096171678839765,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.1542159914970398,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.003345087788715436,
+              "lit": 0.8145253360271454,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.04846325091000105
+            }
+          ]
+        },
+        "open": {
+          "shadow": false,
+          "samples": 4096,
+          "pilotSamples": 32,
+          "fog": 2,
+          "directSources": 1,
+          "directRays": 0,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 250,
+            "control": 6
+          },
+          "worstRelative": 0.1812782389936952,
+          "rows": [
+            {
+              "at": [
+                0.75,
+                0.02,
+                1.75
+              ],
+              "value": 1.6063863039016724,
+              "dark": 0.32284075021743774,
+              "clear": 2.5098917484283447,
+              "component": -28.819225311279297,
+              "preview": 39.670945553277924,
+              "settled": 10.851720241998628,
+              "expected": 11.892693052585317,
+              "relative": 0.08738349976714756,
+              "point": 3.4654494672298854,
+              "pointProfile": 0.4452559206187951,
+              "pointPixel": 0.27792608737945557,
+              "pointExpectedPixel": 0.2769524648856994,
+              "pointRelative": 0.0032787149759168134,
+              "lit": 1.2835455536842346,
+              "pixelExpected": 1.586198657920521,
+              "pixelRelative": 0.012568586009956903
+            },
+            {
+              "at": [
+                0.25,
+                0.02,
+                0.25
+              ],
+              "value": 3.8788743019104004,
+              "dark": 0.8814637064933777,
+              "clear": 12.37665843963623,
+              "component": -84.97098541259766,
+              "preview": 137.0009011806214,
+              "settled": 52.029915768023756,
+              "expected": 54.2503907462052,
+              "relative": 0.04091503576168202,
+              "point": 24.301573950985517,
+              "pointProfile": 0.8645849215710386,
+              "pointPixel": 0.9178428649902344,
+              "pointExpectedPixel": 0.9207008559738605,
+              "pointRelative": 0.0030381507207914915,
+              "lit": 2.9974105954170227,
+              "pixelExpected": 4.131399019687261,
+              "pixelRelative": 0.06082882338684079
+            },
+            {
+              "at": [
+                1.75,
+                0.02,
+                1.75
+              ],
+              "value": 0.9949339032173157,
+              "dark": 0.17561885714530945,
+              "clear": 1.2584116458892822,
+              "component": -15.906064987182617,
+              "preview": 20.656837488435244,
+              "settled": 4.7507725012526265,
+              "expected": 5.807098690266629,
+              "relative": 0.1812782389936952,
+              "point": 1.4931621575516885,
+              "pointProfile": 0.35777265785683166,
+              "pointPixel": 0.1542159914970398,
+              "pointExpectedPixel": 0.15480071523503122,
+              "pointRelative": 0.003345087788715436,
+              "lit": 0.8193150460720062,
+              "pixelExpected": 0.9434521689679751,
+              "pixelRelative": 0.053434654991213984
+            }
+          ]
+        }
+      },
+      "clear": {
+        "production": {
+          "samples": 32,
+          "pilotSamples": 32,
+          "directSources": 1,
+          "directRays": 16384,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 270336,
+          "branches": {
+            "plain": 152,
+            "control": 104
+          },
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "correctionExact": true,
+          "preview": 148.03453274019,
+          "pathT": 1,
+          "pathS": 0,
+          "pixel": 23.5814266204834,
+          "visible": 23.5814266204834,
+          "expected": 23.560427633900257,
+          "relative": 0.0008905261138246691,
+          "clear": 23.5814266204834
+        },
+        "reference": {
+          "samples": 4096,
+          "pilotSamples": 32,
+          "directSources": 1,
+          "directRays": 1056768,
+          "directPilot": 8192,
+          "directRepilots": 0,
+          "directPoints": 256,
+          "directRetainedBytes": 34603008,
+          "branches": {
+            "plain": 149,
+            "control": 107
+          },
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "correctionExact": true,
+          "preview": 148.03453274019,
+          "pathT": 1,
+          "pathS": 0,
+          "pixel": 23.5814266204834,
+          "visible": 23.5814266204834,
+          "expected": 23.560427633900257,
+          "relative": 0.0008905261138246691,
+          "clear": 23.5814266204834
+        }
+      }
+    },
+    "response": {
+      "E": 4,
+      "D": 1.5,
+      "rho": 0.5,
+      "bare": 1.2732394933700562,
+      "environment": {
+        "lambert": 0.9999999596579396,
+        "lambertMeasured": 0.6366197466850281,
+        "lambertDirectional": 1,
+        "lambertReference": 0.6366197466850281,
+        "matte-physical": 0.9999999596579396,
+        "matte-physicalMeasured": 0.6366197466850281,
+        "matte-physicalDirectional": 1,
+        "matte-physicalReference": 0.6366197466850281,
+        "c2-dielectric": 0.967581133260837,
+        "c2-dielectricMeasured": 0.6159812808036804
+      },
+      "direct": {
+        "lambert": 0.9999999284490206,
+        "matte-physical": 0.9999999284490206,
+        "c2-dielectric": 0.9999999284490206
+      },
+      "combined": {
+        "c2Dielectric": 0.8547136783599854,
+        "expected": 0.8547136954415234,
+        "relative": 1.9528147509193607e-8
+      }
+    },
+    "stage": {
+      "contact": {
+        "kind": "matte-physical",
+        "grid": {
+          "sites": 256,
+          "spacing": 0.5,
+          "half": 3.75
+        },
+        "installed": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0272290706634521
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 1.8068993091583252
+          }
+        ],
+        "withdrawn": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0256388187408447
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 17.59579849243164
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 5.100246906280518
+          }
+        ],
+        "reinstalled": [
+          {
+            "at": [
+              3.608631395767962,
+              0,
+              1.8042025695444566
+            ],
+            "value": 1.0272290706634521
+          },
+          {
+            "at": [
+              0.835950942099374,
+              0,
+              0.244597061589217
+            ],
+            "value": 0
+          },
+          {
+            "at": [
+              2.271796117742529,
+              0,
+              0.1753769414378219
+            ],
+            "value": 1.8068993091583252
+          }
+        ],
+        "correction": {
+          "bytes": 131072,
+          "exponent": 5,
+          "rays": 32768
+        },
+        "costMs": {
+          "installed": 16.679999999205272,
+          "withdrawn": 16.656666668256126,
+          "bare": 16.686666667461395
+        }
+      }
+    },
+    "costMs": {
+      "area": 16.7,
+      "equalFluxPoint": 16.613333336512248,
+      "ratio": 1.0052166932265951
+    },
+    "errors": []
+  }
+}

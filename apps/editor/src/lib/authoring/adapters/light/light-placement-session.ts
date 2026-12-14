@@ -92,13 +92,16 @@ function placementRotation(kind: 'point' | 'spot', moved: boolean, target: Vec3,
  * at intensity 0 with no valid candidate, so the renderer's light count changes
  * on arm and disarm rather than on every hover.
  */
+/** The tool places a creatable kind only: Point or Spot (an Area is not placed by this tool). */
+type LightPreviewCandidate = Exclude<Light, { light: 'area' }>;
+
 function previewCandidate(
 	kind: 'point' | 'spot',
 	position: Vec3 | null,
 	rotation: Vec3,
 	intensity: number,
 	datumMeters: number,
-): Light {
+): LightPreviewCandidate {
 	return {
 		kind: 'light',
 		light: kind,
@@ -110,7 +113,7 @@ function previewCandidate(
 		position: position === null ? [0, datumMeters, 0] : [...position],
 		rotation: [...rotation],
 		...(kind === 'spot' ? { angle: LIGHT_DEFAULT_SPOT_ANGLE } : {}),
-	} as Light;
+	} as LightPreviewCandidate;
 }
 
 export type LightPlacementSession = {

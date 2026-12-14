@@ -80,6 +80,13 @@ export function sceneEntityAtCandidate(
 				...(candidate.form === undefined ? {} : { form: candidate.form }),
 			};
 		}
+		if (accepted.kind === 'light' && accepted.light === 'area') {
+			return {
+				...accepted,
+				position: [...candidate.position] as Vec3,
+				rotation: [...candidate.rotation] as Vec3,
+			};
+		}
 		return {
 			...accepted,
 			position: [...candidate.position] as Vec3,

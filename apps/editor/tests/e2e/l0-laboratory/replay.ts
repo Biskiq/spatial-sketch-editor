@@ -80,7 +80,7 @@ export async function replay(project: ProjectEnvelope, steps: readonly EditStep[
 		mintRevisionId: revisionUuid,
 	});
 	const lamp = project.units.scene.data.entities.find((entity) => entity.id === STUDY_EDIT_IDS.lamp);
-	const lampIntensity = lamp?.kind === 'light' ? lamp.intensity : null;
+	const lampIntensity = lamp?.kind === 'light' && lamp.light !== 'area' ? lamp.intensity : null;
 	const records: RevisionRecord[] = [];
 	const record = async (step: string, outcome: string) => {
 		const current = coordinator.current();

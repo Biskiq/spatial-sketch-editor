@@ -628,11 +628,11 @@ describe('scene document codec', () => {
 
 	it('still reports an unknown light kind as invalid_light, distinct from the retired kind', () => {
 		const document = cloneDocument();
-		document.entities.push({
+					document.entities.push({
 			kind: 'light',
 			id: 'odd',
 			name: 'Odd',
-			light: 'area',
+			light: 'not-a-light-kind',
 			color: '#ffffff',
 			intensity: 1,
 			castShadow: true,

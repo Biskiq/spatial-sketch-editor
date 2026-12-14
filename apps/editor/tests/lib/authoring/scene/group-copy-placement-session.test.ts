@@ -809,8 +809,7 @@ describe('group-copy placement session — overhead origin', () => {
 		expect(body?.kind).toBe('model');
 		expect(body?.position).toEqual([3, 2.2, 3]);
 		expect(emitter?.kind).toBe('light');
-		if (emitter?.kind !== 'light') return;
-		expect(emitter.light).toBe('point');
+		if (emitter?.kind !== 'light' || emitter.light !== 'point') throw new Error('emitter');
 		expect(emitter.position[0]).toBeCloseTo(3, 9);
 		expect(emitter.position[1]).toBeCloseTo(2.2 - 1.07433720549196, 9);
 		expect(emitter.position[2]).toBeCloseTo(3, 9);
@@ -989,7 +988,7 @@ describe('group-copy placement session — overhead origin', () => {
 		expect(body!.position[1]).toBeCloseTo(2.6, 6);
 		expect(emitter?.position[1]).toBeCloseTo(2.6 - 1.07433720549196, 6);
 		expect(emitter?.kind).toBe('light');
-		if (emitter?.kind !== 'light') return;
+		if (emitter?.kind !== 'light' || emitter.light !== 'point') throw new Error('emitter');
 		// The emitter keeps its pose relative to the body, and every setting.
 		for (const axis of [0, 1, 2] as const) {
 			expect(emitter.position[axis] - body!.position[axis]).toBeCloseTo(
@@ -997,7 +996,8 @@ describe('group-copy placement session — overhead origin', () => {
 				9,
 			);
 		}
-		expect(emitter.light).toBe('point');
+		expect(sourceEmitter.light).toBe('point');
+		if (sourceEmitter.light !== 'point') return;
 		expect(emitter.color).toBe(sourceEmitter.color);
 		expect(emitter.intensity).toBeCloseTo(sourceEmitter.intensity, 9);
 		expect(emitter.range).toBe(sourceEmitter.range);

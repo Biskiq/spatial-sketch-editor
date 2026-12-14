@@ -74,7 +74,7 @@
 		more?: Snippet<[Snippet?]>;
 	} = $props();
 
-	type Light = SceneLightEntity;
+	type Light /* punctual controls; a G1 Area awaits its own Card */ = Exclude<SceneLightEntity, { light: 'area' }>;
 	type Update = Record<string, unknown>;
 
 	function selectedLight(): Light | null {
@@ -83,7 +83,7 @@
 		const entity = stageScene(services.stage.snapshot()).entities.find(
 			(candidate) => candidate.id === primary.subject.id
 		);
-		return entity?.kind === 'light' ? entity : null;
+		return entity?.kind === 'light' && entity.light !== 'area' ? entity : null;
 	}
 
 	let light = $state.raw<Light | null>(null);
