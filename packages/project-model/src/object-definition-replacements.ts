@@ -46,57 +46,59 @@ export type ResolvedReplacements = {
  * Accept only one-to-one births: the predecessor was drawn before and is
  * suppressed or gone now, the successor is newly created and drawn now, no two
  * predecessors claim one successor, and one predecessor never names two
- * successors. A one-to-many claim refuses every record for that predecessor, so
- * neither candidate is picked silently.
+ * successors. Contention is refused for every claimant, so neither candidate is
+ * picked silently and no record wins by its position in the list.
  */
 export function resolveReplacementRecords(
 	before: ReplacementFacts,
 	after: ReplacementFacts,
 	replacements: readonly ObjectDefinitionReplacement[] | undefined,
 ): ResolvedReplacements {
+	const records = replacements ?? [];
 	const fromCounts = new Map<string, number>();
-	for (const replacement of replacements ?? []) {
+	for (const replacement of records) {
 		fromCounts.set(replacement.fromMemberId, (fromCounts.get(replacement.fromMemberId) ?? 0) + 1);
 	}
-	const byFrom = new Map<string, string>();
-	const claimedSuccessors = new Set<string>();
-	const ignored: ObjectDefinitionIgnoredReplacement[] = [];
-	for (const replacement of replacements ?? []) {
+
+	// First pass: every reason a single record can show alone. Contention for one
+	// successor is decided afterwards, so an earlier record cannot claim it first.
+	const voids = records.map((replacement): ObjectDefinitionReplacementRefusal | null => {
 		const from = replacement.fromMemberId;
 		const to = replacement.toMemberId;
-		const refuse = (reason: ObjectDefinitionReplacementRefusal) => {
-			ignored.push({ fromMemberId: from, toMemberId: to, reason });
-		};
-		if (from === to) {
-			refuse('self');
-			continue;
-		}
-		if ((fromCounts.get(from) ?? 0) > 1) {
-			refuse('duplicate-predecessor');
-			continue;
-		}
-		if (claimedSuccessors.has(to)) {
-			refuse('successor-claimed');
-			continue;
-		}
+		if (from === to) return 'self';
+		if ((fromCounts.get(from) ?? 0) > 1) return 'duplicate-predecessor';
 		const fromBefore = before.get(from);
 		const fromAfter = after.get(from);
 		const toBefore = before.get(to);
 		const toAfter = after.get(to);
-		if (fromBefore === undefined || fromBefore.suppressed) {
-			refuse('predecessor-not-drawn');
-			continue;
-		}
-		if (fromAfter !== undefined && !fromAfter.suppressed) {
-			refuse('predecessor-still-drawn');
-			continue;
-		}
+		if (fromBefore === undefined || fromBefore.suppressed) return 'predecessor-not-drawn';
+		if (fromAfter !== undefined && !fromAfter.suppressed) return 'predecessor-still-drawn';
 		if (toAfter === undefined || toAfter.suppressed || toBefore !== undefined) {
-			refuse('successor-not-new');
+			return 'successor-not-new';
+		}
+		return null;
+	});
+
+	// Second pass: a successor claimed by more than one otherwise-valid record is
+	// refused for all of them. A record that already failed above does not count
+	// as a claim, so a broken record cannot veto a sound one.
+	const claims = new Map<string, number>();
+	for (const [index, replacement] of records.entries()) {
+		if (voids[index] != null) continue;
+		claims.set(replacement.toMemberId, (claims.get(replacement.toMemberId) ?? 0) + 1);
+	}
+
+	const byFrom = new Map<string, string>();
+	const ignored: ObjectDefinitionIgnoredReplacement[] = [];
+	for (const [index, replacement] of records.entries()) {
+		const from = replacement.fromMemberId;
+		const to = replacement.toMemberId;
+		const reason = voids[index] ?? ((claims.get(to) ?? 0) > 1 ? 'successor-claimed' : null);
+		if (reason !== null) {
+			ignored.push({ fromMemberId: from, toMemberId: to, reason });
 			continue;
 		}
 		byFrom.set(from, to);
-		claimedSuccessors.add(to);
 	}
 	return { byFrom, ignored };
 }
