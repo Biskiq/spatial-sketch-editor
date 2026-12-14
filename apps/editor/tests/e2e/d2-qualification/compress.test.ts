@@ -10,8 +10,9 @@ import {
   buildPlan,
   cutBound,
   cutRow,
-  subtreeSums,
 } from '$lib/render/diffuse/compress';
+import { buildHierarchy } from '$lib/render/diffuse/hierarchy';
+import { solve } from '$lib/render/diffuse/solve';
 import { graphOf, operatorOf, treeOf } from './model';
 
 const areas = [1, 1, 1];
@@ -134,6 +135,45 @@ describe('D2 tree cut', () => {
     expect(plan.entries).toBeGreaterThan(0);
     expect(plan.constructionMs).toBeGreaterThanOrEqual(0);
     expect(plan.leafVisits).toBeGreaterThan(0);
+  });
+
+  it('is a diagnostic only: a corrupted cut cannot change the published solve', () => {
+    const n = 4;
+    const heights = [0.9, 0.4, 0.7, 0.2];
+    const S = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (_, j) => (i === j ? 0 : 0.2 * heights[i]! * heights[j]!)),
+    );
+    const op = operatorOf([1, 1, 1, 1], S);
+    const graph = graphOf({ areas: [1, 1, 1, 1], S });
+    const hierarchy = buildHierarchy(graph, 'geometric', 2);
+    const tree = buildPatchTree(graph);
+    const plan = buildPlan(tree, op, 1);
+    const rho = new Float64Array(12).fill(0.6);
+    const h0 = Float64Array.from([1, 0.2, 0.5, 0.4, 1, 0.3, 0.6, 0.2, 1, 0.5, 0.4, 0.7]);
+    const running = { tolerance: 1e-8, maxSweeps: 64, solver: 'sweep' as const };
+    const start = new Float64Array(12);
+    const clean = solve(op, rho, h0, start, running, {
+      graph,
+      hierarchy,
+      compression: { tree, plan },
+    });
+    // Scramble the cut: the diagnostic sees a nonsense gather, the solution must not.
+    for (const cut of plan.cuts) {
+      cut.mass.fill(0);
+      cut.nodes.fill(0);
+    }
+    const corrupted = solve(op, rho, h0, start, running, {
+      graph,
+      hierarchy,
+      compression: { tree, plan },
+    });
+    expect(Array.from(corrupted.x)).toEqual(Array.from(clean.x));
+    expect(corrupted.residual).toBe(clean.residual);
+    const stats = corrupted.multigrid!.compression!;
+    expect(stats.mode).toBe('diagnostic');
+    expect(stats.proposal).toBe(false);
+    expect(stats.estimates).toBeGreaterThan(0);
+    expect(stats.worstAlphaError).toBeGreaterThan(1e-3);
   });
 
   it('shows why a compressed cut cannot replace the reciprocal operator', () => {

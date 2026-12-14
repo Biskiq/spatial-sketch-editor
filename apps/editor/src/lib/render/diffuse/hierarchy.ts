@@ -13,14 +13,16 @@
  * - `constructive`: surface-role and Room/alcove seeds, split at weak measured
  *   exchange and, given the residual, at a resolvable signed dipole.
  *
- * The coarse operator is Galerkin with piecewise constants: P maps an aggregate to
- * every member, R = Pᵀ diag(area) sums mass. With A = I − diag(ρ)F,
- * `A_c = R A P` has mass Σ_{i∈J} a_i on its diagonal and `−Σ_{i∈J} a_i ρ_i F_ij` in
- * block (J,K), per channel. Rows are normalized by the aggregate mass, so the bottom
- * system is `(I − M) u = R r / mass` with every row sum below one whenever the fine
- * rows lose energy. The bottom is solved by pivoted dense LU; a poor pivot skips the
- * correction. A factorization is cached only under an exact operator, basis and
- * albedo identity.
+ * The coarse operator is the mass-normalized Galerkin product with piecewise
+ * constants: P maps an aggregate to every member and R = Pᵀ diag(area) sums mass,
+ * so `(R A P)_JK = δ_JK m_J − Σ_{i∈J,j∈K} a_i ρ_i F_ij` for `A = I − diag(ρ)F`.
+ * The exchange stays directed: with unequal per-patch albedo `(J,K)` and `(K,J)`
+ * are different blocks and are never merged. Coupling inside an aggregate is kept
+ * and subtracted from that aggregate's diagonal, so the bottom system is
+ * `(I − M) u = R r / m` with `M_JK = Σ_{i∈J,j∈K} a_i ρ_i F_ij / m_J`. The bottom is
+ * solved by pivoted dense LU; a poor pivot or a non-finite entry skips the
+ * correction. A factorization is cached only under the exact operator, the final
+ * refined basis (including residual dipole splits) and the albedo.
  */
 import type { OpticalScene } from '../optics/scene';
 import type { PatchSet } from './exchange';
@@ -749,11 +751,12 @@ export function splitDipoles(
 		}
 		if (!(variance > 0) || !halves[0]!.length || !halves[1]!.length) continue;
 		if (Math.min(positiveArea, negativeArea) < minimumFraction * total) continue;
-		// Between-half variance of the zero-sum mode, over the total variance.
+		// Between-half variance of the zero-sum mode, over the total variance. The
+		// sums are already deviations from the area mean, so the group means are
+		// compared with zero, not with `mean` a second time.
 		const meanPositive = positiveSum / positiveArea;
 		const meanNegative = negativeSum / negativeArea;
-		const between =
-			positiveArea * (meanPositive - mean) ** 2 + negativeArea * (meanNegative - mean) ** 2;
+		const between = positiveArea * meanPositive ** 2 + negativeArea * meanNegative ** 2;
 		if (between < 0.5 * variance) continue;
 		// Both halves must stay connected aggregates under verified geometry.
 		if (!connected(halves[0]!) || !connected(halves[1]!)) continue;
@@ -831,17 +834,28 @@ export function cloneHierarchy(hierarchy: Hierarchy): Hierarchy {
 
 export type CoarseOperator = {
 	count: number;
+	/** Aggregate mass Σ a_i: the restriction weight and the row normalization. */
 	mass: Float64Array;
-	/** CSR of off-diagonal blocks (J,K), each with three channel values. */
+	/** CSR of directed off-diagonal blocks (J,K), J ≠ K, row-normalized. */
 	ptr: Int32Array;
 	col: Int32Array;
 	value: Float64Array;
-	/** Dense normalized system per channel (I − D⁻¹C), row-major count². */
+	/** (I − M)_{JJ} per channel: 1 − Σ_{i,j∈J} a_i ρ_i F_ij / m_J. */
+	diagonal: Float64Array;
+	/** Dense row-major (I − M) per channel, the comparable assembled system. */
 	dense: Float64Array[];
 	/** Pivoted LU factors and row pivots per channel; null on a poor pivot. */
 	lu: { factors: Float64Array; pivot: Int32Array }[] | null;
 	/** Smallest |pivot| of the LU, or 0 when skipped. */
 	pivot: number;
+	/** Eigenvalue-free identity of the basis the operator was assembled on. */
+	basis: string;
+	/** Directed CSR entries, without the diagonal. */
+	entries: number;
+	/** The factors came from the cache under an exact identity. */
+	fromCache: boolean;
+	/** This build computed and retained a factorization. */
+	factored: boolean;
 	bytes: number;
 	ms: number;
 };
@@ -849,6 +863,9 @@ export type CoarseOperator = {
 function luFactor(matrix: Float64Array, n: number) {
 	const a = Float64Array.from(matrix);
 	const pivot = new Int32Array(n);
+	let scale = 0;
+	for (let i = 0; i < a.length; i++) scale = Math.max(scale, Math.abs(a[i]!));
+	const epsilon = 1e-12 * Math.max(1, scale);
 	let smallest = Infinity;
 	for (let k = 0; k < n; k++) {
 		let best = k;
@@ -861,7 +878,7 @@ function luFactor(matrix: Float64Array, n: number) {
 			}
 		}
 		smallest = Math.min(smallest, bestValue);
-		if (!(bestValue > 1e-9)) return null;
+		if (!(bestValue > epsilon)) return null;
 		if (best !== k)
 			for (let j = 0; j < n; j++) {
 				const t = a[k * n + j]!;
@@ -884,6 +901,24 @@ function luFactor(matrix: Float64Array, n: number) {
  * normalized dense system is (I − M)u = R r / mass, where every row of M sums to at
  * most the largest ρ in the aggregate. A poor pivot skips the whole correction.
  */
+/**
+ * Exact identity of a factored coarse system: the caller's operator/basis prefix,
+ * the final refined basis (count and pool, so a residual dipole split changes the
+ * key) and the albedo. The cache also compares every albedo bit, so a digest
+ * collision cannot reuse a factor.
+ */
+export function factorKey(base: string, bottom: Level, rho: Float64Array) {
+	return `${base}|${bottom.count}|${digest(bottom.finePool)}|${digest(rho)}`;
+}
+
+/**
+ * Assemble `A_c = R A P` from the frozen fine rows and normalize its rows by the
+ * aggregate mass. Row i ∈ J contributes `a_i ρ_i F_ij` to block (J, K) and, when
+ * j ∈ J, to the diagonal of J. Both contributions are kept: the internal block is
+ * part of the Galerkin product, and dropping it changes the diagonal by exactly
+ * the energy the aggregate recirculates. Rows are directed, so unequal albedo
+ * makes (J,K) and (K,J) distinct.
+ */
 export function buildCoarseOperator(
 	op: Operator,
 	rho: Float64Array,
@@ -894,47 +929,79 @@ export function buildCoarseOperator(
 	const start = performance.now();
 	const count = bottom.count;
 	const mass = Float64Array.from(bottom.area);
-	if (count > MAX_COARSE)
-		return {
-			count,
-			mass,
-			ptr: new Int32Array(count + 1),
-			col: new Int32Array(0),
-			value: new Float64Array(0),
-			dense: [],
-			lu: null,
-			pivot: 0,
-			bytes: mass.byteLength + 3 * 4,
-			ms: performance.now() - start,
-		};
-	const blocks = new Map<number, Float64Array>();
+	const basis = digest(bottom.finePool);
+	const refused = (): CoarseOperator => ({
+		count,
+		mass,
+		ptr: new Int32Array(count + 1),
+		col: new Int32Array(0),
+		value: new Float64Array(0),
+		diagonal: new Float64Array(3 * count),
+		dense: [],
+		lu: null,
+		pivot: 0,
+		basis,
+		entries: 0,
+		fromCache: false,
+		factored: false,
+		bytes: mass.byteLength + 4 * count + 3 * 8,
+		ms: performance.now() - start,
+	});
+	if (count > MAX_COARSE) return refused();
 	const pool = bottom.finePool;
-	for (let i = 0; i < op.n; i++) {
+	const blocks = new Map<number, Float64Array>();
+	const internal = new Float64Array(3 * count);
+	let finite = true;
+	for (let i = 0; i < op.n && finite; i++) {
 		const a = pool[i]!;
 		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
 			const b = pool[op.col[e]!]!;
-			if (a === b) continue;
-			const key = Math.min(a, b) * count + Math.max(a, b);
+			const w = op.area[i]! * op.value[e]!;
+			if (
+				!Number.isFinite(w) ||
+				!Number.isFinite(rho[i * 3]!) ||
+				!Number.isFinite(rho[i * 3 + 1]!) ||
+				!Number.isFinite(rho[i * 3 + 2]!)
+			) {
+				finite = false;
+				break;
+			}
+			if (a === b) {
+				internal[a * 3] += w * rho[i * 3]!;
+				internal[a * 3 + 1] += w * rho[i * 3 + 1]!;
+				internal[a * 3 + 2] += w * rho[i * 3 + 2]!;
+				continue;
+			}
+			const key = a * count + b;
 			let block = blocks.get(key);
 			if (!block) {
 				block = new Float64Array(3);
 				blocks.set(key, block);
 			}
-			const w = op.area[i]! * op.value[e]!;
 			block[0] += w * rho[i * 3]!;
 			block[1] += w * rho[i * 3 + 1]!;
 			block[2] += w * rho[i * 3 + 2]!;
 		}
 	}
+	if (!finite) return refused();
 	const pairs = [...blocks.entries()].sort((x, y) => x[0] - y[0]);
 	const ptr = new Int32Array(count + 1);
 	const col = new Int32Array(pairs.length);
 	const value = new Float64Array(pairs.length * 3);
+	const diagonal = new Float64Array(3 * count);
+	for (let g = 0; g < count; g++) {
+		const scale = mass[g]! > 0 ? mass[g]! : 0;
+		for (let c = 0; c < 3; c++)
+			diagonal[g * 3 + c] = mass[g]! > 0 ? 1 - internal[g * 3 + c]! / scale : 1;
+	}
 	pairs.forEach(([key, block], e) => {
 		const i = Math.floor(key / count);
 		const j = key - i * count;
+		const scale = mass[i]! > 0 ? 1 / mass[i]! : 0;
 		col[e] = j;
-		value.set(block, e * 3);
+		value[e * 3] = block[0]! * scale;
+		value[e * 3 + 1] = block[1]! * scale;
+		value[e * 3 + 2] = block[2]! * scale;
 		ptr[i + 1]!++;
 	});
 	for (let i = 0; i < count; i++) ptr[i + 1]! += ptr[i]!;
@@ -946,9 +1013,14 @@ export function buildCoarseOperator(
 			ptr,
 			col,
 			value,
+			diagonal,
 			dense: hit.dense,
 			lu: hit.lu,
 			pivot: hit.pivot,
+			basis,
+			entries: pairs.length,
+			fromCache: true,
+			factored: false,
 			bytes: hit.bytes,
 			ms: performance.now() - start,
 		};
@@ -957,11 +1029,10 @@ export function buildCoarseOperator(
 	let pivot = 0;
 	for (let c = 0; c < 3; c++) {
 		const matrix = new Float64Array(count * count);
-		for (let j = 0; j < count; j++) matrix[j * count + j] = 1;
-		for (let a = 0; a < count; a++) {
-			const scale = mass[a]! > 0 ? mass[a]! : 1;
-			for (let e = ptr[a]!; e < ptr[a + 1]!; e++)
-				matrix[a * count + col[e]!] = -value[e * 3 + c]! / scale;
+		for (let j = 0; j < count; j++) matrix[j * count + j] = diagonal[j * 3 + c]!;
+		for (let entry = 0; entry < ptr[count]!; entry++) {
+			const row = rowOf(ptr, entry);
+			matrix[row * count + col[entry]!] = -value[entry * 3 + c]!;
 		}
 		dense.push(matrix);
 		const factored = luFactor(matrix, count);
@@ -980,11 +1051,40 @@ export function buildCoarseOperator(
 		ptr.byteLength +
 		col.byteLength +
 		value.byteLength +
+		diagonal.byteLength +
 		dense.reduce((sum, m) => sum + m.byteLength, 0) +
 		(lu ? lu.reduce((sum, f) => sum + f.factors.byteLength + f.pivot.byteLength, 0) : 0);
 	if (cacheKey && cache && lu)
 		cache.set(cacheKey, { dense, lu, pivot, bytes, albedo: Float64Array.from(rho) });
-	return { count, mass, ptr, col, value, dense, lu, pivot, bytes, ms: performance.now() - start };
+	return {
+		count,
+		mass,
+		ptr,
+		col,
+		value,
+		diagonal,
+		dense,
+		lu,
+		pivot,
+		basis,
+		entries: pairs.length,
+		fromCache: false,
+		factored: lu !== null,
+		bytes,
+		ms: performance.now() - start,
+	};
+}
+
+/** Row index of a CSR entry by binary search on `ptr` (only used at assembly). */
+function rowOf(ptr: Int32Array, entry: number) {
+	let lo = 0;
+	let hi = ptr.length - 2;
+	while (lo < hi) {
+		const mid = (lo + hi + 1) >> 1;
+		if (ptr[mid]! <= entry) lo = mid;
+		else hi = mid - 1;
+	}
+	return lo;
 }
 
 /** Solve the normalized bottom system for all channels. Returns false on refusal. */

@@ -17,7 +17,7 @@ import type { DisplayProduct, DisplayRequest } from './display';
 import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
 import { applyGather, compressGather } from './gather';
 import { buildOperator, disagreement } from './operator';
-import { buildHierarchy, buildFineGraph, digest, FactorCache, type Hierarchy } from './hierarchy';
+import { buildHierarchy, buildFineGraph, FactorCache, type Hierarchy } from './hierarchy';
 import { buildPatchTree, buildPlan, type CompressionPlan, type PatchTree } from './compress';
 import type { Accelerator } from './multigrid';
 import {
@@ -379,10 +379,14 @@ export class DiffuseEngine {
 				if (old !== undefined) x0!.set(previous.x.subarray(old * 3, old * 3 + 3), i * 3);
 			});
 		}
-		const cacheKey = accelerator ? `${hierarchyKey}|${digest(rho)}` : undefined;
-		if (accelerator && cacheKey) accelerator.cacheKey = cacheKey;
+		// The cycle appends the final refined basis and the albedo to this key, so a
+		// residual dipole split or a repaint can never reuse another system's factors.
+		if (accelerator) accelerator.cacheKey = hierarchyKey;
 		const solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
 		work.multigrid = solution.multigrid;
+		// The retained hierarchy is never mutated; the solve refines a clone. Report
+		// the split count the cycle actually used, not the retained partition's zero.
+		if (work.hierarchy && solution.multigrid) work.hierarchy.dipoles = solution.multigrid.dipoles;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
 		await lap('solve');
 

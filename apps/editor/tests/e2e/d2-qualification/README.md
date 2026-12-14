@@ -14,123 +14,175 @@ conventional producer because no measured regime won on this programme.
   normalized by area, ID ties), `room` (Room/alcove container seeds) and
   `constructive` (surface-role and Room/alcove seeds, split at weak measured
   exchange and at a resolvable signed residual dipole). No label joins across
-  unverified geometry, and no aggregate contains two opposite sides. The coarse
-  operator is `A_c = R A P` from the current `ρ` and the frozen fine edges, per
-  channel; rows are normalized by aggregate mass; the bottom is pivoted dense LU.
-  A poor pivot refuses the correction, and a factorization is cached only under an
-  exact operator, basis and albedo identity.
+  unverified geometry, and no aggregate contains two opposite sides.
+- **Coarse operator.** `A_c = R A P` with piecewise constants, `R = Pᵀ diag(area)`
+  and `A = I − diag(ρ)F`, assembled from the current per-patch albedo and the
+  frozen fine edges per channel. The directed blocks stay directed: with unequal
+  albedo `(J,K)` and `(K,J)` are different transfers and are never merged. Coupling
+  inside an aggregate is kept and subtracted from that aggregate's diagonal, so the
+  bottom system is `(I − M)u = R r / m` with
+  `M_JK = Σ_{i∈J,j∈K} a_i ρ_i F_ij / m_J`. The bottom is solved by pivoted dense LU;
+  a poor pivot or a non-finite entry refuses the correction.
+- **Factorization identity.** A factor is cached only under the operator prefix,
+  the **final** refined basis (count and pool, so a residual dipole split changes
+  the key) and the exact albedo bits.
 - `multigrid.ts` — one cycle = one D1 sweep, restricted residual, coarse solve,
-  prolongation `d`, a guarded weighted step `α` from `v = A d` on the frozen fine
-  operator, and one post-sweep. A zero denominator, non-finite direction,
-  ineffective step, negative published total, or residual increase reverts to the
-  pre-cycle state and one plain sweep; three refusals disable the accelerator.
+  prolongation `d`, a guarded step `α = clamp(〈r,v〉_area/〈v,v〉_area, 0, 1)` from
+  `v = A d` on the frozen fine operator, and one post-sweep. The correction is
+  accepted on **its own** exact residual `r − α v`; the post-sweep cannot make it
+  look good. A zero denominator, non-finite or ineffective step, a rounding-floor
+  residual, a non-reduction, a negative or non-finite published value, or a
+  residual increase restores a coherent state and spends one plain sweep. All fine
+  sweeps (pre, post and fallback), all rejected corrections by reason, and every
+  actual factorization are counted.
 - `compress.ts` — the donor's adaptive tree cut with area-weighted child means,
   `W·TV(p,a)` node bounds, exact leaves for short rows, `Σ|ΔW|·max|B|` weight
-  quantization, and one `O(P+K)` tree-mean matvec. Compression only proposes a
-  step; the exact fine operator verifies and settles it.
+  quantization, and one `O(P+K)` tree-mean matvec. It is a **diagnostic only**: the
+  cut estimates `α` and the accepted step always uses the exact fine matvec, so a
+  cut error cannot change the published solution.
 - `DiffuseOptions.multigrid`, `mgTarget`, `mgBudget`; `work.hierarchy`,
   `solve.multigrid`, `memory.multigrid`; a `'hierarchy'` work phase. No new label
   or quality path exists: a refused cycle never makes a product provisional.
 
 ## Numerical discriminators
 
-`discriminator.test.ts` replays the approved four-patch edit
-([`edit-correction.py`](../../../../../broad-research/constructive-optics-experiments/edit-correction.py)):
-areas 1, 1.4, 1, 0.6; old ρ 0.98; new ρ 0.22, 0.5, 0.92, 0.35. The warm-start
-identity `exact = prior + A⁻¹r` holds to 1e-12. The current coarse operator reduces
-the frozen fine residual; the stale coarse operator, the unrelated crossed
-partition and an all-NaN direction never increase it. A synthetic noisy operator
-(8% relative perturbation, 12 patches) is also non-increasing. `hierarchy.test.ts`
-checks matched dimension, verified connectivity, opposite sides, the semantic
-divider, the room container, determinism and multi-level termination.
-`compress.test.ts` replays the recorded three-patch tree cut: a zero-mass sibling
-is dropped, constant exitance is exact, the `(0,1,0)` spike attains the `¼ = W·TV`
-bound, short rows are exact, a coarse quantizer increases the reported bound, and
-the settled cut row (0, ½, ½) differs from the fine (0, ¾, ¼) — compression cannot
-replace the reciprocal operator.
+`coarse.test.ts` independently assembles the dense Galerkin reference
+`(R A P)/m` from the frozen fine system on ten unequal patches (0.25–3 m²), with
+heterogeneous per-channel albedo (0.04–0.99) and strong exchange inside aggregates.
+Every channel entry of the production dense matrix and of the published CSR +
+diagonal matches that reference to 1e-12. The test also proves the directed blocks
+are nonsymmetric, that the diagonal equals `1 − internal/m` for groups that
+recirculate, that a matrix with diagonal one fails by more than 1e-3, and that a
+non-finite albedo refuses the factor.
+
+`guard.test.ts` limits a solve to exactly one cycle. It reproduces the pre-sweep
+and the coarse direction independently, computes `‖r − α v‖/‖r‖`, and checks that
+the cycle's `accepted`, `reduction` and `worstIncrease` agree; the published `x`
+is exactly the pre-sweep + `αd` + the post-sweep. A solved system at the rounding
+floor refuses, spends one fallback sweep and leaves a coherent state.
+
+`factor.test.ts` reuses a factor for the exact basis and albedo, misses after one
+albedo bit changes, and proves a residual dipole split changes the key and the
+operator (so a stale hit would solve the wrong system). A `solve`-level case with
+equal albedo and different residual partitions misses, and repeating the same
+partition hits.
+
+`hierarchy.test.ts` checks matched dimension, verified connectivity, opposite
+sides, the semantic divider, the room container, determinism and multi-level
+termination. `compress.test.ts` replays the recorded three-patch tree cut — the
+zero-mass sibling, exact constant exitance, the `¼ = W·TV` spike bound, short
+rows, quantization — and a corrupted cut cannot change the published solve
+bit-for-bit.
 
 ## Hall measurements
 
 Four-room staggered-door chain, 1,484 patches, 64 rays, balance projection, CPU
 optical worker, Apple M-series. `d2-hall.heavy.test.ts` writes
-[`evidence/d2-hall.json`](./evidence/d2-hall.json). Times are the best of three
-paired runs at tolerance 1e-6; a single run per arm for the other lanes.
+[`evidence/d2-hall.json`](./evidence/d2-hall.json). Cold solves at tolerance 1e-6
+after one unmeasured warmup; median (min–max) of three paired runs. Timings on this
+machine vary by several milliseconds between runs, so only differences outside the
+ranges are meaningful.
 
-| Arm | Coarse | Fine sweeps | Cycles | Solve ms | vs D1 |
-| --- | ---: | ---: | ---: | ---: | --- |
-| off | — | 17 | — | 24.0 | — |
-| geometric | 74 | 16 | 8 | 30.4 | +27% |
-| graph | 113 | 16 | 8 | 34.4 | +43% |
-| room | 64 | 16 | 8 | 34.9 | +45% |
-| constructive | 105 | 18 | 9 | 34.4 | +43% |
+| Arm | Coarse | Fine sweeps | Cycles | Solve ms (min–max) | NRMSE vs D1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| off | — | 17 | — | 27.4 (24.8–37.3) | — |
+| geometric | 74 | 16 | 8 | 30.6 (27.2–63.4) | 2.2e-7 |
+| graph | 113 | 16 | 8 | 27.1 (24.5–27.7) | 2.2e-7 |
+| room | 64 | 16 | 8 | 26.7 (25.6–30.2) | 2.3e-7 |
+| constructive | 105 | 16 | 8 | 32.7 (27.3–33.0) | 2.0e-7 |
 
-Matched coarse dimension (all four arms at 113 unknowns) does not change the
-ranking: geometric 34.5 ms, graph 35.2 ms, room 33.3 ms, constructive 37.7 ms
-(18 sweeps), against D1's 24.0 ms. Receiver luminance agrees with D1 to 2.0–2.9e-7
-NRMS; every arm converged with the same status and quality.
+All arms converge at D1's status and quality. The corrected coarse correction is
+much weaker than the previously recorded one: an accepted cycle removes only
+0.6% of the area-weighted residual (`reduction` 0.9935–0.9938), so the two fine
+sweeps in every cycle do almost all the work while the cycle also pays a fine
+matvec, the coarse solve and the construction. The room arm's median is inside
+D1's range, as is the graph arm's; no arm shows a net benefit.
 
-At the loose tolerance 1e-4 D1 uses 11 sweeps and the arms 12, with solve times
-inside run-to-run noise (23–33 ms for the arms, 27–38 ms for D1): no benefit
-either way. The high-coupling regime (376 patches, ρ = 0.95,
-tolerance 1e-9) is the promotion candidate and still loses: D1 209 sweeps in
-72.5 ms, geometric 196 sweeps in 91.1 ms, graph 196 in 95.1 ms, room 202 in 102.9 ms,
-constructive 200 in 107.1 ms. A cycle reduces the area-weighted residual to 0.19
-of its value in the open Hall and to 0.81 in the bright room; the coarse correction
-works, but two fine sweeps per cycle plus an extra fine matvec and the construction
-cost more than the sweeps they replace at this scale.
+At the requested target of 64 the achieved dimensions are geometric 74, graph 113,
+room 64 and constructive 105. At the graph arm's connected-component floor of 113
+every arm lands on 113. The target lane is reported for dimension, not for
+ranking: its single-run times are noisier than the paired Hall lane.
 
-**Negative crossover.** D2 is not promoted. The default stays `off`; the arms are
-an explicit accelerator. The constructive grouping did not produce a net Hall
-benefit, and at target 64 it did not reach the requested dimension (105 unknowns);
-only geometric and room reached their target. At the graph arm's connected-component
-floor of 113 the comparison is dimension-matched, as above.
+## High-contrast warm repaint
+
+Room 1 is bright (ρ ≈ 0.95) and rooms 2–4 are dark (ρ ≈ 0.07); the repaint turns
+room 1 dark through a stale warm start. Both arms keep the same patch set, operator
+and receiver rows, and cast **0 exchange rays**. Median of three rounds, tolerance
+1e-7.
+
+| Arm | Warm sweeps | Cycles | Accepted | Refused | Warm solve ms | End-to-end ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| off | 4 | — | — | — | 17.9 | 39.6 |
+| geometric | 4 | 2 | 0 | 2 | 18.9 | 49.2 |
+
+The geometric hierarchy is reused (`built: false`) and the factorization is
+recomputed for the new albedo. Both corrections were refused as an
+inadmissible/ineffective step (`refusedStep: 2`), so the cycle fell back to D1
+sweeps and then stopped. Receiver luminance agrees with the conventional warm
+repaint to 2.8e-10 NRMS. This is the expected honest outcome of the corrected
+operator: on a nearly settled repaint the coarse direction is not worth its cost,
+and the guard refuses it instead of publishing it.
+
+## Compression diagnostic
+
+Budget 1, 4 and 16 packed entries per row on the geometric arm at 1e-6:
+
+| Budget | Entries | Leaf visits | Construction ms | Cut ms | α error | Identical solve |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 756 | 1.35 M | 163.5 | 2.68 | 0.3925 | yes |
+| 4 | 3,024 | 2.71 M | 165.0 | 0.68 | 0.3925 | yes |
+| 16 | 12,096 | 10.75 M | 289.9 | 0.92 | 0.3925 | yes |
+
+The cut never forms an accepted proposal: `mode: 'diagnostic'`, `proposal: false`.
+The `α` estimate differs from the exact one by up to 0.3925, so it cannot replace
+the guard's exact fine matvec; the published solutions are bit-for-bit identical
+to the flat solve and the sweep count and residual are unchanged. Construction
+dominates. Compression stays a measured negative and a Laboratory diagnostic, not
+an accelerator.
+
+## Retention
+
+The hierarchy is retained with the engine state and rebuilt only when the operator
+generation or the target changes; a repaint reuses it (`built: false`). The
+hierarchy and factor cache are in the retained byte ledger; the transient cut plan
+is reported in `solve.multigrid.compression.bytes`. The Hall retained
+7.99 MB with the geometric hierarchy against 7.61 MB for D1 (+5%); peak 8.39 MB
+against 8.02 MB. The high-contrast repaint peaks at 16.4 MB because the previous
+epoch's retained state coexists with the next one. A bottom above 128 unknowns is
+refused without allocating its dense LU.
 
 ## Adversarial qualification
 
 | Case | Where | Result |
 | --- | --- | --- |
-| stale bright-to-dark repaint | `engine.test.ts` | 0 exchange rays, hierarchy reused, settles to the cold answer within 2e-4 relative; no accepted step increased the fine residual |
+| coarse operator entries | `coarse.test.ts` | every entry matches an independent dense `R A P` on unequal areas, heterogeneous albedo and internal exchange; directed blocks and the internal diagonal are checked separately |
+| stale bright-to-dark repaint | `engine.test.ts`, high-contrast lane | 0 exchange rays, hierarchy reused, settles to the cold answer within 2e-4 relative; no accepted step increased the fine residual |
 | hidden windows / remote coupling | Hall chain, staggered doors | arms match D1's remote luminance to 2.9e-7 NRMS; no accelerator bypasses measured exchange |
 | unequal areas and albedo | `engine.test.ts` | 96 patches with 0.25 m and 2 m cards, ρ 0.04–0.98; matched to 1e-4 and total injected area linear |
 | sealed components | `discriminator.test.ts`, D1 solver suite | disconnected components never share an aggregate; lossless withholding is unchanged |
 | bright sliver | `engine.test.ts` | 0.25 m, ρ 0.98 card; finite, nonnegative, matched |
 | incorrect coarse operator | `discriminator.test.ts` | stale, crossed and NaN coarse directions never increase the measured residual |
 | noisy fine samples | `discriminator.test.ts`, `engine.test.ts` | 8% perturbation and 16-ray samples: no increase; refusals fall back to D1 |
+| factor reuse across equal albedo | `engine.test.ts`, `factor.test.ts` | a repeat hits; a repaint misses; a dipole split changes the key |
 | unstructured Hall | Hall chain | 1,484 patches, all arms converged and matched |
-
-## Compression
-
-Budget 1, 4 and 16 packed entries per row on the geometric arm: 15.1, 60.5 and
-241.9 KiB of cuts; 1.35, 2.71 and 10.75 million leaf visits; 178, 198 and 321 ms of
-construction. The estimated α differs from the exact α by up to 0.633 because the
-cut is a proposal, so the exact fine matvec is still required and the estimate
-cannot replace the guard. Fine sweeps, fine residual and settlement are unchanged
-(12 sweeps, 1.341e-3); solve time is 29.7 / 29.0 / 24.5 ms against 29.5 ms flat, so
-the best case is inside the run-to-run noise and construction dominates. The
-compression is retained as a measured negative, not as a default path.
-
-## Retention
-
-The hierarchy is retained with the engine state and rebuilt only when the operator
-generation or the target changes; a repaint reuses it (`built: false`). The
-hierarchy, cut plan and factor cache are in the byte ledger. The Hall retained
-7.98 MB with the geometric hierarchy against 7.61 MB for D1 (+5%); peak 8.39 MB
-against 8.02 MB. The hierarchy itself costs 95–160 KiB at 1,484 patches; a bottom
-above 128 unknowns is refused without allocating its dense LU.
 
 ## Limitations
 
-- One machine, one Hall chain and one bright-room fixture. The crossover is
-  measured at 376 and 1,484 patches; it does not establish behaviour on a much
-  larger Hall or on a GPU.
+- One machine, one Hall chain and one repaint fixture. The timings vary by several
+  milliseconds; the negative result is "no net benefit outside the ranges", not a
+  precise ranking.
+- The coarse correction is weak on this Hall with the true Galerkin operator. That
+  is a measured property of piecewise-constant aggregation here, not a proof that
+  no other hierarchy could help.
 - The dipole split runs once per solve on the bottom level, using the warm-start
   residual; it is not re-run per cycle. It is demonstrated on the six-room
-  counterexample shape, not on an authored alcove in the Hall fixture.
+  counterexample shape and in `factor.test.ts`, not on an authored alcove in the
+  Hall fixture.
 - The `room` arm uses containers the role table provides. Production roles name a
   room for floor/lid/soffit faces and a wall by its own id, so the arm is a
   coarse-container grouping, not a guaranteed one aggregate per room.
-- Compression is checked against the exact operator; its bound is reported but it
-  has no accepted production use. FP16 packing is not used (weights stay FP32).
+- Compression is a diagnostic only; its `α` error is reported and it has no
+  accepted production use. FP16 packing is not used (weights stay FP32).
 - WebGPU projection and iteration remain D1's deferred obligation; D2 runs on the
   CPU worker on both backends.
 - G3 and E3 optical interfaces are unchanged. D3 sampling, D4 assembly response and
@@ -138,6 +190,6 @@ above 128 unknowns is refused without allocating its dense LU.
 
 ```sh
 cd apps/editor
-npx vitest run --config vitest.fast.config.ts tests/e2e/d2-qualification
+npx vitest run --config vitest.fast.config.ts tests/e2e/d1-qualification tests/e2e/d2-qualification
 npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d2-hall.heavy.test.ts
 ```

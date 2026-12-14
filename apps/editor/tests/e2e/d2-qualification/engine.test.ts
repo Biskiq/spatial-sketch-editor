@@ -61,7 +61,40 @@ function relativeDifference(a: Float64Array, b: Float64Array) {
   return worst / peak;
 }
 
-describe('D2 engine arms', () => {
+	describe('D2 engine arms', () => {
+	  it('reuses a factorization for an equal-albedo repeat and misses after a repaint', async () => {
+	    const world = scene();
+	    await world.install();
+	    const engine = new DiffuseEngine(options('geometric'));
+	    const first = await run(world, engine);
+	    const before = first.solve.multigrid!;
+	    expect(before.factorizations).toBe(1);
+	    expect(before.cacheHits).toBe(0);
+	    // Same operator, same final basis and the same albedo bits: a full hit.
+	    const again = await run(world, engine);
+	    const reuse = again.solve.multigrid!;
+	    expect(reuse.basis).toBe(before.basis);
+	    expect(reuse.factorizations).toBe(0);
+	    expect(reuse.cacheHits).toBe(1);
+	    // A repaint keeps the operator and the hierarchy but changes the albedo, so
+	    // the same basis must not reuse the old factor.
+	    const table = world.reflectance((material) => {
+	      const colour = (material as { color?: { r: number; g: number; b: number } }).color;
+	      return colour ? ([colour.r * 0.5, colour.g * 0.5, colour.b * 0.5] as [number, number, number]) : undefined;
+	    });
+	    const repaint = (await engine.update(world.scene, {
+	      reflectance: table,
+	      sources: light,
+	      receivers: [{ position: [2, 1, 2.5], normal: [0, 1, 0] }],
+	      changes: world.take(),
+	      gatherRays: 128,
+	    })) as DiffuseResult;
+	    const changed = repaint.solve.multigrid!;
+	    expect(changed.basis).toBe(before.basis);
+	    expect(changed.factorizations).toBe(1);
+	    expect(changed.cacheHits).toBe(0);
+	  }, 300_000);
+
   it('matches the conventional sweep at the same tolerance for all four arms', async () => {
     const world = scene();
     await world.install();
@@ -82,7 +115,9 @@ describe('D2 engine arms', () => {
       expect(mg!.coarse, arm).toBeLessThanOrEqual(result.patches.keys.length);
       expect(mg!.worstIncrease, arm).toBeLessThanOrEqual(1e-9);
       expect(mg!.accepted + mg!.refused, arm).toBe(mg!.cycles);
-      expect(mg!.fineSweeps, arm).toBeGreaterThan(0);
+	      expect(mg!.fineSweeps, arm).toBe(2 * mg!.cycles);
+	      expect(mg!.preSweeps, arm).toBe(mg!.cycles);
+	      expect(mg!.factorizations + mg!.cacheHits, arm).toBe(1);
       rows.push({
         arm,
         patches: result.patches.keys.length,

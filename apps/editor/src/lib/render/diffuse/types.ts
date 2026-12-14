@@ -113,7 +113,7 @@ export type DiffuseOptions = {
 	multigrid: 'off' | Arm;
 	/** Coarse dimension the hierarchy merges to. */
 	mgTarget: number;
-	/** Packed entries per receiver row for the compression comparison; 0 is off. */
+	/** Packed entries per receiver row for the compression diagnostic; 0 is off. */
 	mgBudget: number;
 };
 

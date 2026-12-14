@@ -10,10 +10,11 @@
  * The cut bound sums the node bounds and adds the weight quantization error
  * `Σ|ΔW| · max|B|`.
  *
- * A cut is a proposal only. It can introduce exchange where a fine edge was zero and
- * break area reciprocity even with exact weights, so every accepted step and every
- * settlement is evaluated against the original reciprocal fine operator. Bytes of
- * that fine operator stay in the comparison.
+ * A cut is a diagnostic only. It can introduce exchange where a fine edge was zero
+ * and break area reciprocity even with exact weights, so the cycle never applies
+ * it: it estimates α for comparison, and every accepted step and every settlement
+ * is evaluated against the original reciprocal fine operator. Bytes of that fine
+ * operator stay in the comparison.
  */
 import type { FineGraph } from './hierarchy';
 import type { Operator } from './operator';

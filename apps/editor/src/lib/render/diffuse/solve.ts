@@ -226,10 +226,11 @@ export function solve(
 		sweeps = conjugate(op, rho, b, x, withheld, maxSweeps);
 		norm = residual(op, rho, b, x, r);
 	}
-	// D2 is a guarded acceleration of the same sweep: every accepted cycle is
-	// checked on this frozen operator, and a refusal costs one plain sweep. A
-	// constructive hierarchy refines itself at the measured signed residual dipole
-	// before the first cycle; the retained partition is cloned, never mutated.
+	// D2 is a guarded acceleration of the same sweep: every correction is checked
+	// on its own residual on this frozen operator before any post-smoothing, the
+	// cycle is keyed to the final refined basis, and a refusal costs one plain
+	// sweep. A constructive hierarchy refines itself at the measured signed
+	// residual dipole before the first cycle; the retained partition is cloned.
 	let active = accelerator;
 	if (accelerator && accelerator.hierarchy.arm === 'constructive' && accelerator.hierarchy.usable) {
 		const hierarchy = cloneHierarchy(accelerator.hierarchy);

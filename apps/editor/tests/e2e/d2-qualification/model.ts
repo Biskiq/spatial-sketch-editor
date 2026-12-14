@@ -76,27 +76,34 @@ export function graphOf(input: GraphInput): FineGraph {
     entry.c = true;
     pairs.set(key, entry);
   }
-  const sorted = [...pairs.entries()].sort((a, b) => a[0] - b[0]);
-  const ptr = new Int32Array(n + 1);
-  const col = new Int32Array(sorted.length * 2);
-  const exchange = new Float64Array(sorted.length * 2);
-  const contiguous = new Uint8Array(sorted.length * 2);
-  let e = 0;
-  for (const [key, value] of sorted) {
-    const i = Math.floor(key / n);
-    const j = key - i * n;
-    for (const [x, y] of [
-      [i, j],
-      [j, i],
-    ] as const) {
-      col[e] = y;
-      exchange[e] = value.s;
-      contiguous[e] = value.c ? 1 : 0;
-      ptr[x + 1]!++;
-      e++;
-    }
-  }
-  for (let i = 0; i < n; i++) ptr[i + 1]! += ptr[i]!;
+const sorted = [...pairs.entries()].sort((a, b) => a[0] - b[0]);
+	const ptr = new Int32Array(n + 1);
+	const col = new Int32Array(sorted.length * 2);
+	const exchange = new Float64Array(sorted.length * 2);
+	const contiguous = new Uint8Array(sorted.length * 2);
+	for (const [key] of sorted) {
+		const i = Math.floor(key / n);
+		const j = key - i * n;
+		ptr[i + 1]!++;
+		ptr[j + 1]!++;
+	}
+	for (let i = 0; i < n; i++) ptr[i + 1]! += ptr[i]!;
+	// Fill row by row: CSR rows are contiguous, unlike the pair order of `sorted`.
+	const cursor = Int32Array.from(ptr.subarray(0, n));
+	for (const [key, value] of sorted) {
+		const i = Math.floor(key / n);
+		const j = key - i * n;
+		for (const [x, y] of [
+			[i, j],
+			[j, i],
+		] as const) {
+			const e = cursor[x]!;
+			col[e] = y;
+			exchange[e] = value.s;
+			contiguous[e] = value.c ? 1 : 0;
+			cursor[x]!++;
+		}
+	}
   const rowSum = new Float64Array(n);
   for (let i = 0; i < n; i++)
     for (let k = ptr[i]!; k < ptr[i + 1]!; k++) rowSum[i]! += exchange[k]! / input.areas[i]!;
@@ -195,6 +202,61 @@ export function solveDense(matrix: readonly (readonly number[])[], rhs: readonly
 
 export function applyDense(matrix: readonly (readonly number[])[], x: readonly number[]): number[] {
   return matrix.map((row) => row.reduce((sum, a, j) => sum + a * x[j]!, 0));
+}
+
+/**
+ * Independent dense Galerkin reference `(R A P) / m` per channel, assembled from
+ * the frozen fine system without the production block decomposition. R weighs by
+ * patch area, P is the piecewise-constant indicator of `pool`, and the identity
+ * term and every directed albedo-weighted edge stay in the product. `skipInternal`
+ * reproduces the discarded diagonal bug so a test can prove the reference is
+ * sensitive to it.
+ */
+export function galerkin(
+  op: Operator,
+  rho: Float64Array,
+  pool: readonly number[],
+  { skipInternal = false }: { skipInternal?: boolean } = {},
+): { count: number; mass: number[]; dense: number[][][] } {
+  const count = Math.max(-1, ...pool) + 1;
+  const mass = new Array<number>(count).fill(0);
+  for (let i = 0; i < op.n; i++) mass[pool[i]!]! += op.area[i]!;
+  const dense: number[][][] = [];
+  for (let c = 0; c < 3; c++) {
+    const matrix: number[][] = Array.from({ length: count }, () =>
+      new Array<number>(count).fill(0),
+    );
+    for (let i = 0; i < op.n; i++) {
+      const row = pool[i]!;
+      matrix[row]![row]! += op.area[i]!;
+      for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+        const col = pool[op.col[e]!]!;
+        if (skipInternal && col === row) continue;
+        matrix[row]![col]! -= op.area[i]! * rho[i * 3 + c]! * op.value[e]!;
+      }
+    }
+    for (let row = 0; row < count; row++)
+      for (let col = 0; col < count; col++) matrix[row]![col]! /= mass[row]! > 0 ? mass[row]! : 1;
+    dense.push(matrix);
+  }
+  return { count, mass, dense };
+}
+
+/** Reconstruct the production dense matrix from its published CSR and diagonal. */
+export function fromCoarse(
+  coarse: { count: number; ptr: Int32Array; col: Int32Array; value: Float64Array; diagonal: Float64Array },
+): number[][][] {
+  const n = coarse.count;
+  const out: number[][][] = [];
+  for (let c = 0; c < 3; c++) {
+    const matrix: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+    for (let row = 0; row < n; row++) matrix[row]![row] = coarse.diagonal[row * 3 + c]!;
+    for (let row = 0; row < n; row++)
+      for (let e = coarse.ptr[row]!; e < coarse.ptr[row + 1]!; e++)
+        matrix[row]![coarse.col[e]!] = -coarse.value[e * 3 + c]!;
+    out.push(matrix);
+  }
+  return out;
 }
 
 /** The approved four-patch discriminator from edit-correction.py. */

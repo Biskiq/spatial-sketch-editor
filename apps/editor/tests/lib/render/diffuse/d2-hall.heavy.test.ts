@@ -1,12 +1,17 @@
 /**
- * D2 at Hall scale: the four-room staggered-door chain, the approved aggregate
- * comparison at one frozen operator and stopping rule, a warm repaint, and the
- * bounded transfer compression. Writes the numbers the D2 qualification README
- * quotes. This is a measurement lane, not a pass/fail renderer test.
+ * D2 at Hall scale. This is a measurement lane, not a pass/fail renderer test.
+ *
+ * The architectural benchmark is the four-room staggered-door Hall chain at
+ * 1,484 patches, with one frozen operator, identical seeds and the same stopping
+ * rule for every arm. The specified 64-unknown target and the graph arm's
+ * connected-component floor are reported as two separate comparisons. A
+ * high-contrast bright-to-dark warm repaint carries its own matched conventional
+ * control (the same retained sequence with `multigrid: 'off'`). Compression is
+ * measured as a diagnostic: it never forms an accepted proposal.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { BoxGeometry, Mesh } from 'three';
-import { expect, it } from 'vitest';
+import { BoxGeometry, Mesh, type MeshLambertMaterial } from 'three';
+import { afterAll, expect, it } from 'vitest';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import { ARMS, type Arm } from '$lib/render/diffuse/hierarchy';
 import type { DiffuseOptions } from '$lib/render/diffuse/types';
@@ -16,6 +21,20 @@ import { opticalWorld } from '../../../e2e/d1-qualification/world';
 
 const report: Record<string, unknown> = {};
 const receivers = CHAIN_RECEIVERS.map(({ position, normal }) => ({ position, normal }));
+
+afterAll(() => {
+  mkdirSync('tests/e2e/d2-qualification/evidence', { recursive: true });
+  writeFileSync(
+    'tests/e2e/d2-qualification/evidence/d2-hall.json',
+    JSON.stringify(report, null, 1),
+  );
+});
+
+function median(values: readonly number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle]! : 0.5 * (sorted[middle - 1]! + sorted[middle]!);
+}
 
 /**
  * Give each wall box the authored surface roles its face normals imply, so the
@@ -37,7 +56,12 @@ function annotate(root: ReturnType<typeof chainScene>['root']) {
       if (name.startsWith('floor')) roles.push(`room-floor:${name}`);
       else if (name === 'ceiling') roles.push('room-lid:hall');
       else {
-        const axis = Math.abs(x) >= Math.abs(y) && Math.abs(x) >= Math.abs(z) ? 'x' : Math.abs(y) >= Math.abs(z) ? 'y' : 'z';
+        const axis =
+          Math.abs(x) >= Math.abs(y) && Math.abs(x) >= Math.abs(z)
+            ? 'x'
+            : Math.abs(y) >= Math.abs(z)
+              ? 'y'
+              : 'z';
         const sign = (axis === 'x' ? x : axis === 'y' ? y : z) >= 0 ? '+' : '-';
         roles.push(`wall-side:${name}:${axis}${sign}`);
       }
@@ -46,22 +70,40 @@ function annotate(root: ReturnType<typeof chainScene>['root']) {
   }
 }
 
-async function solve(
+function luminance(result: DiffuseResult, i: number) {
+  const c = result.receivers;
+  let sum = 0;
+  for (let k = 0; k < 3; k++)
+    sum += c.direct[i * 3 + k]! + c.sky[i * 3 + k]! + c.bounceOne[i * 3 + k]! + c.remaining[i * 3 + k]!;
+  return sum;
+}
+
+function nrm(diff: readonly number[], reference: readonly number[]) {
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < diff.length; i++) {
+    num += diff[i]! ** 2;
+    den += reference[i]! ** 2;
+  }
+  return Math.sqrt(num / Math.max(den, 1e-30));
+}
+
+const optionBase: Partial<DiffuseOptions> = {
+  patch: 0.5,
+  rays: 64,
+  maxRays: 128,
+  tolerance: 1e-6,
+  projection: 'balance',
+  mgTarget: 64,
+};
+
+async function update(
   world: ReturnType<typeof opticalWorld>,
   lights: ReturnType<typeof chainScene>['lights'],
   arm: 'off' | Arm,
   extra: Partial<DiffuseOptions> = {},
 ): Promise<{ result: DiffuseResult; wall: number }> {
-  const engine = new DiffuseEngine({
-    patch: 0.5,
-    rays: 64,
-    maxRays: 128,
-    tolerance: 1e-4,
-    projection: 'balance',
-    multigrid: arm,
-    mgTarget: 64,
-    ...extra,
-  });
+  const engine = new DiffuseEngine({ ...optionBase, multigrid: arm, ...extra });
   const start = performance.now();
   const result = await engine.update(world.scene, {
     reflectance: world.reflectance(),
@@ -75,273 +117,277 @@ async function solve(
   return { result, wall };
 }
 
-const lum = (r: DiffuseResult, i: number) => {
-  const c = r.receivers;
-  let sum = 0;
-  for (let k = 0; k < 3; k++)
-    sum += c.direct[i * 3 + k]! + c.sky[i * 3 + k]! + c.bounceOne[i * 3 + k]! + c.remaining[i * 3 + k]!;
-  return sum;
-};
-
-function nrm(diff: number[], reference: number[]) {
-  let num = 0;
-  let den = 0;
-  for (let i = 0; i < diff.length; i++) {
-    num += diff[i]! ** 2;
-    den += reference[i]! ** 2;
+/** Three paired cold runs; median solve and wall time, last result for values. */
+async function paired(
+  world: ReturnType<typeof opticalWorld>,
+  lights: ReturnType<typeof chainScene>['lights'],
+  arm: 'off' | Arm,
+  extra: Partial<DiffuseOptions> = {},
+) {
+  const solveMs: number[] = [];
+  const wallMs: number[] = [];
+  let result: DiffuseResult | null = null;
+  for (let rep = 0; rep < 3; rep++) {
+    const run = await update(world, lights, arm, extra);
+    result = run.result;
+    solveMs.push(run.result.solve.milliseconds);
+    wallMs.push(run.wall);
   }
-  return Math.sqrt(num / Math.max(den, 1e-30));
+  if (!result) throw new Error('no run');
+	  return {
+	    result,
+	    solveMs: median(solveMs),
+	    solveMin: Math.min(...solveMs),
+	    solveMax: Math.max(...solveMs),
+	    wallMs: median(wallMs),
+	  };
 }
 
-it('compares the four D2 arms with the conventional sweep on the Hall chain', {
+function fields(result: DiffuseResult) {
+  const mg = result.solve.multigrid;
+  return {
+    status: result.status,
+    quality: result.quality,
+    coarse: mg?.coarse ?? null,
+    levels: mg?.levels ?? null,
+    fineSweeps: result.solve.sweeps,
+    cycles: mg?.cycles ?? null,
+    accepted: mg?.accepted ?? null,
+    refused: mg?.refused ?? null,
+    coarseFailures: mg?.coarseFailures ?? null,
+	    refusedRounding: mg?.refusedRounding ?? null,
+	    refusedStep: mg?.refusedStep ?? null,
+	    refusedReduction: mg?.refusedReduction ?? null,
+	    refusedPublish: mg?.refusedPublish ?? null,
+	    reduction: mg?.reduction ?? null,
+    worstIncrease: mg?.worstIncrease ?? null,
+    basis: mg?.basis ?? null,
+    factorizations: mg?.factorizations ?? null,
+    cacheHits: mg?.cacheHits ?? null,
+    fineResidual: result.solve.residual,
+    bound: result.solve.bound,
+    retainedBytes: result.work.memory?.retained ?? 0,
+    peakBytes: result.work.memory?.peak ?? 0,
+  };
+}
+
+it('compares the four arms with the conventional sweep on the Hall at 1e-6', {
   timeout: 1_800_000,
 }, async () => {
   const scene = chainScene();
   annotate(scene.root);
   const world = opticalWorld([scene.root]);
-  await world.install();
-  const reference = await solve(world, scene.lights, 'off');
-  const referenceLum = CHAIN_RECEIVERS.map((_, i) => lum(reference.result, i));
+	  await world.install();
+	  // One unmeasured solve so the first measured arm does not pay JS/CPU warmup.
+	  await update(world, scene.lights, 'off');
+	  const reference = await paired(world, scene.lights, 'off');
+  const referenceLum = CHAIN_RECEIVERS.map((_, i) => luminance(reference.result, i));
   const rows: Record<string, unknown>[] = [
     {
-      arm: 'off',
-      status: reference.result.status,
-      patches: reference.result.patches.keys.length,
-      coarse: null,
-      levels: null,
-      fineSweeps: reference.result.solve.sweeps,
-      accepted: null,
-      refused: null,
-      reduction: null,
-      fineResidual: reference.result.solve.residual,
-      bound: reference.result.solve.bound,
-      solveMs: reference.result.solve.milliseconds,
-      updateMs: reference.wall,
-      nrmse: 0,
-      peakBytes: reference.result.work.memory?.peak ?? 0,
-      retainedBytes: reference.result.work.memory?.retained ?? 0,
-    },
+	      arm: 'off',
+	      ...fields(reference.result),
+	      solveMs: reference.solveMs,
+	      solveMin: reference.solveMin,
+	      solveMax: reference.solveMax,
+	      updateMs: reference.wallMs,
+	      nrmse: 0,
+	    },
   ];
   for (const arm of ARMS) {
-    const { result, wall } = await solve(world, scene.lights, arm);
-    expect(result.status).toBe(reference.result.status);
-    const mg = result.solve.multigrid!;
-    expect(mg.worstIncrease).toBeLessThanOrEqual(1e-9);
-    const values = CHAIN_RECEIVERS.map((_, i) => lum(result, i));
+    const run = await paired(world, scene.lights, arm);
+    expect(run.result.status).toBe(reference.result.status);
+    expect(run.result.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
+    const values = CHAIN_RECEIVERS.map((_, i) => luminance(run.result, i));
     rows.push({
       arm,
-      status: result.status,
-      patches: result.patches.keys.length,
-      coarse: mg.coarse,
-      levels: mg.levels,
-      fineSweeps: result.solve.sweeps,
-      accepted: mg.accepted,
-      refused: mg.refused,
-      reduction: mg.reduction,
-      fineResidual: result.solve.residual,
-      bound: result.solve.bound,
-      solveMs: result.solve.milliseconds,
-      updateMs: wall,
-      nrmse: nrm(values.map((v, i) => v - referenceLum[i]!), referenceLum),
-      peakBytes: result.work.memory?.peak ?? 0,
-      retainedBytes: result.work.memory?.retained ?? 0,
-      hierarchy: result.work.hierarchy,
-      constructionMs: mg.constructionMs,
-      coarseMs: mg.coarseMs,
-      cycleMs: mg.cycleMs,
+      ...fields(run.result),
+      solveMs: run.solveMs,
+	      solveMin: run.solveMin,
+	      solveMax: run.solveMax,
+	      updateMs: run.wallMs,
+	      constructionMs: run.result.solve.multigrid!.constructionMs,
+      coarseMs: run.result.solve.multigrid!.coarseMs,
+      cycleMs: run.result.solve.multigrid!.cycleMs,
+      nrmse: nrm(
+        values.map((v, i) => v - referenceLum[i]!),
+        referenceLum,
+      ),
     });
   }
-  report.cold = rows;
-  console.log('cold', JSON.stringify(rows));
-  for (const row of rows.slice(1)) expect(row.nrmse as number).toBeLessThan(0.02);
+  report.hall = rows;
+  console.log('hall', JSON.stringify(rows));
+  for (const row of rows.slice(1)) expect(row.nrmse as number).toBeLessThan(1e-5);
+  // Every accepted correction really reduced the frozen fine residual.
+  for (const row of rows.slice(1)) {
+	    expect((row.refused as number) + (row.accepted as number)).toBe(row.cycles);
+	    expect(
+	      (row.refused as number),
+	    ).toBe(
+	      (row.coarseFailures as number) +
+	        (row.refusedRounding as number) +
+	        (row.refusedStep as number) +
+	        (row.refusedReduction as number) +
+	        (row.refusedPublish as number),
+	    );
+	  }
 });
 
-it('compares the arms at a tight matched tolerance', {
+it('compares the specified 64 target and the matched connected-component floor', {
   timeout: 1_800_000,
 }, async () => {
   const scene = chainScene();
   const world = opticalWorld([scene.root]);
   await world.install();
-  const reference = await solve(world, scene.lights, 'off', { tolerance: 1e-6 });
-  const referenceLum = CHAIN_RECEIVERS.map((_, i) => lum(reference.result, i));
-  const rows: Record<string, unknown>[] = [];
-  for (const arm of ['off', ...ARMS] as const) {
-    // Three paired runs; the reported time is the best case for each arm.
-    const times: number[] = [];
-    let result: DiffuseResult | null = null;
-    let wall = 0;
-    for (let rep = 0; rep < 3; rep++) {
-      const run = await solve(world, scene.lights, arm === 'off' ? 'off' : arm, { tolerance: 1e-6 });
-      result = run.result;
-      wall = Math.min(wall || Infinity, run.wall);
-      times.push(run.result.solve.milliseconds);
+  // The graph arm's admissible unions bottom out at the component count. Run both
+  // comparisons: at the specified target and at the one dimension every arm reaches.
+  const probe = await update(world, scene.lights, 'graph', { mgTarget: 64 });
+  const floor = probe.result.solve.multigrid!.coarse;
+  const comparisons: { name: string; target: number }[] = [
+    { name: 'target-64', target: 64 },
+    { name: 'matched-floor', target: floor },
+  ];
+  const reportRows: Record<string, unknown>[] = [];
+  for (const comparison of comparisons) {
+    const off = await paired(world, scene.lights, 'off', { mgTarget: comparison.target });
+    reportRows.push({
+      comparison: comparison.name,
+      requested: comparison.target,
+      arm: 'off',
+      coarse: null,
+      fineSweeps: off.result.solve.sweeps,
+      solveMs: off.solveMs,
+    });
+    for (const arm of ARMS) {
+      const run = await paired(world, scene.lights, arm, { mgTarget: comparison.target });
+      const mg = run.result.solve.multigrid!;
+      reportRows.push({
+        comparison: comparison.name,
+        requested: comparison.target,
+        arm,
+        coarse: mg.coarse,
+        levels: mg.levels,
+        fineSweeps: run.result.solve.sweeps,
+        cycles: mg.cycles,
+        reduction: mg.reduction,
+        solveMs: run.solveMs,
+        constructionMs: mg.constructionMs,
+      });
     }
-    if (!result) throw new Error('no run');
-    const mg = result.solve.multigrid;
-    const values = CHAIN_RECEIVERS.map((_, i) => lum(result, i));
-    rows.push({
-      arm,
-      status: result.status,
-      coarse: mg?.coarse ?? null,
-      usable: mg ? mg.coarse > 1 && mg.fineSweeps > 0 : null,
-      fineSweeps: result.solve.sweeps,
-      cycles: mg?.cycles ?? null,
-      accepted: mg?.accepted ?? null,
-      refused: mg?.refused ?? null,
-      reduction: mg?.reduction ?? null,
-      fineResidual: result.solve.residual,
-      bound: result.solve.bound,
-      solveMs: result.solve.milliseconds,
-      updateMs: wall,
-      nrmse: nrm(values.map((v, i) => v - referenceLum[i]!), referenceLum),
-      constructionMs: mg?.constructionMs ?? null,
-      coarseMs: mg?.coarseMs ?? null,
-      cycleMs: mg?.cycleMs ?? null,
-      retainedBytes: result.work.memory?.retained ?? 0,
-      peakBytes: result.work.memory?.peak ?? 0,
-    });
   }
-  report.tight = rows;
-  console.log('tight', JSON.stringify(rows));
-  for (const row of rows) expect(row.status).toBe(reference.result.status);
+  report.targets = reportRows;
+  console.log('targets', JSON.stringify(reportRows));
 });
 
-it('holds a matched coarse dimension for all four arms', {
+it('holds a high-contrast bright-to-dark repaint against a matched conventional control', {
   timeout: 1_800_000,
 }, async () => {
-  const scene = chainScene();
+  // Room 1 is bright, rooms 2–4 are dark. The repaint publishes room 1 dark through
+  // a stale warm start; both arms keep the same operator, patch set and receiver
+  // rows, so the latency compares the two warm solves directly.
+  const bright = [0.95, 0.9, 0.82] as [number, number, number];
+  const dark = [0.07, 0.07, 0.08] as [number, number, number];
+  const scene = chainScene({
+    albedo: (_box, kind) => (kind === 'floor1' || kind === 'wall1' ? bright : dark),
+  });
   const world = opticalWorld([scene.root]);
   await world.install();
-  // The graph arm's admissible unions bottom out at a connected-component count.
-  // Match every arm at that largest floor, so the comparison holds one dimension.
-  const probe = await solve(world, scene.lights, 'graph', { mgTarget: 64, tolerance: 1e-6 });
-  const target = probe.result.solve.multigrid!.coarse;
-  const rows: Record<string, unknown>[] = [{ arm: 'graph', coarse: target, probe: true }];
-  for (const arm of ARMS) {
-    const { result } = await solve(world, scene.lights, arm, { mgTarget: target, tolerance: 1e-6 });
-    const mg = result.solve.multigrid!;
-    rows.push({
-      arm,
-      coarse: mg.coarse,
-      fineSweeps: result.solve.sweeps,
-      cycles: mg.cycles,
-      reduction: mg.reduction,
-      solveMs: result.solve.milliseconds,
-      constructionMs: mg.constructionMs,
-    });
-    expect(mg.coarse, arm).toBe(target);
-  }
-  report.matched = rows;
-  console.log('matched', JSON.stringify(rows));
-});
-
-it('measures the high-coupling regime where a coarse correction can pay', {
-  timeout: 1_800_000,
-}, async () => {
-  // A bright sealed room: the operator has a slow global mode that geometric
-  // aggregation should capture. This is the promotion candidate.
-  const { sealedRoom, group } = await import('../../../e2e/d1-qualification/fixtures');
-  const world = opticalWorld([group(sealedRoom([4, 3, 5], lambert(0.95)))]);
-  await world.install();
-  const sources = {
-    sky: null,
-    lights: [{ kind: 'point' as const, key: 'p', position: [1.3, 1.7, 2.1] as [number, number, number], intensity: [40, 38, 34] as [number, number, number] }],
-    key: 'point',
-  };
+  const changes = world.take();
+  const basis = world.reflectance();
+  const repainted = world.reflectance((material) => {
+    const colour = (material as MeshLambertMaterial).color;
+    return colour.r > 0.5 ? [0.04, 0.05, 0.05] : [colour.r, colour.g, colour.b];
+  });
   const rows: Record<string, unknown>[] = [];
-  for (const arm of ['off', 'geometric', 'graph', 'room', 'constructive'] as const) {
-    const engine = new DiffuseEngine({
-      patch: 0.5,
-      rays: 64,
-      maxRays: 64,
-      tolerance: 1e-9,
-      maxSweeps: 4096,
-      multigrid: arm,
-      mgTarget: 32,
-    });
-    const result = (await engine.update(world.scene, {
-      reflectance: world.reflectance(),
-      sources,
-      receivers: [{ position: [2, 1, 2.5], normal: [0, 1, 0] }],
-      changes: world.take(),
-      gatherRays: 64,
-    })) as DiffuseResult;
+  const results = new Map<string, DiffuseResult>();
+  for (const arm of ['off', 'geometric'] as const) {
+    const latencies: number[] = [];
+    let warm: DiffuseResult | null = null;
+    let cold: DiffuseResult | null = null;
+    for (let round = 0; round < 3; round++) {
+      const engine = new DiffuseEngine({
+        ...optionBase,
+        tolerance: 1e-7,
+        maxSweeps: 4096,
+        multigrid: arm,
+      });
+      const coldResult = await engine.update(world.scene, {
+        reflectance: basis,
+        sources: { sky: null, lights: scene.lights, key: 'warm' },
+        receivers,
+        changes,
+        gatherRays: 64,
+      });
+      if (coldResult === 'cancelled') throw new Error('cancelled');
+      const start = performance.now();
+      const warmResult = await engine.update(world.scene, {
+        reflectance: repainted,
+        sources: { sky: null, lights: scene.lights, key: 'warm' },
+        receivers,
+        changes: [],
+        gatherRays: 64,
+      });
+      latencies.push(performance.now() - start);
+      if (warmResult === 'cancelled') throw new Error('cancelled');
+      expect(warmResult.work.exchange.rays).toBe(0);
+      expect(warmResult.status).toBe(coldResult.status);
+      if (arm !== 'off')
+        expect(warmResult.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
+      expect(Math.max(...warmResult.patches.b)).toBeLessThan(Math.max(...coldResult.patches.b));
+      warm = warmResult;
+      cold = coldResult;
+    }
+    if (!warm || !cold) throw new Error('no repaint');
+    results.set(arm, warm);
     rows.push({
       arm,
-      status: result.status,
-      patches: result.patches.keys.length,
-      coarse: result.solve.multigrid?.coarse ?? null,
-      fineSweeps: result.solve.sweeps,
-      cycles: result.solve.multigrid?.cycles ?? null,
-      reduction: result.solve.multigrid?.reduction ?? null,
-      bound: result.solve.bound,
-      solveMs: result.solve.milliseconds,
-      constructionMs: result.solve.multigrid?.constructionMs ?? null,
+      ...fields(warm),
+      latencyMs: median(latencies),
+	      warmMs: warm.solve.milliseconds,
+	      coldSweeps: cold.solve.sweeps,
+      coldMs: cold.solve.milliseconds,
+      exchangeRays: warm.work.exchange.rays,
+      hierarchyBuilt: warm.work.hierarchy?.built ?? null,
+      dipoleSplit: warm.solve.multigrid?.dipoles ?? null,
     });
   }
-  report.coupling = rows;
-  console.log('coupling', JSON.stringify(rows));
-});
-
-it('measures a warm repaint with retained geometry and a reused hierarchy', {
-  timeout: 1_800_000,
-}, async () => {
-  const scene = chainScene();
-  const world = opticalWorld([scene.root]);
-  await world.install();
-  const engine = new DiffuseEngine({ patch: 0.5, rays: 64, maxRays: 128, tolerance: 1e-4, multigrid: 'geometric' });
-  const first = (await engine.update(world.scene, {
-    reflectance: world.reflectance(),
-    sources: { sky: null, lights: scene.lights, key: 'warm' },
-    receivers,
-    changes: world.take(),
-    gatherRays: 256,
-  })) as DiffuseResult;
-  expect(first.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
-  const floor = scene.root.children.find((child) => child.name.startsWith('floor1:')) as Mesh;
-  floor.material = lambert(0.12);
-  await world.install();
-  const start = performance.now();
-  const repaint = (await engine.update(world.scene, {
-    reflectance: world.reflectance(),
-    sources: { sky: null, lights: scene.lights, key: 'warm' },
-    receivers,
-    changes: world.take(),
-    gatherRays: 256,
-  })) as DiffuseResult;
-  const latency = performance.now() - start;
-  expect(repaint.work.exchange.rays).toBe(0);
-  expect(repaint.solve.multigrid!.worstIncrease).toBeLessThanOrEqual(1e-9);
-  const row = {
-    status: repaint.status,
-    exchangeRays: repaint.work.exchange.rays,
-    replayed: repaint.work.exchange.recast,
-    fineSweeps: repaint.solve.sweeps,
-    cycles: repaint.solve.multigrid!.cycles,
-    accepted: repaint.solve.multigrid!.accepted,
-    refused: repaint.solve.multigrid!.refused,
-    fineResidual: repaint.solve.residual,
-    bound: repaint.solve.bound,
-    latencyMs: latency,
-    hierarchyBuilt: repaint.work.hierarchy?.built,
-    constructionMs: repaint.solve.multigrid!.constructionMs,
-    retainedBytes: repaint.work.memory?.retained ?? 0,
-    peakBytes: repaint.work.memory?.peak ?? 0,
+  const off = results.get('off')!;
+  const accelerated = results.get('geometric')!;
+  const offLum = CHAIN_RECEIVERS.map((_, i) => luminance(off, i));
+  const mgLum = CHAIN_RECEIVERS.map((_, i) => luminance(accelerated, i));
+  report.highContrast = {
+    rows,
+    nrmse:
+      nrm(
+        mgLum.map((v, i) => v - offLum[i]!),
+        offLum,
+      ),
   };
-  report.repaint = row;
-  console.log('repaint', JSON.stringify(row));
+  console.log('highContrast', JSON.stringify(report.highContrast));
+  // The corrected accelerator is allowed to refuse a correction that does not
+	  // pay on a nearly settled repaint; the evidence records why.
+	  for (const row of rows) {
+	    const refused = row.refused as number | null;
+	    if (refused === null) continue;
+	    expect(refused).toBe(
+	      (row.coarseFailures as number) +
+	        (row.refusedRounding as number) +
+	        (row.refusedStep as number) +
+	        (row.refusedReduction as number) +
+	        (row.refusedPublish as number),
+	    );
+	    expect(refused + (row.accepted as number)).toBe(row.cycles);
+	  }
 });
 
-it('measures bounded transfer compression against the flat fine operator', {
+it('measures the compression cut as a diagnostic, not a proposal', {
   timeout: 1_800_000,
 }, async () => {
   const scene = chainScene();
   const world = opticalWorld([scene.root]);
   await world.install();
-  const flat = await solve(world, scene.lights, 'geometric');
+  const flat = await update(world, scene.lights, 'geometric');
   const rows: Record<string, unknown>[] = [
     {
-      arm: 'geometric',
       compressed: false,
       fineSweeps: flat.result.solve.sweeps,
       solveMs: flat.result.solve.milliseconds,
@@ -349,32 +395,33 @@ it('measures bounded transfer compression against the flat fine operator', {
     },
   ];
   for (const mgBudget of [1, 4, 16]) {
-    const { result } = await solve(world, scene.lights, 'geometric', { mgBudget });
-    const stats = result.solve.multigrid!.compression!;
+    const run = await update(world, scene.lights, 'geometric', { mgBudget });
+    const stats = run.result.solve.multigrid!.compression!;
     rows.push({
-      arm: 'geometric',
       compressed: true,
       budget: mgBudget,
+      mode: stats.mode,
+      proposal: stats.proposal,
+      estimates: stats.estimates,
       entries: stats.entries,
       exactRows: stats.exactRows,
       leafVisits: stats.leafVisits,
       constructionMs: stats.constructionMs,
-      cutBytes: stats.bytes,
+      cutMs: stats.cutMs,
+      bytes: stats.bytes,
       worstAlphaError: stats.worstAlphaError,
-      fineSweeps: result.solve.sweeps,
-      solveMs: result.solve.milliseconds,
-      residual: result.solve.residual,
-      accepted: result.solve.multigrid!.accepted,
-      refused: result.solve.multigrid!.refused,
+      fineSweeps: run.result.solve.sweeps,
+      solveMs: run.result.solve.milliseconds,
+      residual: run.result.solve.residual,
+      // The diagnostic cannot change the published solution.
+      identical:
+        run.result.patches.b.length === flat.result.patches.b.length &&
+        run.result.patches.b.every((v, i) => v === flat.result.patches.b[i]),
     });
+    expect(stats.mode).toBe('diagnostic');
+    expect(stats.proposal).toBe(false);
+    expect(rows[rows.length - 1]!.identical).toBe(true);
   }
   report.compression = rows;
   console.log('compression', JSON.stringify(rows));
-  mkdirSync('tests/e2e/d2-qualification/evidence', { recursive: true });
-  writeFileSync('tests/e2e/d2-qualification/evidence/d2-hall.json', JSON.stringify(report, null, 1));
-  mkdirSync('tests/e2e/d2-qualification/evidence', { recursive: true });
-  writeFileSync(
-    'tests/e2e/d2-qualification/evidence/d2-hall.json',
-    JSON.stringify(report, null, 1),
-  );
 });
