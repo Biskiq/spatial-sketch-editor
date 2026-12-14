@@ -29,12 +29,7 @@
  * retained the same way, one row per replaced source.
  */
 import type { Vec3 } from '../atmosphere/types';
-import {
-	cosineWeights,
-	prepareSkyQuadrature,
-	radianceExponent,
-	tileOffset,
-} from '../skylight/atlas';
+import { prepareSkyQuadrature, radianceExponent } from '../skylight/atlas';
 import { fogDepth } from '../weather/bounds';
 import { localSky } from '../weather/field';
 import type { SkyInput } from '../skylight/atlas';

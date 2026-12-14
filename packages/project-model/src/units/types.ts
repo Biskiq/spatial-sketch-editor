@@ -12,7 +12,7 @@
  * imported by the project-model root barrel: an F.2 envelope is reached through
  * its own package subpath.
  *
- * The Scene unit is Camera-free Scene 21: the world-local record grammar
+ * The Scene unit is Camera-free Scene 25: the world-local record grammar
  * (textures, materials, entities, clusters), the authored Look (palette, the
  * stylized or geographic Sky, Treatment, display response and meter hold) with
  * the navigation graph moved out to the Camera and Experience units, and native
@@ -208,8 +208,8 @@ export type DependencyLock = {
 export type LayoutUnitPayload = LayoutDocumentFields;
 
 /**
- * Camera-free Scene 21: the world-local records without the navigation
- * graph, carrying native forms and optional world presentation. `formatVersion: 8` is the payload's own
+ * Camera-free Scene 25: the world-local records without the navigation
+ * graph, carrying native forms and optional world presentation. `formatVersion: 25` is the payload's own
  * version and matches the unit header. A model names a catalogue asset or a
  * `model` resource of the same envelope; the fallback vocabulary includes the
  * generic footprint box.

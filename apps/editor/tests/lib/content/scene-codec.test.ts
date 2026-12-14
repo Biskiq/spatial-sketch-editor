@@ -632,7 +632,7 @@ describe('scene document codec', () => {
 			kind: 'light',
 			id: 'odd',
 			name: 'Odd',
-			light: 'laser',
+			light: 'not-a-light-kind',
 			color: '#ffffff',
 			intensity: 1,
 			castShadow: true,
