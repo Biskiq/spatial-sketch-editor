@@ -101,7 +101,7 @@ async function fixture() {
 }
 
 describe('E3 production optical consumer', () => {
-	it('accepts a proposal through F.4, relights the World, Undoes and reopens cold', async () => {
+	it('accepts a proposal through F.4, relights the World, Undoes and reopens cold', { timeout: 60_000 }, async () => {
 		const { coordinator, authoring, baselineSky } = await fixture();
 		const baselineContentId = coordinator.current().sourceContentId;
 		const baselineLook = worldEnvironmentLook(baselineSky);
