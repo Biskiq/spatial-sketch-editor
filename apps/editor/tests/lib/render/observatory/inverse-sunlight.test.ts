@@ -85,7 +85,8 @@ describe('E3 natural query', () => {
 		const result = natural('2026-06-21');
 		expect(result.status).toBe('approximate');
 		expect(result.reason).toBe('no-qualified-visibility-model');
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
+		expect(result.opticalComplete).toBe(true);
 		expect(result.branches).toHaveLength(1);
 		expect(result.candidates.length).toBe(1);
 		const candidate = result.candidates[0]!;
@@ -142,7 +143,8 @@ describe('E3 natural query', () => {
 			// the equation of time shifts the solar hour angle by a few minutes.
 			angularToleranceDegrees: 0.1,
 		});
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
+		expect(result.opticalComplete).toBe(true);
 		expect(result.candidates.length).toBeGreaterThanOrEqual(2);
 		const dates = new Set(result.candidates.map((candidate) => candidate.civilDate));
 		expect(dates.size).toBeGreaterThanOrEqual(2);
@@ -153,11 +155,19 @@ describe('E3 natural query', () => {
 
 	it('reports an exhausted node budget as indeterminate, never unreachable', () => {
 		const bounded = natural('2026-06-21', { maxNodes: 1 });
-		expect(bounded.complete).toBe(false);
+		expect(bounded.temporalComplete).toBe(false);
+		expect(bounded.opticalComplete).toBe(true);
 		expect(bounded.searchCost.exhausted).toBe(true);
 		expect(bounded.searchCost.unresolvedSeconds).toBeGreaterThan(0);
 		expect(bounded.status).toBe('indeterminate');
 		expect(bounded.reason).toBe('bounded-search-unresolved');
+	});
+
+	it('keeps temporal completion separate from an exhausted optical budget', () => {
+		const bounded = natural('2026-06-21', { maxCertifications: 1 });
+		expect(bounded.temporalComplete).toBe(true);
+		expect(bounded.opticalComplete).toBe(false);
+		expect(bounded.visibilityCost.seconds).toBe(1);
 	});
 
 	it('refuses a target below the horizon and a backwards receiver side', () => {
@@ -203,6 +213,9 @@ describe('E3 natural query', () => {
 		const badRate = natural('2026-06-21', { angularRateDegreesPerSecond: 0 });
 		expect(badRate.status).toBe('invalid');
 		expect(badRate.reason).toBe('angular-rate-bound-out-of-range');
+		const unsafeRate = natural('2026-06-21', { angularRateDegreesPerSecond: 0.004 });
+		expect(unsafeRate.status).toBe('invalid');
+		expect(unsafeRate.reason).toBe('angular-rate-bound-unsafe');
 		const zeroFraction = natural('2026-06-21', { clearFraction: 0 });
 		expect(zeroFraction.status).toBe('invalid');
 		expect(zeroFraction.reason).toBe('clear-fraction-out-of-range');
@@ -271,12 +284,12 @@ describe('E3 acceptance policy', () => {
 	const candidate = result.candidates[0]!;
 
 	it('writes one UTC second for Natural and refuses an uncertified proposal by default', () => {
-		const accepted = sunlightAcceptance(sky, candidate, { current: CURRENT });
+		const accepted = sunlightAcceptance(sky, candidate, { current: () => CURRENT });
 		expect(accepted.kind).toBe('refused');
 		if (accepted.kind === 'refused') expect(accepted.reason).toBe('candidate-not-certified');
 		const approximate = sunlightAcceptance(sky, candidate, {
 			allowApproximate: true,
-			current: CURRENT,
+			current: () => CURRENT,
 		});
 		expect(approximate.kind).toBe('accepted');
 		if (approximate.kind === 'accepted') {
@@ -292,12 +305,12 @@ describe('E3 acceptance policy', () => {
 			civilDate: '2026-06-22',
 		};
 		expect(
-			sunlightAcceptance(sky, other, { allowApproximate: true, current: CURRENT }).kind,
+			sunlightAcceptance(sky, other, { allowApproximate: true, current: () => CURRENT }).kind,
 		).toBe('accepted');
 		const moved = sunlightAcceptance(sky, other, {
 			allowApproximate: true,
 			locks: { civilDate: true },
-			current: CURRENT,
+			current: () => CURRENT,
 		});
 		expect(moved.kind).toBe('refused');
 		if (moved.kind === 'refused') expect(moved.reason).toBe('civil-date-locked');
@@ -310,14 +323,29 @@ describe('E3 acceptance policy', () => {
 		};
 		const accepted = sunlightAcceptance(sky, occluded, {
 			allowApproximate: true,
-			current: CURRENT,
+			current: () => CURRENT,
 		});
 		expect(accepted).toEqual({ kind: 'refused', reason: 'candidate-not-visible' });
 	});
 
+	it('reads dependency identities through the live provider at acceptance time', () => {
+		let current = CURRENT;
+		const accepted = sunlightAcceptance(sky, candidate, {
+			allowApproximate: true,
+			current: () => current,
+		});
+		expect(accepted.kind).toBe('accepted');
+		current = { ...CURRENT, apertureKey: 'window:another-opening' };
+		const refused = sunlightAcceptance(sky, candidate, {
+			allowApproximate: true,
+			current: () => current,
+		});
+		expect(refused).toEqual({ kind: 'refused', reason: 'stale-aperture' });
+	});
+
 	it('refuses an unbound proposal and a caller that omits current dependencies', () => {
 		const unbound = { ...candidate, source: null };
-		expect(sunlightAcceptance(sky, unbound, { current: CURRENT })).toEqual({
+		expect(sunlightAcceptance(sky, unbound, { current: () => CURRENT })).toEqual({
 			kind: 'refused',
 			reason: 'candidate-unbound',
 		});
@@ -349,14 +377,14 @@ describe('E3 acceptance policy', () => {
 		for (const [index, current] of cases.entries()) {
 			const refused = sunlightAcceptance(sky, candidate, {
 				allowApproximate: true,
-				current,
+				current: () => current,
 			});
 			expect(refused).toEqual({ kind: 'refused', reason: expected[index] });
 		}
 		const movedSky = { ...sky, clouds: { ...sky.clouds, coverage: 0.5 } } as typeof sky;
 		const staleSky = sunlightAcceptance(movedSky, candidate, {
 			allowApproximate: true,
-			current: CURRENT,
+			current: () => CURRENT,
 		});
 		expect(staleSky).toEqual({ kind: 'refused', reason: 'stale-sky' });
 	});

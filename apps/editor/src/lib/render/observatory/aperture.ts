@@ -44,6 +44,14 @@ export type ApertureFrame = {
 	readonly height: number;
 };
 
+/**
+ * The centre tangent is the qualified frame only while the host wall's local
+ * tangent change over the selected opening stays within this bound. Beyond it,
+ * the planar centre frame is an explicit approximation, never a definitive
+ * aperture certificate.
+ */
+export const MAX_CENTRE_FRAME_TANGENT_DEGREES = 1;
+
 export type ApertureEvaluation =
 	| {
 			readonly status: 'qualified';
@@ -51,6 +59,9 @@ export type ApertureEvaluation =
 			readonly frame: ApertureFrame;
 			/** The selected point is inside the open cross-section. */
 			readonly pointValid: true;
+			readonly centreFrameQualified: boolean;
+			readonly tangentSpreadDegrees: number;
+			readonly centreFrameReason?: string;
 	  }
 	| { readonly status: 'unqualified'; readonly identity: string; readonly reason: string }
 	| { readonly status: 'invalid'; readonly identity: string; readonly reason: string };
@@ -61,6 +72,38 @@ const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 const finite = (a: Vec3) => a.length === 3 && a.every(Number.isFinite);
 
 const EPSILON = 1e-7;
+const RADIANS = 180 / Math.PI;
+
+function tangentSpreadDegrees(
+	opening: CompiledOpening,
+	wall: CompiledPhysicalWall,
+): { readonly degrees: number; readonly reason?: string } {
+	if (wall.samples.length < 2) return { degrees: 180, reason: 'no-wall-samples' };
+	const reach = Math.max(opening.width, wall.thickness) / 2;
+	const local = wall.samples.filter(
+		(sample) => Math.abs(sample.distance - opening.center.distance) <= reach,
+	);
+	const samples = local.length >= 2 ? local : wall.samples;
+	const reference = opening.center.tangent;
+	const referenceLength = Math.hypot(reference[0], reference[1]);
+	let spread = 0;
+	for (const sample of samples) {
+		const tangent = sample.tangent;
+		const length = Math.hypot(tangent[0], tangent[1]);
+		if (!(referenceLength > 0) || !(length > 0)) continue;
+		const cosine =
+			(reference[0] * tangent[0] + reference[1] * tangent[1]) / (referenceLength * length);
+		const sine =
+			(reference[0] * tangent[1] - reference[1] * tangent[0]) / (referenceLength * length);
+		spread = Math.max(
+			spread,
+			Math.abs(Math.atan2(sine, Math.max(-1, Math.min(1, cosine)))) * RADIANS,
+		);
+	}
+	return spread > MAX_CENTRE_FRAME_TANGENT_DEGREES
+		? { degrees: spread, reason: 'curved-wall-centre-frame' }
+		: { degrees: spread };
+}
 
 function insidePolygon(
 	vertices: readonly (readonly [number, number])[],
@@ -162,10 +205,14 @@ export function evaluateAperture(reference: ApertureReference): ApertureEvaluati
 		center[2] + normal[2] * normalOffset,
 	];
 	const vertices = outline.map(([x, y]) => add(origin, add(scale(tangent, x), [0, y, 0] as Vec3)));
+	const spread = tangentSpreadDegrees(opening, wall);
 	return {
 		status: 'qualified',
 		identity: reference.id,
 		pointValid: true,
+		centreFrameQualified: spread.reason === undefined,
+		tangentSpreadDegrees: spread.degrees,
+		...(spread.reason === undefined ? {} : { centreFrameReason: spread.reason }),
 		frame: {
 			identity: reference.id,
 			origin,

@@ -33,6 +33,11 @@ export function certifyAperture(input: {
 		identity,
 		pointValid,
 		crossed: false,
+		centreFrameQualified: evaluation.status === 'qualified' && evaluation.centreFrameQualified,
+		tangentSpreadDegrees: evaluation.status === 'qualified' ? evaluation.tangentSpreadDegrees : 180,
+		...(evaluation.status === 'qualified' && evaluation.centreFrameReason !== undefined
+			? { centreFrameReason: evaluation.centreFrameReason }
+			: {}),
 	};
 	const toward = sub(request.aperture.point, authoredPoint);
 	const apertureDirection =
@@ -62,6 +67,7 @@ export function certifyAperture(input: {
 	if (!centralCrossing)
 		return {
 			certificate: {
+				...base,
 				status: 'blocked',
 				reason: 'selected-opening',
 				transmission: 0,
@@ -74,6 +80,7 @@ export function certifyAperture(input: {
 	if (result.status === 'clear')
 		return {
 			certificate: {
+				...base,
 				status: 'clear',
 				transmission: rec709Luminance(result.transmission),
 				identity,
@@ -83,7 +90,7 @@ export function certifyAperture(input: {
 			frame,
 		};
 	return {
-		certificate: { ...result, transmission: 0, identity, pointValid: true, crossed: true },
+		certificate: { ...base, ...result, transmission: 0, identity, pointValid: true, crossed: true },
 		frame,
 	};
 }

@@ -4,7 +4,7 @@
  * result never collapses into "unreachable".
  */
 import type { SceneGeographicSky } from '@portfolio/project-model/units';
-import { candidateOf, type SunlightCandidate } from './sunlight-candidate';
+import { candidateOf, compareCandidates, type SunlightCandidate } from './sunlight-candidate';
 import type { SunlightProvenance } from './sunlight-binding';
 import type { SunSeason, SunlightSearch } from './search';
 import type { SunlightCertificate } from './certify';
@@ -43,19 +43,14 @@ export function certifyBranches(
 		let visibleTo: number | null = null;
 		let runFrom: number | null = null;
 		let runTo: number | null = null;
-		let runBest: SunlightCertificate | null = null;
-		let rejectedBest: SunlightCertificate | null = null;
+		let runBest: SunlightCandidate | null = null;
+		let rejectedBest: SunlightCandidate | null = null;
+		const identity = { branchKey: branch.branchKey, branchRank: branch.rank, source };
 		const flushRun = () => {
 			if (runFrom === null || runTo === null || runBest === null) return;
 			if (visibleFrom === null) visibleFrom = runFrom;
 			visibleTo = runTo;
-			candidates.push(
-				candidateOf(runBest, 'natural', sky, baseUtc, runFrom, runTo, branch.season, {
-					branchKey: branch.branchKey,
-					branchRank: branch.rank,
-					source,
-				}),
-			);
+			candidates.push({ ...runBest, visibleFromUtc: runFrom, visibleToUtc: runTo });
 			runFrom = null;
 			runTo = null;
 			runBest = null;
@@ -67,28 +62,37 @@ export function certifyBranches(
 			if (certificate.status === 'visible' || certificate.status === 'approximate') {
 				if (runFrom === null) runFrom = seconds;
 				runTo = seconds;
-				if (!runBest || certificate.angularErrorDegrees < runBest.angularErrorDegrees)
-					runBest = certificate;
-			} else {
-				flushRun();
-				if (!rejectedBest || certificate.angularErrorDegrees < rejectedBest.angularErrorDegrees)
-					rejectedBest = certificate;
-			}
-		}
-		flushRun();
-		if (rejectedBest)
-			rejected.push(
-				candidateOf(
-					rejectedBest,
+				const candidate = candidateOf(
+					certificate,
 					'natural',
 					sky,
 					baseUtc,
-					rejectedBest.utcSeconds,
-					rejectedBest.utcSeconds,
+					seconds,
+					seconds,
 					branch.season,
-					{ branchKey: branch.branchKey, branchRank: branch.rank, source },
-				),
-			);
+					identity,
+				);
+				// The complete deterministic candidate rank, not angular error
+				// alone, chooses the representative of this visible run.
+				if (!runBest || compareCandidates(candidate, runBest) < 0) runBest = candidate;
+			} else {
+				flushRun();
+				const candidate = candidateOf(
+					certificate,
+					'natural',
+					sky,
+					baseUtc,
+					certificate.utcSeconds,
+					certificate.utcSeconds,
+					branch.season,
+					identity,
+				);
+				if (!rejectedBest || compareCandidates(candidate, rejectedBest) < 0)
+					rejectedBest = candidate;
+			}
+		}
+		flushRun();
+		if (rejectedBest) rejected.push(rejectedBest);
 		branches.push({
 			startUtc: branch.startUtc,
 			endUtc: branch.endUtc,

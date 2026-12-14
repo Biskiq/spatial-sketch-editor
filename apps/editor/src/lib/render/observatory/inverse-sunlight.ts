@@ -34,7 +34,13 @@ import {
 	type SunlightBinding,
 } from './sunlight-binding';
 import { certifyBranches, type SunlightBranch } from './sunlight-branches';
-import { civilDateKey, searchSunlight, type SeasonalSeeds, type SearchCost } from './search';
+import {
+	civilDateKey,
+	DEFAULT_ANGULAR_RATE_DEGREES_PER_SECOND,
+	searchSunlight,
+	type SeasonalSeeds,
+	type SearchCost,
+} from './search';
 import { receiverIssue, receiverNormal, receiverPoint, type Receiver } from './receiver';
 import { domainOf, type SunlightDomain } from './sunlight-domain';
 import {
@@ -155,7 +161,10 @@ export type InverseSunlightResult = {
 		readonly clearFraction: number;
 	};
 	readonly seeds: SeasonalSeeds | null;
-	readonly complete: boolean;
+	/** Every integer second in the domain was enumerated or pruned by proof. */
+	readonly temporalComplete: boolean;
+	/** Every branch second selected by the temporal result was certified. */
+	readonly opticalComplete: boolean;
 	readonly pinnedDirection?: Vec3;
 };
 
@@ -185,7 +194,8 @@ function emptyResult(
 		domain: null,
 		tolerance,
 		seeds: null,
-		complete: false,
+		temporalComplete: false,
+		opticalComplete: false,
 	};
 }
 
@@ -237,7 +247,8 @@ function pinnedResult(
 			civilEnd: civilDateKey(domain.days[domain.days.length - 1]!),
 			days: domain.days.length,
 		},
-		complete: true,
+		temporalComplete: true,
+		opticalComplete: true,
 		...(direction ? { pinnedDirection: direction } : {}),
 	};
 }
@@ -246,8 +257,8 @@ function outcomeOf(
 	candidates: readonly SunlightCandidate[],
 	rejected: readonly SunlightCandidate[],
 	closest: SunlightCandidate | null,
-	complete: boolean,
-	searchComplete: boolean,
+	temporalComplete: boolean,
+	opticalComplete: boolean,
 	branchCount: number,
 ): { status: InverseSunlightStatus; reason: string } {
 	const definitive = candidates.filter((candidate) => candidate.certificate.definitive);
@@ -258,11 +269,11 @@ function outcomeOf(
 		};
 	if (candidates.length > 0)
 		return { status: 'approximate', reason: 'no-qualified-visibility-model' };
-	if (!complete)
-		return {
-			status: 'indeterminate',
-			reason: searchComplete ? 'visibility-budget-exhausted' : 'bounded-search-unresolved',
-		};
+	// Temporal and optical completion are separate statements. A complete
+	// temporal enumeration with an exhausted certification budget is still
+	// indeterminate, not a negative result.
+	if (!temporalComplete) return { status: 'indeterminate', reason: 'bounded-search-unresolved' };
+	if (!opticalComplete) return { status: 'indeterminate', reason: 'visibility-budget-exhausted' };
 	if (branchCount === 0)
 		return { status: 'unreachable', reason: 'no-sun-within-tolerance-in-the-requested-calendar' };
 	const witness = rejected[0] ?? closest;
@@ -325,6 +336,14 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 			!Number.isFinite(request.angularRateDegreesPerSecond))
 	)
 		return emptyResult('invalid', 'angular-rate-bound-out-of-range', tolerance);
+	// A caller may spend more than the proven bound but cannot lower it and
+	// still receive a complete search. `searchSunlight` keeps its explicit
+	// qualification-only override; this public operation does not.
+	if (
+		request.angularRateDegreesPerSecond !== undefined &&
+		request.angularRateDegreesPerSecond < DEFAULT_ANGULAR_RATE_DEGREES_PER_SECOND
+	)
+		return emptyResult('invalid', 'angular-rate-bound-unsafe', tolerance);
 	const discSamples = Math.round(request.discSamples ?? DEFAULT_DISC_SAMPLES);
 	if (discSamples < 4 || discSamples > 4096)
 		return emptyResult('invalid', 'disc-samples-out-of-range', tolerance);
@@ -343,7 +362,11 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 	if (dot(target, receiverNormal(request.receiver)) <= 0)
 		return emptyResult('invalid', 'backwards-target', tolerance);
 	if (target[1] <= 0)
-		return { ...emptyResult('unreachable', 'target-below-horizon', tolerance), complete: true };
+		return {
+			...emptyResult('unreachable', 'target-below-horizon', tolerance),
+			temporalComplete: true,
+			opticalComplete: true,
+		};
 	const calendar = request.calendar ?? { kind: 'day' };
 	const domain = domainOf(request.sky, calendar, locks);
 	if (typeof domain === 'string') return emptyResult('invalid', domain, tolerance);
@@ -430,13 +453,14 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 				pinnedCandidateIdentity(source),
 			)
 		: null;
-	const complete = search.complete && certificationComplete;
+	const temporalComplete = search.complete;
+	const opticalComplete = certificationComplete;
 	const { status, reason } = outcomeOf(
 		candidates,
 		rejected,
 		closest,
-		complete,
-		search.complete,
+		temporalComplete,
+		opticalComplete,
 		search.branches.length,
 	);
 
@@ -464,7 +488,8 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		},
 		tolerance,
 		seeds: search.seeds,
-		complete,
+		temporalComplete,
+		opticalComplete,
 	};
 }
 

@@ -102,7 +102,7 @@ describe('E3 V1/G1 natural certification', () => {
 		const bound = query(open, { binding });
 		const boundCandidate = bound.candidates[0]!;
 		const acceptance = sunlightAcceptance(sky, boundCandidate, {
-			current: {
+			current: () => ({
 				revision: binding.revision,
 				sourceContentId: binding.sourceContentId,
 				apertureKey: apertureKey({
@@ -111,11 +111,11 @@ describe('E3 V1/G1 natural certification', () => {
 					evaluated: open.evaluated,
 				}),
 				opticalEpoch: open.scene.epoch(),
-			},
+			}),
 		});
 		expect(acceptance.kind).toBe('accepted');
 		const movedPoint = sunlightAcceptance(sky, boundCandidate, {
-			current: {
+			current: () => ({
 				revision: binding.revision,
 				sourceContentId: binding.sourceContentId,
 				apertureKey: apertureKey({
@@ -124,7 +124,7 @@ describe('E3 V1/G1 natural certification', () => {
 					evaluated: open.evaluated,
 				}),
 				opticalEpoch: open.scene.epoch(),
-			},
+			}),
 		});
 		expect(movedPoint).toEqual({ kind: 'refused', reason: 'stale-aperture' });
 	});

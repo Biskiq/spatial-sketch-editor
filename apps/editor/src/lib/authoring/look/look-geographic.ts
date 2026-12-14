@@ -47,7 +47,8 @@ export function createGeographicAuthoring(input: {
 		options: {
 			readonly locks?: SunlightLocks;
 			readonly allowApproximate?: boolean;
-			readonly current?: SunlightAcceptanceContext;
+			/** Read live accepted and optical dependencies at write time. */
+			readonly current?: () => SunlightAcceptanceContext;
 		} = {},
 	): Promise<boolean> => {
 		const current = sky();
@@ -89,7 +90,8 @@ export function createGeographicAuthoring(input: {
 			options?: {
 				readonly locks?: SunlightLocks;
 				readonly allowApproximate?: boolean;
-				readonly current?: SunlightAcceptanceContext;
+				/** Read live accepted and optical dependencies at write time. */
+				readonly current?: () => SunlightAcceptanceContext;
 			},
 		): Promise<boolean> {
 			return acceptProposal(proposal, options);

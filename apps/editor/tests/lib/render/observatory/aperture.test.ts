@@ -148,17 +148,70 @@ describe('E3 evaluated aperture identity and path', () => {
 		expect(certificate.aperture.identity).toBe('opening');
 		expect(certificate.aperture.pointValid).toBe(true);
 		expect(certificate.aperture.crossed).toBe(true);
+		expect(certificate.aperture.centreFrameQualified).toBe(true);
 		expect(certificate.disc.outsideOpening).toBe(0);
 		expect(certificate.disc.fractionLower).toBeLessThanOrEqual(certificate.disc.fraction);
 		expect(certificate.disc.fractionUpper).toBeGreaterThanOrEqual(certificate.disc.fraction);
 	});
+
+	it('withholds definitive certification for a curved host wall outside the centre frame', () => {
+		const center = open.evaluated.opening.center;
+		const sample = open.evaluated.wall.samples[0]!;
+		const half = open.evaluated.opening.width / 2;
+		const rotatedTangent = (degrees: number): [number, number] => {
+			const angle = (degrees * Math.PI) / 180;
+			return [
+				center.tangent[0] * Math.cos(angle) - center.tangent[1] * Math.sin(angle),
+				center.tangent[0] * Math.sin(angle) + center.tangent[1] * Math.cos(angle),
+			];
+		};
+		const samples = [-1, 0, 1].map((step) => {
+			const tangent = rotatedTangent(step * 1.2);
+			return {
+				...sample,
+				point: [
+					center.point[0] + center.tangent[0] * step * half,
+					center.point[1] + center.tangent[1] * step * half,
+				] as [number, number],
+				distance: center.distance + step * half,
+				tangent,
+				normal: [-tangent[1], tangent[0]] as [number, number],
+			};
+		});
+		const naturalResult = natural(open);
+		const utcSeconds = naturalResult.candidates[0]!.utcSeconds;
+		const certificate = certifySunlightAt({
+			sky,
+			scene: open.scene,
+			aperture: {
+				id: 'opening',
+				point: open.a,
+				evaluated: { ...open.evaluated, wall: { ...open.evaluated.wall, samples } },
+			},
+			receiver: upwardReceiver(open.p),
+			receiverPoint: open.p,
+			target: open.target,
+			utcSeconds,
+			angularToleranceDegrees: 0.05,
+			metricToleranceMeters: 0.01,
+			clearFraction: 0.5,
+			discSamples: 64,
+		});
+		expect(certificate.aperture.centreFrameQualified).toBe(false);
+		expect(certificate.aperture.tangentSpreadDegrees).toBeGreaterThan(1);
+		expect(certificate.aperture.centreFrameReason).toBe('curved-wall-centre-frame');
+		expect(certificate.causes).toContain('aperture-curvature');
+		expect(certificate.status).toBe('approximate');
+		expect(certificate.definitive).toBe(false);
+	});
 });
 
 describe('E3 partial-disc threshold and uncertainty', () => {
-	it('treats the exact resolved fraction as a pass and the next band as partial', () => {
+	it('passes a resolved margin and leaves a threshold inside the uncertainty unresolved', () => {
 		const permissive = natural(slit, { angularToleranceDegrees: 0.1, clearFraction: 0.2 });
 		expect(permissive.status).toBe('certified');
 		const candidate = permissive.candidates[0]!;
+		const fraction = candidate.certificate.disc.fraction;
 		const exact = certifySunlightAt({
 			sky,
 			scene: slit.scene,
@@ -169,13 +222,53 @@ describe('E3 partial-disc threshold and uncertainty', () => {
 			utcSeconds: candidate.utcSeconds,
 			angularToleranceDegrees: 0.1,
 			metricToleranceMeters: 0.01,
-			clearFraction: candidate.certificate.disc.fraction,
+			clearFraction: Math.max(0, fraction - 0.05),
 			discSamples: 64,
 		});
 		expect(exact.disc.uncertain).toBe(0);
+		expect(exact.disc.thresholdDecision).toBe('pass');
 		expect(exact.status).toBe('visible');
 		expect(exact.definitive).toBe(true);
 		expect(exact.disc.passed).toBe(true);
+		expect(exact.disc.fractionLower).toBeLessThanOrEqual(exact.disc.fraction);
+
+		const probe = certifySunlightAt({
+			sky,
+			scene: slit.scene,
+			aperture: { id: 'opening', point: slit.a, evaluated: slit.evaluated },
+			receiver: upwardReceiver(slit.p),
+			receiverPoint: slit.p,
+			target: slit.target,
+			utcSeconds: candidate.utcSeconds,
+			angularToleranceDegrees: 0.1,
+			metricToleranceMeters: 0.01,
+			clearFraction: fraction,
+			discSamples: 64,
+		});
+		const near = certifySunlightAt({
+			sky,
+			scene: slit.scene,
+			aperture: { id: 'opening', point: slit.a, evaluated: slit.evaluated },
+			receiver: upwardReceiver(slit.p),
+			receiverPoint: slit.p,
+			target: slit.target,
+			utcSeconds: candidate.utcSeconds,
+			angularToleranceDegrees: 0.1,
+			metricToleranceMeters: 0.01,
+			clearFraction: probe.disc.fraction,
+			discSamples: 64,
+		});
+		expect(near.disc.thresholdDecision).toBe('unresolved');
+		expect(near.disc.passed).toBe(false);
+		expect(near.disc.refinement.initialSamples).toBe(64);
+		expect(near.disc.samples).toBe(1024);
+		expect(near.disc.refinement.levels).toBe(2);
+		expect(near.disc.refinement.capped).toBe(true);
+		expect(near.disc.sampledFractionLower).toBeLessThanOrEqual(near.disc.fraction);
+		expect(near.disc.sampledFractionUpper).toBeGreaterThanOrEqual(near.disc.fraction);
+		expect(near.disc.quadratureUncertainty).toBeGreaterThan(0);
+		expect(near.status).toBe('indeterminate');
+		expect(near.definitive).toBe(false);
 
 		const above = certifySunlightAt({
 			sky,
@@ -187,10 +280,11 @@ describe('E3 partial-disc threshold and uncertainty', () => {
 			utcSeconds: candidate.utcSeconds,
 			angularToleranceDegrees: 0.1,
 			metricToleranceMeters: 0.01,
-			clearFraction: Math.min(1, candidate.certificate.disc.fraction + 0.01),
+			clearFraction: Math.min(1, fraction + 0.1),
 			discSamples: 64,
 		});
 		expect(above.disc.uncertain).toBe(0);
+		expect(above.disc.thresholdDecision).toBe('fail');
 		expect(above.disc.passed).toBe(false);
 		expect(above.status).toBe('partial-disc');
 		expect(above.definitive).toBe(true);

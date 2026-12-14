@@ -20,21 +20,32 @@ Tests: `apps/editor/tests/lib/render/observatory/` and the added cases in
   midpoint; the bound now uses the **farther integer endpoint**, `max(mid − lo, hi − mid)`. A
   600 s coarse interval is pruned only when its lower bound exceeds tolerance; suspect intervals
   recurse to one second. A sub-second dip is outside the declared one-second temporal resolution.
+- Temporal enumeration and optical certification are separate completion statements. A complete
+  search with an exhausted certification budget is `indeterminate`, never `unreachable`.
 - Every candidate is certified with the actual `topocentricSun` direction, E1
   `worldTransmittance`/`resolveCelestialBody`, E2 `shadow` at the receiver, V1
   `queryOpticalScene` for the aperture path and each disc sample, and G1 `sampleEmitter` with a
-  cone emitter.
+  cone emitter. A near-threshold disc refines from the caller grid to 16² and 32², bounded at two
+  refinements. Sampled-ray uncertainty and grid quadrature uncertainty are reported separately;
+  an undecided threshold stays `unresolved` and is never a definitive pass.
 - The aperture is the evaluated architecture: the request names a compiled `CompiledOpening`, its
   host `CompiledPhysicalWall`, the sill datum and one selected point. Identity, hosting, selected
   cross-section membership and per-path finite-opening crossing are checked. A clear V1 ray through
-  another hole is not counted as passage through the authored opening.
+  another hole is not counted as passage through the authored opening. The centre tangent is the
+  qualified frame only while the local tangent change over the opening is ≤ 1°; a stronger curve
+  is reported as `aperture-curvature`, `approximate` and non-definitive.
 - Geometric reachability, horizon, occlusion, cloud attenuation, approximation and indeterminate
   results stay separate. A missing V1 scene is `approximate`, never `certified`. An unresolved
   V1 direction, a threshold that uncertainty can flip, or an exhausted certification budget is
   never definitive.
 - Transient proposals carry the accepted revision, source content identity, semantic Sky key,
-  compiled opening/point key and V1 generation. Acceptance refuses a stale revision, content, Sky,
-  aperture or optical scene before F.4 performs its own revision check.
+  compiled opening/point key and V1 generation. Acceptance reads those identities through a live
+  provider at write time and refuses a stale revision, content, Sky, aperture or optical scene
+  before F.4 performs its own revision check.
+- The production witness accepts an E3 proposal through `createGeographicAuthoring` and the real
+  F.4 coordinator, then reads the World's own `worldEnvironmentLook`. Undo restores the exact
+  baseline content identity and light; a cold validated envelope resolves the same light. No
+  creator-facing UI was added.
 - Natural acceptance writes only `environment.sky.instant.utcSeconds`. Artistic acceptance writes
   only `environment.artistic.sunDirection`; clearing writes that field as null. No inverse
   constraint, second planner or second environment authority is introduced.
@@ -46,14 +57,16 @@ Tests: `apps/editor/tests/lib/render/observatory/` and the added cases in
 | --- | --- |
 | Inputs and locks | `InverseSunlightRequest`: accepted `SceneGeographicSky`, fixed day / civil date / interval (≤ 366 days), evaluated aperture `{id, point, evaluated}`, optional source binding, finite receiver, authored receiver point, angular/metric tolerance, clear fraction, disc sample count and optional V1 scene. `environment: false` is refused; `civilDate: true` restricts search and acceptance. |
 | Receiver geometry | `receiver.ts` admits ordered finite planes and explicit triangles, validates finite unit axes, orthogonal `u`/`v`, positive extents and a receiving-side normal. The forward beam rejects a parallel ray, negative distance, a hit outside the finite extent and a backward incidence. The miss distance is reported against the authored point. |
-| Search | `search.ts` evaluates the LF4 topocentric Sun, seeds both declination crossings and daily transits, and runs deterministic branch-and-bound. `intervalAngularBounds` uses the farther endpoint of the integer interval. Branches are sorted by best error, then start/end, and carry a stable `branchKey` and rank. Adjacent seconds coalesce. Budget exhaustion is indeterminate. |
-| Aperture | `aperture.ts` validates the compiled opening against its host wall and selected point against the authored cross-section/profile. `apertureCrossing` intersects a receiver-to-Sun ray with that finite opening plane. No second opening representation is authored. |
-| Certification | `certify.ts` reports angular error, miss/limit and projection, compiled aperture identity/point/crossing, G1 disc fraction with visible/blocked/uncertain/outside-opening counts, E1 direct/effective illuminance, E2 cloud transmission, grazing sensitivity, separate causes and a definitive flag. |
-| Threshold policy | The caller declares the required clear fraction (> 0). A definitive pass needs `visible / samples >= threshold`, at least one clear sample, zero unresolved samples and a qualified aperture. The certificate reports `fractionLower = visible/total` and `fractionUpper = (visible+uncertain)/total`; uncertainty that can cross the threshold is `indeterminate`. The default is 0.5. |
-| Binding | `sunlightProvenance` stamps `revision`, `sourceContentId`, semantic Sky key, compiled opening/point key and `OpticalScene.epoch()`. `sunlightAcceptance` compares the live context and returns `stale-source-revision`, `stale-source-content`, `stale-sky`, `stale-aperture` or `stale-optical-scene`. |
+| Search | `search.ts` evaluates the LF4 topocentric Sun, seeds both declination crossings and daily transits, and runs deterministic branch-and-bound. `intervalAngularBounds` uses the farther endpoint of the integer interval. Branches are sorted by best error, then start/end, and carry a stable `branchKey` and rank. Adjacent seconds coalesce. Budget exhaustion is indeterminate. The public query rejects a caller rate below the proven 0.005°/s bound with `angular-rate-bound-unsafe`; the lower-level search override is qualification-only. |
+| Aperture | `aperture.ts` validates the compiled opening against its host wall and selected point against the authored cross-section/profile. `apertureCrossing` intersects a receiver-to-Sun ray with that finite opening plane. Local tangent spread over the opening width is reported; above 1° the centre-frame approximation is explicitly non-definitive. No second opening representation is authored. |
+| Certification | `certify.ts` reports angular error, miss/limit and projection, compiled aperture identity/point/crossing, centre-frame qualification, G1 disc fraction with visible/blocked/sampled-uncertain/quadrature uncertainty/outside-opening counts, E1 direct/effective illuminance, E2 cloud transmission, grazing sensitivity, separate causes and a definitive flag. |
+| Threshold policy | The caller declares the required clear fraction (> 0). The certificate keeps two uncertainty statements: `sampledFractionLower/Upper` from unresolved V1 samples, and `quadratureUncertainty` from the grid cell floor plus coarse/fine convergence. Their combined interval is `fractionLower/Upper`; `thresholdDecision` is `pass`, `fail` or `unresolved`. A near-threshold grid refines 64 → 256 → 1,024 samples and then stops; an unresolved cap is `indeterminate`, never definitive. The default is 0.5. |
+| Completion | `inverseSunlight` returns `temporalComplete` and `opticalComplete` separately. `outcomeOf` reports `bounded-search-unresolved` or `visibility-budget-exhausted` before any negative reachability status. |
+| Branch representative | `sunlight-branches.ts` creates a candidate for each visible second and selects the run representative with `compareCandidates` — angular error, miss, distance from the accepted instant, then UTC — not angular error alone. |
+| Binding | `sunlightProvenance` stamps `revision`, `sourceContentId`, semantic Sky key, compiled opening/point key and `OpticalScene.epoch()`. `sunlightAcceptance` calls the caller's live dependency provider at acceptance time and returns `stale-source-revision`, `stale-source-content`, `stale-sky`, `stale-aperture` or `stale-optical-scene`. |
 | Outcomes | `certified`, `approximate`, `indeterminate`, `unreachable`, `occluded`, `atmospheric`, `partial-disc`, `missed-receiver`, `out-of-tolerance`, `below-horizon`, `invalid`, `artistic-pin`. Angular tolerance is reported separately from the finite-receiver metric miss. |
 | Ranking and retention | Angular error, then miss distance, then distance from the accepted instant, then UTC. `retainSunlightCandidate` keeps the current branch while it remains in the new result and switches only after the branch leaves tolerance. |
-| Acceptance | `sunlightAcceptance` returns one sparse patch and its field list. A non-definitive candidate is refused by default; `allowApproximate` is explicit. The authoring seam writes with the candidate's stamped revision, so F.4 itself refuses a stale write. |
+| Acceptance | `sunlightAcceptance` returns one sparse patch and its field list. A non-definitive candidate is refused by default; `allowApproximate` is explicit. The authoring seam writes with the candidate's stamped revision, so F.4 itself refuses a stale write. `observatory-production-consumer.test.ts` exercises the real seam, `worldEnvironmentLook`, actual Undo and cold runtime preparation. |
 | Artistic | An existing pin makes the natural search return `artistic-pin` with the pin's predicted certificate. `proposeArtisticSunlight` still runs the same evaluated aperture, V1 and disc checks. Clearing restores the Natural instant. |
 | Determinism | Stable seeds, sorted intervals, stable candidate comparator and no clock. Local presentation uses the accepted fixed offset only. |
 
@@ -76,9 +89,12 @@ seasonal branch.
 | Polar winter, same fixed target | `unreachable`, 0 branches, `complete` | — | 0 | 0 | 0 / 0 | — | — | — |
 
 The narrow-slit certificate also reports `outsideOpening = 23` (rays that miss the selected finite
-slit) and `uncertain = 0`. A threshold equal to `0.484375` passes definitively; a threshold
-`0.494375` refuses as `partial-disc`, also definitively. With unresolved V1 directions the same
-fixture returns `indeterminate`, `definitive: false`, and no candidate.
+slit) and `uncertain = 0`. The initial 64-sample fraction is 0.484375. A threshold 0.05 below that
+fraction passes definitively; a threshold 0.1 above it refuses as `partial-disc`, also definitively.
+A threshold at the final refined fraction is inside the one-cell quadrature interval: the grid
+refines 64 → 256 → 1,024 samples (two levels, `capped: true`) and remains `unresolved`,
+`indeterminate`, `definitive: false`. With unresolved V1 directions the same fixture returns
+`indeterminate`, `definitive: false`, and no candidate.
 
 The one-second oracle found exactly the same seconds as the solver for the narrow branch, the
 near-zenith branch, the flat June-solstice minimum and the polar civil day; each seasonal candidate
@@ -133,6 +149,22 @@ the result reports only those searched days.
 | Point above the lintel | `invalid-aperture`, reason `point-outside-opening`; acceptance refused even with the real opening named. |
 | Unqualified V1 scene | All disc directions unresolved, status `indeterminate`, `definitive: false`, no candidate. |
 
+### Production optical consumer
+
+`observatory-production-consumer.test.ts` uses the compiled aperture fixture, `inverseSunlight`,
+the real `createGeographicAuthoring` write gate and the F.4 `createAcceptanceCoordinator`. The
+live dependency callback reads `acceptedRevision()` and `sourceContentId` from the coordinator.
+After the accepted instant:
+
+- `worldEnvironmentLook` (the World's production resolver) reports a new `recipeKey`, a changed
+  `direction` and positive `lightIntensity`;
+- `coordinator.undo()` restores the baseline content identity and the baseline `recipeKey`;
+- canonical serialization, strict validation, `prepareUnitRuntime` and a cold
+  `worldEnvironmentLook` resolve the same `recipeKey` and direction.
+
+The witness passed in 5.4 s in the final run. It adds no UI and no second environment
+authority.
+
 ### Acceptance, branch retention, Undo and cold reopen
 
 - The pure acceptance tests cover candidate-unbound, missing current context, non-definitive
@@ -160,20 +192,25 @@ the result reports only those searched days.
    narrower than one second, between two sampled seconds, is outside the contract.
 2. **Angular bound.** `0.005°/s` is conservative for the admitted 1900–2100 LF4 topocentric range.
    The sampled maximum is 0.004167852°/s and the component sum is 0.004189668°/s; the whole range
-   was not exhaustively evaluated at every second. A caller may override the bound, but a smaller
-   value is a caller assertion.
+   was not exhaustively evaluated at every second. A caller may spend more than this bound, but
+   `inverseSunlight` refuses a smaller assertion with `angular-rate-bound-unsafe`; the lower-level
+   `searchSunlight` override exists only for the adversarial qualification witnesses.
 3. **Integer midpoint.** The corrected bound uses the farther endpoint. A two-second search
    witness at 0.00417°/s exposes the old half-span defect; at 0.005°/s the 0.5 s difference on a
    601 s span is masked by the bound's physical margin. See the odd-interval note.
-4. **Disc sampling.** G1's cone sampler is used at an 8 × 8 stratified grid (64 samples) by default.
-   A partial disc reports its clear fraction and uncertain count; a threshold near a sampled
-   fraction can flip with a different sample count. The default clear fraction is 0.5 and the
+4. **Disc sampling and uncertainty.** G1's cone sampler is used at an 8 × 8 stratified grid (64
+   samples) by default. Sampled-ray uncertainty counts directions whose V1 path is unresolved.
+   Quadrature uncertainty is the larger of the final one-cell fraction and the coarse/fine
+   fraction change. Their combined interval decides the threshold. A near-threshold grid refines
+   to 16² and 32² (two levels, 1,024 samples), then stops; if the interval still straddles the
+   threshold the result is `unresolved`, not a pass. The default clear fraction is 0.5 and the
    per-sample transmission floor is 0.01.
 5. **Aperture profile / curvature.** Identity, hosting and selected-point membership use the
    compiled opening's center frame and authored profile. The crossing test is a finite planar
-   opening at the selected through-thickness station; a strongly curved host wall would need a
-   per-station frame rather than the center tangent. Straight and moderately curved compiled walls
-   are the qualified case.
+   opening at the selected through-thickness station. The qualified case is a local tangent spread
+   of at most 1° over the opening width. A stronger curve reports `aperture-curvature`, status
+   `approximate` and `definitive: false`; the planar centre-frame result is never a definitive
+   certificate. A per-station frame is the follow-up for such geometry.
 6. **Spatial tolerance.** The acceptance limit is the larger of 1 cm, the caller's metric tolerance
    and the projected solar-disc footprint. At low Sun the footprint dominates: the open-wall case at
    8.5° gives a 0.127 m limit, and the 0.14° slit gives 0.752 m. A one-centimetre floor is not
@@ -199,13 +236,19 @@ the result reports only those searched days.
 13. **Cloud treatment.** Heavy attenuation is reported only when a cloud layer exists with positive
     coverage and either its transmission or the effective illuminance is below the declared
     threshold. A clear low Sun is dim by extinction, not overcast.
-14. **UI.** No new creator-facing UX was introduced, so no Observatory screenshot or pointer flow was
-    added or exercised. Preview is verified as the no-write seam plus cold runtime preparation;
-    actual interactive Undo and Preview playback were not viewed in a browser. The cloud edit is a
-    planner payload with no Weather control in this change.
+14. **UI and Preview.** No new creator-facing UX was introduced, so no Observatory screenshot or
+    pointer flow was added or exercised. Preview is verified as the no-write seam, production
+    `worldEnvironmentLook`, actual coordinator Undo and cold runtime preparation; interactive
+    Preview playback was not viewed in a browser. The cloud edit is a planner payload with no
+    Weather control in this change.
 15. **Artistic path.** The pin is a predicted certificate, not a natural time. It uses the accepted
     instant's ephemeris distance and the explicit direction; it cannot pass an opaque wall because
     the same evaluated aperture and disc checks still run.
+
+## Qualification head
+
+The code and records in this file were qualified on the final pushed head of PR #583. The PR
+description records that exact commit; no CI result is claimed here.
 
 ## Verification commands
 
@@ -216,6 +259,6 @@ npm run check                                              # svelte-check: 0 err
 npm run test:arch                                          # 478 arch tests pass, budgets hold
 ```
 
-Observed at the qualifying head: 59/59 E3 and Look tests, 22/22 geographic planner tests, 0
+Observed at the qualifying head: 63/63 E3 and Look tests, 22/22 geographic planner tests, 0
 svelte-check errors (12 pre-existing warnings), and 478/478 architecture tests with the file and
 function budgets at their shrink-only counts.

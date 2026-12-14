@@ -153,7 +153,7 @@ describe('E3 exhaustive temporal qualification', () => {
 		const tolerance = 0.005;
 		const result = inverseSunlight(requestFor(sky, target, tolerance, '2026-03-20'));
 		expect(['certified', 'approximate']).toContain(result.status);
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
 		expect(result.searchCost.unresolvedSeconds).toBe(0);
 		const oracle = geometricOracle(
 			sky,
@@ -177,7 +177,7 @@ describe('E3 exhaustive temporal qualification', () => {
 		const tolerance = 0.1;
 		const result = inverseSunlight(requestFor(EQUATOR, target, tolerance, '2026-03-20'));
 		expect(['certified', 'approximate']).toContain(result.status);
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
 		const oracle = geometricOracle(
 			EQUATOR,
 			target,
@@ -196,7 +196,7 @@ describe('E3 exhaustive temporal qualification', () => {
 		const target = targetAt(sky, Date.UTC(2026, 5, 21, 16) / 1000);
 		const tolerance = 0.01;
 		const result = inverseSunlight(requestFor(sky, target, tolerance, '2026-06-21'));
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
 		expect(['certified', 'approximate']).toContain(result.status);
 		expect(result.branches).toHaveLength(1);
 		const oracle = geometricOracle(
@@ -217,7 +217,7 @@ describe('E3 exhaustive temporal qualification', () => {
 			...requestFor(sky, target, tolerance, '2026-05-01'),
 			calendar: { kind: 'interval', startDate: '2026-05-01', endDate: '2026-08-31' },
 		});
-		expect(result.complete).toBe(true);
+		expect(result.temporalComplete).toBe(true);
 		expect(result.candidates.length).toBeGreaterThanOrEqual(2);
 		// Deterministic branch ranking: lower best error first, then earlier start.
 		expect(result.branches.map((branch) => branch.rank)).toEqual(
@@ -268,7 +268,7 @@ describe('E3 exhaustive temporal qualification', () => {
 		const target = targetAt(sky, Date.UTC(2026, 5, 20, 23, 30) / 1000);
 		const summer = inverseSunlight(requestFor(sky, target, 0.1, '2026-06-21'));
 		expect(['certified', 'approximate']).toContain(summer.status);
-		expect(summer.complete).toBe(true);
+		expect(summer.temporalComplete).toBe(true);
 		for (const candidate of summer.candidates) expect(candidate.civilDate).toBe('2026-06-21');
 		const oracle = geometricOracle(
 			sky,
@@ -285,7 +285,7 @@ describe('E3 exhaustive temporal qualification', () => {
 
 		const winter = inverseSunlight(requestFor(sky, target, 0.1, '2026-12-21'));
 		expect(winter.status).toBe('unreachable');
-		expect(winter.complete).toBe(true);
+		expect(winter.temporalComplete).toBe(true);
 		expect(winter.branches).toEqual([]);
 		const winterOracle = geometricOracle(
 			sky,

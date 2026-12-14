@@ -176,12 +176,12 @@ describe('T2 P0 — the Look authoring seam', () => {
 		expect(host.accept).not.toHaveBeenCalled();
 		const written = host.look.acceptSunlight(candidate, {
 			allowApproximate: true,
-			current: {
+			current: () => ({
 				revision: 7 as never,
 				sourceContentId: 'look-test',
 				apertureKey: 'opening:unqualified',
 				opticalEpoch: null,
-			},
+			}),
 		});
 		expect(host.accept).toHaveBeenCalledTimes(1);
 		expect(host.accept).toHaveBeenCalledWith(

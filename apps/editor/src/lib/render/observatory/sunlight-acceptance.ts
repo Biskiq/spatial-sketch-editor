@@ -57,8 +57,12 @@ export function sunlightAcceptance(
 	options: {
 		readonly locks?: SunlightLocks;
 		readonly allowApproximate?: boolean;
-		/** Live accepted revision and optical dependencies. */
-		readonly current?: SunlightAcceptanceContext;
+		/**
+		 * Read the accepted revision, content identity, aperture key and optical
+		 * epoch now. A callback, not a frozen snapshot, so acceptance consumes the
+		 * live authorities at the moment of the write.
+		 */
+		readonly current?: () => SunlightAcceptanceContext;
 	} = {},
 ): SunlightAcceptance {
 	const locks = options.locks ?? {};
@@ -66,7 +70,8 @@ export function sunlightAcceptance(
 	if (candidate.source === null) return { kind: 'refused', reason: 'candidate-unbound' };
 	if (options.current === undefined)
 		return { kind: 'refused', reason: 'current-dependencies-required' };
-	const stale = staleProposalReason(candidate.source, options.current, geographicSkySourceKey(sky));
+	const current = options.current();
+	const stale = staleProposalReason(candidate.source, current, geographicSkySourceKey(sky));
 	if (stale !== null) return { kind: 'refused', reason: stale };
 	if (candidate.certificate.status !== 'visible' && candidate.certificate.status !== 'approximate')
 		return { kind: 'refused', reason: 'candidate-not-visible' };

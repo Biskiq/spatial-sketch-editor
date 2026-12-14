@@ -71,6 +71,7 @@ export type SunlightCause =
 	| 'grazing-sensitivity'
 	| 'invalid-aperture'
 	| 'aperture-unqualified'
+	| 'aperture-curvature'
 	| 'no-visibility-model'
 	| 'indeterminate';
 
@@ -95,6 +96,11 @@ export type ApertureCertificate = {
 	readonly pointValid: boolean;
 	/** The central beam crosses the finite selected opening. */
 	readonly crossed: boolean;
+	/** The opening frame is the qualified centre tangent, within the curvature limit. */
+	readonly centreFrameQualified: boolean;
+	/** Largest local tangent change over the opening span, degrees. */
+	readonly tangentSpreadDegrees: number;
+	readonly centreFrameReason?: string;
 };
 
 export type SunlightCertificate = {
@@ -204,6 +210,7 @@ function verdictOf(input: {
 		causes.push('geometric-reachability');
 	if (input.aperture.status === 'invalid') causes.push('invalid-aperture');
 	else if (input.aperture.status === 'unqualified') causes.push('aperture-unqualified');
+	if (!input.aperture.centreFrameQualified) causes.push('aperture-curvature');
 	if (belowHorizon) causes.push('below-horizon');
 	else if (geometricFraction < 1 - 1e-9) causes.push('partial-horizon');
 	if (projection.status === 'miss') causes.push('missed-receiver');
@@ -216,14 +223,14 @@ function verdictOf(input: {
 	if (input.heavyCloud) causes.push('atmospheric-attenuation');
 	if (input.sensitive) causes.push('grazing-sensitivity');
 	if (!request.scene) causes.push('no-visibility-model');
-	if (disc.uncertain > 0 && disc.passed) causes.push('indeterminate');
+	if (disc.qualified && disc.thresholdDecision === 'unresolved') causes.push('indeterminate');
+	else if (disc.uncertain > 0 && disc.passed) causes.push('indeterminate');
 
-	const needed = Math.ceil(disc.threshold * disc.samples);
-	const couldFlipToPass = disc.qualified && !disc.passed && disc.visible + disc.uncertain >= needed;
-	const couldFlipToFail = disc.qualified && disc.passed && disc.visible - disc.uncertain < needed;
-	const indeterminate =
-		input.aperture.status === 'uncertain' ||
-		(disc.qualified && disc.uncertain > 0 && (couldFlipToPass || couldFlipToFail));
+	// The threshold decision already combines sampled-ray and quadrature
+	// intervals. Unresolved means the bounded refinement could not decide;
+	// that is never a definitive pass or negative.
+	const thresholdUnresolved = disc.qualified && disc.thresholdDecision === 'unresolved';
+	const indeterminate = input.aperture.status === 'uncertain' || thresholdUnresolved;
 
 	let status: CertificateStatus;
 	if (input.aperture.status === 'invalid') status = 'invalid-aperture';
@@ -236,11 +243,13 @@ function verdictOf(input: {
 	else if (!disc.qualified) status = 'approximate';
 	else if (!disc.passed) status = disc.visible > 0 ? 'partial-disc' : 'occluded';
 	else if (input.heavyCloud) status = 'atmospheric';
+	else if (!input.aperture.centreFrameQualified) status = 'approximate';
 	else if (!request.scene) status = 'approximate';
 	else status = 'visible';
 
 	const definitive =
 		!indeterminate &&
+		input.aperture.centreFrameQualified &&
 		disc.uncertain === 0 &&
 		(status === 'invalid-aperture' ||
 			(request.scene !== undefined &&
