@@ -187,6 +187,11 @@ describe('S2 · review correctness witnesses', () => {
 		const mapped = transition.toNew(fromPath, point.roleKey, point.intrinsic);
 		expect(mapped).not.toBeNull();
 		expect(mapped!.memberPath).toBe('component:part-indep');
+		// The successor's own created entry must not shadow the replacement, so
+		// the round trip returns the predecessor, not null.
+		const back = transition.toOld(mapped!.memberPath, mapped!.roleKey, mapped!.intrinsic);
+		expect(back).not.toBeNull();
+		expect(back!.memberPath).toBe(fromPath);
 		const [outcome] = retainAuthoredTargets(transition, [
 			{
 				id: 'mark-indep',
@@ -252,6 +257,116 @@ describe('S2 · review correctness witnesses', () => {
 			})),
 		);
 		expect(outcomes.every((outcome) => outcome.kind !== 'kept' || outcome.memberPath !== 'component:part-x')).toBe(true);
+	});
+
+	it('refuses a one-to-many replacement instead of keeping the first record', () => {
+		const { base } = cabinetJourney();
+		const evaluated = evaluateObjectDefinition(base);
+		if (evaluated.kind !== 'evaluated') throw new Error('eval');
+		const repeat = base.repeats![0]!;
+		const fromId = repeat.members[1]!.id;
+		const part = evaluated.parts.find((entry) => entry.id === fromId)!;
+		const after: ObjectDefinition = {
+			...base,
+			components: [
+				...base.components,
+				{ ...part.component, id: 'part-a', name: 'Bay A' },
+				{ ...part.component, id: 'part-b', name: 'Bay B' },
+			],
+			repeats: [
+				{ ...repeat, members: repeat.members.map((member) => (member.id === fromId ? { ...member, suppressed: true } : member)) },
+			],
+		};
+		const transition = definitionTransition(
+			{ definitionId: 'd', revision: 'r1', definition: base },
+			{ definitionId: 'd', revision: 'r2', definition: after },
+			{
+				replacements: [
+					{ fromMemberId: fromId, toMemberId: 'part-a' },
+					{ fromMemberId: fromId, toMemberId: 'part-b' },
+				],
+			},
+		);
+		expect(transition.relation.ignoredReplacements).toEqual([
+			{ fromMemberId: fromId, toMemberId: 'part-a', reason: 'duplicate-predecessor' },
+			{ fromMemberId: fromId, toMemberId: 'part-b', reason: 'duplicate-predecessor' },
+		]);
+		expect(transition.relation.members.some((member) => member.outcome === 'replaced')).toBe(false);
+		const fromPath = `repeat:${BAY_REPEAT_ID}/member:${fromId}`;
+		const before = evaluatedDefinition(base, 'r1')!;
+		const member = memberAt(before, fromPath)!;
+		const surface = member.surface!.surface;
+		const point = formSurfacePoint(surface.mesh, memberFrame(surface), 0, [1 / 3, 1 / 3, 1 / 3]);
+		if ('kind' in point) throw new Error(point.code);
+		expect(transition.toNew(fromPath, point.roleKey, point.intrinsic)).toBeNull();
+	});
+
+	it('refuses a many-to-one replacement in either record order', () => {
+		const { base } = cabinetJourney();
+		const evaluated = evaluateObjectDefinition(base);
+		if (evaluated.kind !== 'evaluated') throw new Error('eval');
+		const repeat = base.repeats![0]!;
+		const [firstId, secondId] = [repeat.members[0]!.id, repeat.members[1]!.id];
+		const part = evaluated.parts.find((entry) => entry.id === firstId)!;
+		const after: ObjectDefinition = {
+			...base,
+			components: [...base.components, { ...part.component, id: 'part-shared', name: 'Shared' }],
+			repeats: [
+				{
+					...repeat,
+					members: repeat.members.map((member) => ({ ...member, suppressed: true })),
+				},
+			],
+		};
+		const transitionFor = (
+			records: readonly { fromMemberId: string; toMemberId: string }[],
+		) =>
+			definitionTransition(
+				{ definitionId: 'd', revision: 'r1', definition: base },
+				{ definitionId: 'd', revision: 'r2', definition: after },
+				{ replacements: records },
+			);
+		const forward = transitionFor([
+			{ fromMemberId: firstId, toMemberId: 'part-shared' },
+			{ fromMemberId: secondId, toMemberId: 'part-shared' },
+		]);
+		const reversed = transitionFor([
+			{ fromMemberId: secondId, toMemberId: 'part-shared' },
+			{ fromMemberId: firstId, toMemberId: 'part-shared' },
+		]);
+		const claimantIds = new Set([firstId, secondId]);
+		for (const transition of [forward, reversed]) {
+			// Both claims are otherwise valid, so both are refused, not just the
+			// second one to arrive.
+			expect(transition.relation.ignoredReplacements).toHaveLength(2);
+			for (const ignored of transition.relation.ignoredReplacements) {
+				expect(ignored.toMemberId).toBe('part-shared');
+				expect(ignored.reason).toBe('successor-claimed');
+				expect(claimantIds.has(ignored.fromMemberId)).toBe(true);
+			}
+			expect(
+				new Set(transition.relation.ignoredReplacements.map((entry) => entry.fromMemberId)),
+			).toEqual(claimantIds);
+			expect(transition.relation.members.some((member) => member.outcome === 'replaced')).toBe(
+				false,
+			);
+		}
+		const outcomesOf = (transition: typeof forward) =>
+			new Map(transition.relation.members.map((member) => [member.memberId, member.outcome]));
+		expect(outcomesOf(reversed)).toEqual(outcomesOf(forward));
+		expect(reversed.relation.touchedMemberPaths).toEqual(forward.relation.touchedMemberPaths);
+		expect(reversed.relation.preservedMemberPaths).toEqual(forward.relation.preservedMemberPaths);
+		const createdPath = 'component:part-shared';
+		expect(forward.relation.preservedMemberPaths.concat(forward.relation.touchedMemberPaths)).toContain(
+			createdPath,
+		);
+
+		// A single claimant is still a valid one-to-one replacement.
+		const alone = transitionFor([{ fromMemberId: firstId, toMemberId: 'part-shared' }]);
+		expect(alone.relation.ignoredReplacements).toEqual([]);
+		expect(
+			alone.relation.members.find((member) => member.memberId === firstId)?.outcome,
+		).toBe('replaced');
 	});
 
 	it('serves a tree only when the exact position and index values agree', () => {

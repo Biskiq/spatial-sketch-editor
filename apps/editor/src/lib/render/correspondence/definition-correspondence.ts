@@ -227,11 +227,22 @@ export function definitionTransition(
 		const member = memberTransition(entry, beforeEvaluated, afterEvaluated, roleKeysOf);
 		if (member !== null) members.push(member);
 	}
+	// A replaced successor also has its own `created` entry. That entry has no
+	// predecessor, so it must not shadow the `replaced` entry in `byPath` (or
+	// count its bounds twice): the predecessor's entry names the successor.
+	const replacedSuccessorIds = new Set(
+		relation.members.flatMap((entry) =>
+			entry.replacedByMemberId === undefined ? [] : [entry.replacedByMemberId],
+		),
+	);
+	const isReplacementCopy = (member: DefinitionMemberTransition) =>
+		member.outcome === 'created' && replacedSuccessorIds.has(member.memberId);
 	// Role-level maps: the leaf transition owns the metric and the class; this
 	// layer owns which member and which path the role belongs to.
 	const byPath = new Map<ObjectMemberPath, DefinitionMemberTransition>();
 	for (const member of members) {
-		if (member.afterPath !== null) byPath.set(member.afterPath, member);
+		if (member.afterPath !== null && !isReplacementCopy(member))
+			byPath.set(member.afterPath, member);
 	}
 	const mapThrough =
 		(direction: 'toOld' | 'toNew') =>
@@ -251,10 +262,12 @@ export function definitionTransition(
 			return mapped === null ? null : { memberPath: targetPath, roleKey, intrinsic: mapped };
 		};
 
-	const touchedMembers = members.filter((member) =>
-		member.outcome !== 'replaced'
-			? !relation.preservedMemberPaths.includes(member.path) || member.touchedRoleKeys.length > 0
-			: true,
+	const touchedMembers = members.filter(
+		(member) =>
+			!isReplacementCopy(member) &&
+			(member.outcome !== 'replaced'
+				? !relation.preservedMemberPaths.includes(member.path) || member.touchedRoleKeys.length > 0
+				: true),
 	);
 	return {
 		version: DEFINITION_CORRESPONDENCE_VERSION,
