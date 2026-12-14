@@ -8,18 +8,21 @@
  *
  * - `hide` for an admitted pane: the capture then sees the world the pane
  *   transmits, exactly as the resolved background does, instead of a stale
- *   screen-space sample or an invented opaque surface;
+ *   screen-space sample or an invented opaque surface. `authored` is the
+ *   fallback a Stage snapshot draws instead: a snapshot must show the sheet
+ *   itself, and the bound occurrence would sample the live frame's coordinates;
  * - `material` for the dominant mirror: the authored metal is drawn, so the
  *   mirror is present in the capture without a stale reflected image.
  *
  * `beginCaptureScene` applies the tag for one synchronous capture unit and
  * restores it before the next yield, so a presented frame between faces sees the
- * accepted bindings unchanged.
+ * accepted bindings unchanged. `beginSnapshotScene` applies the same tags for a
+ * Stage snapshot, where a pane is drawn authored instead of hidden.
  */
 import type { Material } from 'three';
 
 export type CaptureQuiet =
-	| { readonly kind: 'hide' }
+	| { readonly kind: 'hide'; readonly authored?: Material }
 	| { readonly kind: 'material'; readonly material: Material };
 
 /** The user-data key the stage writes and every capture reads. */

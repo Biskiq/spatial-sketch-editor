@@ -19,8 +19,10 @@
  */
 import {
 	AmbientLight,
+	BoxGeometry,
 	CanvasTexture,
 	Color,
+	CylinderGeometry,
 	DoubleSide,
 	FrontSide,
 	LinearSRGBColorSpace,
@@ -61,7 +63,11 @@ import {
 	srgbChannelToLinear,
 } from './measure';
 import { runProductionFixture } from './fixture';
-import type { FramePresenter } from '../../../src/lib/render/presentation/frame-presenter';
+import {
+	createFramePresenter,
+	type FramePresenter,
+} from '../../../src/lib/render/presentation/frame-presenter';
+import { drawStageSnapshotScene } from '../../../src/lib/authoring/stage/shell/stage-snapshot-scene';
 
 /** IEEE 754 half to float, for the half-float source targets. */
 function halfToFloat(bits: number): number {
@@ -207,6 +213,13 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	await renderer.init();
 	const rawRender = renderer.render.bind(renderer);
 	const optics = createFrameOptics({ renderer, rawRender });
+	/** Draw and discover with the backend's actual clip and reversed-depth convention. */
+	function adoptCameraConvention(camera: PerspectiveCamera): void {
+		camera.coordinateSystem = renderer.coordinateSystem;
+		(camera as unknown as { _reversedDepth: boolean })._reversedDepth =
+			renderer.reversedDepthBuffer;
+		camera.updateProjectionMatrix();
+	}
 	// A linear readback target: the probe compares physical ratios and sRGB
 	// differences, so the encode must happen exactly once, in `measure.ts`.
 	const target = new RenderTarget(SIZE, SIZE, { type: UnsignedByteType });
@@ -251,6 +264,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 
 	async function draw(scene: Scene, camera: PerspectiveCamera): Promise<Frame> {
 		scene.updateMatrixWorld(true);
+		adoptCameraConvention(camera);
 		camera.updateMatrixWorld(true);
 		optics.prepare(scene, camera, null);
 		renderer.setRenderTarget(target);
@@ -277,6 +291,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	): Promise<Uint8Array> {
 		presenter.setInkLayer(inkLayer);
 		scene.updateMatrixWorld(true);
+		adoptCameraConvention(camera);
 		camera.updateMatrixWorld(true);
 		renderer.setRenderTarget(target);
 		presenter.draw(scene, camera, () => renderer.render(scene, camera));
@@ -297,14 +312,226 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		draw: drawWith,
 		raw: async (scene, camera) => {
 			scene.updateMatrixWorld(true);
+			adoptCameraConvention(camera);
 			camera.updateMatrixWorld(true);
 			renderer.setRenderTarget(target);
 			rawRender(scene, camera);
 			return readRows(target);
 		},
+		snapshot: async (scene, camera, snapshotPresenter, inspect) => {
+			scene.updateMatrixWorld(true);
+			adoptCameraConvention(camera);
+			camera.updateMatrixWorld(true);
+			renderer.setRenderTarget(target);
+			let inspected = false;
+			// The production route: the facade calls the presenter's ordinary draw;
+			// the owner's explicit snapshot purpose makes that draw forward without
+			// optics. Headless, `presenter.draw` is the same entry the facade uses,
+			// so `inspected` sees exactly what the snapshot would draw.
+			drawStageSnapshotScene(
+				scene,
+				camera,
+				(drawScene, drawCamera) => {
+					snapshotPresenter.drawSnapshot(() =>
+						snapshotPresenter.draw(drawScene, drawCamera, () => {
+							inspected = inspect?.() ?? true;
+							rawRender(drawScene, drawCamera);
+						}),
+					);
+				},
+				null,
+			);
+			await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
+			pixels.set(await readRows(target));
+			return {
+				pixels: pixels.slice(),
+				inspected,
+				snapshotDraws: snapshotPresenter.stats().snapshotDraws,
+			};
+		},
 		read: readHalf,
 		half: halfToFloat,
 	});
+
+	// ------------------ M6 · populated Collector's Cabinet at the admitted cap
+	// A representative populated cabinet: carcase, shelves and props, a dominant
+	// mirror, and three glazed panes (two door sheets and one top sheet). The cap
+	// admits the two largest panes and labels the third. This is the architecture's
+	// maximum admitted receiver count: one mirror plus two panes. The measurement
+	// is bounded evidence for I1 (frame cost) and I2 (target residency), not a
+	// trigger for optimisation.
+	function populatedCabinet() {
+		const scene = new Scene();
+		scene.background = new Color(0x000000);
+		const wall = new Mesh(
+			new PlaneGeometry(14, 9),
+			new MeshStandardNodeMaterial({ color: 0x2a2c30, roughness: 1, metalness: 0 }),
+		);
+		wall.position.set(0, 1.5, -2.5);
+		const wood = new MeshStandardNodeMaterial({ color: 0x4a3524, roughness: 0.62, metalness: 0 });
+		const carcase = new Mesh(new BoxGeometry(2.8, 1.3, 0.5), wood);
+		carcase.position.set(0, 0.85, -1.7);
+		const plinth = new Mesh(
+			new BoxGeometry(2.9, 0.09, 0.55),
+			new MeshStandardNodeMaterial({ color: 0x1d1a17, roughness: 0.9, metalness: 0 }),
+		);
+		plinth.position.set(0, 0.16, -1.7);
+		const shelfA = new Mesh(new BoxGeometry(2.6, 0.04, 0.46), wood);
+		shelfA.position.set(0, 0.62, -1.7);
+		const shelfB = new Mesh(new BoxGeometry(2.6, 0.04, 0.46), wood);
+		shelfB.position.set(0, 1.08, -1.7);
+		const mirror = new Mesh(
+			new PlaneGeometry(1.05, 0.72),
+			new MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.02, metalness: 1 }),
+		);
+		mirror.position.set(0, 1.02, -1.44);
+		const paneRecipe = createThinPaneMaterial({ colour: '#ffffff', roughness: 0.03 });
+		const door = (x: number) => {
+			const mesh = new Mesh(new PlaneGeometry(0.74, 0.9), paneRecipe.material);
+			mesh.position.set(x, 0.78, -1.06);
+			scene.add(mesh);
+			return mesh;
+		};
+		const left = door(-0.88);
+		const right = door(0.88);
+		const top = new Mesh(new PlaneGeometry(0.54, 0.4), paneRecipe.material);
+		top.position.set(0, 1.5, -1.12);
+		const vase = new Mesh(
+			new CylinderGeometry(0.1, 0.14, 0.34, 16),
+			new MeshStandardNodeMaterial({ color: 0x9fb7b2, roughness: 0.32, metalness: 0 }),
+		);
+		vase.position.set(-0.72, 0.81, -1.6);
+		const books = new Mesh(
+			new BoxGeometry(0.3, 0.22, 0.2),
+			new MeshStandardNodeMaterial({ color: 0x7a3b2e, roughness: 0.8, metalness: 0 }),
+		);
+		books.position.set(0.72, 0.75, -1.6);
+		const bowl = new Mesh(
+			new CylinderGeometry(0.16, 0.08, 0.12, 18),
+			new MeshStandardNodeMaterial({ color: 0xc9c2b4, roughness: 0.4, metalness: 0 }),
+		);
+		bowl.position.set(0.2, 0.66, -1.58);
+		// The red card is behind the viewer, so only the mirror can show it.
+		const red = card('#ff2000', 1.2, 1.2);
+		red.position.set(-0.91, 0.2, 5);
+		// The green card sits behind the left door, so its pixel is transmission.
+		const greenThrough = card('#00ff40', 0.5, 0.5);
+		greenThrough.position.set(-0.88, 0.78, -1.22);
+		scene.add(wall, carcase, plinth, shelfA, shelfB, mirror, top, vase, books, bowl, red, greenThrough);
+		return { scene, mirror, panes: [left, right, top], paneRecipe };
+	}
+	const cabinet = populatedCabinet();
+	const cabinetCamera = new PerspectiveCamera(42, 1, 0.1, 30);
+	cabinetCamera.position.set(0.7, 1.65, 3.5);
+	cabinetCamera.lookAt(0, 0.9, -1.2);
+	cabinetCamera.updateMatrixWorld(true);
+	const cabinetPresenter = createFramePresenter({ renderer, rawRender });
+	const cabinetFrame = await drawWith(cabinetPresenter, cabinet.scene, cabinetCamera);
+	const cabinetStats = cabinetPresenter.stats().optics;
+	// The independent pixel: project the green card itself through the primary camera.
+	const greenNdc = new Vector3(-0.88, 0.78, -1.22).project(cabinetCamera);
+	const greenPixelAt = pixelOf([greenNdc.x, greenNdc.y], SIZE);
+	const cabinetThrough = meanPatch(cabinetFrame, SIZE, greenPixelAt.x, greenPixelAt.y, 3);
+	let cabinetRed = 0;
+	for (let offset = 0; offset < cabinetFrame.length; offset += 4)
+		if (cabinetFrame[offset]! > 120 && cabinetFrame[offset + 1]! < 40) cabinetRed += 1;
+	const residencyOf = (stats: typeof cabinetStats) => {
+		const [width, height] = stats.size ?? [SIZE, SIZE];
+		const views = stats.reflectedPanes + (stats.mirror ? 1 : 0);
+		const depthBytes = (views + (stats.backgroundBytes > 0 ? 1 : 0)) * width * height * 4;
+		return {
+			at: [width, height] as [number, number],
+			targets: views + (stats.backgroundBytes > 0 ? 1 : 0),
+			backgroundBytes: stats.backgroundBytes,
+			reflectionBytes: stats.reflectionBytes,
+			depthBytes,
+			totalBytes: stats.backgroundBytes + stats.reflectionBytes + depthBytes,
+		};
+	};
+	const cabinetResidency = residencyOf(cabinetStats);
+	// Resize recovery: the stage reallocates every target at the drawing buffer's
+	// size, keeps the same pane sample, and returns to the exact previous bytes.
+	renderer.setSize(512, 512, false);
+	const resizedFrame = await drawWith(cabinetPresenter, cabinet.scene, cabinetCamera);
+	const resizedStats = cabinetPresenter.stats().optics;
+	const resizedResidency = residencyOf(resizedStats);
+	const resizedThrough = meanPatch(resizedFrame, SIZE, greenPixelAt.x, greenPixelAt.y, 3);
+	renderer.setSize(SIZE, SIZE, false);
+	const restoredFrame = await drawWith(cabinetPresenter, cabinet.scene, cabinetCamera);
+	const restoredStats = cabinetPresenter.stats().optics;
+	const restoredResidency = residencyOf(restoredStats);
+	const restoredThrough = meanPatch(restoredFrame, SIZE, greenPixelAt.x, greenPixelAt.y, 3);
+	// Frame cost at product resolution: the full World plus the cap's four optical
+	// passes. The bare control hides the mirror and every pane, so the difference
+	// also includes their primary receiver draws, not only the optical passes.
+	const cabinetWidth = 1280;
+	const cabinetHeight = 720;
+	const cabinetCostTarget = new RenderTarget(cabinetWidth, cabinetHeight, {
+		type: UnsignedByteType,
+	});
+	cabinetCostTarget.texture.colorSpace = LinearSRGBColorSpace;
+	renderer.setSize(cabinetWidth, cabinetHeight, false);
+	cabinetCamera.aspect = cabinetWidth / cabinetHeight;
+	cabinetCamera.updateProjectionMatrix();
+	async function cabinetCost(visible: boolean): Promise<number> {
+		for (const mesh of [cabinet.mirror, ...cabinet.panes]) mesh.visible = visible;
+		const frame = () => {
+			cabinet.scene.updateMatrixWorld(true);
+			cabinetCamera.updateMatrixWorld(true);
+			renderer.setRenderTarget(cabinetCostTarget);
+			cabinetPresenter.draw(cabinet.scene, cabinetCamera, () =>
+				renderer.render(cabinet.scene, cabinetCamera),
+			);
+		};
+		for (let warm = 0; warm < 4; warm += 1) frame();
+		await renderer.readRenderTargetPixelsAsync(cabinetCostTarget, 0, 0, 1, 1);
+		const start = performance.now();
+		for (let timed = 0; timed < 30; timed += 1) frame();
+		await renderer.readRenderTargetPixelsAsync(cabinetCostTarget, 0, 0, 1, 1);
+		return (performance.now() - start) / 30;
+	}
+	const cabinetMs = await cabinetCost(true);
+	// The targets resident at the product resolution, before the bare control
+	// hides the optical receivers.
+	const cabinetCostResidency = residencyOf(cabinetPresenter.stats().optics);
+	const cabinetBareMs = await cabinetCost(false);
+	for (const mesh of [cabinet.mirror, ...cabinet.panes]) mesh.visible = true;
+	renderer.setSize(SIZE, SIZE, false);
+	cabinetCamera.aspect = 1;
+	cabinetCamera.updateProjectionMatrix();
+	cabinetCostTarget.dispose();
+	const cabinetCapped = cabinetStats.unsupported.filter((reason) =>
+		reason.startsWith('pane-reflection-cap:'),
+	);
+	const cabinetDetail = {
+		admitted: cabinetStats.admittedPanes + (cabinetStats.mirror ? 1 : 0),
+		panes: cabinetStats.panes,
+		fallbackPanes: cabinetStats.fallbackPanes,
+		passes: cabinetStats.passes,
+		capped: cabinetCapped,
+		residency: cabinetResidency,
+		atCost: cabinetCostResidency,
+		resized: resizedResidency,
+		restored: restoredResidency,
+		resize: {
+			size: resizedStats.size,
+			restoredSize: restoredStats.size,
+			pane: cabinetThrough,
+			resizedPane: resizedThrough,
+			restoredPane: restoredThrough,
+		},
+		cost: {
+			ms: cabinetMs,
+			bareMs: cabinetBareMs,
+			differenceMs: cabinetMs - cabinetBareMs,
+			differenceIncludes:
+				'optical passes and the primary mirror/pane draws the bare control hides',
+			resolution: [cabinetWidth, cabinetHeight] as [number, number],
+		},
+		pixels: { greenThrough: cabinetThrough, redInFrame: cabinetRed },
+	};
+	cabinetPresenter.dispose();
+	cabinet.paneRecipe.material.dispose();
 
 	function patchMeans(frame: Frame) {
 		const means: Record<string, number[]> = {};
@@ -723,6 +950,30 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		v1Normal: v1Normal !== null && Math.abs(v1Normal - 12 / 13) < 1e-9,
 		v1Oblique: v1Oblique !== null && Math.abs(v1Oblique - v1Reference) < 1e-9,
 		recovery: recoveredOff.passes === 0 && recoveredOn.passes >= 2,
+		m6MaxAdmitted:
+			cabinetStats.admittedPanes === 2 &&
+			cabinetStats.mirror &&
+			cabinetStats.panes === 3 &&
+			cabinetStats.fallbackPanes === 1 &&
+			cabinetStats.passes === 4 &&
+			cabinetCapped.length === 1,
+		m6PopulatedPixels:
+			cabinetThrough[1]! > 0.4 &&
+			cabinetThrough[0]! < cabinetThrough[1]! &&
+			cabinetRed > 30,
+		m6Resize:
+			resizedStats.size?.[0] === 512 &&
+			resizedStats.size?.[1] === 512 &&
+			restoredStats.size?.[0] === SIZE &&
+			restoredStats.size?.[1] === SIZE &&
+			restoredStats.reflectionBytes === cabinetStats.reflectionBytes &&
+			restoredStats.backgroundBytes === cabinetStats.backgroundBytes &&
+			Math.abs(restoredThrough[1]! - cabinetThrough[1]!) <= 6,
+		m6FrameCost:
+			Number.isFinite(cabinetMs) &&
+			cabinetMs > 0 &&
+			Number.isFinite(cabinetBareMs) &&
+			cabinetBareMs > 0,
 		production: Object.values(production.gates).every(Boolean),
 	};
 	const pass = Object.values(gates).every(Boolean);
@@ -781,6 +1032,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		},
 		residency,
 		frameCost,
+		cabinet: cabinetDetail,
 		production: { gates: production.gates, detail: production.detail },
 		unsupported: [...stats.unsupported, ...paneRows.flatMap(() => [])],
 		debug: { images: debugImages },

@@ -116,6 +116,33 @@ describe('frame presenter routing', () => {
 		expect(stats.attachmentBytes).toBeGreaterThan(0);
 	});
 
+	it('a snapshot draw forwards through the ordinary entry without optics or grading', () => {
+		const { presenter, state, scene, camera } = setup();
+		presenter.setResponse({ kind: 'spatial-v1', exposureEV: 1 });
+		// The snapshot host owns the grading state. A normal spatial draw would
+		// re-apply the presenter's response here; the snapshot purpose must not.
+		state.toneMapping = NoToneMapping;
+		let seen = -1;
+		const result = presenter.drawSnapshot(() =>
+			presenter.draw(scene, camera, () => {
+				seen = state.toneMapping;
+			}),
+		);
+		expect(result).toBeUndefined();
+		expect(seen).toBe(NoToneMapping);
+		expect(presenter.stats()).toMatchObject({ path: null, snapshotDraws: 1 });
+		expect(presenter.stats().optics.passes).toBe(0);
+	});
+
+	it('a snapshot scope refuses after disposal and resets after a throw', () => {
+		const { presenter, scene, camera } = setup();
+		expect(() => presenter.drawSnapshot(() => { throw new Error('snapshot'); })).toThrow('snapshot');
+		presenter.draw(scene, camera, () => undefined);
+		expect(presenter.stats().path).toBe('calibrated');
+		presenter.dispose();
+		expect(presenter.drawSnapshot(() => 1)).toBeNull();
+	});
+
 	it('restores camera mask and renderer state even when a pass throws', () => {
 		const { presenter, state, scene, camera } = setup();
 		presenter.setInkLayer(2);

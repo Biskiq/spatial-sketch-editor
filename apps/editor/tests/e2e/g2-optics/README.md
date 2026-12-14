@@ -78,6 +78,18 @@ depends only on the scene in front of it. A refused pane keeps its authored lit
 material, depth and `castShadow` in the primary view, in every secondary view and
 in every other receiver's resolved background.
 
+Only receivers the primary camera can see are eligible. A wholly off-screen
+mirror or pane is skipped before the reflection cap, so it takes no pass slot
+and allocates no target (`receiver-discovery.ts`). The test is a conservative
+world bounding-sphere test against the camera frustum; a sphere that only
+touches the frame stays eligible, and an unusable projection leaves every
+receiver eligible. The frustum uses the camera's declared clip convention —
+WebGL `[-w, w]`, WebGPU `[0, w]` and reversed depth — so its near and far planes
+match the projection the backend draws. Off-screen panes stay on their authored
+opaque response; they are counted in `stats().optics.offscreenPanes`, not
+refused. A smaller on-screen mirror becomes dominant when a larger one is
+off-screen.
+
 Before the single ordinary World draw: one reflected view per receiver (the
 mirror, then up to `MAX_PANE_REFLECTIONS = 2` panes), then one background
 resolve for the admitted panes. Only **admitted** panes are hidden in the
@@ -101,6 +113,73 @@ update (`autoUpdate`) needs no such request because frames continue.
 The World draw itself is unchanged: tone mapping, shoulder and ink stay on the
 one output. Targets unused by the frame are released in that frame, so residency
 returns to zero when the receivers leave.
+
+### Orthographic cameras
+
+The oblique near-plane clip needs a perspective projection. A non-perspective
+camera does not get a silently unclipped reflected view: the stage keeps every
+receiver on its authored opaque or metal response, draws no optical pass and
+allocates no target. It labels each qualified receiver with
+`pane-orthographic-clip:<uuid>` or `mirror-orthographic-clip:<uuid>`. The
+fallback is explicit and recovers when a perspective camera draws the same
+scene.
+
+### Stage snapshot
+
+A Stage snapshot draws at an authored View pose, so a live occurrence would
+sample the presenting camera's resolved sources at the wrong pixel. The snapshot
+seam (`stage-snapshot-scene.ts`) swaps every stage occurrence back to its
+authored response for the draw: the lit pane, the authored metal. It restores
+the live bindings before the packed copy is awaited, so the next presented frame
+still admits them. This is the snapshot fallback, not a second optical model; a
+snapshot does not claim sheet transmission or a resolved mirror.
+
+The production host draws through the presentation owner, not around it. The
+facade calls `FramePresenter.draw` as usual; an explicit `drawSnapshot` scope
+makes that call forward without preparing optics, applying the live response or
+routing through the mixed pass. Generation checks, the frame counter and shadow
+observation stay on the same route. The witness drives that route at a snapshot
+pose of (2.4, 2.6, 3.2), different from the live camera at (0, 3, 3), and proves
+the pane is authored inside the draw. If the scope were ignored, the facade's
+ordinary draw would rebind the live occurrence and the witness would see it.
+
+A snapshot is a full World draw with the receivers visible. A shadow map that a
+light move invalidated is refreshed by that draw, so the snapshot shows the
+fresh shadow rather than the map the last secondary pass sampled. The witness
+moves the light while the map is due: the stale floor is 0 and the fresh one 35.
+
+### Populated Cabinet at the receiver cap (M6)
+
+The representative populated Cabinet has a carcase, plinth, two shelves, a vase,
+books and a bowl, one dominant planar mirror and three glazed panes (two doors
+and one top sheet). It is a scene fixture, not the shipped editor project. The
+stage admits the cap's full receiver set: one mirror plus two panes. The third
+pane reports `pane-reflection-cap` and stays opaque.
+
+| Measurement (M6) | WebGPU | WebGL2 |
+| --- | --- | --- |
+| Admitted receivers | 3 (1 mirror + 2 panes) | 3 (1 mirror + 2 panes) |
+| Pane refused by the cap | 1 | 1 |
+| Optical passes | 4 | 4 |
+| Frame cost at 1280×720, cap scene | 0.64 ms | 1.08 ms |
+| Bare control (receivers hidden) | 0.08 ms | 0.59 ms |
+| Difference vs bare | 0.56 ms | 0.49 ms |
+| Target residency at 1280×720 | 42.19 MiB | 42.19 MiB |
+| Target residency at 256² | 3.00 MiB | 3.00 MiB |
+| Target residency at 512² | 12.00 MiB | 12.00 MiB |
+| Resize back to 256² | same bytes, same pane sample | same bytes, same pane sample |
+
+The difference is not optical passes alone. The bare control hides the mirror
+and all three panes, so it also removes their primary receiver draws. The
+measured difference therefore includes those four World draws and the four
+optical passes. Frame timing varies by a few hundredths of a millisecond between
+runs; this table is the committed run. Residency is colour plus depth for four targets: the background
+and three reflected views. The 720p colour share is 28.13 MiB and the depth
+share is 14.06 MiB. A resize reallocates every target at the drawing buffer's
+size and restores the previous bytes when the buffer returns; the transmitted
+pane sample is unchanged. These are I1's bounded per-frame work and I2's
+residency figures for the accepted architecture. No optimisation was started
+from them.
 
 ### Raster direct light through an admitted pane
 
@@ -158,8 +237,9 @@ scenes are 256²; the frame-cost batch is 1280×720.
 
 ## Measured — 2026-12-14
 
-Both backends pass all 13 original optical gates plus the production-integration
-gate (53 fixture sub-gates). Values are from `evidence/qualification.json`.
+Both backends pass all 18 optical gates (including the four M6 Cabinet gates)
+plus the production-integration gate (63 fixture sub-gates). Values are from
+`evidence/qualification.json`.
 
 | Gate | Bound | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
@@ -192,6 +272,8 @@ Production integration (`fixture.ts`), both backends:
 | Admitted back face | (0, 3, 0): the sheet filters red, not a hole |
 | Pane in front of the mirror | mirror image (255, 4, 0) through the pane, not the card behind it |
 | Raster direct, admitted pane / opaque control | 0 / 0 against open 57; one `pane-raster-direct` label; authored `castShadow` kept |
+| Initial admission under on-demand shadows | 2 frames: the first requests one follow-up, the second requests none; pane shadow is present |
+| Frustum convention, standard and reversed | near/far culled only when wholly outside; boundary spheres stay eligible |
 | Gold mirror tint | (255, 147, 30) against `F0` (255, 147.4, 29.8); `F0` applied once |
 | Capture during a live binding | (255, 4, 0) and (0, 255, 4): match the presenter reference exactly |
 | Refusal releases the binding | authored material and `castShadow` restored before the next frame |
@@ -215,6 +297,11 @@ Production integration (`fixture.ts`), both backends:
 | D1 refused pane (cast row) | labelled uncertainty, value 0 |
 | Replace / restore the pane material | rebinds to the new recipe and back; 2 admitted |
 | Nonplanar edit / restore geometry | 1 fallback + 512 KiB target, then 2 admitted, marker returns |
+| Off-screen panes take no reflection slot (M1) | 2 off-screen skipped, both on-screen panes admitted |
+| Off-screen mirror loses to the on-screen one (M1) | large behind-camera mirror skipped, small mirror bound |
+| Orthographic fallback (M3) | 0 admitted, 0 passes, both labels, then 1 pane + mirror on recovery |
+| Stage snapshot through the presenter, different pose | authored pane (147, 2, 0); stale floor 0 → fresh 35; live binding 1 after; no optical re-prepare |
+| Populated Cabinet at the cap (M6) | 3 admitted, 1 capped, 4 passes; see the M6 section |
 
 Residency at the 256² qualification frame: 512 KiB background colour, 512 KiB
 per reflected view, plus 256 KiB depth for each target. At 1280×720 the same
@@ -224,9 +311,10 @@ are half-float RGBA, linearly filtered, with a depth buffer and no history.
 Frame cost, same scene, 50-frame batch including one GPU-completion read:
 1280×720, one pane (one background + one reflection) — WebGPU
 0.230 ms vs 0.070 ms bare (+0.160 ms); WebGL2 0.358 ms vs 0.060 ms bare
-(+0.298 ms). The added cost includes the background and reflected draws that
-are not part of the bare World pass. This scene is fill-bound and has two meshes, so the
-number bounds the added passes, not full World throughput.
+(+0.298 ms). The bare control hides the pane, so the difference also includes
+its primary World draw; it is not only the background and reflected passes.
+This scene is fill-bound and has two meshes, so the number bounds the added
+passes, not full World throughput.
 
 The primary optical scenes report `unsupported: []` and no page error on either
 backend; the fixture scenes are the ones that exercise the refusal reasons.
@@ -291,19 +379,23 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   view deterministically.
 - **Native representation only.** Imported or non-native representations keep
   an explicit repair and are refused, not silently rendered as opaque glass.
-- **Perspective cameras only get the oblique clip.** A non-perspective camera
-  keeps the plain reflected projection; the product camera is perspective.
+- **Non-perspective cameras keep the authored fallback.** Orthographic
+  reflection clipping is unsupported, so the stage draws no optical pass and
+  labels the receiver (`*-orthographic-clip:<uuid>`). The product camera is
+  perspective.
 - **The fixture uses one renderer for two presenter generations.** It proves
   independent stage ownership and disposal; a second GPU context (a real second
   Canvas) exercises the same per-stage contract, not a different one.
 - **Probe scenes are fixtures**, 256², with a plane, a backdrop, a card and an
   occluder. They qualify the bindings and the optics, not the shipped editor UI.
-- **The frame cost is the added passes only** (fill-bound two-mesh scene at
-  720p), measured with one pane; the mirror pass has the same shape and one
-  extra receiver. The worst case (mirror, two panes, background: 4
-  full-resolution passes) is not measured; at 4K each half-float target is
-  ≈ 63 MiB colour plus 32 MiB depth. A reduced reflection resolution is the first
-  lever if a budget is set.
+- **The M6 frame cost is one populated Cabinet at the cap** (mirror, two
+  panes, background: 4 full-resolution passes) at 1280×720: +0.56 ms WebGPU and
+  +0.49 ms WebGL2 over the same scene with the receiver meshes hidden. The bare
+  control hides the mirror and all three panes, so the difference includes their
+  primary World draws as well as the optical passes. The scene is fill-bound and
+  small, so it bounds that added work, not full World throughput. At 4K each
+  half-float target is ≈ 63 MiB colour plus 32 MiB depth; a reduced reflection
+  resolution is the first lever if a budget is set.
 - **Raster direct light is an opaque segment.** A shadow-casting non-Area light
   does not transmit a sheet; the pane keeps its authored `castShadow` and the
   stage reports `pane-raster-direct:<uuid>`. The Area term (D1) carries `T` once.
@@ -320,6 +412,17 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - **A pane has no thickness in playback.** The back face draws the same sheet
   with the facing normal; there is no second interface.
 
+## Review dispositions (M1–M6)
+
+| Item | Disposition |
+| --- | --- |
+| M1 visibility-blind dominance | Closed. Wholly off-screen panes and mirrors are skipped before the reflection cap; the largest mirror the camera can see is dominant. Witnessed on both backends. |
+| M2 instanced panes | Closed. Per-instance optical playback is not implemented. Playback refuses the occurrence with `pane-instanced` and keeps the authored material; the capture's per-instance admission stays the V1/D1 disposition. |
+| M3 orthographic reflection clipping | Closed. A non-perspective camera draws no optical pass, keeps the authored response and reports `pane-orthographic-clip:<uuid>` / `mirror-orthographic-clip:<uuid>`. |
+| M4 `castShadow` change inside the World draw | Closed with the accepted disposition. Shadow-map invalidation belongs to the Stage's light owner, not the optical stage. The stage saves and restores each light's policy and adds no second invalidation pass. |
+| M5 binding reuse | Closed. A live binding reasserts its occurrence material instead of accepting an authored material its owner put back. |
+| M6 worst-case cost and residency | Closed. Measured in the populated Cabinet at the cap and recorded in *Measured* for I1/I2; no optimisation was started. |
+
 ## Unresolved obligations
 
 - G3 general specular transport and G4 caustics remain out of scope, as does the
@@ -328,20 +431,15 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - The production fixture proves direct transmission once per sheet on a real
   receiver and refused-pane labelling. It is not a room-level D1 comparison
   with lights on both sides of the sheet.
+- A Stage snapshot draws the authored pane and mirror, not their resolved
+  optics. The fallback is explicit; a snapshot of live glazing shows the sheet,
+  not its transmission.
 - Real-project residency at 4K was not measured. The targets scale with the
   drawing buffer: 4K colour is ≈ 63 MiB per target plus 32 MiB depth, so a
   reduced reflection resolution is the first lever if a budget is set.
-- **Deferred follow-ups (M1–M6 of the G2 acceptance review).** Mirror and pane
-  dominance ignore camera visibility; an off-screen receiver can take a pass slot
-  and pay for it. Instanced panes stay unsupported per instance; playback refuses
-  them (`pane-instanced`) instead of reflecting the mesh's plane. Orthographic
-  cameras get no oblique clip and no label. A
-  `castShadow` change inside the World draw bypasses shadow invalidation. Binding
-  reuse now reasserts the occurrence material instead of accepting the authored
-  one. Worst-case residency and frame cost (4 passes) are not measured.
-- The thin-pane codec promotion is serialized against current main here; it
-  still needs the owner's review of the admission and of the pane's native-only
-  representation rule.
+- The thin-pane codec is accepted on main. The owner's review of the admission
+  and of the pane's native-only representation rule remains the open governance
+  item; no new authoring surface is added here.
 
 ## Files
 
@@ -360,6 +458,10 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   per-incidence attenuation.
 - `src/lib/render/presentation/frame-presenter.ts` — one `prepare` before the
   single World draw, `sources()`, `stats().optics`, disposal.
+- `src/lib/authoring/stage/shell/stage-snapshot-scene.ts` — the Stage snapshot's
+  authored-occurrence draw seam, shared with this probe.
+- `src/lib/render/resources/local-reflection-capture-scene.ts` — capture and
+  snapshot scene participation; restores every live binding.
 - `src/lib/render/resources/{material-descriptor,material-key,material-store}.ts`
   and `src/lib/render/materials/scene-finish.ts` — pane descriptor, cache key and
   material construction.
