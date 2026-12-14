@@ -311,7 +311,7 @@ export function createLookAuthoring(host: LookAuthoringHost) {
 			await updateSky(patch, expected);
 		},
 	});
-	const geographic = createGeographicAuthoring({ write, gesture, revision });
+	const geographic = createGeographicAuthoring({ write, gesture, revision, sky: host.sky });
 	function setEnvironment(preset: SceneEnvironmentChoice): Promise<boolean> {
 		gesture.cancel();
 		geographicPreview.clearGeographicPreview();

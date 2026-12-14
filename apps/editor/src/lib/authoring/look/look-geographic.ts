@@ -18,6 +18,13 @@ import type {
 } from '@portfolio/project-model/units/planning';
 import type { AcceptedRevision } from '@portfolio/project-model/references';
 import type { AuthoringIntent } from '@portfolio/project-model/f4';
+import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
+import {
+	clearArtisticSunlight,
+	sunlightAcceptance,
+	type SunlightCandidate,
+	type SunlightLocks,
+} from '$lib/render/observatory/inverse-sunlight';
 import type { createSkyGesture } from './sky-gesture.svelte';
 
 type Write = (
@@ -31,8 +38,20 @@ export function createGeographicAuthoring(input: {
 	readonly write: Write;
 	readonly gesture: ReturnType<typeof createSkyGesture>;
 	readonly revision: () => AcceptedRevision | undefined;
+	readonly sky: () => SceneSkySource | null;
 }) {
-	const { write, gesture, revision } = input;
+	const { write, gesture, revision, sky } = input;
+	const acceptProposal = async (
+		proposal: SunlightCandidate,
+		options: { readonly locks?: SunlightLocks; readonly allowApproximate?: boolean } = {},
+	): Promise<boolean> => {
+		const current = sky();
+		if (!isGeographicSky(current)) return false;
+		const accepted = sunlightAcceptance(current, proposal, options);
+		if (accepted.kind !== 'accepted') return false;
+		gesture.cancel();
+		return write(SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, accepted.patch, revision(), 'clear');
+	};
 	return {
 		/** Replace the Sky with one geographic place and instant. */
 		setGeographic(payload: SceneGeographicSkySetPayload): Promise<boolean> {
@@ -49,6 +68,30 @@ export function createGeographicAuthoring(input: {
 		/** Persist or clear the frozen view baseline; compensation stays in reproduction. */
 		setExposureHold(payload: SceneExposureHoldSetPayload): Promise<boolean> {
 			return write(SCENE_EXPOSURE_HOLD_SET_KIND, payload, revision(), 'keep');
+		},
+		/**
+		 * One chosen E3 proposal through the existing geographic planner. Natural
+		 * writes only the UTC second; Artistic writes only `artistic.sunDirection`.
+		 * An unreachable, occluded or indeterminate proposal writes nothing.
+		 */
+		acceptSunlight(
+			proposal: SunlightCandidate,
+			options?: { readonly locks?: SunlightLocks; readonly allowApproximate?: boolean },
+		): Promise<boolean> {
+			return acceptProposal(proposal, options);
+		},
+		/** Clear the explicit Artistic Sun direction; the accepted instant stays. */
+		clearArtisticSunDirection(): Promise<boolean> {
+			const current = sky();
+			if (!isGeographicSky(current)) return Promise.resolve(false);
+			const cleared = clearArtisticSunlight();
+			if (cleared.kind !== 'accepted') return Promise.resolve(false);
+			gesture.cancel();
+			return write(SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, cleared.patch, revision(), 'clear');
+		},
+		/** True only when the accepted World is still geographic. */
+		isGeographic(): boolean {
+			return isGeographicSky(sky());
 		},
 	};
 }

@@ -447,6 +447,39 @@ describe('scene-geographic-sky-update', () => {
 		expect(sky.instant).toEqual({ utcSeconds: 1742475600, offsetMinutes: -240 });
 	});
 
+	it('accepts one E3 second as one sparse, reversible edit', async () => {
+		const base: SceneEnvironment = { sky: geographic(), treatment: 'clay' };
+		const chosen = INSTANT.utcSeconds + 1234;
+		const out = await run(createSceneGeographicSkyUpdatePlanner(), SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, {
+			instant: { utcSeconds: chosen },
+		}, base);
+		expect(out.kind).toBe('prepared');
+		const sky = out.candidate!.source.units.scene.data.environment!.sky as SceneGeographicSky;
+		expect(sky.instant).toEqual({ utcSeconds: chosen, offsetMinutes: INSTANT.offsetMinutes });
+		expect(sky.site).toEqual((base.sky as SceneGeographicSky).site);
+		expect(sky.atmosphere).toEqual((base.sky as SceneGeographicSky).atmosphere);
+		expect(sky.ground).toEqual((base.sky as SceneGeographicSky).ground);
+		expect(out.candidate!.source.units.scene.data.environment!.treatment).toBe('clay');
+		expect(out.candidate!.changes).toEqual([
+			{ kind: 'scene.environment.updated', subjectIds: [], fields: ['environment'] },
+		]);
+
+		// Cold reopen: the candidate scene is canonical and validates.
+		const reopened = validateCameraFreeScenePayload(out.candidate!.source.units.scene.data);
+		expect(reopened.success).toBe(true);
+		if (reopened.success) expect(reopened.value.environment?.sky).toEqual(sky);
+
+		// The reverse patch restores the exact source, with no stored inverse constraint.
+		const back = await run(
+			createSceneGeographicSkyUpdatePlanner(),
+			SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+			{ instant: { utcSeconds: INSTANT.utcSeconds } },
+			out.candidate!.source.units.scene.data.environment,
+		);
+		expect(back.kind).toBe('prepared');
+		expect(back.candidate!.source.units.scene.data.environment!.sky).toEqual(base.sky);
+	});
+
 	it('adds and clears Artistic pins one at a time and restores Natural exactly', async () => {
 		const update = createSceneGeographicSkyUpdatePlanner();
 		const pinned = await run(update, SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, {
