@@ -17,6 +17,10 @@
       "v1Normal": true,
       "v1Oblique": true,
       "recovery": true,
+      "m6MaxAdmitted": true,
+      "m6PopulatedPixels": true,
+      "m6Resize": true,
+      "m6FrameCost": true,
       "production": true
     },
     "pane": {
@@ -236,15 +240,111 @@
     },
     "frameCost": {
       "paneMs": 0.2300000011920929,
-      "bareMs": 0.06999999880790711,
-      "extraMs": 0.1600000023841858,
+      "bareMs": 0.07999999523162842,
+      "extraMs": 0.15000000596046448,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.3240000009536743,
-      "costBareMs": 0.06200000047683716,
-      "costExtraMs": 0.26200000047683714
+      "costPaneMs": 0.3640000009536743,
+      "costBareMs": 0.06400000095367432,
+      "costExtraMs": 0.3
+    },
+    "cabinet": {
+      "admitted": 3,
+      "panes": 3,
+      "fallbackPanes": 1,
+      "passes": 4,
+      "capped": [
+        "pane-reflection-cap:ad31d20b-1712-41b6-8916-86533797aab9"
+      ],
+      "residency": {
+        "at": [
+          256,
+          256
+        ],
+        "targets": 4,
+        "backgroundBytes": 524288,
+        "reflectionBytes": 1572864,
+        "depthBytes": 1048576,
+        "totalBytes": 3145728
+      },
+      "atCost": {
+        "at": [
+          1280,
+          720
+        ],
+        "targets": 4,
+        "backgroundBytes": 7372800,
+        "reflectionBytes": 22118400,
+        "depthBytes": 14745600,
+        "totalBytes": 44236800
+      },
+      "resized": {
+        "at": [
+          512,
+          512
+        ],
+        "targets": 4,
+        "backgroundBytes": 2097152,
+        "reflectionBytes": 6291456,
+        "depthBytes": 4194304,
+        "totalBytes": 12582912
+      },
+      "restored": {
+        "at": [
+          256,
+          256
+        ],
+        "targets": 4,
+        "backgroundBytes": 524288,
+        "reflectionBytes": 1572864,
+        "depthBytes": 1048576,
+        "totalBytes": 3145728
+      },
+      "resize": {
+        "size": [
+          512,
+          512
+        ],
+        "restoredSize": [
+          256,
+          256
+        ],
+        "pane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "resizedPane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "restoredPane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ]
+      },
+      "cost": {
+        "ms": 0.6433333317438762,
+        "bareMs": 0.08333333333333333,
+        "differenceMs": 0.5599999984105428,
+        "differenceIncludes": "optical passes and the primary mirror/pane draws the bare control hides",
+        "resolution": [
+          1280,
+          720
+        ]
+      },
+      "pixels": {
+        "greenThrough": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "redInFrame": 1171
+      }
     },
     "production": {
       "gates": {
@@ -261,12 +361,22 @@
         "overlapFallback": true,
         "overlapCapture": true,
         "instancedRefused": true,
+        "frustumConvention": true,
+        "offscreenPanesSkipped": true,
+        "offscreenMirrorSkipped": true,
+        "orthographicFallback": true,
+        "orthographicRecovery": true,
+        "stageSnapshotAuthored": true,
+        "stageSnapshotProductionRoute": true,
+        "stageSnapshotFreshShadow": true,
+        "stageSnapshotLiveBinding": true,
         "w9FollowUp": true,
         "w9SettledOnFreshMap": true,
         "inkExcluded": true,
         "stackViewRefusal": true,
         "stackViewRecovery": true,
         "mirrorRefusedPane": true,
+        "rasterAdmissionOnDemand": true,
         "rasterDirectShadowed": true,
         "rasterDirectControl": true,
         "rasterDirectLabelled": true,
@@ -326,8 +436,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:50bfce3c-0e86-490d-a0f9-820815948ce4",
-            "pane-overlapping-view:fdc94671-ab3d-4449-9508-a9d9209bdff5"
+            "pane-overlapping-view:651083ef-f148-4514-a7bb-325a31ccffb7",
+            "pane-overlapping-view:661fa075-fb9a-448e-8d63-c465f0bcbe5c"
           ],
           "recovered": 2
         },
@@ -341,7 +451,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:cf318710-eaa1-4281-a0b5-c489487cacfe"
+            "pane-nonplanar:57b06c89-c1b9-44be-aec4-c489287ab9ec"
           ],
           "bytes": 524288,
           "recovered": [
@@ -413,9 +523,25 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:e4a18929-c971-46a1-a026-7c88f5a4c604"
+            "pane-raster-direct:438d3978-fbac-49fe-ae7a-53ebf732166c"
           ],
-          "admitted": 1
+          "admitted": 1,
+          "admission": {
+            "frames": 2,
+            "pendingRequests": 0,
+            "values": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          }
         },
         "cap": {
           "reported": true,
@@ -485,14 +611,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:f8b82d91-a18c-4228-ace4-820a4fa422b1"
+            "pane-nonplanar:9fea9d75-0f29-47b1-8c12-4b8bd5e69541"
           ],
           "thick": [
-            "pane-thick:39a90a40-aba9-47d4-a5d7-796f9b98db68"
+            "pane-thick:a4c2fa06-fbaa-42fc-8d60-97c2195cad52"
           ],
           "overlap": [
-            "pane-overlapping:6d77d3ca-5ebd-410a-b6ac-5ca7120109cb",
-            "pane-overlapping:94711382-1c86-46df-9bb5-f11380c5bd25"
+            "pane-overlapping:108417d6-d29a-4395-9219-fcd3419718f5",
+            "pane-overlapping:474d97f0-68a0-484d-883e-1f01b024c47f"
           ],
           "centre": [
             0,
@@ -503,7 +629,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:fa0c2aee-7dec-47c4-888f-995b2a778550"
+            "pane-instanced:25f3800a-44a6-4de0-8be5-4043efc750c2"
           ]
         },
         "w9": {
@@ -528,6 +654,80 @@
             18
           ],
           "requests": 1
+        },
+        "frustum": {
+          "standard": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          },
+          "reversed": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          }
+        },
+        "offscreen": {
+          "panes": 2,
+          "admitted": 2,
+          "mirror": {
+            "offscreen": true,
+            "bound": true
+          }
+        },
+        "orthographic": {
+          "unsupported": [
+            "mirror-orthographic-clip:749b469e-392c-4c51-8d33-7c76b3ee4b04",
+            "pane-orthographic-clip:c95313be-2a69-4abb-972b-5192ef828d4e"
+          ],
+          "admitted": 0,
+          "passes": 0,
+          "recovered": 1
+        },
+        "snapshot": {
+          "authored": true,
+          "mode": "presenter-drawSnapshot",
+          "draws": 2,
+          "live": 1,
+          "after": 1,
+          "preserved": true,
+          "liveFrames": 2,
+          "pane": [
+            147,
+            2,
+            0
+          ],
+          "restoredPane": [
+            28,
+            0,
+            0
+          ],
+          "floor": {
+            "stale": [
+              0,
+              0,
+              0
+            ],
+            "fresh": [
+              35,
+              35,
+              35
+            ]
+          },
+          "poses": {
+            "live": [
+              0,
+              3,
+              3
+            ],
+            "snapshot": [
+              2.4,
+              2.6,
+              3.2
+            ]
+          }
         },
         "greenInReflection": 0,
         "greenInBackground": 18906,
@@ -607,6 +807,10 @@
       "v1Normal": true,
       "v1Oblique": true,
       "recovery": true,
+      "m6MaxAdmitted": true,
+      "m6PopulatedPixels": true,
+      "m6Resize": true,
+      "m6FrameCost": true,
       "production": true
     },
     "pane": {
@@ -825,16 +1029,112 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.8449999988079071,
+      "paneMs": 0.8100000023841858,
       "bareMs": 0.8349999964237214,
-      "extraMs": 0.010000002384185747,
+      "extraMs": -0.024999994039535567,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6659999990463257,
-      "costBareMs": 0.32,
-      "costExtraMs": 0.34599999904632567
+      "costPaneMs": 1,
+      "costBareMs": 0.32200000047683713,
+      "costExtraMs": 0.6779999995231629
+    },
+    "cabinet": {
+      "admitted": 3,
+      "panes": 3,
+      "fallbackPanes": 1,
+      "passes": 4,
+      "capped": [
+        "pane-reflection-cap:bcaff221-a29b-4cb4-bad6-7a5c3324e457"
+      ],
+      "residency": {
+        "at": [
+          256,
+          256
+        ],
+        "targets": 4,
+        "backgroundBytes": 524288,
+        "reflectionBytes": 1572864,
+        "depthBytes": 1048576,
+        "totalBytes": 3145728
+      },
+      "atCost": {
+        "at": [
+          1280,
+          720
+        ],
+        "targets": 4,
+        "backgroundBytes": 7372800,
+        "reflectionBytes": 22118400,
+        "depthBytes": 14745600,
+        "totalBytes": 44236800
+      },
+      "resized": {
+        "at": [
+          512,
+          512
+        ],
+        "targets": 4,
+        "backgroundBytes": 2097152,
+        "reflectionBytes": 6291456,
+        "depthBytes": 4194304,
+        "totalBytes": 12582912
+      },
+      "restored": {
+        "at": [
+          256,
+          256
+        ],
+        "targets": 4,
+        "backgroundBytes": 524288,
+        "reflectionBytes": 1572864,
+        "depthBytes": 1048576,
+        "totalBytes": 3145728
+      },
+      "resize": {
+        "size": [
+          512,
+          512
+        ],
+        "restoredSize": [
+          256,
+          256
+        ],
+        "pane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "resizedPane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "restoredPane": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ]
+      },
+      "cost": {
+        "ms": 1.0766666650772094,
+        "bareMs": 0.5900000015894572,
+        "differenceMs": 0.4866666634877522,
+        "differenceIncludes": "optical passes and the primary mirror/pane draws the bare control hides",
+        "resolution": [
+          1280,
+          720
+        ]
+      },
+      "pixels": {
+        "greenThrough": [
+          0,
+          0.96469978343346,
+          0.2402475054713419
+        ],
+        "redInFrame": 1171
+      }
     },
     "production": {
       "gates": {
@@ -851,12 +1151,22 @@
         "overlapFallback": true,
         "overlapCapture": true,
         "instancedRefused": true,
+        "frustumConvention": true,
+        "offscreenPanesSkipped": true,
+        "offscreenMirrorSkipped": true,
+        "orthographicFallback": true,
+        "orthographicRecovery": true,
+        "stageSnapshotAuthored": true,
+        "stageSnapshotProductionRoute": true,
+        "stageSnapshotFreshShadow": true,
+        "stageSnapshotLiveBinding": true,
         "w9FollowUp": true,
         "w9SettledOnFreshMap": true,
         "inkExcluded": true,
         "stackViewRefusal": true,
         "stackViewRecovery": true,
         "mirrorRefusedPane": true,
+        "rasterAdmissionOnDemand": true,
         "rasterDirectShadowed": true,
         "rasterDirectControl": true,
         "rasterDirectLabelled": true,
@@ -916,8 +1226,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:692c3635-a7f3-407c-ac96-f11b49171c94",
-            "pane-overlapping-view:6ff8483a-6280-49ea-843c-1908dc02a8ec"
+            "pane-overlapping-view:c303d455-16b5-4abd-a4c1-e70a10c5d0af",
+            "pane-overlapping-view:d651fe58-5eeb-4020-9588-19db34cb8569"
           ],
           "recovered": 2
         },
@@ -931,7 +1241,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:bbf1a4f5-4f66-4aa1-9ab5-a7517589d547"
+            "pane-nonplanar:a51b65b5-5862-4889-9f4b-12a30aba872f"
           ],
           "bytes": 524288,
           "recovered": [
@@ -1003,9 +1313,25 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:0af1cf92-c488-41d1-b8fc-ed571bd712e4"
+            "pane-raster-direct:bfed111c-8a2c-4fd6-a884-419ae8b2687a"
           ],
-          "admitted": 1
+          "admitted": 1,
+          "admission": {
+            "frames": 2,
+            "pendingRequests": 0,
+            "values": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          }
         },
         "cap": {
           "reported": true,
@@ -1075,14 +1401,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:99818892-1a6c-4c82-b448-0a1d1936d3c6"
+            "pane-nonplanar:b432cd25-875b-42cd-b1c7-41ca7c5497c0"
           ],
           "thick": [
-            "pane-thick:bc9ddc83-66d7-4f37-aea1-25566f1b9a5f"
+            "pane-thick:79e0b965-f488-4f00-a97e-a9779cb2d7ec"
           ],
           "overlap": [
-            "pane-overlapping:601896b7-5fd1-489f-80db-3978640bea27",
-            "pane-overlapping:727cf401-5e81-410f-a57d-ffd5a3e4a07b"
+            "pane-overlapping:e11a68f5-58c2-4216-afa2-13b3f46803c8",
+            "pane-overlapping:4a86d6a8-93fa-4e65-8556-4953a74fdeab"
           ],
           "centre": [
             0,
@@ -1093,7 +1419,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:5cf0dc2b-2400-4d5c-b020-a48204c8b50f"
+            "pane-instanced:eaa25c2b-5bc1-46fa-8025-f453e1c5c822"
           ]
         },
         "w9": {
@@ -1118,6 +1444,80 @@
             18
           ],
           "requests": 1
+        },
+        "frustum": {
+          "standard": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          },
+          "reversed": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          }
+        },
+        "offscreen": {
+          "panes": 2,
+          "admitted": 2,
+          "mirror": {
+            "offscreen": true,
+            "bound": true
+          }
+        },
+        "orthographic": {
+          "unsupported": [
+            "mirror-orthographic-clip:f24df365-da12-4914-8ce2-28b4fc3f151a",
+            "pane-orthographic-clip:e4652848-1656-4c48-9943-a62d6aa56ede"
+          ],
+          "admitted": 0,
+          "passes": 0,
+          "recovered": 1
+        },
+        "snapshot": {
+          "authored": true,
+          "mode": "presenter-drawSnapshot",
+          "draws": 2,
+          "live": 1,
+          "after": 1,
+          "preserved": true,
+          "liveFrames": 2,
+          "pane": [
+            147,
+            2,
+            0
+          ],
+          "restoredPane": [
+            28,
+            0,
+            0
+          ],
+          "floor": {
+            "stale": [
+              0,
+              0,
+              0
+            ],
+            "fresh": [
+              35,
+              35,
+              35
+            ]
+          },
+          "poses": {
+            "live": [
+              0,
+              3,
+              3
+            ],
+            "snapshot": [
+              2.4,
+              2.6,
+              3.2
+            ]
+          }
         },
         "greenInReflection": 0,
         "greenInBackground": 18906,

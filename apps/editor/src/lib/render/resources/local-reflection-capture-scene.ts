@@ -1,10 +1,14 @@
 /**
- * Scene participation for one synchronous capture unit.
+ * Scene participation for one synchronous capture or snapshot unit.
  *
  * A capture face saves and restores everything it changes in the same turn:
  * analytic and local reflection inputs, emission, capture-root layers, light
  * layers and shadow-camera policy. No scene state is held across an idle yield,
  * so a presented frame between faces sees the accepted world unchanged.
+ *
+ * A Stage snapshot uses the same tag for a narrower purpose: the authored pane
+ * and mirror are drawn for its own camera, and the live bindings are restored
+ * before the packed copy is awaited.
  */
 import type { Scene, Object3D, Material, Mesh } from 'three';
 import { CAPTURE_RENDER_LAYER, LIFTED_RENDER_LAYER } from '../render-layers';
@@ -30,6 +34,45 @@ type ShadowPolicy = {
 };
 
 type CameraLayers = { readonly layers: { mask: number }; readonly mask: number };
+
+/**
+ * Draw the authored response for one Stage snapshot: every stage occurrence goes
+ * back to its authored material (a pane's lit sheet, a mirror's authored metal)
+ * for the synchronous draw and is restored before the copy is awaited.
+ *
+ * A snapshot has its own camera and screen coordinates, so a bound occurrence
+ * would sample the live frame's resolved sources at the wrong pixel. An authored
+ * pane is opaque; this is the explicit snapshot fallback, never a stale sheet.
+ * A tag with no authored material (an older cache) hides the occurrence instead.
+ */
+export function beginSnapshotScene(scene: Scene): () => void {
+	const swapped: { mesh: Mesh; previous: Material; authored: Material }[] = [];
+	const hidden: Mesh[] = [];
+	scene.traverse((object) => {
+		const mesh = object as Object3D & { material?: unknown };
+		if (Array.isArray(mesh.material) || mesh.material === null || mesh.material === undefined)
+			return;
+		const current = mesh.material as Material;
+		const quiet = captureQuietOf(current);
+		if (quiet === null) return;
+		const authored = quiet.kind === 'hide' ? quiet.authored : quiet.material;
+		if (authored === undefined) {
+			hidden.push(mesh as Mesh);
+			(mesh as Mesh).visible = false;
+			return;
+		}
+		if (authored === current) return;
+		swapped.push({ mesh: mesh as Mesh, previous: current, authored });
+		(mesh as Mesh).material = authored;
+	});
+	return () => {
+		for (const mesh of hidden) mesh.visible = true;
+		// Restore only what this unit still owns: an owner that replaced the
+		// material during the draw keeps its newer material.
+		for (const record of swapped)
+			if (record.mesh.material === record.authored) record.mesh.material = record.previous;
+	};
+}
 
 /**
  * Save the scene state a face mutates, then apply that face's participation.

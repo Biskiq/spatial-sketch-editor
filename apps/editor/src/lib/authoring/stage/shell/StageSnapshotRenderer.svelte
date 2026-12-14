@@ -28,8 +28,10 @@
 		RenderTarget,
 		UnsignedByteType,
 		Vector4,
+		type Camera,
 		type Scene
 	} from 'three';
+	import { drawStageSnapshotScene } from './stage-snapshot-scene';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { createViewportCameraState, evaluateViewport, inspectionPoseFromView } from '@portfolio/camera-core/viewport';
 	import { PAPER_GROUND_INK, STAGE_LIFTED_LAYER, STAGE_WORLD_LAYER } from '../paper-plan';
@@ -112,7 +114,14 @@
 		 * The presentation view gain the live frame uses (a geographic Sky's metered
 		 * or held baseline). Applied by the same output transform as the canvas.
 		 */
-		viewGain = 1
+		viewGain = 1,
+		/**
+		 * The host's draw route. The production host passes the presentation owner's
+		 * `drawSnapshot` scope around the facade render, so the facade's ordinary
+		 * `draw` forwards without preparing optics at the snapshot pose. A witness
+		 * without a presenter draws directly.
+		 */
+		present: ((scene: Scene, camera: Camera) => void) | null = null
 	): Promise<StageSnapshotFrame | null> {
 		const pose = inspectionPoseFromView({
 			eye: [request.pose.eye[0], request.pose.eye[1], request.pose.eye[2]],
@@ -202,8 +211,15 @@
 				renderer.setRenderTarget(target);
 				renderer.clear();
 			}
-			if (asBuilt === null) renderer.render(scene, camera);
-			else asBuilt(() => renderer.render(scene, camera));
+			// A bound pane or mirror samples the live camera's sources; the snapshot's
+			// own pose would read the wrong pixel. The shared seam draws the authored
+			// response for this one synchronous draw and restores the live bindings.
+			drawStageSnapshotScene(
+				scene,
+				camera,
+				present ?? ((drawScene, drawCamera) => renderer.render(drawScene, drawCamera)),
+				asBuilt
+			);
 			// Start the packed copy while the target is still current, then restore all
 			// renderer state before yielding: a pending read must never hold the Stage's
 			// live uniforms or its viewport hostage.
@@ -294,6 +310,10 @@
 		try {
 			await reflections?.settled();
 			if (disposed) return null;
+			// The generation can retire while the capture queue settles. Its presenter
+			// is cleared with the renderer, so a snapshot never draws on a dead one.
+			const presenter = rendererState.presenter;
+			if (presenter === null) return null;
 			const frame = await renderStageSnapshot(
 				renderer as unknown as Parameters<typeof renderStageSnapshot>[0],
 				scene,
@@ -303,7 +323,12 @@
 				rendererState.backend ?? 'webgl2',
 				stageClip === null ? null : (draw) => stageClip.asBuilt(draw),
 				response,
-				viewGain
+				viewGain,
+				(snapshotScene, snapshotCamera) => {
+					// The real production route: the facade's `render` calls the presenter's
+					// ordinary `draw`, which forwards inside the explicit snapshot scope.
+					presenter.drawSnapshot(() => renderer.render(snapshotScene, snapshotCamera));
+				}
 			);
 			if (frame === null || disposed) return null;
 			target = frame.target;

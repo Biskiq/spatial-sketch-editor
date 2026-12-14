@@ -33,6 +33,16 @@
  * The presenter reads no optical state and writes none: exposure is a uniform on
  * the renderer, and nothing here triggers a capture, a shadow refresh or a
  * material rebuild.
+ *
+ * ## Snapshot draws
+ *
+ * A Stage snapshot is a fourth route, not a presented frame. It owns its camera,
+ * target, grading and authored materials, and it must not resolve optics: a
+ * reflection prepared at the snapshot pose would sample the presenting camera's
+ * sources at the wrong pixel. `drawSnapshot` marks that purpose explicitly. The
+ * ordinary `draw` still runs (the facade calls it), but inside the scope it only
+ * forwards. Generation checks, the frame counter and shadow observation stay on
+ * the same route, and the live optical sources are left exactly as they were.
  */
 import {
 	LinearToneMapping,
@@ -75,6 +85,8 @@ export type PresentationStats = {
 	/** Internal draws issued by the last mixed frame: world, grade, writeback, ink, present. */
 	readonly lastFrameDraws: number;
 	readonly disposed: boolean;
+	/** Draws that took the explicit snapshot purpose. */
+	readonly snapshotDraws: number;
 	/** The qualified optical stage's last resolved frame (G2). */
 	readonly optics: OpticalFrameStats;
 };
@@ -109,6 +121,13 @@ export type FramePresenter = {
 	 * presenter calls it exactly once.
 	 */
 	draw(scene: Scene, camera: Camera, forward: () => void): void;
+	/**
+	 * Draw one Stage snapshot under this owner. The snapshot owns the camera,
+	 * target, grading and authored materials, so every `draw` inside this scope
+	 * forwards without optical preparation or presentation routing. Returns null
+	 * when the owner is already disposed.
+	 */
+	drawSnapshot<T>(draw: () => T): T | null;
 	stats(): PresentationStats;
 	dispose(): void;
 };
@@ -154,6 +173,9 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 	let inkLayer: number | null = null;
 	let disposed = false;
 	let path: PresentationPath | null = null;
+	/** Nested snapshot scopes; while positive, `draw` only forwards. */
+	let snapshotDepth = 0;
+	let snapshotDraws = 0;
 
 	function applyRendererState(): void {
 		const state = presentationOutputState(response, viewGain);
@@ -187,6 +209,14 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 		},
 		draw(scene, camera, forward) {
 			if (disposed) return;
+			// A snapshot owns its resolution. The facade still calls this method, so
+			// the purpose must short-circuit before optics, output state or the mixed
+			// pass: the live binding stays live and the authored seam stays applied.
+			if (snapshotDepth > 0) {
+				snapshotDraws += 1;
+				forward();
+				return;
+			}
 			// Resolve the sources the pane and mirror materials sample. This is the
 			// plan's one extra background pass and the secondary reflected views;
 			// the World draw below stays the single output. A draw without a real
@@ -223,9 +253,18 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			applyRendererState();
 			mixed.run(scene, camera, inkLayer as number, forward);
 		},
+		drawSnapshot(draw) {
+			if (disposed) return null;
+			snapshotDepth += 1;
+			try {
+				return draw();
+			} finally {
+				snapshotDepth = Math.max(0, snapshotDepth - 1);
+			}
+		},
 		sources: () => optics.sources(),
 		stats() {
-			return { path, ...mixed.stats(), disposed, optics: optics.stats() };
+			return { path, ...mixed.stats(), disposed, snapshotDraws, optics: optics.stats() };
 		},
 		dispose() {
 			if (disposed) return;
