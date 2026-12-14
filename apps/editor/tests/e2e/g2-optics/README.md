@@ -226,9 +226,10 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   deterministic reflected pass; any other polished metal keeps its existing
   local reflection. A bent or folded candidate is reported as
   `nonplanar-mirror` and does not enter qualified transport.
-- **Panes are hidden in mirror views.** A pane seen in a mirror is not itself
-  transmitted; recursion stops at depth one. This is deliberate and reported
-  through the stage's receiver contract, not silent.
+- **Admitted panes are hidden in mirror views.** A pane seen in a mirror is not
+  itself transmitted; recursion stops at depth one. A refused pane stays
+  visible with its authored material and shadow policy. This is deliberate and
+  reported through the stage's receiver contract, not silent.
 - **More than two admitted panes fall back.** The first two keep the resolved
   optical response; the rest report `pane-reflection-cap` and stay opaque.
   Transmission is never duplicated.
