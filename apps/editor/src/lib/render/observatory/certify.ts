@@ -210,7 +210,8 @@ function verdictOf(input: {
 		causes.push('geometric-reachability');
 	if (input.aperture.status === 'invalid') causes.push('invalid-aperture');
 	else if (input.aperture.status === 'unqualified') causes.push('aperture-unqualified');
-	if (!input.aperture.centreFrameQualified) causes.push('aperture-curvature');
+	if (input.aperture.pointValid && !input.aperture.centreFrameQualified)
+		causes.push('aperture-curvature');
 	if (belowHorizon) causes.push('below-horizon');
 	else if (geometricFraction < 1 - 1e-9) causes.push('partial-horizon');
 	if (projection.status === 'miss') causes.push('missed-receiver');
