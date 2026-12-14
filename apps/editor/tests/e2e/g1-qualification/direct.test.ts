@@ -504,8 +504,8 @@ describe('G1 settled direct on display receivers', () => {
 	it('restores exact zero after a warm clear-path blocker removal in fog', { timeout: 300_000 }, async () => {
 		// The receiver's row is built while a slat covers the whole panel, so the
 		// pilot chooses plain. Moving the slat away recasts the crossed segments
-		// but keeps that branch; the all-open endpoint override must still return
-		// exactly zero, not plain's open-quadrature noise.
+		// and refreshes the pilot, which now sees the open endpoint and chooses
+		// control: exactly zero, not plain's open-quadrature noise.
 		const floor = card([0, 0, 0], [0, 1, 0], [12, 12]);
 		(floor as unknown as Paintable).material.color.setRGB(0, 0, 0);
 		const slat = card([5.2, 1, 5.2], [0, 1, 0], [1.4, 1.4]);
@@ -550,8 +550,101 @@ describe('G1 settled direct on display receivers', () => {
 		await world.install();
 		const open = await run();
 		expect(open.stats.direct.recast).toBeGreaterThan(0);
-		expect(open.stats.direct.pilot).toBe(0);
+		expect(open.stats.direct.repilots).toBe(1);
+		expect(open.stats.direct.pilot).toBe(32);
 		expect(directAt(open, 0)).toEqual([0, 0, 0]);
+	});
+
+	it('refreshes the pilot for a partial blocker move and matches a cold solve', { timeout: 300_000 }, async () => {
+		// A partial move crosses only some retained segments. The warm solve must
+		// recast those, re-run the independent pilot for the affected row and
+		// otherwise keep its samples, so its result equals a cold solve exactly.
+		const { root, slat } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const fog: FogVolume[] = [
+			{
+				id: 'fog',
+				center: [0, 1, 0],
+				halfSize: [3, 1.1, 3],
+				density: 0.3,
+				albedo: [0, 0, 0],
+				g: 0,
+				yaw: 0,
+			},
+		];
+		const sources: DiffuseSources = { sky: null, fog, lights: [PANEL], key: 'fog-partial' };
+		const options = { rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 };
+		const run = async (engine: DiffuseEngine, changes: ReturnType<typeof world.take>) => {
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources,
+				receivers: [],
+				changes,
+				gatherRays: 0,
+				display: board(SITES, 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.display!;
+		};
+		const warm = new DiffuseEngine(options);
+		const first = await run(warm, world.take());
+		expect(first.stats.direct.pilot).toBe(SITES.length * 32);
+		slat.position.x += 0.4;
+		await world.install();
+		const moved = await run(warm, world.take());
+		expect(moved.stats.direct.recast).toBeGreaterThan(0);
+		expect(moved.stats.direct.repilots).toBe(SITES.length);
+		const cold = await run(new DiffuseEngine(options), []);
+		expect(Array.from(moved.components!.direct)).toEqual(Array.from(cold.components!.direct));
+	});
+
+	it('refreshes the pilot on a blocker edit that crosses no measured sample', { timeout: 300_000 }, async () => {
+		// Adding a far blocker edits the blocker set but crosses no measured or
+		// pilot sample. The row's pilot is not retained, so every shadowed row
+		// must be re-piloted; otherwise a warm solve could keep a branch a cold
+		// solve would not choose.
+		const { root } = occludedWorld();
+		const world = opticalWorld([root]);
+		await world.install();
+		const fog: FogVolume[] = [
+			{
+				id: 'fog',
+				center: [0, 1, 0],
+				halfSize: [3, 1.1, 3],
+				density: 0.3,
+				albedo: [0, 0, 0],
+				g: 0,
+				yaw: 0,
+			},
+		];
+		const sources: DiffuseSources = { sky: null, fog, lights: [PANEL], key: 'fog-pilot-only' };
+		const options = { rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 };
+		const run = async (engine: DiffuseEngine, changes: ReturnType<typeof world.take>) => {
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources,
+				receivers: [],
+				changes,
+				gatherRays: 0,
+				display: board(SITES, 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.display!;
+		};
+		const warm = new DiffuseEngine(options);
+		const first = await run(warm, world.take());
+		expect(first.stats.direct.pilot).toBe(SITES.length * 32);
+		const far = card([-3, 1, -3], [0, 1, 0], [0.4, 0.4]);
+		(far as unknown as Paintable).material.color.setRGB(0, 0, 0);
+		root.add(far);
+		await world.install();
+		const moved = await run(warm, world.take());
+		expect(moved.stats.direct.recast).toBe(0);
+		expect(moved.stats.direct.repilots).toBe(SITES.length);
+		expect(moved.stats.direct.pilot).toBe(SITES.length * 32);
+		const cold = await run(new DiffuseEngine(options), []);
+		expect(Array.from(moved.components!.direct)).toEqual(Array.from(cold.components!.direct));
 	});
 
 	it('transfers the signed direct bank to the display host', () => {

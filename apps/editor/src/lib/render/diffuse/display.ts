@@ -127,6 +127,8 @@ export type DisplayProduct = {
 			rays: number;
 			/** Pilot samples drawn in fog to choose each row's estimator. */
 			pilot: number;
+			/** Retained rows whose pilot was re-run after a blocker crossed samples. */
+			repilots: number;
 			/** Rows built with each estimator (the pilot's choice). */
 			branches: { plain: number; control: number };
 			recast: number;
@@ -327,6 +329,7 @@ export async function gatherDisplay(
 			points: 0,
 			rays: 0,
 			pilot: 0,
+			repilots: 0,
 			branches: { plain: 0, control: 0 },
 			recast: 0,
 			retained: 0,
@@ -364,20 +367,22 @@ export async function gatherDisplay(
 				]
 			: origin;
 		const sampleOf = (source: string) => stream(seed, `${key}#direct:${source}`);
+		// Fog chooses plain or control per row from an independent pilot, with the
+		// combined medium × V1 transmittance. The pilot is not retained; it only
+		// decides which estimator the measured batch uses. A blocker edit re-runs
+		// it for every retained row, so the branch never outlives the geometry.
+		const pilotBranch = (source: SettledRectSource) => {
+			const pilot = emptyDirectRow(directFrame(source, settled.fog), pilotSamples);
+			const uv = stream(seed, `${key}#direct:${source.key}#pilot`);
+			for (let k = 0; k < pilot.count; k++)
+				castDirectSample(scene, source, start, pilot, k, uv, directWork);
+			stats.direct.pilot += pilot.count;
+			return chooseDirectBranch(source, pilot, start, hemisphere ?? UP_NORMAL, settled.fog);
+		};
 		/** A fresh row: every sample drawn in the current emitter frame. */
 		const rebuild = (source: SettledRectSource, recast: boolean) => {
-			// Fog chooses plain or control per row from an independent pilot, with
-			// the combined medium × V1 transmittance. The pilot is not retained;
-			// it only decides which estimator the measured batch uses.
-			let branch: DirectBranch = 'control';
-			if (settled.volumetric && pilotSamples > 1) {
-				const pilot = emptyDirectRow(directFrame(source, settled.fog), pilotSamples);
-				const uvPilot = stream(seed, `${key}#direct:${source.key}#pilot`);
-				for (let k = 0; k < pilot.count; k++)
-					castDirectSample(scene, source, start, pilot, k, uvPilot, directWork);
-				stats.direct.pilot += pilot.count;
-				branch = chooseDirectBranch(source, pilot, start, hemisphere ?? UP_NORMAL, settled.fog);
-			}
+			const branch: DirectBranch =
+				settled.volumetric && pilotSamples > 1 ? pilotBranch(source) : 'control';
 			const row = emptyDirectRow(directFrame(source, settled.fog), directSamples, branch);
 			stats.direct.branches[branch]++;
 			const uv = sampleOf(source.key);
@@ -408,10 +413,19 @@ export async function gatherDisplay(
 					rays.direct.set(source.key, rebuild(source, prior !== undefined));
 					continue;
 				}
-				const row = cloneDirectRow(prior);
+				let row = cloneDirectRow(prior);
 				const stale = staleDirect(row, start, boxes);
 				const uv = sampleOf(source.key);
 				for (const k of stale) castDirectSample(scene, source, start, row, k, uv, directWork);
+				// Any blocker edit can change which branch has the lower variance,
+				// even when it crosses no measured sample. Re-run the independent
+				// pilot for every retained shadowed fog row on the same stream, so a
+				// warm partial move matches a cold solve and the measured batch still
+				// never selects its own branch.
+				if (settled.volumetric && source.shadow && pilotSamples > 1 && boxes.length > 0) {
+					stats.direct.repilots++;
+					row = { ...row, branch: pilotBranch(source) };
+				}
 				stats.direct.recast += stale.length;
 				stats.direct.retained += row.count - stale.length;
 				rays.direct.set(source.key, row);

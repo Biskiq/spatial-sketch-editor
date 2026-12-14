@@ -16,8 +16,8 @@
  * - dense fog: a per-row independent pilot chooses G1's `plain`
  *   (`mean g T_medium T_V1 − E_open`, which replaces the preview) or `control`
  *   (`mean g (T_medium T_V1 − 1)`, a correction to it) by sample variance.
- *   Control is exactly zero on an unaffected receiver; plain is exact under a
- *   full blocker. Medium attenuation is applied once. An authored shadow-off
+ *   Control is exactly zero on a clear-path receiver (`T_combined = 1`); plain is
+ *   exact under a full blocker. Medium attenuation is applied once. An authored shadow-off
  *   Area is in scope here too: fog is the physical term, not an occlusion policy.
  *
  * The residual is the raster LTC open term against the exact horizon-clipped
@@ -261,9 +261,10 @@ export function castDirectSample(
  * Pick the estimator with the lower sample variance over an independent pilot,
  * using the same combined `medium × V1` transmittance as the correction.
  *
- * `control` is exactly zero when every sample is unaffected (`T = 1`), so an
- * open receiver keeps the raster preview untouched; `plain` is exact when every
- * sample is blocked (`T = 0`), so a fully shadowed receiver goes to black. The
+ * `control` is exactly zero when every sample is on a clear path
+ * (`T_combined = 1`), so an open receiver keeps the raster preview untouched;
+ * `plain` is exact when every sample is blocked (`T = 0`), so a fully shadowed
+ * receiver goes to black. The
  * pilot has its own stream: the measured batch never selects its own branch,
  * which is G1's `auto` rule (`emitters/estimator.ts`). Channel 0 sets the branch
  * because the RGB factors share the geometry and only its scale differs.
@@ -321,11 +322,9 @@ export function directCorrection(
 	for (const source of settled.sources) {
 		const row = rows.get(source.key);
 		if (row === undefined) continue;
-		const control = [0, 0, 0];
-		const plain = [0, 0, 0];
+		const plain = volumetric && row.branch === 'plain';
+		const sum = [0, 0, 0];
 		let accepted = 0;
-		let allOpen = true;
-		let allBlocked = true;
 		for (let k = 0; k < row.count; k++) {
 			const at = k * DIRECT_STRIDE;
 			const data = row.data;
@@ -338,25 +337,19 @@ export function directCorrection(
 			if (!(cos > 0)) continue;
 			const g = (cos * data[at + 4]! * source.area) / (distance * distance);
 			const medium = volumetric ? Math.exp(-fogDepth(fog, origin, to, distance)) : 1;
-			for (let c = 0; c < 3; c++) {
-				const t = medium * data[at + 5 + c]!;
-				if (t !== 1) allOpen = false;
-				if (t !== 0) allBlocked = false;
-				// g (T_combined − 1): control's signed medium and occlusion term.
-				// g T_combined: plain absorbs the whole fogged term.
-				control[c] += g * (t - 1);
-				plain[c] += g * t;
+			if (!plain) {
+				// g (T_combined − 1): the independent pilot chose control. A
+				// clear-path sample has T_combined = 1 and contributes exactly zero.
+				for (let c = 0; c < 3; c++) sum[c] += g * (medium * data[at + 5 + c]! - 1);
+			} else {
+				// g T_combined: the independent pilot chose plain, which absorbs
+				// the whole fogged term and replaces the preview below.
+				for (let c = 0; c < 3; c++) sum[c] += g * medium * data[at + 5 + c]!;
 			}
 		}
 		if (accepted === 0) continue;
-		// A retained row can outlive a blocker edit. At an exact endpoint the
-		// estimator is not a statistical choice: all-open is exactly control zero,
-		// all-blocked is exactly plain black. Override a stale branch so the
-		// guarantee survives a warm blocker removal.
-		const branch = allOpen ? 'control' : allBlocked ? 'plain' : row.branch;
-		const sum = branch === 'plain' ? plain : control;
 		// Plain replaces the whole preview; control corrects it and subtracts nothing.
-		const open = branch === 'plain' ? openIrradiance(source, origin, normal) : [0, 0, 0];
+		const open = plain ? openIrradiance(source, origin, normal) : [0, 0, 0];
 		for (let c = 0; c < 3; c++) out[c] += (source.radiance[c]! * sum[c]!) / accepted - open[c]!;
 	}
 }

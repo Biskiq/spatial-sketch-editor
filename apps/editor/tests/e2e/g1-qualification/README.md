@@ -161,7 +161,7 @@ in 0.64 s in total.
 | Site | Open preview | Correction | Installed | Estimator | Difference |
 | --- | --- | --- | --- | --- | --- |
 | open `(3.6, 0.02, 1.8)` | — | exactly 0 | = preview | — | 0 (no double count) |
-| under the slat `(0.8, 0.02, 0.2)` | 50.514 | −50.5135 | 9.7e-7 | 0 | 0.000002 % of open (exact endpoint) |
+| under the slat `(0.8, 0.02, 0.2)` | 50.514 | −50.510 | 0.0037 | 0 | 0.007 % of open |
 | slat edge `(2.3, 0.02, 0.2)` | 11.542 | −6.858 | 4.684 | 4.677 | 0.02 σ (σ = 0.352) |
 
 `settledDirect` now scopes the display correction to shadowed Rect Areas. A profiled Point has no
@@ -169,7 +169,7 @@ correction entry: its Type C factor is in the raster colour node upstream of the
 with or without a shadow map the raster term is the whole term. `direct.test.ts` asserts that
 scope, and the C2/Lambert raster gates below qualify the profile under both shadow states.
 
-The packed half-float texel in the **direct** bank is −50.50 against a −50.5135 component
+The packed half-float texel in the **direct** bank is −50.50 against a −50.510 component
 (quantization only); the diagnostic display bank stays `[0,0,0]` under the slat, so the two banks
 never mix. The completed system adds 32 rays per site: 4 704 display rays and 58 464 retained
 engine bytes against 4 608 and 55 296 for the raster-only fill (+2.1 %, +5.7 %), with 3 168 bytes
@@ -272,10 +272,12 @@ rule:
 - `control`: `correction = mean(g·(T_combined − 1))`, which corrects it.
 
 The pilot picks the lower sample variance. `plain` is exact under a full blocker (`T = 0`);
-`control` is exactly zero on an unaffected receiver (`T = 1`), so an open receiver keeps the raster
-preview untouched. The measured batch never selects its own branch, and the pilot is not retained.
-This also covers an Area authored with `castShadow: false`: fog is the physical term, not an
-occlusion policy. Clear air keeps the accepted control rule.
+`control` is exactly zero on a clear-path receiver (`T_combined = 1`), so an open receiver keeps the
+raster preview untouched. The measured batch never selects its own branch, and the pilot is not
+retained. Any blocker edit re-runs the pilot for every retained shadowed row on the same stream, so
+the branch never outlives the geometry and a warm partial move matches a cold solve; the edit costs
+32 draws per row and retains nothing. This also covers an Area authored with `castShadow: false`:
+fog is the physical term, not an occlusion policy. Clear air keeps the accepted control rule.
 
 **Production budget.** The display runs at D1's production `shadowRays = 32` plus the 32-sample
 pilot: 64 V1 rays per site for a shadowed Area. At 256 sites that is 16,384 V1 rays and 270,336
@@ -296,23 +298,27 @@ retained bytes.
 
 | Fog check | Gate | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
-| Rendered surface, shadow on, production 32 (worst of 3 sites) | ≤ 10 % | 5.59 % | 5.59 % |
-| Rendered surface, shadow off, production 32 (worst of 3 sites) | ≤ 10 % | 5.91 % | 6.49 % |
-| Rendered surface, shadow on, reference 4096 | recorded | 7.38 % | 7.46 % |
+| Rendered surface, shadow on, production 32 (worst of 3 sites) | ≤ 10 % | 8.20 % | 7.38 % |
+| Rendered surface, shadow off, production 32 (worst of 3 sites) | ≤ 10 % | 6.25 % | 5.96 % |
+| Rendered surface, shadow on, reference 4096 | recorded | 7.46 % | 7.46 % |
 | Rendered surface, shadow off, reference 4096 | recorded | 6.08 % | 6.08 % |
-| Component vs CPU reference, production 32 (worst of 3 sites) | recorded | 19.24 % | 17.98 % |
-| Component vs CPU reference, reference 4096 (worst of 3 sites) | recorded | 18.12 % | 18.12 % |
+| Component vs CPU reference, production 32, shadow (worst of 3 sites) | recorded | 16.29 % | 15.43 % |
+| Component vs CPU reference, production 32, open (worst of 3 sites) | recorded | 19.87 % | 17.42 % |
+| Component vs CPU reference, reference 4096, shadow (worst of 3 sites) | recorded | 18.11 % | 18.10 % |
+| Component vs CPU reference, reference 4096, open (worst of 3 sites) | recorded | 18.13 % | 18.13 % |
 | Isolated Point term, profile × medium (worst of 3 sites) | < 5 % | 0.33 % | 0.33 % |
-| Area shadow policy: shadowed / open settled term at site 1 | shadowed < 0.9 × open | 26.42 / 52.29 | 26.40 / 51.52 |
+| Area shadow policy: shadowed / open settled term at site 1 | shadowed < 0.9 × open | 24.48 / 51.89 | 25.16 / 52.21 |
 | Point profile factor at the 3 sites | at least one ≠ 1 | 0.445, 0.865, 0.358 | same |
 | Unaffected receiver: correction, path T, path S | exactly 0, 1, 0 | 0, 1, 0 | 0, 1, 0 |
 | Unaffected receiver: rendered surface vs open preview | ≤ 10 % | 0.089 % | 0.089 % |
 
-At the grazing site `(1.75, 1.75)` the component is 19.24 % (WebGPU, production shadow) and
-17.98 % (WebGL2) against 18.12 % at the 4096 reference: the production budget differs by at most
-1.1 points. The rendered pixel there is 4.01 % / 4.85 %, inside the 10 % gate; the component is
-diagnostic. Elsewhere the component is 1.9–10.1 %. Production agrees with the reference within
-1.9 rendered points. The `evidence/browser/*.json`
+At the grazing site `(1.75, 1.75)` the shadow component is 16.29 % (WebGPU, production) and
+15.43 % (WebGL2) against 18.11 % / 18.10 % at the 4096 reference; the open component is 19.87 % /
+17.42 % against 18.13 %. The production budget differs by at most 2.7 component points. The
+rendered pixel there is 5.85 % / 6.69 % (shadow), inside the 10 % gate; the component is diagnostic.
+Elsewhere the shadow component is 6.6–9.1 % (the open run is 3.8–9.4 %). The worst production pixel
+is 8.20 % (WebGPU, one shadow site), below the 10 % gate. Production agrees with the reference within
+0.8 rendered points. The `evidence/browser/*.json`
 files record the per-site split, the branch counts and both budgets; `evidence/direct-fog-production.json`
 records the CPU production rows.
 
