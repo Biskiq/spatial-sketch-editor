@@ -17,6 +17,9 @@ import type { DisplayProduct, DisplayRequest } from './display';
 import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
 import { applyGather, compressGather } from './gather';
 import { buildOperator, disagreement } from './operator';
+import { buildHierarchy, buildFineGraph, digest, FactorCache, type Hierarchy } from './hierarchy';
+import { buildPatchTree, buildPlan, type CompressionPlan, type PatchTree } from './compress';
+import type { Accelerator } from './multigrid';
 import {
 	type DiffuseWork,
 	displayPhase,
@@ -125,6 +128,8 @@ export class DiffuseEngine {
 	/** The retained ledger total of `#state` (the next update's coexisting epoch). */
 	#retained = 0;
 	#generation = 0;
+	/** Exact-identity factorization reuse across updates of this engine. */
+	#factors = new FactorCache(4);
 	readonly options: DiffuseOptions;
 
 	constructor(options: Partial<DiffuseOptions> = {}) {
@@ -296,6 +301,33 @@ export class DiffuseEngine {
 				? previous.operator
 				: buildOperator(set, rows, ++this.#generation, o.projection, fog);
 		work.operatorRebuilt = operator !== previous?.operator;
+		// D2: the hierarchy is a function of the frozen operator's measured links.
+		// A new operator generation invalidates it; a repaint does not.
+		let accelerator: Accelerator | null = null;
+		let hierarchy: Hierarchy | null = null;
+		let hierarchyKey = '';
+		if (o.multigrid !== 'off' && set.patches.length > o.mgTarget) {
+			const graph = buildFineGraph(set, operator, scene);
+			hierarchyKey = `${o.multigrid}|${o.mgTarget}|${operator.generation}|${operator.n}`;
+			const retained = previous?.hierarchyKey === hierarchyKey ? previous.hierarchy : null;
+			hierarchy = retained ?? buildHierarchy(graph, o.multigrid, o.mgTarget);
+			let compression: { tree: PatchTree; plan: CompressionPlan } | null = null;
+			if (o.mgBudget > 0) {
+				const tree = buildPatchTree(graph);
+				compression = { tree, plan: buildPlan(tree, operator, o.mgBudget, operator.bytes) };
+			}
+			accelerator = { graph, hierarchy, cache: this.#factors, compression };
+			work.hierarchy = {
+				built: retained === null,
+				arm: hierarchy.arm,
+				coarse: hierarchy.counts.coarse,
+				bounded: hierarchy.usable,
+				levels: hierarchy.counts.levels,
+				dipoles: hierarchy.dipoles,
+				bytes: hierarchy.bytes,
+			};
+		}
+		await lap('hierarchy');
 		await lap('operator');
 
 		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, checkpoint };
@@ -347,7 +379,10 @@ export class DiffuseEngine {
 				if (old !== undefined) x0!.set(previous.x.subarray(old * 3, old * 3 + 3), i * 3);
 			});
 		}
-		const solution = solve(operator, rho, h0, x0, o);
+		const cacheKey = accelerator ? `${hierarchyKey}|${digest(rho)}` : undefined;
+		if (accelerator && cacheKey) accelerator.cacheKey = cacheKey;
+		const solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+		work.multigrid = solution.multigrid;
 		if (solution.status === 'unsupported-lossless') labels.add('unsupported-lossless');
 		await lap('solve');
 
@@ -427,13 +462,18 @@ export class DiffuseEngine {
 			operator,
 			x: solution.x,
 			display,
+			hierarchy,
+			hierarchyKey,
 		};
+		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
 		work.memory = memoryLedger(
 			{ ...this.#state, receivers: receiverStates.values() },
 			W.bytes,
 			prior ? this.#retained : 0,
 			product,
+			multigridBytes,
 		);
+		work.retainedBytes += multigridBytes;
 		this.#retained = work.memory.retained;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.

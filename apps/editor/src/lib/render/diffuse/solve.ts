@@ -13,6 +13,8 @@
  * source in it: those entries are withheld and labelled, never solved by changing ρ.
  */
 import type { Operator } from './operator';
+import { cloneHierarchy, splitDipoles } from './hierarchy';
+import { type Accelerator, Multigrid, type MultigridStats } from './multigrid';
 
 export function allFinite(values: ArrayLike<number>): boolean {
 	for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i]!)) return false;
@@ -34,12 +36,15 @@ export type Solution = {
 	status: 'converged' | 'unconverged' | 'unbounded' | 'invalid' | 'unsupported-lossless';
 	/** Per patch: 1 when a lossless component with a source withholds it. */
 	withheld: Uint8Array;
+	/** D2 accelerator diagnostics; null when the conventional sweep is the whole solve. */
+	multigrid: MultigridStats | null;
 	milliseconds: number;
 };
 
 const LOSSLESS = 1 - 1e-12;
 
-function multiply(op: Operator, x: Float64Array, out: Float64Array) {
+/** `F x` on the frozen reciprocal operator. */
+export function exchangeMultiply(op: Operator, x: Float64Array, out: Float64Array) {
 	out.fill(0);
 	for (let i = 0; i < op.n; i++)
 		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
@@ -51,6 +56,39 @@ function multiply(op: Operator, x: Float64Array, out: Float64Array) {
 		}
 }
 
+/** One fair whole-domain D1 sweep, ordered by signed residual magnitude. */
+export function sweep(
+	op: Operator,
+	rho: Float64Array,
+	b: Float64Array,
+	x: Float64Array,
+	withheld: Uint8Array,
+	r: Float64Array,
+) {
+	const n = op.n;
+	const order = Array.from({ length: n }, (_, i) => i).sort(
+		(a, c) =>
+			Math.max(Math.abs(r[c * 3]!), Math.abs(r[c * 3 + 1]!), Math.abs(r[c * 3 + 2]!)) -
+			Math.max(Math.abs(r[a * 3]!), Math.abs(r[a * 3 + 1]!), Math.abs(r[a * 3 + 2]!)),
+	);
+	for (const i of order) {
+		if (withheld[i]) continue;
+		let s0 = 0;
+		let s1 = 0;
+		let s2 = 0;
+		for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
+			const j = op.col[e]! * 3;
+			const f = op.value[e]!;
+			s0 += f * x[j]!;
+			s1 += f * x[j + 1]!;
+			s2 += f * x[j + 2]!;
+		}
+		x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
+		x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
+		x[i * 3 + 2] = b[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
+	}
+}
+
 /** r = b − x + ρ F x, returning ‖r‖∞. */
 export function residual(
 	op: Operator,
@@ -59,7 +97,7 @@ export function residual(
 	x: Float64Array,
 	r: Float64Array,
 ) {
-	multiply(op, x, r);
+	exchangeMultiply(op, x, r);
 	let norm = 0;
 	for (let k = 0; k < r.length; k++) {
 		r[k] = b[k]! - x[k]! + rho[k]! * r[k]!;
@@ -130,13 +168,13 @@ export function weights(op: Operator, rho: Float64Array, withheld: Uint8Array) {
 	let term = new Float64Array(3 * n).fill(1);
 	const next = new Float64Array(3 * n);
 	for (let k = 1; k < WEIGHT_TERMS; k++) {
-		multiply(op, term, next);
+		exchangeMultiply(op, term, next);
 		for (let i = 0; i < 3 * n; i++) next[i] = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
 		term = Float64Array.from(next);
 		for (let i = 0; i < 3 * n; i++) w[i] += term[i]!;
 	}
 	// (K w)_i = w_i + (K^N 1)_i − 1.
-	multiply(op, term, next);
+	exchangeMultiply(op, term, next);
 	let q = 0;
 	for (let i = 0; i < 3 * n; i++) {
 		const tail = withheld[(i / 3) | 0] ? 0 : rho[i]! * next[i]!;
@@ -155,6 +193,7 @@ export function solve(
 		maxSweeps,
 		solver,
 	}: { tolerance: number; maxSweeps: number; solver: 'sweep' | 'cg' },
+	accelerator?: Accelerator,
 ): Solution {
 	const start = performance.now();
 	const n = op.n;
@@ -187,30 +226,29 @@ export function solve(
 		sweeps = conjugate(op, rho, b, x, withheld, maxSweeps);
 		norm = residual(op, rho, b, x, r);
 	}
+	// D2 is a guarded acceleration of the same sweep: every accepted cycle is
+	// checked on this frozen operator, and a refusal costs one plain sweep. A
+	// constructive hierarchy refines itself at the measured signed residual dipole
+	// before the first cycle; the retained partition is cloned, never mutated.
+	let active = accelerator;
+	if (accelerator && accelerator.hierarchy.arm === 'constructive' && accelerator.hierarchy.usable) {
+		const hierarchy = cloneHierarchy(accelerator.hierarchy);
+		splitDipoles(accelerator.graph, hierarchy, r);
+		active = { ...accelerator, hierarchy };
+	}
+	const mg = solver === 'sweep' && active ? new Multigrid(op, rho, b, withheld, active) : null;
+	let fresh = false;
 	while (bound() > target() && sweeps < maxSweeps) {
-		const order = Array.from({ length: n }, (_, i) => i).sort(
-			(a, c) =>
-				Math.max(Math.abs(r[c * 3]!), Math.abs(r[c * 3 + 1]!), Math.abs(r[c * 3 + 2]!)) -
-				Math.max(Math.abs(r[a * 3]!), Math.abs(r[a * 3 + 1]!), Math.abs(r[a * 3 + 2]!)),
-		);
-		for (const i of order) {
-			if (withheld[i]) continue;
-			let s0 = 0;
-			let s1 = 0;
-			let s2 = 0;
-			for (let e = op.rowPtr[i]!; e < op.rowPtr[i + 1]!; e++) {
-				const j = op.col[e]! * 3;
-				const f = op.value[e]!;
-				s0 += f * x[j]!;
-				s1 += f * x[j + 1]!;
-				s2 += f * x[j + 2]!;
-			}
-			x[i * 3] = b[i * 3]! + rho[i * 3]! * s0;
-			x[i * 3 + 1] = b[i * 3 + 1]! + rho[i * 3 + 1]! * s1;
-			x[i * 3 + 2] = b[i * 3 + 2]! + rho[i * 3 + 2]! * s2;
+		if (mg?.enabled && sweeps + 2 <= maxSweeps) {
+			sweeps += mg.cycle(x, r);
+			norm = mg.lastNorm;
+			fresh = true;
+		} else {
+			sweep(op, rho, b, x, withheld, r);
+			sweeps++;
+			fresh = false;
 		}
-		sweeps++;
-		norm = residual(op, rho, b, x, r);
+		if (!fresh) norm = residual(op, rho, b, x, r);
 	}
 	norm = residual(op, rho, b, x, r);
 	const anyWithheld = withheld.some(Boolean);
@@ -227,6 +265,7 @@ export function solve(
 		bound: finalBound,
 		q,
 		sweeps,
+		multigrid: mg ? mg.stats : null,
 		status: !finite
 			? 'invalid'
 			: anyWithheld
