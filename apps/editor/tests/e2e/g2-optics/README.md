@@ -3,39 +3,78 @@
 Production qualification for G2 of
 `docs/plans/t2-light-and-form/directional-optics.md`. The probe draws the
 **production** pane material, the **production** frame stage and the
-**production** V1 producer. It does not reimplement them.
+**production** V1 producer. It does not reimplement them. A second section drives
+the actual `MaterialStore` and `FramePresenter` through the same pixels.
 
 ## What is qualified
 
-- **Thin pane** (`src/lib/render/optical/frame-optics.ts`,
-  `createThinPaneMaterial`). One depth-writing mesh material combines:
-  - the resolved background at the fragment's own pixel, filtered by the
-    incoherent two-interface sheet transmission and the authored colour, both in
-    linear light;
-  - the Fresnel-weighted reflected view, filtered by a deterministic five-tap
-    kernel from the authored roughness.
-- **Planar mirror** (`attachMirrorRadiance`). The dominant planar metal is fitted
-  from its **evaluated world triangles**; the reflected camera is the evaluated
-  camera reflected about that plane; the reflected view is clipped with an
-  oblique near plane (convention-free derivation, so WebGPU, WebGL2 and reversed
-  depth agree) and replaces the material's environment radiance, tinted by the
-  authored colour and weighted by metalness.
-- **Frame stage**. Before the single ordinary World draw: one background
-  resolve for every pane, and one reflected view per receiver (the mirror, then
-  up to `MAX_PANE_REFLECTIONS = 2` panes). Receivers are hidden in the secondary
-  views, so recursion stops at depth one. The World draw itself is unchanged:
-  tone mapping, shoulder and ink stay on the one output.
-- **V1**. The pane material carries a plain-data tag; the capture emits a
-  `thin-sheet` interface with `sheetColour`; the query evaluates
-  `sheetTransmissionLinear` from the hit normal. There is one authoritative
-  sheet model: `sheet-optics.ts`, mirrored by the shader and checked against it.
-- **D1**. `diffuse/patches.ts` still requires `surface.kind === 'opaque'`, so a
-  pane produces no diffuse patch and its shadow is the transmitted segment. The
-  pane mesh has `castShadow = false` when discovered, so no opaque raster shadow
-  is added.
-- **Codec**. `pbr-thin-pane/v1` is admitted through the existing standard
-  descriptor (`thinPane: { colour, roughness }`) and is native-only; imported
-  representations keep an explicit `unsupported-representation` repair.
+### Recipes and occurrence bindings
+
+`thin-pane-material.ts` defines the shared **recipe**; `frame-optics.ts` owns the
+occurrence **binding**:
+
+- `createThinPaneMaterial` returns the store's one recipe for a pane look: its
+  material (the authored opaque fallback) and immutable surface data. Equal
+  panes share it. It carries **no resolved texture**.
+- The stage adopts each visible pane occurrence with its own binding material
+  built from the recipe (`instantiate`) and its own uniforms. Identical
+  materials on distinct panes therefore sample distinct background and reflected
+  views, in either draw order. The store's recipe is never written.
+- The dominant mirror likewise draws a **per-occurrence node clone** prepared by
+  the same `prepareReflectionMaterial` the local reflection path uses. The
+  authored metal recipe is restored on release, so another receiver sharing that
+  recipe (a polished chair, say) keeps its own response. Store-built classic
+  materials are converted here; the mirror path no longer depends on the mesh
+  already holding a node material.
+- Bindings, clones and render targets are owned by the stage: keyed by mesh,
+  released when the receiver leaves, disposed exactly once with the presenter.
+  Nothing is module-global, so two presenter generations can share the store and
+  dispose independently.
+
+### One evaluated admission
+
+`pane-admission.ts` is the single decision, called by playback and by the V1
+producer on the **same evaluated world triangles** (`pane-geometry.ts`):
+
+- **qualified**: one layer, every accepted vertex within 1 mm of its plane, no
+  triangle more than ~1.8° from the fitted normal, no coplanar overlap with
+  another qualified pane;
+- **refused**: `nonplanar`, `thick` (a second parallel layer ≥ 1 mm away or ≥ 5 %
+  of the area), `overlapping` (two coplanar panes with intersecting footprints),
+  or `multi-material`.
+
+A refused pane keeps its **authored opaque response** in playback and reports
+`pane-<reason>:<uuid>`. V1 emits an `unsupported` surface with the same
+`pane-<reason>`; a query that reaches it returns uncertainty with that reason, and
+D1 labels the affected samples instead of fabricating transmission. No refused
+pane samples a placeholder or a neighbour's reflection.
+
+### Frame stage
+
+Before the single ordinary World draw: one background resolve for every admitted
+pane, and one reflected view per receiver (the mirror, then up to
+`MAX_PANE_REFLECTIONS = 2` panes). Receivers are hidden in the secondary views,
+so recursion stops at depth one. A pane whose reflected view cannot resolve this
+frame (cap, near clip, edge-on) falls back to opaque with a reason rather than
+sampling a stale image. The World draw itself is unchanged: tone mapping,
+shoulder and ink stay on the one output. Targets unused by the frame are
+released in that frame, so residency returns to zero when the receivers leave.
+
+### V1 and D1
+
+The pane material carries a plain-data tag; the capture emits a `thin-sheet`
+interface with `sheetColour`; the query evaluates `sheetTransmissionLinear` from
+the hit normal. There is one authoritative sheet model: `sheet-optics.ts`,
+mirrored by the shader and checked against it. A terminal opaque hit through a
+pane reports zero segment transmission (D1's `OCCLUDED`), so exchange never
+applies `T` a second time. The direct shadow ray escapes through each pane and
+returns `T` once per interface; two distinct parallel panes compose `T²`.
+
+### Codec
+
+`pbr-thin-pane/v1` is admitted through the existing standard descriptor
+(`thinPane: { colour, roughness }`) and is native-only; imported
+representations keep an explicit `unsupported-representation` repair.
 
 ## Run
 
@@ -55,8 +94,8 @@ scenes are 256²; the frame-cost batch is 1280×720.
 
 ## Measured — 2026-12-14
 
-Both backends pass all 13 gates. Values are from
-`evidence/qualification.json`.
+Both backends pass all 13 original optical gates plus the production-integration
+gate (22 fixture sub-gates). Values are from `evidence/qualification.json`.
 
 | Gate | Bound | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
@@ -74,6 +113,27 @@ Both backends pass all 13 gates. Values are from
 | V1 oblique at cos 0.83205 | `T(cos)` | exact | exact |
 | Remove / re-add recovery | 0 / 2 passes | 0 / 2 | 0 / 2 |
 
+Production integration (`fixture.ts`), both backends:
+
+| Fixture gate | Measured |
+| --- | --- |
+| Identical pane descriptor shares one recipe | yes |
+| Two panes hold distinct reflection targets | yes |
+| First pane still shows its own reflected marker | 20/255 = `R_sheet` × white, not the second pane's view |
+| Dominant mirror, then swap | large cloned → small cloned, large restored |
+| Mirror reflection contains the off-camera red card | yes |
+| Nonplanar / thick / overlapping refusal | `pane-nonplanar`, `pane-thick`, 2 × `pane-overlapping` |
+| Refused pane pixel | authored opaque white (255), not the background |
+| Capture reason parity | same `pane-<reason>` surfaces |
+| Ink card in a reflected view | 0 pixels (excluded) |
+| Card behind the pane in the reflected view | 0 green pixels (clipped); 18 906 in the background |
+| Remove one / both panes | 1 048 576 → 524 288 → 0 reflection bytes; background 0 |
+| Reinsert | marker returns |
+| Dispose one of two presenters | other still admits 2 panes |
+| D1 one sheet / two sheets | 0.9230769 / 0.8520710 = `T` / `T²` |
+| D1 terminal segment | zero transmission (occluded, never applied twice) |
+| D1 refused pane | uncertain = 1, value 0 |
+
 Residency at the 256² qualification frame: 512 KiB background colour, 512 KiB
 per reflected view, plus 256 KiB depth for each target. At 1280×720 the same
 two receivers allocate ≈ 7.03 MiB colour per target plus 3.5 MiB depth. Targets
@@ -86,7 +146,20 @@ Frame cost, same scene, 50-frame batch including one GPU-completion read:
 and 0.33–0.67 ms on WebGL2. This scene is fill-bound and has two meshes, so the
 number bounds the added passes, not full World throughput.
 
-`unsupported` is empty and no page error was recorded on either backend.
+The primary optical scenes report `unsupported: []` and no page error on either
+backend; the fixture scenes are the ones that exercise the refusal reasons.
+
+## Admission / codec disposition
+
+- **Admitted**: planar, one-interface panes with qualified roughness
+  (`isQualifiedSheetRoughness`) and a resolved reflection view.
+- **Refused, opaque fallback, labelled**: nonplanar, thick, overlapping and
+  multi-material panes. Playback keeps the authored material; V1 emits
+  `unsupported`; D1 reports uncertainty. Nothing is silently approximated.
+- **Codec**: `pbr-thin-pane/v1` stays native-only. No new authoring surface,
+  no imported pane representation.
+- **Mirror**: one dominant planar metal; a classic store material is converted
+  per occurrence; other polished metals keep their local response.
 
 ## Independent references
 
@@ -103,6 +176,9 @@ number bounds the added passes, not full World throughput.
   `sources().background` is read and must be dark where the occluder is.
 - V1 is required to return `T_sheet` at both incidences from the captured
   production material, and the captured interface itself must read 12/13.
+- The production fixture reads each pane's own `sources().panes[].reflection`
+  to prove ink exclusion and secondary-camera clipping on the actual target,
+  and compares the final pane pixel with the recipe's Fresnel scale.
 
 ## P7 resolution
 
@@ -120,9 +196,9 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - **Panes are hidden in mirror views.** A pane seen in a mirror is not itself
   transmitted; recursion stops at depth one. This is deliberate and reported
   through the stage's receiver contract, not silent.
-- **More than two panes lose their reflected view.** The first two keep the
-  qualified transmission and the rest are reported as
-  `reflection-unavailable`. Transmission is never duplicated.
+- **More than two admitted panes fall back.** The first two keep the resolved
+  optical response; the rest report `pane-reflection-cap` and stay opaque.
+  Transmission is never duplicated.
 - **The reflected lobe is a five-tap kernel**, up to ~5 screen pixels at the
   roughness ceiling; it is a qualified approximation, not a measured BSDF.
 - **No history buffer or temporal accumulation.** Every frame resolves the same
@@ -131,6 +207,9 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   an explicit repair and are refused, not silently rendered as opaque glass.
 - **Perspective cameras only get the oblique clip.** A non-perspective camera
   keeps the plain reflected projection; the product camera is perspective.
+- **The fixture uses one renderer for two presenter generations.** It proves
+  independent stage ownership and disposal; a second GPU context (a real second
+  Canvas) exercises the same per-stage contract, not a different one.
 - **Probe scenes are fixtures**, 256², with a plane, a backdrop, a card and an
   occluder. They qualify the bindings and the optics, not the shipped editor UI.
 - **The frame cost is the added passes only** (fill-bound two-mesh scene at
@@ -142,10 +221,9 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 - G3 general specular transport and G4 caustics remain out of scope, as does the
   deferred creator-facing pane UX. The pane is admitted to the codec but no new
   authoring surface is added.
-- The pane's D1 shadow is now the transmitted segment only. Its end-to-end
-  appearance must be confirmed in a full D1 scene with a light on both sides of
-  the sheet; this probe proves the transmission value and patch exclusion, not
-  a complete room-level lighting comparison.
+- The production fixture proves direct transmission once per sheet on a real
+  receiver and refused-pane labelling. It is not a room-level D1 comparison
+  with lights on both sides of the sheet.
 - Real-project residency at 4K was not measured. The targets scale with the
   drawing buffer: 4K colour is ≈ 63 MiB per target plus 32 MiB depth, so a
   reduced reflection resolution is the first lever if a budget is set.
@@ -157,10 +235,14 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
 
 - `src/lib/render/optical/{frame-optics,sheet-optics,mirror-geometry}.ts` —
   stage, sheet model, plane and reflected-camera mathematics.
+- `src/lib/render/resources/thin-pane-material.ts` — the store-delegated pane
+  recipe and its per-occurrence binding material.
+- `src/lib/render/optical/{pane-admission,pane-geometry}.ts` — the shared
+  evaluated admission and the world-triangle helper.
 - `src/lib/render/optics/{capture,query,types}.ts` — V1 thin-sheet producer and
   per-incidence attenuation.
 - `src/lib/render/presentation/frame-presenter.ts` — one `prepare` before the
-  single World draw, `stats().optics`, disposal.
+  single World draw, `sources()`, `stats().optics`, disposal.
 - `src/lib/render/resources/{material-descriptor,material-key,material-store}.ts`
   and `src/lib/render/materials/scene-finish.ts` — pane descriptor, cache key and
   material construction.
@@ -168,7 +250,8 @@ the superseding note at the end of `../p7-thin-pane/probe-report.md`.
   resolution and native-only family rule.
 - `packages/project-model/src/materials/diffuse/*` — unchanged opaque-only
   patch contract; `sheetTransmissionLinear` lives in the render optics.
-- `tests/lib/render/g2-optics.test.ts` — 16 mathematical tests, independent of
-  the renderer.
-- `tests/e2e/g2-optics/{probe-entry,run,measure}.ts|mjs` and
-  `evidence/qualification.json` — this probe and its measured run.
+- `tests/lib/render/g2-optics.test.ts` — 16 sheet and mirror mathematics tests.
+- `tests/lib/render/pane-admission.test.ts` — 9 admission tests.
+- `tests/e2e/g2-optics/{probe-entry,fixture,run,measure}.ts|mjs` and
+  `evidence/qualification.json` — this probe, its production fixtures and the
+  measured run.

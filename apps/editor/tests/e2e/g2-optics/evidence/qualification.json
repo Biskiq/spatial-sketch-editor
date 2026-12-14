@@ -16,7 +16,8 @@
       "v1Producer": true,
       "v1Normal": true,
       "v1Oblique": true,
-      "recovery": true
+      "recovery": true,
+      "production": true
     },
     "pane": {
       "rows": [
@@ -165,6 +166,14 @@
       }
     },
     "mirror": {
+      "plane": {
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "constant": 1.2000000476837158
+      },
       "markerExpected": {
         "x": 149,
         "y": 122
@@ -220,22 +229,105 @@
         256,
         256
       ],
-      "backgroundBytes": 524288,
-      "reflectionBytes": 1048576,
+      "backgroundBytes": 0,
+      "reflectionBytes": 524288,
       "depthBytes": 524288,
       "reflectedViews": 1
     },
     "frameCost": {
       "paneMs": 0.275,
-      "bareMs": 0.06999999880790711,
-      "extraMs": 0.2050000011920929,
+      "bareMs": 0.09000000357627869,
+      "extraMs": 0.18499999642372134,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.41600000143051147,
-      "costBareMs": 0.07200000047683716,
-      "costExtraMs": 0.34400000095367433
+      "costPaneMs": 0.35199999809265137,
+      "costBareMs": 0.06400000095367432,
+      "costExtraMs": 0.28799999713897706
+    },
+    "production": {
+      "sharedRecipes": true,
+      "leftExpected": {
+        "x": 142,
+        "y": 121
+      },
+      "leftPixel": [
+        20,
+        20,
+        20
+      ],
+      "panes": 2,
+      "reflectionBytes": {
+        "live": 1048576,
+        "afterRemove": 524288,
+        "empty": 0,
+        "background": 0
+      },
+      "fallback": {
+        "nonplanar": [
+          "pane-nonplanar:6b9c9754-66a2-4d79-9f74-40db459c1618"
+        ],
+        "thick": [
+          "pane-thick:f667275d-78cc-4c14-87e4-e0c1c8d26ef8"
+        ],
+        "overlap": [
+          "pane-overlapping:f6307bbc-3ef5-465a-aa6b-591ac2976f5f",
+          "pane-overlapping:cc3016ae-11f1-41a2-9517-c239dbe17a02"
+        ]
+      },
+      "inkInReflection": 0,
+      "greenInReflection": 0,
+      "greenInBackground": 18906,
+      "independent": {
+        "bDisposed": true,
+        "aAlive": true,
+        "aAdmitted": 2
+      },
+      "d1": {
+        "single": {
+          "value": 0.9230769276618958,
+          "uncertain": 0,
+          "work": {
+            "rays": 1,
+            "triangles": 2,
+            "uncertain": 0
+          },
+          "terminal": "surface",
+          "segmentTransmission": 0
+        },
+        "double": {
+          "value": 0.8520709872245789,
+          "uncertain": 0,
+          "work": {
+            "rays": 1,
+            "triangles": 4,
+            "uncertain": 0
+          },
+          "terminal": "surface",
+          "segmentTransmission": 0
+        },
+        "refused": {
+          "value": 0,
+          "uncertain": 1,
+          "work": {
+            "rays": 1,
+            "triangles": 2,
+            "uncertain": 1
+          },
+          "terminal": "uncertain",
+          "segmentTransmission": null
+        }
+      },
+      "store": {
+        "live": 0,
+        "created": 2,
+        "disposed": 2,
+        "acquired": 4,
+        "treated": 0,
+        "treatmentSkipped": 0,
+        "sampled": 0
+      }
     },
     "unsupported": [],
     "support": {
@@ -261,7 +353,8 @@
       "v1Producer": true,
       "v1Normal": true,
       "v1Oblique": true,
-      "recovery": true
+      "recovery": true,
+      "production": true
     },
     "pane": {
       "rows": [
@@ -410,6 +503,14 @@
       }
     },
     "mirror": {
+      "plane": {
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "constant": 1.2000000476837158
+      },
       "markerExpected": {
         "x": 149,
         "y": 122
@@ -465,22 +566,105 @@
         256,
         256
       ],
-      "backgroundBytes": 524288,
-      "reflectionBytes": 1048576,
+      "backgroundBytes": 0,
+      "reflectionBytes": 524288,
       "depthBytes": 524288,
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.8349999964237214,
-      "bareMs": 0.8350000023841858,
-      "extraMs": -5.960464455334602e-9,
+      "paneMs": 0.8100000023841858,
+      "bareMs": 0.8600000023841858,
+      "extraMs": -0.050000000000000044,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6640000009536743,
-      "costBareMs": 0.33599999904632566,
-      "costExtraMs": 0.3280000019073486
+      "costPaneMs": 0.6639999985694885,
+      "costBareMs": 0.35200000047683716,
+      "costExtraMs": 0.3119999980926514
+    },
+    "production": {
+      "sharedRecipes": true,
+      "leftExpected": {
+        "x": 142,
+        "y": 121
+      },
+      "leftPixel": [
+        20,
+        20,
+        20
+      ],
+      "panes": 2,
+      "reflectionBytes": {
+        "live": 1048576,
+        "afterRemove": 524288,
+        "empty": 0,
+        "background": 0
+      },
+      "fallback": {
+        "nonplanar": [
+          "pane-nonplanar:a44821f2-a797-4626-9999-37c5c0871573"
+        ],
+        "thick": [
+          "pane-thick:7f38d974-31ab-49f1-96b6-d63c99a8949f"
+        ],
+        "overlap": [
+          "pane-overlapping:2cbba3cd-e389-4b73-a9b3-381c5b7d7b76",
+          "pane-overlapping:bdb89427-f0d9-479d-9c9f-bf5aaa76a5d5"
+        ]
+      },
+      "inkInReflection": 0,
+      "greenInReflection": 0,
+      "greenInBackground": 18906,
+      "independent": {
+        "bDisposed": true,
+        "aAlive": true,
+        "aAdmitted": 2
+      },
+      "d1": {
+        "single": {
+          "value": 0.9230769276618958,
+          "uncertain": 0,
+          "work": {
+            "rays": 1,
+            "triangles": 2,
+            "uncertain": 0
+          },
+          "terminal": "surface",
+          "segmentTransmission": 0
+        },
+        "double": {
+          "value": 0.8520709872245789,
+          "uncertain": 0,
+          "work": {
+            "rays": 1,
+            "triangles": 4,
+            "uncertain": 0
+          },
+          "terminal": "surface",
+          "segmentTransmission": 0
+        },
+        "refused": {
+          "value": 0,
+          "uncertain": 1,
+          "work": {
+            "rays": 1,
+            "triangles": 2,
+            "uncertain": 1
+          },
+          "terminal": "uncertain",
+          "segmentTransmission": null
+        }
+      },
+      "store": {
+        "live": 0,
+        "created": 2,
+        "disposed": 2,
+        "acquired": 4,
+        "treated": 0,
+        "treatmentSkipped": 0,
+        "sampled": 0
+      }
     },
     "unsupported": [],
     "support": {

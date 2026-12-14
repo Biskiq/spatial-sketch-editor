@@ -51,7 +51,11 @@ import {
 } from './reproduction';
 import { createMixedPass, type MixedPassStats } from './mixed-pass';
 import { SPATIAL_TONE_MAPPING } from './spatial-shoulder';
-import { createFrameOptics, type OpticalFrameStats } from '../optical/frame-optics';
+import {
+	createFrameOptics,
+	type FrameOptics,
+	type OpticalFrameStats,
+} from '../optical/frame-optics';
 
 /** How the last draw reached the canvas; read by the witness and arch tests. */
 export type PresentationPath =
@@ -98,6 +102,8 @@ export type FramePresenter = {
 	 * this one gain.
 	 */
 	setViewGain(gain: number): void;
+	/** The optical stage's resolved sources, for witnesses and diagnostics. */
+	sources(): ReturnType<FrameOptics['sources']>;
 	/**
 	 * Route one scene draw. `forward` is the surface's ordinary counted draw; the
 	 * presenter calls it exactly once.
@@ -205,6 +211,7 @@ export function createFramePresenter(options: FramePresenterOptions): FramePrese
 			applyRendererState();
 			mixed.run(scene, camera, inkLayer as number, forward);
 		},
+		sources: () => optics.sources(),
 		stats() {
 			return { path, ...mixed.stats(), disposed, optics: optics.stats() };
 		},

@@ -44,7 +44,7 @@ import {
 } from './reflection-material';
 import type { ReflectionBinding } from './reflection-store';
 import { reference } from 'three/tsl';
-import { createThinPaneMaterial, paneBindingOf } from '../optical/frame-optics';
+import { createThinPaneMaterial } from './thin-pane-material';
 import type { SliceClipMasks } from '$lib/render/clip/slice-clip-mask';
 import {
 	CLAY_COLOR,
@@ -498,8 +498,6 @@ export function createMaterialStore(options: MaterialStoreOptions = {}): Materia
 				let material = construct(descriptor, maps, source, views);
 				let unbind: (() => void) | undefined;
 				if (descriptor.kind === 'standard' && hasNodePlan(descriptor)) sampled += 1;
-				const pane = paneBindingOf(material);
-				if (pane) unbind = () => pane.dispose();
 				if (
 					descriptor.kind === 'imported' &&
 					descriptor.remap === undefined &&

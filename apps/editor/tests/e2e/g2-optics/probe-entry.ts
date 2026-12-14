@@ -39,7 +39,8 @@ import {
 	Vector3,
 	WebGPURenderer,
 } from 'three/webgpu';
-import { createFrameOptics, createThinPaneMaterial } from '../../../src/lib/render/optical/frame-optics';
+import { createFrameOptics } from '../../../src/lib/render/optical/frame-optics';
+import { createThinPaneMaterial } from '../../../src/lib/render/resources/thin-pane-material';
 import {
 	planeThrough,
 	reflectCamera,
@@ -59,6 +60,8 @@ import {
 	outsideSpecularPercentile,
 	srgbChannelToLinear,
 } from './measure';
+import { runProductionFixture } from './fixture';
+import type { FramePresenter } from '../../../src/lib/render/presentation/frame-presenter';
 
 /** IEEE 754 half to float, for the half-float source targets. */
 function halfToFloat(bits: number): number {
@@ -226,6 +229,23 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		return flipped;
 	}
 
+	/** Half-float targets need the row flip in elements, not bytes. */
+	async function readHalf(readTarget: RenderTarget): Promise<Uint16Array> {
+		const data = (await renderer.readRenderTargetPixelsAsync(
+			readTarget,
+			0,
+			0,
+			SIZE,
+			SIZE,
+		)) as Uint16Array;
+		if (backend !== 'webgl2') return data;
+		const flipped = new Uint16Array(data.length);
+		const stride = SIZE * 4;
+		for (let row = 0; row < SIZE; row += 1)
+			flipped.set(data.subarray((SIZE - 1 - row) * stride, (SIZE - row) * stride), row * stride);
+		return flipped;
+	}
+
 	async function draw(scene: Scene, camera: PerspectiveCamera): Promise<Frame> {
 		scene.updateMatrixWorld(true);
 		camera.updateMatrixWorld(true);
@@ -243,6 +263,22 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 			unsupported: stats.unsupported,
 			receivers: (receivers?.panes.length ?? 0) + (receivers?.mirror ? 1 : 0),
 		};
+	}
+
+	/** Present through the real FramePresenter, then read its single output. */
+	async function drawWith(
+		presenter: FramePresenter,
+		scene: Scene,
+		camera: PerspectiveCamera,
+		inkLayer: number | null = null,
+	): Promise<Uint8Array> {
+		presenter.setInkLayer(inkLayer);
+		scene.updateMatrixWorld(true);
+		camera.updateMatrixWorld(true);
+		renderer.setRenderTarget(target);
+		presenter.draw(scene, camera, () => renderer.render(scene, camera));
+		pixels.set(await readRows(target));
+		return pixels.slice();
 	}
 
 	function patchMeans(frame: Frame) {
@@ -465,6 +501,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	const physicalNdcDistance = markerConstruction;
 	mirrorCamera.updateMatrixWorld(true);
 	const mirrorFrame = await draw(mirrorScene, mirrorCamera);
+	const mirrorPlaneSeen = optics.receivers()?.mirror?.plane ?? null;
 	const mirrorReflection = optics.sources().reflections[0];
 	const mirrorReflectionPixels = new Uint16Array(SIZE * SIZE * 4);
 	if (mirrorReflection)
@@ -635,6 +672,13 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	camera.aspect = 1;
 	camera.updateProjectionMatrix();
 	costTarget.dispose();
+	const production = await runProductionFixture({
+		renderer,
+		rawRender,
+		draw: drawWith,
+		read: readHalf,
+		half: halfToFloat,
+	});
 	const frameCost = {
 		paneMs,
 		bareMs,
@@ -661,6 +705,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		v1Normal: v1Normal !== null && Math.abs(v1Normal - 12 / 13) < 1e-9,
 		v1Oblique: v1Oblique !== null && Math.abs(v1Oblique - v1Reference) < 1e-9,
 		recovery: recoveredOff.passes === 0 && recoveredOn.passes >= 2,
+		production: Object.values(production.gates).every(Boolean),
 	};
 	const pass = Object.values(gates).every(Boolean);
 	optics.dispose();
@@ -690,6 +735,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 			recovery: { offPasses: recoveredOff.passes, onPasses: recoveredOn.passes },
 		},
 		mirror: {
+			plane: mirrorPlaneSeen,
 			markerExpected,
 			flippedExpected,
 			markerMeasured,
@@ -717,6 +763,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		},
 		residency,
 		frameCost,
+		production: production.detail,
 		unsupported: [...stats.unsupported, ...paneRows.flatMap(() => [])],
 		debug: { images: debugImages },
 	};
