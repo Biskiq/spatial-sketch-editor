@@ -39,6 +39,18 @@ export type SurfaceHints = {
 		readonly key: number | string;
 		readonly interval: readonly [number, number];
 	};
+	/** Unit authored turning axis of a revolved role. */
+	readonly turningAxis?: Vec3;
+	/** Keyed meridian segment of a revolved role: identity and `s` interval. */
+	readonly meridian?: {
+		readonly key: number | string;
+		readonly index: number;
+		readonly interval: readonly [number, number];
+	};
+	/** `θ` period in radians for a revolved role. */
+	readonly anglePeriod?: number;
+	/** `degenerate` exactly on the turning axis, where an angle has no direction. */
+	readonly azimuthal?: 'defined' | 'degenerate';
 	readonly provenance?: string;
 };
 

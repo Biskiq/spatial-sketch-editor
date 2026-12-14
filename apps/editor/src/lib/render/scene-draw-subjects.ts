@@ -1,5 +1,6 @@
-import { componentForm, evaluateObjectDefinition } from '@portfolio/project-model/scene';
+import { componentForm } from '@portfolio/project-model/scene';
 import type { RuntimeScene, SceneEntity } from '@portfolio/project-model/scene';
+import { evaluatedDefinitionOf } from '$lib/content/definition-evaluation';
 import type { SceneRenderItem } from './resources/scene-render-item';
 
 type DrawSubject = {
@@ -18,9 +19,10 @@ export function sceneDrawSubjects(
 			onUnrepresented?.(entity.id);
 			return [];
 		}
-		const evaluated = evaluateObjectDefinition(definition);
-		const parts =
-			evaluated.kind === 'evaluated' ? evaluated.activeComponents : definition.components;
+		// Two placed occurrences of equal content share one evaluation; a source
+		// edit misses by exact content, never by an ordinal or a hash.
+		const evaluated = evaluatedDefinitionOf(definition);
+		const parts = evaluated === null ? definition.components : evaluated.activeComponents;
 		return parts.map((part) => ({
 			entity: componentForm(entity, part),
 			component: { rootId: entity.id, id: part.id },

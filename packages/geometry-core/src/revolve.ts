@@ -75,7 +75,10 @@ type ValidatedMeridian = {
 	readonly maxR: number;
 	readonly minH: number;
 	readonly maxH: number;
+	/** Evaluated arclength at the average radial scale, one entry per meridian point. */
 	readonly arclength: Float64Array;
+	/** Authored arclength in source units, `count + 1` entries; the last closes the loop. */
+	readonly authoredArclength: Float64Array;
 	readonly perimeter: number;
 };
 
@@ -191,24 +194,44 @@ function validateMeridian(input: RevolveFormInput): ValidatedMeridian {
 	}
 
 	const arclength = new Float64Array(count);
+	const authoredArclength = new Float64Array(count + 1);
 	for (let i = 1; i < count; i += 1) {
-		const dr = (radii[i]! - radii[i - 1]!) * avgRadialScale;
-		const dh = (heights[i]! - heights[i - 1]!) * axialScale;
-		arclength[i] = arclength[i - 1]! + Math.sqrt(dr * dr + dh * dh);
+		const dr = radii[i]! - radii[i - 1]!;
+		const dh = heights[i]! - heights[i - 1]!;
+		authoredArclength[i] = authoredArclength[i - 1]! + Math.sqrt(dr * dr + dh * dh);
+		const sdr = dr * avgRadialScale;
+		const sdh = dh * axialScale;
+		arclength[i] = arclength[i - 1]! + Math.sqrt(sdr * sdr + sdh * sdh);
 	}
-	const closingDr = (radii[0]! - radii[count - 1]!) * avgRadialScale;
-	const closingDh = (heights[0]! - heights[count - 1]!) * axialScale;
+	const closingDr = radii[0]! - radii[count - 1]!;
+	const closingDh = heights[0]! - heights[count - 1]!;
+	authoredArclength[count] =
+		authoredArclength[count - 1]! + Math.sqrt(closingDr * closingDr + closingDh * closingDh);
+	const scaledClosingDr = closingDr * avgRadialScale;
+	const scaledClosingDh = closingDh * axialScale;
 	const perimeter =
-		arclength[count - 1]! + Math.sqrt(closingDr * closingDr + closingDh * closingDh);
+		arclength[count - 1]! +
+		Math.sqrt(scaledClosingDr * scaledClosingDr + scaledClosingDh * scaledClosingDh);
 
-	return { count, radii, heights, onAxis, maxR, minH, maxH, arclength, perimeter };
+	return {
+		count,
+		radii,
+		heights,
+		onAxis,
+		maxR,
+		minH,
+		maxH,
+		arclength,
+		authoredArclength,
+		perimeter,
+	};
 }
 
 /** Revolve one valid meridian a full turn around `axis`. Invalid inputs refuse. */
 export function revolveProfile(input: RevolveFormInput): FormMesh {
 	const meridian = validateMeridian(input);
 	const { profile, axis, seam, scale } = input;
-	const { count, radii, heights, maxR, arclength } = meridian;
+	const { count, radii, heights, maxR, arclength, authoredArclength } = meridian;
 	const [scaleX, scaleY, scaleZ] = scale;
 	const [radialScaleA, radialScaleB, axialScale] =
 		axis === 'y'
@@ -235,6 +258,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 	const vertexLoop: number[] = [];
 	const vertexArclength: number[] = [];
 	const vertexStep: number[] = [];
+	const vertexMeridian: number[] = [];
 	const vertexRadius: number[] = [];
 	const vertexCircumferentialArclength: number[] = [];
 	const vertexRingPerimeter: number[] = [];
@@ -246,6 +270,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		s: number,
 		step: number,
 		arc: number,
+		meridianIndex: number,
 	): number => {
 		const idx = positions.length / 3;
 		let x: number;
@@ -272,6 +297,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		vertexLoop.push(step < 0 ? -1 : 0);
 		vertexArclength.push(arc);
 		vertexStep.push(step);
+		vertexMeridian.push(meridianIndex);
 		vertexRadius.push(evalRadius);
 		vertexCircumferentialArclength.push(step < 0 ? 0 : r * unitCircumference[step]!);
 		vertexRingPerimeter.push(step < 0 ? 0 : r * unitRingPerimeter);
@@ -284,7 +310,7 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		const r = radii[i]!;
 		const h = heights[i]!;
 		if (r === 0) {
-			const poleIdx = pushVertex(0, h, 0, 0, -1, arclength[i]!);
+			const poleIdx = pushVertex(0, h, 0, 0, -1, arclength[i]!, i);
 			startRing[i] = poleIdx;
 			endRing[i] = poleIdx;
 			continue;
@@ -294,13 +320,13 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 		const eRing = crease ? new Uint32Array(REVOLVE_ANGULAR_STEPS) : sRing;
 		for (let step = 0; step < REVOLVE_ANGULAR_STEPS; step += 1) {
 			const [c, s] = table[step]!;
-			sRing[step] = pushVertex(r, h, c, s, step, stepMeridianArc[step]![i]!);
+			sRing[step] = pushVertex(r, h, c, s, step, stepMeridianArc[step]![i]!, i);
 		}
 		if (crease) {
 			for (let step = 0; step < REVOLVE_ANGULAR_STEPS; step += 1) {
 				const [c, s] = table[step]!;
 				const endArc = i === 0 ? stepMeridianArc[step]![count]! : stepMeridianArc[step]![i]!;
-				eRing[step] = pushVertex(r, h, c, s, step, endArc);
+				eRing[step] = pushVertex(r, h, c, s, step, endArc, i);
 			}
 		}
 		startRing[i] = sRing;
@@ -344,6 +370,10 @@ export function revolveProfile(input: RevolveFormInput): FormMesh {
 			angularSteps: REVOLVE_ANGULAR_STEPS,
 			meridianPointCount: count,
 			vertexStep: new Int32Array(vertexStep),
+			vertexMeridian: new Int32Array(vertexMeridian),
+			meridianRadius: new Float64Array(radii),
+			meridianHeight: new Float64Array(heights),
+			meridianArclength: new Float64Array(authoredArclength),
 			vertexRadius: new Float64Array(vertexRadius),
 			vertexCircumferentialArclength: new Float64Array(vertexCircumferentialArclength),
 			vertexRingPerimeter: new Float64Array(vertexRingPerimeter),

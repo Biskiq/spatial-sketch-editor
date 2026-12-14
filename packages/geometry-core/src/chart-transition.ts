@@ -22,7 +22,11 @@ import {
 	validBarycentric,
 	type ChartDomainDefect,
 } from './chart-validity';
-import type { TransitionClass } from './surface-transition';
+/**
+ * What happened to one owner role across a revision. Declared here so every
+ * chart family (extrusion, revolution, Layout, import) shares one vocabulary.
+ */
+export type TransitionClass = 'isometry' | 'deformation' | 'birth' | 'death' | 'ambiguous';
 
 export type ChartTriangle = readonly [Chart2, Chart2, Chart2];
 

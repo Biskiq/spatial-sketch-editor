@@ -566,3 +566,25 @@ export type {
 	ObjectRepeatTemplatePort,
 	SceneAssemblyEntity,
 } from '../object-definition';
+export {
+	OBJECT_DEFINITION_CORRESPONDENCE_VERSION,
+	objectDefinitionRevisionRelation,
+	objectMemberUses,
+	resolveAuthoredMemberTargets,
+} from '../object-definition-correspondence';
+export { objectDefinitionContentKey } from '../object-definition-content';
+export type {
+	AuthoredMemberResolution,
+	AuthoredMemberResolutionOptions,
+	AuthoredMemberTarget,
+	AuthoredTargetCardinality,
+	ObjectDefinitionReplacement,
+	ObjectDefinitionRevisionOptions,
+	ObjectDefinitionRevisionRelation,
+	ObjectMemberFrame,
+	ObjectMemberOutcome,
+	ObjectMemberPath,
+	ObjectMemberRelation,
+	ObjectMemberUse,
+	ObjectRepeatRelation,
+} from '../object-definition-correspondence';

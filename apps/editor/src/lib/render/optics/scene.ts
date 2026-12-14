@@ -1,6 +1,11 @@
 import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from 'three';
-import { buildOpticalMeshBVH, opticalTreeBytes } from '../bvh-adapter';
+import { opticalTreeBytes } from '../bvh-adapter';
 import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
+import {
+	accelerationClaimOf,
+	opticalAccelerationOf,
+	opticalAccelerationStore,
+} from './acceleration';
 import { finiteBounds } from './bounds';
 import {
 	coverageByteLength,
@@ -41,14 +46,28 @@ function buildMesh(data: MeshBytes) {
 		)
 			throw new Error('invalid-range');
 		const primitive = ownedTracePrimitive(data.index, [range]);
-		const geometry = new BufferGeometry();
-		geometry.setAttribute('position', position);
-		geometry.setIndex(new BufferAttribute(primitive.indices, 1));
+		// The tree is keyed by the exact coverage it reads, never by the captured
+		// mesh key: a body that gains a material range or moves vertices gets a
+		// different tree, while an attribute-only change still shares one.
+		const claim = accelerationClaimOf(
+			{ positions: data.position, index: primitive.indices, ranges: [range] },
+			primitive,
+		);
+		const acceleration = opticalAccelerationStore.intern(
+			() => {
+				const geometry = new BufferGeometry();
+				geometry.setAttribute('position', position);
+				geometry.setIndex(new BufferAttribute(primitive.indices, 1));
+				return opticalAccelerationOf(geometry, primitive, claim);
+			},
+			claim,
+			'v1',
+		);
+		const tree = acceleration.bvh;
 		for (const vertex of primitive.indices) {
 			if (vertex >= position.count) throw new Error('invalid-index');
 			bounds.expandByPoint(point.fromBufferAttribute(position, vertex));
 		}
-		const tree = buildOpticalMeshBVH(geometry);
 		bytes +=
 			primitive.indices.byteLength +
 			primitive.sourceTriangle.byteLength +
@@ -127,13 +146,18 @@ export class OpticalScene {
 			const meshes = sameProject ? new Map(this.#meshes) : new Map<string, Mesh>();
 			const materials = sameProject ? new Map(this.#materials) : new Map<string, OpticalMaterial>();
 			const next = sameProject ? new Map(this.occurrences) : new Map<string, BuiltOccurrence>();
-			let blasBuilds = 0;
+			let meshInstalls = 0;
+			const before = opticalAccelerationStore.stats('v1');
 			for (const mesh of update.meshes) {
 				if (meshes.has(mesh.key)) continue;
-				const built = buildMesh(mesh);
-				meshes.set(mesh.key, built);
-				blasBuilds += built.ranges.length;
+				meshes.set(mesh.key, buildMesh(mesh));
+				meshInstalls += 1;
 			}
+			const after = opticalAccelerationStore.stats('v1');
+			// A tree is built only when the store had no coverage-equal resident
+			// entry; every other range install is a reuse of one tree.
+			const blasBuilds = after.builds - before.builds;
+			const blasReuses = after.reuses - before.reuses;
 			const planes = residentCoveragePlanes(materials.values());
 			for (const material of update.materials) {
 				if (![0, 1, 2].includes(material.side)) throw new Error('invalid-material-side');
@@ -216,7 +240,9 @@ export class OpticalScene {
 					occurrenceRecords: changed.length,
 					transformRecords: update.moved.length,
 					removedRecords: update.removed.length,
+					meshInstalls,
 					blasBuilds,
+					blasReuses,
 					geometryBytes: sum(liveMeshes.values(), (mesh) => mesh.bytes),
 					textureBytes,
 					textureUploadBytes: coverageByteLength(update.materials),

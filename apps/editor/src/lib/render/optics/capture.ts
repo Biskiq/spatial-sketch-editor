@@ -105,6 +105,9 @@ async function copyMesh(
 		? Uint32Array.from({ length: geometry.index.count }, (_, i) => geometry.index!.getX(i))
 		: null;
 	const data = { index, position: copyAttribute(position, 3), attributes, ranges };
+	// The key is the captured content itself. Acceleration identity is derived
+	// later from the bytes a tree reads, so an attribute-only change still
+	// produces a new captured mesh while an unchanged body still shares a tree.
 	return { ...data, key: await contentKey(data) };
 }
 
