@@ -1,0 +1,150 @@
+/**
+ * G3 · main-thread adapter from the drawn World's materials to the opaque
+ * surface response the worker integrator shades with.
+ *
+ * The Lambert share is D1's own admitted reflectance (`binding.ts`), entry for
+ * entry, so the diffuse lobe G3 shades is the lobe D1 solved and the closure
+ * matches it exactly. The specular lobe reads r187's metallic-roughness and
+ * C2 physical layers (clearcoat, sheen, anisotropy, IOR) at their authored
+ * factors. Spatially varying textures and procedural C1/C2 fields without a
+ * worker spatial evaluator are explicitly labelled as approximate rather than
+ * qualified.
+ */
+import type { Color, Material, MeshPhysicalMaterial } from 'three';
+import type { participants } from '../skylight/participants';
+import type { SurfaceShading } from '../optics/types';
+import type { D1Settled } from '../skylight/bounce-d1';
+
+type Entries = ReturnType<typeof participants>;
+type Physical = Partial<
+	Pick<
+		MeshPhysicalMaterial,
+		| 'color'
+		| 'metalness'
+		| 'roughness'
+		| 'emissive'
+		| 'emissiveIntensity'
+		| 'specularIntensity'
+		| 'specularColor'
+		| 'ior'
+		| 'clearcoat'
+		| 'clearcoatRoughness'
+		| 'sheen'
+		| 'sheenColor'
+		| 'sheenRoughness'
+		| 'anisotropy'
+		| 'map'
+		| 'roughnessMap'
+		| 'metalnessMap'
+		| 'emissiveMap'
+		| 'clearcoatMap'
+		| 'clearcoatRoughnessMap'
+		| 'sheenColorMap'
+		| 'sheenRoughnessMap'
+		| 'anisotropyMap'
+		| 'normalMap'
+	>
+> & {
+	userData?: {
+		craftSurfaceProfile?: string;
+		craftSubstrate?: string;
+		solidWoodProfile?: string;
+		dryClearcoat?: number;
+	};
+};
+
+const round = (v: number) => Number(v.toPrecision(9));
+const rgbOf = (
+	c: Color | undefined,
+	fallback: [number, number, number],
+): [number, number, number] => (c ? [c.r, c.g, c.b] : fallback);
+
+export function surfaceShading(
+	material: Material,
+	rho: readonly [number, number, number],
+): SurfaceShading {
+	const m = material as Material & Physical;
+	const labels: string[] = [];
+	if (
+		m.map ||
+		m.roughnessMap ||
+		m.metalnessMap ||
+		m.emissiveMap ||
+		m.clearcoatMap ||
+		m.clearcoatRoughnessMap ||
+		m.sheenColorMap ||
+		m.sheenRoughnessMap ||
+		m.anisotropyMap ||
+		m.normalMap
+	)
+		labels.push('textured-shading-approximate');
+	const substrate = m.userData?.craftSubstrate;
+	if (m.userData?.solidWoodProfile || substrate === 'timber' || substrate === 'cloth')
+		labels.push('procedural-shading-approximate');
+	const metalness = Math.min(1, Math.max(0, m.metalness ?? 0));
+	const roughness = Math.min(1, Math.max(0, m.roughness ?? 1));
+	const colour = rgbOf(m.color, [1, 1, 1]);
+	const ior =
+		typeof m.ior === 'number' && Number.isFinite(m.ior) && m.ior >= 1 ? round(m.ior) : undefined;
+	const f0Dielectric = ior !== undefined ? ((ior - 1) / (ior + 1)) ** 2 : 0.04;
+	const si = m.specularIntensity ?? 1;
+	const sc = rgbOf(m.specularColor, [1, 1, 1]);
+	const f0 = [0, 1, 2].map((c) =>
+		round(Math.min(1, f0Dielectric * si * sc[c]!) * (1 - metalness) + colour[c]! * metalness),
+	) as [number, number, number];
+	const e = rgbOf(m.emissive, [0, 0, 0]);
+	const ei = m.emissiveIntensity ?? 1;
+	const clearcoatRaw =
+		typeof m.userData?.dryClearcoat === 'number' ? m.userData.dryClearcoat : (m.clearcoat ?? 0);
+	const clearcoat = clearcoatRaw > 0 ? round(Math.min(1, clearcoatRaw)) : undefined;
+	const clearcoatRoughness =
+		clearcoat !== undefined
+			? round(Math.min(1, Math.max(0, m.clearcoatRoughness ?? 0)))
+			: undefined;
+	const sheenWeight = Math.min(1, Math.max(0, m.sheen ?? 0));
+	const sheenColor = rgbOf(m.sheenColor, [1, 1, 1]);
+	const sheen =
+		sheenWeight > 0
+			? ([
+					round(sheenWeight * sheenColor[0]),
+					round(sheenWeight * sheenColor[1]),
+					round(sheenWeight * sheenColor[2]),
+				] as [number, number, number])
+			: undefined;
+	const sheenRoughness =
+		sheen !== undefined ? round(Math.min(1, Math.max(0, m.sheenRoughness ?? 1))) : undefined;
+	const anisotropy =
+		typeof m.anisotropy === 'number' && Math.abs(m.anisotropy) > 1e-4
+			? round(Math.min(0.99, Math.abs(m.anisotropy)))
+			: undefined;
+	return {
+		rho: [rho[0], rho[1], rho[2]],
+		f0,
+		roughness: round(roughness),
+		metalness: round(metalness),
+		...(ior !== undefined ? { ior } : {}),
+		...(anisotropy !== undefined ? { anisotropy } : {}),
+		...(clearcoat !== undefined ? { clearcoat, clearcoatRoughness } : {}),
+		...(sheen !== undefined ? { sheen, sheenRoughness } : {}),
+		emission: e.map((v) => round(v * ei)) as [number, number, number],
+		labels,
+	};
+}
+
+/** The shading table by drawable (material uuid), from D1's settled reflectance. */
+export function transportShading(
+	entries: Entries,
+	settled: Pick<D1Settled, 'reflectance'>,
+): { table: [string, SurfaceShading][]; key: string } {
+	const rho = new Map(settled.reflectance);
+	const table: [string, SurfaceShading][] = [];
+	const seen = new Set<string>();
+	for (const { source } of entries)
+		for (const material of source) {
+			if (seen.has(material.uuid)) continue;
+			seen.add(material.uuid);
+			const entry = rho.get(material.uuid);
+			table.push([material.uuid, surfaceShading(material, entry?.rho ?? [0, 0, 0])]);
+		}
+	return { table, key: JSON.stringify(table) };
+}

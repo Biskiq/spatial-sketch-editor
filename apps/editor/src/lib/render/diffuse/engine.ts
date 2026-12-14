@@ -12,9 +12,19 @@
  * followed by a whole-domain residual check.
  */
 import type { OpticalScene } from '../optics/scene';
-import type { OccurrenceBoundsChange } from '../optics/types';
+import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { DisplayProduct, DisplayRequest } from './display';
-import { buildPatchSet, castInto, emptyRow, extendRow, recount, type RayRow } from './exchange';
+import {
+	buildPatchSet,
+	castInto,
+	emptyRow,
+	extendRow,
+	globalPatch,
+	recount,
+	type RayRow,
+} from './exchange';
+import { patchOfHit } from './patches';
+import type { Vec3 } from '../atmosphere/types';
 import { applyGather, compressGather } from './gather';
 import { buildOperator, disagreement } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
@@ -125,8 +135,21 @@ function now() {
 	return performance.now();
 }
 
+/**
+ * G3's read of the retained solve: the outgoing diffuse radiance B/π of the
+ * patch a V1 hit lands on. `null` from `radiance` means the hit has no
+ * retained patch (non-receiving, removed or withheld), and the caller must
+ * not read a value for it.
+ */
+export type DiffuseClosure = {
+	radiance(hit: OpticalHit): Vec3 | null;
+	readonly patches: number;
+};
+
 export class DiffuseEngine {
 	#state: State | null = null;
+	/** Per patch: 1 where the last published solve withheld B. */
+	#withheld: Uint8Array | null = null;
 	/** The retained ledger total of `#state` (the next update's coexisting epoch). */
 	#retained = 0;
 	#generation = 0;
@@ -157,8 +180,33 @@ export class DiffuseEngine {
 		return out;
 	}
 
+	/**
+	 * The retained solution as a read-only closure, or null when none is
+	 * retained. The caller owns epoch and source matching (diffuse/host.ts).
+	 */
+	closure(): DiffuseClosure | null {
+		const state = this.#state;
+		if (!state) return null;
+		const { set, x } = state;
+		const withheld = this.#withheld;
+		return {
+			patches: set.patches.length,
+			radiance(hit) {
+				if (!hit.receives) return null;
+				const entry = set.occurrences.get(hit.instancePath);
+				if (!entry) return null;
+				const local = patchOfHit(entry.local, hit);
+				if (local < 0) return null;
+				const g = globalPatch(entry, local, hit.position);
+				if (g < 0 || withheld?.[g]) return null;
+				return [x[3 * g]! / Math.PI, x[3 * g + 1]! / Math.PI, x[3 * g + 2]! / Math.PI];
+			},
+		};
+	}
+
 	/** Drop every retained dependency (next update is cold). */
 	reset() {
+		this.#withheld = null;
 		this.#state = null;
 	}
 
@@ -489,6 +537,7 @@ export class DiffuseEngine {
 			work.retention = 'discarded-invalid';
 		}
 		const { x, withheld, ...stats } = solution;
+		this.#withheld = this.#state ? Uint8Array.from(withheld) : null;
 		return {
 			status,
 			quality: quality(status, labels),

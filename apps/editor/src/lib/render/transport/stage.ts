@@ -1,0 +1,381 @@
+/**
+ * G3 · the per-Canvas view-tile stage: one coordinator and one overlay.
+ *
+ * ## Producers
+ *
+ * A pixel the tile owns (`host.ts`) is G3's complete radiance and replaces
+ * the World raster's value for that view; every other pixel stays with the
+ * raster and D1's settled display. The overlay is drawn last in the World
+ * pass, before grading, with premultiplied alpha and the renderer's own
+ * exposure and shoulder, so both producers are graded once and identically.
+ *
+ * ## Lifetime
+ *
+ * - Under a geographic sky, a tile is requested once D1's fine level is on
+ *   screen (`D1Settled`) and closes diffuse continuations on that solve.
+ * - Under a non-geographic World whose lighting fits the existing punctual
+ *   source contract (`closure: false`), G3 traces directly with those sources;
+ *   unsupported stylized skies are explicitly withheld and reported.
+ * - The tile shows only while its optical epoch, source serial, shading key,
+ *   renderer generation and view are all current; any change or pause hides it
+ *   on the next frame and aborts the running job.
+ * - Refused solid occurrences (`solid-open`, `solid-overlapping-media`, …) are
+ *   downgraded to an explicit safe opaque fallback rather than drawn as fake
+ *   refractive transmission.
+ * - `dispose` aborts the job, restores any refused-solid fallbacks and
+ *   releases the texture, material and geometry once with the renderer.
+ */
+import type { Camera, Material, Mesh, Object3D, Scene } from 'three';
+import type { DiffuseSources } from '../diffuse/types';
+import { occurrencePath } from '../optics/capture';
+import { sameEpoch, type Epoch, type Install, type SolidMedium } from '../optics/types';
+import { createRefusedSolidFallback } from '../resources/optical-solid-material';
+import type { D1Settled } from '../skylight/bounce-d1';
+import { participants } from '../skylight/participants';
+import type { TraceJob, TraceOutcome, TracePass } from './host';
+import { createTileOverlay } from './overlay';
+import { transportShading } from './shading';
+
+export { G3_RENDER_ORDER } from './overlay';
+
+export const REST_MS = 250;
+
+export type G3LightInputs = Omit<D1Settled, 'sources'> & {
+	readonly sources: DiffuseSources;
+	/** False for non-geographic punctual worlds with no D1 solve to close on. */
+	readonly closure?: boolean;
+};
+
+export type TraceClient = {
+	trace(
+		job: TraceJob,
+		onPass: (outcome: TraceOutcome) => void,
+		signal?: AbortSignal,
+	): Promise<TraceOutcome>;
+	epoch(): Epoch;
+	stats?: () => { install: Install | null };
+};
+
+export type G3StageOptions = {
+	readonly client: TraceClient;
+	readonly scene: () => Scene | null;
+	readonly camera: () => Camera | null;
+	readonly roots: () => readonly Object3D[];
+	readonly settled: () => G3LightInputs | null;
+	/** Optional reason G3 is explicitly withheld (e.g. `unsupported-non-geographic-sky`). */
+	readonly withheld?: () => string | null;
+	readonly size: () => readonly [number, number] | null;
+	/** Optional renderer instance identity; a change resets GPU tile resources. */
+	readonly renderer?: () => unknown;
+	readonly invalidate: () => void;
+	/** Optional per-pass observer (witness evidence; no production effect). */
+	readonly onPass?: (pass: TracePass, epoch: Epoch) => void;
+};
+
+export type G3StageStats = {
+	requested: number;
+	published: number;
+	finals: number;
+	cancelled: number;
+	superseded: number;
+	refused: number;
+	shown: boolean;
+	lastReason: string | null;
+	withheldReason: string | null;
+	refusedSolids: readonly string[];
+	last: Omit<TracePass, 'radiance'> | null;
+	textureBytes: number;
+};
+
+function viewKey(camera: Camera, size: readonly [number, number]): string {
+	const r = (v: number) => v.toPrecision(7);
+	return [
+		size.join('x'),
+		camera.matrixWorld.elements.map(r).join(','),
+		camera.projectionMatrix.elements.map(r).join(','),
+	].join('|');
+}
+
+function solidMediumOf(material: Material | Material[]): SolidMedium | null {
+	if (Array.isArray(material)) return null;
+	const tag = (material.userData as { biskiqOpticalSolid?: SolidMedium } | undefined)
+		?.biskiqOpticalSolid;
+	return tag && typeof tag.key === 'string' ? tag : null;
+}
+
+function createRefusedSolidTracker() {
+	const bindings = new Map<Mesh, { original: Material; fallback: Material }>();
+	const restore = (mesh: Mesh) => {
+		const binding = bindings.get(mesh);
+		if (!binding) return;
+		if (mesh.material === binding.fallback) mesh.material = binding.original;
+		binding.fallback.dispose();
+		bindings.delete(mesh);
+	};
+	return {
+		sync(install: Install | null | undefined, entries: ReturnType<typeof participants>): string[] {
+			const refusedByPath = new Map<string, string>();
+			if (install?.status === 'installed') {
+				for (const [path, admission] of install.solids)
+					if (admission.status === 'refused') refusedByPath.set(path, admission.reason);
+			}
+			const activeRefused = new Set<Mesh>();
+			if (refusedByPath.size > 0) {
+				for (const { mesh } of entries) {
+					const m = mesh as Mesh;
+					const { path } = occurrencePath(m);
+					if (!refusedByPath.has(path)) continue;
+					const medium = solidMediumOf(m.material);
+					if (!medium) continue;
+					activeRefused.add(m);
+					const existing = bindings.get(m);
+					if (existing) {
+						if (m.material !== existing.fallback) {
+							existing.original = m.material as Material;
+							m.material = existing.fallback;
+						}
+						continue;
+					}
+					const original = m.material as Material;
+					const fallback = createRefusedSolidFallback(medium);
+					m.material = fallback;
+					bindings.set(m, { original, fallback });
+				}
+			}
+			for (const mesh of [...bindings.keys()]) if (!activeRefused.has(mesh)) restore(mesh);
+			return [...refusedByPath.values()].sort();
+		},
+		dispose() {
+			for (const mesh of [...bindings.keys()]) restore(mesh);
+		},
+	};
+}
+
+function initialStageStats(): G3StageStats {
+	return {
+		requested: 0,
+		published: 0,
+		finals: 0,
+		cancelled: 0,
+		superseded: 0,
+		refused: 0,
+		shown: false,
+		lastReason: null,
+		withheldReason: null,
+		refusedSolids: [],
+		last: null,
+		textureBytes: 0,
+	};
+}
+
+function buildTraceJob(
+	key: string,
+	settled: G3LightInputs,
+	camera: Camera,
+	size: readonly [number, number],
+	shading: ReturnType<typeof transportShading>,
+): TraceJob {
+	return {
+		view: {
+			key,
+			width: size[0],
+			height: size[1],
+			inverseProjection: camera.projectionMatrixInverse.elements.slice(),
+			world: camera.matrixWorld.elements.slice(),
+		},
+		sources: settled.sources,
+		shading: shading.table,
+		closure: settled.closure !== false,
+	};
+}
+
+export function createG3Stage(options: G3StageOptions) {
+	const tile = createTileOverlay((camera) => shown !== null && camera === options.camera());
+	const overlay = tile.mesh;
+
+	let attachedTo: Scene | null = null;
+	let lastRenderer: unknown = options.renderer?.();
+	let shown: {
+		key: string;
+		epoch: Epoch;
+		serial: number;
+		shading: string;
+		sourcesKey: string;
+	} | null = null;
+	let job: {
+		key: string;
+		serial: number;
+		shading: string;
+		sourcesKey: string;
+		controller: AbortController;
+		/** False once aborted or superseded: nothing it delivers is shown. */
+		live: boolean;
+	} | null = null;
+	let lastKey = '';
+	/** A job that ended with a final pass or refusal is not retried for the same inputs. */
+	let endedFor = '';
+	let lastChange = 0;
+	let restTimer: ReturnType<typeof setTimeout> | null = null;
+	let disposed = false;
+	const refusedSolids = createRefusedSolidTracker();
+	const stats = initialStageStats();
+
+	function hide() {
+		if (shown === null && !overlay.visible) return;
+		shown = null;
+		overlay.visible = false;
+		stats.shown = false;
+		options.invalidate();
+	}
+
+	function abort() {
+		if (restTimer !== null) clearTimeout(restTimer);
+		restTimer = null;
+		if (!job) return;
+		job.live = false;
+		job.controller.abort('superseded');
+		job = null;
+	}
+
+	function attach(scene: Scene) {
+		if (attachedTo === scene) return;
+		attachedTo?.remove(overlay);
+		scene.add(overlay);
+		attachedTo = scene;
+	}
+
+	function start(
+		key: string,
+		settled: G3LightInputs,
+		camera: Camera,
+		size: readonly [number, number],
+		inputs: string,
+		shading: ReturnType<typeof transportShading>,
+	) {
+		const controller = new AbortController();
+		job = {
+			key,
+			serial: settled.serial,
+			shading: shading.key,
+			sourcesKey: settled.sources.key,
+			controller,
+			live: true,
+		};
+		const current = job;
+		stats.requested++;
+		const traceJob = buildTraceJob(key, settled, camera, size, shading);
+		const accept = (outcome: TraceOutcome) => {
+			if (disposed || !current.live || !options.scene() || outcome.status !== 'pass') return;
+			if (!sameEpoch(outcome.epoch, options.client.epoch())) return;
+			tile.install(outcome.pass);
+			stats.textureBytes = tile.bytes();
+			shown = {
+				key,
+				epoch: outcome.epoch,
+				serial: current.serial,
+				shading: current.shading,
+				sourcesKey: current.sourcesKey,
+			};
+			overlay.visible = true;
+			stats.shown = true;
+			stats.published++;
+			const { radiance: _r, ...rest } = outcome.pass;
+			stats.last = rest;
+			options.onPass?.(outcome.pass, outcome.epoch);
+			options.invalidate();
+		};
+		void options.client.trace(traceJob, accept, controller.signal).then((outcome) => {
+			if (job === current) job = null;
+			if (outcome.status === 'pass') {
+				if (!current.live) return;
+				endedFor = inputs;
+				accept(outcome);
+				if (stats.last?.final) stats.finals++;
+				return;
+			}
+			stats.lastReason = outcome.reason;
+			stats[outcome.status]++;
+			// Transient supersession leaves inputs open for retry; refusals wait for a change.
+			if (!controller.signal.aborted && outcome.status !== 'superseded') endedFor = inputs;
+		});
+	}
+
+	return {
+		overlay,
+		/**
+		 * Called once per World frame before the draw. Hides a stale tile, aborts
+		 * a stale or paused job, enforces refused-solid fallbacks, and schedules a
+		 * new job after the view has rested.
+		 */
+		frame() {
+			if (disposed) return;
+			if (options.renderer) {
+				const currentRenderer = options.renderer();
+				if (currentRenderer !== lastRenderer) {
+					lastRenderer = currentRenderer;
+					hide();
+					abort();
+					tile.resetTexture();
+					stats.textureBytes = 0;
+					endedFor = '';
+				}
+			}
+			const scene = options.scene();
+			const camera = options.camera();
+			const size = options.size();
+			stats.withheldReason = options.withheld?.() ?? null;
+			const settled = stats.withheldReason ? null : options.settled();
+			if (!scene || !camera || !size) {
+				hide();
+				abort();
+				// Clear `endedFor` so resuming with unchanged inputs recovers the settled tile.
+				endedFor = '';
+				return;
+			}
+			attach(scene);
+			const entries = participants(options.roots());
+			stats.refusedSolids = refusedSolids.sync(options.client.stats?.().install, entries);
+			camera.updateMatrixWorld();
+			const key = viewKey(camera, size);
+			const epoch = options.client.epoch();
+			if (key !== lastKey) {
+				lastKey = key;
+				lastChange = performance.now();
+			}
+			const shading = settled ? transportShading(entries, settled) : null;
+			const shadingKey = shading?.key ?? '';
+			const sourcesKey = settled?.sources.key ?? '';
+			const valid = (k: { key: string; serial: number; shading: string; sourcesKey: string }) =>
+				settled !== null &&
+				k.key === key &&
+				k.serial === settled.serial &&
+				k.shading === shadingKey &&
+				k.sourcesKey === sourcesKey;
+			if (shown && !(valid(shown) && sameEpoch(shown.epoch, epoch))) hide();
+			if (job && !valid(job)) abort();
+			if (!settled || !shading || job || (shown && valid(shown))) return;
+			const inputs = `${key}#${settled.serial}#${sourcesKey}#${shadingKey}#${JSON.stringify(epoch)}`;
+			if (inputs === endedFor) return;
+			const wait = REST_MS - (performance.now() - lastChange);
+			if (wait > 0) {
+				if (restTimer === null)
+					restTimer = setTimeout(() => {
+						restTimer = null;
+						options.invalidate();
+					}, wait);
+				return;
+			}
+			start(key, settled, camera, size, inputs, shading);
+		},
+		stats: (): G3StageStats => ({ ...stats, refusedSolids: [...stats.refusedSolids] }),
+		dispose() {
+			if (disposed) return;
+			disposed = true;
+			abort();
+			refusedSolids.dispose();
+			attachedTo?.remove(overlay);
+			attachedTo = null;
+			tile.dispose();
+		},
+	};
+}

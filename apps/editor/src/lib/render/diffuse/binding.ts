@@ -71,6 +71,9 @@ function withAlphaChannel(entry: Reflectance, material: Material): Reflectance {
  * are uniform physical materials read through the ordinary contract.
  */
 export function admittedReflectance(material: Material): Reflectance {
+	// A G3 optical solid has no Lambert lobe: V1 reports a dielectric boundary,
+	// D1 builds no patch on it, and G3 alone transports light across it.
+	if (material.userData.biskiqOpticalSolid) return { rho: [0, 0, 0], labels: [] };
 	const entry = withAlphaChannel(reflectanceOf(material), material);
 	if (diffuseQualified(material)) {
 		const wet = material.userData.wettable;

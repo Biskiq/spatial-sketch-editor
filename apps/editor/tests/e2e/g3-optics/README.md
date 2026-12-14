@@ -1,0 +1,150 @@
+# G3 · general specular chains and solid transmission
+
+Qualification for G3 of `docs/plans/t2-light-and-form/directional-optics.md`.
+Two layers are involved:
+
+- **Witnesses (fast, node).** The production path integrator runs over the
+  production V1 capture and `OpticalScene` admission, against independent
+  double-precision references. See `tests/lib/render/transport/`.
+- **Browser probe (this folder).** It exercises the production consumers on both
+  product backends: the optical worker (`optics/scene.worker.ts`, bundled and
+  served at the URL the client resolves), its protocol and transfers, the trace
+  host, the shading adapter, `createG3Stage` and its overlay, drawn by
+  `WebGPURenderer` on WebGPU and on forced WebGL2.
+
+```bash
+node tests/e2e/g3-optics/run.mjs tests/e2e/g3-optics/evidence/qualification.json
+node tests/e2e/g3-optics/preview.mjs tests/e2e/g3-optics/evidence/live-preview.json
+```
+
+## Ownership: one producer per pixel
+
+| Contribution | Producer |
+| --- | --- |
+| Native 1:1 tile pixel whose 2×2 sub-pixel probe meets a qualified solid, a thin sheet, or a sharp metal (metalness ≥ 0.5, roughness ≤ 0.5), with all path samples qualified | G3 view tile: complete path radiance replaces raster + D1 + PMREM via premultiplied-alpha compositing |
+| Mixed-resolution (`scale < 1`, viewport > 480 px) tile pixel | Conservative 5-point (`centre` + 4 quadrants) strict interior ownership (`5/5` owned), labelled `mixed-resolution-conservative-ownership`; boundary and thin-foreground pixels stay raster-owned (`alpha = 0`) so upsampling never bleeds over foreground occluders |
+| Any pixel with an unresolved transport termination (`uncertain-paths`, `solid-stack-mismatch`, `stackOverflow`, `unshaded-material`, `non-finite-throughput`, i.e. `sample.qualified === false`, `invalidCount > 0`), or any refused solid | Withheld from tile replacement (`alpha = 0`, counted in `unresolved`); raster direct + D1 retained diffuse preserved unchanged, and refused solids fall back to safe opaque presentation |
+| Diffuse continuation inside a G3 path | D1's settled radiance `B/π` scaled by directional coupling `κ(wo) = (1 − F_coat(wo)) · (1 − F_spec(wo)) · (1 − E_sheen(wo))` when D1's reflectance matches the tile's shading, while remaining specular/coat/sheen lobes continue independently (labelled `closure-directional-coupling` when layered/dielectric coupling is active); otherwise traced and labelled `closure-unavailable` / `closure-reflectance-mismatch` |
+| Caustic paths (`L S+ D ... E`: light reaching a diffuse lobe via one or more physical specular lobes — dielectric R/T, thin-sheet reflection `R_sheet`, GGX dielectric/conductor specular, or C2 clearcoat) | G4. Classified by physical scattering lobe (`evaluateCraftBsdfSplit` / `evaluateSurfaceSplit` + stochastic lobe split, never by sampling proposal or material identity) and excluded from both per-lobe NEE and all emitter-hit terminations (`rectHit`, sky/sun `escape`, and emissive meshes `shading.emission`), counting omissions as `caustic-omitted`. Ordinary non-caustic paths (`L S+ E`, `L D ... E`, `L T_sheet D ... E`, `L D S+ D ... E`) are preserved |
+| Thin pane on a straight segment | G2's `T_sheet`. G3 traverses a sheet as a sheet, not as a solid |
+| Navigation (camera moving) | G2 mirror / LF3 / r187 physical transmission (`solid-navigation-approximate`). The tile is hidden and its job aborted |
+
+The overlay is drawn last in the World pass, before tone mapping, and is gated
+per draw to the main camera only, so G2's secondary views, LF3 capture and
+shadow passes never see it.
+
+## Witness set (`tests/lib/render/transport/`)
+
+| Exit item | Test | Reference |
+| --- | --- | --- |
+| Slab at normal incidence (incoherent multi-bounce Fresnel + Beer); Snell lateral offset | `g3-witnesses` | closed-form slab, ray geometry |
+| Critical angle / TIR | `g3-witnesses` | `asin(1/n)` |
+| Two mirrors (off-camera chain) | `g3-witnesses` | `F0²·L` |
+| Equal front depth, two thicknesses (plate vs stepped slab) | `g3-media` absorption | `exp(−σa d)`, 1e-6 |
+| Closed glass furnace, 3 views | `g3-media` | `L` (energy conservation) |
+| Concave closed glass (torus, re-entry) | `g3-media` | `L` |
+| Nested air pocket; water inside glass | `g3-media` | `L`, stack order |
+| Rough glass | `g3-media` | `0.85 L < mean ≤ L` (single-scatter loss) |
+| GGX rough-lobe integration | `g3-media` rough metal | 400×800 midpoint quadrature, 4σ |
+| Prism dispersion order | `g3-media` | independent 2-D Snell, blue > 2·red at the blue strip and vice versa |
+| Progressive spectral stratification | `g3-media` | every 2ᵏ prefix covers 2ᵏ bins |
+| Unclosed import | `g3-media` | `solid-open` refusal; hit `uncertain` |
+| Shadow segment through a solid | `g3-media` | `refracted-path-required` refusal |
+| D1 closure exclusivity | `g3-media` | mirror → wall equals B exactly; zero traced indirect |
+| Ownership mask, cumulative passes, determinism, cancel, supersede, obsolete epoch, closure labels | `g3-host` | exact |
+| Camera-motion restart, stale tile after Undo, D1 serial change, no D1, dispose | `g3-host` (stage) | exact |
+| Thin-sheet MIS provenance, rough-dielectric exit MIS, grazing NEE unbiasedness, D1 diffuse-only closure with glossy specular & grazing `κ(wo)` coupling, G3/G4 physical-lobe caustic exclusion (`L S+ D ... E` across C2 craft diffuse/coat, combined glossy+diffuse walls, thin-sheet reflection `R_sheet`, and emissive meshes `shading.emission`), qualified-sample withholding on unresolved paths, opaque dielectric & C2 clearcoat energy conservation, zero-transmittance Beer robustness, winding-number pocket containment, identical/touching solid refusal, stage pause/resume-after-settled (`endedFor`), material-edit/superseded/renderer-swap/refused-fallback/non-geo withholding | `g3-adversarial` | emissive controls, analytic, exact |
+
+## Measured at the installed configuration
+
+Packaged Playwright Chromium (HeadlessChrome 153) on this macOS laptop, with
+8 logical cores. The worker is single-threaded. Evidence is in
+`evidence/qualification.json`.
+
+**Convergence (WebGPU page, production worker).** Furnace: a rotated box and a
+dispersive torus (Cauchy A = 1.5, B = 0.008 µm²) in a uniform sky. 96×64 tile,
+790 owned pixels (2×2 stratified probe). Error is relative to the exact L.
+
+| spp | bias | RMSE | cumulative ms |
+| ---: | ---: | ---: | ---: |
+| 1 | +1.74 % | 1.47 | 65 |
+| 4 | −0.63 % | 0.30 | 171 |
+| 16 | −0.42 % | 0.099 | 437 |
+| 64 | −0.15 % | 0.051 | 1306 |
+| 256 | −0.19 % | 0.028 | 4837 |
+
+The first pass arrives at about 147 ms. RMSE falls as about 1/√spp. The large
+per-sample spread at low spp comes from the dispersive pixels: one sampled
+wavelength projects to signed RGB.
+
+**Composite & desktop occlusion (both backends, `evidence/qualification.json`).**
+192×128 native tile (`64 spp`, `3042` owned pixels) with real D1 worker solve +
+G3 closure, plus a desktop `640×420` (capped to `480×315`, conservative 5-point
+ownership) optical glass block occluded by a thin opaque foreground bar.
+
+| | WebGPU | WebGL2 |
+| --- | ---: | ---: |
+| Tile ownership vs raster silhouette (1-px 2×2 boundary band) | 100 / 3042 | 100 / 3042 |
+| Owned pixel vs tile radiance (max rel.) | 9.6e-4 (half float) | 9.7e-4 |
+| Unowned pixel vs raster-only (max abs.) | 0 | 0 |
+| Real D1 closure hits in worker | 129 914 | 130 144 |
+| Secondary camera (capture) isolation error | 0 | 0 |
+| Desktop `640×420` → `480×315` thin foreground bar preservation (84 px, max err) | 0 | 0 |
+| Desktop `640×420` interior glass furnace mean (target `1.500`) | 1.4996 | 1.4998 |
+| Desktop `640×420` silhouette max halo dip vs `min(raster, interior)` (bound `< 0.075`) | 0.0113 | 0.0105 |
+| Tile settle (worker ms) | ≈4.2 s | ≈4.6 s |
+| Frame (CPU submit, ms) without / with overlay | 0.13 / 0.10 | 0.42 / 0.54 |
+| Overlay texture | 196 608 B | 196 608 B |
+| Worker tile buffer | 1 228 800 B | 1 228 800 B |
+| Motion hides + aborts; restarts at rest; Undo hides; recovers; no D1 → no tile | ✓ | ✓ |
+
+**Live Preview (`VisitorPreviewSurface`, both backends, `evidence/live-preview.json`).**
+Mounts the production `VisitorPreviewSurface` with the compiled geographic-sky
+court and a closed `optical-solid/v1` glass box (`640×420` → `480×315`, `64 spp`).
+
+| | WebGPU | WebGL2 |
+| --- | ---: | ---: |
+| D1 fine published (`skylight:bounce`) | ✓ (`12765.05`) | ✓ (`12765.05`) |
+| G3 final tile published (`g3:pass`, `closure: "d1"`) | ✓ (`8277` owned, `0` unresolved) | ✓ (`8277` owned, `0` unresolved) |
+| Real D1 closure hits | 314 586 | 313 683 |
+| Labels | `caustic-omitted`, `closure-diffuse-only`, `closure-directional-coupling`, `mixed-resolution-conservative-ownership`, `tile-resolution-capped` | same |
+| Page errors | 0 | 0 |
+
+**G2 WebGPU intermittent failure isolation.**
+In a 10×10 interleaved paired A/B experiment (`20` fresh Chromium runs alternating
+`origin/main` `0dd136037` and G3 on every round under identical conditions),
+`g2-optics/run.mjs` (which does not import or activate G3 `transport/`) yielded
+identical pass rates on both arms: **9/10 WebGPU** (1 failure on `origin/main`
+round 8, 1 failure on G3 round 9) and **10/10 WebGL2**, with
+`rasterDirectShadowed` passing 10/10 on both arms. This establishes experimental
+independence from G3; the intermittent WebGPU failure is tracked separately as a
+pre-existing G2 WebGPU timing sensitivity.
+
+The WebGL readback is bottom-up and the WebGPU readback is top-down. The probe
+derives the row order from the raster's own coverage and does not assume it.
+
+## Labelled, not qualified
+
+- `solid-navigation-approximate`: r187 transmission while navigating. The
+  object-local exit-geometry table is deferred to the G3 navigation follow-up.
+- `caustic-omitted`: G4's `L S+ D ... E` class (excluded by physical scattering
+  lobe from both NEE and all emitter hits).
+- `closure-directional-coupling`: D1's isotropic `B/π` scaled by directional
+  coupling `κ(wo)` on dielectric/layered surfaces.
+- `mixed-resolution-conservative-ownership`: strict 5-point interior ownership
+  when `scale < 1`, leaving partial boundary pixels to raster fallback.
+- `shading-normal-leak`: a smooth-shaded vertex whose shading normal faces away
+  from the arrival side. It is counted, and the furnace gate keeps it below 0.5 %
+  of paths.
+- **Deliberately bounded path truncation** (`path-truncated`: `MAX_DEPTH = 48`
+  or `PATH_TRIANGLE_BUDGET = 4e6` triangle tests): truncates the remaining
+  bounces, labels the tile `path-truncated`, and retains the accumulated finite
+  sample radiance as qualified. This is a labelled biased approximation: it
+  discards the truncated tail instead of continuing it, so it is not Russian
+  roulette, which keeps the mean unbiased by dividing the surviving throughput
+  by the survival probability.
+- **Unresolved transport termination** (`uncertain-paths`, `solid-stack-mismatch`,
+  `stackOverflow`, `unshaded-material`, `non-finite-throughput`): marks
+  `sample.qualified = false` (`invalidCount > 0`), withholds tile replacement
+  for the affected pixel (`alpha = 0`, counted in `unresolved`), and preserves
+  raster fallback.

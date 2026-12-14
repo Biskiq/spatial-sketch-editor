@@ -171,7 +171,7 @@ describe('C2 · craft-surface/v1 family admission', () => {
 	});
 
 	it('refuses the previous Resources payload version', () => {
-		expect(RESOURCE_UNIT_FORMAT_VERSION).toBe(11);
+		expect(RESOURCE_UNIT_FORMAT_VERSION).toBe(12);
 		const old = validateResourcePayload({ formatVersion: 9, resources: [] });
 		expect(old.success).toBe(false);
 		if (!old.success) expect(old.issues[0]?.code).toBe('unsupported_format_version');

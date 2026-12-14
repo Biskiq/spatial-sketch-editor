@@ -6,7 +6,7 @@
  * from the accepted Scene snapshot, validates the correspondence, and prunes
  * refs whose Layout identity retired.
  */
-import { isProceduralRecipe, isThinPaneRecipe } from './materials/types';
+import { isProceduralRecipe, isOpticalInterfaceRecipe } from './materials/types';
 import {
 	normalizeLayoutSurfaceLineage,
 	resolveLayoutSurface,
@@ -99,7 +99,8 @@ function finishSamplingBases(
 				? (catalogueRecipe(instance.base.catalogue) ?? null)
 				: (recipes?.get(instance.base.material) ?? null);
 	}
-	if (recipe === null || isProceduralRecipe(recipe) || isThinPaneRecipe(recipe)) return null;
+	if (recipe === null || isProceduralRecipe(recipe) || isOpticalInterfaceRecipe(recipe))
+		return null;
 	const setMapping = overrides?.mapping ?? recipe.mapping;
 	const bases: RenderedSamplingBase[] = [];
 	for (const role of MATERIAL_MAP_ROLES) {

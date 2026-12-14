@@ -114,27 +114,40 @@ function schlickAverage(f0: number): number {
 	return f0 + (1 - f0) / 21;
 }
 
-function evalBase(component: CraftBaseComponent, wi: Dir, wo: Dir): Rgb {
-	if (wi[2] <= 0 || wo[2] <= 0) return BLACK;
+function evalBaseSplit(
+	component: CraftBaseComponent,
+	wi: Dir,
+	wo: Dir,
+): { diffuse: Rgb; specular: Rgb } {
+	if (wi[2] <= 0 || wo[2] <= 0) return { diffuse: BLACK, specular: BLACK };
 	if (component.kind === 'lambert') {
-		return component.diffuse.map((c) => (component.weight * c) / Math.PI) as unknown as Rgb;
+		return {
+			diffuse: component.diffuse.map((c) => (component.weight * c) / Math.PI) as unknown as Rgb,
+			specular: BLACK,
+		};
 	}
 	const spec = ggxSpecular(wi, wo, component.lobe);
 	if (component.kind === 'dielectric') {
-		const fs = spec.value * fresnelDielectric(spec.cosVH, component.eta);
+		const fs = component.weight * spec.value * fresnelDielectric(spec.cosVH, component.eta);
 		const ei = lobeAlbedo(component.lobe, component.eta, wi);
 		const eo = lobeAlbedo(component.lobe, component.eta, wo);
 		const coupling = ((1 - ei.e) * (1 - eo.e)) / Math.max(1e-6, 1 - eo.average) / Math.PI;
-		return component.diffuse.map((c) => component.weight * (fs + c * coupling)) as unknown as Rgb;
+		return {
+			diffuse: component.diffuse.map((c) => component.weight * c * coupling) as unknown as Rgb,
+			specular: [fs, fs, fs],
+		};
 	}
 	const ei = lobeAlbedo(component.lobe, null, wi);
 	const eo = lobeAlbedo(component.lobe, null, wo);
 	const ms = ((1 - ei.e) * (1 - eo.e)) / (Math.PI * Math.max(1e-6, 1 - eo.average));
-	return component.f0.map((f0) => {
-		const favg = schlickAverage(f0);
-		const fms = (favg * favg * eo.average) / (1 - favg * (1 - eo.average));
-		return component.weight * (spec.value * fresnelSchlick(spec.cosVH, f0) + fms * ms);
-	}) as unknown as Rgb;
+	return {
+		diffuse: BLACK,
+		specular: component.f0.map((f0) => {
+			const favg = schlickAverage(f0);
+			const fms = (favg * favg * eo.average) / (1 - favg * (1 - eo.average));
+			return component.weight * (spec.value * fresnelSchlick(spec.cosVH, f0) + fms * ms);
+		}) as unknown as Rgb,
+	};
 }
 
 const COAT_LOBE = (roughness: number): CraftSpecLobe => ({ roughness, anisotropy: 0, swap: false });
@@ -152,15 +165,28 @@ function sheenScale(bsdf: CraftBsdf): number {
 	return bsdf.sheen === undefined ? 0 : Math.max(...bsdf.sheen.color);
 }
 
-/** Evaluate `f(ωi, ωo)` (no cosine). Zero unless both directions are above the surface. */
-export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
-	if (wi[2] <= 0 || wo[2] <= 0) return BLACK;
-	let base: [number, number, number] = [0, 0, 0];
+/**
+ * Evaluate `f(ωi, ωo)` split by physical scattering lobe: diffuse/sheen vs
+ * specular (GGX dielectric specular, conductor and clearcoat). Their sum equals
+ * `evaluateCraftBsdf(bsdf, wi, wo)` identically.
+ */
+export function evaluateCraftBsdfSplit(
+	bsdf: CraftBsdf,
+	wi: Dir,
+	wo: Dir,
+): { diffuse: Rgb; specular: Rgb } {
+	if (wi[2] <= 0 || wo[2] <= 0) return { diffuse: BLACK, specular: BLACK };
+	let diffuse: [number, number, number] = [0, 0, 0];
+	let specular: [number, number, number] = [0, 0, 0];
 	for (const component of bsdf.base) {
-		const v = evalBase(component, wi, wo);
-		base = [base[0] + v[0], base[1] + v[1], base[2] + v[2]];
+		const v = evalBaseSplit(component, wi, wo);
+		diffuse = [diffuse[0] + v.diffuse[0], diffuse[1] + v.diffuse[1], diffuse[2] + v.diffuse[2]];
+		specular = [
+			specular[0] + v.specular[0],
+			specular[1] + v.specular[1],
+			specular[2] + v.specular[2],
+		];
 	}
-	let out = base as Rgb;
 	if (bsdf.coat !== undefined) {
 		const lobe = COAT_LOBE(bsdf.coat.roughness);
 		const spec = ggxSpecular(wi, wo, lobe);
@@ -169,7 +195,12 @@ export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
 			spec.value *
 			fresnelDielectric(spec.cosVH, bsdf.coat.eta ?? CRAFT_COAT_IOR);
 		const through = (1 - coatAlbedo(bsdf, wi)) * (1 - coatAlbedo(bsdf, wo));
-		out = out.map((c) => coat + through * c) as unknown as Rgb;
+		diffuse = [through * diffuse[0], through * diffuse[1], through * diffuse[2]];
+		specular = [
+			coat + through * specular[0],
+			coat + through * specular[1],
+			coat + through * specular[2],
+		];
 	}
 	if (bsdf.sheen !== undefined) {
 		// Antiparallel grazing directions have no half vector; the lobe is zero there.
@@ -182,14 +213,36 @@ export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
 				s * Math.max(sheenAlbedo(bsdf.sheen.roughness, wi), sheenAlbedo(bsdf.sheen.roughness, wo)),
 		);
 		const color = bsdf.sheen.color;
-		out = out.map((c, k) => color[k]! * lobe + keep * c) as unknown as Rgb;
+		diffuse = [
+			color[0] * lobe + keep * diffuse[0],
+			color[1] * lobe + keep * diffuse[1],
+			color[2] * lobe + keep * diffuse[2],
+		];
+		specular = [keep * specular[0], keep * specular[1], keep * specular[2]];
 	}
 	if (bsdf.film) {
 		const { coverage, covered } = bsdf.film;
-		const wet = evaluateCraftBsdf(covered, wi, wo);
-		return out.map((v, i) => v * (1 - coverage) + coverage * wet[i]!) as unknown as Rgb;
+		const wet = evaluateCraftBsdfSplit(covered, wi, wo);
+		return {
+			diffuse: [
+				diffuse[0] * (1 - coverage) + coverage * wet.diffuse[0],
+				diffuse[1] * (1 - coverage) + coverage * wet.diffuse[1],
+				diffuse[2] * (1 - coverage) + coverage * wet.diffuse[2],
+			],
+			specular: [
+				specular[0] * (1 - coverage) + coverage * wet.specular[0],
+				specular[1] * (1 - coverage) + coverage * wet.specular[1],
+				specular[2] * (1 - coverage) + coverage * wet.specular[2],
+			],
+		};
 	}
-	return out;
+	return { diffuse, specular };
+}
+
+/** Evaluate `f(ωi, ωo)` (no cosine). Zero unless both directions are above the surface. */
+export function evaluateCraftBsdf(bsdf: CraftBsdf, wi: Dir, wo: Dir): Rgb {
+	const { diffuse, specular } = evaluateCraftBsdfSplit(bsdf, wi, wo);
+	return [diffuse[0] + specular[0], diffuse[1] + specular[1], diffuse[2] + specular[2]];
 }
 
 type Strategy =

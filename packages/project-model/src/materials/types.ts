@@ -26,6 +26,7 @@ import {
 	MATERIAL_SOLID_WOOD_PROFILE,
 	MATERIAL_CRAFT_SURFACE_PROFILE,
 	MATERIAL_THIN_PANE_PROFILE,
+	MATERIAL_OPTICAL_SOLID_PROFILE,
 	materialFamily,
 	type MaterialFamily,
 } from './family';
@@ -179,6 +180,34 @@ export type ThinPaneRecipe = {
 	readonly roughness: number;
 };
 
+/** A wavelength-dependent index of refraction, or a constant one. */
+export type OpticalSolidRefraction =
+	| { readonly kind: 'constant'; readonly ior: number }
+	/** Cauchy n(λ) = a + b / λ², λ in micrometres, b in µm². */
+	| {
+			readonly kind: 'cauchy';
+			readonly a: number;
+			readonly b: number;
+			readonly unit: 'micrometre';
+	  };
+
+/**
+ * `optical-solid/v1` (T2 G3): one homogeneous dielectric volume bounded by a
+ * closed, consistently oriented surface. It has no maps and no surface lobe:
+ * every response is the interface's Fresnel/microfacet scattering and Beer
+ * absorption inside, evaluated by G3 on actual geometry.
+ */
+export type OpticalSolidRecipe = {
+	readonly profile: typeof MATERIAL_OPTICAL_SOLID_PROFILE;
+	/** Linear transmittance per channel over `distance`, each in [0, 1]; 0 is opaque in that band. */
+	readonly transmittance: readonly [number, number, number];
+	/** The reference path length for `transmittance`, metres, in (0, 1000]. */
+	readonly distance: number;
+	readonly refraction: OpticalSolidRefraction;
+	/** Perceptual microfacet roughness in [0, 1]; below r187's floor the interface is smooth. */
+	readonly roughness: number;
+};
+
 /**
  * One normalized recipe. Every field is present after `readRecipe`; `maps` is
  * an empty object when no map is bound.
@@ -192,6 +221,7 @@ export type Recipe =
 	| CutoutRecipe
 	| GlowRecipe
 	| ThinPaneRecipe
+	| OpticalSolidRecipe
 	| SolidWoodRecipe
 	| CraftSurfaceRecipe;
 
@@ -213,6 +243,18 @@ export function isPbrRecipe(recipe: Recipe): recipe is PbrRecipe {
 /** Whether one recipe is the qualified thin-pane family (no maps, no surface grammar). */
 export function isThinPaneRecipe(recipe: Recipe): recipe is ThinPaneRecipe {
 	return recipe.profile === MATERIAL_THIN_PANE_PROFILE;
+}
+
+/** Whether one recipe is the G3 closed solid dielectric family. */
+export function isOpticalSolidRecipe(recipe: Recipe): recipe is OpticalSolidRecipe {
+	return recipe.profile === MATERIAL_OPTICAL_SOLID_PROFILE;
+}
+
+/** Whether one recipe is an optical interface (a pane or a solid): no maps, no surface grammar. */
+export function isOpticalInterfaceRecipe(
+	recipe: Recipe,
+): recipe is ThinPaneRecipe | OpticalSolidRecipe {
+	return isThinPaneRecipe(recipe) || isOpticalSolidRecipe(recipe);
 }
 
 /** Whether one recipe is a procedural 3D craft family (no maps, a 3D material frame). */

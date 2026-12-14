@@ -35,6 +35,15 @@ export const MATERIAL_SOLID_WOOD_PROFILE = 'solid-wood/v1' as const;
 /** Closed layered craft-scattering family (T2 C2). */
 export const MATERIAL_CRAFT_SURFACE_PROFILE = 'craft-surface/v1' as const;
 
+/** Closed solid dielectric family (T2 G3): volume boundaries traced by G3. */
+export const MATERIAL_OPTICAL_SOLID_PROFILE = 'optical-solid/v1' as const;
+
+/** The capability declared in dependency locks for `optical-solid/v1`. */
+export const MATERIAL_OPTICAL_SOLID_CAPABILITY = {
+	id: 'optical-solid',
+	version: '1',
+} as const;
+
 /** The capability declared in dependency locks for `craft-surface/v1`. */
 export const MATERIAL_CRAFT_SURFACE_CAPABILITY = {
 	id: 'craft-surface',
@@ -66,6 +75,7 @@ export const MATERIAL_FAMILIES = [
 	'thin-pane',
 	'solid-wood',
 	'craft-surface',
+	'optical-solid',
 ] as const;
 export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
 
@@ -90,6 +100,7 @@ export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
 			MATERIAL_SOLID_WOOD_PROFILE,
 			MATERIAL_CRAFT_SURFACE_PROFILE,
 			MATERIAL_THIN_PANE_PROFILE,
+			MATERIAL_OPTICAL_SOLID_PROFILE,
 		]
 	: [
 			MATERIAL_PROFILE,
@@ -97,6 +108,7 @@ export const ADMITTED_MATERIAL_PROFILES: readonly string[] = THIN_PANE_ADMITTED
 			MATERIAL_GLOW_PROFILE,
 			MATERIAL_SOLID_WOOD_PROFILE,
 			MATERIAL_CRAFT_SURFACE_PROFILE,
+			MATERIAL_OPTICAL_SOLID_PROFILE,
 		];
 
 /** The family of one discriminator, or `null` for a profile this build refuses. */
@@ -107,6 +119,7 @@ export function materialFamily(profile: unknown): MaterialFamily | null {
 	if (profile === MATERIAL_SOLID_WOOD_PROFILE) return 'solid-wood';
 	if (profile === MATERIAL_CRAFT_SURFACE_PROFILE) return 'craft-surface';
 	if (profile === MATERIAL_THIN_PANE_PROFILE && THIN_PANE_ADMITTED) return 'thin-pane';
+	if (profile === MATERIAL_OPTICAL_SOLID_PROFILE) return 'optical-solid';
 	return null;
 }
 
@@ -121,6 +134,7 @@ export function materialFamilyCapability(profile: string): { id: string; version
 	if (family === null) return null;
 	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
 	if (family === 'craft-surface') return MATERIAL_CRAFT_SURFACE_CAPABILITY;
+	if (family === 'optical-solid') return MATERIAL_OPTICAL_SOLID_CAPABILITY;
 	return {
 		id: `pbr-${family === 'opaque' ? 'metallic-roughness' : family}`,
 		version: '1',
@@ -141,6 +155,7 @@ export function expectedMaterialLockCapability(profile: string): {
 	if (family === 'solid-wood') return MATERIAL_SOLID_WOOD_CAPABILITY;
 	if (family === 'craft-surface') return MATERIAL_CRAFT_SURFACE_CAPABILITY;
 	if (family === 'thin-pane') return { id: 'pbr-thin-pane', version: '1' };
+	if (family === 'optical-solid') return MATERIAL_OPTICAL_SOLID_CAPABILITY;
 	return { id: 'pbr-metallic-roughness', version: '1' };
 }
 
@@ -151,7 +166,12 @@ export function familyBindsMaterialFrame(family: MaterialFamily | null): boolean
 
 /** Whether a family reads any map at all. */
 export function familyReadsMaps(family: MaterialFamily): boolean {
-	return family !== 'thin-pane' && family !== 'solid-wood' && family !== 'craft-surface';
+	return (
+		family !== 'thin-pane' &&
+		family !== 'optical-solid' &&
+		family !== 'solid-wood' &&
+		family !== 'craft-surface'
+	);
 }
 
 /** The map roles a family may bind. A family with no map reads names none. */
@@ -187,6 +207,9 @@ export function familyAdmitsRepresentation(
 	// single transformed UV-free interface; an imported remap keeps its opaque
 	// route rather than becoming a pane no producer admitted.
 	if (family === 'thin-pane') return representation === 'native';
+	// A solid is admitted on any representation; each occurrence's evaluated
+	// geometry must still pass G3's closed, oriented two-manifold qualification
+	// before any producer treats it as a volume boundary.
 	return true;
 }
 

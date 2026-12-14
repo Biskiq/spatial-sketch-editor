@@ -67,6 +67,7 @@ const EDITOR_INK: Record<string, { count: number; owner: string }> = {
 const CAPTURE_PASS: Record<string, { count: number; owner: string }> = {
 	'lib/render/skylight/visibility-scene.ts': { count: 2, owner: 'LF5 depth and conservative coverage pass' },
 	'lib/render/skylight/bounce-material.ts': { count: 1, owner: 'LF6 black capture for unqualified participants' },
+	'lib/render/transport/overlay.ts': { count: 1, owner: 'G3 settled view-tile overlay' },
 };
 
 const STORE = 'lib/render/resources/material-store.ts';
@@ -80,6 +81,10 @@ const PANE_RECIPE: Record<string, { count: number; owner: string }> = {
 	'lib/render/resources/thin-pane-material.ts': {
 		count: 2,
 		owner: 'Material recipe · G2 qualified thin pane'
+	},
+	'lib/render/resources/optical-solid-material.ts': {
+		count: 2,
+		owner: 'Material recipe · G3 qualified optical solid and refused-solid fallback'
 	}
 };
 

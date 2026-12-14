@@ -105,7 +105,15 @@ it('uses one area mixture for f, sampling and density', () => {
 		wi = [0, 0.6, 0.8] as const;
 	const a = evaluateCraftBsdf(dry, wi, wo),
 		b = evaluateCraftBsdf(film, wi, wo);
-	expect(evaluateCraftBsdf(mix, wi, wo)).toEqual(a.map((x, i) => 0.6 * x + 0.4 * b[i]!));
+	// The physical-lobe decomposition sums diffuse and specular separately, so
+	// the same area mixture can differ from this association by a few ULP.
+	const mixture = evaluateCraftBsdf(mix, wi, wo);
+	a.forEach((x, i) => {
+		const expected = 0.6 * x + 0.4 * b[i]!;
+		expect(Math.abs(mixture[i]! - expected)).toBeLessThanOrEqual(
+			4 * Number.EPSILON * Math.max(Math.abs(mixture[i]!), Math.abs(expected)),
+		);
+	});
 	for (const u of [0.1, 0.6, 0.9]) {
 		const sample = sampleCraftBsdf(mix, wo, u, 0.31, 0.72)!;
 		expect(sample.pdf).toBeCloseTo(craftBsdfPdf(mix, sample.wi, wo), 12);

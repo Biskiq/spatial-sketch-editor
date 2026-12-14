@@ -52,7 +52,7 @@ import type {
 	ResolvedScalar,
 	Scalar,
 } from './types';
-import { MATERIAL_MAP_ROLES, MATERIAL_PROFILE } from './types';
+import { MATERIAL_MAP_ROLES, MATERIAL_PROFILE, isOpticalInterfaceRecipe } from './types';
 import type { MaterialIssue } from './issues';
 
 /** A base recipe source: a catalogue id or an already-normalized definition. */
@@ -417,14 +417,17 @@ export function resolveFinish(
 	if (baseRecipe === null) {
 		return { inputs: null, issues: dedupeMaterialIssues(issues) };
 	}
-	if (baseRecipe.profile === MATERIAL_THIN_PANE_PROFILE) {
-		// A pane is an optical interface, not a surface: it has no diffuse lobe,
-		// no map and no PBR factors to resolve onto a standard descriptor. The
-		// renderer's finish adapter branches on the definition recipe itself.
+	if (isOpticalInterfaceRecipe(baseRecipe)) {
+		// A pane or a solid is an optical interface, not a surface: it has no
+		// diffuse lobe, no map and no PBR factors to resolve onto a standard
+		// descriptor. The renderer's finish adapter branches on the recipe itself.
 		issues.push({
 			code: 'unsupported-representation',
 			path: '$.base.material.profile',
-			action: 'Use the qualified thin-pane adapter; a pane has no surface inputs.',
+			action:
+				baseRecipe.profile === MATERIAL_THIN_PANE_PROFILE
+					? 'Use the qualified thin-pane adapter; a pane has no surface inputs.'
+					: 'Use the qualified optical-solid adapter; a solid has no surface inputs.',
 		});
 		return { inputs: null, issues: dedupeMaterialIssues(issues) };
 	}

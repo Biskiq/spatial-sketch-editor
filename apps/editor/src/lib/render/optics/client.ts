@@ -1,6 +1,7 @@
 import type { Object3D } from 'three';
 import { createOpticalCapture, type CaptureLease } from './capture';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { TraceJob, TraceOutcome } from '../transport/host';
 import type { Request, Response } from './protocol';
 import {
 	sameEpoch,
@@ -12,8 +13,71 @@ import {
 } from './types';
 
 type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
-type Pending = { resolve(value: Response): void; reject(reason: unknown): void };
+type Pending = {
+	resolve(value: Response): void;
+	reject(reason: unknown): void;
+	/** Non-final G3 passes under the same id. */
+	progress?(value: Response): void;
+};
 let nextWorldScope = 0;
+
+type JobHost = {
+	epoch(): Epoch;
+	lifetime(): AbortSignal;
+	accept(): Promise<Install>;
+	stale(expected: Epoch, signal: AbortSignal): boolean;
+	request(
+		message: WorkRequest,
+		signal?: AbortSignal,
+		progress?: (value: Response) => void,
+	): Promise<Response>;
+	incompleteGeometry(): string | null;
+	id(): number;
+	rejected(): void;
+};
+
+/**
+ * One worker job on the accepted World (D1 solve or G3 tile). Nothing from an
+ * obsolete epoch, or from geometry that became incomplete meanwhile, is
+ * delivered: progress included.
+ */
+async function work<O extends { status: string; epoch: Epoch }>(
+	host: JobHost,
+	message: (id: number, epoch: Epoch) => WorkRequest,
+	read: (response: Response) => O | null,
+	signal?: AbortSignal,
+	progress?: (outcome: O) => void,
+): Promise<O | { status: 'cancelled' | 'superseded'; epoch: Epoch; reason: string }> {
+	const expected = host.epoch();
+	const lifetime = host.lifetime();
+	const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+	const refused = (status: 'cancelled' | 'superseded', reason: string) => ({
+		status,
+		epoch: expected,
+		reason,
+	});
+	if (combined.aborted) return refused('cancelled', 'cancelled');
+	const install = await host.accept();
+	if (host.stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+	if (install.status !== 'installed') return refused('superseded', install.reason);
+	const fit = () => !host.stale(expected, combined) && host.incompleteGeometry() === null;
+	try {
+		const response = await host.request(message(host.id(), expected), combined, (value) => {
+			const outcome = read(value);
+			if (outcome && fit()) progress?.(outcome);
+		});
+		if (host.stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
+		// Geometry that became incomplete during the job makes the reply unfit, as for queries.
+		const lost = host.incompleteGeometry();
+		if (lost !== null) return refused('superseded', 'incomplete-world:' + lost);
+		return read(response) ?? refused('cancelled', 'unexpected-worker-response');
+	} catch {
+		host.rejected();
+		return combined.aborted
+			? refused('cancelled', 'cancelled')
+			: refused('superseded', 'worker-job-error');
+	}
+}
 
 /** Mesh arrays are fresh capture scratch. Only the worker owns them after posting. */
 function installTransfers(message: WorkRequest): ArrayBuffer[] {
@@ -25,6 +89,32 @@ function installTransfers(message: WorkRequest): ArrayBuffer[] {
 			...Object.values(mesh.attributes).map(({ values }) => values),
 		].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
 	);
+}
+
+/** The D1 and G3 job entry points over one World's job host. */
+function jobApi(jobs: JobHost) {
+	/** One retained diffuse epoch on the accepted World; never installs a stale result. */
+	const diffuse = (job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome> =>
+		work(
+			jobs,
+			(id, at) => ({ kind: 'diffuse', id, epoch: at, job }),
+			(r) => (r.kind === 'diffuse' ? r.outcome : null),
+			signal,
+		);
+	/** One G3 view tile: `onPass` receives each non-final pass of this epoch. */
+	const trace = (
+		job: TraceJob,
+		onPass: (outcome: TraceOutcome) => void,
+		signal?: AbortSignal,
+	): Promise<TraceOutcome> =>
+		work(
+			jobs,
+			(id, at) => ({ kind: 'trace', id, epoch: at, job }),
+			(r) => (r.kind === 'trace' ? r.outcome : null),
+			signal,
+			onPass,
+		);
+	return { diffuse, trace };
 }
 
 export function createWorldOpticalQueries(
@@ -57,10 +147,18 @@ export function createWorldOpticalQueries(
 		pending.clear();
 	}
 
-	function request(message: WorkRequest, signal?: AbortSignal) {
+	function request(
+		message: WorkRequest,
+		signal?: AbortSignal,
+		progress?: (value: Response) => void,
+	) {
 		if (!worker) {
 			worker = new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' });
-			worker.onmessage = ({ data }: MessageEvent<Response>) => pending.get(data.id)?.resolve(data);
+			worker.onmessage = ({ data }: MessageEvent<Response>) => {
+				const entry = pending.get(data.id);
+				if (data.kind === 'trace' && !data.final) entry?.progress?.(data);
+				else entry?.resolve(data);
+			};
 			worker.onerror = () => release(new Error('optical-worker-error'));
 			worker.onmessageerror = () => release(new Error('optical-worker-message-error'));
 		}
@@ -78,6 +176,7 @@ export function createWorldOpticalQueries(
 			};
 			signal?.throwIfAborted();
 			pending.set(message.id, {
+				progress,
 				resolve: (value) => {
 					finish();
 					resolve(value);
@@ -180,44 +279,23 @@ export function createWorldOpticalQueries(
 		}
 	}
 
-	/** One retained diffuse epoch on the accepted World; never installs a stale result. */
-	async function diffuse(job: DiffuseJob, signal?: AbortSignal): Promise<DiffuseOutcome> {
-		const expected = epoch;
-		const lifetime = controller.signal;
-		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
-		const refused = (status: 'cancelled' | 'superseded', reason: string): DiffuseOutcome => ({
-			status,
-			epoch: expected,
-			reason,
-		});
-		if (combined.aborted) return refused('cancelled', 'cancelled');
-		const install = await accept();
-		if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
-		if (install.status !== 'installed') return refused('superseded', install.reason);
-		try {
-			const response = await request(
-				{ kind: 'diffuse', id: ++serial, epoch: expected, job },
-				combined,
-			);
-			if (stale(expected, combined)) return refused('superseded', 'obsolete-acceptance');
-			// Geometry that became incomplete during the solve makes the reply unfit, as for queries.
-			const incomplete = incompleteGeometry();
-			if (incomplete !== null) return refused('superseded', 'incomplete-world:' + incomplete);
-			return response.kind === 'diffuse'
-				? response.outcome
-				: refused('cancelled', 'unexpected-worker-response');
-		} catch {
-			rejectedJobs++;
-			return combined.aborted
-				? refused('cancelled', 'cancelled')
-				: refused('superseded', 'worker-diffuse-error');
-		}
-	}
+	const jobs: JobHost = {
+		epoch: () => epoch,
+		lifetime: () => controller.signal,
+		accept,
+		stale,
+		request,
+		incompleteGeometry,
+		id: () => ++serial,
+		rejected: () => void rejectedJobs++,
+	};
 
 	return {
 		accept,
 		query,
-		diffuse,
+		...jobApi(jobs),
+		/** The current accepted epoch (G3 hides a tile of any other). */
+		epoch: () => epoch,
 		invalidate,
 		stats: () => ({ rejectedJobs, install: settled }),
 		dispose() {

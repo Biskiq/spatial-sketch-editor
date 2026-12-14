@@ -76,6 +76,11 @@ export {
 	isPbrRecipe,
 	isProceduralRecipe,
 	type ThinPaneRecipe,
+	type OpticalSolidRecipe,
+	type OpticalSolidRefraction,
+	isOpticalSolidRecipe,
+	isOpticalInterfaceRecipe,
+	isThinPaneRecipe,
 } from './types';
 
 export {
@@ -89,6 +94,8 @@ export {
 	MATERIAL_CRAFT_SURFACE_PROFILE,
 	familyBindsMaterialFrame,
 	MATERIAL_THIN_PANE_PROFILE,
+	MATERIAL_OPTICAL_SOLID_CAPABILITY,
+	MATERIAL_OPTICAL_SOLID_PROFILE,
 	THIN_PANE_ADMITTED,
 	expectedMaterialLockCapability,
 	familyAdmitsRepresentation,
@@ -149,12 +156,14 @@ export {
 export {
 	craftBsdfPdf,
 	evaluateCraftBsdf,
+	evaluateCraftBsdfSplit,
 	sampleCraftBsdf,
 	type CraftBaseComponent,
 	type CraftBsdf,
 	type CraftBsdfSample,
 	type CraftSpecLobe,
 } from './craft-bsdf';
+export { ggxLobeAlbedo, sheenAlbedo } from './craft-albedo';
 export {
 	CRAFT_TIMBER_IOR,
 	clothGapColor,
@@ -182,7 +191,12 @@ export {
 	fresnelDielectric,
 	fresnelSchlick,
 	ggxAlpha,
+	ggxD,
+	ggxG2,
+	ggxVndfReflectionPdf,
 	neubeltV,
+	sampleCosine,
+	sampleGgxVndf,
 } from './craft-microfacet';
 export {
 	SOLID_WOOD_NOISE_DERIVATIVE_VARIANCE,
@@ -392,3 +406,35 @@ export {
 	type AcrossTargetsQualification,
 	type TargetQualification,
 } from './bind';
+export {
+	DIELECTRIC_SMOOTH_ROUGHNESS,
+	MATCHED_INDEX_EPSILON,
+	REFERENCE_WAVELENGTH_UM,
+	absorptionCoefficients,
+	beerTransmittance,
+	dielectricPdf,
+	evaluateDielectric,
+	fresnelDielectricSided,
+	isDispersive,
+	isMatchedIndex,
+	isSmoothDielectric,
+	opticalSolidSwatchColor,
+	refract,
+	refractiveIndex,
+	sampleDielectric,
+	sampleVisibleNormal,
+	smithG1,
+	smithG2,
+	visibleNormalDensity,
+	type DielectricInterface,
+	type DielectricSample,
+	type TransportMode,
+} from './dielectric';
+export {
+	OPTICAL_SOLID_CAUCHY_B_MAX,
+	OPTICAL_SOLID_DISTANCE_MAX,
+	OPTICAL_SOLID_IOR_MAX,
+	OPTICAL_SOLID_IOR_MIN,
+	OPTICAL_SOLID_RECIPE_KEYS,
+	OPTICAL_SOLID_VISIBLE_UM,
+} from './read-optical-solid';

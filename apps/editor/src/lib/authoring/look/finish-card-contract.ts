@@ -24,7 +24,9 @@ import type {
 import {
 	NEUTRAL_RECIPE,
 	isPbrRecipe,
+	isOpticalSolidRecipe,
 	isProceduralRecipe,
+	opticalSolidSwatchColor,
 	proceduralRecipeSummary,
 	type Hash,
 	type LocalImage,
@@ -391,7 +393,8 @@ export function recipeMetalnessOf(recipe: Recipe | null | undefined): number {
 
 export function recipeColorOf(recipe: Recipe | undefined, fallback = '#c4b4a0'): string {
 	if (recipe === undefined) return fallback;
-	return isProceduralRecipe(recipe) ? proceduralRecipeSummary(recipe).color : recipe.color;
+	if (isProceduralRecipe(recipe)) return proceduralRecipeSummary(recipe).color;
+	return isOpticalSolidRecipe(recipe) ? opticalSolidSwatchColor(recipe) : recipe.color;
 }
 
 export function recipeRoughnessOf(recipe: Recipe | undefined): number | undefined {
@@ -440,7 +443,8 @@ export function woodPbrBase(recipe: Recipe | undefined): PbrSurfaceRecipe {
 	if (isPbrRecipe(recipe)) return recipe;
 	if (isProceduralRecipe(recipe))
 		return { ...NEUTRAL_RECIPE, roughness: proceduralRecipeSummary(recipe).roughness };
-	return { ...NEUTRAL_RECIPE, color: recipe.color, roughness: recipe.roughness };
+	const color = isOpticalSolidRecipe(recipe) ? opticalSolidSwatchColor(recipe) : recipe.color;
+	return { ...NEUTRAL_RECIPE, color, roughness: recipe.roughness };
 }
 
 export function importedFinishMeta(recipe: Recipe | undefined, materialLabel: string): string {

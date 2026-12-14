@@ -332,6 +332,8 @@ export function createBounceStage(options: BounceStageOptions) {
 			}
 			return true;
 		},
+		/** LF6's raster capture publishes no D1 solve for G3 to close on. */
+		settled: () => null,
 		/** LF5 replaced or withdrew the display bank. */
 		forget() {
 			installed = null;

@@ -16,7 +16,7 @@
 import type { MaterialIssue } from './issues';
 import { deepFreeze } from './immutable';
 import { MATERIAL_PROFILE, materialFamily } from './family';
-import { readThinPaneRecipe, resultIssues } from './read-thin-pane';
+import { isDedicatedFamily, readDedicatedRecipe, resultIssues } from './read-optical-solid';
 
 export { resultIssues };
 import { PROCEDURAL_READERS, completeFamilyRecipe } from './read-families';
@@ -636,7 +636,7 @@ export function readRecipe(input: unknown): RecipeReadResult {
 			? { success: false, issues: resultIssues(reader) }
 			: { success: true, recipe: deepFreeze(recipe) };
 	}
-	if (family === 'thin-pane') return readThinPaneRecipe(reader, record);
+	if (isDedicatedFamily(family)) return readDedicatedRecipe(family, reader, record);
 	const keys =
 		family === 'cutout' ? CUTOUT_RECIPE_KEYS : family === 'glow' ? GLOW_RECIPE_KEYS : RECIPE_KEYS;
 	reader.keys(record, '$', keys);

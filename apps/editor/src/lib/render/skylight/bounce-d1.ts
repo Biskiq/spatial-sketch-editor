@@ -188,6 +188,25 @@ export type D1StageOptions = {
 
 type Entries = ReturnType<typeof readParticipants>;
 
+/**
+ * The inputs of the fine level on screen: G3 traces with exactly these sources
+ * and closes diffuse continuations on the solve they produced.
+ */
+export type D1Settled = {
+	readonly serial: number;
+	readonly sources: ReturnType<typeof d1Inputs>['sources'];
+	readonly reflectance: ReturnType<typeof d1Inputs>['reflectance'];
+	readonly labels: readonly string[];
+};
+
+let settledSerial = 0;
+const settledOf = (inputs: ReturnType<typeof d1Inputs>, stats: D1Stats): D1Settled => ({
+	serial: ++settledSerial,
+	sources: inputs.sources,
+	reflectance: inputs.reflectance,
+	labels: stats.labels,
+});
+
 export function createD1Stage(options: D1StageOptions) {
 	const { receiver, roots, scene, optical } = options;
 	let installed: string | null = null;
@@ -197,6 +216,7 @@ export function createD1Stage(options: D1StageOptions) {
 	let lastRadiance: string | null = null;
 	let running = false;
 	let aborted = false;
+	let settled: D1Settled | null = null;
 	const stats = {
 		transport: 'd1' as const,
 		withheld: false,
@@ -223,6 +243,7 @@ export function createD1Stage(options: D1StageOptions) {
 	}
 
 	function show(display: DisplayProduct | null) {
+		if (display === null) settled = null;
 		const weather = display?.weather;
 		stats.weather = weather
 			? { fog: weather.fog?.volumes.length ?? 0, rain: weather.rain?.amount ?? 0 }
@@ -299,6 +320,7 @@ export function createD1Stage(options: D1StageOptions) {
 				return options.publish();
 			}
 			show(solved.display);
+			settled = level === 'fine' ? settledOf(inputs, solved.stats) : null;
 			stats[level] += 1;
 			provisional = level === 'coarse';
 			if (level === 'coarse') coarseCertified = solved.certified;
@@ -335,6 +357,7 @@ export function createD1Stage(options: D1StageOptions) {
 			if (installed === key) return;
 			running = true;
 			failed = null;
+			settled = null;
 			lastRadiance = radiance;
 			try {
 				await levels(world, direct, radiance, key, entries, tier.sites, product, signal);
@@ -366,7 +389,10 @@ export function createD1Stage(options: D1StageOptions) {
 		forget() {
 			installed = null;
 			provisional = false;
+			settled = null;
 		},
+		/** The fine D1 level on screen, or null (G3 then waits). */
+		settled: () => settled,
 		running: () => running,
 		takeAborted() {
 			const value = aborted;

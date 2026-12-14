@@ -441,6 +441,7 @@ export function createSpatialSkylight(
 		presents: (product: GeographicOpticalProduct) =>
 			!building() || [installed?.key, failed?.key].includes(illuminationKey(product)),
 		geometryChanged: checkGeometry,
+		settledDiffuse: () => (active && !animating ? bounce.settled() : null), // G3's D1 inputs
 		setAnimating(playing: boolean) {
 			if (playing === animating) return;
 			animating = playing;
