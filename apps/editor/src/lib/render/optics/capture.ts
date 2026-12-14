@@ -97,17 +97,10 @@ async function copyMesh(
 		? Uint32Array.from({ length: geometry.index.count }, (_, i) => geometry.index!.getX(i))
 		: null;
 	const data = { index, position: copyAttribute(position, 3), attributes, ranges };
-	// A body that names its own acceleration keeps that name here, so the
-	// optical world and the body's other owner share one tree instead of two.
-	const accelerationKey =
-		typeof geometry.userData.opticalAccelerationKey === 'string'
-			? (geometry.userData.opticalAccelerationKey as string)
-			: undefined;
-	return {
-		...data,
-		key: accelerationKey ?? (await contentKey(data)),
-		...(accelerationKey === undefined ? {} : { accelerationKey }),
-	};
+	// The key is the captured content itself. Acceleration identity is derived
+	// later from the bytes a tree reads, so an attribute-only change still
+	// produces a new captured mesh while an unchanged body still shares a tree.
+	return { ...data, key: await contentKey(data) };
 }
 
 function occurrencePath(mesh: Mesh) {

@@ -64,6 +64,20 @@ export type DefinitionSurfaceHit = {
 	readonly transformParity: 1 | -1;
 };
 
+/**
+ * What the caller captured: the occurrence it registered, the mesh key it
+ * captured and the accepted definition revision and content it captured from.
+ * A hit is read against these, never against "whatever the definition says
+ * now", so an old triangle cannot be reinterpreted on new geometry.
+ */
+export type DefinitionOccurrenceBinding = {
+	readonly instancePath: string;
+	readonly memberId: string;
+	readonly meshRevision: string;
+	readonly revision: string;
+	readonly contentKey: string;
+};
+
 export type DefinitionHitRefusal = {
 	readonly kind: 'refused';
 	readonly instancePath: string;
@@ -73,7 +87,12 @@ export type DefinitionHitRefusal = {
 		| 'no-surface'
 		| 'unknown-triangle'
 		| 'bad-barycentric'
-		| 'chart-refused';
+		| 'chart-refused'
+		| 'conflicting-occurrence'
+		| 'conflicting-member'
+		| 'stale-revision'
+		| 'stale-mesh'
+		| 'incompatible-definition';
 };
 
 /** The evaluated member a capture path belongs to, or null. */
@@ -105,20 +124,36 @@ export function definitionSurfaceHit(input: {
 	readonly worldPosition: Vec3;
 	readonly windingParity: 1 | -1;
 	readonly evaluated: EvaluatedDefinition;
+	readonly binding: DefinitionOccurrenceBinding;
 	readonly memberPath?: ObjectMemberPath;
 }): DefinitionSurfaceHit | DefinitionHitRefusal {
-	const located = memberOfOccurrence(input.evaluated, input.instancePath);
-	const memberPath = input.memberPath ?? located?.memberPath;
-	const member =
-		memberPath === undefined
-			? null
-			: (input.evaluated.members.find((candidate) => candidate.path === memberPath) ?? null);
 	const refuse = (code: DefinitionHitRefusal['code']): DefinitionHitRefusal => ({
 		kind: 'refused',
 		instancePath: input.instancePath,
 		code,
 	});
-	if (member === null || located === null) return refuse('unknown-member');
+	const occurrence = definitionOccurrenceOf(input.instancePath);
+	if (occurrence === null) return refuse('unknown-occurrence-path');
+	// The binding must describe this exact occurrence, not a sibling or an
+	// earlier placement that happened to reuse the member id.
+	if (input.binding.instancePath !== input.instancePath) return refuse('conflicting-occurrence');
+	if (input.binding.memberId !== occurrence.memberId) return refuse('conflicting-occurrence');
+	const claimed = input.evaluated.members.filter(
+		(candidate) => candidate.memberId === occurrence.memberId,
+	);
+	if (claimed.length > 1) return refuse('conflicting-occurrence');
+	const located = memberOfOccurrence(input.evaluated, input.instancePath);
+	if (located === null) return refuse('unknown-member');
+	// An explicit path may confirm the occurrence path, never contradict it.
+	if (input.memberPath !== undefined && input.memberPath !== located.memberPath)
+		return refuse('conflicting-member');
+	const member = located.member;
+	// A capture proves its revision: an unversioned evaluation cannot answer it.
+	if (input.evaluated.revision === undefined || input.binding.revision !== input.evaluated.revision)
+		return refuse('stale-revision');
+	if (input.binding.contentKey !== input.evaluated.contentKey)
+		return refuse('incompatible-definition');
+	if (input.binding.meshRevision !== input.meshRevision) return refuse('stale-mesh');
 	if (member.surface === null) return refuse('no-surface');
 	const mesh: FormMesh = member.surface.surface.mesh;
 	if (!Number.isInteger(input.sourceTriangle) || input.sourceTriangle < 0) return refuse('unknown-triangle');

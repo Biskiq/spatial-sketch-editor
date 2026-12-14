@@ -6,9 +6,8 @@ import type { Coverage } from '../skylight/surface-coverage';
 export type Epoch = { project: string; source: number; assets: number; acceptance: number };
 
 export type MeshBytes = {
+	/** V1's authoritative captured-content key: position, index, attributes, ranges. */
 	key: string;
-	/** The acceleration key this body already has an owner for, when known. */
-	accelerationKey?: string;
 	position: Float32Array;
 	index: Uint32Array | null;
 	ranges: readonly ActiveTraceRange[];
@@ -134,7 +133,12 @@ export type UpdateWork = {
 	occurrenceRecords: number;
 	transformRecords: number;
 	removedRecords: number;
+	/** New captured meshes built into the scene. */
+	meshInstalls: number;
+	/** Trees actually constructed over a range in this install. */
 	blasBuilds: number;
+	/** Install attempts served by a resident tree. */
+	blasReuses: number;
 	geometryBytes: number;
 	textureBytes: number;
 	meshUploadBytes: number;
