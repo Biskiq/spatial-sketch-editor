@@ -13,10 +13,12 @@
  *   where the receiver is open every sample has `T = 1`, so the correction is
  *   exactly zero and the lit region is never perturbed by sampling noise; where
  *   a blocker covers the emitter it is negative.
- * - dense fog: `correction = mean g T_medium T_V1 − E_open`, so preview +
- *   correction equals the fogged settled direct term and medium attenuation is
- *   applied once. An authored shadow-off Area is in scope here too: fog is the
- *   physical term, not an occlusion policy.
+ * - dense fog: a per-row independent pilot chooses G1's `plain`
+ *   (`mean g T_medium T_V1 − E_open`, which replaces the preview) or `control`
+ *   (`mean g (T_medium T_V1 − 1)`, a correction to it) by sample variance.
+ *   Control is exactly zero on an unaffected receiver; plain is exact under a
+ *   full blocker. Medium attenuation is applied once. An authored shadow-off
+ *   Area is in scope here too: fog is the physical term, not an occlusion policy.
  *
  * The residual is the raster LTC open term against the exact horizon-clipped
  * polygon integral (`polygon.ts`), measured at 0.79 % worst case by the G1
@@ -90,9 +92,22 @@ export type SettledDirect = {
 	readonly fog?: readonly FogVolume[];
 };
 
-/** Retained-sample identity: emitter frame plus the V1 policy that produced T. */
-export const directFrame = (source: SettledRectSource): string =>
-	`${source.geometry}|shadow:${source.shadow ? 1 : 0}`;
+/**
+ * Retained-sample identity: emitter frame, the V1 policy that produced T, and
+ * the medium the combined transmittance applies. A fog edit therefore re-pilots
+ * every row instead of keeping a branch chosen for a different medium.
+ */
+const fogIdentity = (fog: readonly FogVolume[] | undefined): string =>
+	fog
+		?.map((volume) =>
+			[...volume.center, ...volume.halfSize, volume.density, volume.yaw]
+				.map((value) => value.toPrecision(6))
+				.join(','),
+		)
+		.join(';') ?? 'clear';
+
+export const directFrame = (source: SettledRectSource, fog?: readonly FogVolume[]): string =>
+	`${source.geometry}|shadow:${source.shadow ? 1 : 0}|fog:${fogIdentity(fog)}`;
 
 /** The emitter frame a retained rectangle sample depends on. */
 const rectGeometry = (emitter: RectEmitter): string =>
@@ -137,6 +152,9 @@ export function settledDirect(
 	};
 }
 
+/** The estimator one retained row's correction is summed with. */
+export type DirectBranch = 'plain' | 'control';
+
 /** Retained finite-emitter samples of one area source from one display point. */
 export type DirectRow = {
 	/** The emitter frame and authored shadow policy (`directFrame`). */
@@ -145,12 +163,21 @@ export type DirectRow = {
 	readonly data: Float32Array;
 	/** V1 returned uncertainty: the sample contributes no correction and is recast. */
 	readonly uncertain: Uint8Array;
+	/**
+	 * Fog only: an independent pilot chose `plain` or `control` for this row.
+	 * Clear air keeps the accepted control estimator.
+	 */
+	readonly branch: DirectBranch;
 };
 
-export function emptyDirectRow(frame: string, count: number): DirectRow {
+export function emptyDirectRow(
+	frame: string,
+	count: number,
+	branch: DirectBranch = 'control',
+): DirectRow {
 	const data = new Float32Array(count * DIRECT_STRIDE);
 	data.fill(Number.NaN);
-	return { frame, count, data, uncertain: new Uint8Array(count) };
+	return { frame, count, data, uncertain: new Uint8Array(count), branch };
 }
 
 export function cloneDirectRow(row: DirectRow): DirectRow {
@@ -159,6 +186,7 @@ export function cloneDirectRow(row: DirectRow): DirectRow {
 		count: row.count,
 		data: row.data.slice(),
 		uncertain: row.uncertain.slice(),
+		branch: row.branch,
 	};
 }
 
@@ -230,6 +258,54 @@ export function castDirectSample(
 }
 
 /**
+ * Pick the estimator with the lower sample variance over an independent pilot,
+ * using the same combined `medium × V1` transmittance as the correction.
+ *
+ * `control` is exactly zero when every sample is unaffected (`T = 1`), so an
+ * open receiver keeps the raster preview untouched; `plain` is exact when every
+ * sample is blocked (`T = 0`), so a fully shadowed receiver goes to black. The
+ * pilot has its own stream: the measured batch never selects its own branch,
+ * which is G1's `auto` rule (`emitters/estimator.ts`). Channel 0 sets the branch
+ * because the RGB factors share the geometry and only its scale differs.
+ */
+export function chooseDirectBranch(
+	source: SettledRectSource,
+	pilot: DirectRow,
+	origin: Vec3,
+	normal: Vec3,
+	fog: readonly FogVolume[] | undefined,
+): DirectBranch {
+	let n = 0;
+	let plain = 0;
+	let plain2 = 0;
+	let control = 0;
+	let control2 = 0;
+	for (let k = 0; k < pilot.count; k++) {
+		const at = k * DIRECT_STRIDE;
+		const data = pilot.data;
+		if (Number.isNaN(data[at]!)) continue;
+		const distance = data[at + 3]!;
+		if (!(distance > 0)) continue;
+		const cos = normal[0] * data[at]! + normal[1] * data[at + 1]! + normal[2] * data[at + 2]!;
+		if (!(cos > 0)) continue;
+		const g = (cos * data[at + 4]! * source.area) / (distance * distance);
+		const to: Vec3 = [data[at]!, data[at + 1]!, data[at + 2]!];
+		const medium = fog === undefined ? 1 : Math.exp(-fogDepth(fog, origin, to, distance));
+		const t = medium * data[at + 5]!;
+		const a = g * t;
+		const b = g * (t - 1);
+		n++;
+		plain += a;
+		plain2 += a * a;
+		control += b;
+		control2 += b * b;
+	}
+	if (n < 2) return 'control';
+	const variance = (s: number, s2: number) => (s2 - (s * s) / n) / (n - 1);
+	return variance(control, control2) <= variance(plain, plain2) ? 'control' : 'plain';
+}
+
+/**
  * Add the settled correction of every eligible source at `origin` with unit
  * `normal` into `out`. `rows` are the retained samples of this display point.
  */
@@ -245,8 +321,11 @@ export function directCorrection(
 	for (const source of settled.sources) {
 		const row = rows.get(source.key);
 		if (row === undefined) continue;
-		const sum = [0, 0, 0];
+		const control = [0, 0, 0];
+		const plain = [0, 0, 0];
 		let accepted = 0;
+		let allOpen = true;
+		let allBlocked = true;
 		for (let k = 0; k < row.count; k++) {
 			const at = k * DIRECT_STRIDE;
 			const data = row.data;
@@ -258,19 +337,26 @@ export function directCorrection(
 			const cos = normal[0] * to[0] + normal[1] * to[1] + normal[2] * to[2];
 			if (!(cos > 0)) continue;
 			const g = (cos * data[at + 4]! * source.area) / (distance * distance);
-			if (volumetric) {
-				// The same medium transmittance D1 applies to a patch's direct term.
-				// The correction replaces the unattenuated raster preview below.
-				const medium = Math.exp(-fogDepth(fog, origin, to, distance));
-				for (let c = 0; c < 3; c++) sum[c] += g * medium * data[at + 5 + c]!;
-			} else {
-				// g (T − 1): the control estimator's signed occlusion term. An open
-				// sample has T = 1 and contributes exactly zero.
-				for (let c = 0; c < 3; c++) sum[c] += g * (data[at + 5 + c]! - 1);
+			const medium = volumetric ? Math.exp(-fogDepth(fog, origin, to, distance)) : 1;
+			for (let c = 0; c < 3; c++) {
+				const t = medium * data[at + 5 + c]!;
+				if (t !== 1) allOpen = false;
+				if (t !== 0) allBlocked = false;
+				// g (T_combined − 1): control's signed medium and occlusion term.
+				// g T_combined: plain absorbs the whole fogged term.
+				control[c] += g * (t - 1);
+				plain[c] += g * t;
 			}
 		}
 		if (accepted === 0) continue;
-		const open = volumetric ? openIrradiance(source, origin, normal) : [0, 0, 0];
+		// A retained row can outlive a blocker edit. At an exact endpoint the
+		// estimator is not a statistical choice: all-open is exactly control zero,
+		// all-blocked is exactly plain black. Override a stale branch so the
+		// guarantee survives a warm blocker removal.
+		const branch = allOpen ? 'control' : allBlocked ? 'plain' : row.branch;
+		const sum = branch === 'plain' ? plain : control;
+		// Plain replaces the whole preview; control corrects it and subtracts nothing.
+		const open = branch === 'plain' ? openIrradiance(source, origin, normal) : [0, 0, 0];
 		for (let c = 0; c < 3; c++) out[c] += (source.radiance[c]! * sum[c]!) / accepted - open[c]!;
 	}
 }

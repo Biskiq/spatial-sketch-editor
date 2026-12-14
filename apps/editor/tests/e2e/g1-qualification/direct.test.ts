@@ -375,7 +375,7 @@ describe('G1 settled direct on display receivers', () => {
 				yaw: 0,
 			},
 		];
-		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 12 });
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 });
 		const result = await engine.update(world.scene, {
 			reflectance: world.reflectance(),
 			sources: { sky: null, fog, lights: [PANEL], key: 'fogged-panel' },
@@ -397,6 +397,7 @@ describe('G1 settled direct on display receivers', () => {
 		const reference = opticalWorld([independent.root]);
 		await reference.install();
 		const samples = 4096;
+		const rows: { site: number; installed: number; expected: number; relative: number }[] = [];
 		for (const [i, site] of SITES.entries()) {
 			let sum = 0;
 			for (let k = 0; k < samples; k++) {
@@ -412,7 +413,17 @@ describe('G1 settled direct on display receivers', () => {
 			const installed = previewIrradiance(settledDirect([PANEL], fog), site, UP_NORMAL)[0]! + directAt(display, i)[0]!;
 			const expected = PANEL.radiance[0]! * sum;
 
-			expect(Math.abs(installed - expected)).toBeLessThan(0.025 * Math.max(expected, 1));
+			const error = Math.abs(installed - expected) / Math.max(expected, 1);
+			expect(error).toBeLessThan(0.025);
+			rows.push({ site: i, installed, expected, relative: error });
+		}
+		if (process.env.G1_EVIDENCE) {
+			const { mkdirSync, writeFileSync } = await import('node:fs');
+			mkdirSync('tests/e2e/g1-qualification/evidence', { recursive: true });
+			writeFileSync(
+				'tests/e2e/g1-qualification/evidence/direct-fog-production.json',
+				`${JSON.stringify({ samples: 32, reference: samples, rows }, null, 2)}\n`,
+			);
 		}
 
 		// A warm authored-shadow toggle in fog must recast the retained rows: the
@@ -421,7 +432,7 @@ describe('G1 settled direct on display receivers', () => {
 			const lights = [{ ...PANEL, shadow }];
 			const result = await (warm
 				? engine
-				: new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 512, offset: 0, seed: 12 })
+				: new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 })
 			).update(world.scene, {
 				reflectance: world.reflectance(),
 				sources: { sky: null, fog, lights, key: `fogged-toggle:${shadow}` },
@@ -440,6 +451,107 @@ describe('G1 settled direct on display receivers', () => {
 		const shadowedCold = await fogged(true, false);
 		expect(directAt(on, 1)).toEqual(directAt(shadowedCold, 1));
 		expect(directAt(on, 1)).not.toEqual(directAt(off, 1));
+	});
+
+	it('keeps an unaffected receiver at exactly zero correction in fog', { timeout: 300_000 }, async () => {
+		// The panel and the whole receiver-to-panel segment are outside both fog
+		// volumes, so every sample is unaffected (T = 1). The pilot must choose
+		// control, whose g (T - 1) terms are exactly zero: the preview stands
+		// untouched, and no sampling noise reaches a lit receiver.
+		const floor = card([0, 0, 0], [0, 1, 0], [12, 12]);
+		(floor as unknown as Paintable).material.color.setRGB(0, 0, 0);
+		const world = opticalWorld([group(floor)]);
+		await world.install();
+		const fog: FogVolume[] = [
+			{
+				id: 'fog',
+				center: [0, 1, 0],
+				halfSize: [3, 1.1, 3],
+				density: 0.3,
+				albedo: [0, 0, 0],
+				g: 0,
+				yaw: 0,
+			},
+		];
+		const clear: DiffuseLight = {
+			...PANEL,
+			key: 'panel-clear',
+			emitter: rectFromFrame([5.2, 2, 5.2], [1, 0, 0], [0, 0, -1], 1.2, 1.2),
+		};
+		const site = [5.2, 0.02, 5.2] as const;
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 });
+		const result = await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: { sky: null, fog, lights: [clear], key: 'clear-fog' },
+			receivers: [],
+			changes: world.take(),
+			gatherRays: 0,
+			display: board([site], 'fine'),
+		});
+		if (result === 'cancelled') throw new Error('cancelled');
+		const display = result.display!;
+		expect(settledDirect([clear], fog).volumetric).toBe(true);
+		expect(directAt(display, 0)).toEqual([0, 0, 0]);
+		// The pilot chose control from 32 independent samples; the measured row is
+		// still production's 32 samples and its retained bytes are unchanged.
+		expect(display.stats.direct.branches).toEqual({ plain: 0, control: 1 });
+		expect(display.stats.direct.pilot).toBe(32);
+		expect(display.stats.direct.bytes).toBe(32 * DIRECT_STRIDE * 4 + 32);
+		const preview = previewIrradiance(settledDirect([clear], fog), site, UP_NORMAL)[0]!;
+		expect(preview).toBeGreaterThan(0);
+	});
+
+	it('restores exact zero after a warm clear-path blocker removal in fog', { timeout: 300_000 }, async () => {
+		// The receiver's row is built while a slat covers the whole panel, so the
+		// pilot chooses plain. Moving the slat away recasts the crossed segments
+		// but keeps that branch; the all-open endpoint override must still return
+		// exactly zero, not plain's open-quadrature noise.
+		const floor = card([0, 0, 0], [0, 1, 0], [12, 12]);
+		(floor as unknown as Paintable).material.color.setRGB(0, 0, 0);
+		const slat = card([5.2, 1, 5.2], [0, 1, 0], [1.4, 1.4]);
+		(slat as unknown as Paintable).material.color.setRGB(0, 0, 0);
+		const world = opticalWorld([group(floor, slat)]);
+		await world.install();
+		const fog: FogVolume[] = [
+			{
+				id: 'fog',
+				center: [0, 1, 0],
+				halfSize: [3, 1.1, 3],
+				density: 0.3,
+				albedo: [0, 0, 0],
+				g: 0,
+				yaw: 0,
+			},
+		];
+		const clear: DiffuseLight = {
+			...PANEL,
+			key: 'panel-clear',
+			emitter: rectFromFrame([5.2, 2, 5.2], [1, 0, 0], [0, 0, -1], 1.2, 1.2),
+		};
+		const site = [5.2, 0.02, 5.2] as const;
+		const engine = new DiffuseEngine({ rays: 64, maxRays: 64, shadowRays: 32, offset: 0, seed: 12 });
+		const run = async () => {
+			const result = await engine.update(world.scene, {
+				reflectance: world.reflectance(),
+				sources: { sky: null, fog, lights: [clear], key: 'clear-warm' },
+				receivers: [],
+				changes: world.take(),
+				gatherRays: 0,
+				display: board([site], 'fine'),
+			});
+			if (result === 'cancelled') throw new Error('cancelled');
+			return result.display!;
+		};
+		const blocked = await run();
+		expect(blocked.stats.direct.branches).toEqual({ plain: 1, control: 0 });
+		const preview = previewIrradiance(settledDirect([clear], fog), site, UP_NORMAL)[0]!;
+		expect(Math.abs(preview + directAt(blocked, 0)[0]!)).toBeLessThan(1e-3);
+		slat.position.set(5.2, 3, 5.2);
+		await world.install();
+		const open = await run();
+		expect(open.stats.direct.recast).toBeGreaterThan(0);
+		expect(open.stats.direct.pilot).toBe(0);
+		expect(directAt(open, 0)).toEqual([0, 0, 0]);
 	});
 
 	it('transfers the signed direct bank to the display host', () => {

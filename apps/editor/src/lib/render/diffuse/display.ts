@@ -48,6 +48,7 @@ import { ENVELOPE } from './sources';
 import { BURIED, ESCAPE, REMOVED, type DiffuseLight, type Rgb, UNCERTAIN } from './types';
 import {
 	castDirectSample,
+	chooseDirectBranch,
 	cloneDirectRow,
 	directBytes,
 	directCorrection,
@@ -55,12 +56,15 @@ import {
 	DIRECT_STRIDE,
 	emptyDirectRow,
 	settledDirect,
+	type DirectBranch,
 	type DirectRow,
 	type SettledDirect,
 	type SettledRectSource,
 } from './direct';
 import { packBank, packDirectBank } from './display-pack';
 import { stream } from './random';
+
+const UP_NORMAL: Vec3 = [0, 1, 0];
 
 export type DisplayLevel = 'coarse' | 'fine';
 
@@ -119,11 +123,18 @@ export type DisplayProduct = {
 		 */
 		direct: {
 			points: number;
+			/** V1 rays drawn, including the independent pilot in fog. */
 			rays: number;
+			/** Pilot samples drawn in fog to choose each row's estimator. */
+			pilot: number;
+			/** Rows built with each estimator (the pilot's choice). */
+			branches: { plain: number; control: number };
 			recast: number;
 			retained: number;
 			sources: number;
 			uncertain: number;
+			/** Retained direct bytes (rows only; the pilot is not retained). */
+			bytes: number;
 		};
 	};
 };
@@ -299,6 +310,10 @@ export async function gatherDisplay(
 	const work: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
 	const directWork: CastWork = { rays: 0, triangles: 0, uncertain: 0 };
 	const settled: SettledDirect = settledDirect(lights, solved.fog);
+	// G1's auto pilot default. Fog only; the same 32 independent samples decide
+	// every row at production's 32 measured samples, so settlement cost doubles
+	// for the replaced previews and retained memory does not change.
+	const pilotSamples = Math.min(32, directSamples);
 	const stats = {
 		rays: 0,
 		recast: 0,
@@ -311,10 +326,13 @@ export async function gatherDisplay(
 		direct: {
 			points: 0,
 			rays: 0,
+			pilot: 0,
+			branches: { plain: 0, control: 0 },
 			recast: 0,
 			retained: 0,
 			sources: settled.sources.length,
 			uncertain: 0,
+			bytes: 0,
 		},
 	};
 	// Sky per (merged) direction: LF's own quadrature samples, block-averaged.
@@ -348,7 +366,20 @@ export async function gatherDisplay(
 		const sampleOf = (source: string) => stream(seed, `${key}#direct:${source}`);
 		/** A fresh row: every sample drawn in the current emitter frame. */
 		const rebuild = (source: SettledRectSource, recast: boolean) => {
-			const row = emptyDirectRow(directFrame(source), directSamples);
+			// Fog chooses plain or control per row from an independent pilot, with
+			// the combined medium × V1 transmittance. The pilot is not retained;
+			// it only decides which estimator the measured batch uses.
+			let branch: DirectBranch = 'control';
+			if (settled.volumetric && pilotSamples > 1) {
+				const pilot = emptyDirectRow(directFrame(source, settled.fog), pilotSamples);
+				const uvPilot = stream(seed, `${key}#direct:${source.key}#pilot`);
+				for (let k = 0; k < pilot.count; k++)
+					castDirectSample(scene, source, start, pilot, k, uvPilot, directWork);
+				stats.direct.pilot += pilot.count;
+				branch = chooseDirectBranch(source, pilot, start, hemisphere ?? UP_NORMAL, settled.fog);
+			}
+			const row = emptyDirectRow(directFrame(source, settled.fog), directSamples, branch);
+			stats.direct.branches[branch]++;
 			const uv = sampleOf(source.key);
 			for (let k = 0; k < row.count; k++)
 				castDirectSample(scene, source, start, row, k, uv, directWork);
@@ -373,7 +404,7 @@ export async function gatherDisplay(
 				const prior = old.direct.get(source.key);
 				// A changed emitter frame invalidates every sample; an unchanged one
 				// keeps them, and only blockers that cross a segment recast.
-				if (prior === undefined || prior.frame !== directFrame(source)) {
+				if (prior === undefined || prior.frame !== directFrame(source, settled.fog)) {
 					rays.direct.set(source.key, rebuild(source, prior !== undefined));
 					continue;
 				}
@@ -546,6 +577,7 @@ export async function gatherDisplay(
 			16 * rays.transmission.size;
 		for (const row of rays.direct.values()) {
 			stats.bytes += directBytes(row);
+			stats.direct.bytes += directBytes(row);
 			for (const uncertain of row.uncertain) stats.direct.uncertain += uncertain;
 		}
 	}
