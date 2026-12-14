@@ -81,12 +81,15 @@ function insidePolygon(
 
 function openingOutline(opening: CompiledOpening): [number, number][] {
 	const top = opening.profileShape?.topBoundary;
+	// The authored boundary runs left-to-right; reverse it so the closed loop is
+	// bottom-left → bottom-right → top-right → top-left. The rectangular
+	// fallback follows the same convention, not the already-reversed one.
 	const boundary: [number, number][] =
 		top && top.length >= 2
 			? top.map(([x, y]) => [x, y] as [number, number])
 			: [
-					[opening.width, opening.height],
 					[0, opening.height],
+					[opening.width, opening.height],
 				];
 	// Work in centred local x: -width/2 at one jamb, +width/2 at the other.
 	const outline: [number, number][] = [
@@ -213,6 +216,6 @@ export function apertureKey(reference: ApertureReference): string {
 	const evaluated = reference.evaluated;
 	const point = reference.point.map((value) => value.toPrecision(12)).join(',');
 	return evaluated
-		? `${reference.id}:${evaluated.opening.cacheKey}:${point}`
+		? `${reference.id}:${evaluated.wall.cacheKey}:${evaluated.opening.cacheKey}:${point}`
 		: `${reference.id}:unqualified`;
 }

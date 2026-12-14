@@ -12,9 +12,15 @@ import {
 	type SunlightAcceptanceContext,
 	type SunlightCandidate,
 } from '$lib/render/observatory/inverse-sunlight';
+import { certifySunlightAt } from '$lib/render/observatory/certify';
 import { horizontalDirection, siteFrame } from '$lib/render/atmosphere';
 import { topocentricSun } from '$lib/render/environment/ephemeris';
-import { geographicSkyFrom, type SceneGeographicSky } from '@portfolio/project-model/units';
+import {
+	geographicSkyFrom,
+	SCENE_GEOGRAPHIC_UTC_MAX,
+	SCENE_GEOGRAPHIC_UTC_MIN,
+	type SceneGeographicSky,
+} from '@portfolio/project-model/units';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 
 const SITE = { latitude: 43.6532, longitude: -79.3832, elevation: 76, northBearing: 0 };
@@ -94,6 +100,33 @@ describe('E3 natural query', () => {
 		expect(result.visibilityCost.rays).toBe(0);
 	});
 
+	it('keeps angular out-of-tolerance separate from a missed receiver', () => {
+		const sun = sunAt(targetInstant);
+		// The projected hit is a few millimetres from the authored point, inside
+		// the projected-disc tolerance, but the centre is outside the angular
+		// tolerance. It must not be reported as a metric receiver miss.
+		const raw = [sun[0] + 0.0001, sun[1], sun[2]] as Vec3;
+		const rawLength = Math.hypot(...raw);
+		const offset: Vec3 = [raw[0] / rawLength, raw[1] / rawLength, raw[2] / rawLength];
+		const certificate = certifySunlightAt({
+			sky: skyFor('2026-06-21'),
+			aperture: { id: 'window', point: A },
+			receiver,
+			receiverPoint: P,
+			target: offset,
+			utcSeconds: targetInstant,
+			angularToleranceDegrees: 0.001,
+			metricToleranceMeters: 0.01,
+			clearFraction: 0.5,
+			discSamples: 64,
+		});
+		expect(certificate.projection.status).toBe('hit');
+		expect(certificate.metric.missMeters).toBeLessThanOrEqual(certificate.metric.limitMeters);
+		expect(certificate.metric.passed).toBe(true);
+		expect(certificate.angularErrorDegrees).toBeGreaterThan(0.001);
+		expect(certificate.status).toBe('out-of-tolerance');
+	});
+
 	it('reports the two same-declination seasonal branches in a multi-month interval', () => {
 		// 2026-05-20 and 2026-07-23 are symmetric about the June solstice, so the
 		// same declination returns in the other season at the matching hour angle.
@@ -170,6 +203,44 @@ describe('E3 natural query', () => {
 		const badRate = natural('2026-06-21', { angularRateDegreesPerSecond: 0 });
 		expect(badRate.status).toBe('invalid');
 		expect(badRate.reason).toBe('angular-rate-bound-out-of-range');
+		const zeroFraction = natural('2026-06-21', { clearFraction: 0 });
+		expect(zeroFraction.status).toBe('invalid');
+		expect(zeroFraction.reason).toBe('clear-fraction-out-of-range');
+	});
+
+	it('reports only civil days it can search at the admitted UTC boundary', () => {
+		// East of UTC, local 1899-12-31 starts before the first admitted instant.
+		// The report must not name a day the search never enters.
+		const boundarySky = geographicSkyFrom({
+			site: SITE,
+			instant: { utcSeconds: SCENE_GEOGRAPHIC_UTC_MIN + 6 * 3600, offsetMinutes: 240 },
+		});
+		const result = inverseSunlight({
+			sky: boundarySky,
+			calendar: { kind: 'interval', startDate: '1899-12-31', endDate: '1900-01-01' },
+			aperture: { id: 'window', point: A },
+			receiver,
+			receiverPoint: P,
+		});
+		expect(result.domain?.startUtc).toBe(SCENE_GEOGRAPHIC_UTC_MIN);
+		expect(result.domain?.civilStart).toBe('1900-01-01');
+		expect(result.domain?.civilEnd).toBe('1900-01-01');
+
+		// West of UTC, local 2101-01-01 starts after the last admitted instant.
+		const upperSky = geographicSkyFrom({
+			site: SITE,
+			instant: { utcSeconds: SCENE_GEOGRAPHIC_UTC_MAX - 6 * 3600, offsetMinutes: -720 },
+		});
+		const upper = inverseSunlight({
+			sky: upperSky,
+			calendar: { kind: 'interval', startDate: '2100-12-31', endDate: '2101-01-01' },
+			aperture: { id: 'window', point: A },
+			receiver,
+			receiverPoint: P,
+		});
+		expect(upper.domain?.endUtc).toBe(SCENE_GEOGRAPHIC_UTC_MAX);
+		expect(upper.domain?.civilStart).toBe('2100-12-31');
+		expect(upper.domain?.civilEnd).toBe('2100-12-31');
 	});
 
 	it('keeps environment locks and a fixed civil date explicit', () => {

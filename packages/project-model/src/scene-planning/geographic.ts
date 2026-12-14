@@ -1,4 +1,5 @@
 import { type DomainPlanner } from '../f4/types';
+import { readCloud, type CloudLayer } from '../units/weather';
 import {
 	SCENE_GEOGRAPHIC_DEFAULT_GROUND_ALBEDO,
 	SCENE_GEOGRAPHIC_NATURAL_ATMOSPHERE,
@@ -41,6 +42,7 @@ const ARTISTIC_KEYS = [
 export type SceneGeographicSkySetPayload = {
 	readonly site: SceneGeographicSite;
 	readonly instant: SceneGeographicInstant;
+	readonly clouds?: CloudLayer;
 	readonly atmosphere?: SceneGeographicAtmosphere;
 	readonly ground?: SceneGeographicGround;
 	readonly artistic?: SceneArtisticSky;
@@ -59,6 +61,8 @@ export type SceneArtisticSkyPatch = {
 export type SceneGeographicSkyUpdatePayload = {
 	readonly site?: Partial<SceneGeographicSite>;
 	readonly instant?: Partial<SceneGeographicInstant>;
+	/** A complete authored layer; `null` clears the layer. */
+	readonly clouds?: CloudLayer | null;
 	readonly atmosphere?: Partial<SceneGeographicAtmosphere>;
 	readonly ground?: Partial<SceneGeographicGround>;
 	readonly artistic?: SceneArtisticSkyPatch | null;
@@ -117,6 +121,7 @@ export function createSceneGeographicSkySetPlanner(): DomainPlanner<ProjectEnvel
 			const payload = reader.object(request.intent.payload, '$.payload', [
 				'site',
 				'instant',
+				'clouds',
 				'atmosphere',
 				'ground',
 				'artistic',
@@ -134,6 +139,7 @@ export function createSceneGeographicSkySetPlanner(): DomainPlanner<ProjectEnvel
 				kind: SCENE_GEOGRAPHIC_SKY_KIND,
 				site: payload.site,
 				instant: payload.instant,
+				...(payload.clouds === undefined ? {} : { clouds: payload.clouds }),
 				atmosphere: payload.atmosphere === undefined ? defaultAtmosphere() : payload.atmosphere,
 				ground: payload.ground === undefined ? defaultGround() : payload.ground,
 				...(payload.artistic === undefined ? {} : { artistic: payload.artistic }),
@@ -191,6 +197,7 @@ export function createSceneGeographicSkyUpdatePlanner(): DomainPlanner<ProjectEn
 			const payload = reader.object(request.intent.payload, '$.payload', [
 				'site',
 				'instant',
+				'clouds',
 				'atmosphere',
 				'ground',
 				'artistic',
@@ -240,6 +247,12 @@ export function createSceneGeographicSkyUpdatePlanner(): DomainPlanner<ProjectEn
 							...nonEmptyObject(reader, payload.ground, '$.payload.ground', ['albedo']),
 						}
 					: previous.ground;
+			const clouds =
+				'clouds' in payload
+					? payload.clouds === null
+						? undefined
+						: readCloud(reader, payload.clouds, '$.payload.clouds')
+					: previous.clouds;
 			if (reader.issues.length !== 0) {
 				return refuse('invalid-payload', 'Invalid geographic Sky change', reader.issues);
 			}
@@ -275,6 +288,7 @@ export function createSceneGeographicSkyUpdatePlanner(): DomainPlanner<ProjectEn
 				kind: SCENE_GEOGRAPHIC_SKY_KIND,
 				site,
 				instant,
+				...(clouds === undefined ? {} : { clouds }),
 				atmosphere,
 				ground,
 				...(artistic === undefined ? {} : { artistic }),

@@ -77,6 +77,24 @@ describe('E3 evaluated aperture identity and path', () => {
 		});
 		expect(wrongIdentity).toMatchObject({ status: 'invalid', reason: 'opening-identity-mismatch' });
 
+		// A compiled opening can arrive without a profile shape. The rectangular
+		// fallback must be the same closed rectangle, not a self-crossing loop.
+		const fallbackEvaluated = {
+			...open.evaluated,
+			opening: { ...open.evaluated.opening, profileShape: undefined },
+		};
+		const tangent = open.evaluated.opening.center.tangent;
+		const offCentre = evaluateAperture({
+			id: 'opening',
+			point: [
+				open.a[0] + tangent[0] * 0.3,
+				open.a[1],
+				open.a[2] + tangent[1] * 0.3,
+			],
+			evaluated: fallbackEvaluated,
+		});
+		expect(offCentre.status).toBe('qualified');
+
 		const lintel = evaluateAperture({
 			id: 'opening',
 			point: [open.a[0], open.a[1] + 1, open.a[2]],

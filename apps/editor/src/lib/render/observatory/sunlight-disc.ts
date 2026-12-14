@@ -170,7 +170,8 @@ export function certifyDisc(
 		meanTransmission: visible > 0 ? transmissionSum / visible : 0,
 		threshold,
 		// An unresolved or unqualified disc is never a pass, even at fraction 1.
-		passed: qualified && fraction >= threshold - 1e-12,
+		// A zero-clear disc is a negative even at a zero threshold.
+		passed: qualified && visible > 0 && fraction >= threshold - 1e-12,
 		qualified,
 	};
 }

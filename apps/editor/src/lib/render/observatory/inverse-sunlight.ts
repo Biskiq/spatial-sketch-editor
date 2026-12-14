@@ -317,7 +317,7 @@ export function inverseSunlight(request: InverseSunlightRequest): InverseSunligh
 		return emptyResult('invalid', 'angular-tolerance-out-of-range', tolerance);
 	if (!(tolerance.metricMeters >= 0) || !Number.isFinite(tolerance.metricMeters))
 		return emptyResult('invalid', 'metric-tolerance-out-of-range', tolerance);
-	if (!(tolerance.clearFraction >= 0) || tolerance.clearFraction > 1)
+	if (!(tolerance.clearFraction > 0) || tolerance.clearFraction > 1)
 		return emptyResult('invalid', 'clear-fraction-out-of-range', tolerance);
 	if (
 		request.angularRateDegreesPerSecond !== undefined &&

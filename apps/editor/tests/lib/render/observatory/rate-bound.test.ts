@@ -180,6 +180,46 @@ describe('E3 angular-rate domain', () => {
 		expect(search.closest?.utcSeconds).toBe(endUtc);
 	});
 
+	it('does not let the half-span lower bound prune a minimal odd interval', () => {
+		// A two-second interval makes the defect unambiguous. The floored
+		// midpoint is the first second, one second from the target; the old
+		// half-span was 0.5 s. At a rate just above the measured maximum, the
+		// old lower bound is outside tolerance and prunes the real endpoint.
+		const site = { latitude: 0, longitude: 0, elevation: 0, northBearing: 0 };
+		const endUtc = Math.floor(Date.UTC(2026, 2, 20, 12, 0, 0) / 1000);
+		const startUtc = endUtc - 1;
+		const target = directionAt(site, endUtc);
+		const middleError = angularDistance(directionAt(site, startUtc), target) * DEGREES;
+		const rate = 0.00417;
+		const tolerance = 1e-9;
+
+		const measured =
+			angularDistance(directionAt(site, startUtc), directionAt(site, endUtc)) * DEGREES;
+		expect(measured).toBeLessThan(rate);
+
+		const corrected = intervalAngularBounds(middleError, 1, rate);
+		const buggy = intervalAngularBounds(middleError, 0.5, rate);
+		expect(corrected.lowerDegrees).toBeLessThanOrEqual(tolerance);
+		expect(buggy.lowerDegrees).toBeGreaterThan(tolerance);
+
+		const search = searchSunlight({
+			site,
+			target,
+			offsetMinutes: 0,
+			startUtc,
+			endUtc,
+			angularToleranceDegrees: tolerance,
+			angularRateDegreesPerSecond: rate,
+			coarseSeconds: 2,
+			seedTimes: [endUtc],
+		});
+		expect(search.complete).toBe(true);
+		expect(search.branches).toEqual([
+			expect.objectContaining({ startUtc: endUtc, endUtc }),
+		]);
+		expect(search.closest?.utcSeconds).toBe(endUtc);
+	});
+
 	it('keeps an even 600-second control and every certified integer second sound', () => {
 		const site = {
 			latitude: -33.8688,

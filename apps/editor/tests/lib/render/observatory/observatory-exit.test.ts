@@ -106,26 +106,27 @@ describe('E3 Observatory exit', () => {
 		const dayProduct = opticalOf(day.snapshot.domain.source);
 		expect(dayProduct.sun.altitudeDegrees).toBeGreaterThan(45);
 
-		// E2 weather is an input to certification, not an E3 write. This is the
-		// same accepted source with a cloud layer; the optical product must move.
-		const cloudySky: SceneGeographicSky = {
-			...daySky,
-			clouds: {
-				base: 300,
-				top: 900,
-				originX: 0,
-				originZ: 0,
-				phaseX: 0,
-				phaseZ: 0,
-				coverage: 1,
-				opticalDepth: 12,
-				seed: 7,
-				precipitation: 0,
-			},
+		// E2 weather is a sparse edit to the same accepted geographic Sky. The
+		// cloud layer must move the downstream optical product through F.4, not a
+		// test-only local object.
+		const layer = {
+			base: 300,
+			top: 900,
+			originX: 0,
+			originZ: 0,
+			phaseX: 0,
+			phaseZ: 0,
+			coverage: 1,
+			opticalDepth: 12,
+			seed: 7,
+			precipitation: 0,
 		};
-		const cloudy = resolveGeographicOpticalProduct(cloudySky, 'coarse');
-		expect(cloudy.opticalKey).not.toBe(dayProduct.opticalKey);
-		expect(cloudy.sun.directNormalIlluminance[1]).toBeLessThan(
+		const cloudy = await accept({ clouds: layer });
+		const cloudySky = skyOf(cloudy.snapshot.domain.source);
+		expect(cloudySky.clouds).toEqual(layer);
+		const cloudyProduct = opticalOf(cloudy.snapshot.domain.source);
+		expect(cloudyProduct.opticalKey).not.toBe(dayProduct.opticalKey);
+		expect(cloudyProduct.sun.directNormalIlluminance[1]).toBeLessThan(
 			dayProduct.sun.directNormalIlluminance[1],
 		);
 
@@ -148,8 +149,9 @@ describe('E3 Observatory exit', () => {
 		const secondProduct = opticalOf(second.snapshot.domain.source);
 		expect(secondProduct.opticalKey).not.toBe(firstProduct.opticalKey);
 
-		// Actual F.4 Undo: first one returns the first Artistic pin, the next
-		// returns the accepted day source. Content identity, not a lookalike.
+		// Actual F.4 Undo: the first returns the first Artistic pin, the next
+		// returns the cloudy source, and the last returns the accepted day source.
+		// Content identity, not a lookalike.
 		const undoPin = await coordinator.undo();
 		expect(undoPin.kind).toBe('restored');
 		if (undoPin.kind !== 'restored') return;
@@ -157,8 +159,15 @@ describe('E3 Observatory exit', () => {
 		const undoArtistic = await coordinator.undo();
 		expect(undoArtistic.kind).toBe('restored');
 		if (undoArtistic.kind !== 'restored') return;
-		expect(undoArtistic.restoredContentId).toBe(day.snapshot.sourceContentId);
+		expect(undoArtistic.restoredContentId).toBe(cloudy.snapshot.sourceContentId);
 		expect(skyOf(coordinator.current().source).artistic).toBeUndefined();
+		expect(skyOf(coordinator.current().source).clouds).toEqual(layer);
+		const undoCloud = await coordinator.undo();
+		expect(undoCloud.kind).toBe('restored');
+		if (undoCloud.kind !== 'restored') return;
+		expect(undoCloud.restoredContentId).toBe(day.snapshot.sourceContentId);
+		expect(skyOf(coordinator.current().source).clouds).toBeUndefined();
+		expect(opticalOf(coordinator.current().source).opticalKey).toBe(dayProduct.opticalKey);
 		expect(opticalOf(coordinator.current().source).sun.altitudeDegrees).toBeGreaterThan(45);
 
 		// Cold reopen: canonical JSON, strict envelope validation, then the same

@@ -53,13 +53,18 @@ export function domainOf(
 			return 'civil-date-locked-outside-interval';
 		days = [base];
 	}
-	const startUtc = civilDayStartUtc(days[0]!, offset);
-	const endUtc = civilDayStartUtc(nextCivilDate(days[days.length - 1]!), offset) - 1;
-	if (endUtc < SCENE_GEOGRAPHIC_UTC_MIN || startUtc > SCENE_GEOGRAPHIC_UTC_MAX)
+	const rawStartUtc = civilDayStartUtc(days[0]!, offset);
+	const rawEndUtc = civilDayStartUtc(nextCivilDate(days[days.length - 1]!), offset) - 1;
+	if (rawEndUtc < SCENE_GEOGRAPHIC_UTC_MIN || rawStartUtc > SCENE_GEOGRAPHIC_UTC_MAX)
 		return 'calendar-outside-admitted-utc-range';
-	return {
-		startUtc: clamp(startUtc, SCENE_GEOGRAPHIC_UTC_MIN, SCENE_GEOGRAPHIC_UTC_MAX),
-		endUtc: clamp(endUtc, SCENE_GEOGRAPHIC_UTC_MIN, SCENE_GEOGRAPHIC_UTC_MAX),
-		days,
-	};
+	const startUtc = clamp(rawStartUtc, SCENE_GEOGRAPHIC_UTC_MIN, SCENE_GEOGRAPHIC_UTC_MAX);
+	const endUtc = clamp(rawEndUtc, SCENE_GEOGRAPHIC_UTC_MIN, SCENE_GEOGRAPHIC_UTC_MAX);
+	// A local civil day can start before the admitted UTC instant. Report only
+	// the days the clamped query actually intersects, never the unsearched one.
+	const searchedDays = days.filter((day) => {
+		const dayStart = civilDayStartUtc(day, offset);
+		const dayEnd = civilDayStartUtc(nextCivilDate(day), offset) - 1;
+		return dayEnd >= startUtc && dayStart <= endUtc;
+	});
+	return { startUtc, endUtc, days: searchedDays };
 }

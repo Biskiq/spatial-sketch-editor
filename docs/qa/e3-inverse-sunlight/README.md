@@ -49,9 +49,9 @@ Tests: `apps/editor/tests/lib/render/observatory/` and the added cases in
 | Search | `search.ts` evaluates the LF4 topocentric Sun, seeds both declination crossings and daily transits, and runs deterministic branch-and-bound. `intervalAngularBounds` uses the farther endpoint of the integer interval. Branches are sorted by best error, then start/end, and carry a stable `branchKey` and rank. Adjacent seconds coalesce. Budget exhaustion is indeterminate. |
 | Aperture | `aperture.ts` validates the compiled opening against its host wall and selected point against the authored cross-section/profile. `apertureCrossing` intersects a receiver-to-Sun ray with that finite opening plane. No second opening representation is authored. |
 | Certification | `certify.ts` reports angular error, miss/limit and projection, compiled aperture identity/point/crossing, G1 disc fraction with visible/blocked/uncertain/outside-opening counts, E1 direct/effective illuminance, E2 cloud transmission, grazing sensitivity, separate causes and a definitive flag. |
-| Threshold policy | The caller declares the required clear fraction. A definitive pass needs `visible / samples >= threshold`, zero unresolved samples and a qualified aperture. The certificate reports `fractionLower = visible/total` and `fractionUpper = (visible+uncertain)/total`; uncertainty that can cross the threshold is `indeterminate`. The default is 0.5. |
+| Threshold policy | The caller declares the required clear fraction (> 0). A definitive pass needs `visible / samples >= threshold`, at least one clear sample, zero unresolved samples and a qualified aperture. The certificate reports `fractionLower = visible/total` and `fractionUpper = (visible+uncertain)/total`; uncertainty that can cross the threshold is `indeterminate`. The default is 0.5. |
 | Binding | `sunlightProvenance` stamps `revision`, `sourceContentId`, semantic Sky key, compiled opening/point key and `OpticalScene.epoch()`. `sunlightAcceptance` compares the live context and returns `stale-source-revision`, `stale-source-content`, `stale-sky`, `stale-aperture` or `stale-optical-scene`. |
-| Outcomes | `certified`, `approximate`, `indeterminate`, `unreachable`, `occluded`, `atmospheric`, `partial-disc`, `missed-receiver`, `out-of-tolerance`, `below-horizon`, `invalid`, `artistic-pin`. |
+| Outcomes | `certified`, `approximate`, `indeterminate`, `unreachable`, `occluded`, `atmospheric`, `partial-disc`, `missed-receiver`, `out-of-tolerance`, `below-horizon`, `invalid`, `artistic-pin`. Angular tolerance is reported separately from the finite-receiver metric miss. |
 | Ranking and retention | Angular error, then miss distance, then distance from the accepted instant, then UTC. `retainSunlightCandidate` keeps the current branch while it remains in the new result and switches only after the branch leaves tolerance. |
 | Acceptance | `sunlightAcceptance` returns one sparse patch and its field list. A non-definitive candidate is refused by default; `allowApproximate` is explicit. The authoring seam writes with the candidate's stamped revision, so F.4 itself refuses a stale write. |
 | Artistic | An existing pin makes the natural search return `artistic-pin` with the pin's predicted certificate. `proposeArtisticSunlight` still runs the same evaluated aperture, V1 and disc checks. Clearing restores the Natural instant. |
@@ -102,13 +102,22 @@ The committed `rate-bound.test.ts` samples adjacent integer seconds across the a
 
 **Odd-interval defect.** The original bound used `halfSpan = (hi − lo) / 2`, which is 300.5 s for a
 601 s interval whose floored midpoint is 301 s from `hi`. `intervalAngularBounds` now receives the
-farther endpoint. At the declared 0.005°/s bound the extra 0.0025° slack cannot by itself prune a
+farther endpoint. Two witnesses separate the proof from the masking margin:
+
+- A direct 601 s assertion compares the corrected slack with the half-span slack. The exact
+  difference is 0.0025° at 0.005°/s.
+- A real two-second search at 0.00417°/s makes the defect change the result. The floored midpoint is
+  the first second, one second from the target; the old half-span was 0.5 s. The corrected lower
+  bound is 0° (it admits the endpoint), while the old lower bound is about 0.00208°, outside the
+  10⁻⁹° tolerance. The corrected search finds the endpoint; the old bound prunes the whole interval.
+
+At the declared 0.005°/s bound the extra 0.0025° slack on a 601 s interval cannot by itself prune a
 real solution: the bound exceeds the measured solar rate by about 20 %, so a target that is inside
-tolerance somewhere in the interval also has a lower bound below tolerance. The defect is therefore
-exposed by the direct bound test (601 s vs 600 s, exact slack difference), while the search witnesses
-show the 601 s far endpoint is still discovered conservatively. Lowering the bound toward the
-measured rate would make the half-span error observable; that is not needed for soundness at
-0.005°/s.
+tolerance somewhere in the interval also has a lower bound below tolerance. The two-second witness
+isolates the defect without that margin. The 601 s direct assertion remains as the large-span
+check. A separate boundary witness starts east of UTC on 1899-12-31 and ends west of UTC on
+2101-01-01. Only the 1900-01-01 and 2100-12-31 civil days intersect the admitted UTC range, and
+the result reports only those searched days.
 
 ### Aperture and V1/G1 witnesses
 
@@ -118,6 +127,7 @@ measured rate would make the half-span error observable; that is not needed for 
 | Compiled shutter | Aperture blocked or disc fraction 0, `occlusion`, no candidate, not `unreachable`. |
 | Clear low Sun (0.14–0.57°) | Visible with `grazing-sensitivity`; no cloud cause when no cloud layer exists. |
 | Fully covered cloud layer | `atmospheric`, cloud transmission < 0.05. |
+| Rectangular profile fallback | A compiled opening without `profileShape` keeps the same closed rectangle; an off-centre selected point qualifies. |
 | Narrow slit | 31 of 64 clear, 23 paths miss the selected finite opening, fraction 0.484375; threshold 0.2 passes, 0.95 refuses. |
 | Missed finite receiver | Beam hits outside a 5 mm receiver, `missed-receiver`, no proposal. |
 | Point above the lintel | `invalid-aperture`, reason `point-outside-opening`; acceptance refused even with the real opening named. |
@@ -134,12 +144,15 @@ measured rate would make the half-span error observable; that is not needed for 
   then switches when a different day removes that branch. The witness is in
   `inverse-sunlight.temporal.test.ts`.
 - `observatory-exit.test.ts` uses the F.4 acceptance coordinator and the unit acceptance profile:
-  geographic day → night → day, an E2 cloud variant optical product, two accepted Artistic Sun
-  directions, two actual `coordinator.undo()` calls back to the exact accepted day content identity,
-  then canonical JSON serialization, `validateProjectEnvelope`, `prepareUnitRuntime` and the same
-  downstream body/optical key after cold reopen.
-- Weather itself has no E3 write: the cloud transition is exercised as an E2 input to the same
-  accepted geographic Sky. E3 still writes only the instant or the Artistic pin.
+  geographic day → night → day, an accepted cloud-layer edit through
+  `scene-geographic-sky-update`, two accepted Artistic Sun directions, three actual
+  `coordinator.undo()` calls back through the cloudy source to the exact accepted day content
+  identity, then canonical JSON serialization, `validateProjectEnvelope`, `prepareUnitRuntime` and
+  the same downstream body/optical key after cold reopen.
+- Weather is one sparse E2 field on the same geographic Sky. The update planner accepts a complete
+  cloud layer or `null` to clear it, validates the same bounds as the Scene reader, and preserves
+  the other fields. E3 still writes only the instant or the Artistic pin. There is no E3 cloud
+  write and no second environment authority.
 
 ## Numerical assumptions and limits
 
@@ -149,8 +162,9 @@ measured rate would make the half-span error observable; that is not needed for 
    The sampled maximum is 0.004167852°/s and the component sum is 0.004189668°/s; the whole range
    was not exhaustively evaluated at every second. A caller may override the bound, but a smaller
    value is a caller assertion.
-3. **Integer midpoint.** The corrected bound uses the farther endpoint. At 0.005°/s the 0.5 s
-   half-span difference is masked by the bound's physical margin; see the odd-interval note.
+3. **Integer midpoint.** The corrected bound uses the farther endpoint. A two-second search
+   witness at 0.00417°/s exposes the old half-span defect; at 0.005°/s the 0.5 s difference on a
+   601 s span is masked by the bound's physical margin. See the odd-interval note.
 4. **Disc sampling.** G1's cone sampler is used at an 8 × 8 stratified grid (64 samples) by default.
    A partial disc reports its clear fraction and uncertain count; a threshold near a sampled
    fraction can flip with a different sample count. The default clear fraction is 0.5 and the
@@ -187,7 +201,8 @@ measured rate would make the half-span error observable; that is not needed for 
     threshold. A clear low Sun is dim by extinction, not overcast.
 14. **UI.** No new creator-facing UX was introduced, so no Observatory screenshot or pointer flow was
     added or exercised. Preview is verified as the no-write seam plus cold runtime preparation;
-    actual interactive Undo and Preview playback were not viewed in a browser.
+    actual interactive Undo and Preview playback were not viewed in a browser. The cloud edit is a
+    planner payload with no Weather control in this change.
 15. **Artistic path.** The pin is a predicted certificate, not a natural time. It uses the accepted
     instant's ephemeris distance and the explicit direction; it cannot pass an opaque wall because
     the same evaluated aperture and disc checks still run.
@@ -201,6 +216,6 @@ npm run check                                              # svelte-check: 0 err
 npm run test:arch                                          # 478 arch tests pass, budgets hold
 ```
 
-Observed at the qualifying head: 56/56 E3 and Look tests, 21/21 geographic planner tests, 0
+Observed at the qualifying head: 59/59 E3 and Look tests, 22/22 geographic planner tests, 0
 svelte-check errors (12 pre-existing warnings), and 478/478 architecture tests with the file and
 function budgets at their shrink-only counts.

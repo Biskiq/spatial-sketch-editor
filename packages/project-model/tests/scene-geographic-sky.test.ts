@@ -447,6 +447,44 @@ describe('scene-geographic-sky-update', () => {
 		expect(sky.instant).toEqual({ utcSeconds: 1742475600, offsetMinutes: -240 });
 	});
 
+	it('accepts and clears a weather layer as one sparse edit', async () => {
+		const update = createSceneGeographicSkyUpdatePlanner();
+		const layer = {
+			base: 300,
+			top: 900,
+			originX: 0,
+			originZ: 0,
+			phaseX: 0,
+			phaseZ: 0,
+			coverage: 0.8,
+			opticalDepth: 12,
+			seed: 7,
+			precipitation: 0,
+		};
+		const cloudy = await run(update, SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, { clouds: layer }, base);
+		expect(cloudy.kind).toBe('prepared');
+		const sky = cloudy.candidate!.source.units.scene.data.environment!.sky as SceneGeographicSky;
+		expect(sky.clouds).toEqual(layer);
+
+		const cleared = await run(update, SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, { clouds: null }, { sky });
+		expect(cleared.kind).toBe('prepared');
+		const clearSky = cleared.candidate!.source.units.scene.data.environment!
+			.sky as SceneGeographicSky;
+		expect(clearSky.clouds).toBeUndefined();
+
+		expect(
+			(await run(update, SCENE_GEOGRAPHIC_SKY_UPDATE_KIND, { clouds: layer }, { sky })).code,
+		).toBe('no-change');
+		expect(
+			(await run(
+				update,
+				SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+				{ clouds: { ...layer, coverage: 2 } },
+				base,
+			)).code,
+		).toBe('invalid-payload');
+	});
+
 	it('accepts one E3 second as one sparse, reversible edit', async () => {
 		const base: SceneEnvironment = { sky: geographic(), treatment: 'clay' };
 		const chosen = INSTANT.utcSeconds + 1234;

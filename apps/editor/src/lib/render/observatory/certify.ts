@@ -190,7 +190,6 @@ function verdictOf(input: {
 	readonly belowHorizon: boolean;
 	readonly geometricFraction: number;
 	readonly projection: Projection;
-	readonly metricPassed: boolean;
 	readonly metricLimit: number;
 	readonly angularErrorDegrees: number;
 	readonly aperture: ApertureCertificate;
@@ -198,8 +197,7 @@ function verdictOf(input: {
 	readonly heavyCloud: boolean;
 	readonly sensitive: boolean;
 }): { causes: SunlightCause[]; status: CertificateStatus; definitive: boolean } {
-	const { request, belowHorizon, geometricFraction, projection, metricPassed, metricLimit, disc } =
-		input;
+	const { request, belowHorizon, geometricFraction, projection, metricLimit, disc } = input;
 	const causes: SunlightCause[] = [];
 	const outsideAngle = input.angularErrorDegrees > request.angularToleranceDegrees;
 	if (projection.status === 'hit' && !belowHorizon && !outsideAngle)
@@ -230,7 +228,8 @@ function verdictOf(input: {
 	let status: CertificateStatus;
 	if (input.aperture.status === 'invalid') status = 'invalid-aperture';
 	else if (belowHorizon) status = 'below-horizon';
-	else if (projection.status === 'miss' || !metricPassed) status = 'missed-receiver';
+	else if (projection.status === 'miss' || projection.missMeters > metricLimit)
+		status = 'missed-receiver';
 	else if (outsideAngle) status = 'out-of-tolerance';
 	else if (input.aperture.status === 'blocked') status = 'occluded';
 	else if (indeterminate) status = 'indeterminate';
@@ -320,10 +319,9 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 		projection.status === 'hit'
 			? projection.missMeters
 			: (projection.nearest?.missMeters ?? apertureDistance);
-	const metricPassed =
-		projection.status === 'hit' &&
-		projection.missMeters <= metricLimit &&
-		angularErrorDegrees <= request.angularToleranceDegrees;
+	// The metric test is only the finite-receiver miss. Angular tolerance is a
+	// separate cause and must not make a geometrically hit receiver look missed.
+	const metricPassed = projection.status === 'hit' && projection.missMeters <= metricLimit;
 
 	// The restart offset is one-sided from the authored side. Keep 2× inside
 	// the V1 surface-clearance contract of 1e-6 m.
@@ -378,7 +376,6 @@ export function certifySunlightAt(request: CertificationRequest): SunlightCertif
 		belowHorizon,
 		geometricFraction,
 		projection,
-		metricPassed,
 		metricLimit,
 		angularErrorDegrees,
 		aperture,
