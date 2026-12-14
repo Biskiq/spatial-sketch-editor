@@ -85,20 +85,19 @@ ranges are meaningful.
 
 | Arm | Coarse | Fine sweeps | Cycles | Solve ms (min–max) | NRMSE vs D1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| off | — | 17 | — | 27.6 (26.9–45.1) | — |
-| geometric | 74 | 16 | 8 | 44.7 (28.0–45.8) | 2.2e-7 |
-| graph | 113 | 16 | 8 | 27.8 (27.8–29.3) | 2.2e-7 |
-| room | 64 | 16 | 8 | 28.1 (24.9–31.8) | 2.3e-7 |
-| constructive | 105 | 16 | 8 | 44.8 (29.5–74.7) | 2.0e-7 |
+| off | — | 17 | — | 24.6 (23.9–25.7) | — |
+| geometric | 74 | 16 | 8 | 27.8 (25.2–36.7) | 2.2e-7 |
+| graph | 113 | 16 | 8 | 25.0 (24.7–31.1) | 2.2e-7 |
+| room | 64 | 16 | 8 | 24.2 (23.7–25.3) | 2.3e-7 |
+| constructive | 105 | 16 | 8 | 34.9 (28.6–41.1) | 2.0e-7 |
 
 All arms converge at D1's status and quality. The corrected coarse correction is
 much weaker than the previously recorded one: an accepted cycle removes only
 0.6% of the area-weighted residual (`reduction` 0.9935–0.9938), so the two fine
 sweeps in every cycle do almost all the work while the cycle also pays a fine
-matvec, the coarse solve and the construction. No arm's median beats D1's; the
-graph and room medians are within a millisecond and inside D1's range, while
-geometric and constructive ran slower at the median in this run. No arm shows a
-net benefit.
+matvec, the coarse solve and the construction. Room's median is 0.4 ms below
+D1's and graph's 0.4 ms above, both inside D1's range; geometric and constructive
+ran slower at the median. No arm shows a net benefit outside the timing range.
 
 At the requested target of 64 the achieved dimensions are geometric 74, graph 113,
 room 64 and constructive 105. At the graph arm's connected-component floor of 113
@@ -114,16 +113,16 @@ the same scene, sources and stopping rule; the median of two runs is reported.
 
 | Arm | Coarse | Fine sweeps | Cycles | Reduction | Solve ms | Relative to off |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| off | — | 209 | — | — | 55.3 | 0 |
-| geometric | 32 | 20 | 10 | 0.806 | 14.9 | 4.1e-10 |
-| graph | 32 | 20 | 10 | 0.878 | 14.3 | 4.1e-10 |
-| room | 32 | 20 | 10 | 0.863 | 14.7 | 4.1e-10 |
-| constructive | 34 | 20 | 10 | 0.848 | 18.9 | 4.1e-10 |
+| off | — | 209 | — | — | 58.5 | 0 |
+| geometric | 32 | 20 | 10 | 0.806 | 15.6 | 4.1e-10 |
+| graph | 32 | 20 | 10 | 0.878 | 15.4 | 4.1e-10 |
+| room | 32 | 20 | 10 | 0.863 | 15.6 | 4.1e-10 |
+| constructive | 34 | 20 | 10 | 0.848 | 26.5 | 4.1e-10 |
 
 All corrections were accepted (`attempted: 10`, `accepted: 10`,
 `rejectedSweeps: 0`) and no accepted step increased the fine residual. This lane
 is positive; it does not by itself establish a net benefit at Hall scale, where
-the same arms do not beat the conventional sweep.
+the same arms show no net benefit outside the timing range.
 
 ## High-contrast warm repaint
 
@@ -136,10 +135,10 @@ paired rounds; the paired deltas are `geometric − off`. Tolerance 1e-7.
 
 | Arm | Warm sweeps | Cycles | Attempted | Accepted | Refused | Warm solve ms | End-to-end ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| off | 4 | — | — | — | — | 16.0 | 36.0 |
-| geometric | 4 | 2 | 2 | 0 | 2 | 17.3 | 44.0 |
+| off | 4 | — | — | — | — | 17.5 | 39.4 |
+| geometric | 4 | 2 | 2 | 0 | 2 | 17.7 | 47.9 |
 
-Median paired deltas: warm solve +1.3 ms, end-to-end +7.9 ms. The geometric
+Median paired deltas: warm solve −0.1 ms (equal), end-to-end +7.0 ms. The geometric
 hierarchy is reused (`built: false`) and the factorization is recomputed for the
 new albedo. Both corrections were refused as an inadmissible/ineffective step
 (`refusedStep: 2`), so the cycle fell back to D1 sweeps and then stopped; the work
@@ -155,9 +154,9 @@ Budget 1, 4 and 16 packed entries per row on the geometric arm at 1e-6:
 
 | Budget | Entries | Leaf visits | Construction ms | Cut ms | α error | Identical solve |
 | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | 756 | 1.35 M | 147.9 | 2.23 | 0.3925 | yes |
-| 4 | 3,024 | 2.71 M | 158.3 | 0.63 | 0.3925 | yes |
-| 16 | 12,096 | 10.75 M | 284.8 | 14.35 | 0.3925 | yes |
+| 1 | 756 | 1.35 M | 159.3 | 2.39 | 0.3925 | yes |
+| 4 | 3,024 | 2.71 M | 171.4 | 0.74 | 0.3925 | yes |
+| 16 | 12,096 | 10.75 M | 325.8 | 1.02 | 0.3925 | yes |
 
 The cut never forms an accepted proposal: `mode: 'diagnostic'`, `proposal: false`.
 The `α` estimate differs from the exact one by up to 0.3925, so it cannot replace
@@ -195,7 +194,7 @@ refused without allocating its dense LU.
 | digest collision | `factor.test.ts` | two distinct 12-patch, four-aggregate partitions with the same digest and albedo factor separately; each returned matrix matches its own uncached `R A P` |
 | refused-cycle work | `guard.test.ts`, heavy evidence | `attempted` counts formed corrections; `acceptedSweeps + rejectedSweeps = fineSweeps`; a rounding refusal reports 2 rejected sweeps and 0 attempts |
 | warm-repaint timing | heavy lane | both arms cold-solved and timed in alternating order per round; paired solve and end-to-end deltas reported |
-| bright sealed room | heavy lane | 376 patches, ρ 0.95, 1e-9: every arm 2.9–3.9× faster than the matched conventional control at 4.1e-10 relative |
+| bright sealed room | heavy lane | 376 patches, ρ 0.95, 1e-9: every arm 2.2–3.8× faster than the matched conventional control at 4.1e-10 relative |
 | unstructured Hall | Hall chain | 1,484 patches, all arms converged and matched |
 
 ## Limitations
