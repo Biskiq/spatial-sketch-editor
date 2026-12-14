@@ -8,6 +8,8 @@ import type { OpticalScene } from '../optics/scene';
 import { type CastWork, coveredAt, type PatchSet, type RayRow, samplePatch } from './exchange';
 import { castReceiverRay, gatherRays, receiverKey } from './gather';
 import type { Operator } from './operator';
+import type { Hierarchy } from './hierarchy';
+import type { MultigridStats } from './multigrid';
 import { stream, vec3 } from './random';
 import {
 	type Box,
@@ -49,6 +51,7 @@ export type Phase =
 	| 'exchange'
 	| 'refine'
 	| 'operator'
+	| 'hierarchy'
 	| 'shadows'
 	| 'solve'
 	| 'gather'
@@ -79,6 +82,19 @@ export type DiffuseWork = {
 	};
 	refinedRows: number;
 	operatorRebuilt: boolean;
+	/** D2 diagnostics of this update's solve, or null when the accelerator is off. */
+	multigrid: MultigridStats | null;
+	/** D2 hierarchy construction and retention. */
+	hierarchy: {
+		built: boolean;
+		arm: string;
+		coarse: number;
+		/** The achieved bottom reached the dense bound, so the cycle may run. */
+		bounded: boolean;
+		levels: number;
+		dipoles: number;
+		bytes: number;
+	} | null;
 	milliseconds: Record<Phase, number>;
 	retainedBytes: number;
 	/** Uncertain and contact-lost records in the complete current product (retainedDiagnostics). */
@@ -105,6 +121,9 @@ export type State = {
 	mediumKey?: string;
 	x: Float64Array;
 	display: Map<DisplayLevel, DisplayRetained>;
+	/** Retained D2 partition; the factorization cache lives on the engine. */
+	hierarchy: Hierarchy | null;
+	hierarchyKey: string;
 };
 
 /** What a phase needs of the update in progress. */
@@ -144,11 +163,14 @@ export function newWork(): DiffuseWork {
 		gather: cast(),
 		refinedRows: 0,
 		operatorRebuilt: false,
+		multigrid: null,
+		hierarchy: null,
 		milliseconds: {
 			patches: 0,
 			exchange: 0,
 			refine: 0,
 			operator: 0,
+			hierarchy: 0,
 			shadows: 0,
 			solve: 0,
 			gather: 0,
