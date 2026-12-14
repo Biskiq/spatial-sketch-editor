@@ -8,6 +8,7 @@
  * The patch system is `(I − diag(ρ)F) B = diag(ρ) H0`.
  */
 import type { Vec3 } from '../atmosphere/types';
+import type { Arm } from './hierarchy';
 import type { SkyInput } from '../skylight/atlas';
 import type { PhotometricTable } from '@portfolio/project-model/photometry';
 import type { RectEmitter } from '../emitters/sampling';
@@ -105,6 +106,15 @@ export type DiffuseOptions = {
 	offset: number;
 	/** Reciprocal projection of the estimated exchange areas (see operator.ts). */
 	projection: 'clamp' | 'balance';
+	/**
+	 * D2 acceleration of the same sweep: `off` is the conventional D1 producer.
+	 * Any other arm is guarded and reverts to a plain sweep on refusal.
+	 */
+	multigrid: 'off' | Arm;
+	/** Coarse dimension the hierarchy merges to. */
+	mgTarget: number;
+	/** Packed entries per receiver row for the compression diagnostic; 0 is off. */
+	mgBudget: number;
 };
 
 export const DEFAULT_OPTIONS: DiffuseOptions = {
@@ -118,6 +128,9 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	solver: 'sweep',
 	offset: 2e-5,
 	projection: 'balance',
+	multigrid: 'off',
+	mgTarget: 64,
+	mgBudget: 0,
 };
 
 /** Classes an exchange or gather ray can end in, besides a patch index ≥ 0. */
