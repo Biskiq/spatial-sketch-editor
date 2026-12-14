@@ -235,16 +235,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.275,
-      "bareMs": 0.09000000357627869,
-      "extraMs": 0.18499999642372134,
+      "paneMs": 0.2300000011920929,
+      "bareMs": 0.07000000476837158,
+      "extraMs": 0.1599999964237213,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.35199999809265137,
-      "costBareMs": 0.06400000095367432,
-      "costExtraMs": 0.28799999713897706
+      "costPaneMs": 0.35799999952316286,
+      "costBareMs": 0.06,
+      "costExtraMs": 0.29799999952316286
     },
     "production": {
       "sharedRecipes": true,
@@ -266,17 +266,87 @@
       },
       "fallback": {
         "nonplanar": [
-          "pane-nonplanar:6b9c9754-66a2-4d79-9f74-40db459c1618"
+          "pane-nonplanar:94504e37-e588-4dc2-845b-a2bc0ecedd90"
         ],
         "thick": [
-          "pane-thick:f667275d-78cc-4c14-87e4-e0c1c8d26ef8"
+          "pane-thick:273aaabd-6064-4cf3-a9b1-6b197d4fd4d7"
         ],
         "overlap": [
-          "pane-overlapping:f6307bbc-3ef5-465a-aa6b-591ac2976f5f",
-          "pane-overlapping:cc3016ae-11f1-41a2-9517-c239dbe17a02"
+          "pane-overlapping:90d01a10-8c58-4160-94c6-91873c8320ee",
+          "pane-overlapping:19eca0a1-471f-4acc-96f1-0a1e500a3175"
         ]
       },
       "inkInReflection": 0,
+      "worldInReflection": 441,
+      "redInMirror": 28653,
+      "redShadow": true,
+      "stack": {
+        "refused": [
+          "pane-overlapping-view:36c0e41e-7684-4fc4-a7ab-0e01b182b900",
+          "pane-overlapping-view:1b56f89d-abc2-4e1c-9bad-daaca62357e6"
+        ],
+        "recovered": 2
+      },
+      "reinsertAdmitted": 2,
+      "recoveredAdmitted": 2,
+      "transitionAdmitted": 1,
+      "transitionFallback": 1,
+      "material": {
+        "replaced": true,
+        "replacedBack": true
+      },
+      "transition": {
+        "unsupported": [
+          "pane-nonplanar:c06d8d20-6a4e-44c0-8d7b-9c3fb60216cb"
+        ],
+        "bytes": 524288,
+        "recovered": [
+          20,
+          20,
+          20
+        ]
+      },
+      "installed": {
+        "single": {
+          "direct": 0.9230769276618958,
+          "uncertain": 0
+        },
+        "double": {
+          "direct": 0.8520709872245789,
+          "uncertain": 0
+        },
+        "refused": {
+          "direct": 0,
+          "uncertain": 17
+        }
+      },
+      "display": {
+        "single": {
+          "value": 28.72437858581543,
+          "uncertain": 0
+        },
+        "double": {
+          "value": 25.178791046142578,
+          "uncertain": 0
+        },
+        "refused": {
+          "value": 5.1001667976379395,
+          "uncertain": 544
+        }
+      },
+      "paneRatio": 0.9272727272727272,
+      "panePixels": {
+        "through": [
+          51,
+          51,
+          51
+        ],
+        "clear": [
+          55,
+          55,
+          55
+        ]
+      },
       "greenInReflection": 0,
       "greenInBackground": 18906,
       "independent": {
@@ -321,9 +391,9 @@
       },
       "store": {
         "live": 0,
-        "created": 2,
-        "disposed": 2,
-        "acquired": 4,
+        "created": 4,
+        "disposed": 4,
+        "acquired": 6,
         "treated": 0,
         "treatmentSkipped": 0,
         "sampled": 0
@@ -572,16 +642,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.8100000023841858,
-      "bareMs": 0.8600000023841858,
-      "extraMs": -0.050000000000000044,
+      "paneMs": 0.7799999952316284,
+      "bareMs": 0.8,
+      "extraMs": -0.020000004768371604,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6639999985694885,
-      "costBareMs": 0.35200000047683716,
-      "costExtraMs": 0.3119999980926514
+      "costPaneMs": 0.6640000009536743,
+      "costBareMs": 0.33200000047683714,
+      "costExtraMs": 0.33200000047683714
     },
     "production": {
       "sharedRecipes": true,
@@ -603,17 +673,87 @@
       },
       "fallback": {
         "nonplanar": [
-          "pane-nonplanar:a44821f2-a797-4626-9999-37c5c0871573"
+          "pane-nonplanar:1e8ad2a7-7433-423d-89e2-0285e40d6783"
         ],
         "thick": [
-          "pane-thick:7f38d974-31ab-49f1-96b6-d63c99a8949f"
+          "pane-thick:105871dd-4a73-45ac-8953-51d7edc86a58"
         ],
         "overlap": [
-          "pane-overlapping:2cbba3cd-e389-4b73-a9b3-381c5b7d7b76",
-          "pane-overlapping:bdb89427-f0d9-479d-9c9f-bf5aaa76a5d5"
+          "pane-overlapping:1eb3a41e-b457-4913-a6d8-1e431bcf9649",
+          "pane-overlapping:f7fffdec-3a7a-477d-b4cc-4cccc17f4ab2"
         ]
       },
       "inkInReflection": 0,
+      "worldInReflection": 441,
+      "redInMirror": 28653,
+      "redShadow": true,
+      "stack": {
+        "refused": [
+          "pane-overlapping-view:5b2be728-77aa-4de4-a4b7-a08df4207a65",
+          "pane-overlapping-view:471d9484-02fe-4724-9ff1-ec4382e1f81d"
+        ],
+        "recovered": 2
+      },
+      "reinsertAdmitted": 2,
+      "recoveredAdmitted": 2,
+      "transitionAdmitted": 1,
+      "transitionFallback": 1,
+      "material": {
+        "replaced": true,
+        "replacedBack": true
+      },
+      "transition": {
+        "unsupported": [
+          "pane-nonplanar:0d0e1922-9eb2-4313-a72a-95ce7908edea"
+        ],
+        "bytes": 524288,
+        "recovered": [
+          20,
+          20,
+          20
+        ]
+      },
+      "installed": {
+        "single": {
+          "direct": 0.9230769276618958,
+          "uncertain": 0
+        },
+        "double": {
+          "direct": 0.8520709872245789,
+          "uncertain": 0
+        },
+        "refused": {
+          "direct": 0,
+          "uncertain": 17
+        }
+      },
+      "display": {
+        "single": {
+          "value": 28.72437858581543,
+          "uncertain": 0
+        },
+        "double": {
+          "value": 25.178791046142578,
+          "uncertain": 0
+        },
+        "refused": {
+          "value": 5.1001667976379395,
+          "uncertain": 544
+        }
+      },
+      "paneRatio": 0.9272727272727272,
+      "panePixels": {
+        "through": [
+          51,
+          51,
+          51
+        ],
+        "clear": [
+          55,
+          55,
+          55
+        ]
+      },
       "greenInReflection": 0,
       "greenInBackground": 18906,
       "independent": {
@@ -658,9 +798,9 @@
       },
       "store": {
         "live": 0,
-        "created": 2,
-        "disposed": 2,
-        "acquired": 4,
+        "created": 4,
+        "disposed": 4,
+        "acquired": 6,
         "treated": 0,
         "treatmentSkipped": 0,
         "sampled": 0

@@ -258,6 +258,15 @@ export function evaluatePaneGeometry(
 	};
 }
 
+/** Two qualified panes lie on the same plane within the admission tolerance. */
+export function panesCoplanar(a: PaneQualified, b: PaneQualified): boolean {
+	const cosine = 1 - 1e-6;
+	return (
+		dot(a.plane.normal, b.plane.normal) >= cosine &&
+		Math.abs(a.plane.constant - b.plane.constant) <= 1e-3
+	);
+}
+
 /**
  * Find coplanar pane pairs whose footprints overlap. Both panes are refused:
  * on one plane the raster and a query cannot agree which sheet a ray crossed,
@@ -268,15 +277,12 @@ export function evaluatePaneGeometry(
  */
 export function findPaneOverlaps(panes: readonly (PaneQualified | null)[]): Set<number> {
 	const refused = new Set<number>();
-	const COSINE = 1 - 1e-6;
 	for (let i = 0; i < panes.length; i += 1) {
 		const a = panes[i];
 		if (!a) continue;
 		for (let j = i + 1; j < panes.length; j += 1) {
 			const b = panes[j];
-			if (!b) continue;
-			if (dot(a.plane.normal, b.plane.normal) < COSINE) continue;
-			if (Math.abs(a.plane.constant - b.plane.constant) > 1e-3) continue;
+			if (!b || !panesCoplanar(a, b)) continue;
 			// Both footprints are expressed in the same canonical basis when the
 			// normals agree; project B's corners into A's basis to be exact even
 			// for floating-point basis drift.
@@ -304,4 +310,106 @@ export function findPaneOverlaps(panes: readonly (PaneQualified | null)[]): Set<
 		}
 	}
 	return refused;
+}
+
+
+/**
+ * Whether two qualified panes' projected footprints overlap on screen.
+ *
+ * This is the camera-dependent single-interface boundary: the frame stage draws
+ * one sheet per pixel, so two panes on **distinct planes** whose projections
+ * overlap would show one sheet's transmission where a ray crosses two. Playback
+ * refuses both occurrences and reports the reason; V1 still evaluates the
+ * physical multi-interface path. G3's ray traversal is the eventual answer.
+ *
+ * `viewProjection` is the camera's column-major `projection · view` matrix
+ * (Three's `Matrix4.elements`). Corners behind the camera are clipped against
+ * `w = ε`, then the two convex screen polygons are separated with SAT.
+ */
+export function projectedPaneOverlap(
+	viewProjection: ArrayLike<number>,
+	a: PaneQualified,
+	b: PaneQualified,
+): boolean {
+	// Coplanar pairs are the admission's business, not the single-interface
+	// playback boundary; a ray crosses one plane at most once.
+	if (panesCoplanar(a, b)) return false;
+	const project = (footprint: PaneFootprint) =>
+		clipToScreen(viewProjection, footprint.corners);
+	const left = project(a.footprint);
+	const right = project(b.footprint);
+	if (left.length < 3 || right.length < 3) return false;
+	const screen: readonly ScreenPoint[] = [
+		[-1, -1],
+		[1, -1],
+		[1, 1],
+		[-1, 1],
+	];
+	return (
+		convexOverlap(left, screen) &&
+		convexOverlap(right, screen) &&
+		convexOverlap(left, right)
+	);
+}
+
+type ScreenPoint = readonly [number, number];
+/** Clip in homogeneous space so a pane that crosses the camera plane is safe. */
+const NEAR_W = 1e-6;
+
+function clipToScreen(viewProjection: ArrayLike<number>, corners: readonly Vec3[]): ScreenPoint[] {
+	const m = viewProjection;
+	const homogeneous = corners.map((corner): [number, number, number, number] => {
+		const [x, y, z] = corner;
+		return [
+			m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
+			m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
+			m[2]! * x + m[6]! * y + m[10]! * z + m[14]!,
+			m[3]! * x + m[7]! * y + m[11]! * z + m[15]!,
+		];
+	});
+	const clipped: [number, number, number, number][] = [];
+	for (let i = 0; i < homogeneous.length; i += 1) {
+		const current = homogeneous[i]!;
+		const next = homogeneous[(i + 1) % homogeneous.length]!;
+		const currentIn = current[3] >= NEAR_W;
+		const nextIn = next[3] >= NEAR_W;
+		if (currentIn) clipped.push(current);
+		if (currentIn !== nextIn) {
+			const t = (NEAR_W - current[3]) / (next[3] - current[3]);
+			clipped.push([
+				current[0] + t * (next[0] - current[0]),
+				current[1] + t * (next[1] - current[1]),
+				current[2] + t * (next[2] - current[2]),
+				NEAR_W,
+			]);
+		}
+	}
+	return clipped.map(([x, y, , w]) => [x / w, y / w] as const);
+}
+
+/** Strict SAT overlap of two convex polygons; touching edges do not overlap. */
+function convexOverlap(a: readonly ScreenPoint[], b: readonly ScreenPoint[]): boolean {
+	const eps = 1e-9;
+	for (const polygon of [a, b]) {
+		for (let i = 0; i < polygon.length; i += 1) {
+			const p = polygon[i]!;
+			const q = polygon[(i + 1) % polygon.length]!;
+			const nx = -(q[1] - p[1]);
+			const ny = q[0] - p[0];
+			const project = (points: readonly ScreenPoint[]) => {
+				let min = Infinity;
+				let max = -Infinity;
+				for (const [x, y] of points) {
+					const value = x * nx + y * ny;
+					min = Math.min(min, value);
+					max = Math.max(max, value);
+				}
+				return [min, max] as const;
+			};
+			const [minA, maxA] = project(a);
+			const [minB, maxB] = project(b);
+			if (maxA <= minB + eps || maxB <= minA + eps) return false;
+		}
+	}
+	return true;
 }

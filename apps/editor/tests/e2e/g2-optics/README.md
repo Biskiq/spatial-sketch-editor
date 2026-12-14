@@ -41,7 +41,13 @@ producer on the **same evaluated world triangles** (`pane-geometry.ts`):
   another qualified pane;
 - **refused**: `nonplanar`, `thick` (a second parallel layer ≥ 1 mm away or ≥ 5 %
   of the area), `overlapping` (two coplanar panes with intersecting footprints),
-  or `multi-material`.
+  or `multi-material`;
+- **refused in playback only**: `pane-overlapping-view:<uuid>`. Two distinct
+  planes whose *projected* footprints overlap would make the raster show one
+  sheet where V1 sees several interfaces. Playback refuses both panes and keeps
+  their authored opaque response. V1 keeps the two physical sheets; the refusal
+  is a camera-dependent presentation rule, reported separately, not a second
+  optical model.
 
 A refused pane keeps its **authored opaque response** in playback and reports
 `pane-<reason>:<uuid>`. V1 emits an `unsupported` surface with the same
@@ -53,8 +59,12 @@ pane samples a placeholder or a neighbour's reflection.
 
 Before the single ordinary World draw: one background resolve for every admitted
 pane, and one reflected view per receiver (the mirror, then up to
-`MAX_PANE_REFLECTIONS = 2` panes). Receivers are hidden in the secondary views,
-so recursion stops at depth one. A pane whose reflected view cannot resolve this
+`MAX_PANE_REFLECTIONS = 2` panes). Only **admitted** panes are hidden in the
+secondary views, so recursion stops at depth one. A refused pane is never hidden:
+it keeps its authored material, depth and `castShadow` in the primary view, in
+every secondary view and in every other receiver's resolved background. The ink
+mask is read from the camera actually rendered (`view.layers.mask`), and the
+reflected clone copies that mask, so an ink layer cannot leak into a reflection. A pane whose reflected view cannot resolve this
 frame (cap, near clip, edge-on) falls back to opaque with a reason rather than
 sampling a stale image. The World draw itself is unchanged: tone mapping,
 shoulder and ink stay on the one output. Targets unused by the frame are
@@ -69,6 +79,17 @@ mirrored by the shader and checked against it. A terminal opaque hit through a
 pane reports zero segment transmission (D1's `OCCLUDED`), so exchange never
 applies `T` a second time. The direct shadow ray escapes through each pane and
 returns `T` once per interface; two distinct parallel panes compose `T²`.
+
+The production fixture installs the **real** `DiffuseEngine` (`engine.ts`), not
+only the cast row: the receiver's direct term reads `T` and `T²`, and a refused
+pane returns zero direct with the affected shadow samples labelled uncertain
+(`work.shadow.uncertain > 0`). The display bank is read from the same installed
+engine (`uniformSky`, `paddedOctTile`): one pane gives `T` of the unoccluded
+`πL`, two panes attenuate further, and a refused pane leaves only the labelled
+uncertain share. Finally the real `FramePresenter` draws the same receiver with
+and without an admitted pane, and the rendered centre pixel ratio must be `T`.
+The raster and the retained terms therefore use the same pane attenuation: the
+raster does not bypass it, and D1 does not apply it twice.
 
 ### Codec
 
@@ -95,7 +116,7 @@ scenes are 256²; the frame-cost batch is 1280×720.
 ## Measured — 2026-12-14
 
 Both backends pass all 13 original optical gates plus the production-integration
-gate (22 fixture sub-gates). Values are from `evidence/qualification.json`.
+gate (37 fixture sub-gates). Values are from `evidence/qualification.json`.
 
 | Gate | Bound | WebGPU | WebGL2 |
 | --- | --- | --- | --- |
@@ -130,9 +151,18 @@ Production integration (`fixture.ts`), both backends:
 | Remove one / both panes | 1 048 576 → 524 288 → 0 reflection bytes; background 0 |
 | Reinsert | marker returns |
 | Dispose one of two presenters | other still admits 2 panes |
-| D1 one sheet / two sheets | 0.9230769 / 0.8520710 = `T` / `T²` |
+| Projected overlap of two distinct planes | both refused (`pane-overlapping-view`), then recovered |
+| Refused pane in another receiver's view | 28 653 red pixels in the mirror; authored `castShadow` kept |
+| Installed D1 direct, one sheet / two | 0.9230769 / 0.8520710 = `T` / `T²`, no uncertainty |
+| Installed D1 direct, refused pane | 0, 17 shadow samples labelled uncertain |
+| Installed display, one pane / two | 28.72 / 25.18 of `πL` (= `T` / less), no uncertainty |
+| Installed display, refused pane | 5.10, 544 samples labelled uncertain |
+| Rendered receiver through one pane | 51/55 = 0.927, `T` within 3 % |
+| D1 one sheet / two sheets (cast row) | 0.9230769 / 0.8520710 = `T` / `T²` |
 | D1 terminal segment | zero transmission (occluded, never applied twice) |
-| D1 refused pane | uncertain = 1, value 0 |
+| D1 refused pane (cast row) | labelled uncertainty, value 0 |
+| Replace / restore the pane material | rebinds to the new recipe and back; 2 admitted |
+| Nonplanar edit / restore geometry | 1 fallback + 512 KiB target, then 2 admitted, marker returns |
 
 Residency at the 256² qualification frame: 512 KiB background colour, 512 KiB
 per reflected view, plus 256 KiB depth for each target. At 1280×720 the same
@@ -141,9 +171,9 @@ are half-float RGBA, linearly filtered, with a depth buffer and no history.
 
 Frame cost, same scene, 50-frame batch including one GPU-completion read:
 1280×720, one pane (one background + one reflection) — WebGPU
-0.416 ms vs 0.072 ms bare (+0.344 ms); WebGL2 0.664 ms vs 0.336 ms bare
-(+0.328 ms). Across four runs the added cost measured 0.32–0.87 ms on WebGPU
-and 0.33–0.67 ms on WebGL2. This scene is fill-bound and has two meshes, so the
+0.230 ms vs 0.070 ms bare (+0.160 ms); WebGL2 0.358 ms vs 0.060 ms bare
+(+0.298 ms). The added cost includes the background and reflected draws that
+are not part of the bare World pass. This scene is fill-bound and has two meshes, so the
 number bounds the added passes, not full World throughput.
 
 The primary optical scenes report `unsupported: []` and no page error on either
@@ -179,6 +209,9 @@ backend; the fixture scenes are the ones that exercise the refusal reasons.
 - The production fixture reads each pane's own `sources().panes[].reflection`
   to prove ink exclusion and secondary-camera clipping on the actual target,
   and compares the final pane pixel with the recipe's Fresnel scale.
+- The installed D1 terms come from `DiffuseEngine`, and the final composition
+  from `FramePresenter` on the same scene, so the raster and retained paths are
+  measured against one rendered receiver rather than re-derived shader maths.
 
 ## P7 resolution
 

@@ -22,6 +22,7 @@ import {
 	Float32BufferAttribute,
 	Mesh,
 	MeshBasicMaterial,
+	MeshLambertMaterial,
 	PerspectiveCamera,
 	PlaneGeometry,
 	Quaternion,
@@ -43,6 +44,9 @@ import { createOpticalCapture } from '../../../src/lib/render/optics/capture';
 import { OpticalScene } from '../../../src/lib/render/optics/scene';
 import { queryOpticalScene } from '../../../src/lib/render/optics/query';
 import { castShadow, emptyShadow } from '../../../src/lib/render/diffuse/sources';
+import { DiffuseEngine } from '../../../src/lib/render/diffuse/engine';
+import { IRRADIANCE_SIZE, paddedOctTile } from '../../../src/lib/render/skylight/sampling';
+import { uniformSky } from '../d1-qualification/fixtures';
 import type { CastWork } from '../../../src/lib/render/diffuse/exchange';
 
 const SIZE = 256;
@@ -52,6 +56,14 @@ const PANE: MaterialDescriptor = {
 	roughness: 0.02,
 	metalness: 0,
 	thinPane: { colour: '#ffffff', roughness: 0.02 },
+};
+const ALT_PANE: MaterialDescriptor = {
+	...PANE,
+	thinPane: { colour: '#ffffff', roughness: 0.12 },
+};
+const RED_PANE: MaterialDescriptor = {
+	...PANE,
+	thinPane: { colour: '#ff2000', roughness: 0.02 },
 };
 const METAL: MaterialDescriptor = {
 	kind: 'standard',
@@ -175,6 +187,8 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	const paneB = store.acquire(PANE);
 	const metalA = store.acquire(METAL);
 	const metalB = store.acquire(METAL);
+	const altPane = store.acquire(ALT_PANE);
+	const redPane = store.acquire(RED_PANE);
 	const sharedPane = paneA.material;
 	const sharedMetal = metalA.material;
 	const sharedRecipes = sharedPane === paneB.material && sharedMetal === metalB.material;
@@ -188,7 +202,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	const paneLeft = new Mesh(new PlaneGeometry(4, 4), sharedPane);
 	paneLeft.position.set(0, 0, 0);
 	const paneRight = new Mesh(new PlaneGeometry(2, 2), sharedPane);
-	paneRight.position.set(2.4, 0, -1.5);
+	paneRight.position.set(4.2, 0, -1.5);
 	paneRight.rotation.y = (25 * Math.PI) / 180;
 	const marker = card('#ffffff', 0.25, 0.25);
 	marker.position.set(0.5, 0.25, 4.6);
@@ -237,6 +251,31 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		stats: presenter.stats().optics.mirror,
 	};
 
+	// A refused pane stays opaque in another receiver's resolved view. The
+	// mirror is the receiver; the red pane is bent and must not disappear.
+	const mirrorRedScene = new Scene();
+	mirrorRedScene.background = new Color(0x000000);
+	const mirrorRedTarget = new Mesh(new PlaneGeometry(4, 4), sharedMetal);
+	mirrorRedTarget.position.set(0, 0, -1.2);
+	const redRefused = new Mesh(benchGeometry(), redPane.material);
+	redRefused.position.set(0, 0, 0.2);
+	// The mirror sees the pane's front, not its single-sided back.
+	redRefused.rotation.y = Math.PI;
+	redRefused.castShadow = true;
+	mirrorRedScene.add(mirrorRedTarget, redRefused);
+	await context.draw(presenter, mirrorRedScene, mirrorCamera);
+	const redTarget = presenter.sources().reflections[0] ?? null;
+	const redPixels = redTarget ? ((await context.read(redTarget)) as Uint16Array) : null;
+	let redInMirror = 0;
+	if (redPixels)
+		for (let i = 0; i < redPixels.length; i += 4) {
+			const r = context.half(redPixels[i]!);
+			const g = context.half(redPixels[i + 1]!);
+			if (r > 0.5 && g < 0.15) redInMirror += 1;
+		}
+	const redShadow = redRefused.castShadow;
+	mirrorRedScene.remove(mirrorRedTarget, redRefused);
+
 	// ------------------------------------------------------- refusal + parity
 	const refusalScene = new Scene();
 	refusalScene.background = new Color(0x000000);
@@ -272,26 +311,57 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		.map((material) => (material.surface.kind === 'unsupported' ? material.surface.reason : ''));
 	refusalScene.remove(overlapLeft, overlapRight);
 
+	// ----------------------------------- distinct-plane projected overlap
+	// The primary camera draws one sheet per pixel. Two panes on distinct
+	// planes whose projections overlap must refuse, not show single-sheet
+	// transmission where V1 crosses two interfaces.
+	const stackScene = new Scene();
+	stackScene.background = new Color(0x000000);
+	const stackFront = new Mesh(new PlaneGeometry(3, 3), sharedPane);
+	stackFront.position.set(0, 0, 0);
+	const stackBack = new Mesh(new PlaneGeometry(1.5, 1.5), sharedPane);
+	stackBack.position.set(0, 0, -1);
+	stackScene.add(stackFront, stackBack);
+	await context.draw(presenter, stackScene, refusalCamera);
+	const stackRefused = presenter.stats().optics;
+	const stackReasons = stackRefused.unsupported.filter((reason) =>
+		reason.startsWith('pane-overlapping-view:'),
+	);
+	stackBack.position.x = 4.5;
+	stackBack.updateMatrixWorld(true);
+	await context.draw(presenter, stackScene, refusalCamera);
+	const stackRecovered = presenter.stats().optics;
+	stackScene.remove(stackFront, stackBack);
+
+	refusalScene.remove(overlapLeft, overlapRight);
+
 	// ------------------------------------------------- ink exclusion + clipping
 	scene.add(marker);
-	const ink = card('#ff00ff', 0.5, 0.5);
-	ink.position.set(-0.5, 0.6, 4.6);
+	// Both cards are in front of the pane, inside the reflected view. The ink
+	// card must be excluded by the **secondary camera actually rendered**; the
+	// World card is the control that proves the view is not empty.
+	const ink = card('#ff00ff', 0.45, 0.45);
+	ink.position.set(-0.7, 0.5, 1);
 	ink.layers.set(1);
-	scene.add(ink);
+	const inkControl = card('#00ff40', 0.45, 0.45);
+	inkControl.position.set(0.7, 0.5, 1.1);
+	scene.add(ink, inkControl);
 	await context.draw(presenter, scene, camera, 1);
 	const paneTarget = presenter
 		.sources()
 		.panes.find((pane) => pane.meshUuid === paneLeft.uuid)?.reflection;
 	const inkPixels = paneTarget ? ((await context.read(paneTarget)) as Uint16Array) : null;
 	let inkInReflection = 0;
+	let worldInReflection = 0;
 	if (inkPixels)
 		for (let i = 0; i < inkPixels.length; i += 4) {
 			const r = context.half(inkPixels[i]!);
 			const g = context.half(inkPixels[i + 1]!);
 			const b = context.half(inkPixels[i + 2]!);
 			if (r > 0.3 && b > 0.3 && g < 0.15) inkInReflection += 1;
+			if (g > 0.4 && r < 0.1) worldInReflection += 1;
 		}
-	scene.remove(ink);
+	scene.remove(ink, inkControl);
 	const green = card('#00ff40', 3, 3);
 	green.position.set(0.5, 0, -1);
 	scene.add(green);
@@ -336,12 +406,37 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		leftExpected.x,
 		leftExpected.y,
 	);
+	const reinsertedAdmitted = presenter.stats().optics.admittedPanes;
+
+	// ------------------------------------ material replacement and transitions
+	// Replacing the mesh material rebinds the new recipe; restoring the shared
+	// material rebinds again, and a nonplanar edit falls back and recovers.
+	const planarGeometry = paneLeft.geometry;
+	paneLeft.material = altPane.material;
+	await context.draw(presenter, scene, camera);
+	const replaced =
+		presenter.stats().optics.admittedPanes === 2 && paneLeft.material !== altPane.material;
+	paneLeft.material = sharedPane;
+	await context.draw(presenter, scene, camera);
+	const replacedBack =
+		presenter.stats().optics.admittedPanes === 2 && paneLeft.material !== sharedPane;
+	paneLeft.geometry = benchGeometry();
+	await context.draw(presenter, scene, camera);
+	const transitionRefused = presenter.stats().optics;
+	paneLeft.geometry = planarGeometry;
+	await context.draw(presenter, scene, camera);
+	const recovered = mean(
+		await context.draw(presenter, scene, camera),
+		leftExpected.x,
+		leftExpected.y,
+	);
+	const recoveredAdmitted = presenter.stats().optics.admittedPanes;
 
 	const sceneB = new Scene();
 	sceneB.background = new Color(0x000000);
 	const otherLeft = new Mesh(new PlaneGeometry(4, 4), sharedPane);
 	const otherRight = new Mesh(new PlaneGeometry(2, 2), sharedPane);
-	otherRight.position.set(2.4, 0, -1.5);
+	otherRight.position.set(4.2, 0, -1.5);
 	otherRight.rotation.y = (25 * Math.PI) / 180;
 	const otherMarker = marker.clone();
 	otherMarker.position.copy(marker.position);
@@ -412,6 +507,149 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	const double = await shadowThrough('double');
 	const refused = await shadowThrough('bent');
 
+	// ---------------------------------- installed D1 and final composition
+	// The rows above qualify one cast. The installed engine qualifies the
+	// receiver's direct term and the display bank the raster actually reads.
+	async function installedD1(kind: 'single' | 'double' | 'refused') {
+		const root = new Scene();
+		const receiver = new Mesh(
+			new PlaneGeometry(2, 2),
+			new MeshLambertMaterial({ color: '#808080', side: DoubleSide }),
+		);
+		receiver.position.z = -2;
+		root.add(receiver);
+		const near = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+		near.position.z = 0;
+		root.add(near);
+		if (kind === 'double') {
+			const far = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+			far.position.z = -1;
+			root.add(far);
+		} else if (kind === 'refused') near.geometry = benchGeometry();
+		root.updateMatrixWorld(true);
+		const captured = await capture(
+			[root],
+			{ ...EPOCH, source: kind === 'single' ? 41 : kind === 'double' ? 42 : 43 },
+			null,
+		);
+		const optical = new OpticalScene();
+		if (optical.install(captured.update).status !== 'installed')
+			return { direct: null as number | null, uncertain: null as number | null };
+		const reflectance = new Map(
+			captured.update.materials.map((material) => [
+				material.id,
+				{ rho: [0.5, 0.5, 0.5] as [number, number, number] },
+			]),
+		);
+		const engine = new DiffuseEngine({ rays: 8, maxRays: 8, shadowRays: 1 });
+		const result = await engine.update(optical, {
+			reflectance,
+			sources: {
+				sky: null,
+				lights: [
+					{ kind: 'distant', key: 'd', direction: [0, 0, 1], irradiance: [1, 1, 1] },
+				],
+				key: 'd',
+			},
+			receivers: [{ position: [0, 0, -2], normal: [0, 0, 1] }],
+			changes: [],
+			gatherRays: 1,
+		});
+		if (result === 'cancelled') return { direct: null, uncertain: null };
+		return {
+			direct: result.receivers.direct[0]!,
+			uncertain: result.work.shadow.uncertain,
+		};
+	}
+	const installedSingle = await installedD1('single');
+	const installedDouble = await installedD1('double');
+	const installedRefused = await installedD1('refused');
+
+	const tileNormals = paddedOctTile(IRRADIANCE_SIZE);
+	let upNormal = 0;
+	for (let index = 1; index < tileNormals.length; index += 1)
+		if (tileNormals[index]![1] > tileNormals[upNormal]![1]) upNormal = index;
+	const sky = uniformSky(10);
+	async function installedDisplay(kind: 'single' | 'double' | 'refused') {
+		const root = new Scene();
+		const pane = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+		pane.rotation.x = Math.PI / 2;
+		pane.position.y = 1;
+		root.add(pane);
+		if (kind === 'double') {
+			const far = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+			far.rotation.x = Math.PI / 2;
+			far.position.y = 0.5;
+			root.add(far);
+		} else if (kind === 'refused') pane.geometry = benchGeometry();
+		const floor = new Mesh(
+			new PlaneGeometry(4, 4),
+			new MeshLambertMaterial({ color: '#000000', side: DoubleSide }),
+		);
+		floor.rotation.x = -Math.PI / 2;
+		floor.position.y = -3;
+		root.add(floor);
+		root.updateMatrixWorld(true);
+		const captured = await capture(
+			[root],
+			{ ...EPOCH, source: kind === 'single' ? 51 : kind === 'double' ? 52 : 53 },
+			null,
+		);
+		const optical = new OpticalScene();
+		if (optical.install(captured.update).status !== 'installed')
+			return { value: null as number | null, uncertain: 0 };
+		const reflectance = new Map(
+			captured.update.materials.map((material) => [
+				material.id,
+				{
+					rho:
+						material.drawableId === floor.material.uuid
+							? ([0, 0, 0] as [number, number, number])
+							: ([0.5, 0.5, 0.5] as [number, number, number]),
+				},
+			]),
+		);
+		const engine = new DiffuseEngine({ rays: 8, maxRays: 8, shadowRays: 1 });
+		const result = await engine.update(optical, {
+			reflectance,
+			sources: { sky, lights: [], key: 'sky' },
+			receivers: [],
+			changes: [],
+			gatherRays: 1,
+			display: { level: 'fine', sites: [[0, 0, 0]], charts: null, sky, components: true },
+		});
+		if (result === 'cancelled' || !result.display?.components)
+			return { value: null, uncertain: 0 };
+		return {
+			value: result.display.components.sky[upNormal * 3]!,
+			uncertain: result.display.stats.uncertain,
+		};
+	}
+	const displaySingle = await installedDisplay('single');
+	const displayDouble = await installedDisplay('double');
+	const displayRefused = await installedDisplay('refused');
+
+	// The final rendered receiver: the pane must multiply the combined
+	// background once, not twice and not zero times.
+	const compScene = new Scene();
+	compScene.background = new Color(0x000000);
+	const compCamera = cameraAt([0, 0, 5], [0, 0, 0]);
+	const compReceiver = new Mesh(
+		new PlaneGeometry(2, 2),
+		new MeshBasicMaterial({ color: '#808080', side: DoubleSide }),
+	);
+	compReceiver.position.z = -2;
+	const compPane = new Mesh(new PlaneGeometry(4, 4), sharedPane);
+	compScene.add(compReceiver, compPane);
+	const throughPane = await context.draw(presenter, compScene, compCamera);
+	compScene.remove(compPane);
+	const withoutPane = await context.draw(presenter, compScene, compCamera);
+	const ratio = (frame: Uint8Array) => {
+		const pixel = mean(frame, SIZE / 2, SIZE / 2);
+		return pixel[0]! + pixel[1]! + pixel[2]!;
+	};
+	const paneRatio = ratio(throughPane) / ratio(withoutPane);
+
 	// The authoring lease is held by the fixture, not the stage; release after
 	// both presenters so no material is disposed under a live binding.
 	presenter.dispose();
@@ -419,6 +657,8 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	paneB.release();
 	metalA.release();
 	metalB.release();
+	altPane.release();
+	redPane.release();
 	store.dispose();
 
 	const gates = {
@@ -442,7 +682,39 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			overlapStats.unsupported.filter((reason) => reason.startsWith('pane-overlapping:')).length === 2,
 		overlapCapture:
 			overlapSurfaces.length > 0 && overlapSurfaces.every((reason) => reason === 'pane-overlapping'),
-		inkExcluded: inkPixels !== null && inkInReflection === 0,
+		inkExcluded: inkPixels !== null && inkInReflection === 0 && worldInReflection > 50,
+		stackViewRefusal: stackRefused.fallbackPanes === 2 && stackReasons.length === 2,
+		stackViewRecovery: stackRecovered.admittedPanes === 2 && stackRecovered.fallbackPanes === 0,
+		mirrorRefusedPane: redInMirror > 100 && redShadow,
+		materialReplacement: replaced,
+		materialRestoration: replacedBack,
+		fallbackTransition:
+			transitionRefused.fallbackPanes === 1 &&
+			transitionRefused.unsupported.some((reason) => reason.startsWith('pane-nonplanar:')),
+		fallbackRecovery: recovered[0]! > 10 && recovered[0]! < 60 && recoveredAdmitted === 2,
+		boundedTransition: transitionRefused.reflectionBytes === SIZE * SIZE * 8,
+		d1InstalledSingle:
+			installedSingle.direct !== null &&
+			Math.abs(installedSingle.direct - 12 / 13) < 1e-4 &&
+			installedSingle.uncertain === 0,
+		d1InstalledDouble:
+			installedDouble.direct !== null &&
+			Math.abs(installedDouble.direct - (12 / 13) ** 2) < 1e-4 &&
+			installedDouble.uncertain === 0,
+		d1InstalledRefused: (installedRefused.uncertain ?? 0) > 0 && installedRefused.direct === 0,
+		d1DisplayOnce:
+			displaySingle.value !== null &&
+			Math.abs(displaySingle.value / (Math.PI * 10) - 12 / 13) < 0.02,
+		d1DisplayStacked:
+			displayDouble.value !== null &&
+			displaySingle.value !== null &&
+			displayDouble.value < displaySingle.value * 0.95,
+		d1DisplayRefused:
+			displayRefused.value !== null &&
+			displaySingle.value !== null &&
+			displayRefused.value < displaySingle.value * 0.5 &&
+			displayRefused.uncertain > 0,
+		finalPaneComposition: Math.abs(paneRatio - 12 / 13) < 0.03,
 		clipExcludesBehind: clipPixels !== null && greenInReflection === 0,
 		clipKeepsBackground: greenInBackground > 100,
 		removalReleases: live.admittedPanes === 2 && afterRemove.admittedPanes === 1 && empty.admittedPanes === 0,
@@ -450,10 +722,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			afterRemove.reflectionBytes < live.reflectionBytes &&
 			empty.reflectionBytes === 0 &&
 			empty.backgroundBytes === 0,
-		reinsertion:
-			reinserted[0]! > 10 &&
-			reinserted[0]! < 60 &&
-			presenter.stats().optics.admittedPanes === 2,
+		reinsertion: reinserted[0]! > 10 && reinserted[0]! < 60 && reinsertedAdmitted === 2,
 		independentDisposal:
 			independent.bDisposed && independent.aAlive && independent.aAdmitted === 2,
 		d1Single: single.value !== null && Math.abs(single.value - 12 / 13) < 1e-6 && single.uncertain === 0,
@@ -485,6 +754,35 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				overlap: overlapStats.unsupported,
 			},
 			inkInReflection,
+			worldInReflection,
+			redInMirror,
+			redShadow,
+			stack: { refused: stackRefused.unsupported, recovered: stackRecovered.admittedPanes },
+			reinsertAdmitted: reinsertedAdmitted,
+			recoveredAdmitted,
+			transitionAdmitted: transitionRefused.admittedPanes,
+			transitionFallback: transitionRefused.fallbackPanes,
+			material: { replaced, replacedBack },
+			transition: {
+				unsupported: transitionRefused.unsupported,
+				bytes: transitionRefused.reflectionBytes,
+				recovered,
+			},
+			installed: {
+				single: installedSingle,
+				double: installedDouble,
+				refused: installedRefused,
+			},
+			display: {
+				single: displaySingle,
+				double: displayDouble,
+				refused: displayRefused,
+			},
+			paneRatio,
+			panePixels: {
+				through: mean(throughPane, SIZE / 2, SIZE / 2),
+				clear: mean(withoutPane, SIZE / 2, SIZE / 2),
+			},
 			greenInReflection,
 			greenInBackground,
 			independent,

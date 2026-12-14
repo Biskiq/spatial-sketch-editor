@@ -95,6 +95,7 @@ import {
 import {
 	evaluatePaneGeometry,
 	findPaneOverlaps,
+	projectedPaneOverlap,
 	type PaneAdmission,
 	type PaneQualified,
 } from './pane-admission';
@@ -300,6 +301,41 @@ export function discoverOpticalReceivers(root: Object3D, camera: Camera): Optica
 		unsupported.push(`pane-overlapping:${candidates[entry.index]!.mesh.uuid}`);
 	}
 
+	// The primary camera sees one sheet per pixel. Two distinct-plane panes
+	// whose projections overlap would hide the far pane's attenuation, so
+	// playback refuses both: a labelled opaque fallback, never a silent
+	// single-sheet transmission where V1 crosses two interfaces. G3 owns the
+	// multi-interface path.
+	camera.updateMatrixWorld();
+	const viewProjection = camera.projectionMatrix
+		.clone()
+		.multiply(camera.matrixWorldInverse).elements;
+	const projected = candidates
+		.map((candidate, index) => ({ candidate, index }))
+		.filter((entry) => entry.candidate.admission.status === 'qualified') as {
+		candidate: { admission: PaneQualified };
+		index: number;
+	}[];
+	for (let i = 0; i < projected.length; i += 1) {
+		for (let j = i + 1; j < projected.length; j += 1) {
+			const left = projected[i]!;
+			const right = projected[j]!;
+			if (
+				!projectedPaneOverlap(
+					viewProjection,
+					left.candidate.admission,
+					right.candidate.admission,
+				)
+			)
+				continue;
+			for (const entry of [left, right]) {
+				if (candidates[entry.index]!.admission.status !== 'qualified') continue;
+				candidates[entry.index]!.admission = { status: 'refused', reason: 'overlapping' };
+				unsupported.push(`pane-overlapping-view:${candidates[entry.index]!.mesh.uuid}`);
+			}
+		}
+	}
+
 	const panes: PaneReceiver[] = candidates.map((candidate) => {
 		if (candidate.admission.status !== 'qualified')
 			return { ...candidate, plane: null, area: 0 };
@@ -392,6 +428,9 @@ function virtualCamera(
 		reflected.position[2] + reflected.forward[2],
 	);
 	clone.matrixWorldAutoUpdate = true;
+	// The secondary pass inherits the presenting camera's layers; the ink layer
+	// is removed from the camera actually rendered in `renderView`.
+	clone.layers.mask = camera.layers.mask;
 	clone.updateMatrixWorld(true);
 	// The pass must use the renderer's own NDC and depth convention. The real
 	// camera's cached projection may still carry the previous one, because the
@@ -593,7 +632,6 @@ export function createFrameOptics(options: {
 	 */
 	function renderView(
 		scene: Object3D,
-		camera: Camera,
 		view: Camera,
 		target: Target,
 		hidden: readonly Object3D[],
@@ -603,12 +641,15 @@ export function createFrameOptics(options: {
 		const previousTarget = renderer.getRenderTarget();
 		const previousTone = renderer.toneMapping;
 		const previousAutoClear = renderer.autoClear;
-		const mask = camera.layers.mask;
+		// The camera actually drawn owns the mask: a cloned secondary camera keeps
+		// its own layers, so excluding ink on the presenting camera would not reach
+		// the reflected view.
+		const mask = view.layers.mask;
 		const visible = hidden.filter((object) => object.visible);
 		const wasVisible = visible.map((object) => object.visible);
 		try {
 			for (const object of visible) object.visible = false;
-			if (inkLayer !== null) camera.layers.mask = mask & ~(1 << inkLayer);
+			if (inkLayer !== null) view.layers.mask = mask & ~(1 << inkLayer);
 			renderer.setRenderTarget(target.target);
 			renderer.toneMapping = NoToneMapping;
 			renderer.autoClear = true;
@@ -619,7 +660,7 @@ export function createFrameOptics(options: {
 			visible.forEach((object, index) => {
 				object.visible = wasVisible[index]!;
 			});
-			camera.layers.mask = mask;
+			view.layers.mask = mask;
 			renderer.autoClear = previousAutoClear;
 			renderer.toneMapping = previousTone;
 			renderer.setRenderTarget(previousTarget);
@@ -662,7 +703,12 @@ export function createFrameOptics(options: {
 		// unusable this frame releases the clone rather than sampling a stale or
 		// placeholder image.
 		const mirror = receivers.mirror;
-		const hidden: Object3D[] = receivers.panes.map((pane) => pane.mesh);
+		// Only an admitted pane's own optical draw is hidden in secondary views.
+		// A refused pane keeps its authored opaque response everywhere, including
+		// another receiver's resolved background and the mirror image.
+		const hidden: Object3D[] = receivers.panes
+			.filter((pane) => pane.admission.status === 'qualified' && paneBindings.has(pane.mesh))
+			.map((pane) => pane.mesh);
 		if (mirror) hidden.push(mirror.mesh);
 		if (mirror) {
 			const binding = bindMirror(mirror);
@@ -675,7 +721,7 @@ export function createFrameOptics(options: {
 			} else {
 				const target = reflectionTarget(`mirror:${mirror.mesh.uuid}`, width, height);
 				used.add(`mirror:${mirror.mesh.uuid}`);
-				renderView(scene, camera, view, target, hidden, inkLayer, signal);
+				renderView(scene, view, target, hidden, inkLayer, signal);
 				binding.radiance.setSource(target.target.texture);
 			}
 		} else releaseMirror();
@@ -703,7 +749,7 @@ export function createFrameOptics(options: {
 			const key = `pane:${pane.mesh.uuid}`;
 			const target = reflectionTarget(key, width, height);
 			used.add(key);
-			renderView(scene, camera, view, target, hidden, inkLayer, signal);
+			renderView(scene, view, target, hidden, inkLayer, signal);
 			pending.set(binding, target);
 			admitted.push(binding);
 			reflectedPanes += 1;
@@ -713,7 +759,7 @@ export function createFrameOptics(options: {
 		let resolved: Target | null = null;
 		if (admitted.length > 0) {
 			resolved = ensureBackground(width, height);
-			renderView(scene, camera, camera, resolved, hidden, inkLayer, signal);
+			renderView(scene, camera, resolved, hidden, inkLayer, signal);
 			const resolution = new Vector2(width, height);
 			for (const binding of admitted) {
 				const target = pending.get(binding)!;

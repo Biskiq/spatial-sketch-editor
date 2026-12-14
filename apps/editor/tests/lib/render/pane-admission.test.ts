@@ -7,9 +7,11 @@
  * disjoint coplanar panes stay qualified.
  */
 import { describe, expect, it } from 'vitest';
+import { PerspectiveCamera } from 'three';
 import {
 	evaluatePaneGeometry,
 	findPaneOverlaps,
+	projectedPaneOverlap,
 	type PaneQualified,
 } from '$lib/render/optical/pane-admission';
 
@@ -122,5 +124,37 @@ describe('the evaluated pane admission', () => {
 			status: 'refused',
 			reason: 'nonplanar',
 		});
+	});
+});
+
+
+describe('projected pane footprint overlap', () => {
+	function plane(z: number, x = 0): PaneQualified {
+		const geometry = quad(z, x - 1, x + 1);
+		const result = evaluatePaneGeometry(geometry.points, geometry.triangles);
+		if (result.status !== 'qualified') throw new Error('fixture pane is not qualified');
+		return result;
+	}
+	function projection(): number[] {
+		const camera = new PerspectiveCamera(50, 1, 0.1, 20);
+		camera.position.set(0, 0, 5);
+		camera.lookAt(0, 0, 0);
+		camera.updateMatrixWorld(true);
+		return camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
+	}
+	it('refuses two distinct planes that cover the same pixels', () => {
+		expect(projectedPaneOverlap(projection(), plane(0), plane(-1))).toBe(true);
+	});
+	it('admits two distinct planes with disjoint projections', () => {
+		expect(projectedPaneOverlap(projection(), plane(0), plane(-1, 6))).toBe(false);
+	});
+	it('ignores a pane behind the presenting camera', () => {
+		expect(projectedPaneOverlap(projection(), plane(0), plane(6))).toBe(false);
+	});
+	it('ignores a projected overlap entirely outside the viewport', () => {
+		expect(projectedPaneOverlap(projection(), plane(0, 20), plane(-1, 20))).toBe(false);
+	});
+	it('leaves coplanar panes to the coplanar admission', () => {
+		expect(projectedPaneOverlap(projection(), plane(0), plane(0, 0.5))).toBe(false);
 	});
 });
