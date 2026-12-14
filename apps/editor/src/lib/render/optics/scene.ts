@@ -132,6 +132,11 @@ export class OpticalScene {
 		return sameEpoch(this.#epoch, epoch);
 	}
 
+	/** The accepted source/asset generation this resident scene was installed from. */
+	epoch(): Epoch | null {
+		return this.#epoch;
+	}
+
 	/** Each successful acceptance replaces the prior lease. Failed installs have no readable epoch. */
 	install(update: Update): Install {
 		const { epoch } = update;

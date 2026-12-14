@@ -15,6 +15,11 @@ import {
 } from '@portfolio/project-model/units/planning';
 import { SCENE_PALETTE_ADOPT } from '@portfolio/project-model/scene-planning';
 import type { StageAdapterServices } from '$lib/authoring/stage/stage-adapter-host';
+import { horizontalDirection, siteFrame } from '$lib/render/atmosphere';
+import { normalize } from '$lib/render/atmosphere/math';
+import type { Vec3 } from '$lib/render/atmosphere/types';
+import { topocentricSun } from '$lib/render/environment/ephemeris';
+import { inverseSunlight } from '$lib/render/observatory/inverse-sunlight';
 import {
 	createLookAuthoring,
 	LOOK_MATERIAL_PICK_NOTICE,
@@ -90,6 +95,12 @@ const GEOGRAPHIC_SOURCE = geographicSkyFrom({
 	instant: { utcSeconds: Date.UTC(2025, 5, 21, 16) / 1000, offsetMinutes: 0 },
 });
 
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+	a[1] * b[2] - a[2] * b[1],
+	a[2] * b[0] - a[0] * b[2],
+	a[0] * b[1] - a[1] * b[0],
+];
+
 describe('T2 P0 — the Look authoring seam', () => {
 	it('previews a geographic instant without a write, then commits exactly one instant', async () => {
 		let settle: (outcome: unknown) => void = () => {};
@@ -125,6 +136,72 @@ describe('T2 P0 — the Look authoring seam', () => {
 		await commit;
 		expect(host.look.geographicPreviewing).toBe(false);
 		expect(host.look.previewSky).toBeNull();
+	});
+
+	it('accepts one E3 proposal as one geographic write and clears an Artistic pin', async () => {
+		const host = harness({ sky: GEOGRAPHIC_SOURCE });
+		const sun = topocentricSun(GEOGRAPHIC_SOURCE.site, GEOGRAPHIC_SOURCE.instant.utcSeconds);
+		const direction = horizontalDirection(
+			sun.azimuthDegrees,
+			sun.geometricAltitudeDegrees,
+			siteFrame(GEOGRAPHIC_SOURCE.site.northBearing),
+		);
+		const side = cross(direction, [0, 1, 0]);
+		const u = normalize(Math.hypot(...side) > 1e-6 ? side : [1, 0, 0]);
+		const v = normalize(cross(direction, u));
+		const aperture: Vec3 = [direction[0] * 10, direction[1] * 10, direction[2] * 10];
+		const result = inverseSunlight({
+			sky: GEOGRAPHIC_SOURCE,
+			calendar: { kind: 'date', date: '2025-06-21' },
+			aperture: { id: 'opening', point: aperture },
+			binding: { revision: 7 as never, sourceContentId: 'look-test' },
+			receiver: {
+				kind: 'plane',
+				plane: {
+					point: [0, 0, 0],
+					normal: direction,
+					u,
+					v,
+					halfWidth: 10,
+					halfHeight: 10,
+				},
+			},
+			receiverPoint: [0, 0, 0],
+			angularToleranceDegrees: 0.05,
+		});
+		expect(result.status).toBe('approximate');
+		const candidate = result.candidates[0]!;
+		expect(host.accept).not.toHaveBeenCalled();
+		expect(await host.look.acceptSunlight(candidate)).toBe(false);
+		expect(host.accept).not.toHaveBeenCalled();
+		const written = host.look.acceptSunlight(candidate, {
+			allowApproximate: true,
+			current: () => ({
+				revision: 7 as never,
+				sourceContentId: 'look-test',
+				apertureKey: 'opening:unqualified',
+				opticalEpoch: null,
+			}),
+		});
+		expect(host.accept).toHaveBeenCalledTimes(1);
+		expect(host.accept).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+				payload: { instant: { utcSeconds: candidate.utcSeconds } },
+				expectedRevision: 7,
+			}),
+		);
+		expect(host.accept.mock.calls[0]?.[0]).not.toHaveProperty('payload.artistic');
+		await written;
+
+		const artistic = harness({ sky: GEOGRAPHIC_SOURCE });
+		await artistic.look.clearArtisticSunDirection();
+		expect(artistic.accept).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: SCENE_GEOGRAPHIC_SKY_UPDATE_KIND,
+				payload: { artistic: { sunDirection: null } },
+			}),
+		);
 	});
 
 	it('writes the chosen Sky preset through the one acceptance host', async () => {
