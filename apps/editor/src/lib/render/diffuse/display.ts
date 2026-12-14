@@ -38,7 +38,7 @@ import {
 import { fogDepth } from '../weather/bounds';
 import { localSky } from '../weather/field';
 import type { SkyInput } from '../skylight/atlas';
-import { directions, FACE_SIZE, IRRADIANCE_SIZE, paddedOctTile, unit } from '../skylight/sampling';
+import { directions, IRRADIANCE_SIZE, paddedOctTile } from '../skylight/sampling';
 import type { SurfaceLayout } from '../skylight/surface-layout';
 import { chartNormals, chartPosition } from '../skylight/surface-layout';
 import type { OpticalScene } from '../optics/scene';
@@ -61,6 +61,7 @@ import {
 	type SettledDirect,
 	type SettledRectSource,
 } from './direct';
+import { directionSet, type DirectionSet } from './directions';
 import { packBank, packDirectBank } from './display-pack';
 import { stream } from './random';
 
@@ -146,46 +147,6 @@ function nonFiniteHalves(values: Uint16Array | undefined): number {
 	let count = 0;
 	if (values) for (const h of values) if ((h & 0x7c00) === 0x7c00) count++;
 	return count;
-}
-
-type DirectionSet = {
-	direction: Vec3[];
-	omega: Float64Array;
-	members: number[][];
-};
-
-const sets = new Map<number, DirectionSet>();
-
-/** LF's directions, optionally merged into stride × stride blocks per cube face. */
-export function directionSet(stride: number): DirectionSet {
-	let set = sets.get(stride);
-	if (set) return set;
-	const direction: Vec3[] = [];
-	const omega: number[] = [];
-	const members: number[][] = [];
-	for (let face = 0; face < 6; face++)
-		for (let row = 0; row < FACE_SIZE; row += stride)
-			for (let column = 0; column < FACE_SIZE; column += stride) {
-				const block: number[] = [];
-				for (let r = row; r < row + stride; r++)
-					for (let c = column; c < column + stride; c++)
-						block.push(face * FACE_SIZE ** 2 + r * FACE_SIZE + c);
-				const sum = [0, 0, 0];
-				let w = 0;
-				for (const j of block) {
-					const d = directions[j]!;
-					for (let k = 0; k < 3; k++) sum[k] += d.direction[k]! * d.omega;
-					w += d.omega;
-				}
-				direction.push(
-					stride === 1 ? directions[block[0]!]!.direction : unit(sum as unknown as Vec3),
-				);
-				omega.push(w);
-				members.push(block);
-			}
-	set = { direction, omega: Float64Array.from(omega), members };
-	sets.set(stride, set);
-	return set;
 }
 
 /** Retained hits of one display point along its direction subset. */
