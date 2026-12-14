@@ -97,7 +97,17 @@ async function copyMesh(
 		? Uint32Array.from({ length: geometry.index.count }, (_, i) => geometry.index!.getX(i))
 		: null;
 	const data = { index, position: copyAttribute(position, 3), attributes, ranges };
-	return { ...data, key: await contentKey(data) };
+	// A body that names its own acceleration keeps that name here, so the
+	// optical world and the body's other owner share one tree instead of two.
+	const accelerationKey =
+		typeof geometry.userData.opticalAccelerationKey === 'string'
+			? (geometry.userData.opticalAccelerationKey as string)
+			: undefined;
+	return {
+		...data,
+		key: accelerationKey ?? (await contentKey(data)),
+		...(accelerationKey === undefined ? {} : { accelerationKey }),
+	};
 }
 
 function occurrencePath(mesh: Mesh) {

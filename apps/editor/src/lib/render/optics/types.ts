@@ -7,6 +7,8 @@ export type Epoch = { project: string; source: number; assets: number; acceptanc
 
 export type MeshBytes = {
 	key: string;
+	/** The acceleration key this body already has an owner for, when known. */
+	accelerationKey?: string;
 	position: Float32Array;
 	index: Uint32Array | null;
 	ranges: readonly ActiveTraceRange[];

@@ -1,6 +1,7 @@
 import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from 'three';
-import { buildOpticalMeshBVH, opticalTreeBytes } from '../bvh-adapter';
+import { opticalTreeBytes } from '../bvh-adapter';
 import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
+import { opticalAccelerationOf, opticalAccelerationStore } from './acceleration';
 import { finiteBounds } from './bounds';
 import {
 	coverageByteLength,
@@ -31,7 +32,7 @@ function buildMesh(data: MeshBytes) {
 	let bytes = data.position.byteLength + (data.index?.byteLength ?? 0);
 	let accelerationBytes = 0;
 	const point = new Vector3();
-	const ranges = data.ranges.map((range) => {
+	const ranges = data.ranges.map((range, rangeIndex) => {
 		if (
 			!Number.isInteger(range.start / 3) ||
 			!Number.isInteger(range.count / 3) ||
@@ -41,14 +42,22 @@ function buildMesh(data: MeshBytes) {
 		)
 			throw new Error('invalid-range');
 		const primitive = ownedTracePrimitive(data.index, [range]);
-		const geometry = new BufferGeometry();
-		geometry.setAttribute('position', position);
-		geometry.setIndex(new BufferAttribute(primitive.indices, 1));
+		/** One tree per admitted mesh range, shared with the body's own owner. */
+		const accelerationKey =
+			data.ranges.length === 1 && data.accelerationKey !== undefined
+				? data.accelerationKey
+				: `v1:${data.key}#${rangeIndex}`;
+		const acceleration = opticalAccelerationStore.intern(accelerationKey, () => {
+			const geometry = new BufferGeometry();
+			geometry.setAttribute('position', position);
+			geometry.setIndex(new BufferAttribute(primitive.indices, 1));
+			return opticalAccelerationOf(accelerationKey, geometry, primitive);
+		});
+		const tree = acceleration.bvh;
 		for (const vertex of primitive.indices) {
 			if (vertex >= position.count) throw new Error('invalid-index');
 			bounds.expandByPoint(point.fromBufferAttribute(position, vertex));
 		}
-		const tree = buildOpticalMeshBVH(geometry);
 		bytes +=
 			primitive.indices.byteLength +
 			primitive.sourceTriangle.byteLength +

@@ -42,7 +42,12 @@ import {
 import { evaluatedDefinitionOf } from '$lib/content/definition-evaluation';
 import { evaluateFormMesh, formEvaluationKey } from '$lib/content/form-evaluation';
 import { buildFormGeometry } from '$lib/render/entities/form-geometry';
-import { buildOpticalMeshBVH, opticalBvhSlotOrder } from '$lib/render/bvh-adapter';
+import {
+	opticalAccelerationOf,
+	opticalAccelerationStore,
+	type OpticalAcceleration,
+} from '$lib/render/optics/acceleration';
+import type { buildOpticalMeshBVH } from '$lib/render/bvh-adapter';
 import {
 	prepareTraceOccurrence,
 	type SurfaceEvaluator,
@@ -116,7 +121,6 @@ export type DefinitionGeometryStats = {
 const definitionCache = new Map<string, EvaluatedDefinition | null>();
 const surfaceCache = new Map<string, MemberSurface>();
 const chartCache = new WeakMap<FormMesh, readonly MemberChart[] | null>();
-const accelerationCache = new Map<string, SharedAcceleration | null>();
 
 let counters = emptyCounters();
 
@@ -135,14 +139,23 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** Diagnostics: the work this module avoided. */
 export function definitionGeometryStats(): DefinitionGeometryStats {
-	return { ...counters };
+	// Acceleration is owned by the optical world, so its working counts come
+	// from that store's `s2:` namespace, not from a second cache here.
+	const acceleration = opticalAccelerationStore.stats('s2:');
+	return {
+		...counters,
+		accelerationsBuilt: acceleration.builds,
+		// A view hit is reuse too: the tree did not move, only the small record.
+		accelerationsReused: counters.accelerationsReused + acceleration.reuses,
+	};
 }
 
 /** Test and diagnostic hook: drop every retained evaluation. */
 export function resetDefinitionGeometryCaches(): void {
 	definitionCache.clear();
 	surfaceCache.clear();
-	accelerationCache.clear();
+	sharedAccelerations.clear();
+	opticalAccelerationStore.releasePrefix('s2:');
 	counters = emptyCounters();
 }
 
@@ -285,44 +298,57 @@ export type SharedAcceleration = {
 	readonly owned: BufferGeometry;
 };
 
+const sharedAccelerations = new Map<string, SharedAcceleration | null>();
+
 /**
  * The acceleration for one leaf body, keyed by the evaluated form content. Two
  * identical bays share every node; the occurrence is composed per use.
+ *
+ * The tree itself belongs to `opticalAccelerationStore`, the same owner V1's
+ * optical world uses, so a body captured by V1 and traced here has one tree.
+ * Only the small view over it is cached here; eviction of the optical entry
+ * costs a rebuild, never correctness.
  */
 export function sharedAcceleration(surface: MemberSurface): SharedAcceleration | null {
-	const hit = accelerationCache.get(surface.formKey);
-	if (hit !== undefined) {
+	const cached = sharedAccelerations.get(surface.formKey);
+	if (cached !== undefined) {
 		counters.accelerationsReused += 1;
-		return hit;
+		return cached;
 	}
-	const rendered = buildFormGeometry(surface.mesh, memberFrame(surface).plane);
-	const index = rendered.getIndex();
-	const position = rendered.getAttribute('position');
-	const ranges = activeTraceRanges({
-		indexCount: index ? index.count : position.count,
-		drawRange: rendered.drawRange,
-		// A native Form draws its whole index; the LF6 group policy adds nothing.
-		groups: null,
-	});
-	if ('kind' in ranges) {
-		rendered.dispose();
-		remember(accelerationCache, surface.formKey, null, DEFINITION_SURFACE_CACHE_LIMIT);
+	let acceleration: OpticalAcceleration;
+	try {
+		acceleration = opticalAccelerationStore.intern(`s2:${surface.formKey}`, () => {
+			const rendered = buildFormGeometry(surface.mesh, memberFrame(surface).plane);
+			const index = rendered.getIndex();
+			const position = rendered.getAttribute('position');
+			const ranges = activeTraceRanges({
+				indexCount: index ? index.count : position.count,
+				drawRange: rendered.drawRange,
+				// A native Form draws its whole index; the LF6 group policy adds nothing.
+				groups: null,
+			});
+			if ('kind' in ranges) throw new Error(ranges.code);
+			const primitive = ownedTracePrimitive(index ? index.array : null, ranges);
+			const owned = new BufferGeometry();
+			owned.setAttribute('position', position);
+			owned.setIndex(new BufferAttribute(primitive.indices, 1));
+			rendered.dispose();
+			return opticalAccelerationOf(`s2:${surface.formKey}`, owned, primitive, { targetLeafSize: 1 });
+		});
+	} catch {
+		// An empty or unaligned range has no tree; remember the refusal.
+		remember(sharedAccelerations, surface.formKey, null, DEFINITION_SURFACE_CACHE_LIMIT);
 		return null;
 	}
-	const primitive = ownedTracePrimitive(index ? index.array : null, ranges);
-	const owned = new BufferGeometry();
-	owned.setAttribute('position', position);
-	owned.setIndex(new BufferAttribute(primitive.indices, 1));
-	const bvh = buildOpticalMeshBVH(owned, { targetLeafSize: 1 });
-	rendered.dispose();
-	const slotOrder = opticalBvhSlotOrder(bvh, primitive.triangleCount);
-	counters.accelerationsBuilt += 1;
-	return remember(
-		accelerationCache,
-		surface.formKey,
-		{ formKey: surface.formKey, primitive, slotOrder, bvh, owned },
-		DEFINITION_SURFACE_CACHE_LIMIT,
-	);
+	const shared: SharedAcceleration = {
+		formKey: surface.formKey,
+		primitive: acceleration.primitive,
+		slotOrder: acceleration.slotOrder,
+		bvh: acceleration.bvh,
+		owned: acceleration.geometry,
+	};
+	remember(sharedAccelerations, surface.formKey, shared, DEFINITION_SURFACE_CACHE_LIMIT);
+	return shared;
 }
 
 /** Compose one occurrence over shared acceleration. Identity is per use. */

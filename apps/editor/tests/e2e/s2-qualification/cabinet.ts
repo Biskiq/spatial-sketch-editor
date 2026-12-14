@@ -15,12 +15,13 @@
  * member id and the outline/meridian key.
  */
 import type { MaterialId, SceneFormSource } from '@portfolio/project-model/scene';
-import type {
-	ObjectComponent,
-	ObjectDefinition,
-	ObjectLinearRepeat,
-	ObjectRepeatMember,
-	SceneAssemblyEntity,
+import {
+	remapObjectDefinition,
+	type ObjectComponent,
+	type ObjectDefinition,
+	type ObjectLinearRepeat,
+	type ObjectRepeatMember,
+	type SceneAssemblyEntity,
 } from '@portfolio/project-model/scene-planning';
 
 export const CABINET_DEFINITION_ID = 'def-collectors-cabinet';
@@ -258,4 +259,28 @@ export function cabinetRoot(
 		definitionId,
 		definitionRevision: revision,
 	};
+}
+
+/**
+ * A copy made exactly as `duplicate-object` makes one: every member identity is
+ * remapped, so no member id survives and no correspondence is carried over.
+ */
+export function independentCabinetCopy(
+	definition: ObjectDefinition,
+	suffix: string,
+): ObjectDefinition {
+	const ids: string[] = [];
+	for (const component of definition.components) ids.push(component.id);
+	for (const repeat of definition.repeats ?? []) {
+		for (const member of repeat.members) ids.push(member.id);
+	}
+	const remapped = remapObjectDefinition(definition, {
+		components: ids.map((from) => ({ from, to: `${from}-${suffix}` })),
+		repeats: (definition.repeats ?? []).map((repeat) => ({
+			from: repeat.id,
+			to: `${repeat.id}-${suffix}`,
+		})),
+	});
+	if (remapped.kind === 'refused') throw new Error(remapped.message);
+	return remapped.definition;
 }

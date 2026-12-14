@@ -76,7 +76,12 @@ export type GeometryStore = {
  * read the exact same geometry the renderer would draw.
  */
 export function constructGeometry(spec: GeometrySpec): BufferGeometry {
-	if (spec.kind === 'form') return buildFormGeometry(spec.mesh, spec.plane);
+	if (spec.kind === 'form') {
+		const geometry = buildFormGeometry(spec.mesh, spec.plane);
+		// One body, one name: the optical world and S2 intern the same tree key.
+		geometry.userData.opticalAccelerationKey = `s2:${spec.evaluationKey}`;
+		return geometry;
+	}
 	if (spec.kind === 'artwork-image') return artworkImageGeometry(spec);
 	if (spec.kind === 'artwork-frame') return artworkFrameGeometry(spec);
 	if (spec.kind === 'artwork-mat') return artworkMatGeometry(spec);

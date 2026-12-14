@@ -25,10 +25,7 @@ import {
 	type FormMesh,
 } from '@portfolio/geometry-core';
 import type { RuntimeScene, SceneEntity } from '@portfolio/project-model/scene';
-import {
-	remapObjectDefinition,
-	type ObjectDefinition,
-} from '@portfolio/project-model/scene-planning';
+import type { ObjectDefinition } from '@portfolio/project-model/scene-planning';
 import {
 	clearDefinitionEvaluationCache,
 	definitionEvaluationStats,
@@ -76,6 +73,7 @@ import {
 	CABINET_ROOT_ID,
 	CABINET_TWIN_ID,
 	CARCASE_ID,
+	independentCabinetCopy,
 	FINIAL_ID,
 	PLINTH_ID,
 	REINSERTED_BAY_ID,
@@ -124,24 +122,6 @@ function memberPaths(definition: ObjectDefinition): string[] {
 	return paths.sort();
 }
 
-/** A copy made exactly as `duplicate-object` makes one: every identity remapped. */
-function independentCopy(definition: ObjectDefinition, suffix: string): ObjectDefinition {
-	const ids: string[] = [];
-	for (const component of definition.components) ids.push(component.id);
-	for (const repeat of definition.repeats ?? []) {
-		for (const member of repeat.members) ids.push(member.id);
-	}
-	const remapped = remapObjectDefinition(definition, {
-		components: ids.map((from) => ({ from, to: `${from}-${suffix}` })),
-		repeats: (definition.repeats ?? []).map((repeat) => ({
-			from: repeat.id,
-			to: `${repeat.id}-${suffix}`,
-		})),
-	});
-	if (remapped.kind === 'refused') throw new Error(remapped.message);
-	return remapped.definition;
-}
-
 function surfaceOf(surface: MemberSurface): { mesh: FormMesh; frame: ReturnType<typeof memberFrameOf> } {
 	return {
 		mesh: surface.mesh,
@@ -160,7 +140,7 @@ function memberFrameOf(surface: MemberSurface) {
 
 describe('S2 · the Collector’s Cabinet through a revision journey', () => {
 	const journey = cabinetJourney();
-	const copy = independentCopy(journey.memberReinserted, 'copy');
+	const copy = independentCabinetCopy(journey.memberReinserted, 'copy');
 
 	it('expands the accepted source through the production draw path', () => {
 		resetCaches();

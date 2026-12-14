@@ -389,6 +389,24 @@ export type AuthoredSurfaceTarget = {
 	readonly memberPath: ObjectMemberPath;
 	readonly roleKeys: readonly string[] | null;
 	readonly cardinality: AuthoredTargetCardinality;
+	/**
+	 * An individually anchored detail (a mark, a pin, a measured point) also
+	 * names its intrinsic point on the role. A surviving role key alone does not
+	 * prove that the anchored point survived: the kernel transition must map the
+	 * point itself, and the mapped point must round-trip back to the same place.
+	 */
+	readonly anchor?: AuthoredAnchor;
+};
+
+export type AuthoredAnchor = {
+	readonly roleKey: string;
+	readonly intrinsic: Chart2;
+};
+
+export type RetainedAnchor = {
+	readonly memberPath: ObjectMemberPath;
+	readonly roleKey: string;
+	readonly intrinsic: Chart2;
 };
 
 export type AuthoredTargetOutcome =
@@ -397,6 +415,8 @@ export type AuthoredTargetOutcome =
 			readonly id: string;
 			readonly memberPath: ObjectMemberPath;
 			readonly roleKeys: readonly string[];
+			/** The anchored point, mapped to the surviving revision. */
+			readonly anchor?: RetainedAnchor;
 	  }
 	| {
 			readonly kind: 'retargeted';
@@ -406,6 +426,7 @@ export type AuthoredTargetOutcome =
 			readonly roleKeys: readonly string[];
 			/** True when a group target covered roles the revision created. */
 			readonly coveredBirths: boolean;
+			readonly anchors?: readonly RetainedAnchor[];
 	  }
 	/** The member identity survives but draws nothing; the record is preserved. */
 	| { readonly kind: 'dormant'; readonly id: string; readonly memberPath: ObjectMemberPath }
@@ -417,8 +438,9 @@ export type AuthoredTargetOutcome =
 			readonly reason:
 				| 'missing-member'
 				| 'ambiguous-successor'
-				| 'cardinality-conflict'
-				| 'role-missing';
+								 | 'cardinality-conflict'
+				| 'role-missing'
+				| 'anchor-lost';
 	  };
 
 export function retainAuthoredTargets(
@@ -490,6 +512,103 @@ export function retainAuthoredTargets(
 				toPaths: paths,
 				roleKeys: [...new Set(covered)],
 				coveredBirths: covered.some((key) => !previousRoles.includes(key)),
+			};
+		}
+		if (target.anchor !== undefined) {
+			// An anchored detail needs point evidence, not a key name.
+			if (target.cardinality !== 'singular' || paths.length !== 1) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'cardinality-conflict',
+				};
+			}
+			const successor = successors[0]!;
+			if (successor.surface === null) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'anchor-lost',
+				};
+			}
+			if (!successor.roleKeysBefore.includes(target.anchor.roleKey)) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'role-missing',
+				};
+			}
+			// A leaf transition maps within one role key, so the point is the
+			// evidence: the key alone is not.
+			const mapped = successor.surface.toNew(target.anchor.roleKey, target.anchor.intrinsic);
+			if (mapped === null || !successor.roleKeysAfter.includes(target.anchor.roleKey)) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'anchor-lost',
+				};
+			}
+			// The mapped point must map back to the old place. A mapping that only
+			// agrees on the role name is not evidence.
+			const back = successor.surface.toOld(target.anchor.roleKey, mapped);
+			if (back === null) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'anchor-lost',
+				};
+			}
+			const scale = Math.max(
+				1,
+				Math.abs(target.anchor.intrinsic[0]),
+				Math.abs(target.anchor.intrinsic[1]),
+			);
+			const drift = Math.max(
+				Math.abs(back[0] - target.anchor.intrinsic[0]),
+				Math.abs(back[1] - target.anchor.intrinsic[1]),
+			);
+			if (!(drift <= 1e-6 * scale)) {
+				return {
+					kind: 'unresolved',
+					id: target.id,
+					memberPath: target.memberPath,
+					reason: 'anchor-lost',
+				};
+			}
+			const retainedAnchor: RetainedAnchor = {
+				memberPath: successor.afterPath!,
+				roleKey: target.anchor.roleKey,
+				intrinsic: mapped,
+			};
+			const sameMember = paths[0] === target.memberPath;
+			const targetAllowsRole =
+				target.roleKeys === null || target.roleKeys.includes(target.anchor.roleKey);
+			if (
+				sameMember &&
+				targetAllowsRole &&
+				transitionClassOf(successor.surface, target.anchor.roleKey) !== 'ambiguous'
+			) {
+				return {
+					kind: 'kept',
+					id: target.id,
+					memberPath: target.memberPath,
+					roleKeys: [target.anchor.roleKey],
+					anchor: retainedAnchor,
+				};
+			}
+			return {
+				kind: 'retargeted',
+				id: target.id,
+				fromPath: target.memberPath,
+				toPaths: paths,
+				roleKeys: [target.anchor.roleKey],
+				coveredBirths: false,
+				anchors: [retainedAnchor],
 			};
 		}
 		const surviving = successors.flatMap((successor) =>
