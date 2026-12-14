@@ -33,6 +33,13 @@
  * that only touches the frame is still eligible, and a non-finite projection
  * leaves every receiver eligible. Off-screen receivers are counted, not refused:
  * they keep their authored response and report no unsupported-optics reason.
+ *
+ * The frustum reads the camera's **declared clip convention** — the WebGL
+ * `[-w, w]` depth range, the WebGPU `[0, w]` range and the reversed-depth flag —
+ * so the near and far planes match the projection the backend actually draws.
+ * The side planes are convention-independent. A camera realized for the observed
+ * backend carries the matching convention; a camera without one keeps the
+ * renderer-neutral WebGL default.
  */
 import { Frustum, Mesh, Sphere, type Camera, type Material, type Object3D } from 'three';
 import {
@@ -94,7 +101,11 @@ type MirrorCandidate = { mesh: Mesh; material: Material; plane: Plane; area: num
 function cameraFrustum(camera: Camera): Frustum | null {
 	const viewProjection = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
 	if (!viewProjection.elements.every(Number.isFinite)) return null;
-	return new Frustum().setFromProjectionMatrix(viewProjection);
+	return new Frustum().setFromProjectionMatrix(
+		viewProjection,
+		camera.coordinateSystem,
+		camera.reversedDepth === true,
+	);
 }
 
 /**

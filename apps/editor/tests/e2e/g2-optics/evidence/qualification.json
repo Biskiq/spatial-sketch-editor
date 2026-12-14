@@ -239,16 +239,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.2599999964237213,
-      "bareMs": 0.06499999761581421,
-      "extraMs": 0.19499999880790708,
+      "paneMs": 0.23500000238418578,
+      "bareMs": 0.06999999880790711,
+      "extraMs": 0.16500000357627867,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.5320000004768372,
-      "costBareMs": 0.07599999904632568,
-      "costExtraMs": 0.45600000143051145
+      "costPaneMs": 0.41,
+      "costBareMs": 0.07,
+      "costExtraMs": 0.33999999999999997
     },
     "cabinet": {
       "admitted": 3,
@@ -256,7 +256,7 @@
       "fallbackPanes": 1,
       "passes": 4,
       "capped": [
-        "pane-reflection-cap:de635c84-cc13-45bd-a4f8-5043645f816b"
+        "pane-reflection-cap:b085a9c9-9835-415d-aa4c-8ffbfd0968ca"
       ],
       "residency": {
         "at": [
@@ -328,9 +328,10 @@
         ]
       },
       "cost": {
-        "ms": 0.5900000015894572,
-        "bareMs": 0.08333333333333333,
-        "extraMs": 0.5066666682561238,
+        "ms": 0.6700000007947285,
+        "bareMs": 0.07333333094914754,
+        "differenceMs": 0.596666669845581,
+        "differenceIncludes": "optical passes and the primary mirror/pane draws the bare control hides",
         "resolution": [
           1280,
           720
@@ -360,11 +361,13 @@
         "overlapFallback": true,
         "overlapCapture": true,
         "instancedRefused": true,
+        "frustumConvention": true,
         "offscreenPanesSkipped": true,
         "offscreenMirrorSkipped": true,
         "orthographicFallback": true,
         "orthographicRecovery": true,
         "stageSnapshotAuthored": true,
+        "stageSnapshotProductionRoute": true,
         "stageSnapshotFreshShadow": true,
         "stageSnapshotLiveBinding": true,
         "w9FollowUp": true,
@@ -373,6 +376,7 @@
         "stackViewRefusal": true,
         "stackViewRecovery": true,
         "mirrorRefusedPane": true,
+        "rasterAdmissionOnDemand": true,
         "rasterDirectShadowed": true,
         "rasterDirectControl": true,
         "rasterDirectLabelled": true,
@@ -432,8 +436,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:0d858f23-d65c-4f1a-8181-447a00e7a148",
-            "pane-overlapping-view:bef2f5a0-84c8-47f0-8fbc-22f0cacc68bd"
+            "pane-overlapping-view:979342b3-4a7b-452a-a60a-b03a13ba6aad",
+            "pane-overlapping-view:d0874554-3062-4682-9d25-5c47530bfd1b"
           ],
           "recovered": 2
         },
@@ -447,7 +451,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:7cd4af18-67e3-402d-82a8-514ee2b6d26d"
+            "pane-nonplanar:a9e315b1-a795-49cc-a989-e12c8761e74d"
           ],
           "bytes": 524288,
           "recovered": [
@@ -519,9 +523,25 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:f6a59d38-2136-4d04-a6d7-52c9342c2236"
+            "pane-raster-direct:59934fdf-7f43-4913-811c-f7c81cf461f9"
           ],
-          "admitted": 1
+          "admitted": 1,
+          "admission": {
+            "frames": 2,
+            "pendingRequests": 0,
+            "values": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          }
         },
         "cap": {
           "reported": true,
@@ -591,14 +611,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:79853549-7b56-4e4b-9008-25c7aec1ffb9"
+            "pane-nonplanar:13f4f30b-729e-46f5-842c-2af407f50b34"
           ],
           "thick": [
-            "pane-thick:df6c8ea1-7fc4-425b-ae72-7b49875c4d2e"
+            "pane-thick:56c7aa13-f532-4253-82d1-0f36322c0d5c"
           ],
           "overlap": [
-            "pane-overlapping:d9dbe4c1-703d-40ce-829a-777f06442dfa",
-            "pane-overlapping:a3f5a6ef-78cf-488b-9cd6-c8f1468ebc29"
+            "pane-overlapping:8e71d972-a755-4a93-9858-80e95a47607a",
+            "pane-overlapping:eda5c09c-797a-4bab-9576-65057f381297"
           ],
           "centre": [
             0,
@@ -609,7 +629,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:87887b66-befc-40e1-98de-d1ef47167d6e"
+            "pane-instanced:cc26eed0-3f35-42a5-8740-2e3adc01f873"
           ]
         },
         "w9": {
@@ -635,6 +655,20 @@
           ],
           "requests": 1
         },
+        "frustum": {
+          "standard": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          },
+          "reversed": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          }
+        },
         "offscreen": {
           "panes": 2,
           "admitted": 2,
@@ -645,8 +679,8 @@
         },
         "orthographic": {
           "unsupported": [
-            "mirror-orthographic-clip:7a227937-ad07-4ce9-a7cb-75ffb8715b3d",
-            "pane-orthographic-clip:de4f67f4-4af1-4b54-8936-7b9069941295"
+            "mirror-orthographic-clip:1a22d596-2ab3-4a89-b46f-7fc0c8456a20",
+            "pane-orthographic-clip:c92fcc19-9545-4088-81ae-28936bb3aa65"
           ],
           "admitted": 0,
           "passes": 0,
@@ -654,8 +688,12 @@
         },
         "snapshot": {
           "authored": true,
+          "mode": "presenter-drawSnapshot",
+          "draws": 2,
           "live": 1,
           "after": 1,
+          "preserved": true,
+          "liveFrames": 2,
           "pane": [
             147,
             2,
@@ -673,9 +711,21 @@
               0
             ],
             "fresh": [
-              34,
-              34,
-              34
+              35,
+              35,
+              35
+            ]
+          },
+          "poses": {
+            "live": [
+              0,
+              3,
+              3
+            ],
+            "snapshot": [
+              2.4,
+              2.6,
+              3.2
             ]
           }
         },
@@ -979,16 +1029,16 @@
       "reflectedViews": 1
     },
     "frameCost": {
-      "paneMs": 0.8100000023841858,
+      "paneMs": 0.8449999988079071,
       "bareMs": 0.8300000011920929,
-      "extraMs": -0.01999999880790715,
+      "extraMs": 0.014999997615814165,
       "costResolution": [
         1280,
         720
       ],
-      "costPaneMs": 0.6679999995231628,
-      "costBareMs": 0.33599999904632566,
-      "costExtraMs": 0.33200000047683714
+      "costPaneMs": 0.6660000014305115,
+      "costBareMs": 0.33200000047683714,
+      "costExtraMs": 0.3340000009536744
     },
     "cabinet": {
       "admitted": 3,
@@ -996,7 +1046,7 @@
       "fallbackPanes": 1,
       "passes": 4,
       "capped": [
-        "pane-reflection-cap:a801896e-8532-4d87-858a-7535fbd036ec"
+        "pane-reflection-cap:d0dfee3e-c9f5-4d78-9337-8f611ebd66ce"
       ],
       "residency": {
         "at": [
@@ -1068,9 +1118,10 @@
         ]
       },
       "cost": {
-        "ms": 1.1166666666666667,
-        "bareMs": 0.5700000007947286,
-        "extraMs": 0.5466666658719381,
+        "ms": 1.106666668256124,
+        "bareMs": 0.5566666682561239,
+        "differenceMs": 0.55,
+        "differenceIncludes": "optical passes and the primary mirror/pane draws the bare control hides",
         "resolution": [
           1280,
           720
@@ -1100,11 +1151,13 @@
         "overlapFallback": true,
         "overlapCapture": true,
         "instancedRefused": true,
+        "frustumConvention": true,
         "offscreenPanesSkipped": true,
         "offscreenMirrorSkipped": true,
         "orthographicFallback": true,
         "orthographicRecovery": true,
         "stageSnapshotAuthored": true,
+        "stageSnapshotProductionRoute": true,
         "stageSnapshotFreshShadow": true,
         "stageSnapshotLiveBinding": true,
         "w9FollowUp": true,
@@ -1113,6 +1166,7 @@
         "stackViewRefusal": true,
         "stackViewRecovery": true,
         "mirrorRefusedPane": true,
+        "rasterAdmissionOnDemand": true,
         "rasterDirectShadowed": true,
         "rasterDirectControl": true,
         "rasterDirectLabelled": true,
@@ -1172,8 +1226,8 @@
         "redShadow": true,
         "stack": {
           "refused": [
-            "pane-overlapping-view:ad711ad9-53d8-48bb-8bb0-42fbc2fecd0d",
-            "pane-overlapping-view:4f22cb64-05d7-41ca-9e6f-b97d041a6224"
+            "pane-overlapping-view:bcefed6f-9fa7-4cfa-b990-c2a992cbd161",
+            "pane-overlapping-view:80d44249-2e1b-42e7-8204-52dd6969c89d"
           ],
           "recovered": 2
         },
@@ -1187,7 +1241,7 @@
         },
         "transition": {
           "unsupported": [
-            "pane-nonplanar:2b41097f-c0ec-4501-a9f5-d6eb38e56c4a"
+            "pane-nonplanar:66f0d2b0-c807-449e-b02f-2436ced74174"
           ],
           "bytes": 524288,
           "recovered": [
@@ -1259,9 +1313,25 @@
             "cast": true
           },
           "labels": [
-            "pane-raster-direct:e45cf548-9de9-4145-a2da-8c0ebef42a9b"
+            "pane-raster-direct:64fc0763-bb5e-4b71-b574-43fcfa70842c"
           ],
-          "admitted": 1
+          "admitted": 1,
+          "admission": {
+            "frames": 2,
+            "pendingRequests": 0,
+            "values": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          }
         },
         "cap": {
           "reported": true,
@@ -1331,14 +1401,14 @@
         },
         "fallback": {
           "nonplanar": [
-            "pane-nonplanar:ae40ab72-343a-47ff-85a6-a13492eef24f"
+            "pane-nonplanar:29ab1d79-4fe5-452e-9566-b4023978d97b"
           ],
           "thick": [
-            "pane-thick:8b826aa6-75af-45ce-a702-44feaa679274"
+            "pane-thick:ea09c74d-cd29-425c-9c75-70158428591f"
           ],
           "overlap": [
-            "pane-overlapping:a80092ad-758b-452d-81eb-3a8c90a1cc23",
-            "pane-overlapping:54b79000-8be7-490c-b087-3168388989a5"
+            "pane-overlapping:8bc03a23-355f-4d0e-a832-02a6087d2830",
+            "pane-overlapping:07db51e7-d87c-473e-850d-3cd3f2e32901"
           ],
           "centre": [
             0,
@@ -1349,7 +1419,7 @@
         "instanced": {
           "admitted": 0,
           "unsupported": [
-            "pane-instanced:82aa2190-dc2a-4dd5-9d60-a78ab5395043"
+            "pane-instanced:a584b5a7-f541-44e7-864d-10cedbfa21d0"
           ]
         },
         "w9": {
@@ -1375,6 +1445,20 @@
           ],
           "requests": 1
         },
+        "frustum": {
+          "standard": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          },
+          "reversed": {
+            "insideFar": false,
+            "outsideFar": true,
+            "outsideNear": true,
+            "insideNear": false
+          }
+        },
         "offscreen": {
           "panes": 2,
           "admitted": 2,
@@ -1385,8 +1469,8 @@
         },
         "orthographic": {
           "unsupported": [
-            "mirror-orthographic-clip:388e0001-19d0-492a-9d8b-040e709996ee",
-            "pane-orthographic-clip:170819cd-7ff8-44e2-97d3-3442895cd89e"
+            "mirror-orthographic-clip:e4d2d1a0-2689-4334-8def-c040f259cc7f",
+            "pane-orthographic-clip:1ca17186-e041-4862-a5ec-4a8a379b3f34"
           ],
           "admitted": 0,
           "passes": 0,
@@ -1394,8 +1478,12 @@
         },
         "snapshot": {
           "authored": true,
+          "mode": "presenter-drawSnapshot",
+          "draws": 2,
           "live": 1,
           "after": 1,
+          "preserved": true,
+          "liveFrames": 2,
           "pane": [
             147,
             2,
@@ -1413,9 +1501,21 @@
               0
             ],
             "fresh": [
-              34,
-              34,
-              34
+              35,
+              35,
+              35
+            ]
+          },
+          "poses": {
+            "live": [
+              0,
+              3,
+              3
+            ],
+            "snapshot": [
+              2.4,
+              2.6,
+              3.2
             ]
           }
         },

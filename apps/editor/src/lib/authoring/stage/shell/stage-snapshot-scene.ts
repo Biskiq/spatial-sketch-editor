@@ -10,7 +10,10 @@
  *
  * It is a plain module so the snapshot host and the G2 probe call the same
  * function: the probe's pixel witness is the snapshot's real path, not a copy of
- * it. The scene state change is synchronous; no renderer state is touched here.
+ * it. The production host passes the presentation owner's `drawSnapshot` scope
+ * as its draw route, so the facade's ordinary `draw` cannot prepare optics at
+ * the snapshot pose. The scene state change is synchronous; no renderer state is
+ * touched here.
  */
 import type { Camera, Scene } from 'three';
 import { beginSnapshotScene } from '../../../render/resources/local-reflection-capture-scene';

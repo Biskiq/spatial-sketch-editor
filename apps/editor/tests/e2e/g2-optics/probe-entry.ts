@@ -213,6 +213,13 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	await renderer.init();
 	const rawRender = renderer.render.bind(renderer);
 	const optics = createFrameOptics({ renderer, rawRender });
+	/** Draw and discover with the backend's actual clip and reversed-depth convention. */
+	function adoptCameraConvention(camera: PerspectiveCamera): void {
+		camera.coordinateSystem = renderer.coordinateSystem;
+		(camera as unknown as { _reversedDepth: boolean })._reversedDepth =
+			renderer.reversedDepthBuffer;
+		camera.updateProjectionMatrix();
+	}
 	// A linear readback target: the probe compares physical ratios and sRGB
 	// differences, so the encode must happen exactly once, in `measure.ts`.
 	const target = new RenderTarget(SIZE, SIZE, { type: UnsignedByteType });
@@ -257,6 +264,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 
 	async function draw(scene: Scene, camera: PerspectiveCamera): Promise<Frame> {
 		scene.updateMatrixWorld(true);
+		adoptCameraConvention(camera);
 		camera.updateMatrixWorld(true);
 		optics.prepare(scene, camera, null);
 		renderer.setRenderTarget(target);
@@ -283,6 +291,7 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	): Promise<Uint8Array> {
 		presenter.setInkLayer(inkLayer);
 		scene.updateMatrixWorld(true);
+		adoptCameraConvention(camera);
 		camera.updateMatrixWorld(true);
 		renderer.setRenderTarget(target);
 		presenter.draw(scene, camera, () => renderer.render(scene, camera));
@@ -303,30 +312,42 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		draw: drawWith,
 		raw: async (scene, camera) => {
 			scene.updateMatrixWorld(true);
+			adoptCameraConvention(camera);
 			camera.updateMatrixWorld(true);
 			renderer.setRenderTarget(target);
 			rawRender(scene, camera);
 			return readRows(target);
 		},
-		snapshot: async (scene, camera, inspect) => {
+		snapshot: async (scene, camera, snapshotPresenter, inspect) => {
 			scene.updateMatrixWorld(true);
+			adoptCameraConvention(camera);
 			camera.updateMatrixWorld(true);
 			renderer.setRenderTarget(target);
 			let inspected = false;
-			// The production Stage snapshot seam: authored occurrences for this
-			// synchronous draw, then the live bindings are re-asserted before the read.
+			// The production route: the facade calls the presenter's ordinary draw;
+			// the owner's explicit snapshot purpose makes that draw forward without
+			// optics. Headless, `presenter.draw` is the same entry the facade uses,
+			// so `inspected` sees exactly what the snapshot would draw.
 			drawStageSnapshotScene(
 				scene,
 				camera,
 				(drawScene, drawCamera) => {
-					inspected = inspect?.() ?? true;
-					rawRender(drawScene, drawCamera);
+					snapshotPresenter.drawSnapshot(() =>
+						snapshotPresenter.draw(drawScene, drawCamera, () => {
+							inspected = inspect?.() ?? true;
+							rawRender(drawScene, drawCamera);
+						}),
+					);
 				},
 				null,
 			);
 			await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1);
 			pixels.set(await readRows(target));
-			return { pixels: pixels.slice(), inspected };
+			return {
+				pixels: pixels.slice(),
+				inspected,
+				snapshotDraws: snapshotPresenter.stats().snapshotDraws,
+			};
 		},
 		read: readHalf,
 		half: halfToFloat,
@@ -441,7 +462,8 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 	const restoredResidency = residencyOf(restoredStats);
 	const restoredThrough = meanPatch(restoredFrame, SIZE, greenPixelAt.x, greenPixelAt.y, 3);
 	// Frame cost at product resolution: the full World plus the cap's four optical
-	// passes. Bare hides the optical receivers from the same scene.
+	// passes. The bare control hides the mirror and every pane, so the difference
+	// also includes their primary receiver draws, not only the optical passes.
 	const cabinetWidth = 1280;
 	const cabinetHeight = 720;
 	const cabinetCostTarget = new RenderTarget(cabinetWidth, cabinetHeight, {
@@ -501,7 +523,9 @@ export async function runProbe(backend: 'webgpu' | 'webgl2'): Promise<unknown> {
 		cost: {
 			ms: cabinetMs,
 			bareMs: cabinetBareMs,
-			extraMs: cabinetMs - cabinetBareMs,
+			differenceMs: cabinetMs - cabinetBareMs,
+			differenceIncludes:
+				'optical passes and the primary mirror/pane draws the bare control hides',
 			resolution: [cabinetWidth, cabinetHeight] as [number, number],
 		},
 		pixels: { greenThrough: cabinetThrough, redInFrame: cabinetRed },

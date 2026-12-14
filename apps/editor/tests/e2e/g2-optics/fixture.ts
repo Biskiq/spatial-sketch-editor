@@ -47,6 +47,7 @@ import {
 import { createMaterialStore } from '../../../src/lib/render/resources/material-store';
 import type { MaterialDescriptor } from '../../../src/lib/render/resources/material-descriptor';
 import { reflectCamera } from '../../../src/lib/render/optical/mirror-geometry';
+import { discoverOpticalReceivers } from '../../../src/lib/render/optical/receiver-discovery';
 import { createOpticalCapture } from '../../../src/lib/render/optics/capture';
 import { OpticalScene } from '../../../src/lib/render/optics/scene';
 import { queryOpticalScene } from '../../../src/lib/render/optics/query';
@@ -100,12 +101,16 @@ export type FixtureContext = {
 	): Promise<Uint8Array>;
 	/** Draw with the real renderer, outside the presenter (a capture unit). */
 	raw(scene: Scene, camera: PerspectiveCamera): Promise<Uint8Array>;
-	/** Draw through the Stage snapshot's own scene seam; return the pixels. */
+	/**
+	 * Draw through the Stage snapshot's production route: the presenter's explicit
+	 * snapshot purpose around its ordinary draw and the authored scene seam.
+	 */
 	snapshot(
 		scene: Scene,
 		camera: PerspectiveCamera,
+		presenter: FramePresenter,
 		inspect?: () => boolean,
-	): Promise<{ pixels: Uint8Array; inspected: boolean }>;
+	): Promise<{ pixels: Uint8Array; inspected: boolean; snapshotDraws: number }>;
 	half(bits: number): number;
 };
 
@@ -702,6 +707,10 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	sun.shadow.camera.updateProjectionMatrix();
 	sunScene.add(sunFloor, sun, sun.target);
 	const sunCamera = cameraAt([0, 0.7, 4], [0, 0, 0]);
+	// The production Stage updates shadows on change. Keep the open baseline on
+	// the same policy: one due map, then a stable frame.
+	sun.shadow.autoUpdate = false;
+	sun.shadow.needsUpdate = true;
 	// The first shadowed frame also compiles the receiving pipeline; measure after it.
 	await context.draw(presenter, sunScene, sunCamera);
 	const sunOpen = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
@@ -710,20 +719,34 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	sunPane.position.y = 1.5;
 	sunPane.castShadow = true;
 	sunScene.add(sunPane);
-	// The secondary passes render no shadow map; the World draw refreshes it with
-	// the pane visible. Mark the map due and warm the pipeline, then read the
-	// settled frame: the newly admitted occurrence's depth pipeline can spend its
-	// first draw compiling, and WebGPU does not always show a new caster on the
-	// frame that first binds it.
+	// The caster set changed, so the light owner marks the map due. Every frame
+	// after the first is one the optics stage requested through the surface; no
+	// blind warm-up is allowed to stand in for production recovery.
 	sun.shadow.needsUpdate = true;
-	for (let frame = 0; frame < 8; frame += 1) await context.draw(presenter, sunScene, sunCamera);
-	const sunThrough = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
+	let sunRequests = 0;
+	let sunFrames = 0;
+	let sunFrame: Uint8Array | null = null;
+	const sunValues: number[][] = [];
+	presenter.setFrameRequester(() => {
+		sunRequests += 1;
+	});
+	do {
+		sunRequests = 0;
+		sunFrame = await context.draw(presenter, sunScene, sunCamera);
+		sunValues.push(mean(sunFrame, SIZE / 2, SIZE / 2));
+		sunFrames += 1;
+	} while (sunRequests > 0 && sunFrames < 4);
+	presenter.setFrameRequester(null);
+	const sunThrough = mean(sunFrame!, SIZE / 2, SIZE / 2);
 	const sunStats = presenter.stats().optics;
+	const sunSettled = sunValues[sunValues.length - 1]!;
 	const rasterLabels = sunStats.unsupported.filter((reason) =>
 		reason.startsWith('pane-raster-direct:'),
 	);
 	// The control: an ordinary lit sheet at the same place must cast the shadow,
 	// so the witness distinguishes "shadows are off" from "this material cannot".
+	// Its depth pipeline is warmed by a due map per frame; this is a control, not
+	// the on-demand admission witness.
 	sunPane.visible = false;
 	const sunControl = new Mesh(
 		new PlaneGeometry(4, 4),
@@ -733,9 +756,12 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	sunControl.position.y = 1.5;
 	sunControl.castShadow = true;
 	sunScene.add(sunControl);
-	sun.shadow.needsUpdate = true;
-	for (let frame = 0; frame < 8; frame += 1) await context.draw(presenter, sunScene, sunCamera);
-	const sunOpaque = mean(await context.draw(presenter, sunScene, sunCamera), SIZE / 2, SIZE / 2);
+	let sunOpaqueFrame: Uint8Array | null = null;
+	for (let frame = 0; frame < 2; frame += 1) {
+		sun.shadow.needsUpdate = true;
+		sunOpaqueFrame = await context.draw(presenter, sunScene, sunCamera);
+	}
+	const sunOpaque = mean(sunOpaqueFrame!, SIZE / 2, SIZE / 2);
 	const shadowMapState = {
 		enabled: context.renderer.shadowMap.enabled,
 		map: Boolean(sun.shadow.map),
@@ -800,11 +826,12 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	w9Scene.remove(w9Floor, w9Pane, w9Sun, w9Sun.target);
 
 	// ------------------------------- a Stage snapshot draws the authored pane
-	// A snapshot has its own camera and screen coordinates. A bound occurrence
-	// samples the live frame's resolved sources, so the snapshot would read the
-	// wrong pixel. The production snapshot seam swaps every occurrence back to
-	// its authored response for the draw. The map is due (a light move) before the
-	// snapshot: its own full draw must refresh it, not reuse the stale one.
+	// The production host draws through the presentation owner: the facade calls
+	// the presenter's ordinary draw, and the explicit snapshot purpose makes that
+	// draw forward without resolving optics. The snapshot pose differs from the
+	// live camera, so a live occurrence would sample the wrong pixel. The map is
+	// due (a light move) before the fresh snapshot: its own full draw must refresh
+	// it, not reuse the stale one.
 	const snapScene = new Scene();
 	snapScene.background = new Color(0x000000);
 	const snapFloor = new Mesh(
@@ -825,6 +852,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	snapSun.shadow.camera.near = 0.1;
 	snapSun.shadow.camera.far = 20;
 	snapSun.shadow.camera.updateProjectionMatrix();
+	// The production Stage updates shadows on change, not every frame.
 	snapSun.shadow.autoUpdate = false;
 	snapSun.shadow.needsUpdate = true;
 	const snapPane = new Mesh(new PlaneGeometry(1, 1), redPane.material);
@@ -834,14 +862,29 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	snapScene.add(snapFloor, snapPane, snapSun, snapSun.target);
 	const snapCamera = cameraAt([0, 3, 3], [0, 0, 0]);
 	// The live presenter admits the pane and refreshes the due map with the pane
-	// visible. The floor at the origin is under the pane in that overhead map.
-	for (let frame = 0; frame < 2; frame += 1) await context.draw(presenter, snapScene, snapCamera);
+	// visible. Follow exactly the frames the surface requests; this is the
+	// production on-demand route, not a fixed warm-up.
+	let snapRequests = 0;
+	let snapFrames = 0;
+	presenter.setFrameRequester(() => {
+		snapRequests += 1;
+	});
+	do {
+		snapRequests = 0;
+		await context.draw(presenter, snapScene, snapCamera);
+		snapFrames += 1;
+	} while (snapRequests > 0 && snapFrames < 4);
+	presenter.setFrameRequester(null);
 	const snapLive = presenter.stats().optics;
-	const snapFloorAt = pixelOf(snapCamera, new Vector3(0, 0, 0));
-	const snapShadowed = mean(
-		await context.draw(presenter, snapScene, snapCamera),
-		snapFloorAt.x,
-		snapFloorAt.y,
+	const snapshotCamera = cameraAt([2.4, 2.6, 3.2], [0, 0.35, 0]);
+	const snapshotFloorAt = pixelOf(snapshotCamera, new Vector3(0, 0, 0));
+	const snapshotPaneAt = pixelOf(snapshotCamera, new Vector3(0, 1.5, 0));
+	// A pre-move snapshot at the snapshot pose: the authored pane on its shadow.
+	const staleSnapshot = await context.snapshot(snapScene, snapshotCamera, presenter);
+	const snapshotFloorStale = mean(
+		staleSnapshot.pixels,
+		snapshotFloorAt.x,
+		snapshotFloorAt.y,
 	);
 	// Move the light: the origin is now lit along the new direction, and the map is
 	// due. Only a snapshot that refreshes it can show the lit floor.
@@ -849,17 +892,70 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 	snapSun.updateMatrixWorld(true);
 	snapSun.shadow.needsUpdate = true;
 	let snapshotAuthored = false;
-	const snapshot = await context.snapshot(snapScene, snapCamera, () => {
+	const snapshot = await context.snapshot(snapScene, snapshotCamera, presenter, () => {
 		snapshotAuthored = snapPane.material === redPane.material;
 		return snapshotAuthored;
 	});
-	const snapshotFloor = mean(snapshot.pixels, snapFloorAt.x, snapFloorAt.y);
-	const snapPaneAt = pixelOf(snapCamera, new Vector3(0, 1.5, 0));
-	const snapshotPane = mean(snapshot.pixels, snapPaneAt.x, snapPaneAt.y);
-	const snapRestored = await context.draw(presenter, snapScene, snapCamera);
+	const snapshotFloor = mean(snapshot.pixels, snapshotFloorAt.x, snapshotFloorAt.y);
+	const snapshotPane = mean(snapshot.pixels, snapshotPaneAt.x, snapshotPaneAt.y);
+	// The snapshot purpose must leave the live binding and the live optical frame
+	// where they were; the owner prepared for the presenting camera, not for the
+	// snapshot pose.
 	const snapLiveAfter = presenter.stats().optics;
-	const snapshotPaneRestored = mean(snapRestored, snapPaneAt.x, snapPaneAt.y);
+	const snapPreserved = snapPane.material !== redPane.material;
+	const snapRestored = await context.draw(presenter, snapScene, snapCamera);
+	const restoredPaneAt = pixelOf(snapCamera, new Vector3(0, 1.5, 0));
+	const snapshotPaneRestored = mean(snapRestored, restoredPaneAt.x, restoredPaneAt.y);
 	snapScene.remove(snapFloor, snapPane, snapSun, snapSun.target);
+
+	// ------------------- frustum eligibility follows the drawn clip convention
+	// The side planes are shared, but the WebGPU [0, w] range and reversed depth
+	// move the near and far planes. The helper must read the camera's declared
+	// convention; a boundary sphere that only touches a plane stays eligible.
+	const conventionCamera = (reversedDepth: boolean) => {
+		const camera = new PerspectiveCamera(40, 1, 1, 10);
+		camera.position.set(0, 0, 0);
+		camera.lookAt(0, 0, -1);
+		camera.coordinateSystem = context.renderer.coordinateSystem;
+		(camera as unknown as { _reversedDepth: boolean })._reversedDepth = reversedDepth;
+		camera.updateProjectionMatrix();
+		camera.updateMatrixWorld(true);
+		return camera;
+	};
+	const mirrorAt = (z: number) => {
+		const mesh = new Mesh(new PlaneGeometry(0.16, 0.16), sharedMetal);
+		mesh.position.z = z;
+		return mesh;
+	};
+	const frustumScene = new Scene();
+	const justInsideFar = mirrorAt(-9.4);
+	const beyondFar = mirrorAt(-10.3);
+	const justOutsideNear = mirrorAt(-0.4);
+	const insideNear = mirrorAt(-1.8);
+	frustumScene.add(justInsideFar, beyondFar, justOutsideNear, insideNear);
+	const frustumOffscreen = (reversedDepth: boolean) => {
+		const receivers = discoverOpticalReceivers(frustumScene, conventionCamera(reversedDepth));
+		return {
+			insideFar: receivers.offscreen.includes(`mirror-offscreen:${justInsideFar.uuid}`),
+			outsideFar: receivers.offscreen.includes(`mirror-offscreen:${beyondFar.uuid}`),
+			outsideNear: receivers.offscreen.includes(`mirror-offscreen:${justOutsideNear.uuid}`),
+			insideNear: receivers.offscreen.includes(`mirror-offscreen:${insideNear.uuid}`),
+		};
+	};
+	const frustumConvention = {
+		standard: frustumOffscreen(false),
+		reversed: frustumOffscreen(true),
+	};
+	const frustumGate =
+		!frustumConvention.standard.insideFar &&
+		frustumConvention.standard.outsideFar &&
+		frustumConvention.standard.outsideNear &&
+		!frustumConvention.standard.insideNear &&
+		!frustumConvention.reversed.insideFar &&
+		frustumConvention.reversed.outsideFar &&
+		frustumConvention.reversed.outsideNear &&
+		!frustumConvention.reversed.insideNear;
+	frustumScene.remove(justInsideFar, beyondFar, justOutsideNear, insideNear);
 
 	// ---------------------- off-screen receivers take no reflection slot (M1)
 	// Two large panes behind the camera would sort first by area and consume the
@@ -1168,13 +1264,20 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			instancedStats.admittedPanes === 0 &&
 			instancedStats.unsupported.filter((reason) => reason.startsWith('pane-instanced:')).length === 1 &&
 			instancedReleased,
+		frustumConvention: frustumGate,
 		offscreenPanesSkipped: offscreenPaneGate,
 		offscreenMirrorSkipped: offscreenMirrorGate,
 		orthographicFallback: orthoFallback,
 		orthographicRecovery: orthoRecovery,
 		stageSnapshotAuthored:
 			snapshot.inspected && snapshotAuthored && snapshotPane[0]! > 40 && snapshotPane[1]! < 80,
-		stageSnapshotFreshShadow: snapShadowed[0]! < 30 && snapshotFloor[0]! > 20,
+		stageSnapshotProductionRoute:
+			staleSnapshot.snapshotDraws === 1 &&
+			snapshot.snapshotDraws === 2 &&
+			snapPreserved &&
+			snapLiveAfter.passes === snapLive.passes &&
+			snapFrames <= 3,
+		stageSnapshotFreshShadow: snapshotFloorStale[0]! < 30 && snapshotFloor[0]! > 20,
 		stageSnapshotLiveBinding:
 			snapLive.admittedPanes === 1 &&
 			snapLiveAfter.admittedPanes === 1 &&
@@ -1188,6 +1291,11 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 		stackViewRefusal: stackRefused.fallbackPanes === 2 && stackReasons.length === 2,
 		stackViewRecovery: stackRecovered.admittedPanes === 2 && stackRecovered.fallbackPanes === 0,
 		mirrorRefusedPane: redInMirror > 100 && redShadow,
+		rasterAdmissionOnDemand:
+			sunStats.admittedPanes === 1 &&
+			sunFrames <= 3 &&
+			sunRequests === 0 &&
+			sunSettled[0]! < 3,
 		rasterDirectShadowed:
 			sunStats.admittedPanes === 1 && sunOpen[0]! > 40 && sunThrough[0]! < 3,
 		rasterDirectControl: sunOpaque[0]! < 3,
@@ -1317,6 +1425,11 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				shadowMap: shadowMapState,
 				labels: rasterLabels,
 				admitted: sunStats.admittedPanes,
+				admission: {
+					frames: sunFrames,
+					pendingRequests: sunRequests,
+					values: sunValues,
+				},
 			},
 			cap: {
 				reported: capReported,
@@ -1352,6 +1465,7 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 				open: w9Open,
 				requests: w9FirstRequests,
 			},
+			frustum: frustumConvention,
 			offscreen: {
 				panes: offscreenPanes.offscreenPanes,
 				admitted: offscreenPanes.admittedPanes,
@@ -1368,11 +1482,19 @@ export async function runProductionFixture(context: FixtureContext): Promise<Fix
 			},
 			snapshot: {
 				authored: snapshotAuthored,
+				mode: 'presenter-drawSnapshot',
+				draws: snapshot.snapshotDraws,
 				live: snapLive.admittedPanes,
 				after: snapLiveAfter.admittedPanes,
+				preserved: snapPreserved,
+				liveFrames: snapFrames,
 				pane: snapshotPane,
 				restoredPane: snapshotPaneRestored,
-				floor: { stale: snapShadowed, fresh: snapshotFloor },
+				floor: { stale: snapshotFloorStale, fresh: snapshotFloor },
+				poses: {
+					live: snapCamera.position.toArray(),
+					snapshot: snapshotCamera.position.toArray(),
+				},
 			},
 			greenInReflection,
 			greenInBackground,
