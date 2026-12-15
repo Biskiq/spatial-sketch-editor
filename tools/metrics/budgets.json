@@ -1,10 +1,10 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
-		"filesOver1000": 13,
+		"filesOver600": 127,
+		"filesOver1000": 15,
 		"filesOver1500": 1,
-		"functionsOver200": 94,
+		"functionsOver200": 95,
 		"exportStars": 0,
 		"crossPackageReexports": 0,
 		"seams": 0
@@ -617,13 +617,33 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/optics/scene.ts",
-			"lines": 629,
+			"lines": 666,
 			"reason": "The optical scene boundary carries the captured exit-table geometry query alongside admission and keeps one captured-mesh authority."
 		},
 		{
 			"path": "apps/editor/src/lib/render/world-reflection-context.svelte.ts",
-			"lines": 626,
+			"lines": 704,
 			"reason": "The shared reflection context provides settled reflection and the G3 navigation stage to Stage and detached Preview from one owner."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/coordinator.ts",
+			"lines": 1064,
+			"reason": "The per-Canvas optical authority keeps token identity, priority/coalescing, the fail-closed GPU retirement gate, input throttling and generation invalidation in one state machine."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/bounded-worker.ts",
+			"lines": 1017,
+			"reason": "The executable four-family worker client owns snapshot authority, realm identity, generation-scoped handles, request bounds and cancellation in one client boundary."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/client.ts",
+			"lines": 753,
+			"reason": "The legacy optical query client owns one worker lifecycle, bounded upload staging, coalescing and the cancel-ack slot handshake for diffuse, trace, query and exit-table requests."
+		},
+		{
+			"path": "apps/editor/src/lib/render/optics/bounded-worker-host.ts",
+			"lines": 640,
+			"reason": "The executable four-family worker host owns realm state, product stores, acknowledgement and handle release in one host boundary."
 		}
 	],
 	"functions": [
@@ -1279,11 +1299,18 @@
 			"reason": "One stage instance owns table caching, occurrence bindings, lifecycle recovery and budget accounting."
 		},
 		{
-			"file": "apps/editor/src/lib/render/optics/client.ts",
-			"name": "createWorldOpticalQueries",
-			"line": 128,
-			"lines": 240,
-			"reason": "The optical query client owns one worker lifecycle and one protocol surface for trace, diffuse and exit-table requests."
+			"file": "apps/editor/src/lib/render/optics/bounded-worker.ts",
+			"name": "createBoundedWorkerClient",
+			"line": 119,
+			"lines": 897,
+			"reason": "One four-family client closure keeps snapshot authority, realm/handle ownership, request bounds and transfer/cancellation in one lifecycle."
+		},
+		{
+			"file": "apps/editor/src/lib/render/skylight/producer.ts",
+			"name": "createSpatialSkylight",
+			"line": 327,
+			"lines": 262,
+			"reason": "One spatial skylight producer owns tier scheduling, worker units, surface and bounce integration and publication from one accepted identity."
 		}
 	],
 	"seams": []

@@ -18,12 +18,7 @@
  */
 import type { CubeRenderTarget, WebGPURenderer } from 'three/webgpu';
 import { CubeRenderTarget as CubeTarget, PMREMGenerator } from 'three/webgpu';
-import {
-	HalfFloatType,
-	LinearMipmapLinearFilter,
-	LinearSRGBColorSpace,
-	type Texture,
-} from 'three';
+import { HalfFloatType, LinearMipmapLinearFilter, LinearSRGBColorSpace, type Texture } from 'three';
 import {
 	beginLinearCapture,
 	restoreRenderer,
@@ -69,9 +64,24 @@ export type LocalPmremGuards = {
 };
 
 export type SlicedFilterStep =
-	| { readonly status: 'progress'; readonly slice: PmremSlice; readonly completed: number; readonly total: number }
-	| { readonly status: 'complete'; readonly filtered: FilteredPmrem; readonly completed: number; readonly total: number }
-	| { readonly status: 'cancelled'; readonly reason: string; readonly completed: number; readonly total: number };
+	| {
+			readonly status: 'progress';
+			readonly slice: PmremSlice;
+			readonly completed: number;
+			readonly total: number;
+	  }
+	| {
+			readonly status: 'complete';
+			readonly filtered: FilteredPmrem;
+			readonly completed: number;
+			readonly total: number;
+	  }
+	| {
+			readonly status: 'cancelled';
+			readonly reason: string;
+			readonly completed: number;
+			readonly total: number;
+	  };
 
 export type LocalPmremSlicedJob = {
 	readonly slices: readonly PmremSlice[];
@@ -118,7 +128,9 @@ export type SlicedPmremScheduleOptions = {
  * guards before and after every slice, drops the target exactly once on
  * cancellation/failure, and hands it over exactly once when complete.
  */
-export function createSlicedPmremSchedule(options: SlicedPmremScheduleOptions): LocalPmremSlicedJob {
+export function createSlicedPmremSchedule(
+	options: SlicedPmremScheduleOptions,
+): LocalPmremSlicedJob {
 	const slices = options.slices ?? pmremSlices();
 	const filtered = options.acquire();
 	let next = 0;
@@ -390,7 +402,8 @@ export function createLocalPmremFilter(
 			if (disposed) throw new Error('local PMREM filter is disposed');
 			// One generator/job at a time: cancel an unfinished previous staging job
 			// so it can never mix slices from two captures in the shared source cube.
-			if (activeJob !== null && !activeJob.done && !activeJob.cancelled) activeJob.cancel('superseded');
+			if (activeJob !== null && !activeJob.done && !activeJob.cancelled)
+				activeJob.cancel('superseded');
 			let job: LocalPmremSlicedJob;
 			if (canSlice()) {
 				job = createSlicedPmremSchedule({
