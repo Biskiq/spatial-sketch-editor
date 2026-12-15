@@ -2,20 +2,20 @@
  * G4 · minimum explicit U receiver contract types and constants.
  *
  * Stage 3b may add an exact-event U contribution at a receiver without
- * committing to Stage 4's adaptive angular or spectral representations. The
- * contract is deliberately narrow: a surface query and frame, an outgoing
- * direction, a material/frame generation and spectral/unit basis, exact
- * incoming directional first-arrival events whose score already includes
- * incident projected flux (the receiver must not apply another arrival
- * cosine), and a tagged nonnegative radiance response. Anything outside that
- * narrow envelope — Charlie sheen without a qualified joint kernel, replay-only
- * stores, missing functionals or an absent kernel — fails closed to an
- * explicit fallback that requests a full explicit suffix.
+ * committing to Stage 4's adaptive angular or spectral representations. A query
+ * names its leaf, snapshot, field/response/material/frame generations and a
+ * point on the surface. The store carries an explicit covered support polygon
+ * in chart coordinates; identity alone does not establish compatibility. The
+ * query point must be contained in the support polygon, the snapshot and
+ * generations must match, and covered support must be distinguished from
+ * sampled zero and from unsupported queries. Each source is evaluated
+ * separately and returned as an attributable contribution for gain
+ * recombination; there is no inseparable multi-source aggregate.
  */
 import type { Vec3 } from '../atmosphere/types';
 import { freezeContract, type ValidationIssue } from './contract';
 import type { MomentRequirement } from './response';
-import type { SurfaceAddress } from './address';
+import type { CoverageState, SurfaceAddress } from './address';
 import type { CoverageMask } from './coverage';
 import type { FieldUnits, SpectralModel } from './units';
 
@@ -53,13 +53,48 @@ export type UExactEvent = {
 	readonly eventFamily: UResponseFamily;
 };
 
+/** A point in a support chart: (u,v) for s1-chart or (b0,b1) for barycentric. */
+export type UChartPoint = {
+	readonly s: number;
+	readonly t: number;
+};
+
+export type UReceiverSupportRegion =
+	| {
+			readonly kind: 's1-chart-polygon';
+			readonly chartId: string;
+			readonly vertices: readonly UChartPoint[];
+	  }
+	| {
+			readonly kind: 'triangle-barycentric-polygon';
+			readonly vertices: readonly UChartPoint[];
+	  };
+
+/** Supported leaf region with explicit coverage and generation identity. */
+export type UReceiverSupport = {
+	readonly leafId: string;
+	readonly snapshotKey: string;
+	readonly fieldGeneration: string;
+	readonly responseGeneration: string;
+	readonly materialGeneration: string;
+	readonly frameGeneration: string;
+	readonly coverage: CoverageState;
+	readonly areaM2: number;
+	readonly supportErrorM2: number;
+	readonly region: UReceiverSupportRegion;
+};
+
 export type UReceiverQuery = {
 	readonly contract: typeof U_RECEIVER_CONTRACT_NAME;
 	readonly version: typeof U_RECEIVER_CONTRACT_VERSION;
 	readonly address: SurfaceAddress;
-	readonly outgoingDirection: Vec3;
+	readonly leafId: string;
+	readonly snapshotKey: string;
+	readonly fieldGeneration: string;
+	readonly responseGeneration: string;
 	readonly materialGeneration: string;
 	readonly frameGeneration: string;
+	readonly outgoingDirection: Vec3;
 	readonly spectral: SpectralModel;
 	readonly units: FieldUnits;
 	readonly family: UResponseFamily;
@@ -72,8 +107,12 @@ export type UReceiverStore = {
 	readonly version: typeof U_RECEIVER_CONTRACT_VERSION;
 	readonly address: SurfaceAddress;
 	readonly leafId: string;
+	readonly snapshotKey: string;
+	readonly fieldGeneration: string;
+	readonly responseGeneration: string;
 	readonly materialGeneration: string;
 	readonly frameGeneration: string;
+	readonly support: UReceiverSupport;
 	readonly spectral: SpectralModel;
 	readonly units: FieldUnits;
 	readonly families: readonly UResponseFamily[];
@@ -92,7 +131,9 @@ export type UResponseOutput =
 			readonly nodes: readonly { readonly wavelengthNm: number; readonly value: number }[];
 	  };
 
+/** Per-source kernel; the evaluator never asks for a multi-source aggregate. */
 export type UResponseKernel = (
+	sourceId: string,
 	events: readonly UExactEvent[],
 	query: UReceiverQuery,
 ) => UResponseOutput | null;
@@ -105,6 +146,7 @@ export type UReceiverUnsupportedReason =
 	| 'identity-mismatch'
 	| 'hemisphere-mismatch'
 	| 'coverage-unavailable'
+	| 'support-mismatch'
 	| 'kernel-unavailable';
 
 export type UContributionTag = {
@@ -114,10 +156,21 @@ export type UContributionTag = {
 	readonly valueKind: 'physical-measurement' | 'provisional';
 };
 
+export type UReceiverContribution = {
+	readonly sourceId: string;
+	readonly output: UResponseOutput;
+	readonly tag: UContributionTag;
+};
+
 export type UReceiverDecision =
 	| {
 			readonly status: 'evaluate';
 			readonly events: readonly UExactEvent[];
+			readonly valueKind: 'physical-measurement' | 'provisional';
+	  }
+	| {
+			readonly status: 'sampled-zero';
+			readonly zeroKind: 'sampled-zero';
 			readonly valueKind: 'physical-measurement' | 'provisional';
 	  }
 	| {
@@ -136,8 +189,17 @@ export type UReceiverResult =
 	| {
 			readonly status: 'radiance';
 			readonly valueKind: 'physical-measurement' | 'provisional';
-			readonly output: UResponseOutput;
-			readonly tags: readonly UContributionTag[];
+			readonly contributions: readonly UReceiverContribution[];
+			readonly addressKey: string;
+			readonly leafId: string;
+			readonly coverage: CoverageMask;
+			readonly replayManifestKey: string;
+	  }
+	| {
+			readonly status: 'sampled-zero';
+			readonly zeroKind: 'sampled-zero';
+			readonly valueKind: 'physical-measurement' | 'provisional';
+			readonly contributions: readonly UReceiverContribution[];
 			readonly addressKey: string;
 			readonly leafId: string;
 			readonly coverage: CoverageMask;
@@ -165,10 +227,12 @@ export const U_RECEIVER_MIN_STAGE_3B = freezeContract({
 	requiredCapabilities: [
 		'surface-address-side-frame-and-outgoing-hemisphere',
 		'material-generation-frame-generation-and-leaf-binding',
+		'query-leaf-snapshot-and-generation-containment-in-support-polygon',
+		'explicit-sampled-zero-versus-unsupported-fallback',
 		'rgb-monochromatic-or-coupled-spectral-basis',
 		'exact-incoming-first-arrival-events-with-incident-projected-flux',
 		'explicit-lambert-and-coupled-dielectric-diffuse-families',
-		'tagged-nonnegative-radiance-with-coverage-and-replay-keys',
+		'separately-attributable-per-source-contributions-for-gain-recombination',
 		'explicit-fallback-for-joint-sheen-replay-only-or-missing-functionals',
 	],
 	deferredToStage4: [

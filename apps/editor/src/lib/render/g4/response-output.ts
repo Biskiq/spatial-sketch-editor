@@ -2,7 +2,7 @@
  * G4 · response output values (RGB, monochromatic and coupled spectral).
  */
 import type { Rgb } from '../atmosphere/types';
-import { issue, isFiniteNumber, type ValidationIssue } from './contract';
+import { issue, isFiniteNumber, isNonNegativeFinite, type ValidationIssue } from './contract';
 
 export type ResponseOutputPolicy =
 	| { readonly kind: 'rgb'; readonly value: Rgb }
@@ -11,6 +11,33 @@ export type ResponseOutputPolicy =
 			readonly kind: 'coupled-spectral';
 			readonly nodes: readonly { wavelengthNm: number; value: number }[];
 	  };
+
+/** Shared scalar iteration/nonnegative check for response-shaped outputs. */
+export function validateNonnegativeResponseScalars(
+	value: unknown,
+	path: string,
+	issues: ValidationIssue[],
+	options: { readonly code?: string; readonly message?: string } = {},
+): void {
+	if (typeof value !== 'object' || value === null) return;
+	const out = value as Record<string, unknown>;
+	const code = options.code ?? 'negative-response-output';
+	const message = options.message ?? 'Response output values must be finite and nonnegative.';
+	const check = (scalar: unknown, scalarPath: string) => {
+		if (!isNonNegativeFinite(scalar)) issues.push(issue(scalarPath, code, message));
+	};
+	if (out.kind === 'rgb' && Array.isArray(out.value))
+		out.value.forEach((entry, index) => {
+			check(entry, `${path}.value[${index}]`);
+		});
+	else if (out.kind === 'monochromatic') check(out.value, `${path}.value`);
+	else if (out.kind === 'coupled-spectral' && Array.isArray(out.nodes))
+		(out.nodes as unknown[]).forEach((raw, index) => {
+			const node = raw as Record<string, unknown>;
+			if (typeof node === 'object' && node !== null)
+				check(node.value, `${path}.nodes[${index}].value`);
+		});
+}
 
 export function validateResponseOutputPolicy(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];

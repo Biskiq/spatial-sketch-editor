@@ -53,6 +53,7 @@ export type QueryRejectionCode =
 	| 'missing-functional'
 	| 'unsupported-query'
 	| 'spectral-mismatch'
+	| 'identity-mismatch'
 	| 'replay-only-requires-events';
 
 export type FieldQueryDecision =
@@ -237,6 +238,18 @@ function admitURadiance(
 		return rejected('invalid-query', 'Invalid surface address on U query measure.');
 	if (JSON.stringify(query.query.address) !== JSON.stringify(query.measure.address))
 		return rejected('invalid-query', 'U query address must match the measured surface address.');
+	if (query.measure.leaf.kind !== 'eligible' || query.query.leafId !== query.measure.leaf.leafId)
+		return rejected('identity-mismatch', 'U query leaf must match the measured leaf binding.');
+	if (query.query.snapshotKey !== field.snapshotKey)
+		return rejected(
+			'identity-mismatch',
+			'U query snapshot differs from the reconstructed field snapshot.',
+		);
+	if (query.query.fieldGeneration !== field.fieldGeneration)
+		return rejected(
+			'identity-mismatch',
+			'U query field generation differs from the reconstructed field.',
+		);
 	if (JSON.stringify(query.query.spectral) !== JSON.stringify(field.spectral))
 		return rejected('spectral-mismatch', 'U query spectral model differs from the field basis.');
 	const required = [...query.query.requiredMoments];

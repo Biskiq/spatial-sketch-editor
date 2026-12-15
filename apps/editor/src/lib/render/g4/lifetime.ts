@@ -1,10 +1,11 @@
 /**
- * G4 · lifetime and invalidation matrix.
+ * G4 · lifetime validation and invalidation planning.
  *
- * Each change class maps to the artifacts it may invalidate and the artifacts
- * it must preserve. This is the executable form of the architecture's §7
- * change classes; a planner returns the invalidated keys and whether a retrace
- * is needed. Ordinary G3 caches are never dropped by a G4-only change.
+ * Public entry point. Types and action vocabulary live in `lifetime-types.ts`;
+ * the executable change-class matrix lives in `lifetime-matrix.ts`. Each
+ * artifact receives one decision: reuse-unconditional, reuse-conditional with a
+ * verified dependency proof, invalidate, or delegate to the incumbent ordinary
+ * render, shadow or transport owner. Unknown dependencies withhold by default.
  */
 import {
 	issue,
@@ -13,283 +14,116 @@ import {
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+import { G4_LIFETIME_MATRIX } from './lifetime-matrix';
+import {
+	ARTIFACT_KINDS,
+	CHANGE_CLASSES,
+	type ArtifactDecision,
+	type ArtifactKind,
+	type ChangeClass,
+	type DecisionOutcome,
+	type DecisionResolution,
+	type InvalidationContext,
+	type InvalidationPlan,
+	type LifetimeRow,
+} from './lifetime-types';
 
-export type ChangeClass =
-	| 'camera-or-exposure'
-	| 'gain-only'
-	| 'final-response-only'
-	| 'source-shape'
-	| 'source-spectrum'
-	| 'source-position'
-	| 'source-direction'
-	| 'source-profile'
-	| 'geometry'
-	| 'roughness'
-	| 'ior'
-	| 'beer-absorption'
-	| 'coverage'
-	| 'participant-transform'
-	| 'pinned-content'
-	| 'lobe-composition'
-	| 'weather-fog'
-	| 'refinement'
-	| 'storage-pressure'
-	| 'gesture'
-	| 'escape'
-	| 'save'
-	| 'undo'
-	| 'asset-import'
-	| 'new-project';
+export {
+	ARTIFACT_KINDS,
+	CHANGE_CLASSES,
+	type ArtifactDecision,
+	type ArtifactKind,
+	type ChangeClass,
+	type DecisionOutcome,
+	type DecisionResolution,
+	type DependencyProof,
+	type IncumbentOwner,
+	type InvalidationContext,
+	type InvalidationPlan,
+	type LifetimeAction,
+	type LifetimeRow,
+} from './lifetime-types';
+export { G4_LIFETIME_MATRIX } from './lifetime-matrix';
 
-export type ArtifactKind =
-	| 'g4-response'
-	| 'g4-field'
-	| 'g4-u'
-	| 'g4-operator'
-	| 'g4-replay'
-	| 'g4-publication'
-	| 'ordinary-render'
-	| 'ordinary-shadow'
-	| 'ordinary-cache'
-	| 'pending-publication';
-
-export const CHANGE_CLASSES: readonly ChangeClass[] = [
-	'camera-or-exposure',
-	'gain-only',
-	'final-response-only',
-	'source-shape',
-	'source-spectrum',
-	'source-position',
-	'source-direction',
-	'source-profile',
-	'geometry',
-	'roughness',
-	'ior',
-	'beer-absorption',
-	'coverage',
-	'participant-transform',
-	'pinned-content',
-	'lobe-composition',
-	'weather-fog',
-	'refinement',
-	'storage-pressure',
-	'gesture',
-	'escape',
-	'save',
-	'undo',
-	'asset-import',
-	'new-project',
-];
-
-/** A plan says which artifacts are invalidated and which must be preserved. */
-export type LifetimeRow = {
-	readonly change: ChangeClass;
-	readonly invalidates: readonly ArtifactKind[];
-	readonly preserves: readonly ArtifactKind[];
-	readonly retrace: 'none' | 'proposal-only' | 'partial' | 'full';
-	readonly note: string;
-};
-
-export type InvalidationPlan = {
-	readonly change: ChangeClass;
-	readonly invalidated: readonly ArtifactKind[];
-	readonly preserved: readonly ArtifactKind[];
-	readonly retrace: 'none' | 'proposal-only' | 'partial' | 'full';
-	readonly wholeWorldRestart: boolean;
-	readonly note: string;
-};
-
-const ALL_G4: readonly ArtifactKind[] = [
-	'g4-response',
-	'g4-field',
-	'g4-u',
-	'g4-operator',
-	'g4-replay',
-	'g4-publication',
-];
-const ORDINARY: readonly ArtifactKind[] = ['ordinary-render', 'ordinary-shadow', 'ordinary-cache'];
-
-function unique<T>(list: readonly T[]): T[] {
-	return [...new Set(list)];
+export function validateDependencyProof(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (typeof value !== 'object' || value === null) {
+		issues.push(issue(path, 'invalid-dependency-proof', 'A dependency proof must be an object.'));
+		return issues;
+	}
+	const p = value as Record<string, unknown>;
+	if (!CHANGE_CLASSES.includes(p.change as ChangeClass))
+		issues.push(issue(`${path}.change`, 'unknown-change-class', 'Unknown proof change class.'));
+	if (!ARTIFACT_KINDS.includes(p.artifact as ArtifactKind))
+		issues.push(issue(`${path}.artifact`, 'unknown-artifact-kind', 'Unknown proof artifact kind.'));
+	for (const key of ['dependency', 'artifactKey', 'currentArtifactKey'] as const)
+		if (!isNonEmptyString(p[key]))
+			issues.push(issue(`${path}.${key}`, 'invalid-proof-field', `${key} is required.`));
+	if (p.verified !== true)
+		issues.push(
+			issue(`${path}.verified`, 'unverified-proof', 'Dependency proof must be verified.'),
+		);
+	if (
+		isNonEmptyString(p.artifactKey) &&
+		isNonEmptyString(p.currentArtifactKey) &&
+		p.artifactKey !== p.currentArtifactKey
+	)
+		issues.push(
+			issue(
+				`${path}.currentArtifactKey`,
+				'stale-proof',
+				'Proof artifact key must equal the current artifact key.',
+			),
+		);
+	return issues;
 }
 
-export const G4_LIFETIME_MATRIX: readonly LifetimeRow[] = [
-	{
-		change: 'camera-or-exposure',
-		invalidates: ['g4-publication'],
-		preserves: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'Projection, exposure and grading only; no field, transport, operator or ordinary world cache changes.',
-	},
-	{
-		change: 'gain-only',
-		invalidates: ['g4-publication'],
-		preserves: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'Existing positive channels recombine with g/baseGain. A never-positive or newly added source needs a fresh stratum, not a gain-only edit.',
-	},
-	{
-		change: 'final-response-only',
-		invalidates: ['g4-response', 'g4-publication'],
-		preserves: ['g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'A response span change may recombine the existing field when the span matrix permits; U replay is kept only for qualified representations. Withheld or out-of-span changes preserve nothing claimed and must request explicit evidence.',
-	},
-	{
-		change: 'source-shape',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Source geometry/shape changes the proposal measure and emitted distribution; ordinary world is unchanged.',
-	},
-	{
-		change: 'source-spectrum',
-		invalidates: ['g4-response', 'g4-field', 'g4-operator', 'g4-replay', 'g4-publication'],
-		preserves: ['g4-u', ...ORDINARY],
-		retrace: 'full',
-		note: 'Spectral model or source spectrum changes projection/operator basis. A surviving U store is revalidated against its spectral generation.',
-	},
-	{
-		change: 'source-position',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Source movement invalidates proposal strata and all dependent G4 products.',
-	},
-	{
-		change: 'source-direction',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Source orientation/profile changes emitted rays; no G4 product may be reused.',
-	},
-	{
-		change: 'source-profile',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Emission profile/IES/gobo geometry is part of the source stratum identity.',
-	},
-	{
-		change: 'geometry',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Opaque geometry changes visibility, exchange overlap and receiver leaf support.',
-	},
-	{
-		change: 'roughness',
-		invalidates: ['g4-response', 'g4-u', 'g4-publication'],
-		preserves: ['g4-field', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'partial',
-		note: 'Roughness changes local/coupled response and specular paths; incident field exchange remains valid until coverage changes.',
-	},
-	{
-		change: 'ior',
-		invalidates: ['g4-response', 'g4-u', 'g4-publication'],
-		preserves: ['g4-field', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'partial',
-		note: 'IOR changes specular and coupled-dielectric transport; classical interface caches remain owned by V1/G3.',
-	},
-	{
-		change: 'beer-absorption',
-		invalidates: ['g4-response', 'g4-field', 'g4-u', 'g4-publication'],
-		preserves: ['g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'partial',
-		note: 'Solid-medium absorption changes attenuating transport; exchange operator lease cannot cross this change unless its signature is revalidated.',
-	},
-	{
-		change: 'coverage',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Coverage/support edits change visibility and valid leaf domains; missing coverage is not sampled zero.',
-	},
-	{
-		change: 'participant-transform',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'A moved occurrence changes surface addresses, frames, exchange overlaps and source worlds.',
-	},
-	{
-		change: 'pinned-content',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'A pin digest mismatch changes the accepted snapshot key; content hits cannot bypass it.',
-	},
-	{
-		change: 'lobe-composition',
-		invalidates: ['g4-response', 'g4-u', 'g4-publication'],
-		preserves: ['g4-field', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'partial',
-		note: 'Mixed-receiver classification and sheen/closure decomposition change local evaluation; field moments remain valid if their basis does not change.',
-	},
-	{
-		change: 'weather-fog',
-		invalidates: ['g4-field', 'g4-u', 'g4-replay', 'g4-publication'],
-		preserves: ['g4-response', 'g4-operator', ...ORDINARY],
-		retrace: 'partial',
-		note: 'Weather/fog changes participating media and sky/environment transport but not ordinary material caches.',
-	},
-	{
-		change: 'refinement',
-		invalidates: ['g4-publication'],
-		preserves: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'Bandwidth/reconstruction refinement preserves raw pages and operator factors; only the reconstructed display/publication generation advances.',
-	},
-	{
-		change: 'storage-pressure',
-		invalidates: ['g4-replay', 'g4-publication'],
-		preserves: ['g4-field', ...ORDINARY],
-		retrace: 'partial',
-		note: 'Evicting retained logs or pages requires replay-aware rebuild; operator and response caches remain unless their lease expires.',
-	},
-	{
-		change: 'gesture',
-		invalidates: ['g4-publication'],
-		preserves: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'Interactive camera/gesture state does not invalidate settled G4 evidence; progressive publication may continue.',
-	},
-	{
-		change: 'escape',
-		invalidates: ['g4-publication'],
-		preserves: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', ...ORDINARY],
-		retrace: 'none',
-		note: 'Escape cancels current progressive/provisional work; settled components and ordinary caches remain.',
-	},
-	{
-		change: 'save',
-		invalidates: [],
-		preserves: [...ALL_G4, ...ORDINARY],
-		retrace: 'none',
-		note: 'Save persists accepted authored/source state only; derived G4 products are never written into the project.',
-	},
-	{
-		change: 'undo',
-		invalidates: ['g4-response', 'g4-field', 'g4-u', 'g4-operator', 'g4-replay', 'g4-publication'],
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Undo to a previous accepted state requires exact snapshot/content equality for reuse; a content-key collision does not qualify.',
-	},
-	{
-		change: 'asset-import',
-		invalidates: ALL_G4,
-		preserves: ORDINARY,
-		retrace: 'full',
-		note: 'Imported asset bytes/materials change content digests and participant descriptors.',
-	},
-	{
-		change: 'new-project',
-		invalidates: ALL_G4,
-		preserves: [],
-		retrace: 'full',
-		note: 'New project resets session identity and all project-scoped caches; no previously derived G4 state survives.',
-	},
-];
+export function validateArtifactDecision(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (typeof value !== 'object' || value === null) {
+		issues.push(issue(path, 'invalid-artifact-decision', 'An artifact decision is required.'));
+		return issues;
+	}
+	const d = value as Record<string, unknown>;
+	if (!ARTIFACT_KINDS.includes(d.artifact as ArtifactKind))
+		issues.push(issue(`${path}.artifact`, 'unknown-artifact-kind', 'Unknown artifact kind.'));
+	if (
+		!['reuse-unconditional', 'reuse-conditional', 'invalidate', 'delegate'].includes(
+			String(d.action),
+		)
+	)
+		issues.push(issue(`${path}.action`, 'unknown-lifetime-action', 'Unknown lifetime action.'));
+	if (d.action === 'reuse-conditional' && !isNonEmptyString(d.dependency))
+		issues.push(
+			issue(`${path}.dependency`, 'missing-dependency', 'Conditional reuse needs a dependency.'),
+		);
+	if (
+		d.action === 'delegate' &&
+		!['render-owner', 'shadow-owner', 'transport-owner'].includes(String(d.delegateTo))
+	)
+		issues.push(
+			issue(`${path}.delegateTo`, 'missing-delegate-owner', 'Delegation needs an incumbent owner.'),
+		);
+	if (d.action !== 'reuse-conditional' && d.dependency !== undefined)
+		issues.push(
+			issue(
+				`${path}.dependency`,
+				'unexpected-dependency',
+				'Dependency only applies to conditional reuse.',
+			),
+		);
+	if (d.action !== 'delegate' && d.delegateTo !== undefined)
+		issues.push(
+			issue(
+				`${path}.delegateTo`,
+				'unexpected-delegate-owner',
+				'delegateTo only applies to delegation.',
+			),
+		);
+	if (!isNonEmptyString(d.reason))
+		issues.push(issue(`${path}.reason`, 'missing-decision-reason', 'A reason is required.'));
+	return issues;
+}
 
 export function validateLifetimeRow(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
@@ -297,30 +131,39 @@ export function validateLifetimeRow(value: unknown, path = '$'): ValidationIssue
 		issues.push(issue(path, 'invalid-lifetime-row', 'A lifetime row must be an object.'));
 		return issues;
 	}
-	const row = value as Record<string, unknown>;
-	if (!CHANGE_CLASSES.includes(row.change as ChangeClass))
+	const rowValue = value as Record<string, unknown>;
+	if (!CHANGE_CLASSES.includes(rowValue.change as ChangeClass))
 		issues.push(issue(`${path}.change`, 'unknown-change-class', 'Unknown G4 change class.'));
-	for (const key of ['invalidates', 'preserves'] as const) {
-		if (
-			!Array.isArray(row[key]) ||
-			!(row[key] as unknown[]).every((entry) => typeof entry === 'string')
-		)
+	if (!['none', 'proposal-only', 'partial', 'full'].includes(String(rowValue.retrace)))
+		issues.push(issue(`${path}.retrace`, 'invalid-retrace-kind', 'Unknown retrace requirement.'));
+	if (!isNonEmptyString(rowValue.note))
+		issues.push(issue(`${path}.note`, 'invalid-lifetime-note', 'A lifetime note is required.'));
+	if (!Array.isArray(rowValue.decisions)) {
+		issues.push(
+			issue(`${path}.decisions`, 'missing-decisions', 'Artifact decisions are required.'),
+		);
+		return issues;
+	}
+	const seen = new Set<string>();
+	rowValue.decisions.forEach((entry, index) => {
+		const base = `${path}.decisions[${index}]`;
+		for (const problem of validateArtifactDecision(entry, base)) issues.push(problem);
+		const artifact = (entry as Record<string, unknown> | undefined)?.artifact;
+		if (typeof artifact === 'string') {
+			if (seen.has(artifact))
+				issues.push(issue(base, 'duplicate-artifact-decision', 'Artifact decision repeated.'));
+			seen.add(artifact);
+		}
+	});
+	for (const artifact of ARTIFACT_KINDS)
+		if (!seen.has(artifact))
 			issues.push(
 				issue(
-					`${path}.${key}`,
-					'invalid-artifact-list',
-					`${key} must be a list of artifact kinds.`,
+					`${path}.decisions`,
+					'missing-artifact-decision',
+					`Every row must decide ${artifact}.`,
 				),
 			);
-		else if (new Set(row[key] as string[]).size !== (row[key] as string[]).length)
-			issues.push(
-				issue(`${path}.${key}`, 'duplicate-artifact-kind', `${key} must not contain duplicates.`),
-			);
-	}
-	if (!['none', 'proposal-only', 'partial', 'full'].includes(String(row.retrace)))
-		issues.push(issue(`${path}.retrace`, 'invalid-retrace-kind', 'Unknown retrace requirement.'));
-	if (!isNonEmptyString(row.note))
-		issues.push(issue(`${path}.note`, 'invalid-lifetime-note', 'A lifetime note is required.'));
 	return issues;
 }
 
@@ -329,57 +172,114 @@ export function readLifetimeRow(value: unknown, path = '$'): ValidationResult<Li
 }
 
 export function lifetimeRow(change: ChangeClass): LifetimeRow {
-	const row = G4_LIFETIME_MATRIX.find((entry) => entry.change === change);
-	if (!row) throw new Error(`Unknown G4 change class: ${change}`);
-	return row;
+	const found = G4_LIFETIME_MATRIX.find((entry) => entry.change === change);
+	if (!found) throw new Error(`Unknown G4 change class: ${change}`);
+	return found;
 }
 
-/** Plan an invalidation: invalidated artifacts are removed; preserved artifacts are never rewritten. */
-export function planInvalidation(change: ChangeClass): InvalidationPlan {
-	const row = lifetimeRow(change);
-	const invalidated = unique(row.invalidates);
-	const preserves = unique(row.preserves);
-	const overlap = invalidated.filter((kind) => preserves.includes(kind));
-	if (overlap.length)
-		throw new Error(
-			`Invalid lifetime row ${change}: artifact both invalidated and preserved: ${overlap.join(', ')}`,
-		);
+function resolveConditional(
+	decision: ArtifactDecision,
+	change: ChangeClass,
+	context: InvalidationContext,
+): DecisionResolution {
+	const dependency = decision.dependency!;
+	const base = {
+		artifact: decision.artifact,
+		action: decision.action,
+		dependency,
+	};
+	const currentKey = context.artifactKeys?.[decision.artifact];
+	if (!isNonEmptyString(currentKey))
+		return {
+			...base,
+			outcome: 'withheld',
+			reason: `Withheld: current artifact key for ${decision.artifact} is unknown.`,
+		};
+	const proof = context.proofs?.find(
+		(entry) =>
+			entry.change === change &&
+			entry.artifact === decision.artifact &&
+			entry.dependency === dependency,
+	);
+	if (!proof)
+		return {
+			...base,
+			outcome: 'withheld',
+			reason: `Withheld: no dependency proof "${dependency}" for ${decision.artifact}.`,
+		};
+	if (
+		!proof.verified ||
+		proof.artifactKey !== proof.currentArtifactKey ||
+		proof.artifactKey !== currentKey
+	)
+		return {
+			...base,
+			outcome: 'withheld',
+			reason: `Withheld: dependency proof "${dependency}" is unverified or stale.`,
+		};
 	return {
-		change,
-		invalidated,
-		preserved: preserves,
-		retrace: row.retrace,
-		wholeWorldRestart: change === 'new-project' || change === 'pinned-content' || change === 'undo',
-		note: row.note,
+		...base,
+		outcome: 'reusable',
+		reason: `${decision.reason} Verified proof "${dependency}" matches the current artifact key.`,
 	};
 }
 
-/** True only when ordinary G3 caches must survive the change (all non-project-reset rows). */
-export function preservesOrdinaryCaches(change: ChangeClass): boolean {
-	if (change === 'new-project') return false;
-	return lifetimeRow(change).preserves.some((kind) => kind.startsWith('ordinary-'));
+/** Plan an invalidation with conservative conditional withholding and owner delegation. */
+export function planInvalidation(
+	change: ChangeClass,
+	context: InvalidationContext = {},
+): InvalidationPlan {
+	const lifetime = lifetimeRow(change);
+	const decisions: DecisionResolution[] = lifetime.decisions.map((decision) => {
+		if (decision.action === 'invalidate')
+			return {
+				artifact: decision.artifact,
+				action: decision.action,
+				outcome: 'invalidated',
+				reason: decision.reason,
+			};
+		if (decision.action === 'reuse-unconditional')
+			return {
+				artifact: decision.artifact,
+				action: decision.action,
+				outcome: 'reusable',
+				reason: decision.reason,
+			};
+		if (decision.action === 'delegate')
+			return {
+				artifact: decision.artifact,
+				action: decision.action,
+				outcome: 'delegated',
+				delegateTo: decision.delegateTo,
+				reason: decision.reason,
+			};
+		return resolveConditional(decision, change, context);
+	});
+	const pick = (outcome: DecisionOutcome) =>
+		decisions.filter((entry) => entry.outcome === outcome).map((entry) => entry.artifact);
+	return {
+		change,
+		decisions,
+		reusable: pick('reusable'),
+		withheld: pick('withheld'),
+		invalidated: pick('invalidated'),
+		delegated: pick('delegated'),
+		retrace: lifetime.retrace,
+		wholeWorldRestart: change === 'new-project' || change === 'pinned-content' || change === 'undo',
+		note: lifetime.note,
+	};
 }
 
 export function validateLifetimeMatrix(): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	const seen = new Set<string>();
-	for (const row of G4_LIFETIME_MATRIX) {
-		for (const problem of validateLifetimeRow(row)) issues.push(problem);
-		if (seen.has(row.change))
+	for (const entry of G4_LIFETIME_MATRIX) {
+		for (const problem of validateLifetimeRow(entry)) issues.push(problem);
+		if (seen.has(entry.change))
 			issues.push(
-				issue('$.matrix', 'duplicate-change-class', `Duplicate change class ${row.change}.`),
+				issue('$.matrix', 'duplicate-change-class', `Duplicate change class ${entry.change}.`),
 			);
-		seen.add(row.change);
-		const invalid = new Set(row.invalidates);
-		const overlap = row.preserves.filter((kind) => invalid.has(kind));
-		if (overlap.length)
-			issues.push(
-				issue(
-					'$.matrix',
-					'invalid-preserve-overlap',
-					`${row.change} both invalidates and preserves ${overlap.join(', ')}.`,
-				),
-			);
+		seen.add(entry.change);
 	}
 	for (const change of CHANGE_CLASSES)
 		if (!seen.has(change))

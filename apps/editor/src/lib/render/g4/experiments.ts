@@ -1,12 +1,8 @@
 /**
- * G4 · bounded interactive feasibility experiments for Stages 2c and 3c.
+ * G4 · bounded interactive feasibility manifest and validation.
  *
- * These are finite, predeclared acceptance experiments for the interactive
- * slice: they do not revive the suspended comprehensive benchmarking
- * programme, do not add scheduled CI performance gates, and do not make
- * wall-clock thresholds correctness requirements. Each experiment names a
- * small deterministic scene, viewport, sample/query cap, explicit stop point
- * and observable behavioural outcome.
+ * Public entry point. Experiment definitions, measurement declarations and
+ * types live in `experiment-definitions.ts`.
  */
 import {
 	issue,
@@ -17,327 +13,71 @@ import {
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+import {
+	FEASIBILITY_CAP_KEYS,
+	FEASIBILITY_MEASUREMENT_KINDS,
+	STAGE_2C_EXPERIMENTS,
+	STAGE_3C_EXPERIMENTS,
+	type FeasibilityCapKey,
+	type FeasibilityExperiment,
+	type FeasibilityManifest,
+	type FeasibilityMeasurementKind,
+	type FeasibilityStage,
+} from './experiment-definitions';
 
-export type FeasibilityStage = '2c' | '3c';
+export {
+	STAGE_2C_EXPERIMENTS,
+	STAGE_3C_EXPERIMENTS,
+	type ExperimentAssertion,
+	type ExperimentDomain,
+	type ExperimentStopPoint,
+	type FeasibilityCapKey,
+	type FeasibilityExperiment,
+	type FeasibilityExperimentBase,
+	type FeasibilityManifest,
+	type FeasibilityMeasurement,
+	type FeasibilityMeasurementKind,
+	type FeasibilityStage,
+} from './experiment-definitions';
 
-export type ExperimentDomain = 'webgpu' | 'webgl2';
-
-export type ExperimentStopPoint =
-	| 'after-pilot-chunk'
-	| 'after-split'
-	| 'after-rebin'
-	| 'after-solve'
-	| 'after-transfer'
-	| 'before-install'
-	| 'after-install';
-
-export type ExperimentAssertion =
-	| 'first-pass-valid'
-	| 'progressive-complete-publication'
-	| 'cancel-retains-prior-valid-generation'
-	| 'chunk-invariance'
-	| 'rollback-and-release'
-	| 'pixel-replacement-visible'
-	| 'captures-shadows-artwork-marks-protected'
-	| 'exclusive-vs-duplicate-negative-control'
-	| 'no-worker-retry-after-cancel';
-
-export type FeasibilityExperiment = {
-	readonly id: string;
-	readonly stage: FeasibilityStage;
-	readonly capability: string;
-	readonly sceneKey: string;
-	readonly seed: number;
-	readonly viewport: { readonly width: number; readonly height: number };
-	readonly domains: readonly ExperimentDomain[];
-	readonly caps: {
-		readonly maxRoots: number;
-		readonly maxChunks: number;
-		readonly maxQueries: number;
-		readonly maxPasses: number;
-		readonly maxSeconds: number;
-		readonly maxMemoryMiB: number;
-	};
-	readonly stopPoint: ExperimentStopPoint;
-	readonly assertions: readonly ExperimentAssertion[];
-	readonly notAComprehensiveBenchmark: true;
-};
-
-export type FeasibilityManifest = {
-	readonly manifestVersion: 1;
-	readonly manifestKey: string;
-	readonly experiments: readonly FeasibilityExperiment[];
-	readonly policy: {
-		readonly scheduledCiGate: false;
-		readonly wallClockThresholdIsCorrectnessGate: false;
-		readonly suspendedComprehensiveBenchmark: true;
-		readonly deterministicSmallScene: true;
-		readonly boundedInteractiveSlice: true;
-	};
-};
-
-export const STAGE_2C_EXPERIMENTS: readonly FeasibilityExperiment[] = [
-	{
-		id: '2c-progressive-publication',
-		stage: '2c',
-		capability: 'progressive complete publication, first-pass validity and settled stats',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-install',
-		assertions: ['first-pass-valid', 'progressive-complete-publication'],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-at-pilot',
-		stage: '2c',
-		capability: 'bounded cancellation after one pilot chunk preserves the prior valid generation',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-pilot-chunk',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'no-worker-retry-after-cancel',
-			'rollback-and-release',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-at-split',
-		stage: '2c',
-		capability: 'bounded cancellation at a split boundary preserves the prior valid generation',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-split',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'no-worker-retry-after-cancel',
-			'rollback-and-release',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-across-chunks-solve-transfer',
-		stage: '2c',
-		capability: 'bounded cancellation during chunked solve, transfer and before install',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-solve',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'chunk-invariance',
-			'rollback-and-release',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-at-rebin',
-		stage: '2c',
-		capability:
-			'bounded cancellation at rebin preserves the prior valid generation and chunk invariance',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-rebin',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'chunk-invariance',
-			'rollback-and-release',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-at-transfer',
-		stage: '2c',
-		capability: 'bounded cancellation during transfer never installs a partial result',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-transfer',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'no-worker-retry-after-cancel',
-			'rollback-and-release',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '2c-cancel-before-install',
-		stage: '2c',
-		capability: 'cancelled result never installs and releases its lease',
-		sceneKey: 'g4-fixture-small-two-source-room',
-		seed: 12345,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 20,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'before-install',
-		assertions: ['cancel-retains-prior-valid-generation', 'rollback-and-release'],
-		notAComprehensiveBenchmark: true,
-	},
-];
-
-export const STAGE_3C_EXPERIMENTS: readonly FeasibilityExperiment[] = [
-	{
-		id: '3c-vertical-slice-webgpu',
-		stage: '3c',
-		capability:
-			'vertical Stage/Preview slice: primary, pane, indirect view, remote bounce and real pixel replacement',
-		sceneKey: 'g4-fixture-vertical-slice-pane',
-		seed: 67890,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 25,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-install',
-		assertions: [
-			'pixel-replacement-visible',
-			'progressive-complete-publication',
-			'captures-shadows-artwork-marks-protected',
-			'exclusive-vs-duplicate-negative-control',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '3c-vertical-slice-webgl2',
-		stage: '3c',
-		capability:
-			'forced WebGL2 vertical slice parity including detached Preview and edit replacement',
-		sceneKey: 'g4-fixture-vertical-slice-pane',
-		seed: 67890,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 25,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-install',
-		assertions: [
-			'pixel-replacement-visible',
-			'chunk-invariance',
-			'captures-shadows-artwork-marks-protected',
-			'exclusive-vs-duplicate-negative-control',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '3c-exclusive-vs-duplicate-control',
-		stage: '3c',
-		capability: 'exclusive replacement versus duplicate ordinary+caustic negative control',
-		sceneKey: 'g4-fixture-vertical-slice-pane',
-		seed: 67890,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 25,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-install',
-		assertions: ['exclusive-vs-duplicate-negative-control', 'pixel-replacement-visible'],
-		notAComprehensiveBenchmark: true,
-	},
-	{
-		id: '3c-edit-and-cancel',
-		stage: '3c',
-		capability: 'in-place edit and cancellation keep the prior accepted pixel generation valid',
-		sceneKey: 'g4-fixture-vertical-slice-pane',
-		seed: 67890,
-		viewport: { width: 160, height: 90 },
-		domains: ['webgpu', 'webgl2'],
-		caps: {
-			maxRoots: 512,
-			maxChunks: 4,
-			maxQueries: 8,
-			maxPasses: 3,
-			maxSeconds: 25,
-			maxMemoryMiB: 32,
-		},
-		stopPoint: 'after-rebin',
-		assertions: [
-			'cancel-retains-prior-valid-generation',
-			'pixel-replacement-visible',
-			'captures-shadows-artwork-marks-protected',
-		],
-		notAComprehensiveBenchmark: true,
-	},
-];
+function validateMeasurement(value: unknown, path: string, issues: ValidationIssue[]) {
+	if (typeof value !== 'object' || value === null) {
+		issues.push(issue(path, 'invalid-measurement', 'A feasibility measurement must be an object.'));
+		return;
+	}
+	const m = value as Record<string, unknown>;
+	if (!FEASIBILITY_MEASUREMENT_KINDS.includes(m.kind as FeasibilityMeasurementKind))
+		issues.push(
+			issue(`${path}.kind`, 'unknown-measurement-kind', 'Unknown feasibility measurement kind.'),
+		);
+	for (const key of ['startMarker', 'endMarker'] as const)
+		if (!isNonEmptyString(m[key]))
+			issues.push(issue(`${path}.${key}`, 'missing-measurement-marker', `${key} is required.`));
+	if (!FEASIBILITY_CAP_KEYS.includes(m.capKey as FeasibilityCapKey))
+		issues.push(
+			issue(
+				`${path}.capKey`,
+				'invalid-measurement-cap',
+				'Measurement must name a bounded cap key.',
+			),
+		);
+	if (m.correctnessGate !== false)
+		issues.push(
+			issue(
+				`${path}.correctnessGate`,
+				'correctness-gate-claim',
+				'Feasibility measurements are not correctness/performance gates.',
+			),
+		);
+	if (m.performanceGate !== undefined || m.wallClockThresholdMs !== undefined)
+		issues.push(
+			issue(
+				path,
+				'performance-gate-claim',
+				'Feasibility measurements cannot declare performance gates.',
+			),
+		);
+}
 
 function validateExperiment(value: unknown, path: string, issues: ValidationIssue[]) {
 	if (typeof value !== 'object' || value === null) {
@@ -426,6 +166,18 @@ function validateExperiment(value: unknown, path: string, issues: ValidationIssu
 				'At least one behavioural assertion is required.',
 			),
 		);
+	if (!Array.isArray(e.measurements) || e.measurements.length === 0)
+		issues.push(
+			issue(
+				`${path}.measurements`,
+				'missing-measurements',
+				'At least one bounded feasibility measurement is required.',
+			),
+		);
+	else
+		e.measurements.forEach((entry, index) => {
+			validateMeasurement(entry, `${path}.measurements[${index}]`, issues);
+		});
 	if (e.notAComprehensiveBenchmark !== true)
 		issues.push(
 			issue(
@@ -480,6 +232,23 @@ export function validateFeasibilityManifest(value: unknown, path = '$'): Validat
 						`Stage ${stage} needs at least one bounded experiment.`,
 					),
 				);
+		for (const kind of FEASIBILITY_MEASUREMENT_KINDS) {
+			const represented = m.experiments.some((raw) => {
+				const measurements = (raw as Record<string, unknown>).measurements;
+				return (
+					Array.isArray(measurements) &&
+					measurements.some((meas) => (meas as Record<string, unknown>).kind === kind)
+				);
+			});
+			if (!represented)
+				issues.push(
+					issue(
+						`${path}.experiments`,
+						'missing-measurement-kind',
+						`Manifest must measure ${kind}.`,
+					),
+				);
+		}
 	}
 	const policy = m.policy as Record<string, unknown> | undefined;
 	if (typeof policy !== 'object' || policy === null) {

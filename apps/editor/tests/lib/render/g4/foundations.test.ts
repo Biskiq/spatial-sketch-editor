@@ -69,6 +69,7 @@ import {
 	type UExactEvent,
 	type UReceiverQuery,
 	type UReceiverStore,
+	type UReceiverSupport,
 } from '$lib/render/g4/u-receiver';
 import {
 	INITIAL_EYE_WALK_STATE,
@@ -433,13 +434,39 @@ describe('G4 minimum explicit U receiver contract', () => {
 		eventFamily: 'lambert-explicit',
 		...overrides,
 	});
+	const support = (overrides: Partial<UReceiverSupport> = {}): UReceiverSupport => ({
+		leafId: 'leaf-a',
+		snapshotKey: 'snap-1',
+		fieldGeneration: 'field-1',
+		responseGeneration: 'resp-1',
+		materialGeneration: 'm1',
+		frameGeneration: 'f1',
+		coverage: 'supported',
+		areaM2: 0.5,
+		supportErrorM2: 0.01,
+		region: {
+			kind: 's1-chart-polygon',
+			chartId: 'wall-chart',
+			vertices: [
+				{ s: 0, t: 0 },
+				{ s: 1, t: 0 },
+				{ s: 1, t: 1 },
+				{ s: 0, t: 1 },
+			],
+		},
+		...overrides,
+	});
 	const store = (overrides: Partial<UReceiverStore> = {}): UReceiverStore => ({
 		contract: 'g4-explicit-u-receiver/v1',
 		version: 1,
 		address: surfaceAddress(),
 		leafId: 'leaf-a',
+		snapshotKey: 'snap-1',
+		fieldGeneration: 'field-1',
+		responseGeneration: 'resp-1',
 		materialGeneration: 'm1',
 		frameGeneration: 'f1',
+		support: support(),
 		spectral: rgbSpectral,
 		units: radianceUnits,
 		families: ['lambert-explicit', 'coupled-dielectric-diffuse', 'charlie-sheen-layered'],
@@ -459,6 +486,10 @@ describe('G4 minimum explicit U receiver contract', () => {
 		contract: 'g4-explicit-u-receiver/v1',
 		version: 1,
 		address: surfaceAddress(),
+		leafId: 'leaf-a',
+		snapshotKey: 'snap-1',
+		fieldGeneration: 'field-1',
+		responseGeneration: 'resp-1',
 		outgoingDirection: [0, 0, 1],
 		materialGeneration: 'm1',
 		frameGeneration: 'f1',
@@ -478,7 +509,8 @@ describe('G4 minimum explicit U receiver contract', () => {
 		expect(readUReceiverStore(store()).ok).toBe(true);
 		expect(createUReceiverQuery(query()).requiredMoments).toEqual(['incident-rgb']);
 		let seenScore = -1;
-		const result = evaluateUReceiver(store(), query(), (events) => {
+		const result = evaluateUReceiver(store(), query(), (sourceId, events) => {
+			expect(sourceId).toBe('s1');
 			seenScore = events[0]!.incidentScore;
 			return { kind: 'rgb', value: [0.1, 0.2, 0.3] };
 		});
@@ -486,8 +518,12 @@ describe('G4 minimum explicit U receiver contract', () => {
 		expect(result.status).toBe('radiance');
 		if (result.status === 'radiance') {
 			expect(result.valueKind).toBe('physical-measurement');
-			expect(result.tags).toEqual([
-				{ owner: 'g4-u', family: 'lambert-explicit', sourceId: 's1', valueKind: 'physical-measurement' },
+			expect(result.contributions).toEqual([
+				{
+					sourceId: 's1',
+					output: { kind: 'rgb', value: [0.1, 0.2, 0.3] },
+					tag: { owner: 'g4-u', family: 'lambert-explicit', sourceId: 's1', valueKind: 'physical-measurement' },
+				},
 			]);
 			expect(result.leafId).toBe('leaf-a');
 			expect(result.replayManifestKey).toBe('replay-1');
@@ -532,7 +568,12 @@ describe('G4 minimum explicit U receiver contract', () => {
 			status: 'explicit-fallback',
 			reason: 'family-not-provided',
 		});
-		expect(uReceiverSupport(store({ materialGeneration: 'm2' }), query())).toMatchObject({
+		expect(
+			uReceiverSupport(
+				store({ materialGeneration: 'm2', support: support({ materialGeneration: 'm2' }) }),
+				query(),
+			),
+		).toMatchObject({
 			status: 'explicit-fallback',
 			reason: 'identity-mismatch',
 		});
@@ -554,7 +595,7 @@ describe('G4 minimum explicit U receiver contract', () => {
 		const result = evaluateUReceiver(
 			store({ events: [event({ eventFamily: 'coupled-dielectric-diffuse' })] }),
 			coupledQuery,
-			(events) => ({ kind: 'rgb', value: [events.length, 0, 0] }),
+			(_sourceId, events) => ({ kind: 'rgb', value: [events.length, 0, 0] }),
 		);
 		expect(result.status).toBe('radiance');
 		expect(
@@ -567,24 +608,25 @@ describe('G4 minimum explicit U receiver contract', () => {
 describe('G4 forward-caustic and reverse eye-walk rules', () => {
 	it('never scores a mixed receiver before S and ends non-S selections without deposit', () => {
 		let state = initialForwardState('h');
-		const selectedQ = advanceForwardPhoton(state, { kind: 'mixed-arrival', selected: 'Q' });
+		const selectedQ = advanceForwardPhoton(state, { kind: 'mixed-arrival', eventId: 'e0', selected: 'Q' });
 		expect(selectedQ.ok).toBe(true);
 		if (selectedQ.ok) {
 			expect(selectedQ.value.deposits).toEqual([]);
 			expect(selectedQ.value.state).toMatchObject({ alive: false, endReason: 'ordinary-without-deposit' });
 		}
-		const selectedDiffuse = advanceForwardPhoton(state, { kind: 'mixed-arrival', selected: 'diffuse' });
+		const selectedDiffuse = advanceForwardPhoton(state, { kind: 'mixed-arrival', eventId: 'e0', selected: 'diffuse' });
 		expect(selectedDiffuse.ok && selectedDiffuse.value.deposits).toEqual([]);
-		const selectedS = advanceForwardPhoton(state, { kind: 'mixed-arrival', selected: 'S' });
+		const selectedS = advanceForwardPhoton(state, { kind: 'mixed-arrival', eventId: 'e0', selected: 'S' });
 		expect(selectedS.ok).toBe(true);
 		if (selectedS.ok) {
 			expect(selectedS.value.deposits).toEqual([]);
 			expect(selectedS.value.state).toMatchObject({ hasSpecular: true, bounce: 1, alive: true });
 			state = selectedS.value.state;
 		}
-		// After a prior S, a mixed arrival scores incident power once and ends.
+		// After a prior S, a mixed arrival scores once and only a selected S lobe continues.
 		const scored = advanceForwardPhoton(state, {
 			kind: 'mixed-arrival',
+			eventId: 'e1',
 			selected: 'S',
 			incidentScore: 0.25,
 			measure: 'density',
@@ -592,15 +634,44 @@ describe('G4 forward-caustic and reverse eye-walk rules', () => {
 		expect(scored.ok).toBe(true);
 		if (scored.ok) {
 			expect(scored.value.deposits).toEqual([
-				{ historyId: 'h', kind: 'incident-power', incidentScore: 0.25, measure: 'density' },
+				{ historyId: 'h', eventId: 'e1', kind: 'incident-power', incidentScore: 0.25, measure: 'density' },
 			]);
-			expect(scored.value.state).toMatchObject({ alive: false, endReason: 'scored-mixed-arrival' });
+			expect(scored.value.state).toMatchObject({
+				hasSpecular: true,
+				bounce: 2,
+				alive: true,
+				endReason: null,
+				scoredEventIds: ['e1'],
+			});
+			state = scored.value.state;
 		}
+		const scoredNonS = advanceForwardPhoton(state, {
+			kind: 'mixed-arrival',
+			eventId: 'e2',
+			selected: 'Q',
+			incidentScore: 0.5,
+			measure: 'density',
+		});
+		expect(scoredNonS.ok && scoredNonS.value.state).toMatchObject({
+			alive: false,
+			endReason: 'scored-arrival',
+			scoredEventIds: ['e1', 'e2'],
+		});
+		const duplicate = advanceForwardPhoton(state, {
+			kind: 'mixed-arrival',
+			eventId: 'e1',
+			selected: 'Q',
+			incidentScore: 0.5,
+			measure: 'density',
+		});
+		expect(duplicate.ok).toBe(false);
+		if (!duplicate.ok) expect(duplicate.issues.map((e) => e.code)).toContain('duplicate-event-scoring');
 		// Pure specular after S continues; receiver arrival scores once.
 		const pure = advanceForwardPhoton(state, { kind: 'pure-specular' });
 		expect(pure.ok && pure.value.deposits).toEqual([]);
 		const receiver = advanceForwardPhoton(state, {
 			kind: 'receiver-arrival',
+			eventId: 'e3',
 			incidentScore: 3,
 			measure: 'mass',
 		});
@@ -608,6 +679,7 @@ describe('G4 forward-caustic and reverse eye-walk rules', () => {
 		// Before S a receiver arrival is ordinary and unscored.
 		const before = advanceForwardPhoton(initialForwardState('h'), {
 			kind: 'receiver-arrival',
+			eventId: 'e0',
 			incidentScore: 3,
 			measure: 'mass',
 		});
@@ -661,6 +733,16 @@ describe('G4 forward-caustic and reverse eye-walk rules', () => {
 			scoreU: true,
 			state: { allowQ: true, gap: false },
 		});
+		expect(stepEyeWalk({ allowQ: false, gap: true }, 'C')).toEqual({
+			state: { allowQ: false, gap: true },
+			scoreQ: false,
+			scoreU: false,
+		});
+		expect(walkStoredPathWord('SCQ').steps.map((s) => [s.vertex, s.scoreQ])).toEqual([
+			['Q', true],
+			['C', false],
+			['S', false],
+		]);
 		// Stored words are light-first; walkStoredPathWord reads them from the eye end.
 		const sq = walkStoredPathWord('SQ');
 		expect(sq.steps.map((s) => [s.vertex, s.scoreQ])).toEqual([

@@ -6,7 +6,8 @@
  * reconstruction settings, error metadata, coverage, replay key and whether it
  * is replay-only. It carries no alias to mutable field pages.
  */
-import { MOMENT_REQUIREMENTS, type MomentRequirement } from './response';
+import { validateMomentRequirements } from './moment-validation';
+import type { MomentRequirement } from './response';
 import {
 	validateFieldUnits,
 	validateSpectralModel,
@@ -77,29 +78,6 @@ export type ReconstructedField = {
 	readonly replayManifestKey: string;
 	readonly replayOnly: boolean;
 };
-
-function validateMomentList(value: unknown, path: string, issues: ValidationIssue[]) {
-	if (!Array.isArray(value)) {
-		issues.push(issue(path, 'missing-moment-list', 'A moment list is required.'));
-		return;
-	}
-	const seen = new Set<string>();
-	value.forEach((entry, index) => {
-		if (!MOMENT_REQUIREMENTS.includes(entry as MomentRequirement))
-			issues.push(
-				issue(`${path}[${index}]`, 'unknown-moment-requirement', 'Unknown moment requirement.'),
-			);
-		if (seen.has(String(entry)))
-			issues.push(
-				issue(
-					`${path}[${index}]`,
-					'duplicate-moment-requirement',
-					'Moment requirements must be unique.',
-				),
-			);
-		seen.add(String(entry));
-	});
-}
 
 function validateDomain(value: unknown, path: string, issues: ValidationIssue[]): Set<string> {
 	const leafIds = new Set<string>();
@@ -375,7 +353,7 @@ export function validateReconstructedField(value: unknown, path = '$'): Validati
 			);
 	for (const problem of validateSpectralModel(f.spectral, `${path}.spectral`)) issues.push(problem);
 	for (const problem of validateFieldUnits(f.units, `${path}.units`)) issues.push(problem);
-	validateMomentList(f.moments, `${path}.moments`, issues);
+	validateMomentRequirements(f.moments, `${path}.moments`, issues);
 	const fieldMoments = Array.isArray(f.moments) ? (f.moments as MomentRequirement[]) : [];
 	const sources = new Set<string>();
 	if (!Array.isArray(f.sources) || f.sources.length === 0 || !f.sources.every(isNonEmptyString))

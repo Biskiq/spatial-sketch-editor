@@ -74,12 +74,24 @@ export function assertValid<T>(contract: string, result: ValidationResult<T>): T
 	return result.value;
 }
 
-/** Recursively freeze plain contract data. Arrays and plain objects are immutable generations. */
+/**
+ * Recursively freeze plain contract data. Arrays and plain objects are immutable
+ * generations. Raw ArrayBuffers, SharedArrayBuffers and typed-array views are
+ * rejected: Object.freeze does not freeze their contents. Use
+ * `createBytePayload` and `copyBytes` for byte payload ownership.
+ */
 export function freezeContract<T>(value: T): T {
 	const seen = new WeakSet<object>();
 	const visit = (item: unknown): unknown => {
 		if (item === null || typeof item !== 'object') return item;
-		if (item instanceof ArrayBuffer || ArrayBuffer.isView(item)) return item;
+		if (
+			item instanceof ArrayBuffer ||
+			ArrayBuffer.isView(item) ||
+			(typeof SharedArrayBuffer !== 'undefined' && item instanceof SharedArrayBuffer)
+		)
+			throw new Error(
+				'freezeContract rejects raw ArrayBuffer and typed-array views; freezeContract cannot freeze their contents. Use createBytePayload to own an immutable copy and copyBytes for a fresh readable copy.',
+			);
 		const object = item as object;
 		if (seen.has(object)) return item;
 		seen.add(object);

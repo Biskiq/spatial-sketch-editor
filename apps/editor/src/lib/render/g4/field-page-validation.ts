@@ -14,31 +14,9 @@ import {
 	isPositiveInteger,
 	type ValidationIssue,
 } from './contract';
-import { MOMENT_REQUIREMENTS, type MomentRequirement } from './response';
+import { validateMomentRequirements } from './moment-validation';
+import type { MomentRequirement } from './response';
 import { validateSpectralModel } from './units';
-
-function validateMomentList(value: unknown, path: string, issues: ValidationIssue[]) {
-	if (!Array.isArray(value)) {
-		issues.push(issue(path, 'missing-moment-list', 'A moment list is required.'));
-		return;
-	}
-	const seen = new Set<string>();
-	value.forEach((entry, index) => {
-		if (!MOMENT_REQUIREMENTS.includes(entry as MomentRequirement))
-			issues.push(
-				issue(`${path}[${index}]`, 'unknown-moment-requirement', 'Unknown moment requirement.'),
-			);
-		if (seen.has(String(entry)))
-			issues.push(
-				issue(
-					`${path}[${index}]`,
-					'duplicate-moment-requirement',
-					'Moment requirements must be unique.',
-				),
-			);
-		seen.add(String(entry));
-	});
-}
 
 function validateCell(cell: unknown, path: string, issues: ValidationIssue[]) {
 	if (typeof cell !== 'object' || cell === null) {
@@ -170,7 +148,7 @@ function validateBlock(
 			issue(`${path}.moments`, 'missing-block-moments', 'A block needs at least one moment.'),
 		);
 	else {
-		validateMomentList(moments, `${path}.moments`, issues);
+		validateMomentRequirements(moments, `${path}.moments`, issues);
 		moments.forEach((moment, index) => {
 			if (!basisMoments.includes(moment as MomentRequirement))
 				issues.push(
@@ -295,7 +273,7 @@ export function validateBasis(
 		);
 	for (const problem of validateSpectralModel(basis.spectral, `${path}.spectral`))
 		issues.push(problem);
-	validateMomentList(basis.moments, `${path}.moments`, issues);
+	validateMomentRequirements(basis.moments, `${path}.moments`, issues);
 	return Array.isArray(basis.moments) ? (basis.moments as MomentRequirement[]) : [];
 }
 

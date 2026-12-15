@@ -13,13 +13,17 @@ export {
 	U_RECEIVER_MIN_STAGE_3B,
 } from './u-receiver-types';
 export type {
+	UChartPoint,
 	UContributionTag,
 	UExactEvent,
 	UMeasure,
+	UReceiverContribution,
 	UReceiverDecision,
 	UReceiverQuery,
 	UReceiverResult,
 	UReceiverStore,
+	UReceiverSupport,
+	UReceiverSupportRegion,
 	UReceiverUnsupportedReason,
 	UResponseFamily,
 	UResponseKernel,

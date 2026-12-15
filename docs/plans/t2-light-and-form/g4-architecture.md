@@ -39,8 +39,9 @@ Version the recipe, identity and packing independently. Validate at creation and
 | Accepted snapshot | V1 epoch (project, source, assets, acceptance), accepted revision and session, pin and actual content digests, units, participant transforms, coverage and optical descriptors. Never infer currency from a content hit. |
 | Surface address and measure | Occurrence path and mesh revision, original active range/group and triangle, side, component, S1 chart or triangle-local barycentrics, world m², normal/frame and parity, contact/coverage revision, support error. Map to zero or one eligible leaf, plus geometric overlaps with exchange patches and display footprints. |
 | Response descriptor | Resolved lobe terms and their Q/U/S classification (§5), frame and material generation, spectral model, angular basis, required input moments, permissible compression/error and replay recipe. Include propagation membership separately from incident measurement eligibility. |
+| U receiver query/store | Explicit U family, query surface point, leaf, snapshot and field/response/material/frame generations, outgoing hemisphere; store covered support polygon in the matching chart, coverage state, area/error, exact incoming events and separately attributable per-source contributions. Sampled zero is distinct from unsupported or uncovered support. |
 | Source stratum | Stable physical emitter ID, radiometric or relative scale and exponent, source shape/spectrum/medium keys, unit or positive base gain, PDF family and frozen proposal epochs, sequence and independent randomization IDs, complete root ranges and counts including misses. |
-| Root transaction | Source, replicate, ordinal and proposal ID. Each descendant carries lane, split ancestry, bounce/event, measure (mass or density), current medium stack, pre-response throughput, prefix flags, diagnostics. The sink sees hit address, incoming direction, wavelength or RGB mode, score weight and history ID. One commit counts **one** root. |
+| Root transaction | Source, replicate, ordinal and proposal ID, declared status/complete flag. Each descendant carries parent history, lane, split ancestry, bounce/event, measure (mass or density), current medium stack, pre-response throughput, prefix flags, continuing/terminal/cancelled status, outcome and diagnostics. The sink sees unique event ID, hit address, incoming direction, wavelength or RGB mode, score weight and history ID; cancellation is an explicit sink kind. Branch ancestry, leaf-sink matching and uniqueness are executable; one committed complete root counts **one** root and incomplete/cancelled/duplicate roots never enter the denominator. |
 | Field page | Partition and basis generations, covered areas with uncertainty, sparse occupied (source, replicate, leaf, moment) blocks, raw sums and required cross-products, bandwidth, complete sample ranges, replay/retention class, boundary links and error flags. Zero scores consume no block. Missing coverage is distinct from a sampled zero. |
 | Reconstructed field | Immutable normalized source moments, valid domain, reconstruction settings, error and support maps. Separate queries for incident data, local Q exitance, U radiance at an outgoing direction and propagated Q radiance. Reject an unsupported query before reading bytes. |
 | Operator lease | D1 patches, overlap map, covered measure, frozen reciprocal operator and generation, Q masks/reflectance, solver options, factors keyed by actual matrix and basis, per-RHS residual, withheld mask and solution generation. |
@@ -50,6 +51,11 @@ Data flows from immutable snapshot → root transactions → raw pages → recon
 local response and restricted RHS → qualified solution → world bindings and matched view products.
 Jobs exchange immutable generations, never another job's mutable accumulators. Derived arrays may
 be streamed, recomputed or discarded only with the corresponding capability and cost recorded.
+Typed-array payloads follow explicit ownership semantics: `OwnedBytePayload` keeps a private
+copy in its ownership ledger, exposes only immutable metadata, and `copyBytes` returns a fresh
+caller-owned copy for both input and output boundaries. `freezeContract` rejects raw
+ArrayBuffer/SharedArrayBuffer/typed-array views instead of claiming to freeze their mutable
+contents.
 
 ## 2. Emission, units and progressive normalization
 
@@ -115,6 +121,14 @@ K_i      = Recon_{i,N_i}(q_i)                               reconstructed at bas
 E_c      = Σ_i (g_i / baseGain_i) K_i                       linear incident field
 Σ_C A_C K_i(C) = Σ_C F_i(C) / N_i                           componentwise
 ```
+
+Root completeness is executable rather than declared: every non-launch descendant names a
+parent with bounce+1 and split ancestry extended by one child index; the single launch has
+bounce 0 and empty ancestry; terminal and cancelled leaves have one matching sink; continuing
+histories carry at most one incident observation; sink event IDs are unique. Multiple incident
+observations along a specular lineage use distinct histories and event IDs, while duplicate
+scoring of one event is rejected. Only a complete root with closed terminal leaves enters
+`N_i`; incomplete, cancelled and duplicate root identities are excluded from the denominator.
 
 `F_i` contains W-valued scores summed over roots, **not** deposited physical power of a pass.
 `F_i/N_i` is W, `q_i` and `K_i` are W/m² for h=1. Moments carry the additional units of h.
@@ -197,6 +211,14 @@ a spot. Quantize only after FP64 reference, FP32 accumulation with declared expo
 cancellation/underflow tests. Keep compensated sums or deterministic wider reductions where needed.
 Choose leaf and event sizes per recipe. A full photon log is optional. Replay keys include exact source and
 proposal generations. Unsupported queries fail closed and report the missing functional.
+For the Stage 3b explicit U receiver, surface identity alone never establishes compatibility:
+the query point must lie inside the store's covered support polygon in the matching chart, the
+leaf, snapshot, field generation, response generation, material generation and frame generation
+must match, and coverage states must be distinguishable. `sampled-zero` is a resolved supported
+outcome, not an unsupported fallback; uncovered, missing, uncertain or withheld support and
+support/leaf mismatch fail closed. Each source has its own kernel call and contribution
+record (output plus tag), so gain recombination stays attributable and no inseparable
+multi-source aggregate is emitted.
 
 ## 4. Adaptive conservative reconstruction
 
@@ -294,8 +316,10 @@ Test seam phase sweeps. A failing interpolant falls back to measured finite-volu
 ### Path partition
 
 Read a word from the physical source L to the eye E. Remove C (identity/rejected duplicate)
-and T (straight-through sheet) **for classification**. Keep attenuation and provenance. Use
-the actual nonzero scattering terms in the resolved BSDF.
+and T (straight-through sheet) **for classification**. Keep attenuation and provenance. The
+connector C (`C` in the eye-walk alphabet) preserves the complete reverse eye-walk state
+(`allowQ`, `gap`, eligibility) rather than being rejected or resetting state. Use the actual
+nonzero scattering terms in the resolved BSDF.
 
 | Letter | Meaning |
 | --- | --- |
@@ -324,6 +348,14 @@ For a first Q, photons plus the solve own the **maximal contiguous initial run o
 admitted exchange segments**. Everything closer to the eye is sampled explicitly by the
 caustic-only camera estimator. This unique cut partitions paths, irrespective of the direction
 proposal. No cross-class MIS. Within ordinary G3 retain its MIS and ordinary closure.
+At a mixed receiver after at least one S event, arrival scores incident power once for the
+scored diffuse branch and records that event ID. A selected non-S lobe terminates that scored
+branch; a selected S lobe is independently admitted and continues the specular branch with
+bounce+1 and `hasSpecular: true`. The scored diffuse branch ending never terminates the
+independently admitted specular continuation. Multiple incident observations along one
+specular lineage are allowed only with distinct histories and event IDs; re-scoring the same
+event ID is rejected. Proposal weights retain the S-only, full-mixture or
+label-after-direction denominators defined above.
 
 A nontrivially attenuating T is transparent to the class flags, yet D1 `exchange.classify`
 currently rejects such inter-patch connections. Carry an independent segment marker for that
@@ -411,6 +443,9 @@ When walking across a retained Q run, only its eye-most vertex can supply that p
 A later U can still supply a different light-side prefix (`S U Q`), even while Q is disabled.
 An intervening S or U, or an exchange break, makes a new Q prefix eligible. At mixed vertices
 score each eligible term once and apply selection probabilities only to continuing paths.
+Identity connector C preserves the incoming `allowQ`/`gap` state without scoring; a straight
+sheet T sets `gap` and preserves `allowQ`; S and U reopen `allowQ`; Q scores when
+`allowQ || gap` and then closes it; `gap` clears after a non-T vertex decision.
 Bound extra traversal with unbiased roulette, separately labelled tail/work caps and measured
 error. A terminal approximation is a labelled fallback. The full state-gated walk is the target.
 
@@ -622,6 +657,15 @@ non-null replacement closure alone protects a mid-tile update.
    No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
    WebGL2. Report capable, provisional, withheld, capped and unsupported coverage per term.
 
+Each change class yields one explicit decision per artifact: **reuse-unconditional**,
+**reuse-conditional** (only with a verified `DependencyProof` matching change, artifact,
+dependency and the current artifact key), **invalidate**, or **delegate** to the incumbent
+ordinary render, shadow or transport owner. G4 isolation never prevents an ordinary owner from
+performing its own required invalidation. Material changes (roughness, IOR, absorption and
+lobe composition) make accumulated incident fields and remote receivers or earlier misses
+conditional or invalidated; unchanged receiver coverage never proves field validity. Missing,
+stale, unverified or unknown dependency proofs default to withholding, never reuse.
+
 | Change | Reuse boundary |
 | --- | --- |
 | Camera motion, projection, viewport | Drop affected tiles/history. Consume valid world light without launching new world sampling, exchange or view accumulation during motion. Exposure and grading never enter physical keys. |
@@ -642,6 +686,18 @@ geometry, BVH build and coverage, D1/D2/D3 rows, old state and factors, G2 targe
 G3 sums, lights, staged textures and pending transfers. Distinguish CPU, GPU, transferred
 ownership and duplicate copies, allocator overhead, driver padding and device headroom. Compute
 the maximum of simultaneous live allocations over actual phases. A missing term is unmeasured.
+Simultaneous admission combines overlapping plans rather than trusting per-plan headroom:
+plans share headroom owner, reservation and ordered phase timelines; every phase lists all
+live entries explicitly. Shared allocations with the same domain+sharedKey dedupe once per
+frame (bytes/category must agree); independent allocations sum per plan occurrence; transfer
+entries require their source live in the same phase and both overlapping generations count;
+retained-but-live generations count and are reported as a subset breakdown. Refusal reports
+the phase/domain/category/offending entry/plan. The admission contract enforces the 128 MiB
+CPU and 64 MiB GPU policy ceilings and is not a competing production allocation authority.
+Bounded 2c/3c feasibility manifests declare explicit measurements for first useful
+illumination, accepted-edit recovery, settling and concurrent D1/G3 contention, each with
+start/end markers and a cap key; their `correctnessGate` is false and they are not scheduled
+CI or performance gates.
 
 ```text
 N = Σ_i Σ_r N_ir

@@ -15,7 +15,11 @@
  * unaffected; ordinary sums remain independent of caustic-only updates.
  */
 import { PATH_LETTER_BITS, validatePathMask, type PathMask } from './coverage';
-import { validateResponseOutputPolicy, type ResponseOutputPolicy } from './response';
+import {
+	validateNonnegativeResponseScalars,
+	validateResponseOutputPolicy,
+	type ResponseOutputPolicy,
+} from './response';
 import {
 	G4_IDENTITY_VERSION,
 	assertValid,
@@ -192,24 +196,11 @@ function validateSolution(solution: unknown, path: string, issues: ValidationIss
 	if (hasQ) {
 		const outIssues = validateResponseOutputPolicy(s.q, `${path}.q`);
 		issues.push(...outIssues);
-		if (!outIssues.length) {
-			const q = s.q as ResponseOutputPolicy;
-			const checkNonneg = (value: number, p: string) => {
-				if (!isNonNegativeFinite(value))
-					issues.push(
-						issue(p, 'negative-solve-output', 'Solve q values must be finite and nonnegative.'),
-					);
-			};
-			if (q.kind === 'rgb')
-				q.value.forEach((value, index) => {
-					checkNonneg(value, `${path}.q.value[${index}]`);
-				});
-			else if (q.kind === 'monochromatic') checkNonneg(q.value, `${path}.q.value`);
-			else
-				q.nodes.forEach((node, index) => {
-					checkNonneg(node.value, `${path}.q.nodes[${index}].value`);
-				});
-		}
+		if (!outIssues.length)
+			validateNonnegativeResponseScalars(s.q, `${path}.q`, issues, {
+				code: 'negative-solve-output',
+				message: 'Solve q values must be finite and nonnegative.',
+			});
 	}
 	if (hasWithheld) {
 		const w = s.withheld as Record<string, unknown>;

@@ -24,15 +24,25 @@ import {
 } from './contract';
 
 export {
+	admitRootTransaction,
+	admitRootTransactions,
 	createRootTransaction,
 	readRootTransaction,
+	rootTransactionKey,
 	validateRootTransaction,
 	type DescendantEvent,
+	type DescendantOutcome,
+	type DescendantStatus,
 	type MediumStackEntry,
 	type PrefixFlags,
+	type RootAdmissionBatch,
+	type RootAdmissionResult,
 	type RootDescendant,
+	type RootExclusion,
 	type RootTransaction,
+	type RootTransactionStatus,
 	type SinkEvent,
+	type SinkEventKind,
 } from './source-root';
 
 export type CompleteRootRange = {

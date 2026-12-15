@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	admitRootTransaction,
+	admitRootTransactions,
 	createRootTransaction,
 	createSourceStratum,
 	readRootTransaction,
@@ -67,6 +69,7 @@ import {
 	CPU_MEMORY_CEILING_BYTES,
 	GPU_MEMORY_CEILING_BYTES,
 	MIB,
+	admitSimultaneousAllocation,
 	evaluateAllocationPlan,
 	safeMul,
 	safeSum,
@@ -129,6 +132,7 @@ function sourceStratum(overrides: Partial<SourceStratum> = {}): SourceStratum {
 function descendant(overrides: Partial<RootDescendant> = {}): RootDescendant {
 	return {
 		historyId: 'h-launch',
+		parentHistoryId: null,
 		lane: 0,
 		splitAncestry: [],
 		bounce: 0,
@@ -137,6 +141,8 @@ function descendant(overrides: Partial<RootDescendant> = {}): RootDescendant {
 		mediumStack: [],
 		throughput: [1, 1, 1],
 		prefixFlags: { hasSpecular: false, hasDiffuse: false, exchangeGap: false },
+		status: 'continuing',
+		outcome: null,
 		...overrides,
 	};
 }
@@ -150,24 +156,48 @@ function rootTransaction(overrides: Partial<RootTransaction> = {}): RootTransact
 		proposalId: 'prop-1',
 		snapshotKey: 'snap-1',
 		sequenceId: 'seq-1',
+		status: 'complete',
 		complete: true,
 		descendants: [
 			descendant(),
 			descendant({
-				historyId: 'h-child',
+				historyId: 'h-mixed',
+				parentHistoryId: 'h-launch',
 				lane: 1,
 				splitAncestry: [0],
 				bounce: 1,
 				event: 'specular',
 				prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: false },
 				mediumStack: [{ occurrencePath: 'o1', mediumKey: 'glass' }],
+				status: 'continuing',
+				outcome: null,
+			}),
+			descendant({
+				historyId: 'h-terminal',
+				parentHistoryId: 'h-mixed',
+				lane: 2,
+				splitAncestry: [0, 0],
+				bounce: 2,
+				event: 'specular',
+				prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: false },
+				status: 'terminal',
+				outcome: 'incident',
 			}),
 		],
 		sink: [
-			{ kind: 'miss', historyId: 'h-child', spectral: { kind: 'rgb' }, scoreWeight: 0 },
 			{
+				eventId: 'ev-mixed',
 				kind: 'incident',
-				historyId: 'h-child',
+				historyId: 'h-mixed',
+				address: surfaceAddress(),
+				incomingDirection: [0, 0, 1],
+				spectral: { kind: 'rgb' },
+				scoreWeight: 0.25,
+			},
+			{
+				eventId: 'ev-terminal',
+				kind: 'incident',
+				historyId: 'h-terminal',
 				address: surfaceAddress(),
 				incomingDirection: [0, 0, 1],
 				spectral: { kind: 'monochromatic', wavelengthNm: 550 },
@@ -336,6 +366,10 @@ function uQuery(overrides: Partial<UReceiverQuery> = {}): UReceiverQuery {
 		contract: U_RECEIVER_CONTRACT_NAME,
 		version: U_RECEIVER_CONTRACT_VERSION,
 		address: surfaceAddress(),
+		leafId: 'leaf-a',
+		snapshotKey: 'snap-1',
+		fieldGeneration: 'field-1',
+		responseGeneration: 'resp-1',
 		outgoingDirection: [0, 0, 1],
 		materialGeneration: 'm1',
 		frameGeneration: 'f1',
@@ -446,6 +480,7 @@ function fixtureAllocationPlan(
 	branches: number,
 	hits: number,
 	retain: boolean,
+	planId = `fixture-${sources}-${lanes}-${branches}-${hits}-${retain ? 'retain' : 'stream'}`,
 ): AllocationPlan {
 	const cells = ALLOCATION_FIXTURE_CONSTANTS.cells;
 	const roots = ALLOCATION_FIXTURE_CONSTANTS.roots;
@@ -485,8 +520,11 @@ function fixtureAllocationPlan(
 			id: 'shared-prior',
 			domain: 'cpu',
 			category: 'ordinary',
+			kind: 'shared',
+			sharedKey: 'frame-shared-prior',
 			bytes: 32 * MIB,
-			ownership: 'incumbent',
+			generationKey: 'gen-prior',
+			generationState: 'current',
 			provenance: 'fixture shared prior working set (illustrative)',
 			live: true,
 		},
@@ -494,23 +532,25 @@ function fixtureAllocationPlan(
 			id: `new-${key}`,
 			domain: 'cpu' as const,
 			category: categories[key]!,
+			kind: 'independent' as const,
 			bytes,
-			ownership: 'new' as const,
+			generationKey: `gen-${key}`,
+			generationState: key === 'scores' && retain ? 'retained' as const : 'incoming' as const,
 			provenance: `fixture footprint ${key} (illustrative, not a hardware measurement)`,
 			live: true,
 		})),
 	];
 	return {
-		planVersion: 1,
+		planVersion: 2,
+		planId,
 		phases: [
 			{
 				name: 'peak',
 				active: true,
-				entryIds: entries.filter((entry) => entry.ownership === 'new').map((entry) => entry.id),
+				entryIds: entries.map((entry) => entry.id),
 			},
 		],
 		entries,
-		incumbentBytes: { cpu: 32 * MIB, gpu: 0 },
 		ceilings: { cpu: CPU_MEMORY_CEILING_BYTES, gpu: GPU_MEMORY_CEILING_BYTES },
 		headroomBytes: 0,
 		sharedHeadroomOwner: 'frame',
@@ -568,54 +608,158 @@ describe('G4 source strata and root transactions', () => {
 		).toContain('duplicate-proposal-key');
 	});
 
-	it('requires complete root transactions with descendants, medium stacks and sink observations', () => {
+	it('proves root ancestry, completeness, cancellation and exactly-once admission', () => {
 		const transaction = rootTransaction();
 		expect(validateRootTransaction(transaction)).toEqual([]);
 		expect(readRootTransaction(transaction).ok).toBe(true);
 		expect(Object.isFrozen(createRootTransaction(transaction))).toBe(true);
 		expect(
 			validateRootTransaction({ ...transaction, complete: false as never }).map((e) => e.code),
-		).toContain('incomplete-root-transaction');
-		expect(
-			validateRootTransaction(
-				rootTransaction({
-					sink: [{ kind: 'miss', historyId: 'missing', spectral: { kind: 'rgb' }, scoreWeight: 0 }],
-				}),
-			).map((e) => e.code),
-		).toContain('unknown-history-id');
-		expect(
-			validateRootTransaction(
-				rootTransaction({
-					descendants: [
-						descendant({ historyId: 'a', lane: 0 }),
-						descendant({ historyId: 'b', lane: 0 }),
-					],
-				}),
-			).map((e) => e.code),
-		).toContain('duplicate-branch');
+		).toContain('completeness-status-mismatch');
+		expect(() => createRootTransaction({ ...transaction, complete: false as never })).toThrow();
+		// Declared completeness without branch closure is rejected.
+		const openLeaf = rootTransaction({ descendants: [descendant()], sink: [] });
+		expect(validateRootTransaction(openLeaf).map((e) => e.code)).toContain('complete-with-open-branch');
 		expect(
 			validateRootTransaction(
 				rootTransaction({
 					descendants: [
+						descendant(),
 						descendant({
-							historyId: 'a',
-							mediumStack: [
-								{ occurrencePath: 'o1', mediumKey: 'glass' },
-								{ occurrencePath: 'o1', mediumKey: 'glass' },
-							],
+							historyId: 'h-mixed',
+							parentHistoryId: 'ghost',
+							lane: 1,
+							splitAncestry: [0],
+							bounce: 1,
+							event: 'specular',
+							status: 'terminal',
+							outcome: 'incident',
 						}),
 					],
 				}),
 			).map((e) => e.code),
-		).toContain('repeated-medium-occurrence');
+		).toContain('unknown-parent-history');
+		expect(
+			validateRootTransaction(
+				rootTransaction({
+					descendants: [
+						descendant(),
+						descendant({
+							historyId: 'b',
+							parentHistoryId: 'h-launch',
+							lane: 1,
+							splitAncestry: [1, 0],
+							bounce: 2,
+							event: 'specular',
+							status: 'terminal',
+							outcome: 'miss',
+						}),
+					],
+					sink: [{ eventId: 'ev-b', kind: 'miss', historyId: 'b', spectral: { kind: 'rgb' }, scoreWeight: 0 }],
+				}),
+			).map((e) => e.code),
+		).toContain('ancestry-prefix-mismatch');
+		expect(
+			validateRootTransaction(
+				rootTransaction({
+					descendants: [
+						descendant(),
+						descendant({ historyId: 'b', parentHistoryId: 'h-launch', lane: 1, splitAncestry: [0], bounce: 1, event: 'specular', status: 'terminal', outcome: 'miss' }),
+						descendant({ historyId: 'c', parentHistoryId: 'h-launch', lane: 1, splitAncestry: [0], bounce: 1, event: 'specular', status: 'terminal', outcome: 'miss' }),
+					],
+					sink: [
+						{ eventId: 'ev-b', kind: 'miss', historyId: 'b', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+						{ eventId: 'ev-c', kind: 'miss', historyId: 'c', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+					],
+				}),
+			).map((e) => e.code),
+		).toContain('duplicate-branch');
+		const repeatedMedium = rootTransaction({
+			status: 'incomplete',
+			complete: false,
+			descendants: [
+				descendant({
+					historyId: 'a',
+					mediumStack: [
+						{ occurrencePath: 'o1', mediumKey: 'glass' },
+						{ occurrencePath: 'o1', mediumKey: 'glass' },
+					],
+				}),
+			],
+			sink: [],
+		});
+		expect(validateRootTransaction(repeatedMedium).map((e) => e.code)).toContain('repeated-medium-occurrence');
+		// Duplicate scoring of one event and multiple incident observations are distinct.
+		expect(
+			validateRootTransaction({
+				...transaction,
+				sink: [...transaction.sink, { ...transaction.sink[1]!, eventId: 'ev-mixed' }],
+			}).map((e) => e.code),
+		).toContain('duplicate-event-id');
+		expect(
+			validateRootTransaction({
+				...transaction,
+				sink: [...transaction.sink, { ...transaction.sink[0]!, eventId: 'ev-mixed-2' }],
+			}).map((e) => e.code),
+		).toContain('multiple-incident-sinks');
+		expect(
+			validateRootTransaction({
+				...transaction,
+				sink: transaction.sink.slice(0, 1),
+			}).map((e) => e.code),
+		).toContain('missing-terminal-sink');
+		expect(
+			validateRootTransaction({
+				...transaction,
+				descendants: [
+					descendant(),
+					descendant({ historyId: 'h-terminal', parentHistoryId: 'h-launch', lane: 1, splitAncestry: [0], bounce: 1, event: 'specular', status: 'terminal', outcome: 'miss' }),
+				],
+				sink: [{ ...transaction.sink[1]!, historyId: 'h-terminal' }],
+			}).map((e) => e.code),
+		).toContain('outcome-sink-mismatch');
 		const badScore = rootTransaction({
 			descendants: [
-				descendant({ historyId: 'a' }),
-				descendant({ historyId: 'b', lane: 1, splitAncestry: [0] }),
+				descendant(),
+				descendant({ historyId: 'b', parentHistoryId: 'h-launch', lane: 1, splitAncestry: [0], bounce: 1, event: 'specular', status: 'terminal', outcome: 'miss' }),
 			],
-			sink: [{ kind: 'miss', historyId: 'b', spectral: { kind: 'rgb' }, scoreWeight: -1 }],
+			sink: [{ eventId: 'ev-bad', kind: 'miss', historyId: 'b', spectral: { kind: 'rgb' }, scoreWeight: -1 }],
 		});
 		expect(validateRootTransaction(badScore).map((e) => e.code)).toContain('invalid-score-weight');
+		const missingHistory = rootTransaction({
+			sink: [{ eventId: 'ev-x', kind: 'miss', historyId: 'missing', spectral: { kind: 'rgb' }, scoreWeight: 0 }],
+		});
+		expect(validateRootTransaction(missingHistory).map((e) => e.code)).toContain('unknown-history-id');
+		// Incomplete and cancelled roots validate structurally but never enter the denominator.
+		const incomplete = rootTransaction({ status: 'incomplete', complete: false, descendants: [descendant()], sink: [] });
+		expect(validateRootTransaction(incomplete)).toEqual([]);
+		expect(admitRootTransaction(incomplete)).toMatchObject({ admitted: false, reason: 'incomplete' });
+		const cancelled = rootTransaction({
+			status: 'cancelled',
+			complete: false,
+			descendants: [
+				descendant(),
+				descendant({
+					historyId: 'h-cancel',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'terminated',
+					status: 'cancelled',
+					outcome: 'cancelled',
+				}),
+			],
+			sink: [{ eventId: 'ev-cancel', kind: 'cancelled', historyId: 'h-cancel', spectral: { kind: 'rgb' }, scoreWeight: 0 }],
+		});
+		expect(validateRootTransaction(cancelled)).toEqual([]);
+		expect(admitRootTransaction(cancelled)).toMatchObject({ admitted: false, reason: 'cancelled' });
+		const alternate = rootTransaction({ ordinal: 1 });
+		const later = rootTransaction({ ordinal: 2 });
+		const batch = admitRootTransactions([transaction, transaction, alternate, incomplete, cancelled, later]);
+		expect(batch.admitted.map((root) => root.ordinal)).toEqual([0, 1, 2]);
+		expect(batch.excluded.map((entry) => entry.reason)).toEqual(['duplicate', 'incomplete', 'cancelled']);
+		expect(batch.normalizationDenominator).toBe(3);
 	});
 });
 
@@ -871,6 +1015,19 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 		expect(
 			admitFieldQuery(field, {
 				kind: 'u-radiance',
+				measure: surfaceMeasure({ leaf: { kind: 'eligible', leafId: 'leaf-b' } }),
+				query: uQuery(),
+			}),
+		).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
+		expect(
+			admitFieldQuery(field, { kind: 'u-radiance', measure, query: uQuery({ snapshotKey: 'snap-2' }) }),
+		).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
+		expect(
+			admitFieldQuery(field, { kind: 'u-radiance', measure, query: uQuery({ fieldGeneration: 'field-2' }) }),
+		).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
+		expect(
+			admitFieldQuery(field, {
+				kind: 'u-radiance',
 				measure,
 				query: uQuery({ requiredMoments: ['incident-rgb', 'incident-signed-dual'] }),
 			}),
@@ -1072,7 +1229,7 @@ describe('G4 allocation ceilings and accepted fixture memory rows', () => {
 		if (result4.ok) expect(result4.peakBytes.cpu / MIB).toBeCloseTo(110.875, 9);
 	});
 
-	it('checks safe-integer allocation arithmetic, GPU ceiling, headroom and shared ownership', () => {
+	it('checks safe-integer arithmetic, GPU ceiling, headroom and simultaneous admission', () => {
 		expect(safeMul(4, 8)).toEqual({ ok: true, value: 32 });
 		expect(safeMul(2 ** 26, 2 ** 30).ok).toBe(false);
 		expect(safeMul(-1, 2).ok).toBe(false);
@@ -1081,20 +1238,22 @@ describe('G4 allocation ceilings and accepted fixture memory rows', () => {
 		expect(safeSum([1, -1]).ok).toBe(false);
 
 		const gpuPlan: AllocationPlan = {
-			planVersion: 1,
+			planVersion: 2,
+			planId: 'gpu-upload',
 			phases: [{ name: 'upload', active: true, entryIds: ['gpu-entry'] }],
 			entries: [
 				{
 					id: 'gpu-entry',
 					domain: 'gpu',
 					category: 'publication',
+					kind: 'independent',
 					bytes: 60 * MIB,
-					ownership: 'new',
+					generationKey: 'gen-1',
+					generationState: 'incoming',
 					provenance: 'test',
 					live: true,
 				},
 			],
-			incumbentBytes: { cpu: 0, gpu: 0 },
 			ceilings: { cpu: CPU_MEMORY_CEILING_BYTES, gpu: GPU_MEMORY_CEILING_BYTES },
 			headroomBytes: 0,
 			sharedHeadroomOwner: 'frame',
@@ -1119,20 +1278,48 @@ describe('G4 allocation ceilings and accepted fixture memory rows', () => {
 			}).map((e) => e.code),
 		).toContain('ceiling-above-policy');
 		const cpuPlan = fixtureAllocationPlan(4, 1, 1, 1, false);
-		expect(validateSharedHeadroom([cpuPlan, { ...cpuPlan }])).toEqual([]);
+		const copyPlan = fixtureAllocationPlan(4, 1, 1, 1, false, 'fixture-copy');
+		expect(validateSharedHeadroom([cpuPlan, copyPlan])).toEqual([]);
+		const frameRefused = admitSimultaneousAllocation([cpuPlan, copyPlan]);
+		expect(frameRefused.ok).toBe(false);
+		if (!frameRefused.ok) {
+			// Shared prior is charged once; independent footprints occur per plan.
+			expect(frameRefused.requiredBytes / MIB).toBeCloseTo(186.25, 9);
+			expect(frameRefused.availableBytes).toBe(128 * MIB);
+		}
 		expect(
-			validateSharedHeadroom([cpuPlan, { ...cpuPlan, sharedHeadroomOwner: 'other' }]).map(
+			validateSharedHeadroom([cpuPlan, { ...copyPlan, sharedHeadroomOwner: 'other' }]).map(
 				(e) => e.code,
 			),
 		).toContain('headroom-owner-mismatch');
-		const mismatchPlan = {
-			...cpuPlan,
-			entries: cpuPlan.entries,
-			incumbentBytes: { cpu: 0, gpu: 0 },
+		// Same shared key with different bytes is refused, never double-deduped silently.
+		const inconsistentShared: AllocationPlan = {
+			...gpuPlan,
+			planId: 'gpu-bad-shared',
+			entries: [
+				{
+					id: 'shared-gpu',
+					domain: 'gpu',
+					category: 'publication',
+					kind: 'shared',
+					sharedKey: 'shared-gpu',
+					bytes: 4 * MIB,
+					generationKey: 'gen-shared',
+					generationState: 'incoming',
+					provenance: 'test',
+					live: true,
+				},
+			],
+			phases: [{ name: 'upload', active: true, entryIds: ['shared-gpu'] }],
 		};
-		expect(validateAllocationPlan(mismatchPlan).map((e) => e.code)).toContain(
-			'incumbent-bytes-mismatch',
-		);
+		const sharedGood: AllocationPlan = {
+			...inconsistentShared,
+			planId: 'gpu-good-shared',
+			entries: [{ ...inconsistentShared.entries[0]!, bytes: 8 * MIB }],
+		};
+		expect(
+			validateSharedHeadroom([inconsistentShared, sharedGood]).map((e) => e.code),
+		).toContain('shared-allocation-mismatch');
 	});
 });
 

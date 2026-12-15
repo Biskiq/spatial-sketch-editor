@@ -11,6 +11,7 @@
  * The response-span matrix, base vocabulary and output policy live in their
  * own modules and are re-exported here for the public response API.
  */
+import { validateMomentRequirements } from './moment-validation';
 import { validateSpectralModel } from './units';
 import {
 	G4_IDENTITY_VERSION,
@@ -25,7 +26,6 @@ import {
 	type ValidationResult,
 } from './contract';
 import {
-	MOMENT_REQUIREMENTS,
 	type G4Class,
 	type MomentRequirement,
 	type ResponseDescriptor,
@@ -53,30 +53,11 @@ export {
 	requiredMomentsForQuery,
 	responseSpanRow,
 } from './response-span';
-export { type ResponseOutputPolicy, validateResponseOutputPolicy } from './response-output';
-
-function validateMomentList(value: unknown, path: string, issues: ValidationIssue[]) {
-	if (!Array.isArray(value)) {
-		issues.push(issue(path, 'missing-moments', 'A moment requirement list is required.'));
-		return;
-	}
-	const seen = new Set<string>();
-	value.forEach((entry, index) => {
-		if (!MOMENT_REQUIREMENTS.includes(entry as MomentRequirement))
-			issues.push(
-				issue(`${path}[${index}]`, 'unknown-moment-requirement', 'Unknown moment requirement.'),
-			);
-		if (seen.has(String(entry)))
-			issues.push(
-				issue(
-					`${path}[${index}]`,
-					'duplicate-moment-requirement',
-					'Moment requirements must be unique.',
-				),
-			);
-		seen.add(String(entry));
-	});
-}
+export {
+	type ResponseOutputPolicy,
+	validateNonnegativeResponseScalars,
+	validateResponseOutputPolicy,
+} from './response-output';
 
 function validateAngularBasis(value: unknown, path: string, issues: ValidationIssue[]) {
 	if (typeof value !== 'object' || value === null) {
@@ -358,7 +339,9 @@ export function validateResponseDescriptor(value: unknown, path = '$'): Validati
 				'Withheld incident measurement needs a reason.',
 			),
 		);
-	validateMomentList(d.requiredMoments, `${path}.requiredMoments`, issues);
+	validateMomentRequirements(d.requiredMoments, `${path}.requiredMoments`, issues, {
+		missingCode: 'missing-moments',
+	});
 	validateAngularBasis(d.angularBasis, `${path}.angularBasis`, issues);
 	const terms = Array.isArray(d.terms) ? (d.terms as Record<string, unknown>[]) : [];
 	const moments = Array.isArray(d.requiredMoments)

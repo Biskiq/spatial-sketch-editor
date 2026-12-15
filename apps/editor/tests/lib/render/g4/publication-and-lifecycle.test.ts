@@ -44,7 +44,7 @@ import {
 	G4_LIFETIME_MATRIX,
 	lifetimeRow,
 	planInvalidation,
-	preservesOrdinaryCaches,
+	validateDependencyProof,
 	validateLifetimeMatrix,
 	validateLifetimeRow,
 } from '$lib/render/g4/lifetime';
@@ -498,7 +498,7 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 });
 
 describe('G4 lifetime/invalidation matrix', () => {
-	it('covers every architecture change class without invalidating ordinary caches except reset', () => {
+	it('distinguishes reuse, proven conditional reuse, invalidation and ordinary-owner delegation', () => {
 		expect(validateLifetimeMatrix()).toEqual([]);
 		expect(G4_LIFETIME_MATRIX).toHaveLength(CHANGE_CLASSES.length);
 		for (const row of G4_LIFETIME_MATRIX) {
@@ -507,33 +507,81 @@ describe('G4 lifetime/invalidation matrix', () => {
 		}
 		const camera = planInvalidation('camera-or-exposure');
 		expect(camera.invalidated).toEqual(['g4-publication']);
-		expect(camera.preserved).toEqual(
-			expect.arrayContaining(['g4-field', 'g4-response', 'g4-operator', 'ordinary-render', 'ordinary-shadow']),
+		expect(camera.reusable).toEqual(
+			expect.arrayContaining(['g4-field', 'g4-response', 'g4-operator', 'g4-replay']),
 		);
+		expect(camera.delegated).toEqual(
+			expect.arrayContaining(['ordinary-render', 'ordinary-shadow', 'ordinary-cache']),
+		);
+		expect(camera.withheld).toEqual([]);
 		expect(camera.retrace).toBe('none');
 		const gain = planInvalidation('gain-only');
 		expect(gain.retrace).toBe('none');
-		expect(gain.preserved).toContain('g4-field');
-		expect(preservesOrdinaryCaches('gain-only')).toBe(true);
+		expect(gain.reusable).toContain('g4-field');
+		// Material changes never claim unconditional field/U reuse.
+		for (const change of ['roughness', 'ior', 'beer-absorption', 'lobe-composition'] as const) {
+			const plan = planInvalidation(change);
+			expect(plan.invalidated).toEqual(expect.arrayContaining(['g4-response', 'g4-publication']));
+			expect(plan.withheld).toEqual(expect.arrayContaining(['g4-field', 'g4-operator', 'g4-replay']));
+			expect(plan.reusable).not.toContain('g4-field');
+			expect(plan.delegated).toEqual(
+				expect.arrayContaining(['ordinary-render', 'ordinary-shadow', 'ordinary-cache']),
+			);
+			const decisions = plan.decisions.filter((entry) => entry.artifact.startsWith('ordinary-'));
+			expect(decisions.every((entry) => entry.action === 'delegate' && entry.outcome === 'delegated')).toBe(true);
+		}
+		expect(planInvalidation('roughness').invalidated).toContain('g4-u');
+		expect(planInvalidation('ior').invalidated).toContain('g4-u');
+		const proof = {
+			change: 'roughness' as const,
+			artifact: 'g4-field' as const,
+			dependency: 'roughness-invariant-field-history',
+			artifactKey: 'field-gen-1',
+			currentArtifactKey: 'field-gen-1',
+			verified: true as const,
+		};
+		expect(validateDependencyProof(proof)).toEqual([]);
+		expect(validateDependencyProof({ ...proof, verified: false as never }).map((e) => e.code)).toContain('unverified-proof');
+		expect(
+			validateDependencyProof({ ...proof, currentArtifactKey: 'field-gen-2' }).map((e) => e.code),
+		).toContain('stale-proof');
+		const proven = planInvalidation('roughness', {
+			artifactKeys: { 'g4-field': 'field-gen-1' },
+			proofs: [proof],
+		});
+		expect(proven.reusable).toContain('g4-field');
+		expect(proven.withheld).not.toContain('g4-field');
+		// Missing, stale, unverified or unknown-key proofs default to withholding.
+		expect(planInvalidation('roughness', { proofs: [proof] }).withheld).toContain('g4-field');
+		expect(
+			planInvalidation('roughness', {
+				artifactKeys: { 'g4-field': 'field-gen-2' },
+				proofs: [proof],
+			}).withheld,
+		).toContain('g4-field');
+		expect(
+			planInvalidation('roughness', {
+				artifactKeys: { 'g4-field': 'field-gen-1' },
+				proofs: [{ ...proof, verified: false as never }],
+			}).withheld,
+		).toContain('g4-field');
 		const geometry = planInvalidation('geometry');
 		expect(geometry.retrace).toBe('full');
-		expect(geometry.preserved).toContain('ordinary-render');
+		expect(geometry.delegated).toContain('ordinary-render');
 		const save = planInvalidation('save');
 		expect(save.invalidated).toEqual([]);
-		expect(save.preserved).toEqual(
-			expect.arrayContaining([...geometry.invalidated, 'ordinary-render', 'ordinary-cache']),
-		);
+		expect(save.reusable).toEqual(expect.arrayContaining(['g4-field', 'g4-operator', 'g4-publication']));
+		expect(save.delegated).toEqual(expect.arrayContaining(['ordinary-render', 'ordinary-cache']));
 		const reset = planInvalidation('new-project');
-		expect(reset.preserved).toEqual([]);
+		expect(reset.reusable).toEqual([]);
+		expect(reset.delegated).toEqual([]);
+		expect(reset.invalidated).toEqual(expect.arrayContaining(['ordinary-render', 'ordinary-shadow', 'ordinary-cache', 'g4-field']));
 		expect(reset.retrace).toBe('full');
 		expect(reset.wholeWorldRestart).toBe(true);
-		expect(preservesOrdinaryCaches('new-project')).toBe(false);
-		for (const row of G4_LIFETIME_MATRIX) {
-			expect(row.invalidates.filter((kind) => row.preserves.includes(kind))).toEqual([]);
-		}
 		expect(lifetimeRow('gesture').retrace).toBe('none');
-		expect(lifetimeRow('escape').preserves).toContain('g4-response');
-		expect(lifetimeRow('undo').invalidates).toEqual(
+		expect(planInvalidation('escape').reusable).toContain('g4-response');
+		expect(planInvalidation('escape').invalidated).toEqual(expect.arrayContaining(['g4-publication', 'pending-publication']));
+		expect(planInvalidation('undo').invalidated).toEqual(
 			expect.arrayContaining(['g4-field', 'g4-operator', 'g4-publication']),
 		);
 	});
@@ -570,13 +618,53 @@ describe('G4 bounded interactive feasibility experiments', () => {
 		);
 		expect(manifest.experiments.some((e) => e.domains.includes('webgl2'))).toBe(true);
 		expect(manifest.experiments.some((e) => e.domains.includes('webgpu'))).toBe(true);
+		const kinds = new Set<string>();
 		for (const experiment of manifest.experiments) {
 			expect(experiment.viewport.width).toBeLessThanOrEqual(320);
 			expect(experiment.viewport.height).toBeLessThanOrEqual(320);
 			expect(experiment.caps.maxRoots).toBeLessThanOrEqual(2048);
 			expect(experiment.caps.maxMemoryMiB).toBeLessThanOrEqual(64);
 			expect(experiment.notAComprehensiveBenchmark).toBe(true);
+			expect(experiment.measurements.length).toBeGreaterThan(0);
+			for (const measurement of experiment.measurements) {
+				expect(measurement.correctnessGate).toBe(false);
+				expect(measurement.startMarker.length).toBeGreaterThan(0);
+				expect(measurement.endMarker.length).toBeGreaterThan(0);
+				expect(experiment.caps[measurement.capKey]).toBeGreaterThan(0);
+				kinds.add(measurement.kind);
+			}
 		}
+		expect([...kinds].sort()).toEqual([
+			'accepted-edit-recovery',
+			'concurrent-d1-g3-contention',
+			'first-useful-illumination',
+			'settling',
+		]);
+		const gateMeasurement = {
+			...manifest.experiments[0]!,
+			measurements: [{ ...manifest.experiments[0]!.measurements[0]!, correctnessGate: true as never }],
+		};
+		expect(
+			validateFeasibilityManifest({ ...manifest, experiments: [gateMeasurement, ...manifest.experiments.slice(1)] }).map(
+				(e) => e.code,
+			),
+		).toContain('correctness-gate-claim');
+		const withoutSettling = manifest.experiments.map((experiment) => ({
+			...experiment,
+			measurements: experiment.measurements.filter((entry) => entry.kind !== 'settling'),
+		}));
+		expect(
+			validateFeasibilityManifest({ ...manifest, experiments: withoutSettling }).map((e) => e.code),
+		).toContain('missing-measurement-kind');
+		const performanceClaim = {
+			...manifest.experiments[0]!,
+			measurements: [{ ...manifest.experiments[0]!.measurements[0]!, performanceGate: true }],
+		};
+		expect(
+			validateFeasibilityManifest({ ...manifest, experiments: [performanceClaim, ...manifest.experiments.slice(1)] }).map(
+				(e) => e.code,
+			),
+		).toContain('performance-gate-claim');
 		expect(
 			validateFeasibilityManifest({
 				...manifest,
