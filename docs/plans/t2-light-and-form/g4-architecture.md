@@ -228,13 +228,15 @@ range/group/triangle identity, so coincident barycentric coordinates on another 
 as `support-mismatch`; S1 chart polygons preserve legitimate same-chart continuity across
 triangles. Store coverage must agree with incident evidence: `sampled-zero` forbids positive
 events, `supported` requires positive events, and unavailable coverage forbids positive
-evidence. A query whose declared family or requested source has no exact incident events
-returns `evidence-unavailable`; an empty source filter is invalid. Selected zero-score
-evidence returns `sampled-zero`, while missing evidence never becomes an empty radiance result
-or a measured zero. `sampled-zero` is a resolved supported outcome, not an unsupported
-fallback; uncovered, missing, uncertain or withheld support and support/leaf mismatch fail
-closed. Each source has its own kernel call and contribution record (output plus tag), so gain
-recombination stays attributable and no inseparable multi-source aggregate is emitted.
+evidence. Family and source evidence checks precede any store-wide sampled-zero result: a query
+whose declared family or requested source has no exact incident events returns
+`evidence-unavailable`, even when store coverage is `sampled-zero`; an empty source filter is
+invalid. Selected zero-score evidence returns `sampled-zero`, while missing evidence, an empty
+event list or an unsampled source never becomes an empty radiance result or a measured zero.
+`sampled-zero` is a resolved supported outcome, not an unsupported fallback; uncovered, missing,
+uncertain or withheld support and support/leaf mismatch fail closed. Each source has its own
+kernel call and contribution record (output plus tag), so gain recombination stays attributable
+and no inseparable multi-source aggregate is emitted.
 
 ## 4. Adaptive conservative reconstruction
 

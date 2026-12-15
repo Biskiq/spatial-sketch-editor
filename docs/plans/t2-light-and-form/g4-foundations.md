@@ -79,12 +79,14 @@ consume:
 - Exact incoming first-arrival events. Each event's `incidentScore` already contains projected
   flux; the kernel adds no second arrival cosine. Store coverage and evidence must agree:
   `sampled-zero` forbids positive events, `supported` requires positive events, and unavailable
-  coverage forbids positive evidence. A supported store query with selected zero-score evidence
-  returns `sampled-zero`. A declared family or requested source with no exact incident events
-  returns `explicit-fallback` with `evidence-unavailable`; an empty `sourceFilter` list is
-  invalid, and missing evidence is never returned as an empty radiance result or measured zero.
-  Uncovered, missing, uncertain or withheld support fails closed as `explicit-fallback` without
-  being mislabelled a sampled zero.
+  coverage forbids positive evidence. Query evidence checks precede any store-wide sampled-zero
+  result: a declared family or requested source with no exact incident events returns
+  `explicit-fallback` with `evidence-unavailable`, even when store coverage is `sampled-zero`.
+  An empty `sourceFilter` list is invalid. A query with selected zero-score evidence for its
+  requested family and source returns `sampled-zero`; missing evidence, an empty event list or an
+  unsampled source is never returned as an empty radiance result or measured zero. Uncovered,
+  missing, uncertain or withheld support fails closed as `explicit-fallback` without being
+  mislabelled a sampled zero.
 - Explicit Lambert and coupled dielectric diffuse families. A coupled dielectric query requires
   the coupled incident-factor moment and exact events; no scalar copy is accepted as a surrogate.
 - Kernel evaluation is per source: `(sourceId, events, query)` returns a separate contribution
@@ -251,7 +253,7 @@ npm run check:docs
 git diff --check
 ```
 
-At this correction checkpoint the focused G4 suite has 52 passing tests in four files
+At this correction checkpoint the focused G4 suite has 53 passing tests in four files
 (`foundations.test.ts`, `field-and-sources.test.ts`, `publication-and-lifecycle.test.ts`,
 `corrections.test.ts`), the editor check passes, Biome reports no diagnostics on the G4 files
 and updated planning documents, the locality budget check reports `locality budgets: ok`, and
@@ -308,8 +310,9 @@ the fixture, documentation-reference and `git diff --check` checks pass on this 
    dependency proofs before conditional reuse and always delegate ordinary-owner invalidation.
    Admit complete root transactions only with required medium stacks, launch-event consistency
    and exact expected-child closure, bind barycentric U support to its original triangle while
-   preserving S1 chart continuity, keep sampled-zero consistent with incident evidence and
-   return missing evidence explicitly, preserve per-source U contributions and generation-safe
+   preserving S1 chart continuity, keep sampled-zero consistent with incident evidence, check
+   family/source evidence before any sampled-zero result and return missing evidence explicitly,
+   preserve per-source U contributions and generation-safe
    simultaneous allocation phases, use owned payload copies across worker and renderer
    boundaries, and keep `C` translating reverse eye-walk state unchanged. Reuse V1/D1/G3/C2 measures for ordinary
    behavior, keep ordinary bytes, keys and tests unchanged, and ensure G4 isolation never blocks

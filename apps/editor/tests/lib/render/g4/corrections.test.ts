@@ -821,9 +821,77 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		);
 	});
 
-	it('distinguishes sampled zero from unsupported coverage and evaluates per-source contributions', () => {
-		const sampledZero = store({ support: support({ coverage: 'sampled-zero' }), events: [] });
+	it('does not turn unsampled source or family evidence into sampled zero', () => {
+		const sampledZero = store({
+			support: support({ coverage: 'sampled-zero' }),
+			events: [event({ sourceId: 's1', historyId: 'h-zero', incidentScore: 0 })],
+		});
 		expect(uReceiverSupport(sampledZero, query())).toMatchObject({
+			status: 'sampled-zero',
+			zeroKind: 'sampled-zero',
+		});
+		expect(uReceiverSupport(sampledZero, query({ sourceFilter: ['s1'] }))).toMatchObject({
+			status: 'sampled-zero',
+			zeroKind: 'sampled-zero',
+		});
+		const unsampledSource = query({ sourceFilter: ['s2'] });
+		expect(uReceiverSupport(sampledZero, unsampledSource)).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		expect(uReceiverSupport(sampledZero, query({ sourceFilter: ['s1', 's2'] }))).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		let missingSourceCalls = 0;
+		const missingSourceResult = evaluateUReceiver(sampledZero, unsampledSource, () => {
+			missingSourceCalls += 1;
+			return { kind: 'rgb', value: [1, 1, 1] };
+		});
+		expect(missingSourceResult).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		expect(missingSourceCalls).toBe(0);
+		const sampledZeroNoEvidence = store({
+			support: support({ coverage: 'sampled-zero' }),
+			events: [],
+		});
+		expect(uReceiverSupport(sampledZeroNoEvidence, query())).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		const sampledZeroWithFamilies = store({
+			support: support({ coverage: 'sampled-zero' }),
+			families: ['lambert-explicit', 'coupled-dielectric-diffuse'],
+			availableMoments: [
+				'incident-rgb',
+				'incident-power',
+				'coupled-dielectric-incident-factor',
+			],
+			events: [event({ sourceId: 's1', historyId: 'h-zero', incidentScore: 0 })],
+		});
+		expect(
+			uReceiverSupport(
+				sampledZeroWithFamilies,
+				query({
+					family: 'coupled-dielectric-diffuse',
+					requiredMoments: ['incident-rgb', 'coupled-dielectric-incident-factor'],
+				}),
+			),
+		).toMatchObject({ status: 'explicit-fallback', reason: 'evidence-unavailable' });
+	});
+
+	it('distinguishes sampled zero from unsupported coverage and evaluates per-source contributions', () => {
+		const sampledZero = store({
+			support: support({ coverage: 'sampled-zero' }),
+			events: [event({ sourceId: 's1', historyId: 'h-zero', incidentScore: 0 })],
+		});
+		expect(uReceiverSupport(sampledZero, query())).toMatchObject({
+			status: 'sampled-zero',
+			zeroKind: 'sampled-zero',
+		});
+		expect(uReceiverSupport(sampledZero, query({ sourceFilter: ['s1'] }))).toMatchObject({
 			status: 'sampled-zero',
 			zeroKind: 'sampled-zero',
 		});

@@ -158,8 +158,6 @@ export function uReceiverSupport(
 	if (store.events === null || query.requiredMoments.includes('replay'))
 		return fallback('replay-required', query.requiredMoments);
 	const valueKind = localU.status === 'provisional' ? 'provisional' : 'physical-measurement';
-	if (store.support.coverage === 'sampled-zero')
-		return { status: 'sampled-zero', zeroKind: 'sampled-zero', valueKind };
 	const familyEvents = store.events.filter((event) => event.eventFamily === query.family);
 	if (
 		query.sourceFilter !== null &&
