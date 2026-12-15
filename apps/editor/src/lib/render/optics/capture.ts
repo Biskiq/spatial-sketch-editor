@@ -116,6 +116,9 @@ async function copyMesh(
 export function occurrencePath(mesh: Mesh) {
 	const children: number[] = [];
 	const component: unknown = mesh.userData.sceneComponentId;
+	const repeat = mesh.userData.sceneRepeatIdentity as
+		| import('./types').OpticalRepeatIdentity
+		| undefined;
 	for (let item: Object3D | null = mesh; item; item = item.parent) {
 		const identity = opticalIdentityOf(item);
 		if (identity)
@@ -127,10 +130,15 @@ export function occurrencePath(mesh: Mesh) {
 					...children.reverse(),
 				]),
 				identity,
+				repeat,
 			};
 		if (item.parent) children.push(item.parent.children.indexOf(item));
 	}
-	return { path: JSON.stringify(['mesh', mesh.uuid]), identity: null as OpticalIdentity | null };
+	return {
+		path: JSON.stringify(['mesh', mesh.uuid]),
+		identity: null as OpticalIdentity | null,
+		repeat,
+	};
 }
 
 function textureIdentity(texture: Texture | null) {
@@ -392,7 +400,7 @@ export function createOpticalCapture() {
 
 		for (const { mesh, source } of sources) {
 			signal?.throwIfAborted();
-			const { path, identity } = occurrencePath(mesh);
+			const { path, identity, repeat } = occurrencePath(mesh);
 			if (deformed(mesh, source) || hasOpticalStandIn(mesh) || identity?.kind === 'wall-failure') {
 				unqualified.push(path);
 				continue;
@@ -505,12 +513,14 @@ export function createOpticalCapture() {
 					world: world.toArray(),
 					materials: materialIds,
 					localRoles,
+					...(repeat === undefined ? {} : { repeat }),
 				};
 				const structure = JSON.stringify([
 					record.identity,
 					record.mesh,
 					record.materials,
 					localRoles,
+					repeat ?? null,
 				]);
 				const transform = JSON.stringify(record.world);
 				const old = previous?.occurrences.get(id);
