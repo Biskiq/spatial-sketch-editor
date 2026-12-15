@@ -199,6 +199,73 @@ export function cavityWorld(options: CavityWorldOptions) {
 	return { ...world, assemblies, roomSize, sources, definitionKey };
 }
 
+/**
+ * Paired inward-facing panels in repeated multi-member placements. With
+ * `patch: 1` each panel is one patch and its only exchange target is the
+ * opposite panel, so reciprocal-resolution refinement can trigger
+ * deterministically (seed 12 at rays 32, maxRays 64) without a room diluting
+ * the pair. Used to exercise refinement at the assembled-memory ceiling.
+ */
+export function coupledPairWorld(options: {
+	count?: number;
+	gap?: number;
+	side?: number;
+	color?: number;
+	definitionKey?: string;
+} = {}) {
+	const count = options.count ?? 16;
+	const gap = options.gap ?? 0.6;
+	const side = options.side ?? 0.8;
+	const definitionKey = options.definitionKey ?? 'two';
+	const roots: Object3D[] = [];
+	const panels: Mesh[] = [];
+	const material = colorMaterial(options.color ?? 0.72, FrontSide);
+	const cols = Math.ceil(Math.sqrt(count));
+	for (let i = 0; i < count; i++) {
+		const group = new Group();
+		group.position.set(
+			2.5 - 1.5 + (i % cols) * 1.35,
+			1.5,
+			2.5 - 1.5 + Math.floor(i / cols) * 1.35,
+		);
+		for (const [memberId, x, ry] of [
+			['a', -gap / 2, Math.PI / 2],
+			['b', gap / 2, -Math.PI / 2],
+		] as const) {
+			const geometry = new PlaneGeometry(side, side);
+			geometry.rotateY(ry);
+			const mesh = new Mesh(geometry, material);
+			mesh.position.x = x;
+			mesh.name = `p-${i}-${memberId}`;
+			mesh.userData.sceneComponentId = `p-${i}-${memberId}`;
+			mesh.userData.sceneRepeatIdentity = {
+				definitionKey,
+				memberId,
+				repeatId: null,
+				ordinal: null,
+				placementId: `p-${i}`,
+			};
+			group.add(mesh);
+			panels.push(mesh);
+		}
+		roots.push(group);
+	}
+	const world = opticalWorld(roots);
+	const sources = {
+		sky: null,
+		lights: [
+			{
+				kind: 'point' as const,
+				key: 'd4-pair-point',
+				position: [2.5, 2.4, 2.5] as [number, number, number],
+				intensity: [100, 95, 88] as Rgb,
+			},
+		],
+		key: 'd4-pair-point',
+	};
+	return { ...world, sources, definitionKey, panels };
+}
+
 export function d4World(options: BayWorldOptions) {
 	const roomSize = options.room ?? [4, 3, 4];
 	const rootObjects: Object3D[] = [];

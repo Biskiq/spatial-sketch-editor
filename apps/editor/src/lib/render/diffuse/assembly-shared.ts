@@ -11,8 +11,8 @@
  * There is no second operator, dense Schur matrix or compressed solve: rows
  * feed the single D1 operator and its ordinary physical residual certificate.
  * The prototype table cache is byte-bounded and counts canonical geometry,
- * lazily grown ray arrays, per-patch/table overhead, active descriptor maps and
- * pinned-but-evicted entries.
+ * preallocated admitted-maxRays ray slabs, per-patch/table overhead, active
+ * descriptor maps and pinned-but-evicted entries.
  */
 import { queryOpticalScene } from '../optics/query';
 import type { BuiltOccurrence, OpticalScene } from '../optics/scene';
@@ -44,13 +44,11 @@ import { basis, cosineDirection, streamForKey } from './random';
 import { ESCAPE, type DiffuseOptions } from './types';
 import {
 	AssemblyRowCache,
-	emptySlot,
-	growTyped,
+	allocatedSlot,
+	slotCapacityBytes,
 	tableBytes,
 	PATCH_OVERHEAD,
-	SLOT_OVERHEAD,
 	TABLE_OVERHEAD,
-	BYTES_PER_RAY,
 	type CanonicalPatch,
 	type PrototypeTable,
 } from './assembly-cache';
@@ -59,7 +57,7 @@ export type { AssemblyCacheStats } from './assembly-cache';
 
 const SHARED_CAST = -2000;
 export type { SharedAssemblyWork, SharedCertificate } from './engine-types';
-import { emptySharedWork, type SharedAssemblyWork, type SharedCertificate } from './engine-types';
+import { emptySharedWork, type SharedAssemblyWork } from './engine-types';
 
 type GroupRuntime = {
 	group: AssemblyGroup;
@@ -83,7 +81,8 @@ type Descriptor = {
 export type SharedExchange = {
 	castFor(index: number): RowCast | null;
 	readonly work: SharedAssemblyWork;
-	setCertificate(cert: Omit<SharedCertificate, 'kind'>): void;
+	/** Record the D1 certificate; false means the caller must retry on conventional D1. */
+	setCertificate(cert: { residual: number; bound: number; q: number; status: string }): boolean;
 	release(): void;
 };
 
@@ -155,12 +154,7 @@ function estimateTableReserve(group: AssemblyGroup, set: PatchSet, o: DiffuseOpt
 			patch.cdf.byteLength +
 			PATCH_OVERHEAD;
 	}
-	return (
-		geometry +
-		group.localPatches * o.maxRays * BYTES_PER_RAY +
-		group.localPatches * SLOT_OVERHEAD +
-		256
-	);
+	return geometry + group.localPatches * slotCapacityBytes(o.maxRays);
 }
 
 function buildTable(
@@ -168,6 +162,7 @@ function buildTable(
 	key: string,
 	scene: OpticalScene,
 	set: PatchSet,
+	maxRays: number,
 ): PrototypeTable {
 	const framePath = group.frameByInstance.get(group.prototypeInstance)!;
 	const occurrence = scene.occurrences.get(framePath)!;
@@ -183,7 +178,9 @@ function buildTable(
 		key,
 		localPatches: patches.length,
 		patches,
-		slots: patches.map(emptySlot),
+		// Preallocate the admitted maxRays capacity up front: refinement grows only the
+		// active count inside each slot, with no old/replacement typed-array overlap.
+		slots: patches.map(() => allocatedSlot(maxRays)),
 		bytes: () => tableBytes(table),
 	};
 	return table;
@@ -205,11 +202,7 @@ function ensureRays(
 	const patch = runtime.table.patches[slotIndex]!;
 	const stream = streamForKey(options.seed, patch.samplingKey, '');
 	const maxCount = Math.min(count, options.maxRays);
-	slot.target = growTyped(slot.target, maxCount);
-	slot.distance = growTyped(slot.distance, maxCount);
-	slot.origin = growTyped(slot.origin, maxCount * 3);
-	slot.direction = growTyped(slot.direction, maxCount * 3);
-	slot.pdf = growTyped(slot.pdf, maxCount);
+	if (slot.target.length < maxCount) throw new Error('prototype row slot capacity below maxRays');
 	const frameWorld = runtime.frameWorld;
 	const memberInfo = runtime.prototypeMemberByKey.get(patch.memberKey);
 	const prototypeOccurrence = memberInfo ? scene.occurrences.get(memberInfo.path) : undefined;
@@ -427,7 +420,7 @@ export function prepareSharedExchange(args: {
 		const key = keys[i]!;
 		let table = cache.table(key);
 		if (!table) {
-			table = buildTable(group, key, scene, set);
+			table = buildTable(group, key, scene, set, o.maxRays);
 			if (!cache.insert(table, newReserves.get(key) ?? estimateTableReserve(group, set, o))) {
 				for (const pin of pinned) cache.unpin(pin);
 				return { ok: false, reason: 'assembly-memory-budget', stats: work };
@@ -532,8 +525,24 @@ export function prepareSharedExchange(args: {
 		work,
 		castFor: (index) => descriptors.get(index)?.cast ?? null,
 		setCertificate(cert) {
-			work.certificate = { kind: 'd1-physical', ...cert };
-			if (!Number.isFinite(cert.residual) || !Number.isFinite(cert.bound)) work.accepted = false;
+			const physical = {
+				kind: 'd1-physical' as const,
+				residual: cert.residual,
+				bound: cert.bound,
+				contraction: cert.q,
+				status: cert.status,
+			};
+			const finite =
+				Number.isFinite(cert.residual) && Number.isFinite(cert.bound) && Number.isFinite(cert.q);
+			if (!finite || cert.status === 'invalid') {
+				work.certificate = null;
+				work.rejectedCertificate = physical;
+				work.accepted = false;
+				work.fallbackReason = finite ? 'invalid-certificate' : 'non-finite-certificate';
+				return false;
+			}
+			work.certificate = physical;
+			return true;
 		},
 		release() {
 			if (released) return;

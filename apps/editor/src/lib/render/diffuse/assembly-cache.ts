@@ -1,12 +1,13 @@
 /**
  * D4 · byte-bounded prototype-row table cache and allocation accounting.
  *
- * Tables own canonical patch geometry plus lazily grown per-local-patch ray
- * slots. Residency is measured from actual typed-array bytes plus stated JS
- * overhead. Cache admission reserves each update's worst-case table bytes and
- * descriptor working set against one hard byte budget before allocating new
- * tables. Pinned entries removed from the LRU remain live and counted until
- * their last reader releases them.
+ * Tables own canonical patch geometry plus preallocated per-local-patch ray
+ * slabs sized to the admitted `maxRays` capacity, so refinement never replaces
+ * old and new typed arrays at the memory ceiling. Residency is measured from
+ * actual typed-array bytes plus stated JS overhead. Cache admission reserves
+ * each update's exact table bytes and descriptor working set against one hard
+ * byte budget before allocating new tables. Pinned entries removed from the LRU
+ * remain live and counted until their last reader releases them.
  */
 
 export const TABLE_OVERHEAD = 256;
@@ -67,25 +68,21 @@ export function tableBytes(table: PrototypeTable): number {
 	return total;
 }
 
-export function emptySlot(): RaySlot {
+export function allocatedSlot(capacity: number): RaySlot {
+	const rays = Math.max(0, Math.floor(capacity));
 	return {
 		count: 0,
-		target: new Int32Array(0),
-		distance: new Float32Array(0),
-		origin: new Float64Array(0),
-		direction: new Float64Array(0),
-		pdf: new Float32Array(0),
+		target: new Int32Array(rays),
+		distance: new Float32Array(rays),
+		origin: new Float64Array(rays * 3),
+		direction: new Float64Array(rays * 3),
+		pdf: new Float32Array(rays),
 	};
 }
 
-export function growTyped<T extends Int32Array | Float32Array | Float64Array>(
-	array: T,
-	length: number,
-): T {
-	if (array.length >= length) return array;
-	const next = new (array.constructor as new (n: number) => T)(length);
-	next.set(array);
-	return next;
+/** Byte cost of one slot admitted at `capacity` rays (arrays plus fixed overhead). */
+export function slotCapacityBytes(capacity: number): number {
+	return Math.max(0, Math.floor(capacity)) * BYTES_PER_RAY + SLOT_OVERHEAD;
 }
 
 type CacheEntry = {
@@ -109,7 +106,7 @@ export type AssemblyCacheStats = {
 
 /**
  * Byte-bounded LRU prototype-table cache with explicit pin accounting.
- * `prepare` reserves the worst-case bytes of all tables needed by one update
+ * `prepare` reserves the exact bytes of all tables needed by one update
  * plus its descriptor working set before any table is inserted. A pinned entry
  * removed by `clear`/eviction stays in `#evictedLive`, counted in `liveBytes`
  * until its last reader releases it.

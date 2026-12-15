@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+	allocatedSlot,
 	AssemblyRowCache,
+	BYTES_PER_RAY,
+	SLOT_OVERHEAD,
 	TABLE_OVERHEAD,
-	emptySlot,
 	tableBytes,
 	type PrototypeTable,
 } from '$lib/render/diffuse/assembly-cache';
 
 function table(key: string): PrototypeTable {
-	const slot = emptySlot();
+	const slot = allocatedSlot(0);
 	// 176 Int32 values = 704 bytes; plus TABLE_OVERHEAD + SLOT_OVERHEAD = 1024.
 	slot.target = new Int32Array(176);
 	const t: PrototypeTable = {
@@ -85,6 +87,53 @@ describe('D4 byte-bounded assembly cache accounting', () => {
 		expect(stats.evictedLiveBytes).toBe(0);
 		expect(stats.peakBytes).toBeLessThanOrEqual(cache.budgetBytes);
 		expect(stats.overBudget).toBe(false);
+	});
+
+	it('charges preallocated maxRays slots exactly before growth', () => {
+		const cache = new AssemblyRowCache(100_000);
+		const capacity = 32;
+		const slot = allocatedSlot(capacity);
+		slot.count = 16;
+		const t: PrototypeTable = {
+			key: 'pre',
+			localPatches: 1,
+			patches: [],
+			slots: [slot],
+			bytes: () => tableBytes(t),
+		};
+		const expected = TABLE_OVERHEAD + BYTES_PER_RAY * capacity + SLOT_OVERHEAD;
+		expect(tableBytes(t)).toBe(expected);
+		expect(slot.target.length).toBe(capacity);
+		expect(slot.origin.length).toBe(capacity * 3);
+		// Capacity is already present at reservation time; refinement only advances
+		// the active count and never replaces arrays.
+		slot.count = capacity;
+		expect(tableBytes(t)).toBe(expected);
+		expect(slot.target.length).toBe(capacity);
+		cache.beginUpdate();
+		expect(cache.prepare(new Set(['pre']), new Map([['pre', expected]]), 0)).toBe(true);
+		expect(cache.insert(t, expected)).toBe(true);
+		cache.observe(0);
+		expect(cache.stats().retainedBytes).toBe(expected);
+	});
+
+	it('refuses admission one byte below the exact allocation reserve and recovers', () => {
+		const capacity = 32;
+		const exact = TABLE_OVERHEAD + BYTES_PER_RAY * capacity + SLOT_OVERHEAD;
+		const refused = new AssemblyRowCache(exact - 1);
+		refused.beginUpdate();
+		expect(refused.prepare(new Set(['a']), new Map([['a', exact]]), 0)).toBe(false);
+		expect(refused.stats().retainedBytes).toBe(0);
+		const accepted = new AssemblyRowCache(exact);
+		accepted.beginUpdate();
+		expect(accepted.prepare(new Set(['a']), new Map([['a', exact]]), 0)).toBe(true);
+		const slot = allocatedSlot(capacity);
+		const t: PrototypeTable = { key: 'a', localPatches: 1, patches: [], slots: [slot], bytes: () => tableBytes(t) };
+		expect(tableBytes(t)).toBe(exact);
+		expect(accepted.insert(t, exact)).toBe(true);
+		accepted.observe(0);
+		expect(accepted.stats().retainedBytes).toBe(exact);
+		expect(accepted.stats().overBudget).toBe(false);
 	});
 
 	it('refuses new admission when pinned live bytes leave no room', () => {

@@ -112,6 +112,8 @@ export type SharedAssemblyWork = {
 	cacheEvictions: number;
 	workingBytes: number;
 	certificate: SharedCertificate | null;
+	/** Rejected non-finite/invalid D1 attempt when certificate fallback ran. */
+	rejectedCertificate: SharedCertificate | null;
 };
 
 export function emptySharedWork(): SharedAssemblyWork {
@@ -139,5 +141,6 @@ export function emptySharedWork(): SharedAssemblyWork {
 		cacheEvictions: 0,
 		workingBytes: 0,
 		certificate: null,
+		rejectedCertificate: null,
 	};
 }

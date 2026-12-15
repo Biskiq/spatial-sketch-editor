@@ -3,7 +3,7 @@
     "overrideUndo": [
       {
         "stage": "cold",
-        "wallMs": 497.54,
+        "wallMs": 552.44,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -25,7 +25,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -34,7 +34,8 @@
             "bound": 0.0006485964219742434,
             "contraction": 0.6763644836788332,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 57248,
@@ -48,15 +49,15 @@
         "operatorRebuilt": true,
         "patchesRebuilt": 81,
         "phaseMs": {
-          "patches": 12.212666999999783,
-          "exchange": 300.51850000000013,
-          "refine": 0.0027079999999841675,
-          "operator": 0.007500000001527951,
-          "hierarchy": 37.76945799999885,
-          "shadows": 117.31841699999859,
-          "solve": 24.239417000000685,
-          "gather": 1.046875,
-          "display": 0.006665999999313499
+          "patches": 13.501040999999532,
+          "exchange": 268.4388749999998,
+          "refine": 0.007375000001047738,
+          "operator": 0.006290999999691849,
+          "hierarchy": 127.51033400000051,
+          "shadows": 116.4424170000002,
+          "solve": 22.715707999999722,
+          "gather": 0.521999999999025,
+          "display": 0.009084000001166714
         },
         "memory": {
           "operator": 776916,
@@ -108,7 +109,7 @@
       },
       {
         "stage": "override",
-        "wallMs": 47.81,
+        "wallMs": 52.11,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -130,7 +131,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -139,7 +140,8 @@
             "bound": 0.0007629722450592619,
             "contraction": 0.7826630570137013,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 0,
@@ -153,15 +155,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 2.3247919999994338,
-          "exchange": 9.7690419999999,
-          "refine": 0.002915999999459018,
-          "operator": 0.0005409999994299142,
-          "hierarchy": 0.00483400000121037,
-          "shadows": 4.882417000000714,
-          "solve": 27.71929199999977,
-          "gather": 0.2854159999988042,
-          "display": 0.006750000000465661
+          "patches": 2.4577079999999114,
+          "exchange": 14.308000000000902,
+          "refine": 0.005541999998968095,
+          "operator": 0.0005839999994350364,
+          "hierarchy": 0.006457999999838648,
+          "shadows": 3.6315000000013242,
+          "solve": 28.582249999999476,
+          "gather": 0.24295800000072632,
+          "display": 0.008457999998427113
         },
         "memory": {
           "operator": 776916,
@@ -214,7 +216,7 @@
       },
       {
         "stage": "undo",
-        "wallMs": 43.09,
+        "wallMs": 40.58,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -236,7 +238,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -245,7 +247,8 @@
             "bound": 0.0003872318239397159,
             "contraction": 0.6763644836788332,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 0,
@@ -259,15 +262,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 1.8627919999998994,
-          "exchange": 6.571415999998862,
-          "refine": 0.0015419999999721767,
-          "operator": 0.0004580000004352769,
-          "hierarchy": 0.0026250000009895302,
-          "shadows": 2.5392919999994774,
-          "solve": 28.53533299999981,
-          "gather": 0.47320899999976973,
-          "display": 0.011582999999518506
+          "patches": 2.470166999999492,
+          "exchange": 8.200000000000728,
+          "refine": 0.0030000000006111804,
+          "operator": 0.0007499999992433004,
+          "hierarchy": 0.0034159999995608814,
+          "shadows": 2.8626249999997526,
+          "solve": 23.967875000000276,
+          "gather": 0.2534169999998994,
+          "display": 0.0037920000013400568
         },
         "memory": {
           "operator": 776916,
@@ -320,7 +323,7 @@
       },
       {
         "stage": "plateau-1",
-        "wallMs": 40.12,
+        "wallMs": 34.94,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -342,7 +345,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -351,7 +354,8 @@
             "bound": 0.0003872318239397159,
             "contraction": 0.6763644836788332,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 0,
@@ -365,15 +369,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 3.2616669999988517,
-          "exchange": 8.73595800000112,
-          "refine": 0.0024169999996956903,
-          "operator": 0.00045899999895482324,
-          "hierarchy": 0.0031660000004194444,
-          "shadows": 2.9462080000012065,
-          "solve": 17.019916999999623,
-          "gather": 0.3255410000001575,
-          "display": 0.0044589999997697305
+          "patches": 2.320458999998664,
+          "exchange": 9.68054100000154,
+          "refine": 0.002291999999215477,
+          "operator": 0.0005000000001018634,
+          "hierarchy": 0.0035420000003796304,
+          "shadows": 2.1158749999995052,
+          "solve": 17.018040999999357,
+          "gather": 0.22104200000103447,
+          "display": 0.002999999998792191
         },
         "memory": {
           "operator": 776916,
@@ -426,7 +430,7 @@
       },
       {
         "stage": "plateau-2",
-        "wallMs": 29.94,
+        "wallMs": 31.89,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -448,7 +452,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -457,7 +461,8 @@
             "bound": 0.0003872318239397159,
             "contraction": 0.6763644836788332,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 0,
@@ -471,15 +476,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 1.921875,
-          "exchange": 6.60162500000115,
-          "refine": 0.00166700000045239,
-          "operator": 0.00041600000076869037,
-          "hierarchy": 0.0031669999989389908,
-          "shadows": 2.3528339999993477,
-          "solve": 15.913749999999709,
-          "gather": 0.2791250000009313,
-          "display": 0.0031249999992724042
+          "patches": 1.6477080000004207,
+          "exchange": 6.629542000000583,
+          "refine": 0.0028330000004643807,
+          "operator": 0.0007910000003903406,
+          "hierarchy": 0.0044589999997697305,
+          "shadows": 5.038124999999127,
+          "solve": 15.668750000000728,
+          "gather": 0.21379199999864795,
+          "display": 0.0032920000012381934
         },
         "memory": {
           "operator": 776916,
@@ -532,7 +537,7 @@
       },
       {
         "stage": "move",
-        "wallMs": 123.45,
+        "wallMs": 130.82,
         "labels": [],
         "assembly": {
           "arm": "shared",
@@ -554,7 +559,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -563,7 +568,8 @@
             "bound": 0.000617623129653688,
             "contraction": 0.676369758373647,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 1390,
@@ -577,15 +583,15 @@
         "operatorRebuilt": true,
         "patchesRebuilt": 5,
         "phaseMs": {
-          "patches": 5.001874999999927,
-          "exchange": 34.90170799999942,
-          "refine": 0.0018749999999272404,
-          "operator": 0.007916000000477652,
-          "hierarchy": 41.44379200000003,
-          "shadows": 17.024499999999534,
-          "solve": 21.682542000000467,
-          "gather": 0.36991699999998673,
-          "display": 0.003666000000521308
+          "patches": 3.1009589999994205,
+          "exchange": 37.50699999999961,
+          "refine": 0.002375000000029104,
+          "operator": 0.013167000000976259,
+          "hierarchy": 48.63579100000061,
+          "shadows": 16.700457999999344,
+          "solve": 21.862042000000656,
+          "gather": 0.42074999999749707,
+          "display": 0.004625000001396984
         },
         "memory": {
           "operator": 777588,
@@ -640,7 +646,7 @@
     "overrideUndoOff": [
       {
         "stage": "cold",
-        "wallMs": 558.54,
+        "wallMs": 703.78,
         "labels": [],
         "exchange": {
           "rays": 72320,
@@ -654,15 +660,15 @@
         "operatorRebuilt": true,
         "patchesRebuilt": 81,
         "phaseMs": {
-          "patches": 10.817666000000827,
-          "exchange": 369.11516699999993,
-          "refine": 0.003042000000277767,
-          "operator": 0.0072909999998955755,
-          "hierarchy": 39.31512499999917,
-          "shadows": 110.00791700000082,
-          "solve": 23.740749999999025,
-          "gather": 1.3545000000012806,
-          "display": 0.006166999999550171
+          "patches": 8.982957999998689,
+          "exchange": 396.0239580000016,
+          "refine": 0.004416999998284155,
+          "operator": 0.06124999999883585,
+          "hierarchy": 75.94841700000143,
+          "shadows": 159.38016600000083,
+          "solve": 57.571249999999054,
+          "gather": 0.7168750000000728,
+          "display": 0.01541700000052515
         },
         "memory": {
           "operator": 777084,
@@ -714,7 +720,7 @@
       },
       {
         "stage": "override",
-        "wallMs": 43.11,
+        "wallMs": 41.26,
         "labels": [],
         "exchange": {
           "rays": 0,
@@ -728,15 +734,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 0.7763749999994616,
-          "exchange": 7.349292000000787,
-          "refine": 0.002500000000509317,
-          "operator": 0.0005000000001018634,
-          "hierarchy": 0.0037080000001878943,
-          "shadows": 2.512749999999869,
-          "solve": 28.68329199999971,
-          "gather": 0.5797499999989668,
-          "display": 0.007375000001047738
+          "patches": 0.5102079999996931,
+          "exchange": 6.141874999999345,
+          "refine": 0.0009170000012090895,
+          "operator": 0.0005409999994299142,
+          "hierarchy": 0.0029169999997975538,
+          "shadows": 2.1888749999998254,
+          "solve": 29.021042000000307,
+          "gather": 0.27012500000091677,
+          "display": 0.004582999999911408
         },
         "memory": {
           "operator": 777084,
@@ -789,7 +795,7 @@
       },
       {
         "stage": "undo",
-        "wallMs": 43.09,
+        "wallMs": 37.92,
         "labels": [],
         "exchange": {
           "rays": 0,
@@ -803,15 +809,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 0.6493750000008731,
-          "exchange": 8.912500000000364,
-          "refine": 0.0036249999993742676,
-          "operator": 0.0008330000000569271,
-          "hierarchy": 0.0057500000002619345,
-          "shadows": 2.424875000000611,
-          "solve": 25.461999999999534,
-          "gather": 0.3363339999996242,
-          "display": 0.003915999999662745
+          "patches": 0.5079999999998108,
+          "exchange": 6.570292000000336,
+          "refine": 0.00112500000068394,
+          "operator": 0.0006249999987630872,
+          "hierarchy": 0.0035420000003796304,
+          "shadows": 2.45325000000048,
+          "solve": 25.20404100000087,
+          "gather": 0.23483399999895482,
+          "display": 0.003040999999939231
         },
         "memory": {
           "operator": 777084,
@@ -864,7 +870,7 @@
       },
       {
         "stage": "plateau-1",
-        "wallMs": 41.53,
+        "wallMs": 32.83,
         "labels": [],
         "exchange": {
           "rays": 0,
@@ -878,15 +884,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 0.6617499999993015,
-          "exchange": 10.964207999999417,
-          "refine": 0.005417000000306871,
-          "operator": 0.0008330000000569271,
-          "hierarchy": 0.004708000000391621,
-          "shadows": 7.928583999999319,
-          "solve": 17.535499999999956,
-          "gather": 0.3560830000005808,
-          "display": 0.004500000000916771
+          "patches": 0.5864170000004378,
+          "exchange": 7.970374999998967,
+          "refine": 0.0034159999995608814,
+          "operator": 0.0007499999992433004,
+          "hierarchy": 0.00520900000083202,
+          "shadows": 3.556958000001032,
+          "solve": 17.466999999998734,
+          "gather": 0.22241700000085984,
+          "display": 0.0032499999997526174
         },
         "memory": {
           "operator": 777084,
@@ -939,7 +945,7 @@
       },
       {
         "stage": "plateau-2",
-        "wallMs": 28.16,
+        "wallMs": 28.17,
         "labels": [],
         "exchange": {
           "rays": 0,
@@ -953,15 +959,15 @@
         "operatorRebuilt": false,
         "patchesRebuilt": 0,
         "phaseMs": {
-          "patches": 0.7759580000001733,
-          "exchange": 5.898833999999624,
-          "refine": 0.00112500000068394,
-          "operator": 0.00041600000076869037,
-          "hierarchy": 0.0033750000002328306,
-          "shadows": 2.3847919999989244,
-          "solve": 16.068708000000697,
-          "gather": 0.2961249999989377,
-          "display": 0.003875000000334694
+          "patches": 0.5435409999990952,
+          "exchange": 6.9180840000008175,
+          "refine": 0.005124999999679858,
+          "operator": 0.0010839999995368998,
+          "hierarchy": 0.005415999999968335,
+          "shadows": 2.037500000000364,
+          "solve": 15.949125000001004,
+          "gather": 0.20737499999995634,
+          "display": 0.0030829999996058177
         },
         "memory": {
           "operator": 777084,
@@ -1014,7 +1020,7 @@
       },
       {
         "stage": "move",
-        "wallMs": 119.37,
+        "wallMs": 120.08,
         "labels": [],
         "exchange": {
           "rays": 2412,
@@ -1028,15 +1034,15 @@
         "operatorRebuilt": true,
         "patchesRebuilt": 5,
         "phaseMs": {
-          "patches": 2.1254159999989497,
-          "exchange": 31.95600000000013,
-          "refine": 0.0029590000012831297,
-          "operator": 0.007875000001149601,
-          "hierarchy": 46.744165999998586,
-          "shadows": 14.517041999999492,
-          "solve": 20.740207999999257,
-          "gather": 0.36450000000149885,
-          "display": 0.003749999999854481
+          "patches": 1.7827089999991586,
+          "exchange": 28.653458000000683,
+          "refine": 0.0026250000009895302,
+          "operator": 0.0083329999979469,
+          "hierarchy": 52.39325000000099,
+          "shadows": 13.186459000000468,
+          "solve": 21.26599999999962,
+          "gather": 0.2797500000015134,
+          "display": 0.0031249999992724042
         },
         "memory": {
           "operator": 777804,
@@ -1106,7 +1112,7 @@
         "nodesRefit": 0,
         "tlasBuilds": 1,
         "tlasCost": 7.096560933321879,
-        "milliseconds": 0.6461249999993015
+        "milliseconds": 0.9083329999994021
       },
       "movedInstall": {
         "occurrenceRecords": 5,
@@ -1125,7 +1131,7 @@
         "nodesRefit": 18,
         "tlasBuilds": 0,
         "tlasCost": 7.1020066774406105,
-        "milliseconds": 0.23920800000087183
+        "milliseconds": 0.251166000000012
       },
       "shared": {
         "arm": "shared",
@@ -1147,7 +1153,7 @@
         "cacheEvictedLiveBytes": 0,
         "cachePeakBytes": 94816,
         "cacheBudgetBytes": 8388608,
-        "cacheReservedBytes": 85472,
+        "cacheReservedBytes": 85216,
         "cacheEvictions": 0,
         "workingBytes": 9600,
         "certificate": {
@@ -1156,15 +1162,385 @@
           "bound": 0.000617623129653688,
           "contraction": 0.676369758373647,
           "status": "converged"
-        }
+        },
+        "rejectedCertificate": null
       },
       "offL2": 0.021104373788473876,
       "offMean": 0.020326616408478028,
       "offReceiver": 0.0012862147727303382
     },
+    "certificateFallback": {
+      "failed": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "non-finite-certificate",
+          "groups": 1,
+          "instances": 4,
+          "promoted": 20,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 320,
+          "externalQueries": 224,
+          "skippedInternal": 1056,
+          "reusedFraction": 0.66,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 46816,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 51616,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 46816,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": null,
+          "rejectedCertificate": {
+            "kind": "d1-physical",
+            "residual": null,
+            "bound": null,
+            "contraction": 0.7512512616224076,
+            "status": "invalid"
+          }
+        },
+        "memoryAssembly": 0,
+        "labels": [
+          "assembly-fallback",
+          "non-finite"
+        ],
+        "status": "invalid",
+        "quality": "invalid",
+        "exchangeRays": 8320,
+        "offExchangeRays": 8320
+      },
+      "recovered": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 4,
+          "promoted": 20,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 320,
+          "externalQueries": 224,
+          "skippedInternal": 1056,
+          "reusedFraction": 0.66,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 46816,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 51616,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 46816,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00009870969050207457,
+            "bound": 0.0004031539613604488,
+            "contraction": 0.7512512616224076,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": [],
+        "status": "converged",
+        "certificate": {
+          "kind": "d1-physical",
+          "residual": 0.00009870969050207457,
+          "bound": 0.0004031539613604488,
+          "contraction": 0.7512512616224076,
+          "status": "converged"
+        }
+      }
+    },
+    "memoryCeiling": {
+      "options": {
+        "patch": 1,
+        "rays": 32,
+        "maxRays": 64,
+        "assemblyCageMargin": 0.02,
+        "tolerance": 0.00001,
+        "assemblies": "shared",
+        "seed": 12
+      },
+      "ceilingBytes": 13552,
+      "cold": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        }
+      },
+      "fit": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 13552,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": []
+      },
+      "refused": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "assembly-memory-budget",
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 0,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 0,
+          "cacheBudgetBytes": 13551,
+          "cacheReservedBytes": 0,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": null,
+          "rejectedCertificate": null
+        },
+        "labels": [
+          "assembly-fallback"
+        ],
+        "status": "converged"
+      },
+      "recovered": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 13552,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": []
+      }
+    },
+    "correlatedSampling": {
+      "reference": {
+        "arm": "off",
+        "rays": 512,
+        "seed": 99,
+        "status": "converged"
+      },
+      "occurrences": 16,
+      "panels": 32,
+      "uniqueCanonicalRows": 2,
+      "arms": {
+        "off": {
+          "samples": [
+            {
+              "seed": 1,
+              "perOccurrence": 0.1704353458134755,
+              "aggregate": 0.019744949302462497,
+              "effectiveIndependent": 74.5087515154693
+            },
+            {
+              "seed": 2,
+              "perOccurrence": 0.0832976560051044,
+              "aggregate": 0.00852450154031204,
+              "effectiveIndependent": 95.48333378663557
+            },
+            {
+              "seed": 3,
+              "perOccurrence": 0.09550288327991702,
+              "aggregate": 0.07891434586472305,
+              "effectiveIndependent": 1.4646067955159943
+            },
+            {
+              "seed": 4,
+              "perOccurrence": 0.13645212490002825,
+              "aggregate": 0.10140653424698466,
+              "effectiveIndependent": 1.810625889427613
+            },
+            {
+              "seed": 5,
+              "perOccurrence": 0.08312666815285072,
+              "aggregate": 0.04976095288236183,
+              "effectiveIndependent": 2.7906371471973053
+            },
+            {
+              "seed": 6,
+              "perOccurrence": 0.12073737332550108,
+              "aggregate": 0.05101182646936777,
+              "effectiveIndependent": 5.60198187773025
+            },
+            {
+              "seed": 7,
+              "perOccurrence": 0.10954066567881586,
+              "aggregate": 0.09039762236387962,
+              "effectiveIndependent": 1.4683741689795557
+            },
+            {
+              "seed": 8,
+              "perOccurrence": 0.15608753146641344,
+              "aggregate": 0.11083381354356026,
+              "effectiveIndependent": 1.983315798558422
+            }
+          ],
+          "meanPerOccurrence": 0.11939753107776327,
+          "meanAggregate": 0.06382431827670645,
+          "meanEffectiveIndependent": 23.138953372439254,
+          "medianEffectiveIndependent": 2.3869764728778637,
+          "minEffectiveIndependent": 1.4646067955159943,
+          "maxEffectiveIndependent": 95.48333378663557
+        },
+        "shared": {
+          "samples": [
+            {
+              "seed": 1,
+              "perOccurrence": 0.12270145280900331,
+              "aggregate": 0.100469036716437,
+              "effectiveIndependent": 1.4915400975460567
+            },
+            {
+              "seed": 2,
+              "perOccurrence": 0.09830308528926608,
+              "aggregate": 0.09300731452783115,
+              "effectiveIndependent": 1.1171206697326266
+            },
+            {
+              "seed": 3,
+              "perOccurrence": 0.07073088709417814,
+              "aggregate": 0.029627128482247855,
+              "effectiveIndependent": 5.699530580458901
+            },
+            {
+              "seed": 4,
+              "perOccurrence": 0.16442153985834435,
+              "aggregate": 0.15467882914270462,
+              "effectiveIndependent": 1.1299407478534456
+            },
+            {
+              "seed": 5,
+              "perOccurrence": 0.11976726654948423,
+              "aggregate": 0.07624104022444061,
+              "effectiveIndependent": 2.4677357300973792
+            },
+            {
+              "seed": 6,
+              "perOccurrence": 0.1591296619552307,
+              "aggregate": 0.14648686431243463,
+              "effectiveIndependent": 1.1800622433598071
+            },
+            {
+              "seed": 7,
+              "perOccurrence": 0.0795492356260275,
+              "aggregate": 0.0489707576643521,
+              "effectiveIndependent": 2.6387507827521337
+            },
+            {
+              "seed": 8,
+              "perOccurrence": 0.1497666043468832,
+              "aggregate": 0.17263797406682407,
+              "effectiveIndependent": 0.7525880266535899
+            }
+          ],
+          "meanPerOccurrence": 0.12054621669105219,
+          "meanAggregate": 0.10276486814215899,
+          "meanEffectiveIndependent": 2.059658609806742,
+          "medianEffectiveIndependent": 1.3358011704529318,
+          "minEffectiveIndependent": 0.7525880266535899,
+          "maxEffectiveIndependent": 5.699530580458901
+        }
+      },
+      "implication": "Repeated occurrences reuse the same prototype internal-exchange estimates, so they are not independent internal transport observations. G4 adaptive exchange and uncertainty accounting must key internal-exchange variance and refinement triggers to canonical prototype rows/tables rather than occurrence count; per-occurrence exterior casts remain independent. The off arm also shows a common error component from shared global scene coupling, so uncertainty must cover both couplings."
+    },
     "fallback": {
       "failed": {
-        "wallMs": 535,
+        "wallMs": 571.59,
         "assembly": {
           "arm": "shared",
           "accepted": false,
@@ -1188,7 +1564,8 @@
           "cacheReservedBytes": 0,
           "cacheEvictions": 0,
           "workingBytes": 9600,
-          "certificate": null
+          "certificate": null,
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 72320,
@@ -1206,7 +1583,7 @@
         "quality": "provisional"
       },
       "repaired": {
-        "wallMs": 444.92,
+        "wallMs": 470.8,
         "assembly": {
           "arm": "shared",
           "accepted": true,
@@ -1227,7 +1604,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 94816,
           "cacheBudgetBytes": 8388608,
-          "cacheReservedBytes": 85472,
+          "cacheReservedBytes": 85216,
           "cacheEvictions": 0,
           "workingBytes": 9600,
           "certificate": {
@@ -1236,7 +1613,8 @@
             "bound": 0.0006485964219742434,
             "contraction": 0.6763644836788332,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "exchange": {
           "rays": 57248,
@@ -1271,7 +1649,7 @@
           "cacheEvictedLiveBytes": 0,
           "cachePeakBytes": 178432,
           "cacheBudgetBytes": 240000,
-          "cacheReservedBytes": 170944,
+          "cacheReservedBytes": 170432,
           "cacheEvictions": 0,
           "workingBytes": 8000,
           "certificate": {
@@ -1280,7 +1658,8 @@
             "bound": 0.00041575666202180525,
             "contraction": 0.6774924001120572,
             "status": "converged"
-          }
+          },
+          "rejectedCertificate": null
         },
         "refused": {
           "arm": "shared",
@@ -1305,14 +1684,15 @@
           "cacheReservedBytes": 0,
           "cacheEvictions": 0,
           "workingBytes": 8000,
-          "certificate": null
+          "certificate": null,
+          "rejectedCertificate": null
         },
         "refusedLabels": [
           "assembly-fallback"
         ]
       },
       "portalMode": {
-        "wallMs": 221.06,
+        "wallMs": 264.61,
         "assembly": {
           "arm": "shared",
           "accepted": false,
@@ -1336,7 +1716,8 @@
           "cacheReservedBytes": 0,
           "cacheEvictions": 0,
           "workingBytes": 0,
-          "certificate": null
+          "certificate": null,
+          "rejectedCertificate": null
         },
         "labels": [
           "assembly-fallback"
@@ -1353,7 +1734,7 @@
         {
           "rays": 64,
           "off": {
-            "wallMs": 560.36,
+            "wallMs": 669.32,
             "status": "converged",
             "solve": {
               "residual": 0.00019199181380402663,
@@ -1398,7 +1779,7 @@
             }
           },
           "shared": {
-            "wallMs": 487.91,
+            "wallMs": 554.54,
             "status": "converged",
             "solve": {
               "residual": 0.00020413258488982677,
@@ -1461,7 +1842,7 @@
               "cacheEvictedLiveBytes": 0,
               "cachePeakBytes": 94816,
               "cacheBudgetBytes": 8388608,
-              "cacheReservedBytes": 85472,
+              "cacheReservedBytes": 85216,
               "cacheEvictions": 0,
               "workingBytes": 9600,
               "certificate": {
@@ -1470,7 +1851,8 @@
                 "bound": 0.0014698096578984869,
                 "contraction": 0.8591503498274652,
                 "status": "converged"
-              }
+              },
+              "rejectedCertificate": null
             },
             "certificate": {
               "kind": "d1-physical",
@@ -1489,7 +1871,7 @@
         {
           "rays": 128,
           "off": {
-            "wallMs": 977.17,
+            "wallMs": 1782.97,
             "status": "converged",
             "solve": {
               "residual": 0.00018135445556799468,
@@ -1534,7 +1916,7 @@
             }
           },
           "shared": {
-            "wallMs": 819.02,
+            "wallMs": 2934.25,
             "status": "converged",
             "solve": {
               "residual": 0.000182341215014592,
@@ -1597,7 +1979,7 @@
               "cacheEvictedLiveBytes": 0,
               "cachePeakBytes": 171616,
               "cacheBudgetBytes": 8388608,
-              "cacheReservedBytes": 162272,
+              "cacheReservedBytes": 162016,
               "cacheEvictions": 0,
               "workingBytes": 9600,
               "certificate": {
@@ -1606,7 +1988,8 @@
                 "bound": 0.001343222548044943,
                 "contraction": 0.8581850152888199,
                 "status": "converged"
-              }
+              },
+              "rejectedCertificate": null
             },
             "certificate": {
               "kind": "d1-physical",
@@ -1625,7 +2008,7 @@
         {
           "rays": 256,
           "off": {
-            "wallMs": 1740.51,
+            "wallMs": 2807.22,
             "status": "converged",
             "solve": {
               "residual": 0.0001908316448746561,
@@ -1670,7 +2053,7 @@
             }
           },
           "shared": {
-            "wallMs": 1453.96,
+            "wallMs": 5697.94,
             "status": "converged",
             "solve": {
               "residual": 0.00018631035993932343,
@@ -1733,7 +2116,7 @@
               "cacheEvictedLiveBytes": 0,
               "cachePeakBytes": 325216,
               "cacheBudgetBytes": 8388608,
-              "cacheReservedBytes": 315872,
+              "cacheReservedBytes": 315616,
               "cacheEvictions": 0,
               "workingBytes": 9600,
               "certificate": {
@@ -1742,7 +2125,8 @@
                 "bound": 0.0013627807714211581,
                 "contraction": 0.8577638995953264,
                 "status": "converged"
-              }
+              },
+              "rejectedCertificate": null
             },
             "certificate": {
               "kind": "d1-physical",
@@ -1792,14 +2176,14 @@
             "meanSqrtRays": 1.389
           }
         ],
-        "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): Monte Carlo noise, not a systematic conservation error. That response/factor/cut/FP16 machinery was removed.",
-        "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement as Monte Carlo noise, and no compressed projected-flux equation remains."
+        "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): consistent with Monte Carlo convergence, which does not prove the absence of systematic bias. That response/factor/cut/FP16 machinery was removed.",
+        "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement, consistent with Monte Carlo convergence without proving absent systematic bias, and no compressed projected-flux equation remains."
       }
     },
     "singleMemberControl": {
       "wallMs": {
-        "off": 135.71,
-        "shared": 136.9
+        "off": 229.83,
+        "shared": 467.86
       },
       "offArm": null,
       "shared": {
@@ -1822,7 +2206,7 @@
         "cacheEvictedLiveBytes": 0,
         "cachePeakBytes": 28848,
         "cacheBudgetBytes": 8388608,
-        "cacheReservedBytes": 26000,
+        "cacheReservedBytes": 25744,
         "cacheEvictions": 0,
         "workingBytes": 3104,
         "certificate": {
@@ -1831,12 +2215,13 @@
           "bound": 0.0013315368868666731,
           "contraction": 0.5918192891279022,
           "status": "converged"
-        }
+        },
+        "rejectedCertificate": null
       },
       "offExchangeRays": 22016,
       "sharedExchangeRays": 22400,
       "l2SharedOff": 0.012168551585119784,
-      "note": "Convex single-member bays have zero internal exchange reuse; prototype rows add cast overhead, so multi-member grouping is required."
+      "note": "Tested convex box single-member bays have zero internal exchange reuse and prototype rows add cast overhead. This negative result is limited to tested convex box geometry; concave single-member geometry may still offer reusable internal exchange."
     },
     "adoption": {
       "productionAssemblies": "off",
@@ -1857,10 +2242,10 @@
         "series": [
           {
             "count": 1,
-            "offMs": 178.33,
-            "sharedMs": 213.35,
-            "sharedOverOff": 1.196,
-            "sharedSavesMs": -35.01,
+            "offMs": 202.88,
+            "sharedMs": 243.34,
+            "sharedOverOff": 1.199,
+            "sharedSavesMs": -40.47,
             "offExchangeRays": 29440,
             "sharedExchangeRays": 29698,
             "sharedExchangeRayRatio": 1.009,
@@ -1869,20 +2254,20 @@
             "sharedSkippedInternal": 1022,
             "cacheBytes": 85216,
             "cachePeakBytes": 88816,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "workingBytes": 3600,
             "bytesPerPlacement": 85216,
             "memoryLedgerAssembly": 85216,
-            "installMs": 1.9,
+            "installMs": 2.2,
             "installGeometryBytes": 2200,
             "installMeshInstalls": 6
           },
           {
             "count": 4,
-            "offMs": 214.74,
-            "sharedMs": 206.87,
-            "sharedOverOff": 0.963,
-            "sharedSavesMs": 7.88,
+            "offMs": 237,
+            "sharedMs": 214.08,
+            "sharedOverOff": 0.903,
+            "sharedSavesMs": 22.91,
             "offExchangeRays": 33280,
             "sharedExchangeRays": 30472,
             "sharedExchangeRayRatio": 0.916,
@@ -1891,20 +2276,20 @@
             "sharedSkippedInternal": 4088,
             "cacheBytes": 85216,
             "cachePeakBytes": 90016,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "workingBytes": 4800,
             "bytesPerPlacement": 21304,
             "memoryLedgerAssembly": 85216,
-            "installMs": 2.18,
+            "installMs": 3.01,
             "installGeometryBytes": 2200,
             "installMeshInstalls": 6
           },
           {
             "count": 16,
-            "offMs": 515.96,
-            "sharedMs": 463.2,
-            "sharedOverOff": 0.898,
-            "sharedSavesMs": 52.77,
+            "offMs": 588.07,
+            "sharedMs": 474.87,
+            "sharedOverOff": 0.808,
+            "sharedSavesMs": 113.2,
             "offExchangeRays": 72320,
             "sharedExchangeRays": 57248,
             "sharedExchangeRayRatio": 0.792,
@@ -1913,20 +2298,20 @@
             "sharedSkippedInternal": 16352,
             "cacheBytes": 85216,
             "cachePeakBytes": 94816,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "workingBytes": 9600,
             "bytesPerPlacement": 5326,
             "memoryLedgerAssembly": 85216,
-            "installMs": 6.34,
+            "installMs": 8.1,
             "installGeometryBytes": 2200,
             "installMeshInstalls": 6
           },
           {
             "count": 48,
-            "offMs": 1309.27,
-            "sharedMs": 991.61,
-            "sharedOverOff": 0.757,
-            "sharedSavesMs": 317.66,
+            "offMs": 1528.45,
+            "sharedMs": 1056.96,
+            "sharedOverOff": 0.692,
+            "sharedSavesMs": 471.49,
             "offExchangeRays": 164480,
             "sharedExchangeRays": 116704,
             "sharedExchangeRayRatio": 0.71,
@@ -1935,11 +2320,11 @@
             "sharedSkippedInternal": 49056,
             "cacheBytes": 85216,
             "cachePeakBytes": 107616,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "workingBytes": 22400,
             "bytesPerPlacement": 1775.33,
             "memoryLedgerAssembly": 85216,
-            "installMs": 15.77,
+            "installMs": 18.05,
             "installGeometryBytes": 2200,
             "installMeshInstalls": 6
           }
@@ -2009,8 +2394,8 @@
       },
       "arms": {
         "off": {
-          "wallMs": 178.33,
-          "installMs": 1.06,
+          "wallMs": 202.88,
+          "installMs": 1.07,
           "patches": 460,
           "patchesRebuilt": 6,
           "operatorNonzeros": 37136,
@@ -2027,15 +2412,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 2.9950830000002497,
-            "exchange": 105.35870799999975,
-            "refine": 0.003167000000303233,
-            "operator": 0.006124999999883585,
-            "hierarchy": 22.60983299999998,
-            "shadows": 33.41333399999985,
-            "solve": 12.127083000000312,
-            "gather": 0.5516669999997248,
-            "display": 0.0035410000000410946
+            "patches": 4.193958999999722,
+            "exchange": 111.46891600000026,
+            "refine": 0.003499999999803549,
+            "operator": 0.008499999999912689,
+            "hierarchy": 30.834709000000203,
+            "shadows": 38.62483299999985,
+            "solve": 13.665292000000136,
+            "gather": 2.4597499999999854,
+            "display": 0.008957999999893218
           },
           "retainedBytes": 2656037,
           "memory": {
@@ -2065,13 +2450,13 @@
           },
           "assembly": null,
           "runMs": [
-            193,
-            178.33
+            202.88,
+            234.11
           ]
         },
         "offSeed2": {
-          "wallMs": 188.26,
-          "installMs": 0.98,
+          "wallMs": 194.61,
+          "installMs": 1.77,
           "patches": 460,
           "patchesRebuilt": 6,
           "operatorNonzeros": 37330,
@@ -2088,15 +2473,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 2.6564579999999296,
-            "exchange": 114.96558400000004,
-            "refine": 0.0028330000000096334,
-            "operator": 0.004707999999936874,
-            "hierarchy": 21.44079200000033,
-            "shadows": 34.768332999999984,
-            "solve": 12.673499999999876,
-            "gather": 0.46824999999989814,
-            "display": 0.004834000000300875
+            "patches": 2.9399170000001504,
+            "exchange": 111.80924999999979,
+            "refine": 0.004457999999885942,
+            "operator": 0.010833999999704247,
+            "hierarchy": 28.471875000000182,
+            "shadows": 36.56200000000035,
+            "solve": 12.746874999999818,
+            "gather": 0.7364579999998568,
+            "display": 0.006499999999959982
           },
           "retainedBytes": 2658377,
           "memory": {
@@ -2126,12 +2511,12 @@
           },
           "assembly": null,
           "runMs": [
-            188.26
+            194.61
           ]
         },
         "shared": {
-          "wallMs": 213.35,
-          "installMs": 1.9,
+          "wallMs": 243.34,
+          "installMs": 2.2,
           "patches": 460,
           "patchesRebuilt": 6,
           "operatorNonzeros": 37126,
@@ -2148,15 +2533,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 5.892249999999876,
-            "exchange": 121.86395799999991,
-            "refine": 0.004584000000249944,
-            "operator": 0.005125000000134605,
-            "hierarchy": 33.10624999999982,
-            "shadows": 36.134207999999944,
-            "solve": 13.606708000000253,
-            "gather": 0.5483749999998508,
-            "display": 0.00845900000012989
+            "patches": 7.420666999999867,
+            "exchange": 146.32708300000013,
+            "refine": 0.004417000000103144,
+            "operator": 0.009125000000040018,
+            "hierarchy": 36.0574160000001,
+            "shadows": 36.71549999999979,
+            "solve": 13.880749999999807,
+            "gather": 0.795292000000245,
+            "display": 0.012541999999939435
           },
           "retainedBytes": 2741133,
           "memory": {
@@ -2204,7 +2589,7 @@
             "cacheEvictedLiveBytes": 0,
             "cachePeakBytes": 88816,
             "cacheBudgetBytes": 8388608,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "cacheEvictions": 0,
             "workingBytes": 3600,
             "certificate": {
@@ -2213,19 +2598,20 @@
               "bound": 0.000660236298759334,
               "contraction": 0.6798074172239326,
               "status": "converged"
-            }
+            },
+            "rejectedCertificate": null
           },
           "runMs": [
-            317.03,
-            213.35
+            275.02,
+            243.34
           ]
         }
       },
       "cost": {
-        "offMs": 178.33,
-        "sharedMs": 213.35,
-        "sharedOverOff": 1.196,
-        "sharedSavesMs": -35.01,
+        "offMs": 202.88,
+        "sharedMs": 243.34,
+        "sharedOverOff": 1.199,
+        "sharedSavesMs": -40.47,
         "offExchangeRays": 29440,
         "sharedExchangeRays": 29698,
         "sharedExchangeRayRatio": 1.009,
@@ -2234,11 +2620,11 @@
         "sharedSkippedInternal": 1022,
         "cacheBytes": 85216,
         "cachePeakBytes": 88816,
-        "cacheReservedBytes": 85472,
+        "cacheReservedBytes": 85216,
         "workingBytes": 3600,
         "bytesPerPlacement": 85216,
         "memoryLedgerAssembly": 85216,
-        "installMs": 1.9,
+        "installMs": 2.2,
         "installGeometryBytes": 2200,
         "installMeshInstalls": 6
       }
@@ -2296,8 +2682,8 @@
       },
       "arms": {
         "off": {
-          "wallMs": 214.74,
-          "installMs": 2.99,
+          "wallMs": 237,
+          "installMs": 2.55,
           "patches": 520,
           "patchesRebuilt": 21,
           "operatorNonzeros": 34642,
@@ -2314,15 +2700,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 3.735874999999851,
-            "exchange": 132.23316699999987,
-            "refine": 0.0020830000003115856,
-            "operator": 0.0071250000000873115,
-            "hierarchy": 17.935875000000124,
-            "shadows": 47.41279200000008,
-            "solve": 11.159624999999323,
-            "gather": 0.5581250000004729,
-            "display": 0.005957999999736785
+            "patches": 3.4392499999999018,
+            "exchange": 144.85683300000028,
+            "refine": 0.0035419999994701357,
+            "operator": 0.0066660000002229935,
+            "hierarchy": 25.810625000000073,
+            "shadows": 49.304709,
+            "solve": 11.633208000000195,
+            "gather": 0.5039579999993293,
+            "display": 0.006624999999985448
           },
           "retainedBytes": 2913725,
           "memory": {
@@ -2352,13 +2738,13 @@
           },
           "assembly": null,
           "runMs": [
-            214.74,
-            216.41
+            237,
+            243.46
           ]
         },
         "offSeed2": {
-          "wallMs": 213.56,
-          "installMs": 1.89,
+          "wallMs": 259.06,
+          "installMs": 2.14,
           "patches": 520,
           "patchesRebuilt": 21,
           "operatorNonzeros": 34550,
@@ -2375,15 +2761,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 3.7770000000000437,
-            "exchange": 131.7040420000003,
-            "refine": 0.003792000000430562,
-            "operator": 0.005917000000408734,
-            "hierarchy": 18.393957999999657,
-            "shadows": 46.380707999999686,
-            "solve": 11.047875000000204,
-            "gather": 0.5209169999998267,
-            "display": 0.007832999999664025
+            "patches": 4.4818750000004,
+            "exchange": 159.5087910000002,
+            "refine": 0.004791999999724794,
+            "operator": 0.008125000000291038,
+            "hierarchy": 29.22308299999986,
+            "shadows": 52.04991699999937,
+            "solve": 11.062250000000859,
+            "gather": 0.49187499999970896,
+            "display": 0.013832999999976892
           },
           "retainedBytes": 2912633,
           "memory": {
@@ -2413,12 +2799,12 @@
           },
           "assembly": null,
           "runMs": [
-            213.56
+            259.06
           ]
         },
         "shared": {
-          "wallMs": 206.87,
-          "installMs": 2.18,
+          "wallMs": 214.08,
+          "installMs": 3.01,
           "patches": 520,
           "patchesRebuilt": 21,
           "operatorNonzeros": 34608,
@@ -2435,15 +2821,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 6.219333000000006,
-            "exchange": 120.2114590000001,
-            "refine": 0.012624999999843567,
-            "operator": 0.008209000000078959,
-            "hierarchy": 18.983416000000034,
-            "shadows": 48.0012499999998,
-            "solve": 11.305875000000015,
-            "gather": 0.5375410000001466,
-            "display": 0.005874999999832653
+            "patches": 5.114500000000135,
+            "exchange": 121.6736249999999,
+            "refine": 0.0027500000001055014,
+            "operator": 0.004750000000058208,
+            "hierarchy": 23.166957999999795,
+            "shadows": 50.27475000000004,
+            "solve": 12.016208000000006,
+            "gather": 0.4936250000000655,
+            "display": 0.004958999999871594
           },
           "retainedBytes": 2998533,
           "memory": {
@@ -2491,7 +2877,7 @@
             "cacheEvictedLiveBytes": 0,
             "cachePeakBytes": 90016,
             "cacheBudgetBytes": 8388608,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "cacheEvictions": 0,
             "workingBytes": 4800,
             "certificate": {
@@ -2500,19 +2886,20 @@
               "bound": 0.0004126458572768764,
               "contraction": 0.6774836359216732,
               "status": "converged"
-            }
+            },
+            "rejectedCertificate": null
           },
           "runMs": [
-            210.3,
-            206.87
+            214.08,
+            262.82
           ]
         }
       },
       "cost": {
-        "offMs": 214.74,
-        "sharedMs": 206.87,
-        "sharedOverOff": 0.963,
-        "sharedSavesMs": 7.88,
+        "offMs": 237,
+        "sharedMs": 214.08,
+        "sharedOverOff": 0.903,
+        "sharedSavesMs": 22.91,
         "offExchangeRays": 33280,
         "sharedExchangeRays": 30472,
         "sharedExchangeRayRatio": 0.916,
@@ -2521,11 +2908,11 @@
         "sharedSkippedInternal": 4088,
         "cacheBytes": 85216,
         "cachePeakBytes": 90016,
-        "cacheReservedBytes": 85472,
+        "cacheReservedBytes": 85216,
         "workingBytes": 4800,
         "bytesPerPlacement": 21304,
         "memoryLedgerAssembly": 85216,
-        "installMs": 2.18,
+        "installMs": 3.01,
         "installGeometryBytes": 2200,
         "installMeshInstalls": 6
       }
@@ -2583,8 +2970,8 @@
       },
       "arms": {
         "off": {
-          "wallMs": 515.96,
-          "installMs": 6.46,
+          "wallMs": 588.07,
+          "installMs": 5.99,
           "patches": 1130,
           "patchesRebuilt": 81,
           "operatorNonzeros": 62120,
@@ -2601,15 +2988,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 10.356125000000247,
-            "exchange": 332.1869999999999,
-            "refine": 0.004332999999860476,
-            "operator": 0.007832999999664025,
-            "hierarchy": 41.61725000000024,
-            "shadows": 106.40404200000012,
-            "solve": 21.58862500000032,
-            "gather": 0.6587919999992664,
-            "display": 0.0038330000006681075
+            "patches": 7.619333000000552,
+            "exchange": 370.1897090000002,
+            "refine": 0.0036249999993742676,
+            "operator": 0.006749999999556167,
+            "hierarchy": 53.16916600000059,
+            "shadows": 130.6837089999999,
+            "solve": 21.817291000000296,
+            "gather": 0.8544169999995574,
+            "display": 0.00483299999996234
           },
           "retainedBytes": 6168841,
           "memory": {
@@ -2639,13 +3026,13 @@
           },
           "assembly": null,
           "runMs": [
-            553.98,
-            515.96
+            588.07,
+            766.7
           ]
         },
         "offSeed2": {
-          "wallMs": 494.67,
-          "installMs": 6.04,
+          "wallMs": 615.33,
+          "installMs": 18.33,
           "patches": 1130,
           "patchesRebuilt": 81,
           "operatorNonzeros": 62090,
@@ -2662,15 +3049,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 8.205957999999555,
-            "exchange": 322.26558399999976,
-            "refine": 0.003333000000566244,
-            "operator": 0.008292000000437838,
-            "hierarchy": 35.22874999999931,
-            "shadows": 104.33466599999974,
-            "solve": 21.2049590000006,
-            "gather": 0.6381659999997282,
-            "display": 0.003208999999515072
+            "patches": 23.44250000000011,
+            "exchange": 375.2948750000005,
+            "refine": 0.003666999999950349,
+            "operator": 0.007750000000669388,
+            "hierarchy": 68.42733299999963,
+            "shadows": 113.62137499999972,
+            "solve": 28.940082999999504,
+            "gather": 0.7565420000000813,
+            "display": 0.004417000000103144
           },
           "retainedBytes": 6168517,
           "memory": {
@@ -2700,12 +3087,12 @@
           },
           "assembly": null,
           "runMs": [
-            494.67
+            615.33
           ]
         },
         "shared": {
-          "wallMs": 463.2,
-          "installMs": 6.34,
+          "wallMs": 474.87,
+          "installMs": 8.1,
           "patches": 1130,
           "patchesRebuilt": 81,
           "operatorNonzeros": 62106,
@@ -2722,15 +3109,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 10.450249999999869,
-            "exchange": 259.98483300000044,
-            "refine": 0.0024999999995998223,
-            "operator": 0.008958000000347965,
-            "hierarchy": 38.31720899999982,
-            "shadows": 117.59995799999979,
-            "solve": 29.498209000000315,
-            "gather": 0.7307499999997162,
-            "display": 0.02233299999988958
+            "patches": 10.626874999999927,
+            "exchange": 267.6747089999999,
+            "refine": 0.0039160000005722395,
+            "operator": 0.008915999999771884,
+            "hierarchy": 52.34033399999953,
+            "shadows": 117.24591700000019,
+            "solve": 22.503125000000182,
+            "gather": 1.2463749999997162,
+            "display": 0.004125000000385626
           },
           "retainedBytes": 6253889,
           "memory": {
@@ -2778,7 +3165,7 @@
             "cacheEvictedLiveBytes": 0,
             "cachePeakBytes": 94816,
             "cacheBudgetBytes": 8388608,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "cacheEvictions": 0,
             "workingBytes": 9600,
             "certificate": {
@@ -2787,19 +3174,20 @@
               "bound": 0.0006485964219742434,
               "contraction": 0.6763644836788332,
               "status": "converged"
-            }
+            },
+            "rejectedCertificate": null
           },
           "runMs": [
-            463.2,
-            494.67
+            478.49,
+            474.87
           ]
         }
       },
       "cost": {
-        "offMs": 515.96,
-        "sharedMs": 463.2,
-        "sharedOverOff": 0.898,
-        "sharedSavesMs": 52.77,
+        "offMs": 588.07,
+        "sharedMs": 474.87,
+        "sharedOverOff": 0.808,
+        "sharedSavesMs": 113.2,
         "offExchangeRays": 72320,
         "sharedExchangeRays": 57248,
         "sharedExchangeRayRatio": 0.792,
@@ -2808,11 +3196,11 @@
         "sharedSkippedInternal": 16352,
         "cacheBytes": 85216,
         "cachePeakBytes": 94816,
-        "cacheReservedBytes": 85472,
+        "cacheReservedBytes": 85216,
         "workingBytes": 9600,
         "bytesPerPlacement": 5326,
         "memoryLedgerAssembly": 85216,
-        "installMs": 6.34,
+        "installMs": 8.1,
         "installGeometryBytes": 2200,
         "installMeshInstalls": 6
       }
@@ -2870,8 +3258,8 @@
       },
       "arms": {
         "off": {
-          "wallMs": 1309.27,
-          "installMs": 16.68,
+          "wallMs": 1528.45,
+          "installMs": 19.43,
           "patches": 2570,
           "patchesRebuilt": 241,
           "operatorNonzeros": 121912,
@@ -2888,15 +3276,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 21.715416999999434,
-            "exchange": 894.4181669999998,
-            "refine": 0.004708000000391621,
-            "operator": 0.007999999999810825,
-            "hierarchy": 80.41912500000035,
-            "shadows": 261.4299580000006,
-            "solve": 42.96466699999837,
-            "gather": 1.007792000000336,
-            "display": 0.004000000000814907
+            "patches": 22.743000000000393,
+            "exchange": 933.4299579999988,
+            "refine": 0.00483400000121037,
+            "operator": 0.006417000000510598,
+            "hierarchy": 253.41345799999908,
+            "shadows": 264.1521250000005,
+            "solve": 44.921540999999706,
+            "gather": 1.402541999999812,
+            "display": 0.006292000000030384
           },
           "retainedBytes": 13792513,
           "memory": {
@@ -2926,13 +3314,13 @@
           },
           "assembly": null,
           "runMs": [
-            1309.27,
-            1407.2
+            1537.79,
+            1528.45
           ]
         },
         "offSeed2": {
-          "wallMs": 1410.17,
-          "installMs": 17.08,
+          "wallMs": 1491.67,
+          "installMs": 16.66,
           "patches": 2570,
           "patchesRebuilt": 241,
           "operatorNonzeros": 121656,
@@ -2949,15 +3337,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 25.209875000000466,
-            "exchange": 967.1228329999994,
-            "refine": 0.0037920000013400568,
-            "operator": 0.015708000000813627,
-            "hierarchy": 103.95574999999917,
-            "shadows": 263.9228749999984,
-            "solve": 42.26650000000154,
-            "gather": 0.9379169999992882,
-            "display": 0.0031660000004194444
+            "patches": 21.087625000000116,
+            "exchange": 998.1675830000004,
+            "refine": 0.00408400000014808,
+            "operator": 0.00908299999900919,
+            "hierarchy": 142.1482500000002,
+            "shadows": 272.22920800000065,
+            "solve": 47.37816699999894,
+            "gather": 0.8818330000012793,
+            "display": 0.01220899999862013
           },
           "retainedBytes": 13789429,
           "memory": {
@@ -2987,12 +3375,12 @@
           },
           "assembly": null,
           "runMs": [
-            1410.17
+            1491.67
           ]
         },
         "shared": {
-          "wallMs": 991.61,
-          "installMs": 15.77,
+          "wallMs": 1056.96,
+          "installMs": 18.05,
           "patches": 2570,
           "patchesRebuilt": 241,
           "operatorNonzeros": 121868,
@@ -3009,15 +3397,15 @@
             "removed": 0
           },
           "phaseMs": {
-            "patches": 28.436125000000175,
-            "exchange": 572.6017499999998,
-            "refine": 0.003499999999803549,
-            "operator": 0.009500000000116415,
-            "hierarchy": 86.50675000000047,
-            "shadows": 249.21620799999982,
-            "solve": 45.351291999999376,
-            "gather": 1.3009579999998095,
-            "display": 0.006917000000612461
+            "patches": 34.42183400000067,
+            "exchange": 616.8658749999995,
+            "refine": 0.004208000000289758,
+            "operator": 0.009874999999738066,
+            "hierarchy": 94.25775000000067,
+            "shadows": 259.01174999999967,
+            "solve": 43.98633299999892,
+            "gather": 0.8908750000009604,
+            "display": 0.003416999999899417
           },
           "retainedBytes": 13877201,
           "memory": {
@@ -3065,7 +3453,7 @@
             "cacheEvictedLiveBytes": 0,
             "cachePeakBytes": 107616,
             "cacheBudgetBytes": 8388608,
-            "cacheReservedBytes": 85472,
+            "cacheReservedBytes": 85216,
             "cacheEvictions": 0,
             "workingBytes": 22400,
             "certificate": {
@@ -3074,19 +3462,20 @@
               "bound": 0.0008826466665696214,
               "contraction": 0.6770455355263767,
               "status": "converged"
-            }
+            },
+            "rejectedCertificate": null
           },
           "runMs": [
-            991.61,
-            1116.81
+            1056.96,
+            1101.58
           ]
         }
       },
       "cost": {
-        "offMs": 1309.27,
-        "sharedMs": 991.61,
-        "sharedOverOff": 0.757,
-        "sharedSavesMs": 317.66,
+        "offMs": 1528.45,
+        "sharedMs": 1056.96,
+        "sharedOverOff": 0.692,
+        "sharedSavesMs": 471.49,
         "offExchangeRays": 164480,
         "sharedExchangeRays": 116704,
         "sharedExchangeRayRatio": 0.71,
@@ -3095,11 +3484,11 @@
         "sharedSkippedInternal": 49056,
         "cacheBytes": 85216,
         "cachePeakBytes": 107616,
-        "cacheReservedBytes": 85472,
+        "cacheReservedBytes": 85216,
         "workingBytes": 22400,
         "bytesPerPlacement": 1775.33,
         "memoryLedgerAssembly": 85216,
-        "installMs": 15.77,
+        "installMs": 18.05,
         "installGeometryBytes": 2200,
         "installMeshInstalls": 6
       }
@@ -3124,7 +3513,7 @@
         "nodesRefit": 0,
         "tlasBuilds": 1,
         "tlasCost": 7.096560933321879,
-        "milliseconds": 0.6461249999993015
+        "milliseconds": 0.9083329999994021
       },
       "movedInstall": {
         "occurrenceRecords": 5,
@@ -3143,7 +3532,7 @@
         "nodesRefit": 18,
         "tlasBuilds": 0,
         "tlasCost": 7.1020066774406105,
-        "milliseconds": 0.23920800000087183
+        "milliseconds": 0.251166000000012
       }
     },
     "note": "BV1 compute packing and capture geometry reuse are owned outside D4 and tested in geometry.test.ts; D4 adds byte-bounded prototype-row tables and reuses rows/tables only after rigid transformations."
@@ -3181,7 +3570,7 @@
         "meanSqrtRays": 1.389
       }
     ],
-    "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): Monte Carlo noise, not a systematic conservation error. That response/factor/cut/FP16 machinery was removed.",
-    "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement as Monte Carlo noise, and no compressed projected-flux equation remains."
+    "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): consistent with Monte Carlo convergence, which does not prove the absence of systematic bias. That response/factor/cut/FP16 machinery was removed.",
+    "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement, consistent with Monte Carlo convergence without proving absent systematic bias, and no compressed projected-flux equation remains."
   }
 }

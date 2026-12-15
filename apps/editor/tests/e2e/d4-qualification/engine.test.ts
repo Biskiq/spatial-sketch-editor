@@ -3,13 +3,14 @@ import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
 import type { Receiver, Rgb } from '$lib/render/diffuse/types';
 import { DEFAULT_OPTIONS } from '$lib/render/diffuse/types';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '$lib/render/skylight/bounce-d1';
-import type { BayWorldOptions } from './fixtures';
+import { coupledPairWorld, type BayWorldOptions } from './fixtures';
 import {
 	baseOptions,
 	bayMean,
 	bayMeanDifference,
 	bayPaths,
 	cavityPaths,
+	coupledPairErrorComparison,
 	install,
 	installCavity,
 	relativeCavityMeanDifference,
@@ -169,8 +170,8 @@ describe('D4 shared prototype-row engine witnesses', () => {
 				expect(b.localPatchesUnique).toBe(6);
 				expect(b.cacheEvictedLiveBytes).toBe(0);
 				expect(b.cacheLiveBytes).toBe(0);
-				// A single convex member has no internal exchange to share; this is
-				// the negative control for the multi-member architecture.
+				// Tested convex boxes have no internal exchange to share; this negative
+				// control does not rule out concave single-member reuse.
 				expect(b.skippedInternal).toBe(0);
 				expect(b.reusedFraction).toBe(0);
 			}
@@ -508,4 +509,146 @@ describe('D4 adoption defaults and fallback boundaries', () => {
 		expect(result.patches.b.every(Number.isFinite)).toBe(true);
 		expect(cavityPaths(world).length).toBe(20);
 	}, 180000);
+});
+
+describe('D4 certificate fallback and refinement memory ceiling', () => {
+	it('retries on conventional D1 when the physical certificate is non-finite', async () => {
+		const spec = { count: 4, colors: Array.from({ length: 4 }, () => 0.8) };
+		const { world } = await installCavity(spec);
+		const { world: reference } = await installCavity(spec);
+		const badSources = {
+			...world.sources,
+			lights: world.sources.lights.map((light) =>
+				light.kind === 'point' ? { ...light, intensity: [NaN, 95, 88] as Rgb } : light,
+			),
+		};
+		const engine = new DiffuseEngine(baseOptions({ assemblies: 'shared', rays: 16, maxRays: 32 }));
+		const failed = (await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: badSources,
+			receivers: [],
+			changes: world.take(),
+			gatherRays: 0,
+		})) as DiffuseResult;
+		const rejected = assemblyOf(failed);
+		expect(rejected.accepted).toBe(false);
+		expect(rejected.fallbackReason).toBe('non-finite-certificate');
+		expect(rejected.certificate).toBeNull();
+		expect(rejected.rejectedCertificate).not.toBeNull();
+		expect(Number.isFinite(rejected.rejectedCertificate!.residual)).toBe(false);
+		expect(rejected.prototypeRays).toBeGreaterThan(0);
+		expect(rejected.cacheBytes).toBeGreaterThan(0);
+		expect(failed.work.memory!.assembly).toBe(0);
+		expect(failed.labels).toContain('assembly-fallback');
+		expect(failed.labels).toContain('non-finite');
+		expect(failed.quality).toBe('invalid');
+		expect(failed.status).toBe('invalid');
+
+		const off = (await new DiffuseEngine(baseOptions({ assemblies: 'off', rays: 16, maxRays: 32 })).update(
+			reference.scene,
+			{
+				reflectance: reference.reflectance(),
+				sources: badSources,
+				receivers: [],
+				changes: reference.take(),
+				gatherRays: 0,
+			},
+		)) as DiffuseResult;
+		expect(failed.work.exchange.rays).toBe(off.work.exchange.rays);
+		expect(failed.work.patches).toBe(off.work.patches);
+
+		const recovered = (await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: world.sources,
+			receivers: [],
+			changes: [],
+			gatherRays: 0,
+		})) as DiffuseResult;
+		const repair = assemblyOf(recovered);
+		expect(repair.accepted).toBe(true);
+		expect(repair.fallbackReason).toBeNull();
+		expect(repair.tableMisses).toBe(1);
+		expect(repair.tableHits).toBe(0);
+		expect(repair.cacheBytes).toBeGreaterThan(0);
+		expect(recovered.labels).not.toContain('assembly-fallback');
+		expectPhysicalCertificate(recovered);
+	}, 180000);
+
+	it('refines within the exact memory ceiling, refuses below it, and recovers', async () => {
+		const options = baseOptions({ assemblies: 'shared', rays: 32, maxRays: 64, patch: 1, seed: 12 });
+		const baseWorld = coupledPairWorld();
+		await baseWorld.install();
+		const cold = await runInstalled(baseWorld, options);
+		const c = assemblyOf(cold);
+		expect(cold.work.refinedRows).toBeGreaterThan(0);
+		expect(c.accepted).toBe(true);
+		expect(c.cacheBytes).toBe(c.cacheReservedBytes);
+		expect(c.workingBytes).toBeGreaterThan(0);
+		const ceiling = c.cacheBytes + c.workingBytes;
+		expect(c.cachePeakBytes).toBe(ceiling);
+		expectPhysicalCertificate(cold);
+
+		const fitWorld = coupledPairWorld();
+		await fitWorld.install();
+		const fit = await runInstalled(
+			fitWorld,
+			baseOptions({ ...options, assemblyMemoryBytes: ceiling }),
+		);
+		const f = assemblyOf(fit);
+		expect(fit.work.refinedRows).toBeGreaterThan(0);
+		expect(f.accepted).toBe(true);
+		expect(f.cacheReservedBytes).toBe(c.cacheReservedBytes);
+		expect(f.cachePeakBytes).toBe(ceiling);
+		expect(fit.work.memory!.assembly).toBe(c.cacheBytes);
+		expect(fit.labels).not.toContain('assembly-fallback');
+		expectPhysicalCertificate(fit);
+
+		const refusedWorld = coupledPairWorld();
+		await refusedWorld.install();
+		const refusedEngine = new DiffuseEngine(
+			baseOptions({ ...options, assemblyMemoryBytes: ceiling - 1 }),
+		);
+		const refused = (await refusedEngine.update(refusedWorld.scene, {
+			reflectance: refusedWorld.reflectance(),
+			sources: refusedWorld.sources,
+			receivers: [],
+			changes: refusedWorld.take(),
+			gatherRays: 0,
+		})) as DiffuseResult;
+		const r = assemblyOf(refused);
+		expect(r.accepted).toBe(false);
+		expect(r.fallbackReason).toBe('assembly-memory-budget');
+		expect(r.cacheBytes).toBe(0);
+		expect(refused.labels).toContain('assembly-fallback');
+		expect(refused.status).not.toBe('invalid');
+		expect(refused.patches.b.every(Number.isFinite)).toBe(true);
+
+		const recoveredWorld = coupledPairWorld();
+		await recoveredWorld.install();
+		const recovered = await runInstalled(
+			recoveredWorld,
+			baseOptions({ ...options, assemblyMemoryBytes: ceiling }),
+		);
+		const rec = assemblyOf(recovered);
+		expect(recovered.work.refinedRows).toBeGreaterThan(0);
+		expect(rec.accepted).toBe(true);
+		expect(rec.fallbackReason).toBeNull();
+		expect(rec.cachePeakBytes).toBe(ceiling);
+		expect(recovered.labels).not.toContain('assembly-fallback');
+		expectPhysicalCertificate(recovered);
+	}, 240000);
+	it('reports correlated occurrence error scaling against independent off sampling', async () => {
+		const comparison = await coupledPairErrorComparison([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect(comparison.occurrences).toBe(16);
+		expect(comparison.panels).toBe(32);
+		expect(comparison.arms.shared.meanEffectiveIndependent).toBeLessThan(
+			comparison.arms.off.meanEffectiveIndependent,
+		);
+		expect(comparison.arms.shared.meanEffectiveIndependent).toBeLessThan(4);
+		expect(comparison.arms.off.meanEffectiveIndependent).toBeGreaterThan(8);
+		// Repeated occurrences raise per-occurrence error without gaining a
+		// corresponding aggregate variance reduction from prototype reuse.
+		expect(comparison.arms.shared.meanPerOccurrence).toBeGreaterThan(0);
+		expect(comparison.arms.shared.meanAggregate).toBeGreaterThan(0);
+	}, 120000);
 });

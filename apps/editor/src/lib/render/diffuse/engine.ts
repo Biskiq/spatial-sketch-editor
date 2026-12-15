@@ -177,15 +177,18 @@ export class DiffuseEngine {
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
 		try {
-			return await this.#update(scene, request);
+			return await this.#update(scene, request, false);
 		} catch (error) {
 			if (error instanceof Cancelled) return 'cancelled';
 			throw error;
 		}
 	}
-
-	async #update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult> {
-		const o = this.options;
+	async #update(
+		scene: OpticalScene,
+		request: DiffuseRequest,
+		off: boolean,
+	): Promise<DiffuseResult> {
+		const o = off ? { ...this.options, assemblies: 'off' as const } : this.options;
 		const prior = this.#state;
 		const work = newWork();
 		let mark = now();
@@ -386,13 +389,18 @@ export class DiffuseEngine {
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
 		const solution: Solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
-		if (sharedExchange) {
-			sharedExchange.setCertificate({
-				residual: solution.residual,
-				bound: solution.bound,
-				contraction: solution.q,
-				status: solution.status,
-			});
+		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
+			// Safe withholding: discard this attempt's shared rows/cache and deliver a
+			// conventional D1 update. The rejected attempt keeps its diagnostic stats
+			// on the returned work so the fallback is visible and reproducible.
+			const rejected = sharedExchange.work;
+			this.#assemblyCache.clear();
+			const fallback = await this.#update(scene, request, true);
+			fallback.work.assembly = rejected;
+			const labels = new Set([...fallback.labels, 'assembly-fallback']);
+			fallback.labels = [...labels].sort();
+			fallback.quality = quality(fallback.status, labels);
+			return fallback;
 		}
 		if (assemblyFallback !== null) labels.add('assembly-fallback');
 		work.multigrid = solution.multigrid;

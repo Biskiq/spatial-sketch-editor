@@ -9,11 +9,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
-import { DEFAULT_OPTIONS, type DiffuseOptions, type Receiver } from '$lib/render/diffuse/types';
+import {
+	DEFAULT_OPTIONS,
+	type DiffuseOptions,
+	type Receiver,
+	type Rgb,
+} from '$lib/render/diffuse/types';
 import { PRODUCTION_DIFFUSE_OPTIONS } from '$lib/render/skylight/bounce-d1';
 import {
 	cavityRoomSize,
 	cavityWorld,
+	coupledPairWorld,
 	d4World,
 	type BayWorldOptions,
 	type CavityWorldOptions,
@@ -21,6 +27,7 @@ import {
 import {
 	baseOptions,
 	cavityPaths,
+	coupledPairErrorComparison,
 	positions4,
 	relativeCavityMeanDifference,
 	relativePatchDifference,
@@ -513,7 +520,7 @@ describe('D4 shared assembly-row qualification evidence', () => {
 		expect(portalResult.labels).toContain('assembly-fallback');
 		expect(cavityPaths(portalWorld).length).toBe(20);
 
-		// --- High reflectance + mutual coupling: refinement removes Monte Carlo discrepancy ---
+		// --- High reflectance + mutual coupling: refinement reduces sampling discrepancy ---
 		const highSpec: CavityWorldOptions = {
 			count: 16,
 			roomColor: 0.85,
@@ -607,6 +614,111 @@ describe('D4 shared assembly-row qualification evidence', () => {
 		expect(highDiffs[2]!).toBeLessThan(highDiffs[1]!);
 		expect(highDiffs[2]!).toBeLessThan(highDiffs[0]! * 0.75);
 
+		// --- Refinement near the exact memory ceiling, refusal, recovery, and certificate fault injection ---
+		const ceilingOptions = baseOptions({
+			assemblies: 'shared',
+			rays: 32,
+			maxRays: 64,
+			patch: 1,
+			seed: 12,
+		});
+		const coldCeilingWorld = coupledPairWorld();
+		await coldCeilingWorld.install();
+		const coldCeiling = await runInstalled(coldCeilingWorld, ceilingOptions);
+		const coldAssembly = coldCeiling.work.assembly!;
+		expect(coldCeiling.work.refinedRows).toBeGreaterThan(0);
+		expect(coldAssembly.cacheBytes).toBe(coldAssembly.cacheReservedBytes);
+		const ceiling = coldAssembly.cacheBytes + coldAssembly.workingBytes;
+		expect(coldAssembly.cachePeakBytes).toBe(ceiling);
+		const fitWorld = coupledPairWorld();
+		await fitWorld.install();
+		const fitCeiling = await runInstalled(
+			fitWorld,
+			baseOptions({ ...ceilingOptions, assemblyMemoryBytes: ceiling }),
+		);
+		const fitAssembly = fitCeiling.work.assembly!;
+		expect(fitCeiling.work.refinedRows).toBeGreaterThan(0);
+		expect(fitAssembly.accepted).toBe(true);
+		expect(fitAssembly.cachePeakBytes).toBe(ceiling);
+		expectPhysicalCertificate(fitCeiling);
+		const refusedWorld = coupledPairWorld();
+		await refusedWorld.install();
+		const refusedCeiling = (await new DiffuseEngine(
+			baseOptions({ ...ceilingOptions, assemblyMemoryBytes: ceiling - 1 }),
+		).update(refusedWorld.scene, {
+			reflectance: refusedWorld.reflectance(),
+			sources: refusedWorld.sources,
+			receivers: [],
+			changes: refusedWorld.take(),
+			gatherRays: 0,
+		})) as DiffuseResult;
+		expect(refusedCeiling.work.assembly!.accepted).toBe(false);
+		expect(refusedCeiling.work.assembly!.fallbackReason).toBe('assembly-memory-budget');
+		const recoveredWorld = coupledPairWorld();
+		await recoveredWorld.install();
+		const recoveredCeiling = await runInstalled(
+			recoveredWorld,
+			baseOptions({ ...ceilingOptions, assemblyMemoryBytes: ceiling }),
+		);
+		expect(recoveredCeiling.work.refinedRows).toBeGreaterThan(0);
+		expect(recoveredCeiling.work.assembly!.accepted).toBe(true);
+		expect(recoveredCeiling.work.assembly!.cachePeakBytes).toBe(ceiling);
+		expectPhysicalCertificate(recoveredCeiling);
+
+		const faultSpec = { count: 4, colors: Array.from({ length: 4 }, () => 0.8) };
+		const faultWorld = cavityWorld(faultSpec);
+		await faultWorld.install();
+		const faultReference = cavityWorld(faultSpec);
+		await faultReference.install();
+		const badSources = {
+			...faultWorld.sources,
+			lights: faultWorld.sources.lights.map((light) =>
+				light.kind === 'point' ? { ...light, intensity: [NaN, 95, 88] as Rgb } : light,
+			),
+		};
+		const faultEngine = new DiffuseEngine(baseOptions({ assemblies: 'shared', rays: 16, maxRays: 32 }));
+		const certFailed = (await faultEngine.update(faultWorld.scene, {
+			reflectance: faultWorld.reflectance(),
+			sources: badSources,
+			receivers: [],
+			changes: faultWorld.take(),
+			gatherRays: 0,
+		})) as DiffuseResult;
+		const certOffFailed = (await new DiffuseEngine(
+			baseOptions({ assemblies: 'off', rays: 16, maxRays: 32 }),
+		).update(faultReference.scene, {
+			reflectance: faultReference.reflectance(),
+			sources: badSources,
+			receivers: [],
+			changes: faultReference.take(),
+			gatherRays: 0,
+		})) as DiffuseResult;
+		const certRejected = certFailed.work.assembly!;
+		expect(certRejected.accepted).toBe(false);
+		expect(certRejected.fallbackReason).toBe('non-finite-certificate');
+		expect(certRejected.certificate).toBeNull();
+		expect(certRejected.rejectedCertificate).not.toBeNull();
+		expect(Number.isFinite(certRejected.rejectedCertificate!.residual)).toBe(false);
+		expect(certFailed.work.memory!.assembly).toBe(0);
+		expect(certFailed.labels).toContain('assembly-fallback');
+		expect(certFailed.labels).toContain('non-finite');
+		expect(certFailed.status).toBe('invalid');
+		expect(certFailed.quality).toBe('invalid');
+		expect(certFailed.work.exchange.rays).toBe(certOffFailed.work.exchange.rays);
+		expect(certFailed.work.patches).toBe(certOffFailed.work.patches);
+		const certRecovered = (await faultEngine.update(faultWorld.scene, {
+			reflectance: faultWorld.reflectance(),
+			sources: faultWorld.sources,
+			receivers: [],
+			changes: [],
+			gatherRays: 0,
+		})) as DiffuseResult;
+		expect(certRecovered.work.assembly!.accepted).toBe(true);
+		expect(certRecovered.work.assembly!.tableMisses).toBe(1);
+		expect(certRecovered.work.assembly!.tableHits).toBe(0);
+		expect(certRecovered.labels).not.toContain('assembly-fallback');
+		expectPhysicalCertificate(certRecovered);
+
 		// --- Single-member convex negative control: no internal transport to reuse ---
 		const baySpec: BayWorldOptions = {
 			bays: positions4.map((position) => ({ position })),
@@ -625,8 +737,20 @@ describe('D4 shared assembly-row qualification evidence', () => {
 			offExchangeRays: bayOff.result.work.exchange.rays,
 			sharedExchangeRays: bayShared.result.work.exchange.rays,
 			l2SharedOff: relativePatchDifference(bayShared.result, bayOff.result),
-			note: 'Convex single-member bays have zero internal exchange reuse; prototype rows add cast overhead, so multi-member grouping is required.',
+			note: 'Tested convex box single-member bays have zero internal exchange reuse and prototype rows add cast overhead. This negative result is limited to tested convex box geometry; concave single-member geometry may still offer reusable internal exchange.',
 		};
+
+		const correlated = await coupledPairErrorComparison([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect(correlated.arms.shared.meanEffectiveIndependent).toBeLessThan(
+			correlated.arms.off.meanEffectiveIndependent,
+		);
+		expect(correlated.arms.shared.meanEffectiveIndependent).toBeLessThan(4);
+		expect(correlated.arms.off.meanEffectiveIndependent).toBeGreaterThan(8);
+		const correlatedSampling = {
+			...correlated,
+			implication:
+				'Repeated occurrences reuse the same prototype internal-exchange estimates, so they are not independent internal transport observations. G4 adaptive exchange and uncertainty accounting must key internal-exchange variance and refinement triggers to canonical prototype rows/tables rather than occurrence count; per-occurrence exterior casts remain independent. The off arm also shows a common error component from shared global scene coupling, so uncertainty must cover both couplings.',
+			};
 
 		const production = {
 			overrideUndo: warmTrace,
@@ -639,6 +763,47 @@ describe('D4 shared assembly-row qualification evidence', () => {
 				offMean: movedMean,
 				offReceiver: movedReceiver,
 			},
+			certificateFallback: {
+				failed: {
+					assembly: certRejected,
+					memoryAssembly: certFailed.work.memory!.assembly,
+					labels: certFailed.labels,
+					status: certFailed.status,
+					quality: certFailed.quality,
+					exchangeRays: certFailed.work.exchange.rays,
+					offExchangeRays: certOffFailed.work.exchange.rays,
+				},
+				recovered: {
+					assembly: certRecovered.work.assembly,
+					labels: certRecovered.labels,
+					status: certRecovered.status,
+					certificate: certRecovered.work.assembly?.certificate ?? null,
+				},
+			},
+			memoryCeiling: {
+				options: ceilingOptions,
+				ceilingBytes: ceiling,
+				cold: {
+					refinedRows: coldCeiling.work.refinedRows,
+					assembly: coldAssembly,
+				},
+				fit: {
+					refinedRows: fitCeiling.work.refinedRows,
+					assembly: fitAssembly,
+					labels: fitCeiling.labels,
+				},
+				refused: {
+					assembly: refusedCeiling.work.assembly,
+					labels: refusedCeiling.labels,
+					status: refusedCeiling.status,
+				},
+				recovered: {
+					refinedRows: recoveredCeiling.work.refinedRows,
+					assembly: recoveredCeiling.work.assembly,
+					labels: recoveredCeiling.labels,
+				},
+			},
+			correlatedSampling,
 			fallback: {
 				failed: {
 					wallMs: round(failedMs),
@@ -672,9 +837,9 @@ describe('D4 shared assembly-row qualification evidence', () => {
 				conservation: {
 					retiredBoundaryResponseRefinement: boundaryRefinement,
 					retiredBoundaryConclusion:
-						'The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): Monte Carlo noise, not a systematic conservation error. That response/factor/cut/FP16 machinery was removed.',
+						'The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): consistent with Monte Carlo convergence, which does not prove the absence of systematic bias. That response/factor/cut/FP16 machinery was removed.',
 					retainedSharedConclusion:
-						'The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement as Monte Carlo noise, and no compressed projected-flux equation remains.',
+						'The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement, consistent with Monte Carlo convergence without proving absent systematic bias, and no compressed projected-flux equation remains.',
 				},
 			},
 			singleMemberControl,
@@ -700,9 +865,10 @@ describe('D4 shared assembly-row qualification evidence', () => {
 				prototype: 'one canonical first-member local frame per multi-member placement group',
 				runtime: 'rigid per-occurrence ray transform, member-local target remap, full-scene casts only for escaping or uncertain prototype rays',
 				operator: 'single D1 operator, solve and physical certificate; no second operator, dense Schur matrix or compressed solve',
-				memory: 'typed-array table bytes + stated overhead, worst-case reserve + active descriptor working set admitted before allocation, pinned evicted entries counted live',
-				fallback: 'conventional D1 rows and solve with assembly-fallback label on memory budget, portal mode, or non-finite certificate',
+				memory: 'preallocated maxRays ray slabs per prototype slot, exact table bytes + active descriptor working set reserved before allocation with no old/replacement typed-array overlap during refinement, pinned evicted entries counted live',
+				fallback: 'conventional D1 rows and solve with assembly-fallback label on memory budget, portal mode, or non-finite/invalid certificate; certificate failure clears the prototype cache, records the rejected attempt and rejectedCertificate, and retries conventional D1',
 				removed: ['boundary response bins/factors', 'dense exact elimination', 'D2 column cut', 'Float64-backed half-precision quantization', 'self-only negative arm'],
+				sampling: 'prototype-reused internal rows correlate repeated occurrences; effective independent internal observations scale with canonical rows, not occurrence count (see production.correlatedSampling)',
 			},
 			config: { ...options(), baseOptions: base },
 			series,

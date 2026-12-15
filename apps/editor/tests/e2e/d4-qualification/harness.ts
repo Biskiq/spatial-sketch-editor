@@ -5,7 +5,7 @@ import { occurrencePath } from '$lib/render/optics/capture';
 import { bindAssemblyPlan, planAssemblies } from '$lib/render/diffuse/assemblies';
 import { buildPatchSet } from '$lib/render/diffuse/exchange';
 import type { BayWorldOptions, CavityWorldOptions } from './fixtures';
-import { cavityWorld, d4World } from './fixtures';
+import { cavityWorld, coupledPairWorld, d4World } from './fixtures';
 
 export const baseOptions = (extra: Partial<DiffuseOptions> = {}): Partial<DiffuseOptions> => ({
 	patch: 0.5,
@@ -192,6 +192,72 @@ export function cavityPaths(world: ReturnType<typeof cavityWorld>): string[] {
 	return cavityMemberPaths(world).flat();
 }
 
+export function coupledPairPaths(world: ReturnType<typeof coupledPairWorld>): string[] {
+	return world.panels.map((mesh) => occurrencePath(mesh).path);
+}
+
+/** Area-weighted mean RGB exitance over the supplied occurrence paths. */
+export function aggregateMeanDifference(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	paths: readonly string[],
+): number {
+	const sumA = [0, 0, 0];
+	const sumB = [0, 0, 0];
+	let area = 0;
+	for (const path of paths) {
+		const av = occurrenceMean(a, path);
+		const bv = occurrenceMean(b, path);
+		const patchArea = patchesOf(a, path).reduce((s, i) => s + a.patches.area[i]!, 0);
+		for (let c = 0; c < 3; c++) {
+			sumA[c]! += av[c]! * patchArea;
+			sumB[c]! += bv[c]! * patchArea;
+		}
+		area += patchArea;
+	}
+	let diff = 0;
+	let base = 0;
+	for (let c = 0; c < 3; c++) {
+		diff += (sumA[c]! / area - sumB[c]! / area) ** 2;
+		base += (sumB[c]! / area) ** 2;
+	}
+	return Math.sqrt(diff / Math.max(base, 1e-30));
+}
+
+export function cavityAggregateMeanDifference(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	world: ReturnType<typeof cavityWorld>,
+): number {
+	return aggregateMeanDifference(a, b, cavityPaths(world));
+}
+
+/**
+ * Independent-seed illumination-error scaling: per-occurrence RMS relative error
+ * vs aggregate mean error over all occurrences. Under independent occurrence
+ * sampling the squared ratio is about the occurrence count; prototype-reused
+ * rows correlate repeated occurrences and lower it.
+ */
+export function illuminationErrorScaling(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	paths: readonly string[],
+) {
+	const perOccurrence = relativeOccurrenceMeanDifference(a, b, paths);
+	const aggregate = aggregateMeanDifference(a, b, paths);
+	const effectiveIndependent =
+		aggregate > 1e-12 ? (perOccurrence / aggregate) ** 2 : Number.POSITIVE_INFINITY;
+	return { perOccurrence, aggregate, effectiveIndependent };
+}
+
+export function cavityErrorScaling(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	world: ReturnType<typeof cavityWorld>,
+) {
+	return illuminationErrorScaling(a, b, cavityPaths(world));
+}
+
 /** Relative difference of per-assembly area-weighted mean exitance across all panels. */
 export function relativeCavityMeanDifference(
 	a: DiffuseResult,
@@ -220,6 +286,75 @@ export function relativeCavityMeanDifference(
 		}
 	}
 	return Math.sqrt(diff / Math.max(base, 1e-30));
+}
+
+export type PairErrorSample = {
+	seed: number;
+	perOccurrence: number;
+	aggregate: number;
+	effectiveIndependent: number;
+};
+
+function summarizePairSamples(samples: PairErrorSample[]) {
+	const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+	const effective = samples.map((sample) => sample.effectiveIndependent).sort((a, b) => a - b);
+	const middle = Math.floor(effective.length / 2);
+	const median =
+		effective.length % 2 ? effective[middle]! : (effective[middle - 1]! + effective[middle]!) / 2;
+	return {
+		samples,
+		meanPerOccurrence: mean(samples.map((sample) => sample.perOccurrence)),
+		meanAggregate: mean(samples.map((sample) => sample.aggregate)),
+		meanEffectiveIndependent: mean(effective),
+		medianEffectiveIndependent: median,
+		minEffectiveIndependent: effective[0]!,
+		maxEffectiveIndependent: effective[effective.length - 1]!,
+	};
+}
+
+/**
+ * Bounded independent-seed comparison of per-occurrence and aggregate
+ * illumination error for paired-panel occurrences. The high-ray reference is
+ * the off arm; each seed runs both arms with fresh scene captures.
+ */
+export async function coupledPairErrorComparison(seeds: readonly number[]) {
+	const refWorld = coupledPairWorld();
+	await refWorld.install();
+	const reference = await runInstalled(
+		refWorld,
+		baseOptions({ assemblies: 'off', rays: 512, maxRays: 512, patch: 1, seed: 99 }),
+	);
+	const paths = coupledPairPaths(refWorld);
+	const offSamples: PairErrorSample[] = [];
+	const sharedSamples: PairErrorSample[] = [];
+	for (const arm of ['off', 'shared'] as const) {
+		const samples = arm === 'off' ? offSamples : sharedSamples;
+		for (const seed of seeds) {
+			const world = coupledPairWorld();
+			await world.install();
+			const result = await runInstalled(
+				world,
+				baseOptions({ assemblies: arm, rays: 16, maxRays: 16, patch: 1, seed }),
+			);
+			const scaling = illuminationErrorScaling(result, reference, paths);
+			samples.push({
+				seed,
+				perOccurrence: scaling.perOccurrence,
+				aggregate: scaling.aggregate,
+				effectiveIndependent: scaling.effectiveIndependent,
+			});
+		}
+	}
+	return {
+		reference: { arm: 'off' as const, rays: 512, seed: 99, status: reference.status },
+		occurrences: 16,
+		panels: paths.length,
+		uniqueCanonicalRows: 2,
+		arms: {
+			off: summarizePairSamples(offSamples),
+			shared: summarizePairSamples(sharedSamples),
+		},
+	};
 }
 
 export const positions4: [number, number, number][] = [
