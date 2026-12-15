@@ -66,6 +66,7 @@ export function buildPatchSet(
 	h: number,
 	previous: PatchSet | null,
 	changes: readonly OccurrenceBoundsChange[] = [],
+	localFrames: ReadonlySet<string> = new Set(),
 ) {
 	const sorted = [...scene.occurrences].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	const locals = new Map<string, { local: OccurrencePatches }>();
@@ -73,8 +74,9 @@ export function buildPatchSet(
 	for (const [path, occurrence] of sorted) {
 		const prior = previous?.occurrences.get(path)?.local;
 		let local = prior;
-		if (!prior || prior.signature !== occurrenceSignature(occurrence, h)) {
-			local = occurrencePatches(occurrence, h);
+		const localFrame = localFrames.has(path);
+		if (!prior || prior.signature !== occurrenceSignature(occurrence, h, localFrame)) {
+			local = occurrencePatches(occurrence, h, localFrame);
 			rebuilt++;
 		}
 		locals.set(path, { local: local! });
@@ -337,7 +339,7 @@ export function extendRow(
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
 		const occurrence = scene.occurrences.get(patch.path)!;
-		const sample = streamForKey(seed, patch.key, row.streamDomain);
+		const sample = streamForKey(seed, patch.samplingKey ?? patch.key, row.streamDomain);
 		row.target = grow(row.target, count);
 		row.distance = grow(row.distance, count);
 		row.origin = grow(row.origin, count * 3);

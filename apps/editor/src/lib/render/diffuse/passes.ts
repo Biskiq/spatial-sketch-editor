@@ -106,6 +106,11 @@ export type DiffuseWork = {
 	portal: PortalStats;
 	/** D3 correlated differences: admission, pilot and the chosen estimator. */
 	paired: PairedWork;
+	/** D4 shared-assembly attempt: exact elimination or boundary response. */
+	assembly:
+		| import('./assembly-elimination').ExactWork
+		| import('./assembly-boundary').BoundaryWork
+		| null;
 	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
 	memory: MemoryLedger | null;
 	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
@@ -217,6 +222,7 @@ export function newWork(): DiffuseWork {
 			canonicalCharacters: 0,
 		},
 		paired: newPairedWork(),
+		assembly: null,
 		memory: null,
 		retention: 'retained',
 	};

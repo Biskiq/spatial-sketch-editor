@@ -139,6 +139,29 @@ export type DiffuseOptions = {
 	paired: 'off' | 'research';
 	/** Cap on retained research baselines. */
 	pairedBudgetBytes: number;
+	/**
+	 * D4 shared-assembly response: `off` is conventional D1; `exact` is the
+	 * block-elimination baseline; `boundary` runs the qualified cage boundary
+	 * response; `auto` promotes eligible repeated groups above the measured
+	 * instance threshold and falls back per update on residual/ineligibility.
+	 */
+	assemblies: 'off' | 'exact' | 'boundary' | 'auto';
+	/** Auto promotion threshold (measured crossover). */
+	assemblyMinInstances: number;
+	/** Clearance between local mesh bounds and the virtual cage, metres. */
+	assemblyCageMargin: number;
+	/** Samples per local patch / boundary bin for the prototype response. */
+	assemblyRays: number;
+	/** Maximum held-out physical residual ratio for adopting a D4 arm. */
+	assemblyResidualTolerance: number;
+	/** FP16 boundary coefficients only after measured FP32 parity. */
+	assemblyFp16: 'off' | 'auto';
+	/** Relative solution parity budget for FP16 coefficients. */
+	assemblyFp16Tolerance: number;
+	/** Diagnostic boundary-column tree cut budget (0 = off). */
+	assemblyCutBudget: number;
+	/** Qualification-only negative control: local self-response without global closure. */
+	assemblySelfOnly: boolean;
 };
 
 export const DEFAULT_OPTIONS: DiffuseOptions = {
@@ -163,6 +186,15 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	portalGather: true,
 	paired: 'off',
 	pairedBudgetBytes: 2 * 1024 * 1024,
+	assemblies: 'off',
+	assemblyMinInstances: 4,
+	assemblyCageMargin: 0.04,
+	assemblyRays: 64,
+	assemblyResidualTolerance: 0.08,
+	assemblyFp16: 'off',
+	assemblyFp16Tolerance: 0.01,
+	assemblyCutBudget: 0,
+	assemblySelfOnly: false,
 };
 
 /** Classes an exchange or gather ray can end in, besides a patch index ≥ 0. */

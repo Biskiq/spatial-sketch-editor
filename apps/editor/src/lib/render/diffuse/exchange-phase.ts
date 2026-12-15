@@ -61,7 +61,7 @@ export async function exchangePhase(args: {
 		}
 		if (stale.length) {
 			exchangeChanged = true;
-			const sample = streamForKey(o.seed, patch.key, row.streamDomain);
+			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, row.streamDomain);
 			const occurrence = scene.occurrences.get(patch.path)!;
 			for (const k of stale)
 				castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);

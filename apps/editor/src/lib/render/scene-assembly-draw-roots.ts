@@ -7,6 +7,13 @@ export function createAssemblyDrawRoots(container: Group, register?: SceneRootRe
 	return {
 		attach(component: NonNullable<SceneRenderItem['component']>, part: Group, mesh: Mesh) {
 			mesh.userData.sceneComponentId = component.id;
+			if (component.definitionKey !== undefined)
+				mesh.userData.sceneRepeatIdentity = {
+					definitionKey: component.definitionKey,
+					memberId: component.memberId ?? component.id,
+					repeatId: component.repeatId ?? null,
+					ordinal: component.ordinal ?? null,
+				};
 			let root = roots.get(component.rootId);
 			if (root === undefined) {
 				const group = new Group();

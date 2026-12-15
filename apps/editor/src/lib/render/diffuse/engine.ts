@@ -48,6 +48,9 @@ import { prepareReflectance } from './reflectance-phase';
 import type { PortalTable } from './portal';
 import { stageBaselines } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
+import { bindAssemblyPlan, planAssemblies, type AssemblyBox } from './assemblies';
+import { ExactFactorCache, emptyExactWork, solveExactAssemblies } from './assembly-elimination';
+import { BoundaryCache, solveBoundaryAssemblies } from './assembly-boundary';
 import {
 	type Components,
 	DEFAULT_OPTIONS,
@@ -143,6 +146,100 @@ export type DiffuseClosure = {
 	readonly patches: number;
 };
 
+function insideBox(box: AssemblyBox, p: Vec3): boolean {
+	const pad = 1e-9;
+	return (
+		p[0] >= box.min[0] - pad &&
+		p[0] <= box.max[0] + pad &&
+		p[1] >= box.min[1] - pad &&
+		p[1] <= box.max[1] + pad &&
+		p[2] >= box.min[2] - pad &&
+		p[2] <= box.max[2] + pad
+	);
+}
+
+function dot(a: Vec3, b: Vec3): number {
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross(a: Vec3, b: Vec3): Vec3 {
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function normalized(a: Vec3): Vec3 | null {
+	const length = Math.hypot(a[0], a[1], a[2]);
+	return length > 1e-12 ? [a[0] / length, a[1] / length, a[2] / length] : null;
+}
+/** Separating-axis test between an AABB cage and a one-sided rectangle emitter OBB. */
+function rectIntersectsBox(box: AssemblyBox, center: Vec3, u: Vec3, v: Vec3): boolean {
+	if (insideBox(box, center)) return true;
+	const uLength = Math.hypot(u[0], u[1], u[2]);
+	const vLength = Math.hypot(v[0], v[1], v[2]);
+	if (uLength <= 1e-12 || vLength <= 1e-12) return false;
+	const uDir = normalized(u);
+	const vDir = normalized(v);
+	if (!uDir || !vDir) return false;
+	const normal = normalized(cross(uDir, vDir));
+	const rectAxes: { axis: Vec3; extent: number }[] = [
+		{ axis: uDir, extent: uLength },
+		{ axis: vDir, extent: vLength },
+	];
+	if (normal) rectAxes.push({ axis: normal, extent: 0 });
+	else {
+		// Degenerate (collinear) axes: test the sampled segment endpoints conservatively.
+		const corners: Vec3[] = [
+			[center[0] + u[0] + v[0], center[1] + u[1] + v[1], center[2] + u[2] + v[2]],
+			[center[0] + u[0] - v[0], center[1] + u[1] - v[1], center[2] + u[2] - v[2]],
+			[center[0] - u[0] + v[0], center[1] - u[1] + v[1], center[2] - u[2] + v[2]],
+			[center[0] - u[0] - v[0], center[1] - u[1] - v[1], center[2] - u[2] - v[2]],
+		];
+		return corners.some((corner) => insideBox(box, corner));
+	}
+	const boxCenter: Vec3 = [
+		(box.min[0] + box.max[0]) / 2,
+		(box.min[1] + box.max[1]) / 2,
+		(box.min[2] + box.max[2]) / 2,
+	];
+	const half: Vec3 = [
+		(box.max[0] - box.min[0]) / 2,
+		(box.max[1] - box.min[1]) / 2,
+		(box.max[2] - box.min[2]) / 2,
+	];
+	const delta: Vec3 = [center[0] - boxCenter[0], center[1] - boxCenter[1], center[2] - boxCenter[2]];
+	const boxAxes: Vec3[] = [
+		[1, 0, 0],
+		[0, 1, 0],
+		[0, 0, 1],
+	];
+	const axes: Vec3[] = [...boxAxes, ...rectAxes.map((entry) => entry.axis)];
+	for (const rectAxis of rectAxes.map((entry) => entry.axis))
+		for (const boxAxis of boxAxes) {
+			const candidate = normalized(cross(rectAxis, boxAxis));
+			if (candidate) axes.push(candidate);
+		}
+	for (const rawAxis of axes) {
+		const axis = normalized(rawAxis);
+		if (!axis) continue;
+		const distance = Math.abs(dot(delta, axis));
+		const boxRadius = half[0] * Math.abs(axis[0]) + half[1] * Math.abs(axis[1]) + half[2] * Math.abs(axis[2]);
+		let rectRadius = 0;
+		for (const entry of rectAxes) rectRadius += entry.extent * Math.abs(dot(entry.axis, axis));
+		if (distance > boxRadius + rectRadius + 1e-9) return false;
+	}
+	return true;
+}
+
+/** An emitter inside or touching a cage makes the boundary response ineligible. */
+function hasInternalSource(box: AssemblyBox, sources: DiffuseSources): boolean {
+	for (const light of sources.lights) {
+		if (light.kind === 'point') {
+			if (insideBox(box, light.position)) return true;
+		} else if (light.kind === 'rect') {
+			const { center, u, v } = light.emitter;
+			if (rectIntersectsBox(box, center, u, v)) return true;
+		}
+	}
+	return false;
+}
+
 export class DiffuseEngine {
 	#state: State | null = null;
 	/** Per patch: 1 where the last published solve withheld B. */
@@ -152,6 +249,9 @@ export class DiffuseEngine {
 	#generation = 0;
 	/** Exact-identity factorization reuse across updates of this engine. */
 	#factors = new FactorCache(4);
+	/** D4 exact local-block factors and boundary response/factor caches. */
+	#exactFactors = new ExactFactorCache(32);
+	#boundaryCache = new BoundaryCache(8, 32);
 	/** G3 sky proposal cache, keyed by the accepted source identity. */
 	#samplerKey = '';
 	#sampler: SkySampler | null = null;
@@ -234,6 +334,8 @@ export class DiffuseEngine {
 		this.#state = null;
 		this.#sampler = null;
 		this.#samplerKey = '';
+		this.#exactFactors.clear();
+		this.#boundaryCache.clear();
 	}
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
@@ -284,6 +386,15 @@ export class DiffuseEngine {
 			o.portalGather,
 			o.paired,
 			o.pairedBudgetBytes,
+			o.assemblies,
+			o.assemblyMinInstances,
+			o.assemblyCageMargin,
+			o.assemblyRays,
+			o.assemblyResidualTolerance,
+			o.assemblyFp16,
+			o.assemblyFp16Tolerance,
+			o.assemblyCutBudget,
+			o.assemblySelfOnly,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
 		const fog = request.sources.fog;
@@ -304,13 +415,26 @@ export class DiffuseEngine {
 			epoch: portalEpoch,
 		});
 
+		// D4: plan eligible repeated assemblies before patch discretization so
+		// promoted occurrences use a shared local-frame grid. The plan is only a
+		// geometry/eligibility predicate; response and material factors are built
+		// after patch and operator work and cached separately.
+		const assemblyPlan = planAssemblies(scene, {
+			mode: o.assemblies,
+			minInstances: o.assemblyMinInstances,
+			cageMargin: o.assemblyCageMargin,
+			hasInternalSource: (box) => hasInternalSource(box, request.sources),
+		});
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
 			scene,
 			o.patch,
 			previous?.set ?? null,
 			request.changes,
+			assemblyPlan.localFrames,
 		);
+		const boundAssemblyPlan =
+			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
 		work.patches = set.patches.length;
 		work.patchesRebuilt = rebuilt;
 		work.contact = contact;
@@ -399,7 +523,64 @@ export class DiffuseEngine {
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
-		const solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+		let solution: Solution | null = null;
+		let assemblyFallback: string | null = null;
+		const assemblyActive =
+			o.assemblies !== 'off' && boundAssemblyPlan.groups.some((group) => group.eligible.length > 0);
+		if (assemblyActive && o.assemblies === 'exact') {
+			const exact = solveExactAssemblies({
+				original: operator,
+				set,
+				plan: boundAssemblyPlan,
+				rho,
+				h0,
+				options: o,
+				cache: this.#exactFactors,
+			});
+			if (exact.ok) {
+				solution = exact.solution;
+				work.assembly = exact.stats;
+			} else {
+				assemblyFallback = exact.reason;
+				work.assembly = {
+					...emptyExactWork(),
+					arm: 'exact',
+					groups: boundAssemblyPlan.groups.length,
+					promoted: boundAssemblyPlan.groups.reduce((n, g) => n + g.eligible.length, 0),
+					factorHits: exact.factorHits ?? 0,
+					factorMisses: exact.factorMisses ?? 0,
+					factorsFactored: exact.factorsFactored ?? 0,
+					heldOutResidual: exact.heldOutResidual ?? 0,
+					fallbackReason: exact.reason,
+					bytes: exact.bytes,
+				};
+			}
+		} else if (assemblyActive) {
+			const boundary = solveBoundaryAssemblies({
+				scene,
+				set,
+				plan: boundAssemblyPlan,
+				rows,
+				operator,
+				rho,
+				h0,
+				options: o,
+				cache: this.#boundaryCache,
+				fog,
+			});
+			work.assembly = boundary.stats;
+			if (boundary.ok) {
+				solution = boundary.solution;
+				if ('selfOnly' in boundary.stats && boundary.stats.selfOnly) labels.add('assembly-self-only');
+				else if ('accepted' in boundary.stats && boundary.stats.accepted) labels.add('assembly-boundary');
+			} else {
+				assemblyFallback = boundary.reason;
+			}
+		}
+		if (solution === null) {
+			solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+			if (assemblyFallback !== null) labels.add('assembly-fallback');
+		}
 		work.multigrid = solution.multigrid;
 		// The retained hierarchy is never mutated; the solve refines a clone. Report
 		// the split count the cycle actually used, not the retained partition's zero.
@@ -549,9 +730,11 @@ export class DiffuseEngine {
 			product,
 			multigridBytes,
 		);
-		work.memory.retained += d3Bytes;
-		work.memory.peak += d3Bytes;
-		work.retainedBytes += multigridBytes + d3Bytes;
+		const assemblyBytes = this.#exactFactors.bytes + this.#boundaryCache.bytes().bytes;
+		work.memory.assembly = assemblyBytes;
+		work.memory.retained += d3Bytes + assemblyBytes;
+		work.memory.peak += d3Bytes + assemblyBytes;
+		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
 		this.#retained = work.memory.retained;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.

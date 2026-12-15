@@ -1,0 +1,4691 @@
+{
+  "capability": "D4 — Shared Assembly Response with Global Closure",
+  "config": {
+    "patch": 0.5,
+    "rays": 64,
+    "maxRays": 64,
+    "shadowRays": 32,
+    "seed": 1,
+    "tolerance": 0.00001,
+    "maxSweeps": 4096,
+    "solver": "sweep",
+    "offset": 0.00002,
+    "projection": "balance",
+    "multigrid": "off",
+    "mgTarget": 64,
+    "mgBudget": 0,
+    "portals": "off",
+    "portalResolution": "auto",
+    "portalShare": 0.5,
+    "skyShare": 0.1,
+    "portalExchange": true,
+    "portalGather": true,
+    "paired": "off",
+    "pairedBudgetBytes": 2097152,
+    "assemblies": "off",
+    "assemblyMinInstances": 4,
+    "assemblyCageMargin": 0.02,
+    "assemblyRays": 128,
+    "assemblyResidualTolerance": 0.08,
+    "assemblyFp16": "off",
+    "assemblyFp16Tolerance": 0.01,
+    "assemblyCutBudget": 0,
+    "assemblySelfOnly": false,
+    "baseOptions": {
+      "patch": 0.5,
+      "rays": 64,
+      "maxRays": 64,
+      "assemblyCageMargin": 0.02,
+      "assemblyRays": 128,
+      "assemblyResidualTolerance": 0.08,
+      "tolerance": 0.00001
+    }
+  },
+  "basis": {
+    "bins": {
+      "count": 96,
+      "faces": 6,
+      "cellsPerFace": 4,
+      "quadrants": 4,
+      "omega": 0.7853981633974483,
+      "areaSum": 4.319999999999998
+    },
+    "response": {
+      "bins": 96,
+      "localPatches": 6,
+      "rays": {
+        "local": 768,
+        "boundary": 12288
+      },
+      "conservationMismatch": 0.6857244402426581,
+      "conservationMean": 0.1760127709971259,
+      "conservationRms": 0.21593549315230046,
+      "bytes": 96632,
+      "qinMax": 0.36815538909255385,
+      "qoutMax": 0.5086628172318334,
+      "tMax": 0.2500000005478368,
+      "allNonNegative": true
+    },
+    "factorBytes": 236528,
+    "cut": [
+      {
+        "budget": 4,
+        "accepted": false,
+        "reason": "D2-bound-exceeds-tolerance",
+        "entriesFlat": 2648,
+        "entriesCut": 384,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 384,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          0.08251069184563675,
+          0.07805180174595039,
+          0.08553565656892803
+        ],
+        "rowBound": [
+          0.4631966559667832,
+          0.4639503746085909,
+          0.46340604802673935
+        ],
+        "columnError": [
+          0.11851516771731918,
+          0.11795471005835412,
+          0.11625077578604193
+        ],
+        "columnBound": [
+          0.4963246225969052,
+          0.4892854918678894,
+          0.4812465526507809
+        ],
+        "maxBound": 0.4963246225969052,
+        "bytes": 2048,
+        "constructionMs": 15.17
+      },
+      {
+        "budget": 8,
+        "accepted": false,
+        "reason": "D2-bound-exceeds-tolerance",
+        "entriesFlat": 2648,
+        "entriesCut": 768,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 768,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          0.07482281561961068,
+          0.08329721733329143,
+          0.08877362476994133
+        ],
+        "rowBound": [
+          0.45047872061804006,
+          0.44961315560349935,
+          0.44732948168535414
+        ],
+        "columnError": [
+          0.10048746429850086,
+          0.09985405447557605,
+          0.09823691829778858
+        ],
+        "columnBound": [
+          0.40190580763170425,
+          0.40401978625992474,
+          0.40466863645428436
+        ],
+        "maxBound": 0.45047872061804006,
+        "bytes": 2048,
+        "constructionMs": 10.99
+      },
+      {
+        "budget": 16,
+        "accepted": false,
+        "reason": "D2-bound-exceeds-tolerance",
+        "entriesFlat": 2648,
+        "entriesCut": 1536,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 1536,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          0.07677223969865177,
+          0.07834062275702247,
+          0.07708940695958877
+        ],
+        "rowBound": [
+          0.3567893525805097,
+          0.34901103634360564,
+          0.3457440857146773
+        ],
+        "columnError": [
+          0.08328150569126269,
+          0.08025187400250677,
+          0.07678278871295396
+        ],
+        "columnBound": [
+          0.3634572818058213,
+          0.3618023349728562,
+          0.3594091925849009
+        ],
+        "maxBound": 0.3634572818058213,
+        "bytes": 2048,
+        "constructionMs": 15.79
+      },
+      {
+        "budget": 32,
+        "accepted": false,
+        "reason": "D2-bound-exceeds-tolerance",
+        "entriesFlat": 2648,
+        "entriesCut": 2434,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 2424,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          0.04317113913361237,
+          0.04363633395614952,
+          0.04253099036624819
+        ],
+        "rowBound": [
+          0.24012800307071627,
+          0.23577032667926548,
+          0.2411346145886979
+        ],
+        "columnError": [
+          0.022276466934388506,
+          0.020556836755772356,
+          0.018829165801266978
+        ],
+        "columnBound": [
+          0.17650870457324647,
+          0.17508548053606776,
+          0.17372407088471684
+        ],
+        "maxBound": 0.2411346145886979,
+        "bytes": 2048,
+        "constructionMs": 10.21
+      },
+      {
+        "budget": 48,
+        "accepted": true,
+        "reason": "accepted",
+        "entriesFlat": 2648,
+        "entriesCut": 2644,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 2641,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          0.008226157011473334,
+          0.004393890886859375,
+          0.00040348190760519653
+        ],
+        "rowBound": [
+          0.05263287493559178,
+          0.05069868917410088,
+          0.051470198504244356
+        ],
+        "columnError": [
+          0.00423974379998715,
+          0.003888273362190109,
+          0.003542090053857083
+        ],
+        "columnBound": [
+          0.047269794862718054,
+          0.04658541358404106,
+          0.04594556880292987
+        ],
+        "maxBound": 0.05263287493559178,
+        "bytes": 2048,
+        "constructionMs": 4.88
+      },
+      {
+        "budget": 64,
+        "accepted": true,
+        "reason": "accepted",
+        "entriesFlat": 2648,
+        "entriesCut": 2648,
+        "entriesAdjFlat": 2648,
+        "entriesAdjCut": 2648,
+        "throughEntries": 230,
+        "throughShare": 0.22696982625880385,
+        "throughFlux": [
+          12.518914632525377,
+          12.523935843126626,
+          12.53136042817829
+        ],
+        "rowError": [
+          1.1102230246251565e-16,
+          2.220446049250313e-16,
+          1.1102230246251565e-16
+        ],
+        "rowBound": [
+          0,
+          0,
+          0
+        ],
+        "columnError": [
+          2.220446049250313e-16,
+          2.220446049250313e-16,
+          1.1102230246251565e-16
+        ],
+        "columnBound": [
+          0,
+          0,
+          0
+        ],
+        "maxBound": 0,
+        "bytes": 2048,
+        "constructionMs": 3.88
+      }
+    ],
+    "fp16Quantization": [
+      {
+        "input": 0,
+        "half": 0
+      },
+      {
+        "input": 0.5,
+        "half": 0.5
+      },
+      {
+        "input": 1,
+        "half": 1
+      },
+      {
+        "input": -2.25,
+        "half": -2.25
+      },
+      {
+        "input": 100,
+        "half": 100
+      },
+      {
+        "input": 0.00001,
+        "half": 0.000010013580322265625
+      }
+    ]
+  },
+  "fp16": {
+    "fp32": {
+      "heldOutResidual": 0.053008215347792084,
+      "wallMs": 261.190916,
+      "assemblyMs": 95.46054099999992
+    },
+    "accepted": {
+      "arm": {
+        "arm": "boundary",
+        "groups": 1,
+        "promoted": 4,
+        "localPatches": 24,
+        "localPatchesUnique": 6,
+        "boundaryBins": 96,
+        "responseHits": 0,
+        "responseMisses": 1,
+        "factorHits": 3,
+        "factorMisses": 1,
+        "localRays": 768,
+        "boundaryRays": 12288,
+        "cageOutRays": 376,
+        "cageToCageLinks": 270,
+        "conservationMismatch": 0.6472259436882175,
+        "conservationMean": 0.1505977751085604,
+        "conservationRms": 0.19498369316656736,
+        "cutBudget": 0,
+        "cutAccepted": false,
+        "cutReason": "off",
+        "cutBound": 0,
+        "exteriorPatches": 320,
+        "iterations": 7,
+        "linearResidual": 4.012012497791616e-10,
+        "heldOutResidual": 0.053113645942571994,
+        "fp16": "accepted",
+        "fp16Parity": 0.00030519963570292767,
+        "accepted": true,
+        "selfOnly": false,
+        "fallbackReason": null,
+        "excludedByCongruence": [],
+        "bytes": 333504,
+        "milliseconds": 81.46391700000004
+      },
+      "wallMs": 218.87737500000003,
+      "l2VsFp32": 0.00017212914741763515
+    },
+    "rejected": {
+      "arm": {
+        "arm": "boundary",
+        "groups": 1,
+        "promoted": 4,
+        "localPatches": 24,
+        "localPatchesUnique": 6,
+        "boundaryBins": 96,
+        "responseHits": 0,
+        "responseMisses": 1,
+        "factorHits": 3,
+        "factorMisses": 1,
+        "localRays": 768,
+        "boundaryRays": 12288,
+        "cageOutRays": 376,
+        "cageToCageLinks": 270,
+        "conservationMismatch": 0.6472259436882175,
+        "conservationMean": 0.1505977751085604,
+        "conservationRms": 0.19498369316656736,
+        "cutBudget": 0,
+        "cutAccepted": false,
+        "cutReason": "off",
+        "cutBound": 0,
+        "exteriorPatches": 320,
+        "iterations": 7,
+        "linearResidual": 4.012012497791616e-10,
+        "heldOutResidual": 0.053008215347792084,
+        "fp16": "rejected",
+        "fp16Parity": 0.00030519963570292767,
+        "accepted": true,
+        "selfOnly": false,
+        "fallbackReason": null,
+        "excludedByCongruence": [],
+        "bytes": 333504,
+        "milliseconds": 110.5417080000002
+      },
+      "wallMs": 306.66283299999986,
+      "l2VsFp32": 0
+    }
+  },
+  "series": [
+    {
+      "count": 1,
+      "surrounding": "3 m cube, one centred bay",
+      "specSummary": {
+        "room": [
+          3,
+          3,
+          3
+        ],
+        "positions": [
+          [
+            1.5,
+            1.4,
+            1.5
+          ]
+        ],
+        "lightPosition": [
+          1.5,
+          2.3,
+          1.5
+        ],
+        "coloredWall": null,
+        "receivers": [
+          {
+            "position": [
+              1.5,
+              0.01,
+              2.55
+            ],
+            "normal": [
+              0,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "accuracy": {
+        "boundaryVsExactL2": 0.02269846967459256,
+        "offVsBoundaryL2": 0.02456367468336344,
+        "boundaryVsExactReceiver": 0.0026910908136359045,
+        "offVsBoundaryReceiver": 0.00319536330423369,
+        "selfOnlyVsExactReceiver": 0.28632119402762457,
+        "boundaryHeldOutResidual": 0.03251122032388513,
+        "exactHeldOutResidual": 3.1301775779692073e-12,
+        "boundaryRemainingSum": 25.37043345843302,
+        "exactRemainingSum": 25.611148881952225,
+        "selfOnlyRemainingSum": 0
+      },
+      "receiverBoundary": {
+        "direct": [
+          12.890563756227493,
+          12.03119283914566,
+          11.171821922063828
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          9.9086742710002,
+          9.248095986266852,
+          8.587517701533505
+        ],
+        "remaining": [
+          9.060869092297509,
+          8.456811152811008,
+          7.852753213324506
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          31.860107119525203,
+          29.73609997822352,
+          27.61209283692184
+        ]
+      },
+      "receiverExact": {
+        "direct": [
+          12.890563756227493,
+          12.03119283914566,
+          11.171821922063828
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          9.9086742710002,
+          9.248095986266852,
+          8.587517701533505
+        ],
+        "remaining": [
+          9.14683888641151,
+          8.537049627317405,
+          7.92726036822331
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          31.946076913639203,
+          29.81633845272992,
+          27.686599991820643
+        ]
+      },
+      "receiverOff": {
+        "direct": [
+          12.890563756227493,
+          12.03119283914566,
+          11.171821922063828
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          9.9086742710002,
+          9.248095986266852,
+          8.587517701533505
+        ],
+        "remaining": [
+          9.162673709456195,
+          8.551828795492447,
+          7.940983881528699
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          31.961911736683888,
+          29.831117620904962,
+          27.700323505126033
+        ]
+      },
+      "receiverSelfOnly": {
+        "direct": [
+          12.890563756227493,
+          12.03119283914566,
+          11.171821922063828
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          9.9086742710002,
+          9.248095986266852,
+          8.587517701533505
+        ],
+        "remaining": [
+          0,
+          0,
+          0
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          22.799238027227695,
+          21.279288825412515,
+          19.759339623597334
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 84.59,
+          "patches": 222,
+          "operatorNonzeros": 16284,
+          "operatorBytes": 201628,
+          "retainedBytes": 1268321,
+          "memory": {
+            "operator": 201628,
+            "solution": 5328,
+            "multigrid": 0,
+            "exchange": 795648,
+            "shadows": 262848,
+            "receivers": 8197,
+            "display": {},
+            "geometry": 101232,
+            "assembly": 0,
+            "retained": 1374881,
+            "scratch": 60384,
+            "previous": 0,
+            "peak": 1435265,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": null,
+          "runMs": [
+            88.15095900000006,
+            84.5909999999999
+          ]
+        },
+        "exact": {
+          "wallMs": 117.93,
+          "patches": 222,
+          "operatorNonzeros": 16294,
+          "operatorBytes": 201748,
+          "retainedBytes": 1269809,
+          "memory": {
+            "operator": 201748,
+            "solution": 5328,
+            "multigrid": 0,
+            "exchange": 795648,
+            "shadows": 262848,
+            "receivers": 8197,
+            "display": {},
+            "geometry": 101232,
+            "assembly": 1368,
+            "retained": 1376369,
+            "scratch": 60384,
+            "previous": 0,
+            "peak": 1436753,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": {
+            "arm": "exact",
+            "groups": 1,
+            "promoted": 1,
+            "eliminatedOccurrences": 1,
+            "localPatches": 6,
+            "factorsFactored": 1,
+            "factorHits": 0,
+            "factorMisses": 1,
+            "multiRhsSolves": 651,
+            "exteriorPatches": 216,
+            "heldOutResidual": 3.1301775779692073e-12,
+            "crossCoupledEntries": 0,
+            "iterations": 2,
+            "accepted": true,
+            "fallbackReason": null,
+            "bytes": 203404,
+            "milliseconds": 42.32300000000032
+          },
+          "runMs": [
+            117.93016699999998
+          ]
+        },
+        "boundary": {
+          "wallMs": 131.63,
+          "patches": 222,
+          "operatorNonzeros": 16294,
+          "operatorBytes": 201748,
+          "retainedBytes": 1601945,
+          "memory": {
+            "operator": 201748,
+            "solution": 5328,
+            "multigrid": 0,
+            "exchange": 795648,
+            "shadows": 262848,
+            "receivers": 8197,
+            "display": {},
+            "geometry": 101232,
+            "assembly": 333504,
+            "retained": 1708505,
+            "scratch": 60384,
+            "previous": 0,
+            "peak": 1768889,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-boundary"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 1,
+            "localPatches": 6,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 0,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 0,
+            "cageToCageLinks": 0,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 216,
+            "iterations": 6,
+            "linearResidual": 1.772748583670997e-10,
+            "heldOutResidual": 0.03251122032388513,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": true,
+            "selfOnly": false,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 57.03666699999985
+          },
+          "runMs": [
+            131.62754200000018,
+            135.9680830000002
+          ]
+        },
+        "selfOnly": {
+          "wallMs": 129.42,
+          "patches": 222,
+          "operatorNonzeros": 16294,
+          "operatorBytes": 201748,
+          "retainedBytes": 1601945,
+          "memory": {
+            "operator": 201748,
+            "solution": 5328,
+            "multigrid": 0,
+            "exchange": 795648,
+            "shadows": 262848,
+            "receivers": 8197,
+            "display": {},
+            "geometry": 101232,
+            "assembly": 333504,
+            "retained": 1708505,
+            "scratch": 60384,
+            "previous": 0,
+            "peak": 1768889,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-self-only"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 1,
+            "localPatches": 6,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 0,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 0,
+            "cageToCageLinks": 0,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 0,
+            "iterations": 0,
+            "linearResidual": 0,
+            "heldOutResidual": 0.34077374396996174,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": false,
+            "selfOnly": true,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 52.19979099999955
+          },
+          "runMs": [
+            129.4242079999999,
+            161.52774999999974
+          ],
+          "selfOnly": true
+        }
+      },
+      "cost": {
+        "offMs": 84.5909999999999,
+        "exactMs": 117.93016699999998,
+        "boundaryMs": 131.62754200000018,
+        "selfOnlyMs": 129.4242079999999,
+        "boundaryOverOff": 1.5560466479885606,
+        "boundaryOverExact": 1.1161481862397447,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 333504
+      }
+    },
+    {
+      "count": 4,
+      "surrounding": "4 x 3 x 4 room with a red wall between the bays",
+      "specSummary": {
+        "room": [
+          4,
+          3,
+          4
+        ],
+        "positions": [
+          [
+            1.1,
+            1.4,
+            1.1
+          ],
+          [
+            2.2,
+            1.4,
+            1.1
+          ],
+          [
+            1.1,
+            1.4,
+            2.2
+          ],
+          [
+            2.2,
+            1.4,
+            2.2
+          ]
+        ],
+        "lightPosition": [
+          1.1,
+          2.25,
+          1.2
+        ],
+        "coloredWall": {
+          "x": 1.75,
+          "color": [
+            0.9,
+            0.05,
+            0.05
+          ],
+          "z": 1.6,
+          "width": 2
+        },
+        "receivers": [
+          {
+            "position": [
+              1.65,
+              0.01,
+              3.1
+            ],
+            "normal": [
+              0,
+              1,
+              0
+            ]
+          },
+          {
+            "position": [
+              3.3,
+              1.2,
+              1.5
+            ],
+            "normal": [
+              -1,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "accuracy": {
+        "boundaryVsExactL2": 0.041315539560676746,
+        "offVsBoundaryL2": 0.04019828349346759,
+        "boundaryVsExactReceiver": 0.023006361279303958,
+        "offVsBoundaryReceiver": 0.022687393912141765,
+        "selfOnlyVsExactReceiver": 0.5712055966144612,
+        "boundaryHeldOutResidual": 0.0719378308961469,
+        "exactHeldOutResidual": 4.631407192933943e-10,
+        "boundaryRemainingSum": 21.503012225960184,
+        "exactRemainingSum": 20.876296843299713,
+        "selfOnlyRemainingSum": 0
+      },
+      "receiverBoundary": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.51844684314027,
+          3.288388155089882,
+          3.0535032868691743,
+          4.3696406807987875,
+          1.697128357069223,
+          1.57590490299285
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.804869232026144,
+          7.201088794727396,
+          6.686725309389724,
+          6.391064829951668,
+          3.5837908962785785,
+          3.32780583225868
+        ]
+      },
+      "receiverExact": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.188630648047287,
+          3.1398906347093005,
+          2.915612732230064,
+          4.321909910263907,
+          1.7164274389884517,
+          1.5938254790607054
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.475053036933161,
+          7.052591274346815,
+          6.548834754750613,
+          6.343334059416788,
+          3.603089978197807,
+          3.3457264083265352
+        ]
+      },
+      "receiverOff": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.1814567849067705,
+          3.145546696591215,
+          2.9208647896918407,
+          4.317167260831164,
+          1.7127813376410392,
+          1.5904398135238222
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.467879173792646,
+          7.058247336228729,
+          6.5540868122123905,
+          6.338591409984046,
+          3.599443876850395,
+          3.342340742789652
+        ]
+      },
+      "receiverSelfOnly": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 180.68,
+          "patches": 402,
+          "operatorNonzeros": 29344,
+          "operatorBytes": 363388,
+          "retainedBytes": 2296766,
+          "memory": {
+            "operator": 363388,
+            "solution": 9648,
+            "multigrid": 0,
+            "exchange": 1440768,
+            "shadows": 475968,
+            "receivers": 16642,
+            "display": {},
+            "geometry": 196912,
+            "assembly": 0,
+            "retained": 2503326,
+            "scratch": 109344,
+            "previous": 0,
+            "peak": 2612670,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": null,
+          "runMs": [
+            190.69987500000025,
+            180.67533300000014
+          ]
+        },
+        "exact": {
+          "wallMs": 287.44,
+          "patches": 402,
+          "operatorNonzeros": 29306,
+          "operatorBytes": 362932,
+          "retainedBytes": 2297678,
+          "memory": {
+            "operator": 362932,
+            "solution": 9648,
+            "multigrid": 0,
+            "exchange": 1440768,
+            "shadows": 475968,
+            "receivers": 16642,
+            "display": {},
+            "geometry": 196912,
+            "assembly": 1368,
+            "retained": 2504238,
+            "scratch": 109344,
+            "previous": 0,
+            "peak": 2613582,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": {
+            "arm": "exact",
+            "groups": 1,
+            "promoted": 4,
+            "eliminatedOccurrences": 4,
+            "localPatches": 24,
+            "factorsFactored": 1,
+            "factorHits": 3,
+            "factorMisses": 1,
+            "multiRhsSolves": 2376,
+            "exteriorPatches": 378,
+            "heldOutResidual": 4.631407192933943e-10,
+            "crossCoupledEntries": 4,
+            "iterations": 3,
+            "accepted": true,
+            "fallbackReason": null,
+            "bytes": 368692,
+            "milliseconds": 117.99666700000034
+          },
+          "runMs": [
+            287.44375000000036
+          ]
+        },
+        "boundary": {
+          "wallMs": 237.17,
+          "patches": 402,
+          "operatorNonzeros": 29306,
+          "operatorBytes": 362932,
+          "retainedBytes": 2629814,
+          "memory": {
+            "operator": 362932,
+            "solution": 9648,
+            "multigrid": 0,
+            "exchange": 1440768,
+            "shadows": 475968,
+            "receivers": 16642,
+            "display": {},
+            "geometry": 196912,
+            "assembly": 333504,
+            "retained": 2836374,
+            "scratch": 109344,
+            "previous": 0,
+            "peak": 2945718,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-boundary"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 4,
+            "localPatches": 24,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 3,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 376,
+            "cageToCageLinks": 94,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 378,
+            "iterations": 9,
+            "linearResidual": 5.82567345896689e-10,
+            "heldOutResidual": 0.0719378308961469,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": true,
+            "selfOnly": false,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 70.1792919999998
+          },
+          "runMs": [
+            241.04041599999982,
+            237.17029100000036
+          ]
+        },
+        "selfOnly": {
+          "wallMs": 220.38,
+          "patches": 402,
+          "operatorNonzeros": 29306,
+          "operatorBytes": 362932,
+          "retainedBytes": 2629814,
+          "memory": {
+            "operator": 362932,
+            "solution": 9648,
+            "multigrid": 0,
+            "exchange": 1440768,
+            "shadows": 475968,
+            "receivers": 16642,
+            "display": {},
+            "geometry": 196912,
+            "assembly": 333504,
+            "retained": 2836374,
+            "scratch": 109344,
+            "previous": 0,
+            "peak": 2945718,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-self-only"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 4,
+            "localPatches": 24,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 3,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 0,
+            "cageToCageLinks": 0,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 0,
+            "iterations": 0,
+            "linearResidual": 0,
+            "heldOutResidual": 0.30320377012787514,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": false,
+            "selfOnly": true,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 55.55804199999966
+          },
+          "runMs": [
+            220.37804199999937,
+            220.66016600000057
+          ],
+          "selfOnly": true
+        }
+      },
+      "cost": {
+        "offMs": 180.67533300000014,
+        "exactMs": 287.44375000000036,
+        "boundaryMs": 237.17029100000036,
+        "selfOnlyMs": 220.37804199999937,
+        "boundaryOverOff": 1.312687720354168,
+        "boundaryOverExact": 0.8251015755256466,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 83376
+      }
+    },
+    {
+      "count": 16,
+      "surrounding": "6 x 3 x 5 hall, taller key light, neutral warm walls",
+      "specSummary": {
+        "room": [
+          6,
+          3,
+          5
+        ],
+        "positions": [
+          [
+            0.9,
+            1.4,
+            0.65
+          ],
+          [
+            2.3,
+            1.4,
+            0.65
+          ],
+          [
+            3.6999999999999997,
+            1.4,
+            0.65
+          ],
+          [
+            5.1,
+            1.4,
+            0.65
+          ],
+          [
+            0.9,
+            1.4,
+            1.75
+          ],
+          [
+            2.3,
+            1.4,
+            1.75
+          ],
+          [
+            3.6999999999999997,
+            1.4,
+            1.75
+          ],
+          [
+            5.1,
+            1.4,
+            1.75
+          ],
+          [
+            0.9,
+            1.4,
+            2.85
+          ],
+          [
+            2.3,
+            1.4,
+            2.85
+          ],
+          [
+            3.6999999999999997,
+            1.4,
+            2.85
+          ],
+          [
+            5.1,
+            1.4,
+            2.85
+          ],
+          [
+            0.9,
+            1.4,
+            3.95
+          ],
+          [
+            2.3,
+            1.4,
+            3.95
+          ],
+          [
+            3.6999999999999997,
+            1.4,
+            3.95
+          ],
+          [
+            5.1,
+            1.4,
+            3.95
+          ]
+        ],
+        "lightPosition": [
+          3,
+          2.6,
+          2.4
+        ],
+        "coloredWall": null,
+        "receivers": [
+          {
+            "position": [
+              3,
+              0.01,
+              4.3
+            ],
+            "normal": [
+              0,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "accuracy": {
+        "boundaryVsExactL2": 0.038521653696736914,
+        "offVsBoundaryL2": 0.0379938821975901,
+        "boundaryVsExactReceiver": 0.0015282813750608915,
+        "offVsBoundaryReceiver": 0.0014365958469891402,
+        "selfOnlyVsExactReceiver": 0.19210498206319734,
+        "boundaryHeldOutResidual": 0.040591655733262344,
+        "exactHeldOutResidual": 2.1288898259818077e-10,
+        "boundaryRemainingSum": 8.660079917365607,
+        "exactRemainingSum": 8.729527225438735,
+        "selfOnlyRemainingSum": 0
+      },
+      "receiverBoundary": {
+        "direct": [
+          7.814538478851318,
+          7.423811554908752,
+          6.87679386138916
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          5.15786924699205,
+          4.899975784642447,
+          4.538924937353003
+        ],
+        "remaining": [
+          3.0600989107298955,
+          2.9070939651934022,
+          2.6928870414423107
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          16.032506636573263,
+          15.230881304744601,
+          14.108605840184474
+        ]
+      },
+      "receiverExact": {
+        "direct": [
+          7.814538478851318,
+          7.423811554908752,
+          6.87679386138916
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          5.15786924699205,
+          4.899975784642447,
+          4.538924937353003
+        ],
+        "remaining": [
+          3.0846385955613913,
+          2.93040666578332,
+          2.714481964094023
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          16.05704632140476,
+          15.254194005334519,
+          14.130200762836186
+        ]
+      },
+      "receiverOff": {
+        "direct": [
+          7.814538478851318,
+          7.423811554908752,
+          6.87679386138916
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          5.15786924699205,
+          4.899975784642447,
+          4.538924937353003
+        ],
+        "remaining": [
+          3.0831311431808235,
+          2.9289745860217833,
+          2.7131554059991267
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          16.05553886902419,
+          15.252761925572983,
+          14.128874204741289
+        ]
+      },
+      "receiverSelfOnly": {
+        "direct": [
+          7.814538478851318,
+          7.423811554908752,
+          6.87679386138916
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          5.15786924699205,
+          4.899975784642447,
+          4.538924937353003
+        ],
+        "remaining": [
+          0,
+          0,
+          0
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          12.972407725843368,
+          12.323787339551199,
+          11.415718798742162
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 248.71,
+          "patches": 600,
+          "operatorNonzeros": 50120,
+          "operatorBytes": 618244,
+          "retainedBytes": 3487385,
+          "memory": {
+            "operator": 618244,
+            "solution": 14400,
+            "multigrid": 0,
+            "exchange": 2150400,
+            "shadows": 710400,
+            "receivers": 8341,
+            "display": {},
+            "geometry": 288000,
+            "assembly": 0,
+            "retained": 3789785,
+            "scratch": 163200,
+            "previous": 0,
+            "peak": 3952985,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": null,
+          "runMs": [
+            248.85154200000034,
+            248.71208299999944
+          ]
+        },
+        "exact": {
+          "wallMs": 707.77,
+          "patches": 600,
+          "operatorNonzeros": 50318,
+          "operatorBytes": 620620,
+          "retainedBytes": 3491129,
+          "memory": {
+            "operator": 620620,
+            "solution": 14400,
+            "multigrid": 0,
+            "exchange": 2150400,
+            "shadows": 710400,
+            "receivers": 8341,
+            "display": {},
+            "geometry": 288000,
+            "assembly": 1368,
+            "retained": 3793529,
+            "scratch": 163200,
+            "previous": 0,
+            "peak": 3956729,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": {
+            "arm": "exact",
+            "groups": 1,
+            "promoted": 16,
+            "eliminatedOccurrences": 16,
+            "localPatches": 96,
+            "factorsFactored": 1,
+            "factorHits": 15,
+            "factorMisses": 1,
+            "multiRhsSolves": 13347,
+            "exteriorPatches": 504,
+            "heldOutResidual": 2.1288898259818077e-10,
+            "crossCoupledEntries": 328,
+            "iterations": 3,
+            "accepted": true,
+            "fallbackReason": null,
+            "bytes": 642796,
+            "milliseconds": 475.61816699999963
+          },
+          "runMs": [
+            707.7683339999994
+          ]
+        },
+        "boundary": {
+          "wallMs": 405.99,
+          "patches": 600,
+          "operatorNonzeros": 50318,
+          "operatorBytes": 620620,
+          "retainedBytes": 3823265,
+          "memory": {
+            "operator": 620620,
+            "solution": 14400,
+            "multigrid": 0,
+            "exchange": 2150400,
+            "shadows": 710400,
+            "receivers": 8341,
+            "display": {},
+            "geometry": 288000,
+            "assembly": 333504,
+            "retained": 4125665,
+            "scratch": 163200,
+            "previous": 0,
+            "peak": 4288865,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-boundary"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 16,
+            "localPatches": 96,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 15,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 1972,
+            "cageToCageLinks": 1636,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 504,
+            "iterations": 7,
+            "linearResidual": 4.4867899981287596e-10,
+            "heldOutResidual": 0.040591655733262344,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": true,
+            "selfOnly": false,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 172.02979199999936
+          },
+          "runMs": [
+            436.9716670000007,
+            405.9897089999995
+          ]
+        },
+        "selfOnly": {
+          "wallMs": 289.8,
+          "patches": 600,
+          "operatorNonzeros": 50318,
+          "operatorBytes": 620620,
+          "retainedBytes": 3823265,
+          "memory": {
+            "operator": 620620,
+            "solution": 14400,
+            "multigrid": 0,
+            "exchange": 2150400,
+            "shadows": 710400,
+            "receivers": 8341,
+            "display": {},
+            "geometry": 288000,
+            "assembly": 333504,
+            "retained": 4125665,
+            "scratch": 163200,
+            "previous": 0,
+            "peak": 4288865,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-self-only"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 16,
+            "localPatches": 96,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 15,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 0,
+            "cageToCageLinks": 0,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 0,
+            "iterations": 0,
+            "linearResidual": 0,
+            "heldOutResidual": 0.1902285792161205,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": false,
+            "selfOnly": true,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 55.20454100000097
+          },
+          "runMs": [
+            315.80916700000034,
+            289.79720799999905
+          ],
+          "selfOnly": true
+        }
+      },
+      "cost": {
+        "offMs": 248.71208299999944,
+        "exactMs": 707.7683339999994,
+        "boundaryMs": 405.9897089999995,
+        "selfOnlyMs": 289.79720799999905,
+        "boundaryOverOff": 1.6323682553050727,
+        "boundaryOverExact": 0.5736194874748378,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 20844
+      }
+    },
+    {
+      "count": 48,
+      "surrounding": "6 x 3 x 6 hall, 8 x 6 bay field, offset key light",
+      "specSummary": {
+        "room": [
+          6,
+          3,
+          6
+        ],
+        "positions": [
+          [
+            0.65,
+            1.4,
+            0.65
+          ],
+          [
+            1.32,
+            1.4,
+            0.65
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            0.65
+          ],
+          [
+            2.66,
+            1.4,
+            0.65
+          ],
+          [
+            3.33,
+            1.4,
+            0.65
+          ],
+          [
+            4,
+            1.4,
+            0.65
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            0.65
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            0.65
+          ],
+          [
+            0.65,
+            1.4,
+            1.55
+          ],
+          [
+            1.32,
+            1.4,
+            1.55
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            1.55
+          ],
+          [
+            2.66,
+            1.4,
+            1.55
+          ],
+          [
+            3.33,
+            1.4,
+            1.55
+          ],
+          [
+            4,
+            1.4,
+            1.55
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            1.55
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            1.55
+          ],
+          [
+            0.65,
+            1.4,
+            2.45
+          ],
+          [
+            1.32,
+            1.4,
+            2.45
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            2.45
+          ],
+          [
+            2.66,
+            1.4,
+            2.45
+          ],
+          [
+            3.33,
+            1.4,
+            2.45
+          ],
+          [
+            4,
+            1.4,
+            2.45
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            2.45
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            2.45
+          ],
+          [
+            0.65,
+            1.4,
+            3.35
+          ],
+          [
+            1.32,
+            1.4,
+            3.35
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            3.35
+          ],
+          [
+            2.66,
+            1.4,
+            3.35
+          ],
+          [
+            3.33,
+            1.4,
+            3.35
+          ],
+          [
+            4,
+            1.4,
+            3.35
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            3.35
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            3.35
+          ],
+          [
+            0.65,
+            1.4,
+            4.25
+          ],
+          [
+            1.32,
+            1.4,
+            4.25
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            4.25
+          ],
+          [
+            2.66,
+            1.4,
+            4.25
+          ],
+          [
+            3.33,
+            1.4,
+            4.25
+          ],
+          [
+            4,
+            1.4,
+            4.25
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            4.25
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            4.25
+          ],
+          [
+            0.65,
+            1.4,
+            5.15
+          ],
+          [
+            1.32,
+            1.4,
+            5.15
+          ],
+          [
+            1.9900000000000002,
+            1.4,
+            5.15
+          ],
+          [
+            2.66,
+            1.4,
+            5.15
+          ],
+          [
+            3.33,
+            1.4,
+            5.15
+          ],
+          [
+            4,
+            1.4,
+            5.15
+          ],
+          [
+            4.670000000000001,
+            1.4,
+            5.15
+          ],
+          [
+            5.340000000000001,
+            1.4,
+            5.15
+          ]
+        ],
+        "lightPosition": [
+          2,
+          2.5,
+          2
+        ],
+        "coloredWall": null,
+        "receivers": [
+          {
+            "position": [
+              3,
+              0.01,
+              5.4
+            ],
+            "normal": [
+              0,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      "accuracy": {
+        "boundaryVsExactL2": 0.053195906422054545,
+        "offVsBoundaryL2": 0.052843407097523325,
+        "boundaryVsExactReceiver": 0.015582175395369068,
+        "offVsBoundaryReceiver": 0.015908842213670765,
+        "selfOnlyVsExactReceiver": 0.7444511842731134,
+        "boundaryHeldOutResidual": 0.05902073590158107,
+        "exactHeldOutResidual": 4.754221198785599e-10,
+        "boundaryRemainingSum": 9.276679757493834,
+        "exactRemainingSum": 9.086489617509727,
+        "selfOnlyRemainingSum": 0
+      },
+      "receiverBoundary": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          1.1139757860380426,
+          1.0397107336355065,
+          0.9654456812329704
+        ],
+        "remaining": [
+          3.3130999133906545,
+          3.0922265858312783,
+          2.871353258271902
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          4.427075699428697,
+          4.131937319466784,
+          3.8367989395048725
+        ]
+      },
+      "receiverExact": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          1.1139757860380426,
+          1.0397107336355065,
+          0.9654456812329704
+        ],
+        "remaining": [
+          3.2451748633963295,
+          3.0288298725032434,
+          2.8124848816101546
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          4.359150649434373,
+          4.06854060613875,
+          3.777930562843125
+        ]
+      },
+      "receiverOff": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          1.1139757860380426,
+          1.0397107336355065,
+          0.9654456812329704
+        ],
+        "remaining": [
+          3.242670264620468,
+          3.026492246979103,
+          2.810314229337738
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          4.356646050658511,
+          4.06620298061461,
+          3.7757599105707085
+        ]
+      },
+      "receiverSelfOnly": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          1.1139757860380426,
+          1.0397107336355065,
+          0.9654456812329704
+        ],
+        "remaining": [
+          0,
+          0,
+          0
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          1.1139757860380426,
+          1.0397107336355065,
+          0.9654456812329704
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 409.48,
+          "patches": 864,
+          "operatorNonzeros": 64082,
+          "operatorBytes": 793180,
+          "retainedBytes": 4920989,
+          "memory": {
+            "operator": 793180,
+            "solution": 20736,
+            "multigrid": 0,
+            "exchange": 3096576,
+            "shadows": 1022976,
+            "receivers": 8257,
+            "display": {},
+            "geometry": 398784,
+            "assembly": 0,
+            "retained": 5340509,
+            "scratch": 235008,
+            "previous": 0,
+            "peak": 5575517,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": null,
+          "runMs": [
+            421.14958300000035,
+            409.4841660000002
+          ]
+        },
+        "exact": {
+          "wallMs": 2790.26,
+          "patches": 864,
+          "operatorNonzeros": 64090,
+          "operatorBytes": 793276,
+          "retainedBytes": 4922453,
+          "memory": {
+            "operator": 793276,
+            "solution": 20736,
+            "multigrid": 0,
+            "exchange": 3096576,
+            "shadows": 1022976,
+            "receivers": 8257,
+            "display": {},
+            "geometry": 398784,
+            "assembly": 1368,
+            "retained": 5341973,
+            "scratch": 235008,
+            "previous": 0,
+            "peak": 5576981,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "assembly": {
+            "arm": "exact",
+            "groups": 1,
+            "promoted": 48,
+            "eliminatedOccurrences": 48,
+            "localPatches": 288,
+            "factorsFactored": 1,
+            "factorHits": 47,
+            "factorMisses": 1,
+            "multiRhsSolves": 35706,
+            "exteriorPatches": 576,
+            "heldOutResidual": 4.754221198785599e-10,
+            "crossCoupledEntries": 774,
+            "iterations": 9,
+            "accepted": true,
+            "fallbackReason": null,
+            "bytes": 859228,
+            "milliseconds": 2402.9965409999986
+          },
+          "runMs": [
+            2790.2634579999994
+          ]
+        },
+        "boundary": {
+          "wallMs": 671.78,
+          "patches": 864,
+          "operatorNonzeros": 64090,
+          "operatorBytes": 793276,
+          "retainedBytes": 5254589,
+          "memory": {
+            "operator": 793276,
+            "solution": 20736,
+            "multigrid": 0,
+            "exchange": 3096576,
+            "shadows": 1022976,
+            "receivers": 8257,
+            "display": {},
+            "geometry": 398784,
+            "assembly": 333504,
+            "retained": 5674109,
+            "scratch": 235008,
+            "previous": 0,
+            "peak": 5909117,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-boundary"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 48,
+            "localPatches": 288,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 47,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 26264,
+            "cageToCageLinks": 7563,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 576,
+            "iterations": 11,
+            "linearResidual": 9.537226027183273e-10,
+            "heldOutResidual": 0.05902073590158107,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": true,
+            "selfOnly": false,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 260.32116700000006
+          },
+          "runMs": [
+            692.3919999999998,
+            671.7795829999995
+          ]
+        },
+        "selfOnly": {
+          "wallMs": 449.67,
+          "patches": 864,
+          "operatorNonzeros": 64090,
+          "operatorBytes": 793276,
+          "retainedBytes": 5254589,
+          "memory": {
+            "operator": 793276,
+            "solution": 20736,
+            "multigrid": 0,
+            "exchange": 3096576,
+            "shadows": 1022976,
+            "receivers": 8257,
+            "display": {},
+            "geometry": 398784,
+            "assembly": 333504,
+            "retained": 5674109,
+            "scratch": 235008,
+            "previous": 0,
+            "peak": 5909117,
+            "transfer": 0
+          },
+          "labels": [
+            "assembly-self-only"
+          ],
+          "status": "converged",
+          "assembly": {
+            "arm": "boundary",
+            "groups": 1,
+            "promoted": 48,
+            "localPatches": 288,
+            "localPatchesUnique": 6,
+            "boundaryBins": 96,
+            "responseHits": 0,
+            "responseMisses": 1,
+            "factorHits": 47,
+            "factorMisses": 1,
+            "localRays": 768,
+            "boundaryRays": 12288,
+            "cageOutRays": 0,
+            "cageToCageLinks": 0,
+            "conservationMismatch": 0.6472259436882175,
+            "conservationMean": 0.1505977751085604,
+            "conservationRms": 0.19498369316656736,
+            "cutBudget": 0,
+            "cutAccepted": false,
+            "cutReason": "off",
+            "cutBound": 0,
+            "exteriorPatches": 0,
+            "iterations": 0,
+            "linearResidual": 0,
+            "heldOutResidual": 0.28236613651347403,
+            "fp16": "off",
+            "fp16Parity": 0,
+            "accepted": false,
+            "selfOnly": true,
+            "fallbackReason": null,
+            "excludedByCongruence": [],
+            "bytes": 333504,
+            "milliseconds": 61.56941699999879
+          },
+          "runMs": [
+            449.6681669999998,
+            453.42145900000105
+          ],
+          "selfOnly": true
+        }
+      },
+      "cost": {
+        "offMs": 409.4841660000002,
+        "exactMs": 2790.2634579999994,
+        "boundaryMs": 671.7795829999995,
+        "selfOnlyMs": 449.6681669999998,
+        "boundaryOverOff": 1.6405508168049634,
+        "boundaryOverExact": 0.24075847786843635,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 6948
+      }
+    }
+  ],
+  "crossover": {
+    "series": [
+      {
+        "count": 1,
+        "offMs": 84.5909999999999,
+        "exactMs": 117.93016699999998,
+        "boundaryMs": 131.62754200000018,
+        "selfOnlyMs": 129.4242079999999,
+        "boundaryFasterThanOff": false,
+        "boundaryFasterThanExact": false,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 333504,
+        "responseReuse": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 1,
+          "localPatches": 6,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 0,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 0,
+          "cageToCageLinks": 0,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 216,
+          "iterations": 6,
+          "linearResidual": 1.772748583670997e-10,
+          "heldOutResidual": 0.03251122032388513,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 57.03666699999985
+        }
+      },
+      {
+        "count": 4,
+        "offMs": 180.67533300000014,
+        "exactMs": 287.44375000000036,
+        "boundaryMs": 237.17029100000036,
+        "selfOnlyMs": 220.37804199999937,
+        "boundaryFasterThanOff": false,
+        "boundaryFasterThanExact": true,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 83376,
+        "responseReuse": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 94,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 378,
+          "iterations": 9,
+          "linearResidual": 5.82567345896689e-10,
+          "heldOutResidual": 0.0719378308961469,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 70.1792919999998
+        }
+      },
+      {
+        "count": 16,
+        "offMs": 248.71208299999944,
+        "exactMs": 707.7683339999994,
+        "boundaryMs": 405.9897089999995,
+        "selfOnlyMs": 289.79720799999905,
+        "boundaryFasterThanOff": false,
+        "boundaryFasterThanExact": true,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 20844,
+        "responseReuse": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 16,
+          "localPatches": 96,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 15,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 1972,
+          "cageToCageLinks": 1636,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 504,
+          "iterations": 7,
+          "linearResidual": 4.4867899981287596e-10,
+          "heldOutResidual": 0.040591655733262344,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 172.02979199999936
+        }
+      },
+      {
+        "count": 48,
+        "offMs": 409.4841660000002,
+        "exactMs": 2790.2634579999994,
+        "boundaryMs": 671.7795829999995,
+        "selfOnlyMs": 449.6681669999998,
+        "boundaryFasterThanOff": false,
+        "boundaryFasterThanExact": true,
+        "assemblyCacheBytes": 333504,
+        "bytesPerPromotedOccurrence": 6948,
+        "responseReuse": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 48,
+          "localPatches": 288,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 47,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 26264,
+          "cageToCageLinks": 7563,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 576,
+          "iterations": 11,
+          "linearResidual": 9.537226027183273e-10,
+          "heldOutResidual": 0.05902073590158107,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 260.32116700000006
+        }
+      }
+    ],
+    "firstInstanceCountFasterThanOff": null,
+    "firstInstanceCountFasterThanExact": 4,
+    "negativeCrossover": true,
+    "reason": "Boundary response plus global-closure coupling was slower than the conventional off operator at every measured count; shared response bytes amortize with count but wall time does not recover setup cost."
+  },
+  "witnesses": [
+    {
+      "name": "basic",
+      "promoted": 4,
+      "groups": 1,
+      "excluded": [],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 69.24408299999959
+        },
+        "wallMs": 225.1037499999984,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 4,
+          "eliminatedOccurrences": 4,
+          "localPatches": 24,
+          "factorsFactored": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "multiRhsSolves": 3237,
+          "exteriorPatches": 320,
+          "heldOutResidual": 2.9265084929487276e-10,
+          "crossCoupledEntries": 22,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 346356,
+          "milliseconds": 104.22825000000012
+        },
+        "wallMs": 238.29054200000064
+      },
+      "boundaryVsExactL2": 0.038843107891374996,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          37.3556785584669,
+          34.86529998790244,
+          32.374921417337966
+        ],
+        [
+          19.10487408212382,
+          17.83121580998223,
+          16.557557537840648
+        ],
+        [
+          20.792973611676853,
+          19.406775370898398,
+          18.020577130119936
+        ],
+        [
+          15.619452387572444,
+          14.578155561734285,
+          13.53685873589612
+        ]
+      ]
+    },
+    {
+      "name": "colours",
+      "promoted": 4,
+      "groups": 1,
+      "excluded": [],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 0,
+          "factorMisses": 4,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 9.603994246739582e-10,
+          "heldOutResidual": 0.04349136317569775,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 1043088,
+          "milliseconds": 63.43195799999921
+        },
+        "wallMs": 183.85608299999876,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 4,
+          "eliminatedOccurrences": 4,
+          "localPatches": 24,
+          "factorsFactored": 4,
+          "factorHits": 0,
+          "factorMisses": 4,
+          "multiRhsSolves": 3237,
+          "exteriorPatches": 320,
+          "heldOutResidual": 1.2289876584896047e-10,
+          "crossCoupledEntries": 22,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 346356,
+          "milliseconds": 106.58566699999938
+        },
+        "wallMs": 225.65120799999931
+      },
+      "boundaryVsExactL2": 0.03200240825646614,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          40.07848498686181,
+          9.341535729747912,
+          4.3364137697071365
+        ],
+        [
+          2.584936190084711,
+          19.078884571521524,
+          4.380085187703144
+        ],
+        [
+          5.643675030547132,
+          2.600427158523402,
+          19.071068712351178
+        ],
+        [
+          14.779893423694412,
+          13.63736253291271,
+          3.5922972067291035
+        ]
+      ]
+    },
+    {
+      "name": "rotation",
+      "promoted": 4,
+      "groups": 1,
+      "excluded": [],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 347,
+          "cageToCageLinks": 278,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 3.2918063913482073e-10,
+          "heldOutResidual": 0.05470190632088426,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 68.88408300000083
+        },
+        "wallMs": 201.82150000000001,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 4,
+          "eliminatedOccurrences": 4,
+          "localPatches": 24,
+          "factorsFactored": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "multiRhsSolves": 3189,
+          "exteriorPatches": 320,
+          "heldOutResidual": 9.997429513226415e-11,
+          "crossCoupledEntries": 30,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 345900,
+          "milliseconds": 117.11220799999865
+        },
+        "wallMs": 273.77191700000003
+      },
+      "boundaryVsExactL2": 0.0422557251367446,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          37.226940424011836,
+          34.74514439574438,
+          32.26334836747693
+        ],
+        [
+          18.964771139882682,
+          17.700453063890503,
+          16.43613498789832
+        ],
+        [
+          22.536643443621937,
+          21.03420054738047,
+          19.531757651139007
+        ],
+        [
+          14.419287538655702,
+          13.458001702745321,
+          12.496715866834942
+        ]
+      ]
+    },
+    {
+      "name": "shelf",
+      "promoted": 3,
+      "groups": 1,
+      "excluded": [
+        [
+          "[\"scene-entity\",\"d1-fixture:2\",\"bay-body\"]",
+          "cage-intersected:[\"scene-entity\",\"d1-fixture:1\",\"d4-shelf\"]"
+        ]
+      ],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 3,
+          "localPatches": 18,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 186,
+          "cageToCageLinks": 134,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 332,
+          "iterations": 7,
+          "linearResidual": 3.3524298345974786e-10,
+          "heldOutResidual": 0.04234587453271763,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 81.04137499999888
+        },
+        "wallMs": 223.5534579999985,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 3,
+          "eliminatedOccurrences": 3,
+          "localPatches": 18,
+          "factorsFactored": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "multiRhsSolves": 2502,
+          "exteriorPatches": 332,
+          "heldOutResidual": 1.153888944783582e-10,
+          "crossCoupledEntries": 12,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 347724,
+          "milliseconds": 74.81587500000023
+        },
+        "wallMs": 211.5961669999997
+      },
+      "boundaryVsExactL2": 0.02953186364411601,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          35.57930907721113,
+          33.207355138730385,
+          30.835401200249645
+        ],
+        [
+          19.025632949281796,
+          17.75725741932968,
+          16.48888188937756
+        ],
+        [
+          20.615967993577897,
+          19.24157012733937,
+          17.867172261100844
+        ],
+        [
+          15.440482283342234,
+          14.411116797786088,
+          13.381751312229937
+        ]
+      ]
+    },
+    {
+      "name": "shaft",
+      "promoted": 3,
+      "groups": 1,
+      "excluded": [
+        [
+          "[\"scene-entity\",\"d1-fixture:2\",\"bay-body\"]",
+          "cage-intersected:[\"scene-entity\",\"d1-fixture:1\",\"shaft\"]"
+        ]
+      ],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 3,
+          "localPatches": 18,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 186,
+          "cageToCageLinks": 134,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 344,
+          "iterations": 7,
+          "linearResidual": 9.111836449065252e-11,
+          "heldOutResidual": 0.040984788593743805,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 62.417749999998705
+        },
+        "wallMs": 190.51691700000083,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 3,
+          "eliminatedOccurrences": 3,
+          "localPatches": 18,
+          "factorsFactored": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "multiRhsSolves": 2538,
+          "exteriorPatches": 344,
+          "heldOutResidual": 9.629963347218656e-11,
+          "crossCoupledEntries": 12,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 360852,
+          "milliseconds": 87.25320799999827
+        },
+        "wallMs": 214.82700000000114
+      },
+      "boundaryVsExactL2": 0.02898575592917741,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          35.64550736954641,
+          33.26914021157665,
+          30.892773053606884
+        ],
+        [
+          19.145453046635755,
+          17.869089510193373,
+          16.592725973750984
+        ],
+        [
+          20.493520748247878,
+          19.12728603169802,
+          17.76105131514816
+        ],
+        [
+          15.55491763377764,
+          14.517923124859125,
+          13.480928615940618
+        ]
+      ]
+    },
+    {
+      "name": "source",
+      "promoted": 3,
+      "groups": 1,
+      "excluded": [
+        [
+          "[\"scene-entity\",\"d1-fixture:1\",\"bay-body\"]",
+          "internal-source"
+        ]
+      ],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 3,
+          "localPatches": 18,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 186,
+          "cageToCageLinks": 134,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 326,
+          "iterations": 6,
+          "linearResidual": 8.29523598422169e-10,
+          "heldOutResidual": 0.043897575458646296,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 67.89700000000084
+        },
+        "wallMs": 233.64079199999833,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 3,
+          "eliminatedOccurrences": 3,
+          "localPatches": 18,
+          "factorsFactored": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "multiRhsSolves": 2481,
+          "exteriorPatches": 326,
+          "heldOutResidual": 9.388290011190995e-10,
+          "crossCoupledEntries": 12,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 344988,
+          "milliseconds": 79.06487500000003
+        },
+        "wallMs": 254.10645800000202
+      },
+      "boundaryVsExactL2": 0.0317467217585165,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          59.32165432889773,
+          56.95356290597537,
+          54.585471483117566
+        ],
+        [
+          21.912784146909516,
+          20.640080959576526,
+          19.367377772310448
+        ],
+        [
+          24.33341156926225,
+          22.950798314015156,
+          21.568185058832153
+        ],
+        [
+          18.605859782477854,
+          17.562934319665604,
+          16.52000885684109
+        ]
+      ]
+    },
+    {
+      "name": "modified",
+      "promoted": 4,
+      "groups": 2,
+      "excluded": [],
+      "localPatchesUnique": 12,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 2,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 12,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 2,
+          "factorHits": 2,
+          "factorMisses": 2,
+          "localRays": 1536,
+          "boundaryRays": 24576,
+          "cageOutRays": 381,
+          "cageToCageLinks": 273,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 3.8146867568764343e-10,
+          "heldOutResidual": 0.05001847563133247,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 667008,
+          "milliseconds": 117.97054199999911
+        },
+        "wallMs": 239.42762500000026,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 2,
+          "promoted": 4,
+          "eliminatedOccurrences": 4,
+          "localPatches": 24,
+          "factorsFactored": 2,
+          "factorHits": 2,
+          "factorMisses": 2,
+          "multiRhsSolves": 3240,
+          "exteriorPatches": 320,
+          "heldOutResidual": 1.692875657417736e-10,
+          "crossCoupledEntries": 22,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 345972,
+          "milliseconds": 108.4287089999998
+        },
+        "wallMs": 230.10404199999903
+      },
+      "boundaryVsExactL2": 0.03609932548939408,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          36.06077551627387,
+          33.65672381518895,
+          31.252672114104012
+        ],
+        [
+          19.004168478536382,
+          17.73722391330062,
+          16.470279348064867
+        ],
+        [
+          20.73491037397405,
+          19.35258301570912,
+          17.970255657444184
+        ],
+        [
+          15.605024610894182,
+          14.564689636834567,
+          13.524354662774954
+        ]
+      ]
+    },
+    {
+      "name": "wall",
+      "promoted": 4,
+      "groups": 1,
+      "excluded": [],
+      "localPatchesUnique": 6,
+      "boundary": {
+        "stats": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 94,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 378,
+          "iterations": 9,
+          "linearResidual": 5.82567345896689e-10,
+          "heldOutResidual": 0.0719378308961469,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 82.14300000000003
+        },
+        "wallMs": 258.6827090000006,
+        "spots": {
+          "mean": 0.1505977751085604,
+          "rms": 0.19498369316656736,
+          "max": 0.6472259436882175
+        }
+      },
+      "exact": {
+        "stats": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 4,
+          "eliminatedOccurrences": 4,
+          "localPatches": 24,
+          "factorsFactored": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "multiRhsSolves": 2376,
+          "exteriorPatches": 378,
+          "heldOutResidual": 4.631407192933943e-10,
+          "crossCoupledEntries": 4,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 368692,
+          "milliseconds": 96.2444170000017
+        },
+        "wallMs": 259.820208000001
+      },
+      "boundaryVsExactL2": 0.041315539560676746,
+      "labels": [
+        "assembly-boundary"
+      ],
+      "exactLabels": [],
+      "meanBayIllumination": [
+        [
+          52.41678523949002,
+          32.40183474244764,
+          30.087417975129927
+        ],
+        [
+          3.615022187407728,
+          1.9361398599633846,
+          1.7978441556802853
+        ],
+        [
+          31.19977400187344,
+          17.043270922032793,
+          15.825894427601886
+        ],
+        [
+          3.441503930994371,
+          1.7977235144200063,
+          1.669314691961434
+        ]
+      ]
+    }
+  ],
+  "receivers": {
+    "wall": {
+      "receivers": [
+        {
+          "position": [
+            1.65,
+            0.01,
+            3.1
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "position": [
+            3.3,
+            1.2,
+            1.5
+          ],
+          "normal": [
+            -1,
+            0,
+            0
+          ]
+        }
+      ],
+      "boundary": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.51844684314027,
+          3.288388155089882,
+          3.0535032868691743,
+          4.3696406807987875,
+          1.697128357069223,
+          1.57590490299285
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.804869232026144,
+          7.201088794727396,
+          6.686725309389724,
+          6.391064829951668,
+          3.5837908962785785,
+          3.32780583225868
+        ]
+      },
+      "exact": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.188630648047287,
+          3.1398906347093005,
+          2.915612732230064,
+          4.321909910263907,
+          1.7164274389884517,
+          1.5938254790607054
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.475053036933161,
+          7.052591274346815,
+          6.548834754750613,
+          6.343334059416788,
+          3.603089978197807,
+          3.3457264083265352
+        ]
+      },
+      "off": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          7.1814567849067705,
+          3.145546696591215,
+          2.9208647896918407,
+          4.317167260831164,
+          1.7127813376410392,
+          1.5904398135238222
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          11.467879173792646,
+          7.058247336228729,
+          6.5540868122123905,
+          6.338591409984046,
+          3.599443876850395,
+          3.342340742789652
+        ]
+      },
+      "selfOnly": {
+        "direct": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ],
+        "remaining": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "uncertain": [
+          0,
+          0
+        ],
+        "total": [
+          4.286422388885875,
+          3.912700639637514,
+          3.63322202252055,
+          2.0214241491528813,
+          1.8866625392093554,
+          1.7519009292658299
+        ]
+      },
+      "diffs": {
+        "boundaryVsExact": 0.023006361279303958,
+        "boundaryVsOff": 0.023157907009633782,
+        "selfOnlyVsExact": 0.5712055966144612
+      },
+      "colouredReturn": {
+        "boundaryRemainingRed": 11.888087523939056,
+        "boundaryRemainingGreen": 4.985516512159105,
+        "exactRemainingRed": 11.510540558311193,
+        "greyWallBoundaryRemainingRed": 8.48118645744399,
+        "redReturnDelta": 3.4069010664950667,
+        "selfOnlyRemainingRed": 0,
+        "greyVsExact": 0.022968136095907987
+      }
+    }
+  },
+  "geometry": {
+    "packer": {
+      "shared": {
+        "layout": {
+          "geometryBytes": 528,
+          "nodesBytes": 1152,
+          "objectsBytes": 576,
+          "primitiveCount": 48,
+          "nodeCount": 18
+        },
+        "info": [
+          {
+            "objectIndex": 0,
+            "indexOffset": 0,
+            "attributesOffset": 36,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 1,
+            "indexOffset": 0,
+            "attributesOffset": 36,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 2,
+            "indexOffset": 0,
+            "attributesOffset": 36,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 3,
+            "indexOffset": 0,
+            "attributesOffset": 36,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          }
+        ],
+        "meshCount": 4,
+        "objectCount": 4,
+        "uniqueIndexBlocks": 1,
+        "uniqueAttributeBlocks": 1
+      },
+      "distinct": {
+        "layout": {
+          "geometryBytes": 2112,
+          "nodesBytes": 3264,
+          "objectsBytes": 576,
+          "primitiveCount": 48,
+          "nodeCount": 51
+        },
+        "info": [
+          {
+            "objectIndex": 0,
+            "indexOffset": 0,
+            "attributesOffset": 36,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 1,
+            "indexOffset": 132,
+            "attributesOffset": 168,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 2,
+            "indexOffset": 264,
+            "attributesOffset": 300,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          },
+          {
+            "objectIndex": 3,
+            "indexOffset": 396,
+            "attributesOffset": 432,
+            "primitiveOffset": 0,
+            "primitiveCount": 12
+          }
+        ],
+        "meshCount": 4,
+        "objectCount": 4,
+        "uniqueIndexBlocks": 4,
+        "uniqueAttributeBlocks": 4
+      }
+    },
+    "capture": {
+      "oneBay": {
+        "occurrenceRecords": 2,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 2,
+        "blasBuilds": 0,
+        "blasReuses": 2,
+        "geometryBytes": 2400,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 1824,
+        "blasBytes": 368,
+        "tlasNodes": 3,
+        "tlasBytes": 168,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 2.00750000047187,
+        "milliseconds": 0.09008399999947869
+      },
+      "fortyEightBaysDistinctFinish": {
+        "occurrenceRecords": 49,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 2,
+        "blasBuilds": 0,
+        "blasReuses": 2,
+        "geometryBytes": 2400,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 1824,
+        "blasBytes": 368,
+        "tlasNodes": 97,
+        "tlasBytes": 5432,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 4.387277849499551,
+        "milliseconds": 0.290499999999156
+      },
+      "fortyEightBaysMoved": {
+        "occurrenceRecords": 1,
+        "transformRecords": 1,
+        "removedRecords": 0,
+        "meshInstalls": 0,
+        "blasBuilds": 0,
+        "blasReuses": 0,
+        "geometryBytes": 2400,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 0,
+        "blasBytes": 368,
+        "tlasNodes": 97,
+        "tlasBytes": 5432,
+        "nodesRefit": 8,
+        "tlasBuilds": 0,
+        "tlasCost": 4.392916738413275,
+        "milliseconds": 0.04383400000006077
+      },
+      "basicFourBays": {
+        "occurrenceRecords": 5,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 2,
+        "blasBuilds": 0,
+        "blasReuses": 2,
+        "geometryBytes": 2400,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 1824,
+        "blasBytes": 368,
+        "tlasNodes": 9,
+        "tlasBytes": 504,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 2.210000008240342,
+        "milliseconds": 0.06137500000113505
+      }
+    },
+    "shelfInstall": {
+      "occurrenceRecords": 6,
+      "transformRecords": 0,
+      "removedRecords": 0,
+      "meshInstalls": 3,
+      "blasBuilds": 0,
+      "blasReuses": 3,
+      "geometryBytes": 3600,
+      "textureBytes": 0,
+      "textureUploadBytes": 0,
+      "meshUploadBytes": 2736,
+      "blasBytes": 552,
+      "tlasNodes": 11,
+      "tlasBytes": 616,
+      "nodesRefit": 0,
+      "tlasBuilds": 1,
+      "tlasCost": 2.3315000091046096,
+      "milliseconds": 0.1419160000004922
+    },
+    "wallInstall": {
+      "occurrenceRecords": 6,
+      "transformRecords": 0,
+      "removedRecords": 0,
+      "meshInstalls": 3,
+      "blasBuilds": 0,
+      "blasReuses": 3,
+      "geometryBytes": 3600,
+      "textureBytes": 0,
+      "textureUploadBytes": 0,
+      "meshUploadBytes": 2736,
+      "blasBytes": 552,
+      "tlasNodes": 11,
+      "tlasBytes": 616,
+      "nodesRefit": 0,
+      "tlasBuilds": 1,
+      "tlasCost": 3.349700010567159,
+      "milliseconds": 0.12833400000090478
+    }
+  },
+  "mixedFinishes": {
+    "count": 36,
+    "boundary": {
+      "accepted": true,
+      "promoted": 36,
+      "responseMisses": 1,
+      "factorMisses": 36,
+      "heldOutResidual": 0.06840139001094382,
+      "labels": [
+        "assembly-boundary"
+      ]
+    },
+    "exact": {
+      "accepted": true,
+      "factorsFactored": 36,
+      "factorHits": 0,
+      "heldOutResidual": 1.2236187391962753e-9
+    },
+    "l2": 0.03492831413740212
+  },
+  "production": {
+    "overrideUndo": [
+      {
+        "stage": "cold",
+        "wallMs": 208.54,
+        "labels": [
+          "assembly-boundary"
+        ],
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 88.71029099999942
+        },
+        "memory": {
+          "operator": 340596,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 333504,
+          "retained": 2504270,
+          "scratch": 93568,
+          "previous": 0,
+          "peak": 2597838,
+          "transfer": 0
+        },
+        "retainedBytes": 2331150
+      },
+      {
+        "stage": "override",
+        "wallMs": 46.41,
+        "labels": [
+          "assembly-boundary"
+        ],
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 1,
+          "responseMisses": 0,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 7.131852212344091e-10,
+          "heldOutResidual": 0.04978158421838939,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 570032,
+          "milliseconds": 11.159625000000233
+        },
+        "memory": {
+          "operator": 340596,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 570032,
+          "retained": 2740798,
+          "scratch": 93568,
+          "previous": 2504270,
+          "peak": 5338636,
+          "transfer": 0
+        },
+        "retainedBytes": 2567678,
+        "l2VsCold": 0.3501886864441656
+      },
+      {
+        "stage": "undo",
+        "wallMs": 46.34,
+        "labels": [
+          "assembly-boundary"
+        ],
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 1,
+          "responseMisses": 0,
+          "factorHits": 4,
+          "factorMisses": 0,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 570032,
+          "milliseconds": 10.552666999999929
+        },
+        "memory": {
+          "operator": 340596,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 570032,
+          "retained": 2740798,
+          "scratch": 93568,
+          "previous": 2740798,
+          "peak": 5575164,
+          "transfer": 0
+        },
+        "retainedBytes": 2567678,
+        "l2VsCold": 0
+      },
+      {
+        "stage": "plateau-1",
+        "wallMs": 45.38,
+        "labels": [
+          "assembly-boundary"
+        ],
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 1,
+          "responseMisses": 0,
+          "factorHits": 4,
+          "factorMisses": 0,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 570032,
+          "milliseconds": 10.176416999998764
+        },
+        "memory": {
+          "operator": 340596,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 570032,
+          "retained": 2740798,
+          "scratch": 93568,
+          "previous": 2740798,
+          "peak": 5575164,
+          "transfer": 0
+        },
+        "retainedBytes": 2567678,
+        "l2VsCold": 0
+      },
+      {
+        "stage": "plateau-2",
+        "wallMs": 45.1,
+        "labels": [
+          "assembly-boundary"
+        ],
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 1,
+          "responseMisses": 0,
+          "factorHits": 4,
+          "factorMisses": 0,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 570032,
+          "milliseconds": 10.304957999996986
+        },
+        "memory": {
+          "operator": 340596,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 570032,
+          "retained": 2740798,
+          "scratch": 93568,
+          "previous": 2740798,
+          "peak": 5575164,
+          "transfer": 0
+        },
+        "retainedBytes": 2567678,
+        "l2VsCold": 0
+      }
+    ],
+    "overrideUndoOff": [
+      {
+        "stage": "cold",
+        "wallMs": 130.66,
+        "labels": [],
+        "retainedBytes": 1997574,
+        "memory": {
+          "operator": 340524,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 0,
+          "retained": 2170694,
+          "scratch": 93568,
+          "previous": 0,
+          "peak": 2264262,
+          "transfer": 0
+        }
+      },
+      {
+        "stage": "override",
+        "wallMs": 12.09,
+        "labels": [],
+        "retainedBytes": 1997574,
+        "memory": {
+          "operator": 340524,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 0,
+          "retained": 2170694,
+          "scratch": 93568,
+          "previous": 2170694,
+          "peak": 4434956,
+          "transfer": 0
+        }
+      },
+      {
+        "stage": "undo",
+        "wallMs": 11.59,
+        "labels": [],
+        "retainedBytes": 1997574,
+        "memory": {
+          "operator": 340524,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 0,
+          "retained": 2170694,
+          "scratch": 93568,
+          "previous": 2170694,
+          "peak": 4434956,
+          "transfer": 0
+        }
+      },
+      {
+        "stage": "plateau-1",
+        "wallMs": 10.25,
+        "labels": [],
+        "retainedBytes": 1997574,
+        "memory": {
+          "operator": 340524,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 0,
+          "retained": 2170694,
+          "scratch": 93568,
+          "previous": 2170694,
+          "peak": 4434956,
+          "transfer": 0
+        }
+      },
+      {
+        "stage": "plateau-2",
+        "wallMs": 19.63,
+        "labels": [],
+        "retainedBytes": 1997574,
+        "memory": {
+          "operator": 340524,
+          "solution": 8256,
+          "multigrid": 0,
+          "exchange": 1232896,
+          "shadows": 407296,
+          "receivers": 16858,
+          "display": {},
+          "geometry": 164864,
+          "assembly": 0,
+          "retained": 2170694,
+          "scratch": 93568,
+          "previous": 2170694,
+          "peak": 4434956,
+          "transfer": 0
+        }
+      }
+    ],
+    "fallback": {
+      "failed": {
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": false,
+          "selfOnly": false,
+          "fallbackReason": "held-out-residual",
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 90.34879200000069
+        },
+        "labels": [
+          "assembly-fallback"
+        ],
+        "wallMs": 237.46287500000108,
+        "status": "converged",
+        "quality": "provisional"
+      },
+      "repaired": {
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 270,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 320,
+          "iterations": 7,
+          "linearResidual": 4.012012497791616e-10,
+          "heldOutResidual": 0.053008215347792084,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 63.67500000000291
+        },
+        "labels": [
+          "assembly-boundary"
+        ],
+        "wallMs": 183.2207500000004,
+        "l2VsCold": 0
+      }
+    },
+    "movement": {
+      "initialInstall": {
+        "occurrenceRecords": 6,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 3,
+        "blasBuilds": 0,
+        "blasReuses": 3,
+        "geometryBytes": 3600,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 2736,
+        "blasBytes": 552,
+        "tlasNodes": 11,
+        "tlasBytes": 616,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 3.349700010567159,
+        "milliseconds": 0.12833400000090478
+      },
+      "beforeMove": {
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 3,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 376,
+          "cageToCageLinks": 94,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 378,
+          "iterations": 9,
+          "linearResidual": 5.82567345896689e-10,
+          "heldOutResidual": 0.0719378308961469,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 65.51770800000304
+        },
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            4.286422388885875,
+            3.912700639637514,
+            3.63322202252055,
+            2.0214241491528813,
+            1.8866625392093554,
+            1.7519009292658299
+          ],
+          "remaining": [
+            7.51844684314027,
+            3.288388155089882,
+            3.0535032868691743,
+            4.3696406807987875,
+            1.697128357069223,
+            1.57590490299285
+          ],
+          "uncertain": [
+            0,
+            0
+          ],
+          "total": [
+            11.804869232026144,
+            7.201088794727396,
+            6.686725309389724,
+            6.391064829951668,
+            3.5837908962785785,
+            3.32780583225868
+          ]
+        }
+      },
+      "movedInstall": {
+        "occurrenceRecords": 1,
+        "transformRecords": 1,
+        "removedRecords": 0,
+        "meshInstalls": 0,
+        "blasBuilds": 0,
+        "blasReuses": 0,
+        "geometryBytes": 3600,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 0,
+        "blasBytes": 552,
+        "tlasNodes": 11,
+        "tlasBytes": 616,
+        "nodesRefit": 4,
+        "tlasBuilds": 0,
+        "tlasCost": 3.362825010753423,
+        "milliseconds": 0.19624999999723514
+      },
+      "afterMove": {
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 4,
+          "localPatches": 24,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 1,
+          "responseMisses": 0,
+          "factorHits": 4,
+          "factorMisses": 0,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 417,
+          "cageToCageLinks": 110,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 378,
+          "iterations": 8,
+          "linearResidual": 7.300267834443132e-10,
+          "heldOutResidual": 0.06407916430863778,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 13.413916999998037
+        },
+        "labels": [
+          "assembly-boundary"
+        ],
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            4.338583403361734,
+            3.9613842531483163,
+            3.678428235066295,
+            2.0130569847198787,
+            1.878853185738553,
+            1.744649386757228
+          ],
+          "remaining": [
+            7.515333821430142,
+            3.2485571720822963,
+            3.0165173740764186,
+            4.456129349717393,
+            1.7475944866841502,
+            1.6227663090638533
+          ],
+          "uncertain": [
+            0,
+            0
+          ],
+          "total": [
+            11.853917224791875,
+            7.209941425230612,
+            6.694945609142714,
+            6.469186334437271,
+            3.626447672422703,
+            3.367415695821081
+          ]
+        },
+        "l2VsExact": 0.04072101640615333,
+        "receiverVsExact": 0.022086112140089015
+      }
+    },
+    "shelfIntersection": {
+      "install": {
+        "occurrenceRecords": 6,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 3,
+        "blasBuilds": 0,
+        "blasReuses": 3,
+        "geometryBytes": 3600,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 2736,
+        "blasBytes": 552,
+        "tlasNodes": 11,
+        "tlasBytes": 616,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 2.3315000091046096,
+        "milliseconds": 0.1419160000004922
+      },
+      "boundary": {
+        "assembly": {
+          "arm": "boundary",
+          "groups": 1,
+          "promoted": 3,
+          "localPatches": 18,
+          "localPatchesUnique": 6,
+          "boundaryBins": 96,
+          "responseHits": 0,
+          "responseMisses": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "localRays": 768,
+          "boundaryRays": 12288,
+          "cageOutRays": 186,
+          "cageToCageLinks": 134,
+          "conservationMismatch": 0.6472259436882175,
+          "conservationMean": 0.1505977751085604,
+          "conservationRms": 0.19498369316656736,
+          "cutBudget": 0,
+          "cutAccepted": false,
+          "cutReason": "off",
+          "cutBound": 0,
+          "exteriorPatches": 332,
+          "iterations": 7,
+          "linearResidual": 3.3524298345974786e-10,
+          "heldOutResidual": 0.04234587453271763,
+          "fp16": "off",
+          "fp16Parity": 0,
+          "accepted": true,
+          "selfOnly": false,
+          "fallbackReason": null,
+          "excludedByCongruence": [],
+          "bytes": 333504,
+          "milliseconds": 61.20362500000192
+        },
+        "excluded": [
+          [
+            "[\"scene-entity\",\"d1-fixture:2\",\"bay-body\"]",
+            "cage-intersected:[\"scene-entity\",\"d1-fixture:1\",\"d4-shelf\"]"
+          ]
+        ],
+        "meanBayIllumination": [
+          [
+            35.57930907721113,
+            33.207355138730385,
+            30.835401200249645
+          ],
+          [
+            19.025632949281796,
+            17.75725741932968,
+            16.48888188937756
+          ],
+          [
+            20.615967993577897,
+            19.24157012733937,
+            17.867172261100844
+          ],
+          [
+            15.440482283342234,
+            14.411116797786088,
+            13.381751312229937
+          ]
+        ],
+        "l2VsExact": 0.02953186364411601
+      },
+      "exact": {
+        "assembly": {
+          "arm": "exact",
+          "groups": 1,
+          "promoted": 3,
+          "eliminatedOccurrences": 3,
+          "localPatches": 18,
+          "factorsFactored": 1,
+          "factorHits": 2,
+          "factorMisses": 1,
+          "multiRhsSolves": 2502,
+          "exteriorPatches": 332,
+          "heldOutResidual": 1.153888944783582e-10,
+          "crossCoupledEntries": 12,
+          "iterations": 3,
+          "accepted": true,
+          "fallbackReason": null,
+          "bytes": 347724,
+          "milliseconds": 83.44650000000183
+        },
+        "totalPatchKeys": 350
+      }
+    },
+    "adoption": {
+      "autoPromoted": false,
+      "productionAssemblies": "off",
+      "productionOptionsHasAssemblies": false,
+      "explicitArms": [
+        "exact",
+        "boundary"
+      ],
+      "negativeCrossover": true,
+      "firstInstanceCountFasterThanOff": null,
+      "firstInstanceCountFasterThanExact": 4,
+      "warmPlateauBoundaryMs": 45.1,
+      "warmPlateauOffMs": 19.63,
+      "warmBoundaryFasterThanOff": false,
+      "note": "Keep production default off; exact and boundary remain explicit qualified arms. Shared geometry already deduplicates BLAS/uploads independently of D4. Warm override/Undo plateau timings are recorded beside the cold series."
+    }
+  }
+}
