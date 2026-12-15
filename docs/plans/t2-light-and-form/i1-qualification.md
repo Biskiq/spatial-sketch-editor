@@ -89,6 +89,26 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
   bounded in that path. The four-family host/client is executable and tested
   but is not yet the production worker protocol; I2 must migrate consumers to
   it.
+- **Hidden-state recovery.** Hiding cancels coordinator tokens, clears the
+  local capture request gate and stops fallback timers. Returning visible calls
+  the skylight `resume()` path, explicitly resumes throttled background work,
+  and retries an interrupted local capture once through the store's explicit
+  wake retry without clearing unrelated failed keys.
+
+## Production consumer audit
+
+| Consumer | Cooperative work and bounds | Latest-only / priority | Cancellation | Uploads |
+| --- | --- | --- | --- | --- |
+| LF3 local reflection capture and PMREM | Six guarded faces plus seven bounded PMREM slices; idle yield between slices; one Canvas GPU slot held until completion | Coordinated as `coarse`; input/preview work takes priority in the shared queues | Token checked before every face, slice and lease swap; cancelled targets retire through the GPU queue; hidden clears and wake retries the request | No worker uploads; cube/PMREM targets are tracked by the reflection ledger (peak 11.66 MB in Stage) |
+| Spatial skylight atlas/surface/bounce workers (LF5/LF6) | One short-lived Worker per atomic request, terminated after reply or abort; producer tier captures and worker calls run as coordinator GPU/worker units | Job queue coalesces queued requests latest-only, aborts the running job on change, and reports `coalesced`/`aborts` counters | Abort terminates the per-request Worker; coordinator cancels queued/running units on hidden, suspended, Escape preview purposes or generation change | Requests transfer typed arrays once; no incremental upload staging in this path |
+| D1 diffuse worker | Default 4 ms time slice with task yield between slices; one worker slot on ordinary devices | Latest-only coalescing by the actual diffuse key; background work throttled on slow input-to-presentation | Cancel/interrupt stops at the next slice boundary; install interrupts stale diffuse and trace jobs | Geometry arrives through bounded 8 MiB / 16-mesh upload batches staged in `OpticalScene` before atomic install |
+| G3 trace/path host | Pixel ownership scan yields every 16 rows or 4 ms; path loop yields every 32–256 paths or 4 ms | Latest-only coalescing by the actual trace key; preview/background purposes share the coordinator | Stop checks between ownership rows and path chunks; cancel and supersede publish nothing further | Uses the same staged bounded geometry upload as diffuse; publishes typed-array passes |
+| Optical query worker | Cooperative 32–128 query batches with a 4 ms CPU ceiling and event-loop yield | One worker slot; queued query work is cancelled by epoch invalidation | Stop token checked between batches and between queries; scene epoch checked on completion | Same staged upload batches; query replies pack result arrays |
+
+Atomic skylight workers rely on per-request Worker termination for cancellation
+rather than inner cooperative checkpoints. That is recorded here as the
+consumer decision for the current bounded tier requests; adding inner batches
+would be an I2 worker migration concern alongside the four-family protocol.
 
 ## Qualification evidence
 
@@ -140,12 +160,15 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   `liveHandles: 0`, and no browser errors.
 - **Production consumer integration and gesture replay.**
   `tests/lib/render/optics/i1-production-consumers.test.ts` exercises the
-  production client, coordinator and scene/diffuse/trace/query hosts behind a
-  fake worker. It verifies real captured-mesh upload planning, staged upload
-  cancellation with no install message, latest-only coalescing for diffuse and
-  trace, crash restart and passive fallback, and replays normal, reversal,
-  edit/asset, Escape, Undo/Redo, hidden, device-replacement and slow-final
-  gestures. Normal preview returns in one pass and the final trace passes;
+  production client, coordinator and scene/diffuse/trace/query hosts behind an
+  instrumented fake worker; the production scene-worker handler itself is
+  directly covered by `i1-scene-handler.test.ts` for staged upload retention
+  and matching-cancel discard. This verifies real captured-mesh upload
+  planning, staged upload cancellation with no install message, latest-only
+  coalescing for diffuse and trace, crash restart and passive fallback, and
+  replays normal, reversal, edit/asset, Escape, Undo/Redo, hidden,
+  device-replacement and slow-final gestures. Normal preview returns in one
+  pass and the final trace passes;
   rapid reversals cancel two submitted jobs with `wastedWork: 2`,
   `workerWork: 11`, `wastedBytes: 245760` of `workerBytes: 749120`; uploads use
   2 batches / 3,648 bytes / peak batch 1,824 bytes; hidden recovery records
@@ -157,8 +180,8 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   production UI has no other speculative optical producer to cancel. Replay
   wall times are CPU unit-test measurements with a fake worker (observed
   roughly 18–39 ms to normal preview and 28–65 ms to final across isolated
-  runs) and are not device GPU timings. This is the incumbent no-predictor path at equal physical output;
-  no predictor is enabled.
+  runs) and are not device GPU timings. This is the incumbent no-predictor
+  path at equal physical output; no predictor is enabled.
 - **LF3 Stage, fresh rerun after the P1 corrections.** WebGPU passes with 27
   local captures, all 27 sliced (0 fallback), 189 slices, peak local ledger
   11,664,384 bytes over 3 targets, and zero targets/bytes after teardown and

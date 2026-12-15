@@ -34,7 +34,11 @@ export async function runCooperativeBatches<T>(
 	shouldStop: () => boolean,
 	yieldTask: () => Promise<void>,
 	options: CooperativeBatchOptions = {},
-): Promise<{ readonly values: T[]; readonly stopped: CooperativeStopReason; readonly stats: CooperativeStats }> {
+): Promise<{
+	readonly values: T[];
+	readonly stopped: CooperativeStopReason;
+	readonly stats: CooperativeStats;
+}> {
 	const min = Math.max(1, options.min ?? 32);
 	const max = Math.max(min, options.max ?? 256);
 	const budgetMs = options.budgetMs ?? 4;
@@ -48,7 +52,11 @@ export async function runCooperativeBatches<T>(
 	let index = 0;
 	while (index < ids.length) {
 		if (shouldStop()) {
-			return { values, stopped: 'cancelled', stats: { batches, items, skipped, longestBatchMs, maxBatchSize } };
+			return {
+				values,
+				stopped: 'cancelled',
+				stats: { batches, items, skipped, longestBatchMs, maxBatchSize },
+			};
 		}
 		const start = now();
 		let completed = 0;
@@ -223,13 +231,15 @@ export function runDivergentPaths<T>(
 		// next bounded dispatch and preserve original ids on every result.
 		const remaining =
 			strategy === 'material-sorted'
-				? active.slice().sort(
-						(a, b) =>
-							a.path.material.localeCompare(b.path.material) ||
-							a.path.receiver - b.path.receiver ||
-							a.path.sample - b.path.sample ||
-							a.index - b.index,
-					)
+				? active
+						.slice()
+						.sort(
+							(a, b) =>
+								a.path.material.localeCompare(b.path.material) ||
+								a.path.receiver - b.path.receiver ||
+								a.path.sample - b.path.sample ||
+								a.index - b.index,
+						)
 				: active.slice();
 		let stopped = false;
 		while (!stopped && remaining.length > 0) {

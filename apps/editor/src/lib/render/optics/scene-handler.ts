@@ -1,0 +1,123 @@
+import { createDiffuseHost, resultTransfers } from '../diffuse/host';
+import { createTraceHost, type TraceOutcome } from '../transport/host';
+import { runCooperativeBatches } from './cooperative';
+import type { Request, Response } from './protocol';
+import { queryOpticalScene } from './query';
+import { OpticalScene } from './scene';
+import { uncertainty } from './types';
+
+export type SceneWorkerSend = (response: Response, transfer?: Transferable[]) => void;
+
+/** Production scene-worker request handler, separated from the Worker global for direct tests. */
+export function createSceneWorkerHandler(sendResponse: SceneWorkerSend) {
+	const scene = new OpticalScene();
+	const queries = new Map<number, object>();
+	const diffuse = createDiffuseHost(scene);
+	const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources));
+	const traceTransfers = (outcome: TraceOutcome) =>
+		outcome.status === 'pass' ? [outcome.pass.radiance.buffer as ArrayBuffer] : [];
+	const send = (response: Response, transfer: Transferable[] = []) =>
+		sendResponse(response, transfer);
+	const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+	let stagedUploadId: number | null = null;
+
+	async function run(request: Extract<Request, { kind: 'query' }>) {
+		const { id, epoch } = request;
+		const token = {};
+		queries.set(id, token);
+		const ids = request.queries.map((_, index) => index);
+		const { values, stopped } = await runCooperativeBatches(
+			ids,
+			(index) => queryOpticalScene(scene, request.queries[index]!),
+			() => queries.get(id) !== token || !scene.current(epoch),
+			yieldTask,
+			{ min: 32, max: 128, budgetMs: 4 },
+		);
+		if (queries.get(id) !== token) return;
+		queries.delete(id);
+		if (stopped || values.length !== request.queries.length)
+			send({ kind: 'query', id, results: request.queries.map(() => uncertainty('superseded')) });
+		else send({ kind: 'query', id, results: values });
+	}
+
+	return (data: Request): void => {
+		if (data.kind === 'upload-meshes') {
+			if (stagedUploadId !== data.uploadId) {
+				scene.discardStaged();
+				stagedUploadId = data.uploadId;
+			}
+			const staged = scene.stageMeshes(data.meshes);
+			if (!staged.ok) {
+				scene.discardStaged();
+				stagedUploadId = null;
+			}
+			send({
+				kind: 'upload-meshes',
+				id: data.id,
+				uploadId: data.uploadId,
+				ok: staged.ok,
+				...(staged.ok ? {} : { reason: staged.reason }),
+			});
+		} else if (data.kind === 'install') {
+			diffuse.interrupt();
+			trace.interrupt();
+			const result = scene.install(
+				data.update,
+				data.stagedMeshKeys === undefined ? undefined : { keys: data.stagedMeshKeys },
+			);
+			scene.discardStaged();
+			stagedUploadId = null;
+			if (result.status === 'installed') diffuse.installed(result.bounds);
+			else diffuse.reset();
+			send({ kind: 'install', id: data.id, result });
+		} else if (data.kind === 'cancel') {
+			// Only an upload cancellation discards that upload's staged meshes; an
+			// unrelated job cancellation must not invalidate an in-progress install.
+			if (data.uploadId !== undefined && data.uploadId === stagedUploadId) {
+				scene.discardStaged();
+				stagedUploadId = null;
+			}
+			queries.delete(data.id);
+			diffuse.cancel(data.id);
+			trace.cancel(data.id);
+		} else if (data.kind === 'trace')
+			void trace
+				.run(data.id, data.epoch, data.job, (outcome) =>
+					send({ kind: 'trace', id: data.id, outcome, final: false }, traceTransfers(outcome)),
+				)
+				.then(
+					(outcome) =>
+						send({ kind: 'trace', id: data.id, outcome, final: true }, traceTransfers(outcome)),
+					() =>
+						send({
+							kind: 'trace',
+							id: data.id,
+							final: true,
+							outcome: { status: 'cancelled', epoch: data.epoch, reason: 'worker-trace-error' },
+						}),
+				);
+		else if (data.kind === 'diffuse')
+			void diffuse.run(data.id, data.epoch, data.job).then(
+				(outcome) =>
+					send(
+						{ kind: 'diffuse', id: data.id, outcome },
+						resultTransfers(outcome, diffuse.retained()),
+					),
+				() =>
+					send({
+						kind: 'diffuse',
+						id: data.id,
+						outcome: { status: 'cancelled', epoch: data.epoch, reason: 'worker-diffuse-error' },
+					}),
+			);
+		else
+			void run(data).catch(() => {
+				if (!queries.delete(data.id)) return;
+				send({
+					kind: 'query',
+					id: data.id,
+					results: data.queries.map(() => uncertainty('worker-query-error')),
+				});
+			});
+	};
+}

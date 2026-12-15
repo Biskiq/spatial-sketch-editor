@@ -95,6 +95,38 @@ describe('Canvas reflection ownership', () => {
 		store.dispose();
 	});
 
+	it('retries a failed key only on an explicit wake event', async () => {
+		const store = createReflectionStore();
+		const handle = store.createHandle('local');
+		const paint = vi.fn();
+		handle.binding.subscribe(paint);
+		const ready = target();
+		let attempts = 0;
+		const request = {
+			key: 'local:hidden',
+			acceptedKey: 'local:hidden',
+			realize: vi.fn(async () => {
+				attempts += 1;
+				if (attempts === 1) throw new Error('AbortError: hidden');
+				return ready;
+			}),
+		};
+		handle.request(request);
+		await store.settled();
+		expect(request.realize).toHaveBeenCalledTimes(1);
+		expect(store.stats().failures).toBe(1);
+		// A normal same-key repeat stays suppressed after failure.
+		handle.request({ ...request });
+		await store.settled();
+		expect(request.realize).toHaveBeenCalledTimes(1);
+		// Visibility recovery opts into one explicit retry of the interrupted key.
+		handle.request({ ...request, retry: true });
+		await store.settled();
+		expect(request.realize).toHaveBeenCalledTimes(2);
+		expect(paint.mock.calls.at(-1)).toEqual([ready]);
+		store.dispose();
+	});
+
 	it('ignores unused choices and aborts retired generations, including eventual partial arrivals', async () => {
 		const store = createReflectionStore();
 		const handle = store.createHandle();

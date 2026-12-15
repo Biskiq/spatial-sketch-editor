@@ -159,7 +159,7 @@ class FakeSceneWorker {
 			return;
 		}
 		if (message.kind === 'cancel') {
-			if (message.uploadId !== undefined || message.id < 0 || this.stagedId !== null) {
+			if (message.uploadId !== undefined && message.uploadId === this.stagedId) {
 				this.scene.discardStaged();
 				this.stagedId = null;
 			}

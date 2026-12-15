@@ -51,7 +51,9 @@ recorded as a sanity check, but the reference never reads the GPU cube.
   through bounded upload batches, staged-upload cancellation, latest-only
   coalescing, crash fallback and normal/adversarial gestures. It logs the
   gesture metrics (`I1_PRODUCTION_GESTURE_REPLAY`) for the qualification
-  record.
+  record; `tests/lib/render/optics/i1-scene-handler.test.ts` runs the same
+  production scene-worker handler directly for staged-upload retention on
+  unrelated cancellations and discard on a matching upload cancellation.
 - **Idle / bounds**: settled production capture issues no further work over a
   400 ms quiet window; target/byte ledgers return to zero after disposal; one
   GPU submission group and one worker slot are enforced.

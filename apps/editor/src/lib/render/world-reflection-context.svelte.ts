@@ -270,7 +270,7 @@ export function provideWorldReflections(
 		fallbackTimer = null;
 	}
 
-	function requestCapture(): void {
+	function requestCapture(retry = false): void {
 		if (
 			disposed ||
 			captureSuspended ||
@@ -282,7 +282,8 @@ export function provideWorldReflections(
 		if (installedLocal !== null && installedLocal.local !== undefined) return;
 		captureRequestedKey = pendingPlan.key;
 		clearFallbackTimer();
-		handles.local.request(capture.request(pendingPlan));
+		const request = capture.request(pendingPlan);
+		handles.local.request(retry ? { ...request, retry: true } : request);
 	}
 
 	const unsubscribeLocal = handles.local.binding.subscribe((installed) => {
@@ -384,7 +385,18 @@ export function provideWorldReflections(
 		if (typeof document === 'undefined') return;
 		const hidden = document.visibilityState === 'hidden';
 		opticalCoordinator.setHidden(hidden);
-		if (!hidden) skylight?.resume();
+		if (hidden) {
+			// Hiding aborts the in-flight local capture token; clear the request
+			// gate so a visibility return can retry the same accepted key once.
+			clearFallbackTimer();
+			captureRequestedKey = null;
+			return;
+		}
+		skylight?.resume();
+		if (pendingPlan !== null && installedLocal?.local === undefined) {
+			clearFallbackTimer();
+			requestCapture(true);
+		}
 	};
 	if (typeof document !== 'undefined') {
 		onVisibility();
