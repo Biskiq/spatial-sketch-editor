@@ -9,6 +9,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import { isRegisteredClosedRoot, type ClosedRootRecord } from './incident-history';
+import { payloadPowerUnit } from './incident-quantity';
 
 /** Sensor ledger: sum of all incident arrival powers (consecutive sensors may exceed launch). */
 export function computeSensorLedgerPower(root: ClosedRootRecord): ValidationResult<number> {
@@ -18,7 +19,23 @@ export function computeSensorLedgerPower(root: ClosedRootRecord): ValidationResu
 			issues: [issue('$.root', 'unregistered-closed-root', 'Closed root must be verified.')],
 		};
 	let total = 0;
+	let seenUnit: string | null = null;
 	for (const deposit of root.deposits) {
+		const unit = payloadPowerUnit(deposit.payload);
+		if (unit !== null) {
+			if (seenUnit !== null && seenUnit !== unit)
+				return {
+					ok: false,
+					issues: [
+						issue(
+							`$.deposits.${deposit.eventId}`,
+							'mixed-power-units',
+							`Cannot sum ${unit} with ${seenUnit} in one sensor power ledger.`,
+						),
+					],
+				};
+			seenUnit = unit;
+		}
 		if (deposit.payload.kind === 'rgb-control') {
 			if (!deposit.payload.power)
 				return {
@@ -35,6 +52,17 @@ export function computeSensorLedgerPower(root: ClosedRootRecord): ValidationResu
 		} else {
 			for (const lane of deposit.payload.lanes) total += lane.extensiveWeight;
 		}
+		if (!Number.isFinite(total))
+			return {
+				ok: false,
+				issues: [
+					issue(
+						`$.deposits.${deposit.eventId}`,
+						'numerical-overflow',
+						'Sensor ledger power sum overflowed finite range.',
+					),
+				],
+			};
 	}
 	return { ok: true, value: total };
 }
@@ -92,6 +120,13 @@ export function evaluateExclusiveLedger(
 		input.interceptedPower;
 	const balanceDifference =
 		accountedTerminalPower + input.omittedMassBound + input.rouletteResidual - input.launchPower;
+	if (!Number.isFinite(accountedTerminalPower) || !Number.isFinite(balanceDifference))
+		return {
+			ok: false,
+			issues: [
+				issue('$', 'numerical-overflow', 'Exclusive ledger arithmetic overflowed finite range.'),
+			],
+		};
 	return {
 		ok: true,
 		value: freezeContract({

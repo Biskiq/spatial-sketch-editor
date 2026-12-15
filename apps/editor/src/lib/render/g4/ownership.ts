@@ -1,8 +1,6 @@
 /**
- * G4 · Authority 5: Current install ownership, range reservation and one-use commit right.
- *
- * Binds each range reservation to the live accepted snapshot, sampling plan,
- * exact ordinal interval, attempt identity and simultaneous memory admission.
+ * G4 · Authority 5: Current install ownership, range reservation, continuous
+ * resident memory accounting and one-use commit rights.
  */
 import {
 	assertValid,
@@ -14,11 +12,30 @@ import {
 } from './contract';
 import {
 	admitSimultaneousAllocation,
+	readAllocationPlan,
 	type AllocationCeilings,
 	type AllocationFrameSummary,
 	type AllocationPlan,
 	type AllocationRefusal,
 } from './allocation';
+import {
+	REGISTERED_LEDGERS,
+	REGISTERED_RESERVATIONS,
+	REGISTERED_RESIDENTS,
+	activeReservationPlans,
+	admitResidentHoldingInternal,
+	buildResidentPlan,
+	checkCommitRightInternal,
+	commitReservationToResidentInternal,
+	consumeTransientCommitRightInternal,
+	inspectCommitTransitionInternal,
+	liveResidentPlans,
+	peakBytesOfPlans,
+	summarizeResidentFootprintInternal,
+	type InternalLedger,
+	type InternalReservation,
+	type InternalResident,
+} from './ownership-residents';
 import { getRegisteredPlanSpec, type SamplingPlan } from './sampling-plan';
 import {
 	acceptedSnapshotKey,
@@ -28,6 +45,25 @@ import {
 	type AcceptedSnapshot,
 } from './snapshot';
 
+export {
+	admitResidentHoldingInternal,
+	commitReservationToResidentInternal,
+	consumeTransientCommitRightInternal,
+	inspectCommitTransitionInternal,
+	summarizeResidentFootprintInternal,
+};
+
+export type ResidentHoldingKind = 'committed-measure' | 'retained-snapshot' | 'retained-generation';
+
+export type ResidentHoldingHandle = {
+	readonly contract: 'g4-resident-holding/v1';
+	readonly holdingId: string;
+	readonly kind: ResidentHoldingKind;
+	readonly installGeneration: number;
+	readonly snapshotKey: string;
+	readonly planId: string;
+};
+
 export type RangeReservationRequest = {
 	readonly snapshot: AcceptedSnapshot;
 	readonly plan: SamplingPlan;
@@ -36,6 +72,8 @@ export type RangeReservationRequest = {
 	readonly count: number;
 	readonly attemptId: string;
 	readonly allocationPlan: AllocationPlan;
+	readonly retainedAllocationPlan?: AllocationPlan;
+	readonly replacesResident?: ResidentHoldingHandle;
 };
 
 export type RangeReservationHandle = {
@@ -66,6 +104,7 @@ export type ReservationResult =
 				| 'plan-snapshot-mismatch'
 				| 'invalid-interval'
 				| 'invalid-attempt'
+				| 'invalid-replacement-resident'
 				| 'allocation-refused';
 			readonly message: string;
 			readonly refusal?: AllocationRefusal;
@@ -74,7 +113,15 @@ export type ReservationResult =
 
 export type ReleaseResult =
 	| { readonly ok: true; readonly status: 'released' | 'already-released' }
-	| { readonly ok: false; readonly reason: 'unknown-reservation' | 'wrong-ledger' };
+	| {
+			readonly ok: false;
+			readonly reason:
+				| 'unknown-reservation'
+				| 'unknown-resident'
+				| 'wrong-ledger'
+				| 'already-consumed'
+				| 'revoked';
+	  };
 
 export type CommitRightCheckResult =
 	| { readonly ok: true; readonly handle: RangeReservationHandle }
@@ -87,8 +134,45 @@ export type CommitRightCheckResult =
 				| 'already-consumed'
 				| 'released'
 				| 'stale-snapshot'
-				| 'stale-install-generation';
+				| 'stale-install-generation'
+				| 'allocation-refused';
 			readonly message: string;
+			readonly refusal?: AllocationRefusal;
+	  };
+
+export type ResidentCommitResult =
+	| {
+			readonly ok: true;
+			readonly handle: RangeReservationHandle;
+			readonly residentHandle: ResidentHoldingHandle;
+			readonly admission: AllocationFrameSummary;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason:
+				| 'unknown-reservation'
+				| 'wrong-ledger'
+				| 'revoked'
+				| 'already-consumed'
+				| 'released'
+				| 'stale-snapshot'
+				| 'stale-install-generation'
+				| 'allocation-refused';
+			readonly message: string;
+			readonly refusal?: AllocationRefusal;
+	  };
+
+export type ResidentAdmissionResult =
+	| {
+			readonly ok: true;
+			readonly handle: ResidentHoldingHandle;
+			readonly admission: AllocationFrameSummary;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: 'allocation-refused' | 'invalid-snapshot';
+			readonly message: string;
+			readonly refusal?: AllocationRefusal;
 	  };
 
 export type OwnershipLedgerStatus = {
@@ -96,7 +180,13 @@ export type OwnershipLedgerStatus = {
 	readonly snapshotKey: string;
 	readonly activeReservationCount: number;
 	readonly activeReservationIds: readonly string[];
+	readonly residentHoldingCount: number;
+	readonly residentHoldingIds: readonly string[];
+	readonly retainedHoldingCount: number;
+	readonly retainedHoldingIds: readonly string[];
 	readonly peakReservedBytes: Readonly<Record<'cpu' | 'gpu', number>>;
+	readonly peakResidentBytes: Readonly<Record<'cpu' | 'gpu', number>>;
+	readonly peakLiveBytes: Readonly<Record<'cpu' | 'gpu', number>>;
 };
 
 export type OwnershipLedger = {
@@ -107,34 +197,17 @@ export type OwnershipLedger = {
 		readonly installGeneration: number;
 		readonly snapshotKey: string;
 		readonly revokedReservationIds: readonly string[];
+		readonly retainedHoldingIds: readonly string[];
 	};
 	reserveRange(request: RangeReservationRequest): ReservationResult;
 	cancelReservation(handle: RangeReservationHandle): ReleaseResult;
 	releaseReservation(handle: RangeReservationHandle): ReleaseResult;
+	releaseResident(handle: ResidentHoldingHandle): ReleaseResult;
 	inspectCommitRight(
 		handle: RangeReservationHandle,
 		expectedSnapshot: AcceptedSnapshot,
 	): CommitRightCheckResult;
 };
-
-type InternalReservation = {
-	readonly ledger: OwnershipLedger;
-	readonly handle: RangeReservationHandle;
-	readonly allocationPlan: AllocationPlan;
-	state: 'active' | 'revoked' | 'released' | 'consumed';
-};
-
-type InternalLedger = {
-	readonly policyCeilings: AllocationCeilings;
-	currentSnapshot: AcceptedSnapshot;
-	currentSnapshotKey: string;
-	installGeneration: number;
-	nextReservationSeq: number;
-	readonly reservations: Map<string, InternalReservation>;
-};
-
-const REGISTERED_LEDGERS = new WeakMap<OwnershipLedger, InternalLedger>();
-const REGISTERED_RESERVATIONS = new WeakMap<RangeReservationHandle, InternalReservation>();
 
 export function isRegisteredOwnershipLedger(value: unknown): value is OwnershipLedger {
 	return (
@@ -142,65 +215,12 @@ export function isRegisteredOwnershipLedger(value: unknown): value is OwnershipL
 	);
 }
 
-function activePlansOf(state: InternalLedger): AllocationPlan[] {
-	const plans: AllocationPlan[] = [];
-	for (const res of state.reservations.values())
-		if (res.state === 'active') plans.push(res.allocationPlan);
-	return plans;
-}
-
-function checkCommitRightInternal(
-	ledger: OwnershipLedger,
-	state: InternalLedger,
-	handle: RangeReservationHandle,
-	expectedSnapshot: AcceptedSnapshot,
-): CommitRightCheckResult {
-	const record = REGISTERED_RESERVATIONS.get(handle);
-	if (!record)
-		return {
-			ok: false,
-			reason: 'unknown-reservation',
-			message: 'Reservation handle is forged or unknown.',
-		};
-	if (record.ledger !== ledger)
-		return { ok: false, reason: 'wrong-ledger', message: 'Reservation belongs to another ledger.' };
-	if (record.state === 'revoked')
-		return {
-			ok: false,
-			reason: 'revoked',
-			message: 'Reservation commit right was revoked by a newer install.',
-		};
-	if (record.state === 'released')
-		return {
-			ok: false,
-			reason: 'released',
-			message: 'Reservation was cancelled or released before commit.',
-		};
-	if (record.state === 'consumed')
-		return {
-			ok: false,
-			reason: 'already-consumed',
-			message: 'One-use commit right has already been consumed.',
-		};
-	if (handle.installGeneration !== state.installGeneration)
-		return {
-			ok: false,
-			reason: 'stale-install-generation',
-			message: 'Reservation install generation is stale.',
-		};
-	if (!ledger.isCurrentSnapshot(expectedSnapshot))
-		return {
-			ok: false,
-			reason: 'stale-snapshot',
-			message: 'Expected snapshot is no longer current.',
-		};
-	if (acceptedSnapshotKey(expectedSnapshot) !== handle.snapshotKey)
-		return {
-			ok: false,
-			reason: 'stale-snapshot',
-			message: 'Reservation snapshot disagrees with expected snapshot.',
-		};
-	return { ok: true, handle };
+export function isRegisteredResidentHolding(value: unknown): value is ResidentHoldingHandle {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		REGISTERED_RESIDENTS.has(value as ResidentHoldingHandle)
+	);
 }
 
 function reserveRangeInternal(
@@ -242,7 +262,7 @@ function reserveRangeInternal(
 		return freezeContract({
 			ok: false,
 			reason: 'invalid-attempt',
-			message: 'attemptId must be a nonempty string.',
+			message: 'attemptId must be nonempty.',
 		});
 	if (!isNonNegativeInteger(request.firstOrdinal) || !isPositiveInteger(request.count))
 		return freezeContract({
@@ -262,7 +282,41 @@ function reserveRangeInternal(
 			message: 'Requested range is not covered by one planned interval.',
 			issues: planned.issues,
 		});
-	const allPlans = [...activePlansOf(state), request.allocationPlan];
+	let replacesResidentId: string | null = null;
+	if (request.replacesResident !== undefined) {
+		const target = REGISTERED_RESIDENTS.get(request.replacesResident);
+		if (!target || target.ledger !== ledger || target.lifecycle === 'released')
+			return freezeContract({
+				ok: false,
+				reason: 'invalid-replacement-resident',
+				message: 'Replacement target must be a live resident holding owned by this ledger.',
+			});
+		replacesResidentId = target.handle.holdingId;
+	}
+	const stagingCheck = readAllocationPlan(request.allocationPlan);
+	if (!stagingCheck.ok)
+		return freezeContract({
+			ok: false,
+			reason: 'allocation-refused',
+			message: 'Invalid reservation allocationPlan.',
+			issues: stagingCheck.issues,
+		});
+	const retainedSource = request.retainedAllocationPlan ?? request.allocationPlan;
+	if (request.retainedAllocationPlan !== undefined) {
+		const retCheck = readAllocationPlan(request.retainedAllocationPlan);
+		if (!retCheck.ok)
+			return freezeContract({
+				ok: false,
+				reason: 'allocation-refused',
+				message: 'Invalid retainedAllocationPlan.',
+				issues: retCheck.issues,
+			});
+	}
+	const allPlans = [
+		...liveResidentPlans(state),
+		...activeReservationPlans(state),
+		request.allocationPlan,
+	];
 	const admission = admitSimultaneousAllocation(allPlans, {
 		policyCeilings: state.policyCeilings,
 		incompatibleTimelines: 'conservative-overlap',
@@ -274,6 +328,28 @@ function reserveRangeInternal(
 			message: admission.reason,
 			refusal: admission,
 		});
+	if (request.retainedAllocationPlan !== undefined) {
+		const previewResident = buildResidentPlan(
+			retainedSource,
+			`preview-${state.nextResidentSeq}`,
+			'current',
+		);
+		const steady = admitSimultaneousAllocation(
+			[
+				...liveResidentPlans(state, replacesResidentId),
+				...activeReservationPlans(state),
+				previewResident,
+			],
+			{ policyCeilings: state.policyCeilings, incompatibleTimelines: 'conservative-overlap' },
+		);
+		if (!steady.ok)
+			return freezeContract({
+				ok: false,
+				reason: 'allocation-refused',
+				message: steady.reason,
+				refusal: steady,
+			});
+	}
 	const reservationId = `res-${state.installGeneration}-${state.nextReservationSeq++}`;
 	const handle: RangeReservationHandle = Object.freeze({
 		contract: 'g4-range-reservation/v1',
@@ -292,32 +368,13 @@ function reserveRangeInternal(
 		ledger,
 		handle,
 		allocationPlan: freezeContract(request.allocationPlan),
+		retainedSourcePlan: freezeContract(retainedSource),
+		replacesResidentId,
 		state: 'active',
 	};
 	REGISTERED_RESERVATIONS.set(handle, internal);
 	state.reservations.set(reservationId, internal);
 	return Object.freeze({ ok: true, handle, admission: freezeContract(admission) });
-}
-
-/** Internal capability consumed ONLY at the single atomic commit point. */
-export function consumeCommitRightInternal(
-	ledger: OwnershipLedger,
-	handle: RangeReservationHandle,
-	expectedSnapshot: AcceptedSnapshot,
-): CommitRightCheckResult {
-	const state = REGISTERED_LEDGERS.get(ledger);
-	if (!state)
-		return {
-			ok: false,
-			reason: 'unknown-reservation',
-			message: 'Ownership ledger is not registered.',
-		};
-	const check = checkCommitRightInternal(ledger, state, handle, expectedSnapshot);
-	if (!check.ok) return check;
-	const internal = REGISTERED_RESERVATIONS.get(handle)!;
-	internal.state = 'consumed';
-	state.reservations.delete(handle.reservationId);
-	return check;
 }
 
 export function createOwnershipLedger(
@@ -338,38 +395,58 @@ export function createOwnershipLedger(
 		currentSnapshotKey: acceptedSnapshotKey(initialSnapshot),
 		installGeneration: 1,
 		nextReservationSeq: 1,
+		nextResidentSeq: 1,
 		reservations: new Map<string, InternalReservation>(),
+		residents: new Map<string, InternalResident>(),
 	};
 
-	const releaseOwn = (handle: RangeReservationHandle): ReleaseResult => {
+	const releaseOwnReservation = (handle: RangeReservationHandle): ReleaseResult => {
 		const record = REGISTERED_RESERVATIONS.get(handle);
 		if (!record) return { ok: false, reason: 'unknown-reservation' };
 		if (record.ledger !== ledger) return { ok: false, reason: 'wrong-ledger' };
 		if (record.state === 'released') return { ok: true, status: 'already-released' };
+		if (record.state === 'consumed') return { ok: false, reason: 'already-consumed' };
+		if (record.state === 'revoked') return { ok: false, reason: 'revoked' };
 		record.state = 'released';
 		state.reservations.delete(handle.reservationId);
+		return { ok: true, status: 'released' };
+	};
+
+	const releaseResident = (handle: ResidentHoldingHandle): ReleaseResult => {
+		const record = REGISTERED_RESIDENTS.get(handle);
+		if (!record) return { ok: false, reason: 'unknown-resident' };
+		if (record.ledger !== ledger) return { ok: false, reason: 'wrong-ledger' };
+		if (record.lifecycle === 'released') return { ok: true, status: 'already-released' };
+		record.lifecycle = 'released';
+		state.residents.delete(handle.holdingId);
 		return { ok: true, status: 'released' };
 	};
 
 	const ledger: OwnershipLedger = Object.freeze({
 		contract: 'g4-ownership-ledger/v1',
 		getStatus(): OwnershipLedgerStatus {
-			const plans = activePlansOf(state);
 			const activeIds = [...state.reservations.values()]
 				.filter((r) => r.state === 'active')
 				.map((r) => r.handle.reservationId);
-			const frame = plans.length
-				? admitSimultaneousAllocation(plans, {
-						policyCeilings: state.policyCeilings,
-						incompatibleTimelines: 'conservative-overlap',
-					})
-				: null;
+			const liveRes = [...state.residents.values()].filter((r) => r.lifecycle !== 'released');
+			const residentHoldingIds = liveRes.map((r) => r.handle.holdingId);
+			const retainedHoldingIds = liveRes
+				.filter((r) => r.lifecycle === 'retained')
+				.map((r) => r.handle.holdingId);
+			const resPlans = activeReservationPlans(state);
+			const residentPlans = liveResidentPlans(state);
 			return freezeContract({
 				installGeneration: state.installGeneration,
 				snapshotKey: state.currentSnapshotKey,
 				activeReservationCount: activeIds.length,
 				activeReservationIds: activeIds,
-				peakReservedBytes: frame?.ok ? { ...frame.peakBytes } : { cpu: 0, gpu: 0 },
+				residentHoldingCount: residentHoldingIds.length,
+				residentHoldingIds,
+				retainedHoldingCount: retainedHoldingIds.length,
+				retainedHoldingIds,
+				peakReservedBytes: peakBytesOfPlans(resPlans, state.policyCeilings),
+				peakResidentBytes: peakBytesOfPlans(residentPlans, state.policyCeilings),
+				peakLiveBytes: peakBytesOfPlans([...residentPlans, ...resPlans], state.policyCeilings),
 			});
 		},
 		isCurrentSnapshot(snapshot: AcceptedSnapshot): boolean {
@@ -395,16 +472,30 @@ export function createOwnershipLedger(
 				}
 				state.reservations.delete(id);
 			}
+			const retainedHoldingIds: string[] = [];
+			for (const record of state.residents.values()) {
+				if (record.lifecycle === 'current') {
+					record.lifecycle = 'retained';
+					record.allocationPlan = buildResidentPlan(
+						record.sourcePlan,
+						record.handle.holdingId,
+						'retained',
+					);
+				}
+				if (record.lifecycle === 'retained') retainedHoldingIds.push(record.handle.holdingId);
+			}
 			return freezeContract({
 				installGeneration: state.installGeneration,
 				snapshotKey: state.currentSnapshotKey,
 				revokedReservationIds,
+				retainedHoldingIds,
 			});
 		},
 		reserveRange: (request: RangeReservationRequest) =>
 			reserveRangeInternal(ledger, state, request),
-		cancelReservation: releaseOwn,
-		releaseReservation: releaseOwn,
+		cancelReservation: releaseOwnReservation,
+		releaseReservation: releaseOwnReservation,
+		releaseResident,
 		inspectCommitRight: (handle: RangeReservationHandle, expectedSnapshot: AcceptedSnapshot) =>
 			checkCommitRightInternal(ledger, state, handle, expectedSnapshot),
 	});

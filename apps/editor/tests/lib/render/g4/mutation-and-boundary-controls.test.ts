@@ -223,7 +223,15 @@ describe('G4 Stage 1a · 12 mutation-class discriminators and immutable evidence
 							spectralBasisId: 'cie-v1',
 							measureTag: 'radiometric-extensive',
 							normalizationLaw: { kind: 'full-domain-sampling', jointPdf: 1 },
-							lanes: [{ wavelengthNm: 550, lane: 0, splitAncestry: [0], extensiveWeight: weight }],
+							lanes: [
+								{
+									wavelengthNm: 550,
+									lane: 0,
+									splitAncestry: [0],
+									conditionalIntegrand: weight,
+									extensiveWeight: weight,
+								},
+							],
 						},
 					},
 				],

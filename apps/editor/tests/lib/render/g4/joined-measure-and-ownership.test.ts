@@ -178,7 +178,7 @@ describe('G4 Authority 4 & 5: Worked vertical example (Part 1 §2D) and joined i
 			expect(integral.sourceContributions[1]!.integratedFluxBase[0]).toBeCloseTo(6, 12);
 			expect(integral.sourceContributions[1]!.integratedFluxScaled[0]).toBeCloseTo(18, 12);
 			expect(integral.combinedIntegratedFlux[0]).toBeCloseTo(115 / 6, 12);
-			const covA = integral.sourceContributions[0]!.iidIntegratedCovarianceBase;
+			const covA = integral.sourceContributions[0]!.integratedCovarianceBase;
 			expect(covA.ok).toBe(true);
 			if (covA.ok) {
 				expect(covA.upperTriangle[0]).toBeCloseTo(17 / 16, 12);
@@ -559,7 +559,31 @@ describe('G4 Authority 4 & 5: Worked vertical example (Part 1 §2D) and joined i
 		const specSnap = makeSnapshot({ units: fieldUnits(radiometricCoupledUnits()) });
 		const domain = makeWorkedExampleDomain(specSnap);
 		const ownership = createOwnershipLedger(specSnap, HALL_TRIAL_CEILINGS);
-		const plan = makeSamplingPlan(specSnap, { sourceId: 'spec-src', baseGain: 1 });
+		const plan = makeSamplingPlan(specSnap, {
+			sourceId: 'spec-src',
+			baseGain: 1,
+			spectralSampling: {
+				kind: 'complete-stratified-bundle',
+				strata: [
+					{
+						stratumId: 's-blue',
+						sampleCount: 1,
+						selectionProbability: 1,
+						minNm: 380,
+						maxNm: 560,
+						expectedLanes: [0],
+					},
+					{
+						stratumId: 's-red',
+						sampleCount: 1,
+						selectionProbability: 1,
+						minNm: 560,
+						maxNm: 780,
+						expectedLanes: [1],
+					},
+				],
+			},
+		});
 		const dualBasis = createBasisLayout({
 			layoutVersion: 1,
 			dimension: 2,
@@ -598,10 +622,30 @@ describe('G4 Authority 4 & 5: Worked vertical example (Part 1 §2D) and joined i
 							kind: 'spectral-contribution' as const,
 							spectralBasisId: 'cie-v1',
 							measureTag: 'radiometric-extensive' as const,
-							normalizationLaw: { kind: 'full-domain-sampling' as const, jointPdf: 1 },
+							normalizationLaw: {
+								kind: 'complete-stratified-bundle' as const,
+								strata: [
+									{ stratumId: 's-blue', sampleCount: 1, selectionProbability: 1 },
+									{ stratumId: 's-red', sampleCount: 1, selectionProbability: 1 },
+								],
+							},
 							lanes: [
-								{ wavelengthNm: 450, lane: 0, splitAncestry: [0], extensiveWeight: 5 },
-								{ wavelengthNm: 650, lane: 1, splitAncestry: [0], extensiveWeight: 5 },
+								{
+									wavelengthNm: 450,
+									stratumId: 's-blue',
+									lane: 0,
+									splitAncestry: [0, 0],
+									conditionalIntegrand: 5,
+									extensiveWeight: 5,
+								},
+								{
+									wavelengthNm: 650,
+									stratumId: 's-red',
+									lane: 1,
+									splitAncestry: [0, 0],
+									conditionalIntegrand: 5,
+									extensiveWeight: 5,
+								},
 							],
 						},
 					},

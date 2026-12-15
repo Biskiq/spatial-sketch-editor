@@ -314,14 +314,14 @@ describe('G4 Authority 3: Incident quantity, normalization edge, prefix gate and
 				stratumId: 's-blue',
 				selectionProbability: 0.5,
 				samples: [
-					{ ...rawSample, wavelengthNm: 450, conditionalIntegrand: 4 },
-					{ ...rawSample, wavelengthNm: 470, conditionalIntegrand: 6 },
+					{ ...rawSample, lane: 0, wavelengthNm: 450, conditionalIntegrand: 4 },
+					{ ...rawSample, lane: 1, wavelengthNm: 470, conditionalIntegrand: 6 },
 				],
 			},
 			{
 				stratumId: 's-red',
 				selectionProbability: 0.5,
-				samples: [{ ...rawSample, wavelengthNm: 650, conditionalIntegrand: 10 }],
+				samples: [{ ...rawSample, lane: 2, wavelengthNm: 650, conditionalIntegrand: 10 }],
 			},
 		]);
 		// Stratum 1 mean = 5, / p=0.5 => 10 (each sample 4/(2*0.5)=4 and 6/(2*0.5)=6). Stratum 2: 10/(1*0.5)=20. Sum = 30.
@@ -350,7 +350,7 @@ describe('G4 Authority 3: Incident quantity, normalization edge, prefix gate and
 				measureTag: 'radiometric-extensive',
 				normalizationLaw: { kind: 'full-domain-sampling', jointPdf: 1 },
 				dualApplied: false,
-				lanes: [{ wavelengthNm: 550, lane: 0, splitAncestry: [], extensiveWeight: 1 }],
+				lanes: [{ wavelengthNm: 550, lane: 0, splitAncestry: [], conditionalIntegrand: 1, extensiveWeight: 1 }],
 			},
 			'$',
 			legacyIssues as never,
@@ -421,7 +421,7 @@ describe('G4 Authority 3: Incident quantity, normalization edge, prefix gate and
 						spectralBasisId: 'cie-1931-v1',
 						measureTag: 'radiometric-extensive',
 						normalizationLaw: { kind: 'full-domain-sampling', jointPdf: 1 },
-						lanes: [{ wavelengthNm: 550, lane: 0, splitAncestry: [0], extensiveWeight: 12 }],
+						lanes: [{ wavelengthNm: 550, lane: 0, splitAncestry: [0], conditionalIntegrand: 12, extensiveWeight: 12 }],
 					},
 				},
 			],

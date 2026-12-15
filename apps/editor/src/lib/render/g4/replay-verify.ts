@@ -16,6 +16,7 @@ import {
 	getRegisteredPlanSpec,
 	type ReplicateRandomization,
 	type SamplingPlan,
+	type SpectralSamplingSpec,
 } from './sampling-plan';
 import {
 	sameSpectralModel,
@@ -49,6 +50,7 @@ export type SerializedReplayMetadata = {
 	readonly designEpoch: string;
 	readonly units: SourceUnits;
 	readonly spectral: SpectralModel;
+	readonly spectralSampling?: SpectralSamplingSpec;
 	readonly replicates: readonly ReplicateRandomization[];
 	readonly committedIntervals: readonly CommittedIntervalSummary[];
 };
@@ -165,6 +167,17 @@ export function verifyReplayMetadata(
 				`${path}.spectral`,
 				'replay-spectral-mismatch',
 				'Replay spectral model disagrees with plan.',
+			),
+		);
+	if (
+		encodeCanonicalTuple([metadata.spectralSampling ?? null]) !==
+		encodeCanonicalTuple([spec.spectralSampling ?? null])
+	)
+		issues.push(
+			issue(
+				`${path}.spectralSampling`,
+				'replay-spectral-sampling-mismatch',
+				'Replay spectral sampling specification disagrees with plan.',
 			),
 		);
 	if (encodeCanonicalTuple([metadata.replicates]) !== encodeCanonicalTuple([spec.replicates]))

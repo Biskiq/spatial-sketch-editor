@@ -1,5 +1,6 @@
 /**
- * G4 · Authority 4 scoped raw reads, domain integrals and derived count/replay views.
+ * G4 · Authority 4 scoped raw reads, domain integrals, sampling-law-aware
+ * uncertainty and derived count/replay views.
  */
 import {
 	compareCodeUnits,
@@ -9,8 +10,8 @@ import {
 	type ValidationResult,
 } from './contract';
 import { getRegisteredDomainSnapshot, type AcceptedDomain, type ResolvedSupport } from './domain';
-import { iidMeanCovariance, upperTriangleLength, type IidMeanCovarianceResult } from './moments';
-import type { OwnershipLedger } from './ownership';
+import type { MeanCovarianceResult } from './moments';
+import type { OwnershipLedger, ReleaseResult } from './ownership';
 import type {
 	CommittedIntervalSummary,
 	SamplingPlanSpec,
@@ -32,6 +33,7 @@ import {
 	type SourceReplicateCount,
 	type StoreSnapshotData,
 } from './measure-types';
+import { evaluateDesignCovariance } from './measure-uncertainty';
 
 type ReaderContext = {
 	readonly data: StoreSnapshotData;
@@ -42,6 +44,9 @@ type ReaderContext = {
 	readonly planSpecsBySource: ReadonlyMap<string, SamplingPlanSpec>;
 	readonly allSourceIds: readonly string[];
 	readonly checkLiveCurrency: boolean;
+	readonly residentHoldingId: string | null;
+	readonly isReleased: () => boolean;
+	readonly release: () => ReleaseResult;
 };
 
 function collectSourceReplicates(data: StoreSnapshotData, sourceId: string): ReplicateState[] {
@@ -134,6 +139,7 @@ function deriveReplayFromContext(
 			designEpoch: spec.designEpoch,
 			units: spec.units,
 			spectral: spec.units.spectral,
+			...(spec.spectralSampling ? { spectralSampling: spec.spectralSampling } : {}),
 			replicates: spec.replicates,
 			committedIntervals: counts.committedIntervals.filter((iv) => iv.sourceId === sourceId),
 		}),
@@ -144,6 +150,16 @@ function readRawMeasureFromContext(
 	ctx: ReaderContext,
 	request: RawReadRequest,
 ): ScopedRawReadResult {
+	if (ctx.isReleased())
+		return freezeContract({
+			status: 'unavailable',
+			generation: ctx.data.generation,
+			reason: ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
+			allowedFallback: 'rebind-to-current-snapshot',
+			message: ctx.checkLiveCurrency
+				? 'Live read refused because RawMeasureStore was released.'
+				: 'Read snapshot was released and its memory is no longer resident.',
+		});
 	const domainSnapshot = getRegisteredDomainSnapshot(ctx.domain)!;
 	if (ctx.checkLiveCurrency && !ctx.ownership.isCurrentSnapshot(domainSnapshot))
 		return freezeContract({
@@ -224,18 +240,32 @@ function readRawMeasureFromContext(
 		const spec = ctx.planSpecsBySource.get(sourceId)!;
 		const gain = request.gains[sourceId]!;
 		const gainRes = resolveGain(gain, spec.baseGain);
-		const factor = gainRes.ok ? gainRes.value.factor : 0;
+		if (!gainRes.ok)
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: gainRes.issues[0]!.code,
+				allowedFallback: 'fix-request-gains',
+				message: gainRes.issues[0]!.message,
+			});
+		const factor = gainRes.value.factor;
 		const reps = collectSourceReplicates(ctx.data, sourceId);
 		const totalRoots = reps.reduce((acc, r) => acc + r.roots, 0);
 		const totalMisses = reps.reduce((acc, r) => acc + r.misses, 0);
 		const sumF = new Array<number>(ctx.layout.dimension).fill(0);
-		const sumS2 = new Array<number>(upperTriangleLength(ctx.layout.dimension)).fill(0);
 		for (const rep of reps) {
 			const leafAcc = rep.byLeaf.get(support.leafId);
 			if (!leafAcc) continue;
 			for (let i = 0; i < ctx.layout.dimension; i++) sumF[i] = sumF[i]! + leafAcc.sumX[i]!;
-			for (let k = 0; k < sumS2.length; k++) sumS2[k] = sumS2[k]! + leafAcc.sumXX[k]!;
 		}
+		if (!sumF.every(Number.isFinite))
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Combined replicate sum overflowed finite range.',
+			});
 		const baseDensityFull =
 			totalRoots > 0
 				? sumF.map((v) => v / (support.coveredAreaM2 * totalRoots))
@@ -250,26 +280,40 @@ function readRawMeasureFromContext(
 			ctx.layout,
 			request.functional,
 		);
-		const dVals = rawDensityBase.ok
-			? rawDensityBase.value.values
-			: new Array<number>(outDim).fill(0);
-		const fVals = integratedFluxBase.ok
-			? integratedFluxBase.value.values
-			: new Array<number>(outDim).fill(0);
+		if (!rawDensityBase.ok || !integratedFluxBase.ok)
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Functional projection overflowed finite range.',
+			});
+		const dVals = rawDensityBase.value.values;
+		const fVals = integratedFluxBase.value.values;
 		const scaledDensity = dVals.map((v) => v * factor);
 		const integratedFluxScaled = fVals.map((v) => v * factor);
 		for (let i = 0; i < outDim; i++) {
 			combinedDensity[i] = combinedDensity[i]! + scaledDensity[i]!;
 			combinedIntegratedFlux[i] = combinedIntegratedFlux[i]! + integratedFluxScaled[i]!;
 		}
-		const covBase: IidMeanCovarianceResult =
-			reps.length === 1
-				? iidMeanCovariance(sumF, sumS2, totalRoots)
-				: {
-						ok: false,
-						reason: 'insufficient-samples',
-						message: 'Multi-replicate variance requires replicate-level reduction, not pooled IID.',
-					};
+		if (
+			!scaledDensity.every(Number.isFinite) ||
+			!integratedFluxScaled.every(Number.isFinite) ||
+			!combinedDensity.every(Number.isFinite) ||
+			!combinedIntegratedFlux.every(Number.isFinite)
+		)
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Gain-recombined read overflowed finite range.',
+			});
+		const integratedFluxCovarianceBase = evaluateDesignCovariance(
+			reps,
+			ctx.layout.dimension,
+			(rep) => rep.byLeaf.get(support.leafId),
+		);
 		sourceContributions.push({
 			sourceId,
 			roots: totalRoots,
@@ -281,7 +325,7 @@ function readRawMeasureFromContext(
 			scaledDensity,
 			integratedFluxBase: fVals,
 			integratedFluxScaled,
-			iidMeanCovarianceBase: covBase,
+			integratedFluxCovarianceBase,
 		});
 	}
 	return freezeContract({
@@ -303,6 +347,16 @@ function readDomainIntegralFromContext(
 	ctx: ReaderContext,
 	request: DomainIntegralRequest,
 ): ScopedDomainIntegralResult {
+	if (ctx.isReleased())
+		return freezeContract({
+			status: 'unavailable',
+			generation: ctx.data.generation,
+			reason: ctx.checkLiveCurrency ? 'store-released' : 'snapshot-released',
+			allowedFallback: 'rebind-to-current-snapshot',
+			message: ctx.checkLiveCurrency
+				? 'Live read refused because RawMeasureStore was released.'
+				: 'Read snapshot was released and its memory is no longer resident.',
+		});
 	const domainKeys = ctx.domain.listDomainKeys();
 	const targetDomain = request.domainKey ?? (domainKeys.length === 1 ? domainKeys[0] : undefined);
 	if (!targetDomain || !domainKeys.includes(targetDomain))
@@ -376,40 +430,77 @@ function readDomainIntegralFromContext(
 	}
 	const outDim = funcCheck.value.values.length;
 	const combinedIntegratedFlux = new Array<number>(outDim).fill(0);
-	const sourceContributions = selectedIds.map((sourceId) => {
+	const sourceContributions: {
+		readonly sourceId: string;
+		readonly roots: number;
+		readonly misses: number;
+		readonly baseGain: number;
+		readonly currentGain: number;
+		readonly gainFactor: number;
+		readonly integratedFluxBase: readonly number[];
+		readonly integratedFluxScaled: readonly number[];
+		readonly integratedCovarianceBase: MeanCovarianceResult;
+	}[] = [];
+
+	for (const sourceId of selectedIds) {
 		const spec = ctx.planSpecsBySource.get(sourceId)!;
 		const gain = request.gains[sourceId]!;
 		const gainRes = resolveGain(gain, spec.baseGain);
-		const factor = gainRes.ok ? gainRes.value.factor : 0;
+		if (!gainRes.ok)
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: gainRes.issues[0]!.code,
+				allowedFallback: 'fix-request-gains',
+				message: gainRes.issues[0]!.message,
+			});
+		const factor = gainRes.value.factor;
 		const reps = collectSourceReplicates(ctx.data, sourceId);
 		const totalRoots = reps.reduce((acc, r) => acc + r.roots, 0);
 		const totalMisses = reps.reduce((acc, r) => acc + r.misses, 0);
 		const sumF = new Array<number>(ctx.layout.dimension).fill(0);
-		const sumS2 = new Array<number>(upperTriangleLength(ctx.layout.dimension)).fill(0);
 		for (const rep of reps) {
 			const domAcc = rep.byDomain.get(targetDomain);
 			if (!domAcc) continue;
 			for (let i = 0; i < ctx.layout.dimension; i++) sumF[i] = sumF[i]! + domAcc.sumX[i]!;
-			for (let k = 0; k < sumS2.length; k++) sumS2[k] = sumS2[k]! + domAcc.sumXX[k]!;
 		}
+		if (!sumF.every(Number.isFinite))
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Combined domain sum overflowed finite range.',
+			});
 		const baseFluxFull =
 			totalRoots > 0
 				? sumF.map((v) => v / totalRoots)
 				: new Array<number>(ctx.layout.dimension).fill(0);
 		const proj = projectFunctionalVector(baseFluxFull, ctx.layout, request.functional);
-		const baseVals = proj.ok ? proj.value.values : new Array<number>(outDim).fill(0);
+		if (!proj.ok)
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Domain functional projection overflowed finite range.',
+			});
+		const baseVals = proj.value.values;
 		const scaledVals = baseVals.map((v) => v * factor);
 		for (let i = 0; i < outDim; i++)
 			combinedIntegratedFlux[i] = combinedIntegratedFlux[i]! + scaledVals[i]!;
-		const iidIntegratedCovarianceBase: IidMeanCovarianceResult =
-			reps.length === 1
-				? iidMeanCovariance(sumF, sumS2, totalRoots)
-				: {
-						ok: false,
-						reason: 'insufficient-samples',
-						message: 'Multi-replicate variance requires replicate-level reduction.',
-					};
-		return {
+		if (!scaledVals.every(Number.isFinite) || !combinedIntegratedFlux.every(Number.isFinite))
+			return freezeContract({
+				status: 'unavailable',
+				generation: ctx.data.generation,
+				reason: 'numerical-overflow',
+				allowedFallback: 'withhold-overflowed-read',
+				message: 'Gain-recombined domain integral overflowed finite range.',
+			});
+		const integratedCovarianceBase = evaluateDesignCovariance(reps, ctx.layout.dimension, (rep) =>
+			rep.byDomain.get(targetDomain),
+		);
+		sourceContributions.push({
 			sourceId,
 			roots: totalRoots,
 			misses: totalMisses,
@@ -418,9 +509,9 @@ function readDomainIntegralFromContext(
 			gainFactor: factor,
 			integratedFluxBase: baseVals,
 			integratedFluxScaled: scaledVals,
-			iidIntegratedCovarianceBase,
-		};
-	});
+			integratedCovarianceBase,
+		});
+	}
 	return freezeContract({
 		status: ctx.data.isProvisional ? 'provisional' : 'measured',
 		generation: ctx.data.generation,
@@ -445,6 +536,11 @@ export function createMeasureReader(
 	planSpecsBySource: ReadonlyMap<string, SamplingPlanSpec>,
 	allSourceIds: readonly string[],
 	checkLiveCurrency: boolean,
+	lifecycle: {
+		readonly residentHoldingId: string | null;
+		readonly isReleased: () => boolean;
+		readonly release: () => ReleaseResult;
+	},
 ): RawMeasureReader {
 	const ctx: ReaderContext = {
 		data,
@@ -455,9 +551,15 @@ export function createMeasureReader(
 		planSpecsBySource,
 		allSourceIds,
 		checkLiveCurrency,
+		residentHoldingId: lifecycle.residentHoldingId,
+		isReleased: lifecycle.isReleased,
+		release: lifecycle.release,
 	};
 	return Object.freeze({
 		generation: data.generation,
+		residentHoldingId: lifecycle.residentHoldingId,
+		isReleased: lifecycle.isReleased,
+		release: lifecycle.release,
 		getCommittedCounts: () => buildCommittedCounts(ctx.data),
 		deriveReplayMetadata: (sourceId: string) => deriveReplayFromContext(ctx, sourceId),
 		readRawMeasure: (request: RawReadRequest) => readRawMeasureFromContext(ctx, request),

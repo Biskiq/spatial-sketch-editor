@@ -3,18 +3,28 @@
  *
  * Every committed count (`N_ir`, `N_i`), sequence provenance subtotal, replay
  * interval list and scoped raw read is derived from this single committed set.
- * Failed, cancelled, incomplete, malformed or stale range commits produce zero
- * visible state change.
+ * Complete numerical accumulation and ownership transition admissibility are
+ * staged and verified BEFORE the single irreversible commit point; failed,
+ * cancelled, overflowed, malformed or stale commits leave both store state and
+ * reservation ownership completely unchanged.
  */
-import { assertValid, compareCodeUnits, encodeCanonicalTuple, freezeContract } from './contract';
+import { readAllocationPlan, type AllocationEntry, type AllocationPlan } from './allocation';
+import {
+	G4ContractError,
+	assertValid,
+	compareCodeUnits,
+	encodeCanonicalTuple,
+	freezeContract,
+} from './contract';
 import { getRegisteredDomainSnapshot, isRegisteredAcceptedDomain } from './domain';
-import { admitClosedRootHistory, type ClosedRootRecord } from './incident-history';
 import { createMeasureReader } from './measure-read';
 import {
-	addLaunchToAccum,
+	checkIntervalConflict,
+	prepareAndValidateBatch,
+	stageReplicateTransition,
+} from './measure-stage';
+import {
 	cloneStoreState,
-	makeAccum,
-	projectDepositToBasis,
 	type CertifiedClaim,
 	type CommittedCountsSnapshot,
 	type DomainIntegralRequest,
@@ -23,6 +33,7 @@ import {
 	type RawMeasureStore,
 	type RawMeasureStoreConfig,
 	type RawReadRequest,
+	type ReadSnapshotResult,
 	type ReplicateState,
 	type ScopedDomainIntegralResult,
 	type ScopedFunctional,
@@ -35,9 +46,15 @@ import {
 	type SupportSelector,
 } from './measure-types';
 import {
-	consumeCommitRightInternal,
+	admitResidentHoldingInternal,
+	commitReservationToResidentInternal,
+	consumeTransientCommitRightInternal,
+	inspectCommitTransitionInternal,
 	isRegisteredOwnershipLedger,
+	summarizeResidentFootprintInternal,
 	type RangeReservationHandle,
+	type ReleaseResult,
+	type ResidentHoldingHandle,
 } from './ownership';
 import {
 	getRegisteredPlanSpec,
@@ -46,7 +63,14 @@ import {
 	type SamplingPlan,
 	type SamplingPlanSpec,
 } from './sampling-plan';
-import { readBasisLayout, samePowerBasis, type BasisLayout } from './units';
+import type { AcceptedSnapshot } from './snapshot';
+import {
+	readBasisLayout,
+	samePowerBasis,
+	validateBasisUnitsCompatibility,
+	validateQualifiedUnitConversion,
+	type BasisLayout,
+} from './units';
 
 export type {
 	CertifiedClaim,
@@ -57,6 +81,7 @@ export type {
 	RawMeasureStore,
 	RawMeasureStoreConfig,
 	RawReadRequest,
+	ReadSnapshotResult,
 	ScopedDomainIntegralResult,
 	ScopedFunctional,
 	ScopedRawReadResult,
@@ -68,153 +93,259 @@ export type {
 	SupportSelector,
 };
 
-type PreparedBatch = {
-	readonly ordered: readonly {
-		readonly root: ClosedRootRecord;
-		readonly leafSums: ReadonlyMap<string, readonly number[]>;
-		readonly domainSums: ReadonlyMap<string, readonly number[]>;
-	}[];
-	readonly digests: readonly string[];
+type StoreRuntime = {
+	readonly config: RawMeasureStoreConfig;
+	readonly layout: BasisLayout;
+	readonly domainSnapshot: AcceptedSnapshot;
+	readonly plansBySource: ReadonlyMap<string, SamplingPlan>;
+	readonly planSpecsBySource: ReadonlyMap<string, SamplingPlanSpec>;
+	readonly allSourceIds: readonly string[];
+	readonly replicates: Map<string, ReplicateState>;
+	readonly committedLaunchKeys: Set<string>;
+	readonly residentHandles: ResidentHoldingHandle[];
+	generation: number;
+	isProvisional: boolean;
+	omittedMassBound: number;
+	storeReleased: boolean;
+	nextSnapshotSeq: number;
 };
 
-function prepareAndValidateBatch(
+function commitRangeOnRuntime(
+	rt: StoreRuntime,
 	reservation: RangeReservationHandle,
 	rawRoots: readonly unknown[],
-	plan: SamplingPlan,
-	layout: BasisLayout,
-	config: RawMeasureStoreConfig,
-):
-	| { readonly ok: true; readonly batch: PreparedBatch }
-	| { readonly ok: false; readonly failure: RangeCommitResult } {
-	if (!Array.isArray(rawRoots) || rawRoots.length !== reservation.count)
-		return {
+): RangeCommitResult {
+	if (rt.storeReleased)
+		return freezeContract({
 			ok: false,
-			failure: freezeContract({
-				ok: false,
-				reason: 'range-count-mismatch',
-				message: `Expected ${reservation.count} closed roots for reserved range, got ${Array.isArray(rawRoots) ? rawRoots.length : 0}.`,
-			}),
-		};
-	const d = layout.dimension;
-	const rangeStart = reservation.firstOrdinal;
-	const rangeEnd = reservation.firstOrdinal + reservation.count;
-	const seenOrdinals = new Set<number>();
-	const seenLaunchKeys = new Set<string>();
-	const items: {
-		root: ClosedRootRecord;
-		leafSums: Map<string, number[]>;
-		domainSums: Map<string, number[]>;
-	}[] = [];
-
-	for (let i = 0; i < rawRoots.length; i++) {
-		const res = admitClosedRootHistory(rawRoots[i], plan, config.domain, {
-			allowBoundedTruncation: config.allowBoundedTruncation,
+			reason: 'store-released',
+			message: 'Cannot commit to a released RawMeasureStore.',
 		});
-		if (!res.ok)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'invalid-root-history',
-					message: `Root at index ${i} failed closure validation.`,
-					issues: res.issues,
-				}),
-			};
-		const root = res.value;
-		if (
-			root.draw.sourceId !== reservation.sourceId ||
-			root.draw.replicateId !== reservation.replicateId ||
-			root.draw.sequenceId !== reservation.sequenceId
-		)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'root-reservation-mismatch',
-					message: 'Root draw disagrees with reserved source/replicate/sequence.',
-				}),
-			};
-		if (root.draw.ordinal < rangeStart || root.draw.ordinal >= rangeEnd)
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'root-outside-reserved-range',
-					message: `Root ordinal ${root.draw.ordinal} lies outside [${rangeStart}, ${rangeEnd}).`,
-				}),
-			};
-		if (seenLaunchKeys.has(root.launchKey) || seenOrdinals.has(root.draw.ordinal))
-			return {
-				ok: false,
-				failure: freezeContract({
-					ok: false,
-					reason: 'duplicate-root-in-range',
-					message: `Duplicate launch ordinal ${root.draw.ordinal} in reserved range.`,
-				}),
-			};
-		seenLaunchKeys.add(root.launchKey);
-		seenOrdinals.add(root.draw.ordinal);
-		const leafSums = new Map<string, number[]>();
-		const domainSums = new Map<string, number[]>();
-		for (const dep of root.deposits) {
-			const proj = projectDepositToBasis(dep, layout, config.spectralDualMap);
-			if (!proj.ok)
-				return {
-					ok: false,
-					failure: freezeContract({
-						ok: false,
-						reason: proj.issues[0]!.code,
-						message: proj.issues[0]!.message,
-						issues: proj.issues,
-					}),
-				};
-			const vec = leafSums.get(dep.leafId) ?? new Array<number>(d).fill(0);
-			const domVec = domainSums.get(dep.domainKey) ?? new Array<number>(d).fill(0);
-			for (let c = 0; c < d; c++) {
-				vec[c] = vec[c]! + proj.value[c]!;
-				domVec[c] = domVec[c]! + proj.value[c]!;
-			}
-			leafSums.set(dep.leafId, vec);
-			domainSums.set(dep.domainKey, domVec);
-		}
-		items.push({ root, leafSums, domainSums });
-	}
-	if (seenOrdinals.size !== reservation.count)
-		return {
+	const rightCheck = rt.config.ownership.inspectCommitRight(reservation, rt.domainSnapshot);
+	if (!rightCheck.ok)
+		return freezeContract({ ok: false, reason: rightCheck.reason, message: rightCheck.message });
+	const plan = rt.plansBySource.get(reservation.sourceId);
+	const planSpec = rt.planSpecsBySource.get(reservation.sourceId);
+	if (!plan || !planSpec || plan.planKey !== reservation.planKey)
+		return freezeContract({
 			ok: false,
-			failure: freezeContract({
-				ok: false,
-				reason: 'incomplete-range-coverage',
-				message: 'Reserved range did not cover every planned ordinal exactly once.',
-			}),
-		};
-	items.sort((a, b) => a.root.draw.ordinal - b.root.draw.ordinal);
-	return {
+			reason: 'unknown-plan',
+			message: 'Reservation plan is not registered in this RawMeasureStore.',
+		});
+
+	const prepared = prepareAndValidateBatch(
+		reservation,
+		rawRoots,
+		plan,
+		planSpec,
+		rt.layout,
+		rt.domainSnapshot.units.source,
+		rt.config,
+	);
+	if (!prepared.ok) return prepared.failure;
+	const { ordered, digests } = prepared.batch;
+
+	const repKey = encodeCanonicalTuple([reservation.sourceId, reservation.replicateId]);
+	const conflict = checkIntervalConflict(rt.replicates.get(repKey), reservation, digests);
+	if (conflict === 'conflicting-duplicate-range' || conflict === 'overlapping-committed-range')
+		return freezeContract({
+			ok: false,
+			reason: conflict,
+			message:
+				conflict === 'conflicting-duplicate-range'
+					? 'Duplicate interval delivery disagrees with previously committed roots.'
+					: 'Unequal overlapping ranges cannot replace committed roots.',
+		});
+	if (conflict === 'idempotent-duplicate') {
+		const consumed = consumeTransientCommitRightInternal(
+			rt.config.ownership,
+			reservation,
+			rt.domainSnapshot,
+		);
+		if (!consumed.ok)
+			return freezeContract({ ok: false, reason: consumed.reason, message: consumed.message });
+		return freezeContract({
+			ok: true,
+			generation: rt.generation,
+			committedCount: 0,
+			missCount: 0,
+			idempotentDuplicate: true,
+			quality: rt.isProvisional ? 'provisional' : 'exact',
+		});
+	}
+	if (ordered.some((entry) => rt.committedLaunchKeys.has(entry.root.launchKey)))
+		return freezeContract({
+			ok: false,
+			reason: 'duplicate-launch-identity',
+			message: 'Launch identity was already committed.',
+		});
+
+	const staged = stageReplicateTransition(
+		rt.replicates.get(repKey),
+		reservation,
+		prepared.batch,
+		rt.layout.dimension,
+		rt.generation,
+		rt.isProvisional,
+		rt.omittedMassBound,
+	);
+	if (!staged.ok) return staged.failure;
+
+	const preOwnership = inspectCommitTransitionInternal(
+		rt.config.ownership,
+		reservation,
+		rt.domainSnapshot,
+	);
+	if (!preOwnership.ok)
+		return freezeContract({
+			ok: false,
+			reason: preOwnership.reason,
+			message: preOwnership.message,
+			...(preOwnership.refusal ? { refusal: preOwnership.refusal } : {}),
+		});
+
+	const committedRight = commitReservationToResidentInternal(
+		rt.config.ownership,
+		reservation,
+		rt.domainSnapshot,
+	);
+	if (!committedRight.ok)
+		return freezeContract({
+			ok: false,
+			reason: committedRight.reason,
+			message: committedRight.message,
+			...(committedRight.refusal ? { refusal: committedRight.refusal } : {}),
+		});
+
+	rt.replicates.set(repKey, staged.stagedRep);
+	for (const entry of ordered) rt.committedLaunchKeys.add(entry.root.launchKey);
+	rt.residentHandles.push(committedRight.residentHandle);
+	rt.isProvisional = staged.nextProvisional;
+	rt.omittedMassBound = staged.nextOmittedMassBound;
+	rt.generation = staged.nextGeneration;
+	return freezeContract({
 		ok: true,
-		batch: { ordered: items, digests: items.map((entry) => entry.root.canonicalDigest) },
+		generation: rt.generation,
+		committedCount: ordered.length,
+		missCount: staged.missCount,
+		idempotentDuplicate: false,
+		quality: rt.isProvisional ? 'provisional' : 'exact',
+		residentHoldingId: committedRight.residentHandle.holdingId,
+	});
+}
+
+function buildSnapshotAllocationPlan(
+	generation: number,
+	snapSeq: number,
+	footprint: {
+		readonly cpuBytes: number;
+		readonly gpuBytes: number;
+		readonly headroomBytes: number;
+		readonly sharedHeadroomOwner: string;
+		readonly ceilings: Readonly<Record<'cpu' | 'gpu', number>>;
+	},
+): AllocationPlan {
+	const entries: AllocationEntry[] = [];
+	if (footprint.cpuBytes > 0)
+		entries.push({
+			id: `snap-${generation}-${snapSeq}-cpu`,
+			domain: 'cpu',
+			category: 'retained-generation',
+			kind: 'independent',
+			bytes: footprint.cpuBytes,
+			generationKey: `gen-${generation}-snap-${snapSeq}`,
+			generationState: 'retained',
+			provenance: 'g4-read-snapshot',
+			live: true,
+		});
+	if (footprint.gpuBytes > 0)
+		entries.push({
+			id: `snap-${generation}-${snapSeq}-gpu`,
+			domain: 'gpu',
+			category: 'retained-generation',
+			kind: 'independent',
+			bytes: footprint.gpuBytes,
+			generationKey: `gen-${generation}-snap-${snapSeq}`,
+			generationState: 'retained',
+			provenance: 'g4-read-snapshot',
+			live: true,
+		});
+	return {
+		planVersion: 2,
+		planId: `g4-read-snapshot-${generation}-${snapSeq}`,
+		phases: [{ name: 'retained', active: true, entryIds: entries.map((e) => e.id) }],
+		entries,
+		ceilings: footprint.ceilings,
+		headroomBytes: footprint.headroomBytes,
+		sharedHeadroomOwner: footprint.sharedHeadroomOwner,
+		streaming: true,
 	};
 }
 
-function checkIntervalConflict(
-	existingRep: ReplicateState | undefined,
-	reservation: RangeReservationHandle,
-	digests: readonly string[],
-): 'none' | 'idempotent-duplicate' | 'conflicting-duplicate-range' | 'overlapping-committed-range' {
-	if (!existingRep) return 'none';
-	const rangeStart = reservation.firstOrdinal;
-	const rangeEnd = reservation.firstOrdinal + reservation.count;
-	for (const iv of existingRep.intervals) {
-		const ivEnd = iv.firstOrdinal + iv.count;
-		if (iv.firstOrdinal === rangeStart && iv.count === reservation.count) {
-			const sameContent =
-				iv.sequenceId === reservation.sequenceId &&
-				iv.rootDigests.length === digests.length &&
-				iv.rootDigests.every((val, idx) => val === digests[idx]);
-			return sameContent ? 'idempotent-duplicate' : 'conflicting-duplicate-range';
-		}
-		if (rangeStart < ivEnd && iv.firstOrdinal < rangeEnd) return 'overlapping-committed-range';
+function tryCreateReadSnapshotOnRuntime(
+	rt: StoreRuntime,
+	allocationPlanInput?: AllocationPlan,
+): ReadSnapshotResult {
+	if (rt.storeReleased)
+		return freezeContract({
+			ok: false,
+			reason: 'store-released',
+			message: 'Cannot create a retained read snapshot from a released store.',
+		});
+	let snapshotPlan: AllocationPlan;
+	if (allocationPlanInput !== undefined) {
+		const parsed = readAllocationPlan(allocationPlanInput);
+		if (!parsed.ok)
+			return freezeContract({
+				ok: false,
+				reason: 'invalid-allocation-plan',
+				message: 'Retained snapshot allocationPlan is invalid.',
+				issues: parsed.issues,
+			});
+		snapshotPlan = parsed.value;
+	} else {
+		const fp = summarizeResidentFootprintInternal(rt.config.ownership, rt.residentHandles);
+		snapshotPlan = buildSnapshotAllocationPlan(rt.generation, rt.nextSnapshotSeq++, fp);
 	}
-	return 'none';
+	const admitted = admitResidentHoldingInternal(
+		rt.config.ownership,
+		rt.domainSnapshot,
+		'retained-snapshot',
+		snapshotPlan,
+	);
+	if (!admitted.ok)
+		return freezeContract({
+			ok: false,
+			reason: 'allocation-refused',
+			message: admitted.message,
+			...(admitted.refusal ? { refusal: admitted.refusal } : {}),
+		});
+	let snapReleased = false;
+	const snap = cloneStoreState(rt.generation, rt.isProvisional, rt.omittedMassBound, rt.replicates);
+	const reader = createMeasureReader(
+		snap,
+		rt.config.domain,
+		rt.config.ownership,
+		rt.layout,
+		rt.planSpecsBySource,
+		rt.allSourceIds,
+		false,
+		{
+			residentHoldingId: admitted.handle.holdingId,
+			isReleased: () => snapReleased,
+			release: () => {
+				if (snapReleased) return { ok: true, status: 'already-released' };
+				snapReleased = true;
+				return rt.config.ownership.releaseResident(admitted.handle);
+			},
+		},
+	);
+	return Object.freeze({
+		ok: true,
+		reader,
+		residentHandle: admitted.handle,
+		admission: admitted.admission,
+	});
 }
 
 export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasureStore {
@@ -224,6 +355,17 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		throw new Error('RawMeasureStore requires a registered OwnershipLedger.');
 	const layout = freezeContract(assertValid('BasisLayout', readBasisLayout(config.basisLayout)));
 	const domainSnapshot = getRegisteredDomainSnapshot(config.domain)!;
+	const basisUnitIssues = validateBasisUnitsCompatibility(layout, domainSnapshot.units.source);
+	if (basisUnitIssues.length > 0)
+		throw new G4ContractError(
+			'RawMeasureStore basisLayout is incompatible with accepted snapshot units.',
+			basisUnitIssues,
+		);
+	if (config.unitConversion !== undefined) {
+		const convIssues = validateQualifiedUnitConversion(config.unitConversion, '$.unitConversion');
+		if (convIssues.length > 0)
+			throw new G4ContractError('Invalid QualifiedUnitConversion on RawMeasureStore.', convIssues);
+	}
 	if (!Array.isArray(config.plans) || config.plans.length === 0)
 		throw new Error('RawMeasureStore requires at least one registered SamplingPlan.');
 
@@ -251,169 +393,66 @@ export function createRawMeasureStore(config: RawMeasureStoreConfig): RawMeasure
 		planSpecsBySource.set(spec.sourceId, spec);
 	}
 
-	const allSourceIds = Object.freeze([...plansBySource.keys()].sort(compareCodeUnits));
-	const d = layout.dimension;
-	const replicates = new Map<string, ReplicateState>();
-	const committedLaunchKeys = new Set<string>();
-	let generation = 0;
-	let isProvisional = false;
-	let omittedMassBound = 0;
-
-	const getOrCreateRep = (sourceId: string, replicateId: string): ReplicateState => {
-		const key = encodeCanonicalTuple([sourceId, replicateId]);
-		let rep = replicates.get(key);
-		if (!rep) {
-			rep = {
-				sourceId,
-				replicateId,
-				roots: 0,
-				misses: 0,
-				byDomain: new Map(),
-				byLeaf: new Map(),
-				bySequence: new Map(),
-				intervals: [],
-			};
-			replicates.set(key, rep);
-		}
-		return rep;
+	const rt: StoreRuntime = {
+		config,
+		layout,
+		domainSnapshot,
+		plansBySource,
+		planSpecsBySource,
+		allSourceIds: Object.freeze([...plansBySource.keys()].sort(compareCodeUnits)),
+		replicates: new Map<string, ReplicateState>(),
+		committedLaunchKeys: new Set<string>(),
+		residentHandles: [],
+		generation: 0,
+		isProvisional: false,
+		omittedMassBound: 0,
+		storeReleased: false,
+		nextSnapshotSeq: 1,
 	};
 
-	const commitRange = (
-		reservation: RangeReservationHandle,
-		rawRoots: readonly unknown[],
-	): RangeCommitResult => {
-		const rightCheck = config.ownership.inspectCommitRight(reservation, domainSnapshot);
-		if (!rightCheck.ok)
-			return freezeContract({ ok: false, reason: rightCheck.reason, message: rightCheck.message });
-		const plan = plansBySource.get(reservation.sourceId);
-		if (!plan || plan.planKey !== reservation.planKey)
-			return freezeContract({
-				ok: false,
-				reason: 'unknown-plan',
-				message: 'Reservation plan is not registered in this RawMeasureStore.',
-			});
-		const prepared = prepareAndValidateBatch(reservation, rawRoots, plan, layout, config);
-		if (!prepared.ok) return prepared.failure;
-		const { ordered, digests } = prepared.batch;
-
-		const repKey = encodeCanonicalTuple([reservation.sourceId, reservation.replicateId]);
-		const conflict = checkIntervalConflict(replicates.get(repKey), reservation, digests);
-		if (conflict === 'conflicting-duplicate-range' || conflict === 'overlapping-committed-range')
-			return freezeContract({
-				ok: false,
-				reason: conflict,
-				message:
-					conflict === 'conflicting-duplicate-range'
-						? 'Duplicate interval delivery disagrees with previously committed roots.'
-						: 'Unequal overlapping ranges cannot replace committed roots.',
-			});
-		if (conflict === 'idempotent-duplicate') {
-			const consumed = consumeCommitRightInternal(config.ownership, reservation, domainSnapshot);
-			if (!consumed.ok)
-				return freezeContract({ ok: false, reason: consumed.reason, message: consumed.message });
-			return freezeContract({
-				ok: true,
-				generation,
-				committedCount: 0,
-				missCount: 0,
-				idempotentDuplicate: true,
-				quality: isProvisional ? 'provisional' : 'exact',
-			});
-		}
-		if (ordered.some((entry) => committedLaunchKeys.has(entry.root.launchKey)))
-			return freezeContract({
-				ok: false,
-				reason: 'duplicate-launch-identity',
-				message: 'Launch identity was already committed.',
-			});
-
-		const consumed = consumeCommitRightInternal(config.ownership, reservation, domainSnapshot);
-		if (!consumed.ok)
-			return freezeContract({ ok: false, reason: consumed.reason, message: consumed.message });
-
-		const rep = getOrCreateRep(reservation.sourceId, reservation.replicateId);
-		let missCount = 0;
-		for (const { root, leafSums, domainSums } of ordered) {
-			committedLaunchKeys.add(root.launchKey);
-			rep.roots += 1;
-			if (root.isAllMiss) {
-				rep.misses += 1;
-				missCount += 1;
-			}
-			const seq = rep.bySequence.get(root.draw.sequenceId) ?? { roots: 0, misses: 0 };
-			seq.roots += 1;
-			if (root.isAllMiss) seq.misses += 1;
-			rep.bySequence.set(root.draw.sequenceId, seq);
-
-			for (const [leafId, vec] of leafSums.entries()) {
-				let leafAcc = rep.byLeaf.get(leafId);
-				if (!leafAcc) {
-					leafAcc = makeAccum(d);
-					rep.byLeaf.set(leafId, leafAcc);
-				}
-				addLaunchToAccum(leafAcc, vec);
-			}
-			for (const [domKey, domVec] of domainSums.entries()) {
-				let domAcc = rep.byDomain.get(domKey);
-				if (!domAcc) {
-					domAcc = makeAccum(d);
-					rep.byDomain.set(domKey, domAcc);
-				}
-				addLaunchToAccum(domAcc, domVec);
-			}
-			if (root.quality === 'provisional-truncated') {
-				isProvisional = true;
-				omittedMassBound += root.omittedMassBound;
-			}
-		}
-		rep.intervals.push({
-			sequenceId: reservation.sequenceId,
-			firstOrdinal: reservation.firstOrdinal,
-			count: reservation.count,
-			rootDigests: digests,
-		});
-		generation += 1;
-		return freezeContract({
-			ok: true,
-			generation,
-			committedCount: ordered.length,
-			missCount,
-			idempotentDuplicate: false,
-			quality: isProvisional ? 'provisional' : 'exact',
-		});
+	const releaseStore = (): ReleaseResult => {
+		if (rt.storeReleased) return { ok: true, status: 'already-released' };
+		rt.storeReleased = true;
+		for (const handle of rt.residentHandles) rt.config.ownership.releaseResident(handle);
+		return { ok: true, status: 'released' };
 	};
 
 	const liveReader = () =>
 		createMeasureReader(
-			{ generation, isProvisional, omittedMassBound, replicates },
-			config.domain,
-			config.ownership,
-			layout,
-			planSpecsBySource,
-			allSourceIds,
+			{
+				generation: rt.generation,
+				isProvisional: rt.isProvisional,
+				omittedMassBound: rt.omittedMassBound,
+				replicates: rt.replicates,
+			},
+			rt.config.domain,
+			rt.config.ownership,
+			rt.layout,
+			rt.planSpecsBySource,
+			rt.allSourceIds,
 			true,
+			{ residentHoldingId: null, isReleased: () => rt.storeReleased, release: releaseStore },
 		);
 
 	return Object.freeze({
 		contract: 'g4-raw-measure-store/v1',
-		getGeneration: () => generation,
-		commitRange,
+		getGeneration: () => rt.generation,
+		isReleased: () => rt.storeReleased,
+		release: releaseStore,
+		listResidentHandles: () => Object.freeze([...rt.residentHandles]),
+		commitRange: (reservation: RangeReservationHandle, rawRoots: readonly unknown[]) =>
+			commitRangeOnRuntime(rt, reservation, rawRoots),
 		getCommittedCounts: () => liveReader().getCommittedCounts(),
 		deriveReplayMetadata: (sourceId: string) => liveReader().deriveReplayMetadata(sourceId),
 		readRawMeasure: (request: RawReadRequest) => liveReader().readRawMeasure(request),
 		readDomainIntegral: (request: DomainIntegralRequest) =>
 			liveReader().readDomainIntegral(request),
-		createReadSnapshot(): RawMeasureReader {
-			const snap = cloneStoreState(generation, isProvisional, omittedMassBound, replicates);
-			return createMeasureReader(
-				snap,
-				config.domain,
-				config.ownership,
-				layout,
-				planSpecsBySource,
-				allSourceIds,
-				false,
-			);
+		tryCreateReadSnapshot: (allocationPlan?: AllocationPlan) =>
+			tryCreateReadSnapshotOnRuntime(rt, allocationPlan),
+		createReadSnapshot(allocationPlan?: AllocationPlan): RawMeasureReader {
+			const res = tryCreateReadSnapshotOnRuntime(rt, allocationPlan);
+			if (!res.ok) throw new G4ContractError(res.message, res.issues ?? []);
+			return res.reader;
 		},
 	});
 }

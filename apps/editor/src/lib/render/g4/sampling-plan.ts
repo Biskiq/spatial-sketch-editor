@@ -87,6 +87,48 @@ export type CheckedOrdinalInterval = {
 	readonly samplingLaw: SamplingLaw;
 };
 
+export type SpectralQuadratureNodeSpec = {
+	readonly nodeKey: string;
+	readonly wavelengthNm: number;
+	readonly nodeWeight: number;
+	readonly selectionProbability: number;
+	readonly expectedLane?: number;
+};
+
+export type SpectralSamplingSpec =
+	| {
+			readonly kind: 'full-domain-sampling';
+			readonly minNm: number;
+			readonly maxNm: number;
+			readonly expectedLane: number;
+	  }
+	| {
+			readonly kind: 'selected-stratum';
+			readonly expectedLane: number;
+			readonly strata: readonly {
+				readonly stratumId: string;
+				readonly selectionProbability: number;
+				readonly minNm: number;
+				readonly maxNm: number;
+			}[];
+	  }
+	| {
+			readonly kind: 'complete-stratified-bundle';
+			readonly strata: readonly {
+				readonly stratumId: string;
+				readonly sampleCount: number;
+				readonly selectionProbability: number;
+				readonly minNm: number;
+				readonly maxNm: number;
+				readonly expectedLanes: readonly number[];
+			}[];
+	  }
+	| {
+			readonly kind: 'discrete-shared-quadrature';
+			readonly quadratureId: string;
+			readonly nodes: readonly SpectralQuadratureNodeSpec[];
+	  };
+
 export type SamplingPlanSpec = {
 	readonly identityVersion: G4IdentityVersion;
 	readonly recipeVersion: G4RecipeVersion;
@@ -96,6 +138,7 @@ export type SamplingPlanSpec = {
 	readonly measurementEpoch: string;
 	readonly sourceId: string;
 	readonly units: SourceUnits;
+	readonly spectralSampling?: SpectralSamplingSpec;
 	readonly baseGain: number;
 	readonly shapeKey: string;
 	readonly spectrumKey: string;

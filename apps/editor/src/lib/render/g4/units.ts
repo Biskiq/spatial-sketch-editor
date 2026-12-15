@@ -1,31 +1,54 @@
 /**
- * G4 · units, spectral models, gain recombination and linear channel basis.
+ * G4 · units, spectral models, qualified unit conversion and gain recombination.
  *
  * A relative World retains its declared unit throughout. A calibrated run
  * declares explicit conversion to watts or lumens. Watts are never inferred
- * by summing RGB channels. The wavelength interval is pinned to G3's
- * `transport/spectrum.ts` so there is one spectral domain authority.
+ * by summing RGB channels. Incompatible physical units are rejected unless an
+ * explicitly qualified conversion binds observer, efficacy and spectrum. The
+ * wavelength interval is pinned to G3's `transport/spectrum.ts`.
  */
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM } from '../transport/spectrum';
 import {
+	BASIS_CHANNEL_KINDS,
+	basisHasPowerChannel,
+	basisLayoutKey,
+	createBasisLayout,
+	readBasisLayout,
+	validateBasisLayout,
+	validateBasisUnitsCompatibility,
+	type BasisChannel,
+	type BasisChannelKind,
+	type BasisLayout,
+} from './basis-layout';
+import {
 	G4_SPECTRAL_VERSION,
 	G4_UNITS_VERSION,
-	assertValid,
 	encodeCanonicalTuple,
-	freezeContract,
 	issue,
 	isFiniteNumber,
 	isNonEmptyString,
 	isNonNegativeFinite,
 	isPlainObject,
 	isPositiveFinite,
-	isPositiveInteger,
 	resultOf,
 	type G4SpectralVersion,
 	type G4UnitsVersion,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+
+export {
+	BASIS_CHANNEL_KINDS,
+	basisHasPowerChannel,
+	basisLayoutKey,
+	createBasisLayout,
+	readBasisLayout,
+	validateBasisLayout,
+	validateBasisUnitsCompatibility,
+	type BasisChannel,
+	type BasisChannelKind,
+	type BasisLayout,
+};
 
 export const G4_SPECTRAL_MIN_NM = LAMBDA_MIN_NM;
 export const G4_SPECTRAL_MAX_NM = LAMBDA_MAX_NM;
@@ -76,8 +99,8 @@ export type SourceUnits =
 			readonly spectral: SpectralModel;
 	  };
 
+export type PowerUnitSymbol = 'W' | 'lm' | 'relative';
 export type FieldMeasure = 'power' | 'incident-density' | 'radiance' | 'exitance';
-
 export type FieldUnitSymbol =
 	| 'W'
 	| 'W/m2'
@@ -96,55 +119,35 @@ export type FieldUnits = {
 	readonly source: SourceUnits;
 };
 
-export const BASIS_CHANNEL_KINDS = [
-	'linear-rgb',
-	'power',
-	'signed-dual',
-	'spectral-coefficient',
-] as const;
-
-export type BasisChannelKind = (typeof BASIS_CHANNEL_KINDS)[number];
-
-export type BasisChannel = {
-	readonly id: string;
-	readonly kind: BasisChannelKind;
-	readonly signed: boolean;
-	readonly unit: string;
-	/** Optional wavelength or linear-functional label for spectral/dual coordinates. */
-	readonly label?: string;
+/** Explicitly qualified calibrated conversion between W and lm for one spectrum. */
+export type QualifiedUnitConversion = {
+	readonly kind: 'radiometric-photometric';
+	readonly fromUnit: 'W' | 'lm';
+	readonly toUnit: 'W' | 'lm';
+	readonly observer: 'cie-1931-2deg';
+	readonly efficacyLmPerW: number;
+	readonly spectrumKey: string;
 };
 
-/**
- * Versioned linear observation basis.
- *
- * RGB plus independent power is 4 scalar channels (`3 linear-rgb + 1 power`);
- * signed dual channels allow negative coordinates via known linear maps; a
- * missing power channel cannot answer a power query.
- */
-export type BasisLayout = {
-	readonly layoutVersion: 1;
-	readonly dimension: number;
-	readonly channels: readonly BasisChannel[];
+const add = (issues: ValidationIssue[], path: string, code: string, message: string): void => {
+	issues.push(issue(path, code, message));
 };
 
 function checkSpectralModel(model: unknown, path: string, issues: ValidationIssue[]): void {
 	if (!isPlainObject(model)) {
-		issues.push(issue(path, 'missing-spectral-model', 'A spectral model is required.'));
+		add(issues, path, 'missing-spectral-model', 'A spectral model is required.');
 		return;
 	}
 	if (model.modelVersion !== G4_SPECTRAL_VERSION)
-		issues.push(
-			issue(
-				`${path}.modelVersion`,
-				'unsupported-spectral-model-version',
-				'Unsupported spectral model version.',
-			),
+		add(
+			issues,
+			`${path}.modelVersion`,
+			'unsupported-spectral-model-version',
+			'Unsupported spectral model version.',
 		);
 	if (model.kind === 'rgb') {
 		if (model.space !== 'linear-rec709')
-			issues.push(
-				issue(`${path}.space`, 'unsupported-rgb-space', 'RGB transport is linear Rec.709.'),
-			);
+			add(issues, `${path}.space`, 'unsupported-rgb-space', 'RGB transport is linear Rec.709.');
 		return;
 	}
 	if (model.kind === 'monochromatic') {
@@ -153,51 +156,41 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 			model.wavelengthNm < LAMBDA_MIN_NM ||
 			model.wavelengthNm > LAMBDA_MAX_NM
 		)
-			issues.push(
-				issue(
-					`${path}.wavelengthNm`,
-					'wavelength-out-of-range',
-					'Wavelength lies outside the pinned 380–780 nm interval.',
-				),
+			add(
+				issues,
+				`${path}.wavelengthNm`,
+				'wavelength-out-of-range',
+				'Wavelength lies outside 380–780 nm.',
 			);
 		return;
 	}
 	if (model.kind === 'coupled-spectral') {
 		if (model.observer !== 'cie-1931-2deg')
-			issues.push(
-				issue(
-					`${path}.observer`,
-					'unsupported-observer',
-					'Coupled spectral transport uses the pinned CIE 1931 2° observer.',
-				),
-			);
+			add(issues, `${path}.observer`, 'unsupported-observer', 'Coupled spectral uses CIE 1931 2°.');
 		if (model.basisVersion !== 1)
-			issues.push(
-				issue(
-					`${path}.basisVersion`,
-					'unsupported-basis-version',
-					'Unsupported spectral basis version.',
-				),
+			add(
+				issues,
+				`${path}.basisVersion`,
+				'unsupported-basis-version',
+				'Unsupported spectral basis version.',
 			);
 		if (model.minNm !== LAMBDA_MIN_NM || model.maxNm !== LAMBDA_MAX_NM)
-			issues.push(
-				issue(
-					`${path}.minNm`,
-					'spectral-range-mismatch',
-					'Coupled spectral transport uses 380–780 nm.',
-				),
+			add(
+				issues,
+				`${path}.minNm`,
+				'spectral-range-mismatch',
+				'Coupled spectral transport uses 380–780 nm.',
 			);
 		if (model.quadrature !== 'coupled-lanes' && model.quadrature !== 'shared-nodes')
-			issues.push(
-				issue(
-					`${path}.quadrature`,
-					'unsupported-quadrature',
-					'Quadrature must be coupled-lanes or shared-nodes.',
-				),
+			add(
+				issues,
+				`${path}.quadrature`,
+				'unsupported-quadrature',
+				'Quadrature must be coupled-lanes or shared-nodes.',
 			);
 		return;
 	}
-	issues.push(issue(`${path}.kind`, 'unknown-spectral-model', 'Unknown spectral model kind.'));
+	add(issues, `${path}.kind`, 'unknown-spectral-model', 'Unknown spectral model kind.');
 }
 
 export function validateSpectralModel(model: unknown, path = '$'): ValidationIssue[] {
@@ -209,96 +202,85 @@ export function validateSpectralModel(model: unknown, path = '$'): ValidationIss
 export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {
-		issues.push(issue(path, 'missing-source-units', 'Source units are required.'));
+		add(issues, path, 'missing-source-units', 'Source units are required.');
 		return issues;
 	}
 	checkSpectralModel(value.spectral, `${path}.spectral`, issues);
 	if (value.kind === 'relative') {
 		if (value.powerUnit !== 'relative')
-			issues.push(
-				issue(
-					`${path}.powerUnit`,
-					'relative-unit-mismatch',
-					'A relative source declares relative power.',
-				),
+			add(
+				issues,
+				`${path}.powerUnit`,
+				'relative-unit-mismatch',
+				'A relative source declares relative power.',
 			);
 		if (!isFiniteNumber(value.exponent))
-			issues.push(
-				issue(`${path}.exponent`, 'invalid-exponent', 'Relative exponent must be finite.'),
-			);
+			add(issues, `${path}.exponent`, 'invalid-exponent', 'Relative exponent must be finite.');
 		return issues;
 	}
 	if (value.kind === 'radiometric') {
 		if (value.powerUnit !== 'W')
-			issues.push(
-				issue(
-					`${path}.powerUnit`,
-					'radiometric-unit-mismatch',
-					'A radiometric source declares watts.',
-				),
+			add(
+				issues,
+				`${path}.powerUnit`,
+				'radiometric-unit-mismatch',
+				'A radiometric source declares watts.',
 			);
 		if (!isPositiveFinite(value.spectrumScale))
-			issues.push(
-				issue(
-					`${path}.spectrumScale`,
-					'invalid-spectrum-scale',
-					'Spectrum scale must be positive and finite.',
-				),
+			add(
+				issues,
+				`${path}.spectrumScale`,
+				'invalid-spectrum-scale',
+				'Spectrum scale must be positive and finite.',
 			);
 		if (!isPositiveFinite(value.powerConversion))
-			issues.push(
-				issue(
-					`${path}.powerConversion`,
-					'invalid-power-conversion',
-					'Power conversion must be positive and finite.',
-				),
+			add(
+				issues,
+				`${path}.powerConversion`,
+				'invalid-power-conversion',
+				'Power conversion must be positive and finite.',
 			);
 		return issues;
 	}
 	if (value.kind === 'photometric') {
 		if (value.powerUnit !== 'lm')
-			issues.push(
-				issue(
-					`${path}.powerUnit`,
-					'photometric-unit-mismatch',
-					'A photometric source declares lumens.',
-				),
+			add(
+				issues,
+				`${path}.powerUnit`,
+				'photometric-unit-mismatch',
+				'A photometric source declares lumens.',
 			);
 		if (value.observer !== 'cie-1931-2deg')
-			issues.push(
-				issue(
-					`${path}.observer`,
-					'missing-photometric-observer',
-					'A photometric source needs an explicit observer.',
-				),
+			add(
+				issues,
+				`${path}.observer`,
+				'missing-photometric-observer',
+				'A photometric source needs an explicit observer.',
 			);
 		if (!isPositiveFinite(value.efficacyLmPerW))
-			issues.push(
-				issue(
-					`${path}.efficacyLmPerW`,
-					'invalid-efficacy',
-					'Efficacy must be positive and finite.',
-				),
+			add(
+				issues,
+				`${path}.efficacyLmPerW`,
+				'invalid-efficacy',
+				'Efficacy must be positive and finite.',
 			);
 		if (!isPositiveFinite(value.spectrumScale))
-			issues.push(
-				issue(
-					`${path}.spectrumScale`,
-					'invalid-spectrum-scale',
-					'Spectrum scale must be positive and finite.',
-				),
+			add(
+				issues,
+				`${path}.spectrumScale`,
+				'invalid-spectrum-scale',
+				'Spectrum scale must be positive and finite.',
 			);
 		if (!isPositiveFinite(value.powerConversion))
-			issues.push(
-				issue(
-					`${path}.powerConversion`,
-					'invalid-power-conversion',
-					'Power conversion must be positive and finite.',
-				),
+			add(
+				issues,
+				`${path}.powerConversion`,
+				'invalid-power-conversion',
+				'Power conversion must be positive and finite.',
 			);
 		return issues;
 	}
-	issues.push(issue(`${path}.kind`, 'unknown-source-unit-kind', 'Unknown source unit kind.'));
+	add(issues, `${path}.kind`, 'unknown-source-unit-kind', 'Unknown source unit kind.');
 	return issues;
 }
 
@@ -323,34 +305,32 @@ export function expectedUnitSymbol(
 export function validateFieldUnits(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isPlainObject(value)) {
-		issues.push(issue(path, 'missing-field-units', 'Field units are required.'));
+		add(issues, path, 'missing-field-units', 'Field units are required.');
 		return issues;
 	}
 	if (value.unitsVersion !== G4_UNITS_VERSION)
-		issues.push(
-			issue(
-				`${path}.unitsVersion`,
-				'unsupported-units-version',
-				'Unsupported units contract version.',
-			),
+		add(
+			issues,
+			`${path}.unitsVersion`,
+			'unsupported-units-version',
+			'Unsupported units contract version.',
 		);
 	if (!['power', 'incident-density', 'radiance', 'exitance'].includes(String(value.measure)))
-		issues.push(issue(`${path}.measure`, 'unknown-field-measure', 'Unknown field measure.'));
-	for (const problem of validateSourceUnits(value.source, `${path}.source`)) issues.push(problem);
+		add(issues, `${path}.measure`, 'unknown-field-measure', 'Unknown field measure.');
+	issues.push(...validateSourceUnits(value.source, `${path}.source`));
 	if (!isNonEmptyString(value.unit)) {
-		issues.push(issue(`${path}.unit`, 'missing-unit-symbol', 'Field unit symbol is required.'));
+		add(issues, `${path}.unit`, 'missing-unit-symbol', 'Field unit symbol is required.');
 	} else {
 		const expected = expectedUnitSymbol(
 			value.measure as FieldMeasure,
 			isPlainObject(value.source) ? value.source.powerUnit : undefined,
 		);
 		if (expected !== null && value.unit !== expected)
-			issues.push(
-				issue(
-					`${path}.unit`,
-					'unit-symbol-mismatch',
-					`Expected ${expected} for this measure and source scale.`,
-				),
+			add(
+				issues,
+				`${path}.unit`,
+				'unit-symbol-mismatch',
+				`Expected ${expected} for this measure and source scale.`,
 			);
 	}
 	return issues;
@@ -389,11 +369,154 @@ export function samePowerBasis(a: SourceUnits, b: SourceUnits): boolean {
 		return (
 			a.observer === b.observer &&
 			a.efficacyLmPerW === b.efficacyLmPerW &&
+			a.spectrumScale === b.spectrumScale &&
 			a.powerConversion === b.powerConversion
 		);
 	if (a.kind === 'radiometric' && b.kind === 'radiometric')
-		return a.powerConversion === b.powerConversion;
+		return a.spectrumScale === b.spectrumScale && a.powerConversion === b.powerConversion;
 	return false;
+}
+
+export function validateQualifiedUnitConversion(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!isPlainObject(value)) {
+		add(
+			issues,
+			path,
+			'invalid-unit-conversion',
+			'Qualified unit conversion must be a plain object.',
+		);
+		return issues;
+	}
+	if (value.kind !== 'radiometric-photometric')
+		add(
+			issues,
+			`${path}.kind`,
+			'unknown-unit-conversion',
+			'Only radiometric-photometric conversion is qualified.',
+		);
+	if (value.fromUnit !== 'W' && value.fromUnit !== 'lm')
+		add(issues, `${path}.fromUnit`, 'invalid-conversion-unit', 'fromUnit must be W or lm.');
+	if (value.toUnit !== 'W' && value.toUnit !== 'lm')
+		add(issues, `${path}.toUnit`, 'invalid-conversion-unit', 'toUnit must be W or lm.');
+	if (value.fromUnit === value.toUnit)
+		add(issues, path, 'degenerate-unit-conversion', 'fromUnit and toUnit must differ.');
+	if (value.observer !== 'cie-1931-2deg')
+		add(
+			issues,
+			`${path}.observer`,
+			'unsupported-conversion-observer',
+			'Observer must be cie-1931-2deg.',
+		);
+	if (!isPositiveFinite(value.efficacyLmPerW))
+		add(
+			issues,
+			`${path}.efficacyLmPerW`,
+			'invalid-efficacy',
+			'efficacyLmPerW must be positive and finite.',
+		);
+	if (!isNonEmptyString(value.spectrumKey))
+		add(
+			issues,
+			`${path}.spectrumKey`,
+			'missing-conversion-spectrum',
+			'Conversion must bind spectrumKey.',
+		);
+	return issues;
+}
+
+/**
+ * Resolve exact unit conversion factor from an incident power unit to a target
+ * power unit. Rejects any mismatch unless a matching QualifiedUnitConversion
+ * binds observer, efficacy and spectrumKey; never converts relative <-> calibrated.
+ */
+export function resolveUnitConversionFactor(
+	fromUnit: PowerUnitSymbol,
+	toUnit: PowerUnitSymbol,
+	options: {
+		readonly conversion?: QualifiedUnitConversion;
+		readonly expectedSpectrumKey?: string;
+		readonly photometricUnits?: Extract<SourceUnits, { readonly kind: 'photometric' }>;
+	} = {},
+	path = '$',
+): ValidationResult<number> {
+	if (fromUnit === toUnit) return { ok: true, value: 1 };
+	if (fromUnit === 'relative' || toUnit === 'relative')
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'incompatible-physical-units',
+					`Cannot convert between ${fromUnit} and ${toUnit}; relative scales never mix with calibrated units.`,
+				),
+			],
+		};
+	if (!options.conversion)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'incompatible-physical-units',
+					`Incompatible physical units (${fromUnit} -> ${toUnit}) without an explicitly qualified conversion.`,
+				),
+			],
+		};
+	const convIssues = validateQualifiedUnitConversion(options.conversion, `${path}.unitConversion`);
+	if (convIssues.length) return { ok: false, issues: convIssues };
+	const conv = options.conversion;
+	if (conv.fromUnit !== fromUnit || conv.toUnit !== toUnit)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'unit-conversion-direction-mismatch',
+					`Qualified conversion maps ${conv.fromUnit} -> ${conv.toUnit}, not ${fromUnit} -> ${toUnit}.`,
+				),
+			],
+		};
+	if (options.expectedSpectrumKey && conv.spectrumKey !== options.expectedSpectrumKey)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'unit-conversion-spectrum-mismatch',
+					`Qualified conversion spectrum "${conv.spectrumKey}" disagrees with source spectrum "${options.expectedSpectrumKey}".`,
+				),
+			],
+		};
+	if (
+		options.photometricUnits &&
+		(options.photometricUnits.observer !== conv.observer ||
+			options.photometricUnits.efficacyLmPerW !== conv.efficacyLmPerW)
+	)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'unit-conversion-efficacy-mismatch',
+					'Qualified conversion efficacy/observer disagrees with photometric source units.',
+				),
+			],
+		};
+	const factor =
+		fromUnit === 'W' && toUnit === 'lm' ? conv.efficacyLmPerW : 1 / conv.efficacyLmPerW;
+	if (!isPositiveFinite(factor))
+		return {
+			ok: false,
+			issues: [
+				issue(
+					path,
+					'non-finite-unit-conversion',
+					'Unit conversion factor must stay positive and finite.',
+				),
+			],
+		};
+	return { ok: true, value: factor };
 }
 
 export type GainResolution =
@@ -403,15 +526,18 @@ export type GainResolution =
 export function resolveGain(gain: number, baseGain: number): ValidationResult<GainResolution> {
 	const issues: ValidationIssue[] = [];
 	if (!isFiniteNumber(gain) || gain < 0)
-		issues.push(issue('$.gain', 'invalid-gain', 'Gain must be finite and nonnegative.'));
+		add(issues, '$.gain', 'invalid-gain', 'Gain must be finite and nonnegative.');
 	if (!isPositiveFinite(baseGain))
-		issues.push(issue('$.baseGain', 'invalid-base-gain', 'Base gain must be positive and finite.'));
+		add(issues, '$.baseGain', 'invalid-base-gain', 'Base gain must be positive and finite.');
 	if (issues.length) return { ok: false, issues };
-	return {
-		ok: true,
-		value:
-			gain === 0 ? { state: 'hidden', factor: 0 } : { state: 'active', factor: gain / baseGain },
-	};
+	if (gain === 0) return { ok: true, value: { state: 'hidden', factor: 0 } };
+	const factor = gain / baseGain;
+	if (!isPositiveFinite(factor))
+		return {
+			ok: false,
+			issues: [issue('$', 'non-finite-gain-result', 'Gain ratio must stay positive and finite.')],
+		};
+	return { ok: true, value: { state: 'active', factor } };
 }
 
 export function applyGain(
@@ -425,14 +551,13 @@ export function applyGain(
 		? isFiniteNumber(baseValue)
 		: isNonNegativeFinite(baseValue);
 	if (!validBase)
-		issues.push(
-			issue(
-				'$.baseValue',
-				'invalid-base-value',
-				options.allowSigned
-					? 'Base value must be finite.'
-					: 'Base value must be finite and nonnegative.',
-			),
+		add(
+			issues,
+			'$.baseValue',
+			'invalid-base-value',
+			options.allowSigned
+				? 'Base value must be finite.'
+				: 'Base value must be finite and nonnegative.',
 		);
 	const resolved = resolveGain(gain, baseGain);
 	if (!resolved.ok) return { ok: false, issues: [...issues, ...resolved.issues] };
@@ -444,130 +569,4 @@ export function applyGain(
 			issues: [issue('$', 'non-finite-gain-result', 'Gain recombination must stay finite.')],
 		};
 	return { ok: true, value };
-}
-
-export function validateBasisLayout(value: unknown, path = '$'): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (!isPlainObject(value)) {
-		issues.push(issue(path, 'missing-basis-layout', 'A versioned basis layout is required.'));
-		return issues;
-	}
-	if (value.layoutVersion !== 1)
-		issues.push(
-			issue(
-				`${path}.layoutVersion`,
-				'unsupported-layout-version',
-				'Unsupported basis layout version.',
-			),
-		);
-	if (!isPositiveInteger(value.dimension))
-		issues.push(
-			issue(
-				`${path}.dimension`,
-				'invalid-basis-dimension',
-				'Basis dimension must be a positive safe integer.',
-			),
-		);
-	const channels = value.channels;
-	if (!Array.isArray(channels) || channels.length === 0) {
-		issues.push(
-			issue(`${path}.channels`, 'missing-basis-channels', 'Basis layout needs scalar channels.'),
-		);
-		return issues;
-	}
-	if (isPositiveInteger(value.dimension) && channels.length !== value.dimension)
-		issues.push(
-			issue(
-				`${path}.dimension`,
-				'basis-dimension-mismatch',
-				'Basis dimension must equal the number of scalar channels.',
-			),
-		);
-	const ids = new Set<string>();
-	let rgbCount = 0;
-	let powerCount = 0;
-	channels.forEach((raw, index) => {
-		const base = `${path}.channels[${index}]`;
-		if (!isPlainObject(raw)) {
-			issues.push(issue(base, 'invalid-basis-channel', 'A basis channel must be a plain object.'));
-			return;
-		}
-		if (!isNonEmptyString(raw.id))
-			issues.push(issue(`${base}.id`, 'invalid-basis-channel-id', 'Basis channel id is required.'));
-		else if (ids.has(raw.id))
-			issues.push(
-				issue(`${base}.id`, 'duplicate-basis-channel', 'Basis channel ids must be unique.'),
-			);
-		else ids.add(raw.id);
-		if (!BASIS_CHANNEL_KINDS.includes(raw.kind as BasisChannelKind)) {
-			issues.push(issue(`${base}.kind`, 'unknown-channel-kind', 'Unknown basis channel kind.'));
-		} else {
-			if (raw.kind === 'linear-rgb') rgbCount += 1;
-			if (raw.kind === 'power') powerCount += 1;
-		}
-		if (typeof raw.signed !== 'boolean') {
-			issues.push(
-				issue(
-					`${base}.signed`,
-					'invalid-channel-signedness',
-					'Channel signedness must be boolean.',
-				),
-			);
-		} else if (raw.kind === 'signed-dual' && raw.signed !== true) {
-			issues.push(
-				issue(`${base}.signed`, 'dual-channel-not-signed', 'Signed-dual channels must allow sign.'),
-			);
-		} else if (raw.kind !== 'signed-dual' && raw.signed === true) {
-			issues.push(
-				issue(
-					`${base}.signed`,
-					'nondual-channel-signed',
-					'Only signed-dual channels may allow sign; linear RGB, power and spectral coordinates are nonnegative.',
-				),
-			);
-		}
-		if (!isNonEmptyString(raw.unit))
-			issues.push(issue(`${base}.unit`, 'missing-channel-unit', 'Basis channel unit is required.'));
-		if (raw.label !== undefined && !isNonEmptyString(raw.label))
-			issues.push(
-				issue(
-					`${base}.label`,
-					'invalid-channel-label',
-					'Optional label must be a nonempty string.',
-				),
-			);
-	});
-	if (rgbCount > 0 && rgbCount !== 3)
-		issues.push(
-			issue(
-				`${path}.channels`,
-				'incomplete-rgb-triple',
-				'Linear RGB channels must appear as a complete three-channel triple.',
-			),
-		);
-	if (powerCount > 1)
-		issues.push(
-			issue(
-				`${path}.channels`,
-				'duplicate-power-channel',
-				'At most one scalar power channel may be declared in a basis layout.',
-			),
-		);
-	return issues;
-}
-
-export function readBasisLayout(value: unknown, path = '$'): ValidationResult<BasisLayout> {
-	return resultOf<BasisLayout>(validateBasisLayout(value, path), value);
-}
-
-export function createBasisLayout(value: BasisLayout): BasisLayout {
-	return freezeContract(assertValid('BasisLayout', readBasisLayout(value)));
-}
-
-export function basisLayoutKey(layout: BasisLayout): string {
-	return encodeCanonicalTuple(['g4-basis-layout/v1', layout]);
-}
-
-export function basisHasPowerChannel(layout: BasisLayout): boolean {
-	return layout.channels.some((channel) => channel.kind === 'power');
 }

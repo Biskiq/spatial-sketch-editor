@@ -238,6 +238,37 @@ export function makeSamplingPlan(
 	snapshot: AcceptedSnapshot,
 	overrides: Partial<SamplingPlanSpec> = {},
 ): SamplingPlan {
+	const units = overrides.units ?? snapshot.units.source;
+	const defaultSpectralSampling: SamplingPlanSpec['spectralSampling'] =
+		units.spectral.kind === 'rgb'
+			? undefined
+			: units.spectral.kind === 'monochromatic'
+				? {
+						kind: 'full-domain-sampling',
+						minNm: units.spectral.wavelengthNm,
+						maxNm: units.spectral.wavelengthNm,
+						expectedLane: 0,
+					}
+				: units.spectral.quadrature === 'shared-nodes'
+					? {
+							kind: 'discrete-shared-quadrature',
+							quadratureId: 'q-default',
+							nodes: [
+								{
+									nodeKey: 'n-550',
+									wavelengthNm: 550,
+									nodeWeight: 1,
+									selectionProbability: 1,
+									expectedLane: 0,
+								},
+							],
+						}
+					: {
+							kind: 'full-domain-sampling',
+							minNm: 380,
+							maxNm: 780,
+							expectedLane: 0,
+						};
 	const baseSpec: SamplingPlanSpec = {
 		identityVersion: G4_IDENTITY_VERSION,
 		recipeVersion: G4_RECIPE_VERSION,
@@ -246,7 +277,8 @@ export function makeSamplingPlan(
 		snapshotKey: acceptedSnapshotKey(snapshot),
 		measurementEpoch: 'epoch-1',
 		sourceId: 'src-A',
-		units: snapshot.units.source,
+		units,
+		...(defaultSpectralSampling ? { spectralSampling: defaultSpectralSampling } : {}),
 		baseGain: 3,
 		shapeKey: 'rect-1',
 		spectrumKey: 'spec-1',

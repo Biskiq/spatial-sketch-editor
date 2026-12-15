@@ -4,7 +4,8 @@
  * Enforces executable closure of one root launch against the trusted
  * SamplingPlan and AcceptedDomain. Prefix eligibility (`hasSpecular && !hasDiffuse`)
  * is checked unconditionally on EVERY incident observation BEFORE inspecting
- * any scalar or spectral magnitude.
+ * any scalar or spectral magnitude. Spectral lanes and physical units are bound
+ * to the closed history tree and sampling plan at admission.
  */
 import type { Vec3 } from '../atmosphere/types';
 import {
@@ -35,7 +36,7 @@ import {
 	type MediumStackEntry,
 } from './incident-ancestry';
 import {
-	payloadMatchesSpectralModel,
+	validatePayloadAgainstPlan,
 	validateSinkPayload,
 	type RgbControlPayload,
 	type SinkPayload,
@@ -48,6 +49,7 @@ import {
 	type SamplingPlan,
 	type SamplingPlanSpec,
 } from './sampling-plan';
+import type { QualifiedUnitConversion } from './units';
 
 export type { DescendantOutcome, DescendantStatus, HistoryNode, MediumStackEntry };
 
@@ -119,6 +121,56 @@ export function isRegisteredClosedRoot(value: unknown): value is ClosedRootRecor
 	);
 }
 
+function validateSpectralHistoryBinding(
+	payload: SpectralContributionPayload,
+	node: HistoryNode,
+	seenRootLanes: Set<string>,
+	base: string,
+	issues: ValidationIssue[],
+): void {
+	const expectedAncestry = encodeCanonicalTuple([node.splitAncestry]);
+	let containsNodeLane = false;
+	payload.lanes.forEach((lane, idx) => {
+		if (encodeCanonicalTuple([lane.splitAncestry]) !== expectedAncestry)
+			issues.push(
+				issue(
+					`${base}.payload.lanes[${idx}].splitAncestry`,
+					'lane-ancestry-mismatch',
+					`Spectral lane splitAncestry disagrees with owning history node "${node.historyId}".`,
+				),
+			);
+		if (lane.lane === node.lane) containsNodeLane = true;
+		const rootLaneKey = encodeCanonicalTuple([lane.lane, lane.splitAncestry]);
+		if (seenRootLanes.has(rootLaneKey))
+			issues.push(
+				issue(
+					`${base}.payload.lanes[${idx}]`,
+					'duplicate-root-lane-contribution',
+					`Duplicate (lane=${lane.lane}, splitAncestry) contribution across root incident sinks.`,
+				),
+			);
+		seenRootLanes.add(rootLaneKey);
+	});
+	if (payload.lanes.length === 1) {
+		if (payload.lanes[0]!.lane !== node.lane)
+			issues.push(
+				issue(
+					`${base}.payload.lanes[0].lane`,
+					'lane-history-mismatch',
+					`Single-lane spectral deposit lane ${payload.lanes[0]!.lane} disagrees with history node lane ${node.lane}.`,
+				),
+			);
+	} else if (!containsNodeLane) {
+		issues.push(
+			issue(
+				`${base}.payload.lanes`,
+				'missing-hero-lane-in-bundle',
+				`Coupled spectral bundle must include its owning history node lane ${node.lane}.`,
+			),
+		);
+	}
+}
+
 function bindSinkEvents(
 	rawSinks: unknown,
 	byId: ReadonlyMap<string, HistoryNode>,
@@ -127,6 +179,7 @@ function bindSinkEvents(
 	domain: AcceptedDomain,
 	resolvedDraw: ResolvedDraw | null,
 	allowBoundedTruncation: boolean,
+	unitConversion: QualifiedUnitConversion | undefined,
 	issues: ValidationIssue[],
 ): {
 	readonly deposits: BoundIncidentDeposit[];
@@ -143,6 +196,7 @@ function bindSinkEvents(
 		return { deposits, sinksByHistory, hasTruncated, omittedMassBound };
 	}
 	const seenEventIds = new Set<string>();
+	const seenRootLanes = new Set<string>();
 	rawSinks.forEach((rawSink, index) => {
 		const base = `$.sink[${index}]`;
 		if (!isPlainObject(rawSink)) {
@@ -204,6 +258,14 @@ function bindSinkEvents(
 			if (sink.payload.outcome === 'truncated') {
 				hasTruncated = true;
 				omittedMassBound += sink.payload.omittedMassBound ?? 0;
+				if (!Number.isFinite(omittedMassBound))
+					issues.push(
+						issue(
+							`${base}.payload.omittedMassBound`,
+							'numerical-overflow',
+							'Accumulated omittedMassBound overflowed finite range.',
+						),
+					);
 				if (!allowBoundedTruncation)
 					issues.push(
 						issue(
@@ -230,14 +292,11 @@ function bindSinkEvents(
 			);
 			return;
 		}
-		if (!payloadMatchesSpectralModel(sink.payload, spec.units.spectral))
-			issues.push(
-				issue(
-					`${base}.payload`,
-					'sink-spectral-model-mismatch',
-					'Incident payload spectral mode disagrees with plan.',
-				),
-			);
+		validatePayloadAgainstPlan(sink.payload, spec, unitConversion, `${base}.payload`, issues);
+		if (sink.payload.kind === 'spectral-contribution') {
+			const node = byId.get(sink.historyId)!;
+			validateSpectralHistoryBinding(sink.payload, node, seenRootLanes, base, issues);
+		}
 		if (!isUnitVec3(sink.incomingDirection)) {
 			issues.push(
 				issue(
@@ -339,7 +398,10 @@ export function admitClosedRootHistory(
 	raw: unknown,
 	plan: SamplingPlan,
 	domain: AcceptedDomain,
-	options: { readonly allowBoundedTruncation?: boolean } = {},
+	options: {
+		readonly allowBoundedTruncation?: boolean;
+		readonly unitConversion?: QualifiedUnitConversion;
+	} = {},
 ): ValidationResult<ClosedRootRecord> {
 	const issues: ValidationIssue[] = [];
 	const spec = getRegisteredPlanSpec(plan);
@@ -479,6 +541,7 @@ export function admitClosedRootHistory(
 		domain,
 		resolvedDraw,
 		Boolean(options.allowBoundedTruncation),
+		options.unitConversion,
 		issues,
 	);
 	reconcileNodeSinks(nodes, bound.sinksByHistory, issues);

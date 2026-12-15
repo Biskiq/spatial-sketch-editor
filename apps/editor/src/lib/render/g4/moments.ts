@@ -1,5 +1,5 @@
 /**
- * G4 · second-moment linear algebra witness and IID covariance of the mean.
+ * G4 · second-moment linear algebra witness and sampling-law-aware covariance of the mean.
  *
  * Independent comparison format: full symmetric `d × d` matrix or its upper
  * triangle by rows ordered by the actual channel list. For `0 <= i <= j < d`,
@@ -53,10 +53,46 @@ export function outerProductUpperTriangle(vector: readonly number[]): readonly n
 	for (let i = 0; i < d; i++) {
 		const xi = vector[i]!;
 		for (let j = i; j < d; j++) {
-			out[slot++] = xi * vector[j]!;
+			const prod = xi * vector[j]!;
+			if (!Number.isFinite(prod))
+				throw new Error(`Outer product overflowed finite range at (${i}, ${j}).`);
+			out[slot++] = prod;
 		}
 	}
 	return Object.freeze(out);
+}
+
+/** Non-throwing checked outer product `x x^T` for atomic commit preparation. */
+export function checkedOuterProductUpperTriangle(
+	vector: readonly number[],
+): ValidationResult<readonly number[]> {
+	if (!Array.isArray(vector) || vector.length === 0 || !vector.every(isFiniteNumber))
+		return {
+			ok: false,
+			issues: [issue('$', 'invalid-vector', 'Outer product requires a nonempty finite vector.')],
+		};
+	const d = vector.length;
+	const out = new Array<number>(upperTriangleLength(d));
+	let slot = 0;
+	for (let i = 0; i < d; i++) {
+		const xi = vector[i]!;
+		for (let j = i; j < d; j++) {
+			const prod = xi * vector[j]!;
+			if (!Number.isFinite(prod))
+				return {
+					ok: false,
+					issues: [
+						issue(
+							`$[${i}][${j}]`,
+							'numerical-overflow',
+							`Second-moment outer product overflowed finite range at (${i}, ${j}).`,
+						),
+					],
+				};
+			out[slot++] = prod;
+		}
+	}
+	return { ok: true, value: Object.freeze(out) };
 }
 
 /** Expand row-major upper triangle into a symmetric `d × d` matrix. */
@@ -209,6 +245,17 @@ export function validateSecondMomentWitness(
 	return issues;
 }
 
+export type UncertaintyEstimatorKind = 'within-replicate-iid' | 'independent-replicates';
+
+export type UncertaintyWithholdReason =
+	| 'insufficient-samples'
+	| 'invalid-inputs'
+	| 'non-iid-sampling-law'
+	| 'heterogeneous-sampling-laws'
+	| 'unequal-replicate-counts'
+	| 'mismatched-rqmc-prefixes'
+	| 'unsupported-sampling-design';
+
 export type IidMeanCovarianceResult =
 	| {
 			readonly ok: true;
@@ -219,6 +266,21 @@ export type IidMeanCovarianceResult =
 	| {
 			readonly ok: false;
 			readonly reason: 'insufficient-samples' | 'invalid-inputs';
+			readonly message: string;
+	  };
+
+export type MeanCovarianceResult =
+	| {
+			readonly ok: true;
+			readonly estimator: UncertaintyEstimatorKind;
+			readonly samplingLawKind: 'iid' | 'rqmc-prefix';
+			readonly count: number;
+			readonly upperTriangle: readonly number[];
+			readonly fullMatrix: readonly (readonly number[])[];
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: UncertaintyWithholdReason;
 			readonly message: string;
 	  };
 
@@ -262,19 +324,89 @@ export function iidMeanCovariance(
 			message: 'sumXXUpper length disagrees with sumX dimension.',
 		};
 	const denom = count * (count - 1);
+	if (!Number.isFinite(denom) || denom <= 0)
+		return { ok: false, reason: 'invalid-inputs', message: 'Denominator overflowed finite range.' };
 	const covUpper = new Array<number>(sumXXUpper.length);
 	let slot = 0;
 	for (let i = 0; i < d; i++) {
 		for (let j = i; j < d; j++) {
-			const centered = sumXXUpper[slot]! - (sumX[i]! * sumX[j]!) / count;
-			// Clamp tiny negative floating-point roundoff on exact zero-variance diagonals only.
+			const meanProd = (sumX[i]! / count) * sumX[j]!;
+			const centered = sumXXUpper[slot]! - meanProd;
 			const value = i === j && centered < 0 && centered > -1e-14 ? 0 : centered / denom;
+			if (!Number.isFinite(value))
+				return {
+					ok: false,
+					reason: 'invalid-inputs',
+					message: 'Covariance arithmetic overflowed finite range.',
+				};
 			covUpper[slot++] = value;
 		}
 	}
 	return freezeContract({
 		ok: true,
 		count,
+		upperTriangle: covUpper,
+		fullMatrix: expandUpperTriangleToFullMatrix(covUpper, d),
+	});
+}
+
+/**
+ * Unbiased covariance of the grand mean across `R >= 2` independent,
+ * identically distributed balanced replicate means `Y_1, ..., Y_R`:
+ * `Σ_r (Y_r - Ȳ)(Y_r - Ȳ)^T / (R (R - 1))`.
+ */
+export function replicateMeanCovariance(
+	replicateMeans: readonly (readonly number[])[],
+): IidMeanCovarianceResult {
+	if (!Array.isArray(replicateMeans))
+		return { ok: false, reason: 'invalid-inputs', message: 'Replicate means array is required.' };
+	const rCount = replicateMeans.length;
+	if (rCount < 2)
+		return {
+			ok: false,
+			reason: 'insufficient-samples',
+			message: `Replicate-level covariance requires at least 2 independent replicates (got ${rCount}).`,
+		};
+	const first = replicateMeans[0];
+	if (!Array.isArray(first) || first.length === 0)
+		return { ok: false, reason: 'invalid-inputs', message: 'Replicate means must be nonempty.' };
+	const d = first.length;
+	const grandMean = new Array<number>(d).fill(0);
+	for (let r = 0; r < rCount; r++) {
+		const vec = replicateMeans[r];
+		if (!Array.isArray(vec) || vec.length !== d || !vec.every(isFiniteNumber))
+			return {
+				ok: false,
+				reason: 'invalid-inputs',
+				message: `Replicate mean at index ${r} must contain ${d} finite numbers.`,
+			};
+		for (let i = 0; i < d; i++) grandMean[i] = grandMean[i]! + vec[i]! / rCount;
+	}
+	if (!grandMean.every(isFiniteNumber))
+		return { ok: false, reason: 'invalid-inputs', message: 'Grand mean overflowed finite range.' };
+	const denom = rCount * (rCount - 1);
+	const covUpper = new Array<number>(upperTriangleLength(d)).fill(0);
+	for (let r = 0; r < rCount; r++) {
+		const vec = replicateMeans[r]!;
+		let slot = 0;
+		for (let i = 0; i < d; i++) {
+			const di = vec[i]! - grandMean[i]!;
+			for (let j = i; j < d; j++) {
+				const dj = vec[j]! - grandMean[j]!;
+				const next = covUpper[slot]! + (di * dj) / denom;
+				if (!Number.isFinite(next))
+					return {
+						ok: false,
+						reason: 'invalid-inputs',
+						message: 'Replicate covariance overflowed finite range.',
+					};
+				covUpper[slot++] = next;
+			}
+		}
+	}
+	return freezeContract({
+		ok: true,
+		count: rCount,
 		upperTriangle: covUpper,
 		fullMatrix: expandUpperTriangleToFullMatrix(covUpper, d),
 	});

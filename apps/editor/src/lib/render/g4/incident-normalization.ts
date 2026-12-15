@@ -1,11 +1,13 @@
 /**
  * G4 · explicit spectral normalization edge (unweighted conditional -> extensive).
  *
- * Applies the declared integration/sampling factor exactly once and refuses
- * inputs that are not explicitly tagged `unweighted-conditional`, preventing
- * double-application of PDFs or quadrature weights.
+ * Applies the declared integration/sampling factor exactly once, stamps the
+ * originating `conditionalIntegrand` and stratum/node provenance onto each
+ * normalized lane so downstream admission can algebraically verify the
+ * weighting law, and refuses inputs not tagged `unweighted-conditional`.
  */
 import {
+	encodeCanonicalTuple,
 	freezeContract,
 	issue,
 	isFiniteNumber,
@@ -111,6 +113,7 @@ export function normalizeFullDomainSample(
 					...(sample.nodeKey !== undefined ? { nodeKey: sample.nodeKey } : {}),
 					lane: sample.lane,
 					splitAncestry: [...sample.splitAncestry],
+					conditionalIntegrand: sample.conditionalIntegrand,
 					extensiveWeight,
 				},
 			],
@@ -165,9 +168,11 @@ export function normalizeSelectedStratumSample(
 			lanes: [
 				{
 					wavelengthNm: sample.wavelengthNm,
+					stratumId,
 					...(sample.nodeKey !== undefined ? { nodeKey: sample.nodeKey } : {}),
 					lane: sample.lane,
 					splitAncestry: [...sample.splitAncestry],
+					conditionalIntegrand: sample.conditionalIntegrand,
 					extensiveWeight,
 				},
 			],
@@ -190,6 +195,7 @@ export function normalizeStratifiedBundle(
 			issues: [issue('$.strata', 'missing-strata', 'At least one stratum is required.')],
 		};
 	const seenIds = new Set<string>();
+	const seenLanes = new Set<string>();
 	const lawStrata: { stratumId: string; sampleCount: number; selectionProbability: number }[] = [];
 	const lanes: SpectralLaneSample[] = [];
 	strataInput.forEach((stratum, sIdx) => {
@@ -223,6 +229,18 @@ export function normalizeStratifiedBundle(
 		});
 		stratum.samples.forEach((sample: UnweightedConditionalSample, idx: number) => {
 			if (!validateUnweightedSample(sample, `${base}.samples[${idx}]`, issues)) return;
+			const laneKey = encodeCanonicalTuple([sample.lane, sample.splitAncestry]);
+			if (seenLanes.has(laneKey)) {
+				issues.push(
+					issue(
+						`${base}.samples[${idx}]`,
+						'duplicate-spectral-lane',
+						`Duplicate (lane=${sample.lane}, splitAncestry) contribution in stratified bundle.`,
+					),
+				);
+				return;
+			}
+			seenLanes.add(laneKey);
 			const extensiveWeight = sample.conditionalIntegrand / (m * stratum.selectionProbability);
 			if (!isNonNegativeFinite(extensiveWeight)) {
 				issues.push(
@@ -236,9 +254,11 @@ export function normalizeStratifiedBundle(
 			}
 			lanes.push({
 				wavelengthNm: sample.wavelengthNm,
+				stratumId: stratum.stratumId,
 				...(sample.nodeKey !== undefined ? { nodeKey: sample.nodeKey } : {}),
 				lane: sample.lane,
 				splitAncestry: [...sample.splitAncestry],
+				conditionalIntegrand: sample.conditionalIntegrand,
 				extensiveWeight,
 			});
 		});
@@ -302,6 +322,7 @@ export function normalizeDiscreteQuadratureNode(
 					nodeKey: sample.nodeKey,
 					lane: sample.lane,
 					splitAncestry: [...sample.splitAncestry],
+					conditionalIntegrand: sample.conditionalIntegrand,
 					extensiveWeight,
 				},
 			],
