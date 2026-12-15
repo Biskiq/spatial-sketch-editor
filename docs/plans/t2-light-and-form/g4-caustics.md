@@ -1,7 +1,9 @@
 # G4 · Caustic flux on actual receivers — engineering brief
 
-**Status:** planning, for adjudication. No production code is started, merged or enqueued by this
-document.
+**Status:** planning input, superseded in part by [`g4-programme.md`](./g4-programme.md) and
+[`g4-adjudications.md`](./g4-adjudications.md). No production code is started, merged or enqueued by
+this document. The measured experiments and contract inventory remain valid; the decisions marked
+superseded in the programme replace the corresponding rows here.
 
 **Inputs inspected.**
 
@@ -87,7 +89,7 @@ order, `C` appears as `E … D S⁺ L`. G3 excludes every light-side contributio
 | Sky or Sun-disc hit on an escaping BSDF ray | `transport/path.ts` escape branch | dropped if `causticPrefix` |
 | Decorative emissive hit | `transport/vertex.ts` `opaqueVertex` | dropped if `causticPrefix` |
 | Specular part of NEE at a mixed opaque surface | `opaqueVertex` NEE | weight 0 when `seenDiffuse` |
-| NEE at a rough dielectric vertex | `dielectricVertex` | `airReflectionNee`/`airExitNee` false when `caustic`
+| NEE at a rough dielectric vertex | `dielectricVertex` | `airReflectionNee`/`airExitNee` false when `caustic` |
 | Straight shadow segment through a dielectric | `context.ts` `visibility` | `refracted-path-required` refusal, counted |
 
 Each exclusion increments `stats.causticOmitted` and the tile carries the label

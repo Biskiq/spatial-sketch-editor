@@ -1,5 +1,11 @@
 # G4 · Technical advisor packets
 
+**Status:** retained as the packet record. Packet 1's spectral projection is now resolved by
+[`g4-adjudications.md`](./g4-adjudications.md#5-spectral-reconstruction-and-the-luminance-vector);
+its product policy is U1 in [`g4-programme.md`](./g4-programme.md#8-remaining-material-uncertainties).
+Packet 2's budget question is resolved architecturally by the adaptive receiver field and the
+allocation part; the measured comparison remains open as U5.
+
 Two self-contained packets for decisions that could not be settled by derivation, measurement or an
 existing contract. Each packet gives the system, the notation, the estimator as specified, the
 question, the candidate answers with equations, the counterexamples and the acceptance criteria.

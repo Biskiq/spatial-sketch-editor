@@ -14,6 +14,7 @@
 | Bind source geometry, materials and marks through revisions | [Surface domains, construction frames and craft materials](./surfaces-and-craft.md) |
 | Trace as-built geometry, solve multibounce diffuse, accelerate accepted edits | [Query interfaces, residual solver, portal guidance and repeated transfer](./transport.md) |
 | Deliver shaped light, reflections, glass and caustics | [Directional optics](./directional-optics.md) |
+| Review the expanded caustic programme, its parts and coverage | [G4 programme](./g4-programme.md) · [Research reconciliation](./g4-adjudications.md) · [Original brief](./g4-caustics.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |
 | Schedule work, deliver the Hall, author the Maquette, brief UX | [Computation, residency, style and operation semantics](./instrument.md) |
 | Qualify each implementation and reproduce claims | [Light Laboratory](./laboratory.md) · [Planning experiments and research decisions](./evidence.md) |
