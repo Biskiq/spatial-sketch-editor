@@ -2,12 +2,15 @@
 	"backend": "webgl2",
 	"illustratedReading": "Illustrated is a printed plate: hatch marks on the real surfaces, ink at creases and openings. Presentation only.",
 	"painterlyReading": "Painterly is a painted sketch: soft pigment dabs with a warm/cool temperature. Presentation only.",
+	"imports": 1,
+	"importDomains": 5971,
 	"stageContrast": 61.14,
 	"previewContrast": 0,
 	"previewRendered": false,
+	"previewCanvases": 1,
 	"meanAbsoluteDifference": {
-		"illustrated": 2.983,
-		"painterly": 17.624,
+		"illustrated": 3.073,
+		"painterly": 17.707,
 		"reset": 0
 	},
 	"errors": [],

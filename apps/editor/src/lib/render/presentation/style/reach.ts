@@ -9,9 +9,9 @@
  * subjects at all.
  *
  * Marks exist only on qualified geometry: Layout chart surfaces, qualified
- * imported triangle islands, native primitives and Forms. A model body whose
- * islands are not qualified receives no marks; it still receives tone through
- * its own shaded colour, because tone is never a pixel rewrite.
+ * imported triangle islands, native primitives and Forms. A pinned model body
+ * is qualified through its approved pin and parser mesh/primitive identity, so
+ * it receives island marks; an unapproved or unpinned body receives none.
  */
 export const STYLE_SUBJECTS = [
 	'layout-surface',
@@ -48,7 +48,7 @@ export function styleReachOf(subject: StyleSubject): StyleReach {
 		case 'artwork-image-plane':
 			return { marks: false, tone: false, reason: 'calibrated Artwork is protected' };
 		case 'model-body':
-			return { marks: false, tone: true, reason: 'no qualified island chart in this slice' };
+			return { marks: true, tone: true, reason: 'qualified pinned triangle islands' };
 	}
 }
 

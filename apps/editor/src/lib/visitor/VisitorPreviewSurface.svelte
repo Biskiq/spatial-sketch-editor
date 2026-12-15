@@ -51,6 +51,7 @@
 		textureScope = null,
 		artworkScope = null,
 		modelUrls = null,
+		modelPins = null,
 		reducedMotion = false,
 		mode = 'preview',
 		title = null,
@@ -75,8 +76,9 @@
 		resolveTexture: (uri: string) => string | null;
 		textureScope?: TextureLoadScope | null;
 		artworkScope?: ArtworkScope | null;
-		/** Runtime-safe approved model bytes, resolved by the owning session. */
+		/** Runtime-safe approved model bytes and pin hashes, resolved by the owning session. */
 		modelUrls?: ReadonlyMap<string, string> | null;
+		modelPins?: ReadonlyMap<string, string> | null;
 		reducedMotion?: boolean;
 		mode?: 'preview' | 'public';
 		title?: string | null;
@@ -90,11 +92,9 @@
 		/** The Scene's stored Sky; `null` is Paper, never black. */
 		sky?: SceneSkySource | null;
 	} = $props();
-
 	const resources = provideRenderResources({ spatialSkylight: true });
 	const PAPER_GROUND: LambertMaterialDescriptor = { kind: 'lambert', color: '#e2e5de' };
 	onDestroy(() => resources.dispose());
-
 	const visitorState = $derived.by(() => {
 		// The run identity, not the component lifetime, creates a fresh runtime: a
 		// reused surface must not carry a previous entry's interpreter state.
@@ -422,7 +422,7 @@
 				{modelUrls}
 				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
-			<StyleOverlay {geometry} {scene} enableStyleLayer />
+			<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer />
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>
 			{/snippet}

@@ -1,24 +1,23 @@
 /**
  * X1 · the surfaces a style may mark.
  *
- * Three sources, all evaluated from accepted physical truth:
+ * Four sources, all evaluated from accepted physical truth:
  *
  * 1. **Layout Wall sides** through S1's `layoutWallChart`: chainage/height in
  *    metres, the builder's own attribution. This is the correspondence-bearing
  *    source X1 qualifies (a surviving mark keeps its chainage and height).
  * 2. **Room floors and lids** through S1's horizontal X/−Z chart.
  * 3. **Native primitives** as triangle-local charts in the item's own metric
- *    frame. A native part has no authored chart, so the qualified island rule
- *    applies: a stable role per evaluated triangle, regenerated when the shape
- *    is replaced.
+ *    frame, with the primitive's smooth corner normal field.
+ * 4. **Approved imported models** as pinned oriented triangle islands, keyed by
+ *    the content pin and parser mesh/primitive identity. A rigid move keeps the
+ *    islands; a re-export or replaced pin regenerates them.
  *
  * Artwork is not a source at all: its calibrated image plane is protected by
- * default. A model body has no qualified island chart in this slice and is also
- * absent; its own shaded colour still receives the World's tone because a
- * style never rewrites a pixel.
+ * default and its pixels are never rewritten.
  */
 import { ShapeUtils, Vector2, BufferGeometry, BoxGeometry, PlaneGeometry } from 'three';
-import { CylinderGeometry, SphereGeometry, Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { CylinderGeometry, SphereGeometry, Euler, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import type { ChartDomain, ChartTriangle } from '@portfolio/geometry-core';
 import { resolveLayoutSurfaceReference, surfaceKey } from '@portfolio/layout-core/plan';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
@@ -26,6 +25,7 @@ import type { ScenePrimitiveEntity, RuntimeScene } from '@portfolio/project-mode
 import { isScenePrimitiveEntity } from '@portfolio/project-model/scene';
 import { layoutWallChart } from '$lib/render/correspondence/layout-correspondence';
 import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-chart';
+import { importStyleDomains, type ImportStyleOccurrence } from './import-domains';
 import { chartStyleLayout, type ChartMarkOptions, type StyleLayout } from './marks';
 import { createStyleLighting } from './illumination';
 import { styleIdentity, type StyleRecipe } from './recipe';
@@ -38,6 +38,8 @@ export type StyleSurfaceStats = {
 	readonly rooms: number;
 	readonly roomFaces: number;
 	readonly primitives: number;
+	readonly imports: number;
+	readonly importDomains: number;
 	readonly domains: number;
 	readonly refused: number;
 };
@@ -154,10 +156,14 @@ export function primitiveStyleDomains(scene: RuntimeScene | null): {
 		const { geometry, scale } = primitiveBuffer(entity);
 		const matrix = primitiveMatrix(entity);
 		const position = geometry.getAttribute('position');
+		const normal = geometry.getAttribute('normal');
+		const normalMatrix = new Matrix3().getNormalMatrix(matrix);
 		const index = geometry.getIndex();
 		const triangleCount = index === null ? position.count / 3 : index.count / 3;
+		const vertexOf = (triangle: number, k: number): number =>
+			index === null ? triangle * 3 + k : index.getX(triangle * 3 + k);
 		const corner = (triangle: number, k: number): Vec3 => {
-			const vertex = index === null ? triangle * 3 + k : index.getX(triangle * 3 + k);
+			const vertex = vertexOf(triangle, k);
 			const local = new Vector3(
 				position.getX(vertex) * scale[0],
 				position.getY(vertex) * scale[1],
@@ -165,9 +171,29 @@ export function primitiveStyleDomains(scene: RuntimeScene | null): {
 			).applyMatrix4(matrix);
 			return [local.x, local.y, local.z];
 		};
+		const cornerNormal = (triangle: number, k: number): Vec3 => {
+			if (normal === undefined) return [0, 0, 0];
+			const vertex = vertexOf(triangle, k);
+			const transformed = new Vector3(
+				normal.getX(vertex),
+				normal.getY(vertex),
+				normal.getZ(vertex),
+			).applyMatrix3(normalMatrix);
+			const length = transformed.length();
+			return length > 1e-12
+				? [transformed.x / length, transformed.y / length, transformed.z / length]
+				: [0, 0, 0];
+		};
 		for (let triangle = 0; triangle < triangleCount; triangle += 1) {
 			const roleKey = `primitive/${entity.id}/t${triangle}`;
-			const domain = triangleLocalDomain(roleKey, [corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)]);
+			const cornerNormals = normal === undefined
+				? undefined
+				: ([cornerNormal(triangle, 0), cornerNormal(triangle, 1), cornerNormal(triangle, 2)] as const);
+			const domain = triangleLocalDomain(
+				roleKey,
+				[corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)],
+				cornerNormals,
+			);
 			if (domain !== null) domains.push(domain);
 		}
 		geometry.dispose();
@@ -178,17 +204,22 @@ export function primitiveStyleDomains(scene: RuntimeScene | null): {
 export function createStyleSurfaceSource(input: {
 	readonly geometry: CompiledLayoutGeometry;
 	readonly scene: RuntimeScene | null;
+	readonly imports?: readonly ImportStyleOccurrence[];
 }): StyleSurfaceSource {
 	const walls = wallDomains(input.geometry);
 	const roomDomains = roomStyleDomains(input.geometry);
 	const primitives = primitiveStyleDomains(input.scene);
-	const domains = [...walls.domains, ...roomDomains, ...primitives.domains];
+	const imports = input.imports ?? [];
+	const importDomains = imports.flatMap((occurrence) => importStyleDomains(occurrence));
+	const domains = [...walls.domains, ...roomDomains, ...primitives.domains, ...importDomains];
 	const stats: StyleSurfaceStats = {
 		walls: walls.walls,
 		wallSides: walls.domains.length,
 		rooms: input.geometry.rooms?.length ?? 0,
 		roomFaces: roomDomains.length,
 		primitives: primitives.primitives,
+		imports: imports.length,
+		importDomains: importDomains.length,
 		domains: domains.length,
 		refused: walls.refused,
 	};

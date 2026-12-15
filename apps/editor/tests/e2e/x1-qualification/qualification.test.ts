@@ -156,7 +156,7 @@ describe('X1 · surface-anchored presentation qualification', { timeout: 120_000
 					refusedCells: before.counts.refusedCells,
 					surfaceAreaMeters: before.surfaceAreaMeters,
 					buildMilliseconds: milliseconds,
-					instanceBytes: before.counts.marks * 23 * 4,
+					instanceBytes: before.counts.marks * 20 * 4,
 				},
 				painterly: {
 					marks: painterly.counts.marks,

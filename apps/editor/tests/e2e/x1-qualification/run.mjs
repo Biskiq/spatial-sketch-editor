@@ -116,6 +116,35 @@ try {
 			await shot(`painterly-orbit-${step}`);
 		}
 
+		// Imported triangle islands: stable pin identity across a rigid move and
+		// fresh marks after a re-exported or replaced pin.
+		await page.evaluate(() => window.x1.set('illustrated'));
+		await page.evaluate(() => window.x1.orbit(2));
+		const importBefore = await page.evaluate(() => window.x1.importMarks());
+		expect(importBefore.count > 0, 'approved imported model islands draw marks');
+		await page.evaluate(() => window.x1.moveImport(0.8));
+		const importMoved = await page.evaluate(() => window.x1.importMarks());
+		await shot('illustrated-import-moved');
+		expect(
+			JSON.stringify(importMoved.ids) === JSON.stringify(importBefore.ids),
+			'rigid move preserves imported island mark identity',
+		);
+		expect(
+			Math.abs(importMoved.centroidX - importBefore.centroidX - 0.8) < 1e-6,
+			'imported marks translate with the model',
+		);
+		await page.evaluate(() => window.x1.replaceImport('sha256:x1-imported-replaced'));
+		const importReplaced = await page.evaluate(() => window.x1.importMarks());
+		await shot('illustrated-import-replaced');
+		const beforeImportIds = new Set(importBefore.ids);
+		expect(importReplaced.count > 0, 'replaced pin draws imported marks');
+		expect(
+			importReplaced.ids.every((id) => !beforeImportIds.has(id)),
+			're-exported pin regenerates imported mark identity',
+		);
+		await page.evaluate(() => window.x1.moveImport(0));
+		await page.evaluate(() => window.x1.replaceImport('sha256:x1-imported-fixture'));
+
 		// Keyed edits through the authoring-shaped harness paths.
 		await page.evaluate(() => window.x1.set('illustrated'));
 		await page.evaluate(() => window.x1.orbit(2));
@@ -140,6 +169,41 @@ try {
 		await shot('recoloured');
 		expect(recoloured.hash !== beforeRecolour.hash, 'native-part recolouring changes the styled frame');
 		expect(recoloured.pixels === artworkPhysical, 'Artwork survives edits and relighting');
+
+		// Orthographic zoom and grazing-angle LOD: camera-only changes must keep
+		// the qualified layouts and overlay geometry identical, while the fwidth
+		// footprint prefilter keeps every styled pixel on its surface.
+		await page.evaluate(() => window.x1.set('illustrated'));
+		await page.evaluate(() => window.x1.orbit(2));
+		const lodBase = await page.evaluate(() => window.x1.layoutStats());
+		await page.evaluate(() => window.x1.ortho(1.8));
+		const lodWideLayouts = await page.evaluate(() => window.x1.layoutStats());
+		const lodWide = await page.evaluate(() => window.x1.lod());
+		await shot('illustrated-ortho-wide');
+		await page.evaluate(() => window.x1.ortho(0.42));
+		const lodCloseLayouts = await page.evaluate(() => window.x1.layoutStats());
+		const lodClose = await page.evaluate(() => window.x1.lod());
+		await shot('illustrated-ortho-close');
+		await page.evaluate(() => window.x1.grazing(6));
+		const lodGrazingLayouts = await page.evaluate(() => window.x1.layoutStats());
+		const lodGrazing = await page.evaluate(() => window.x1.lod());
+		await shot('illustrated-grazing');
+		expect(
+			JSON.stringify(lodWideLayouts) === JSON.stringify(lodBase) &&
+				JSON.stringify(lodCloseLayouts) === JSON.stringify(lodBase) &&
+				JSON.stringify(lodGrazingLayouts) === JSON.stringify(lodBase),
+			'orthographic zoom and grazing projection use a camera-only LOD path',
+		);
+		const lodReports = { wide: lodWide, close: lodClose, grazing: lodGrazing };
+		const lodMarkCount = lodBase.find((entry) => entry.kind === 'illustrated').marks;
+		for (const [name, report] of Object.entries(lodReports)) {
+			expect(report.styledPixels > 0, `${name} LOD plate draws styled pixels`);
+			expect(report.leakPixels === 0, `${name} LOD plate leaks no styled pixel off surface (${report.leakPixels})`);
+			expect(report.marks === lodMarkCount, `${name} LOD keeps the qualified mark count`);
+			expect(report.segments > 0, `${name} LOD keeps keyed ink`);
+		}
+		await page.evaluate(() => window.x1.perspective());
+		await page.evaluate(() => window.x1.orbit(2));
 
 		// Cold reopen: the same World must lay the same marks from scratch.
 		await opened();
@@ -167,6 +231,13 @@ try {
 			layouts,
 			footprint,
 			opening,
+			imports: {
+				marks: importBefore.count,
+				movedIdsPreserved: JSON.stringify(importMoved.ids) === JSON.stringify(importBefore.ids),
+				movedCentroidDelta: +(importMoved.centroidX - importBefore.centroidX).toFixed(6),
+				replacedIdsFresh: importReplaced.ids.every((id) => !beforeImportIds.has(id)),
+			},
+			lod: lodReports,
 			frames: {
 				physical: physicalFrame.hash,
 				beforeEdit: beforeEdit.hash,

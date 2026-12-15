@@ -191,6 +191,7 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 
 	let modelUrls = $state.raw<ReadonlyMap<string, string>>(new Map());
 	let modelFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
+	let modelPins = $state.raw<ReadonlyMap<string, string>>(new Map());
 	let modelResolution: ApprovedModelSources | null = null;
 	/** Monotone ticket: only the newest resolution may install its URLs. */
 	let modelGeneration = 0;
@@ -206,7 +207,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 	/** The model-failure notice this resolver last set, so an unrelated notice survives. */
 	let modelNotice: string | null = null;
 	let disposed = false;
-
 	/**
 	 * Resolve every approved creator-model derivative for one accepted source.
 	 *
@@ -300,12 +300,11 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		// The same pins may also be retained while a request for them is genuinely
 		// current. A request cancelled by a project replacement is not current: the
 		// new epoch must start its own installable read instead of returning early.
-		if (
+		const currentRequest =
 			inFlight !== null &&
 			inFlight.signature === signature &&
-			input.session.isCurrent(inFlight.token)
-		)
-			return;
+			input.session.isCurrent(inFlight.token);
+		if (currentRequest) return;
 		const request = { signature, token: input.session.token() };
 		inFlight = request;
 		const generation = ++modelGeneration;
@@ -358,6 +357,7 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		modelResolution = resolved;
 		installedModelSignature = signature;
 		modelUrls = resolved.urls;
+		modelPins = new Map(pins.map((pin) => [pin.assetId, pin.hash]));
 		modelFailures = resolved.failures;
 		previous?.dispose();
 		// A model whose bytes are unavailable is stated, not dressed as a loaded
@@ -372,7 +372,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 			modelNotice = null;
 		}
 	}
-
 	/**
 	 * One targeted texture Retry: drop that source failure, reload the URI and ask
 	 * the Stage to re-bind the items whose textures never arrived.
@@ -387,13 +386,6 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		}
 		textureRevision += 1;
 	}
-
-	function disposeTextures(): void {
-		if (textureDisposed) return;
-		textureDisposed = true;
-		textureScope.dispose();
-	}
-
 	function dispose(): void {
 		if (disposed) return;
 		disposed = true;
@@ -402,16 +394,23 @@ export function createStageAssetLeases(input: StageAssetLeaseInput) {
 		modelResolution?.dispose();
 		modelResolution = null;
 		modelUrls = new Map();
+		modelPins = new Map();
 		modelFailures = new Map();
 		inFlight = null;
 		installedModelSignature = '';
 		modelNotice = null;
 		artworkLease.dispose();
-		disposeTextures();
+		if (!textureDisposed) {
+			textureDisposed = true;
+			textureScope.dispose();
+		}
 	}
 	return {
 		get urls(): ReadonlyMap<string, string> {
 			return modelUrls;
+		},
+		get modelPins(): ReadonlyMap<string, string> {
+			return modelPins;
 		},
 		get failures(): ReadonlyMap<string, string> {
 			return modelFailures;

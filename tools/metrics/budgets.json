@@ -982,7 +982,7 @@
 			"file": "apps/editor/src/lib/authoring/stage/route/stage-asset-leases.svelte.ts",
 			"name": "createStageAssetLeases",
 			"line": 154,
-			"lines": 305,
+			"lines": 304,
 			"reason": "The Stage asset leases over one epoch and one release protocol; the Artwork lease owns its verified source scope, picking failures and Retry."
 		},
 		{

@@ -22,12 +22,18 @@ type Vec3 = readonly [number, number, number];
 export type ImportStylePrimitive = {
 	readonly mesh: number;
 	readonly primitive: number;
+	/** Stable parser identity `node:mesh:primitive`, when one is available. */
+	readonly partKey?: string;
 	readonly indices: ArrayLike<number>;
 	readonly positions: ArrayLike<number>;
+	/** Local-space vertex normals (XYZ), aligned with `positions`. */
+	readonly normals?: ArrayLike<number>;
 };
 
 export type ImportStyleOccurrence = {
 	readonly pin: string;
+	/** Scene entity id, separating two placements of the same pinned bytes. */
+	readonly occurrence?: string;
 	readonly primitives: readonly ImportStylePrimitive[];
 	/** Column-major local-to-world matrix, as S1 uses. */
 	readonly matrixWorld: ArrayLike<number>;
@@ -39,6 +45,21 @@ function transform(m: ArrayLike<number>, p: Vec3): Vec3 {
 		m[1]! * p[0] + m[5]! * p[1] + m[9]! * p[2] + m[13]!,
 		m[2]! * p[0] + m[6]! * p[1] + m[10]! * p[2] + m[14]!,
 	];
+}
+
+/** Transform a normal by the inverse-transpose of the linear part, then normalize. */
+function transformNormal(m: ArrayLike<number>, n: Vec3): Vec3 {
+	const a = m[0]!, b = m[4]!, c = m[8]!;
+	const d = m[1]!, e = m[5]!, f = m[9]!;
+	const g = m[2]!, h = m[6]!, i = m[10]!;
+	const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+	if (!(Math.abs(det) > 1e-15)) return [0, 0, 0];
+	// Inverse-transpose columns = cofactors of the original matrix / det.
+	const x = (e * i - f * h) * n[0] + (f * g - d * i) * n[1] + (d * h - e * g) * n[2];
+	const y = (c * h - b * i) * n[0] + (a * i - c * g) * n[1] + (b * g - a * h) * n[2];
+	const z = (b * f - c * e) * n[0] + (c * d - a * f) * n[1] + (a * e - b * d) * n[2];
+	const length = Math.hypot(x, y, z);
+	return length > 1e-12 ? [x / length, y / length, z / length] : [0, 0, 0];
 }
 
 const ROLE_PREFIX = 'import-style/1';
@@ -64,13 +85,33 @@ export function importStyleDomains(occurrence: ImportStyleOccurrence): ChartDoma
 				];
 			};
 			const island = islands[triangle]!;
-			const roleKey = `${ROLE_PREFIX}|${occurrence.pin}|${primitive.mesh}|${primitive.primitive}|${island}|t${triangle}`;
-			const local = triangleLocalDomain(roleKey, [corner(0), corner(1), corner(2)]);
+			const owner = occurrence.occurrence === undefined ? '' : `${occurrence.occurrence}|`;
+			const part = primitive.partKey ?? `${primitive.mesh}|${primitive.primitive}`;
+			const roleKey = `${ROLE_PREFIX}|${occurrence.pin}|${owner}${part}|${island}|t${triangle}`;
+			const cornerNormal = (k: number): Vec3 => {
+				if (primitive.normals === undefined) return [0, 0, 0];
+				const vertex = primitive.indices[triangle * 3 + k]!;
+				const localNormal: Vec3 = [
+					primitive.normals[vertex * 3] ?? 0,
+					primitive.normals[vertex * 3 + 1] ?? 0,
+					primitive.normals[vertex * 3 + 2] ?? 0,
+				];
+				return transformNormal(occurrence.matrixWorld, localNormal);
+			};
+			const cornerNormals = primitive.normals === undefined
+				? undefined
+				: ([cornerNormal(0), cornerNormal(1), cornerNormal(2)] as const);
+			const local = triangleLocalDomain(roleKey, [corner(0), corner(1), corner(2)], cornerNormals);
 			if (local === null) continue;
 			const world = local.world.map(
 				(tri) => tri.map((point) => transform(occurrence.matrixWorld, point as Vec3)) as unknown as ChartDomain['world'][number],
 			);
-			domains.push({ roleKey, chart: local.chart, world });
+			domains.push({
+				roleKey,
+				chart: local.chart,
+				world,
+				...(local.cornerNormals === undefined ? {} : { cornerNormals: local.cornerNormals }),
+			});
 		}
 	}
 	return domains;

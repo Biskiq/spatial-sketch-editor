@@ -15,17 +15,21 @@ X1_PORT=5356 X1_BACKENDS=webgpu,webgl2 \
   node tests/e2e/x1-qualification/run.mjs tests/e2e/x1-qualification/evidence
 ```
 
-`run.mjs` writes `<backend>.json` (plates, layouts, footprint, opening,
-frames, cost, browser errors) and plates for physical, illustrated, painterly,
-five orbit frames per style, six motion frames, near/far zoom, the moved
-opening, relight, recolour and cold reopen. It exits non-zero on any failed
-expectation, including a browser or shader error.
+`run.mjs` writes `<backend>.json` (plates, layouts, footprint, opening, imports,
+orthographic/grazing LOD, frames, cost, browser errors) and plates for physical,
+illustrated, painterly, five orbit frames per style, six motion frames,
+near/far zoom, imported-island move/replace, orthographic wide/close, grazing
+angle, the moved opening, relight, recolour and cold reopen. It exits non-zero
+on any failed expectation, including a browser or shader error.
 
 The in-page readback (`footprint()`) measures visible footprint integrity
 against a white-surface mask, physical frame hash restoration, and Artwork-proxy
 pixel invariance. `opening()` checks every mark vertex against the moved
-opening. A cold page reopen must reproduce both layouts and the styled frame
-hash.
+opening. `importMarks()` checks imported island mark identity across a rigid
+move and a replaced pin. `ortho()` / `grazing()` plus `lod()` qualify the real
+`fwidth` fragment-footprint prefilter under orthographic zoom and grazing-angle
+projection without rebuilding layouts. A cold page reopen must reproduce both
+layouts and the styled frame hash.
 
 The harness is deliberately not part of `vitest`: it needs a browser with
 WebGPU and it measures the renderer, not a model. The model-level qualification
@@ -34,7 +38,8 @@ lives in `qualification.test.ts` and runs in the normal test lane.
 ## What the page contains
 
 - an 8 × 3.2 × 6 m room with a **keyed Window opening**, floor, folded screen,
-  two side walls, a free-standing occluding panel, a cylinder and a sphere;
+  two side walls, a free-standing occluding panel, a smooth-normal cylinder and
+  sphere, and a pinned imported TorusKnot sculpture with smooth normals;
 - an Artwork proxy plane that is rendered but never part of a style domain, so
   its pixels must survive every style change;
 - the same triangles are the rendered geometry and the S1 chart domains, so the
@@ -42,8 +47,9 @@ lives in `qualification.test.ts` and runs in the normal test lane.
 - one warm sun, one cool fill and a neutral ambient; the treatment multiplies the
   already shaded, tone-mapped frame colour, so it inherits both material colour
   and illumination without a second lighting solve;
-- orbit, zoom and a six-pose normal-speed orbit-and-zoom path; keyed opening,
-  relight and recolour paths mirror the authoring edits.
+- orbit, perspective zoom, orthographic zoom, grazing-angle views and a
+  six-pose normal-speed orbit-and-zoom path; keyed opening, import rigid move,
+  pin replacement, relight and recolour paths mirror the authoring edits.
 
 ## Notes
 

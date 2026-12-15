@@ -107,6 +107,9 @@ export function createCoreRegionViews(input: {
 			get modelUrls() {
 				return assets.urls;
 			},
+			get modelPins() {
+				return assets.modelPins;
+			},
 			get textureScope() {
 				return assets.textureScope;
 			},

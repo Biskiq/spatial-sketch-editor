@@ -243,7 +243,6 @@ function buildMarkMesh(
     }
   }
   const position = new Float32Array(vertices * 3);
-  const normal = new Float32Array(vertices * 3);
   const uv = new Float32Array(vertices * 2);
   const pigment = new Float32Array(vertices * 3);
   const parameters = new Float32Array(vertices * 4);
@@ -303,9 +302,6 @@ function buildMarkMesh(
         position[vertex * 3] = point.position[0];
         position[vertex * 3 + 1] = point.position[1];
         position[vertex * 3 + 2] = point.position[2];
-        normal[vertex * 3] = footprint.normal[0];
-        normal[vertex * 3 + 1] = footprint.normal[1];
-        normal[vertex * 3 + 2] = footprint.normal[2];
         uv[vertex * 2] = point.uv[0];
         uv[vertex * 2 + 1] = point.uv[1];
         pigment[vertex * 3] = clampPigment(rgb[0]);
@@ -335,7 +331,6 @@ function buildMarkMesh(
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(position, 3));
-  geometry.setAttribute("normal", new BufferAttribute(normal, 3));
   geometry.setAttribute("aStyleUv", new BufferAttribute(uv, 2));
   geometry.setAttribute("aStylePigment", new BufferAttribute(pigment, 3));
   geometry.setAttribute("aStyleParams", new BufferAttribute(parameters, 4));
@@ -352,7 +347,6 @@ function buildMarkMesh(
   mesh.raycast = () => {};
   const bytes =
     position.byteLength +
-    normal.byteLength +
     uv.byteLength +
     pigment.byteLength +
     parameters.byteLength +

@@ -30,6 +30,8 @@ export type StyleFootprintVertex = {
   readonly position: StyleVec3;
   /** Quad-local coordinates in [-1, 1]; the brush pattern reads these. */
   readonly uv: readonly [number, number];
+  /** Smooth interpolated surface normal at this fragment vertex, when known. */
+  readonly normal?: StyleVec3;
 };
 
 export type StyleFootprint = {
@@ -188,6 +190,7 @@ export function markFootprint(input: {
       ];
       vertices.push({
         position: evaluated.position as unknown as StyleVec3,
+        normal: evaluated.normal as unknown as StyleVec3,
         uv: [
           (relative[0] * input.quad.tangent[0] +
             relative[1] * input.quad.tangent[1]) /

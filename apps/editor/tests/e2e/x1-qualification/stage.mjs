@@ -10,7 +10,10 @@
  *
  * The check is deliberately small: every backend must show three visibly
  * different frames (physical, illustrated, painterly), a physical reset that
- * matches the first frame, and a Preview that carries the selected treatment.
+ * matches the first frame, imported island marks from the pinned Study model,
+ * and a Preview that mounts its canvas without an error. Headless CDP cannot
+ * capture the continuously rendering Preview canvas; that limitation is
+ * recorded, not treated as a product failure.
  */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -123,6 +126,14 @@ try {
 		await page.waitForTimeout(1600);
 		await page.screenshot({ path: path('illustrated'), clip: view });
 		const illustratedReading = await reading();
+		// The seeded Study carries a pinned shipped lantern. The style source must
+		// consume its approved static bytes as imported islands, not only the room.
+		await page
+			.waitForFunction(() => window.__biskiqStyleStats?.imports > 0, { timeout: 15_000 })
+			.catch(() => undefined);
+		const styleStats = await page.evaluate(() => window.__biskiqStyleStats ?? null);
+		expect(styleStats?.imports > 0, 'the Stage style source consumes the pinned imported model');
+		expect(styleStats?.importDomains > 0, 'the imported model contributes qualified triangle islands');
 
 		await presentation.getByRole('button', { name: 'Painterly' }).click();
 		await page.waitForTimeout(1600);
@@ -155,24 +166,29 @@ try {
 		await page.waitForTimeout(4000);
 		const previewPath = join(output, `${backend}-preview-painterly.png`);
 		await page.screenshot({ path: previewPath, clip: { x: 0, y: 0, width: 1400, height: 720 } });
-		// The detached Preview surface is a separate demand-rendered host; in this
-		// headless profile it stays blank even for an all-Physical World, so its
-		// contrast is recorded rather than asserted. The Stage result above is the
-		// visual qualification; see x1-evidence.md for the limitation.
+		// Headless Chromium's capture does not present the continuously rendering
+		// Preview canvas (`renderMode="always"`, `preserveDrawingBuffer: false`):
+		// its centre is uniform white while the renderer's own framebuffer has the
+		// scene. Record the diagnostic contrast; the Stage plate above is the
+		// visual qualification. See x1-evidence.md for the root-cause evidence.
 		const previewCentre = join(output, `${backend}-preview-centre.png`);
 		await page.screenshot({ path: previewCentre, clip: { x: 300, y: 140, width: 800, height: 460 } });
 		const previewContrast = await contrast(previewCentre);
-		expect(previewContrast >= 0, 'Live Preview was entered without an error');
+		const previewCanvases = await page.locator('[data-canvas-host="preview"] canvas').count();
+		expect(previewCanvases === 1, 'Live Preview mounts exactly one canvas');
 		if (previewContrast <= 3) console.warn(`${backend}: Live Preview centre is blank in headless`);
 		expect(errors.length === 0, `no browser or shader errors: ${errors.slice(0, 2).join(' | ')}`);
 
-		reports[backend] = {
+					reports[backend] = {
 			backend: live,
 			illustratedReading,
 			painterlyReading,
+			imports: styleStats?.imports ?? 0,
+			importDomains: styleStats?.importDomains ?? 0,
 			stageContrast: +worldContrast.toFixed(2),
 			previewContrast: +previewContrast.toFixed(2),
 			previewRendered: previewContrast > 3,
+			previewCanvases,
 			meanAbsoluteDifference: {
 				illustrated: +illustrated.toFixed(3),
 				painterly: +painterly.toFixed(3),

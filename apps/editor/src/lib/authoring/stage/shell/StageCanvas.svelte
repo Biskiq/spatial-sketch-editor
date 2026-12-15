@@ -90,9 +90,7 @@ import StageMatGround from './StageMatGround.svelte';
 		mergeLightPreview,
 		type StageLightPreview
 	} from '../stage-light-preview.svelte';
-
 	function _ignoreRaycast(): void {}
-
 	let {
 		geometry,
 		voids = [],
@@ -104,6 +102,7 @@ import StageMatGround from './StageMatGround.svelte';
 		evaluation,
 		ghosts = [],
 		modelUrls = null,
+		modelPins = null,
 		textureScope = null,
 		textureRevision = 0,
 		artworkScope = null,
@@ -172,8 +171,9 @@ import StageMatGround from './StageMatGround.svelte';
 		evaluation: ViewportEvaluation | null;
 		/** Adapter-proposed poses, drawn here by the one Canvas. */
 		ghosts?: readonly StageGhostMesh[];
-		/** Resolved approved creator-model bytes, owned by the route's session. */
+		/** Resolved approved creator-model bytes and pin hashes, owned by the route's session. */
 		modelUrls?: ReadonlyMap<string, string> | null;
+		modelPins?: ReadonlyMap<string, string> | null;
 		/** The route's authenticated project texture scope (S4b). */
 		textureScope?: TextureLoadScope | null;
 		/** Bumped by a targeted texture Retry. */
@@ -518,7 +518,7 @@ import StageMatGround from './StageMatGround.svelte';
 			onIdentity={scenePick.registerLayoutIdentity} />
 	</T.Group>
 	{/if}
-	<StyleOverlay {geometry} {scene} />
+	<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} />
 	<!-- The unfolded Wall's body: a Canvas child, never a pick root. -->
 	<StageWallDevelopment {geometry} {datumMeters} {layoutRevision}
 		selected={selection?.reference.domain === 'layout' && selection.reference.subject.kind === 'wall' &&

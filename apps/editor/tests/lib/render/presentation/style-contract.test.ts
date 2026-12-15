@@ -189,6 +189,7 @@ describe('X1 · explicit reach', () => {
 		expect(styleAdmitsMarks('artwork-frame')).toBe(true);
 		expect(styleAdmitsMarks('layout-surface')).toBe(true);
 		expect(styleAdmitsMarks('import-island')).toBe(true);
+		expect(styleAdmitsMarks('model-body')).toBe(true);
 	});
 
 	it('a recipe is presentation only: identity never mentions an optical term', () => {

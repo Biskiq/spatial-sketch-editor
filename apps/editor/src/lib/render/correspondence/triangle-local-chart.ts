@@ -8,7 +8,11 @@ export type WorldTriangle = readonly [World3, World3, World3];
  * Isometric chart of one triangle: origin at its first corner, first axis
  * along its first edge, second axis `n × e1`. Its parity is +1 by construction.
  */
-export function triangleLocalDomain(roleKey: string, world: WorldTriangle): ChartDomain | null {
+export function triangleLocalDomain(
+	roleKey: string,
+	world: WorldTriangle,
+	cornerNormals?: readonly [World3, World3, World3],
+): ChartDomain | null {
 	const [a, b, c] = world;
 	const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
 	const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -34,5 +38,10 @@ export function triangleLocalDomain(roleKey: string, world: WorldTriangle): Char
 		[el, 0],
 		[dot(ac, e1), dot(ac, e2)],
 	];
-	return { roleKey, chart: [chart], world: [world] };
+	return {
+		roleKey,
+		chart: [chart],
+		world: [world],
+		...(cornerNormals === undefined ? {} : { cornerNormals: [cornerNormals] }),
+	};
 }

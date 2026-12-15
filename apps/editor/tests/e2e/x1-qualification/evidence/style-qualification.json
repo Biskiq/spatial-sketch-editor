@@ -3,32 +3,32 @@
 	"case": "study-window-move:+0.5m",
 	"recipe": {
 		"illustrated": "illustrated-v1@7031@0.1600@0.900@0.550@limited@-",
-		"painterly": "painterly-v1@11417@0.3500@0.280@0.300@warm-cool@1.350:1.600"
+		"painterly": "painterly-v1@11417@0.2800@0.280@0.300@warm-cool@1.350:1.600"
 	},
 	"illustrated": {
-		"marks": 1954,
-		"afterMarks": 1968,
-		"segments": 184,
+		"marks": 3918,
+		"afterMarks": 3934,
+		"segments": 524,
 		"creases": 0,
 		"stipple": 0,
 		"thinned": 0,
-		"refusedCells": 686,
+		"refusedCells": 1362,
 		"surfaceAreaMeters": 25.125988619264994,
-		"buildMilliseconds": 25.92712499999834,
-		"instanceBytes": 179768
+		"buildMilliseconds": 127.50450000000092,
+		"instanceBytes": 313440
 	},
 	"painterly": {
-		"marks": 817,
-		"segments": 184,
+		"marks": 3593,
+		"segments": 524,
 		"stipple": 0,
 		"surfaceAreaMeters": 25.125988619264994
 	},
 	"survival": {
-		"survived": 1812,
-		"refused": 142,
-		"refusedInsideNewHole": 90,
+		"survived": 3629,
+		"refused": 289,
+		"refusedInsideNewHole": 182,
 		"drawnInNewHole": 0,
-		"unchangedDisplacement": 1812,
+		"unchangedDisplacement": 3629,
 		"poses": [
 			{
 				"eye": [
@@ -36,9 +36,9 @@
 					1.7,
 					5.5
 				],
-				"marks": 1480,
+				"marks": 2965,
 				"worstPx": 5.95093857932734e-12,
-				"meanPx": 1.3616756222778404e-13,
+				"meanPx": 1.3109763447414665e-13,
 				"worstIntrinsicMeters": 0
 			},
 			{
@@ -47,9 +47,9 @@
 					1.6,
 					7.2
 				],
-				"marks": 1812,
+				"marks": 3629,
 				"worstPx": 9.310008041529271e-13,
-				"meanPx": 1.8698531505588465e-14,
+				"meanPx": 1.9027905769607e-14,
 				"worstIntrinsicMeters": 0
 			},
 			{
@@ -58,9 +58,9 @@
 					1.8,
 					4.2
 				],
-				"marks": 1812,
+				"marks": 3629,
 				"worstPx": 4.687428401686771e-13,
-				"meanPx": 5.870518358680381e-15,
+				"meanPx": 5.812875416360447e-15,
 				"worstIntrinsicMeters": 0
 			},
 			{
@@ -69,9 +69,9 @@
 					1.9,
 					-3.8
 				],
-				"marks": 1812,
+				"marks": 3629,
 				"worstPx": 3.0611117876642906e-13,
-				"meanPx": 5.5282592736820924e-15,
+				"meanPx": 5.6477162143474875e-15,
 				"worstIntrinsicMeters": 0
 			},
 			{
@@ -80,9 +80,9 @@
 					2.4,
 					-5.6
 				],
-				"marks": 1812,
-				"worstPx": 6.915300366811401e-13,
-				"meanPx": 1.6869760673151173e-14,
+				"marks": 3629,
+				"worstPx": 7.978354032967559e-13,
+				"meanPx": 1.705322494177883e-14,
 				"worstIntrinsicMeters": 0
 			}
 		],

@@ -5,9 +5,13 @@
  * the marks are attached to. The curved and folded parts exist to prove that a
  * footprint is clipped to the real surface, not to one tangent plane.
  */
-import { CylinderGeometry, SphereGeometry } from "three";
+import { CylinderGeometry, SphereGeometry, TorusKnotGeometry } from "three";
 import type { ChartDomain } from "@portfolio/geometry-core";
 import { triangleLocalDomain } from "$lib/render/correspondence/triangle-local-chart";
+import {
+  importStyleDomains,
+  type ImportStylePrimitive,
+} from "$lib/render/presentation/style/import-domains";
 
 type ChartTriangle = ChartDomain["chart"][number];
 type WorldTriangle = ChartDomain["world"][number];
@@ -120,18 +124,27 @@ function meshDomains(
 ): ChartDomain[] {
   const position = geometry.getAttribute("position");
   const index = geometry.getIndex();
+  const normal = geometry.getAttribute("normal");
   const triangles = index === null ? position.count / 3 : index.count / 3;
   const corner = (triangle: number, k: number): [number, number, number] => {
     const vertex = index === null ? triangle * 3 + k : index.getX(triangle * 3 + k);
     return place(position.getX(vertex), position.getY(vertex), position.getZ(vertex));
   };
+  const cornerNormal = (triangle: number, k: number): [number, number, number] => {
+    const vertex = index === null ? triangle * 3 + k : index.getX(triangle * 3 + k);
+    const x = normal.getX(vertex);
+    const y = normal.getY(vertex);
+    const z = normal.getZ(vertex);
+    const length = Math.hypot(x, y, z) || 1;
+    return [x / length, y / length, z / length];
+  };
   const domains: ChartDomain[] = [];
   for (let triangle = 0; triangle < triangles; triangle += 1) {
-    const local = triangleLocalDomain(`${roleKey}/t${triangle}`, [
-      corner(triangle, 0),
-      corner(triangle, 1),
-      corner(triangle, 2),
-    ]);
+    const local = triangleLocalDomain(
+      `${roleKey}/t${triangle}`,
+      [corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)],
+      [cornerNormal(triangle, 0), cornerNormal(triangle, 1), cornerNormal(triangle, 2)],
+    );
     if (local !== null) domains.push(local);
   }
   geometry.dispose();
@@ -148,6 +161,57 @@ export function cylinderDomains(): ChartDomain[] {
 export function sphereDomains(): ChartDomain[] {
   const geometry = new SphereGeometry(0.42, 20, 14);
   return meshDomains("primitive/sphere", geometry, (x, y, z) => [4.55 + x, 0.55 + y, 2.55 + z]);
+}
+
+export const IMPORTED_PIN = "sha256:x1-imported-fixture";
+
+type ImportedPlacement = { readonly pin?: string; readonly x?: number };
+
+function importedPrimitive(): ImportStylePrimitive {
+  const geometry = new TorusKnotGeometry(0.28, 0.095, 30, 6, 2, 3);
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const index = geometry.getIndex();
+  const positions = new Float32Array(position.count * 3);
+  const normals = new Float32Array(position.count * 3);
+  for (let vertex = 0; vertex < position.count; vertex += 1) {
+    positions[vertex * 3] = position.getX(vertex);
+    positions[vertex * 3 + 1] = position.getY(vertex);
+    positions[vertex * 3 + 2] = position.getZ(vertex);
+    const length = Math.hypot(normal.getX(vertex), normal.getY(vertex), normal.getZ(vertex)) || 1;
+    normals[vertex * 3] = normal.getX(vertex) / length;
+    normals[vertex * 3 + 1] = normal.getY(vertex) / length;
+    normals[vertex * 3 + 2] = normal.getZ(vertex) / length;
+  }
+  const indices = new Uint32Array(index === null ? position.count : index.count);
+  if (index === null) {
+    for (let vertex = 0; vertex < position.count; vertex += 1) indices[vertex] = vertex;
+  } else {
+    for (let at = 0; at < index.count; at += 1) indices[at] = index.getX(at);
+  }
+  geometry.dispose();
+  return {
+    mesh: 0,
+    primitive: 0,
+    partKey: "0:0:0",
+    indices,
+    positions,
+    normals,
+  };
+}
+
+const importedMesh = importedPrimitive();
+
+/** A pinned imported model placed as a small foreground sculpture. */
+export function importedDomains(placement: ImportedPlacement = {}): ChartDomain[] {
+  const pin = placement.pin ?? IMPORTED_PIN;
+  const x = 2.9 + (placement.x ?? 0);
+  return importStyleDomains({
+    pin,
+    occurrence: "harness-import",
+    matrixWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0.5, 1.35, 1],
+    primitives: [importedMesh],
+  });
 }
 
 export function roomDomains(shift = 0): ChartDomain[] {

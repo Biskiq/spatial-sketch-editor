@@ -13,6 +13,7 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Mesh,
+  OrthographicCamera,
   PerspectiveCamera,
   Scene,
   Color,
@@ -36,7 +37,12 @@ import {
   type StyleRecipe,
 } from "$lib/render/presentation/style/recipe";
 import { STYLE_RENDER_LAYER } from "$lib/render/render-layers";
-import { ROOM, roomDomains } from "./world";
+import {
+  IMPORTED_PIN,
+  ROOM,
+  importedDomains,
+  roomDomains,
+} from "./world";
 
 type Plate = {
   readonly name: string;
@@ -62,12 +68,28 @@ renderer.setSize(innerWidth, innerHeight);
 
 const scene = new Scene();
 scene.background = new Color("#1b1d20");
-const camera = new PerspectiveCamera(58, innerWidth / innerHeight, 0.05, 100);
-camera.layers.enable(0);
-camera.layers.enable(STYLE_RENDER_LAYER);
+const aspect = innerWidth / innerHeight;
+const perspective = new PerspectiveCamera(58, aspect, 0.05, 100);
+const orthographic = new OrthographicCamera(
+  -2.2 * aspect,
+  2.2 * aspect,
+  2.2,
+  -2.2,
+  0.05,
+  100,
+);
+for (const lens of [perspective, orthographic]) {
+  lens.layers.enable(0);
+  lens.layers.enable(STYLE_RENDER_LAYER);
+}
+let camera: PerspectiveCamera | OrthographicCamera = perspective;
 
 let openingShift = 0;
-let domains = roomDomains();
+let imported = { pin: IMPORTED_PIN, x: 0 };
+function buildDomains() {
+  return [...roomDomains(openingShift), ...importedDomains(imported)];
+}
+let domains = buildDomains();
 const surface = new MeshStandardNodeMaterial({
   color: "#d9d2c6",
   roughness: 0.86,
@@ -99,12 +121,25 @@ function rebuildSurfaces(): void {
   }
   for (const domain of domains) {
     const positions: number[] = [];
-    for (const triangle of domain.world)
-      for (const point of triangle)
+    const normals: number[] = [];
+    let smooth = true;
+    for (let index = 0; index < domain.world.length; index += 1) {
+      const triangle = domain.world[index]!;
+      for (let corner = 0; corner < 3; corner += 1) {
+        const point = triangle[corner]!;
         positions.push(point[0]!, point[1]!, point[2]!);
+        const normal = domain.cornerNormals?.[index]?.[corner];
+        if (normal === undefined) smooth = false;
+        else normals.push(normal[0]!, normal[1]!, normal[2]!);
+      }
+    }
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
+    if (smooth && normals.length === positions.length) {
+      geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+    } else {
+      geometry.computeVertexNormals();
+    }
     const mesh = new Mesh(
       geometry,
       maskVisible
@@ -183,6 +218,14 @@ let plate: Plate | null = null;
 let lastFrameStart = 0;
 let lastFrameMs = 0;
 
+function poseGrazing(degrees: number): void {
+  const angle = (degrees * Math.PI) / 180;
+  camera.position.set(0.55, 1.55, 0.75);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(6.3, 1.4, 0.75 - 5.85 * Math.tan(angle));
+  camera.updateMatrixWorld();
+}
+
 function pose(step: number, radius = 4.6): void {
   // An interior arc at normal viewing speed: the same room, walked around.
   // The props sit inside this arc, so the plates show the curved and folded
@@ -198,14 +241,18 @@ function pose(step: number, radius = 4.6): void {
   camera.updateMatrixWorld();
 }
 
-function apply(next: typeof style): void {
-  style = next;
+function syncOverlay(next: typeof style): void {
   if (next === "physical") overlay.clear();
   else
     overlay.update(
       layoutFor(STYLE_PRESETS[next]),
       normalizeStyleRecipe(STYLE_PRESETS[next]),
     );
+}
+
+function apply(next: typeof style): void {
+  style = next;
+  syncOverlay(next);
   pose(0);
   plate = null;
 }
@@ -283,12 +330,56 @@ window.x1 = {
   },
   moveOpening: async (shift: number) => {
     openingShift = shift;
-    domains = roomDomains(shift);
+    domains = buildDomains();
     rebuildSurfaces();
     layouts.clear();
     apply(style);
     await measureFrames(6);
   },
+  moveImport: async (x: number) => {
+    imported = { ...imported, x };
+    domains = buildDomains();
+    rebuildSurfaces();
+    layouts.clear();
+    apply(style);
+    await measureFrames(6);
+  },
+  replaceImport: async (pin: string) => {
+    imported = { ...imported, pin };
+    domains = buildDomains();
+    rebuildSurfaces();
+    layouts.clear();
+    apply(style);
+    await measureFrames(6);
+  },
+  importMarks: () => {
+    const layout = layouts.get("illustrated") ?? layouts.get("painterly");
+    const marks = layout?.marks.filter((mark) => mark.roleKey.startsWith("import-style/")) ?? [];
+    const centroidX = marks.length === 0
+      ? 0
+      : marks.reduce((sum, mark) => sum + mark.position[0], 0) / marks.length;
+    return { count: marks.length, ids: marks.map((mark) => mark.id), centroidX };
+  },
+  ortho: async (zoom: number) => {
+    camera = orthographic;
+    pose(0);
+    orthographic.zoom = 1 / Math.max(0.05, zoom);
+    orthographic.updateProjectionMatrix();
+    await measureFrames(8);
+  },
+  perspective: async () => {
+    camera = perspective;
+    perspective.zoom = 1;
+    perspective.updateProjectionMatrix();
+    pose(0);
+    await measureFrames(8);
+  },
+  grazing: async (degrees: number) => {
+    camera = perspective;
+    poseGrazing(degrees);
+    await measureFrames(8);
+  },
+  lod: async () => styledCoverageReport(),
   relight: async () => {
     sun.position.set(-4, 6.5, 5.5);
     fill.position.set(6, 2.3, 4);
@@ -399,6 +490,41 @@ function countArtwork(pixels: Uint8Array): number {
 async function artworkRegion(): Promise<Record<string, number>> {
   const pixels = await readPixels();
   return { pixels: countArtwork(pixels), hash: hashPixels(pixels) };
+}
+
+/** Current-camera styled coverage and leak check without moving the pose. */
+async function styledCoverageReport(): Promise<Record<string, number>> {
+  const active = style;
+  syncOverlay("physical");
+  const physicalPixels = await readPixels();
+  syncOverlay("illustrated");
+  const styledPixels = await readPixels();
+  const marks = overlay.stats().marks;
+  const segments = overlay.stats().segments;
+  maskVisible = true;
+  overlay.object3d.visible = false;
+  const background = scene.background;
+  scene.background = new Color("#000000");
+  rebuildSurfaces();
+  const maskPixels = await readPixels();
+  maskVisible = false;
+  scene.background = background;
+  rebuildSurfaces();
+  syncOverlay(active);
+  let styled = 0;
+  let leak = 0;
+  let maxDelta = 0;
+  for (let index = 0; index < physicalPixels.length; index += 4) {
+    const delta =
+      Math.abs(physicalPixels[index]! - styledPixels[index]!) +
+      Math.abs(physicalPixels[index + 1]! - styledPixels[index + 1]!) +
+      Math.abs(physicalPixels[index + 2]! - styledPixels[index + 2]!);
+    if (delta <= 12) continue;
+    styled += 1;
+    maxDelta = Math.max(maxDelta, delta);
+    if (maskPixels[index]! <= 40) leak += 1;
+  }
+  return { styledPixels: styled, leakPixels: leak, maxDelta, marks, segments };
 }
 
 /** Visible footprint integrity: a style may change only a surface pixel. */
@@ -513,6 +639,13 @@ declare global {
       orbit: (step: number) => Promise<void>;
       zoom: (radius: number) => Promise<void>;
       moveOpening: (shift: number) => Promise<void>;
+      moveImport: (x: number) => Promise<void>;
+      replaceImport: (pin: string) => Promise<void>;
+      importMarks: () => { count: number; ids: string[]; centroidX: number };
+      ortho: (zoom: number) => Promise<void>;
+      perspective: () => Promise<void>;
+      grazing: (degrees: number) => Promise<void>;
+      lod: () => Promise<Record<string, number>>;
       relight: () => Promise<void>;
       recolour: () => Promise<void>;
       mask: (visible: boolean) => Promise<void>;

@@ -65,7 +65,6 @@ describe('X1 · style overlay', () => {
 		expect(geometry.getAttribute('position').count).toBe(stats.vertices);
 		for (const name of [
 			'position',
-			'normal',
 			'aStyleUv',
 			'aStylePigment',
 			'aStyleParams',

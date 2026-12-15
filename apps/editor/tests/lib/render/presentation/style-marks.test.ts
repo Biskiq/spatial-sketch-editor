@@ -3,10 +3,16 @@
  * pinned imported islands.
  */
 import { describe, expect, it } from 'vitest';
-import type { ChartDomain } from '@portfolio/geometry-core';
+import { chartDomainPoint, type ChartDomain } from '@portfolio/geometry-core';
+import type { RuntimeScene } from '@portfolio/project-model/scene';
+import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-chart';
 import { chartStyleLayout, domainBoundarySegments } from '$lib/render/presentation/style/marks';
 import { importStyleDomains } from '$lib/render/presentation/style/import-domains';
 import { STYLE_PRESETS, normalizeStyleRecipe } from '$lib/render/presentation/style/recipe';
+import {
+	createStyleSurfaceSource,
+	primitiveStyleDomains,
+} from '$lib/render/presentation/style/surface-source';
 
 const WALL: ChartDomain = {
 	roleKey: 'wall-side:test-left',
@@ -198,5 +204,118 @@ describe('X1 · imported islands', () => {
 			primitives: [{ mesh: 0, primitive: 0, indices: [0, 1, 2], positions: [0, 0, 0, 1, 0, 0, 2, 0, 0] }],
 		});
 		expect(degenerate).toHaveLength(0);
+	});
+
+	it('uses the smooth corner normal field for marks and footprint normals', () => {
+		const domain: ChartDomain = {
+			roleKey: 'primitive/smooth/t0',
+			chart: [[[0, 0], [1, 0], [0, 1]]],
+			world: [[[0, 0, 0], [1, 0, 1], [0, 1, 1]]],
+			cornerNormals: [[[0, 0, 1], [1, 0, 1], [0, 1, 1]]],
+		};
+		const flat = chartDomainPoint({ ...domain, cornerNormals: undefined }, 0, [0.5, 0.25, 0.25])!;
+		const smooth = chartDomainPoint(domain, 0, [0.5, 0.25, 0.25])!;
+		expect(smooth.normal[0]).toBeGreaterThan(flat.normal[0] + 0.05);
+		const layout = chartStyleLayout([domain], normalizeStyleRecipe({ ...recipe, markMeters: 0.25 }));
+		expect(layout.marks.length).toBeGreaterThan(0);
+		for (const mark of layout.marks) {
+			for (const footprint of mark.footprints) {
+				for (const vertex of footprint.vertices) {
+					expect(vertex.normal).toBeDefined();
+					expect(Math.hypot(...vertex.normal!)).toBeCloseTo(1, 6);
+				}
+			}
+		}
+	});
+
+	it('keeps tessellation edges uninked under a smooth normal field', () => {
+		const domain: ChartDomain = {
+			roleKey: 'primitive/curved-strip/t0',
+			chart: [
+				[[0, 0], [1, 0], [1, 1]],
+				[[0, 0], [1, 1], [0, 1]],
+			],
+			world: [
+				[[0, 0, 0], [1, 0, 0], [1, 1, 0]],
+				[[0, 0, 0], [1, 1, 0], [0, 1, 0]],
+			],
+			cornerNormals: [
+				[[0, 0, 1], [0.2, 0, 0.98], [0.2, 0.2, 0.96]],
+				[[0, 0, 1], [0.2, 0.2, 0.96], [0, 0.2, 0.98]],
+			],
+		};
+		const segments = domainBoundarySegments(domain);
+		const shared = segments.find((segment) => segment.adjacent !== undefined);
+		expect(shared).toBeDefined();
+		expect(shared!.crease).toBe(false);
+	});
+});
+
+describe('X1 · production surface source', () => {
+	it('consumes imported triangle islands with stable pin roles and rigid moves', () => {
+		const imports = (pin: string, x: number) => [
+			{
+				pin,
+				occurrence: 'lamp',
+				matrixWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
+				primitives: [
+					{
+						mesh: 0,
+						primitive: 0,
+						partKey: '0:0:0',
+						indices: [0, 1, 2, 0, 2, 3],
+						positions: [0, 0, 0, 2, 0, 0, 2, 1, 0, 0, 1, 0],
+						normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+					},
+				],
+			},
+		];
+		const geometry = {} as Parameters<typeof createStyleSurfaceSource>[0]['geometry'];
+		const recipe = normalizeStyleRecipe({ ...STYLE_PRESETS.painterly, markMeters: 0.2 });
+		const first = createStyleSurfaceSource({ geometry, scene: null, imports: imports('sha256:a', 0) });
+		expect(first.stats().imports).toBe(1);
+		expect(first.stats().importDomains).toBeGreaterThan(0);
+		const before = first.layout(recipe);
+		expect(before.marks.some((mark) => mark.roleKey.startsWith('import-style/1|sha256:a|lamp|0:0:0|'))).toBe(true);
+		const moved = createStyleSurfaceSource({ geometry, scene: null, imports: imports('sha256:a', 3) });
+		const after = moved.layout(recipe);
+		expect(after.marks.map((mark) => mark.id)).toEqual(before.marks.map((mark) => mark.id));
+		const replaced = createStyleSurfaceSource({ geometry, scene: null, imports: imports('sha256:b', 0) });
+		const fresh = replaced.layout(recipe).marks;
+		expect(fresh.some((mark) => before.marks.some((old) => old.id === mark.id))).toBe(false);
+		first.dispose();
+		moved.dispose();
+		replaced.dispose();
+	});
+
+	it('populates smooth corner normals on curved native primitives', () => {
+		const scene = {
+			entities: [
+				{
+					kind: 'primitive',
+					id: 'ball',
+					primitive: 'sphere',
+					dimensions: { radius: 1 },
+					position: [0, 0, 0],
+					rotation: [0, 0, 0],
+					scale: 1,
+					materialId: 'mat',
+					castShadow: false,
+					receiveShadow: false,
+				},
+			],
+		} as unknown as RuntimeScene;
+		const { domains, primitives } = primitiveStyleDomains(scene);
+		expect(primitives).toBe(1);
+		expect(domains.length).toBeGreaterThan(10);
+		let smoothDiffered = false;
+		for (const domain of domains) {
+			expect(domain.cornerNormals).toBeDefined();
+			const flat = triangleLocalDomain(domain.roleKey, domain.world[0] as unknown as Parameters<typeof triangleLocalDomain>[1])!;
+			const a = chartDomainPoint(domain, 0, [1 / 3, 1 / 3, 1 / 3])!;
+			const b = chartDomainPoint(flat, 0, [1 / 3, 1 / 3, 1 / 3])!;
+			if (Math.hypot(a.normal[0] - b.normal[0], a.normal[1] - b.normal[1], a.normal[2] - b.normal[2]) > 0.01) smoothDiffered = true;
+		}
+		expect(smoothDiffered).toBe(true);
 	});
 });

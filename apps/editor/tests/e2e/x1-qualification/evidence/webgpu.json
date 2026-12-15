@@ -8,99 +8,99 @@
       "vertices": 0,
       "segments": 0,
       "instanceBytes": 0,
-      "frameMilliseconds": 1.7741935483870968,
+      "frameMilliseconds": 1.9935483817131288,
       "frames": 49
     },
     "illustrated": {
       "name": "illustrated",
-      "marks": 19285,
-      "fragments": 21971,
-      "vertices": 88101,
-      "segments": 941,
-      "instanceBytes": 6356572,
-      "frameMilliseconds": 1.953125,
-      "frames": 64
+      "marks": 19637,
+      "fragments": 22323,
+      "vertices": 89624,
+      "segments": 1481,
+      "instanceBytes": 5496384,
+      "frameMilliseconds": 2.1812499947845936,
+      "frames": 65
     },
     "painterly": {
       "name": "painterly",
-      "marks": 17079,
-      "fragments": 19691,
-      "vertices": 79132,
-      "segments": 941,
-      "instanceBytes": 5729648,
-      "frameMilliseconds": 2.6699999988079073,
-      "frames": 240
+      "marks": 17294,
+      "fragments": 19906,
+      "vertices": 80040,
+      "segments": 1481,
+      "instanceBytes": 4941016,
+      "frameMilliseconds": 3.4589743583630295,
+      "frames": 241
     },
     "far": {
       "name": "illustrated",
-      "marks": 19285,
-      "fragments": 21971,
-      "vertices": 88101,
-      "segments": 941,
-      "instanceBytes": 6356572,
-      "frameMilliseconds": 2.3111111091242895,
-      "frames": 148
+      "marks": 19637,
+      "fragments": 22323,
+      "vertices": 89624,
+      "segments": 1481,
+      "instanceBytes": 5496384,
+      "frameMilliseconds": 2.845714282989502,
+      "frames": 149
     },
     "near": {
       "name": "illustrated",
-      "marks": 19285,
-      "fragments": 21971,
-      "vertices": 88101,
-      "segments": 941,
-      "instanceBytes": 6356572,
-      "frameMilliseconds": 2.3111111091242895,
-      "frames": 160
+      "marks": 19637,
+      "fragments": 22323,
+      "vertices": 89624,
+      "segments": 1481,
+      "instanceBytes": 5496384,
+      "frameMilliseconds": 2.845714282989502,
+      "frames": 161
     },
     "moved": {
       "name": "illustrated",
-      "marks": 19286,
-      "fragments": 21961,
-      "vertices": 88058,
-      "segments": 941,
-      "instanceBytes": 6353544,
-      "frameMilliseconds": 3.2476190470513844,
-      "frames": 342
+      "marks": 19638,
+      "fragments": 22313,
+      "vertices": 89581,
+      "segments": 1481,
+      "instanceBytes": 5493872,
+      "frameMilliseconds": 6.8586956495824065,
+      "frames": 399
     }
   },
   "layouts": [
     {
       "kind": "illustrated",
-      "marks": 19285,
-      "segments": 941,
-      "creases": 49,
+      "marks": 19637,
+      "segments": 1481,
+      "creases": 268,
       "thinned": 0,
-      "level0": 9816,
+      "level0": 10000,
       "stipple": 0,
-      "refusedCells": 14351,
+      "refusedCells": 20839,
       "cellMeters": 0.16,
       "coarsened": 1,
-      "area": 124.27746459807182,
-      "work": 8409
+      "area": 126.73195278631671,
+      "work": 10119
     },
     {
       "kind": "painterly",
-      "marks": 17079,
-      "segments": 941,
-      "creases": 49,
+      "marks": 17294,
+      "segments": 1481,
+      "creases": 268,
       "thinned": 0,
-      "level0": 8541,
+      "level0": 8649,
       "stipple": 0,
-      "refusedCells": 33477,
+      "refusedCells": 49102,
       "cellMeters": 0.28,
       "coarsened": 1,
-      "area": 124.27746459807182,
-      "work": 4596
+      "area": 126.73195278631671,
+      "work": 6036
     }
   ],
   "footprint": {
     "resetDeltaPixels": 0,
     "resetMaxDelta": 0,
-    "physicalHash": 927467757,
-    "styledHash": 1932353078,
-    "resetHash": 927467757,
-    "styledPixels": 311969,
+    "physicalHash": 1168279672,
+    "styledHash": 3975620769,
+    "resetHash": 1168279672,
+    "styledPixels": 311584,
     "leakPixels": 0,
-    "maxChannelDelta": 491,
+    "maxChannelDelta": 592,
     "artworkPhysical": 5626,
     "artworkStyled": 5626,
     "maskWidth": 1200,
@@ -111,19 +111,48 @@
   },
   "opening": {
     "inside": 0,
-    "total": 88058
+    "total": 89581
+  },
+  "imports": {
+    "marks": 352,
+    "movedIdsPreserved": true,
+    "movedCentroidDelta": 0.8,
+    "replacedIdsFresh": true
+  },
+  "lod": {
+    "wide": {
+      "styledPixels": 91941,
+      "leakPixels": 0,
+      "maxDelta": 612,
+      "marks": 19638,
+      "segments": 1481
+    },
+    "close": {
+      "styledPixels": 412896,
+      "leakPixels": 0,
+      "maxDelta": 610,
+      "marks": 19638,
+      "segments": 1481
+    },
+    "grazing": {
+      "styledPixels": 315833,
+      "leakPixels": 0,
+      "maxDelta": 616,
+      "marks": 19638,
+      "segments": 1481
+    }
   },
   "frames": {
-    "physical": 2741826221,
-    "beforeEdit": 3012540931,
-    "afterRelight": 2413683115,
-    "afterRecolour": 1315016394,
-    "reopened": 1932353078
+    "physical": 3847825011,
+    "beforeEdit": 2858758596,
+    "afterRelight": 1715116498,
+    "afterRecolour": 393845918,
+    "reopened": 3975620769
   },
   "cost": {
-    "physical": 1.8633333404858907,
-    "illustrated": 1.7666666686534882,
-    "painterly": 1.8316666682561238
+    "physical": 2.5249999940395353,
+    "illustrated": 2.5700000007947286,
+    "painterly": 2.4316666622956595
   },
   "errors": [],
   "failures": []
