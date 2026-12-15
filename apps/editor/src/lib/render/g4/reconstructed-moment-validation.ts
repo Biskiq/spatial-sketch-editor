@@ -9,6 +9,18 @@ import {
 } from './moment-validation';
 import type { MomentRequirement } from './response';
 
+export function samplingEvidenceKey(sourceId: string, replicateId: string | null): string {
+	return JSON.stringify([sourceId, replicateId]);
+}
+
+export function sourceMomentKey(
+	sourceId: string,
+	replicateId: string | null,
+	moment: string,
+): string {
+	return JSON.stringify([sourceId, replicateId, moment]);
+}
+
 export function valueIsNonzero(value: unknown): boolean {
 	if (typeof value === 'number') return value !== 0;
 	return Array.isArray(value) && value.some((entry) => entry !== 0);
@@ -110,7 +122,8 @@ export function validateSourceMoments(
 			if (typeof raw !== 'object' || raw === null) continue;
 			const s = raw as Record<string, unknown>;
 			if (typeof s.sourceId !== 'string') continue;
-			samplingByKey.set(`${s.sourceId}|${String(s.replicateId)}`, s);
+			if (s.replicateId !== null && typeof s.replicateId !== 'string') continue;
+			samplingByKey.set(samplingEvidenceKey(s.sourceId, s.replicateId), s);
 		}
 	const momentKeys = new Set<string>();
 	value.forEach((entry, index) => {
@@ -140,12 +153,17 @@ export function validateSourceMoments(
 					'Source moment is not declared in the field basis.',
 				),
 			);
-		const key = `${String(m.sourceId)}|${String(m.replicateId)}|${String(m.moment)}`;
+		const repId =
+			m.replicateId === null || typeof m.replicateId === 'string' ? m.replicateId : null;
+		const key = sourceMomentKey(String(m.sourceId), repId, String(m.moment));
 		if (momentKeys.has(key))
 			issues.push(issue(base, 'duplicate-source-moment', 'Source moments must be unique.'));
 		momentKeys.add(key);
-		const samplingKey = `${String(m.sourceId)}|${String(m.replicateId)}`;
-		const evidence = samplingByKey.get(samplingKey);
+		const samplingKey = samplingEvidenceKey(String(m.sourceId), repId);
+		const evidence =
+			m.replicateId === null || typeof m.replicateId === 'string'
+				? samplingByKey.get(samplingKey)
+				: undefined;
 		if (checkValues && !evidence)
 			issues.push(
 				issue(

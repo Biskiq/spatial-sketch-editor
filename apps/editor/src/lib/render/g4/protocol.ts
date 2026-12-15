@@ -231,13 +231,29 @@ export function validateProductMessage(value: unknown, path = '$'): ValidationIs
 					'Retry count must be a nonnegative integer.',
 				),
 			);
-		if (m.status === 'failed' || m.status === 'refused') {
-			if (!isNonEmptyString(m.reason))
+		if (m.status === 'failed' || m.status === 'refused' || m.status === 'cancelled') {
+			if ((m.status === 'failed' || m.status === 'refused') && !isNonEmptyString(m.reason))
 				issues.push(
 					issue(
 						`${path}.reason`,
 						'missing-failure-reason',
 						'Failed/refused responses need a reason.',
+					),
+				);
+			if (m.productGeneration !== null && m.productGeneration !== undefined)
+				issues.push(
+					issue(
+						`${path}.productGeneration`,
+						'failure-with-product-generation',
+						'Failed, refused or cancelled responses cannot carry a product generation.',
+					),
+				);
+			if (m.result === 'value' || m.result === 'partial')
+				issues.push(
+					issue(
+						`${path}.result`,
+						'failure-with-value-result',
+						'Failed, refused or cancelled responses cannot carry a value or partial result.',
 					),
 				);
 		}

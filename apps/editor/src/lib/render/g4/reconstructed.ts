@@ -11,7 +11,12 @@ import {
 	validateMomentRequirements,
 	type BasisLayout,
 } from './moment-validation';
-import { validateSourceMoments } from './reconstructed-moment-validation';
+import {
+	samplingEvidenceKey,
+	sourceMomentKey,
+	validateSourceMoments,
+	valueIsNonzero,
+} from './reconstructed-moment-validation';
 import type { MomentRequirement } from './response';
 import {
 	admitOperatorSolution,
@@ -513,15 +518,51 @@ export function readReconstructedField(
 	return resultOf<ReconstructedField>(validateReconstructedField(value, path), value);
 }
 
-const ownedReconstructedFields = new WeakSet<object>();
+export type OwnedMomentLeafEvidence = {
+	readonly leaves: ReadonlySet<string>;
+	readonly nonzeroLeaves: ReadonlySet<string>;
+};
+
+export type OwnedFieldEvidence = {
+	readonly momentByKey: ReadonlyMap<string, OwnedMomentLeafEvidence>;
+};
+
+const ownedReconstructedFields = new WeakMap<object, OwnedFieldEvidence>();
 
 /** True only for fields created by this module and therefore deeply frozen. */
 export function isOwnedReconstructedField(field: ReconstructedField): boolean {
 	return ownedReconstructedFields.has(field as unknown as object);
 }
 
+/**
+ * Returns the precomputed leaf presence and nonzero evidence built once at
+ * validated ownership transfer, or null for unowned provisional fields.
+ */
+export function readOwnedFieldEvidence(field: ReconstructedField): OwnedFieldEvidence | null {
+	return ownedReconstructedFields.get(field as unknown as object) ?? null;
+}
+
+function buildOwnedFieldEvidence(field: ReconstructedField): OwnedFieldEvidence {
+	const momentByKey = new Map<string, OwnedMomentLeafEvidence>();
+	for (const moment of field.sourceMoments) {
+		const leaves = new Set<string>();
+		const nonzeroLeaves = new Set<string>();
+		for (const entry of moment.values) {
+			leaves.add(entry.leafId);
+			if (valueIsNonzero(entry.value)) nonzeroLeaves.add(entry.leafId);
+		}
+		momentByKey.set(
+			sourceMomentKey(moment.sourceId, moment.replicateId, moment.moment),
+			Object.freeze({ leaves, nonzeroLeaves }),
+		);
+	}
+	return Object.freeze({ momentByKey });
+}
+
 export function createReconstructedField(value: ReconstructedField): ReconstructedField {
 	const field = freezeContract(assertValid('ReconstructedField', readReconstructedField(value)));
-	ownedReconstructedFields.add(field as unknown as object);
+	ownedReconstructedFields.set(field as unknown as object, buildOwnedFieldEvidence(field));
 	return field;
 }
+
+export { samplingEvidenceKey, sourceMomentKey };

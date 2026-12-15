@@ -70,6 +70,39 @@ export type SinkEventKind =
 	| 'uncertain'
 	| 'cancelled';
 
+export type SinkNormalizationStage = 'per-root-mass' | 'per-root-density' | 'per-area-density';
+
+export type CoupledSpectralNode = {
+	readonly wavelengthNm: number;
+	/** Conditional incident weight at this wavelength node (before dual projection). */
+	readonly conditionalWeight: number;
+	/** Whether the wavelength PDF / quadrature weight Δλ/p(λ) has already been applied once. */
+	readonly spectralPdfApplied: boolean;
+};
+
+export type SinkSpectral =
+	| {
+			readonly kind: 'rgb';
+			/** Projected RGB diagnostics are never admissible inputs to a coupled spectral query. */
+			readonly projectedDiagnostic?: boolean;
+	  }
+	| {
+			readonly kind: 'monochromatic';
+			readonly wavelengthNm: number;
+			readonly conditionalWeight?: number;
+			readonly spectralPdfApplied?: boolean;
+			readonly normalizationStage?: SinkNormalizationStage;
+	  }
+	| {
+			readonly kind: 'coupled-spectral';
+			readonly nodes: readonly CoupledSpectralNode[];
+			readonly normalizationStage: SinkNormalizationStage;
+			/** Dual projection w(λ) must enter once after wavelength-dependent response, never before. */
+			readonly dualApplied: false;
+			/** Area normalization (1/A_C) enters once at per-area-density, never twice. */
+			readonly areaNormalized: boolean;
+	  };
+
 export type SinkEvent = {
 	/** Unique arrival/event identity in this root; duplicate scoring is rejected. */
 	readonly eventId: string;
@@ -77,9 +110,7 @@ export type SinkEvent = {
 	readonly historyId: string;
 	readonly address?: SurfaceAddress;
 	readonly incomingDirection?: Vec3;
-	readonly spectral:
-		| { readonly kind: 'rgb' }
-		| { readonly kind: 'monochromatic'; readonly wavelengthNm: number };
+	readonly spectral: SinkSpectral;
 	readonly scoreWeight: number;
 	readonly moment?: string;
 };
@@ -134,6 +165,181 @@ const TERMINAL_OUTCOMES: readonly DescendantOutcome[] = [
 	'truncated',
 	'uncertain',
 ];
+
+const NORMALIZATION_STAGES: readonly SinkNormalizationStage[] = [
+	'per-root-mass',
+	'per-root-density',
+	'per-area-density',
+];
+
+function validateSinkSpectral(spectral: unknown, path: string, issues: ValidationIssue[]) {
+	if (!isRecord(spectral)) {
+		issues.push(issue(path, 'missing-sink-spectral', 'Sink spectral model is required.'));
+		return;
+	}
+	if (spectral.kind === 'rgb') {
+		if (
+			spectral.projectedDiagnostic !== undefined &&
+			typeof spectral.projectedDiagnostic !== 'boolean'
+		)
+			issues.push(
+				issue(
+					`${path}.projectedDiagnostic`,
+					'invalid-projected-diagnostic',
+					'projectedDiagnostic must be boolean.',
+				),
+			);
+		return;
+	}
+	if (spectral.kind === 'monochromatic') {
+		if (
+			!isFiniteNumber(spectral.wavelengthNm) ||
+			spectral.wavelengthNm < 380 ||
+			spectral.wavelengthNm > 780
+		)
+			issues.push(
+				issue(
+					`${path}.wavelengthNm`,
+					'invalid-wavelength',
+					'Wavelength must lie inside 380–780 nm.',
+				),
+			);
+		if (
+			spectral.conditionalWeight !== undefined &&
+			!isNonNegativeFinite(spectral.conditionalWeight)
+		)
+			issues.push(
+				issue(
+					`${path}.conditionalWeight`,
+					'invalid-conditional-weight',
+					'Conditional weight must be finite and nonnegative.',
+				),
+			);
+		if (
+			spectral.spectralPdfApplied !== undefined &&
+			typeof spectral.spectralPdfApplied !== 'boolean'
+		)
+			issues.push(
+				issue(
+					`${path}.spectralPdfApplied`,
+					'invalid-spectral-pdf-flag',
+					'spectralPdfApplied must be boolean.',
+				),
+			);
+		if (
+			spectral.normalizationStage !== undefined &&
+			!NORMALIZATION_STAGES.includes(spectral.normalizationStage as SinkNormalizationStage)
+		)
+			issues.push(
+				issue(
+					`${path}.normalizationStage`,
+					'invalid-normalization-stage',
+					'Unknown sink normalization stage.',
+				),
+			);
+		return;
+	}
+	if (spectral.kind === 'coupled-spectral') {
+		if (!Array.isArray(spectral.nodes) || spectral.nodes.length === 0) {
+			issues.push(
+				issue(
+					`${path}.nodes`,
+					'missing-coupled-nodes',
+					'Coupled spectral sink requires at least one wavelength node.',
+				),
+			);
+		} else {
+			let previous = Number.NEGATIVE_INFINITY;
+			spectral.nodes.forEach((rawNode, index) => {
+				const nodePath = `${path}.nodes[${index}]`;
+				if (!isRecord(rawNode)) {
+					issues.push(issue(nodePath, 'invalid-coupled-node', 'Spectral node must be an object.'));
+					return;
+				}
+				if (
+					!isFiniteNumber(rawNode.wavelengthNm) ||
+					rawNode.wavelengthNm < 380 ||
+					rawNode.wavelengthNm > 780
+				)
+					issues.push(
+						issue(
+							`${nodePath}.wavelengthNm`,
+							'invalid-wavelength',
+							'Wavelength must lie inside 380–780 nm.',
+						),
+					);
+				else if (!(rawNode.wavelengthNm > previous))
+					issues.push(
+						issue(
+							`${nodePath}.wavelengthNm`,
+							'non-increasing-wavelength',
+							'Coupled spectral nodes must be strictly increasing in wavelength.',
+						),
+					);
+				else previous = rawNode.wavelengthNm;
+				if (!isNonNegativeFinite(rawNode.conditionalWeight))
+					issues.push(
+						issue(
+							`${nodePath}.conditionalWeight`,
+							'invalid-conditional-weight',
+							'Conditional weight must be finite and nonnegative.',
+						),
+					);
+				if (typeof rawNode.spectralPdfApplied !== 'boolean')
+					issues.push(
+						issue(
+							`${nodePath}.spectralPdfApplied`,
+							'invalid-spectral-pdf-flag',
+							'spectralPdfApplied must be boolean.',
+						),
+					);
+			});
+		}
+		if (!NORMALIZATION_STAGES.includes(spectral.normalizationStage as SinkNormalizationStage))
+			issues.push(
+				issue(
+					`${path}.normalizationStage`,
+					'invalid-normalization-stage',
+					'Coupled spectral sink requires a valid normalization stage.',
+				),
+			);
+		if (spectral.dualApplied !== false)
+			issues.push(
+				issue(
+					`${path}.dualApplied`,
+					'coupled-dual-already-applied',
+					'Dual projection must not be applied before a coupled wavelength-dependent suffix.',
+				),
+			);
+		if (typeof spectral.areaNormalized !== 'boolean')
+			issues.push(
+				issue(
+					`${path}.areaNormalized`,
+					'invalid-area-normalized',
+					'areaNormalized must be boolean.',
+				),
+			);
+		else if (
+			NORMALIZATION_STAGES.includes(spectral.normalizationStage as SinkNormalizationStage) &&
+			spectral.areaNormalized !== (spectral.normalizationStage === 'per-area-density')
+		)
+			issues.push(
+				issue(
+					`${path}.areaNormalized`,
+					'area-normalization-stage-mismatch',
+					'areaNormalized must be true iff normalizationStage is per-area-density.',
+				),
+			);
+		return;
+	}
+	issues.push(
+		issue(
+			`${path}.kind`,
+			'unknown-sink-spectral',
+			'Sink spectral kind must be rgb, monochromatic or coupled-spectral.',
+		),
+	);
+}
 
 function validateMediumStack(stack: unknown, path: string, issues: ValidationIssue[]) {
 	if (stack === undefined) {
@@ -314,35 +520,7 @@ export function validateSinkEvent(
 		issues.push(
 			issue(`${path}.moment`, 'invalid-moment', 'Sink moment must be a nonempty string.'),
 		);
-	const spectral = s.spectral;
-	if (!isRecord(spectral))
-		issues.push(
-			issue(`${path}.spectral`, 'missing-sink-spectral', 'Sink spectral model is required.'),
-		);
-	else if (spectral.kind === 'rgb') {
-		// spectral-neutral RGB sink
-	} else if (spectral.kind === 'monochromatic') {
-		if (
-			!isFiniteNumber(spectral.wavelengthNm) ||
-			spectral.wavelengthNm < 380 ||
-			spectral.wavelengthNm > 780
-		)
-			issues.push(
-				issue(
-					`${path}.spectral.wavelengthNm`,
-					'invalid-wavelength',
-					'Wavelength must lie inside 380–780 nm.',
-				),
-			);
-	} else {
-		issues.push(
-			issue(
-				`${path}.spectral.kind`,
-				'unknown-sink-spectral',
-				'Sink spectral kind must be rgb or monochromatic.',
-			),
-		);
-	}
+	validateSinkSpectral(s.spectral, `${path}.spectral`, issues);
 	if (s.kind === 'incident') {
 		if (!isRecord(s.address))
 			issues.push(

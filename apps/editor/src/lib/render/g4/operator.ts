@@ -16,7 +16,14 @@
  */
 import { type PathMask } from './coverage';
 import { type ResponseOutputPolicy } from './response';
-import { validateOperatorSignature, validateSolution } from './operator-validation';
+import {
+	operatorSolutionKey,
+	validateOperatorSignature,
+	validateOperatorSolutionReference,
+	validateSolution,
+} from './operator-validation';
+
+export { operatorSolutionKey, validateOperatorSolutionReference };
 import {
 	G4_IDENTITY_VERSION,
 	assertValid,
@@ -180,6 +187,7 @@ export function validateOperatorLease(value: unknown, path = '$'): ValidationIss
 	const patches = Array.isArray(signature?.patches)
 		? signature.patches.filter(isNonEmptyString)
 		: [];
+	const patchSet = new Set(patches);
 	if (!Array.isArray(lease.solutions)) {
 		issues.push(issue(`${path}.solutions`, 'missing-solutions', 'RHS solutions must be a list.'));
 	} else {
@@ -203,7 +211,7 @@ export function validateOperatorLease(value: unknown, path = '$'): ValidationIss
 							),
 						);
 				for (const patchId of ids)
-					if (!patches.includes(patchId))
+					if (!patchSet.has(patchId))
 						issues.push(
 							issue(
 								`${path}.solutions[${index}].patchValidity`,
@@ -233,36 +241,37 @@ export function readOperatorLease(value: unknown, path = '$'): ValidationResult<
 	return resultOf<OperatorLease>(validateOperatorLease(value, path), value);
 }
 
-export function createOperatorLease(value: OperatorLease): OperatorLease {
-	return freezeContract(assertValid('OperatorLease', readOperatorLease(value)));
-}
+type PatchValidityEntry = OperatorRhsSolution['patchValidity'][number];
 
-export function validateOperatorSolutionReference(value: unknown, path = '$'): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
-		issues.push(issue(path, 'missing-solution-reference', 'A solution reference is required.'));
-		return issues;
+type OwnedLeaseIndex = {
+	readonly solutionsByRhs: ReadonlyMap<string, OperatorRhsSolution>;
+	readonly patchValidityByRhs: ReadonlyMap<string, ReadonlyMap<string, PatchValidityEntry>>;
+};
+
+const ownedLeaseIndexes = new WeakMap<object, OwnedLeaseIndex>();
+
+function buildOwnedLeaseIndex(lease: OperatorLease): OwnedLeaseIndex {
+	const solutionsByRhs = new Map<string, OperatorRhsSolution>();
+	const patchValidityByRhs = new Map<string, ReadonlyMap<string, PatchValidityEntry>>();
+	for (const solution of lease.solutions) {
+		solutionsByRhs.set(solution.rhsId, solution);
+		const byPatch = new Map<string, PatchValidityEntry>();
+		for (const entry of solution.patchValidity) byPatch.set(entry.patchId, entry);
+		patchValidityByRhs.set(solution.rhsId, byPatch);
 	}
-	const reference = value as Record<string, unknown>;
-	for (const key of ['leaseId', 'rhsId', 'solutionGeneration', 'patchId'] as const)
-		if (!isNonEmptyString(reference[key]))
-			issues.push(issue(`${path}.${key}`, 'invalid-solution-reference', `${key} is required.`));
-	return issues;
+	return Object.freeze({ solutionsByRhs, patchValidityByRhs });
 }
 
-export function operatorSolutionKey(reference: OperatorSolutionReference): string {
-	return JSON.stringify([
-		'g4-operator-solution/v1',
-		reference.leaseId,
-		reference.rhsId,
-		reference.solutionGeneration,
-		reference.patchId,
-	]);
+export function createOperatorLease(value: OperatorLease): OperatorLease {
+	const lease = freezeContract(assertValid('OperatorLease', readOperatorLease(value)));
+	ownedLeaseIndexes.set(lease as unknown as object, buildOwnedLeaseIndex(lease));
+	return lease;
 }
 
 export type OperatorSolutionAdmissionReason =
 	| 'invalid-reference'
 	| 'invalid-lease'
+	| 'inactive-q-route'
 	| 'lease-mismatch'
 	| 'rhs-mismatch'
 	| 'generation-mismatch'
@@ -282,70 +291,104 @@ export type OperatorSolutionAdmission =
 			readonly issues: readonly ValidationIssue[];
 	  };
 
+function withheldSolution(
+	reason: OperatorSolutionAdmissionReason,
+	path: string,
+	code: string,
+	message: string,
+): OperatorSolutionAdmission {
+	return { status: 'withheld', reason, issues: [issue(path, code, message)] };
+}
+
+/** Resolve authority for one or more contributing patches against an active Q route and solution. */
+export function admitOperatorSolutionForPatches(
+	lease: OperatorLease,
+	reference: OperatorSolutionReference,
+	patchIds: readonly string[],
+): OperatorSolutionAdmission {
+	const referenceIssues = validateOperatorSolutionReference(reference);
+	if (referenceIssues.length)
+		return { status: 'withheld', reason: 'invalid-reference', issues: referenceIssues };
+	const cachedIndex = ownedLeaseIndexes.get(lease as unknown as object);
+	if (!cachedIndex) {
+		const leaseIssues = validateOperatorLease(lease);
+		if (leaseIssues.length)
+			return { status: 'withheld', reason: 'invalid-lease', issues: leaseIssues };
+	}
+	if (lease.signature.qMaskRoute !== 'q-exchange' || lease.signature.qMask === 0)
+		return withheldSolution(
+			'inactive-q-route',
+			'$.signature.qMaskRoute',
+			'inactive-q-route',
+			'Propagated Q solution requires an active q-exchange route with a nonzero Q mask.',
+		);
+	if (lease.leaseId !== reference.leaseId)
+		return withheldSolution(
+			'lease-mismatch',
+			'$.leaseId',
+			'solution-lease-mismatch',
+			'Solution lease does not match.',
+		);
+	const solution = cachedIndex
+		? cachedIndex.solutionsByRhs.get(reference.rhsId)
+		: lease.solutions.find((entry) => entry.rhsId === reference.rhsId);
+	if (!solution)
+		return withheldSolution(
+			'rhs-mismatch',
+			'$.rhsId',
+			'solution-rhs-missing',
+			'Solution RHS is absent from the lease.',
+		);
+	if (solution.solutionGeneration !== reference.solutionGeneration)
+		return withheldSolution(
+			'generation-mismatch',
+			'$.solutionGeneration',
+			'solution-generation-mismatch',
+			'Solution generation does not match.',
+		);
+	if (solution.q === null || solution.withheld !== null)
+		return withheldSolution(
+			'withheld-solution',
+			'$.q',
+			'withheld-solution',
+			'The solution is explicitly withheld.',
+		);
+	if (patchIds.length === 0)
+		return withheldSolution(
+			'patch-missing',
+			'$.patchId',
+			'solution-patch-missing',
+			'At least one contributing patch is required.',
+		);
+	const patchMap = cachedIndex?.patchValidityByRhs.get(reference.rhsId);
+	for (const patchId of patchIds) {
+		const patch = patchMap
+			? patchMap.get(patchId)
+			: solution.patchValidity.find((entry) => entry.patchId === patchId);
+		if (!patch)
+			return withheldSolution(
+				'patch-missing',
+				'$.patchId',
+				'solution-patch-missing',
+				`The solution does not cover patch ${patchId}.`,
+			);
+		if (patch.state === 'withheld')
+			return withheldSolution(
+				'patch-withheld',
+				'$.patchId',
+				'withheld-patch-solution',
+				patch.reason ?? `The solution withholds patch ${patchId}.`,
+			);
+	}
+	return { status: 'admitted', solution, reference };
+}
+
 /** Resolve one patch's authority from an admitted immutable solution reference. */
 export function admitOperatorSolution(
 	lease: OperatorLease,
 	reference: OperatorSolutionReference,
 ): OperatorSolutionAdmission {
-	const referenceIssues = validateOperatorSolutionReference(reference);
-	if (referenceIssues.length)
-		return { status: 'withheld', reason: 'invalid-reference', issues: referenceIssues };
-	const leaseIssues = validateOperatorLease(lease);
-	if (leaseIssues.length)
-		return { status: 'withheld', reason: 'invalid-lease', issues: leaseIssues };
-	if (lease.leaseId !== reference.leaseId)
-		return {
-			status: 'withheld',
-			reason: 'lease-mismatch',
-			issues: [issue('$.leaseId', 'solution-lease-mismatch', 'Solution lease does not match.')],
-		};
-	const solution = lease.solutions.find((entry) => entry.rhsId === reference.rhsId);
-	if (!solution)
-		return {
-			status: 'withheld',
-			reason: 'rhs-mismatch',
-			issues: [issue('$.rhsId', 'solution-rhs-missing', 'Solution RHS is absent from the lease.')],
-		};
-	if (solution.solutionGeneration !== reference.solutionGeneration)
-		return {
-			status: 'withheld',
-			reason: 'generation-mismatch',
-			issues: [
-				issue(
-					'$.solutionGeneration',
-					'solution-generation-mismatch',
-					'Solution generation does not match.',
-				),
-			],
-		};
-	if (solution.q === null || solution.withheld !== null)
-		return {
-			status: 'withheld',
-			reason: 'withheld-solution',
-			issues: [issue('$.q', 'withheld-solution', 'The solution is explicitly withheld.')],
-		};
-	const patch = solution.patchValidity.find((entry) => entry.patchId === reference.patchId);
-	if (!patch)
-		return {
-			status: 'withheld',
-			reason: 'patch-missing',
-			issues: [
-				issue('$.patchId', 'solution-patch-missing', 'The solution does not cover this patch.'),
-			],
-		};
-	if (patch.state === 'withheld')
-		return {
-			status: 'withheld',
-			reason: 'patch-withheld',
-			issues: [
-				issue(
-					'$.patchId',
-					'withheld-patch-solution',
-					patch.reason ?? 'The solution withholds this patch.',
-				),
-			],
-		};
-	return { status: 'admitted', solution, reference };
+	return admitOperatorSolutionForPatches(lease, reference, [reference.patchId]);
 }
 
 export function operatorFactorGuardKey(lease: OperatorLease): string {

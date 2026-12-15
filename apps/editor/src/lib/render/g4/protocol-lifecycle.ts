@@ -236,13 +236,18 @@ export function transitionLifecycleRecord(
 		};
 	}
 	const revoked = record.revoked || next.status === 'cancelled' || next.status === 'superseded';
+	const clearsGeneration =
+		next.status === 'failed' || next.status === 'refused' || next.status === 'cancelled';
 	const candidate: LifecycleRecord = {
 		token,
 		product: record.product,
 		status: next.status,
 		retryCount,
-		productGeneration:
-			next.productGeneration === undefined ? record.productGeneration : next.productGeneration,
+		productGeneration: clearsGeneration
+			? null
+			: next.productGeneration === undefined
+				? record.productGeneration
+				: next.productGeneration,
 		revoked,
 		...(next.reason !== undefined ? { reason: next.reason } : {}),
 	};
@@ -259,19 +264,45 @@ const COMPLETION_STATUSES: readonly G4LifecycleStatus[] = [
 	'cancelled',
 ];
 
-/** Accept a worker completion only for the current live attempt identity. */
+export type LifecycleCompletionResult = 'value' | 'partial' | 'fallback' | 'withheld' | 'none';
+
+export type LifecycleCompletionInput = {
+	readonly family?: 'response';
+	readonly requestId?: string;
+	readonly token: G4ProductToken;
+	readonly status: G4LifecycleStatus;
+	readonly retryCount: number;
+	readonly productGeneration?: number | null;
+	readonly result?: LifecycleCompletionResult;
+	readonly reason?: string;
+};
+
+/**
+ * Consume a validated worker completion/response atomically for the current
+ * live attempt identity, preserving failure reason and product generation.
+ * Failure, refusal and cancellation settle with `productGeneration: null` so
+ * they never grant install authority or retain an earlier partial generation.
+ */
 export function acceptLifecycleCompletion(
 	record: LifecycleRecord,
-	completion: {
-		readonly token: G4ProductToken;
-		readonly status: G4LifecycleStatus;
-		readonly retryCount: number;
-	},
+	completion: LifecycleCompletionInput,
 ): ValidationResult<LifecycleRecord> {
 	const issues = validateLifecycleRecord(record);
 	if (record.revoked)
 		issues.push(
 			issue('$.revoked', 'token-revoked', 'Cancelled or superseded request token is revoked.'),
+		);
+	if (completion.family !== undefined && completion.family !== 'response')
+		issues.push(
+			issue('$.family', 'invalid-completion-family', 'Completion message family must be response.'),
+		);
+	if (completion.requestId !== undefined && completion.requestId !== record.token.requestId)
+		issues.push(
+			issue(
+				'$.requestId',
+				'request-token-mismatch',
+				'Completion request id must match the current attempt token.',
+			),
 		);
 	if (
 		completion.token.requestId !== record.token.requestId ||
@@ -303,6 +334,85 @@ export function acceptLifecycleCompletion(
 				'A completion must be partial, complete, failed, refused or cancelled.',
 			),
 		);
+	if (
+		completion.productGeneration !== undefined &&
+		completion.productGeneration !== null &&
+		!isNonNegativeInteger(completion.productGeneration)
+	)
+		issues.push(
+			issue(
+				'$.productGeneration',
+				'invalid-product-generation',
+				'Product generation must be null or a nonnegative integer.',
+			),
+		);
+	const isFailureOrRefusal =
+		completion.status === 'failed' ||
+		completion.status === 'refused' ||
+		completion.status === 'cancelled';
+	if (isFailureOrRefusal) {
+		if (completion.productGeneration !== undefined && completion.productGeneration !== null)
+			issues.push(
+				issue(
+					'$.productGeneration',
+					'failure-with-product-generation',
+					'Failed, refused or cancelled completions cannot carry a product generation.',
+				),
+			);
+		if (completion.result === 'value' || completion.result === 'partial')
+			issues.push(
+				issue(
+					'$.result',
+					'failure-with-value-result',
+					'Failed, refused or cancelled completions cannot carry a value or partial result.',
+				),
+			);
+	} else if (completion.status === 'complete') {
+		if (
+			completion.result !== undefined &&
+			completion.result !== 'value' &&
+			completion.result !== 'fallback'
+		)
+			issues.push(
+				issue(
+					'$.result',
+					'invalid-complete-result',
+					'Complete response result must be value or fallback.',
+				),
+			);
+		if (completion.result === 'value' && completion.productGeneration === null)
+			issues.push(
+				issue(
+					'$.productGeneration',
+					'missing-product-generation',
+					'A complete value response requires a nonnegative product generation.',
+				),
+			);
+	} else if (completion.status === 'partial') {
+		if (
+			completion.result !== undefined &&
+			completion.result !== 'partial' &&
+			completion.result !== 'value'
+		)
+			issues.push(
+				issue(
+					'$.result',
+					'invalid-partial-result',
+					'Partial response result must be partial or value.',
+				),
+			);
+		if (
+			(completion.result === 'partial' || completion.result === 'value') &&
+			completion.productGeneration === null
+		)
+			issues.push(
+				issue(
+					'$.productGeneration',
+					'missing-product-generation',
+					'A partial value response requires a nonnegative product generation.',
+				),
+			);
+	}
 	if (record.status === 'released')
 		issues.push(
 			issue('$.status', 'already-released', 'A released request accepts no further completions.'),
@@ -313,5 +423,11 @@ export function acceptLifecycleCompletion(
 	return transitionLifecycleRecord(record, {
 		status: completion.status,
 		retryCount: completion.retryCount,
+		productGeneration: isFailureOrRefusal
+			? null
+			: completion.productGeneration === undefined
+				? record.productGeneration
+				: completion.productGeneration,
+		...(completion.reason !== undefined ? { reason: completion.reason } : {}),
 	});
 }

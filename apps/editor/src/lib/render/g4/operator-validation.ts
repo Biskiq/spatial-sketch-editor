@@ -193,3 +193,31 @@ export function validateSolution(solution: unknown, path: string, issues: Valida
 		});
 	}
 }
+
+export function validateOperatorSolutionReference(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (typeof value !== 'object' || value === null) {
+		issues.push(issue(path, 'missing-solution-reference', 'A solution reference is required.'));
+		return issues;
+	}
+	const reference = value as Record<string, unknown>;
+	for (const key of ['leaseId', 'rhsId', 'solutionGeneration', 'patchId'] as const)
+		if (!isNonEmptyString(reference[key]))
+			issues.push(issue(`${path}.${key}`, 'invalid-solution-reference', `${key} is required.`));
+	return issues;
+}
+
+export function operatorSolutionKey(reference: {
+	readonly leaseId: string;
+	readonly rhsId: string;
+	readonly solutionGeneration: string;
+	readonly patchId: string;
+}): string {
+	return JSON.stringify([
+		'g4-operator-solution/v1',
+		reference.leaseId,
+		reference.rhsId,
+		reference.solutionGeneration,
+		reference.patchId,
+	]);
+}

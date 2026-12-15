@@ -1,11 +1,13 @@
-/** G4 · field query shape and measure validation helpers. */
-import { issue, isNonEmptyString, type ValidationIssue } from './contract';
-import type { SurfaceMeasure } from './address';
+/** G4 · field query shape, measure and source-evidence validation helpers. */
+import { issue, type ValidationIssue } from './contract';
+import { validateSurfaceMeasure, type SurfaceMeasure } from './address';
+import { sourceMomentKey } from './reconstructed';
 import type { MomentRequirement } from './response';
 import type {
 	CoverageTerm,
 	FieldQueryDecision,
 	FieldQueryDirectory,
+	FieldQueryUnitConversion,
 	QueryRejectionCode,
 } from './field-query';
 
@@ -14,16 +16,16 @@ export function rejected(
 	reason: string,
 	missingFunctional: readonly MomentRequirement[] = [],
 ): FieldQueryDecision {
-	return { status: 'rejected', code, missingFunctional: [...missingFunctional], reason };
+	return Object.freeze({
+		status: 'rejected',
+		code,
+		missingFunctional: Object.freeze([...missingFunctional]),
+		reason,
+	});
 }
 
 export function dedupeMoments(moments: readonly MomentRequirement[]): MomentRequirement[] {
 	return [...new Set(moments)];
-}
-
-export function valueIsNonzero(value: unknown): boolean {
-	if (typeof value === 'number') return value !== 0;
-	return Array.isArray(value) && value.some((entry) => entry !== 0);
 }
 
 export function validateQueryMeasure(query: unknown): ValidationIssue[] {
@@ -68,19 +70,120 @@ export function checkRequired(
 	return null;
 }
 
+/** Validate the partition-bound surface measure in full before query admission. */
 export function validateMeasuredSurface(measure: SurfaceMeasure): ValidationIssue[] {
-	if (!measure || typeof measure !== 'object')
-		return [issue('$.measure', 'missing-surface-measure', 'A surface measure is required.')];
-	const issues: ValidationIssue[] = [];
-	if (!measure.leaf || (measure.leaf.kind !== 'eligible' && measure.leaf.kind !== 'none'))
-		issues.push(
-			issue('$.measure.leaf', 'missing-leaf-binding', 'A surface measure needs a leaf binding.'),
-		);
-	if (typeof measure.address !== 'object' || measure.address === null)
-		issues.push(
-			issue('$.measure.address', 'missing-address', 'A surface measure needs a surface address.'),
-		);
-	if (measure.leaf?.kind === 'eligible' && !isNonEmptyString(measure.leaf.leafId))
-		issues.push(issue('$.measure.leaf.leafId', 'invalid-leaf-id', 'Eligible leaf needs an id.'));
-	return issues;
+	return validateSurfaceMeasure(measure, '$.measure');
+}
+
+export function validateSelectedSources(
+	directory: FieldQueryDirectory,
+	sources: readonly string[],
+	required: readonly MomentRequirement[],
+	leafId: string,
+): FieldQueryDecision | null {
+	if (sources.length === 0)
+		return rejected('invalid-query', 'Selected source set must not be empty.');
+	const area = directory.areas.get(leafId);
+	for (const sourceId of sources) {
+		const samplingRecords = directory.sampling.get(sourceId) ?? [];
+		if (samplingRecords.length === 0)
+			return rejected(
+				'missing-sampling-evidence',
+				`Source ${sourceId} has no sampling evidence.`,
+				required,
+			);
+		for (const samplingEntry of samplingRecords) {
+			if (samplingEntry.state !== 'sampled' || samplingEntry.roots <= 0)
+				return rejected(
+					'missing-sampling-evidence',
+					`Source ${sourceId} replicate ${String(samplingEntry.replicateId)} has no positive sampled root support.`,
+					required,
+				);
+		}
+		for (const samplingEntry of samplingRecords) {
+			const allMiss = samplingEntry.misses === samplingEntry.roots;
+			for (const moment of required) {
+				const record = directory.momentEvidenceByKey.get(
+					sourceMomentKey(sourceId, samplingEntry.replicateId, moment),
+				);
+				if (!record)
+					return rejected(
+						'missing-functional',
+						`Source ${sourceId} replicate ${String(samplingEntry.replicateId)} has no stored ${moment} evidence.`,
+						[moment],
+					);
+				if (!directory.storageValidated) continue;
+				if (allMiss) {
+					if (record.nonzeroLeaves.has(leafId))
+						return rejected(
+							'sampled-zero-evidence-mismatch',
+							`Source ${sourceId} replicate ${String(samplingEntry.replicateId)} is all-miss but carries nonzero ${moment} evidence for leaf ${leafId}.`,
+							[moment],
+						);
+					continue;
+				}
+				if (!record.leaves.has(leafId))
+					return rejected(
+						'missing-functional',
+						`Source ${sourceId} replicate ${String(samplingEntry.replicateId)} has no ${moment} value for leaf ${leafId}.`,
+						[moment],
+					);
+				if (area?.coverage === 'sampled-zero' && record.nonzeroLeaves.has(leafId))
+					return rejected(
+						'sampled-zero-evidence-mismatch',
+						`Leaf ${leafId} is sampled-zero but carries nonzero ${moment} evidence.`,
+						[moment],
+					);
+			}
+		}
+	}
+	return null;
+}
+
+export function admitted(
+	directory: FieldQueryDirectory,
+	required: readonly MomentRequirement[],
+	term: CoverageTerm,
+	selectedSources: readonly string[],
+	leafId: string,
+	unitConversion: FieldQueryUnitConversion = 'none',
+): FieldQueryDecision {
+	if (selectedSources.length === 0)
+		return rejected('invalid-query', 'Selected source set must not be empty.');
+	const termStatus = directory.terms[term].status === 'provisional';
+	const area = directory.areas.get(leafId);
+	const allSelectedAllMiss =
+		selectedSources.length > 0 &&
+		selectedSources.every((sourceId) => {
+			const samplingRecords = directory.sampling.get(sourceId) ?? [];
+			return (
+				samplingRecords.length > 0 &&
+				samplingRecords.every(
+					(entry) =>
+						entry.state === 'sampled' &&
+						entry.roots > 0 &&
+						entry.misses === entry.roots &&
+						required.every((moment) => {
+							const record = directory.momentEvidenceByKey.get(
+								sourceMomentKey(sourceId, entry.replicateId, moment),
+							);
+							return Boolean(record && !record.nonzeroLeaves.has(leafId));
+						}),
+				)
+			);
+		});
+	const sampledZero = area?.coverage === 'sampled-zero' || allSelectedAllMiss;
+	return Object.freeze({
+		status: 'admitted',
+		requiredMoments: Object.freeze([...required]),
+		source: 'field',
+		quality:
+			termStatus || !directory.storageValidated
+				? 'provisional'
+				: sampledZero
+					? 'sampled-zero'
+					: 'physical-measurement',
+		selectedSources: Object.freeze([...selectedSources]),
+		unitConversion,
+	});
 }

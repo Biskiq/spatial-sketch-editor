@@ -107,6 +107,7 @@ function supportContains(query: UReceiverQuery, support: UReceiverSupport): bool
 export function uReceiverSupport(
 	storeInput: UReceiverStore,
 	queryInput: UReceiverQuery,
+	requiredSources?: readonly string[],
 ): UReceiverDecision {
 	const storeIssues = validateUReceiverStore(storeInput);
 	const queryIssues = validateUReceiverQuery(queryInput);
@@ -170,12 +171,19 @@ export function uReceiverSupport(
 		return fallback('replay-required', query.requiredMoments);
 	const valueKind = localU.status === 'provisional' ? 'provisional' : 'physical-measurement';
 	const familyEvents = store.events.filter((event) => event.eventFamily === query.family);
+	if (requiredSources !== undefined && requiredSources.length === 0)
+		return fallback('evidence-unavailable', []);
+	const selectedSources = query.sourceFilter ?? requiredSources ?? store.activeSourceIds;
+	if (selectedSources.length === 0) return fallback('evidence-unavailable', []);
 	if (
+		requiredSources !== undefined &&
 		query.sourceFilter !== null &&
-		query.sourceFilter.some((sourceId) => !store.activeSourceIds.includes(sourceId))
+		(query.sourceFilter.length !== requiredSources.length ||
+			query.sourceFilter.some((sourceId) => !requiredSources.includes(sourceId)))
 	)
 		return fallback('evidence-unavailable', []);
-	const selectedSources = query.sourceFilter ?? store.activeSourceIds;
+	if (selectedSources.some((sourceId) => !store.activeSourceIds.includes(sourceId)))
+		return fallback('evidence-unavailable', []);
 	if (
 		selectedSources.some((sourceId) => !familyEvents.some((event) => event.sourceId === sourceId))
 	)
@@ -268,8 +276,9 @@ export function evaluateUReceiver(
 	storeInput: UReceiverStore,
 	queryInput: UReceiverQuery,
 	kernel: UResponseKernel,
+	requiredSources?: readonly string[],
 ): UReceiverResult {
-	const support = uReceiverSupport(storeInput, queryInput);
+	const support = uReceiverSupport(storeInput, queryInput, requiredSources);
 	if (support.status === 'withheld')
 		return { status: 'withheld', reason: support.reason, issues: support.issues };
 	if (support.status === 'explicit-fallback') return { ...support };

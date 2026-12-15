@@ -44,7 +44,7 @@ export type ForwardPathState = {
 	readonly historyId: string;
 	readonly hasSpecular: boolean;
 	readonly hasDiffuse: boolean;
-	/** A straight sheet transmission opened an exchange break that a later S must clear. */
+	/** Operator-dependent straight-sheet exchange break marker (for inter-patch Q-Q links, not first arrivals). */
 	readonly exchangeGap: boolean;
 	readonly bounce: number;
 	readonly alive: boolean;
@@ -307,28 +307,7 @@ export function advanceForwardPhoton(
 		validateArrivalEventId(event, '$.event', issues);
 		if (!['S', 'Q', 'U', 'diffuse'].includes(event.selected))
 			issues.push(issue('$.event.selected', 'unknown-mixed-selection', 'Unknown mixed selection.'));
-		if (!state.hasSpecular && event.selected === 'S') {
-			if (issues.length) return { ok: false, issues };
-			return {
-				ok: true,
-				value: {
-					state: {
-						...state,
-						...advancePrefixFlags(state, 'specular'),
-						bounce: state.bounce + 1,
-					},
-					deposits: [],
-				},
-			};
-		}
-		if (!state.hasSpecular) {
-			if (issues.length) return { ok: false, issues };
-			return {
-				ok: true,
-				value: { state: endedState(state, 'ordinary-without-deposit'), deposits: [] },
-			};
-		}
-		if (state.hasDiffuse) {
+		if (!prefixAllowsIncidentDeposit(state)) {
 			if (issues.length) return { ok: false, issues };
 			if (event.selected === 'S')
 				return {
@@ -347,13 +326,8 @@ export function advanceForwardPhoton(
 				value: { state: endedState(state, 'ordinary-without-deposit'), deposits: [] },
 			};
 		}
-		if (state.exchangeGap && event.selected !== 'S') {
-			if (issues.length) return { ok: false, issues };
-			return {
-				ok: true,
-				value: { state: endedState(state, 'ordinary-without-deposit'), deposits: [] },
-			};
-		}
+		// Score incident power once before outgoing lobe selection so changing
+		// the outgoing proposal never changes an already-arrived measurement.
 		const deposit = scoreDeposit(state, event, 'mixed arrival', issues, '$.event');
 		if (!deposit) return { ok: false, issues };
 		// The incident measurement terminates the scored diffuse branch. Only a

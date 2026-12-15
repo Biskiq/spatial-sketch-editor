@@ -524,8 +524,30 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 			],
 			sink: [incidentSink('h-sheet')],
 		});
-		expect(validateRootTransaction(straightSheet).map((e) => e.code)).toContain(
-			'incident-after-exchange-break',
+		// S -> T -> incident (STQ / STU) is a valid first-arrival caustic deposit.
+		expect(validateRootTransaction(straightSheet)).toEqual([]);
+		expect(admitRootTransaction(straightSheet).admitted).toBe(true);
+
+		// T -> incident without any prior S is ordinary, not caustic.
+		const sheetOnly = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-sheet',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'sheet-transmission',
+					prefixFlags: { hasSpecular: false, hasDiffuse: false, exchangeGap: true },
+					status: 'terminal',
+					outcome: 'incident',
+				}),
+			],
+			sink: [incidentSink('h-sheet')],
+		});
+		expect(validateRootTransaction(sheetOnly).map((e) => e.code)).toContain(
+			'incident-without-specular-prefix',
 		);
 
 		const sheetReflection = root({

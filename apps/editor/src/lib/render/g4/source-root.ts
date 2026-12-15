@@ -32,6 +32,7 @@ import { validateCompleteness, validateSinkBindings } from './source-root-valida
 import type { SourceUnits, SpectralModel } from './units';
 
 export type {
+	CoupledSpectralNode,
 	DescendantEvent,
 	DescendantOutcome,
 	DescendantStatus,
@@ -42,6 +43,8 @@ export type {
 	RootTransactionStatus,
 	SinkEvent,
 	SinkEventKind,
+	SinkNormalizationStage,
+	SinkSpectral,
 } from './source-root-schema';
 
 export function validateRootTransaction(value: unknown, path = '$'): ValidationIssue[] {
@@ -338,23 +341,50 @@ export type RootSourceStratum = {
 	}[];
 	readonly ranges: readonly {
 		readonly replicateId: string;
+		readonly sequenceId?: string;
 		readonly firstOrdinal: number;
 		readonly count: number;
 	}[];
 };
 
+/**
+ * Whether an incident sink preserves wavelength-conditioned amplitudes and is
+ * admissible as input to a coupled spectral query (distinct from a projected
+ * RGB diagnostic).
+ */
+export function sinkAdmissibleForCoupledQuery(sink: RootTransaction['sink'][number]): boolean {
+	if (sink.kind !== 'incident') return false;
+	if (sink.spectral.kind === 'coupled-spectral') return sink.spectral.dualApplied === false;
+	if (sink.spectral.kind === 'monochromatic') return true;
+	return false;
+}
+
 function sinkMatchesSourceSpectral(
 	sink: RootTransaction['sink'][number],
 	spectral: SpectralModel,
 ): boolean {
-	if (spectral.kind === 'rgb') return sink.spectral.kind === 'rgb';
+	if (spectral.kind === 'rgb')
+		return sink.spectral.kind === 'rgb' && sink.spectral.projectedDiagnostic !== true;
 	if (spectral.kind === 'monochromatic')
 		return (
 			sink.spectral.kind === 'monochromatic' && sink.spectral.wavelengthNm === spectral.wavelengthNm
 		);
-	// Coupled spectral roots carry the projected RGB sink; the spectral basis
-	// remains bound by the source stratum and replay manifest.
-	return sink.spectral.kind === 'rgb';
+	// Coupled spectral incident sinks must preserve wavelength-conditioned
+	// amplitudes (either coupled spectral nodes or a single-lane wavelength sample
+	// inside the source spectral range). Projected RGB is irreversible and refused.
+	if (sink.spectral.kind === 'coupled-spectral')
+		return (
+			sink.spectral.dualApplied === false &&
+			sink.spectral.nodes.length > 0 &&
+			sink.spectral.nodes.every(
+				(node) => node.wavelengthNm >= spectral.minNm && node.wavelengthNm <= spectral.maxNm,
+			)
+		);
+	if (sink.spectral.kind === 'monochromatic')
+		return (
+			sink.spectral.wavelengthNm >= spectral.minNm && sink.spectral.wavelengthNm <= spectral.maxNm
+		);
+	return false;
 }
 
 /** Validate that a root draw identity joins an accepted source stratum and committed range. */
@@ -417,14 +447,6 @@ export function validateRootAgainstSourceStratum(
 				'Root design epoch must match the source stratum sequence design epoch.',
 			),
 		);
-	if (root.sequenceId !== stratum.sequence.sequenceId)
-		issues.push(
-			issue(
-				'$.sequenceId',
-				'root-sequence-mismatch',
-				'Root sequence must match the source stratum sequence.',
-			),
-		);
 	const replicate = stratum.replicates.find((entry) => entry.replicateId === root.replicateId);
 	if (!replicate)
 		issues.push(
@@ -448,7 +470,7 @@ export function validateRootAgainstSourceStratum(
 			root.ordinal >= range.firstOrdinal &&
 			root.ordinal < range.firstOrdinal + range.count,
 	);
-	if (containingRanges.length === 0)
+	if (containingRanges.length === 0) {
 		issues.push(
 			issue(
 				'$.ordinal',
@@ -456,7 +478,15 @@ export function validateRootAgainstSourceStratum(
 				'Root ordinal must lie inside a committed complete range.',
 			),
 		);
-	else if (containingRanges.length > 1)
+		if (root.sequenceId !== stratum.sequence.sequenceId)
+			issues.push(
+				issue(
+					'$.sequenceId',
+					'root-sequence-mismatch',
+					'Root sequence must match the source stratum sequence.',
+				),
+			);
+	} else if (containingRanges.length > 1) {
 		issues.push(
 			issue(
 				'$.ordinal',
@@ -464,6 +494,17 @@ export function validateRootAgainstSourceStratum(
 				'Root ordinal lies inside more than one committed range.',
 			),
 		);
+	} else {
+		const expectedSequenceId = containingRanges[0]!.sequenceId ?? stratum.sequence.sequenceId;
+		if (root.sequenceId !== expectedSequenceId)
+			issues.push(
+				issue(
+					'$.sequenceId',
+					'root-sequence-mismatch',
+					`Root sequence ${root.sequenceId} does not match committed range sequence ${expectedSequenceId}.`,
+				),
+			);
+	}
 	for (const sink of root.sink) {
 		if (sink.kind !== 'incident') continue;
 		if (!sinkMatchesSourceSpectral(sink, stratum.units.spectral))

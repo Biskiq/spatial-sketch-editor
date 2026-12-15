@@ -108,3 +108,119 @@ export function validateReadRanges(
 	}
 	return issues;
 }
+
+export type DrawPlanReplayInput = {
+	readonly snapshotKey: string;
+	readonly sourceIds: readonly string[];
+	readonly random: {
+		readonly designEpoch: string;
+		readonly replicates: readonly {
+			readonly replicateId: string;
+			readonly randomizationId: string;
+		}[];
+	};
+	readonly ranges: readonly ReadRangeInput[];
+};
+
+export type DrawPlanStratumInput = {
+	readonly sourceId: string;
+	readonly snapshotKey: string;
+	readonly sequence: { readonly sequenceId: string; readonly designEpoch: string };
+	readonly replicates: readonly {
+		readonly replicateId: string;
+		readonly randomizationId: string;
+	}[];
+	readonly ranges: readonly {
+		readonly replicateId: string;
+		readonly sequenceId?: string;
+		readonly firstOrdinal: number;
+		readonly count: number;
+	}[];
+};
+
+/**
+ * Verify that a replay manifest and a source stratum consume the exact same
+ * committed draw plan (snapshot, design epoch, replicate randomizations, and
+ * per-interval sequence assignments).
+ */
+export function validateReplayStratumAgreement(
+	manifest: DrawPlanReplayInput,
+	stratum: DrawPlanStratumInput,
+	path = '$',
+): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (manifest.snapshotKey !== stratum.snapshotKey)
+		issues.push(
+			issue(
+				`${path}.snapshotKey`,
+				'draw-plan-snapshot-mismatch',
+				'Replay manifest and source stratum must bind the same snapshot.',
+			),
+		);
+	if (!manifest.sourceIds.includes(stratum.sourceId))
+		issues.push(
+			issue(
+				`${path}.sourceId`,
+				'draw-plan-source-missing',
+				'Source stratum source is absent from the replay manifest.',
+			),
+		);
+	if (manifest.random.designEpoch !== stratum.sequence.designEpoch)
+		issues.push(
+			issue(
+				`${path}.designEpoch`,
+				'draw-plan-design-mismatch',
+				'Replay manifest and source stratum must share one design epoch.',
+			),
+		);
+	const manifestReplicates = new Map(
+		manifest.random.replicates.map((entry) => [entry.replicateId, entry.randomizationId]),
+	);
+	for (const rep of stratum.replicates) {
+		const expected = manifestReplicates.get(rep.replicateId);
+		if (expected === undefined)
+			issues.push(
+				issue(
+					`${path}.replicates`,
+					'draw-plan-replicate-missing',
+					`Replicate ${rep.replicateId} is missing from the replay manifest.`,
+				),
+			);
+		else if (expected !== rep.randomizationId)
+			issues.push(
+				issue(
+					`${path}.replicates`,
+					'draw-plan-randomization-mismatch',
+					`Replicate ${rep.replicateId} randomization differs between replay and stratum.`,
+				),
+			);
+	}
+	const manifestRanges = manifest.ranges
+		.filter((range) => range.sourceId === stratum.sourceId)
+		.map((range) =>
+			JSON.stringify([range.replicateId, range.sequenceId, range.firstOrdinal, range.count]),
+		)
+		.sort();
+	const stratumRanges = stratum.ranges
+		.map((range) =>
+			JSON.stringify([
+				range.replicateId,
+				range.sequenceId ?? stratum.sequence.sequenceId,
+				range.firstOrdinal,
+				range.count,
+			]),
+		)
+		.sort();
+	if (
+		manifestRanges.length !== stratumRanges.length ||
+		manifestRanges.some((entry, idx) => entry !== stratumRanges[idx])
+	)
+		issues.push(
+			issue(
+				`${path}.ranges`,
+				'draw-plan-range-sequence-mismatch',
+				'Replay manifest and source stratum committed intervals/sequences must match identically.',
+			),
+		);
+	return issues;
+}

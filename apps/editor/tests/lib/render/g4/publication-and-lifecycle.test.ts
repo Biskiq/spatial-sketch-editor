@@ -90,6 +90,9 @@ function publicationBinding(overrides: Partial<PublicationBinding> = {}): Public
 		applicableSolutionKey: null,
 		solution: null,
 		compositionMode: 'complete-replacement',
+		worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q', 'g4-local-u']),
+		suffixOwner: 'explicit-estimator',
+		spectralConversionKey: 'spec-rgb',
 		gains,
 		gainKey: gainVectorKey(gains),
 		quality: 'physical',
@@ -108,21 +111,39 @@ function compositionPolicy(overrides: Partial<CompositionPolicy> = {}): Composit
 	const operatorLeaseKey =
 		overrides.operatorLeaseKey === undefined ? 'lease-1' : overrides.operatorLeaseKey;
 	const requestToken = overrides.requestToken ?? 'req-1';
+	const mask =
+		overrides.worldTermMask ?? worldTermMask(['ordinary-direct', 'g4-local-q', 'g4-local-u']);
+	const suffixOwner = overrides.suffixOwner ?? 'explicit-estimator';
+	const spectralConversionKey = overrides.spectralConversionKey ?? 'spec-rgb';
+	const compositionMode = overrides.compositionMode ?? 'complete-replacement';
+	const gains = overrides.gains ?? { s1: 2, s2: 0 };
+	const pathCoverage = overrides.pathCoverage ?? fullCoverage();
 	return {
 		identityVersion: 1,
 		policyVersion: 1,
 		purpose,
-		suffixOwner: 'explicit-estimator',
-		compositionMode: 'complete-replacement',
-		worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q', 'g4-local-u']),
-		pathCoverage: fullCoverage(),
-		gains: { s1: 2, s2: 0 },
+		suffixOwner,
+		compositionMode,
+		worldTermMask: mask,
+		pathCoverage,
+		gains,
 		quality,
 		operatorLeaseKey,
 		solution: null,
 		requestToken,
-		binding: publicationBinding({ purpose, quality, operatorLeaseKey, requestToken }),
-		spectralConversionKey: 'spec-rgb',
+		binding: publicationBinding({
+			purpose,
+			quality,
+			operatorLeaseKey,
+			requestToken,
+			worldTermMask: mask,
+			suffixOwner,
+			spectralConversionKey,
+			compositionMode,
+			gains,
+			coverageKey: coverageMaskKey(pathCoverage),
+		}),
+		spectralConversionKey,
 		...overrides,
 	};
 }

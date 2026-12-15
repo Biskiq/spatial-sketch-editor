@@ -104,7 +104,7 @@ import {
 	rgbSpectral,
 	surfaceAddress,
 	surfaceMeasure,
-	zeroVectorForMoment,
+	positiveVectorForMoment,
 } from './g4-test-fixtures';
 import {
 	U_RECEIVER_CONTRACT_NAME,
@@ -290,6 +290,45 @@ function replayManifest(overrides: Partial<ReplayManifest> = {}): ReplayManifest
 	};
 }
 
+/**
+ * Accumulate exact raw first-moment sum and packed upper-triangular outer
+ * products `Σ X_n X_n^T` from explicit per-root vectors (each vector already
+ * summing all lanes/descendants of one root; misses contribute the zero vector).
+ */
+function rootStatisticsFromVectors(rootVectors: readonly (readonly number[])[]): {
+	readonly sum: number[];
+	readonly crossProducts: number[];
+	readonly scoreCount: number;
+} {
+	const dim = rootVectors[0]?.length ?? 0;
+	const sum = Array.from({ length: dim }, () => 0);
+	const crossProducts = Array.from({ length: (dim * (dim + 1)) / 2 }, () => 0);
+	let scoreCount = 0;
+	for (const x of rootVectors) {
+		if (x.some((v) => v !== 0)) scoreCount += 1;
+		for (let i = 0; i < dim; i += 1) sum[i] = sum[i]! + x[i]!;
+		let k = 0;
+		for (let i = 0; i < dim; i += 1) {
+			for (let j = i; j < dim; j += 1) {
+				crossProducts[k] = crossProducts[k]! + x[i]! * x[j]!;
+				k += 1;
+			}
+		}
+	}
+	return { sum, crossProducts, scoreCount };
+}
+
+// Explicit 5-root sample for s1/r1 (3 hits including a split with partial
+// cancellation across descendants summed before outer product, plus 2 misses).
+const EXPLICIT_BLOCK_ROOTS: readonly (readonly number[])[] = [
+	[0.4 + 0.1, 0.3 - 0.1, 0.2, 0.5], // split root: descendants summed per root first
+	[0.2, 0.6, 0.1, 0.4],
+	[0.3, 0.2, 0.7, 0.6],
+	[0, 0, 0, 0], // miss 1
+	[0, 0, 0, 0], // miss 2
+];
+const EXPLICIT_BLOCK_STATS = rootStatisticsFromVectors(EXPLICIT_BLOCK_ROOTS);
+
 function fieldPage(overrides: Partial<FieldPage> = {}): FieldPage {
 	return {
 		recipeVersion: 1,
@@ -318,9 +357,9 @@ function fieldPage(overrides: Partial<FieldPage> = {}): FieldPage {
 				replicateId: 'r1',
 				leafId: 'leaf-a',
 				moments: ['incident-rgb', 'incident-power'],
-				sum: [1, 2, 3, 4],
-				crossProducts: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-				scoreCount: 4,
+				sum: EXPLICIT_BLOCK_STATS.sum,
+				crossProducts: EXPLICIT_BLOCK_STATS.crossProducts,
+				scoreCount: EXPLICIT_BLOCK_STATS.scoreCount,
 			},
 		],
 		bandwidth: { key: 'bw-1', supportM2: 0.02, supportErrorM2: 0.001 },
@@ -359,7 +398,7 @@ function defaultSourceMomentsFor(
 			sourceId,
 			replicateId: null,
 			moment,
-			values: [{ leafId: 'leaf-a', value: zeroVectorForMoment(moment) }],
+			values: [{ leafId: 'leaf-a', value: positiveVectorForMoment(moment) }],
 		})),
 	);
 }
@@ -1134,13 +1173,13 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 			source: 'field',
 			quality: 'physical-measurement',
 		});
-		// A caller label cannot override the field's authoritative supported area state.
+		// An invalid caller surface measure (contradictory coverage vs coveredAreaM2) is rejected.
 		expect(
 			admitFieldQuery(field, {
 				...incident,
 				measure: surfaceMeasure({ coverage: 'missing-coverage' }),
-			}).status,
-		).toBe('admitted');
+			}),
+		).toMatchObject({ status: 'rejected', code: 'invalid-query' });
 		expect(queryRequiredMoments(incident)).toEqual(['incident-rgb', 'incident-power']);
 		const descriptor = lambertDescriptor({
 			requiredMoments: ['incident-rgb', 'incident-power'],
@@ -1165,11 +1204,14 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 		});
 		const propagatedQ: FieldQuery = {
 			kind: 'propagated-q',
-			measure,
+			measure: surfaceMeasure({ exchangeOverlaps: [{ key: 'p1', areaM2: 0.75 }] }),
 			descriptor,
 			solution: solutionReference,
 		};
-		expect(admitFieldQuery(solutionField, propagatedQ).status).toBe('admitted');
+		expect(admitFieldQuery(solutionField, propagatedQ)).toMatchObject({
+			status: 'admitted',
+			unitConversion: 'exitance-to-radiance-div-pi',
+		});
 		const u: FieldQuery = { kind: 'u-radiance', measure, query: uQuery() };
 		expect(admitFieldQuery(uField, u)).toMatchObject({
 			status: 'admitted',

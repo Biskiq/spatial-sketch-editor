@@ -18,24 +18,40 @@ export type EyeWalkStep = {
 	readonly scoreU: boolean;
 };
 
+export type EyeWalkOptions = {
+	/**
+	 * Whether straight-sheet transmission `T` breaks inter-patch Q-Q exchange
+	 * links for the active operator. Defaults to `true` (incumbent D1 rejects
+	 * attenuated straight-sheet exchange links).
+	 */
+	readonly sheetBreaksExchange?: boolean;
+};
+
 /**
  * Walk one eye-order vertex (camera side first, then toward the light). The
  * initial state is `{ allowQ: true, gap: false }`: a primary Q at the camera
- * vertex is eligible, matching the architecture reference algorithm. A
- * straight sheet T sets gap and preserves allowQ. Identity connector C
- * preserves the complete state. A selected S or U sets allowQ=true; a selected
- * Q sets allowQ=false. `gap` clears after a scoring vertex decision. Q is
- * scored only when `(allowQ || gap)`; U is always scored.
+ * vertex is eligible, matching the architecture reference algorithm. An
+ * exchange-breaking straight sheet T sets gap and preserves allowQ; an
+ * operator-admitted straight sheet (`sheetBreaksExchange: false`) preserves
+ * state without setting gap. Identity connector C preserves the complete
+ * state. A selected S or U sets allowQ=true; a selected Q sets allowQ=false.
+ * `gap` clears after a scoring vertex decision. Q is scored only when
+ * `(allowQ || gap)`; U is always scored.
  */
-export function stepEyeWalk(state: EyeWalkState, vertex: EyeVertexLetter): EyeWalkStep {
+export function stepEyeWalk(
+	state: EyeWalkState,
+	vertex: EyeVertexLetter,
+	options: EyeWalkOptions = {},
+): EyeWalkStep {
 	if (!['S', 'Q', 'U', 'T', 'C'].includes(vertex))
 		throw new Error(`Unknown eye vertex letter: ${String(vertex)}`);
 	if (vertex === 'C') {
 		return { state: { ...state }, scoreQ: false, scoreU: false };
 	}
 	if (vertex === 'T') {
+		const breaksExchange = options.sheetBreaksExchange ?? true;
 		return {
-			state: { allowQ: state.allowQ, gap: true },
+			state: { allowQ: state.allowQ, gap: breaksExchange ? true : state.gap },
 			scoreQ: false,
 			scoreU: false,
 		};
@@ -69,11 +85,12 @@ export type EyeWalkResult = {
 export function walkEyeLetters(
 	letters: readonly EyeVertexLetter[],
 	initial: EyeWalkState = INITIAL_EYE_WALK_STATE,
+	options: EyeWalkOptions = {},
 ): EyeWalkResult {
 	let state = initial;
 	const steps: (EyeWalkStep & { readonly vertex: EyeVertexLetter })[] = [];
 	for (const vertex of letters) {
-		const step = stepEyeWalk(state, vertex);
+		const step = stepEyeWalk(state, vertex, options);
 		steps.push({ ...step, vertex });
 		state = step.state;
 	}
@@ -84,9 +101,9 @@ export function walkEyeLetters(
  * Walk a stored path word whose letters are listed light side first (the
  * fixture convention); the reverse eye walk reads the word from the eye end.
  */
-export function walkStoredPathWord(word: string): EyeWalkResult {
+export function walkStoredPathWord(word: string, options: EyeWalkOptions = {}): EyeWalkResult {
 	if (!/^[SQTUC]*$/.test(word)) throw new Error(`Unknown eye vertex letter in word: ${word}`);
-	return walkEyeLetters([...word].reverse() as EyeVertexLetter[]);
+	return walkEyeLetters([...word].reverse() as EyeVertexLetter[], INITIAL_EYE_WALK_STATE, options);
 }
 
 /** Eligibility summary for a full reverse word (camera side first). */

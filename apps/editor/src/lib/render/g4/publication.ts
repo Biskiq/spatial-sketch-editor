@@ -23,6 +23,12 @@ import {
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+import {
+	admitOperatorSolution,
+	admitOperatorSolutionForPatches,
+	type OperatorLease,
+	type OperatorSolutionAdmission,
+} from './operator';
 import { validateCompositionPolicy, type CompositionPolicy } from './composition-policy';
 
 export {
@@ -453,4 +459,81 @@ export function validateCompositionFieldValues(
 			),
 		);
 	return issues;
+}
+
+export type CompositionPolicyAuthority = {
+	/** Admitted operator lease consulted whenever propagated Q or a solution reference is present. */
+	readonly operatorLease?: OperatorLease | null;
+	/** Authoritative contributing exchange patches derived from measured support. */
+	readonly contributingPatches?: readonly string[];
+};
+
+export type CompositionPolicyAdmission =
+	| {
+			readonly status: 'admitted';
+			readonly policy: CompositionPolicy;
+			readonly solutionAdmission: Extract<OperatorSolutionAdmission, { status: 'admitted' }> | null;
+	  }
+	| {
+			readonly status: 'withheld';
+			readonly reason: 'invalid-policy' | 'missing-solution-authority' | 'solution-withheld';
+			readonly issues: readonly ValidationIssue[];
+	  };
+
+/**
+ * Physical admission of a composition policy, explicitly separated from
+ * syntactic parsing (`readCompositionPolicy`). When propagated Q is enabled or
+ * a solution reference is attached, this consults the live `OperatorLease`
+ * authority so a withheld solution, inactive Q route or withheld patch cannot
+ * be published as a physical product.
+ */
+export function admitCompositionPolicy(
+	policy: CompositionPolicy,
+	authority: CompositionPolicyAuthority = {},
+): CompositionPolicyAdmission {
+	const policyIssues = validateCompositionPolicy(policy);
+	if (policyIssues.length)
+		return { status: 'withheld', reason: 'invalid-policy', issues: policyIssues };
+	const needsSolution =
+		worldTermMaskHas(policy.worldTermMask, 'g4-propagated-q') || policy.solution !== null;
+	if (!needsSolution) return { status: 'admitted', policy, solutionAdmission: null };
+	if (policy.solution === null)
+		return {
+			status: 'withheld',
+			reason: 'missing-solution-authority',
+			issues: [
+				issue(
+					'$.solution',
+					'missing-propagated-solution',
+					'Enabled propagated-Q term requires a solution reference.',
+				),
+			],
+		};
+	if (!authority.operatorLease)
+		return {
+			status: 'withheld',
+			reason: 'missing-solution-authority',
+			issues: [
+				issue(
+					'$.authority.operatorLease',
+					'missing-solution-authority',
+					'Physical publication of a solution requires an OperatorLease authority to verify admission.',
+				),
+			],
+		};
+	const admission =
+		authority.contributingPatches !== undefined
+			? admitOperatorSolutionForPatches(
+					authority.operatorLease,
+					policy.solution,
+					authority.contributingPatches,
+				)
+			: admitOperatorSolution(authority.operatorLease, policy.solution);
+	if (admission.status !== 'admitted')
+		return {
+			status: 'withheld',
+			reason: 'solution-withheld',
+			issues: admission.issues,
+		};
+	return { status: 'admitted', policy, solutionAdmission: admission };
 }

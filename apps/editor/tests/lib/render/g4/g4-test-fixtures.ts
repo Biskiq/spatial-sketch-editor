@@ -113,6 +113,12 @@ export function basisLayoutFor(moments: readonly MomentRequirement[]): BasisLayo
 
 export function zeroVectorForMoment(moment: MomentRequirement): number | number[] {
 	const shape = MOMENT_CHANNEL_SHAPES[moment] ?? [];
+	if (shape.length === 1) return 0;
+	return shape.map(() => 0);
+}
+
+export function positiveVectorForMoment(moment: MomentRequirement): number | number[] {
+	const shape = MOMENT_CHANNEL_SHAPES[moment] ?? [];
 	if (shape.length === 1) return 1;
 	return shape.map(() => 1);
 }

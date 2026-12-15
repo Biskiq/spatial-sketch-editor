@@ -38,14 +38,12 @@ export function validateSinkBindings(
 				const code =
 					!flags || flags.hasSpecular !== true
 						? 'incident-without-specular-prefix'
-						: flags.hasDiffuse === true
-							? 'incident-after-diffuse-prefix'
-							: 'incident-after-exchange-break';
+						: 'incident-after-diffuse-prefix';
 				issues.push(
 					issue(
 						base,
 						code,
-						'Positive incident deposits require S before the first diffuse and no open exchange break; ordinary diffuse energy is not caustic.',
+						'Positive incident deposits require at least one S event and no prior diffuse event; ordinary diffuse energy is not caustic.',
 					),
 				);
 			}

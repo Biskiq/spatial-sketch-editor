@@ -29,8 +29,10 @@ export {
 	createRootTransaction,
 	readRootTransaction,
 	rootTransactionKey,
+	sinkAdmissibleForCoupledQuery,
 	validateRootAgainstSourceStratum,
 	validateRootTransaction,
+	type CoupledSpectralNode,
 	type DescendantEvent,
 	type DescendantOutcome,
 	type DescendantStatus,
@@ -45,11 +47,18 @@ export {
 	type RootTransactionStatus,
 	type SinkEvent,
 	type SinkEventKind,
+	type SinkNormalizationStage,
+	type SinkSpectral,
 } from './source-root';
 
 export type CompleteRootRange = {
 	/** Replicate stream this committed range belongs to. */
 	readonly replicateId: string;
+	/**
+	 * Optional per-interval sampling sequence identity. When omitted, the
+	 * stratum's default `sequence.sequenceId` applies.
+	 */
+	readonly sequenceId?: string;
 	/** First root ordinal, inclusive. Ordinals are stable stream positions. */
 	readonly firstOrdinal: number;
 	/** Number of roots in this range; misses are included in the count. */
@@ -105,6 +114,14 @@ export function validateCompleteRootRange(value: unknown, path = '$'): Validatio
 				`${path}.replicateId`,
 				'missing-range-replicate',
 				'A committed range must identify its replicate stream.',
+			),
+		);
+	if (range.sequenceId !== undefined && !isNonEmptyString(range.sequenceId))
+		issues.push(
+			issue(
+				`${path}.sequenceId`,
+				'invalid-range-sequence',
+				'A committed range sequence id must be a nonempty string when specified.',
 			),
 		);
 	if (!isNonNegativeInteger(range.firstOrdinal))
@@ -402,7 +419,13 @@ export function sourceStratumKey(stratum: SourceStratum): string {
 		stratum.proposalKeys,
 		stratum.sequence,
 		stratum.replicates,
-		stratum.ranges,
+		stratum.ranges.map((range) => ({
+			replicateId: range.replicateId,
+			sequenceId: range.sequenceId ?? stratum.sequence.sequenceId,
+			firstOrdinal: range.firstOrdinal,
+			count: range.count,
+			complete: range.complete,
+		})),
 		stratum.counts,
 		stratum.complete,
 	]);
