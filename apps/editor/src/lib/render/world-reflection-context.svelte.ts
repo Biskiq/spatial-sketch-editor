@@ -30,6 +30,7 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
+import { createOpticalCoordinator } from './optics/coordinator';
 import { setLocalProjectionEnabled } from './resources/reflection-material';
 import { scanReceivers } from './reflection/receiver-scan';
 import {
@@ -145,13 +146,27 @@ export function provideWorldReflections(
 	}
 	const roots = () => registrations.map(({ object }) => object);
 	const casters = tryUseRenderResources()?.casters;
+	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
+	const opticalCoordinator = createOpticalCoordinator({
+		interactionTargetMs: 24,
+		workerPoolLimit: 1,
+		onDeviceRetire: (generation) => {
+			opticalQueriesRef?.setDeviceGeneration(generation);
+		},
+	});
+	if (rendererState !== null) {
+		opticalCoordinator.setDeviceGeneration(rendererState.generation);
+		rendererState.opticalCoordinator = opticalCoordinator;
+	}
 	const opticalQueries = createWorldOpticalQueries(
 		roots,
 		() => captureSuspended || (casters?.playing() ?? 0) > 0,
 		() =>
 			registrations.map(({ incompleteGeometry }) => incompleteGeometry?.()).find(Boolean) ??
 			(registrations.length === 0 ? 'roots-not-registered' : null),
+		opticalCoordinator,
 	);
+	opticalQueriesRef = opticalQueries;
 	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
 
 	const skylight = provideSpatialSkylight(
@@ -167,6 +182,29 @@ export function provideWorldReflections(
 		opticalQueries,
 	);
 
+	function localAdmission() {
+		const accepted = opticalQueries.epoch();
+		const acceptedRevision = `${accepted.source}:${accepted.assets}:${accepted.acceptance}`;
+		const dependencySignature = [
+			accepted.project,
+			acceptedRevision,
+			sources?.interior.key ?? 'none',
+			pendingPlan?.contentKey ?? selection?.plan.contentKey ?? 'none',
+		].join('|');
+		opticalCoordinator.bindAccepted({
+			project: accepted.project,
+			epoch: accepted,
+			acceptedRevision,
+		});
+		opticalCoordinator.setDependency('local-reflection', dependencySignature);
+		return {
+			project: accepted.project,
+			epoch: accepted,
+			acceptedRevision,
+			dependencySignature,
+			deviceGeneration: opticalCoordinator.stats().deviceGeneration,
+		};
+	}
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
 		backend: () => rendererState?.backend ?? 'webgpu',
@@ -174,6 +212,8 @@ export function provideWorldReflections(
 		captureRoots: roots,
 		epoch: () => epoch,
 		captureScope: () => rendererState,
+		coordinator: opticalCoordinator,
+		admission: localAdmission,
 		onStats: (stats) => {
 			localStats = stats;
 			publish();
@@ -334,6 +374,19 @@ export function provideWorldReflections(
 		publish();
 	}
 
+	$effect(() => {
+		opticalCoordinator.setSuspended(captureSuspended);
+	});
+	const onVisibility = () => {
+		if (typeof document === 'undefined') return;
+		const hidden = document.visibilityState === 'hidden';
+		opticalCoordinator.setHidden(hidden);
+		if (!hidden) skylight?.resume();
+	};
+	if (typeof document !== 'undefined') {
+		onVisibility();
+		document.addEventListener('visibilitychange', onVisibility);
+	}
 	let wasSuspended = false;
 	$effect(() => {
 		const suspended = captureSuspended;
@@ -451,6 +504,8 @@ export function provideWorldReflections(
 			return skylight !== null && acceptedSky !== null;
 		},
 		skylightStats: () => skylight?.stats(),
+		cancelSpeculative: () => opticalCoordinator.cancelSpeculative(),
+		coordinatorStats: () => opticalCoordinator.stats(),
 		get revision() {
 			return revision;
 		},
@@ -509,6 +564,7 @@ export function provideWorldReflections(
 				state: () => ({
 					store: store.stats(),
 					local: capture.stats(),
+					coordinator: opticalCoordinator.stats(),
 					phase: localPhase,
 					installed:
 						installedLocal === null
@@ -585,7 +641,14 @@ export function provideWorldReflections(
 		disposed = true;
 		stageLifetime.abort();
 		releaseOpticalAssets?.();
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', onVisibility);
+		}
+		if (rendererState?.opticalCoordinator === opticalCoordinator) {
+			rendererState.opticalCoordinator = null;
+		}
 		opticalQueries.dispose();
+		opticalCoordinator.dispose();
 		clearFallbackTimer();
 		unsubscribeLocal();
 		store.dispose();

@@ -17,6 +17,7 @@
 | Review G4 at the planning gate | [Decision record](./g4-architecture.md) · [Sequence, register and handoff](./g4-programme.md) · [Evidence](./g4-adjudications.md) · [Reproduction](./fixtures/g4-contract-fixtures.mjs) · [Brief history](./g4-caustics.md) |
 | Deliver the Observatory and inverse sunlight authoring | [Atmosphere, weather and inverse specification](./observatory.md) |
 | Schedule work, deliver the Hall, author the Maquette, brief UX | [Computation, residency, style and operation semantics](./instrument.md) |
+| Deliver bounded computation and hand off residency | [I1 qualification and I2 handoff](./i1-qualification.md) |
 | Qualify each implementation and reproduce claims | [Light Laboratory](./laboratory.md) · [Planning experiments and research decisions](./evidence.md) |
 
 ## Data flow and ownership

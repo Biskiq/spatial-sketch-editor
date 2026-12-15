@@ -12,6 +12,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import type { RendererBackend } from './renderer-backend';
 import type { FramePresenter } from './presentation/frame-presenter';
 import type { FinishViewGeneration } from './resources/finish-views';
+import type { OpticalCoordinator } from './optics/coordinator';
 
 export type CanvasRendererState = {
 	/** The observed backend of the ready generation, or null before readiness. */
@@ -41,6 +42,12 @@ export type CanvasRendererState = {
 	 * depth 0, like every other part of the record.
 	 */
 	capture: { depth: number; reason: string | null };
+	/**
+	 * The per-Canvas optical scheduling authority. The World scope installs its
+	 * coordinator once; presentation and input report timing here so background
+	 * optical work yields without a vsync polling loop.
+	 */
+	opticalCoordinator: OpticalCoordinator | null;
 };
 
 const KEY = Symbol('biskiq.canvas-renderer-state');
@@ -54,6 +61,7 @@ export function provideCanvasRendererState(): CanvasRendererState {
 		renderer: null,
 		presenter: null,
 		capture: { depth: 0, reason: null },
+		opticalCoordinator: null,
 	};
 	setContext(KEY, state);
 	return state;

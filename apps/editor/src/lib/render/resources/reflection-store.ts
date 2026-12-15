@@ -169,6 +169,11 @@ export function createReflectionStore(
 		scheduled = true;
 		queueMicrotask(() => {
 			scheduled = false;
+			// A slot listener or retire during next()'s synchronous preamble can
+			// request another schedule before running becomes true. The current
+			// build's finally will schedule again when it settles; do not start a
+			// second realization over the same in-flight builder.
+			if (running) return;
 			void next();
 		});
 	}

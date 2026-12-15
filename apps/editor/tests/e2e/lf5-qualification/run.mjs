@@ -32,10 +32,13 @@ try {
 		await page.goto(`http://localhost:${port}/tests/e2e/lf5-qualification/index.html${penetrating ? '?penetration' : ''}`);
 		await page.waitForFunction(() => window.lf5?.ready(), null, { timeout: 45_000 });
 		assert.equal(await page.evaluate(() => window.lf5.backend), backend);
+		// Cold Vite/worker compile plus the D1 fine solve can exceed 60 s on the
+		// first page of a fresh dev server; 120 s keeps the gate stable without
+		// changing any accuracy or settled-state assertion.
 		const settle = () => page.waitForFunction(() => {
 			const stats = window.lf5.stats();
 			return stats?.failed || (!stats?.work && stats?.installed?.level === 'settled');
-		}, null, { timeout: 60_000 });
+		}, null, { timeout: 120_000 });
 		const read = () => page.evaluate(async () => ({ stats: window.lf5.stats(), reading: await window.lf5.read() }));
 		const expect = (ok, message) => { if (!ok) failures.push(`${backend}: ${message}`); };
 		await settle();

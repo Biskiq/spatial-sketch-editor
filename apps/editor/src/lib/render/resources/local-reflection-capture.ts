@@ -10,6 +10,11 @@
  */
 import { CubeReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
+import type {
+	OpticalCoordinator,
+	OpticalWorkToken,
+} from '../optics/coordinator';
+import type { Epoch } from '../optics/types';
 import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
 import { boundsDistance, type LocalBounds3 } from '../reflection/local-reflection-geometry';
 import {
@@ -19,7 +24,13 @@ import {
 } from './local-reflection-capture-constants';
 import { captureAbortError, captureLocalFaces } from './local-reflection-capture-faces';
 import { LocalProduct, cubeBytes } from './local-reflection-product';
-import { createLocalPmremFilter } from './local-reflection-pmrem';
+import {
+	createLocalPmremFilter,
+	type FilteredPmrem,
+	type LocalPmremGuards,
+	type LocalPmremSlicedJob,
+	type SlicedFilterStep,
+} from './local-reflection-pmrem';
 import { createGpuRetirement } from './reflection-retirement';
 import {
 	createReflectionResourceLedger,
@@ -45,6 +56,14 @@ export type LocalCaptureStats = {
 	readonly faces: number;
 	readonly filterRuns: number;
 	readonly filterMs: number;
+	/** Bounded mip-range slices submitted by the sliced filter. */
+	readonly filterSlices: number;
+	/** Runs that advanced through the sliced path. */
+	readonly slicedFilterRuns: number;
+	/** Runs that used the public monolithic fallback. */
+	readonly fallbackFilterRuns: number;
+	/** Filter jobs dropped before publication by cancellation or supersession. */
+	readonly cancelledFilters: number;
 	readonly cancelledFaces: number;
 	readonly staleCaptures: number;
 	readonly installs: number;
@@ -66,7 +85,23 @@ export type LocalCaptureDeps = {
 	/** The accepted-content epoch; a change between faces cancels the build. */
 	readonly epoch: () => number;
 	readonly captureScope: () => CaptureScopeOwner | null;
+	/** Per-Canvas optical scheduling authority over all LF producers. */
+	readonly coordinator?: OpticalCoordinator;
+	/**
+	 * Accepted request identity for coordinator admission: project epoch, F4
+	 * revision, dependency signature and renderer device generation. Omitted in
+	 * legacy/harness wiring, where the capture uses the local guards directly.
+	 */
+	readonly admission?: () => {
+		readonly project: string;
+		readonly epoch: Epoch;
+		readonly acceptedRevision: string;
+		readonly dependencySignature: string;
+		readonly deviceGeneration: number;
+	};
 	readonly onStats?: (stats: LocalCaptureStats) => void;
+	/** Yield seam for deterministic lifecycle tests; defaults to an idle chunk. */
+	readonly yieldUnit?: () => Promise<void>;
 };
 
 function idleChunk(): Promise<void> {
@@ -135,18 +170,20 @@ async function realizeLocalCapture(context: {
 	readonly products: Set<LocalProduct>;
 	readonly isDisposed: () => boolean;
 	readonly filterFor: (renderer: WebGPURenderer) => PmremFilter;
+	readonly yieldUnit: () => Promise<void>;
 	readonly retireFor: (renderer: WebGPURenderer) => GpuRetirement;
 	readonly updateStats: (patch: (current: CaptureStatCounters) => CaptureStatCounters) => void;
 	readonly publish: () => void;
 }): Promise<InstalledReflection & ReflectionTarget> {
 	const {
 		plan,
-		signal,
+		signal: requestSignal,
 		deps,
 		ledger,
 		products,
 		isDisposed,
 		filterFor,
+		yieldUnit,
 		retireFor,
 		updateStats,
 		publish,
@@ -156,23 +193,67 @@ async function realizeLocalCapture(context: {
 	const scene = deps.scene();
 	if (renderer === null || scene === null) throw new Error('no local capture canvas');
 	await renderer.init();
-	if (isDisposed() || signal.aborted) throw captureAbortError();
+	if (isDisposed() || requestSignal.aborted) throw captureAbortError();
+	const coordinator = deps.coordinator ?? null;
+	const admission = coordinator !== null ? deps.admission?.() : undefined;
+	const token: OpticalWorkToken | null =
+		coordinator !== null && admission !== undefined
+			? coordinator.open({
+					...admission,
+					producer: 'local-reflection',
+					producerVersion: 'lf3-sliced/1',
+					coverage: 'qualified-local-room',
+					resolution: LOCAL_REFLECTION_FACE_SIZE,
+					purpose: 'coarse',
+				})
+			: null;
+	const closeToken = (): void => {
+		if (token !== null) coordinator?.close(token);
+	};
+	const signal =
+		token !== null ? AbortSignal.any([requestSignal, token.signal]) : requestSignal;
+	if (isDisposed() || signal.aborted) {
+		closeToken();
+		throw captureAbortError();
+	}
 	const expectedEpoch = deps.epoch();
+	const tokenCurrent = (): boolean =>
+		token === null || (coordinator !== null && coordinator.isCurrent(token));
+	const guards: LocalPmremGuards = {
+		isCurrent: () =>
+			!isDisposed() &&
+			!signal.aborted &&
+			deps.epoch() === expectedEpoch &&
+			tokenCurrent(),
+		reason: () =>
+			signal.aborted
+				? 'capture-aborted'
+				: deps.epoch() !== expectedEpoch
+					? 'accepted-epoch-changed'
+					: 'stale-filter-token',
+	};
 	updateStats((current) => ({
 		...current,
 		lastOriginChoice: plan.originChoice,
 		lastFar: plan.far,
 	}));
 	const retirement = retireFor(renderer);
-	if (retirement.pending() > 0) {
-		await waitForRetirement(retirement, signal);
-		if (isDisposed() || signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
+		if (retirement.pending() > 0) {
+		try {
+			await waitForRetirement(retirement, signal);
+			if (isDisposed() || signal.aborted || deps.epoch() !== expectedEpoch)
+				throw captureAbortError();
+		} catch (error) {
+			closeToken();
+			throw error;
+		}
 	}
 	const { cube, cubeResource } = createCaptureCube(ledger);
 	publish();
 	let activeFilter: PmremFilter | null = null;
-	let filtered: ReturnType<PmremFilter['filter']> | null = null;
+	let filtered: FilteredPmrem | null = null;
 	let installed: LocalProduct | null = null;
+	let filterCancellationCounted = false;
 	try {
 		await captureLocalFaces({
 			renderer,
@@ -185,6 +266,21 @@ async function realizeLocalCapture(context: {
 			captureRoots: deps.captureRoots,
 			captureScope: deps.captureScope,
 			ledger,
+			yieldUnit,
+			schedule:
+				coordinator !== null && token !== null
+					? async (draw) => {
+							const outcome = await coordinator.submit(token, {
+								kind: 'gpu',
+								producer: 'local-reflection-capture',
+								keepAlive: true,
+								current: () => !signal.aborted && deps.epoch() === expectedEpoch,
+								run: draw,
+							});
+							if (outcome.status !== 'completed') return false;
+							return guards.isCurrent();
+						}
+					: undefined,
 			onFace: () => {
 				updateStats((current) => ({ ...current, faces: current.faces + 1 }));
 				publish();
@@ -197,7 +293,7 @@ async function realizeLocalCapture(context: {
 		updateStats((current) => ({ ...current, captures: current.captures + 1 }));
 		// The filter is its own bounded synchronous unit: yield first so a
 		// gesture or a due presented frame is not blocked by starting it.
-		await idleChunk();
+		await yieldUnit();
 		if (signal.aborted || deps.epoch() !== expectedEpoch) throw captureAbortError();
 		if (retirement.pending() > 0) {
 			await waitForRetirement(retirement, signal);
@@ -206,15 +302,108 @@ async function realizeLocalCapture(context: {
 		}
 		activeFilter = filterFor(renderer);
 		const started = performance.now();
-		filtered = activeFilter.filter(cube);
+		let slices = 0;
+		let usedSliced = false;
+		const runMonolithic = async (): Promise<FilteredPmrem> => {
+			if (coordinator !== null && token !== null) {
+				const outcome = await coordinator.submit(token, {
+					kind: 'gpu',
+					producer: 'local-reflection-filter',
+					keepAlive: true,
+					current: () => guards.isCurrent(),
+					run: () => {
+						if (!guards.isCurrent()) throw captureAbortError();
+						return activeFilter!.filter(cube);
+					},
+				});
+				if (outcome.status !== 'completed') throw captureAbortError();
+				return outcome.value;
+			}
+			return activeFilter!.filter(cube);
+		};
+		const runSliced = async (job: LocalPmremSlicedJob): Promise<FilteredPmrem> => {
+			while (!job.done && !job.cancelled) {
+				if (!guards.isCurrent()) throw captureAbortError();
+				let step: SlicedFilterStep;
+				if (coordinator !== null && token !== null) {
+					const outcome = await coordinator.submit(token, {
+						kind: 'gpu',
+						producer: 'local-reflection-filter',
+						keepAlive: true,
+						current: () => guards.isCurrent(),
+						run: () => job.step(),
+					});
+					if (outcome.status !== 'completed') throw captureAbortError();
+					step = outcome.value;
+				} else {
+					if (slices > 0) await yieldUnit();
+					if (!guards.isCurrent()) throw captureAbortError();
+					step = job.step();
+				}
+				slices += 1;
+				if (step.status === 'cancelled') throw captureAbortError();
+				if (step.status === 'complete') {
+					if (!job.verify()) {
+						// Verification happens immediately before swapping the complete
+						// lease. The target was already handed off by the schedule, so it
+						// must be retired here rather than leaked or returned to the pool.
+						job.cancel('stale-before-install');
+						if (step.filtered !== null) activeFilter!.drop(step.filtered);
+						throw captureAbortError();
+					}
+					return step.filtered;
+				}
+				// Between bounded slices, return to the event loop so input and a
+				// presented frame have priority even when coordinated.
+				await yieldUnit();
+			}
+			if (job.cancelled) throw captureAbortError();
+			const done = job.result();
+			if (done === null || !job.verify()) {
+				job.cancel('stale-before-install');
+				if (done !== null) activeFilter!.drop(done);
+				throw captureAbortError();
+			}
+			return done;
+		};
+		const beginFilter = (activeFilter as Partial<PmremFilter>).beginFilter;
+		if (typeof beginFilter === 'function') {
+			usedSliced = true;
+			const job = beginFilter.call(activeFilter, cube, guards);
+			try {
+				filtered = await runSliced(job);
+			} catch (error) {
+				if (!job.handedOff) job.cancel('capture-failed');
+				// Keep the public monolithic filter as the compatibility fallback for
+				// a sliced-path failure when the accepted inputs are still current.
+				if (!guards.isCurrent()) throw error;
+				updateStats((current) => ({
+					...current,
+					fallbackFilterRuns: current.fallbackFilterRuns + 1,
+				}));
+				await yieldUnit();
+				if (!guards.isCurrent()) throw captureAbortError();
+				filtered = await runMonolithic();
+				usedSliced = false;
+			}
+		} else {
+			filtered = await runMonolithic();
+		}
 		const filterMs = performance.now() - started;
 		updateStats((current) => ({
 			...current,
 			filterRuns: current.filterRuns + 1,
 			filterMs: current.filterMs + filterMs,
+			filterSlices: current.filterSlices + slices,
+			slicedFilterRuns: current.slicedFilterRuns + (usedSliced ? 1 : 0),
 		}));
-		if (signal.aborted || deps.epoch() !== expectedEpoch) {
-			updateStats((current) => ({ ...current, staleCaptures: current.staleCaptures + 1 }));
+		if (!guards.isCurrent()) {
+			filterCancellationCounted = true;
+			updateStats((current) => ({
+				...current,
+				staleCaptures: current.staleCaptures + 1,
+				cancelledFilters: current.cancelledFilters + 1,
+			}));
 			throw captureAbortError();
 		}
 		const product = new LocalProduct(
@@ -244,6 +433,7 @@ async function realizeLocalCapture(context: {
 		products.add(product);
 		updateStats((current) => ({ ...current, installs: current.installs + 1 }));
 		publish();
+		closeToken();
 		return product;
 	} catch (error) {
 		// Anything not transferred to a product is released here, exactly
@@ -252,6 +442,14 @@ async function realizeLocalCapture(context: {
 		if (installed !== null) {
 			installed.dispose();
 		} else {
+			if (activeFilter !== null && !filterCancellationCounted) {
+				// A sliced/monolithic job dropped by cancellation, stale verification
+				// or a failed unit before publication is counted once here.
+				updateStats((current) => ({
+					...current,
+					cancelledFilters: current.cancelledFilters + 1,
+				}));
+			}
 			if (filtered !== null) activeFilter?.release(filtered);
 			// Earlier faces may still be in the submitted queue. The unfinished
 			// cube is retired through the same owner as every other capture
@@ -263,6 +461,7 @@ async function realizeLocalCapture(context: {
 				publish();
 			});
 		}
+		closeToken();
 		throw error;
 	}
 }
@@ -274,6 +473,10 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 		faces: 0,
 		filterRuns: 0,
 		filterMs: 0,
+		filterSlices: 0,
+		slicedFilterRuns: 0,
+		fallbackFilterRuns: 0,
+		cancelledFilters: 0,
 		cancelledFaces: 0,
 		staleCaptures: 0,
 		installs: 0,
@@ -339,6 +542,7 @@ export function createLocalReflectionCapture(deps: LocalCaptureDeps) {
 						products,
 						isDisposed: () => disposed,
 						filterFor,
+						yieldUnit: deps.yieldUnit ?? idleChunk,
 						retireFor,
 						updateStats: (patch) => {
 							stats = patch(stats);

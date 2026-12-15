@@ -1,0 +1,1816 @@
+{
+  "backend": "webgl2",
+  "drawCost": {
+    "viewport": [
+      960,
+      600
+    ],
+    "cpu": {
+      "median": 0.6000000238418579,
+      "p95": 1.100000023841858
+    },
+    "fenced": {
+      "median": 0.6000000238418579,
+      "p95": 1.100000023841858
+    },
+    "frames": 18
+  },
+  "preview": [
+    {
+      "kind": "result",
+      "name": "skylight:coarse",
+      "time": 6840.799999952316,
+      "sequence": 0,
+      "detail": {
+        "backend": "webgl2",
+        "sites": 12,
+        "faces": 72
+      }
+    },
+    {
+      "kind": "result",
+      "name": "skylight:settled",
+      "time": 10176.799999952316,
+      "sequence": 0,
+      "detail": {
+        "backend": "webgl2",
+        "sites": 120,
+        "faces": 1152
+      }
+    }
+  ],
+  "sealed": {
+    "stats": {
+      "faces": 858,
+      "faceCpuMs": 131.799999833107,
+      "maxFaceCpuMs": 18.699999928474426,
+      "captureMs": 2789.600000023842,
+      "integrationMs": 795.0999999046326,
+      "firstMs": 266.10000002384186,
+      "settledMs": 266.10000002384186,
+      "publications": 3,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1871616,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.988294393,0.110950363,0.104710121,128547.094,1.00000000,-0.498377768,0.214917624,0.839898812,0.0422050226,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.988294393,0.110950363,0.104710121|-0.498377768,0.214917624,0.839898812|142727.686,125467.297,117278.580|0.0468608431,0.0411938531,0.0385053055|1,1,1|148987342080|400351574.033|67.6652038481|exp:-1|634.9972742530466|520.5868811031521|469.6993287930871"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 119,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 1,
+        "captureMs": 3231.3000000715256,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1941504,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "transport": "d1",
+        "withheld": false,
+        "faces": 0,
+        "publications": 2,
+        "coarse": 1,
+        "fine": 1,
+        "superseded": 0,
+        "rejected": 0,
+        "cancellations": 1,
+        "settledMs": 32796.700000047684,
+        "displayBytes": 1441792,
+        "d1": {
+          "level": "fine",
+          "quality": "provisional",
+          "status": "converged",
+          "labels": [
+            "textured-reflectance",
+            "unresolved-contact"
+          ],
+          "rays": 5402112,
+          "recast": 0,
+          "retained": 0,
+          "solveMs": 35.799999952316284,
+          "displayMs": 16716.100001454353,
+          "retainedBytes": 74973020,
+          "memory": {
+            "operator": 737560,
+            "solution": 37944,
+            "multigrid": 0,
+            "exchange": 5666304,
+            "shadows": 3743808,
+            "receivers": 4,
+            "display": {
+              "coarse": 16870176,
+              "fine": 65489184
+            },
+            "geometry": 855036,
+            "retained": 93400016,
+            "scratch": 595992,
+            "previous": 27910832,
+            "peak": 122461688,
+            "transfer": 554848
+          },
+          "direct": {
+            "points": 0,
+            "rays": 0,
+            "pilot": 0,
+            "repilots": 0,
+            "branches": {
+              "plain": 0,
+              "control": 0
+            },
+            "recast": 0,
+            "retained": 0,
+            "sources": 0,
+            "uncertain": 0,
+            "bytes": 0
+          }
+        },
+        "weather": null,
+        "installed": true,
+        "provisional": false,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2967.2471764665183,
+          "median": 2964.391438801967,
+          "p95": 3066.02119921734
+        },
+        "near": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "recess": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        }
+      },
+      "openSky": [
+        2752.3039706071972,
+        3962.7237513581736,
+        5965.631920278248
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2947.5964764930673,
+          "repeatRange": 3.9212003173897756
+        },
+        "near": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "recess": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        }
+      }
+    }
+  },
+  "cutout": {
+    "stats": {
+      "faces": 1710,
+      "faceCpuMs": 220.40000021457672,
+      "maxFaceCpuMs": 18.699999928474426,
+      "captureMs": 5151.5,
+      "integrationMs": 1083.7000000476837,
+      "firstMs": 267.89999997615814,
+      "settledMs": 2651.7999999523163,
+      "publications": 5,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1871616,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.988294393,0.110950363,0.104710121,128547.094,1.00000000,-0.498377768,0.214917624,0.839898812,0.0422050226,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.988294393,0.110950363,0.104710121|-0.498377768,0.214917624,0.839898812|142727.686,125467.297,117278.580|0.0468608431,0.0411938531,0.0385053055|1,1,1|148987342080|400351574.033|67.6652038481|exp:-1|634.9972742530466|520.5868811031521|469.6993287930871"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 2,
+        "captureMs": 1862.7000000476837,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1941504,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "transport": "d1",
+        "withheld": false,
+        "faces": 0,
+        "publications": 4,
+        "coarse": 2,
+        "fine": 2,
+        "superseded": 0,
+        "rejected": 0,
+        "cancellations": 1,
+        "settledMs": 7708.199999928474,
+        "displayBytes": 1441792,
+        "d1": {
+          "level": "fine",
+          "quality": "provisional",
+          "status": "converged",
+          "labels": [
+            "textured-reflectance",
+            "unresolved-contact"
+          ],
+          "rays": 82676,
+          "recast": 81140,
+          "retained": 5320972,
+          "solveMs": 23,
+          "displayMs": 2450.699998497963,
+          "retainedBytes": 74977748,
+          "memory": {
+            "operator": 723856,
+            "solution": 37944,
+            "multigrid": 0,
+            "exchange": 5666304,
+            "shadows": 3743808,
+            "receivers": 4,
+            "display": {
+              "coarse": 16874880,
+              "fine": 65507712
+            },
+            "geometry": 855036,
+            "retained": 93409544,
+            "scratch": 596016,
+            "previous": 93415656,
+            "peak": 187976064,
+            "transfer": 554848
+          },
+          "direct": {
+            "points": 0,
+            "rays": 0,
+            "pilot": 0,
+            "repilots": 0,
+            "branches": {
+              "plain": 0,
+              "control": 0
+            },
+            "recast": 0,
+            "retained": 0,
+            "sources": 0,
+            "uncertain": 0,
+            "bytes": 0
+          }
+        },
+        "weather": null,
+        "installed": true,
+        "provisional": false,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2967.2471764665183,
+          "median": 2964.391438801967,
+          "p95": 3066.02119921734
+        },
+        "near": {
+          "mean": 167.03845898377116,
+          "median": 172.6472284410256,
+          "p95": 212.3755803450876
+        },
+        "recess": {
+          "mean": 47.49625799709975,
+          "median": 47.47262012817266,
+          "p95": 54.51831728549921
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 1141.9075255779876,
+          "median": 1121.0022191258881,
+          "p95": 1614.905226696811
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 205.15811372342802,
+          "median": 206.64498831701374,
+          "p95": 244.61663698277246
+        },
+        "native-furnishing": {
+          "mean": 273.98759448429274,
+          "median": 276.2883504575861,
+          "p95": 335.91171225269784
+        },
+        "imported-furnishing": {
+          "mean": 1256.118956488149,
+          "median": 1246.3829936728646,
+          "p95": 1457.857313480306
+        }
+      },
+      "openSky": [
+        2752.3039706071972,
+        3962.7237513581736,
+        5965.631920278248
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2947.5964764930673,
+          "repeatRange": 3.9212003173897756
+        },
+        "near": {
+          "mean": 169.42381724372848,
+          "repeatRange": 0.9552178103552365
+        },
+        "recess": {
+          "mean": 50.11475930609547,
+          "repeatRange": 0.5733766026101748
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 1106.6229648325589,
+          "repeatRange": 1.2221931869528362
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 181.17302270011078,
+          "repeatRange": 1.6633626447197116
+        },
+        "native-furnishing": {
+          "mean": 251.78040385413124,
+          "repeatRange": 2.4308818376972567
+        },
+        "imported-furnishing": {
+          "mean": 1251.0164016862655,
+          "repeatRange": 2.2889966113748415
+        }
+      }
+    }
+  },
+  "open": {
+    "stats": {
+      "faces": 2562,
+      "faceCpuMs": 292.10000026226044,
+      "maxFaceCpuMs": 18.699999928474426,
+      "captureMs": 7514.399999976158,
+      "integrationMs": 1374.6000001430511,
+      "firstMs": 275.2000000476837,
+      "settledMs": 2655.2000000476837,
+      "publications": 7,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1871616,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.988294393,0.110950363,0.104710121,128547.094,1.00000000,-0.498377768,0.214917624,0.839898812,0.0422050226,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.988294393,0.110950363,0.104710121|-0.498377768,0.214917624,0.839898812|142727.686,125467.297,117278.580|0.0468608431,0.0411938531,0.0385053055|1,1,1|148987342080|400351574.033|67.6652038481|exp:-1|634.9972742530466|520.5868811031521|469.6993287930871"
+      },
+      "failed": null,
+      "provisional": false,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 3,
+        "captureMs": 1918,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1941504,
+        "omitted": 0,
+        "provisional": 0,
+        "overBudget": false
+      },
+      "bounce": {
+        "transport": "d1",
+        "withheld": false,
+        "faces": 0,
+        "publications": 6,
+        "coarse": 3,
+        "fine": 3,
+        "superseded": 0,
+        "rejected": 0,
+        "cancellations": 1,
+        "settledMs": 7934.300000071526,
+        "displayBytes": 1441792,
+        "d1": {
+          "level": "fine",
+          "quality": "provisional",
+          "status": "converged",
+          "labels": [
+            "textured-reflectance",
+            "unresolved-contact"
+          ],
+          "rays": 81319,
+          "recast": 81319,
+          "retained": 5322329,
+          "solveMs": 21.600000023841858,
+          "displayMs": 2459.3000005483627,
+          "retainedBytes": 74747612,
+          "memory": {
+            "operator": 707992,
+            "solution": 37080,
+            "multigrid": 0,
+            "exchange": 5537280,
+            "shadows": 3658560,
+            "receivers": 4,
+            "display": {
+              "coarse": 16874880,
+              "fine": 65507712
+            },
+            "geometry": 833820,
+            "retained": 93157328,
+            "scratch": 586224,
+            "previous": 93181968,
+            "peak": 187480368,
+            "transfer": 554848
+          },
+          "direct": {
+            "points": 0,
+            "rays": 0,
+            "pilot": 0,
+            "repilots": 0,
+            "branches": {
+              "plain": 0,
+              "control": 0
+            },
+            "recast": 0,
+            "retained": 0,
+            "sources": 0,
+            "uncertain": 0,
+            "bytes": 0
+          }
+        },
+        "weather": null,
+        "installed": true,
+        "provisional": false,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 2967.2471764665183,
+          "median": 2964.391438801967,
+          "p95": 3066.02119921734
+        },
+        "near": {
+          "mean": 341.1613849953085,
+          "median": 365.4956176328974,
+          "p95": 404.29221432890773
+        },
+        "recess": {
+          "mean": 95.41806704356242,
+          "median": 95.0439447235187,
+          "p95": 102.85353863521281
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 2277.8926068729406,
+          "median": 2481.678535739069,
+          "p95": 2596.9991208207925
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 438.7299998811925,
+          "median": 440.13095643294076,
+          "p95": 508.54806006732747
+        },
+        "native-furnishing": {
+          "mean": 1162.056758655561,
+          "median": 1192.3675370260223,
+          "p95": 1367.8444651009704
+        },
+        "imported-furnishing": {
+          "mean": 1518.6762180827675,
+          "median": 1504.3421038405838,
+          "p95": 1828.7823490448595
+        }
+      },
+      "openSky": [
+        2752.3039706071972,
+        3962.7237513581736,
+        5965.631920278248
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 2947.5964764930673,
+          "repeatRange": 3.9212003173897756
+        },
+        "near": {
+          "mean": 345.42445262242614,
+          "repeatRange": 2.1373587192671266
+        },
+        "recess": {
+          "mean": 101.27633082804441,
+          "repeatRange": 0.7559460935332538
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 2207.0254679803543,
+          "repeatRange": 5.016262389220174
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 393.1688927382539,
+          "repeatRange": 2.801927506313575
+        },
+        "native-furnishing": {
+          "mean": 1135.5335394907634,
+          "repeatRange": 2.342609730096001
+        },
+        "imported-furnishing": {
+          "mean": 1504.8412350746387,
+          "repeatRange": 1.5107492982060649
+        }
+      }
+    }
+  },
+  "faces": [
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 2.444487665620443e-7
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0027441150947344894
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.004820804112600996
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00035640051477503487
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0035330457622286815
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00536037515943022
+      }
+    ],
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0020132055911998847
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.002688536140915687
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0032220976417782765
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0
+      }
+    ],
+    [
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0034517298506058225
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00008323631939233245
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.000935088214160551
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 2.2745552674674485e-7
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.0037133942411697873
+      },
+      {
+        "missing": 0,
+        "extra": 0,
+        "maxDistanceError": 0.00004809715813725024
+      }
+    ]
+  ],
+  "exposed": {
+    "faces": 2562,
+    "faceCpuMs": 292.10000026226044,
+    "maxFaceCpuMs": 18.699999928474426,
+    "captureMs": 7514.399999976158,
+    "integrationMs": 1374.6000001430511,
+    "firstMs": 275.2000000476837,
+    "settledMs": 2655.2000000476837,
+    "publications": 7,
+    "cancellations": 0,
+    "atlasBytes": 935808,
+    "peakAtlasBytes": 1871616,
+    "scratchBytes": 30720,
+    "residentAtlasBytes": 1970176,
+    "installed": {
+      "level": "settled",
+      "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.988294393,0.110950363,0.104710121,128547.094,1.00000000,-0.498377768,0.214917624,0.839898812,0.0422050226,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.988294393,0.110950363,0.104710121|-0.498377768,0.214917624,0.839898812|142727.686,125467.297,117278.580|0.0468608431,0.0411938531,0.0385053055|1,1,1|148987342080|400351574.033|67.6652038481|exp:-1|634.9972742530466|520.5868811031521|469.6993287930871"
+    },
+    "failed": null,
+    "provisional": false,
+    "uncertainParticipants": 0,
+    "retiring": 0,
+    "work": false,
+    "tiers": {
+      "coarse": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            3,
+            2,
+            2
+          ],
+          "spacing": 7,
+          "count": 12,
+          "far": 29.861739379323623
+        },
+        "captured": 12,
+        "active": 12,
+        "bytes": 92160
+      },
+      "settled": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            6,
+            5,
+            4
+          ],
+          "spacing": 2,
+          "count": 120,
+          "far": 18.549928774784245
+        },
+        "captured": 120,
+        "active": 120,
+        "bytes": 921600
+      }
+    },
+    "surface": {
+      "captures": 3,
+      "captureMs": 1918,
+      "charts": 81,
+      "samples": 6796,
+      "retainedBytes": 1304832,
+      "gpuBytes": 1941504,
+      "omitted": 0,
+      "provisional": 0,
+      "overBudget": false
+    },
+    "bounce": {
+      "transport": "d1",
+      "withheld": false,
+      "faces": 0,
+      "publications": 6,
+      "coarse": 3,
+      "fine": 3,
+      "superseded": 0,
+      "rejected": 0,
+      "cancellations": 1,
+      "settledMs": 7934.300000071526,
+      "displayBytes": 1441792,
+      "d1": {
+        "level": "fine",
+        "quality": "provisional",
+        "status": "converged",
+        "labels": [
+          "textured-reflectance",
+          "unresolved-contact"
+        ],
+        "rays": 81319,
+        "recast": 81319,
+        "retained": 5322329,
+        "solveMs": 21.600000023841858,
+        "displayMs": 2459.3000005483627,
+        "retainedBytes": 74747612,
+        "memory": {
+          "operator": 707992,
+          "solution": 37080,
+          "multigrid": 0,
+          "exchange": 5537280,
+          "shadows": 3658560,
+          "receivers": 4,
+          "display": {
+            "coarse": 16874880,
+            "fine": 65507712
+          },
+          "geometry": 833820,
+          "retained": 93157328,
+          "scratch": 586224,
+          "previous": 93181968,
+          "peak": 187480368,
+          "transfer": 554848
+        },
+        "direct": {
+          "points": 0,
+          "rays": 0,
+          "pilot": 0,
+          "repilots": 0,
+          "branches": {
+            "plain": 0,
+            "control": 0
+          },
+          "recast": 0,
+          "retained": 0,
+          "sources": 0,
+          "uncertain": 0,
+          "bytes": 0
+        }
+      },
+      "weather": null,
+      "installed": true,
+      "provisional": false,
+      "failed": null
+    }
+  },
+  "relit": {
+    "stats": {
+      "faces": 2562,
+      "faceCpuMs": 292.10000026226044,
+      "maxFaceCpuMs": 18.699999928474426,
+      "captureMs": 7514.399999976158,
+      "integrationMs": 1650.0000001192093,
+      "firstMs": 857.2999999523163,
+      "settledMs": 857.2999999523163,
+      "publications": 8,
+      "cancellations": 0,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1871616,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.915111615,0.292496415,0.277518612,128546.028,1.00000000,-0.667687055,0.105864073,0.736876377,0.0415375118,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.915111615,0.292496415,0.277518612|-0.667687055,0.105864073,0.736876377|142726.502,125466.256,117277.607|0.0461196963,0.0405423348,0.0378963090|1,1,1|148987960018|400923450.050|68.1234649820|exp:-1|2161.8178296165597|1821.9229754586188|1580.3752301537186"
+      },
+      "failed": null,
+      "provisional": false,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 120,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 3,
+        "captureMs": 1918,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1941504,
+        "omitted": 0,
+        "provisional": 0,
+        "overBudget": false
+      },
+      "bounce": {
+        "transport": "d1",
+        "withheld": false,
+        "faces": 0,
+        "publications": 8,
+        "coarse": 4,
+        "fine": 4,
+        "superseded": 1,
+        "rejected": 0,
+        "cancellations": 1,
+        "settledMs": 4475,
+        "displayBytes": 1441792,
+        "d1": {
+          "level": "fine",
+          "quality": "provisional",
+          "status": "converged",
+          "labels": [
+            "textured-reflectance",
+            "unresolved-contact"
+          ],
+          "rays": 0,
+          "recast": 0,
+          "retained": 5403648,
+          "solveMs": 22.100000023841858,
+          "displayMs": 1258.299999833107,
+          "retainedBytes": 74747612,
+          "memory": {
+            "operator": 707992,
+            "solution": 37080,
+            "multigrid": 0,
+            "exchange": 5537280,
+            "shadows": 3658560,
+            "receivers": 4,
+            "display": {
+              "coarse": 16874880,
+              "fine": 65507712
+            },
+            "geometry": 833820,
+            "retained": 93157328,
+            "scratch": 586224,
+            "previous": 93157328,
+            "peak": 187455728,
+            "transfer": 554848
+          },
+          "direct": {
+            "points": 0,
+            "rays": 0,
+            "pilot": 0,
+            "repilots": 0,
+            "branches": {
+              "plain": 0,
+              "control": 0
+            },
+            "recast": 0,
+            "retained": 0,
+            "sources": 0,
+            "uncertain": 0,
+            "bytes": 0
+          }
+        },
+        "weather": null,
+        "installed": true,
+        "provisional": false,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 4766.803163376912,
+          "median": 4761.137540687592,
+          "p95": 4908.74424382608
+        },
+        "near": {
+          "mean": 512.5481923888128,
+          "median": 548.231074991837,
+          "p95": 607.4056068746771
+        },
+        "recess": {
+          "mean": 146.7898732924724,
+          "median": 146.02106900382034,
+          "p95": 158.12685369659755
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 3776.5117341541945,
+          "median": 4087.0423112577923,
+          "p95": 4696.7299201941605
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 784.9787880899803,
+          "median": 779.9730398210396,
+          "p95": 910.5595038526694
+        },
+        "native-furnishing": {
+          "mean": 1966.9730248271433,
+          "median": 2050.8457774242843,
+          "p95": 2389.786249860794
+        },
+        "imported-furnishing": {
+          "mean": 2869.088822315639,
+          "median": 2882.3871010435564,
+          "p95": 3400.3260802136006
+        }
+      },
+      "openSky": [
+        4022.122563089708,
+        6122.531046783519,
+        10760.108159709856
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 4739.808914136977,
+          "repeatRange": 3.9341233760260366
+        },
+        "near": {
+          "mean": 519.3979456760329,
+          "repeatRange": 3.2067491362328155
+        },
+        "recess": {
+          "mean": 156.11166777307434,
+          "repeatRange": 1.239972785711558
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 3656.32825916118,
+          "repeatRange": 7.954376729257092
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 709.1308700140531,
+          "repeatRange": 4.646762320034213
+        },
+        "native-furnishing": {
+          "mean": 1918.7999382504258,
+          "repeatRange": 3.8990101856211368
+        },
+        "imported-furnishing": {
+          "mean": 2855.5690126482064,
+          "repeatRange": 2.964324305519767
+        }
+      }
+    }
+  },
+  "paused": {
+    "faces": 2568,
+    "faceCpuMs": 299.9000002145767,
+    "maxFaceCpuMs": 18.699999928474426,
+    "captureMs": 7514.399999976158,
+    "integrationMs": 1650.0000001192093,
+    "firstMs": 857.2999999523163,
+    "settledMs": 857.2999999523163,
+    "publications": 8,
+    "cancellations": 1,
+    "atlasBytes": 0,
+    "peakAtlasBytes": 1871616,
+    "scratchBytes": 30720,
+    "residentAtlasBytes": 1970176,
+    "installed": null,
+    "failed": null,
+    "provisional": true,
+    "uncertainParticipants": 0,
+    "retiring": 0,
+    "work": false,
+    "tiers": {
+      "coarse": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            3,
+            2,
+            2
+          ],
+          "spacing": 7,
+          "count": 12,
+          "far": 29.861739379323623
+        },
+        "captured": 0,
+        "active": 0,
+        "bytes": 0
+      },
+      "settled": {
+        "grid": {
+          "bounds": {
+            "min": [
+              -0.029999999329447746,
+              -0.10000000074505806,
+              -0.029999999329447746
+            ],
+            "max": [
+              8.5,
+              5.029999999329448,
+              4.029999999329448
+            ]
+          },
+          "origin": [
+            -1,
+            -1,
+            -1
+          ],
+          "dimensions": [
+            6,
+            5,
+            4
+          ],
+          "spacing": 2,
+          "count": 120,
+          "far": 18.549928774784245
+        },
+        "captured": 0,
+        "active": 0,
+        "bytes": 0
+      }
+    },
+    "surface": {
+      "captures": 3,
+      "captureMs": 1918,
+      "charts": 0,
+      "samples": 0,
+      "retainedBytes": 0,
+      "gpuBytes": 0,
+      "omitted": 0,
+      "provisional": 0,
+      "overBudget": false
+    },
+    "bounce": {
+      "transport": "d1",
+      "withheld": false,
+      "faces": 0,
+      "publications": 8,
+      "coarse": 4,
+      "fine": 4,
+      "superseded": 1,
+      "rejected": 0,
+      "cancellations": 1,
+      "settledMs": 4475,
+      "displayBytes": 1441792,
+      "d1": {
+        "level": "fine",
+        "quality": "provisional",
+        "status": "converged",
+        "labels": [
+          "textured-reflectance",
+          "unresolved-contact"
+        ],
+        "rays": 0,
+        "recast": 0,
+        "retained": 5403648,
+        "solveMs": 22.100000023841858,
+        "displayMs": 1258.299999833107,
+        "retainedBytes": 74747612,
+        "memory": {
+          "operator": 707992,
+          "solution": 37080,
+          "multigrid": 0,
+          "exchange": 5537280,
+          "shadows": 3658560,
+          "receivers": 4,
+          "display": {
+            "coarse": 16874880,
+            "fine": 65507712
+          },
+          "geometry": 833820,
+          "retained": 93157328,
+          "scratch": 586224,
+          "previous": 93157328,
+          "peak": 187455728,
+          "transfer": 554848
+        },
+        "direct": {
+          "points": 0,
+          "rays": 0,
+          "pilot": 0,
+          "repilots": 0,
+          "branches": {
+            "plain": 0,
+            "control": 0
+          },
+          "recast": 0,
+          "retained": 0,
+          "sources": 0,
+          "uncertain": 0,
+          "bytes": 0
+        }
+      },
+      "weather": null,
+      "installed": false,
+      "provisional": false,
+      "failed": null
+    }
+  },
+  "resealed": {
+    "stats": {
+      "faces": 3426,
+      "faceCpuMs": 368.5000011920929,
+      "maxFaceCpuMs": 18.699999928474426,
+      "captureMs": 9884.600000023842,
+      "integrationMs": 1888.6000001430511,
+      "firstMs": 259.60000002384186,
+      "settledMs": 2609.399999976158,
+      "publications": 10,
+      "cancellations": 1,
+      "atlasBytes": 935808,
+      "peakAtlasBytes": 1871616,
+      "scratchBytes": 30720,
+      "residentAtlasBytes": 1970176,
+      "installed": {
+        "level": "settled",
+        "key": "lf5-sparse/v1|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|field:128x64:4|tint:1,1,1|0.915111615,0.292496415,0.277518612,128546.028,1.00000000,-0.667687055,0.105864073,0.736876377,0.0415375118,1.00000000|e1-aerial/2|e1-transport/2|e1-ms/2|e1-medium/1|e1-spectral-data/1|strat:12:400:700:fold|e1-geometry/1|6360000.00000|6460000.00000|76.0000000000|8000.00000000|1200.00000000|0.00770000000000|0.00000000000|0.900000000000|0.800000000000|300.000000000|1.00000000000|1.00000000000|0.200000000000|0.200000000000|0.200000000000|16|40|16|8|8|16|12|0,15,50,120,250,500,1000,1500,2000,3000,5000,8000|16x32x32|200000|20|0.915111615,0.292496415,0.277518612|-0.667687055,0.105864073,0.736876377|142726.502,125466.256,117277.607|0.0461196963,0.0405423348,0.0378963090|1,1,1|148987960018|400923450.050|68.1234649820|exp:-1|2161.8178296165597|1821.9229754586188|1580.3752301537186"
+      },
+      "failed": null,
+      "provisional": true,
+      "uncertainParticipants": 0,
+      "retiring": 0,
+      "work": false,
+      "tiers": {
+        "coarse": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              3,
+              2,
+              2
+            ],
+            "spacing": 7,
+            "count": 12,
+            "far": 29.861739379323623
+          },
+          "captured": 12,
+          "active": 12,
+          "bytes": 92160
+        },
+        "settled": {
+          "grid": {
+            "bounds": {
+              "min": [
+                -0.029999999329447746,
+                -0.10000000074505806,
+                -0.029999999329447746
+              ],
+              "max": [
+                8.5,
+                5.029999999329448,
+                4.029999999329448
+              ]
+            },
+            "origin": [
+              -1,
+              -1,
+              -1
+            ],
+            "dimensions": [
+              6,
+              5,
+              4
+            ],
+            "spacing": 2,
+            "count": 120,
+            "far": 18.549928774784245
+          },
+          "captured": 120,
+          "active": 119,
+          "bytes": 921600
+        }
+      },
+      "surface": {
+        "captures": 4,
+        "captureMs": 1539.3999999761581,
+        "charts": 81,
+        "samples": 6796,
+        "retainedBytes": 1304832,
+        "gpuBytes": 1941504,
+        "omitted": 0,
+        "provisional": 1,
+        "overBudget": false
+      },
+      "bounce": {
+        "transport": "d1",
+        "withheld": false,
+        "faces": 0,
+        "publications": 10,
+        "coarse": 5,
+        "fine": 5,
+        "superseded": 1,
+        "rejected": 0,
+        "cancellations": 1,
+        "settledMs": 6948.399999976158,
+        "displayBytes": 1441792,
+        "d1": {
+          "level": "fine",
+          "quality": "provisional",
+          "status": "converged",
+          "labels": [
+            "textured-reflectance",
+            "unresolved-contact"
+          ],
+          "rays": 81140,
+          "recast": 81140,
+          "retained": 5320972,
+          "solveMs": 17.199999928474426,
+          "displayMs": 1899.5000003576279,
+          "retainedBytes": 74973020,
+          "memory": {
+            "operator": 737560,
+            "solution": 37944,
+            "multigrid": 0,
+            "exchange": 5666304,
+            "shadows": 3743808,
+            "receivers": 4,
+            "display": {
+              "coarse": 16870176,
+              "fine": 65489184
+            },
+            "geometry": 855036,
+            "retained": 93400016,
+            "scratch": 595992,
+            "previous": 93421968,
+            "peak": 187972824,
+            "transfer": 554848
+          },
+          "direct": {
+            "points": 0,
+            "rays": 0,
+            "pilot": 0,
+            "repilots": 0,
+            "branches": {
+              "plain": 0,
+              "control": 0
+            },
+            "recast": 0,
+            "retained": 0,
+            "sources": 0,
+            "uncertain": 0,
+            "bytes": 0
+          }
+        },
+        "weather": null,
+        "installed": true,
+        "provisional": false,
+        "failed": null
+      }
+    },
+    "reading": {
+      "result": {
+        "exposed": {
+          "mean": 4766.803163376912,
+          "median": 4761.137540687592,
+          "p95": 4908.74424382608
+        },
+        "near": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "recess": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "upper": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0
+        }
+      },
+      "openSky": [
+        4022.122563089708,
+        6122.531046783519,
+        10760.108159709856
+      ],
+      "reference": {
+        "exposed": {
+          "mean": 4739.808914136977,
+          "repeatRange": 3.9341233760260366
+        },
+        "near": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "recess": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "upper": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "ceiling-seam": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "to-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "away-from-window": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-shell": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "native-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        },
+        "imported-furnishing": {
+          "mean": 0,
+          "repeatRange": 0
+        }
+      }
+    }
+  },
+  "errors": [],
+  "failures": []
+}

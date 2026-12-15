@@ -1,0 +1,57 @@
+{
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "backend": "webgpu"
+  },
+  "slicedCapable": true,
+  "timing": {
+    "cold": {
+      "submitMs": 14.299999952316284,
+      "queueWaitMs": 18.600000023841858,
+      "totalMs": 32.89999997615814,
+      "perSliceCpuMs": [
+        5.100000023841858,
+        4.099999904632568,
+        1.600000023841858,
+        0.3999999761581421,
+        2.600000023841858,
+        0.30000007152557373,
+        0.19999992847442627
+      ],
+      "slices": 7
+    },
+    "warm": {
+      "submitMs": 2.299999952316284,
+      "queueWaitMs": 9.900000095367432,
+      "totalMs": 12.200000047683716,
+      "perSliceCpuMs": [
+        0.6999999284744263,
+        0.40000009536743164,
+        0.19999992847442627,
+        0.20000004768371582,
+        0.2999999523162842,
+        0.20000004768371582,
+        0.2999999523162842
+      ],
+      "slices": 7
+    }
+  },
+  "ledger": {
+    "activeBytes": 0,
+    "stagingBytes": 0,
+    "pooledBytes": 0,
+    "pendingRetirementBytes": 0,
+    "scratchBytes": 0,
+    "activeTargets": 0,
+    "stagingTargets": 0,
+    "pooledTargets": 0,
+    "pendingRetirementTargets": 0,
+    "scratchTargets": 0,
+    "totalBytes": 0,
+    "totalTargets": 0,
+    "peakTotalBytes": 14678016,
+    "peakTotalTargets": 3,
+    "peakStagingTargets": 2
+  },
+  "ok": true
+}
