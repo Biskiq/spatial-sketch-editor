@@ -1,0 +1,681 @@
+# G4 · Architectural decision record
+
+**Proposed for final planning acceptance on draft #586.** This is the design for future
+implementation. The [programme](./g4-programme.md) owns sequencing, research coverage and gates.
+The [adjudications](./g4-adjudications.md) document the code audit, calculations and limitations.
+The [commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) sets the outcome.
+Where older planning text conflicts, use this record. No production change is authorized here.
+
+## Decision and scope
+
+Use one derived, surface-addressed incident-light measure. Stream complete light histories into
+bounded per-source statistics. Reconstruct on the current partition, evaluate the receiver once,
+then give each contribution one path owner and one presentation owner. Keep a separate, attributable
+caustic solution. A coarse world product remains useful in motion. A settled pixel can replace the
+whole estimate for its footprint. Seamless relighting, adaptive exchange and view queries consume
+the same field generation.
+
+A single fixed RGB texture cannot answer directional or spectral response queries. An unbounded
+photon list cannot meet the Hall budget. Instead specify what a query integrates and bind a
+qualified set of moments, bounded samples or deterministic replay to that query. Use the same
+interfaces for the baseline and advanced experiments. This keeps options open without paying for
+every possible future response at every cell.
+
+Preserve [semantic authority](../../reference/architecture.md), [rendering](../../reference/rendering.md),
+[optical validity](./rendering.md) and [V1/D1](./transport.md). Only accepted semantic inputs and
+pins persist. S1 addresses geometry, V1 answers as-built covered queries, G1 owns emitters, G2
+sheets, C2 and G3 physical lobes, D1 the diffuse equation, Camera projection, MaterialStore variants
+and the Canvas presenter output. Keep one optical scene and worker per World, runtime-safe for
+Stage and detached Live Preview. No new authored controls, exposure input, Scene cache, worker
+renderer, independent solver authority, mandatory GPU compute or delivery format.
+
+## 1. Interfaces frozen before producer work
+
+Names below denote responsibilities and units. Use existing types where they already express them.
+Version the recipe, identity and packing independently. Validate at creation and on every read.
+
+| Contract | Required content and owner |
+| --- | --- |
+| Accepted snapshot | V1 epoch (project, source, assets, acceptance), accepted revision and session, pin and actual content digests, units, participant transforms, coverage and optical descriptors. Never infer currency from a content hit. |
+| Surface address and measure | Occurrence path and mesh revision, original active range/group and triangle, side, component, S1 chart or triangle-local barycentrics, world m², normal/frame and parity, contact/coverage revision, support error. Map to zero or one eligible leaf, plus geometric overlaps with exchange patches and display footprints. |
+| Response descriptor | Resolved lobe terms and their Q/U/S classification (§5), frame and material generation, spectral model, angular basis, required input moments, permissible compression/error and replay recipe. Include propagation membership separately from incident measurement eligibility. |
+| Source stratum | Stable physical emitter ID, radiometric or relative scale and exponent, source shape/spectrum/medium keys, unit or positive base gain, PDF family and frozen proposal epochs, sequence and independent randomization IDs, complete root ranges and counts including misses. |
+| Root transaction | Source, replicate, ordinal and proposal ID. Each descendant carries lane, split ancestry, bounce/event, measure (mass or density), current medium stack, pre-response throughput, prefix flags, diagnostics. The sink sees hit address, incoming direction, wavelength or RGB mode, score weight and history ID. One commit counts **one** root. |
+| Field page | Partition and basis generations, covered areas with uncertainty, sparse occupied (source, replicate, leaf, moment) blocks, raw sums and required cross-products, bandwidth, complete sample ranges, replay/retention class, boundary links and error flags. Zero scores consume no block. Missing coverage is distinct from a sampled zero. |
+| Reconstructed field | Immutable normalized source moments, valid domain, reconstruction settings, error and support maps. Separate queries for incident data, local Q exitance, U radiance at an outgoing direction and propagated Q radiance. Reject an unsupported query before reading bytes. |
+| Operator lease | D1 patches, overlap map, covered measure, frozen reciprocal operator and generation, Q masks/reflectance, solver options, factors keyed by actual matrix and basis, per-RHS residual, withheld mask and solution generation. |
+| Publication | Above dependencies plus composition policy, path coverage, gain vector, pass, quality, lease and request token. Distinguish physical measurements, signed intermediates, differences, and publishable totals by type. Only view products add Camera, viewport and view purpose. GPU bindings add format and renderer generation. |
+
+Data flows from immutable snapshot → root transactions → raw pages → reconstructed moments →
+local response and restricted RHS → qualified solution → world bindings and matched view products.
+Jobs exchange immutable generations, never another job's mutable accumulators. Derived arrays may
+be streamed, recomputed or discarded only with the corresponding capability and cost recorded.
+
+## 2. Emission, units and progressive normalization
+
+A root is one draw from source `i` at its stored gain. Let `Φ` denote a conditional importance score
+before root averaging. In a calibrated spectral run the source density is per nm, the wavelength
+PDF is per nm, and the resulting power score is W. A relative World retains its declared source
+unit throughout. Record the conversion between the primary spectrum scale and calibrated power,
+including any source normalization. Do not infer watts from working RGB, a lumen label or a sum of
+coefficients. Below, W illustrates a calibrated scalar channel.
+
+| Family | Conditional emission score before transport, with wavelength factor applied once per §6 |
+| --- | --- |
+| Rect or finite planar disc | `L_e(x,d) max(0,n·d)/(p_A(x) p_ω(d given x))`. Uniform area and cosine emission give `π A L_e`. Reuse G1 `emitterPoint`, normal, area and winding. Its receiver-side `sampleEmitter` solid-angle PDF is for NEE. |
+| Point, Spot, pinned Type C | Fixed position mass, `I(d)/p_ω(d)`. Integrate the actual cone × intensity × profile over solid angle, including symmetry, frame, interpolation and the peak convention in `profileFactor`. Build an evaluable full-support proposal, including table cell selection and conditional densities. Test analytic isotropic `4πI` and cone limits. |
+| Sun/Moon, disc-free sky | Sample source direction `ω` and perpendicular aperture point upstream, travel along `−ω`. Score `L(ω,x)/(p_ω p_⊥)`. Uniform aperture gives area `πR²`. Use G1 `coneDirection`/`coneSolidAngle`, G3 sky values and paired sky sampler PDF. Zero angular extent uses the declared directional mass with normal irradiance. |
+| Visible fixture and decor | One physical source ID. Count G1 Area once, never its Glow/proxy again. Mesh emission has no admitted forward measure today. Withhold that source class, retain ordinary hits and qualified scattering on the same surface. Test an exclusive normalized extension separately. |
+
+Use an enclosing sphere from the **union** of optical bounds (including remote casters), e.g.
+half the AABB diagonal about its centre plus error padding. Test every corner projected for each
+direction. G3's max-coordinate selection radius can miss corners. Misses stay in the denominator.
+Avoid spurious extinction over an arbitrary launch distance. Evaluate clouds at the corresponding
+physical ray, march admitted fog once on actual air segments and keep in-scatter with E2.
+Match G3's `L=E/Ω` for its finite cone. Axial irradiance is then
+`L π sin²α = E(1+cos α)/2`. Test against this known convention and also compare exact-normal
+calibration. Changing shared calibration needs a coordinated decision. For punctual lights, density
+already includes geometric falloff. Match the accepted nonphysical taper/floor by a **single**
+residual `d² × distanceFalloff(d)` to the first physical interaction, with cone/profile evaluated
+once. Label Reach, non-square decay and shadow overrides, test connector distance and withhold
+unmatched paths from physical claims.
+
+Use V1 covered nearest hits, geometric offsets and side tests, finite endpoint ordering including
+emitter panels, occurrence-keyed media, Beer on metric distances and qualified sheet R/T.
+Initialize media at launch. Factor G3 scattering and traversal helpers so forward paths use
+`sampleDielectric(...,'importance')`, power roulette with survival compensation, no radiance
+η² or `etaScale`. Keep the transmission Jacobian in the PDF, TIR mass, matched-index delta,
+stack and work limits. Treat uncertain, truncated, non-finite, wrong-side and missing hits
+separately from escape. Do not import camera NEE, emission, fog source or closure scores into
+the photon walk.
+
+Immediately after at least one S, score incident power at each eligible opportunity **before**
+outgoing selection. No additional arrival cosine, BRDF, albedo or selection probability. Keep
+black incident sensors. Share that measurement across the receiver's disjoint terms. End the
+scored diffuse history. Independently continue S even on mixed surfaces before the first S.
+For matched shading and geometry normals, use `f_S |n·d_out| / q_S` under an S-only direction
+proposal, or `f_S |n·d_out| / q` evaluating S every draw under a full mixture. If the physical
+S label is sampled after the direction with probability `p_S(d)` and other labels stop, divide
+by `q p_S`. Resampling until accepted changes the density. Delta branches use probability masses.
+For varying normals match the adjoint of the **same** camera kernel. For a camera cosine on the
+shading normal and flux per geometric area, the effective response includes
+`|ns·d_in|/|ng·d_in|` and forward redistribution uses geometric outgoing cosine. Test reciprocity,
+grazing support and furnace energy before admitting a normal model. A leak guard alone proves
+neither. Preserve existing labels and reject unsupported mismatches.
+
+For each positive covered leaf C with fixed keys, accumulate each retained linear moment h
+(1 for power) as follows.
+
+```text
+N_i      = Σ_r N_ir                                          complete source roots
+X_irn(C) = Σ_{lanes, descendants, scores in C} Φ · h         per root, zero on a miss
+F_i(C)   = Σ_{r,n} X_irn(C)                                 unaveraged score sum
+q_i(C)   = F_i(C) / (N_i A_C)                               raw mean density
+K_i      = Recon_{i,N_i}(q_i)                               reconstructed at baseGain_i
+E_c      = Σ_i (g_i / baseGain_i) K_i                       linear incident field
+Σ_C A_C K_i(C) = Σ_C F_i(C) / N_i                           componentwise
+```
+
+`F_i` contains W-valued scores summed over roots, **not** deposited physical power of a pass.
+`F_i/N_i` is W, `q_i` and `K_i` are W/m² for h=1. Moments carry the additional units of h.
+No `1/P_i`, final budget, hit count, batch mean, child count, per-score division by bandwidth
+or historical area ratio enters this convention. Empty work changes nothing. Positive work with
+no hits advances N and can change the estimate. At `N_i=0` a required source is pending, never
+divide or relabel it dark. Atomic publication requires all nonzero strata. A global mixture is a
+control with its original per-draw `1/P_i` and **global** cumulative N throughout. Never combine
+these conventions. Preserve separate gains through all linear steps. Recombine before nonlinear
+steps, then reproject, restrict and solve again. Exact gain edits refer to fixed histories and
+fixed reconstruction settings, not equality to a new random draw.
+
+### Two audits
+
+1. Compare measured incident scores with the area integral above before material response,
+   distinguishing spatial, spectral and packing errors. Consecutive sensors can sum to more
+   than launch.
+2. Track exclusive power per incident event using **unsmoothed** scores and integrated physical
+   directional-hemispherical fractions of each lobe at that wavelength. Account for absorption,
+   diffuse termination (including ordinary direct), escape, emitter interception and unresolved
+   or truncated remainder. Specular transfers are internal flows until a leaf terminates. Neither
+   count them again at exit nor re-add diffuse bounces. Record sampling and roulette discrepancies
+   as signed estimator residuals, never fabricated absorption. Check in expectation with an
+   independent branch integral. Report missing mass bounds separately. A non-passive or unbounded
+   model cannot be certified by a balanced bookkeeping identity.
+
+## 3. Reusable receiver measure and response
+
+### Geometry and retention
+
+Derive finite-area cells from oriented V1/S1 footprints and D1 clipped triangles/contact cuts.
+Retain world area, parent, same-component neighbours, common edge fragments, frame transforms and
+intersections. Do not assume that a chart texel, an LF site or a D1 patch is one leaf. A movable
+site can read a surface field. It supplies no emitting area by itself. For uncharted imports use
+connected triangle-local subdivision. Clip in chart coordinates with the world-area Jacobian and
+reinstate actual surface normals. Test barycentric boundary ties, mirrored instances, folds, holes,
+curves, alpha slivers, thin walls and offset contacts. Cross a parameter seam only with proved
+continuous support and frame transport. Never diffuse between opposed sides, disconnected regions,
+different media, hard normal breaks or unresolved coverage. Use stable half-open tie rules for scores.
+
+Use exact clipped areas for analytic domains. For decoded mip-0 cutouts, integrate the actual
+V1 predicate or independently refine coverage quadrature and bound its error. D1 uses sampled
+`coveredArea`. Reconcile common subareas against the frozen patch measures before claiming a
+shared solve. A mismatch is a reported area error. Refine or rebuild the measure/operator as a
+new generation, or route the affected term to explicit transport. Never divide by zero, discard
+a positive hit on a supposedly empty cell or silently renormalize away coverage disagreement.
+A black, dark, unsupported, pending or occluded surface can have different incident semantics.
+
+Record the **incident** measure `dμ_x(ω_i,λ)` per geometric area. It already contains the incident
+projected flux. Direction points toward the preceding light-side vertex. For a desired output k,
+
+```text
+response_k(x,ω_o) = ∫ f_D(x,ω_i,ω_o,λ) w_k(λ) dμ_x(ω_i,λ)
+if f_D = Σ_a t_a(x,ω_i,λ) u_a(x,ω_o),
+M_ak(x) = ∫ t_a(x,ω_i,λ) w_k(λ) dμ_x,     response_k = Σ_a u_a M_ak
+```
+
+Use a matching scalar integral for power and a separate set of moments when a later transport
+step needs a different functional. This equation defines the **span** the stored moments must
+cover, including incidence, wavelength and their correlation. A candidate compression must
+reproduce those functionals over the declared material, geometry, view and edit domain. Bound
+error by the integral of the kernel approximation error against positive flux (absolute dual
+weights for signed channels) and test held-out extremes. Do not infer sufficient rank from average
+image error.
+
+| Requested query | Evaluate on arrival and retain per source/replicate | What can change without tracing |
+| --- | --- | --- |
+| RGB Lambert or projected incident light | Linear RGB totals or signed dual triple and independent scalar power. Store both incident and responded values if required. | Gains, fixed-support bandwidth replay and compatible RGB final albedo. The triple and power cannot recover an arbitrary spectral product. |
+| Spectral Lambert response, known material | Accumulate `ρ(λ) w_k(λ)` and `ρ(λ)` moments alongside incident moments. Evaluate π only when converting exitance to radiance. | Fixed material only. For arbitrary new coefficients in the same three-function basis, store `b_j w_k` (nine) and `b_j` (three). Summing over j recovers incident moments. Reconstruct all with the same operator. |
+| Coupled dielectric diffuse | Use `(1−E_i)(1−E_o)/(π(1−E_avg))` with the same denominator guard and capped base albedo as `evaluateSurfaceSplit`. At fixed parameters sum the incident factor times the spectral material and dual/power, then apply the exit factor. Fold separable coat transmission into the two factors. | View changes are cheap. Changes to roughness, η, wet mix, frame or coupling generally invalidate the moment. Test anisotropic azimuth, substrate cap and coat separately. |
+| Charlie sheen and layered base | Evaluate Charlie half-vector and the base attenuation `1−s max(E_s(i),E_s(o))` jointly. Start with exact directional/spectral events on bounded fixtures, compare positive angular bins, projected response bases and low-rank factorizations of the **joint** kernel. Preserve azimuth. | Only qualified directions, frames, material and spectral spans. Independent angular and spectral marginals fail even with exact individual integrals. Recompute from richer events or replay if outside the span. |
+| Dispersive eye suffix | Retain wavelength-conditioned incoming and directional response on a common spectral domain or replay a matched quadrature (§6). | An already projected RGB result supports an explicitly measured RGB approximation only. |
+
+A deposit stores raw linear moments or the data to evaluate them later. Multiplying by a hit
+material before smoothing is equivalent to evaluation at the destination only when the response
+commutes with spatial transport. Use homogeneous subdomains, a common incident basis with receiver
+coefficients at the destination, or re-evaluate events for the destination. Rotate angular data
+through a qualified frame map and test hemisphere clipping. Never average a foreign material into
+a spot. Quantize only after FP64 reference, FP32 accumulation with declared exponent and
+cancellation/underflow tests. Keep compensated sums or deterministic wider reductions where needed.
+Choose leaf and event sizes per recipe. A full photon log is optional. Replay keys include exact source and
+proposal generations. Unsupported queries fail closed and report the missing functional.
+
+## 4. Adaptive conservative reconstruction
+
+**Different partitions have different jobs.** Share surface addresses, overlap and conservative
+restriction, diagnostics and leases.
+
+| Partition | Numerical job and legal change |
+| --- | --- |
+| Reconstruction leaves | Resolve first-arrival variation. Bounded sparse tiles, 2:1 neighbour balance, actual clipped support and conservative graph. Refine independently of display. |
+| D1 physical exchange | Represent where re-emitted power leaves. New clipped patches require new V1 observations, reciprocal links, global residual and operator generation. |
+| D2 solver levels | Aggregate the current frozen fine matrix to propose error corrections only. Rebuild links/factors as needed. An aggregate cannot resolve a missing emitter location. |
+| I2 pages | Decide residency and transfer. An eviction reveals a compatible parent and cannot change physical visibility, the solve domain or photon ownership. |
+
+### Pilot, bandwidth and rebinning protocol
+
+1. Allocate a separate broad discovery pilot with full-support emission and a remote quota.
+   Record child/quadrant mass, first and second spatial moments, occupancy, squared root sums,
+   concentration and rough versus focused incidence. Probe below the current leaf size. A narrow
+   off-centre spot can hide in a smooth parent mean. Retain a safe coarse field for all domains.
+2. Freeze candidate cells and proposal generation. Use **fresh**, independent A/B pilots at a
+   finer scale. For child-minus-parent density contrasts `d_j` rank by
+   `Σ_j A_j max(0, d_j² − Var(d_j))` or the clipped cross estimate
+   `max(0,Σ_j A_j d_j^A d_j^B)`. Include child/parent covariance. For curvature fit metric
+   quadratics on each half at a common support, use `Δ_A Δ_B` for squared Laplacian or
+   `tr(H_AᵀH_B)` for Hessians. Noise subtraction or independent products remove the leading
+   noise floor **before** clipping. Clipping and selection bias the priority, never the score.
+   Regularize low counts, slivers, singular fits and boundary stencils using a parent estimate.
+3. On smooth interiors compare estimated local MSE `a_C h⁴ + v_C/(N_i h²)` (squared curvature
+   bias and per-root noise) with an independent held-out sweep. Initialize
+   `h₀,C=(v_C/(2 a_C N_ref))^(1/6)` with floors and ceilings from cell resolution, pilot feature
+   scale and domain diameter. Compare a feature-width seed, including the historical half-feature
+   heuristic. For support area `Z=πh²` use
+   `Z_C(N_i)=max(Z_min,C, Z₀,C (1+N_i/N_ref)^(−1/3))`. Calibrate by achieved second moment.
+   Limit neighbour h ratios initially to 2 by a deterministic log-space projection on connected
+   cells. Split if incompatible or flag resolution loss. Test different ratio limits and sharp
+   jumps. The `N^(−1/6)` interior trend assumes smoothness and a nonbinding floor. Boundary bias
+   can be first order. Report the floor, width, measured bias and actual support.
+4. Rank estimated integrated error saved per incremental byte and work, including 2:1 closure,
+   near-field exchange risk, spectral/angular variation and deterministic tie breaks. Bound depth,
+   live tiles, probe cost and work per epoch. Keep exploration, hysteresis and a global stop check.
+   Compare fixed, pilot-only and repeated independent refinement at predeclared root milestones.
+   Neither chunk sizes nor view movement change that schedule.
+5. Freeze topology, proposals and bandwidth rules for a measurement epoch. Later decisions use
+   fresh pilots independent of **all** estimates carried into the new result. If decisions use
+   old measurements, start a fresh independent estimate on the selected domain. No selection on
+   the reported samples or opportunistic stopping on a bright hit. Keep pilot previews separate
+   and provisional. Report their cost and rejected work.
+6. Rebin complete raw histories by readdressing events, exact finer sufficient sums, or deterministic
+   replay with original randomizations, PDFs and geometry. Merge by adding extensive scores,
+   preserving root correlations. Never sum child variances as independent. For identical area
+   supports a fallback remap `F'_d=Σ_c A_{dc} F_c/A_c` conserves flux but assumes a constant parent.
+   Track collapsed mass and its fraction per cell/source, first moments and a worst-case allocation
+   interval (a child can contain anywhere from zero to all nonnegative parent mass). Signed moments
+   require absolute-mass bounds. With old count n in N, inherited density bias is weighted by
+   `n/N`. Qualify only with a measured or certified bound, otherwise replay, retain coarse coverage
+   or reset with a new denominator. New children cannot inherit a fictitious fine history.
+
+### Reconstruction at publication
+
+Let `M=diag(A_C)`, `a=M1` and `R` act on densities. Require `R≥0` entrywise, `R1=1` and
+`aᵀR=aᵀ` per component. The map on integrated flux is `MRM⁻¹`. Its **columns** sum to one.
+Ordinary doubly stochastic smoothing fails unequal areas. Apply the same linear R to every
+compatible signed and positive moment, before gain and nonlinear response. Report residuals on
+both signs and against absolute mass. A nonnegative R preserves signed data without rectifying it.
+
+- Primary candidate is m implicit Neumann steps `(M+L/m)x_{k+1}=M x_k`. Use a symmetric graph
+  Laplacian with nonnegative face conductance from common edge length divided by the sum of
+  centre-to-face distances over local diffusivities. Sum hanging subfaces. Zero flux at barriers.
+  Use intrinsic distances and qualify skew/curved cells. For a disk radius h in a uniform 2D
+  interior start with diffusion time × diffusivity `h²/8` (per-axis variance `h²/4`).
+  Test m=1,2,4 and the high-step limit. Constant right action and weighted left conservation
+  follow by multiplying by 1 and 1ᵀ. The inverse is positive by the discrete minimum principle
+  on each connected component. Inexact solves still need positivity, residual and mass checks.
+- Comparator is a compact, symmetric, nonnegative affinity W with self support on the same graph.
+  Find diagonal D so `P=DWD` has row **and** column margins a. Use damped simultaneous updates
+  `d ← d · (a/(d · Wd))^(1/2)` elementwise. Then `R=M⁻¹P`. Test disconnected support, extreme
+  areas, insufficient iterations, changing bandwidth and warm reuse. Stop by measured marginal
+  residual with a work cap. On failure use a verified alternative or identity labelled unsmoothed.
+- Controls include raw identity, clipped pointwise gather, a uniform disk and progressive
+  history-weighted KDE. For the latter count all emissions, rescale the **whole** updated sum
+  by the actual clipped-area ratio for a support change on the same samples, or directly add
+  `ΔΦ/Z_batch` and divide by cumulative emissions. Record the evaluation instant, empty and
+  capped sub-batches. Never combine both normalizers. Compare AMSE, peak, boundaries, noise,
+  conditioning and time at matched quality. Reconstruct only for complete publications.
+
+Integrate this field for display footprints and the RHS. For overlap areas `A_jC` use
+`P_j(v)=Σ_C A_jC v_C/A_j` with both area margins checked. Restrict **products** before averaging.
+For within-cell interpolation require a positive partition of unity with the same cell integrals
+or quantify the difference. Use continuous, conservative slope-limited reconstruction or
+footprint integration and matched gutters at visible seams. Avoid a nearest-patch bounce step.
+Test seam phase sweeps. A failing interpolant falls back to measured finite-volume footprints.
+
+## 5. Hybrid transport and one-owner publication
+
+### Path partition
+
+Read a word from the physical source L to the eye E. Remove C (identity/rejected duplicate)
+and T (straight-through sheet) **for classification**. Keep attenuation and provenance. Use
+the actual nonzero scattering terms in the resolved BSDF.
+
+| Letter | Meaning |
+| --- | --- |
+| S | GGX/conductor/clearcoat specular, rough or smooth solid reflection/transmission, TIR, sheet reflection, even a matched-index admitted solid crossing (V1 cannot certify a straight segment through it). |
+| Q | Qualified scalar Lambert term represented on the active retained exchange partition. |
+| U | Explicit diffuse term, including coupled dielectric diffuse, Charlie sheen and a Lambert term deliberately assigned to explicit transport outside Q support. |
+
+Decompose each mixed vertex additively with nonnegative terms whose sum and PDF support match the
+evaluator. Assign the entire angularly attenuated base to U if it is not separable as a positive
+Lambert term plus a positive remainder. No surrogate scalar copy under sheen. Membership is fixed
+per generation, term and side. With no retained solution, all supported diffuse terms can take
+the explicit route. Missing responses require an omission label. An absent sampled exchange edge
+alone never reassigns a physical path.
+
+At the first vertical slice verify that an actual drawable resolves to an uncoupled Lambert
+term in both the worker and the binding. A generated default F0 can defeat that assumption.
+If necessary carry the already resolved Lambert family through the shared material adapter and
+prove its evaluation against the authored response. Do not manufacture Q by changing a material
+or discarding physical coupling. Keep standard coupled finishes in U and test the explicit
+fallback with the Q set empty. Report which share of the editable scene uses each route.
+
+The caustic language is `L S⁺ (Q or U) (S or Q or U)* E`. Direct, pure specular and all
+diffuse-first histories including `L Q S Q E` stay ordinary, subject to the incumbent's own
+approximations. For a first U, photons plus the local directional gather own exactly `L S⁺ U`.
+For a first Q, photons plus the solve own the **maximal contiguous initial run of Q linked by
+admitted exchange segments**. Everything closer to the eye is sampled explicitly by the
+caustic-only camera estimator. This unique cut partitions paths, irrespective of the direction
+proposal. No cross-class MIS. Within ordinary G3 retain its MIS and ordinary closure.
+
+A nontrivially attenuating T is transparent to the class flags, yet D1 `exchange.classify`
+currently rejects such inter-patch connections. Carry an independent segment marker for that
+break. `S Q T Q` therefore cuts at the light-side Q and traverses the sheet explicitly. If a
+qualified new operator includes that transmission, clear the break for that recipe and cut at
+the eye-side Q. The exchange and traversal predicates must switch together. Distinguish unit
+transmission and coincident duplicate crossings. Test multiple connectors around every event.
+
+### Retained scalar solution
+
+In the [original D1 terminology](./transport.md#d1--a-retained-diffuse-solve-on-actual-receivers),
+focused light is a separate named incident input. It never enters ordinary H₀ or its closure.
+Use the D1 exchange F on fixed geometry where its measure and edge family match. Restrict to the
+Q subspace (zero other rows' Q response and source, with non-Q hits absorbing this subproblem).
+If a patch mixes incompatible terms or geometry, split the representation or route the entire
+ambiguous term explicitly. Test that F retains the same observed escape/loss rather than
+renormalizing to the remaining Q hits. A changed Q mask or reflectance can change the matrix
+and factor key even on fixed geometry.
+
+```text
+E_c⁺       = Proj(Σ_i g_i/baseGain_i · K_i)          separate RGB baseline
+L_Q(x)     = ρ_Q(x) E_c⁺(x)                        reflected exitance
+b_c        = P(L_Q)                                already reflected
+A_Q B_c    = b_c,     A_Q = I − diag(ρ_Q) F
+H_Q(x,j)   = (L_Q(x) + B_c[j] − b_c[j]) / π        radiance, patch-constant ρ_Q
+H_U(x,o)   = directional first-arrival response     radiance, §3 and §6
+```
+
+For spectral-first replace `L_Q` consistently in both terms. The mean of `H_Q` is `B_c/π`.
+For nonuniform response multiply the returning incident term by local reflectance and use a
+consistent area-averaged operator or split where illumination correlates with reflectance.
+At finite residual prefer the nonnegative return `ρ_Q F B_c` and report its difference from
+`B_c−b_c`. A fine final gather can **replace** this return with the measured gather of `B_c`.
+When evaluating a spatially varying emitter inside a patch replay actual hits or use integrated
+basis rows. Never add both returns or the full `B_c` to the local term.
+
+Extract a reflected-RHS entry in D1. Its existing `solve` multiplies incident `h0` by `rho`,
+so passing `b_c` directly there would reflect twice. Keep the ordinary wrapper, independent
+warm vectors, lossless-component checks per RHS, original residual certificate and withholding.
+For `q<1` use `‖r‖∞/(1−q)` or D1's weighted certificate, check nonnegative totals, and reject
+unsupported closed lossless components. No artificial damping. Reuse factors only for exact
+operators and matching active systems. Keep ordinary closure `B₀/π` and its existing G3 exit
+scale on the ordinary path alone. A fixed ordinary run must retain its bytes across a caustic
+RHS update. Fix geometry, seeds, rows/order, sources, materials, settings, withheld mask,
+representation and operator generation for this comparison. Gain edits that also change ordinary
+sources require the ordinary update. A new partition requires physical-field comparison.
+
+For adaptive exchange, refine actual patch geometry using subpatch flux centroid/spread,
+material variation, nearby receiver separation, visibility gradients and independent secondary
+error probes. Recast affected rows and reciprocal partners against all geometry, test cold
+rebuild parity and make a new operator generation. Preserve `A_j F_jk=A_k F_kj`, substochastic
+row bounds, escape and projection-mass accounting. Rebuild D2's connected aggregates and
+Galerkin correction on that frozen matrix only. Check every accepted correction against the
+true fine residual. Reuse D4 exact block elimination only with matching interior, coupling
+and basis, distinct incident RHS per occurrence and full exterior feedback. Bypass reduced
+cages for focused transport. Compare the same fine system with accelerators off. A coarse
+projection conserves flux but loses spatial origin. Compare to converged uniform refinement,
+never add a second coarse bounce.
+
+### Reverse estimator
+
+Keep the ordinary G3 estimator and random stream intact. Start a logically separate caustic
+walk at the same actual camera sample, including the primary hit. It can share intersection
+work while histories agree. It has its own sampler, throughput, termination and eligibility.
+The reference algorithm, in eye order, is
+
+```text
+β = 1, allowQ = true, gap = false
+for each valid hit after segment transmittance:
+    if identity: continue
+    if straight sheet chosen: multiply T / branchMass, mark any exchange gap, continue
+    if Q present and (allowQ or gap): add β H_Q
+    if U present:                    add β H_U(outgoing)   // independent of allowQ
+    choose one physical continuation term and direction, including diffuse when needed
+    β *= f_term · |cos| / jointPDF   // masses for delta, radiance mode, RR compensated
+    allowQ = (chosen term is S or U)
+    gap = false
+```
+
+Reflection versus transmission on a sheet uses a single draw. S reflection reopens Q.
+Respect medium transitions, fog extinction and suffix throughput. No ordinary closure,
+emitter hit, environment, fog source, diffuse or specular NEE in this walk. Score **before**
+continuation weight. A scored Q does not close the ordinary path or dictate the sampled lobe.
+When walking across a retained Q run, only its eye-most vertex can supply that prefix.
+A later U can still supply a different light-side prefix (`S U Q`), even while Q is disabled.
+An intervening S or U, or an exchange break, makes a new Q prefix eligible. At mixed vertices
+score each eligible term once and apply selection probabilities only to continuing paths.
+Bound extra traversal with unbiased roulette, separately labelled tail/work caps and measured
+error. A terminal approximation is a labelled fallback. The full state-gated walk is the target.
+
+Ordinary `seenDiffuse`, `causticPrefix`, `continuation`, `diffuseClosed`, NEE provenance,
+delta flags, conditional PDFs, emitter exclusions, closure misses and stopping decisions
+remain independent. Sampling a physical diffuse lobe resets the ordinary source-side prefix,
+S sets it from `seenDiffuse` and T preserves it. Keep ordinary counters, including
+`causticOmitted`, as diagnostics of the original exclusions. Report G4 coverage separately.
+Where G3's closure approximation omits an ordinary suffix, keep it an identified ordinary
+limitation. Never claim the caustic estimator repairs it.
+
+### From histories to pixels
+
+| Presentation owner | Required caustic contribution |
+| --- | --- |
+| Raster world surface | Evaluate local Q and its return once, via a dedicated term in the existing material/bank binding. Use the direct response only for raw irradiance with an exactly matching BRDF. Already reflected radiance bypasses a second material multiply. Keep G1's signed LTC correction and ordinary sky/bounce independent. Evaluate U from qualified directional data at the view or use a matched explicit query. |
+| Settled raster suffix | A world lookup alone lacks some suffixes. At rest schedule bounded G4 receiver/view queries for the **remaining** paths even on diffuse pixels G3 never owns. If local Q/U is installed, suppress just that primary score in the query, still traverse the primary lobe. Alternatively replace that pixel's entire G4 component with the complete query, masking the world term there. Use world-space addresses or depth/side/coverage-matched samples. Never add a camera image over a differently covered foreground. |
+| G3-owned pixel | Every jittered sample includes complete ordinary radiance and the caustic walk **including primary Q/U**. A sharp mixed metal, a ray behind a straight pane with `continuation=false`, or a diffuse jitter sample at a mixed silhouette can require the primary term. No raster bank survives full replacement. |
+| Deferred, uncertain, moving or unsupported | Keep the current raster route and only valid world coverage. Advertise missing view suffixes. If the caustic input is absent, preserve the established G3-only fallback and its omissions. Never substitute a partly accumulated tile or infer completeness from a nonzero alpha. |
+
+The target composite in scene-linear light is `premul(tileOrd+tileC,a) + (1−a)·rasterTotal`.
+Premultiply exactly once before filtering, blend once, grade once. Test the actual renderer,
+including fractional coverage after filtering, with the presenter enabled and disabled. If its
+draw path would blend graded samples, use the existing linear World target before the shoulder
+or restrict replacement to exact ownership until a linear resolve qualifies. The extra query is
+a path component in the existing presenter, never a standalone post effect. Keep it out of
+G2 secondary draws, captures, shadows, measurements, editor marks and calibrated inspection.
+Define per-purpose pass masks for world terms too. A reflected world term seen via G2/LF3 or
+transmission playback must be isolated or disabled when the explicit estimator owns those
+suffixes. If isolation is impossible use complete matched replacement or label the approximation.
+Avoid feeding the new term back into ordinary captures or the ordinary RHS.
+
+## 6. Spectral and statistical contract
+
+### Wavelength measure and publication
+
+Pin G3's `380–780 nm` smooth partition b, CIE fit, primary transform and signed dual w.
+Use `y=∫ȳ b/∫ȳ`, so `y·w=ȳ/∫ȳ` for the pinned quadrature, and preserve G3's Rec.709 row for
+display and importance. Their respective values are
+`(0.279445447,0.664464840,0.056089712)` and `(0.2126,0.7152,0.0722)`.
+Use unrounded integrals for tests. Measure radiant power by integrating the **original nonnegative
+spectrum** separately. An integrated power score times w (nm⁻¹) estimates working basis
+coefficients, with the source's spectral scale. Store scale and physical unit per field.
+For an RGB source `a` use a representative `b·a`. If total watts are specified normalize this
+shape to the specified integral once. Track that scale when comparing the flat-white identity.
+For a photometric source require an explicit observer/efficacy conversion or stay relative.
+Colour coefficients alone do not establish an absolute power or illuminant.
+
+A single random wavelength contributes `f(λ)/p(λ)` for the **whole** conditional spectral
+integrand f. Compare uniform, equal-width and equal-importance strata with
+`p ∝ source(λ) ‖w(λ)‖`, observer-weighted and pilot RMS/response-aware proposals, mixed with
+a positive floor. For one coupled root covering all strata s with `m_s` conditional samples,
+
+```text
+X = Σ_s (1/m_s) Σ_l f(λ_sl)/p_s(λ_sl)      p_s integrates to one on stratum s
+```
+
+For a uniform interval this multiplies by its width. For K full-domain marginal draws use
+their average. For one selected stratum divide by its selection probability. Unequal counts
+across a global stratified run require a sum of stratum means with their own denominators,
+never an unweighted pool. Prefer complete bundles so §2 applies directly. Include spatial,
+directional and branch PDFs conditional on wavelength. Couple uniforms and geometry while
+valid. Split when sampled directions, medium states, visibility, lobe selection or acceptance
+diverge. Evaluate lane-specific source, Beer, Fresnel, IOR, TIR and survival even on shared
+segments. Coupling samples neither creates independent roots nor authorizes a second white source.
+
+For a coupled spectral product evaluate the common spectral model from emission, even on
+lanes that never meet a dispersive solid. Keep one versioned mode per product. RGB-only
+transport is the nondispersive control. A model change invalidates incompatible history.
+For a dispersive suffix, multiplying two independently integrated RGB spectra is an approximation.
+Compare against a common-wavelength oracle. For example, use shared quadrature nodes with per-node
+conditional incident and eye estimates from independent random streams, multiply at the **same**
+node, apply integration weight and dual once. If the eye selects node j with probability p, include
+`Δλ_j/p` once. If sampling a node in both directions, condition one estimator on the other or
+account for both probabilities. Measure quadrature convergence and cost. Never feed an already
+integrated score through `Band.add` as another monochromatic sample. Preserve the ordinary RGB
+solver. Test a bounded per-node multi-bounce solve on small coloured-feedback scenes, with
+joint-direction references and spectral convergence. Promotion to an incumbent replacement
+would require separate authorization.
+
+A positive physical spectrum can produce negative dual coordinates. Keep linear source sums,
+replicate data, signed corrections and references unclamped. For a positive unit-sum row r,
+`Y=r·v` and `m=min(v)`, leave in-gamut values unchanged. For `m<0, Y>0` use
+`Proj_r(v)=Y(v−m1)/(Y−m)`. This preserves r and bounds each component by `Y/r_k`.
+Exact black maps to zero. For zero Y with nonzero chroma the only nonnegative Y-preserving
+answer is black, flag the loss. Reject non-finite inputs and diagnose negative Y against
+precision, noise and the direct photometric integral. A negative target has no feasible
+nonnegative equivalent. Withhold or use a separately qualified metric with an explicit label.
+Never silently clamp a signed difference. Protect physical measurements even when the display
+uses another metric. Recompute from unprojected sums on **each complete publication**. The
+nonlinear result has finite-sample bias. Do not sum projected passes, sources or replicates.
+
+Compare these axes factorially on the same scores and coverage.
+
+- Separate RGB baseline `ρ · Proj₇₀₉(E_c)` versus physical-Y projection. For U compare
+  direction-resolved RGB response with projection of the integrated outgoing response.
+- Spectral first response `Proj_r(∫ρ(λ)w(λ)dμ)` or its directional analogue in §3. Measure
+  resampling, spectral representation, angular compression, material multiplication,
+  projection and subsequent RGB propagation error separately.
+- Joint incident `Proj_r(H₀+E_c)` versus `Proj_r(H₀)+Proj_r(E_c)`, and the corresponding
+  joint **reflected** comparison for spectral-first. Match units, support and response stage.
+  For a common operator solve the total and matched ordinary baseline. Use
+  `δL=L_total−L_ord`, `δb=PδL`, `δB=B_total−B_ord` and
+  `δH=(δL+δB−δb)/π`. A different operator, ordinary RHS or local lookup invalidates this
+  subtraction. A signed difference is a diagnostic or an atomic replacement of a matched
+  ordinary-plus-caustic contribution. It cannot be scored as an autonomous photon class
+  on extra camera suffixes. A joint candidate must prove that the matching ordinary term
+  is present and removed once for every use, and demonstrate nonnegative **local and final**
+  totals. Otherwise retain separate scoring, including for U.
+
+Require nonnegative published physical powers, solve inputs and totals, and display radiance.
+Check finite range after exponent decode, interpolation, response and composition. Signed
+internal fields, tagged differences and ordinary G1 corrections remain available to the Lab.
+An unsupported material, negative total or unmatched owner blocks the affected publication.
+No change to incumbent G3's projection, spectral switch or ordinary colour contract.
+
+### Randomization, guiding and inference
+
+- Name independent seeds by recipe, role (discovery, split A/B, training, validation,
+  estimation, external qualification), design epoch, replicate and source. Use independent
+  Owen scrambles or independent PRNG streams by design. Disjoint indices, dimensions,
+  consecutive chunks and children of **one** scramble do not prove independence.
+  Preserve ordinals
+  across restarts, queue sorting and chunks. Freeze a dimension map for source position,
+  direction, wavelength, proposal choice and per-event bounce, lobe, Fresnel, roulette,
+  split branch and fallback dimensions. For example reserve dimensions 0–7 for launch and
+  `8+8b…15+8b` for bounce b (proposal, direction pair, label, Fresnel, roulette,
+  split and spare). Tag variable rejection loops and child streams separately, without
+  wrapping exhausted dimensions. Skip unused coordinates without shifting later ones.
+  Compare nested power-of-two prefixes to IID and deliberately misaligned controls.
+- Pilot and training data cannot enter a reported independent measurement. Freeze all fitted
+  tables, adaptive choices, allocation and stopping targets before the measured block.
+  Cross-fitting requires explicit covariance analysis. A common frozen pilot yields
+  conditional intervals only. Independently rerun the whole adaptive pipeline for qualification.
+  Paired comparisons can share uniforms within each pair, never across replicate pairs.
+- Compare geometry-guided emission toward projected solid/reflector bounds and clipped portal
+  areas with learned directional proposals at launch and rough events. Normalize on the
+  actual measure, include target choice and **all** overlapping preimages, use
+  `p_ω=p_A d²/|n_t·(−d)|` for target areas. Project onto the aperture plane for distant beams.
+  Handle backfaces, zero support and singular masses separately. Trace real V1 visibility.
+  Use `q=ε p_base+(1−ε)Σ_j α_j q_j` with `ε≥1/4` initially. This bounds `p_base/q≤4`,
+  not total path weight. Retain rare-path exploration and test occluded or newly open bins.
+  Fit normalized spatial/directional histograms or trees from independent weighted pilots,
+  smooth and floor them, then freeze and measure rebuild, storage and tail risk.
+- For disjoint strata minimize `Σ_i v_i/N_i` at cost `Σ_i c_i N_i` with
+  `N_i ∝ √(v_i/c_i)` using pilot variance of the weighted target including gains and
+  regional objectives. Reserve minima, account for rounding, sparse sources, split costs
+  and both broad and sharp regimes. Overlapping targets are mixture components, not additive
+  sources. Compare fixed, flux and variance-balanced budgets. Compare bounded K-way splitting
+  on broad rough interfaces with one continuation. Average K conditional samples once, cap
+  total active descendants and ancestry, preserve prefix correlation. Measure conditional
+  variance reduction against upstream variance, roughness and extra cost. Smooth/delta controls
+  stay unsplit. Do not drop overflowing children. For conditionally independent children
+  with prefix variance V₀, expected within-prefix variance V₁ and costs c₀ and c₁, compare
+  `(V₀+V₁/K)(c₀+K c₁)` near `K=√(V₁ c₀/(V₀ c₁))` and at both legal limits. Use unsplit
+  when no conditional saving is supported. Measure actual bundle covariance when sharing
+  randomness invalidates the independent-child model.
+- IID raw root sums `S₁=Σ X, S₂=Σ XXᵀ` include zero roots. For `N>1` the covariance of the
+  **mean** is `(N S₂−S₁S₁ᵀ)/(N²(N−1))`. Sum all events, split children and wavelengths
+  per root before forming products. Unknown variance at N<2 or no rare-path evidence is
+  not certainty. Report occupancy, tails and `(Σw)²/Σw²` on nonnegative root weights as
+  a diagnostic, never as independent sample count.
+- For randomized QMC or correlated adaptation retain independent replicate fields through
+  smoothing, restriction, gain, solve and camera sampling. Use equal counts per replicate
+  within a source, Welford covariance on replicate estimates and divide by replicate count
+  for the mean. Preserve inter-cell, angular, wavelength, channel and shared-source covariance
+  via joint replicate projections, replay or sufficient cross-products. For gain matrix G
+  covariance becomes `GΣGᵀ`. Report `rᵀΣr`, component z-scores with standard errors and
+  separate dark/zero cases. For nonlinear publication compare independent full-budget
+  **published totals** across runs. Do not use the variance of projected small sub-batches
+  as the uncertainty of the pooled answer.
+
+## 7. Integration, invalidation and bounded residency
+
+### Worker and presentation lifecycle
+
+Use the existing `optics/protocol.ts`, client and `scene.worker.ts` with a discriminated
+`photons` product and cancellation by job ID. Extend the single installation barrier.
+Coordinate with [I1/I2](./instrument.md) through install, request, cancel and release semantics.
+No worker-visible scene graph. A token binds snapshot, dependency signature, purpose, producer
+and encoding version, seed range, pass/quality, ownership mask, operation generation and leases.
+Include field/solution generation on every closure consumer. Neither an equal epoch nor a
+non-null replacement closure alone protects a mid-tile update.
+
+1. An accepted edit detaches incompatible world terms and hides dependent tiles **before the
+   next draw**. Revoke old tokens, interrupt jobs before install, then await the current V1
+   acknowledgement. Keep only current raster direct and independently valid fallbacks.
+2. Reserve bytes before dispatch. Prioritize input, install, visibility and a complete ordinary
+   coarse result. Alternate bounded photon work with D1 and resting G3, ageing waiting jobs
+   with a remote quota. Start with 32–256 ray operations per slice and an elapsed-time check,
+   measure the longest unsplittable unit and throttle on presentation delay. Yield even during
+   refinement, solve, page packing and upload. Compare compact slots with sorted queues.
+   One active tracing worker initially, at most one optical GPU group in flight per Canvas.
+3. Commit full deterministic root ranges only. Carry active stacks across yields or discard
+   incomplete ranges and replay from their start. Check after every yield, before mutation,
+   before posting, on receipt and immediately before install. Track cancelled work. Publish
+   a complete all-coarse generation first, then compatible pages with matched neighbours.
+   An estimator checkpoint need not run a global solve. A visible pass always binds the
+   matching RHS, local response, return, labels and coverage atomically.
+4. Pin one immutable field generation while G3 accumulates a tile. Coalesce improvements.
+   At a generation switch retire the old tile or swap a matching pair, reset affected camera
+   sums and refresh the Stage scheduling key including `endedFor`. Avoid endless tile
+   restarts by reserving a finite tile interval between field promotions. Never mix samples
+   from different fields. Renderers receive fresh transfer buffers, never live engine arrays.
+5. Hidden state suspends work. Cancel, failure, replacement and loss release scratch and
+   leases once, reject late callbacks including ABA, and drain submissions. Preserve only
+   revalidated immutable CPU data on renderer replacement. Restart a crashed worker once
+   from the accepted manifest, then fall back until a changed key or explicit retry.
+   No idle polling. Bind Stage and detached Preview independently on WebGPU and forced
+   WebGL2. Report capable, provisional, withheld, capped and unsupported coverage per term.
+
+| Change | Reuse boundary |
+| --- | --- |
+| Camera motion, projection, viewport | Drop affected tiles/history. Consume valid world light without launching new world sampling, exchange or view accumulation during motion. Exposure and grading never enter physical keys. |
+| Gain only | Reuse raw source channels and frozen PDFs with `g'/baseGain` (unit basis 1). Positive→zero hides data. Zero→positive re-enables a retained channel, otherwise emit a fresh stratum. A zero-light edit that removes an emitter surface, changes sky or sampling support is not gain only. Recompute statistics, projections, RHS, ordinary dependencies and tiles. |
+| Final response only | Re-evaluate only with sufficient moments and a proof that coverage, frame, earlier S transport, other paths through that material and source proposals remain valid. Otherwise replay/retrace. Any change of exchange response requires global closure. |
+| Source shape, spectrum, position, direction, profile | Retrace the affected source(s), also other channels if emitter geometry, shadowing, global band recipe or medium changed. Invalidate any guide/table based on obsolete data. |
+| Geometry, roughness, IOR, Beer, coverage, pins, material lobe, weather, fog | Broad invalidation including earlier misses and hidden channels unless complete dependency proofs permit selective reuse. Retest remote effects, basis, V1 install and ordinary operator. Unknown dependencies rebuild. |
+| Refinement or storage pressure | Refine only with §4 history rules. A different exchange partition invalidates the corresponding operator, factors, gather and solution. Eviction only removes unleased reproducible detail. Lost channels lose exact gain reuse and trigger replay. |
+| Gesture, Escape, Save, Undo/Redo, asset arrival, new project | Keep preview tokens separate. Restore compatible accepted leases on cancel. Revalidate dependencies with fresh acceptance and operation tokens even when bytes recur. No persisted derived data. A Save with unchanged inputs needs no physical rebuild. |
+
+### Capacity admission
+
+The [Hall trials](./instrument.md#i2--bounded-residency-prepared-reading-and-grand-hall-acceptance)
+meter **all incremental optical** worker/CPU data against 128 MiB and optical GPU data against
+64 MiB. Treat these as ceilings for this plan, reduce to available headroom, and report existing
+draw resources in total peak. Never reserve either full allowance for G4. Charge coexisting V1
+geometry, BVH build and coverage, D1/D2/D3 rows, old state and factors, G2 targets as applicable,
+G3 sums, lights, staged textures and pending transfers. Distinguish CPU, GPU, transferred
+ownership and duplicate copies, allocator overhead, driver padding and device headroom. Compute
+the maximum of simultaneous live allocations over actual phases. A missing term is unmeasured.
+
+```text
+N = Σ_i Σ_r N_ir
+scores = Σ_{i,r,n,lane,branch} number of scored hits on that history
+logBytes = Σ retainedEventBytes + offsets + root/group/proposal metadata
+rawBytes = Σ_{occupied i,r,C} strides(moment vector + compensation + index)
+statsBytes = Σ retained observation groups (means + cross-products + counts)
+queueBytes = max live paths × stride(stack, lanes, dimensions, ancestry, pending scores)
+graphBytes = vertices + clipped geometry + face links + overlap CSR + hierarchy + factors
+peak(t) = incumbent(t) + live field(s) + logs + stats + queues + graph + pilots/guides
+        + solve/reconstruction scratch + rollback + publication + transfer/upload + slack
+```
+
+Count shared prefixes once and descendants at their actual multiplicity. For a worst-case
+reservation, cap complete path-tree nodes per root, lanes, scores per history, indices and
+simultaneously staged roots. Check products before allocation. Include topology swaps,
+preconditioners, atlas gutters/mips, old and new pages, JS metadata, detached Preview and
+cancellation before reclamation. A d-vector Welford group needs d means, d(d+1)/2 covariance
+entries and a count. Retaining replicate vectors can be cheaper than full covariance. For
+qualifying long jobs, stream independent runs into a bounded joint reduction. Preserve the
+replicates required for later outputs or mark those statistics as requiring replay.
+
+Use the [capacity examples](./g4-adjudications.md#capacity-counterexample) as admission tests,
+then replace assumptions with measured allocations. Under pressure batch sources and replay
+their original recipes, stream moment blocks, cap split fan-out **before sampling**, reduce
+optional fine pages, or restart an explicitly cheaper complete recipe. Preserve required
+support, independent streams and source identity. Never silently merge relightable channels,
+truncate a selected child or evict an old score at fixed N. Stop and report unmet accuracy
+when a cap binds. If a complete generation cannot fit, roll back and show a valid compatible
+parent or ordinary fallback.
+
+Use logical surface-page keys, parent coverage and slot generations with same-chart gutters.
+Pin visible and in-flight pages, reserve remote work and evict recomputable detail by age.
+Keep at most one prior snapshot. A prepared-reader experiment passes only immutable relative
+pages with source, model, unit/exponent, build, basis, coverage, count, error, bounds, byte
+order and integrity checks before allocation. Refuse stale or oversized derivatives. Exercise
+I2 eviction, reload and identical pinned live/prepared readings without adding a release reader.

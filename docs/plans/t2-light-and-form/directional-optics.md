@@ -57,6 +57,14 @@ Use RGB for ordinary colour. For dispersive objects trace stratified wavelengths
 
 ## G4 · Caustic flux on actual receivers
 
+**Original commission, retained for provenance.** For the proposed implementation use the
+[G4 decision record](./g4-architecture.md) and [programme](./g4-programme.md).
+They replace the selected-diffuse deposit and historical radius recursion below with
+pre-selection incident scores and deferred conservative reconstruction of `F_i/(N_i A_C)`.
+The separate G4 solution and explicit camera suffix own these contributions even when
+a settled pixel replaces raster light. The editable-world outcome and exit witnesses stand.
+The remaining text of this section records the original specification.
+
 Emit importance-sampled photons from the admitted finite lights, Sun disc and sky, choosing power-normalized source, position, wavelength and direction. For distant emitters sample the projected bounding disk enclosing the scene, account for its area and emitted flux. Sample the physical specular/transmission events of G3 in importance mode. Deposit incoming flux at the first selected diffuse **lobe** following one or more specular reflection/transmission events. Include selection probabilities in throughput, track the source ID and event history. Define the integrated class in light-to-eye order as a source, one or more designated specular events, first diffuse event, then an arbitrary camera-side suffix. Classify by the sampled lobe (including a named rough dielectric lobe when enabled), never by an object name. Light→diffuse-direct has no specular prefix. An opaque no-lens control has zero transmitted caustic.
 
 Use progressive photon density estimation on oriented receiver patches with a spatial hash; preserve side, chart coverage and normal agreement, and normalize by actual supported kernel area at clipped edges. Start with a disk kernel, radius tied to local footprint. For old effective count N, new count m and α=2/3, set N′=N+αm and R′²=R²(N+αm)/(N+m), leaving empty batches alone. Rescale accumulated flux with the same area ratio, divide by total photons **emitted** and support area. A finite-radius estimate has bias. Report sample count, radius, error trend vs smaller radius/larger count and missing support. Use FP32 sums and normalise flux relative to a declared source exponent. Preserve deposits across camera moves. On source/geometry/IOR/absorption change invalidate paths globally unless a separately accumulated source channel provably scales; remove obsolete concentrated energy immediately.
