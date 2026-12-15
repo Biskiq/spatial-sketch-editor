@@ -39,9 +39,9 @@ Version the recipe, identity and packing independently. Validate at creation and
 | Accepted snapshot | V1 epoch (project, source, assets, acceptance), accepted revision and session, pin and actual content digests, units, participant transforms, coverage and optical descriptors. Never infer currency from a content hit. |
 | Surface address and measure | Occurrence path and mesh revision, original active range/group and triangle, side, component, S1 chart or triangle-local barycentrics, world m², normal/frame and parity, contact/coverage revision, support error. Map to zero or one eligible leaf, plus geometric overlaps with exchange patches and display footprints. |
 | Response descriptor | Resolved lobe terms and their Q/U/S classification (§5), frame and material generation, spectral model, angular basis, required input moments, permissible compression/error and replay recipe. Include propagation membership separately from incident measurement eligibility. |
-| U receiver query/store | Explicit U family, query surface point, leaf, snapshot and field/response/material/frame generations, outgoing hemisphere; store covered support polygon in the matching chart, coverage state, area/error, exact incoming events and separately attributable per-source contributions. Sampled zero is distinct from unsupported or uncovered support. |
+| U receiver query/store | Explicit U family, query surface point, leaf, snapshot and field/response/material/frame generations, outgoing hemisphere; store simple nondegenerate covered support polygon in the matching chart, coverage state, area/error, exact incoming events and separately attributable per-source contributions. Barycentric support binds the original active range/group/triangle; S1 chart support keeps same-chart continuity across triangles. Coverage must agree with incident evidence: sampled zero excludes positive events, supported coverage needs positive events, and missing evidence fails closed distinctly. |
 | Source stratum | Stable physical emitter ID, radiometric or relative scale and exponent, source shape/spectrum/medium keys, unit or positive base gain, PDF family and frozen proposal epochs, sequence and independent randomization IDs, complete root ranges and counts including misses. |
-| Root transaction | Source, replicate, ordinal and proposal ID, declared status/complete flag. Each descendant carries parent history, lane, split ancestry, bounce/event, measure (mass or density), current medium stack, pre-response throughput, prefix flags, continuing/terminal/cancelled status, outcome and diagnostics. The sink sees unique event ID, hit address, incoming direction, wavelength or RGB mode, score weight and history ID; cancellation is an explicit sink kind. Branch ancestry, leaf-sink matching and uniqueness are executable; one committed complete root counts **one** root and incomplete/cancelled/duplicate roots never enter the denominator. |
+| Root transaction | Source, replicate, ordinal and proposal ID, declared status/complete flag. Each descendant carries parent history, lane, split ancestry, expected direct child count, bounce/event, measure (mass or density), required current medium stack, pre-response throughput, prefix flags, continuing/terminal/cancelled status, outcome and diagnostics. The sink sees unique event ID, hit address, incoming direction, wavelength or RGB mode, score weight and history ID; cancellation is an explicit sink kind. Launch/event consistency, exact expected-child and contiguous child-index closure, branch ancestry, leaf-sink matching, uniqueness and malformed-entry refusal are executable; one committed complete root counts **one** root and incomplete/cancelled/duplicate roots never enter the denominator. |
 | Field page | Partition and basis generations, covered areas with uncertainty, sparse occupied (source, replicate, leaf, moment) blocks, raw sums and required cross-products, bandwidth, complete sample ranges, replay/retention class, boundary links and error flags. Zero scores consume no block. Missing coverage is distinct from a sampled zero. |
 | Reconstructed field | Immutable normalized source moments, valid domain, reconstruction settings, error and support maps. Separate queries for incident data, local Q exitance, U radiance at an outgoing direction and propagated Q radiance. Reject an unsupported query before reading bytes. |
 | Operator lease | D1 patches, overlap map, covered measure, frozen reciprocal operator and generation, Q masks/reflectance, solver options, factors keyed by actual matrix and basis, per-RHS residual, withheld mask and solution generation. |
@@ -123,12 +123,19 @@ E_c      = Σ_i (g_i / baseGain_i) K_i                       linear incident fie
 ```
 
 Root completeness is executable rather than declared: every non-launch descendant names a
-parent with bounce+1 and split ancestry extended by one child index; the single launch has
-bounce 0 and empty ancestry; terminal and cancelled leaves have one matching sink; continuing
-histories carry at most one incident observation; sink event IDs are unique. Multiple incident
-observations along a specular lineage use distinct histories and event IDs, while duplicate
-scoring of one event is rejected. Only a complete root with closed terminal leaves enters
-`N_i`; incomplete, cancelled and duplicate root identities are excluded from the denominator.
+parent with bounce+1 and split ancestry extended by one child index; the single launch has the
+`launch` event, bounce 0 and empty ancestry; no other history carries the `launch` event; every
+descendant carries a required medium stack and an explicit `expectedChildCount`; terminal and
+cancelled leaves expect no children, and every history has exactly its declared direct children
+with sibling split indices covering contiguous unique values `0..expectedChildCount-1`.
+`expectedChildCount` is the additional closure evidence needed to detect a dropped split branch:
+per-history exact counts plus contiguous indices and the single launch close every branch, so a
+separate root-level total is unnecessary. Malformed descendant/sink entries are refused without
+throwing. Terminal and cancelled leaves have one matching sink; continuing histories carry at
+most one incident observation; sink event IDs are unique. Multiple incident observations along
+a specular lineage use distinct histories and event IDs, while duplicate scoring of one event is
+rejected. Only a complete root with closed terminal leaves enters `N_i`; incomplete, cancelled
+and duplicate root identities are excluded from the denominator.
 
 `F_i` contains W-valued scores summed over roots, **not** deposited physical power of a pass.
 `F_i/N_i` is W, `q_i` and `K_i` are W/m² for h=1. Moments carry the additional units of h.
@@ -212,13 +219,22 @@ cancellation/underflow tests. Keep compensated sums or deterministic wider reduc
 Choose leaf and event sizes per recipe. A full photon log is optional. Replay keys include exact source and
 proposal generations. Unsupported queries fail closed and report the missing functional.
 For the Stage 3b explicit U receiver, surface identity alone never establishes compatibility:
-the query point must lie inside the store's covered support polygon in the matching chart, the
-leaf, snapshot, field generation, response generation, material generation and frame generation
-must match, and coverage states must be distinguishable. `sampled-zero` is a resolved supported
-outcome, not an unsupported fallback; uncovered, missing, uncertain or withheld support and
-support/leaf mismatch fail closed. Each source has its own kernel call and contribution
-record (output plus tag), so gain recombination stays attributable and no inseparable
-multi-source aggregate is emitted.
+the query point must lie inside the store's simple, nondegenerate covered support polygon in the
+matching chart, the leaf, snapshot, field generation, response generation, material generation
+and frame generation must match, and coverage states must be distinguishable. Support polygons
+reject duplicate vertices, zero or negligible area, self-intersection and backtracking.
+Barycentric polygons must stay inside the original triangle domain and bind its active
+range/group/triangle identity, so coincident barycentric coordinates on another triangle fail
+as `support-mismatch`; S1 chart polygons preserve legitimate same-chart continuity across
+triangles. Store coverage must agree with incident evidence: `sampled-zero` forbids positive
+events, `supported` requires positive events, and unavailable coverage forbids positive
+evidence. A query whose declared family or requested source has no exact incident events
+returns `evidence-unavailable`; an empty source filter is invalid. Selected zero-score
+evidence returns `sampled-zero`, while missing evidence never becomes an empty radiance result
+or a measured zero. `sampled-zero` is a resolved supported outcome, not an unsupported
+fallback; uncovered, missing, uncertain or withheld support and support/leaf mismatch fail
+closed. Each source has its own kernel call and contribution record (output plus tag), so gain
+recombination stays attributable and no inseparable multi-source aggregate is emitted.
 
 ## 4. Adaptive conservative reconstruction
 
@@ -688,10 +704,13 @@ ownership and duplicate copies, allocator overhead, driver padding and device he
 the maximum of simultaneous live allocations over actual phases. A missing term is unmeasured.
 Simultaneous admission combines overlapping plans rather than trusting per-plan headroom:
 plans share headroom owner, reservation and ordered phase timelines; every phase lists all
-live entries explicitly. Shared allocations with the same domain+sharedKey dedupe once per
-frame (bytes/category must agree); independent allocations sum per plan occurrence; transfer
-entries require their source live in the same phase and both overlapping generations count;
-retained-but-live generations count and are reported as a subset breakdown. Refusal reports
+live entries explicitly. Shared allocations dedupe once per frame only when physical identity
+matches: domain + sharedKey + generationKey with consistent bytes, category, generation state
+and live flag; a duplicate physical identity inside one plan is refused, and distinct resident
+generations are charged independently even when they share a logical key. Independent
+allocations sum per plan occurrence; transfer entries require their source live in the same
+phase and both overlapping generations count; retained-but-live generations count and are
+reported as a subset breakdown. Refusal reports
 the phase/domain/category/offending entry/plan. The admission contract enforces the 128 MiB
 CPU and 64 MiB GPU policy ceilings and is not a competing production allocation authority.
 Bounded 2c/3c feasibility manifests declare explicit measurements for first useful

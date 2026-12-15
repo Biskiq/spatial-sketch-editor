@@ -30,7 +30,7 @@ export type AllocationEntry = {
 	readonly category: AllocationCategory;
 	readonly kind: AllocationKind;
 	readonly bytes: number;
-	/** Required for shared allocations; domain + sharedKey identifies one allocation across plans. */
+	/** Required for shared allocations; domain + sharedKey + generationKey identifies physical sharing. */
 	readonly sharedKey?: string;
 	/** Required for transfers; names the live source entry in the same phase. */
 	readonly transferOf?: string;
@@ -40,6 +40,15 @@ export type AllocationEntry = {
 	readonly provenance: string;
 	readonly live: boolean;
 };
+
+/** Collision-safe physical identity for legitimate shared-allocation deduplication. */
+export function sharedAllocationIdentity(
+	domain: AllocationDomain,
+	sharedKey: string | undefined,
+	generationKey: string,
+): string {
+	return JSON.stringify([domain, sharedKey, generationKey]);
+}
 
 export type AllocationPhase = {
 	readonly name: string;

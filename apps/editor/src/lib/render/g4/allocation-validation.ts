@@ -12,6 +12,7 @@ import {
 import {
 	CPU_MEMORY_CEILING_BYTES,
 	GPU_MEMORY_CEILING_BYTES,
+	sharedAllocationIdentity,
 	type AllocationCategory,
 	type AllocationEntry,
 	type AllocationKind,
@@ -105,11 +106,19 @@ function validateEntries(
 						'Shared allocation cannot name transferOf.',
 					),
 				);
-			if (isNonEmptyString(e.sharedKey) && (e.domain === 'cpu' || e.domain === 'gpu')) {
-				const key = `${e.domain}|${e.sharedKey}`;
+			if (
+				isNonEmptyString(e.sharedKey) &&
+				isNonEmptyString(e.generationKey) &&
+				(e.domain === 'cpu' || e.domain === 'gpu')
+			) {
+				const key = sharedAllocationIdentity(e.domain, e.sharedKey, e.generationKey);
 				if (sharedSeen.has(key))
 					issues.push(
-						issue(base, 'duplicate-shared-allocation', 'A plan names each shared allocation once.'),
+						issue(
+							base,
+							'duplicate-shared-allocation',
+							'A plan names each physical shared allocation once.',
+						),
 					);
 				sharedSeen.add(key);
 			}
@@ -374,7 +383,15 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 	const headroom = plans[0]!.headroomBytes;
 	const phaseSignature = plans[0]!.phases.map((phase) => phase.name).join('|');
 	const planIds = new Set<string>();
-	const shared = new Map<string, { readonly bytes: number; readonly category: string }>();
+	const shared = new Map<
+		string,
+		{
+			readonly bytes: number;
+			readonly category: string;
+			readonly generationState: string;
+			readonly live: boolean;
+		}
+	>();
 	plans.forEach((plan, index) => {
 		for (const problem of validateAllocationPlan(plan)) issues.push(problem);
 		if (!isNonEmptyString(plan.planId) || planIds.has(plan.planId))
@@ -408,15 +425,26 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 			);
 		for (const entry of plan.entries ?? []) {
 			if (entry.kind !== 'shared') continue;
-			const key = `${entry.domain}|${entry.sharedKey}`;
+			const key = sharedAllocationIdentity(entry.domain, entry.sharedKey, entry.generationKey);
 			const prior = shared.get(key);
-			if (!prior) shared.set(key, { bytes: entry.bytes, category: entry.category });
-			else if (prior.bytes !== entry.bytes || prior.category !== entry.category)
+			if (!prior)
+				shared.set(key, {
+					bytes: entry.bytes,
+					category: entry.category,
+					generationState: entry.generationState,
+					live: entry.live,
+				});
+			else if (
+				prior.bytes !== entry.bytes ||
+				prior.category !== entry.category ||
+				prior.generationState !== entry.generationState ||
+				prior.live !== entry.live
+			)
 				issues.push(
 					issue(
 						`$[${index}]`,
 						'shared-allocation-mismatch',
-						`Shared allocation ${entry.sharedKey} has inconsistent bytes/category.`,
+						`Shared allocation ${entry.sharedKey} generation ${entry.generationKey} has inconsistent bytes/category/generationState/live.`,
 					),
 				);
 		}

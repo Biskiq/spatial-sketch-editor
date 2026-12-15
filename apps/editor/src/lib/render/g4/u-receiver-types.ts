@@ -67,6 +67,10 @@ export type UReceiverSupportRegion =
 	  }
 	| {
 			readonly kind: 'triangle-barycentric-polygon';
+			/** Original triangle identity; barycentric coordinates are not cross-triangle safe. */
+			readonly activeRange: number;
+			readonly group: number;
+			readonly triangle: number;
 			readonly vertices: readonly UChartPoint[];
 	  };
 
@@ -146,6 +150,7 @@ export type UReceiverUnsupportedReason =
 	| 'identity-mismatch'
 	| 'hemisphere-mismatch'
 	| 'coverage-unavailable'
+	| 'evidence-unavailable'
 	| 'support-mismatch'
 	| 'kernel-unavailable';
 
@@ -228,7 +233,7 @@ export const U_RECEIVER_MIN_STAGE_3B = freezeContract({
 		'surface-address-side-frame-and-outgoing-hemisphere',
 		'material-generation-frame-generation-and-leaf-binding',
 		'query-leaf-snapshot-and-generation-containment-in-support-polygon',
-		'explicit-sampled-zero-versus-unsupported-fallback',
+		'explicit-sampled-zero-versus-missing-evidence-and-unsupported-fallback',
 		'rgb-monochromatic-or-coupled-spectral-basis',
 		'exact-incoming-first-arrival-events-with-incident-projected-flux',
 		'explicit-lambert-and-coupled-dielectric-diffuse-families',

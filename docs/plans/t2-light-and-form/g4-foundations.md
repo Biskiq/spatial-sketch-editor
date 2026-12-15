@@ -52,12 +52,12 @@ re-exports of moved names so importers and tests keep one path.
 | Units and spectral mode | `units.ts` | Pinned 380–780 nm interval, RGB/monochromatic/coupled spectral models, source and field units, explicit power conversion, gain resolution/application and power-basis comparison. No inferred watts. |
 | Coverage and purpose | `coverage.ts` | Path letters S/Q/U, masks, five coverage statuses, complete term coverage and world-term purpose masks, forbidden G4 terms for protected purposes, playback isolation helpers. |
 | Snapshot, address, measure | `snapshot.ts`, `address.ts`, `tie.ts` | Accepted revision/session/V1 epoch, pins and content digests; surface frame/address/parity; world and covered area, coverage/contact revisions, support error, leaf binding and exchange/display overlaps; stable half-open tie intervals. |
-| Response and U receiver | `response-types.ts`, `response.ts`, `response-span.ts`, `response-output.ts`, `moment-validation.ts`, `u-receiver-types.ts`, `u-receiver-eval.ts` | Additive nonnegative response terms and families, separable/joint sheen and coupled dielectric descriptors, shared moment-requirement validation, angular bases, six-row `RESPONSE_SPAN_MATRIX`, nonnegative output policy; minimum explicit U contract, query containment in covered support, snapshot/field/response/material generations, sampled-zero versus unsupported, per-source kernels and separately attributable contributions, support/fallback decisions and tagged radiance output. |
-| Sources and randomization | `source.ts`, `source-root.ts`, `randomization.ts` | Complete source strata including misses and zero-root strata; root transactions with executable branch ancestry, terminal/cancelled outcomes, matching sink event IDs, complete/status admission and denominator exclusion; deterministic length-prefixed seed keys, launch slots 0–7, bounce stride 8 and branch ancestry. |
+| Response and U receiver | `response-types.ts`, `response.ts`, `response-span.ts`, `response-output.ts`, `moment-validation.ts`, `u-receiver-types.ts`, `u-receiver-geometry.ts`, `u-receiver-eval.ts` | Additive nonnegative response terms and families, separable/joint sheen and coupled dielectric descriptors, shared moment-requirement validation, angular bases, six-row `RESPONSE_SPAN_MATRIX`, nonnegative output policy; minimum explicit U contract, simple nondegenerate support-polygon validation/containment, barycentric original-triangle binding with S1 chart continuity, snapshot/field/response/material generations, evidence-consistent sampled-zero versus missing evidence/unsupported fallback, source-filter validation, per-source kernels and separately attributable contributions, support/fallback decisions and tagged radiance output. |
+| Sources and randomization | `source.ts`, `source-root.ts`, `randomization.ts` | Complete source strata including misses and zero-root strata; root transactions with required medium stacks, launch-event consistency, expected-child and contiguous split-index closure, malformed descendant/sink refusal, executable branch ancestry, terminal/cancelled outcomes, matching sink event IDs, complete/status admission and denominator exclusion; deterministic length-prefixed seed keys, launch slots 0–7, bounce stride 8 and branch ancestry. |
 | Field and reconstruction | `field.ts`, `field-page-validation.ts`, `field-range-validation.ts`, `reconstructed.ts`, `field-query.ts` | Sparse field pages/cells/blocks/cross-products, complete sample ranges, root counts, retention and boundary links; immutable reconstructed field domain, moments, error, coverage and replay metadata; metadata-only query admission. |
 | Operator and publication | `overlap.ts`, `operator.ts`, `publication.ts` | Overlap map and mismatch reporting; operator lease, factor guard and reciprocal generation reuse, explicit incident-H0/already-reflected RHS tags, ordinary-sum isolation; value kinds, field descriptors/values, composition purpose masks/gains, pixel ownership/validity, premultiplied composite formula. |
 | Replay, protocol, lifetime | `replay-helpers.ts`, `replay.ts`, `protocol-tokens.ts`, `protocol-lifecycle.ts`, `protocol.ts`, `lifetime.ts` | Canonical replay manifest/identity and deterministic seed names; bounded message families, token ledger and ready install barrier, lifecycle transitions and one worker-crash retry; per-artifact `reuse-unconditional` / `reuse-conditional` (verified dependency proof) / `invalidate` / `delegate` decisions with conservative withholding. |
-| Allocation, paths, experiments | `allocation.ts`, `path.ts`, `experiments.ts` | Checked safe-integer allocation plans with CPU/GPU ceilings, headroom and refusal details; simultaneous multi-plan admission with shared dedupe, independent sums, live transfer sources and retained live generations; forward photon and reverse eye-walk state rules including `C` preservation; bounded Stage 2c/3c feasibility manifest with explicit measurement declarations. |
+| Allocation, paths, experiments | `allocation.ts`, `path.ts`, `experiments.ts` | Checked safe-integer allocation plans with CPU/GPU ceilings, headroom and refusal details; simultaneous multi-plan admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources and retained live generations; forward photon and reverse eye-walk state rules including `C` preservation; bounded Stage 2c/3c feasibility manifest with explicit measurement declarations. |
 
 ## Three review clarifications
 
@@ -67,14 +67,24 @@ re-exports of moved names so importers and tests keep one path.
 consume:
 
 - Query surface address, side, outgoing hemisphere, leaf, snapshot, field generation, response
-  generation, material/frame generation, spectral and unit basis; store support polygon in the
-  matching chart, coverage state, support area/error and matching generations. Surface identity
-  alone is insufficient: the query point must be contained in the store's covered support polygon,
-  and all applicable leaf/snapshot/generation keys must match.
+  generation, material/frame generation, spectral and unit basis; store simple nondegenerate
+  support polygon in the matching chart, coverage state, support area/error and matching
+  generations. Surface identity alone is insufficient: the query point must be contained in the
+  store's covered support polygon, and all applicable leaf/snapshot/generation keys must match.
+  Polygon validation rejects duplicate vertices, zero/negligible area, self-intersection and
+  backtracking. Barycentric support vertices must stay inside the original triangle domain and
+  the region binds the store's active range/group/triangle identity; a cross-triangle query with
+  coincident barycentric coordinates fails `support-mismatch`. S1 chart polygons retain same-chart
+  continuity across triangles.
 - Exact incoming first-arrival events. Each event's `incidentScore` already contains projected
-  flux; the kernel adds no second arrival cosine. A supported query whose events produce zero
-  radiance returns `sampled-zero`; uncovered, missing, uncertain or withheld support fails closed
-  as `explicit-fallback` without being mislabelled a sampled zero.
+  flux; the kernel adds no second arrival cosine. Store coverage and evidence must agree:
+  `sampled-zero` forbids positive events, `supported` requires positive events, and unavailable
+  coverage forbids positive evidence. A supported store query with selected zero-score evidence
+  returns `sampled-zero`. A declared family or requested source with no exact incident events
+  returns `explicit-fallback` with `evidence-unavailable`; an empty `sourceFilter` list is
+  invalid, and missing evidence is never returned as an empty radiance result or measured zero.
+  Uncovered, missing, uncertain or withheld support fails closed as `explicit-fallback` without
+  being mislabelled a sampled zero.
 - Explicit Lambert and coupled dielectric diffuse families. A coupled dielectric query requires
   the coupled incident-factor moment and exact events; no scalar copy is accepted as a surrogate.
 - Kernel evaluation is per source: `(sourceId, events, query)` returns a separate contribution
@@ -86,15 +96,17 @@ consume:
   replay-only store — is listed as deferred. These cases return `explicit-fallback` so the caller
   traverses the full explicit suffix. `explicit-fallback` reasons are `missing-functional`,
   `joint-kernel-required`, `replay-required`, `family-not-provided`, `identity-mismatch`,
-  `support-mismatch`, `hemisphere-mismatch`, `coverage-unavailable` and `kernel-unavailable`.
+  `support-mismatch`, `hemisphere-mismatch`, `coverage-unavailable`, `evidence-unavailable` and
+  `kernel-unavailable`.
 - Charlie sheen's joint kernel fails closed. A store without joint qualification or joint events
   cannot be served by independent angular and spectral marginals; the result is an explicit
   fallback, never a surrogate Lambert term. A replay-only store (`events: null`) is also an
   explicit fallback.
-- Replay tests cover exact Lambert and coupled events, containment rejection, generation
-  mismatch, sampled-zero distinction, per-source gain recombination, joint-sheen failure,
-  replay-only failure, hemisphere mismatch, missing functionals, identity mismatch and
-  nonnegative tagged output.
+- Replay tests cover exact Lambert and coupled events, containment and polygon-validity
+  rejection, barycentric triangle binding and S1 continuity, generation mismatch, evidence-aware
+  sampled-zero distinction, empty source-filter rejection, missing-evidence fallback, per-source
+  gain recombination, joint-sheen failure, replay-only failure, hemisphere mismatch, missing
+  functionals, identity mismatch and nonnegative tagged output.
 
 ### 2. Bounded interactive feasibility experiments for Stages 2c and 3c
 
@@ -155,21 +167,28 @@ The forward path contract makes the before-S and after-S rules explicit:
   Plans expose reusable/withheld/invalidated/delegated sets and decisions; G4 does not block
   ordinary owners from running their own invalidation.
 - **Root transactions:** roots carry status/complete consistency, descendants carry parent
-  history, status, bounce/event, split ancestry and outcome, and sinks carry unique event IDs
-  and cancellation state. Validation checks ancestry, bounce, split-ancestry prefix/closure,
-  sink binding and existence of a closed terminal leaf. `admitRootTransaction` and
-  `admitRootTransactions` reject incomplete, cancelled and duplicate roots from normalization,
-  so only complete roots enter the denominator.
+  history, status, bounce/event, split ancestry, explicit `expectedChildCount`, required medium
+  stack and outcome, and sinks carry unique event IDs and cancellation state. Validation checks
+  required medium stacks, launch/event consistency, ancestry, bounce, split-ancestry prefix,
+  exact direct child counts with contiguous unique sibling indices, closed-history expectations,
+  sink binding and existence of a closed terminal leaf. Malformed descendant/sink entries are
+  refused without throwing. The explicit `expectedChildCount` is the chosen executable closure
+  evidence for dropped split branches; per-history counts and contiguous indices close every
+  branch from the single launch, so no separate root total is required. `admitRootTransaction`
+  and `admitRootTransactions` reject incomplete, cancelled and duplicate roots from
+  normalization, so only complete roots enter the denominator.
 - **Simultaneous allocation:** schema version 2 plans carry `planId`, entries with
   `kind: shared | independent | transfer`, shared keys, transfer sources, generation keys/state
-  and complete phase lists of all live entries. Shared allocations dedupe once by domain and
-  `sharedKey`; independent allocations sum per occurrence; transfers require a live source in
-  the same phase and count overlapping generations; retained live generations are counted and
-  reported. `admitSimultaneousAllocation` combines overlapping plans under common phase
-  timelines, headroom owner and CPU/GPU ceilings, reporting phase/domain/category/entry/plan
-  on refusal; `evaluateAllocationPlan` delegates to it. Static incumbent bytes are not
-  double-counted, and this is an admission contract rather than a competing production
-  allocation authority.
+  and complete phase lists of all live entries. Shared allocations dedupe once only for matching
+  physical identity (domain + `sharedKey` + `generationKey`) with consistent bytes, category,
+  generation state and live flag; duplicate physical identity inside one plan is refused, and
+  distinct resident generations charge independently even under one logical key. Independent
+  allocations sum per occurrence; transfers require a live source in the same phase and count
+  overlapping generations; retained live generations are counted and reported.
+  `admitSimultaneousAllocation` combines overlapping plans under common phase timelines,
+  headroom owner and CPU/GPU ceilings, reporting phase/domain/category/entry/plan on refusal;
+  `evaluateAllocationPlan` delegates to it. Static incumbent bytes are not double-counted, and
+  this is an admission contract rather than a competing production allocation authority.
 - **Byte ownership:** typed arrays are mutable even inside a frozen object. `payload.ts`
   stores private byte copies in a module WeakMap (`createBytePayload`, `validateBytePayload`,
   `readBytePayload`, `copyBytes`, `sameBytePayload`) and only its metadata is frozen;
@@ -187,11 +206,11 @@ planning assertions in the repository test families:
 | E3 spectral/photometric and power accounting | Pinned 380–780 nm basis matches the accepted photometric vector; photometric and radiometric sources declare observer/efficacy and power conversion; RGB working values never imply watts. Gain fixture: stored 300 at gain 3 resolves to 200 at gain 2 against frozen base gain 1. |
 | D2/D3/H2/H6 sampling and randomization | Length-prefixed seed streams key recipe, role, epoch, replicate, source, rejection and child branches independently; launch slots 0–7 and bounce stride 8 stay fixed through reordering; branch ancestry preserves lane identity. This freezes the seed/dimension contract, not an estimator or a claim that correlated samples are independent. |
 | A9/F5/F9/F11 mixed receivers, ownership and connectors | Coverage/path masks identify classes; forward before-S scoring prohibition and S continuation proposals; after-S once-only incident deposit plus independently admitted S continuation (mixed-receiver witness with focused illumination and specular redirect) and duplicate-event rejection; identity `C` connector preserves reverse eye-walk state; reverse state walk including `T` gap; ordinary closure and protected purposes exclude G4 terms. |
-| F1/F2/F3/F4/F13 U receiver | Explicit Stage 3b U contract, exact projected events, query containment in covered support, leaf/snapshot/field/response/material generation checks, sampled-zero versus unsupported, per-source kernels and attributable contributions for gain recombination, coupled dielectric factor requirement, joint-sheen fallback, replay-only fallback, nonnegative tagged radiance and coverage/replay keys. |
+| F1/F2/F3/F4/F13 U receiver | Explicit Stage 3b U contract, exact projected events, query containment in simple validated support polygons, barycentric original-triangle binding with S1 continuity, leaf/snapshot/field/response/material generation checks, coverage/evidence consistency, missing-evidence versus sampled-zero semantics, empty source-filter refusal, per-source kernels and attributable contributions for gain recombination, coupled dielectric factor requirement, joint-sheen fallback, replay-only fallback, nonnegative tagged radiance and coverage/replay keys. |
 | Response span and fail-closed projection | `RESPONSE_SPAN_MATRIX` has all six query rows; sheen requires joint events/directional basis; coupled dielectric rejects scalar basis surrogates; output policy rejects negative physical values and signed publishable totals. |
-| Reconstruction, source and query validity | Sparse pages, complete root/sample ranges including misses, zero-score block rejection, valid-domain/moment/coverage metadata, replay manifests, and metadata-only query admission rejecting missing functionals/coverage/spectral mismatch/unsupported/replay-only queries before reading bytes; root branch ancestry, terminal/cancelled closure, unique sink event IDs and complete-root-only normalization admission. |
+| Reconstruction, source and query validity | Sparse pages, complete root/sample ranges including misses, zero-score block rejection, valid-domain/moment/coverage metadata, replay manifests, and metadata-only query admission rejecting missing functionals/coverage/spectral mismatch/unsupported/replay-only queries before reading bytes; root medium stacks, launch events, expected-child and contiguous split-index closure, malformed-entry refusal, branch ancestry, terminal/cancelled closure, unique sink event IDs and complete-root-only normalization admission. |
 | D1 operator and reflected RHS | Factor guard key includes operator, basis, Q mask, reflectance, reciprocal generation and solver options; reuse rejects changed or incomplete factors; explicit RHS reflection tag prevents the D1 double-reflection trap; caustic-only updates leave ordinary sums and bytes unchanged or refuse. |
-| I7/I8 allocation and lifecycle | CPU 128 MiB and GPU 64 MiB policy ceilings minus shared headroom; checked safe-integer arithmetic; per-plan live phase peaks and simultaneous overlapping-plan admission distinguishing shared dedupe, independent sums, live transfer sources with overlapping generation accounting and retained live generations; refusal reports required/available/phase/domain/category/offending entry/plan; fixture plans reproduce the accepted four memory rows (4-source 109.125 MiB fits, 8-source 157.125 MiB refused, retained 622.875 MiB refused, streamed 110.875 MiB fits with the fixture's 32 MiB shared prior). Fixture byte counts are explicitly illustrative planning assumptions, not hardware measurements. |
+| I7/I8 allocation and lifecycle | CPU 128 MiB and GPU 64 MiB policy ceilings minus shared headroom; checked safe-integer arithmetic; per-plan live phase peaks and simultaneous overlapping-plan admission with generation-safe shared dedupe, shared-declaration consistency, duplicate physical-identity refusal, independent sums, live transfer sources with overlapping generation accounting and retained live generations; refusal reports required/available/phase/domain/category/offending entry/plan; fixture plans reproduce the accepted four memory rows (4-source 109.125 MiB fits, 8-source 157.125 MiB refused, retained 622.875 MiB refused, streamed 110.875 MiB fits with the fixture's 32 MiB shared prior). Fixture byte counts are explicitly illustrative planning assumptions, not hardware measurements. |
 | W7 composite and ownership | Premultiplied composite formula matches the fixture at alpha 0, 1/4 and 1; a raster-only primary loses fraction alpha, tile ordered+caustic terms sum before one premultiply, and adding a resolved primary again is rejected as a duplicate. Pixel completeness never follows from alpha; ownership records one owner per pixel and validity reasons. |
 | Protocol and lifetime faults | Bounded install/request/cancel/release/response families; token ledger rejects stale epoch/generation, future generation, lease/request/token mismatch and ABA lease reuse; ready barrier advances generation; one worker crash retry only, with explicit no-retry failure kinds; every change class has a decision for every artifact; roughness/IOR/absorption/lobe changes withhold or invalidate unproved fields, remote receivers and earlier misses; verified dependency proofs permit conditional reuse; ordinary artifacts delegate to their incumbent owners; no invalidation/preservation overlap. |
 | Byte ownership and feasibility measurements | `OwnedBytePayload` copies input bytes into private ownership, read/copy/equality helpers do not expose mutable storage, `freezeContract` rejects raw buffers/views; every Stage 2c/3c experiment declares first-useful-illumination, accepted-edit-recovery, settling and concurrent-D1/G3-contention measurements with markers and cap keys, `correctnessGate: false` and no performance claims. |
@@ -232,7 +251,7 @@ npm run check:docs
 git diff --check
 ```
 
-At this correction checkpoint the focused G4 suite has 49 passing tests in four files
+At this correction checkpoint the focused G4 suite has 52 passing tests in four files
 (`foundations.test.ts`, `field-and-sources.test.ts`, `publication-and-lifecycle.test.ts`,
 `corrections.test.ts`), the editor check passes, Biome reports no diagnostics on the G4 files
 and updated planning documents, the locality budget check reports `locality budgets: ok`, and
@@ -245,10 +264,13 @@ the fixture, documentation-reference and `git diff --check` checks pass on this 
   estimation, angular compression, streamed replay, worker scheduling and pixel presentation are
   later work. The contracts name the inputs, outputs, failure branches and invariants those
   implementations must satisfy.
-- **U Stage 3b minimum.** Joint Charlie sheen needs exact joint events; independent marginals are
-  never accepted. Angular bins, low-rank kernels, qualified compression and streamed replay-only
-  stores wait for Stage 4 and must preserve the explicit-fallback branch until separately
-  qualified.
+- **U Stage 3b minimum.** Barycentric support is bound to its original triangle and S1 support
+  keeps same-chart continuity; support polygons must be simple and nondegenerate. Coverage and
+  incident evidence must agree, and missing family/source evidence returns `evidence-unavailable`
+  instead of a measured zero. Joint Charlie sheen needs exact joint events; independent marginals
+  are never accepted. Angular bins, low-rank kernels, qualified compression and streamed
+  replay-only stores wait for Stage 4 and must preserve the explicit-fallback branch until
+  separately qualified.
 - **Feasibility experiments are declared, not executed.** The manifest records explicit
   measurement descriptors for first useful illumination, accepted-edit recovery, settling and
   concurrent D1/G3 contention, but no timings, residency or image-quality results are claimed.
@@ -273,8 +295,10 @@ the fixture, documentation-reference and `git diff --check` checks pass on this 
    oracles, mutation controls and reproducible W1–W3 scenes plus W4's metamer case and W7's
    primary-loss control through L0. Deliberately wrong alternatives (duplicate primary, missing
    sheen joint event, wrong gain denominator, dropped continuation PDF, double reflection,
-   incomplete root admitted, cancelled root counted, reused field without a verified proof,
-   unsupported U query reported as sampled zero, shared allocation double-counted, source label
+   incomplete root admitted, dropped split branch accepted, cancelled root counted, reused
+   field without a verified proof, cross-triangle barycentric U query accepted, missing
+   source/family evidence reported as sampled zero, invalid support polygon accepted, distinct
+   shared generations double-deduped, incoherent shared declaration accepted, source label
    merged into an inseparable aggregate) must fail before measuring a producer arm.
 3. **Implement against frozen seams, not parallel authorities.** Consume `units`, `coverage`,
    `snapshot`/`address`, `payload`, `response`/`moment-validation`, `u-receiver`,
@@ -282,9 +306,12 @@ the fixture, documentation-reference and `git diff --check` checks pass on this 
    `overlap`/`operator`, `lifetime` and `allocation` as the shared contracts. Route every
    material, coverage or geometry change through explicit lifetime decisions, verify
    dependency proofs before conditional reuse and always delegate ordinary-owner invalidation.
-   Admit complete root transactions only, preserve per-source U contributions and simultaneous
-   allocation phases, use owned payload copies across worker and renderer boundaries, and keep
-   `C` translating reverse eye-walk state unchanged. Reuse V1/D1/G3/C2 measures for ordinary
+   Admit complete root transactions only with required medium stacks, launch-event consistency
+   and exact expected-child closure, bind barycentric U support to its original triangle while
+   preserving S1 chart continuity, keep sampled-zero consistent with incident evidence and
+   return missing evidence explicitly, preserve per-source U contributions and generation-safe
+   simultaneous allocation phases, use owned payload copies across worker and renderer
+   boundaries, and keep `C` translating reverse eye-walk state unchanged. Reuse V1/D1/G3/C2 measures for ordinary
    behavior, keep ordinary bytes, keys and tests unchanged, and ensure G4 isolation never blocks
    ordinary invalidation. Do not import G4 terms into ordinary closure, captures, shadows,
    measurements, editor marks or inspection.

@@ -135,6 +135,7 @@ function descendant(overrides: Partial<RootDescendant> = {}): RootDescendant {
 		parentHistoryId: null,
 		lane: 0,
 		splitAncestry: [],
+		expectedChildCount: 0,
 		bounce: 0,
 		event: 'launch',
 		measure: 'mass',
@@ -159,12 +160,13 @@ function rootTransaction(overrides: Partial<RootTransaction> = {}): RootTransact
 		status: 'complete',
 		complete: true,
 		descendants: [
-			descendant(),
+			descendant({ expectedChildCount: 1 }),
 			descendant({
 				historyId: 'h-mixed',
 				parentHistoryId: 'h-launch',
 				lane: 1,
 				splitAncestry: [0],
+				expectedChildCount: 1,
 				bounce: 1,
 				event: 'specular',
 				prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: false },
@@ -738,7 +740,7 @@ describe('G4 source strata and root transactions', () => {
 			status: 'cancelled',
 			complete: false,
 			descendants: [
-				descendant(),
+				descendant({ expectedChildCount: 1 }),
 				descendant({
 					historyId: 'h-cancel',
 					parentHistoryId: 'h-launch',

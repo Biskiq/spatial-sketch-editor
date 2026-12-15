@@ -13,6 +13,8 @@ import {
 	isFiniteNumber,
 	isNonEmptyString,
 	isNonNegativeFinite,
+	isNonNegativeInteger,
+	isRecord,
 	isUnitVec3,
 	resultOf,
 	type ValidationIssue,
@@ -20,6 +22,7 @@ import {
 } from './contract';
 import { validateCoverageMask } from './coverage';
 import { validateMomentRequirements } from './moment-validation';
+import { validateSupportPolygon } from './u-receiver-geometry';
 import {
 	U_RECEIVER_CONTRACT_NAME,
 	U_RECEIVER_CONTRACT_VERSION,
@@ -34,41 +37,37 @@ const SUPPORT_REGION_KINDS = ['s1-chart-polygon', 'triangle-barycentric-polygon'
 const COVERAGE_STATES = ['supported', 'sampled-zero', 'missing-coverage', 'uncertain', 'withheld'];
 
 function validateRegion(region: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof region !== 'object' || region === null) {
+	if (!isRecord(region)) {
 		issues.push(issue(path, 'missing-u-support-region', 'Support region is required.'));
 		return;
 	}
-	const r = region as Record<string, unknown>;
-	if (!SUPPORT_REGION_KINDS.includes(r.kind as (typeof SUPPORT_REGION_KINDS)[number]))
+	if (!SUPPORT_REGION_KINDS.includes(region.kind as (typeof SUPPORT_REGION_KINDS)[number]))
 		issues.push(
 			issue(`${path}.kind`, 'invalid-support-region-kind', 'Unknown support region kind.'),
 		);
-	if (r.kind === 's1-chart-polygon' && !isNonEmptyString(r.chartId))
+	if (region.kind === 's1-chart-polygon' && !isNonEmptyString(region.chartId))
 		issues.push(issue(`${path}.chartId`, 'invalid-chart-id', 'S1 support needs a chart id.'));
-	if (r.kind === 'triangle-barycentric-polygon' && r.chartId !== undefined)
-		issues.push(
-			issue(`${path}.chartId`, 'unexpected-chart-id', 'Barycentric support has no chart id.'),
-		);
-	if (!Array.isArray(r.vertices) || r.vertices.length < 3)
-		issues.push(
-			issue(
-				`${path}.vertices`,
-				'invalid-support-polygon',
-				'Support polygon needs at least three vertices.',
-			),
-		);
-	else
-		r.vertices.forEach((raw, index) => {
-			const v = raw as Record<string, unknown>;
-			if (typeof v !== 'object' || v === null || !isFiniteNumber(v.s) || !isFiniteNumber(v.t))
+	if (region.kind === 'triangle-barycentric-polygon') {
+		if (region.chartId !== undefined)
+			issues.push(
+				issue(`${path}.chartId`, 'unexpected-chart-id', 'Barycentric support has no chart id.'),
+			);
+		for (const key of ['activeRange', 'group', 'triangle'] as const)
+			if (!isNonNegativeInteger(region[key]))
 				issues.push(
 					issue(
-						`${path}.vertices[${index}]`,
-						'invalid-support-vertex',
-						'Support vertex needs finite s and t.',
+						`${path}.${key}`,
+						'invalid-support-triangle-identity',
+						`Barycentric support needs an original ${key} index.`,
 					),
 				);
-		});
+	}
+	validateSupportPolygon(
+		region.vertices,
+		`${path}.vertices`,
+		issues,
+		region.kind === 'triangle-barycentric-polygon',
+	);
 }
 
 function validateSupport(value: unknown, path: string, issues: ValidationIssue[]) {
@@ -278,6 +277,14 @@ function validateQueryFamilyAndMoments(
 					'Source filter ids must be unique.',
 				),
 			);
+		else if (q.sourceFilter.length === 0)
+			issues.push(
+				issue(
+					`${path}.sourceFilter`,
+					'empty-source-filter',
+					'Source filter must name at least one source or be null for all sources.',
+				),
+			);
 	}
 	validateMomentRequirements(q.requiredMoments, `${path}.requiredMoments`, issues, {
 		requireNonEmpty: true,
@@ -415,6 +422,78 @@ function validateStoreIdentityAndSupport(
 					),
 				);
 	}
+	const address = s.address;
+	if (isRecord(address) && isRecord(support) && isRecord(support.region)) {
+		const chart = address.chart;
+		const region = support.region;
+		if (region.kind === 's1-chart-polygon') {
+			if (!isRecord(chart) || chart.kind !== 's1-chart' || chart.chartId !== region.chartId)
+				issues.push(
+					issue(
+						`${path}.support.region`,
+						'support-region-chart-mismatch',
+						'S1 support region must match the store chart.',
+					),
+				);
+		} else if (region.kind === 'triangle-barycentric-polygon') {
+			if (!isRecord(chart) || chart.kind !== 'triangle-barycentric')
+				issues.push(
+					issue(
+						`${path}.support.region`,
+						'support-region-chart-mismatch',
+						'Barycentric support region requires a triangle-barycentric store address.',
+					),
+				);
+			else if (
+				address.activeRange !== region.activeRange ||
+				address.group !== region.group ||
+				address.triangle !== region.triangle
+			)
+				issues.push(
+					issue(
+						`${path}.support.region`,
+						'support-region-triangle-mismatch',
+						'Barycentric support region must match the store original triangle.',
+					),
+				);
+		}
+	}
+}
+
+function validateCoverageEvidence(
+	s: Record<string, unknown>,
+	path: string,
+	issues: ValidationIssue[],
+) {
+	if (!Array.isArray(s.events) || !isRecord(s.support)) return;
+	const positive = s.events.some(
+		(event) => isRecord(event) && isFiniteNumber(event.incidentScore) && event.incidentScore > 0,
+	);
+	const coverage = s.support.coverage;
+	if (coverage === 'sampled-zero' && positive)
+		issues.push(
+			issue(
+				`${path}.events`,
+				'sampled-zero-incident-evidence',
+				'Sampled-zero support cannot carry positive incident evidence.',
+			),
+		);
+	else if (coverage === 'supported' && !positive)
+		issues.push(
+			issue(
+				`${path}.events`,
+				'supported-without-incident-evidence',
+				'Supported coverage needs positive incident evidence or sampled-zero coverage.',
+			),
+		);
+	else if (coverage !== 'supported' && coverage !== 'sampled-zero' && positive)
+		issues.push(
+			issue(
+				`${path}.events`,
+				'unavailable-coverage-with-incident-evidence',
+				'Unavailable coverage cannot carry positive incident evidence.',
+			),
+		);
 }
 
 function validateStoreEvents(s: Record<string, unknown>, path: string, issues: ValidationIssue[]) {
@@ -466,6 +545,7 @@ function validateStoreEvents(s: Record<string, unknown>, path: string, issues: V
 				),
 			);
 	});
+	validateCoverageEvidence(s, path, issues);
 }
 
 export function validateUReceiverStore(value: unknown, path = '$'): ValidationIssue[] {

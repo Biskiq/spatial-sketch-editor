@@ -199,7 +199,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| F1 | Directional records and gathers | 4a | W3, W4 | Build · bounded event reference and U gather independent of Q gate. 1a frozen contract: U query containment in covered support, matching leaf/snapshot/field/response/material generations, sampled-zero versus unsupported, per-source kernels and separately attributable contributions for gain recombination |
+| F1 | Directional records and gathers | 4a | W3, W4 | Build · bounded event reference and U gather independent of Q gate. 1a frozen contract: U query containment in simple validated support polygons, barycentric original-triangle binding with S1 chart continuity, matching leaf/snapshot/field/response/material generations, evidence-consistent sampled-zero versus missing-evidence/unsupported fallback, source-filter checks, per-source kernels and separately attributable contributions for gain recombination |
 | F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · incident/exit factorization including layer attenuation |
 | F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · U4, each target requires independent evidence |
 | F4 | State-gated suffixes and terminal control | 3b, 4c | W3 | Build · U3, qualify full walk before considering fallback. 1a frozen contract: forward terminal/continuation outcomes, mixed-receiver S continuation, explicit fallback reasons and reverse walk state; full state-gated walk and fallback qualification remain pending |
@@ -237,7 +237,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · matched accuracy and paired total costs |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · bundles, split histories, shared scrambles and paired edits |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 6b | W1, W8 | Verify · both energy ledgers and simultaneous peak. 1a frozen contract: simultaneous multi-plan CPU/GPU admission with shared dedupe, independent sums, live transfer sources, retained live generations, common phase timelines and refusal details; thresholds remain pending 6b |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 6b | W1, W8 | Verify · both energy ledgers and simultaneous peak. 1a frozen contract: simultaneous multi-plan CPU/GPU admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources, retained live generations, common phase timelines and refusal details; thresholds remain pending 6b |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
 
 ### I · Integration and lifecycle
@@ -250,7 +250,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W6 | Verify · unchanged-system and new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
-| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1a, 6a | W8 | Build · reserve before dispatch, test rollback and replay. 1a frozen contract: executable branch ancestry, terminal/cancelled closure, unique sink event IDs, complete-root-only denominator admission, simultaneous allocation phase admission and typed-array payload ownership via private copies
+| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1a, 6a | W8 | Build · reserve before dispatch, test rollback and replay. 1a frozen contract: required medium stacks, launch-event consistency, expected-child and contiguous split-index closure, malformed-entry refusal, executable branch ancestry, terminal/cancelled closure, unique sink event IDs, complete-root-only denominator admission, generation-safe simultaneous allocation phase admission and typed-array payload ownership via private copies
 | I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity |
 
 ## Remaining decisions

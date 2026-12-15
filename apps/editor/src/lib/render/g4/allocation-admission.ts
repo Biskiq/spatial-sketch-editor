@@ -5,6 +5,7 @@ import type { ValidationIssue } from './contract';
 import {
 	emptyBreakdown,
 	effectiveCeiling,
+	sharedAllocationIdentity,
 	type AllocationBreakdown,
 	type AllocationDomain,
 	type AllocationEntry,
@@ -72,7 +73,7 @@ function collectPhaseCharges(
 			const entry = byId.get(entryId)!;
 			if (!entry.live) continue;
 			if (entry.kind === 'shared') {
-				const key = `${entry.domain}|${entry.sharedKey}`;
+				const key = sharedAllocationIdentity(entry.domain, entry.sharedKey, entry.generationKey);
 				if (sharedSeen.has(key)) continue;
 				sharedSeen.add(key);
 			}
@@ -191,7 +192,7 @@ function findOffender(
 			const entry = byId.get(entryId)!;
 			if (!entry.live || entry.domain !== domain) continue;
 			if (entry.kind === 'shared') {
-				const key = `${entry.domain}|${entry.sharedKey}`;
+				const key = sharedAllocationIdentity(entry.domain, entry.sharedKey, entry.generationKey);
 				if (sharedSeen.has(key)) continue;
 				sharedSeen.add(key);
 			}

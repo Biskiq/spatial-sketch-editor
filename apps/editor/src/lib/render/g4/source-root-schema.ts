@@ -12,6 +12,7 @@ import {
 	isNonEmptyString,
 	isNonNegativeFinite,
 	isNonNegativeInteger,
+	isRecord,
 	isRgb,
 	isUnitVec3,
 	type G4IdentityVersion,
@@ -57,6 +58,8 @@ export type RootDescendant = {
 	readonly lane: number;
 	/** Child-index path from the launch descendant; launch is empty. */
 	readonly splitAncestry: readonly number[];
+	/** Exact direct child count; every expected split branch must be recorded. */
+	readonly expectedChildCount: number;
 	readonly bounce: number;
 	readonly event: DescendantEvent;
 	readonly measure: 'mass' | 'density';
@@ -151,19 +154,23 @@ function validateFlags(flags: unknown, path: string, issues: ValidationIssue[]) 
 }
 
 function validateMediumStack(stack: unknown, path: string, issues: ValidationIssue[]) {
-	if (stack === undefined) return;
+	if (stack === undefined) {
+		issues.push(issue(path, 'missing-medium-stack', 'Current medium stack is required.'));
+		return;
+	}
 	if (!Array.isArray(stack)) {
 		issues.push(issue(path, 'invalid-medium-stack', 'Medium stack must be a list.'));
 		return;
 	}
 	const seen = new Set<string>();
-	stack.forEach((entry, index) => {
-		const m = entry as Record<string, unknown>;
+	for (let index = 0; index < stack.length; index++) {
+		const entry = stack[index];
 		const base = `${path}[${index}]`;
-		if (typeof m !== 'object' || m === null) {
+		if (!isRecord(entry)) {
 			issues.push(issue(base, 'invalid-medium-entry', 'Medium stack entry must be an object.'));
-			return;
+			continue;
 		}
+		const m = entry;
 		if (!isNonEmptyString(m.occurrencePath))
 			issues.push(
 				issue(
@@ -183,15 +190,15 @@ function validateMediumStack(stack: unknown, path: string, issues: ValidationIss
 		else seen.add(m.occurrencePath);
 		if (!isNonEmptyString(m.mediumKey))
 			issues.push(issue(`${base}.mediumKey`, 'invalid-medium-key', 'Medium key is required.'));
-	});
+	}
 }
 
 export function validateDescendant(value: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof value !== 'object' || value === null) {
+	if (!isRecord(value)) {
 		issues.push(issue(path, 'invalid-descendant', 'A descendant must be an object.'));
 		return;
 	}
-	const d = value as Record<string, unknown>;
+	const d = value;
 	if (!isNonEmptyString(d.historyId))
 		issues.push(issue(`${path}.historyId`, 'invalid-history-id', 'History id is required.'));
 	if (d.parentHistoryId !== null && !isNonEmptyString(d.parentHistoryId))
@@ -206,13 +213,21 @@ export function validateDescendant(value: unknown, path: string, issues: Validat
 		issues.push(issue(`${path}.lane`, 'invalid-lane', 'Lane must be a nonnegative integer.'));
 	if (
 		!Array.isArray(d.splitAncestry) ||
-		!d.splitAncestry.every((entry) => isNonNegativeInteger(entry))
+		!Array.from(d.splitAncestry).every((entry) => isNonNegativeInteger(entry))
 	)
 		issues.push(
 			issue(
 				`${path}.splitAncestry`,
 				'invalid-split-ancestry',
 				'Split ancestry must be nonnegative child indices.',
+			),
+		);
+	if (!isNonNegativeInteger(d.expectedChildCount))
+		issues.push(
+			issue(
+				`${path}.expectedChildCount`,
+				'invalid-expected-child-count',
+				'Expected child count must be a nonnegative integer.',
 			),
 		);
 	if (!isNonNegativeInteger(d.bounce))
@@ -261,9 +276,18 @@ export function validateDescendant(value: unknown, path: string, issues: Validat
 			);
 	}
 	if (
-		d.diagnostics !== undefined &&
-		(typeof d.diagnostics !== 'object' || d.diagnostics === null || Array.isArray(d.diagnostics))
+		(status === 'terminal' || status === 'cancelled') &&
+		isNonNegativeInteger(d.expectedChildCount) &&
+		d.expectedChildCount !== 0
 	)
+		issues.push(
+			issue(
+				`${path}.expectedChildCount`,
+				'closed-child-expectation',
+				'Terminal or cancelled history cannot expect children.',
+			),
+		);
+	if (d.diagnostics !== undefined && !isRecord(d.diagnostics))
 		issues.push(
 			issue(`${path}.diagnostics`, 'invalid-diagnostics', 'Diagnostics must be a plain object.'),
 		);
@@ -276,11 +300,11 @@ export function validateSinkEvent(
 	seenEventIds: Set<string>,
 	issues: ValidationIssue[],
 ) {
-	if (typeof value !== 'object' || value === null) {
+	if (!isRecord(value)) {
 		issues.push(issue(path, 'invalid-sink-event', 'A sink event must be an object.'));
 		return;
 	}
-	const s = value as Record<string, unknown>;
+	const s = value;
 	if (!isNonEmptyString(s.eventId))
 		issues.push(issue(`${path}.eventId`, 'invalid-event-id', 'Sink event id is required.'));
 	else if (seenEventIds.has(s.eventId))
@@ -308,8 +332,8 @@ export function validateSinkEvent(
 		issues.push(
 			issue(`${path}.moment`, 'invalid-moment', 'Sink moment must be a nonempty string.'),
 		);
-	const spectral = s.spectral as Record<string, unknown> | undefined;
-	if (typeof spectral !== 'object' || spectral === null)
+	const spectral = s.spectral;
+	if (!isRecord(spectral))
 		issues.push(
 			issue(`${path}.spectral`, 'missing-sink-spectral', 'Sink spectral model is required.'),
 		);
@@ -338,7 +362,7 @@ export function validateSinkEvent(
 		);
 	}
 	if (s.kind === 'incident') {
-		if (typeof s.address !== 'object' || s.address === null)
+		if (!isRecord(s.address))
 			issues.push(
 				issue(
 					`${path}.address`,

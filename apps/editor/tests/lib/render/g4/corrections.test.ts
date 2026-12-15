@@ -23,6 +23,7 @@ import {
 import {
 	evaluateUReceiver,
 	uReceiverSupport,
+	validateUReceiverQuery,
 	validateUReceiverStore,
 	type UExactEvent,
 	type UReceiverQuery,
@@ -241,6 +242,7 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		parentHistoryId: null,
 		lane: 0,
 		splitAncestry: [],
+		expectedChildCount: 0,
 		bounce: 0,
 		event: 'launch',
 		measure: 'mass',
@@ -262,7 +264,7 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		status: 'complete',
 		complete: true,
 		descendants: [
-			descendant(),
+			descendant({ expectedChildCount: 1 }),
 			descendant({
 				historyId: 'h-leaf',
 				parentHistoryId: 'h-launch',
@@ -281,7 +283,7 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 	it('rejects closed-parent children, wrong continuing sinks and keeps incident multiplicities distinct', () => {
 		const childOfTerminal = root({
 			descendants: [
-				descendant(),
+				descendant({ expectedChildCount: 1 }),
 				descendant({
 					historyId: 'h-leaf',
 					parentHistoryId: 'h-launch',
@@ -311,7 +313,7 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		expect(validateRootTransaction(childOfTerminal).map((e) => e.code)).toContain('parent-not-continuing');
 		const continuingMiss = root({
 			descendants: [
-				descendant(),
+				descendant({ expectedChildCount: 1 }),
 				descendant({
 					historyId: 'h-leaf',
 					parentHistoryId: 'h-launch',
@@ -332,12 +334,13 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 
 		const multipleIncidents = root({
 			descendants: [
-				descendant(),
+				descendant({ expectedChildCount: 1 }),
 				descendant({
 					historyId: 'h-mixed',
 					parentHistoryId: 'h-launch',
 					lane: 1,
 					splitAncestry: [0],
+					expectedChildCount: 1,
 					bounce: 1,
 					event: 'specular',
 					status: 'continuing',
@@ -385,7 +388,7 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 			status: 'cancelled',
 			complete: false,
 			descendants: [
-				descendant(),
+				descendant({ expectedChildCount: 1 }),
 				descendant({
 					historyId: 'h-cancel',
 					parentHistoryId: 'h-launch',
@@ -402,6 +405,178 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		expect(validateRootTransaction(cancelled)).toEqual([]);
 		const incomplete = root({ ordinal: 1, status: 'incomplete', complete: false, descendants: [descendant()], sink: [] });
 		expect(admitRootTransactions([root(), root(), cancelled, incomplete]).normalizationDenominator).toBe(1);
+	});
+
+	it('requires medium stacks, launch events, malformed refusal and expected split closure', () => {
+		const missingStack = root({
+			descendants: [
+				descendant({ expectedChildCount: 1, mediumStack: undefined as never }),
+				descendant({
+					historyId: 'h-leaf',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+		});
+		expect(validateRootTransaction(missingStack).map((e) => e.code)).toContain('missing-medium-stack');
+
+		const launchSpecular = root({
+			descendants: [
+				descendant({ expectedChildCount: 1, event: 'specular' }),
+				descendant({
+					historyId: 'h-leaf',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+		});
+		expect(validateRootTransaction(launchSpecular).map((e) => e.code)).toContain(
+			'launch-event-mismatch',
+		);
+		const nonLaunchLaunch = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-leaf',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'launch',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+		});
+		expect(validateRootTransaction(nonLaunchLaunch).map((e) => e.code)).toContain(
+			'unexpected-launch-event',
+		);
+
+		const nullDescendant = { ...root(), descendants: [null] } as unknown as RootTransaction;
+		expect(() => validateRootTransaction(nullDescendant)).not.toThrow();
+		expect(validateRootTransaction(nullDescendant).map((e) => e.code)).toContain(
+			'invalid-descendant',
+		);
+		const nullSink = { ...root(), sink: [null] } as unknown as RootTransaction;
+		expect(() => validateRootTransaction(nullSink)).not.toThrow();
+		expect(validateRootTransaction(nullSink).map((e) => e.code)).toContain('invalid-sink-event');
+		const primitiveSink = { ...root(), sink: [42] } as unknown as RootTransaction;
+		expect(() => validateRootTransaction(primitiveSink)).not.toThrow();
+		expect(validateRootTransaction(primitiveSink).map((e) => e.code)).toContain(
+			'invalid-sink-event',
+		);
+		expect(validateRootTransaction([]).map((e) => e.code)).toContain('missing-root-transaction');
+
+		const omittedSplit = root({
+			descendants: [
+				descendant({ expectedChildCount: 2 }),
+				descendant({
+					historyId: 'h-leaf',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+		});
+		const omittedCodes = validateRootTransaction(omittedSplit).map((e) => e.code);
+		expect(omittedCodes).toEqual(
+			expect.arrayContaining(['expected-child-count-mismatch', 'split-child-index-mismatch']),
+		);
+		const duplicateIndex = root({
+			descendants: [
+				descendant({ expectedChildCount: 2 }),
+				descendant({
+					historyId: 'h-a',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+				descendant({
+					historyId: 'h-b',
+					parentHistoryId: 'h-launch',
+					lane: 2,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'diffuse',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+			sink: [
+				{ eventId: 'ev-a', kind: 'miss', historyId: 'h-a', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+				{ eventId: 'ev-b', kind: 'miss', historyId: 'h-b', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+			],
+		});
+		expect(validateRootTransaction(duplicateIndex).map((e) => e.code)).toContain(
+			'split-child-index-mismatch',
+		);
+		const completeSplit = root({
+			descendants: [
+				descendant({ expectedChildCount: 2 }),
+				descendant({
+					historyId: 'h-a',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+				descendant({
+					historyId: 'h-b',
+					parentHistoryId: 'h-launch',
+					lane: 2,
+					splitAncestry: [1],
+					bounce: 1,
+					event: 'diffuse',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+			sink: [
+				{ eventId: 'ev-a', kind: 'miss', historyId: 'h-a', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+				{ eventId: 'ev-b', kind: 'miss', historyId: 'h-b', spectral: { kind: 'rgb' }, scoreWeight: 0 },
+			],
+		});
+		expect(validateRootTransaction(completeSplit)).toEqual([]);
+		const closedExpectation = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-leaf',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					expectedChildCount: 1,
+					bounce: 1,
+					event: 'specular',
+					status: 'terminal',
+					outcome: 'miss',
+				}),
+			],
+		});
+		expect(validateRootTransaction(closedExpectation).map((e) => e.code)).toContain(
+			'closed-child-expectation',
+		);
 	});
 });
 
@@ -491,11 +666,55 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 			status: 'explicit-fallback',
 			reason: 'support-mismatch',
 		});
-		const wrongRegion = store({ support: support({ region: { kind: 'triangle-barycentric-polygon', vertices: [{ s: 0, t: 0 }, { s: 1, t: 0 }, { s: 0, t: 1 }] } }) });
-		expect(uReceiverSupport(wrongRegion, query({ address: inside }))).toMatchObject({
+		// S1 chart continuity still allows a query on a different triangle in the same chart.
+		expect(uReceiverSupport(store(), query({ address: surfaceAddress({ triangle: 9 }) })).status).toBe(
+			'evaluate',
+		);
+		const baryAddress = surfaceAddress({
+			chart: { kind: 'triangle-barycentric', barycentric: [0.2, 0.2, 0.6] },
+		});
+		const baryRegion = {
+			kind: 'triangle-barycentric-polygon' as const,
+			activeRange: 0,
+			group: 0,
+			triangle: 3,
+			vertices: [
+				{ s: 0, t: 0 },
+				{ s: 0.5, t: 0 },
+				{ s: 0, t: 0.5 },
+			],
+		};
+		const baryStore = store({ address: baryAddress, support: support({ region: baryRegion }) });
+		expect(uReceiverSupport(baryStore, query({ address: baryAddress })).status).toBe('evaluate');
+		const crossTriangle = query({
+			address: surfaceAddress({
+				triangle: 4,
+				chart: { kind: 'triangle-barycentric', barycentric: [0.2, 0.2, 0.6] },
+			}),
+		});
+		expect(uReceiverSupport(baryStore, crossTriangle)).toMatchObject({
 			status: 'explicit-fallback',
 			reason: 'support-mismatch',
 		});
+		expect(uReceiverSupport(baryStore, query({ address: inside }))).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'support-mismatch',
+		});
+		const wrongRegion = store({ support: support({ region: baryRegion }) });
+		expect(validateUReceiverStore(wrongRegion).map((e) => e.code)).toContain(
+			'support-region-chart-mismatch',
+		);
+		expect(uReceiverSupport(wrongRegion, query({ address: inside }))).toMatchObject({
+			status: 'withheld',
+			reason: 'invalid-u-receiver-contract',
+		});
+		const wrongTriangle = store({
+			address: baryAddress,
+			support: support({ region: { ...baryRegion, triangle: 9 } }),
+		});
+		expect(validateUReceiverStore(wrongTriangle).map((e) => e.code)).toContain(
+			'support-region-triangle-mismatch',
+		);
 		// Snapshot, field/response/material/frame generations and leaf are all binding.
 		for (const overrides of [
 			{ snapshotKey: 'snap-2' },
@@ -521,25 +740,6 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 			status: 'withheld',
 			reason: 'invalid-u-receiver-contract',
 		});
-		// Barycentric containment works for triangle support polygons too.
-		const baryQuery = query({
-			address: surfaceAddress({
-				chart: { kind: 'triangle-barycentric', barycentric: [0.2, 0.2, 0.6] },
-			}),
-		});
-		const baryStore = store({
-			support: support({
-				region: {
-					kind: 'triangle-barycentric-polygon',
-					vertices: [
-						{ s: 0, t: 0 },
-						{ s: 0.5, t: 0 },
-						{ s: 0, t: 0.5 },
-					],
-				},
-			}),
-		});
-		expect(uReceiverSupport(baryStore, baryQuery).status).toBe('evaluate');
 		const baryOutside = query({
 			address: surfaceAddress({
 				chart: { kind: 'triangle-barycentric', barycentric: [0.4, 0.4, 0.2] },
@@ -551,8 +751,78 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		});
 	});
 
+	it('rejects degenerate, self-intersecting, duplicate-vertex and out-of-domain support polygons', () => {
+		const polygonStore = (vertices: { s: number; t: number }[]) =>
+			store({
+				support: support({
+					region: { kind: 's1-chart-polygon', chartId: 'wall-chart', vertices },
+				}),
+			});
+		expect(
+			validateUReceiverStore(
+				polygonStore([
+					{ s: 0, t: 0 },
+					{ s: 1, t: 1 },
+					{ s: 1, t: 0 },
+					{ s: 0, t: 1 },
+				]),
+			).map((e) => e.code),
+		).toContain('self-intersecting-support-polygon');
+		expect(
+			validateUReceiverStore(
+				polygonStore([
+					{ s: 0, t: 0 },
+					{ s: 0.5, t: 0 },
+					{ s: 1, t: 0 },
+				]),
+			).map((e) => e.code),
+		).toContain('degenerate-support-polygon');
+		expect(
+			validateUReceiverStore(
+				polygonStore([
+					{ s: 0, t: 0 },
+					{ s: 0.5, t: 0 },
+					{ s: 0, t: 0 },
+					{ s: 0, t: 0.5 },
+				]),
+			).map((e) => e.code),
+		).toContain('duplicate-support-vertex');
+		expect(
+			validateUReceiverStore(
+				polygonStore([
+					{ s: 0, t: 0 },
+					{ s: 1, t: 0 },
+					{ s: 0.5, t: 0 },
+					{ s: 0, t: 1 },
+				]),
+			).map((e) => e.code),
+		).toContain('self-intersecting-support-polygon');
+		const badBarycentric = store({
+			address: surfaceAddress({
+				triangle: 3,
+				chart: { kind: 'triangle-barycentric', barycentric: [0.2, 0.2, 0.6] },
+			}),
+			support: support({
+				region: {
+					kind: 'triangle-barycentric-polygon',
+					activeRange: 0,
+					group: 0,
+					triangle: 3,
+					vertices: [
+						{ s: -0.2, t: 0 },
+						{ s: 0.5, t: 0 },
+						{ s: 0, t: 0.5 },
+					],
+				},
+			}),
+		});
+		expect(validateUReceiverStore(badBarycentric).map((e) => e.code)).toContain(
+			'invalid-barycentric-support-vertex',
+		);
+	});
+
 	it('distinguishes sampled zero from unsupported coverage and evaluates per-source contributions', () => {
-		const sampledZero = store({ support: support({ coverage: 'sampled-zero' }) });
+		const sampledZero = store({ support: support({ coverage: 'sampled-zero' }), events: [] });
 		expect(uReceiverSupport(sampledZero, query())).toMatchObject({
 			status: 'sampled-zero',
 			zeroKind: 'sampled-zero',
@@ -564,13 +834,98 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		});
 		expect(zeroResult).toMatchObject({ status: 'sampled-zero', zeroKind: 'sampled-zero', contributions: [] });
 		expect(zeroKernelCalls).toBe(0);
+		const sampledZeroWithEvidence = store({
+			support: support({ coverage: 'sampled-zero' }),
+			events: [event({ incidentScore: 1 })],
+		});
+		expect(validateUReceiverStore(sampledZeroWithEvidence).map((e) => e.code)).toContain(
+			'sampled-zero-incident-evidence',
+		);
+		expect(uReceiverSupport(sampledZeroWithEvidence, query())).toMatchObject({
+			status: 'withheld',
+			reason: 'invalid-u-receiver-contract',
+		});
+		const supportedWithoutEvidence = store({ events: [] });
+		expect(validateUReceiverStore(supportedWithoutEvidence).map((e) => e.code)).toContain(
+			'supported-without-incident-evidence',
+		);
+		const unavailableWithEvidence = store({
+			support: support({ coverage: 'missing-coverage', areaM2: 0, supportErrorM2: 0 }),
+		});
+		expect(validateUReceiverStore(unavailableWithEvidence).map((e) => e.code)).toContain(
+			'unavailable-coverage-with-incident-evidence',
+		);
 		const missingSupport = store({
 			support: support({ coverage: 'missing-coverage', areaM2: 0, supportErrorM2: 0 }),
+			events: [],
 		});
 		expect(uReceiverSupport(missingSupport, query())).toMatchObject({
 			status: 'explicit-fallback',
 			reason: 'coverage-unavailable',
 		});
+
+		const mixedEvidence = store({
+			events: [
+				event({ sourceId: 's1', historyId: 'h-positive', incidentScore: 2 }),
+				event({ sourceId: 's2', historyId: 'h-zero', incidentScore: 0 }),
+			],
+		});
+		expect(uReceiverSupport(mixedEvidence, query({ sourceFilter: ['s1'] })).status).toBe(
+			'evaluate',
+		);
+		expect(uReceiverSupport(mixedEvidence, query({ sourceFilter: ['s2'] }))).toMatchObject({
+			status: 'sampled-zero',
+			zeroKind: 'sampled-zero',
+		});
+		let zeroSliceCalls = 0;
+		const zeroSlice = evaluateUReceiver(mixedEvidence, query({ sourceFilter: ['s2'] }), () => {
+			zeroSliceCalls += 1;
+			return { kind: 'rgb', value: [1, 1, 1] };
+		});
+		expect(zeroSlice).toMatchObject({
+			status: 'sampled-zero',
+			zeroKind: 'sampled-zero',
+			contributions: [],
+		});
+		expect(zeroSliceCalls).toBe(0);
+		const missingSource = query({ sourceFilter: ['missing'] });
+		expect(uReceiverSupport(mixedEvidence, missingSource)).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		expect(evaluateUReceiver(mixedEvidence, missingSource, () => ({ kind: 'rgb', value: [1, 1, 1] }))).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		expect(uReceiverSupport(mixedEvidence, query({ sourceFilter: ['s1', 'missing'] }))).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		const emptyFilter = query({ sourceFilter: [] });
+		expect(validateUReceiverQuery(emptyFilter).map((e) => e.code)).toContain(
+			'empty-source-filter',
+		);
+		expect(uReceiverSupport(store(), emptyFilter)).toMatchObject({
+			status: 'withheld',
+			reason: 'invalid-u-receiver-contract',
+		});
+		const familyWithoutEvidence = store({
+			families: ['lambert-explicit', 'coupled-dielectric-diffuse'],
+			availableMoments: [
+				'incident-rgb',
+				'incident-power',
+				'coupled-dielectric-incident-factor',
+			],
+		});
+		expect(
+			uReceiverSupport(
+				familyWithoutEvidence,
+				query({
+					family: 'coupled-dielectric-diffuse',
+					requiredMoments: ['incident-rgb', 'coupled-dielectric-incident-factor'],
+				}),
+			),
+		).toMatchObject({ status: 'explicit-fallback', reason: 'evidence-unavailable' });
 
 		const events = [
 			event({ sourceId: 's1', historyId: 'h1', incidentScore: 2 }),
@@ -668,11 +1023,19 @@ describe('G4 correction: simultaneous allocation admission', () => {
 
 	it('dedupes shared allocations once per frame and charges transfers and retained generations', () => {
 		const sharedA = plan('shared-a', [
-			entry('s1', 80 * MIB, { kind: 'shared', sharedKey: 'field-buffer' }),
+			entry('s1', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-shared',
+			}),
 			entry('i1', 40 * MIB),
 		]);
 		const sharedB = plan('shared-b', [
-			entry('s2', 80 * MIB, { kind: 'shared', sharedKey: 'field-buffer' }),
+			entry('s2', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-shared',
+			}),
 			entry('i2', 20 * MIB),
 		]);
 		expect(evaluateAllocationPlan(sharedA).ok).toBe(true);
@@ -682,10 +1045,18 @@ describe('G4 correction: simultaneous allocation admission', () => {
 		if (!sharedRefused.ok) expect(sharedRefused.requiredBytes).toBe(140 * MIB);
 
 		const sharedOnlyA = plan('shared-only-a', [
-			entry('s1', 80 * MIB, { kind: 'shared', sharedKey: 'field-buffer' }),
+			entry('s1', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-shared',
+			}),
 		]);
 		const sharedOnlyB = plan('shared-only-b', [
-			entry('s2', 80 * MIB, { kind: 'shared', sharedKey: 'field-buffer' }),
+			entry('s2', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-shared',
+			}),
 		]);
 		const sharedOk = admitSimultaneousAllocation([sharedOnlyA, sharedOnlyB]);
 		expect(sharedOk.ok).toBe(true);
@@ -758,6 +1129,101 @@ describe('G4 correction: simultaneous allocation admission', () => {
 			phases: [{ name: 'peak', active: true, entryIds: ['new'] }],
 		};
 		expect(evaluateAllocationPlan(dead).ok).toBe(true);
+	});
+
+	it('dedupes only identical physical shared generations and rejects inconsistent declarations', () => {
+		const oldGeneration = plan('old-generation', [
+			entry('old', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-old',
+				generationState: 'retained',
+			}),
+		]);
+		const newGeneration = plan('new-generation', [
+			entry('new', 80 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-new',
+				generationState: 'incoming',
+			}),
+		]);
+		expect(validateSharedHeadroom([oldGeneration, newGeneration])).toEqual([]);
+		const generationRefused = admitSimultaneousAllocation([oldGeneration, newGeneration]);
+		expect(generationRefused.ok).toBe(false);
+		if (!generationRefused.ok) expect(generationRefused.requiredBytes).toBe(160 * MIB);
+
+		const bothGenerations = plan('both-generations', [
+			entry('old', 50 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-old',
+				generationState: 'retained',
+			}),
+			entry('new', 30 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-new',
+				generationState: 'incoming',
+			}),
+		]);
+		expect(validateAllocationPlan(bothGenerations)).toEqual([]);
+		const bothResult = evaluateAllocationPlan(bothGenerations);
+		expect(bothResult.ok).toBe(true);
+		if (bothResult.ok) {
+			expect(bothResult.peakBytes.cpu).toBe(80 * MIB);
+			expect(bothResult.breakdown.cpu).toMatchObject({
+				sharedBytes: 80 * MIB,
+				retainedBytes: 50 * MIB,
+			});
+		}
+		const duplicatePhysical = plan('duplicate-physical', [
+			entry('a', 10 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-same',
+			}),
+			entry('b', 10 * MIB, {
+				kind: 'shared',
+				sharedKey: 'field-buffer',
+				generationKey: 'gen-same',
+			}),
+		]);
+		expect(validateAllocationPlan(duplicatePhysical).map((e) => e.code)).toContain(
+			'duplicate-shared-allocation',
+		);
+
+		const declaredIncoming = plan('declared-incoming', [
+			entry('a', 20 * MIB, {
+				kind: 'shared',
+				sharedKey: 'shared',
+				generationKey: 'gen-1',
+				generationState: 'incoming',
+			}),
+		]);
+		const declaredRetained = plan('declared-retained', [
+			entry('b', 20 * MIB, {
+				kind: 'shared',
+				sharedKey: 'shared',
+				generationKey: 'gen-1',
+				generationState: 'retained',
+			}),
+		]);
+		expect(validateSharedHeadroom([declaredIncoming, declaredRetained]).map((e) => e.code)).toContain(
+			'shared-allocation-mismatch',
+		);
+		const declaredDead = plan('declared-dead', [
+			entry('c', 20 * MIB, {
+				kind: 'shared',
+				sharedKey: 'shared',
+				generationKey: 'gen-1',
+				generationState: 'incoming',
+				live: false,
+			}),
+		]);
+		expect(validateSharedHeadroom([declaredIncoming, declaredDead]).map((e) => e.code)).toContain(
+			'shared-allocation-mismatch',
+		);
 	});
 
 	it('requires common phase timelines, unique plans and the shared ceiling/headroom limits', () => {

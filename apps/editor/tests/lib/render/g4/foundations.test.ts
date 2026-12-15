@@ -563,7 +563,13 @@ describe('G4 minimum explicit U receiver contract', () => {
 			missingFunctional: ['incident-signed-dual'],
 		});
 		expect(
-			uReceiverSupport(store({ families: ['coupled-dielectric-diffuse'], events: [] }), query()),
+			uReceiverSupport(
+				store({
+					families: ['coupled-dielectric-diffuse'],
+					events: [event({ eventFamily: 'coupled-dielectric-diffuse' })],
+				}),
+				query(),
+			),
 		).toMatchObject({
 			status: 'explicit-fallback',
 			reason: 'family-not-provided',

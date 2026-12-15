@@ -13,6 +13,7 @@ import { surfaceAddressKey } from './address';
 import { dot3, issue, type ValidationIssue } from './contract';
 import type { MomentRequirement } from './response';
 import { validateNonnegativeResponseScalars, validateResponseOutputPolicy } from './response';
+import { polygonContainsPoint } from './u-receiver-geometry';
 import { validateUReceiverQuery, validateUReceiverStore } from './u-receiver-validation';
 import {
 	type UChartPoint,
@@ -82,31 +83,6 @@ function chartPoint(query: UReceiverQuery): UChartPoint | null {
 	return null;
 }
 
-function pointOnSegment(a: UChartPoint, b: UChartPoint, p: UChartPoint, tol = 1e-9): boolean {
-	const cross = (p.s - a.s) * (b.t - a.t) - (p.t - a.t) * (b.s - a.s);
-	if (Math.abs(cross) > tol) return false;
-	return (
-		p.s >= Math.min(a.s, b.s) - tol &&
-		p.s <= Math.max(a.s, b.s) + tol &&
-		p.t >= Math.min(a.t, b.t) - tol &&
-		p.t <= Math.max(a.t, b.t) + tol
-	);
-}
-
-function pointInPolygon(vertices: readonly UChartPoint[], point: UChartPoint): boolean {
-	for (let i = 0; i < vertices.length; i++) {
-		if (pointOnSegment(vertices[i]!, vertices[(i + 1) % vertices.length]!, point)) return true;
-	}
-	let inside = false;
-	for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
-		const a = vertices[i]!;
-		const b = vertices[j]!;
-		const crosses = a.t > point.t !== b.t > point.t;
-		if (crosses && point.s < ((b.s - a.s) * (point.t - a.t)) / (b.t - a.t) + a.s) inside = !inside;
-	}
-	return inside;
-}
-
 function supportContains(query: UReceiverQuery, support: UReceiverSupport): boolean {
 	const point = chartPoint(query);
 	if (!point) return false;
@@ -114,10 +90,15 @@ function supportContains(query: UReceiverQuery, support: UReceiverSupport): bool
 	const chart = query.address.chart;
 	if (region.kind === 's1-chart-polygon') {
 		if (chart.kind !== 's1-chart' || chart.chartId !== region.chartId) return false;
-	} else if (chart.kind !== 'triangle-barycentric') {
+	} else if (
+		chart.kind !== 'triangle-barycentric' ||
+		query.address.activeRange !== region.activeRange ||
+		query.address.group !== region.group ||
+		query.address.triangle !== region.triangle
+	) {
 		return false;
 	}
-	return pointInPolygon(region.vertices, point);
+	return polygonContainsPoint(region.vertices, point);
 }
 
 export function uReceiverSupport(
@@ -179,11 +160,21 @@ export function uReceiverSupport(
 	const valueKind = localU.status === 'provisional' ? 'provisional' : 'physical-measurement';
 	if (store.support.coverage === 'sampled-zero')
 		return { status: 'sampled-zero', zeroKind: 'sampled-zero', valueKind };
-	const filtered = store.events.filter(
-		(event) =>
-			event.eventFamily === query.family &&
-			(query.sourceFilter === null || query.sourceFilter.includes(event.sourceId)),
-	);
+	const familyEvents = store.events.filter((event) => event.eventFamily === query.family);
+	if (
+		query.sourceFilter !== null &&
+		query.sourceFilter.some(
+			(sourceId) => !familyEvents.some((event) => event.sourceId === sourceId),
+		)
+	)
+		return fallback('evidence-unavailable', []);
+	const filtered =
+		query.sourceFilter === null
+			? familyEvents
+			: familyEvents.filter((event) => query.sourceFilter!.includes(event.sourceId));
+	if (filtered.length === 0) return fallback('evidence-unavailable', []);
+	if (filtered.every((event) => event.incidentScore === 0))
+		return { status: 'sampled-zero', zeroKind: 'sampled-zero', valueKind };
 	return { status: 'evaluate', events: filtered, valueKind };
 }
 

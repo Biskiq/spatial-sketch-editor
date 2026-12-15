@@ -21,6 +21,7 @@ import {
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
+	isRecord,
 	resultOf,
 	type ValidationIssue,
 	type ValidationResult,
@@ -39,6 +40,41 @@ export type {
 	SinkEvent,
 	SinkEventKind,
 } from './source-root-schema';
+
+function validateExpectedChildren(
+	descendants: readonly Record<string, unknown>[],
+	children: ReadonlyMap<string, string[]>,
+	childIndices: ReadonlyMap<string, number[]>,
+	path: string,
+	issues: ValidationIssue[],
+) {
+	descendants.forEach((d, index) => {
+		if (!isNonEmptyString(d.historyId) || !isNonNegativeInteger(d.expectedChildCount)) return;
+		const base = `${path}.descendants[${index}]`;
+		const id = d.historyId;
+		const expected = d.expectedChildCount;
+		const actual = children.get(id)?.length ?? 0;
+		if (actual !== expected)
+			issues.push(
+				issue(
+					`${base}.expectedChildCount`,
+					'expected-child-count-mismatch',
+					`History expects ${expected} direct children but records ${actual}.`,
+				),
+			);
+		const indices = childIndices.get(id) ?? [];
+		const unique = new Set(indices);
+		const inRange = indices.every((entry) => entry >= 0 && entry < expected);
+		if (indices.length !== expected || unique.size !== expected || !inRange)
+			issues.push(
+				issue(
+					`${base}.splitAncestry`,
+					'split-child-index-mismatch',
+					'Direct children must cover contiguous unique split indices 0..expectedChildCount-1.',
+				),
+			);
+	});
+}
 
 function validateAncestry(
 	descendants: readonly Record<string, unknown>[],
@@ -61,14 +97,24 @@ function validateAncestry(
 	});
 	const launches: Record<string, unknown>[] = [];
 	const children = new Map<string, string[]>();
+	const childIndices = new Map<string, number[]>();
 	for (const d of descendants) {
-		const id = String(d.historyId);
-		if (!children.has(id)) children.set(id, []);
+		if (!isNonEmptyString(d.historyId)) continue;
+		children.set(d.historyId, []);
+		childIndices.set(d.historyId, []);
 	}
 	descendants.forEach((d, index) => {
 		const base = `${path}.descendants[${index}]`;
 		if (d.parentHistoryId === null) {
 			launches.push(d);
+			if (d.event !== 'launch')
+				issues.push(
+					issue(
+						`${base}.event`,
+						'launch-event-mismatch',
+						'The launch descendant must carry the launch event.',
+					),
+				);
 			if (d.bounce !== 0 || !Array.isArray(d.splitAncestry) || d.splitAncestry.length !== 0)
 				issues.push(
 					issue(
@@ -80,6 +126,14 @@ function validateAncestry(
 			return;
 		}
 		if (!isNonEmptyString(d.parentHistoryId)) return;
+		if (d.event === 'launch')
+			issues.push(
+				issue(
+					`${base}.event`,
+					'unexpected-launch-event',
+					'Only the launch descendant may carry the launch event.',
+				),
+			);
 		const parent = byId.get(d.parentHistoryId);
 		if (!parent) {
 			issues.push(
@@ -122,8 +176,15 @@ function validateAncestry(
 					'Child split ancestry must extend its parent by one child index.',
 				),
 			);
-		const list = children.get(String(d.parentHistoryId));
-		if (list) list.push(String(d.historyId));
+		if (isNonEmptyString(d.historyId)) {
+			const list = children.get(d.parentHistoryId);
+			if (list) list.push(d.historyId);
+			const last = ancestry[ancestry.length - 1];
+			if (isNonNegativeInteger(last)) {
+				const indices = childIndices.get(d.parentHistoryId);
+				if (indices) indices.push(last);
+			}
+		}
 	});
 	if (launches.length !== 1)
 		issues.push(
@@ -135,7 +196,11 @@ function validateAncestry(
 		);
 	const seenKeys = new Set<string>();
 	descendants.forEach((d, index) => {
-		if (typeof d.lane === 'number' && Array.isArray(d.splitAncestry)) {
+		if (
+			isNonNegativeInteger(d.lane) &&
+			Array.isArray(d.splitAncestry) &&
+			Array.from(d.splitAncestry).every(isNonNegativeInteger)
+		) {
 			const key = `${d.lane}:${d.splitAncestry.join('.')}`;
 			if (seenKeys.has(key))
 				issues.push(
@@ -148,6 +213,7 @@ function validateAncestry(
 			seenKeys.add(key);
 		}
 	});
+	validateExpectedChildren(descendants, children, childIndices, path, issues);
 	return { byId, children };
 }
 
@@ -165,7 +231,8 @@ function validateSinkBindings(
 		byHistory.set(sink.historyId, list);
 	}
 	descendants.forEach((d, index) => {
-		const id = String(d.historyId);
+		if (!isNonEmptyString(d.historyId)) return;
+		const id = d.historyId;
 		const base = `${path}.descendants[${index}]`;
 		const attached = byHistory.get(id) ?? [];
 		const incidents = attached.filter((sink) => sink.kind === 'incident');
@@ -188,6 +255,7 @@ function validateSinkBindings(
 				);
 			return;
 		}
+		if (d.status !== 'terminal' && d.status !== 'cancelled') return;
 		const expected = String(d.outcome);
 		if (attached.length !== 1)
 			issues.push(
@@ -275,11 +343,11 @@ function validateCompleteness(
 
 export function validateRootTransaction(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
+	if (!isRecord(value)) {
 		issues.push(issue(path, 'missing-root-transaction', 'A root transaction is required.'));
 		return issues;
 	}
-	const t = value as Record<string, unknown>;
+	const t = value;
 	if (t.identityVersion !== G4_IDENTITY_VERSION)
 		issues.push(
 			issue(
@@ -320,7 +388,8 @@ export function validateRootTransaction(value: unknown, path = '$'): ValidationI
 			),
 		);
 	let descendants: Record<string, unknown>[] = [];
-	if (!Array.isArray(t.descendants) || t.descendants.length === 0) {
+	const rawDescendants = Array.isArray(t.descendants) ? t.descendants : [];
+	if (!Array.isArray(t.descendants) || rawDescendants.length === 0) {
 		issues.push(
 			issue(
 				`${path}.descendants`,
@@ -329,21 +398,26 @@ export function validateRootTransaction(value: unknown, path = '$'): ValidationI
 			),
 		);
 	} else {
-		t.descendants.forEach((entry, index) => {
-			validateDescendant(entry, `${path}.descendants[${index}]`, issues);
-		});
-		descendants = t.descendants as Record<string, unknown>[];
+		for (let index = 0; index < rawDescendants.length; index++)
+			validateDescendant(rawDescendants[index], `${path}.descendants[${index}]`, issues);
+		descendants = Array.from(rawDescendants).filter(isRecord);
 	}
 	let sinks: Record<string, unknown>[] = [];
+	const rawSinks = Array.isArray(t.sink) ? t.sink : [];
 	if (!Array.isArray(t.sink)) {
 		issues.push(issue(`${path}.sink`, 'missing-sink', 'Sink observations must be a list.'));
 	} else {
-		const historyIds = new Set(descendants.map((d) => String(d.historyId)));
+		const historyIds = new Set(descendants.map((d) => d.historyId).filter(isNonEmptyString));
 		const seenEventIds = new Set<string>();
-		t.sink.forEach((entry, index) => {
-			validateSinkEvent(entry, `${path}.sink[${index}]`, historyIds, seenEventIds, issues);
-		});
-		sinks = t.sink as Record<string, unknown>[];
+		for (let index = 0; index < rawSinks.length; index++)
+			validateSinkEvent(
+				rawSinks[index],
+				`${path}.sink[${index}]`,
+				historyIds,
+				seenEventIds,
+				issues,
+			);
+		sinks = Array.from(rawSinks).filter(isRecord);
 	}
 	if (descendants.length) {
 		const { children } = validateAncestry(descendants, path, issues);
