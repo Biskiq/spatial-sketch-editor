@@ -5,7 +5,7 @@
  * Display reproduction and exposure never enter optical keys or capture inputs;
  * only layout, accepted sky, arrived textures and Scene content bump the epoch.
  */
-import { useThrelte } from '@threlte/core';
+import { useTask, useThrelte } from '@threlte/core';
 import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
@@ -30,6 +30,10 @@ import type { LocalBounds3 } from './reflection-bindings';
 import { tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
+import {
+	createSolidNavigationStage,
+	type SolidReflectionScope,
+} from './optical/solid-navigation-stage';
 import { setLocalProjectionEnabled } from './resources/reflection-material';
 import { scanReceivers } from './reflection/receiver-scan';
 import {
@@ -82,7 +86,7 @@ export function provideWorldReflections(
 	sky: () => SceneSkySource | null,
 	options: WorldReflectionOptions = {},
 ) {
-	const { invalidate, scene } = useThrelte();
+	const { invalidate, scene, camera } = useThrelte();
 	const rendererState = tryUseCanvasRendererState();
 	const acceptedSky = $derived(sky());
 	const captureSuspended = $derived(options.previewing?.() === true);
@@ -153,6 +157,21 @@ export function provideWorldReflections(
 			(registrations.length === 0 ? 'roots-not-registered' : null),
 	);
 	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
+
+	// The navigation stage is registered before the settled G3 stage so its
+	// material restoration runs before G3's refused-solid fallback swap. It
+	// receives the reflection scope after that scope is constructed below.
+	let reflectionsRef: SolidReflectionScope | null = null;
+	const solidNavigation = createSolidNavigationStage({
+		client: opticalQueries,
+		scene: () => scene as Scene | null,
+		camera: () => camera.current,
+		roots,
+		reflections: () => reflectionsRef,
+		layout: () => geometry,
+		invalidate,
+	});
+	useTask(() => solidNavigation.frame(), { autoInvalidate: false });
 
 	const skylight = provideSpatialSkylight(
 		() => (void geographicProductRevision, acceptedSky),
@@ -400,6 +419,7 @@ export function provideWorldReflections(
 
 	const reflections = {
 		opticalQueries,
+		solidNavigation,
 		forSurface(surface: LayoutSurfaceRef, compiled = geometry) {
 			const owner = localSurfaceOwner(compiled, surface);
 			// Only the selected Room carries the one local capture. Another
@@ -470,9 +490,15 @@ export function provideWorldReflections(
 		stats: store.stats,
 		receiverStats: receivers.stats,
 	};
+	reflectionsRef = reflections;
+
+	// The stage was registered before G3's task; its disposal is registered
+	// after G3's so G3 restores any material it still holds first.
+	onDestroy(() => solidNavigation.dispose());
 
 	if (import.meta.env.DEV) {
 		Object.assign(window, {
+			__biskiqSolidNavigation: solidNavigation.stats,
 			__biskiqLocalReflectionControl: {
 				setEnabled(enabled: boolean) {
 					localEnabled = enabled;

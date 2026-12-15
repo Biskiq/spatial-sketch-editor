@@ -87,6 +87,13 @@ const PANE_RECIPE: Record<string, { count: number; owner: string }> = {
 		owner: 'Material recipe · G3 qualified optical solid and refused-solid fallback'
 	}
 };
+/** The navigation recipe's alternative material for a bound exit-table occurrence. */
+const NAVIGATION_RECIPE: Record<string, { count: number; owner: string }> = {
+	'lib/render/resources/solid-navigation-material.ts': {
+		count: 1,
+		owner: 'Material recipe · G3 navigation exit-table material'
+	}
+};
 
 /** A class name that constructs a world surface: `Mesh*Material` or `ShadowMaterial`. */
 const MATERIAL_CLASS = /^(?:Mesh|Shadow)[A-Za-z]*Material$/;
@@ -179,7 +186,7 @@ function constructionSites(): Record<string, number> {
 
 describe('material-factory-boundary: one factory for world materials', () => {
 	it('constructs a world material only in the store', () => {
-		const allowlist = new Set([STORE, FINISH, ...Object.keys(RR7_REMAINDER), ...Object.keys(CAPTURE_PASS), ...Object.keys(EDITOR_INK), ...Object.keys(PANE_RECIPE)]);
+		const allowlist = new Set([STORE, FINISH, ...Object.keys(RR7_REMAINDER), ...Object.keys(CAPTURE_PASS), ...Object.keys(EDITOR_INK), ...Object.keys(PANE_RECIPE), ...Object.keys(NAVIGATION_RECIPE)]);
 		const offenders = Object.keys(constructionSites()).filter((file) => !allowlist.has(file)).sort();
 		expect(offenders).toEqual([]);
 	});
@@ -189,7 +196,7 @@ describe('material-factory-boundary: one factory for world materials', () => {
 		// Standard, basic, Lambert, shadow and the imported clone: the artwork alpha
 		// exception is a shadow-pass node on its surface, not a depth/distance pair.
 		const expected: Record<string, number> = { [STORE]: 4, [FINISH]: 2 };
-		for (const [file, entry] of Object.entries({ ...RR7_REMAINDER, ...CAPTURE_PASS, ...EDITOR_INK, ...PANE_RECIPE })) expected[file] = entry.count;
+		for (const [file, entry] of Object.entries({ ...RR7_REMAINDER, ...CAPTURE_PASS, ...EDITOR_INK, ...PANE_RECIPE, ...NAVIGATION_RECIPE })) expected[file] = entry.count;
 		expect(actual).toEqual(expected);
 	});
 

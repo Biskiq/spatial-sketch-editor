@@ -10,7 +10,14 @@ import {
 	type Install,
 	type Query,
 	type QueryResult,
+	type SolidMedium,
 } from './types';
+import type { SolidExitTable } from './solid-exit-table';
+
+export type SolidTableOutcome =
+	| { status: 'ready'; table: SolidExitTable }
+	| { status: 'refused'; reason: string }
+	| { status: 'superseded' | 'cancelled' | 'error'; reason: string };
 
 type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
 type Pending = {
@@ -20,6 +27,7 @@ type Pending = {
 	progress?(value: Response): void;
 };
 let nextWorldScope = 0;
+const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
 
 type JobHost = {
 	epoch(): Epoch;
@@ -252,6 +260,57 @@ export function createWorldOpticalQueries(
 		return job;
 	}
 
+	async function solidTable(
+		mesh: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+		signal?: AbortSignal,
+	): Promise<SolidTableOutcome> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const aborted = (): SolidTableOutcome =>
+			optionsSignalAborted(signal)
+				? { status: 'cancelled', reason: 'cancelled' }
+				: { status: 'superseded', reason: 'superseded' };
+		if (combined.aborted) return aborted();
+		const install = await accept();
+		if (stale(expected, combined) || install.status !== 'installed')
+			return {
+				status: 'superseded',
+				reason: install.status === 'installed' ? 'superseded' : install.reason,
+			};
+		try {
+			const response = await request(
+				{
+					kind: 'solid-table',
+					id: ++serial,
+					epoch: expected,
+					mesh,
+					medium,
+					materialIndices,
+				},
+				combined,
+			);
+			if (stale(expected, combined)) return aborted();
+			const lost = incompleteGeometry();
+			if (lost !== null) return { status: 'superseded', reason: 'incomplete-world:' + lost };
+			if (response.kind !== 'solid-table')
+				return { status: 'error', reason: 'unexpected-worker-response' };
+			if (response.table !== null) return { status: 'ready', table: response.table };
+			const reason = response.reason ?? 'solid-table-refused';
+			if (reason === 'superseded') return { status: 'superseded', reason };
+			if (reason === 'cancelled') return { status: 'cancelled', reason };
+			if (reason === 'solid-table-error' || reason === 'worker-table-error')
+				return { status: 'error', reason };
+			return { status: 'refused', reason };
+		} catch {
+			rejectedJobs++;
+			if (combined.aborted) return aborted();
+			return { status: 'error', reason: 'worker-table-error' };
+		}
+	}
+
 	async function query(queries: readonly Query[], signal?: AbortSignal): Promise<QueryResult[]> {
 		const expected = epoch;
 		const lifetime = controller.signal;
@@ -293,6 +352,7 @@ export function createWorldOpticalQueries(
 	return {
 		accept,
 		query,
+		solidTable,
 		...jobApi(jobs),
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,

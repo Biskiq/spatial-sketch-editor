@@ -22,6 +22,7 @@ import { createOpticalSolidMaterial } from '$lib/render/resources/optical-solid-
 import type { DiffuseLight } from '$lib/render/diffuse/types';
 import type { SurfaceShading } from '$lib/render/optics/types';
 import { queryOpticalScene } from '$lib/render/optics/query';
+import { sampleSolidExitTable } from '$lib/render/optics/solid-exit-table';
 import { mediumStackAt } from '$lib/render/transport/path';
 import { sampleWavelength } from '$lib/render/transport/spectrum';
 import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
@@ -154,6 +155,45 @@ describe('G3 white furnace through closed glass', () => {
 		const { mean, sigma } = estimate(ctx, [0, 0, 4], [0, 0, -1], 8000);
 		expect(mean[0]!).toBeLessThan(L + 4 * sigma[0]!);
 		expect(mean[0]!).toBeGreaterThan(0.85 * L);
+	});
+});
+
+describe('G3 navigation exit table from the admitted scene', () => {
+	it('prepares a reusable object-local table from the captured mesh', async () => {
+		const { scene, installed } = await world([
+			{
+				geometry: new BoxGeometry(2, 1, 1.5),
+				material: createOpticalSolidMaterial(glass()),
+				at: [0, 0, 0],
+			},
+		]);
+		const admission =
+			installed.status === 'installed'
+				? installed.solids.find(([, entry]) => entry.status === 'qualified')?.[1]
+				: undefined;
+		expect(admission?.status).toBe('qualified');
+		if (admission?.status !== 'qualified') return;
+		const table = scene.solidExitTable(admission.mesh, admission.medium, admission.materialIndices);
+		expect(table).not.toBeNull();
+		expect(table!.key).toBe(
+			`${admission.mesh}|${[...admission.materialIndices].sort((a, b) => a - b).join(',')}|${admission.medium.key}`,
+		);
+		expect(table!.patchCount).toBeGreaterThan(0);
+		expect(table!.patchCount).toBeLessThanOrEqual(384);
+		// Outward-facing direction bins are not internal rays; the inward
+		// hemisphere is the one the raster material queries.
+		expect(table!.stats.invalidCells).toBeLessThan(table!.patchCount * table!.directionCount);
+		expect(table!.lookup.length).toBe(6 * table!.patchRes ** 2);
+		expect(table!.table.length).toBe(
+			table!.patchCount * 5 * (table!.directionCount + 1) * 4,
+		);
+		expect(table!.patchReps.length).toBe(table!.patchCount * 3);
+		const sampled = sampleSolidExitTable(table!, [0, 0, 0.75], [0, 0, 1], [0, 0, -1]);
+		expect(sampled.valid).toBe(true);
+		expect(sampled.offset[2]).toBeCloseTo(-1.5, 3);
+		expect(sampled.distance).toBeCloseTo(1.5, 3);
+		expect(table!.labels).toContain('solid-navigation-table');
+		expect(table!.patchCount).toBeLessThanOrEqual(384);
 	});
 });
 
