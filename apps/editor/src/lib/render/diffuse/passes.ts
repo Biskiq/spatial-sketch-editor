@@ -213,6 +213,8 @@ export function newWork(): DiffuseWork {
 			tableMilliseconds: 0,
 			guideMilliseconds: 0,
 			bytes: 0,
+			typedBytes: 0,
+			canonicalCharacters: 0,
 		},
 		paired: newPairedWork(),
 		memory: null,

@@ -88,8 +88,11 @@ identical per-key ray tuples.
 
 `auto` uses the aperture-shape proposal (area cells, no measured table). The
 measured histogram is `portals: 'histogram'`. The production `solveLevel` job
-opts into `auto`; a scene without evaluated openings is the conventional cosine
-producer.
+pins `portals: 'auto'`, `portalShare: 0.5` and `skyShare: 0`, so its exchange
+rows run the same mixture as the Hall exchange-only arm. Production has no
+gather rows (`gatherRays: 0`), so its gather proposal is unused; sky is still
+sampled by the cosine baseline. A scene without evaluated openings is the
+conventional cosine producer.
 
 When adaptive histogram training changes the exact proposal table, training
 and measurement use separate random stream domains. Each changed committed
@@ -119,18 +122,18 @@ sweep.
 
 | Regime | off | area | histogram | area var / off | histogram var / off | area extrapolated cost | histogram extrapolated cost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| wide 1 × 1.2 | 0.12783 ± 7.5e-4 | 0.12810 ± 2.6e-4 | 0.12758 ± 4.5e-4 | 0.123 | 0.359 | 0.137 | 1.049 |
-| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00892 ± 2.6e-4 | 0.392 | 0.478 | 0.394 | 0.814 |
-| screened (half opening) | 0.06462 ± 4.2e-4 | 0.06495 ± 1.0e-4 | 0.06510 ± 1.6e-4 | 0.061 | 0.142 | 0.068 | 0.378 |
-| successive (two openings) | 0.01182 ± 3.3e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 3.0e-5 | 0.044 | 0.0083 | 0.057 | 0.039 |
+| wide 1 × 1.2 | 0.12783 ± 7.5e-4 | 0.12810 ± 2.6e-4 | 0.12758 ± 4.5e-4 | 0.123 | 0.359 | 0.107 | 0.911 |
+| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00892 ± 2.6e-4 | 0.392 | 0.478 | 0.423 | 1.278 |
+| screened (half opening) | 0.06462 ± 4.2e-4 | 0.06495 ± 1.0e-4 | 0.06510 ± 1.6e-4 | 0.061 | 0.142 | 0.067 | 0.377 |
+| successive (two openings) | 0.01182 ± 3.3e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 3.0e-5 | 0.044 | 0.0083 | 0.053 | 0.035 |
 
 All arms agree within 3σ. Aperture-shape guidance lowers receiver variance
-2.5–23× and stays below an extrapolated cost of 0.4 in the measured run. The
+2.5–23× and stays below an extrapolated cost of 0.5 in the measured run. The
 directional histogram uses receiver-dependent scoring: it lowers variance by
 about 5× relative to area on the successive two-opening fixture (variance ratio
 0.0083) and is about 1.5× cheaper by extrapolation there, because directional
 weighting separates the near and far opening. On the three single-opening
-regimes it is not a practical win: its extrapolated cost is 2–8× area in this
+regimes it is not a practical win: its extrapolated cost is 3–8.5× area in this
 run, and it updates 2–5× slower. The production default therefore remains
 `auto`/area; `histogram` stays an explicit experiment. Wall-clock medians and
 the costs derived from them are load-sensitive; repeated runs can differ by
@@ -140,36 +143,44 @@ The first patch of this rewrite sampled a scalar cell table and did not use
 receiver-dependent directional weights. That negative result was not evidence
 against this design and is superseded by the numbers above.
 
-Preparation and memory (second batch): histogram table construction 5–9 ms
-depending on host load, table bytes 31–62 KB, guide construction < 0.2 ms,
-retained engine state 1.8–2.6 MB. Warm-update medians vary with host load
-(roughly 0.1–0.7 s across arms); these fixtures are small and the medians are
-not a controlled speed comparison, so no speedup is claimed by wall time alone.
+Preparation and memory (second batch): histogram table construction 5–8 ms
+depending on host load. Typed-array table bytes are 6.7–53.8 KB; the estimated
+total is 7.8–62 KB after adding the 64 B/cell JavaScript estimate. Canonical geometry/key/content
+strings total 1.5k–99.5k UTF-16 code units and are not included in either table
+number. Guide construction is < 0.2 ms and retained engine state is 1.8–2.6 MB.
+Warm-update medians vary with host load (roughly 0.1–0.7 s across arms); these
+fixtures are small and the medians are not a controlled speed comparison, so no
+speedup is claimed by wall time alone.
 
 ## Production hall
 
 The hall is 6 × 3.2 × 9 with four real openings, one screen and two partitions.
 Three receivers, four seeds, patch 0.6 m, 128 exchange rays (`maxRays 128`),
 4,096 gather rays, `portalShare 0.5`, `skyShare 0`. Four matched arms: off,
-exchange-guided, gather-guided, both. `evidence/d3-production.json`.
+exchange-guided, gather-guided, both. The production `solveLevel` job pins the
+same `portals: 'auto'`, `portalShare: 0.5`, `skyShare: 0` mixture. Production has
+no gather rows, so the exchange-only arm is the production configuration.
+`evidence/d3-production.json`.
 
 - Worst agreement: 0.987σ of the difference between off and both.
-- `both` receiver variance / off: 0.201; extrapolated equal-error cost 0.390 in
-  this run (0.286–0.390 across the two closeout runs). Raw update medians are
+- `both` receiver variance / off: 0.201; extrapolated equal-error cost 0.276 in
+  this run (0.239–0.390 across the closeout runs). Raw update medians are
   load-sensitive and are not a speed claim. This is variance-times-cost
   extrapolation, not a directly measured matched-error speedup.
 - The actual production job uses exchange guidance only (`gatherRays: 0`). Its
   matched exchange-only arm has a separate numerical agreement assertion against
   off (worst 0.840σ using each arm's standard error); its variance ratio is
-  0.117 and its extrapolated equal-error cost is 0.196, so the `auto` production
+  0.117 and its extrapolated equal-error cost is 0.151, so the `auto` production
   choice is justified on the path it really runs.
-- Aperture table: 4 openings, 64 cells, 31,040 bytes; retained engine state
-  5.31 MB. Table construction is 0 ms for area cells; guide construction is
-  < 0.3 ms.
+- Aperture table: 4 openings, 64 cells. Typed arrays are 26,944 B; the estimated
+  total is 31,040 B after the 64 B/cell JavaScript estimate. Canonical geometry/key/content
+  strings total 7,425 UTF-16 code units and are not included. Retained engine
+  state is 5.31 MB. Table construction is 0 ms for area cells; guide
+  construction is < 0.3 ms.
 - Edit recovery: a source-only edit changes the total by 2.000159× with zero
   exchange and gather recasts. A 0.4 m partition move recasts 9,467 exchange and
   2,206 gather rays, updates the aperture table, retains 5.31 MB and completes in
-  roughly 0.31 s.
+  roughly 0.16 s.
 
 This establishes a practical benefit for automatic area activation on the
 larger multi-opening scene, so `auto` stays on. It does not establish a benefit
@@ -206,14 +217,19 @@ records the retirement check and confirms research mode matches pairing off.
 Baseline lifecycle: `stageBaselines` builds a new snapshot, sorted by receiver
 key, without mutating the preceding snapshot. Oversized candidates are dropped
 before typed allocation, space is evicted before allocation, and the byte cap
-bounds both the published snapshot and temporary typed preparation arrays. A
-snapshot contains at most one baseline per receiver, so removed receivers are
-cleaned up and no older-generation baseline survives. The engine stages the
-snapshot after display and publishes it only in the final atomic state commit
-after an explicit cancellation checkpoint. A cancellation after preparation
-leaves the preceding snapshot untouched and resumes equal to an uninterrupted
-engine; the fast test suite qualifies that equality, removed-receiver cleanup
-and the one-preceding-snapshot contract.
+applies per staged snapshot to typed arrays, including the temporary typed
+arrays prepared for that snapshot. A snapshot contains at most one baseline per
+receiver, so removed receivers are cleaned up and no older-generation baseline
+survives. `baselineBytes` reports the new snapshot's typed arrays only; canonical
+key strings, maps and other JavaScript overhead are outside it. The old
+published snapshot and the new staged snapshot coexist until the final commit,
+and both are charged to `work.memory.peak` (which also includes other retained
+state); `retainedBytes` is the committed state. The engine stages the snapshot
+after display and publishes it only in the final atomic state commit after an
+explicit cancellation checkpoint. A cancellation after preparation leaves the
+preceding snapshot untouched and resumes equal to an uninterrupted engine; the
+fast test suite qualifies that equality, removed-receiver cleanup and the
+one-preceding-snapshot contract.
 
 ## Limitations
 

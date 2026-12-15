@@ -117,6 +117,8 @@ export function measurePortalTable(args: {
 		zeroCells: portal.zeroCells,
 		tableMilliseconds: portal.milliseconds,
 		bytes: portal.bytes,
+		typedBytes: portal.typedBytes,
+		canonicalCharacters: portal.canonicalCharacters,
 	};
 	return { portal, stats };
 }

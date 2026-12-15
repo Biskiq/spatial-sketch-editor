@@ -57,11 +57,16 @@ export type PortalTable = {
 	key: string;
 	/** Exact canonical measured bins/counts, empty for an area-only table. */
 	content: string;
+	/** Exact typed-array bytes of lookup, measured, samples, probability and cdf. */
+	typedBytes: number;
+	/** UTF-16 code units in the canonical geometry/key/content strings. */
+	canonicalCharacters: number;
 	mode: 'area' | 'histogram';
 	resolution: PortalResolution;
 	portals: PortalEntry[];
 	crossings: number;
 	zeroCells: number;
+	/** Typed-array bytes plus the 64 B/cell JS estimate; key strings are excluded. */
 	bytes: number;
 	milliseconds: number;
 };
@@ -117,7 +122,12 @@ export type PortalStats = {
 	streamDomain: string;
 	tableMilliseconds: number;
 	guideMilliseconds: number;
+	/** Typed-array table bytes plus the 64 B/cell JS estimate. */
 	bytes: number;
+	/** Exact typed-array table bytes; canonical key strings are not included. */
+	typedBytes: number;
+	/** UTF-16 code units in the canonical geometry/key/content strings. */
+	canonicalCharacters: number;
 };
 
 export function newPortalStats(): PortalStats {
@@ -141,6 +151,8 @@ export function newPortalStats(): PortalStats {
 		tableMilliseconds: 0,
 		guideMilliseconds: 0,
 		bytes: 0,
+		typedBytes: 0,
+		canonicalCharacters: 0,
 	};
 }
 

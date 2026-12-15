@@ -20,6 +20,23 @@ import type {
 	PortalTable,
 } from './portal-types';
 
+function tableByteCounts(portals: readonly PortalEntry[]) {
+	let typedBytes = 0;
+	for (const portal of portals)
+		typedBytes +=
+			portal.lookup.byteLength +
+			portal.measured[0].byteLength +
+			portal.measured[1].byteLength +
+			portal.samples[0].byteLength +
+			portal.samples[1].byteLength +
+			portal.probability[0].byteLength +
+			portal.probability[1].byteLength +
+			portal.cdf[0].byteLength +
+			portal.cdf[1].byteLength;
+	const overhead = portals.reduce((sum, portal) => sum + portal.cells.length * 64, 0);
+	return { typedBytes, bytes: typedBytes + overhead };
+}
+
 export function emptyTable(
 	apertures: readonly OpticalAperture[],
 	resolution: PortalResolution,
@@ -56,23 +73,14 @@ export function emptyTable(
 		);
 	}
 	const geometry = apertureKey(apertures);
-	let bytes = 0;
-	for (const portal of portals)
-		bytes +=
-			portal.lookup.byteLength +
-			portal.measured[0].byteLength +
-			portal.measured[1].byteLength +
-			portal.samples[0].byteLength +
-			portal.samples[1].byteLength +
-			portal.probability[0].byteLength +
-			portal.probability[1].byteLength +
-			portal.cdf[0].byteLength +
-			portal.cdf[1].byteLength +
-			portal.cells.length * 64;
+	const key = tableKey(geometry, 'area', resolution, portals);
+	const { typedBytes, bytes } = tableByteCounts(portals);
 	return {
 		geometry,
-		key: tableKey(geometry, 'area', resolution, portals),
+		key,
 		content: '',
+		typedBytes,
+		canonicalCharacters: geometry.length + key.length,
 		mode: 'area',
 		resolution,
 		portals,
@@ -135,23 +143,14 @@ function applyCrossings(
 				if (measured === 0) zeroCells++;
 			}
 	const content = contentKey(portals);
-	let bytes = 0;
-	for (const entry of portals)
-		bytes +=
-			entry.lookup.byteLength +
-			entry.measured[0].byteLength +
-			entry.measured[1].byteLength +
-			entry.samples[0].byteLength +
-			entry.samples[1].byteLength +
-			entry.probability[0].byteLength +
-			entry.probability[1].byteLength +
-			entry.cdf[0].byteLength +
-			entry.cdf[1].byteLength +
-			entry.cells.length * 64;
+	const key = tableKey(table.geometry, mode, table.resolution, portals);
+	const { typedBytes, bytes } = tableByteCounts(portals);
 	return {
 		...table,
-		key: tableKey(table.geometry, mode, table.resolution, portals),
+		key,
 		content,
+		typedBytes,
+		canonicalCharacters: table.geometry.length + key.length + content.length,
 		mode,
 		portals,
 		crossings: crossings.length,

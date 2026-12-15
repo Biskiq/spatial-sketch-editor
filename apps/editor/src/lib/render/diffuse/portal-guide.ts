@@ -107,6 +107,8 @@ export class PortalGuide {
 		stats.cosineShare = this.#cosine;
 		stats.streamDomain = streamDomain;
 		stats.bytes = table.bytes;
+		stats.typedBytes = table.typedBytes;
+		stats.canonicalCharacters = table.canonicalCharacters;
 	}
 
 	#same(a: Vec3, b: Vec3) {

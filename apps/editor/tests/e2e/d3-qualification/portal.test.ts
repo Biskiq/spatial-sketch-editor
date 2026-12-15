@@ -460,6 +460,11 @@ describe('D3 portal-guided sampling', () => {
 		// recast rather than mixed across proposal densities.
 		expect(second.work.gather.recast).toBe(512);
 		expect(second.work.exchange.recast).toBeGreaterThan(0);
+		const committed = engine.portalTable();
+		expect(committed).not.toBeNull();
+		expect(second.work.portal.bytes).toBe(committed!.bytes);
+		expect(second.work.portal.typedBytes).toBe(committed!.typedBytes);
+		expect(second.work.portal.canonicalCharacters).toBe(committed!.canonicalCharacters);
 		// The first batch (area table) used the base domain; the next batch samples
 		// the learned histogram under a fresh committed epoch domain, separate from
 		// the training rows that built that table.

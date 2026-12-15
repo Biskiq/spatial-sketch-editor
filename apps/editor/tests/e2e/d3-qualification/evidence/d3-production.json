@@ -1,6 +1,24 @@
 {
  "seeds": 4,
  "receivers": 3,
+ "productionMixture": {
+  "portals": "auto",
+  "portalShare": 0.5,
+  "skyShare": 0
+ },
+ "productionJob": {
+  "options": {
+   "portals": "auto",
+   "portalShare": 0.5,
+   "skyShare": 0
+  },
+  "gatherRays": 0,
+  "receivers": 0,
+  "portalExchange": true,
+  "portalGather": true,
+  "exchangeRowsOnly": true
+ },
+ "qualifiedArm": "exchange",
  "arms": {
   "off": {
    "mean": [
@@ -20,7 +38,7 @@
      "error": 0.0001522241682517238
     }
    ],
-   "elapsedMsMedian": 505.876166,
+   "elapsedMsMedian": 421.38666699999976,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -41,18 +59,20 @@
      "streamDomain": "",
      "tableMilliseconds": 0,
      "guideMilliseconds": 0,
-     "bytes": 0
+     "bytes": 0,
+     "typedBytes": 0,
+     "canonicalCharacters": 0
     },
     "milliseconds": {
-     "patches": 14.54145799999992,
-     "exchange": 333.0747079999999,
-     "refine": 0.01079200000003766,
-     "operator": 0.009958000000096945,
-     "hierarchy": 71.9647500000001,
-     "shadows": 5.242874999999913,
-     "solve": 27.05579200000011,
-     "gather": 49.91791699999976,
-     "display": 0.09258300000010422
+     "patches": 15.537582999999813,
+     "exchange": 451.3757920000003,
+     "refine": 0.009082999999918684,
+     "operator": 0.011457999999947788,
+     "hierarchy": 95.29579199999989,
+     "shadows": 3.419332999999824,
+     "solve": 30.269459000000097,
+     "gather": 53.044916000000285,
+     "display": 0.09220899999991161
     },
     "retainedBytes": 5794816,
     "operator": 69978,
@@ -77,7 +97,7 @@
      "error": 0.00003056356865586749
     }
    ],
-   "elapsedMsMedian": 852.7975000000006,
+   "elapsedMsMedian": 547.4960419999998,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -97,19 +117,21 @@
      "cosineShare": 0.5,
      "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 1.3687079999999696,
-     "bytes": 31040
+     "guideMilliseconds": 0.9172499999999673,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
     },
     "milliseconds": {
-     "patches": 7.721625000000131,
-     "exchange": 699.242542,
-     "refine": 0.0027079999999841675,
-     "operator": 0.00558299999920564,
-     "hierarchy": 44.85091700000066,
-     "shadows": 7.555750000000444,
-     "solve": 17.79925000000003,
-     "gather": 70.94641700000011,
-     "display": 0.013500000000021828
+     "patches": 5.096290999999837,
+     "exchange": 424.23479199999974,
+     "refine": 0.0020000000004074536,
+     "operator": 0.0057500000002619345,
+     "hierarchy": 72.58829199999946,
+     "shadows": 5.485916000000543,
+     "solve": 14.697166999999354,
+     "gather": 128.6137920000001,
+     "display": 0.013708000000406173
     },
     "retainedBytes": 5516344,
     "operator": 46772,
@@ -134,7 +156,7 @@
      "error": 0.00019022998325635842
     }
    ],
-   "elapsedMsMedian": 495.93174999999974,
+   "elapsedMsMedian": 434.18066699999963,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -154,19 +176,21 @@
      "cosineShare": 0.5,
      "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 0.19237500000053842,
-     "bytes": 31040
+     "guideMilliseconds": 0.20554200000060519,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
     },
     "milliseconds": {
-     "patches": 9.533665999999357,
-     "exchange": 340.67462500000056,
-     "refine": 0.0030419999993682723,
-     "operator": 0.007166999999753898,
-     "hierarchy": 59.423250000000735,
-     "shadows": 1.254374999999527,
-     "solve": 23.46941600000082,
-     "gather": 58.0997499999994,
-     "display": 0.02750000000014552
+     "patches": 5.095916999999645,
+     "exchange": 248.2952919999998,
+     "refine": 0.002666000000317581,
+     "operator": 0.0029999999997016857,
+     "hierarchy": 51.465541999999914,
+     "shadows": 1.4405420000002778,
+     "solve": 20.228833000000122,
+     "gather": 49.54258300000038,
+     "display": 0.014583999999558728
     },
     "retainedBytes": 5794240,
     "operator": 69978,
@@ -191,7 +215,7 @@
      "error": 0.00005642333927808686
     }
    ],
-   "elapsedMsMedian": 982.8153750000001,
+   "elapsedMsMedian": 579.2909589999999,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -211,19 +235,21 @@
      "cosineShare": 0.5,
      "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 0.21804100000008475,
-     "bytes": 31040
+     "guideMilliseconds": 0.12862499999937427,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
     },
     "milliseconds": {
-     "patches": 3.9107919999987644,
-     "exchange": 698.6619160000009,
-     "refine": 0.005166999999346444,
-     "operator": 0.009416999999302789,
-     "hierarchy": 75.37420800000109,
-     "shadows": 8.3765829999993,
-     "solve": 27.25604200000089,
-     "gather": 161.22849999999926,
-     "display": 0.05762500000128057
+     "patches": 3.608291999999892,
+     "exchange": 465.414667,
+     "refine": 0.0025829999995039543,
+     "operator": 0.008124999998472049,
+     "hierarchy": 46.78779200000099,
+     "shadows": 10.048750000001746,
+     "solve": 19.028207999999722,
+     "gather": 50.17262499999924,
+     "display": 0.006375000000844011
     },
     "retainedBytes": 5515768,
     "operator": 46772,
@@ -235,16 +261,16 @@
   "worstSigma": 0.9866561069930548,
   "worstExchangeSigma": 0.8404525699929396,
   "varianceRatio": 0.20080132137445253,
-  "extrapolatedEqualErrorCost": 0.3901164736176325,
-  "offMs": 505.876166,
-  "bothMs": 982.8153750000001
+  "extrapolatedEqualErrorCost": 0.2760466790646555,
+  "offMs": 421.38666699999976,
+  "bothMs": 579.2909589999999
  },
  "productionPath": {
   "exchangeWorstSigma": 0.8404525699929396,
   "exchangeWithin3Sigma": true,
   "exchangeVarianceRatio": 0.11654064193563385,
-  "extrapolatedEqualErrorCost": 0.1964622466342954,
-  "exchangeMs": 852.7975000000006,
+  "extrapolatedEqualErrorCost": 0.15141803286314884,
+  "exchangeMs": 547.4960419999998,
   "directMatchedErrorSpeedup": null
  }
 }

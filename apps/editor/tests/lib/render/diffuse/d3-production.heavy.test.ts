@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import { PRODUCTION_DIFFUSE_OPTIONS } from '$lib/render/skylight/bounce-d1';
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../../../e2e/d1-qualification/fixtures';
 import { opticalWorld } from '../../../e2e/d1-qualification/world';
@@ -54,8 +55,8 @@ async function run(arm: Arm, seed: number) {
 		maxRays: 128,
 		seed,
 		portals: arm.portals,
-		portalShare: 0.5,
-		skyShare: 0,
+		portalShare: PRODUCTION_DIFFUSE_OPTIONS.portalShare,
+		skyShare: PRODUCTION_DIFFUSE_OPTIONS.skyShare,
 		portalExchange: arm.exchange,
 		portalGather: arm.gather,
 	});
@@ -74,7 +75,24 @@ async function run(arm: Arm, seed: number) {
 
 describe('D3 production-scale qualification', () => {
 	it('compares conventional and guided exchange, gather and solve on a larger hall', { timeout: 600_000 }, async () => {
-		const evidence: Record<string, unknown> = { seeds: SEEDS, receivers: RECEIVERS.length, arms: {} };
+		expect(PRODUCTION_DIFFUSE_OPTIONS.portals).toBe('auto');
+		expect(PRODUCTION_DIFFUSE_OPTIONS.portalShare).toBe(0.5);
+		expect(PRODUCTION_DIFFUSE_OPTIONS.skyShare).toBe(0);
+		const evidence: Record<string, unknown> = {
+			seeds: SEEDS,
+			receivers: RECEIVERS.length,
+			productionMixture: PRODUCTION_DIFFUSE_OPTIONS,
+			productionJob: {
+				options: PRODUCTION_DIFFUSE_OPTIONS,
+				gatherRays: 0,
+				receivers: 0,
+				portalExchange: true,
+				portalGather: true,
+				exchangeRowsOnly: true,
+			},
+			qualifiedArm: 'exchange',
+			arms: {},
+		};
 		const values = new Map<string, number[][]>();
 		const times = new Map<string, number[]>();
 		for (const arm of ARMS) {
@@ -188,8 +206,8 @@ describe('D3 production-scale qualification', () => {
 			maxRays: 128,
 			seed: 9,
 			portals: 'area',
-			portalShare: 0.5,
-			skyShare: 0,
+			portalShare: PRODUCTION_DIFFUSE_OPTIONS.portalShare,
+			skyShare: PRODUCTION_DIFFUSE_OPTIONS.skyShare,
 		});
 		const request = (sources: DiffuseSources) => ({
 			reflectance: world.reflectance(),

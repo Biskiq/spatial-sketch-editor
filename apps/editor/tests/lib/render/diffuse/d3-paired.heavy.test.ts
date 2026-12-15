@@ -118,6 +118,13 @@ describe('D3 paired retirement evidence', () => {
 				{
 					status: 'retired',
 					archivedResearch: 'evidence/d3-paired-retired.json',
+					byteAccounting: {
+						baselineBytesScope: 'typed arrays of one staged snapshot',
+						canonicalKeysAndMaps: 'excluded from baselineBytes and the per-snapshot cap',
+						oldNewCoexistence: 'charged to work.memory.peak',
+						peakBytes: moved.work.memory?.peak ?? 0,
+						retainedBytes: moved.work.retainedBytes,
+					},
 					retiredReason:
 						'Disjoint subsets of one Cranley-Patterson randomized Halton sequence are not independent randomizations; IID sample variance is not a valid randomized-QMC variance estimate. No tested regime beat the fresh row.',
 					sourceEdit: {

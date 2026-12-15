@@ -1,6 +1,13 @@
 {
  "status": "retired",
  "archivedResearch": "evidence/d3-paired-retired.json",
+ "byteAccounting": {
+  "baselineBytesScope": "typed arrays of one staged snapshot",
+  "canonicalKeysAndMaps": "excluded from baselineBytes and the per-snapshot cap",
+  "oldNewCoexistence": "charged to work.memory.peak",
+  "peakBytes": 2196340,
+  "retainedBytes": 978684
+ },
  "retiredReason": "Disjoint subsets of one Cranley-Patterson randomized Halton sequence are not independent randomizations; IID sample variance is not a valid randomized-QMC variance estimate. No tested regime beat the fresh row.",
  "sourceEdit": {
   "recast": 0,
@@ -8,14 +15,14 @@
   "baselines": 1,
   "baselineBytes": 106496,
   "skyRatio": 2,
-  "milliseconds": 13.314332999999806
+  "milliseconds": 20.416875000000346
  },
  "movingEdge": {
   "recast": 864,
   "baselines": 1,
   "baselineBytes": 106496,
   "baselineRays": 2048,
-  "milliseconds": 40.46208300000035,
+  "milliseconds": 47.65208299999995,
   "pairedLabel": false,
   "matchesOff": true
  }

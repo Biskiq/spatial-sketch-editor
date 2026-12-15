@@ -57,6 +57,7 @@ export type PairedBaseline = {
 export type PairedStore = {
 	baselines: Map<string, PairedBaseline>;
 	bytes: number;
+	/** Per-snapshot cap on typed arrays; old/new coexistence is charged to peak. */
 	limitBytes: number;
 	evicted: number;
 };
@@ -70,8 +71,9 @@ export type PairedWork = {
 	/** Baselines retained in the one published snapshot. */
 	baselines: number;
 	baselineRays: number;
+	/** Typed-array bytes of the one staged snapshot; keys/maps are excluded. */
 	baselineBytes: number;
-	/** Baselines or candidates dropped by the byte cap. */
+	/** Baselines or candidates dropped by the per-snapshot byte cap. */
 	evicted: number;
 	milliseconds: number;
 };
@@ -161,7 +163,10 @@ export const baselineBytes = (count: number) =>
  * Rows are ordered by stable receiver key so eviction is independent of job or
  * receiver order. A candidate larger than the whole cap is dropped before any
  * typed allocation; otherwise space is evicted before allocation. Live typed
- * arrays in the staged snapshot therefore never exceed `limitBytes`.
+ * arrays in the staged snapshot therefore never exceed `limitBytes`. The cap is
+ * per snapshot and counts typed arrays only; canonical keys, maps and other JS
+ * overhead are outside it. The engine charges the old and new snapshots to the
+ * peak ledger while both coexist.
  */
 export function stageBaselines(
 	rows: Iterable<{ row: PairedRow }>,

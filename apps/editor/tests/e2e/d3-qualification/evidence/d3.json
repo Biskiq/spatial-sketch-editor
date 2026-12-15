@@ -23,7 +23,7 @@
     "error": 0.0005484111244101869
    },
    "varianceRatio": null,
-   "updateMsMedian": 113.95516700000007,
+   "updateMsMedian": 100.3292919999999,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -43,7 +43,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "coldPortal": {
     "mode": "area",
@@ -64,7 +66,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "portalBytes": 0,
    "paired": {
@@ -98,7 +102,7 @@
     "error": 0.00017712695741384446
    },
    "varianceRatio": 0.12260312530853558,
-   "updateMsMedian": 127.16087500000049,
+   "updateMsMedian": 87.72120799999993,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -117,8 +121,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.07175000000006548,
-    "bytes": 7760
+    "guideMilliseconds": 0.06841700000040873,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 1490
    },
    "coldPortal": {
     "mode": "area",
@@ -138,8 +144,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.05683399999998073,
-    "bytes": 7760
+    "guideMilliseconds": 0.057625000000371074,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 1490
    },
    "portalBytes": 7760,
    "paired": {
@@ -152,7 +160,7 @@
    },
    "labels": [],
    "retainedBytes": 1765556,
-   "extrapolatedEqualErrorCost": 0.13681100297951454,
+   "extrapolatedEqualErrorCost": 0.10719595486271465,
    "agreement": {
     "difference": 0.00026574159491837834,
     "limit": 0.0023900736484937144,
@@ -179,7 +187,7 @@
     "error": 0.00013291885466383272
    },
    "varianceRatio": 0.3588113148309648,
-   "updateMsMedian": 333.190125000001,
+   "updateMsMedian": 254.64670800000022,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -197,9 +205,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "h1",
-    "tableMilliseconds": 8.684792000000016,
-    "guideMilliseconds": 0.01583300000129384,
-    "bytes": 30992
+    "tableMilliseconds": 7.8558750000001965,
+    "guideMilliseconds": 0.017291000000113854,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 60063
    },
    "coldPortal": {
     "mode": "area",
@@ -218,9 +228,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "",
-    "tableMilliseconds": 13.980708999999479,
-    "guideMilliseconds": 0.043416000000433996,
-    "bytes": 30992
+    "tableMilliseconds": 13.168875000000298,
+    "guideMilliseconds": 0.04795800000010786,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 60311
    },
    "portalBytes": 30992,
    "paired": {
@@ -233,7 +245,7 @@
    },
    "labels": [],
    "retainedBytes": 1797400,
-   "extrapolatedEqualErrorCost": 1.0491177362755635,
+   "extrapolatedEqualErrorCost": 0.9107023312280219,
    "agreement": {
     "difference": 0.00025236695447758417,
     "limit": 0.0026295275231368515,
@@ -263,7 +275,7 @@
     "error": 0.00029959105811769565
    },
    "varianceRatio": null,
-   "updateMsMedian": 165.06641599999966,
+   "updateMsMedian": 100.96408400000018,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -283,7 +295,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "coldPortal": {
     "mode": "area",
@@ -304,7 +318,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "portalBytes": 0,
    "paired": {
@@ -338,7 +354,7 @@
     "error": 0.000005502959390499436
    },
    "varianceRatio": 0.3923305260240136,
-   "updateMsMedian": 165.83129199999894,
+   "updateMsMedian": 108.92079199999898,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -357,8 +373,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.04366599999957543,
-    "bytes": 7760
+    "guideMilliseconds": 0.04441699999915727,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 2001
    },
    "coldPortal": {
     "mode": "area",
@@ -378,8 +396,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.03991700000005949,
-    "bytes": 7760
+    "guideMilliseconds": 0.04479200000059791,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 2001
    },
    "portalBytes": 7760,
    "paired": {
@@ -392,7 +412,7 @@
    },
    "labels": [],
    "retainedBytes": 1853356,
-   "extrapolatedEqualErrorCost": 0.3941484863983568,
+   "extrapolatedEqualErrorCost": 0.42324903992900775,
    "agreement": {
     "difference": 0.00022621920761063848,
     "limit": 0.0013115083974623149,
@@ -419,7 +439,7 @@
     "error": 0.00006581651475961286
    },
    "varianceRatio": 0.47802748596684813,
-   "updateMsMedian": 281.1829579999994,
+   "updateMsMedian": 269.9155840000003,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -437,9 +457,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "h1",
-    "tableMilliseconds": 6.449291000000812,
-    "guideMilliseconds": 0.02562500000021828,
-    "bytes": 30992
+    "tableMilliseconds": 6.8336249999993015,
+    "guideMilliseconds": 0.01900000000023283,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 65450
    },
    "coldPortal": {
     "mode": "area",
@@ -458,9 +480,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "",
-    "tableMilliseconds": 6.840040999999474,
-    "guideMilliseconds": 0.03391700000065612,
-    "bytes": 30992
+    "tableMilliseconds": 7.085625000001528,
+    "guideMilliseconds": 0.030957999999372987,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 66114
    },
    "portalBytes": 30992,
    "paired": {
@@ -473,7 +497,7 @@
    },
    "labels": [],
    "retainedBytes": 1884312,
-   "extrapolatedEqualErrorCost": 0.8142975764946749,
+   "extrapolatedEqualErrorCost": 1.2779501673366693,
    "agreement": {
     "difference": 0.0000977302991032828,
     "limit": 0.0013512669313950824,
@@ -503,7 +527,7 @@
     "error": 0.0004718931884157788
    },
    "varianceRatio": null,
-   "updateMsMedian": 104.14733299999898,
+   "updateMsMedian": 109.98237499999959,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -523,7 +547,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "coldPortal": {
     "mode": "area",
@@ -544,7 +570,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "portalBytes": 0,
    "paired": {
@@ -578,7 +606,7 @@
     "error": 0.0002406097179645352
    },
    "varianceRatio": 0.061178191553253235,
-   "updateMsMedian": 115.62125000000015,
+   "updateMsMedian": 121.3128340000003,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -597,8 +625,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.04087499999877764,
-    "bytes": 7760
+    "guideMilliseconds": 0.10166700000081619,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 1498
    },
    "coldPortal": {
     "mode": "area",
@@ -618,8 +648,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.035499999998137355,
-    "bytes": 7760
+    "guideMilliseconds": 0.44087500000023283,
+    "bytes": 7760,
+    "typedBytes": 6736,
+    "canonicalCharacters": 1498
    },
    "portalBytes": 7760,
    "paired": {
@@ -632,7 +664,7 @@
    },
    "labels": [],
    "retainedBytes": 1848332,
-   "extrapolatedEqualErrorCost": 0.06791819604373986,
+   "extrapolatedEqualErrorCost": 0.06748081041457832,
    "agreement": {
     "difference": 0.00033488854421397096,
     "limit": 0.0012892265120188575,
@@ -659,7 +691,7 @@
     "error": 0.00036381163985878815
    },
    "varianceRatio": 0.14189444454479952,
-   "updateMsMedian": 277.2592500000028,
+   "updateMsMedian": 292.28179100000125,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -677,9 +709,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "h1",
-    "tableMilliseconds": 4.903833000000304,
-    "guideMilliseconds": 0.01058299999931478,
-    "bytes": 30992
+    "tableMilliseconds": 5.299917000000278,
+    "guideMilliseconds": 0.020583000001352048,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 56659
    },
    "coldPortal": {
     "mode": "area",
@@ -698,9 +732,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "",
-    "tableMilliseconds": 4.771875000002183,
-    "guideMilliseconds": 0.03450000000157161,
-    "bytes": 30992
+    "tableMilliseconds": 4.521583000001556,
+    "guideMilliseconds": 0.034374999999272404,
+    "bytes": 30992,
+    "typedBytes": 26896,
+    "canonicalCharacters": 57855
    },
    "portalBytes": 30992,
    "paired": {
@@ -713,7 +749,7 @@
    },
    "labels": [],
    "retainedBytes": 1878904,
-   "extrapolatedEqualErrorCost": 0.3777489652438674,
+   "extrapolatedEqualErrorCost": 0.37708916891915195,
    "agreement": {
     "difference": 0.00048596677818121825,
     "limit": 0.0013373591016531071,
@@ -743,7 +779,7 @@
     "error": 0.00004102336608571917
    },
    "varianceRatio": null,
-   "updateMsMedian": 146.36220799999865,
+   "updateMsMedian": 150.94433299999946,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -763,7 +799,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "coldPortal": {
     "mode": "area",
@@ -784,7 +822,9 @@
     "streamDomain": "",
     "tableMilliseconds": 0,
     "guideMilliseconds": 0,
-    "bytes": 0
+    "bytes": 0,
+    "typedBytes": 0,
+    "canonicalCharacters": 0
    },
    "portalBytes": 0,
    "paired": {
@@ -818,7 +858,7 @@
     "error": 0.000020039367415390348
    },
    "varianceRatio": 0.04399243918977911,
-   "updateMsMedian": 190.92687500000102,
+   "updateMsMedian": 181.8413330000003,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -837,8 +877,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.05816699999923003,
-    "bytes": 15520
+    "guideMilliseconds": 0.05579099999886239,
+    "bytes": 15520,
+    "typedBytes": 13472,
+    "canonicalCharacters": 2401
    },
    "coldPortal": {
     "mode": "area",
@@ -858,8 +900,10 @@
     "cosineShare": 0.5,
     "streamDomain": "",
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.07487500000206637,
-    "bytes": 15520
+    "guideMilliseconds": 0.0641250000007858,
+    "bytes": 15520,
+    "typedBytes": 13472,
+    "canonicalCharacters": 2401
    },
    "portalBytes": 15520,
    "paired": {
@@ -872,7 +916,7 @@
    },
    "labels": [],
    "retainedBytes": 2499068,
-   "extrapolatedEqualErrorCost": 0.05738734781954219,
+   "extrapolatedEqualErrorCost": 0.05299731116232708,
    "agreement": {
     "difference": 0.000046681767697285756,
     "limit": 0.0010255440399059566,
@@ -899,7 +943,7 @@
     "error": 0.0000032946524309620795
    },
    "varianceRatio": 0.008268017026886345,
-   "updateMsMedian": 687.4709170000024,
+   "updateMsMedian": 647.9427080000023,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -917,9 +961,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "h1",
-    "tableMilliseconds": 7.491666000001715,
-    "guideMilliseconds": 0.030458000001090113,
-    "bytes": 61984
+    "tableMilliseconds": 6.8240829999995185,
+    "guideMilliseconds": 0.01995800000076997,
+    "bytes": 61984,
+    "typedBytes": 53792,
+    "canonicalCharacters": 99477
    },
    "coldPortal": {
     "mode": "area",
@@ -938,9 +984,11 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "streamDomain": "",
-    "tableMilliseconds": 11.823499999998603,
-    "guideMilliseconds": 0.04858299999978044,
-    "bytes": 61984
+    "tableMilliseconds": 12.034875000001193,
+    "guideMilliseconds": 0.1755830000001879,
+    "bytes": 61984,
+    "typedBytes": 53792,
+    "canonicalCharacters": 153527
    },
    "portalBytes": 61984,
    "paired": {
@@ -953,7 +1001,7 @@
    },
    "labels": [],
    "retainedBytes": 2547168,
-   "extrapolatedEqualErrorCost": 0.03883530677020971,
+   "extrapolatedEqualErrorCost": 0.03549123862895128,
    "agreement": {
     "difference": 0.00006559914237830311,
     "limit": 0.0010078447581466283,
