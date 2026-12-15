@@ -21,7 +21,9 @@ vi.mock('@threlte/core', async () => {
 		useThrelte: () => ({
 			invalidate: vi.fn(),
 			scene: new Scene(),
+			camera: { current: null },
 		}),
+		useTask: vi.fn(),
 	};
 });
 

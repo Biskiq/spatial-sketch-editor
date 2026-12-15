@@ -139,6 +139,20 @@ export type DiffuseOptions = {
 	paired: 'off' | 'research';
 	/** Cap on retained research baselines. */
 	pairedBudgetBytes: number;
+	/**
+	 * D4 prototype-row reuse across rigid copies of native definition
+	 * placements: `off` is conventional D1; `shared` promotes eligible groups
+	 * without a count threshold; `auto` promotes groups of at least
+	 * `assemblyMinInstances` placements. All promoted occurrences keep the full
+	 * D1 global operator and physical certificate.
+	 */
+	assemblies: 'off' | 'shared' | 'auto';
+	/** Auto promotion threshold in assembly placements (multi-member aware). */
+	assemblyMinInstances: number;
+	/** Clearance between the member union bounds and the virtual cage, metres. */
+	assemblyCageMargin: number;
+	/** Hard byte cap for prototype-row cache residency plus active work. */
+	assemblyMemoryBytes: number;
 };
 
 export const DEFAULT_OPTIONS: DiffuseOptions = {
@@ -163,6 +177,10 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	portalGather: true,
 	paired: 'off',
 	pairedBudgetBytes: 2 * 1024 * 1024,
+	assemblies: 'off',
+	assemblyMinInstances: 16,
+	assemblyCageMargin: 0.04,
+	assemblyMemoryBytes: 8 * 1024 * 1024,
 };
 
 /** Classes an exchange or gather ray can end in, besides a patch index ≥ 0. */

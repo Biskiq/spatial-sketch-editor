@@ -5,7 +5,7 @@
  * publishes a real `d1`-closed view tile with owned pixels and zero page errors.
  */
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -45,6 +45,8 @@ async function waitForServer(timeoutMs = 30_000) {
 	throw new Error(`Vite preview server did not start at ${url}`);
 }
 
+const evidenceDir = process.argv[2] ? dirname(process.argv[2]) : join(here, 'evidence');
+await mkdir(evidenceDir, { recursive: true });
 const results = [];
 try {
 	await waitForServer();
@@ -86,7 +88,52 @@ try {
 				console.error('PREVIEW DIAG:', backend, JSON.stringify({ errors, ...diag }, null, 2));
 				throw err;
 			}
+			await page.waitForFunction(
+				() => (window.__biskiqSolidNavigation?.().bindings ?? 0) > 0,
+				null,
+				{ timeout: Number(process.env.G3_NAVIGATION_TIMEOUT ?? 60_000) },
+			);
 			const records = await page.evaluate(() => window.__BISKIQ_PERF_RECORDS__ ?? []);
+			const navigation = await page.evaluate(() => window.__biskiqSolidNavigation?.() ?? null);
+			const keepExploring = page.getByRole('button', { name: 'Keep exploring' });
+			if (await keepExploring.isVisible().catch(() => false)) {
+				await keepExploring.click();
+				await page.waitForTimeout(400);
+				const close = page.getByRole('button', { name: /close/i }).first();
+				if (await close.isVisible().catch(() => false)) await close.click();
+				else await page.keyboard.press('Escape');
+				await page.waitForTimeout(400);
+			}
+			const restShot = join(evidenceDir, `navigation-preview-${backend}-rest.png`);
+			await page.screenshot({ path: restShot });
+			// Continuous camera drag: the settled G3 tile hides on motion and the
+			// navigation material is the only solid-transmission producer.
+			const canvas = page.locator('canvas').first();
+			const box = await canvas.boundingBox();
+			const finalCountBefore = records.filter(
+				(r) => r.name === 'g3:pass' && r.detail?.final === true,
+			).length;
+			if (box) {
+				const cx = box.x + box.width / 2;
+				const cy = box.y + box.height / 2;
+				await page.mouse.move(cx, cy);
+				await page.mouse.down();
+				for (let i = 1; i <= 30; i += 1) {
+					await page.mouse.move(cx + i * 2, cy + i * 0.5);
+					await page.waitForTimeout(16);
+				}
+				await page.screenshot({
+					path: join(evidenceDir, `navigation-preview-${backend}-moving.png`),
+				});
+				await page.mouse.up();
+			}
+			const movingRecords = await page.evaluate(() => window.__BISKIQ_PERF_RECORDS__ ?? []);
+			const movingNavigation = await page.evaluate(
+				() => window.__biskiqSolidNavigation?.() ?? null,
+			);
+			const finalCountMoving = movingRecords.filter(
+				(r) => r.name === 'g3:pass' && r.detail?.final === true,
+			).length;
 			const d1Fine = records.filter((r) => r.name === 'skylight:bounce' && r.detail?.level === 'fine').at(-1)?.detail ?? null;
 			const g3Final = records.filter((r) => r.name === 'g3:pass' && r.detail?.final === true).at(-1)?.detail ?? null;
 			const gates = {
@@ -99,6 +146,14 @@ try {
 					g3Final?.width === 480 &&
 					Array.isArray(g3Final?.labels) &&
 					g3Final.labels.includes('tile-resolution-capped'),
+				navigationBound: (navigation?.bindings ?? 0) > 0,
+				navigationTable: (navigation?.tables ?? 0) > 0 && (navigation?.bytes ?? 0) > 0,
+				navigationLabels:
+					Array.isArray(navigation?.labels) &&
+					navigation.labels.includes('solid-navigation-table') &&
+					navigation.labels.includes('solid-navigation-raster'),
+				navigationMovingBound: (movingNavigation?.bindings ?? 0) > 0,
+				navigationTileHiddenOnMotion: finalCountMoving === finalCountBefore,
 				zeroPageErrors: errors.length === 0,
 			};
 			results.push({
@@ -107,6 +162,12 @@ try {
 				gates,
 				d1Fine,
 				g3Final,
+				navigation,
+				movingNavigation,
+				screenshots: [
+					`navigation-preview-${backend}-rest.png`,
+					`navigation-preview-${backend}-moving.png`,
+				],
 				errors,
 			});
 			await page.close();

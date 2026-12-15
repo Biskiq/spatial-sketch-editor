@@ -1,0 +1,1760 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "furnace": {
+      "pass": true,
+      "gates": {
+        "finalBiasWithin1Percent": true,
+        "rmseFallsAsInverseRoot": true,
+        "noStackMismatch": true,
+        "noUncertainPaths": true,
+        "shadingLeakBelowHalfPercent": true,
+        "ownedPixels": true
+      },
+      "firstPassMs": 295,
+      "totalMs": 9813,
+      "passes": [
+        {
+          "spp": 1,
+          "owned": 790,
+          "bias": 0.01737195084336503,
+          "rmse": 1.465252903051553,
+          "milliseconds": 136,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "traced-indirect"
+          ],
+          "paths": 790,
+          "vertices": 1818,
+          "roulette": 21,
+          "spectral": 310,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 4,
+          "owned": 790,
+          "bias": -0.006270005404634828,
+          "rmse": 0.3022611930085319,
+          "milliseconds": 226,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 3160,
+          "vertices": 7341,
+          "roulette": 91,
+          "spectral": 1233,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 16,
+          "owned": 790,
+          "bias": -0.004224653317790845,
+          "rmse": 0.09924137292154799,
+          "milliseconds": 557,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 12640,
+          "vertices": 29473,
+          "roulette": 369,
+          "spectral": 4945,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 64,
+          "owned": 790,
+          "bias": -0.0014873929164580645,
+          "rmse": 0.05119839323957177,
+          "milliseconds": 2195,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 50560,
+          "vertices": 118557,
+          "roulette": 1435,
+          "spectral": 19836,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 256,
+          "owned": 790,
+          "bias": -0.0019256194097247987,
+          "rmse": 0.027801140077372343,
+          "milliseconds": 9650,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "path-truncated",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 202240,
+          "vertices": 474889,
+          "roulette": 5773,
+          "spectral": 79384,
+          "coincident": 0,
+          "stackMismatch": 0
+        }
+      ]
+    },
+    "stage": {
+      "pass": true,
+      "backend": "webgpu",
+      "gates": {
+        "alignedToRasterSilhouette": true,
+        "ownedPixelsAreTheTile": true,
+        "unownedPixelsAreTheRaster": true,
+        "realD1ClosureUsed": true,
+        "secondaryCameraIsolated": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
+        "navigationTableReady": true,
+        "navigationTableShared": true,
+        "navigationLabels": true,
+        "asymmetricReadbackWitness": true,
+        "navigationRasterProduced": true,
+        "navigationCasesProduced": true,
+        "motionHidesTile": true,
+        "restartsAtRest": true,
+        "undoHidesTile": true,
+        "recoversAfterUndo": true,
+        "noD1NoTile": true
+      },
+      "tile": {
+        "width": 192,
+        "height": 128,
+        "spp": 64,
+        "owned": 3042,
+        "closure": "d1",
+        "closures": 129914,
+        "labels": [
+          "caustic-omitted",
+          "closure-diffuse-only",
+          "closure-directional-coupling",
+          "shading-normal-leak"
+        ],
+        "milliseconds": 15298,
+        "workerBytes": 1228800
+      },
+      "readback": {
+        "targetFlipped": false,
+        "canvasFlipped": false,
+        "witness": {
+          "pattern": "top-left-bright-asymmetric-quadrant",
+          "targetTopDown": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "targetBottomUp": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "canvasTopDown": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "canvasBottomUp": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "targetOrientation": "top-down",
+          "canvasOrientation": "top-down",
+          "detectsVerticalInversion": true,
+          "pass": true
+        }
+      },
+      "silhouetteMismatch": {
+        "pixels": 100,
+        "ofOwned": 3042,
+        "tileOnly": 100,
+        "rasterOnly": 0,
+        "matchedInterior": 2942,
+        "mismatchOfTileOwned": 0.0329
+      },
+      "ownedRelativeError": 0.0009600112040735892,
+      "rasterAbsoluteError": 0,
+      "secondaryCameraError": 0,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4996,
+        "maxHaloDip": 0.0113,
+        "target": 1.5
+      },
+      "frameMs": {
+        "withoutOverlay": 0.59,
+        "withOverlay": 0.51
+      },
+      "residency": {
+        "overlayTextureBytes": 196608,
+        "workerTileBytes": 1228800
+      },
+      "navigation": {
+        "stats": {
+          "tables": 2,
+          "bytes": 17936384,
+          "cpuBytes": 8968192,
+          "gpuBytes": 8968192,
+          "tableCpuBytes": 8968192,
+          "tableGpuBytes": 8968192,
+          "lastScratchBytes": 1499712,
+          "peakScratchBytes": 1499712,
+          "lastTransferBytes": 6725376,
+          "transferredBytes": 8968192,
+          "peakResidentBytes": 17936384,
+          "peakAccountedBytes": 19436096,
+          "patches": 512,
+          "bindings": 2,
+          "pending": 0,
+          "refusals": 0,
+          "tableRefusals": 0,
+          "nestedRefusals": 0,
+          "deformingRefusals": 0,
+          "budgetRefusals": 0,
+          "componentRefusals": 0,
+          "scaledRefusals": 0,
+          "labels": [
+            "solid-navigation-adaptive",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-cube-directions",
+            "solid-navigation-dispersion-approximate",
+            "solid-navigation-raster",
+            "solid-navigation-refused-cells",
+            "solid-navigation-subdivided",
+            "solid-navigation-table",
+            "solid-navigation-tir-chain",
+            "solid-navigation-transparent-pass",
+            "solid-navigation-validated"
+          ],
+          "lastTable": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+          "lastReason": null,
+          "install": "world:2|1|0|1"
+        },
+        "materials": [
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-tir-chain",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
+              ],
+              "patchCount": 384,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 384,
+              "supportHeight": 150,
+              "tableWidth": 1920,
+              "tableHeight": 217,
+              "bytes": 13450752,
+              "cpuBytes": 6725376,
+              "gpuBytes": 6725376,
+              "scratchBytes": 1499712,
+              "transferBytes": 6725376
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-tir-chain",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
+              ],
+              "patchCount": 128,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 128,
+              "supportHeight": 150,
+              "tableWidth": 640,
+              "tableHeight": 217,
+              "bytes": 4485632,
+              "cpuBytes": 2242816,
+              "gpuBytes": 2242816,
+              "scratchBytes": 1036544,
+              "transferBytes": 2242816
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "",
+            "table": null,
+            "reflection": null,
+            "transparent": false
+          }
+        ],
+        "cases": {
+          "syntheticLocalPmrem": {
+            "label": "synthetic-local-pmrem",
+            "description": "Synthetic 90-degree wall quadrant (wall 0.75, sky 1.5).",
+            "pmremProbe": [
+              1.125,
+              1.125,
+              1.125
+            ],
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.3415,
+                "meanSignedRelativeError": 0.0533,
+                "meanReference": 0.9657,
+                "meanNavigation": 0.9614,
+                "maxRelativeError": 1.3083
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.3632,
+                "meanSignedRelativeError": 0.0187,
+                "meanReference": 0.961,
+                "meanNavigation": 0.9298,
+                "maxRelativeError": 1.3083
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.8246,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.2286,
+                "meanSignedRelativeError": -0.1084,
+                "meanReference": 0.9657,
+                "meanNavigation": 0.8102,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.254,
+                "meanSignedRelativeError": -0.1377,
+                "meanReference": 0.961,
+                "meanNavigation": 0.7836,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.8246,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            }
+          },
+          "sceneMatchedWallPmrem": {
+            "label": "scene-matched-wall-pmrem",
+            "description": "Wall plane at z=-2.4 (x +/-6, y +/-4), wall 0.75, sky 1.5.",
+            "pmremProbe": [
+              0.75,
+              0.75,
+              0.75
+            ],
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.2488,
+                "meanSignedRelativeError": -0.2436,
+                "meanReference": 0.9657,
+                "meanNavigation": 0.6844,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.2735,
+                "meanSignedRelativeError": -0.2685,
+                "meanReference": 0.961,
+                "meanNavigation": 0.6619,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.8246,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.2497,
+                "meanSignedRelativeError": -0.2444,
+                "meanReference": 0.9657,
+                "meanNavigation": 0.6829,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.2744,
+                "meanSignedRelativeError": -0.2693,
+                "meanReference": 0.961,
+                "meanNavigation": 0.6605,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.8246,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            }
+          },
+          "uniformSky": {
+            "label": "uniform-sky",
+            "description": "Uniform sky 1.5 in both the G3 scene and local PMREM; no wall.",
+            "pmremProbe": [
+              1.5,
+              1.5,
+              1.5
+            ],
+            "stats": {
+              "tables": 2,
+              "bytes": 17936384,
+              "cpuBytes": 8968192,
+              "gpuBytes": 8968192,
+              "tableCpuBytes": 8968192,
+              "tableGpuBytes": 8968192,
+              "lastScratchBytes": 1036544,
+              "peakScratchBytes": 1499712,
+              "lastTransferBytes": 2242816,
+              "transferredBytes": 8968192,
+              "peakResidentBytes": 17936384,
+              "peakAccountedBytes": 18972928,
+              "patches": 512,
+              "bindings": 2,
+              "pending": 0,
+              "refusals": 0,
+              "tableRefusals": 0,
+              "nestedRefusals": 0,
+              "deformingRefusals": 0,
+              "budgetRefusals": 0,
+              "componentRefusals": 0,
+              "scaledRefusals": 0,
+              "labels": [
+                "solid-navigation-adaptive",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-cube-directions",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-refused-cells",
+                "solid-navigation-subdivided",
+                "solid-navigation-table",
+                "solid-navigation-tir-chain",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-validated"
+              ],
+              "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "lastReason": null,
+              "install": "world:4|0|0|0"
+            },
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.1015,
+                "meanSignedRelativeError": -0.0972,
+                "meanReference": 1.5006,
+                "meanNavigation": 1.3523,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.1007,
+                "meanSignedRelativeError": -0.0935,
+                "meanReference": 1.5005,
+                "meanNavigation": 1.3571,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 0.077,
+                "meanSignedRelativeError": 0.0154,
+                "meanReference": 1.4976,
+                "meanNavigation": 1.5,
+                "maxRelativeError": 0.5781
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.3377,
+                "meanSignedRelativeError": -0.3377,
+                "meanReference": 1.5006,
+                "meanNavigation": 0.9918,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.3373,
+                "meanSignedRelativeError": -0.3372,
+                "meanReference": 1.5005,
+                "meanNavigation": 0.9921,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 0.3241,
+                "meanSignedRelativeError": -0.3231,
+                "meanReference": 1.4976,
+                "meanNavigation": 1,
+                "maxRelativeError": 0.5134
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            },
+            "gates": {
+              "navigationBindingsReady": true,
+              "interiorRadiometryProduced": true,
+              "presentationMetricProduced": true
+            },
+            "pass": true
+          }
+        }
+      },
+      "stage": {
+        "requested": 5,
+        "published": 12,
+        "finals": 3,
+        "cancelled": 1,
+        "superseded": 1,
+        "refused": 0,
+        "shown": false,
+        "lastReason": "cancelled",
+        "withheldReason": null,
+        "refusedSolids": [],
+        "last": {
+          "view": "192x128|1.000000,0.000000,0.000000,0.000000,0.000000,0.9990138,-0.04440061,0.000000,0.000000,0.04440061,0.9990138,0.000000,0.05000000,0.3000000,4.500000,1.000000|1.831652,0.000000,0.000000,0.000000,0.000000,2.747477,0.000000,0.000000,0.000000,0.000000,-1.002004,-1.000000,0.000000,0.000000,-0.1002004,0.000000",
+          "width": 192,
+          "height": 128,
+          "spp": 64,
+          "owned": 3043,
+          "unresolved": 0,
+          "final": true,
+          "labels": [
+            "caustic-omitted",
+            "closure-unavailable",
+            "path-truncated",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "closure": "traced",
+          "stats": {
+            "paths": 194752,
+            "vertices": 621485,
+            "queries": 820890,
+            "triangles": 9409523,
+            "truncatedDepth": 2,
+            "truncatedWork": 0,
+            "roulette": 58978,
+            "spectral": 80151,
+            "closures": 0,
+            "closureMisses": 0,
+            "tracedIndirect": 131358,
+            "causticOmitted": 4778,
+            "stackOverflow": 0,
+            "stackMismatch": 0,
+            "coincident": 0,
+            "shadingLeak": 435,
+            "uncertain": {},
+            "labels": []
+          },
+          "milliseconds": 5071.899999976158,
+          "bytes": 1228800
+        },
+        "textureBytes": 196608
+      }
+    },
+    "navigationWitness": {
+      "backend": "webgpu",
+      "pass": true,
+      "gates": {
+        "allSolidsPass": true
+      },
+      "solids": [
+        {
+          "label": "slab",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 384,
+          "directionCount": 216,
+          "bytes": 13450752,
+          "stats": {
+            "triangles": 12,
+            "samples": 2148,
+            "branches": 6,
+            "patches": 384,
+            "subdivisions": 96,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 5190,
+            "refusedIntervals": 54964,
+            "invalidCells": 69730,
+            "validationCasts": 207294,
+            "casts": 541702,
+            "scratchBytes": 1499712,
+            "milliseconds": 960.6000000238419
+          },
+          "diagonal": 1.92873,
+          "queries": 144,
+          "referenceValid": 96,
+          "bothValid": 32,
+          "falseRefusals": 64,
+          "unexpectedValid": 0,
+          "coverage": 0.33333,
+          "refusalRate": 0.66667,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "maxNormalDot": 1,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0,
+          "maxAttenuationError": 0,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 961.1
+        },
+        {
+          "label": "stepped",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 352,
+          "directionCount": 216,
+          "bytes": 12330112,
+          "stats": {
+            "triangles": 20,
+            "samples": 2156,
+            "branches": 8,
+            "patches": 352,
+            "subdivisions": 88,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 6039,
+            "refusedIntervals": 50342,
+            "invalidCells": 65179,
+            "validationCasts": 186187,
+            "casts": 489099,
+            "scratchBytes": 1390272,
+            "milliseconds": 1013.2999999523163
+          },
+          "diagonal": 1.68819,
+          "queries": 240,
+          "referenceValid": 160,
+          "bothValid": 43,
+          "falseRefusals": 117,
+          "unexpectedValid": 0,
+          "coverage": 0.26875,
+          "refusalRate": 0.73125,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0.016157,
+          "maxNormalDot": 1,
+          "minDirectionDot": 0.999838,
+          "maxTransmissionError": 0.000246,
+          "maxAttenuationError": 0.008956,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 1013.3
+        },
+        {
+          "label": "concave",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 112,
+          "directionCount": 216,
+          "bytes": 3925312,
+          "stats": {
+            "triangles": 768,
+            "samples": 3893,
+            "branches": 1,
+            "patches": 112,
+            "subdivisions": 96,
+            "discardedPatches": 128,
+            "maxDepth": 3,
+            "refusedNodes": 8717,
+            "refusedIntervals": 35457,
+            "invalidCells": 22217,
+            "validationCasts": 45958,
+            "casts": 344795,
+            "scratchBytes": 747664,
+            "milliseconds": 8221.699999928474
+          },
+          "diagonal": 2.22189,
+          "queries": 288,
+          "referenceValid": 252,
+          "bothValid": 8,
+          "falseRefusals": 244,
+          "unexpectedValid": 0,
+          "coverage": 0.03175,
+          "refusalRate": 0.96825,
+          "maxOffsetError": 0.012722,
+          "maxDistanceError": 0.012675,
+          "maxNormalDot": 0.998509,
+          "minDirectionDot": 0.99954,
+          "maxTransmissionError": 0.000552,
+          "maxAttenuationError": 0.011639,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 8221.7
+        }
+      ],
+      "sphere": {
+        "label": "sphere",
+        "analytic": "sphere",
+        "labels": [
+          "solid-navigation-table",
+          "solid-navigation-analytic-sphere",
+          "solid-navigation-validated"
+        ],
+        "patchCount": 0,
+        "bytes": 0,
+        "queries": 576,
+        "expectedValid": 528,
+        "expectedTrapped": 48,
+        "diagonal": 2.59808,
+        "cpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0
+        },
+        "gpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "cpuMismatches": 0,
+          "maxOffsetError": 0.001198,
+          "maxDistanceError": 0.000376,
+          "minNormalDot": 0.998574,
+          "minDirectionDot": 0.998574,
+          "maxTransmissionError": 0.000288
+        },
+        "tolerance": {
+          "offset": 0.03,
+          "distance": 0.03,
+          "normalDot": 0.995,
+          "directionDot": 0.995,
+          "transmission": 0.015
+        },
+        "gates": {
+          "analyticSphereTable": true,
+          "cpuCoverageFull": true,
+          "cpuTrappedRefused": true,
+          "cpuBounded": true,
+          "gpuCoverageFull": true,
+          "gpuTrappedRefused": true,
+          "gpuMatchesCpu": true,
+          "gpuBounded": true
+        },
+        "pass": true
+      },
+      "tolerance": {
+        "offset": 0.03,
+        "distance": 0.03,
+        "normalDot": 0.995,
+        "directionDot": 0.995,
+        "transmission": 0.015
+      }
+    },
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "furnace": null,
+    "stage": {
+      "pass": true,
+      "backend": "webgl2",
+      "gates": {
+        "alignedToRasterSilhouette": true,
+        "ownedPixelsAreTheTile": true,
+        "unownedPixelsAreTheRaster": true,
+        "realD1ClosureUsed": true,
+        "secondaryCameraIsolated": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
+        "navigationTableReady": true,
+        "navigationTableShared": true,
+        "navigationLabels": true,
+        "asymmetricReadbackWitness": true,
+        "navigationRasterProduced": true,
+        "navigationCasesProduced": true,
+        "motionHidesTile": true,
+        "restartsAtRest": true,
+        "undoHidesTile": true,
+        "recoversAfterUndo": true,
+        "noD1NoTile": true
+      },
+      "tile": {
+        "width": 192,
+        "height": 128,
+        "spp": 64,
+        "owned": 3042,
+        "closure": "d1",
+        "closures": 130144,
+        "labels": [
+          "caustic-omitted",
+          "closure-diffuse-only",
+          "closure-directional-coupling",
+          "shading-normal-leak"
+        ],
+        "milliseconds": 10350,
+        "workerBytes": 1228800
+      },
+      "readback": {
+        "targetFlipped": true,
+        "canvasFlipped": false,
+        "witness": {
+          "pattern": "top-left-bright-asymmetric-quadrant",
+          "targetTopDown": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "targetBottomUp": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "canvasTopDown": [
+            1,
+            0,
+            0,
+            0
+          ],
+          "canvasBottomUp": [
+            0,
+            0,
+            1,
+            0
+          ],
+          "targetOrientation": "bottom-up",
+          "canvasOrientation": "top-down",
+          "detectsVerticalInversion": true,
+          "pass": true
+        }
+      },
+      "silhouetteMismatch": {
+        "pixels": 100,
+        "ofOwned": 3042,
+        "tileOnly": 100,
+        "rasterOnly": 0,
+        "matchedInterior": 2942,
+        "mismatchOfTileOwned": 0.0329
+      },
+      "ownedRelativeError": 0.000966292392168085,
+      "rasterAbsoluteError": 0,
+      "secondaryCameraError": 0,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4998,
+        "maxHaloDip": 0.0105,
+        "target": 1.5
+      },
+      "frameMs": {
+        "withoutOverlay": 0.75,
+        "withOverlay": 1.02
+      },
+      "residency": {
+        "overlayTextureBytes": 196608,
+        "workerTileBytes": 1228800
+      },
+      "navigation": {
+        "stats": {
+          "tables": 2,
+          "bytes": 17936384,
+          "cpuBytes": 8968192,
+          "gpuBytes": 8968192,
+          "tableCpuBytes": 8968192,
+          "tableGpuBytes": 8968192,
+          "lastScratchBytes": 1499712,
+          "peakScratchBytes": 1499712,
+          "lastTransferBytes": 6725376,
+          "transferredBytes": 8968192,
+          "peakResidentBytes": 17936384,
+          "peakAccountedBytes": 19436096,
+          "patches": 512,
+          "bindings": 2,
+          "pending": 0,
+          "refusals": 0,
+          "tableRefusals": 0,
+          "nestedRefusals": 0,
+          "deformingRefusals": 0,
+          "budgetRefusals": 0,
+          "componentRefusals": 0,
+          "scaledRefusals": 0,
+          "labels": [
+            "solid-navigation-adaptive",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-cube-directions",
+            "solid-navigation-dispersion-approximate",
+            "solid-navigation-raster",
+            "solid-navigation-refused-cells",
+            "solid-navigation-subdivided",
+            "solid-navigation-table",
+            "solid-navigation-tir-chain",
+            "solid-navigation-transparent-pass",
+            "solid-navigation-validated"
+          ],
+          "lastTable": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+          "lastReason": null,
+          "install": "world:1|1|0|1"
+        },
+        "materials": [
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-tir-chain",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
+              ],
+              "patchCount": 384,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 384,
+              "supportHeight": 150,
+              "tableWidth": 1920,
+              "tableHeight": 217,
+              "bytes": 13450752,
+              "cpuBytes": 6725376,
+              "gpuBytes": 6725376,
+              "scratchBytes": 1499712,
+              "transferBytes": 6725376
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-tir-chain",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
+              ],
+              "patchCount": 128,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 128,
+              "supportHeight": 150,
+              "tableWidth": 640,
+              "tableHeight": 217,
+              "bytes": 4485632,
+              "cpuBytes": 2242816,
+              "gpuBytes": 2242816,
+              "scratchBytes": 1036544,
+              "transferBytes": 2242816
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "",
+            "table": null,
+            "reflection": null,
+            "transparent": false
+          }
+        ],
+        "cases": {
+          "syntheticLocalPmrem": {
+            "label": "synthetic-local-pmrem",
+            "description": "Synthetic 90-degree wall quadrant (wall 0.75, sky 1.5).",
+            "pmremProbe": [
+              1.125,
+              1.125,
+              1.125
+            ],
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.3631,
+                "meanSignedRelativeError": 0.0506,
+                "meanReference": 0.9705,
+                "meanNavigation": 0.9614,
+                "maxRelativeError": 1.346
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.384,
+                "meanSignedRelativeError": 0.0161,
+                "meanReference": 0.9649,
+                "meanNavigation": 0.9298,
+                "maxRelativeError": 1.346
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.7986,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.2465,
+                "meanSignedRelativeError": -0.1145,
+                "meanReference": 0.9705,
+                "meanNavigation": 0.8102,
+                "maxRelativeError": 1.2001
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.2712,
+                "meanSignedRelativeError": -0.1436,
+                "meanReference": 0.9649,
+                "meanNavigation": 0.7836,
+                "maxRelativeError": 1.2001
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.7986,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            }
+          },
+          "sceneMatchedWallPmrem": {
+            "label": "scene-matched-wall-pmrem",
+            "description": "Wall plane at z=-2.4 (x +/-6, y +/-4), wall 0.75, sky 1.5.",
+            "pmremProbe": [
+              0.75,
+              0.75,
+              0.75
+            ],
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.255,
+                "meanSignedRelativeError": -0.2524,
+                "meanReference": 0.9705,
+                "meanNavigation": 0.6844,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.2795,
+                "meanSignedRelativeError": -0.277,
+                "meanReference": 0.9649,
+                "meanNavigation": 0.6619,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.7986,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.2556,
+                "meanSignedRelativeError": -0.2532,
+                "meanReference": 0.9705,
+                "meanNavigation": 0.6829,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.2801,
+                "meanSignedRelativeError": -0.2778,
+                "meanReference": 0.9649,
+                "meanNavigation": 0.6605,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 1,
+                "meanSignedRelativeError": -1,
+                "meanReference": 0.7986,
+                "meanNavigation": 0,
+                "maxRelativeError": 1
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            }
+          },
+          "uniformSky": {
+            "label": "uniform-sky",
+            "description": "Uniform sky 1.5 in both the G3 scene and local PMREM; no wall.",
+            "pmremProbe": [
+              1.5,
+              1.5,
+              1.5
+            ],
+            "stats": {
+              "tables": 2,
+              "bytes": 17936384,
+              "cpuBytes": 8968192,
+              "gpuBytes": 8968192,
+              "tableCpuBytes": 8968192,
+              "tableGpuBytes": 8968192,
+              "lastScratchBytes": 1036544,
+              "peakScratchBytes": 1499712,
+              "lastTransferBytes": 2242816,
+              "transferredBytes": 8968192,
+              "peakResidentBytes": 17936384,
+              "peakAccountedBytes": 18972928,
+              "patches": 512,
+              "bindings": 2,
+              "pending": 0,
+              "refusals": 0,
+              "tableRefusals": 0,
+              "nestedRefusals": 0,
+              "deformingRefusals": 0,
+              "budgetRefusals": 0,
+              "componentRefusals": 0,
+              "scaledRefusals": 0,
+              "labels": [
+                "solid-navigation-adaptive",
+                "solid-navigation-cell-fallback",
+                "solid-navigation-cube-directions",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-refused-cells",
+                "solid-navigation-subdivided",
+                "solid-navigation-table",
+                "solid-navigation-tir-chain",
+                "solid-navigation-transparent-pass",
+                "solid-navigation-validated"
+              ],
+              "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "lastReason": null,
+              "install": "world:3|0|0|0"
+            },
+            "authoritative": {
+              "source": "scene-linear-half-float-target",
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.1004,
+                "meanSignedRelativeError": -0.0949,
+                "meanReference": 1.4971,
+                "meanNavigation": 1.3523,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.0999,
+                "meanSignedRelativeError": -0.0905,
+                "meanReference": 1.496,
+                "meanNavigation": 1.3571,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 0.0872,
+                "meanSignedRelativeError": 0.0385,
+                "meanReference": 1.4651,
+                "meanNavigation": 1.5,
+                "maxRelativeError": 0.7131
+              }
+            },
+            "presentation": {
+              "source": "clipped-8-bit-canvas",
+              "authoritative": false,
+              "interior": {
+                "comparedPixels": 2942,
+                "meanRelativeError": 0.336,
+                "meanSignedRelativeError": -0.336,
+                "meanReference": 1.4971,
+                "meanNavigation": 0.9918,
+                "maxRelativeError": 1
+              },
+              "tileOwnedIncludingSilhouetteDisagreement": {
+                "comparedPixels": 3042,
+                "meanRelativeError": 0.3352,
+                "meanSignedRelativeError": -0.335,
+                "meanReference": 1.496,
+                "meanNavigation": 0.9921,
+                "maxRelativeError": 1
+              },
+              "silhouetteDisagreement": {
+                "comparedPixels": 100,
+                "meanRelativeError": 0.3106,
+                "meanSignedRelativeError": -0.3077,
+                "meanReference": 1.4651,
+                "meanNavigation": 1,
+                "maxRelativeError": 0.4748
+              }
+            },
+            "silhouette": {
+              "tileOwnedPixels": 3042,
+              "rasterCoveredPixels": 2942,
+              "matchedInteriorPixels": 2942,
+              "tileOnlyPixels": 100,
+              "rasterOnlyPixels": 0,
+              "mismatchedPixels": 100,
+              "mismatchOfTileOwned": 0.0329
+            },
+            "gates": {
+              "navigationBindingsReady": true,
+              "interiorRadiometryProduced": true,
+              "presentationMetricProduced": true
+            },
+            "pass": true
+          }
+        }
+      },
+      "stage": {
+        "requested": 5,
+        "published": 12,
+        "finals": 3,
+        "cancelled": 1,
+        "superseded": 1,
+        "refused": 0,
+        "shown": false,
+        "lastReason": "cancelled",
+        "withheldReason": null,
+        "refusedSolids": [],
+        "last": {
+          "view": "192x128|1.000000,0.000000,0.000000,0.000000,0.000000,0.9990138,-0.04440061,0.000000,0.000000,0.04440061,0.9990138,0.000000,0.05000000,0.3000000,4.500000,1.000000|1.831652,0.000000,0.000000,0.000000,0.000000,2.747477,0.000000,0.000000,0.000000,0.000000,-1.004008,-1.000000,0.000000,0.000000,-0.2004008,0.000000",
+          "width": 192,
+          "height": 128,
+          "spp": 64,
+          "owned": 3043,
+          "unresolved": 0,
+          "final": true,
+          "labels": [
+            "caustic-omitted",
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "closure": "traced",
+          "stats": {
+            "paths": 194752,
+            "vertices": 621447,
+            "queries": 821282,
+            "triangles": 9415063,
+            "truncatedDepth": 0,
+            "truncatedWork": 0,
+            "roulette": 58934,
+            "spectral": 80274,
+            "closures": 0,
+            "closureMisses": 0,
+            "tracedIndirect": 131438,
+            "causticOmitted": 4848,
+            "stackOverflow": 0,
+            "stackMismatch": 0,
+            "coincident": 0,
+            "shadingLeak": 419,
+            "uncertain": {},
+            "labels": []
+          },
+          "milliseconds": 5644,
+          "bytes": 1228800
+        },
+        "textureBytes": 196608
+      }
+    },
+    "navigationWitness": {
+      "backend": "webgl2",
+      "pass": true,
+      "gates": {
+        "allSolidsPass": true
+      },
+      "solids": [
+        {
+          "label": "slab",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 384,
+          "directionCount": 216,
+          "bytes": 13450752,
+          "stats": {
+            "triangles": 12,
+            "samples": 2148,
+            "branches": 6,
+            "patches": 384,
+            "subdivisions": 96,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 5190,
+            "refusedIntervals": 54964,
+            "invalidCells": 69730,
+            "validationCasts": 207294,
+            "casts": 541702,
+            "scratchBytes": 1499712,
+            "milliseconds": 666.1999999284744
+          },
+          "diagonal": 1.92873,
+          "queries": 144,
+          "referenceValid": 96,
+          "bothValid": 32,
+          "falseRefusals": 64,
+          "unexpectedValid": 0,
+          "coverage": 0.33333,
+          "refusalRate": 0.66667,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "maxNormalDot": 1,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0,
+          "maxAttenuationError": 0,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 666.5
+        },
+        {
+          "label": "stepped",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 352,
+          "directionCount": 216,
+          "bytes": 12330112,
+          "stats": {
+            "triangles": 20,
+            "samples": 2156,
+            "branches": 8,
+            "patches": 352,
+            "subdivisions": 88,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 6039,
+            "refusedIntervals": 50342,
+            "invalidCells": 65179,
+            "validationCasts": 186187,
+            "casts": 489099,
+            "scratchBytes": 1390272,
+            "milliseconds": 684.3000000715256
+          },
+          "diagonal": 1.68819,
+          "queries": 240,
+          "referenceValid": 160,
+          "bothValid": 43,
+          "falseRefusals": 117,
+          "unexpectedValid": 0,
+          "coverage": 0.26875,
+          "refusalRate": 0.73125,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0.016157,
+          "maxNormalDot": 1,
+          "minDirectionDot": 0.999838,
+          "maxTransmissionError": 0.000246,
+          "maxAttenuationError": 0.008956,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 684.3
+        },
+        {
+          "label": "concave",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 112,
+          "directionCount": 216,
+          "bytes": 3925312,
+          "stats": {
+            "triangles": 768,
+            "samples": 3893,
+            "branches": 1,
+            "patches": 112,
+            "subdivisions": 96,
+            "discardedPatches": 128,
+            "maxDepth": 3,
+            "refusedNodes": 8717,
+            "refusedIntervals": 35457,
+            "invalidCells": 22217,
+            "validationCasts": 45958,
+            "casts": 344795,
+            "scratchBytes": 747664,
+            "milliseconds": 5229.899999976158
+          },
+          "diagonal": 2.22189,
+          "queries": 288,
+          "referenceValid": 252,
+          "bothValid": 8,
+          "falseRefusals": 244,
+          "unexpectedValid": 0,
+          "coverage": 0.03175,
+          "refusalRate": 0.96825,
+          "maxOffsetError": 0.012722,
+          "maxDistanceError": 0.012675,
+          "maxNormalDot": 0.998509,
+          "minDirectionDot": 0.99954,
+          "maxTransmissionError": 0.000552,
+          "maxAttenuationError": 0.011639,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 5229.9
+        }
+      ],
+      "sphere": {
+        "label": "sphere",
+        "analytic": "sphere",
+        "labels": [
+          "solid-navigation-table",
+          "solid-navigation-analytic-sphere",
+          "solid-navigation-validated"
+        ],
+        "patchCount": 0,
+        "bytes": 0,
+        "queries": 576,
+        "expectedValid": 528,
+        "expectedTrapped": 48,
+        "diagonal": 2.59808,
+        "cpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0
+        },
+        "gpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "cpuMismatches": 0,
+          "maxOffsetError": 0.001198,
+          "maxDistanceError": 0.000376,
+          "minNormalDot": 0.998574,
+          "minDirectionDot": 0.998574,
+          "maxTransmissionError": 0.000288
+        },
+        "tolerance": {
+          "offset": 0.03,
+          "distance": 0.03,
+          "normalDot": 0.995,
+          "directionDot": 0.995,
+          "transmission": 0.015
+        },
+        "gates": {
+          "analyticSphereTable": true,
+          "cpuCoverageFull": true,
+          "cpuTrappedRefused": true,
+          "cpuBounded": true,
+          "gpuCoverageFull": true,
+          "gpuTrappedRefused": true,
+          "gpuMatchesCpu": true,
+          "gpuBounded": true
+        },
+        "pass": true
+      },
+      "tolerance": {
+        "offset": 0.03,
+        "distance": 0.03,
+        "normalDot": 0.995,
+        "directionDot": 0.995,
+        "transmission": 0.015
+      }
+    },
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  }
+]

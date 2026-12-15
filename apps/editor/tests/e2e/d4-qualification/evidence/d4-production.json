@@ -1,0 +1,3576 @@
+{
+  "production": {
+    "overrideUndo": [
+      {
+        "stage": "cold",
+        "wallMs": 552.44,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 1280,
+          "externalQueries": 4128,
+          "skippedInternal": 16352,
+          "reusedFraction": 0.7514705882352941,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00018615728364324013,
+            "bound": 0.0006485964219742434,
+            "contraction": 0.6763644836788332,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 57248,
+          "triangles": 523698,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 0,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": true,
+        "patchesRebuilt": 81,
+        "phaseMs": {
+          "patches": 13.501040999999532,
+          "exchange": 268.4388749999998,
+          "refine": 0.007375000001047738,
+          "operator": 0.006290999999691849,
+          "hierarchy": 127.51033400000051,
+          "shadows": 116.4424170000002,
+          "solve": 22.715707999999722,
+          "gather": 0.521999999999025,
+          "display": 0.009084000001166714
+        },
+        "memory": {
+          "operator": 776916,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6808689,
+          "scratch": 307360,
+          "previous": 0,
+          "peak": 7125649,
+          "transfer": 0
+        },
+        "retainedBytes": 6253889,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.1907797061627749,
+            0.1812407208546362,
+            0.16788614142324193
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2566525038129472,
+            2.1438198786223,
+            1.9858542033553936
+          ]
+        }
+      },
+      {
+        "stage": "override",
+        "wallMs": 52.11,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 1,
+          "tableMisses": 0,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00016352035718547597,
+            "bound": 0.0007629722450592619,
+            "contraction": 0.7826630570137013,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 2.4577079999999114,
+          "exchange": 14.308000000000902,
+          "refine": 0.005541999998968095,
+          "operator": 0.0005839999994350364,
+          "hierarchy": 0.006457999999838648,
+          "shadows": 3.6315000000013242,
+          "solve": 28.582249999999476,
+          "gather": 0.24295800000072632,
+          "display": 0.008457999998427113
+        },
+        "memory": {
+          "operator": 776916,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6808689,
+          "scratch": 307360,
+          "previous": 6808689,
+          "peak": 13934338,
+          "transfer": 0
+        },
+        "retainedBytes": 6253889,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19442213904808583,
+            0.1771395264650987,
+            0.16408714030451244
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.260294936698258,
+            2.1397186842327622,
+            1.9820552022366642
+          ]
+        },
+        "l2VsCold": 0.1403731003281607
+      },
+      {
+        "stage": "undo",
+        "wallMs": 40.58,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 1,
+          "tableMisses": 0,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00011264067608252049,
+            "bound": 0.0003872318239397159,
+            "contraction": 0.6763644836788332,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 2.470166999999492,
+          "exchange": 8.200000000000728,
+          "refine": 0.0030000000006111804,
+          "operator": 0.0007499999992433004,
+          "hierarchy": 0.0034159999995608814,
+          "shadows": 2.8626249999997526,
+          "solve": 23.967875000000276,
+          "gather": 0.2534169999998994,
+          "display": 0.0037920000013400568
+        },
+        "memory": {
+          "operator": 776916,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6808689,
+          "scratch": 307360,
+          "previous": 6808689,
+          "peak": 13934338,
+          "transfer": 0
+        },
+        "retainedBytes": 6253889,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19078051173379326,
+            0.18124132102083843,
+            0.16788669736667158
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2566533093839656,
+            2.143820478788502,
+            1.9858547592988232
+          ]
+        },
+        "l2VsCold": 0.000004783742117302084
+      },
+      {
+        "stage": "plateau-1",
+        "wallMs": 34.94,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 1,
+          "tableMisses": 0,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00011264067608252049,
+            "bound": 0.0003872318239397159,
+            "contraction": 0.6763644836788332,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 2.320458999998664,
+          "exchange": 9.68054100000154,
+          "refine": 0.002291999999215477,
+          "operator": 0.0005000000001018634,
+          "hierarchy": 0.0035420000003796304,
+          "shadows": 2.1158749999995052,
+          "solve": 17.018040999999357,
+          "gather": 0.22104200000103447,
+          "display": 0.002999999998792191
+        },
+        "memory": {
+          "operator": 776916,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6808689,
+          "scratch": 307360,
+          "previous": 6808689,
+          "peak": 13934338,
+          "transfer": 0
+        },
+        "retainedBytes": 6253889,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19078051173379326,
+            0.18124132102083843,
+            0.16788669736667158
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2566533093839656,
+            2.143820478788502,
+            1.9858547592988232
+          ]
+        },
+        "l2VsCold": 0.000004783742117302084
+      },
+      {
+        "stage": "plateau-2",
+        "wallMs": 31.89,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 1,
+          "tableMisses": 0,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00011264067608252049,
+            "bound": 0.0003872318239397159,
+            "contraction": 0.6763644836788332,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 1.6477080000004207,
+          "exchange": 6.629542000000583,
+          "refine": 0.0028330000004643807,
+          "operator": 0.0007910000003903406,
+          "hierarchy": 0.0044589999997697305,
+          "shadows": 5.038124999999127,
+          "solve": 15.668750000000728,
+          "gather": 0.21379199999864795,
+          "display": 0.0032920000012381934
+        },
+        "memory": {
+          "operator": 776916,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6808689,
+          "scratch": 307360,
+          "previous": 6808689,
+          "peak": 13934338,
+          "transfer": 0
+        },
+        "retainedBytes": 6253889,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19078051173379326,
+            0.18124132102083843,
+            0.16788669736667158
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2566533093839656,
+            2.143820478788502,
+            1.9858547592988232
+          ]
+        },
+        "l2VsCold": 0.000004783742117302084
+      },
+      {
+        "stage": "move",
+        "wallMs": 130.82,
+        "labels": [],
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 258,
+          "skippedInternal": 1022,
+          "reusedFraction": 0.7984375,
+          "tableHits": 1,
+          "tableMisses": 0,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00017763275101767562,
+            "bound": 0.000617623129653688,
+            "contraction": 0.676369758373647,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 1390,
+          "triangles": 14652,
+          "uncertain": 0,
+          "recast": 1132,
+          "retained": 69908,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": true,
+        "patchesRebuilt": 5,
+        "phaseMs": {
+          "patches": 3.1009589999994205,
+          "exchange": 37.50699999999961,
+          "refine": 0.002375000000029104,
+          "operator": 0.013167000000976259,
+          "hierarchy": 48.63579100000061,
+          "shadows": 16.700457999999344,
+          "solve": 21.862042000000656,
+          "gather": 0.42074999999749707,
+          "display": 0.004625000001396984
+        },
+        "memory": {
+          "operator": 777588,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 527680,
+          "assembly": 85216,
+          "retained": 6809361,
+          "scratch": 307360,
+          "previous": 6808689,
+          "peak": 13935010,
+          "transfer": 0
+        },
+        "retainedBytes": 6254561,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.190151026248901,
+            0.18064347485954968,
+            0.16733290302779347
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2560238238990733,
+            2.1432226326272135,
+            1.9853009649599451
+          ]
+        },
+        "l2VsCold": 0.022728067752032014
+      }
+    ],
+    "overrideUndoOff": [
+      {
+        "stage": "cold",
+        "wallMs": 703.78,
+        "labels": [],
+        "exchange": {
+          "rays": 72320,
+          "triangles": 682986,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 0,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": true,
+        "patchesRebuilt": 81,
+        "phaseMs": {
+          "patches": 8.982957999998689,
+          "exchange": 396.0239580000016,
+          "refine": 0.004416999998284155,
+          "operator": 0.06124999999883585,
+          "hierarchy": 75.94841700000143,
+          "shadows": 159.38016600000083,
+          "solve": 57.571249999999054,
+          "gather": 0.7168750000000728,
+          "display": 0.01541700000052515
+        },
+        "memory": {
+          "operator": 777084,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6730541,
+          "scratch": 307360,
+          "previous": 0,
+          "peak": 7037901,
+          "transfer": 0
+        },
+        "retainedBytes": 6168841,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19283561637320834,
+            0.18319383555454796,
+            0.16969534240842332
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2587084140233804,
+            2.1457729933222116,
+            1.987663404340575
+          ]
+        }
+      },
+      {
+        "stage": "override",
+        "wallMs": 41.26,
+        "labels": [],
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 0.5102079999996931,
+          "exchange": 6.141874999999345,
+          "refine": 0.0009170000012090895,
+          "operator": 0.0005409999994299142,
+          "hierarchy": 0.0029169999997975538,
+          "shadows": 2.1888749999998254,
+          "solve": 29.021042000000307,
+          "gather": 0.27012500000091677,
+          "display": 0.004582999999911408
+        },
+        "memory": {
+          "operator": 777084,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6730541,
+          "scratch": 307360,
+          "previous": 6730541,
+          "peak": 13768442,
+          "transfer": 0
+        },
+        "retainedBytes": 6168841,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.1957753362035833,
+            0.18017361884844085,
+            0.1668976679859242
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2616481338537557,
+            2.1427527766161045,
+            1.9848657299180759
+          ]
+        },
+        "l2VsCold": 0.14169142423311779
+      },
+      {
+        "stage": "undo",
+        "wallMs": 37.92,
+        "labels": [],
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 0.5079999999998108,
+          "exchange": 6.570292000000336,
+          "refine": 0.00112500000068394,
+          "operator": 0.0006249999987630872,
+          "hierarchy": 0.0035420000003796304,
+          "shadows": 2.45325000000048,
+          "solve": 25.20404100000087,
+          "gather": 0.23483399999895482,
+          "display": 0.003040999999939231
+        },
+        "memory": {
+          "operator": 777084,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6730541,
+          "scratch": 307360,
+          "previous": 6730541,
+          "peak": 13768442,
+          "transfer": 0
+        },
+        "retainedBytes": 6168841,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19283643757683527,
+            0.1831944733229411,
+            0.16969593318335588
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2587092352270077,
+            2.145773631090605,
+            1.9876639951155075
+          ]
+        },
+        "l2VsCold": 0.00000407731773522723
+      },
+      {
+        "stage": "plateau-1",
+        "wallMs": 32.83,
+        "labels": [],
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 0.5864170000004378,
+          "exchange": 7.970374999998967,
+          "refine": 0.0034159999995608814,
+          "operator": 0.0007499999992433004,
+          "hierarchy": 0.00520900000083202,
+          "shadows": 3.556958000001032,
+          "solve": 17.466999999998734,
+          "gather": 0.22241700000085984,
+          "display": 0.0032499999997526174
+        },
+        "memory": {
+          "operator": 777084,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6730541,
+          "scratch": 307360,
+          "previous": 6730541,
+          "peak": 13768442,
+          "transfer": 0
+        },
+        "retainedBytes": 6168841,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19283643757683527,
+            0.1831944733229411,
+            0.16969593318335588
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2587092352270077,
+            2.145773631090605,
+            1.9876639951155075
+          ]
+        },
+        "l2VsCold": 0.00000407731773522723
+      },
+      {
+        "stage": "plateau-2",
+        "wallMs": 28.17,
+        "labels": [],
+        "exchange": {
+          "rays": 0,
+          "triangles": 0,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 72320,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": false,
+        "patchesRebuilt": 0,
+        "phaseMs": {
+          "patches": 0.5435409999990952,
+          "exchange": 6.9180840000008175,
+          "refine": 0.005124999999679858,
+          "operator": 0.0010839999995368998,
+          "hierarchy": 0.005415999999968335,
+          "shadows": 2.037500000000364,
+          "solve": 15.949125000001004,
+          "gather": 0.20737499999995634,
+          "display": 0.0030829999996058177
+        },
+        "memory": {
+          "operator": 777084,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6730541,
+          "scratch": 307360,
+          "previous": 6730541,
+          "peak": 13768442,
+          "transfer": 0
+        },
+        "retainedBytes": 6168841,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19283643757683527,
+            0.1831944733229411,
+            0.16969593318335588
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2587092352270077,
+            2.145773631090605,
+            1.9876639951155075
+          ]
+        },
+        "l2VsCold": 0.00000407731773522723
+      },
+      {
+        "stage": "move",
+        "wallMs": 120.08,
+        "labels": [],
+        "exchange": {
+          "rays": 2412,
+          "triangles": 25686,
+          "uncertain": 0,
+          "recast": 1132,
+          "retained": 69908,
+          "buried": 0,
+          "removed": 0
+        },
+        "operatorRebuilt": true,
+        "patchesRebuilt": 5,
+        "phaseMs": {
+          "patches": 1.7827089999991586,
+          "exchange": 28.653458000000683,
+          "refine": 0.0026250000009895302,
+          "operator": 0.0083329999979469,
+          "hierarchy": 52.39325000000099,
+          "shadows": 13.186459000000468,
+          "solve": 21.26599999999962,
+          "gather": 0.2797500000015134,
+          "display": 0.0031249999992724042
+        },
+        "memory": {
+          "operator": 777804,
+          "solution": 27120,
+          "multigrid": 0,
+          "exchange": 4049920,
+          "shadows": 1337920,
+          "receivers": 3917,
+          "display": {},
+          "geometry": 534580,
+          "assembly": 0,
+          "retained": 6731261,
+          "scratch": 307360,
+          "previous": 6730541,
+          "peak": 13769162,
+          "transfer": 0
+        },
+        "retainedBytes": 6169561,
+        "receiver": {
+          "direct": [
+            0,
+            0,
+            0
+          ],
+          "sky": [
+            0,
+            0,
+            0
+          ],
+          "bounceOne": [
+            2.0658727976501723,
+            1.9625791577676637,
+            1.8179680619321517
+          ],
+          "remaining": [
+            0.19305711251879754,
+            0.1834042568375525,
+            0.16989025896531176
+          ],
+          "uncertain": [
+            0
+          ],
+          "total": [
+            2.2589299101689697,
+            2.145983414605216,
+            1.9878583208974634
+          ]
+        },
+        "l2VsCold": 0.020554084682576534
+      }
+    ],
+    "movement": {
+      "initialInstall": {
+        "occurrenceRecords": 81,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 6,
+        "blasBuilds": 0,
+        "blasReuses": 6,
+        "geometryBytes": 2200,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 1672,
+        "blasBytes": 364,
+        "tlasNodes": 161,
+        "tlasBytes": 9016,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 7.096560933321879,
+        "milliseconds": 0.9083329999994021
+      },
+      "movedInstall": {
+        "occurrenceRecords": 5,
+        "transformRecords": 5,
+        "removedRecords": 0,
+        "meshInstalls": 0,
+        "blasBuilds": 0,
+        "blasReuses": 0,
+        "geometryBytes": 2200,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 0,
+        "blasBytes": 364,
+        "tlasNodes": 161,
+        "tlasBytes": 9016,
+        "nodesRefit": 18,
+        "tlasBuilds": 0,
+        "tlasCost": 7.1020066774406105,
+        "milliseconds": 0.251166000000012
+      },
+      "shared": {
+        "arm": "shared",
+        "accepted": true,
+        "fallbackReason": null,
+        "groups": 1,
+        "instances": 16,
+        "promoted": 80,
+        "members": 5,
+        "localPatchesUnique": 20,
+        "prototypeRays": 0,
+        "externalQueries": 258,
+        "skippedInternal": 1022,
+        "reusedFraction": 0.7984375,
+        "tableHits": 1,
+        "tableMisses": 0,
+        "cacheBytes": 85216,
+        "cacheLiveBytes": 0,
+        "cacheEvictedLiveBytes": 0,
+        "cachePeakBytes": 94816,
+        "cacheBudgetBytes": 8388608,
+        "cacheReservedBytes": 85216,
+        "cacheEvictions": 0,
+        "workingBytes": 9600,
+        "certificate": {
+          "kind": "d1-physical",
+          "residual": 0.00017763275101767562,
+          "bound": 0.000617623129653688,
+          "contraction": 0.676369758373647,
+          "status": "converged"
+        },
+        "rejectedCertificate": null
+      },
+      "offL2": 0.021104373788473876,
+      "offMean": 0.020326616408478028,
+      "offReceiver": 0.0012862147727303382
+    },
+    "certificateFallback": {
+      "failed": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "non-finite-certificate",
+          "groups": 1,
+          "instances": 4,
+          "promoted": 20,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 320,
+          "externalQueries": 224,
+          "skippedInternal": 1056,
+          "reusedFraction": 0.66,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 46816,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 51616,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 46816,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": null,
+          "rejectedCertificate": {
+            "kind": "d1-physical",
+            "residual": null,
+            "bound": null,
+            "contraction": 0.7512512616224076,
+            "status": "invalid"
+          }
+        },
+        "memoryAssembly": 0,
+        "labels": [
+          "assembly-fallback",
+          "non-finite"
+        ],
+        "status": "invalid",
+        "quality": "invalid",
+        "exchangeRays": 8320,
+        "offExchangeRays": 8320
+      },
+      "recovered": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 4,
+          "promoted": 20,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 320,
+          "externalQueries": 224,
+          "skippedInternal": 1056,
+          "reusedFraction": 0.66,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 46816,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 51616,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 46816,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00009870969050207457,
+            "bound": 0.0004031539613604488,
+            "contraction": 0.7512512616224076,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": [],
+        "status": "converged",
+        "certificate": {
+          "kind": "d1-physical",
+          "residual": 0.00009870969050207457,
+          "bound": 0.0004031539613604488,
+          "contraction": 0.7512512616224076,
+          "status": "converged"
+        }
+      }
+    },
+    "memoryCeiling": {
+      "options": {
+        "patch": 1,
+        "rays": 32,
+        "maxRays": 64,
+        "assemblyCageMargin": 0.02,
+        "tolerance": 0.00001,
+        "assemblies": "shared",
+        "seed": 12
+      },
+      "ceilingBytes": 13552,
+      "cold": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        }
+      },
+      "fit": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 13552,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": []
+      },
+      "refused": {
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "assembly-memory-budget",
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 0,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 0,
+          "cacheBudgetBytes": 13551,
+          "cacheReservedBytes": 0,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": null,
+          "rejectedCertificate": null
+        },
+        "labels": [
+          "assembly-fallback"
+        ],
+        "status": "converged"
+      },
+      "recovered": {
+        "refinedRows": 8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 32,
+          "members": 2,
+          "localPatchesUnique": 2,
+          "prototypeRays": 128,
+          "externalQueries": 948,
+          "skippedInternal": 332,
+          "reusedFraction": 0.23579545454545456,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 8752,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 13552,
+          "cacheBudgetBytes": 13552,
+          "cacheReservedBytes": 8752,
+          "cacheEvictions": 0,
+          "workingBytes": 4800,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00005520578720785707,
+            "bound": 0.00007113098506336424,
+            "contraction": 0.17158982895695596,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "labels": []
+      }
+    },
+    "correlatedSampling": {
+      "reference": {
+        "arm": "off",
+        "rays": 512,
+        "seed": 99,
+        "status": "converged"
+      },
+      "occurrences": 16,
+      "panels": 32,
+      "uniqueCanonicalRows": 2,
+      "arms": {
+        "off": {
+          "samples": [
+            {
+              "seed": 1,
+              "perOccurrence": 0.1704353458134755,
+              "aggregate": 0.019744949302462497,
+              "effectiveIndependent": 74.5087515154693
+            },
+            {
+              "seed": 2,
+              "perOccurrence": 0.0832976560051044,
+              "aggregate": 0.00852450154031204,
+              "effectiveIndependent": 95.48333378663557
+            },
+            {
+              "seed": 3,
+              "perOccurrence": 0.09550288327991702,
+              "aggregate": 0.07891434586472305,
+              "effectiveIndependent": 1.4646067955159943
+            },
+            {
+              "seed": 4,
+              "perOccurrence": 0.13645212490002825,
+              "aggregate": 0.10140653424698466,
+              "effectiveIndependent": 1.810625889427613
+            },
+            {
+              "seed": 5,
+              "perOccurrence": 0.08312666815285072,
+              "aggregate": 0.04976095288236183,
+              "effectiveIndependent": 2.7906371471973053
+            },
+            {
+              "seed": 6,
+              "perOccurrence": 0.12073737332550108,
+              "aggregate": 0.05101182646936777,
+              "effectiveIndependent": 5.60198187773025
+            },
+            {
+              "seed": 7,
+              "perOccurrence": 0.10954066567881586,
+              "aggregate": 0.09039762236387962,
+              "effectiveIndependent": 1.4683741689795557
+            },
+            {
+              "seed": 8,
+              "perOccurrence": 0.15608753146641344,
+              "aggregate": 0.11083381354356026,
+              "effectiveIndependent": 1.983315798558422
+            }
+          ],
+          "meanPerOccurrence": 0.11939753107776327,
+          "meanAggregate": 0.06382431827670645,
+          "meanEffectiveIndependent": 23.138953372439254,
+          "medianEffectiveIndependent": 2.3869764728778637,
+          "minEffectiveIndependent": 1.4646067955159943,
+          "maxEffectiveIndependent": 95.48333378663557
+        },
+        "shared": {
+          "samples": [
+            {
+              "seed": 1,
+              "perOccurrence": 0.12270145280900331,
+              "aggregate": 0.100469036716437,
+              "effectiveIndependent": 1.4915400975460567
+            },
+            {
+              "seed": 2,
+              "perOccurrence": 0.09830308528926608,
+              "aggregate": 0.09300731452783115,
+              "effectiveIndependent": 1.1171206697326266
+            },
+            {
+              "seed": 3,
+              "perOccurrence": 0.07073088709417814,
+              "aggregate": 0.029627128482247855,
+              "effectiveIndependent": 5.699530580458901
+            },
+            {
+              "seed": 4,
+              "perOccurrence": 0.16442153985834435,
+              "aggregate": 0.15467882914270462,
+              "effectiveIndependent": 1.1299407478534456
+            },
+            {
+              "seed": 5,
+              "perOccurrence": 0.11976726654948423,
+              "aggregate": 0.07624104022444061,
+              "effectiveIndependent": 2.4677357300973792
+            },
+            {
+              "seed": 6,
+              "perOccurrence": 0.1591296619552307,
+              "aggregate": 0.14648686431243463,
+              "effectiveIndependent": 1.1800622433598071
+            },
+            {
+              "seed": 7,
+              "perOccurrence": 0.0795492356260275,
+              "aggregate": 0.0489707576643521,
+              "effectiveIndependent": 2.6387507827521337
+            },
+            {
+              "seed": 8,
+              "perOccurrence": 0.1497666043468832,
+              "aggregate": 0.17263797406682407,
+              "effectiveIndependent": 0.7525880266535899
+            }
+          ],
+          "meanPerOccurrence": 0.12054621669105219,
+          "meanAggregate": 0.10276486814215899,
+          "meanEffectiveIndependent": 2.059658609806742,
+          "medianEffectiveIndependent": 1.3358011704529318,
+          "minEffectiveIndependent": 0.7525880266535899,
+          "maxEffectiveIndependent": 5.699530580458901
+        }
+      },
+      "implication": "Repeated occurrences reuse the same prototype internal-exchange estimates, so they are not independent internal transport observations. G4 adaptive exchange and uncertainty accounting must key internal-exchange variance and refinement triggers to canonical prototype rows/tables rather than occurrence count; per-occurrence exterior casts remain independent. The off arm also shows a common error component from shared global scene coupling, so uncertainty must cover both couplings."
+    },
+    "fallback": {
+      "failed": {
+        "wallMs": 571.59,
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "assembly-memory-budget",
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 0,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 0,
+          "cacheBudgetBytes": 0,
+          "cacheReservedBytes": 0,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": null,
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 72320,
+          "triangles": 682404,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 0,
+          "buried": 0,
+          "removed": 0
+        },
+        "labels": [
+          "assembly-fallback"
+        ],
+        "status": "converged",
+        "quality": "provisional"
+      },
+      "repaired": {
+        "wallMs": 470.8,
+        "assembly": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 1,
+          "instances": 16,
+          "promoted": 80,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 1280,
+          "externalQueries": 4128,
+          "skippedInternal": 16352,
+          "reusedFraction": 0.7514705882352941,
+          "tableHits": 0,
+          "tableMisses": 1,
+          "cacheBytes": 85216,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 94816,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 85216,
+          "cacheEvictions": 0,
+          "workingBytes": 9600,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00018615728364324013,
+            "bound": 0.0006485964219742434,
+            "contraction": 0.6763644836788332,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "exchange": {
+          "rays": 57248,
+          "triangles": 523698,
+          "uncertain": 0,
+          "recast": 0,
+          "retained": 0,
+          "buried": 0,
+          "removed": 0
+        },
+        "labels": [],
+        "l2VsFailed": 0
+      },
+      "budgetAdmission": {
+        "accepted": {
+          "arm": "shared",
+          "accepted": true,
+          "fallbackReason": null,
+          "groups": 2,
+          "instances": 4,
+          "promoted": 20,
+          "members": 10,
+          "localPatchesUnique": 40,
+          "prototypeRays": 2560,
+          "externalQueries": 1045,
+          "skippedInternal": 4075,
+          "reusedFraction": 0.5305989583333334,
+          "tableHits": 0,
+          "tableMisses": 2,
+          "cacheBytes": 170432,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 178432,
+          "cacheBudgetBytes": 240000,
+          "cacheReservedBytes": 170432,
+          "cacheEvictions": 0,
+          "workingBytes": 8000,
+          "certificate": {
+            "kind": "d1-physical",
+            "residual": 0.00013123213858490246,
+            "bound": 0.00041575666202180525,
+            "contraction": 0.6774924001120572,
+            "status": "converged"
+          },
+          "rejectedCertificate": null
+        },
+        "refused": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "assembly-memory-budget",
+          "groups": 2,
+          "instances": 4,
+          "promoted": 20,
+          "members": 10,
+          "localPatchesUnique": 40,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 0,
+          "tableMisses": 2,
+          "cacheBytes": 0,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 0,
+          "cacheBudgetBytes": 100000,
+          "cacheReservedBytes": 0,
+          "cacheEvictions": 0,
+          "workingBytes": 8000,
+          "certificate": null,
+          "rejectedCertificate": null
+        },
+        "refusedLabels": [
+          "assembly-fallback"
+        ]
+      },
+      "portalMode": {
+        "wallMs": 264.61,
+        "assembly": {
+          "arm": "shared",
+          "accepted": false,
+          "fallbackReason": "portal-mode-active",
+          "groups": 1,
+          "instances": 4,
+          "promoted": 20,
+          "members": 5,
+          "localPatchesUnique": 20,
+          "prototypeRays": 0,
+          "externalQueries": 0,
+          "skippedInternal": 0,
+          "reusedFraction": 0,
+          "tableHits": 0,
+          "tableMisses": 0,
+          "cacheBytes": 0,
+          "cacheLiveBytes": 0,
+          "cacheEvictedLiveBytes": 0,
+          "cachePeakBytes": 0,
+          "cacheBudgetBytes": 8388608,
+          "cacheReservedBytes": 0,
+          "cacheEvictions": 0,
+          "workingBytes": 0,
+          "certificate": null,
+          "rejectedCertificate": null
+        },
+        "labels": [
+          "assembly-fallback"
+        ]
+      }
+    },
+    "highReflectance": {
+      "spec": {
+        "count": 16,
+        "roomColor": 0.85,
+        "cavityColor": 0.92
+      },
+      "refinement": [
+        {
+          "rays": 64,
+          "off": {
+            "wallMs": 669.32,
+            "status": "converged",
+            "solve": {
+              "residual": 0.00019199181380402663,
+              "bound": 0.0014253195204692254,
+              "q": 0.8593059368387272
+            },
+            "labels": [],
+            "exchangeRays": 72320,
+            "rawMass": 208.58873495269955,
+            "projectionMass": 118.40682897912676,
+            "projectionEdit": 0.5677,
+            "energy": 5106.934157735388,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.2441931058837417,
+                1.1819834505895543,
+                1.0948899331776927
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.146397279222956,
+                4.8890774152618075,
+                4.528829605716201
+              ]
+            }
+          },
+          "shared": {
+            "wallMs": 554.54,
+            "status": "converged",
+            "solve": {
+              "residual": 0.00020413258488982677,
+              "bound": 0.0014698096578984869,
+              "q": 0.8591503498274652
+            },
+            "labels": [],
+            "exchangeRays": 57248,
+            "rawMass": 208.65201619934567,
+            "projectionMass": 118.36659248506368,
+            "projectionEdit": 0.5673,
+            "energy": 5123.606916194765,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.2431168328201925,
+                1.180960991179183,
+                1.0939428128817694
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.145321006159406,
+                4.888054955851437,
+                4.527882485420278
+              ]
+            },
+            "assembly": {
+              "arm": "shared",
+              "accepted": true,
+              "fallbackReason": null,
+              "groups": 1,
+              "instances": 16,
+              "promoted": 80,
+              "members": 5,
+              "localPatchesUnique": 20,
+              "prototypeRays": 1280,
+              "externalQueries": 4128,
+              "skippedInternal": 16352,
+              "reusedFraction": 0.7514705882352941,
+              "tableHits": 0,
+              "tableMisses": 1,
+              "cacheBytes": 85216,
+              "cacheLiveBytes": 0,
+              "cacheEvictedLiveBytes": 0,
+              "cachePeakBytes": 94816,
+              "cacheBudgetBytes": 8388608,
+              "cacheReservedBytes": 85216,
+              "cacheEvictions": 0,
+              "workingBytes": 9600,
+              "certificate": {
+                "kind": "d1-physical",
+                "residual": 0.00020413258488982677,
+                "bound": 0.0014698096578984869,
+                "contraction": 0.8591503498274652,
+                "status": "converged"
+              },
+              "rejectedCertificate": null
+            },
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.00020413258488982677,
+              "bound": 0.0014698096578984869,
+              "contraction": 0.8591503498274652,
+              "status": "converged"
+            }
+          },
+          "accuracy": {
+            "l2SharedOff": 0.028715707523604472,
+            "meanSharedOff": 0.038619171035363525,
+            "receiverSharedOff": 0.00020913136028072595
+          }
+        },
+        {
+          "rays": 128,
+          "off": {
+            "wallMs": 1782.97,
+            "status": "converged",
+            "solve": {
+              "residual": 0.00018135445556799468,
+              "bound": 0.0013292947449728744,
+              "q": 0.8583175600882793
+            },
+            "labels": [],
+            "exchangeRays": 144640,
+            "rawMass": 208.71413078467938,
+            "projectionMass": 97.72773344019815,
+            "projectionEdit": 0.4682,
+            "energy": 5165.093613815952,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.2716205288986564,
+                1.2080395024537234,
+                1.1190260654308177
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.173824702237871,
+                4.915133467125977,
+                4.552965737969326
+              ]
+            }
+          },
+          "shared": {
+            "wallMs": 2934.25,
+            "status": "converged",
+            "solve": {
+              "residual": 0.000182341215014592,
+              "bound": 0.001343222548044943,
+              "q": 0.8581850152888199
+            },
+            "labels": [],
+            "exchangeRays": 114448,
+            "rawMass": 208.62237297704036,
+            "projectionMass": 98.09855251266397,
+            "projectionEdit": 0.4702,
+            "energy": 5163.8270208105005,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.2708751895432437,
+                1.2073314300660816,
+                1.1183701667980548
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.173079362882458,
+                4.914425394738335,
+                4.552309839336563
+              ]
+            },
+            "assembly": {
+              "arm": "shared",
+              "accepted": true,
+              "fallbackReason": null,
+              "groups": 1,
+              "instances": 16,
+              "promoted": 80,
+              "members": 5,
+              "localPatchesUnique": 20,
+              "prototypeRays": 2560,
+              "externalQueries": 8208,
+              "skippedInternal": 32752,
+              "reusedFraction": 0.7525735294117647,
+              "tableHits": 0,
+              "tableMisses": 1,
+              "cacheBytes": 162016,
+              "cacheLiveBytes": 0,
+              "cacheEvictedLiveBytes": 0,
+              "cachePeakBytes": 171616,
+              "cacheBudgetBytes": 8388608,
+              "cacheReservedBytes": 162016,
+              "cacheEvictions": 0,
+              "workingBytes": 9600,
+              "certificate": {
+                "kind": "d1-physical",
+                "residual": 0.000182341215014592,
+                "bound": 0.001343222548044943,
+                "contraction": 0.8581850152888199,
+                "status": "converged"
+              },
+              "rejectedCertificate": null
+            },
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.000182341215014592,
+              "bound": 0.001343222548044943,
+              "contraction": 0.8581850152888199,
+              "status": "converged"
+            }
+          },
+          "accuracy": {
+            "l2SharedOff": 0.016170485725631834,
+            "meanSharedOff": 0.026878935881908792,
+            "receiverSharedOff": 0.0001440596460661794
+          }
+        },
+        {
+          "rays": 256,
+          "off": {
+            "wallMs": 2807.22,
+            "status": "converged",
+            "solve": {
+              "residual": 0.0001908316448746561,
+              "bound": 0.0013810421436690303,
+              "q": 0.8571934493635172
+            },
+            "labels": [],
+            "exchangeRays": 289280,
+            "rawMass": 208.64859892602564,
+            "projectionMass": 78.57725217120333,
+            "projectionEdit": 0.3766,
+            "energy": 5155.372812141187,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.2814980959138103,
+                1.21742319111812,
+                1.1277183244041533
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.183702269253025,
+                4.924517155790373,
+                4.561657996942662
+              ]
+            }
+          },
+          "shared": {
+            "wallMs": 5697.94,
+            "status": "converged",
+            "solve": {
+              "residual": 0.00018631035993932343,
+              "bound": 0.0013627807714211581,
+              "q": 0.8577638995953264
+            },
+            "labels": [],
+            "exchangeRays": 229072,
+            "rawMass": 208.62407744295058,
+            "projectionMass": 78.95444696018662,
+            "projectionEdit": 0.3785,
+            "energy": 5157.677516710181,
+            "receiver": {
+              "direct": [
+                0,
+                0,
+                0
+              ],
+              "sky": [
+                0,
+                0,
+                0
+              ],
+              "bounceOne": [
+                3.9022041733392143,
+                3.7070939646722536,
+                3.4339396725385085
+              ],
+              "remaining": [
+                1.283018999605087,
+                1.2188680496248325,
+                1.1290567196524761
+              ],
+              "uncertain": [
+                0
+              ],
+              "total": [
+                5.185223172944301,
+                4.925962014297086,
+                4.562996392190985
+              ]
+            },
+            "assembly": {
+              "arm": "shared",
+              "accepted": true,
+              "fallbackReason": null,
+              "groups": 1,
+              "instances": 16,
+              "promoted": 80,
+              "members": 5,
+              "localPatchesUnique": 20,
+              "prototypeRays": 5120,
+              "externalQueries": 16592,
+              "skippedInternal": 65328,
+              "reusedFraction": 0.7505514705882353,
+              "tableHits": 0,
+              "tableMisses": 1,
+              "cacheBytes": 315616,
+              "cacheLiveBytes": 0,
+              "cacheEvictedLiveBytes": 0,
+              "cachePeakBytes": 325216,
+              "cacheBudgetBytes": 8388608,
+              "cacheReservedBytes": 315616,
+              "cacheEvictions": 0,
+              "workingBytes": 9600,
+              "certificate": {
+                "kind": "d1-physical",
+                "residual": 0.00018631035993932343,
+                "bound": 0.0013627807714211581,
+                "contraction": 0.8577638995953264,
+                "status": "converged"
+              },
+              "rejectedCertificate": null
+            },
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.00018631035993932343,
+              "bound": 0.0013627807714211581,
+              "contraction": 0.8577638995953264,
+              "status": "converged"
+            }
+          },
+          "accuracy": {
+            "l2SharedOff": 0.010091655664842132,
+            "meanSharedOff": 0.01161993572634664,
+            "receiverSharedOff": 0.00029340105049968754
+          }
+        }
+      ],
+      "conservation": {
+        "retiredBoundaryResponseRefinement": [
+          {
+            "rays": 32,
+            "conservationMean": 0.3449,
+            "meanSqrtRays": 1.951
+          },
+          {
+            "rays": 64,
+            "conservationMean": 0.2039,
+            "meanSqrtRays": 1.631
+          },
+          {
+            "rays": 128,
+            "conservationMean": 0.1404,
+            "meanSqrtRays": 1.588
+          },
+          {
+            "rays": 256,
+            "conservationMean": 0.1022,
+            "meanSqrtRays": 1.635
+          },
+          {
+            "rays": 512,
+            "conservationMean": 0.0729,
+            "meanSqrtRays": 1.65
+          },
+          {
+            "rays": 1024,
+            "conservationMean": 0.0434,
+            "meanSqrtRays": 1.389
+          }
+        ],
+        "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): consistent with Monte Carlo convergence, which does not prove the absence of systematic bias. That response/factor/cut/FP16 machinery was removed.",
+        "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement, consistent with Monte Carlo convergence without proving absent systematic bias, and no compressed projected-flux equation remains."
+      }
+    },
+    "singleMemberControl": {
+      "wallMs": {
+        "off": 229.83,
+        "shared": 467.86
+      },
+      "offArm": null,
+      "shared": {
+        "arm": "shared",
+        "accepted": true,
+        "fallbackReason": null,
+        "groups": 1,
+        "instances": 4,
+        "promoted": 4,
+        "members": 1,
+        "localPatchesUnique": 6,
+        "prototypeRays": 384,
+        "externalQueries": 1536,
+        "skippedInternal": 0,
+        "reusedFraction": 0,
+        "tableHits": 0,
+        "tableMisses": 1,
+        "cacheBytes": 25744,
+        "cacheLiveBytes": 0,
+        "cacheEvictedLiveBytes": 0,
+        "cachePeakBytes": 28848,
+        "cacheBudgetBytes": 8388608,
+        "cacheReservedBytes": 25744,
+        "cacheEvictions": 0,
+        "workingBytes": 3104,
+        "certificate": {
+          "kind": "d1-physical",
+          "residual": 0.0005423327565612368,
+          "bound": 0.0013315368868666731,
+          "contraction": 0.5918192891279022,
+          "status": "converged"
+        },
+        "rejectedCertificate": null
+      },
+      "offExchangeRays": 22016,
+      "sharedExchangeRays": 22400,
+      "l2SharedOff": 0.012168551585119784,
+      "note": "Tested convex box single-member bays have zero internal exchange reuse and prototype rows add cast overhead. This negative result is limited to tested convex box geometry; concave single-member geometry may still offer reusable internal exchange."
+    },
+    "adoption": {
+      "productionAssemblies": "off",
+      "productionMinInstances": 16,
+      "productionCapsule": [
+        "assemblyMinInstances",
+        "assemblyCageMargin",
+        "assemblyMemoryBytes"
+      ],
+      "productionOptionsHasAssemblies": false,
+      "explicitModes": [
+        "shared",
+        "auto"
+      ],
+      "qualified": true,
+      "automaticEnabled": false,
+      "crossover": {
+        "series": [
+          {
+            "count": 1,
+            "offMs": 202.88,
+            "sharedMs": 243.34,
+            "sharedOverOff": 1.199,
+            "sharedSavesMs": -40.47,
+            "offExchangeRays": 29440,
+            "sharedExchangeRays": 29698,
+            "sharedExchangeRayRatio": 1.009,
+            "sharedPrototypeRays": 1280,
+            "sharedExternalQueries": 258,
+            "sharedSkippedInternal": 1022,
+            "cacheBytes": 85216,
+            "cachePeakBytes": 88816,
+            "cacheReservedBytes": 85216,
+            "workingBytes": 3600,
+            "bytesPerPlacement": 85216,
+            "memoryLedgerAssembly": 85216,
+            "installMs": 2.2,
+            "installGeometryBytes": 2200,
+            "installMeshInstalls": 6
+          },
+          {
+            "count": 4,
+            "offMs": 237,
+            "sharedMs": 214.08,
+            "sharedOverOff": 0.903,
+            "sharedSavesMs": 22.91,
+            "offExchangeRays": 33280,
+            "sharedExchangeRays": 30472,
+            "sharedExchangeRayRatio": 0.916,
+            "sharedPrototypeRays": 1280,
+            "sharedExternalQueries": 1032,
+            "sharedSkippedInternal": 4088,
+            "cacheBytes": 85216,
+            "cachePeakBytes": 90016,
+            "cacheReservedBytes": 85216,
+            "workingBytes": 4800,
+            "bytesPerPlacement": 21304,
+            "memoryLedgerAssembly": 85216,
+            "installMs": 3.01,
+            "installGeometryBytes": 2200,
+            "installMeshInstalls": 6
+          },
+          {
+            "count": 16,
+            "offMs": 588.07,
+            "sharedMs": 474.87,
+            "sharedOverOff": 0.808,
+            "sharedSavesMs": 113.2,
+            "offExchangeRays": 72320,
+            "sharedExchangeRays": 57248,
+            "sharedExchangeRayRatio": 0.792,
+            "sharedPrototypeRays": 1280,
+            "sharedExternalQueries": 4128,
+            "sharedSkippedInternal": 16352,
+            "cacheBytes": 85216,
+            "cachePeakBytes": 94816,
+            "cacheReservedBytes": 85216,
+            "workingBytes": 9600,
+            "bytesPerPlacement": 5326,
+            "memoryLedgerAssembly": 85216,
+            "installMs": 8.1,
+            "installGeometryBytes": 2200,
+            "installMeshInstalls": 6
+          },
+          {
+            "count": 48,
+            "offMs": 1528.45,
+            "sharedMs": 1056.96,
+            "sharedOverOff": 0.692,
+            "sharedSavesMs": 471.49,
+            "offExchangeRays": 164480,
+            "sharedExchangeRays": 116704,
+            "sharedExchangeRayRatio": 0.71,
+            "sharedPrototypeRays": 1280,
+            "sharedExternalQueries": 12384,
+            "sharedSkippedInternal": 49056,
+            "cacheBytes": 85216,
+            "cachePeakBytes": 107616,
+            "cacheReservedBytes": 85216,
+            "workingBytes": 22400,
+            "bytesPerPlacement": 1775.33,
+            "memoryLedgerAssembly": 85216,
+            "installMs": 18.05,
+            "installGeometryBytes": 2200,
+            "installMeshInstalls": 6
+          }
+        ],
+        "fasterThanOffCounts": [
+          4,
+          16,
+          48
+        ],
+        "firstInstanceCountFasterThanOff": 4,
+        "negativeCrossover": false
+      },
+      "note": "Shared prototype rows are an explicit opt-in arm (assemblies: shared or auto with threshold 16). Production remains assemblies: off; enabling an automatic default needs a separate adoption decision."
+    }
+  },
+  "series": [
+    {
+      "count": 1,
+      "spec": {
+        "side": 0.9,
+        "depth": 0.9,
+        "spacing": 1.35,
+        "room": [
+          5,
+          3,
+          5
+        ]
+      },
+      "accuracy": {
+        "l2SharedOff": 0.0017171210791827173,
+        "meanSharedOff": 0.0035662262407683896,
+        "l2OffSeedNoiseFloor": 0.03708856139179108,
+        "meanOffSeedNoiseFloor": 0.006232204172567762,
+        "receiverSharedOff": 0.00018475284540825045,
+        "receiverOffSeedNoiseFloor": 0.1474298710624792,
+        "sharedReusedFraction": 0.39921875
+      },
+      "receivers": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          3.325677863549572,
+          3.1593939703720935,
+          2.9265965199236232
+        ],
+        "remaining": [
+          2.872701536771016,
+          2.729066459932464,
+          2.5279773523584943
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          6.198379400320588,
+          5.888460430304558,
+          5.4545738722821175
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 202.88,
+          "installMs": 1.07,
+          "patches": 460,
+          "patchesRebuilt": 6,
+          "operatorNonzeros": 37136,
+          "operatorBytes": 458516,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 29440,
+            "triangles": 256360,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 4.193958999999722,
+            "exchange": 111.46891600000026,
+            "refine": 0.003499999999803549,
+            "operator": 0.008499999999912689,
+            "hierarchy": 30.834709000000203,
+            "shadows": 38.62483299999985,
+            "solve": 13.665292000000136,
+            "gather": 2.4597499999999854,
+            "display": 0.008957999999893218
+          },
+          "retainedBytes": 2656037,
+          "memory": {
+            "operator": 458516,
+            "solution": 11040,
+            "multigrid": 0,
+            "exchange": 1648640,
+            "shadows": 544640,
+            "receivers": 4241,
+            "display": {},
+            "geometry": 219560,
+            "assembly": 0,
+            "retained": 2886637,
+            "scratch": 125120,
+            "previous": 0,
+            "peak": 3011757,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.0001990871901333957,
+            "bound": 0.0006495267180917668,
+            "q": 0.6807954230563995,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            202.88,
+            234.11
+          ]
+        },
+        "offSeed2": {
+          "wallMs": 194.61,
+          "installMs": 1.77,
+          "patches": 460,
+          "patchesRebuilt": 6,
+          "operatorNonzeros": 37330,
+          "operatorBytes": 460844,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 29440,
+            "triangles": 256412,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 2.9399170000001504,
+            "exchange": 111.80924999999979,
+            "refine": 0.004457999999885942,
+            "operator": 0.010833999999704247,
+            "hierarchy": 28.471875000000182,
+            "shadows": 36.56200000000035,
+            "solve": 12.746874999999818,
+            "gather": 0.7364579999998568,
+            "display": 0.006499999999959982
+          },
+          "retainedBytes": 2658377,
+          "memory": {
+            "operator": 460844,
+            "solution": 11040,
+            "multigrid": 0,
+            "exchange": 1648640,
+            "shadows": 544640,
+            "receivers": 4253,
+            "display": {},
+            "geometry": 219560,
+            "assembly": 0,
+            "retained": 2888977,
+            "scratch": 125120,
+            "previous": 0,
+            "peak": 3014097,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00019642793404472947,
+            "bound": 0.0006198654922953845,
+            "q": 0.6759402733987405,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            194.61
+          ]
+        },
+        "shared": {
+          "wallMs": 243.34,
+          "installMs": 2.2,
+          "patches": 460,
+          "patchesRebuilt": 6,
+          "operatorNonzeros": 37126,
+          "operatorBytes": 458396,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 29698,
+            "triangles": 257984,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 7.420666999999867,
+            "exchange": 146.32708300000013,
+            "refine": 0.004417000000103144,
+            "operator": 0.009125000000040018,
+            "hierarchy": 36.0574160000001,
+            "shadows": 36.71549999999979,
+            "solve": 13.880749999999807,
+            "gather": 0.795292000000245,
+            "display": 0.012541999999939435
+          },
+          "retainedBytes": 2741133,
+          "memory": {
+            "operator": 458396,
+            "solution": 11040,
+            "multigrid": 0,
+            "exchange": 1648640,
+            "shadows": 544640,
+            "receivers": 4241,
+            "display": {},
+            "geometry": 219360,
+            "assembly": 85216,
+            "retained": 2971533,
+            "scratch": 125120,
+            "previous": 0,
+            "peak": 3100253,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00020548799836528353,
+            "bound": 0.000660236298759334,
+            "q": 0.6798074172239326,
+            "sweeps": 10
+          },
+          "assembly": {
+            "arm": "shared",
+            "accepted": true,
+            "fallbackReason": null,
+            "groups": 1,
+            "instances": 1,
+            "promoted": 5,
+            "members": 5,
+            "localPatchesUnique": 20,
+            "prototypeRays": 1280,
+            "externalQueries": 258,
+            "skippedInternal": 1022,
+            "reusedFraction": 0.39921875,
+            "tableHits": 0,
+            "tableMisses": 1,
+            "cacheBytes": 85216,
+            "cacheLiveBytes": 0,
+            "cacheEvictedLiveBytes": 0,
+            "cachePeakBytes": 88816,
+            "cacheBudgetBytes": 8388608,
+            "cacheReservedBytes": 85216,
+            "cacheEvictions": 0,
+            "workingBytes": 3600,
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.00020548799836528353,
+              "bound": 0.000660236298759334,
+              "contraction": 0.6798074172239326,
+              "status": "converged"
+            },
+            "rejectedCertificate": null
+          },
+          "runMs": [
+            275.02,
+            243.34
+          ]
+        }
+      },
+      "cost": {
+        "offMs": 202.88,
+        "sharedMs": 243.34,
+        "sharedOverOff": 1.199,
+        "sharedSavesMs": -40.47,
+        "offExchangeRays": 29440,
+        "sharedExchangeRays": 29698,
+        "sharedExchangeRayRatio": 1.009,
+        "sharedPrototypeRays": 1280,
+        "sharedExternalQueries": 258,
+        "sharedSkippedInternal": 1022,
+        "cacheBytes": 85216,
+        "cachePeakBytes": 88816,
+        "cacheReservedBytes": 85216,
+        "workingBytes": 3600,
+        "bytesPerPlacement": 85216,
+        "memoryLedgerAssembly": 85216,
+        "installMs": 2.2,
+        "installGeometryBytes": 2200,
+        "installMeshInstalls": 6
+      }
+    },
+    {
+      "count": 4,
+      "spec": {
+        "side": 0.9,
+        "depth": 0.9,
+        "spacing": 1.35,
+        "room": [
+          5,
+          3,
+          5
+        ]
+      },
+      "accuracy": {
+        "l2SharedOff": 0.004956899591176987,
+        "meanSharedOff": 0.06765691261384366,
+        "l2OffSeedNoiseFloor": 0.04106429888534543,
+        "meanOffSeedNoiseFloor": 0.05283257993259697,
+        "receiverSharedOff": 0.0003916081655453568,
+        "receiverOffSeedNoiseFloor": 0.04307851610576159,
+        "sharedReusedFraction": 0.63875
+      },
+      "receivers": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          4.5633969585242085,
+          4.335227110597998,
+          4.015789323501304
+        ],
+        "remaining": [
+          1.3972088191071625,
+          1.3273483781518036,
+          1.229543760814303
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          5.960605777631371,
+          5.662575488749802,
+          5.2453330843156065
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 237,
+          "installMs": 2.55,
+          "patches": 520,
+          "patchesRebuilt": 21,
+          "operatorNonzeros": 34642,
+          "operatorBytes": 430268,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 33280,
+            "triangles": 302346,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 3.4392499999999018,
+            "exchange": 144.85683300000028,
+            "refine": 0.0035419999994701357,
+            "operator": 0.0066660000002229935,
+            "hierarchy": 25.810625000000073,
+            "shadows": 49.304709,
+            "solve": 11.633208000000195,
+            "gather": 0.5039579999993293,
+            "display": 0.006624999999985448
+          },
+          "retainedBytes": 2913725,
+          "memory": {
+            "operator": 430268,
+            "solution": 12480,
+            "multigrid": 0,
+            "exchange": 1863680,
+            "shadows": 615680,
+            "receivers": 4097,
+            "display": {},
+            "geometry": 248720,
+            "assembly": 0,
+            "retained": 3174925,
+            "scratch": 141440,
+            "previous": 0,
+            "peak": 3316365,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00012385881650045505,
+            "bound": 0.00039781735313461635,
+            "q": 0.6778156571428744,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            237,
+            243.46
+          ]
+        },
+        "offSeed2": {
+          "wallMs": 259.06,
+          "installMs": 2.14,
+          "patches": 520,
+          "patchesRebuilt": 21,
+          "operatorNonzeros": 34550,
+          "operatorBytes": 429164,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 33280,
+            "triangles": 302640,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 4.4818750000004,
+            "exchange": 159.5087910000002,
+            "refine": 0.004791999999724794,
+            "operator": 0.008125000000291038,
+            "hierarchy": 29.22308299999986,
+            "shadows": 52.04991699999937,
+            "solve": 11.062250000000859,
+            "gather": 0.49187499999970896,
+            "display": 0.013832999999976892
+          },
+          "retainedBytes": 2912633,
+          "memory": {
+            "operator": 429164,
+            "solution": 12480,
+            "multigrid": 0,
+            "exchange": 1863680,
+            "shadows": 615680,
+            "receivers": 4109,
+            "display": {},
+            "geometry": 248720,
+            "assembly": 0,
+            "retained": 3173833,
+            "scratch": 141440,
+            "previous": 0,
+            "peak": 3315273,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00014226388345028873,
+            "bound": 0.00045654045460716443,
+            "q": 0.6789610292732376,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            259.06
+          ]
+        },
+        "shared": {
+          "wallMs": 214.08,
+          "installMs": 3.01,
+          "patches": 520,
+          "patchesRebuilt": 21,
+          "operatorNonzeros": 34608,
+          "operatorBytes": 429860,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 30472,
+            "triangles": 271612,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 5.114500000000135,
+            "exchange": 121.6736249999999,
+            "refine": 0.0027500000001055014,
+            "operator": 0.004750000000058208,
+            "hierarchy": 23.166957999999795,
+            "shadows": 50.27475000000004,
+            "solve": 12.016208000000006,
+            "gather": 0.4936250000000655,
+            "display": 0.004958999999871594
+          },
+          "retainedBytes": 2998533,
+          "memory": {
+            "operator": 429860,
+            "solution": 12480,
+            "multigrid": 0,
+            "exchange": 1863680,
+            "shadows": 615680,
+            "receivers": 4097,
+            "display": {},
+            "geometry": 246720,
+            "assembly": 85216,
+            "retained": 3257733,
+            "scratch": 141440,
+            "previous": 0,
+            "peak": 3403973,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.000130264186200435,
+            "bound": 0.0004126458572768764,
+            "q": 0.6774836359216732,
+            "sweeps": 10
+          },
+          "assembly": {
+            "arm": "shared",
+            "accepted": true,
+            "fallbackReason": null,
+            "groups": 1,
+            "instances": 4,
+            "promoted": 20,
+            "members": 5,
+            "localPatchesUnique": 20,
+            "prototypeRays": 1280,
+            "externalQueries": 1032,
+            "skippedInternal": 4088,
+            "reusedFraction": 0.63875,
+            "tableHits": 0,
+            "tableMisses": 1,
+            "cacheBytes": 85216,
+            "cacheLiveBytes": 0,
+            "cacheEvictedLiveBytes": 0,
+            "cachePeakBytes": 90016,
+            "cacheBudgetBytes": 8388608,
+            "cacheReservedBytes": 85216,
+            "cacheEvictions": 0,
+            "workingBytes": 4800,
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.000130264186200435,
+              "bound": 0.0004126458572768764,
+              "contraction": 0.6774836359216732,
+              "status": "converged"
+            },
+            "rejectedCertificate": null
+          },
+          "runMs": [
+            214.08,
+            262.82
+          ]
+        }
+      },
+      "cost": {
+        "offMs": 237,
+        "sharedMs": 214.08,
+        "sharedOverOff": 0.903,
+        "sharedSavesMs": 22.91,
+        "offExchangeRays": 33280,
+        "sharedExchangeRays": 30472,
+        "sharedExchangeRayRatio": 0.916,
+        "sharedPrototypeRays": 1280,
+        "sharedExternalQueries": 1032,
+        "sharedSkippedInternal": 4088,
+        "cacheBytes": 85216,
+        "cachePeakBytes": 90016,
+        "cacheReservedBytes": 85216,
+        "workingBytes": 4800,
+        "bytesPerPlacement": 21304,
+        "memoryLedgerAssembly": 85216,
+        "installMs": 3.01,
+        "installGeometryBytes": 2200,
+        "installMeshInstalls": 6
+      }
+    },
+    {
+      "count": 16,
+      "spec": {
+        "side": 0.9,
+        "depth": 0.9,
+        "spacing": 1.35,
+        "room": [
+          7.4,
+          3,
+          7.4
+        ]
+      },
+      "accuracy": {
+        "l2SharedOff": 0.02124409961670111,
+        "meanSharedOff": 0.021904945866274794,
+        "l2OffSeedNoiseFloor": 0.04046232104937595,
+        "meanOffSeedNoiseFloor": 0.028544405651091512,
+        "receiverSharedOff": 0.0009102149696122699,
+        "receiverOffSeedNoiseFloor": 0.3557762695328127,
+        "sharedReusedFraction": 0.7514705882352941
+      },
+      "receivers": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          2.0658727976501723,
+          1.9625791577676637,
+          1.8179680619321517
+        ],
+        "remaining": [
+          0.1907797061627749,
+          0.1812407208546362,
+          0.16788614142324193
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          2.2566525038129472,
+          2.1438198786223,
+          1.9858542033553936
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 588.07,
+          "installMs": 5.99,
+          "patches": 1130,
+          "patchesRebuilt": 81,
+          "operatorNonzeros": 62120,
+          "operatorBytes": 777084,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 72320,
+            "triangles": 682986,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 7.619333000000552,
+            "exchange": 370.1897090000002,
+            "refine": 0.0036249999993742676,
+            "operator": 0.006749999999556167,
+            "hierarchy": 53.16916600000059,
+            "shadows": 130.6837089999999,
+            "solve": 21.817291000000296,
+            "gather": 0.8544169999995574,
+            "display": 0.00483299999996234
+          },
+          "retainedBytes": 6168841,
+          "memory": {
+            "operator": 777084,
+            "solution": 27120,
+            "multigrid": 0,
+            "exchange": 4049920,
+            "shadows": 1337920,
+            "receivers": 3917,
+            "display": {},
+            "geometry": 534580,
+            "assembly": 0,
+            "retained": 6730541,
+            "scratch": 307360,
+            "previous": 0,
+            "peak": 7037901,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00015656434632482785,
+            "bound": 0.0005522342975244379,
+            "q": 0.6773598952929502,
+            "sweeps": 11
+          },
+          "assembly": null,
+          "runMs": [
+            588.07,
+            766.7
+          ]
+        },
+        "offSeed2": {
+          "wallMs": 615.33,
+          "installMs": 18.33,
+          "patches": 1130,
+          "patchesRebuilt": 81,
+          "operatorNonzeros": 62090,
+          "operatorBytes": 776724,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 72320,
+            "triangles": 682744,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 23.44250000000011,
+            "exchange": 375.2948750000005,
+            "refine": 0.003666999999950349,
+            "operator": 0.007750000000669388,
+            "hierarchy": 68.42733299999963,
+            "shadows": 113.62137499999972,
+            "solve": 28.940082999999504,
+            "gather": 0.7565420000000813,
+            "display": 0.004417000000103144
+          },
+          "retainedBytes": 6168517,
+          "memory": {
+            "operator": 776724,
+            "solution": 27120,
+            "multigrid": 0,
+            "exchange": 4049920,
+            "shadows": 1337920,
+            "receivers": 3953,
+            "display": {},
+            "geometry": 534580,
+            "assembly": 0,
+            "retained": 6730217,
+            "scratch": 307360,
+            "previous": 0,
+            "peak": 7037577,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00015283684848910184,
+            "bound": 0.0005386923961197232,
+            "q": 0.6777345074334511,
+            "sweeps": 11
+          },
+          "assembly": null,
+          "runMs": [
+            615.33
+          ]
+        },
+        "shared": {
+          "wallMs": 474.87,
+          "installMs": 8.1,
+          "patches": 1130,
+          "patchesRebuilt": 81,
+          "operatorNonzeros": 62106,
+          "operatorBytes": 776916,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 57248,
+            "triangles": 523698,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 10.626874999999927,
+            "exchange": 267.6747089999999,
+            "refine": 0.0039160000005722395,
+            "operator": 0.008915999999771884,
+            "hierarchy": 52.34033399999953,
+            "shadows": 117.24591700000019,
+            "solve": 22.503125000000182,
+            "gather": 1.2463749999997162,
+            "display": 0.004125000000385626
+          },
+          "retainedBytes": 6253889,
+          "memory": {
+            "operator": 776916,
+            "solution": 27120,
+            "multigrid": 0,
+            "exchange": 4049920,
+            "shadows": 1337920,
+            "receivers": 3917,
+            "display": {},
+            "geometry": 527680,
+            "assembly": 85216,
+            "retained": 6808689,
+            "scratch": 307360,
+            "previous": 0,
+            "peak": 7125649,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00018615728364324013,
+            "bound": 0.0006485964219742434,
+            "q": 0.6763644836788332,
+            "sweeps": 11
+          },
+          "assembly": {
+            "arm": "shared",
+            "accepted": true,
+            "fallbackReason": null,
+            "groups": 1,
+            "instances": 16,
+            "promoted": 80,
+            "members": 5,
+            "localPatchesUnique": 20,
+            "prototypeRays": 1280,
+            "externalQueries": 4128,
+            "skippedInternal": 16352,
+            "reusedFraction": 0.7514705882352941,
+            "tableHits": 0,
+            "tableMisses": 1,
+            "cacheBytes": 85216,
+            "cacheLiveBytes": 0,
+            "cacheEvictedLiveBytes": 0,
+            "cachePeakBytes": 94816,
+            "cacheBudgetBytes": 8388608,
+            "cacheReservedBytes": 85216,
+            "cacheEvictions": 0,
+            "workingBytes": 9600,
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.00018615728364324013,
+              "bound": 0.0006485964219742434,
+              "contraction": 0.6763644836788332,
+              "status": "converged"
+            },
+            "rejectedCertificate": null
+          },
+          "runMs": [
+            478.49,
+            474.87
+          ]
+        }
+      },
+      "cost": {
+        "offMs": 588.07,
+        "sharedMs": 474.87,
+        "sharedOverOff": 0.808,
+        "sharedSavesMs": 113.2,
+        "offExchangeRays": 72320,
+        "sharedExchangeRays": 57248,
+        "sharedExchangeRayRatio": 0.792,
+        "sharedPrototypeRays": 1280,
+        "sharedExternalQueries": 4128,
+        "sharedSkippedInternal": 16352,
+        "cacheBytes": 85216,
+        "cachePeakBytes": 94816,
+        "cacheReservedBytes": 85216,
+        "workingBytes": 9600,
+        "bytesPerPlacement": 5326,
+        "memoryLedgerAssembly": 85216,
+        "installMs": 8.1,
+        "installGeometryBytes": 2200,
+        "installMeshInstalls": 6
+      }
+    },
+    {
+      "count": 48,
+      "spec": {
+        "side": 0.9,
+        "depth": 0.9,
+        "spacing": 1.35,
+        "room": [
+          11.450000000000001,
+          3,
+          11.450000000000001
+        ]
+      },
+      "accuracy": {
+        "l2SharedOff": 0.0220939565368791,
+        "meanSharedOff": 0.035735710066412144,
+        "l2OffSeedNoiseFloor": 0.05367155094925569,
+        "meanOffSeedNoiseFloor": 0.049122644984626235,
+        "receiverSharedOff": 0.0002557346931985763,
+        "receiverOffSeedNoiseFloor": 0.9470054803028619,
+        "sharedReusedFraction": 0.7821428571428571
+      },
+      "receivers": {
+        "direct": [
+          0,
+          0,
+          0
+        ],
+        "sky": [
+          0,
+          0,
+          0
+        ],
+        "bounceOne": [
+          0.5743903396430596,
+          0.5456708226609066,
+          0.5054634988858925
+        ],
+        "remaining": [
+          0.13738654125886376,
+          0.13051721419592055,
+          0.12090015630780006
+        ],
+        "uncertain": [
+          0
+        ],
+        "total": [
+          0.7117768809019234,
+          0.6761880368568272,
+          0.6263636551936925
+        ]
+      },
+      "arms": {
+        "off": {
+          "wallMs": 1528.45,
+          "installMs": 19.43,
+          "patches": 2570,
+          "patchesRebuilt": 241,
+          "operatorNonzeros": 121912,
+          "operatorBytes": 1534908,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 164480,
+            "triangles": 1586048,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 22.743000000000393,
+            "exchange": 933.4299579999988,
+            "refine": 0.00483400000121037,
+            "operator": 0.006417000000510598,
+            "hierarchy": 253.41345799999908,
+            "shadows": 264.1521250000005,
+            "solve": 44.921540999999706,
+            "gather": 1.402541999999812,
+            "display": 0.006292000000030384
+          },
+          "retainedBytes": 13792513,
+          "memory": {
+            "operator": 1534908,
+            "solution": 61680,
+            "multigrid": 0,
+            "exchange": 9210880,
+            "shadows": 3042880,
+            "receivers": 3845,
+            "display": {},
+            "geometry": 1210520,
+            "assembly": 0,
+            "retained": 15064713,
+            "scratch": 699040,
+            "previous": 0,
+            "peak": 15763753,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.0002346342657508771,
+            "bound": 0.0008190748237035618,
+            "q": 0.6772613806894439,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            1537.79,
+            1528.45
+          ]
+        },
+        "offSeed2": {
+          "wallMs": 1491.67,
+          "installMs": 16.66,
+          "patches": 2570,
+          "patchesRebuilt": 241,
+          "operatorNonzeros": 121656,
+          "operatorBytes": 1531836,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 164480,
+            "triangles": 1586496,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 21.087625000000116,
+            "exchange": 998.1675830000004,
+            "refine": 0.00408400000014808,
+            "operator": 0.00908299999900919,
+            "hierarchy": 142.1482500000002,
+            "shadows": 272.22920800000065,
+            "solve": 47.37816699999894,
+            "gather": 0.8818330000012793,
+            "display": 0.01220899999862013
+          },
+          "retainedBytes": 13789429,
+          "memory": {
+            "operator": 1531836,
+            "solution": 61680,
+            "multigrid": 0,
+            "exchange": 9210880,
+            "shadows": 3042880,
+            "receivers": 3833,
+            "display": {},
+            "geometry": 1210520,
+            "assembly": 0,
+            "retained": 15061629,
+            "scratch": 699040,
+            "previous": 0,
+            "peak": 15760669,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.0002690206468063394,
+            "bound": 0.0009245704779913867,
+            "q": 0.6769756068858026,
+            "sweeps": 10
+          },
+          "assembly": null,
+          "runMs": [
+            1491.67
+          ]
+        },
+        "shared": {
+          "wallMs": 1056.96,
+          "installMs": 18.05,
+          "patches": 2570,
+          "patchesRebuilt": 241,
+          "operatorNonzeros": 121868,
+          "operatorBytes": 1534380,
+          "operatorRebuilt": true,
+          "refinedRows": 0,
+          "exchange": {
+            "rays": 116704,
+            "triangles": 1086520,
+            "uncertain": 0,
+            "recast": 0,
+            "retained": 0,
+            "buried": 0,
+            "removed": 0
+          },
+          "phaseMs": {
+            "patches": 34.42183400000067,
+            "exchange": 616.8658749999995,
+            "refine": 0.004208000000289758,
+            "operator": 0.009874999999738066,
+            "hierarchy": 94.25775000000067,
+            "shadows": 259.01174999999967,
+            "solve": 43.98633299999892,
+            "gather": 0.8908750000009604,
+            "display": 0.003416999999899417
+          },
+          "retainedBytes": 13877201,
+          "memory": {
+            "operator": 1534380,
+            "solution": 61680,
+            "multigrid": 0,
+            "exchange": 9210880,
+            "shadows": 3042880,
+            "receivers": 3845,
+            "display": {},
+            "geometry": 1193920,
+            "assembly": 85216,
+            "retained": 15132801,
+            "scratch": 699040,
+            "previous": 0,
+            "peak": 15854241,
+            "transfer": 0
+          },
+          "labels": [],
+          "status": "converged",
+          "quality": "qualified",
+          "solve": {
+            "residual": 0.00024672872134079427,
+            "bound": 0.0008826466665696214,
+            "q": 0.6770455355263767,
+            "sweeps": 10
+          },
+          "assembly": {
+            "arm": "shared",
+            "accepted": true,
+            "fallbackReason": null,
+            "groups": 1,
+            "instances": 48,
+            "promoted": 240,
+            "members": 5,
+            "localPatchesUnique": 20,
+            "prototypeRays": 1280,
+            "externalQueries": 12384,
+            "skippedInternal": 49056,
+            "reusedFraction": 0.7821428571428571,
+            "tableHits": 0,
+            "tableMisses": 1,
+            "cacheBytes": 85216,
+            "cacheLiveBytes": 0,
+            "cacheEvictedLiveBytes": 0,
+            "cachePeakBytes": 107616,
+            "cacheBudgetBytes": 8388608,
+            "cacheReservedBytes": 85216,
+            "cacheEvictions": 0,
+            "workingBytes": 22400,
+            "certificate": {
+              "kind": "d1-physical",
+              "residual": 0.00024672872134079427,
+              "bound": 0.0008826466665696214,
+              "contraction": 0.6770455355263767,
+              "status": "converged"
+            },
+            "rejectedCertificate": null
+          },
+          "runMs": [
+            1056.96,
+            1101.58
+          ]
+        }
+      },
+      "cost": {
+        "offMs": 1528.45,
+        "sharedMs": 1056.96,
+        "sharedOverOff": 0.692,
+        "sharedSavesMs": 471.49,
+        "offExchangeRays": 164480,
+        "sharedExchangeRays": 116704,
+        "sharedExchangeRayRatio": 0.71,
+        "sharedPrototypeRays": 1280,
+        "sharedExternalQueries": 12384,
+        "sharedSkippedInternal": 49056,
+        "cacheBytes": 85216,
+        "cachePeakBytes": 107616,
+        "cacheReservedBytes": 85216,
+        "workingBytes": 22400,
+        "bytesPerPlacement": 1775.33,
+        "memoryLedgerAssembly": 85216,
+        "installMs": 18.05,
+        "installGeometryBytes": 2200,
+        "installMeshInstalls": 6
+      }
+    }
+  ],
+  "geometry": {
+    "movement": {
+      "initialInstall": {
+        "occurrenceRecords": 81,
+        "transformRecords": 0,
+        "removedRecords": 0,
+        "meshInstalls": 6,
+        "blasBuilds": 0,
+        "blasReuses": 6,
+        "geometryBytes": 2200,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 1672,
+        "blasBytes": 364,
+        "tlasNodes": 161,
+        "tlasBytes": 9016,
+        "nodesRefit": 0,
+        "tlasBuilds": 1,
+        "tlasCost": 7.096560933321879,
+        "milliseconds": 0.9083329999994021
+      },
+      "movedInstall": {
+        "occurrenceRecords": 5,
+        "transformRecords": 5,
+        "removedRecords": 0,
+        "meshInstalls": 0,
+        "blasBuilds": 0,
+        "blasReuses": 0,
+        "geometryBytes": 2200,
+        "textureBytes": 0,
+        "textureUploadBytes": 0,
+        "meshUploadBytes": 0,
+        "blasBytes": 364,
+        "tlasNodes": 161,
+        "tlasBytes": 9016,
+        "nodesRefit": 18,
+        "tlasBuilds": 0,
+        "tlasCost": 7.1020066774406105,
+        "milliseconds": 0.251166000000012
+      }
+    },
+    "note": "BV1 compute packing and capture geometry reuse are owned outside D4 and tested in geometry.test.ts; D4 adds byte-bounded prototype-row tables and reuses rows/tables only after rigid transformations."
+  },
+  "conservation": {
+    "retiredBoundaryResponseRefinement": [
+      {
+        "rays": 32,
+        "conservationMean": 0.3449,
+        "meanSqrtRays": 1.951
+      },
+      {
+        "rays": 64,
+        "conservationMean": 0.2039,
+        "meanSqrtRays": 1.631
+      },
+      {
+        "rays": 128,
+        "conservationMean": 0.1404,
+        "meanSqrtRays": 1.588
+      },
+      {
+        "rays": 256,
+        "conservationMean": 0.1022,
+        "meanSqrtRays": 1.635
+      },
+      {
+        "rays": 512,
+        "conservationMean": 0.0729,
+        "meanSqrtRays": 1.65
+      },
+      {
+        "rays": 1024,
+        "conservationMean": 0.0434,
+        "meanSqrtRays": 1.389
+      }
+    ],
+    "retiredBoundaryConclusion": "The old boundary projected-flux mismatch fell like 1/sqrt(rays) (mean 0.3449 at 32 to 0.0434 at 1024, no constant floor): consistent with Monte Carlo convergence, which does not prove the absence of systematic bias. That response/factor/cut/FP16 machinery was removed.",
+    "retainedSharedConclusion": "The retained shared arm feeds the single D1 balance-projected operator. Both arms converge with finite physical bounds at 0.92/0.85 reflectance under mutual coupling; shared-off L2 and receiver error shrink with ray refinement, consistent with Monte Carlo convergence without proving absent systematic bias, and no compressed projected-flux equation remains."
+  }
+}
