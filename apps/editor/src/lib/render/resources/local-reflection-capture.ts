@@ -10,10 +10,7 @@
  */
 import { CubeReflectionMapping, HalfFloatType, LinearFilter, LinearSRGBColorSpace } from 'three';
 import { CubeRenderTarget, type WebGPURenderer } from 'three/webgpu';
-import type {
-	OpticalCoordinator,
-	OpticalWorkToken,
-} from '../optics/coordinator';
+import type { OpticalCoordinator, OpticalWorkToken } from '../optics/coordinator';
 import type { Epoch } from '../optics/types';
 import { beginCaptureScope, type CaptureScopeOwner } from '../capture-scope';
 import { boundsDistance, type LocalBounds3 } from '../reflection/local-reflection-geometry';
@@ -210,8 +207,7 @@ async function realizeLocalCapture(context: {
 	const closeToken = (): void => {
 		if (token !== null) coordinator?.close(token);
 	};
-	const signal =
-		token !== null ? AbortSignal.any([requestSignal, token.signal]) : requestSignal;
+	const signal = token !== null ? AbortSignal.any([requestSignal, token.signal]) : requestSignal;
 	if (isDisposed() || signal.aborted) {
 		closeToken();
 		throw captureAbortError();
@@ -221,10 +217,7 @@ async function realizeLocalCapture(context: {
 		token === null || (coordinator !== null && coordinator.isCurrent(token));
 	const guards: LocalPmremGuards = {
 		isCurrent: () =>
-			!isDisposed() &&
-			!signal.aborted &&
-			deps.epoch() === expectedEpoch &&
-			tokenCurrent(),
+			!isDisposed() && !signal.aborted && deps.epoch() === expectedEpoch && tokenCurrent(),
 		reason: () =>
 			signal.aborted
 				? 'capture-aborted'
@@ -238,7 +231,7 @@ async function realizeLocalCapture(context: {
 		lastFar: plan.far,
 	}));
 	const retirement = retireFor(renderer);
-		if (retirement.pending() > 0) {
+	if (retirement.pending() > 0) {
 		try {
 			await waitForRetirement(retirement, signal);
 			if (isDisposed() || signal.aborted || deps.epoch() !== expectedEpoch)
@@ -367,8 +360,12 @@ async function realizeLocalCapture(context: {
 			return done;
 		};
 		const beginFilter = (activeFilter as Partial<PmremFilter>).beginFilter;
+		const slicedCapable = activeFilter.slicedCapable();
 		if (typeof beginFilter === 'function') {
-			usedSliced = true;
+			// WebGL2 and other non-WebGPU backends expose the same bounded job
+			// interface, but it is a one-step compatibility filter there. Only count
+			// a run as sliced when the backend actually supports the sliced path.
+			usedSliced = slicedCapable;
 			const job = beginFilter.call(activeFilter, cube, guards);
 			try {
 				filtered = await runSliced(job);

@@ -114,6 +114,7 @@ vi.mock('$lib/render/resources/local-reflection-pmrem', async () => {
 						},
 						drop,
 					}),
+				slicedCapable: () => true,
 				drop,
 				release: (filtered: import('$lib/render/resources/local-reflection-pmrem').FilteredPmrem) => {
 					filtered.token.transition('pending-retirement');

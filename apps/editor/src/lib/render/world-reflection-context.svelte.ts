@@ -31,6 +31,7 @@ import { tryUseCanvasRendererState } from './renderer-context';
 import { tryUseRenderResources } from './resources/render-resources';
 import { createWorldOpticalQueries } from './optics/client';
 import { createOpticalCoordinator } from './optics/coordinator';
+import { waitForGpuSubmission } from './optics/gpu-completion';
 import { setLocalProjectionEnabled } from './resources/reflection-material';
 import { scanReceivers } from './reflection/receiver-scan';
 import {
@@ -149,7 +150,9 @@ export function provideWorldReflections(
 	let opticalQueriesRef: ReturnType<typeof createWorldOpticalQueries> | null = null;
 	const opticalCoordinator = createOpticalCoordinator({
 		interactionTargetMs: 24,
+		idleResumeMs: 80,
 		workerPoolLimit: 1,
+		gpuCompletion: () => waitForGpuSubmission(rendererState?.renderer ?? null),
 		onDeviceRetire: (generation) => {
 			opticalQueriesRef?.setDeviceGeneration(generation);
 		},

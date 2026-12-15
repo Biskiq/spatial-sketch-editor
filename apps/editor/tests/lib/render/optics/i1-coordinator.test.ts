@@ -41,6 +41,8 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 describe('I1 per-Canvas optical coordinator', () => {
 	it('adopts only bounded worker pool one by default and two with measured headroom', async () => {
 		const coordinator = createOpticalCoordinator();
@@ -59,8 +61,7 @@ describe('I1 per-Canvas optical coordinator', () => {
 		}
 		expect(started).toEqual([0]);
 		gates[0]!.resolve();
-		await Promise.resolve();
-		await Promise.resolve();
+		await flush();
 		expect(started).toEqual([0, 1]);
 		expect(coordinator.stats().peakActiveWorkers).toBe(1);
 		coordinator.dispose();
@@ -143,8 +144,7 @@ describe('I1 per-Canvas optical coordinator', () => {
 			peakActiveGpuGroups: 1,
 		});
 		gpuGates[0]!.resolve();
-		await Promise.resolve();
-		await Promise.resolve();
+		await flush();
 		expect(gpuStarted).toEqual([0, 1]);
 		gpuGates[1]!.resolve();
 		coordinator.dispose();
@@ -315,6 +315,146 @@ describe('I1 per-Canvas optical coordinator', () => {
 		expect(coordinator.isCurrent(token)).toBe(false);
 		const closed = await coordinator.submit(token, { kind: 'gpu', run: () => 'late' });
 		expect(closed.status).toBe('cancelled');
+		coordinator.dispose();
+	});
+
+	it('holds the GPU slot until submitted work retires, including after cancellation', async () => {
+		const gates = [deferred<void>(), deferred<void>()];
+		let waits = 0;
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => gates[waits++]!.promise,
+		});
+		const started: number[] = [];
+		const first = coordinator.open(request({ purpose: 'presentation' }));
+		const firstOutcome = coordinator.submit(first, {
+			kind: 'gpu',
+			run: () => {
+				started.push(1);
+			},
+		});
+		const second = coordinator.open(request({ purpose: 'preview' }));
+		const secondOutcome = coordinator.submit(second, {
+			kind: 'gpu',
+			run: () => {
+				started.push(2);
+			},
+		});
+		await flush();
+		expect(started).toEqual([1]);
+		expect(coordinator.stats()).toMatchObject({ activeGpuGroups: 1, gpuCompletions: 0 });
+
+		// Cancellation cannot release a GPU submission that is still retiring.
+		expect(coordinator.cancel(first, 'cancelled')).toBe(true);
+		await flush();
+		expect(started).toEqual([1]);
+		expect(coordinator.stats().activeGpuGroups).toBe(1);
+
+		gates[0]!.resolve();
+		await expect(firstOutcome).resolves.toEqual({ status: 'cancelled', reason: 'cancelled' });
+		await flush();
+		expect(started).toEqual([1, 2]);
+		expect(coordinator.stats().gpuCompletions).toBe(1);
+		gates[1]!.resolve();
+		await expect(secondOutcome).resolves.toEqual({ status: 'completed', value: undefined });
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 0,
+			peakActiveGpuGroups: 1,
+			gpuCompletions: 2,
+		});
+		coordinator.dispose();
+	});
+
+	it('consumes the input timestamp once and ignores presentations with no new input', () => {
+		const coordinator = createOpticalCoordinator({ interactionTargetMs: 24 });
+		coordinator.noteInput(0);
+		coordinator.notePresentation(10);
+		expect(coordinator.stats()).toMatchObject({
+			lastInputToPresentationMs: 10,
+			throttled: false,
+		});
+		// No new input: a later presentation must not remeasure the stale input.
+		coordinator.notePresentation(500);
+		expect(coordinator.stats()).toMatchObject({
+			lastInputToPresentationMs: 10,
+			throttled: false,
+		});
+		coordinator.noteInput(1000);
+		coordinator.notePresentation(1040);
+		expect(coordinator.stats()).toMatchObject({
+			lastInputToPresentationMs: 40,
+			throttled: true,
+		});
+		coordinator.noteInput(1100);
+		coordinator.notePresentation(1110);
+		expect(coordinator.stats()).toMatchObject({
+			lastInputToPresentationMs: 10,
+			throttled: false,
+		});
+		coordinator.dispose();
+	});
+
+	it('recovers background work after a slow final gesture with one idle timer and no frames', async () => {
+		vi.useFakeTimers();
+		try {
+			const coordinator = createOpticalCoordinator({ interactionTargetMs: 24, idleResumeMs: 80 });
+			coordinator.noteInput(0);
+			coordinator.notePresentation(50);
+			expect(coordinator.stats().throttled).toBe(true);
+			const background = coordinator.open(request({ purpose: 'settled' }));
+			const outcome = coordinator.submit(background, {
+				kind: 'worker',
+				run: () => 'settled-result',
+			});
+			expect(coordinator.stats()).toMatchObject({ queuedWorker: 1, throttled: true });
+			await vi.advanceTimersByTimeAsync(79);
+			expect(coordinator.stats().queuedWorker).toBe(1);
+			await vi.advanceTimersByTimeAsync(1);
+			await expect(outcome).resolves.toEqual({ status: 'completed', value: 'settled-result' });
+			expect(coordinator.stats()).toMatchObject({
+				activeTokens: 0,
+				throttled: false,
+				idleRecoveries: 1,
+				backgroundResumes: 0,
+			});
+			expect(vi.getTimerCount()).toBe(0);
+			coordinator.dispose();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('retires completed, cancelled, coalesced and closed token records in bounded state', async () => {
+		const coordinator = createOpticalCoordinator();
+		let last: ReturnType<typeof coordinator.open> | null = null;
+		for (let index = 0; index < 250; index += 1) {
+			const token = coordinator.open(request({ purpose: 'coarse' }));
+			last = token;
+			const outcome = coordinator.submit(token, { kind: 'worker', run: () => index });
+			if (index % 3 === 0) coordinator.cancel(token, 'cancelled');
+			await outcome;
+			expect(coordinator.stats().activeTokens).toBe(0);
+		}
+		const keepAlive = coordinator.open(request({ purpose: 'refined' }));
+		await expect(
+			coordinator.submit(keepAlive, { kind: 'worker', keepAlive: true, run: () => 1 }),
+		).resolves.toEqual({ status: 'completed', value: 1 });
+		expect(coordinator.stats().activeTokens).toBe(1);
+		coordinator.close(keepAlive);
+		expect(coordinator.stats()).toMatchObject({
+			activeTokens: 0,
+			queuedWorker: 0,
+			queuedGpu: 0,
+			retiredTokens: 251,
+		});
+		expect(last).not.toBeNull();
+		expect(coordinator.isCurrent(last!)).toBe(false);
+		await expect(
+			coordinator.submit(last!, { kind: 'worker', run: () => 'replayed' }),
+		).resolves.toMatchObject({ status: 'cancelled' });
+		const replacement = coordinator.open(request({ purpose: 'coarse' }));
+		expect(replacement.id).not.toBe(last!.id);
+		expect(coordinator.isCurrent(replacement)).toBe(true);
+		coordinator.close(replacement);
 		coordinator.dispose();
 	});
 

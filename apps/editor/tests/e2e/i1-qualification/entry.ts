@@ -21,6 +21,9 @@ import {
 } from 'three/webgpu';
 import { pmremTexture, uniform } from 'three/tsl';
 import { createOpticalCoordinator, type OpticalCoordinator } from '$lib/render/optics/coordinator';
+import { waitForGpuSubmission } from '$lib/render/optics/gpu-completion';
+import { createBoundedWorkerClient, type BoundedWorkerLike } from '$lib/render/optics/bounded-worker';
+import type { BoundedHandle } from '$lib/render/optics/bounded-protocol';
 import { createLocalReflectionCapture } from '$lib/render/resources/local-reflection-capture';
 import { captureLocalFaces } from '$lib/render/resources/local-reflection-capture-faces';
 import {
@@ -156,7 +159,11 @@ function createHarness(
 	let optical = { project: 'i1', source: 1, assets: 1, acceptance: 1 };
 	let acceptedRevision = '1:1:1';
 	let dependencySignature = 'i1-scene-1';
-	const coordinator = createOpticalCoordinator({ interactionTargetMs: 1000 });
+	const coordinator = createOpticalCoordinator({
+		interactionTargetMs: 1000,
+		idleResumeMs: 100,
+		gpuCompletion: () => waitForGpuSubmission(renderer),
+	});
 	coordinator.setDeviceGeneration(1);
 	const admitted = () => {
 		coordinator.bindAccepted({ project: 'i1', epoch: optical, acceptedRevision });
@@ -1216,6 +1223,9 @@ async function runQualification() {
 				concurrentDisposed.resources.totalBytes === 0,
 		};
 
+		// Executable four-family bounded worker boundary in a real browser Worker.
+		report.boundedWorker = await runBoundedWorkerProbe();
+
 		// Clean the direct source cube ledger after all filters/captures are done.
 		await gpuDone(renderer);
 		sourceCube.dispose();
@@ -1315,6 +1325,112 @@ async function runIsolatedSlicedCold() {
 		} catch {
 			// Best-effort teardown.
 		}
+	}
+}
+
+async function runBoundedWorkerProbe() {
+	const worker = new Worker(new URL('./bounded-host.worker.ts', import.meta.url), { type: 'module' });
+	const client = createBoundedWorkerClient({
+		createWorker: () => worker as unknown as BoundedWorkerLike,
+		deviceGeneration: () => 1,
+	});
+	try {
+		const epoch = { project: 'i1-probe', source: 1, assets: 1, acceptance: 1 } as const;
+		const geometry = new ArrayBuffer(16);
+		new Uint8Array(geometry).set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+		const ack = await client.installSnapshot({
+			family: 'install-snapshot',
+			requestId: 1,
+			epoch,
+			acceptedRevision: 'probe-rev-1',
+			dependencySignature: 'probe-dep',
+			snapshotId: 'probe-snapshot',
+			manifest: {
+				version: 'v1',
+				hash: 'probe-manifest',
+				geometryHash: 'probe-geometry',
+				coverageHash: 'probe-coverage',
+				textureHash: 'probe-texture',
+				byteLength: 16,
+			},
+			changed: [{ name: 'geometry', bytes: geometry, byteLength: 16 }],
+			released: [],
+		});
+		if (!ack.ok) throw new Error('bounded snapshot ack failed: ' + String(ack.reason));
+		const token = {
+			id: 1,
+			project: epoch.project,
+			epoch,
+			acceptedRevision: 'probe-rev-1',
+			dependencySignature: 'probe-dep',
+			producer: 'i1-bounded-probe',
+			producerVersion: '1',
+			purpose: 'coarse' as const,
+			deviceGeneration: 1,
+		};
+		const recipe = {
+			name: 'probe',
+			version: 'v1',
+			sourceMask: ['sky'],
+			pathMask: ['direct'],
+			pageRange: [0, 1] as readonly [number, number],
+			resolution: 32,
+			seedRange: [0, 16] as readonly [number, number],
+		};
+		let header = false;
+		let page = false;
+		let pageBytes: number[] = [];
+		const handles: BoundedHandle[] = [];
+		await client.requestProduct(
+			{ family: 'request-product', token, snapshotId: 'probe-snapshot', recipe },
+			{
+				onHeader: (value) => {
+					header = true;
+					handles.push(value.lease);
+				},
+				onPage: (value) => {
+					page = true;
+					handles.push(value.lease);
+					pageBytes = Array.from(new Uint8Array(value.bytes));
+				},
+			},
+		).promise;
+		const liveAfterProduct = client.stats().liveHandles;
+		client.release(handles, token.id);
+		const liveAfterRelease = client.stats().liveHandles;
+
+		let delayedPages = 0;
+		const delayed = client.requestProduct(
+			{
+				family: 'request-product',
+				token: { ...token, id: 2 },
+				snapshotId: 'probe-snapshot',
+				recipe: { ...recipe, name: 'delayed', pageRange: [0, 2] },
+			},
+			{ onPage: () => delayedPages += 1 },
+		);
+		setTimeout(() => delayed.cancel(), 10);
+		let delayedError: string | null = null;
+		try {
+			await delayed.promise;
+		} catch (error) {
+			delayedError = error instanceof Error ? error.message : String(error);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 120));
+		return {
+			ack: { ok: ack.ok, realm: ack.realm, deviceGeneration: ack.deviceGeneration },
+			header,
+			page,
+			pageBytes,
+			liveAfterProduct,
+			liveAfterRelease,
+			delayedPages,
+			delayedError,
+			stats: client.stats(),
+		};
+	} finally {
+		client.dispose();
+		worker.terminate();
 	}
 }
 

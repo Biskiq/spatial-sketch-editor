@@ -88,7 +88,10 @@ async function captureTier(
 	owner: CanvasRendererState,
 	signal: AbortSignal,
 	stats: ReturnType<typeof newStats>,
-	runUnit: <T>(kind: 'gpu' | 'worker', run: (combined: AbortSignal) => T | Promise<T>) => Promise<T>,
+	runUnit: <T>(
+		kind: 'gpu' | 'worker',
+		run: (combined: AbortSignal) => T | Promise<T>,
+	) => Promise<T>,
 ) {
 	for (let site = tier.sites.length; site < tier.grid.count; site += 1) {
 		const start = performance.now();
@@ -195,7 +198,16 @@ function producerStats<Bounce>(
 	parts: {
 		surfaces: ReturnType<typeof createSurfaceEpoch>;
 		retire: { pending(): number };
-		jobs: { busy(): boolean };
+		jobs: {
+			busy(): boolean;
+			stats(): {
+				requests: number;
+				coalesced: number;
+				starts: number;
+				aborts: number;
+				busy: boolean;
+			};
+		};
 		bounce: { stats(): Bounce };
 	},
 ) {
@@ -212,6 +224,7 @@ function producerStats<Bounce>(
 		uncertainParticipants,
 		retiring: parts.retire.pending(),
 		work: parts.jobs.busy(),
+		jobQueue: parts.jobs.stats(),
 		tiers: tierStats(state.tiers),
 		surface: parts.surfaces.stats(),
 		bounce: parts.bounce.stats(),
@@ -232,15 +245,16 @@ async function integrateTier(
 	product: GeographicOpticalProduct,
 	signal: AbortSignal,
 	stats: ReturnType<typeof newStats>,
-	runUnit: <T>(kind: 'gpu' | 'worker', run: (combined: AbortSignal) => T | Promise<T>) => Promise<T>,
+	runUnit: <T>(
+		kind: 'gpu' | 'worker',
+		run: (combined: AbortSignal) => T | Promise<T>,
+	) => Promise<T>,
 ) {
 	const { scratch, visibility, surfaces } = scene;
 	const settled = level === 'settled';
 	const work = await Promise.allSettled([
 		captureTier(tier, level, scratch, visibility, owner, signal, stats, runUnit),
-		settled
-			? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined))
-			: undefined,
+		settled ? runUnit('worker', (combined) => surfaces.prepare(scene.roots, combined)) : undefined,
 	]);
 	for (const result of work) if (result.status === 'rejected') throw result.reason;
 	const start = performance.now();
@@ -261,12 +275,17 @@ function createJobQueue(
 	let job: AbortController | null = null;
 	let requested = false;
 	let running: Promise<void> | null = null;
+	let requests = 0;
+	let coalesced = 0;
+	let starts = 0;
+	let aborts = 0;
 	async function drain(): Promise<void> {
 		try {
 			while (requested) {
 				requested = false;
 				const controller = new AbortController();
 				job = controller;
+				starts += 1;
 				try {
 					await run(controller.signal);
 				} catch (error) {
@@ -281,12 +300,20 @@ function createJobQueue(
 	}
 	return {
 		request() {
+			requests += 1;
+			// One running job at a time; any arrival while it runs or while a
+			// rerun is pending coalesces into the latest single rerun.
+			if (requested || running !== null) coalesced += 1;
 			requested = true;
 			running ??= Promise.resolve().then(drain);
 		},
-		abort: () => job?.abort(),
+		abort: () => {
+			if (job !== null) aborts += 1;
+			job?.abort();
+		},
 		busy: () => running !== null,
 		settled: () => running,
+		stats: () => ({ requests, coalesced, starts, aborts, busy: running !== null }),
 	};
 }
 
@@ -398,7 +425,10 @@ export function createSpatialSkylight(
 	}
 
 	function unitRunner(unit: ProducerUnit | null, baseSignal: AbortSignal) {
-		return async <T>(kind: 'gpu' | 'worker', run: (combined: AbortSignal) => T | Promise<T>): Promise<T> => {
+		return async <T>(
+			kind: 'gpu' | 'worker',
+			run: (combined: AbortSignal) => T | Promise<T>,
+		): Promise<T> => {
 			if (unit === null) return run(baseSignal);
 			const outcome = await unit.coordinator.submit(unit.token, {
 				kind,
@@ -497,7 +527,7 @@ export function createSpatialSkylight(
 	}
 
 	return {
-					source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
+		source(nextActive: boolean, product: GeographicOpticalProduct | null, paused: boolean) {
 			const sourceChanged = illuminationKey(product) !== illuminationKey(input);
 			if (nextActive === active && !sourceChanged && paused === suspended) return;
 			active = nextActive;

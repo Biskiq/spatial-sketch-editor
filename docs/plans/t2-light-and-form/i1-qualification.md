@@ -1,10 +1,12 @@
 # I1 · Bounded computation qualification and I2 handoff
 
 **Status.** I1 is implemented and qualified on the reference Apple M2 with
-headless Chromium on Metal. The production presentation stays at native
-resolution. The sliced r187 reflection filter is opt-in on WebGPU capability;
-the public monolithic filter remains the compatibility fallback. Commands,
-measurements and raw reports are in the
+headless Chromium 153.0.8010.12 on Metal. The production presentation stays at
+native resolution. The sliced r187 reflection filter is opt-in on WebGPU
+capability; the public monolithic filter remains the compatibility fallback.
+Only the Apple M2 was available: a slower/reference comparison device was not
+available for this pass, so replay and timing evidence is recorded on the
+reference machine only. Commands, measurements and raw reports are in the
 [qualification harness](../../../apps/editor/tests/e2e/i1-qualification/README.md),
 with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu.json),
 [`evidence/webgpu-cold-sliced.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu-cold-sliced.json),
@@ -18,40 +20,75 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
   Requests carry project, accepted epoch/F4 revision, dependency signature,
   producer version, coverage/resolution, purpose, cancellation token, device
   generation, and an optional view identity. Tokens are numeric and
-  authoritative, so a matching descriptor cannot legalize a late ABA callback.
+  authoritative, and retirement requires both the exact token and its
+  descriptor, so a matching descriptor cannot legalize a late ABA callback.
+  Token records live only in the active map; terminal reasons are held in a
+  `WeakMap`, and completed, cancelled, coalesced and closed records retire.
   Priority ties keep stable order. Coalescing replaces queued work with the
-  latest request. One GPU submission group per Canvas is admitted at a time;
-  the worker pool defaults to one slot, and a second slot needs an explicit
-  measured-headroom predicate. Input and presentation timestamps throttle
-  background work without a vsync polling loop. Hidden, suspended, disposed
-  and renderer-generation changes cancel affected tokens; Escape drops
-  speculative purposes while accepted leases stay installed.
+  latest request for an explicit coalesce key.
+- **Completion-aware GPU admission.** The single global optical GPU submission
+  group per Canvas stays occupied until the backend reports submitted work
+  done. WebGPU awaits `queue.onSubmittedWorkDone`; WebGL2 uses an
+  asynchronous, non-blocking `clientWaitSync(..., 0)` fence poll. Cancellation
+  and errors still wait for submitted commands to retire before the slot is
+  released. The coordinator records `gpuCompletions` and
+  `gpuCompletionWaitMs`, so qualification exposes the real wait instead of
+  measuring only command submission. One worker slot is admitted by default;
+  a second requires an explicit measured-headroom predicate.
+- **Input/presentation throttle without polling.** `notePresentation` consumes
+  the pending input timestamp once and computes the input-to-presentation
+  delay; it never re-measures a stale input. A delay above the interaction
+  target throttles background purposes only. While throttled, one event-driven
+  `idleResumeMs` timer (80 ms in the production scope) resumes the queue from
+  its checkpoint after a slow final gesture or inactivity; pointer/keyboard
+  input pushes the deadline out, and time presentations clear it and drain.
+  `CanvasHost` observes pointerdown/move, wheel, keydown and presented frames.
+  `setHidden(false)` calls `resumeBackground('explicit')` directly. There is no
+  vsync or polling loop.
 - **Producer integration.** Local reflection capture/PMREM checks the accepted
   epoch, token, recipe and device generation before faces, filter slices and
   handover. The skylight producer passes visibility captures, surface work and
   atlas packing through coordinator units. The D1/G3/query client wraps its
-  existing worker protocol with the coordinator, restarts a crashed worker
-  once from fresh state, and keeps passive fallback on repeated failure until
-  the accepted key changes or Retry is called.
+  existing worker protocol with the coordinator, splits captured geometry into
+  bounded `upload-meshes` batches (8 MiB / 16 meshes per message through
+  `upload-batches.ts`), stages meshes in the worker (`OpticalScene.stageMeshes`)
+  and commits them through `stagedMeshKeys` on install; cancellation discards
+  staging. Diffuse and trace requests coalesce latest-only by their actual
+  input keys, and the skylight job queue reports its coalescing statistics.
+  The G3 pixel-ownership scan and path loop time-slice and yield between
+  bounded chunks (32–256 paths, 4 ms budget); the default diffuse worker slice
+  is 4 ms. A crashed worker restarts once from fresh state, and repeated
+  failure keeps passive fallback until the accepted key changes or Retry is
+  called.
 - **Sliced reflection filter.** On WebGPU,
   `local-reflection-pmrem.ts` advances r187's stock filter arithmetic through
   one source conversion and six bounded mip slices into a staged target. State
   is saved and restored per step, guards run before every submission and
   immediately before the complete lease is swapped in, and cancelled targets
   go through the existing GPU retirement queue. The public monolithic filter
-  stays the fallback. WebGL2 keeps the incumbent monolithic path.
-- **Lifecycle fix.** `reflection-store.ts` now ignores a microtask schedule
+  stays the fallback. WebGL2 keeps the incumbent monolithic path, exposed
+  through the same one-step bounded job interface and no longer counted as a
+  sliced run.
+- **Lifecycle fix.** `reflection-store.ts` ignores a microtask schedule
   request when a realization is already running. This closes the reentrancy
   that could start overlapping local-capture realizations and falsely count a
   fallback during the Stage journey.
-- **Bounded boundary helpers.** `bounded-protocol.ts` and
-  `bounded-worker.ts` implement the four transferable families
-  (InstallSnapshot, RequestProduct, Cancel, Release), snapshot/manifest
-  acknowledgement, page/coarse headers, lease release and crash retirement.
-  `cooperative.ts` holds the bounded batch and divergent-path comparison
-  helpers. These are tested boundaries for I2; the existing D1/G3 worker keeps
-  its legacy protocol behind the coordinator until a consumer adopts the new
-  families.
+- **Bounded worker boundary.** `bounded-protocol.ts`, `bounded-worker.ts` and
+  `bounded-worker-host.ts` implement the four transferable families
+  (InstallSnapshot, RequestProduct, Cancel, Release). Snapshot authority is
+  acknowledged only after geometry, coverage and textures join one manifest,
+  with complete epoch, accepted revision, dependency signature, snapshot,
+  realm and device-generation identity. Stale-realm replies are isolated.
+  Handles are realm/device/snapshot-scoped, carry consumer ownership counts,
+  are retired after the last consumer's Release, and a worker crash retires
+  that realm's handles and restores the manifest once. A real browser Worker
+  (`tests/e2e/i1-qualification/bounded-host.worker.ts`) executes this boundary
+  and is asserted by the I1 harness. **Limit carried into I2:** the production
+  D1/G3 worker still uses its legacy protocol behind the coordinator while
+  production uploads, cancellation, coalescing and passive fallback are
+  bounded in that path. The four-family host/client is executable and tested
+  but is not yet the production worker protocol; I2 must migrate consumers to
+  it.
 
 ## Qualification evidence
 
@@ -63,45 +100,90 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   absolute difference `0`; cold/warm parity `0`. 42 linear-RGB samples against
   independent angular integration have worst relative error `0.078707` on both
   paths. The red-lobe width, seam scans and per-mip integrated energy are
-  recorded in the raw report.
+  recorded in the raw report. The sliced path is therefore compared with the
+  incumbent monolithic path at equal physical output.
 - Timing (CPU wall time on the reference machine; cold magnitudes are
   indicative across driver caches):
 
   | Path | Cold | Warm |
   | --- | ---: | ---: |
-  | Monolithic filter (main page, first) | 40.8 ms | 16.2 ms |
-  | Sliced filter (after monolithic) | 15.1 ms | 12.4 ms |
-  | Sliced filter (fresh browser, first) | 32.9 ms | 12.2 ms |
-  | Production capture handover | 7.4 ms | 2.2 ms |
-  | Production capture GPU done | 32.3 ms | 16.5 ms |
+  | Monolithic filter (main page, first) | 33.8 ms | 16.0 ms |
+  | Sliced filter (after monolithic) | 18.6 ms | 14.7 ms |
+  | Sliced filter (fresh browser, first) | 54.5 ms | 20.7 ms |
+  | Production capture handover | 55.6 ms | 27.7 ms |
+  | Production capture GPU done | 55.8 ms | 28.1 ms |
 
+  Production handover now includes real GPU retirement admission rather than
+  submission alone: the fresh cold capture records 13 GPU groups/completions
+  with `gpuCompletionWaitMs` 38.8 ms, and the warm capture records 26
+  groups/completions with 60.5 ms wait. The increase over older submission-only
+  handover figures is the cost of waiting for submitted GPU work to retire.
   The sliced path uses 7 slices (one source conversion plus one per mip);
-  per-slice CPU time is at most 5.1 ms in the first fresh-browser run and
-  3.0 ms in the warmed main-page run. Production runs record 7 slices and zero
-  monolithic fallback. Target/byte ledgers return to zero after disposal and
-  the 400 ms idle window issues no work.
+  per-slice CPU time is at most 4.1 ms in the warmed main-page run and 11.3 ms
+  in the first fresh-browser slice (1.6 ms warm there). Production runs record
+  7 slices and zero monolithic fallback. Target/byte ledgers return to zero
+  after disposal and the 400 ms idle window issues no work.
 - Lifecycle witnesses pass: repaint between capture faces, Undo before the
   last slice, Undo after the final mip, device-generation loss mid-filter,
   rapid Undo/Redo reversal, and a concurrent producer holding the Canvas GPU
-  group. No witness installs a superseded product; all tokens close and
-  ledgers drain.
-- LF3 Stage passes on WebGPU and WebGL2. WebGPU records 27 local captures, all
-  27 sliced (0 fallback), 189 slices, peak local ledger 11,664,384 bytes over
-  3 targets, and zero targets/bytes after teardown and renderer replacement.
-  WebGL2 passes with the monolithic path.
-- LF5 detached Preview passes on WebGPU and WebGL2 with zero failures or
-  browser/GPU errors and the existing accuracy thresholds unchanged. Its
-  passing fresh Preview evidence records skylight coarse/settled at about
-  7.1 / 10.0 s (WebGPU) and 6.8 / 10.2 s (WebGL2).
-- **Cold LF5 timeout investigation.** A fresh Vite process and fresh browser
-  on WebGPU reached page-ready at 0.7–2.2 s, skylight settled at about 9.7 s,
-  its D1 coarse install after a further 6.3 s and the D1 fine install at
-  25.3 s, for about 39.7 s from launch to the settle gate. The passing Preview
-  evidence records `bounce.settledMs` of 25.8 s (WebGPU) and 32.8 s (WebGL2).
-  The old 60 s wait left little headroom when Vite transforms, worker startup
-  and shader compilation were cold; it was not a product hang or a stale
-  install. The LF5 runner's settle timeout is now 120 s with the same pass
-  conditions.
+  group. No witness publishes or installs a superseded product; all tokens
+  close and ledgers drain. The concurrent-producer probe records
+  `peakActiveGpuGroups: 1`, zero capture faces while the other producer holds
+  the group, and a completed `concurrent-producer` product after release.
+- **Bounded worker browser proof.** The harness runs a real module Worker
+  through `createBoundedWorkerClient` and the executable host. The snapshot
+  acknowledgement reports `ok: true`, realm `1`, device generation `1`; header
+  and page arrive with page bytes `1..8`; two live leases belong to the product
+  consumer and release to zero after the last consumer; a delayed request
+  cancelled before publication emits zero pages and rejects with `cancelled`;
+  statistics record `cancelled: 1`, `releasedLeases: 2`, `retiredHandles: 2`,
+  `liveHandles: 0`, and no browser errors.
+- **Production consumer integration and gesture replay.**
+  `tests/lib/render/optics/i1-production-consumers.test.ts` exercises the
+  production client, coordinator and scene/diffuse/trace/query hosts behind a
+  fake worker. It verifies real captured-mesh upload planning, staged upload
+  cancellation with no install message, latest-only coalescing for diffuse and
+  trace, crash restart and passive fallback, and replays normal, reversal,
+  edit/asset, Escape, Undo/Redo, hidden, device-replacement and slow-final
+  gestures. Normal preview returns in one pass and the final trace passes;
+  rapid reversals cancel two submitted jobs with `wastedWork: 2`,
+  `workerWork: 11`, `wastedBytes: 245760` of `workerBytes: 749120`; uploads use
+  2 batches / 3,648 bytes / peak batch 1,824 bytes; hidden recovery records
+  `backgroundResumes: 1` and active work zero; the slow final gesture records
+  `idleRecoveries: 1`, `retiredTokens: 9`, `staleInstalls: 5` (all prevented),
+  `peakActiveWorkers: 1`, `peakQueued: 1` and `settledIdle: true`. Escape cancels
+  a preview-purpose request on the accepted identity while the accepted install
+  remains installed; I1 adopts no anticipation/temporal producer, so the
+  production UI has no other speculative optical producer to cancel. Replay
+  wall times are CPU unit-test measurements with a fake worker (observed
+  roughly 18–39 ms to normal preview and 28–65 ms to final across isolated
+  runs) and are not device GPU timings. This is the incumbent no-predictor path at equal physical output;
+  no predictor is enabled.
+- **LF3 Stage, fresh rerun after the P1 corrections.** WebGPU passes with 27
+  local captures, all 27 sliced (0 fallback), 189 slices, peak local ledger
+  11,664,384 bytes over 3 targets, and zero targets/bytes after teardown and
+  renderer replacement. It records 356 GPU groups/completions, one peak active
+  GPU group, 30 retired tokens, phases `local`/`fallback` and
+  `rendererChanged: true`. WebGL2 passes with the monolithic compatibility
+  path: 27 captures, 27 one-step filter runs, 0 sliced, 0 fallback, peak
+  11,664,384 bytes over 3 targets, zero after teardown and renderer
+  replacement, 195 GPU completions and `rendererChanged: true`. Both backends
+  keep the same parallax and shadow measurements as before (parallax separation
+  0.364417, shadow delta 0.00266).
+- **LF5 detached Preview, fresh rerun after the P1 corrections.** Both WebGPU
+  and WebGL2 pass with zero failures and zero browser/GPU errors, with every
+  scenario installed settled and all existing accuracy thresholds unchanged.
+  The fresh run was recorded while another local qualification browser was
+  active, so its wall times are load-sensitive: Preview markers record
+  skylight coarse/settled at about 12.2 / 14.8 s (WebGPU) and 26.1 / 33.6 s
+  (WebGL2), with sealed D1 settled at 63.2 s (WebGPU) and 40.7 s (WebGL2).
+  The raw JSON files under `evidence/preview/` are the authoritative record for
+  this run.
+- **Cold LF5 timeout investigation.** Earlier fresh-Vite runs established that
+  cold Vite transforms, worker startup, shader compilation and the D1 fine
+  solve can extend launch-to-settle well beyond warm timings; it was not a
+  product hang or stale install. The LF5 runner keeps a 120 s settle timeout
+  with unchanged pass conditions. Fresh timings above remain inside that gate.
 
 ## Research dispositions
 
@@ -114,7 +196,7 @@ resolved as follows.
 | Fast 64-sample filter recipe | **Rejected, not implemented.** The harvest measured mip-1 maximum absolute difference 0.0209961 and RMS 0.001269 from stock, with changed highlight width and peak. It was not shown to improve a required consumer or to pass the independent angular reference, and stock slicing already splits the filter unit without changing its recipe. |
 | Anticipation | **Not adopted.** No armed parameter consumer was measured to show saved delay greater than false-intent cost with equivalent accuracy. The conditional prototype was removed from the production diff; revisit only with a paired consumer comparison under [the Laboratory contract](./laboratory.md). |
 | Temporal reconstruction | **Not adopted.** I1's measured GPU budget did not require a lower-resolution World draw, and no paired orbit comparison showed preserved P7 colour, print/X1 registration and unjittered picking. The conditional prototype was removed; native raster remains the only presentation path. |
-| Four-family worker protocol and cooperative helpers | **Retained as tested I2 boundaries.** The existing D1/G3 worker remains on its legacy protocol behind the coordinator. The second worker slot stays disabled unless a measured headroom check opts in. |
+| Four-family worker protocol and cooperative helpers | **Retained as an executable I2 boundary.** The real Worker probe in the I1 harness proves snapshot acknowledgement, ownership, release, cancellation and stale-realm isolation. Production uploads are batched and coalesced behind the coordinator; the existing D1/G3 worker still uses its legacy protocol and must migrate in I2. The second worker slot stays disabled unless a measured headroom check opts in. |
 
 ## I2 handoff
 
@@ -122,15 +204,21 @@ resolved as follows.
 Canvas in the same scope as I2 residency. Open requests with the full accepted
 identity and current device generation; publish pages only through a live
 token and `assertCurrent`/`isCurrent` immediately before binding replacement.
-Keep the coordinator's one GPU group limit, priority bands, hiding,
-suspension and generation invalidation; do not add a vsync idle loop. Use
-`bounded-protocol.ts` and `bounded-worker.ts` for new paged optical workers:
-InstallSnapshot acknowledgement must join geometry, coverage and textures under
-one manifest; RequestProduct produces a complete coarse header or bounded pages
-with achieved support/error, sample/variance counts, byte lengths and allocator
-leases; Cancel returns unused leases; Release follows the last consumer. A
-crash retires its handles, restarts once from fresh immutable buffers, and
-stays passive until a changed key or Retry.
+Keep the coordinator's one GPU group limit, priority bands, completion wait,
+hiding, suspension and generation invalidation; do not add a vsync idle loop.
+Pass a `gpuCompletion` callback backed by `waitForGpuSubmission(renderer)` when
+GPU producers submit through the coordinator. Drive throttling from input and
+presentation events (`noteInput`/`notePresentation`) and resume from
+`resumeBackground` on explicit visibility return or idle; do not poll. Use
+`planMeshUploads` for any new worker upload path. Use
+`bounded-protocol.ts`, `bounded-worker.ts` and `bounded-worker-host.ts` for new
+paged optical workers and migrate the existing D1/G3 production worker to that
+boundary: InstallSnapshot acknowledgement must join geometry, coverage and
+textures under one manifest; RequestProduct produces a complete coarse header
+or bounded pages with achieved support/error, sample/variance counts, byte
+lengths and allocator leases; Cancel returns unused leases; Release follows
+the last consumer. A crash retires its handles, restarts once from fresh
+immutable buffers, and stays passive until a changed key or Retry.
 
 **Residency contracts.** Follow [the I2 specification](./instrument.md) without
 weakening these invariants:
@@ -167,7 +255,15 @@ weakening these invariants:
   enable either without a paired measured consumer comparison; temporal
   history, if later qualified, must reject on World epoch, Undo, view cuts,
   resize/DPR, device loss and lighting-product changes and must preserve
-  unjittered picking, capture cameras, ink and Artwork.
+  unjittered picking, capture cameras, ink and Artwork. Until such a producer
+  exists, Escape cancellation applies only to preview/background purposes.
 - The cold LF5 measurement shows why qualification budgets must include Vite
   and worker startup on development servers. Keep product targets separate
-  from qualification timeouts.
+  from qualification timeouts; preview wall times are load-sensitive.
+- Only the reference Apple M2 was available in this pass. Repeat the Stage,
+  Preview and production gesture replay on a slower device and the reference
+  device together when both are available, recording device and code identity.
+- The production D1/G3 worker still carries jobs over its legacy protocol
+  behind the coordinator. I2 must adopt the executable four-family
+  client/host boundary for production workers and verify acknowledgement,
+  consumer release, cancellation and crash retirement there.

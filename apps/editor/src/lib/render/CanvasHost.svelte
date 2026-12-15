@@ -191,7 +191,7 @@
 	}
 </script>
 
-<!-- The host observes pointer input only to time the optical scheduler; the viewport owns gestures. -->
+<!-- The host observes pointer and keyboard input only to time the optical scheduler; the viewport owns gestures. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={host}
@@ -203,6 +203,7 @@
 	onpointerdown={noteInput}
 	onpointermove={noteInput}
 	onwheel={noteInput}
+	onkeydown={noteInput}
 >
 	{#if unavailable}
 		<div class="unavailable" role="alert" data-renderer-unavailable>

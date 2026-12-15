@@ -1,9 +1,9 @@
 /**
  * I1 · four bounded message families across the optical worker boundary.
  *
- * InstallSnapshot(epoch, manifest, changed buffers, released handles) →
+ * InstallSnapshot(epoch, realm, generation, manifest, changed buffers, released handles) →
  *   acknowledgement only after geometry, coverage and textures belong to one
- *   manifest.
+ *   manifest in that worker realm and device generation.
  * RequestProduct(token, snapshot, recipe, mask, page range, resolution, seeds)
  *   → a complete coarse header or bounded pages with achieved support,
  *   sample/variance counts, byte lengths and an allocator lease.
@@ -12,10 +12,19 @@
  *
  * Transferable arrays are used in both directions. Workers never access scene
  * graphs or authoring sessions.
+ *
+ * Wire lease handles are raw worker-realm handles. The client exposes opaque
+ * composite `BoundedHandle` values scoped by realm, accepted snapshot and
+ * device generation so a stale realm or snapshot can never release a newer
+ * lease that happens to reuse the same raw string.
  */
 import type { Epoch } from './types';
 
+/** Opaque client-side handle scoped by realm + snapshot generation + device generation. */
 export type BoundedHandle = string;
+
+/** A bounded page must not exceed this default payload size. */
+export const MAX_BOUNDED_PAGE_BYTES = 8 * 1024 * 1024;
 
 export type SnapshotBuffer = {
 	readonly name: string;
@@ -27,6 +36,10 @@ export type SnapshotBuffer = {
 export type InstallSnapshot = {
 	readonly family: 'install-snapshot';
 	readonly requestId: number;
+	/** Worker realm generation this install is addressed to. */
+	readonly realm: number;
+	/** Renderer generation the immutable bytes belong to. */
+	readonly deviceGeneration: number;
 	readonly epoch: Epoch;
 	readonly acceptedRevision: string;
 	readonly dependencySignature: string;
@@ -40,20 +53,30 @@ export type InstallSnapshot = {
 		readonly byteLength: number;
 	};
 	readonly changed: readonly SnapshotBuffer[];
-	/** Handles belonging to the replaced snapshot, released after the ack. */
-	readonly released: readonly BoundedHandle[];
+	/** Raw handles belonging to the replaced snapshot, released after the ack. */
+	readonly released: readonly string[];
+};
+
+/** Caller-supplied install input; the client fills realm and deviceGeneration. */
+export type InstallSnapshotInput = Omit<InstallSnapshot, 'realm' | 'deviceGeneration'> & {
+	readonly realm?: number;
+	readonly deviceGeneration?: number;
 };
 
 export type InstallSnapshotAck = {
 	readonly family: 'install-snapshot-ack';
 	readonly requestId: number;
+	readonly realm: number;
+	readonly deviceGeneration: number;
 	readonly epoch: Epoch;
+	readonly acceptedRevision: string;
+	readonly dependencySignature: string;
 	readonly snapshotId: string;
 	readonly manifestHash: string;
 	readonly ok: boolean;
 	readonly reason?: string;
-	/** False when a replace was rejected because the manifest did not match. */
-	readonly released: readonly BoundedHandle[];
+	/** Raw handles from the replaced snapshot that were released after acceptance. */
+	readonly released: readonly string[];
 };
 
 export type ProductToken = {
@@ -81,6 +104,7 @@ export type ProductRecipe = {
 	/** Source/path mask selected for this product. */
 	readonly sourceMask: readonly string[];
 	readonly pathMask: readonly string[];
+	/** Half-open [firstPage, endPage) range. */
 	readonly pageRange: readonly [number, number];
 	readonly resolution: number;
 	readonly seedRange: readonly [number, number];
@@ -88,6 +112,7 @@ export type ProductRecipe = {
 
 export type RequestProduct = {
 	readonly family: 'request-product';
+	readonly realm: number;
 	readonly token: ProductToken;
 	readonly snapshotId: string;
 	readonly recipe: ProductRecipe;
@@ -100,7 +125,8 @@ export type ProductHeader = {
 	readonly sampleCount: number;
 	readonly varianceCount: number;
 	readonly byteLength: number;
-	readonly lease: BoundedHandle;
+	/** Raw worker-realm lease; the client exposes a scoped handle. */
+	readonly lease: string;
 };
 
 export type ProductPage = {
@@ -112,7 +138,8 @@ export type ProductPage = {
 	readonly sampleCount: number;
 	readonly varianceCount: number;
 	readonly byteLength: number;
-	readonly lease: BoundedHandle;
+	/** Raw worker-realm lease; the client exposes a scoped handle. */
+	readonly lease: string;
 	/** Packed immutable page bytes, transferred to the consumer. */
 	readonly bytes: ArrayBuffer;
 	/** True when the last page of the requested range. */
@@ -124,24 +151,32 @@ export type ProductResponse = {
 	/** The complete originating request token, echoed by the worker. */
 	readonly token: ProductToken;
 	readonly tokenId: number;
+	readonly realm: number;
+	readonly deviceGeneration: number;
 	readonly snapshotId: string;
 	readonly epoch: Epoch;
 	/** Present for a complete coarse header, absent for a page. */
 	readonly header?: ProductHeader;
 	readonly page?: ProductPage;
 	readonly bytes?: ArrayBuffer;
-	readonly leases?: readonly BoundedHandle[];
+	/** Raw leases returned with a refused/cancelled product. */
+	readonly leases?: readonly string[];
+	/** Present when the worker refuses an otherwise identified request. */
+	readonly error?: string;
 };
 
 export type Cancel = {
 	readonly family: 'cancel';
+	readonly realm: number;
 	readonly tokenId: number;
 	readonly reason?: string;
 };
 
 export type Release = {
 	readonly family: 'release';
-	readonly handles: readonly BoundedHandle[];
+	readonly realm: number;
+	/** Raw worker-realm handles. */
+	readonly handles: readonly string[];
 };
 
 export type BoundedWorkerRequest = InstallSnapshot | RequestProduct | Cancel | Release;
@@ -183,4 +218,72 @@ export function sameProductToken(a: ProductToken, b: ProductToken): boolean {
 				a.view.viewport[1] === b.view.viewport[1] &&
 				a.view.displayPurpose === b.view.displayPurpose)
 	);
+}
+
+export function completeEpoch(epoch: Epoch | null | undefined): epoch is Epoch {
+	return (
+		epoch !== null &&
+		epoch !== undefined &&
+		typeof epoch.project === 'string' &&
+		epoch.project.length > 0 &&
+		Number.isFinite(epoch.source) &&
+		Number.isFinite(epoch.assets) &&
+		Number.isFinite(epoch.acceptance)
+	);
+}
+
+export function sameCompleteEpoch(
+	a: Epoch | null | undefined,
+	b: Epoch | null | undefined,
+): boolean {
+	return (
+		completeEpoch(a) &&
+		completeEpoch(b) &&
+		a.project === b.project &&
+		a.source === b.source &&
+		a.assets === b.assets &&
+		a.acceptance === b.acceptance
+	);
+}
+
+/** Opaque client handle format. Raw handles remain worker-local. */
+export function scopeBoundedHandle(
+	realm: number,
+	deviceGeneration: number,
+	snapshotGeneration: number,
+	snapshotId: string,
+	raw: string,
+): BoundedHandle {
+	return `bh/${realm}/${deviceGeneration}/${snapshotGeneration}/${encodeURIComponent(snapshotId)}/${encodeURIComponent(raw)}`;
+}
+
+export function parseBoundedHandle(handle: BoundedHandle): {
+	readonly realm: number;
+	readonly deviceGeneration: number;
+	readonly snapshotGeneration: number;
+	readonly snapshotId: string;
+	readonly raw: string;
+} | null {
+	if (!handle.startsWith('bh/')) return null;
+	const parts = handle.split('/');
+	if (parts.length !== 6) return null;
+	const realm = Number(parts[1]);
+	const deviceGeneration = Number(parts[2]);
+	const snapshotGeneration = Number(parts[3]);
+	if (
+		!Number.isInteger(realm) ||
+		realm < 0 ||
+		!Number.isFinite(deviceGeneration) ||
+		!Number.isInteger(snapshotGeneration) ||
+		snapshotGeneration < 0
+	)
+		return null;
+	try {
+		const snapshotId = decodeURIComponent(parts[4]!);
+		const raw = decodeURIComponent(parts[5]!);
+		if (snapshotId.length === 0 || raw.length === 0) return null;
+		return { realm, deviceGeneration, snapshotGeneration, snapshotId, raw };
+	} catch {
+		return null;
+	}
 }

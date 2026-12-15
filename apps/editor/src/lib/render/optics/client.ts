@@ -9,6 +9,7 @@ import {
 	type OpticalRequestDescriptor,
 } from './coordinator';
 import type { Request, Response } from './protocol';
+import { planMeshUploads } from './upload-batches';
 import {
 	sameEpoch,
 	uncertainty,
@@ -86,15 +87,20 @@ async function work<O extends { status: string; epoch: Epoch }>(
 }
 
 /** Mesh arrays are fresh capture scratch. Only the worker owns them after posting. */
-function installTransfers(message: WorkRequest): ArrayBuffer[] {
-	if (message.kind !== 'install') return [];
-	return message.update.meshes.flatMap((mesh) =>
+function meshTransfers(meshes: readonly import('./types').MeshBytes[]): ArrayBuffer[] {
+	return meshes.flatMap((mesh) =>
 		[
 			mesh.position,
 			mesh.index,
 			...Object.values(mesh.attributes).map(({ values }) => values),
 		].flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
 	);
+}
+
+function installTransfers(message: WorkRequest): ArrayBuffer[] {
+	if (message.kind === 'install') return meshTransfers(message.update.meshes);
+	if (message.kind === 'upload-meshes') return meshTransfers(message.meshes);
+	return [];
 }
 
 export function createWorldOpticalQueries(
@@ -120,6 +126,12 @@ export function createWorldOpticalQueries(
 	let workerRestarts = 0;
 	let passiveFallback = false;
 	let passiveKey: string | null = null;
+	let uploadSerial = 0;
+	let uploadBatches = 0;
+	let uploadBytes = 0;
+	let peakUploadBatchBytes = 0;
+	let peakMeshUploadBytes = 0;
+	let discardedUploads = 0;
 	const stale = (expected: Epoch, signal: AbortSignal) =>
 		signal.aborted || suspended() || !sameEpoch(epoch, expected);
 	const revisionKey = () => `${epoch.source}:${epoch.assets}:${epoch.acceptance}`;
@@ -204,7 +216,11 @@ export function createWorldOpticalQueries(
 			const abort = () => {
 				finish();
 				if (target === worker)
-					target.postMessage({ kind: 'cancel', id: message.id } satisfies Request);
+					target.postMessage({
+						kind: 'cancel',
+						id: message.id,
+						...(message.kind === 'upload-meshes' ? { uploadId: message.uploadId } : {}),
+					} satisfies Request);
 				reject(signal?.reason);
 			};
 			signal?.throwIfAborted();
@@ -259,11 +275,69 @@ export function createWorldOpticalQueries(
 		if (building) return building;
 		const job = queue.then(async (): Promise<Install> => {
 			if (!current()) return refused('superseded', 'obsolete-acceptance');
+			let uploadId: number | null = null;
+			const discardUpload = () => {
+				if (uploadId === null) return;
+				const discarded = uploadId;
+				uploadId = null;
+				if (worker !== null) {
+					try {
+						worker.postMessage({ kind: 'cancel', id: -1, uploadId: discarded } satisfies Request);
+					} catch {
+						// A dead worker has already released its staged bytes.
+					}
+				}
+				discardedUploads += 1;
+			};
 			try {
 				const captured = await capture(roots(), expected, lease, signal);
 				if (!current()) return refused('superseded', 'obsolete-acceptance');
+				const update = captured.update;
+				let stagedMeshKeys: string[] | undefined;
+				if (update.meshes.length > 0) {
+					const plan = planMeshUploads(update.meshes);
+					uploadBatches += plan.batches.length;
+					uploadBytes += plan.totalBytes;
+					peakUploadBatchBytes = Math.max(peakUploadBatchBytes, plan.peakBatchBytes);
+					peakMeshUploadBytes = Math.max(peakMeshUploadBytes, plan.peakMeshBytes);
+					uploadId = ++uploadSerial;
+					stagedMeshKeys = [];
+					for (const batch of plan.batches) {
+						if (!current()) {
+							discardUpload();
+							return refused('superseded', 'obsolete-acceptance');
+						}
+						const uploadResponse = await request(
+							{ kind: 'upload-meshes', id: ++serial, uploadId, epoch: expected, meshes: batch },
+							signal,
+						);
+						if (uploadResponse.kind !== 'upload-meshes' || !uploadResponse.ok) {
+							throw new Error(
+								uploadResponse.kind === 'upload-meshes'
+									? (uploadResponse.reason ?? 'upload-failed')
+									: 'unexpected-worker-response',
+							);
+						}
+						stagedMeshKeys.push(...batch.map((mesh) => mesh.key));
+					}
+					if (!current()) {
+						discardUpload();
+						return refused('superseded', 'obsolete-acceptance');
+					}
+				}
 				// Drain an in-flight install before preparing the next delta, even when its output is obsolete.
-				const response = await request({ kind: 'install', id: ++serial, update: captured.update }, signal);
+				const response = await request(
+					stagedMeshKeys === undefined
+						? { kind: 'install', id: ++serial, update }
+						: {
+								kind: 'install',
+								id: ++serial,
+								update: { ...update, meshes: [] },
+								stagedMeshKeys,
+							},
+					signal,
+				);
+				uploadId = null;
 				if (response.kind !== 'install') throw new Error('unexpected-worker-response');
 				const result = response.result;
 				if (result.status === 'installed') lease = captured.lease;
@@ -277,6 +351,7 @@ export function createWorldOpticalQueries(
 				settled = result;
 				return result;
 			} catch (error) {
+				discardUpload();
 				return current()
 					? refused('refused', error instanceof Error ? error.message : 'optical-capture-error')
 					: refused('superseded', 'obsolete-acceptance');
@@ -349,7 +424,7 @@ export function createWorldOpticalQueries(
 		descriptor: OpticalRequestDescriptor,
 		signal: AbortSignal | undefined,
 		run: (combinedSignal: AbortSignal) => Promise<T>,
-		fallbackEpoch = epoch,
+		options: { readonly fallbackEpoch?: Epoch; readonly coalesceKey?: string } = {},
 	): Promise<T> {
 		if (!coordinator) return run(signal ?? new AbortController().signal);
 		coordinator.bindAccepted({
@@ -365,6 +440,7 @@ export function createWorldOpticalQueries(
 		const outcome = await coordinator.submit(token, {
 			kind: 'worker',
 			producer: descriptor.producer,
+			...(options.coalesceKey === undefined ? {} : { coalesceKey: options.coalesceKey }),
 			current: () => !signal?.aborted,
 			run: () => run(combined),
 		});
@@ -374,7 +450,11 @@ export function createWorldOpticalQueries(
 			outcome.reason.includes('obsolete') || outcome.reason === 'superseded'
 				? 'superseded'
 				: 'cancelled';
-		return { status, epoch: fallbackEpoch, reason: outcome.reason } as unknown as T;
+		return {
+			status,
+			epoch: options.fallbackEpoch ?? epoch,
+			reason: outcome.reason,
+		} as unknown as T;
 	}
 
 	const jobs: JobHost = {
@@ -409,6 +489,9 @@ export function createWorldOpticalQueries(
 					(r) => (r.kind === 'diffuse' ? r.outcome : null),
 					combined,
 				),
+			{
+				coalesceKey: `diffuse-d1|${job.display?.level ?? 'none'}|${job.sources.key}|${job.receivers.length}|${job.gatherRays}`,
+			},
 		);
 
 	/** One G3 view tile: `onPass` receives each non-final pass of this epoch. */
@@ -437,12 +520,12 @@ export function createWorldOpticalQueries(
 					combined,
 					onPass,
 				),
+			{
+				coalesceKey: `trace-g3|${job.view.key}|${job.sources.key}|${job.view.width}x${job.view.height}`,
+			},
 		);
 
-	async function query(
-		queries: readonly Query[],
-		signal?: AbortSignal,
-	): Promise<QueryResult[]> {
+	async function query(queries: readonly Query[], signal?: AbortSignal): Promise<QueryResult[]> {
 		if (!coordinator) return queryDirect(queries, signal);
 		const descriptor = descriptorOf('optical-query', 'v1/1', 'visibility', epochKey(), {
 			coverage: `queries:${queries.length}`,
@@ -482,6 +565,11 @@ export function createWorldOpticalQueries(
 			workerFailures,
 			workerRestarts,
 			passiveFallback,
+			uploadBatches,
+			uploadBytes,
+			peakUploadBatchBytes,
+			peakMeshUploadBytes,
+			discardedUploads,
 		}),
 		/** Reset repeat-failure fallback after a changed key or explicit Retry. */
 		retry(): void {

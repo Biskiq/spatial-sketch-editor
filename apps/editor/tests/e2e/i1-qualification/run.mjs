@@ -130,7 +130,17 @@ if (!report.ok) {
 	expect(concurrent.productKey === 'concurrent-producer', 'queued capture completes after release');
 	expect(concurrent.disposedZero === true, 'concurrent producer test drains its ledger');
 
-			expect(report.errors.length === 0, 'no browser errors after completion');
+		const bounded = report.boundedWorker;
+	expect(bounded.ack.ok === true, 'bounded worker snapshot is acknowledged only after integration');
+	expect(bounded.ack.realm === 1 && bounded.ack.deviceGeneration === 1, 'bounded ack carries complete realm/generation identity');
+	expect(bounded.header === true && bounded.page === true, 'bounded product emits header and page through real Worker');
+	expect(bounded.pageBytes.slice(0, 8).join(',') === '1,2,3,4,5,6,7,8', 'bounded page bytes preserve snapshot data');
+	expect(bounded.liveAfterProduct === 2, 'product header/page leases are owned by their consumer');
+	expect(bounded.liveAfterRelease === 0, 'release from the last consumer retires both leases');
+	expect(bounded.delayedPages === 0, 'cancelled bounded request publishes no page');
+	expect(bounded.delayedError === 'cancelled', 'cancelled bounded request rejects the consumer');
+	expect(bounded.stats.cancelled === 1 && bounded.stats.releasedLeases >= 2, 'bounded stats record cancellation and release');
+	expect(report.errors.length === 0, 'no browser errors after completion');
 		expect(report.isolatedColdSliced?.ok === true, 'fresh-browser cold sliced timing completes');
 		expect(
 			report.isolatedColdSliced?.slicedCapable === true,
@@ -169,6 +179,14 @@ if (!report.ok) {
 					count: report.samples.count,
 					worstMonolithicRelError: report.samples.worstMonolithicRelError,
 					worstSlicedRelError: report.samples.worstSlicedRelError,
+				},
+				boundedWorker: {
+					ack: report.boundedWorker.ack,
+					pageBytes: report.boundedWorker.pageBytes.slice(0, 8),
+					delayedError: report.boundedWorker.delayedError,
+					delayedPages: report.boundedWorker.delayedPages,
+					cancelled: report.boundedWorker.stats.cancelled,
+					releasedLeases: report.boundedWorker.stats.releasedLeases,
 				},
 				lifecycle: {
 					repaint: lifecycle.repaintBetweenFaces.error,

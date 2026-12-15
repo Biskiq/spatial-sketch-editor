@@ -15,6 +15,7 @@ import {
 } from './coverage';
 import { buildOccurrenceTree } from './tlas';
 import { admitLocalSolid, solidsCross, type LocalSolid } from './solid-admission';
+import { meshUploadBytes } from './upload-batches';
 import {
 	sameEpoch,
 	type Epoch,
@@ -273,6 +274,7 @@ export class OpticalScene {
 	#epoch: Epoch | null = null;
 	#latestAcceptance = -1;
 	#meshes = new Map<string, Mesh>();
+	#stagedMeshes = new Map<string, { mesh: Mesh; bytes: number }>();
 	#materials = new Map<string, OpticalMaterial>();
 	occurrences = new Map<string, BuiltOccurrence>();
 	index = buildOccurrenceTree([]);
@@ -289,9 +291,37 @@ export class OpticalScene {
 		return this.#epoch;
 	}
 
+	/** Build bounded upload batches before the atomic install commit. */
+	stageMeshes(
+		meshes: readonly MeshBytes[],
+	): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+		try {
+			for (const mesh of meshes) {
+				if (this.#stagedMeshes.has(mesh.key)) continue;
+				this.#stagedMeshes.set(mesh.key, {
+					mesh: buildMesh(mesh),
+					bytes: meshUploadBytes(mesh),
+				});
+			}
+			return { ok: true };
+		} catch (error) {
+			this.#stagedMeshes.clear();
+			return {
+				ok: false,
+				reason: error instanceof Error ? error.message : 'invalid-staged-mesh',
+			};
+		}
+	}
+
+	discardStaged(): void {
+		this.#stagedMeshes.clear();
+	}
+
 	/** Each successful acceptance replaces the prior lease. Failed installs have no readable epoch. */
-	install(update: Update): Install {
+	install(update: Update, stagedMeshKeys?: { readonly keys: readonly string[] }): Install {
 		const { epoch } = update;
+		const staged = new Map(this.#stagedMeshes);
+		this.#stagedMeshes.clear();
 		if (epoch.acceptance <= this.#latestAcceptance)
 			return { status: 'superseded', epoch, reason: 'obsolete-acceptance' };
 		this.#latestAcceptance = epoch.acceptance;
@@ -305,9 +335,22 @@ export class OpticalScene {
 			const next = sameProject ? new Map(this.occurrences) : new Map<string, BuiltOccurrence>();
 			let meshInstalls = 0;
 			const before = opticalAccelerationStore.stats('v1');
+			let stagedUploadBytes = 0;
+			if (stagedMeshKeys !== undefined) {
+				for (const key of stagedMeshKeys.keys) {
+					const entry = staged.get(key);
+					if (entry === undefined) throw new Error('missing-staged-mesh');
+					stagedUploadBytes += entry.bytes;
+					if (meshes.has(key)) continue;
+					meshes.set(key, entry.mesh);
+					meshInstalls += 1;
+				}
+			}
 			for (const mesh of update.meshes) {
 				if (meshes.has(mesh.key)) continue;
-				meshes.set(mesh.key, buildMesh(mesh));
+				const prepared = staged.get(mesh.key);
+				meshes.set(mesh.key, prepared?.mesh ?? buildMesh(mesh));
+				stagedUploadBytes += prepared?.bytes ?? 0;
 				meshInstalls += 1;
 			}
 			const after = opticalAccelerationStore.stats('v1');
@@ -411,13 +454,7 @@ export class OpticalScene {
 					geometryBytes: sum(liveMeshes.values(), (mesh) => mesh.bytes),
 					textureBytes,
 					textureUploadBytes: coverageByteLength(update.materials),
-					meshUploadBytes: sum(
-						update.meshes,
-						(mesh) =>
-							mesh.position.byteLength +
-							(mesh.index?.byteLength ?? 0) +
-							sum(Object.values(mesh.attributes), ({ values }) => values.byteLength),
-					),
+					meshUploadBytes: stagedUploadBytes + sum(update.meshes, meshUploadBytes),
 					blasBytes: sum(liveMeshes.values(), (mesh) => mesh.accelerationBytes),
 					tlasNodes: index.nodes,
 					tlasBytes: index.numericBytes,
