@@ -4,6 +4,8 @@
  * (transport/spectrum.ts) and exact small-model algebra.
  */
 
+import { audit } from './g4-audits.mjs';
+
 const MIN = 380, MAX = 780, STEP = 0.5;
 const lobe = (l, mu, s1, s2) => {
   const t = (l - mu) / (l < mu ? s1 : s2);
@@ -138,9 +140,7 @@ const projectPhot = (E) => {
   return E.map((v) => s * (v - m));
 };
 let outGamut = 0, nSamples = 0;
-let maxRecBound = 0, maxPhotBound = 0;
-let maxPhotYChange = 0, maxRecYChange = 0;
-let maxPhotChangeUnderRec = 0, maxRecChangeUnderPhot = 0;
+let maxRecBound = 0;
 const sumProj = [0, 0, 0], sumClamp = [0, 0, 0], sumRaw = [0, 0, 0];
 let YprojRec = 0, YclampRec = 0, YprojPhot = 0, YclampPhot = 0;
 let countOut = 0;
@@ -163,12 +163,6 @@ for (let l = MIN + STEP / 2; l < MAX; l += STEP) {
   YclampRec += lum709(q.map((v) => Math.max(0, v)));
   YprojPhot += dot(yPhot, pP);
   YclampPhot += dot(yPhot, q.map((v) => Math.max(0, v)));
-  if (Math.abs(dot(yPhot, pR) - dot(yPhot, q)) > 1e-15) {
-    maxPhotYChange = Math.max(maxPhotYChange, Math.abs(dot(yPhot, pR) - dot(yPhot, q)) / Math.max(1e-30, Math.abs(dot(yPhot, q))));
-  }
-  if (Math.abs(lum709(pP) - lum709(q)) > 1e-15) {
-    maxRecYChange = Math.max(maxRecYChange, Math.abs(lum709(pP) - lum709(q)) / Math.max(1e-30, Math.abs(lum709(q))));
-  }
 }
 // More meaningful projection metric on unit Rec Y normalized q (lum709(q)=1): compare physical Y preservation.
 let maxRelPhotUnderRec = 0, maxRelRecUnderPhot = 0;
@@ -204,7 +198,7 @@ out.gamut = {
   rawIntegralPerNmRec: sumRaw.map((v) => v * STEP / (MAX - MIN)),
 };
 // mixed pair 490 + 610 nm normalized per component by CIE Y (same pair as the prior brief),
-// and with equal physical power.
+// with a separate equal-power control.
 const q490 = scale(0.5 / cie(490)[1], w(490));
 const q610 = scale(0.5 / cie(610)[1], w(610));
 const mixed = add(q490, q610);
@@ -247,8 +241,10 @@ const rhoNam450 = dot(rhoComposition, b450);
 const rhoNam650 = dot(rhoComposition, b650);
 const E_spec_refl = add(scale(0.5 * rhoNam450, E450), scale(0.5 * rhoNam650, E650));
 const specFirst = projectRec709(E_spec_refl);
-const rgbFirstRaw = Ecaust.map((v, c) => v * rhoComposition[c]);
-const rgbFirst = projectRec709(rgbFirstRaw);
+const baseline = sepE.map((v,c) => v * rhoComposition[c]);
+// A different, signed multiply-then-project comparator retained for diagnosis.
+const signedProduct = Ecaust.map((v, c) => v * rhoComposition[c]);
+const projectedSignedProduct = projectRec709(signedProduct);
 out.composition = {
   rho: rhoComposition,
   H0,
@@ -263,12 +259,14 @@ out.composition = {
   rhoAt450: rhoNam450,
   rhoAt650: rhoNam650,
   spectralFirstReflected: specFirst,
-  rgbFirstReflected: rgbFirst,
-  rgbFirstRaw: rgbFirstRaw,
-  rgbVsSpectralFirstMaxDiff: Math.max(...specFirst.map((v, i) => Math.abs(v - rgbFirst[i]))),
-  rgbVsSpectralFirstDisplayY: { rgb: lum709(rgbFirst), spectral: lum709(specFirst) },
-  rgbVsSpectralFirstPhysicalY: { rgb: dot(yPhot, rgbFirst), spectral: dot(yPhot, specFirst) },
-  rgbFirstMaxChannelDiff: Math.max(...specFirst.map((v, i) => Math.abs(v - rgbFirst[i]))),
+  baselineProjectedThenReflected: baseline,
+  baselineVsSpectralMaxDiff: Math.max(...specFirst.map((v,i) => Math.abs(v-baseline[i]))),
+  projectedSignedProductReflected: projectedSignedProduct,
+  signedProduct: signedProduct,
+  signedProductVsSpectralFirstMaxDiff: Math.max(...specFirst.map((v, i) => Math.abs(v - projectedSignedProduct[i]))),
+  signedProductVsSpectralFirstDisplayY: { rgb: lum709(projectedSignedProduct), spectral: lum709(specFirst) },
+  signedProductVsSpectralFirstPhysicalY: { rgb: dot(yPhot, projectedSignedProduct), spectral: dot(yPhot, specFirst) },
+
 };
 // two-patch coupled solve with projection location
 const F = [[0.4, 0.3], [0.3, 0.4]];
@@ -350,7 +348,7 @@ out.normalization = {
   stratified: { channel1: strat1, channel2: strat2, total: strat1 + strat2 },
   invalidConditionalWeightGlobalDenominator: { channel1: mixCondGlobal, channel2: N2 * phi2 / N, total: mixCondGlobal + N2 * phi2 / N },
   invalidMixtureWeightStratumDenominator: { channel1: mixMixtureStratum, channel2: N2 * (phi2 / P2) / N2, total: mixMixtureStratum + N2 * (phi2 / P2) / N2 },
-  globalMixtureGainEdit: { correct: [300, 100], wrongRecomputedP: [300 * (0.5 / 0.75), 100 * (0.5 / 0.25)] },
+  globalMixtureGainEdit: { correct: [3 * global1, global2], wrongRecomputedP: [3 * global1 * (P1 / 0.75), global2 * (P2 / 0.25)] },
   zeroToPositive: {
     before: [0, 100],
     neverPositive: {
@@ -374,14 +372,14 @@ out.normalization = {
 };
 
 // E. Closure/ownership and energy accounting
-// terminal coverage with actual G3 closure: prefix L (S+ D+ | D+), suffix S* (or S* D), at least one event before E.
+// hypothetical scalar terminal grammar: prefix L (S+ D+ | D+), suffix S* (or S* D), at least one event before E.
 // We enumerate caustic sequences light-to-eye length<=7, starting S before first D.
 const seqs = [];
 for (let len = 1; len <= 7; len++)
   for (let mask = 0; mask < 2 ** len; mask++)
     seqs.push(Array.from({ length: len }, (_, i) => ((mask >> i) & 1 ? 'S' : 'D')));
 const caustic = seqs.filter((s) => s.includes('D') && s[0] === 'S');
-// Actual G3 terminal closure coverage: find a diffuse V such that:
+// Structural terminal closure coverage: find a diffuse V such that:
 // - light-side prefix up to V is L S+ D+ (all S prefix then all D until V) or ordinary irrelevant (caustic prefix requires S+ D+)
 // - suffix after V is S* or S* D (where the optional D is the camera's first hit).
 function terminalCovered(s) {
@@ -433,7 +431,7 @@ function oldCovered(s) {
 }
 let oldCoveredCount = 0;
 for (const s of caustic) if (oldCovered(s)) oldCoveredCount++;
-// state-gated: full class? define eye-first closure traversal: every caustic sequence with at least one D (already)
+// These patterns do not simulate a tracer. A separate reverse walk checks the extended grammar.
 out.closure = {
   totalSequences: seqs.length,
   causticSequences: caustic.length,
@@ -462,9 +460,9 @@ out.closureScoring = {
 };
 // energy accounting fixture: 100 W incident at A; rho=0.4 diffuse, R_spec=0.5, absorb=0.1; specular branch 50 W reaches B; B rho=0.2, absorb 0.8.
 const emitted = 100;
-const incidentA = 100;
+const incidentA = emitted;
 const rhoA = 0.4, specA = 0.5, absA = 0.1;
-const incidentB = specA * 100;
+const incidentB = specA * incidentA;
 const rhoB = 0.2, absB = 0.8;
 out.accounting = {
   emitted,
@@ -480,80 +478,17 @@ out.accounting = {
   reflectedVsIncidentAtA: { incident: incidentA, diffuseReflected: rhoA * incidentA, specularBranch: specA * incidentA },
 };
 
-// F. B0 scope and adaptive P9 ownership
-out.b0Scope = {
-  byteIdentityCondition: 'same ordinary inputs, same operator generation (seed, rays, patch set, projection, fog), same withheld mask',
-  excludedFromByteIdentity: ['operator generation changes', 'patch lattice changes (P9 adaptive refinement)', 'ordinary reflectance edit', 'display packing/layout change', 'caustic-only RHS solve'],
-  adaptiveOwnership: 'P9 publishes its own fine-level operator and patch partition; ordinary B0 is compared at matched partition or by tolerance, not byte identity',
-};
-
-// G. P2/P3 interfaces, thresholds, statistics, memory
-const MiB = 1024 * 1024;
-const rawDepositBytes = 20;
-const defaultRoots = 2 ** 20; // 1 Mi roots
-const capRoots = 4 * 2 ** 20; // 4 Mi roots
-const categoriesMiB = {
-  rawDepositsAt4MiRoots: 80,
-  fieldCellPool: 8,
-  perSourceChannelTables: 4,
-  directionalRecordSlice: 8,
-  scratchStaging: 8,
-  reconstructionHierarchyFactors: 8,
-  publishedResultDisplayTransfer: 4,
-  priorEpochCoexistenceReserve: 8,
-};
-const totalMiB = Object.values(categoriesMiB).reduce((a, b) => a + b, 0);
-if (totalMiB !== 128) throw new Error(`memory categories sum to ${totalMiB}, expected 128`);
-if ((capRoots * rawDepositBytes) / MiB !== 80) throw new Error('raw deposit cap does not fit 80 MiB');
-out.memoryBudget = {
-  categoriesMiB,
-  totalMiB,
-  rawDepositBytesPerRoot: rawDepositBytes,
-  defaultRoots,
-  defaultRootsMiB: (defaultRoots * rawDepositBytes) / MiB,
-  capRoots,
-  capRootsMiB: (capRoots * rawDepositBytes) / MiB,
-  rawDepositEncoding: '20 B/root planning envelope; compact P2/P3 encoding fixed at data contract; if a record exceeds 20 B, lower capRoots so raw category stays <= 80 MiB (24 B/root gives about 3.49 Mi roots at 80 MiB)',
-  admissionRule: 'sum of live categories + prior-epoch reserve <= 128 MiB; old epoch non-display data released after withhold before new allocation',
-};
-out.prerequisites = {
-  p2Exports: ['cell key and chart/site mapping', 'covered area and 2:1 hierarchy', 'conservative deposit sink', 'deferred publish field', 'patch restriction P'],
-  p3Consumes: ['cell sink interface from P2', 'emitter sampler G1', 'G3 vertex handlers', 'protocol job kind'],
-  p2DoesNotDependOn: ['V1', 'P3 photon records', 'D1 live solve'],
-  p3DoesNotDependOn: ['D1 solve', 'final cell layout'],
-  integrationOrder: 'P10 integrates P6 directional gather and P8 sampling results after their qualification; P10 is not complete on P4/P5/P7/P9 alone',
-  thresholds: {
-    deterministicFixture: '<= 1e-9 relative algebraic conservation and constant-field preservation in double-precision fixtures (measured 0 on 64-cell Neumann)',
-    energyLedger: 'exact analytic ledger; production exclusive ledger equals launched power within combined CI and systematic bias bound',
-    spotPeak: 'deterministic bias measured against finer/analytic reference; spot peak <= 5% and FWHM/shape <= 8% target only with systematic bound and combined CI stated',
-    broadNoise: 'relative standard error <= 3% display field and <= 1% patches from measured variance at production counts',
-    neutralLuminance: '< 0.5% qualification target with reported CI',
-    statistical: 'z-score against measured variance; R >= 8 independent replicates; never a fixed percentage bias threshold from one run',
-  },
-  memoryAccounting: {
-    workerIncrementCapMiB: 128,
-    cellBytes: 32,
-    cellPacking: '32 B base leaf: key/index 4, level/flags 2, area 4, flux 3xFP32 12, roots 4, bandwidth FP16 2, hierarchy link 4; optional spectral payload 16+4 B and hierarchy metadata charged inside the 8 MiB field pool',
-    directionalRecordBytes: 24,
-    directionalPacking: 'position 3xFP32 12 B + octahedral direction 2x16-bit 4 B + FP16 power 2 B + uint16 source 2 B + uint32 surface-key/side 4 B',
-    spectralCellPayloadBytes: 20,
-    retainedScratchAndTransfer: 'explicit coexistence peak charged to ledger',
-    defaultRoots,
-    capRoots,
-  },
-};
-
-// H. Deposit/interface arithmetic fixtures
+// F. Deposit/interface arithmetic fixtures
 out.depositAndInterface = {
   lambertianRho: 0.4,
   incidentPower: 100,
-  reflectedPower: 40,
-  doubleAppliedReflected: 16,
-  radianceModeLossAtAirGlass: 1 / (1.5 * 1.5),
+  reflectedPower: rhoA * incidentA,
+  doubleAppliedReflected: rhoA ** 2 * incidentA,
+  radianceModeFactorAtAirGlass: 1 / (1.5 * 1.5),
   importanceModeFactor: 1,
 };
 
-// I. Conservative finite-volume reconstruction (Neumann diffusion) on a 64-cell chain
+// G. Conservative finite-volume reconstruction (Neumann diffusion) on a 64-cell chain
 {
   const n = 64;
   const area = new Float64Array(n).fill(1);
@@ -592,7 +527,7 @@ out.depositAndInterface = {
   out.reconstruction = { cells: n, maxDeviationFromConstant: dev, fluxRelativeError: Math.abs(f1 - f0) / f0 };
 }
 
-// J. Clipped uniform-disk gather weight on a half-plane: W(p) = integral k(|x-p|)/Z(x) dA
+// H. Clipped uniform-disk gather weight on a half-plane: W(p) = integral k(|x-p|)/Z(x) dA
 {
   const R = 1;
   const cap = (s) => R * R * Math.acos(Math.min(1, s / R)) - s * Math.sqrt(Math.max(0, R * R - s * s));
@@ -616,7 +551,7 @@ out.depositAndInterface = {
   out.clippedKernel = { atEdge: weight(0, 0), atR: weight(R, 0), insideFourR: weight(4 * R, 0) };
 }
 
-// K. Progressive KDE comparison with historical bandwidths (not the production estimator)
+// I. Progressive KDE comparison with historical bandwidths (not the production estimator)
 // Recurrence per chunk: D += (dE/N) * I(R(E_after)) / Z(E_after), where I is the true
 // field's flux inside the kernel disk of support area Z(E_after). Z_0=0.09 m^2,
 // E_ref=1000 roots, Z(E)=Z_0(1+E/E_ref)^(-1/3). Uniform phi=2 cancels Z exactly;
@@ -685,7 +620,7 @@ out.depositAndInterface = {
   };
 }
 
-// L. Zero-hit-aware variance estimator (20 roots, p=0.05, binary deposits, 20000 trials)
+// J. Zero-hit-aware variance estimator (20 roots, p=0.05, binary deposits, 20000 trials)
 {
   function lcg(seed) {
     let s = seed >>> 0;
@@ -693,12 +628,12 @@ out.depositAndInterface = {
   }
   const rand = lcg(12345);
   const N = 20, p = 0.05, trials = 20000;
-  let sumEst = 0, sumSq = 0, naive = 0, naiveCount = 0;
+  let sumEst = 0, naive = 0, naiveCount = 0;
   for (let t = 0; t < trials; t++) {
     let S1 = 0, S2 = 0, hits = 0;
     for (let i = 0; i < N; i++) if (rand() < p) { S1 += 1; S2 += 1; hits++; }
     const est = (N * S2 - S1 * S1) / (N - 1);
-    sumEst += est; sumSq += est * est;
+    sumEst += est;
     if (hits >= 2) { naive += N * ((S2 - (S1 * S1) / hits) / (hits - 1)); naiveCount++; }
   }
   const meanEst = sumEst / trials;
@@ -713,4 +648,5 @@ out.depositAndInterface = {
   };
 }
 
+out.audit = audit(out, { cie, basis, w, yPhot, projectRec709, projectPhot, lum709 });
 console.log(JSON.stringify(out, null, 2));

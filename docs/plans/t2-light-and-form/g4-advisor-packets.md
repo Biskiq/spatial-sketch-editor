@@ -1,20 +1,20 @@
 # G4 · Technical advisor packets
 
-**Status:** retained as the packet record. Packet 1's normalized basis-consistent CIE Y vector is
-confirmed in [`g4-adjudications.md`](./g4-adjudications.md#5-spectral-reconstruction-and-photometric-vectors)
-as `(0.279445447, 0.664464840, 0.056089712)`; existing Rec.709 display/G3 luminance keeps
-`(0.2126, 0.7152, 0.0722)` and radiometric power is separate. Its product policy remains U1 in
-[`g4-programme.md`](./g4-programme.md#8-remaining-material-uncertainties): qualify both bounded
-spectral projection and spectral first-bounce material response, including joint-field composition.
-Packet 2's budget question is resolved architecturally by the adaptive receiver field and the
-allocation part; the measured comparison remains open as U5.
+**Historical questions.** These are the original hypotheses and candidate constraints.
+Use the [decision record](./g4-architecture.md) and [evidence](./g4-adjudications.md) for their
+disposition. In particular, a nonnegative spectrum need not have nonnegative working coefficients,
+a finite kernel is biased, and pointwise clipped normalization need not conserve total flux.
+The packet's illustrative per-photon ceiling does not size a production record. A packet score
+already divided by the emission count differs from the new raw conditional score. Production
+reconstructs from `F_i/(N_i A_C)`. The former U1 and U2 questions map to the
+[programme decisions](./g4-programme.md#remaining-decisions) and the B–E register rows.
 
 Two self-contained packets for decisions that could not be settled by derivation, measurement or an
 existing contract. Each packet gives the system, the notation, the estimator as specified, the
 question, the candidate answers with equations, the counterexamples and the acceptance criteria.
 
-Neither packet needs access to the codebase. All numbers quoted are from disposable experiments
-recorded in [`g4-caustics.md`](./g4-caustics.md#11-disposable-experiments-measured-not-retained).
+Neither packet needs access to the codebase. Treat the figures as historical inputs. See the
+[brief history](./g4-caustics.md) for their provenance and limitations.
 
 ---
 
