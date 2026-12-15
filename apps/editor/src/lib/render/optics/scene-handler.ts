@@ -8,8 +8,17 @@ import { uncertainty } from './types';
 
 export type SceneWorkerSend = (response: Response, transfer?: Transferable[]) => void;
 
+export type SceneWorkerHooks = {
+	onJobStart?: (id: number, kind: string) => void;
+	onJobSettled?: (id: number, kind: string, cancelled: boolean) => void;
+	onCancel?: (id: number, active: boolean, kind: string | null) => void;
+};
+
 /** Production scene-worker request handler, separated from the Worker global for direct tests. */
-export function createSceneWorkerHandler(sendResponse: SceneWorkerSend) {
+export function createSceneWorkerHandler(
+	sendResponse: SceneWorkerSend,
+	hooks: SceneWorkerHooks = {},
+) {
 	const scene = new OpticalScene();
 	const queries = new Map<number, object>();
 	const solidTables = new Map<number, { cancelled: boolean }>();
@@ -21,6 +30,21 @@ export function createSceneWorkerHandler(sendResponse: SceneWorkerSend) {
 		sendResponse(response, transfer);
 	const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 	let stagedUploadId: number | null = null;
+	type TrackedJob = { readonly kind: string; cancelRequested: boolean };
+	const running = new Map<number, TrackedJob>();
+
+	function beginJob(id: number, kind: string): TrackedJob {
+		const job: TrackedJob = { kind, cancelRequested: false };
+		running.set(id, job);
+		hooks.onJobStart?.(id, kind);
+		return job;
+	}
+
+	function finishJob(id: number, job: TrackedJob): void {
+		if (running.get(id) === job) running.delete(id);
+		hooks.onJobSettled?.(id, job.kind, job.cancelRequested);
+		if (job.cancelRequested) send({ kind: 'cancel-ack', id });
+	}
 
 	async function runSolidTable(request: Extract<Request, { kind: 'solid-table' }>) {
 		const { id, epoch } = request;
@@ -138,8 +162,17 @@ export function createSceneWorkerHandler(sendResponse: SceneWorkerSend) {
 			trace.cancel(data.id);
 			const table = solidTables.get(data.id);
 			if (table) table.cancelled = true;
-		} else if (data.kind === 'solid-table') void runSolidTable(data);
-		else if (data.kind === 'trace')
+			const job = running.get(data.id);
+			hooks.onCancel?.(data.id, job !== undefined, job?.kind ?? null);
+			if (job !== undefined) job.cancelRequested = true;
+			else send({ kind: 'cancel-ack', id: data.id });
+		} else if (data.kind === 'solid-table') {
+			const job = beginJob(data.id, 'solid-table');
+			void runSolidTable(data)
+				.catch(() => {})
+				.finally(() => finishJob(data.id, job));
+		} else if (data.kind === 'trace') {
+			const job = beginJob(data.id, 'trace');
 			void trace
 				.run(data.id, data.epoch, data.job, (outcome) =>
 					send({ kind: 'trace', id: data.id, outcome, final: false }, traceTransfers(outcome)),
@@ -154,29 +187,41 @@ export function createSceneWorkerHandler(sendResponse: SceneWorkerSend) {
 							final: true,
 							outcome: { status: 'cancelled', epoch: data.epoch, reason: 'worker-trace-error' },
 						}),
-				);
-		else if (data.kind === 'diffuse')
-			void diffuse.run(data.id, data.epoch, data.job).then(
-				(outcome) =>
-					send(
-						{ kind: 'diffuse', id: data.id, outcome },
-						resultTransfers(outcome, diffuse.retained()),
-					),
-				() =>
+				)
+				.catch(() => {})
+				.finally(() => finishJob(data.id, job));
+		} else if (data.kind === 'diffuse') {
+			const job = beginJob(data.id, 'diffuse');
+			void diffuse
+				.run(data.id, data.epoch, data.job)
+				.then(
+					(outcome) =>
+						send(
+							{ kind: 'diffuse', id: data.id, outcome },
+							resultTransfers(outcome, diffuse.retained()),
+						),
+					() =>
+						send({
+							kind: 'diffuse',
+							id: data.id,
+							outcome: { status: 'cancelled', epoch: data.epoch, reason: 'worker-diffuse-error' },
+						}),
+				)
+				.catch(() => {})
+				.finally(() => finishJob(data.id, job));
+		} else {
+			const job = beginJob(data.id, 'query');
+			void run(data)
+				.catch(() => {
+					if (!queries.delete(data.id)) return;
 					send({
-						kind: 'diffuse',
+						kind: 'query',
 						id: data.id,
-						outcome: { status: 'cancelled', epoch: data.epoch, reason: 'worker-diffuse-error' },
-					}),
-			);
-		else
-			void run(data).catch(() => {
-				if (!queries.delete(data.id)) return;
-				send({
-					kind: 'query',
-					id: data.id,
-					results: data.queries.map(() => uncertainty('worker-query-error')),
-				});
-			});
+						results: data.queries.map(() => uncertainty('worker-query-error')),
+					});
+				})
+				.catch(() => {})
+				.finally(() => finishJob(data.id, job));
+		}
 	};
 }

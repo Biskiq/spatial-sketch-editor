@@ -1,12 +1,14 @@
 # I1 · Bounded computation qualification and I2 handoff
 
 **Status.** I1 is implemented and qualified on the reference Apple M2 with
-headless Chromium 153.0.8010.12 on Metal. The production presentation stays at
-native resolution. The sliced r187 reflection filter is opt-in on WebGPU
-capability; the public monolithic filter remains the compatibility fallback.
-Only the Apple M2 was available: a slower/reference comparison device was not
-available for this pass, so replay and timing evidence is recorded on the
-reference machine only. Commands, measurements and raw reports are in the
+headless Chromium 153.0.8010.12 on Metal. The final closeout correction reconciles
+current main (including D4 shared assembly and G3 solid navigation/exit tables) and
+closes the GPU retirement-failure and legacy worker cancellation findings. The
+production presentation stays at native resolution. The sliced r187 reflection
+filter is opt-in on WebGPU capability; the public monolithic filter remains the
+compatibility fallback. Only the Apple M2 was available: a slower/reference
+comparison device was not available for this pass, so replay and timing evidence
+is recorded on the reference machine only. Commands, measurements and raw reports are in the
 [qualification harness](../../../apps/editor/tests/e2e/i1-qualification/README.md),
 with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu.json),
 [`evidence/webgpu-cold-sliced.json`](../../../apps/editor/tests/e2e/i1-qualification/evidence/webgpu-cold-sliced.json),
@@ -28,13 +30,20 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
   latest request for an explicit coalesce key.
 - **Completion-aware GPU admission.** The single global optical GPU submission
   group per Canvas stays occupied until the backend reports submitted work
-  done. WebGPU awaits `queue.onSubmittedWorkDone`; WebGL2 uses an
-  asynchronous, non-blocking `clientWaitSync(..., 0)` fence poll. Cancellation
-  and errors still wait for submitted commands to retire before the slot is
-  released. The coordinator records `gpuCompletions` and
-  `gpuCompletionWaitMs`, so qualification exposes the real wait instead of
-  measuring only command submission. One worker slot is admitted by default;
-  a second requires an explicit measured-headroom predicate.
+  retired. `gpu-completion.ts` distinguishes confirmed retirement, confirmed
+device/context loss and unconfirmed completion failure: WebGPU awaits
+  `queue.onSubmittedWorkDone` with `device.lost`; WebGL2 uses an asynchronous,
+  non-blocking `clientWaitSync(..., 0)` poll. Missing APIs, failed fence
+  creation, `WAIT_FAILED` without context loss, unexpected status, timeout or a
+  callback rejection/invalid result are `unconfirmed`, never retirement.
+  The coordinator keeps the GPU slot and closes admission for that device
+  generation on unconfirmed or lost retirement, fails active/queued GPU work
+  explicitly and rejects new GPU submissions until `setDeviceGeneration` opens
+  a replacement generation; worker work and existing fallbacks continue.
+  `gpuCompletions`, `gpuCompletionWaitMs`, `gpuConfirmedRetirements`,
+  `gpuUnconfirmedRetirements`, `gpuDeviceLosses`, `gpuAdmissionBlocked` and
+  `gpuAdmissionBlockReason` expose the path. One worker slot is admitted by
+  default; a second requires an explicit measured-headroom predicate.
 - **Input/presentation throttle without polling.** `notePresentation` consumes
   the pending input timestamp once and computes the input-to-presentation
   delay; it never re-measures a stale input. A delay above the interaction
@@ -57,9 +66,12 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
   input keys, and the skylight job queue reports its coalescing statistics.
   The G3 pixel-ownership scan and path loop time-slice and yield between
   bounded chunks (32–256 paths, 4 ms budget); the default diffuse worker slice
-  is 4 ms. A crashed worker restarts once from fresh state, and repeated
-  failure keeps passive fallback until the accepted key changes or Retry is
-  called.
+  is 4 ms. The legacy worker client does not release its admitted scheduling
+  slot on abort: it ignores normal replies while cancelling and holds the slot
+  until the worker sends `cancel-ack` after the cancelled job promise has
+  actually settled (or until the worker is dropped/terminated). A crashed
+  worker restarts once from fresh state, and repeated failure keeps passive
+  fallback until the accepted key changes or Retry is called.
 - **Sliced reflection filter.** On WebGPU,
   `local-reflection-pmrem.ts` advances r187's stock filter arithmetic through
   one source conversion and six bounded mip slices into a staged target. State
@@ -86,7 +98,9 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
   and is asserted by the I1 harness. **Limit carried into I2:** the production
   D1/G3 worker still uses its legacy protocol behind the coordinator while
   production uploads, cancellation, coalescing and passive fallback are
-  bounded in that path. The four-family host/client is executable and tested
+  bounded in that path. Legacy cancellation concurrency is bounded by the
+  worker `cancel-ack` settlement handshake; the full I2 protocol migration
+  remains deferred. The four-family host/client is executable and tested
   but is not yet the production worker protocol; I2 must migrate consumers to
   it.
 - **Hidden-state recovery.** Hiding cancels coordinator tokens, clears the
@@ -101,14 +115,20 @@ with raw runs in [`evidence/webgpu.json`](../../../apps/editor/tests/e2e/i1-qual
 | --- | --- | --- | --- | --- |
 | LF3 local reflection capture and PMREM | Six guarded faces plus seven bounded PMREM slices; idle yield between slices; one Canvas GPU slot held until completion | Coordinated as `coarse`; input/preview work takes priority in the shared queues | Token checked before every face, slice and lease swap; cancelled targets retire through the GPU queue; hidden clears and wake retries the request | No worker uploads; cube/PMREM targets are tracked by the reflection ledger (peak 11.66 MB in Stage) |
 | Spatial skylight atlas/surface/bounce workers (LF5/LF6) | One short-lived Worker per atomic request, terminated after reply or abort; producer tier captures and worker calls run as coordinator GPU/worker units | Job queue coalesces queued requests latest-only, aborts the running job on change, and reports `coalesced`/`aborts` counters | Abort terminates the per-request Worker; coordinator cancels queued/running units on hidden, suspended, Escape preview purposes or generation change | Requests transfer typed arrays once; no incremental upload staging in this path |
-| D1 diffuse worker | Default 4 ms time slice with task yield between slices; one worker slot on ordinary devices | Latest-only coalescing by the actual diffuse key; background work throttled on slow input-to-presentation | Cancel/interrupt stops at the next slice boundary; install interrupts stale diffuse and trace jobs | Geometry arrives through bounded 8 MiB / 16-mesh upload batches staged in `OpticalScene` before atomic install |
-| G3 trace/path host | Pixel ownership scan yields every 16 rows or 4 ms; path loop yields every 32–256 paths or 4 ms | Latest-only coalescing by the actual trace key; preview/background purposes share the coordinator | Stop checks between ownership rows and path chunks; cancel and supersede publish nothing further | Uses the same staged bounded geometry upload as diffuse; publishes typed-array passes |
-| Optical query worker | Cooperative 32–128 query batches with a 4 ms CPU ceiling and event-loop yield | One worker slot; queued query work is cancelled by epoch invalidation | Stop token checked between batches and between queries; scene epoch checked on completion | Same staged upload batches; query replies pack result arrays |
+| D1 diffuse worker | Default 4 ms time slice with task yield between slices; one worker slot on ordinary devices | Latest-only coalescing by the actual diffuse key; background work throttled on slow input-to-presentation | Cancel/interrupt stops at the next slice boundary; the client holds the admitted worker slot until `cancel-ack` after settlement; install interrupts stale diffuse and trace jobs | Geometry arrives through bounded 8 MiB / 16-mesh upload batches staged in `OpticalScene` before atomic install |
+| G3 trace/path host | Pixel ownership scan yields every 16 rows or 4 ms; path loop yields every 32–256 paths or 4 ms | Latest-only coalescing by the actual trace key; preview/background purposes share the coordinator | Stop checks between ownership rows and path chunks; cancel and supersede publish nothing further; replacement waits for the worker `cancel-ack` | Uses the same staged bounded geometry upload as diffuse; publishes typed-array passes |
+| Optical query worker | Cooperative 32–128 query batches with a 4 ms CPU ceiling and event-loop yield | One worker slot; queued query work is cancelled by epoch invalidation | Stop token checked between batches and between queries; scene epoch checked on completion; replacement waits for the worker `cancel-ack` | Same staged upload batches; query replies pack result arrays |
 
 Atomic skylight workers rely on per-request Worker termination for cancellation
 rather than inner cooperative checkpoints. That is recorded here as the
 consumer decision for the current bounded tier requests; adding inner batches
 would be an I2 worker migration concern alongside the four-family protocol.
+The legacy scene-worker handler tracks each async job and sends `cancel-ack`
+only in the job's `finally` settlement (or immediately when idle). The client
+ignores normal replies while cancelling and releases the admitted slot only on
+that acknowledgement, so worker crash/termination remains the only immediate
+release. This preserves the coordinator's concurrency bound across
+cancellation and replacement without absorbing the I2 protocol migration.
 
 ## Qualification evidence
 
@@ -127,29 +147,35 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
 
   | Path | Cold | Warm |
   | --- | ---: | ---: |
-  | Monolithic filter (main page, first) | 33.8 ms | 16.0 ms |
-  | Sliced filter (after monolithic) | 18.6 ms | 14.7 ms |
-  | Sliced filter (fresh browser, first) | 54.5 ms | 20.7 ms |
-  | Production capture handover | 55.6 ms | 27.7 ms |
-  | Production capture GPU done | 55.8 ms | 28.1 ms |
+  | Monolithic filter (main page, first) | 45.4 ms | 14.7 ms |
+  | Sliced filter (after monolithic) | 19.5 ms | 14.3 ms |
+  | Sliced filter (fresh browser, first) | 56.9 ms | 18.6 ms |
+  | Production capture handover | 54.1 ms | 36.1 ms |
+  | Production capture GPU done | 54.1 ms | 36.2 ms |
 
   Production handover now includes real GPU retirement admission rather than
   submission alone: the fresh cold capture records 13 GPU groups/completions
-  with `gpuCompletionWaitMs` 38.8 ms, and the warm capture records 26
-  groups/completions with 60.5 ms wait. The increase over older submission-only
-  handover figures is the cost of waiting for submitted GPU work to retire.
-  The sliced path uses 7 slices (one source conversion plus one per mip);
-  per-slice CPU time is at most 4.1 ms in the warmed main-page run and 11.3 ms
-  in the first fresh-browser slice (1.6 ms warm there). Production runs record
-  7 slices and zero monolithic fallback. Target/byte ledgers return to zero
-  after disposal and the 400 ms idle window issues no work.
+  with `gpuCompletionWaitMs` 36.2 ms, and the warm capture records 26
+  groups/completions with 66.4 ms wait; all are confirmed retirements with
+  zero unconfirmed/lost classifications and `gpuAdmissionBlocked: false`.
+  The increase over older submission-only handover figures is the cost of
+  waiting for submitted GPU work to retire. The sliced path uses 7 slices (one
+  source conversion plus one per mip); per-slice CPU time is at most 4.7 ms in
+  the main-page cold run, 12.7 ms in the first fresh-browser slice and 1.4 ms
+  warm. Production runs record 7 slices and zero monolithic fallback.
+  Target/byte ledgers return to zero after disposal and the 400 ms idle window
+  issues no work.
 - Lifecycle witnesses pass: repaint between capture faces, Undo before the
   last slice, Undo after the final mip, device-generation loss mid-filter,
-  rapid Undo/Redo reversal, and a concurrent producer holding the Canvas GPU
-  group. No witness publishes or installs a superseded product; all tokens
-  close and ledgers drain. The concurrent-producer probe records
-  `peakActiveGpuGroups: 1`, zero capture faces while the other producer holds
-  the group, and a completed `concurrent-producer` product after release.
+  unconfirmed and confirmed-device-loss retirement blocking production capture
+  until a replacement generation, rapid Undo/Redo reversal, and a concurrent
+  producer holding the Canvas GPU group. The retirement witnesses fail closed
+  before drawing any face, keep `activeGpuGroups: 1` and the block reason, and
+  recover only after `setDeviceGeneration(2)` clears the gate and the next
+  production capture completes. No witness publishes or installs a superseded
+  product; all tokens close and ledgers drain. The concurrent-producer probe
+  records `peakActiveGpuGroups: 1`, zero capture faces while the other producer
+  holds the group, and a completed `concurrent-producer` product after release.
 - **Bounded worker browser proof.** The harness runs a real module Worker
   through `createBoundedWorkerClient` and the executable host. The snapshot
   acknowledgement reports `ok: true`, realm `1`, device generation `1`; header
@@ -158,14 +184,28 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   cancelled before publication emits zero pages and rejects with `cancelled`;
   statistics record `cancelled: 1`, `releasedLeases: 2`, `retiredHandles: 2`,
   `liveHandles: 0`, and no browser errors.
+- **Legacy worker cancellation witness.** A real browser module Worker
+  (`legacy-cancel.worker.ts`) wraps the production scene handler with job
+  start/settle hooks. The baseline early-dispatch probe posts a 4,096-query
+  job, then cancel and immediate replacement: the worker records `maxActive: 2`,
+  replacement start before the cancelled job settled, and replacement posted
+  before `cancel-ack`. The production client/coordinator probe records
+  `maxActive: 1`, cancel active until settle, `cancel-ack` strictly after
+  settle, replacement execution after `cancel-ack`, replacement posted only
+  after the client received `cancel-ack`, and `peakActiveWorkers: 1` with
+  `activeWorkers: 0` at idle. The cancelled query resolves `uncertain`
+  (cancelled), and the replacement query resolves `clear`.
 - **Production consumer integration and gesture replay.**
   `tests/lib/render/optics/i1-production-consumers.test.ts` exercises the
   production client, coordinator and scene/diffuse/trace/query hosts behind an
   instrumented fake worker; the production scene-worker handler itself is
-  directly covered by `i1-scene-handler.test.ts` for staged upload retention
-  and matching-cancel discard. This verifies real captured-mesh upload
+  directly covered by `i1-scene-handler.test.ts` for staged upload retention,
+  matching-cancel discard and delayed `cancel-ack` until async settlement.
+  This verifies real captured-mesh upload
   planning, staged upload cancellation with no install message, latest-only
-  coalescing for diffuse and trace, crash restart and passive fallback, and
+  coalescing for diffuse and trace, crash restart and passive fallback, slot
+  retention until `cancel-ack`, crash while a cancellation is pending releasing
+  the slot before a replacement worker completes, and
   replays normal, reversal, edit/asset, Escape, Undo/Redo, hidden,
   device-replacement and slow-final gestures. Normal preview returns in one
   pass and the final trace passes;
@@ -182,36 +222,36 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   roughly 18–39 ms to normal preview and 28–65 ms to final across isolated
   runs) and are not device GPU timings. This is the incumbent no-predictor
   path at equal physical output; no predictor is enabled.
-- **LF3 Stage, fresh rerun after the P1 corrections.** WebGPU passes with 27
-  local captures, all 27 sliced (0 fallback), 189 slices, peak local ledger
-  11,664,384 bytes over 3 targets, and zero targets/bytes after teardown and
-  renderer replacement. It records 356 GPU groups/completions, one peak active
+- **LF3 Stage, fresh rerun on the final closeout tree.** WebGPU passes with 27
+  local captures, all 27 sliced (0 fallback), 167 faces drawn, 189 slices, peak
+  local ledger 11,664,384 bytes over 3 targets, and zero targets/bytes after
+  teardown and renderer replacement. It records 356 GPU groups/completions
+  (974.6 ms completion wait), 356 confirmed retirements, zero unconfirmed/lost, one peak active
   GPU group, 30 retired tokens, phases `local`/`fallback` and
   `rendererChanged: true`. WebGL2 passes with the monolithic compatibility
-  path: 27 captures, 27 one-step filter runs, 0 sliced, 0 fallback, peak
+  path: 27 captures, 168 faces, 27 one-step filter runs, 0 sliced, 0 fallback, peak
   11,664,384 bytes over 3 targets, zero after teardown and renderer
-  replacement, 195 GPU completions and `rendererChanged: true`. Both backends
+  replacement, 195 GPU completions (17.8 ms wait), 195 confirmed retirements,
+  zero unconfirmed/lost and `rendererChanged: true`. Both backends
   keep the same parallax and shadow measurements as before (parallax separation
   0.364417, shadow delta 0.00266).
-- **LF5 detached Preview, fresh rerun after the follow-up fixes.** Both
+- **LF5 detached Preview, fresh rerun on the final closeout tree.** Both
   WebGPU and WebGL2 pass with zero failures and zero browser/GPU errors, with
   every scenario installed settled and all existing accuracy thresholds
-  unchanged. WebGPU ran while another local qualification browser was active;
-  WebGL2 ran after it finished. Wall times are therefore load-sensitive:
-  Preview markers record skylight coarse/settled at about 12.8 / 17.7 s
-  (WebGPU) and 5.5 / 11.8 s (WebGL2), with sealed D1 settled at 109.7 s
-  (WebGPU) and 32.0 s (WebGL2); bounce scenarios record 21.1 / 21.2 / 13.2 /
-  14.9 s (WebGPU) and 10.5 / 10.6 / 5.7 / 10.9 s (WebGL2), and fenced draw
-  cost medians are 6.0 ms and 0.5 ms. The raw JSON files under
+  unchanged. Preview markers record skylight coarse/settled at 6.04 / 7.85 s
+  (WebGPU) and 6.63 / 13.15 s (WebGL2); bounce `settledMs` records
+  sealed/cutout/open/relit/resealed at 33.58 / 7.38 / 7.74 / 6.20 / 8.02 s
+  (WebGPU) and 43.53 / 28.96 / 15.82 / 8.93 / 11.50 s (WebGL2); fenced draw
+  cost medians are 5.1 ms and 0.7 ms. The raw JSON files under
   `evidence/preview/` are the authoritative record for this run.
 - **Cold LF5 timeout investigation.** Earlier fresh-Vite runs established that
   cold Vite transforms, worker startup, shader compilation and the D1 fine
   solve can extend launch-to-settle well beyond warm timings; it was not a
   product hang or stale install. The LF5 runner keeps a 120 s default settle
   timeout with unchanged pass conditions; a loaded host can raise only the
-  wait through `LF5_SETTLE_TIMEOUT_MS`. This loaded rerun used 300 s for that
-  wait, and the per-scenario accuracy and settled-state assertions were
-  unchanged.
+  wait through `LF5_SETTLE_TIMEOUT_MS`. An earlier loaded run used 300 s for
+  that wait; the final closeout rerun passed with the default, and the
+  per-scenario accuracy and settled-state assertions were unchanged.
 
 ## Research dispositions
 
@@ -224,7 +264,7 @@ resolved as follows.
 | Fast 64-sample filter recipe | **Rejected, not implemented.** The harvest measured mip-1 maximum absolute difference 0.0209961 and RMS 0.001269 from stock, with changed highlight width and peak. It was not shown to improve a required consumer or to pass the independent angular reference, and stock slicing already splits the filter unit without changing its recipe. |
 | Anticipation | **Not adopted.** No armed parameter consumer was measured to show saved delay greater than false-intent cost with equivalent accuracy. The conditional prototype was removed from the production diff; revisit only with a paired consumer comparison under [the Laboratory contract](./laboratory.md). |
 | Temporal reconstruction | **Not adopted.** I1's measured GPU budget did not require a lower-resolution World draw, and no paired orbit comparison showed preserved P7 colour, print/X1 registration and unjittered picking. The conditional prototype was removed; native raster remains the only presentation path. |
-| Four-family worker protocol and cooperative helpers | **Retained as an executable I2 boundary.** The real Worker probe in the I1 harness proves snapshot acknowledgement, ownership, release, cancellation and stale-realm isolation. Production uploads are batched and coalesced behind the coordinator; the existing D1/G3 worker still uses its legacy protocol and must migrate in I2. The second worker slot stays disabled unless a measured headroom check opts in. |
+| Four-family worker protocol and cooperative helpers | **Retained as an executable I2 boundary.** The real Worker probe in the I1 harness proves snapshot acknowledgement, ownership, release, cancellation and stale-realm isolation. Production uploads are batched and coalesced behind the coordinator and legacy cancellation is bounded by the `cancel-ack` settlement handshake; the existing D1/G3 worker still uses its legacy protocol and must migrate in I2. The second worker slot stays disabled unless a measured headroom check opts in. |
 
 ## I2 handoff
 
@@ -292,6 +332,8 @@ weakening these invariants:
   Preview and production gesture replay on a slower device and the reference
   device together when both are available, recording device and code identity.
 - The production D1/G3 worker still carries jobs over its legacy protocol
-  behind the coordinator. I2 must adopt the executable four-family
+  behind the coordinator. Legacy cancellation now holds the admitted worker
+  slot until the worker's `cancel-ack` confirms job settlement, but the full
+  protocol shape remains legacy. I2 must adopt the executable four-family
   client/host boundary for production workers and verify acknowledgement,
   consumer release, cancellation and crash retirement there.

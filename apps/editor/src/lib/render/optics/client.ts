@@ -32,6 +32,10 @@ type Pending = {
 	reject(reason: unknown): void;
 	/** Non-final G3 passes under the same id. */
 	progress?(value: Response): void;
+	/** True after cancellation was requested; normal replies are ignored. */
+	cancelling: boolean;
+	/** The worker confirmed the cancelled job actually settled. */
+	acknowledgeCancel(): void;
 };
 let nextWorldScope = 0;
 const optionsSignalAborted = (signal?: AbortSignal) => signal?.aborted === true;
@@ -116,6 +120,8 @@ export function createWorldOpticalQueries(
 	suspended: () => boolean = () => false,
 	incompleteGeometry: () => string | null = () => null,
 	coordinator?: OpticalCoordinator,
+	spawnWorker: () => Worker = () =>
+		new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' }),
 ) {
 	const capture = createOpticalCapture();
 	const project = 'world:' + ++nextWorldScope;
@@ -192,13 +198,20 @@ export function createWorldOpticalQueries(
 
 	function ensureWorker(): Worker {
 		if (worker) return worker;
-		const next = new Worker(new URL('./scene.worker.ts', import.meta.url), { type: 'module' });
+		const next = spawnWorker();
 		worker = next;
 		next.onmessage = ({ data }: MessageEvent<Response>) => {
 			if (worker !== next) return;
 			const entry = pending.get(data.id);
-			if (data.kind === 'trace' && !data.final) entry?.progress?.(data);
-			else entry?.resolve(data);
+			if (data.kind === 'cancel-ack') {
+				if (entry?.cancelling === true) entry.acknowledgeCancel();
+				return;
+			}
+			// While a cancellation is pending, normal replies cannot release the
+			// scheduling slot; only the worker's cancel-ack or termination can.
+			if (entry === undefined || entry.cancelling) return;
+			if (data.kind === 'trace' && !data.final) entry.progress?.(data);
+			else entry.resolve(data);
 		};
 		next.onerror = () => {
 			if (worker === next) workerCrashed('optical-worker-error');
@@ -217,22 +230,35 @@ export function createWorldOpticalQueries(
 		if (passiveFallback) return Promise.reject(new Error('optical-worker-passive-fallback'));
 		const target = ensureWorker();
 		return new Promise<Response>((resolve, reject) => {
+			let entry: Pending;
 			const finish = () => {
-				pending.delete(message.id);
+				if (pending.get(message.id) === entry) pending.delete(message.id);
 				signal?.removeEventListener('abort', abort);
 			};
 			const abort = () => {
-				finish();
-				if (target === worker)
+				if (entry.cancelling || pending.get(message.id) !== entry) return;
+				// Do not release the worker scheduling slot yet: the legacy worker
+				// may still be executing this job. Keep the request registered until
+				// its cancel-ack arrives, or until the worker is terminated/dropped.
+				entry.cancelling = true;
+				if (target !== worker) {
+					finish();
+					reject(signal?.reason ?? 'cancelled');
+					return;
+				}
+				try {
 					target.postMessage({
 						kind: 'cancel',
 						id: message.id,
 						...(message.kind === 'upload-meshes' ? { uploadId: message.uploadId } : {}),
 					} satisfies Request);
-				reject(signal?.reason);
+				} catch (error) {
+					finish();
+					reject(signal?.reason ?? error);
+				}
 			};
-			signal?.throwIfAborted();
-			pending.set(message.id, {
+			entry = {
+				cancelling: false,
 				progress,
 				resolve: (value) => {
 					finish();
@@ -242,7 +268,18 @@ export function createWorldOpticalQueries(
 					finish();
 					reject(reason);
 				},
-			});
+				acknowledgeCancel: () => {
+					finish();
+					reject(signal?.reason ?? 'cancelled');
+				},
+			};
+			try {
+				signal?.throwIfAborted();
+			} catch (error) {
+				reject(error);
+				return;
+			}
+			pending.set(message.id, entry);
 			signal?.addEventListener('abort', abort, { once: true });
 			try {
 				target.postMessage(message, installTransfers(message));

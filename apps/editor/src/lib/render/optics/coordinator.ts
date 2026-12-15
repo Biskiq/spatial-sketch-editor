@@ -22,6 +22,7 @@
  * completion, cancellation, visibility change, presentation feedback or an
  * explicit idle resume.
  */
+import type { GpuRetirement } from './gpu-completion';
 import { sameEpoch, type Epoch } from './types';
 
 export type OpticalPurpose =
@@ -97,6 +98,8 @@ export type OpticalCancelReason =
 	| 'hidden'
 	| 'suspended'
 	| 'escape'
+	| 'gpu-retirement-unconfirmed'
+	| 'gpu-device-lost'
 	| 'disposed';
 
 export type OpticalOutcome<T> =
@@ -144,6 +147,11 @@ export type OpticalCoordinatorStats = {
 	readonly retiredTokens: number;
 	readonly gpuCompletions: number;
 	readonly gpuCompletionWaitMs: number;
+	readonly gpuConfirmedRetirements: number;
+	readonly gpuUnconfirmedRetirements: number;
+	readonly gpuDeviceLosses: number;
+	readonly gpuAdmissionBlocked: boolean;
+	readonly gpuAdmissionBlockReason: string | null;
 	readonly idleRecoveries: number;
 	readonly backgroundResumes: number;
 };
@@ -161,9 +169,12 @@ export type OpticalCoordinatorOptions = {
 	/**
 	 * Resolves after the GPU work just submitted by a `gpu` unit has actually
 	 * retired. The coordinator holds its global GPU slot until this settles, so
-	 * cancellation never releases an outstanding submission early.
+	 * cancellation never releases an outstanding submission early. A structured
+	 * result distinguishes confirmed retirement, confirmed device loss and
+	 * unconfirmed completion; the latter two close GPU admission for this
+	 * device generation. A plain resolved callback means confirmed retirement.
 	 */
-	readonly gpuCompletion?: () => Promise<void> | void;
+	readonly gpuCompletion?: () => Promise<void | GpuRetirement> | void | GpuRetirement;
 	readonly setTimer?: (callback: () => void, ms: number) => unknown;
 	readonly clearTimer?: (handle: unknown) => void;
 	/** Retire device-generation GPU residency after the last submitted draw. */
@@ -248,6 +259,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 
 	let activeWorkers = 0;
 	let activeGpu = 0;
+	let gpuAdmissionBlocked = false;
+	let gpuAdmissionBlockReason: string | null = null;
 	const workerQueue: Queued<unknown>[] = [];
 	const gpuQueue: Queued<unknown>[] = [];
 	/** Only live records are held strongly; terminal reasons live in a WeakMap. */
@@ -268,6 +281,9 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		gpuGroups: 0,
 		gpuCompletions: 0,
 		gpuCompletionWaitMs: 0,
+		gpuConfirmedRetirements: 0,
+		gpuUnconfirmedRetirements: 0,
+		gpuDeviceLosses: 0,
 		staleInstalls: 0,
 		retiredTokens: 0,
 		idleRecoveries: 0,
@@ -469,6 +485,16 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			});
 		}
 		const kind = options.kind ?? 'worker';
+		if (kind === 'gpu' && gpuAdmissionBlocked) {
+			const reason = gpuAdmissionBlockReason ?? 'gpu-retirement-unconfirmed:blocked';
+			const cancelReason: OpticalCancelReason = reason.startsWith('gpu-device-lost')
+				? 'gpu-device-lost'
+				: 'gpu-retirement-unconfirmed';
+			abortToken(state, cancelReason);
+			state.closed = true;
+			retireToken(state, cancelReason);
+			return Promise.resolve({ status: 'cancelled', reason });
+		}
 		const rank = RANKS[state.descriptor.purpose];
 		if (BACKGROUND.has(state.descriptor.purpose) && throttled) {
 			counts.deferred += 1;
@@ -528,24 +554,151 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 		return queue[best]!;
 	}
 
-	async function waitForGpuCompletion(entry: Queued<unknown>): Promise<unknown> {
-		if (entry.kind !== 'gpu') return null;
+	function normalizeGpuCompletion(value: unknown): GpuRetirement {
+		if (value === undefined || value === null) return { status: 'retired' };
+		if (typeof value === 'object' && 'status' in value) {
+			const record = value as { status?: unknown; reason?: unknown };
+			if (record.status === 'retired') return { status: 'retired' };
+			if (record.status === 'device-lost') {
+				return {
+					status: 'device-lost',
+					reason:
+						typeof record.reason === 'string' && record.reason.length > 0
+							? record.reason
+							: 'device-lost',
+				};
+			}
+			if (record.status === 'unconfirmed') {
+				return {
+					status: 'unconfirmed',
+					reason:
+						typeof record.reason === 'string' && record.reason.length > 0
+							? record.reason
+							: 'unconfirmed',
+				};
+			}
+		}
+		return { status: 'unconfirmed', reason: 'invalid-gpu-completion-result' };
+	}
+
+	async function waitForGpuCompletion(entry: Queued<unknown>): Promise<GpuRetirement> {
+		if (entry.kind !== 'gpu') return { status: 'retired' };
 		const wait = options.gpuCompletion;
 		if (wait === undefined) {
 			counts.gpuCompletions += 1;
-			return null;
+			return { status: 'retired' };
 		}
 		const started = now();
 		try {
-			await wait();
-			counts.gpuCompletions += 1;
-			return null;
+			return normalizeGpuCompletion(await wait());
 		} catch (error) {
-			counts.gpuCompletions += 1;
-			return error;
+			return {
+				status: 'unconfirmed',
+				reason: `gpu-completion-callback-failed:${error instanceof Error ? error.message : String(error)}`,
+			};
 		} finally {
+			counts.gpuCompletions += 1;
 			counts.gpuCompletionWaitMs += Math.max(0, now() - started);
 		}
+	}
+
+	function blockGpuAdmission(
+		entry: Queued<unknown>,
+		state: TokenState,
+		retirement: Exclude<GpuRetirement, { status: 'retired' }>,
+	): void {
+		const cancelReason: OpticalCancelReason =
+			retirement.status === 'device-lost' ? 'gpu-device-lost' : 'gpu-retirement-unconfirmed';
+		const reason = `${cancelReason}:${retirement.reason}`;
+		if (retirement.status === 'device-lost') counts.gpuDeviceLosses += 1;
+		else counts.gpuUnconfirmedRetirements += 1;
+		gpuAdmissionBlocked = true;
+		gpuAdmissionBlockReason = reason;
+		// Queued GPU work must not wait forever behind a closed gate. Fail it
+		// explicitly so producers use their existing fallback/abort paths.
+		for (const queued of gpuQueue.splice(0)) {
+			abortToken(queued.token, cancelReason);
+			queued.resolve({ status: 'cancelled', reason });
+		}
+		abortToken(state, cancelReason);
+		state.closed = true;
+		entry.resolve({ status: 'cancelled', reason });
+		// The global GPU slot stays held for this device generation. Only a new
+		// renderer/context generation (setDeviceGeneration) reopens admission.
+	}
+
+	async function settleEntry(
+		entry: Queued<unknown>,
+		state: TokenState,
+		extra: (() => boolean) | undefined,
+		result:
+			| { readonly ok: true; readonly value: unknown }
+			| { readonly ok: false; readonly error: unknown },
+	): Promise<void> {
+		// Completion-aware admission: a cancelled or invalidated token still owns
+		// the GPU slot until its submitted commands have actually retired.
+		const retirement = await waitForGpuCompletion(entry);
+		if (retirement.status !== 'retired') {
+			// Never grant subsequent submission authority for this generation
+			// because retirement verification failed or the device was lost.
+			blockGpuAdmission(entry, state, retirement);
+			return;
+		}
+		if (entry.kind === 'gpu') counts.gpuConfirmedRetirements += 1;
+		if (disposed) {
+			if (!state.keepAlive || !tokenCurrent(state, extra)) {
+				state.closed = true;
+				retireToken(state, state.cancelledReason ?? 'closed');
+			}
+			if (state.cancelled) {
+				entry.resolve({ status: 'cancelled', reason: state.cancelledReason ?? 'cancelled' });
+			} else if (result.ok) {
+				counts.completed += 1;
+				entry.resolve({ status: 'completed', value: result.value });
+			} else {
+				entry.resolve({
+					status: 'cancelled',
+					reason: result.error instanceof Error ? result.error.message : String(result.error),
+				});
+			}
+			releaseSlot(entry);
+			return;
+		}
+		if (result.ok) {
+			if (!tokenCurrent(state, extra)) {
+				state.closed = true;
+				retireToken(state, state.cancelledReason ?? 'closed');
+				counts.superseded += 1;
+				counts.staleInstalls += 1;
+				entry.resolve({
+					status: state.cancelled ? 'cancelled' : 'superseded',
+					reason: state.cancelledReason ?? 'superseded',
+				});
+			} else {
+				counts.completed += 1;
+				if (!state.keepAlive) {
+					state.closed = true;
+					retireToken(state, 'closed');
+				}
+				entry.resolve({ status: 'completed', value: result.value });
+			}
+		} else {
+			if (!state.keepAlive || !tokenCurrent(state, extra)) {
+				state.closed = true;
+				retireToken(state, state.cancelledReason ?? 'closed');
+			}
+			if (state.cancelled) {
+				entry.resolve({ status: 'cancelled', reason: state.cancelledReason ?? 'cancelled' });
+			} else {
+				// Surface producer errors to the submitter; cancellation is already
+				// an ordinary outcome and never an unhandled rejection.
+				entry.resolve({
+					status: 'cancelled',
+					reason: result.error instanceof Error ? result.error.message : String(result.error),
+				});
+			}
+		}
+		releaseSlot(entry);
 	}
 
 	function runEntry(entry: Queued<unknown>): void {
@@ -572,76 +725,14 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 			});
 		} catch (error) {
 			// A GPU unit can throw after submitting commands; keep the group bound
-			// until those commands have retired before releasing the slot.
-			void waitForGpuCompletion(entry).then(() => {
-				if (!state.keepAlive || !tokenCurrent(state, extra)) {
-					state.closed = true;
-					retireToken(state, state.cancelledReason ?? 'closed');
-				}
-				if (state.cancelled) {
-					entry.resolve({ status: 'cancelled', reason: state.cancelledReason ?? 'cancelled' });
-				} else {
-					// Surface producer errors to the submitter; cancellation is already
-					// an ordinary outcome and never an unhandled rejection.
-					entry.resolve({
-						status: 'cancelled',
-						reason: error instanceof Error ? error.message : String(error),
-					});
-				}
-				releaseSlot(entry);
-			});
+			// until those commands have retired (or admission is closed) before
+			// releasing the slot.
+			void settleEntry(entry, state, extra, { ok: false, error });
 			return;
 		}
 		void Promise.resolve(result).then(
-			async (value) => {
-				// Completion-aware admission: a cancelled or invalidated token still
-				// owns the GPU slot until its submitted commands have retired.
-				const completionError = await waitForGpuCompletion(entry);
-				if (!tokenCurrent(state, extra)) {
-					state.closed = true;
-					retireToken(state, state.cancelledReason ?? 'closed');
-					counts.superseded += 1;
-					counts.staleInstalls += 1;
-					entry.resolve({
-						status: state.cancelled ? 'cancelled' : 'superseded',
-						reason: state.cancelledReason ?? 'superseded',
-					});
-				} else if (completionError !== null) {
-					state.closed = true;
-					retireToken(state, 'closed');
-					entry.resolve({
-						status: 'cancelled',
-						reason:
-							completionError instanceof Error
-								? `gpu-completion-error:${completionError.message}`
-								: `gpu-completion-error:${String(completionError)}`,
-					});
-				} else {
-					counts.completed += 1;
-					if (!state.keepAlive) {
-						state.closed = true;
-						retireToken(state, 'closed');
-					}
-					entry.resolve({ status: 'completed', value });
-				}
-				releaseSlot(entry);
-			},
-			async (error) => {
-				await waitForGpuCompletion(entry);
-				if (!state.keepAlive || !tokenCurrent(state, extra)) {
-					state.closed = true;
-					retireToken(state, state.cancelledReason ?? 'closed');
-				}
-				if (state.cancelled) {
-					entry.resolve({ status: 'cancelled', reason: state.cancelledReason ?? 'cancelled' });
-				} else {
-					entry.resolve({
-						status: 'cancelled',
-						reason: error instanceof Error ? error.message : String(error),
-					});
-				}
-				releaseSlot(entry);
-			},
+			(value) => void settleEntry(entry, state, extra, { ok: true, value }),
+			(error) => void settleEntry(entry, state, extra, { ok: false, error }),
 		);
 	}
 
@@ -657,7 +748,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 	function drain(): void {
 		if (disposed) return;
 		// GPU: one outstanding optical submission group per Canvas, one per producer.
-		if (!hidden && activeGpu === 0) {
+		// A lost/unconfirmed completion keeps the gate closed for this generation.
+		if (!hidden && activeGpu === 0 && !gpuAdmissionBlocked) {
 			const entry = nextEntry(gpuQueue);
 			if (entry !== null) {
 				const purpose = entry.token.descriptor.purpose;
@@ -823,6 +915,13 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 
 	function setDeviceGeneration(generation: number): void {
 		if (disposed || generation === deviceGeneration) return;
+		const wasBlocked = gpuAdmissionBlocked;
+		gpuAdmissionBlocked = false;
+		gpuAdmissionBlockReason = null;
+		if (wasBlocked) {
+			// The slot was held only to fence a device generation that is now gone.
+			activeGpu = 0;
+		}
 		deviceGeneration = generation;
 		// Requests from an older generation can never publish into the new renderer.
 		cancelWhere((d) => d.deviceGeneration !== generation, 'obsolete-device');
@@ -922,6 +1021,8 @@ export function createOpticalCoordinator(options: OpticalCoordinatorOptions = {}
 				suspended,
 				disposed,
 				deviceGeneration,
+				gpuAdmissionBlocked,
+				gpuAdmissionBlockReason,
 				lastInputToPresentationMs,
 				activeTokens: active.size,
 			};

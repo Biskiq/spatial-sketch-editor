@@ -133,6 +133,7 @@ vi.mock('$lib/render/resources/local-reflection-pmrem', async () => {
 });
 
 import { createOpticalCoordinator } from '$lib/render/optics/coordinator';
+import type { GpuRetirement } from '$lib/render/optics/gpu-completion';
 import { createLocalReflectionCapture } from '$lib/render/resources/local-reflection-capture';
 import type { Epoch } from '$lib/render/optics/types';
 
@@ -172,8 +173,8 @@ function waitMicrotasks() {
 describe('I1 sliced capture lifecycle through the coordinator', () => {
 	beforeEach(() => mocks.reset());
 
-	function setup() {
-		const coordinator = createOpticalCoordinator();
+	function setup(gpuCompletion?: () => GpuRetirement | Promise<GpuRetirement>) {
+		const coordinator = createOpticalCoordinator(gpuCompletion === undefined ? {} : { gpuCompletion });
 		coordinator.bindAccepted({ project: EPOCH.project, epoch: EPOCH, acceptedRevision: 'rev-1' });
 		coordinator.setDeviceGeneration(1);
 		const root = new Group();
@@ -303,6 +304,89 @@ describe('I1 sliced capture lifecycle through the coordinator', () => {
 		product.dispose();
 		await capture.dispose();
 		expect(capture.stats().resources).toMatchObject({ totalTargets: 0, totalBytes: 0 });
+	});
+
+	it('fails closed on unconfirmed GPU retirement and recovers only on a replacement generation', async () => {
+		let retirement: GpuRetirement = {
+			status: 'unconfirmed',
+			reason: 'webgl-client-wait-failed',
+		};
+		const { coordinator, capture } = setup(() => retirement);
+		await expect(
+			capture.request(plan('unconfirmed')).realize(new AbortController().signal),
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(capture.stats()).toMatchObject({ installs: 0, slicedFilterRuns: 0 });
+		expect(mocks.facesDrawn).toBe(0);
+		expect(coordinator.stats()).toMatchObject({
+			activeTokens: 0,
+			gpuAdmissionBlocked: true,
+			gpuAdmissionBlockReason: 'gpu-retirement-unconfirmed:webgl-client-wait-failed',
+			gpuUnconfirmedRetirements: 1,
+			gpuConfirmedRetirements: 0,
+			gpuDeviceLosses: 0,
+			activeGpuGroups: 1,
+		});
+
+		// Further production capture work is refused without another retirement wait.
+		await expect(
+			capture.request(plan('still-blocked')).realize(new AbortController().signal),
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(mocks.facesDrawn).toBe(0);
+		expect(coordinator.stats()).toMatchObject({
+			gpuUnconfirmedRetirements: 1,
+			activeGpuGroups: 1,
+		});
+
+		// A new device generation opens admission; the next production capture completes.
+		coordinator.setDeviceGeneration(2);
+		retirement = { status: 'retired' };
+		expect(coordinator.stats()).toMatchObject({
+			gpuAdmissionBlocked: false,
+			activeGpuGroups: 0,
+			deviceGeneration: 2,
+		});
+		const product = await capture.request(plan('recovered')).realize(new AbortController().signal);
+		expect(product.local?.contentKey).toBe('recovered');
+		expect(mocks.facesDrawn).toBe(6);
+		expect(capture.stats()).toMatchObject({
+			installs: 1,
+			slicedFilterRuns: 1,
+			filterSlices: 7,
+		});
+		expect(coordinator.stats().gpuConfirmedRetirements).toBeGreaterThan(0);
+		expect(coordinator.stats().activeGpuGroups).toBe(0);
+		product.dispose();
+		await capture.dispose();
+		expect(capture.stats().resources).toMatchObject({ totalTargets: 0, totalBytes: 0 });
+	});
+
+	it('classifies confirmed device loss without publishing and recovers on a replacement generation', async () => {
+		let retirement: GpuRetirement = { status: 'device-lost', reason: 'webgl-context-lost' };
+		const { coordinator, capture } = setup(() => retirement);
+		await expect(
+			capture.request(plan('lost')).realize(new AbortController().signal),
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(capture.stats().installs).toBe(0);
+		expect(coordinator.stats()).toMatchObject({
+			activeTokens: 0,
+			gpuAdmissionBlocked: true,
+			gpuAdmissionBlockReason: 'gpu-device-lost:webgl-context-lost',
+			gpuDeviceLosses: 1,
+			gpuUnconfirmedRetirements: 0,
+			activeGpuGroups: 1,
+		});
+		coordinator.setDeviceGeneration(2);
+		retirement = { status: 'retired' };
+		const product = await capture.request(plan('lost-recovered')).realize(new AbortController().signal);
+		expect(product.local?.contentKey).toBe('lost-recovered');
+		expect(capture.stats()).toMatchObject({ installs: 1, slicedFilterRuns: 1 });
+		expect(coordinator.stats()).toMatchObject({
+			gpuAdmissionBlocked: false,
+			activeTokens: 0,
+			activeGpuGroups: 0,
+		});
+		product.dispose();
+		await capture.dispose();
 	});
 
 	it('serializes concurrent producers behind one GPU group while completing all slices', async () => {

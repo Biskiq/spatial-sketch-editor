@@ -88,4 +88,46 @@ describe('production scene worker staging contract', () => {
 			result: { status: 'refused', reason: 'missing-staged-mesh' },
 		});
 	});
+
+	it('sends cancel-ack immediately only when no job is active', () => {
+		const responses: Response[] = [];
+		const handle = createSceneWorkerHandler((response) => responses.push(response));
+		handle({ kind: 'cancel', id: 99 });
+		expect(responses).toEqual([{ kind: 'cancel-ack', id: 99 }]);
+	});
+
+	it('delays cancel-ack until the cancelled async job settles', async () => {
+		const order: string[] = [];
+		const responses: Response[] = [];
+		const handle = createSceneWorkerHandler(
+			(response) => {
+				responses.push(response);
+				if (response.kind === 'cancel-ack') order.push(`ack:${response.id}`);
+			},
+			{
+				onJobStart: (id) => order.push(`start:${id}`),
+				onCancel: (id, active) => order.push(`cancel:${id}:${active}`),
+				onJobSettled: (id, _kind, cancelled) => order.push(`settled:${id}:${cancelled}`),
+			},
+		);
+		handle({
+			kind: 'solid-table',
+			id: 7,
+			epoch: update(1).epoch,
+			mesh: 'mesh-a',
+			medium: {},
+			materialIndices: [],
+		} as unknown as Request);
+		expect(order).toEqual(['start:7']);
+		handle({ kind: 'cancel', id: 7 });
+		// The running job has not settled yet: no acknowledgement is sent.
+		expect(order).toEqual(['start:7', 'cancel:7:true']);
+		expect(responses.some((response) => response.kind === 'cancel-ack')).toBe(false);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(order).toEqual(['start:7', 'cancel:7:true', 'settled:7:true', 'ack:7']);
+		expect(responses.some((response) => response.kind === 'cancel-ack' && response.id === 7)).toBe(true);
+		// Cancelling the already-settled id acknowledges immediately.
+		handle({ kind: 'cancel', id: 7 });
+		expect(responses.at(-1)).toEqual({ kind: 'cancel-ack', id: 7 });
+	});
 });

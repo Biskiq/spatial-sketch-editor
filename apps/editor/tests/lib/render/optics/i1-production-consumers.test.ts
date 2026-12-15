@@ -44,6 +44,7 @@ class FakeSceneWorker {
 	private stagedId: number | null = null;
 	private runSerial = 0;
 	private active = new Map<number, { token: object; stopped: boolean; bytes: number }>();
+	private awaitingCancel = new Set<number>();
 	workerBytes = 0;
 	wastedBytes = 0;
 	workerWork = 0;
@@ -82,6 +83,10 @@ class FakeSceneWorker {
 		this.onmessage?.({ data: response } as MessageEvent<Response>);
 	}
 
+	private completeJob(id: number): void {
+		if (this.awaitingCancel.delete(id)) this.respond({ kind: 'cancel-ack', id });
+	}
+
 	private bytesOfTransfer(transfer: Transferable[]): number {
 		return transfer.reduce<number>(
 			(sum, entry) => sum + ('byteLength' in (entry as object) ? (entry as ArrayBuffer).byteLength : 0),
@@ -113,6 +118,7 @@ class FakeSceneWorker {
 						outcome: { status: 'cancelled', epoch: message.epoch, reason: 'cancelled' },
 						final: true,
 					});
+				this.completeJob(message.id);
 				return;
 			}
 		}
@@ -169,6 +175,10 @@ class FakeSceneWorker {
 				this.workerCancelled += 1;
 				this.wastedWork += 1;
 				this.wastedBytes += active.bytes;
+				this.awaitingCancel.add(message.id);
+			} else {
+				this.awaitingCancel.delete(message.id);
+				this.respond({ kind: 'cancel-ack', id: message.id });
 			}
 			this.diffuse.cancel(message.id);
 			this.trace.cancel(message.id);
@@ -196,6 +206,7 @@ class FakeSceneWorker {
 						? message.queries.map(() => ({ status: 'uncertain', reason: 'superseded', work: { tlasNodes: 0, occurrences: 0, blasNodes: 0, triangles: 0 } }))
 						: values,
 			});
+			this.completeJob(message.id);
 			return;
 		}
 		if (message.kind === 'diffuse' || message.kind === 'trace') {
@@ -220,6 +231,7 @@ class FakeSceneWorker {
 					this.workerBytes += arrays.reduce((sum, array) => sum + array.byteLength, 0);
 				}
 				this.respond({ kind: 'diffuse', id: message.id, outcome });
+				this.completeJob(message.id);
 			} else {
 				const outcome = await this.trace.run(message.id, message.epoch, message.job, (pass) => {
 					const active = this.active.get(message.id);
@@ -235,6 +247,7 @@ class FakeSceneWorker {
 				this.workerWork += serial;
 				if (outcome.status === 'pass') this.workerBytes += outcome.pass.bytes;
 				this.respond({ kind: 'trace', id: message.id, outcome, final: true });
+				this.completeJob(message.id);
 			}
 			this.workerBytes += this.bytesOfTransfer(this.posted.at(-1)?.transfer ?? []);
 			return;
@@ -438,6 +451,79 @@ describe('I1 production consumer integration', () => {
 			coordinator.dispose();
 			vi.unstubAllGlobals();
 			material.dispose();
+		}
+	});
+
+	it('keeps the admitted worker slot until the cancelled job sends cancel-ack', async () => {
+		const state = setup();
+		try {
+			expect((await state.queries.accept()).status).toBe('installed');
+			const worker = state.worker();
+			worker.holdNextJobs();
+			const cancelFirst = new AbortController();
+			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
+			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
+			const firstId = worker.posted.find((entry) => entry.message.kind === 'diffuse')!.message.id;
+			const second = state.queries.trace(traceJob('after-cancel', state.material.uuid), () => {});
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(state.coordinator.stats()).toMatchObject({ activeWorkers: 1, queuedWorker: 1 });
+			cancelFirst.abort('cancel-first');
+			await waitFor(() =>
+				worker.posted.some(
+					(entry) => entry.message.kind === 'cancel' && entry.message.id === firstId,
+				),
+			);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			// No cancel-ack yet: the worker still owns the executed job, so the
+			// replacement job must not start even though the caller aborted.
+			expect(worker.posted.some((entry) => entry.message.kind === 'trace')).toBe(false);
+			expect(state.coordinator.stats()).toMatchObject({
+				activeWorkers: 1,
+				queuedWorker: 1,
+				peakActiveWorkers: 1,
+			});
+			worker.releaseJobs();
+			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
+			const outcome = await second;
+			expect(outcome.status).toBe('pass');
+			expect(state.coordinator.stats()).toMatchObject({
+				activeWorkers: 0,
+				peakActiveWorkers: 1,
+			});
+		} finally {
+			state.dispose();
+		}
+	});
+
+	it('releases the pending cancellation slot safely when the worker crashes', async () => {
+		const state = setup();
+		try {
+			expect((await state.queries.accept()).status).toBe('installed');
+			const worker = state.worker();
+			worker.holdNextJobs();
+			const cancelFirst = new AbortController();
+			const first = state.queries.diffuse(diffuseJob(), cancelFirst.signal);
+			await waitFor(() => worker.posted.some((entry) => entry.message.kind === 'diffuse'));
+			const firstId = worker.posted.find((entry) => entry.message.kind === 'diffuse')!.message.id;
+			cancelFirst.abort('cancel-first');
+			await waitFor(() =>
+				worker.posted.some(
+					(entry) => entry.message.kind === 'cancel' && entry.message.id === firstId,
+				),
+			);
+			expect(state.coordinator.stats().activeWorkers).toBe(1);
+			// Terminating/dropping the worker releases the pending cancellation even
+			// though no cancel-ack can arrive from the dead realm.
+			worker.onerror?.({ message: 'crash-while-cancelling' });
+			await expect(first).resolves.toMatchObject({ status: 'cancelled' });
+			await waitFor(() => state.coordinator.stats().activeWorkers === 0);
+			const outcome = await state.queries.trace(traceJob('after-crash-cancel', state.material.uuid), () => {});
+			expect(outcome.status).toBe('pass');
+			const replacement = state.worker();
+			expect(replacement).not.toBe(worker);
+			expect(state.coordinator.stats().activeWorkers).toBe(0);
+		} finally {
+			state.dispose();
 		}
 	});
 

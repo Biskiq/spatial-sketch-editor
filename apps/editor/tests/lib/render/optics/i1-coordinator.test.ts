@@ -364,6 +364,132 @@ describe('I1 per-Canvas optical coordinator', () => {
 		coordinator.dispose();
 	});
 
+	it('blocks GPU admission for the device generation after unconfirmed retirement', async () => {
+		let calls = 0;
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => {
+				calls += 1;
+				return { status: 'unconfirmed', reason: 'webgl-client-wait-failed' };
+			},
+		});
+		const started: string[] = [];
+		const first = coordinator.open(request({ purpose: 'presentation' }));
+		const firstOutcome = coordinator.submit(first, {
+			kind: 'gpu',
+			run: () => {
+				started.push('first');
+			},
+		});
+		const queued = coordinator.open(request({ purpose: 'preview' }));
+		const queuedOutcome = coordinator.submit(queued, {
+			kind: 'gpu',
+			run: () => {
+				started.push('queued');
+			},
+		});
+		await flush();
+		await expect(firstOutcome).resolves.toMatchObject({
+			status: 'cancelled',
+			reason: 'gpu-retirement-unconfirmed:webgl-client-wait-failed',
+		});
+		await expect(queuedOutcome).resolves.toMatchObject({
+			status: 'cancelled',
+			reason: 'gpu-retirement-unconfirmed:webgl-client-wait-failed',
+		});
+		expect(started).toEqual(['first']);
+		expect(calls).toBe(1);
+		expect(first.cancelled).toBe(true);
+		expect(queued.cancelled).toBe(true);
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 1,
+			queuedGpu: 0,
+			gpuAdmissionBlocked: true,
+			gpuAdmissionBlockReason: 'gpu-retirement-unconfirmed:webgl-client-wait-failed',
+			gpuUnconfirmedRetirements: 1,
+			gpuDeviceLosses: 0,
+			gpuConfirmedRetirements: 0,
+		});
+
+		const rejected = coordinator.open(request({ purpose: 'preview' }));
+		await expect(
+			coordinator.submit(rejected, { kind: 'gpu', run: () => started.push('rejected') }),
+		).resolves.toMatchObject({ status: 'cancelled' });
+		expect(started).toEqual(['first']);
+		expect(calls).toBe(1);
+		expect(coordinator.stats().activeGpuGroups).toBe(1);
+
+		// Worker work is unaffected by the GPU gate.
+		const worker = coordinator.open(request({ purpose: 'coarse' }));
+		await expect(
+			coordinator.submit(worker, { kind: 'worker', run: () => 'worker-ok' }),
+		).resolves.toEqual({ status: 'completed', value: 'worker-ok' });
+
+		// Only a new device generation reopens GPU admission.
+		coordinator.setDeviceGeneration(2);
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 0,
+			gpuAdmissionBlocked: false,
+			gpuAdmissionBlockReason: null,
+		});
+		const fresh = coordinator.open(request({ purpose: 'preview', deviceGeneration: 2 }));
+		const freshOutcome = coordinator.submit(fresh, {
+			kind: 'gpu',
+			run: () => {
+				started.push('fresh');
+			},
+		});
+		await flush();
+		// The same unconfirmed callback still blocks the replacement generation.
+		await expect(freshOutcome).resolves.toMatchObject({ status: 'cancelled' });
+		expect(started).toEqual(['first', 'fresh']);
+		expect(calls).toBe(2);
+		expect(coordinator.stats().gpuAdmissionBlocked).toBe(true);
+		coordinator.dispose();
+	});
+
+	it('classifies device loss distinctly and blocks admission until a replacement generation', async () => {
+		const coordinator = createOpticalCoordinator({
+			gpuCompletion: () => ({ status: 'device-lost', reason: 'webgl-context-lost' }),
+		});
+		const token = coordinator.open(request({ purpose: 'presentation' }));
+		const outcome = coordinator.submit(token, { kind: 'gpu', run: () => 'draw' });
+		await expect(outcome).resolves.toEqual({
+			status: 'cancelled',
+			reason: 'gpu-device-lost:webgl-context-lost',
+		});
+		expect(coordinator.stats()).toMatchObject({
+			activeGpuGroups: 1,
+			gpuAdmissionBlocked: true,
+			gpuDeviceLosses: 1,
+			gpuUnconfirmedRetirements: 0,
+		});
+		const blocked = coordinator.open(request({ purpose: 'preview' }));
+		await expect(coordinator.submit(blocked, { kind: 'gpu', run: () => 'draw' })).resolves.toEqual({
+			status: 'cancelled',
+			reason: 'gpu-device-lost:webgl-context-lost',
+		});
+		coordinator.dispose();
+	});
+
+	it('treats callback rejection or an invalid completion result as unconfirmed', async () => {
+		for (const completion of [
+			() => Promise.reject(new Error('fence query threw')),
+			() => ({ status: 'not-a-status' }) as never,
+		] as const) {
+			const coordinator = createOpticalCoordinator({ gpuCompletion: completion });
+			const token = coordinator.open(request({ purpose: 'presentation' }));
+			const outcome = coordinator.submit(token, { kind: 'gpu', run: () => 'draw' });
+			await flush();
+			await expect(outcome).resolves.toMatchObject({ status: 'cancelled' });
+			expect(coordinator.stats()).toMatchObject({
+				activeGpuGroups: 1,
+				gpuAdmissionBlocked: true,
+				gpuUnconfirmedRetirements: 1,
+			});
+			coordinator.dispose();
+		}
+	});
+
 	it('consumes the input timestamp once and ignores presentations with no new input', () => {
 		const coordinator = createOpticalCoordinator({ interactionTargetMs: 24 });
 		coordinator.noteInput(0);

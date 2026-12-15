@@ -1,14 +1,6 @@
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
 import type { TraceJob, TraceOutcome } from '../transport/host';
-import type {
-	Epoch,
-	Install,
-	MeshBytes,
-	Query,
-	QueryResult,
-	SolidMedium,
-	Update,
-} from './types';
+import type { Epoch, Install, MeshBytes, Query, QueryResult, SolidMedium, Update } from './types';
 import type { SolidExitTable } from './solid-exit-table';
 
 export type Request =
@@ -57,4 +49,6 @@ export type Response =
 	  }
 	| { kind: 'diffuse'; id: number; outcome: DiffuseOutcome }
 	/** G3 passes: every non-final pass arrives with `final: false` under the same id. */
-	| { kind: 'trace'; id: number; outcome: TraceOutcome; final: boolean };
+	| { kind: 'trace'; id: number; outcome: TraceOutcome; final: boolean }
+	/** Sent only after a cancelled job's execution has actually settled. */
+	| { kind: 'cancel-ack'; id: number };

@@ -212,46 +212,46 @@
   "timing": {
     "directFilters": {
       "monolithicCold": {
-        "submitMs": 34.60000002384186,
-        "queueWaitMs": 18.700000047683716,
-        "totalMs": 53.300000071525574
+        "submitMs": 25.200000047683716,
+        "queueWaitMs": 20.199999928474426,
+        "totalMs": 45.39999997615814
       },
       "monolithicWarm": {
-        "submitMs": 5.399999976158142,
-        "queueWaitMs": 21.199999928474426,
-        "totalMs": 26.59999990463257
+        "submitMs": 5.5,
+        "queueWaitMs": 9.200000047683716,
+        "totalMs": 14.700000047683716
       },
       "slicedCold": {
-        "submitMs": 19,
-        "queueWaitMs": 8.100000023841858,
-        "totalMs": 27.100000023841858,
+        "submitMs": 15.100000023841858,
+        "queueWaitMs": 4.399999976158142,
+        "totalMs": 19.5,
         "perSliceCpuMs": [
-          4.400000095367432,
-          4.899999976158142,
-          1.100000023841858,
-          0.8999999761581421,
-          6.299999952316284,
+          4.100000023841858,
+          4.699999928474426,
           0.5,
-          0.8999999761581421
+          1.5,
+          3.5,
+          0.40000009536743164,
+          0.3999999761581421
         ],
         "slices": 7
       },
       "slicedWarm": {
-        "submitMs": 4.4999998807907104,
-        "queueWaitMs": 12.200000047683716,
-        "totalMs": 16.699999928474426,
+        "submitMs": 5.299999952316284,
+        "queueWaitMs": 9,
+        "totalMs": 14.299999952316284,
         "perSliceCpuMs": [
-          1.2999999523162842,
+          1.399999976158142,
           1,
           0.5,
-          0.2999999523162842,
-          0.30000007152557373,
-          0.2999999523162842,
-          0.7999999523162842
+          0.6000000238418579,
+          0.8999999761581421,
+          0.3999999761581421,
+          0.5
         ],
         "slices": 7
       },
-      "readbackMs": 289.6,
+      "readbackMs": 257,
       "note": "Times are CPU wall time from call start to handover; queueWaitMs is time after submission waiting for queue.onSubmittedWorkDone. Monolithic cold is the first filter on this page; sliced cold here follows the monolithic run and is therefore shader-warmed. The separate fresh-browser cold-sliced run in isolatedColdSliced measures sliced first on a new page/device. Cross-process GPU driver shader caches cannot be reset by the page, so cold compile magnitudes are indicative; warm costs and per-slice CPU bounds are deterministic observations of this environment."
     }
   },
@@ -2097,13 +2097,13 @@
   "productionCapture": {
     "cold": {
       "productKey": "production-cold",
-      "handoverMs": 50.8,
-      "gpuDoneMs": 51.3,
+      "handoverMs": 54.1,
+      "gpuDoneMs": 54.1,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 43.200000047683716,
+        "filterMs": 45.5,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -2148,7 +2148,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 13,
         "gpuCompletions": 13,
-        "gpuCompletionWaitMs": 33.19999969005585,
+        "gpuCompletionWaitMs": 36.19999957084656,
+        "gpuConfirmedRetirements": 13,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 0,
         "retiredTokens": 1,
         "idleRecoveries": 0,
@@ -2163,19 +2166,21 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       }
     },
     "warm": {
       "productKey": "production-warm",
-      "handoverMs": 41.1,
-      "gpuDoneMs": 41.3,
+      "handoverMs": 36.1,
+      "gpuDoneMs": 36.2,
       "local": {
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 74.70000004768372,
+        "filterMs": 76.79999995231628,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2220,7 +2225,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 26,
         "gpuCompletions": 26,
-        "gpuCompletionWaitMs": 66.99999988079071,
+        "gpuCompletionWaitMs": 66.3999993801117,
+        "gpuConfirmedRetirements": 26,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 0,
         "retiredTokens": 2,
         "idleRecoveries": 0,
@@ -2235,6 +2243,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       }
@@ -2255,7 +2265,10 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 66.99999988079071,
+          "gpuCompletionWaitMs": 66.3999993801117,
+          "gpuConfirmedRetirements": 26,
+          "gpuUnconfirmedRetirements": 0,
+          "gpuDeviceLosses": 0,
           "staleInstalls": 0,
           "retiredTokens": 2,
           "idleRecoveries": 0,
@@ -2270,6 +2283,8 @@
           "suspended": false,
           "disposed": false,
           "deviceGeneration": 1,
+          "gpuAdmissionBlocked": false,
+          "gpuAdmissionBlockReason": null,
           "lastInputToPresentationMs": null,
           "activeTokens": 0
         },
@@ -2277,7 +2292,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 74.70000004768372,
+          "filterMs": 76.79999995231628,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2324,7 +2339,10 @@
           "peakActiveGpuGroups": 1,
           "gpuGroups": 26,
           "gpuCompletions": 26,
-          "gpuCompletionWaitMs": 66.99999988079071,
+          "gpuCompletionWaitMs": 66.3999993801117,
+          "gpuConfirmedRetirements": 26,
+          "gpuUnconfirmedRetirements": 0,
+          "gpuDeviceLosses": 0,
           "staleInstalls": 0,
           "retiredTokens": 2,
           "idleRecoveries": 0,
@@ -2339,6 +2357,8 @@
           "suspended": false,
           "disposed": false,
           "deviceGeneration": 1,
+          "gpuAdmissionBlocked": false,
+          "gpuAdmissionBlockReason": null,
           "lastInputToPresentationMs": null,
           "activeTokens": 0
         },
@@ -2346,7 +2366,7 @@
           "captures": 2,
           "faces": 12,
           "filterRuns": 2,
-          "filterMs": 74.70000004768372,
+          "filterMs": 76.79999995231628,
           "filterSlices": 14,
           "slicedFilterRuns": 2,
           "fallbackFilterRuns": 0,
@@ -2385,7 +2405,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 2,
-        "filterMs": 74.70000004768372,
+        "filterMs": 76.79999995231628,
         "filterSlices": 14,
         "slicedFilterRuns": 2,
         "fallbackFilterRuns": 0,
@@ -2418,6 +2438,405 @@
         }
       },
       "ledgerZero": true
+    }
+  },
+  "legacyCancellation": {
+    "baseline": {
+      "kind": "baseline-early-dispatch",
+      "maxActive": 2,
+      "started": 2,
+      "settled": 2,
+      "overlap": true,
+      "replacementPostedBeforeCancelAck": true,
+      "timeline": [
+        {
+          "seq": 1,
+          "at": 599.4000000953674,
+          "event": "start",
+          "id": 900001,
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "seq": 2,
+          "at": 606.7000000476837,
+          "event": "cancel",
+          "id": 900001,
+          "active": true,
+          "kind": "query",
+          "activeCount": 1
+        },
+        {
+          "seq": 3,
+          "at": 606.9000000953674,
+          "event": "start",
+          "id": 900002,
+          "kind": "query",
+          "active": 2
+        },
+        {
+          "seq": 4,
+          "at": 608.8000000715256,
+          "event": "settled",
+          "id": 900002,
+          "kind": "query",
+          "active": 1,
+          "cancelled": false
+        },
+        {
+          "seq": 5,
+          "at": 608.8000000715256,
+          "event": "settled",
+          "id": 900001,
+          "kind": "query",
+          "active": 0,
+          "cancelled": true
+        },
+        {
+          "seq": 6,
+          "at": 608.8000000715256,
+          "event": "cancel-ack",
+          "id": 900001,
+          "active": 0
+        }
+      ]
+    },
+    "fixed": {
+      "kind": "production-client",
+      "maxActive": 1,
+      "started": 2,
+      "settled": 2,
+      "firstId": 3,
+      "replacementId": 4,
+      "firstResultStatus": "uncertain",
+      "secondResultStatus": "clear",
+      "cancelledBeforeSettled": true,
+      "settledBeforeCancelAck": true,
+      "replacementAfterCancelAck": true,
+      "replacementPostedAfterCancelAckReceived": true,
+      "cancelPostedBeforeReplacement": true,
+      "timeline": [
+        {
+          "seq": 1,
+          "at": 638,
+          "event": "start",
+          "id": 3,
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "seq": 2,
+          "at": 644.5,
+          "event": "cancel",
+          "id": 3,
+          "active": true,
+          "kind": "query",
+          "activeCount": 1
+        },
+        {
+          "seq": 3,
+          "at": 644.6000000238419,
+          "event": "settled",
+          "id": 3,
+          "kind": "query",
+          "active": 0,
+          "cancelled": true
+        },
+        {
+          "seq": 4,
+          "at": 644.6000000238419,
+          "event": "cancel-ack",
+          "id": 3,
+          "active": 0
+        },
+        {
+          "seq": 5,
+          "at": 646.1000000238419,
+          "event": "start",
+          "id": 4,
+          "kind": "query",
+          "active": 1
+        },
+        {
+          "seq": 6,
+          "at": 653.7999999523163,
+          "event": "settled",
+          "id": 4,
+          "kind": "query",
+          "active": 0,
+          "cancelled": false
+        }
+      ],
+      "coordinator": {
+        "requested": 2,
+        "started": 2,
+        "completed": 1,
+        "cancelled": 1,
+        "superseded": 1,
+        "coalesced": 0,
+        "deferred": 0,
+        "peakQueued": 1,
+        "peakActiveWorkers": 1,
+        "peakActiveGpuGroups": 0,
+        "gpuGroups": 0,
+        "gpuCompletions": 0,
+        "gpuCompletionWaitMs": 0,
+        "gpuConfirmedRetirements": 0,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
+        "staleInstalls": 1,
+        "retiredTokens": 2,
+        "idleRecoveries": 0,
+        "backgroundResumes": 0,
+        "queuedWorker": 0,
+        "queuedGpu": 0,
+        "activeWorkers": 0,
+        "activeGpuGroups": 0,
+        "workerPoolLimit": 1,
+        "throttled": false,
+        "hidden": false,
+        "suspended": false,
+        "disposed": false,
+        "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
+        "lastInputToPresentationMs": null,
+        "activeTokens": 0
+      },
+      "client": {
+        "rejectedJobs": 1,
+        "install": {
+          "status": "installed",
+          "epoch": {
+            "project": "world:2",
+            "source": 0,
+            "assets": 0,
+            "acceptance": 0
+          },
+          "bounds": [
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-0\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -2.6,
+                  -1.7,
+                  -0.5
+                ],
+                "max": [
+                  -1.6,
+                  -0.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-1\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -1.2000000000000002,
+                  -1.7,
+                  -0.5
+                ],
+                "max": [
+                  -0.20000000000000018,
+                  -0.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-2\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  0.19999999999999973,
+                  -1.7,
+                  -0.5
+                ],
+                "max": [
+                  1.1999999999999997,
+                  -0.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-3\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  1.5999999999999992,
+                  -1.7,
+                  -0.5
+                ],
+                "max": [
+                  2.599999999999999,
+                  -0.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-4\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -2.6,
+                  -0.5,
+                  -0.5
+                ],
+                "max": [
+                  -1.6,
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-5\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -1.2000000000000002,
+                  -0.5,
+                  -0.5
+                ],
+                "max": [
+                  -0.20000000000000018,
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-6\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  0.19999999999999973,
+                  -0.5,
+                  -0.5
+                ],
+                "max": [
+                  1.1999999999999997,
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-7\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  1.5999999999999992,
+                  -0.5,
+                  -0.5
+                ],
+                "max": [
+                  2.599999999999999,
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-8\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -2.6,
+                  0.7,
+                  -0.5
+                ],
+                "max": [
+                  -1.6,
+                  1.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-9\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  -1.2000000000000002,
+                  0.7,
+                  -0.5
+                ],
+                "max": [
+                  -0.20000000000000018,
+                  1.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-10\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  0.19999999999999973,
+                  0.7,
+                  -0.5
+                ],
+                "max": [
+                  1.1999999999999997,
+                  1.7,
+                  0.5
+                ]
+              }
+            },
+            {
+              "path": "[\"mesh\",\"i1-legacy-cancel-11\"]",
+              "previous": null,
+              "current": {
+                "min": [
+                  1.5999999999999992,
+                  0.7,
+                  -0.5
+                ],
+                "max": [
+                  2.599999999999999,
+                  1.7,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "solids": [],
+          "work": {
+            "occurrenceRecords": 12,
+            "transformRecords": 0,
+            "removedRecords": 0,
+            "meshInstalls": 1,
+            "blasBuilds": 0,
+            "blasReuses": 0,
+            "geometryBytes": 1200,
+            "textureBytes": 0,
+            "textureUploadBytes": 0,
+            "meshUploadBytes": 912,
+            "blasBytes": 184,
+            "tlasNodes": 23,
+            "tlasBytes": 1288,
+            "nodesRefit": 0,
+            "tlasBuilds": 1,
+            "tlasCost": 5.441400304414004,
+            "milliseconds": 3.4000000953674316
+          }
+        },
+        "workerFailures": 0,
+        "workerRestarts": 0,
+        "passiveFallback": false,
+        "uploadBatches": 1,
+        "uploadBytes": 912,
+        "peakUploadBatchBytes": 912,
+        "peakMeshUploadBytes": 912,
+        "discardedUploads": 0
+      }
     }
   },
   "boundedWorker": {
@@ -2516,7 +2935,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 2,
         "gpuCompletions": 2,
-        "gpuCompletionWaitMs": 1.6999999284744263,
+        "gpuCompletionWaitMs": 6.899999976158142,
+        "gpuConfirmedRetirements": 2,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 1,
         "retiredTokens": 1,
         "idleRecoveries": 0,
@@ -2531,6 +2953,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       },
@@ -2588,7 +3012,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 12,
         "gpuCompletions": 12,
-        "gpuCompletionWaitMs": 28.899999976158142,
+        "gpuCompletionWaitMs": 31.899999976158142,
+        "gpuConfirmedRetirements": 12,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 1,
         "retiredTokens": 1,
         "idleRecoveries": 0,
@@ -2603,6 +3030,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       },
@@ -2693,7 +3122,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 8,
         "gpuCompletions": 8,
-        "gpuCompletionWaitMs": 8.400000214576721,
+        "gpuCompletionWaitMs": 8.299999833106995,
+        "gpuConfirmedRetirements": 8,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 1,
         "retiredTokens": 1,
         "idleRecoveries": 0,
@@ -2708,6 +3140,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 2,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       },
@@ -2757,7 +3191,7 @@
         "captures": 2,
         "faces": 12,
         "filterRuns": 1,
-        "filterMs": 27,
+        "filterMs": 21,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -2802,7 +3236,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 21,
         "gpuCompletions": 21,
-        "gpuCompletionWaitMs": 34.10000002384186,
+        "gpuCompletionWaitMs": 25.299999952316284,
+        "gpuConfirmedRetirements": 21,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 1,
         "retiredTokens": 2,
         "idleRecoveries": 0,
@@ -2817,6 +3254,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       },
@@ -2841,6 +3280,9 @@
           "gpuGroups": 1,
           "gpuCompletions": 0,
           "gpuCompletionWaitMs": 0,
+          "gpuConfirmedRetirements": 0,
+          "gpuUnconfirmedRetirements": 0,
+          "gpuDeviceLosses": 0,
           "staleInstalls": 0,
           "retiredTokens": 0,
           "idleRecoveries": 0,
@@ -2855,6 +3297,8 @@
           "suspended": false,
           "disposed": false,
           "deviceGeneration": 1,
+          "gpuAdmissionBlocked": false,
+          "gpuAdmissionBlockReason": null,
           "lastInputToPresentationMs": null,
           "activeTokens": 2
         }
@@ -2866,12 +3310,12 @@
       "probeStarted": true,
       "probeEnded": true,
       "productKey": "concurrent-producer",
-      "elapsedMs": 85,
+      "elapsedMs": 75.9,
       "local": {
         "captures": 1,
         "faces": 6,
         "filterRuns": 1,
-        "filterMs": 37.799999952316284,
+        "filterMs": 29.300000071525574,
         "filterSlices": 7,
         "slicedFilterRuns": 1,
         "fallbackFilterRuns": 0,
@@ -2916,7 +3360,10 @@
         "peakActiveGpuGroups": 1,
         "gpuGroups": 14,
         "gpuCompletions": 14,
-        "gpuCompletionWaitMs": 31.299999833106995,
+        "gpuCompletionWaitMs": 21.800000309944153,
+        "gpuConfirmedRetirements": 14,
+        "gpuUnconfirmedRetirements": 0,
+        "gpuDeviceLosses": 0,
         "staleInstalls": 0,
         "retiredTokens": 2,
         "idleRecoveries": 0,
@@ -2931,6 +3378,8 @@
         "suspended": false,
         "disposed": false,
         "deviceGeneration": 1,
+        "gpuAdmissionBlocked": false,
+        "gpuAdmissionBlockReason": null,
         "lastInputToPresentationMs": null,
         "activeTokens": 0
       },
@@ -2964,32 +3413,32 @@
     "slicedCapable": true,
     "timing": {
       "cold": {
-        "submitMs": 34.299999952316284,
-        "queueWaitMs": 12.600000023841858,
-        "totalMs": 46.89999997615814,
+        "submitMs": 37.200000047683716,
+        "queueWaitMs": 19.699999928474426,
+        "totalMs": 56.89999997615814,
         "perSliceCpuMs": [
-          9.200000047683716,
-          10.599999904632568,
-          2.700000047683716,
-          2,
-          6.399999976158142,
-          2.700000047683716,
-          0.6999999284744263
+          12.700000047683716,
+          10.799999952316284,
+          3.399999976158142,
+          1.4000000953674316,
+          7.299999952316284,
+          0.6000000238418579,
+          1
         ],
         "slices": 7
       },
       "warm": {
-        "submitMs": 8.899999856948853,
-        "queueWaitMs": 14.600000143051147,
-        "totalMs": 23.5,
+        "submitMs": 6.899999976158142,
+        "queueWaitMs": 11.700000047683716,
+        "totalMs": 18.600000023841858,
         "perSliceCpuMs": [
-          0.6999999284744263,
-          0.6000000238418579,
-          0.5,
+          2.6999999284744263,
           1.100000023841858,
-          0.7999999523162842,
-          0.7999999523162842,
-          4.399999976158142
+          0.7000000476837158,
+          0.5999999046325684,
+          0.8000000715255737,
+          0.5,
+          0.5
         ],
         "slices": 7
       }
