@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompiledPhysicalWall } from '@portfolio/layout-core/geometry';
 import { transformAperture, wallApertures } from '$lib/render/layout-apertures';
+import { validAperture } from '$lib/render/optics/scene';
 
 function wall(openings: readonly unknown[]): CompiledPhysicalWall {
 	return { wallId: 'wall-a', openings } as unknown as CompiledPhysicalWall;
@@ -63,6 +64,21 @@ describe('D3 evaluated aperture conversion', () => {
 			0,
 		);
 		expect(apertures.map((entry) => entry.id)).toEqual(['wall-a\u0000valid']);
+	});
+
+	it('rejects a pitched or rolled frame instead of using vertical profile support', () => {
+		const vertical = {
+			id: 'vertical',
+			center: [0, 1, 0] as [number, number, number],
+			tangent: [1, 0, 0] as [number, number, number],
+			normal: [0, 0, 1] as [number, number, number],
+			width: 1,
+			height: 1,
+			profile: null,
+		};
+		expect(validAperture(vertical)).toBe(true);
+		expect(validAperture({ ...vertical, normal: [0, Math.SQRT1_2, Math.SQRT1_2] })).toBe(false);
+		expect(validAperture({ ...vertical, tangent: [Math.SQRT1_2, Math.SQRT1_2, 0] })).toBe(false);
 	});
 
 	it('transforms an aperture with an occurrence world matrix', () => {

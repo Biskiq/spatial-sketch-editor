@@ -4,7 +4,7 @@
   "exchangeRecast": 0,
   "pairedEvaluated": 0,
   "skyRatio": 2,
-  "milliseconds": 10.612541999999848
+  "milliseconds": 19.755833000000166
  },
  "movingEdge": {
   "recast": 864,
@@ -15,6 +15,7 @@
   "declined": 1,
   "varianceRatio": 626.3168013965145,
   "varianceCostRatio": 636.1030014183351,
+  "timeCostRatio": 320.2880010674753,
   "pilotRays": 32,
   "productionRays": 0,
   "auditRays": 0,
@@ -22,11 +23,11 @@
   "reasons": [
    "variance-not-reduced"
   ],
-  "pilotMilliseconds": 0.44666700000016135,
+  "pilotMilliseconds": 0.48416599999973187,
   "productionMilliseconds": 0,
   "auditMilliseconds": 0,
-  "pairedMilliseconds": 1.651958999999806,
-  "updateMilliseconds": 39.25587499999983
+  "pairedMilliseconds": 1.9383750000001783,
+  "updateMilliseconds": 53.16029100000014
  },
  "forced": {
   "paired": 0,
@@ -34,6 +35,7 @@
   "productionRays": 64,
   "auditRays": 0,
   "varianceCostRatio": 636.1030014183351,
+  "timeCostRatio": 173.68504442204224,
   "reasons": [
    "invalid-component"
   ],

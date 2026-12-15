@@ -23,7 +23,7 @@
     "error": 0.0005484111244101869
    },
    "varianceRatio": null,
-   "updateMsMedian": 98.96387499999992,
+   "updateMsMedian": 142.33879199999956,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -84,6 +84,7 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
@@ -111,7 +112,7 @@
     "error": 0.00017712695741384446
    },
    "varianceRatio": 0.12260312530853558,
-   "updateMsMedian": 87.82779199999959,
+   "updateMsMedian": 106.10862499999985,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -129,7 +130,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.052958000000217,
+    "guideMilliseconds": 0.06287500000053114,
     "bytes": 7760
    },
    "coldPortal": {
@@ -149,7 +150,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.047792000000299595,
+    "guideMilliseconds": 0.06033399999978428,
     "bytes": 7760
    },
    "portalBytes": 7760,
@@ -172,13 +173,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1765556,
-   "equalErrorCost": 0.10880699435170618,
+   "equalErrorCost": 0.09139637104122278,
    "agreement": {
     "difference": 0.00026574159491837834,
     "limit": 0.0023900736484937144,
@@ -205,7 +207,7 @@
     "error": 0.0001852973237899492
    },
    "varianceRatio": 0.11836114396686885,
-   "updateMsMedian": 243.5634169999994,
+   "updateMsMedian": 297.09279199999946,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -222,8 +224,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 5.912082999999257,
-    "guideMilliseconds": 0.014541999999892141,
+    "tableMilliseconds": 9.89916699999958,
+    "guideMilliseconds": 0.04808299999967858,
     "bytes": 30992
    },
    "coldPortal": {
@@ -242,8 +244,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 8.134250000000065,
-    "guideMilliseconds": 0.027916000000004715,
+    "tableMilliseconds": 11.943916000000172,
+    "guideMilliseconds": 0.044332999999824096,
     "bytes": 30992
    },
    "portalBytes": 30992,
@@ -266,13 +268,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1796596,
-   "equalErrorCost": 0.2913027068170023,
+   "equalErrorCost": 0.24704609496356458,
    "agreement": {
     "difference": 0.00023387369844496408,
     "limit": 0.002385553689830201,
@@ -302,7 +305,7 @@
     "error": 0.00029959105811769565
    },
    "varianceRatio": null,
-   "updateMsMedian": 110.34966700000041,
+   "updateMsMedian": 114.66833299999962,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -363,6 +366,7 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
@@ -390,7 +394,7 @@
     "error": 0.000005502959390499436
    },
    "varianceRatio": 0.3923305260240136,
-   "updateMsMedian": 97.15475000000151,
+   "updateMsMedian": 111.33170799999971,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -408,7 +412,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.040957999999591266,
+    "guideMilliseconds": 0.04220800000075542,
     "bytes": 7760
    },
    "coldPortal": {
@@ -428,7 +432,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.03583299999991141,
+    "guideMilliseconds": 0.037790999998833286,
     "bytes": 7760
    },
    "portalBytes": 7760,
@@ -451,13 +455,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1853356,
-   "equalErrorCost": 0.3454181168777971,
+   "equalErrorCost": 0.38091447237479165,
    "agreement": {
     "difference": 0.00022621920761063848,
     "limit": 0.0013115083974623149,
@@ -484,7 +489,7 @@
     "error": 0.000006107421155783509
    },
    "varianceRatio": 0.3971478989058201,
-   "updateMsMedian": 253.85229199999958,
+   "updateMsMedian": 317.0566669999989,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -501,8 +506,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 5.610500000000684,
-    "guideMilliseconds": 0.009000000000014552,
+    "tableMilliseconds": 6.100709000000279,
+    "guideMilliseconds": 0.017207999999300228,
     "bytes": 30992
    },
    "coldPortal": {
@@ -521,8 +526,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 5.838292000000365,
-    "guideMilliseconds": 0.030833000000711763,
+    "tableMilliseconds": 5.9166669999995065,
+    "guideMilliseconds": 0.03241700000035053,
     "bytes": 30992
    },
    "portalBytes": 30992,
@@ -545,13 +550,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1883748,
-   "equalErrorCost": 0.9136131276248092,
+   "equalErrorCost": 1.0981095289240164,
    "agreement": {
     "difference": 0.00023331079267623935,
     "limit": 0.0013137753033809077,
@@ -581,7 +587,7 @@
     "error": 0.0004718931884157788
    },
    "varianceRatio": null,
-   "updateMsMedian": 105.46766699999898,
+   "updateMsMedian": 125.73133300000154,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -642,6 +648,7 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
@@ -669,7 +676,7 @@
     "error": 0.0002406097179645352
    },
    "varianceRatio": 0.061178191553253235,
-   "updateMsMedian": 103.42500000000109,
+   "updateMsMedian": 119.09170799999993,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -687,7 +694,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.033625000000029104,
+    "guideMilliseconds": 0.06587500000023283,
     "bytes": 7760
    },
    "coldPortal": {
@@ -707,7 +714,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.03045899999960966,
+    "guideMilliseconds": 0.03408300000228337,
     "bytes": 7760
    },
    "portalBytes": 7760,
@@ -730,13 +737,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1848332,
-   "equalErrorCost": 0.05999331019046192,
+   "equalErrorCost": 0.05794749129421866,
    "agreement": {
     "difference": 0.00033488854421397096,
     "limit": 0.0012892265120188575,
@@ -763,7 +771,7 @@
     "error": 0.00024061497050531047
    },
    "varianceRatio": 0.03853088706503442,
-   "updateMsMedian": 253.47229200000038,
+   "updateMsMedian": 280.0943750000006,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -780,8 +788,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 4.151249999998981,
-    "guideMilliseconds": 0.013958999999886146,
+    "tableMilliseconds": 4.100167000000511,
+    "guideMilliseconds": 0.014583000000129687,
     "bytes": 30992
    },
    "coldPortal": {
@@ -800,8 +808,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 3.910541999999623,
-    "guideMilliseconds": 0.02883300000030431,
+    "tableMilliseconds": 3.586209000000963,
+    "guideMilliseconds": 0.029290999998920597,
     "bytes": 30992
    },
    "portalBytes": 30992,
@@ -824,13 +832,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 1879372,
-   "equalErrorCost": 0.09260195598303636,
+   "equalErrorCost": 0.08583607978351976,
    "agreement": {
     "difference": 0.00017877726250485615,
     "limit": 0.001275395211834523,
@@ -860,7 +869,7 @@
     "error": 0.00004102336608571917
    },
    "varianceRatio": null,
-   "updateMsMedian": 142.24004100000093,
+   "updateMsMedian": 154.09041699999943,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -921,6 +930,7 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
@@ -948,7 +958,7 @@
     "error": 0.000020039367415390348
    },
    "varianceRatio": 0.04399243918977911,
-   "updateMsMedian": 181.8080829999999,
+   "updateMsMedian": 188.33466599999883,
    "portal": {
     "mode": "area",
     "resolution": 4,
@@ -966,7 +976,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.04799999999886495,
+    "guideMilliseconds": 0.05662500000107684,
     "bytes": 15520
    },
    "coldPortal": {
@@ -986,7 +996,7 @@
     "skyShare": 0,
     "cosineShare": 0.5,
     "tableMilliseconds": 0,
-    "guideMilliseconds": 0.03937500000029104,
+    "guideMilliseconds": 0.04333300000143936,
     "bytes": 15520
    },
    "portalBytes": 15520,
@@ -1009,13 +1019,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 2499068,
-   "equalErrorCost": 0.056230165425695824,
+   "equalErrorCost": 0.05376908897152467,
    "agreement": {
     "difference": 0.000046681767697285756,
     "limit": 0.0010255440399059566,
@@ -1042,7 +1053,7 @@
     "error": 0.00001944470296322472
    },
    "varianceRatio": 0.0028831153637416326,
-   "updateMsMedian": 597.7250419999982,
+   "updateMsMedian": 641.7872089999983,
    "portal": {
     "mode": "histogram",
     "resolution": 8,
@@ -1059,8 +1070,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 5.381417000000511,
-    "guideMilliseconds": 0.011290999998891493,
+    "tableMilliseconds": 5.425667000003159,
+    "guideMilliseconds": 0.01154099999985192,
     "bytes": 61984
    },
    "coldPortal": {
@@ -1079,8 +1090,8 @@
     "portalShare": 0.5,
     "skyShare": 0,
     "cosineShare": 0.5,
-    "tableMilliseconds": 6.8978339999994205,
-    "guideMilliseconds": 0.03433299999960582,
+    "tableMilliseconds": 7.145500000002357,
+    "guideMilliseconds": 0.04650000000037835,
     "bytes": 61984
    },
    "portalBytes": 61984,
@@ -1103,13 +1114,14 @@
     "milliseconds": 0,
     "varianceRatio": 1,
     "varianceCostRatio": 1,
+    "timeCostRatio": 1,
     "auditZ": 0,
     "auditRejected": 0,
     "reasons": []
    },
    "labels": [],
    "retainedBytes": 2547216,
-   "equalErrorCost": 0.01211550727747116,
+   "equalErrorCost": 0.012008187131590175,
    "agreement": {
     "difference": 0.0000612316594432033,
     "limit": 0.0010051498372060752,

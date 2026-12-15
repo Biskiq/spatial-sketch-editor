@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
-import { auditZ, partitionDirections } from '$lib/render/diffuse/paired';
+import { auditZ, decidePaired, partitionDirections } from '$lib/render/diffuse/paired';
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { opticalWorld } from '../d1-qualification/world';
@@ -83,6 +83,8 @@ describe('D3 correlated differences', () => {
 		expect([...second.receivers.remaining].every(Number.isFinite)).toBe(true);
 		expect(second.work.paired.varianceRatio).toBeGreaterThan(0);
 		expect(second.work.paired.varianceCostRatio).toBeGreaterThan(0);
+		expect(second.work.paired.timeCostRatio).toBeGreaterThan(0);
+		expect(Number.isFinite(second.work.paired.timeCostRatio)).toBe(true);
 		expect(second.work.paired.productionRays).toBeGreaterThan(0);
 		expect(second.work.paired.auditRays).toBeGreaterThan(0);
 		expect(second.work.paired.baselineRays).toBeGreaterThan(0);
@@ -115,6 +117,41 @@ describe('D3 correlated differences', () => {
 		expect(split.pilotIndices.length).toBe(16);
 		expect(split.productionIndices.length).toBe(32);
 		expect(split.baselineIndices.length).toBeGreaterThan(100);
+	});
+
+	it('uses the measured preparation time in the admission decision', () => {
+		const split = partitionDirections(32, 4, 8)!;
+		const n = 32;
+		const zeros = () => new Float32Array(n * 3);
+		const first = zeros();
+		for (let i = 0; i < n; i++) first[i * 3] = i % 2 ? 0.002 : 0;
+		const baseline = {
+			key: 'receiver',
+			proposal: '',
+			directions: new Float32Array(n * 3),
+			weight: new Float32Array(n).fill(1),
+			sky: zeros(),
+			first,
+			rest: zeros(),
+			count: n,
+			generation: 1,
+			mediumKey: '',
+			published: 1,
+			milliseconds: 0,
+			bytes: 0,
+		};
+		const group = (indices: Int32Array) => ({
+			indices,
+			old: { sky: new Float64Array(indices.length * 3), first: new Float64Array(indices.length * 3), rest: new Float64Array(indices.length * 3) },
+			next: { sky: new Float64Array(indices.length * 3), first: new Float64Array(indices.length * 3), rest: new Float64Array(indices.length * 3) },
+		});
+		const pilot = { key: 'receiver', ...split, pilot: group(split.pilotIndices) };
+		const cheap = decidePaired(baseline, pilot, 0.01, n, 4, 0, 1, 0.05);
+		const expensive = decidePaired({ ...baseline, milliseconds: 1e6 }, pilot, 0.01, n, 4, 0, 1, 0.05);
+		expect(cheap.timeCostRatio).toBeLessThanOrEqual(1);
+		expect(cheap.profitable).toBe(true);
+		expect(expensive.profitable).toBe(false);
+		expect(expensive.reason).toBe('time-cost');
 	});
 
 	it('rejects a four-sigma audit disagreement on total luminance', () => {

@@ -237,7 +237,12 @@ function buildOccurrence(
 
 export type BuiltOccurrence = ReturnType<typeof buildOccurrence>;
 
-function validAperture(aperture: OpticalAperture) {
+/**
+ * D3 aperture records are vertical wall frames: profile y is world up. A
+ * pitch/roll frame would need a stored up axis through capture (not present),
+ * so it is dropped rather than sampled with a rectangle's vertical support.
+ */
+export function validAperture(aperture: OpticalAperture) {
 	const { center, tangent, normal, width, height, profile } = aperture;
 	const finite = (values: readonly number[]) =>
 		values.length === 3 && values.every(Number.isFinite);
@@ -247,6 +252,7 @@ function validAperture(aperture: OpticalAperture) {
 	if (Math.abs(Math.hypot(...normal) - 1) > 1e-6) return false;
 	if (Math.abs(tangent[0] * normal[0] + tangent[1] * normal[1] + tangent[2] * normal[2]) > 1e-6)
 		return false;
+	if (Math.abs(tangent[1]) > 1e-6 || Math.abs(normal[1]) > 1e-6) return false;
 	if (profile === null) return true;
 	if (profile.length < 2) return false;
 	let previous = -Infinity;

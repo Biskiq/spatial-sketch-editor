@@ -607,7 +607,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/diffuse/engine.ts",
-			"lines": 918,
+			"lines": 936,
 			"reason": "D3 phase orchestration: exchange and gather proposal scopes, paired pilot/production/audit phases and baseline recording share one update state machine and one cancellation boundary."
 		},
 		{
@@ -617,7 +617,7 @@
 		},
 		{
 			"path": "apps/editor/src/lib/render/diffuse/paired.ts",
-			"lines": 676,
+			"lines": 688,
 			"reason": "D3 independent estimator: disjoint baseline/pilot/production groups, audit, fog-aware reconstruction, variance cost and baseline byte cap share one matched estimator contract."
 		},
 		{

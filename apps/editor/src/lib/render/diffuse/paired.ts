@@ -112,6 +112,8 @@ export type PairedWork = {
 	varianceRatio: number;
 	/** Paired/fresh variance × work ratio over evaluated receivers. */
 	varianceCostRatio: number;
+	/** Paired/fresh variance × measured-millisecond ratio over evaluated receivers. */
+	timeCostRatio: number;
 	/** Last audit z score (total luminance) and whether it rejected the estimate. */
 	auditZ: number;
 	auditRejected: number;
@@ -138,6 +140,7 @@ export function newPairedWork(): PairedWork {
 		milliseconds: 0,
 		varianceRatio: 1,
 		varianceCostRatio: 1,
+		timeCostRatio: 1,
 		auditZ: 0,
 		auditRejected: 0,
 		reasons: [],
@@ -511,6 +514,7 @@ export type PairedDecision = {
 	pairedWork: number;
 	freshWork: number;
 	varianceCostRatio: number;
+	timeCostRatio: number;
 };
 
 /**
@@ -524,6 +528,7 @@ export function decidePaired(
 	freshCount: number,
 	auditRays: number,
 	pilotMilliseconds: number,
+	freshMilliseconds: number,
 	target: number,
 ): PairedDecision {
 	const b = pilot.baselineIndices.length;
@@ -538,6 +543,7 @@ export function decidePaired(
 		pairedWork: 0,
 		freshWork: n,
 		varianceCostRatio: Infinity,
+		timeCostRatio: Infinity,
 	};
 	if (b < 2 || p < 2 || k < 2 || baseline.count < 8) return empty;
 	const oldB = totals(baseline, pilot.baselineIndices);
@@ -548,6 +554,14 @@ export function decidePaired(
 	const pairedWork = b + p + k + Math.max(0, auditRays);
 	const varianceCostRatio =
 		freshMean > 0 ? (pairedVariance * pairedWork) / (freshMean * n) : Infinity;
+	// Measured preparation is the stored baseline share plus the pilot. The
+	// production/audit forecast uses the pilot's measured per-ray rate.
+	const rate = p > 0 ? pilotMilliseconds / p : 0;
+	const pairedMilliseconds =
+		baseline.milliseconds + pilotMilliseconds + (k + Math.max(0, auditRays)) * rate;
+	const freshMs = Math.max(1e-9, freshMilliseconds);
+	const timeCostRatio =
+		freshMean > 0 ? (pairedVariance * pairedMilliseconds) / (freshMean * freshMs) : Infinity;
 	const decision: PairedDecision = {
 		profitable: false,
 		reason: 'variance-not-reduced',
@@ -556,6 +570,7 @@ export function decidePaired(
 		pairedWork,
 		freshWork: n,
 		varianceCostRatio,
+		timeCostRatio,
 	};
 	if (!(varianceDiff >= 0) || !Number.isFinite(pairedVariance))
 		return { ...decision, reason: 'invalid-variance' };
@@ -566,10 +581,7 @@ export function decidePaired(
 			reason: pairedVariance < freshMean ? 'within-margin' : 'variance-not-reduced',
 		};
 	if (varianceCostRatio > 1 - target) return { ...decision, reason: 'work-cost' };
-	// Pilot time is measured and reported; the work unit above is the matched
-	// cost. A separate millisecond term would mix units, so it is not multiplied
-	// into a variance.
-	void pilotMilliseconds;
+	if (!(timeCostRatio <= 1 - target)) return { ...decision, reason: 'time-cost' };
 	return { ...decision, profitable: true, reason: 'variance-reduced' };
 }
 

@@ -72,8 +72,9 @@ the sky proposal identity when the sky term is active. A retained row is recast
 completely when the key changes: the leaf subset selected by an edit is
 direction-dependent, and mixing its old-proposal weights with fresh proposal
 rays was measured to bias the sky component upward. A cancelled batch commits
-nothing; the resumed batch equals an uninterrupted engine. Jobs may be
-reordered without changing ray tuples.
+nothing; the resumed batch equals an uninterrupted engine. Receiver order and
+paused chunking are regressed; worker job sorting is not exercised by this
+fixture.
 
 `auto` uses the aperture-shape proposal (area cells, no measured table). The
 measured histogram is `portals: 'histogram'`. The production `solveLevel` job
@@ -92,10 +93,10 @@ one is cheaper for the same receiver error.
 
 | Regime | off | area | histogram | area var / off | histogram var / off | area cost | histogram cost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| wide 1 × 1.2 | 0.1278 ± 7.5e-4 | 0.1281 ± 2.9e-4 | 0.1281 ± 2.6e-4 | 0.123 | 0.118 | 0.11 | 0.29 |
-| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00905 ± 2.3e-4 | 0.392 | 0.397 | 0.35 | 0.91 |
+| wide 1 × 1.2 | 0.1278 ± 7.5e-4 | 0.1281 ± 2.9e-4 | 0.1281 ± 2.6e-4 | 0.123 | 0.118 | 0.09 | 0.25 |
+| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00905 ± 2.3e-4 | 0.392 | 0.397 | 0.38 | 1.10 |
 | screened (half opening) | 0.06462 ± 4.2e-4 | 0.06495 ± 1.0e-4 | 0.06480 ± 8.2e-5 | 0.061 | 0.039 | 0.06 | 0.09 |
-| successive (two openings) | 0.01182 ± 3.4e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 1.8e-5 | 0.044 | 0.0029 | 0.056 | 0.012 |
+| successive (two openings) | 0.01182 ± 3.4e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 1.8e-5 | 0.044 | 0.0029 | 0.05 | 0.012 |
 
 All arms agree within 3σ. Aperture-shape guidance lowers receiver variance
 2.5–23× and stays below an equal-error cost of 0.4 in both measured runs. The
@@ -103,7 +104,7 @@ directional histogram is now implemented with receiver-dependent scoring: it
 lowers variance by 15× on the successive two-opening fixture and is 2–6×
 cheaper at equal error there, because directional weighting separates the near
 and far opening. On the three single-opening regimes it is not a practical win:
-its equal-error cost is 1.2–2.7× area in the two runs, and it updates 2–5×
+its equal-error cost is 1.2–2.9× area in the two runs, and it updates 2–5×
 slower. The production default therefore remains `auto`/area; `histogram` stays
 an explicit experiment. Wall-clock medians and the costs derived from them are
 load-sensitive; the two runs in this review differed by up to 2×. Variance
@@ -129,6 +130,9 @@ exchange-guided, gather-guided, both. `evidence/d3-production.json`.
 - Worst agreement: 0.99σ of the difference between off and both.
 - `both` receiver variance / off: 0.201; equal-error cost 0.16–0.28 across two
   runs. Raw update medians are load-sensitive and are not a speed claim.
+- The actual production job uses exchange guidance only (`gatherRays: 0`). Its
+  matched exchange-only arm has variance ratio 0.117 and equal-error cost about 0.16,
+  so the `auto` production choice is justified on the path it really runs.
 - Aperture table: 4 openings, 64 cells, 31,040 bytes; retained engine state
   5.31 MB. Table construction is 0 ms for area cells; guide construction is
   < 0.3 ms.
@@ -165,15 +169,18 @@ mean. Fog is applied once to each reconstructed contribution; sky uses the
 source's depth attenuation. A D1 discretized solution is never used as a
 path-integral baseline. The baseline store retains at most one snapshot under a
 byte cap, and a single oversized baseline is evicted rather than bypassing the
-cap. Pilot, production and audit times are reported separately; the decision
-uses matched ray work and the reported variance-cost ratio.
+cap. Pilot, production and audit times are reported separately. The pilot
+decision uses matched ray work plus measured baseline and pilot milliseconds;
+production and audit time is forecast from the measured pilot rate. The final
+admission repeats the cost test with the actual production and audit times, so
+a slow preparation declines even when its variance is lower.
 
 - Source-only edit: zero exchange and gather recasts, sky component 2× for 2×
   radiance, roughly 10–20 ms update.
 - Moving edge across the visible opening: 864 gather rays recast, variance ratio
-  626, variance-cost ratio 636, auto declines with `variance-not-reduced`; the
-  forced arm produces a negative sky component and refuses to publish it with
-  `invalid-component`.
+  626, ray-work cost ratio 636, measured-time cost ratio 248, auto declines with
+  `variance-not-reduced`; the forced arm produces a negative sky component and
+  refuses to publish it with `invalid-component`.
 - The retained full-sample row is already a matched estimator. No tested regime
   beats it: the pilot and baseline work add cost without reducing variance.
   Paired estimation is therefore a guarded evaluator, not a production default.
@@ -187,6 +194,10 @@ uses matched ray work and the reported variance-cost ratio.
 - Heavy rectangular regimes use screen clipping. The authored arch path is
   covered by the profile unit test and the real-gable integration test, not by a
   Layout-authored arch rebuilt through the wall builder.
+- Aperture frames are vertical wall frames: profile y is world up. Pitched or
+  rolled frames are rejected by `validAperture` rather than sampled with a
+  rectangle's vertical support; carrying an up axis through capture is future
+  work.
 - Aperture records in fixtures are attached in world space and do not follow an
   independent host-wall move; real Layout walls rebuild the record on cache-key
   changes.

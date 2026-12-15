@@ -111,8 +111,10 @@ describe('D3 production-scale qualification', () => {
 		}
 		const off = values.get('off')!;
 		const both = values.get('both')!;
+		const exchange = values.get('exchange')!;
 		const offTime = times.get('off')!;
 		const bothTime = times.get('both')!;
+		const exchangeTime = times.get('exchange')!;
 		let worst = 0;
 		let varianceRatioSum = 0;
 		for (let r = 0; r < RECEIVERS.length; r++) {
@@ -129,12 +131,26 @@ describe('D3 production-scale qualification', () => {
 		// At equal error, guided needs `varianceRatio` times the samples. The
 		// equal-error cost ratio includes the measured per-run time.
 		const equalErrorCost = varianceRatio * (bothMs / offMs);
+		// The production solveLevel job uses exchange guidance only (gatherRays
+		// 0). Its matched arm is the exchange-only one, not `both`.
+		let exchangeRatioSum = 0;
+		for (let r = 0; r < RECEIVERS.length; r++) {
+			const a = mean(off[r]!);
+			const b = mean(exchange[r]!);
+			exchangeRatioSum += a.variance > 0 ? b.variance / a.variance : 0;
+		}
+		const exchangeVarianceRatio = exchangeRatioSum / RECEIVERS.length;
+		const exchangeMs = [...exchangeTime].sort((a, b) => a - b)[Math.floor(exchangeTime.length / 2)]!;
+		const exchangeCost = exchangeVarianceRatio * (exchangeMs / offMs);
 		evidence.agreement = { worstSigma: worst, varianceRatio, equalErrorCost, offMs, bothMs };
+		evidence.productionPath = { exchangeVarianceRatio, exchangeCost, exchangeMs };
 		mkdirSync(dirname(EVIDENCE), { recursive: true });
 		writeFileSync(EVIDENCE, JSON.stringify(evidence, null, 1));
 		expect(worst).toBeLessThan(3);
 		expect(varianceRatio).toBeGreaterThan(0);
 		expect(Number.isFinite(equalErrorCost)).toBe(true);
+		expect(exchangeVarianceRatio).toBeGreaterThan(0);
+		expect(exchangeCost).toBeLessThan(1);
 	});
 
 	it('recovers a moving partition and a source-only edit', { timeout: 300_000 }, async () => {

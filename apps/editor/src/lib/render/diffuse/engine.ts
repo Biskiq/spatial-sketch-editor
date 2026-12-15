@@ -607,6 +607,8 @@ export class DiffuseEngine {
 			const start = now();
 			const ratios: number[] = [];
 			const costs: number[] = [];
+			const times: number[] = [];
+			const freshMs = gatherMilliseconds / Math.max(1, request.receivers.length);
 			const reason = (value: string) => {
 				if (work.paired.reasons.length < 6 && !work.paired.reasons.includes(value))
 					work.paired.reasons.push(value);
@@ -658,12 +660,14 @@ export class DiffuseEngine {
 					state.row.cast,
 					o.pairedAuditRays,
 					pilotMs,
+					freshMs,
 					o.pairedTarget,
 				);
 				work.paired.evaluated++;
 				if (decision.retainedVariance > 0)
 					ratios.push(decision.pairedVariance / decision.retainedVariance);
 				if (Number.isFinite(decision.varianceCostRatio)) costs.push(decision.varianceCostRatio);
+				if (Number.isFinite(decision.timeCostRatio)) times.push(decision.timeCostRatio);
 				if (!decision.profitable && o.paired !== 'force') {
 					work.paired.declined++;
 					work.paired.fresh++;
@@ -732,7 +736,8 @@ export class DiffuseEngine {
 					fog,
 					work.gather,
 				);
-				work.paired.auditMilliseconds += now() - auditStart;
+				const auditMs = now() - auditStart;
+				work.paired.auditMilliseconds += auditMs;
 				if (!audit) {
 					work.paired.declined++;
 					work.paired.fresh++;
@@ -740,6 +745,17 @@ export class DiffuseEngine {
 					continue;
 				}
 				work.paired.auditRays += audit.count;
+				const actualMs = baseline.milliseconds + pilotMs + productionMs + auditMs;
+				const actualTimeRatio =
+					decision.retainedVariance > 0
+						? (actualVariance * actualMs) / (decision.retainedVariance * Math.max(1e-9, freshMs))
+						: Infinity;
+				if (o.paired !== 'force' && !(actualTimeRatio <= 1 - o.pairedTarget)) {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('production-time');
+					continue;
+				}
 				const total: [number, number, number] = [
 					estimate.sky[0]! + estimate.first[0]! + estimate.rest[0]!,
 					estimate.sky[1]! + estimate.first[1]! + estimate.rest[1]!,
@@ -765,6 +781,8 @@ export class DiffuseEngine {
 				work.paired.varianceRatio = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
 			if (costs.length)
 				work.paired.varianceCostRatio = costs.reduce((sum, value) => sum + value, 0) / costs.length;
+			if (times.length)
+				work.paired.timeCostRatio = times.reduce((sum, value) => sum + value, 0) / times.length;
 			if (work.paired.declined && !work.paired.paired) labels.add('paired-declined');
 		}
 		if (paired) {
