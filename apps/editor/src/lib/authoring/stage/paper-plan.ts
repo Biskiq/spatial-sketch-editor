@@ -34,6 +34,7 @@ import { levelBelowLines } from './paper-level-below';
 import { footprintDraw } from './paper-footprints';
 import type { PlanSceneProjection } from '$lib/authoring/scene/plan-scene-footprint';
 import { SPATIAL_PAINT_ROLES } from '$lib/design/spatial-paint';
+import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
 
 /**
  * Stage render layers.
@@ -923,12 +924,11 @@ export function buildPaperPlan(
  *
  * World geometry is layer 0 and every Canvas-drawn Stage overlay is layer 2.
  * Paper shows only its drawing; 3D and Shaded Plan show the world plus the
- * overlays that belong to them. Enabling both in the world case is deliberate:
- * Stage overlays (selection and hover) live on layer 2 and must be
- * visible on the mat without another mask decision here.
+ * overlays that belong to them. Stage selection and hover live on layer 2 and
+ * must be visible on the mat without another mask decision here.
  */
 export function stageCameraLayerMask(paperVisible: boolean): readonly number[] {
-	return paperVisible ? [STAGE_OVERLAY_LAYER] : [STAGE_WORLD_LAYER, STAGE_OVERLAY_LAYER];
+	return paperVisible ? [STAGE_OVERLAY_LAYER] : [STAGE_WORLD_LAYER, STAGE_OVERLAY_LAYER, STYLE_RENDER_LAYER];
 }
 
 /**

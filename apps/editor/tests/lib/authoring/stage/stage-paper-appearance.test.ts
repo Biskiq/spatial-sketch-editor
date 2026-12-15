@@ -40,6 +40,7 @@ import { buildPlanSceneFootprintProjection, type PlanSceneProjection } from '$li
 import { createPaperScene, PAPER_SHEET_NAME } from '$lib/authoring/stage/paper-scene';
 import { createPaperMarkScene } from '$lib/authoring/stage/paper-marks';
 import { buildPaperPlan, isPaperPlanVisible, paperRevealFor, MAT_BACKGROUND_INK, PAPER_GROUND_INK, PAPER_INK, PAPER_LAYER, paperStageComposition, stageCameraLayerMask, STAGE_OVERLAY_LAYER, STAGE_WORLD_LAYER, type PaperLineDraw, type PaperSegment } from '$lib/authoring/stage/paper-plan';
+import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
 import { paperHiddenSource, paperSourceRuns } from '$lib/authoring/stage/paper-selection';
 import { STARTER_ENCLOSURE_POINTS } from '$lib/authoring/stage/starter-gallery';
 import { DEFAULT_APP_PREFERENCES } from '$lib/platform/app-preferences';
@@ -330,7 +331,11 @@ describe('selection changes Paper visibility, not its drawing', () => {
 describe('Paper Plan — appearance is a camera layer mask', () => {
 	it('shows only the overlay layer on Paper and both layers in the world reading', () => {
 		expect(stageCameraLayerMask(true)).toEqual([STAGE_OVERLAY_LAYER]);
-		expect(stageCameraLayerMask(false)).toEqual([STAGE_WORLD_LAYER, STAGE_OVERLAY_LAYER]);
+		expect(stageCameraLayerMask(false)).toEqual([
+			STAGE_WORLD_LAYER,
+			STAGE_OVERLAY_LAYER,
+			STYLE_RENDER_LAYER
+		]);
 
 		const paper = new Layers();
 		paper.disableAll();

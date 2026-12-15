@@ -38,7 +38,28 @@ export const LIFTED_RENDER_LAYER = 3;
  */
 export const CAPTURE_RENDER_LAYER = 1;
 
+/**
+ * The expressive presentation layer (X1). Marks and ink a style recipe lays on
+ * the World are here, never on the World layer itself: a capture camera selects
+ * layer 1 and the lifted layer only, a snapshot camera selects the World and
+ * the lifted layer, and only the Stage and Preview cameras enable this one. A
+ * style therefore cannot enter a reflection, a bounce, a shadow map, a
+ * calibrated Artwork image or an optical product.
+ *
+ * A styled World is not a second World: the overlay is geometry derived from
+ * the accepted surfaces, and it is absent when the presentation is physical.
+ */
+export const STYLE_RENDER_LAYER = 4;
+
 const presentationHidden = new WeakSet<import('three').Object3D>();
+
+export const PRESENTATION_LAYERS = {
+	world: 0,
+	capture: CAPTURE_RENDER_LAYER,
+	ink: 2,
+	lifted: LIFTED_RENDER_LAYER,
+	style: STYLE_RENDER_LAYER
+} as const;
 
 /** Hiding a Wall for the session leaves its physical triangles in the World. */
 export function setOpticalPresentationHidden(object: import('three').Object3D, hidden: boolean) {

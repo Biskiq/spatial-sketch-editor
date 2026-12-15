@@ -1,0 +1,180 @@
+/**
+ * X1 · metric chart marks: determinism, nesting, orientation, boundaries and
+ * pinned imported islands.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ChartDomain } from '@portfolio/geometry-core';
+import { chartStyleLayout, domainBoundarySegments } from '$lib/render/presentation/style/marks';
+import { importStyleDomains } from '$lib/render/presentation/style/import-domains';
+import { STYLE_PRESETS, normalizeStyleRecipe } from '$lib/render/presentation/style/recipe';
+
+const WALL: ChartDomain = {
+	roleKey: 'wall-side:test-left',
+	chart: [
+		[[0, 0], [2, 0], [2, 1]],
+		[[0, 0], [2, 1], [0, 1]],
+	],
+	world: [
+		[[0, 0, 0], [2, 0, 0], [2, 1, 0]],
+		[[0, 0, 0], [2, 1, 0], [0, 1, 0]],
+	],
+};
+
+const FLOOR: ChartDomain = {
+	roleKey: 'room-floor:test',
+	chart: [
+		[[0, 0], [3, 0], [3, 2]],
+		[[0, 0], [3, 2], [0, 2]],
+	],
+	world: [
+		[[0, 0, 0], [3, 0, 0], [3, 0, -2]],
+		[[0, 0, 0], [3, 0, -2], [0, 0, -2]],
+	],
+};
+
+const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+
+describe('X1 · chart marks', () => {
+	const recipe = normalizeStyleRecipe({ ...STYLE_PRESETS.illustrated, markMeters: 0.2, seed: 4242 });
+
+	it('lays deterministic marks on the chart and nowhere else', () => {
+		const first = chartStyleLayout([WALL, FLOOR], recipe);
+		const second = chartStyleLayout([WALL, FLOOR], recipe);
+		expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+		expect(first.counts.marks).toBeGreaterThan(50);
+		for (const mark of first.marks) {
+			const domain = mark.roleKey === WALL.roleKey ? WALL : FLOOR;
+			const inChart = domain.chart.some((triangle) => {
+				const [a, b, c] = triangle;
+				const v0x = b[0] - a[0];
+				const v0y = b[1] - a[1];
+				const v1x = c[0] - a[0];
+				const v1y = c[1] - a[1];
+				const det = v0x * v1y - v1x * v0y;
+				const dx = mark.intrinsic[0] - a[0];
+				const dy = mark.intrinsic[1] - a[1];
+				const wb = (dx * v1y - v1x * dy) / det;
+				const wc = (v0x * dy - dx * v0y) / det;
+				return 1 - wb - wc >= -1e-9 && wb >= -1e-9 && wc >= -1e-9;
+			});
+			expect(inChart).toBe(true);
+			expect(mark.position.every(Number.isFinite)).toBe(true);
+			expect(Math.hypot(...mark.normal)).toBeCloseTo(1, 6);
+			expect(Math.hypot(...mark.tangent)).toBeCloseTo(1, 6);
+		}
+		// Marks lie on the surface plane: the wall is z = 0, the floor y = 0.
+		expect(first.marks.filter((mark) => mark.roleKey === WALL.roleKey).every((mark) => Math.abs(mark.position[2]) < 1e-9)).toBe(true);
+		expect(first.marks.filter((mark) => mark.roleKey === FLOOR.roleKey).every((mark) => Math.abs(mark.position[1]) < 1e-9)).toBe(true);
+	});
+
+	it('nests LOD levels: a coarse set is always a subset of a fine set', () => {
+		const levels = 5;
+		const layout = chartStyleLayout([WALL, FLOOR], recipe, { levels });
+		for (let level = 0; level < levels; level += 1) {
+			const coarse = layout.marks.filter((mark) => mark.level <= level).map((mark) => mark.id);
+			const fine = layout.marks.filter((mark) => mark.level <= level + 1).map((mark) => mark.id);
+			expect(new Set(fine).size).toBe(fine.length);
+			expect(coarse.every((id) => fine.includes(id))).toBe(true);
+		}
+		// The fine set is independent of how many levels were requested.
+		const short = chartStyleLayout([WALL, FLOOR], recipe, { levels: 3 });
+		const fineIds = new Set(layout.marks.filter((mark) => mark.level === 0).map((mark) => mark.id));
+		const shortLevel0 = short.marks.filter((mark) => mark.level === 0).map((mark) => mark.id);
+		expect(shortLevel0.every((id) => fineIds.has(id))).toBe(true);
+		expect(short.marks.length).toBeLessThanOrEqual(layout.marks.length);
+	});
+
+	it('resolves undirected orientation against the role frame, never flipping sign', () => {
+		const layout = chartStyleLayout([WALL], recipe);
+		const reference = [1, 0, 0] as const;
+		const directional = layout.marks.filter((mark) => mark.stipple === 0);
+		expect(directional.length).toBeGreaterThan(0);
+		for (const mark of directional) expect(dot(mark.tangent, reference)).toBeGreaterThanOrEqual(-1e-9);
+		// The cross-hatch families are the deliberate exception to parallelism, and
+		// the palette temperature carries that family without a sign flip.
+		expect(new Set(layout.marks.map((mark) => mark.family.toFixed(3))).size).toBeGreaterThan(1);
+	});
+
+	it('scales marks in metres with the recipe and keeps a distinct painterly footprint', () => {
+		const small = chartStyleLayout([WALL], normalizeStyleRecipe({ ...recipe, markMeters: 0.1 }));
+		const large = chartStyleLayout([WALL], normalizeStyleRecipe({ ...recipe, markMeters: 0.4 }));
+		expect(small.counts.marks).toBeGreaterThan(large.counts.marks);
+		const illustrated = chartStyleLayout([FLOOR], recipe);
+		const painterly = chartStyleLayout([FLOOR], normalizeStyleRecipe(STYLE_PRESETS.painterly));
+		const ratio = (marks: typeof illustrated.marks) =>
+			marks.reduce((total, mark) => total + mark.lengthMeters / mark.widthMeters, 0) / marks.length;
+		expect(ratio(illustrated.marks)).toBeGreaterThan(ratio(painterly.marks));
+		expect(painterly.marks.length).toBeGreaterThan(0);
+	});
+
+	it('draws only keyed physical boundaries and creases', () => {
+		const segments = domainBoundarySegments(WALL);
+		expect(segments).toHaveLength(4);
+		expect(segments.every((segment) => !segment.crease)).toBe(true);
+		// A folded pair shares an edge whose normals disagree: that edge is a crease,
+		// and the outer boundary is still drawn once.
+		const fold: ChartDomain = {
+			roleKey: 'fold',
+			chart: [
+				[[0, 0], [1, 0], [1, 1]],
+				[[0, 0], [1, 1], [0, 1]],
+			],
+			world: [
+				[[0, 0, 0], [1, 0, 0], [1, 1, 0]],
+				[[0, 0, 0], [1, 1, 0], [0, 1, 1]],
+			],
+		};
+		const folded = domainBoundarySegments(fold);
+		expect(folded.some((segment) => segment.crease)).toBe(true);
+		expect(folded.filter((segment) => !segment.crease)).toHaveLength(4);
+	});
+
+	it('thins deterministically above its mark budget', () => {
+		const full = chartStyleLayout([WALL, FLOOR], recipe);
+		const capped = chartStyleLayout([WALL, FLOOR], recipe, { maxMarks: 17 });
+		expect(capped.counts.marks).toBe(17);
+		expect(capped.counts.thinned).toBe(full.counts.marks - 17);
+		const again = chartStyleLayout([WALL, FLOOR], recipe, { maxMarks: 17 });
+		expect(again.marks.map((mark) => mark.id)).toEqual(capped.marks.map((mark) => mark.id));
+	});
+});
+
+describe('X1 · imported islands', () => {
+	const positions = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+	const indices = [0, 1, 2, 0, 2, 3];
+	const occurrence = (pin: string, translation = 0) => ({
+		pin,
+		matrixWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, translation, 0, 0, 1],
+		primitives: [{ mesh: 0, primitive: 0, indices, positions }],
+	});
+	const recipe = normalizeStyleRecipe({ ...STYLE_PRESETS.painterly, markMeters: 0.2 });
+
+	it('keeps every mark and its intrinsic coordinate under a rigid move', () => {
+		const still = importStyleDomains(occurrence('sha256:a'));
+		const moved = importStyleDomains(occurrence('sha256:a', 5));
+		expect(still.map((domain) => domain.roleKey)).toEqual(moved.map((domain) => domain.roleKey));
+		const before = chartStyleLayout(still, recipe);
+		const after = chartStyleLayout(moved, recipe);
+		expect(after.marks.map((mark) => mark.id)).toEqual(before.marks.map((mark) => mark.id));
+		expect(after.marks.map((mark) => mark.intrinsic)).toEqual(before.marks.map((mark) => mark.intrinsic));
+		for (let index = 0; index < after.marks.length; index += 1) {
+			expect(after.marks[index]!.position[0] - before.marks[index]!.position[0]).toBeCloseTo(5, 9);
+		}
+	});
+
+	it('has no inherited mark identity after a replaced pin', () => {
+		const first = chartStyleLayout(importStyleDomains(occurrence('sha256:a')), recipe);
+		const second = chartStyleLayout(importStyleDomains(occurrence('sha256:b')), recipe);
+		const firstIds = new Set(first.marks.map((mark) => mark.id));
+		expect(second.marks.some((mark) => firstIds.has(mark.id))).toBe(false);
+	});
+
+	it('refuses degenerate triangles instead of laying a mark on nothing', () => {
+		const degenerate = importStyleDomains({
+			pin: 'sha256:a',
+			matrixWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+			primitives: [{ mesh: 0, primitive: 0, indices: [0, 1, 2], positions: [0, 0, 0, 1, 0, 0, 2, 0, 0] }],
+		});
+		expect(degenerate).toHaveLength(0);
+	});
+});

@@ -24,6 +24,7 @@
 	import VisitorEntities from './VisitorEntities.svelte';
 	import VisitorFirstFrame from './VisitorFirstFrame.svelte';
 	import VisitorLayoutShell from './VisitorLayoutShell.svelte';
+	import StyleOverlay from '$lib/render/presentation/style/StyleOverlay.svelte';
 	import WorldReflectionScope from '$lib/render/WorldReflectionScope.svelte';
 	import WorldEnvironment from '$lib/render/WorldEnvironment.svelte';
 	import StoreMaterial from '$lib/render/resources/StoreMaterial.svelte';
@@ -322,11 +323,9 @@
 		});
 	});
 	/**
-	 * This entry's first presented opportunity.
-	 *
-	 * The surface may already be mounted (a warm Preview), so a mount hook cannot
-	 * measure an entry. Two rendering opportunities after an active run starts are
-	 * used for both cases: the first may only upload the reused scene.
+	 * This entry's first presented opportunity. A warm Preview surface may
+	 * already be mounted, so a mount hook cannot measure an entry: two rendering
+	 * opportunities after an active run starts cover both cases.
 	 */
 	$effect(() => {
 		if (!active || visitorState === null) return;
@@ -423,6 +422,7 @@
 				{modelUrls}
 				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
+			<StyleOverlay {geometry} {scene} enableStyleLayer />
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>
 			{/snippet}

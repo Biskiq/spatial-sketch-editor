@@ -1,0 +1,62 @@
+{
+  "backend": "webgpu",
+  "plates": {
+    "physical": {
+      "name": "physical",
+      "marks": 0,
+      "segments": 0,
+      "instanceBytes": 0,
+      "frameMilliseconds": 0.8290322519117787,
+      "frames": 50
+    },
+    "illustrated": {
+      "name": "illustrated",
+      "marks": 8905,
+      "segments": 28,
+      "instanceBytes": 820604,
+      "frameMilliseconds": 0.9562499970197678,
+      "frames": 62
+    },
+    "painterly": {
+      "name": "painterly",
+      "marks": 3686,
+      "segments": 28,
+      "instanceBytes": 340456,
+      "frameMilliseconds": 1.0212121190446797,
+      "frames": 136
+    }
+  },
+  "layouts": [
+    {
+      "kind": "illustrated",
+      "marks": 8905,
+      "segments": 28,
+      "creases": 0,
+      "thinned": 0,
+      "level0": 4512,
+      "stipple": 0,
+      "refusedCells": 1279,
+      "area": 113.91999999999999,
+      "work": 5092
+    },
+    {
+      "kind": "painterly",
+      "marks": 3686,
+      "segments": 28,
+      "creases": 0,
+      "thinned": 0,
+      "level0": 1817,
+      "stipple": 0,
+      "refusedCells": 1058,
+      "area": 113.91999999999999,
+      "work": 1186
+    }
+  ],
+  "cost": {
+    "physical": 0.8566666583220164,
+    "illustrated": 0.2566666682561239,
+    "painterly": 0.3066666682561239
+  },
+  "errors": [],
+  "failures": []
+}

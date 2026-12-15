@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { LookAuthoring } from '../look/look-authoring.svelte';
+	import { styleSession } from '$lib/render/presentation/style/session.svelte';
 
 	let { look }: { look: LookAuthoring } = $props();
 
@@ -35,6 +36,15 @@
 	function chooseTreatment(next: 'natural' | 'flat-colour' | 'clay'): void {
 		void look.setTreatment(next);
 	}
+
+	const presentation = $derived(styleSession.choice);
+	const presentationReading = $derived(
+		presentation === null
+			? 'Physical: the World shows its own shading. Every Finish, light and optical product is untouched.'
+			: presentation.kind === 'illustrated'
+				? 'Illustrated is a printed plate: hatch marks on the real surfaces, ink at creases and openings. Presentation only.'
+				: 'Painterly is a painted sketch: soft pigment dabs with a warm/cool temperature. Presentation only.'
+	);
 </script>
 
 <div class="looks">
@@ -66,6 +76,19 @@
 		</div>
 	</div>
 	<p class="reading">{reading}</p>
+
+	<div class="row">
+		<span>Presentation</span>
+		<div class="segmented" role="group" aria-label="Presentation">
+			<button type="button" aria-pressed={presentation === null}
+				onclick={() => styleSession.select(null)}>Physical</button>
+			<button type="button" aria-pressed={presentation?.kind === 'illustrated'}
+				onclick={() => styleSession.select('illustrated')}>Illustrated</button>
+				<button type="button" aria-pressed={presentation?.kind === 'painterly'}
+					onclick={() => styleSession.select('painterly')}>Painterly</button>
+		</div>
+	</div>
+	<p class="reading" data-style-reading>{presentationReading}</p>
 
 	{#if look.previousEnvironment !== null}
 		<button type="button" class="previous" disabled={busied} onclick={() => void look.restorePrevious()}>
