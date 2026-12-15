@@ -1,19 +1,17 @@
 /** Shared D4 qualification harness: installed worlds, runs and field metrics. */
-import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
-import type { DiffuseOptions, DiffuseRequest, Receiver } from '$lib/render/diffuse/types';
+import { DiffuseEngine, type DiffuseRequest, type DiffuseResult } from '$lib/render/diffuse/engine';
+import type { DiffuseOptions, Receiver } from '$lib/render/diffuse/types';
 import { occurrencePath } from '$lib/render/optics/capture';
 import { bindAssemblyPlan, planAssemblies } from '$lib/render/diffuse/assemblies';
 import { buildPatchSet } from '$lib/render/diffuse/exchange';
-import type { BayWorldOptions } from './fixtures';
-import { d4World } from './fixtures';
+import type { BayWorldOptions, CavityWorldOptions } from './fixtures';
+import { cavityWorld, d4World } from './fixtures';
 
 export const baseOptions = (extra: Partial<DiffuseOptions> = {}): Partial<DiffuseOptions> => ({
 	patch: 0.5,
 	rays: 64,
 	maxRays: 64,
 	assemblyCageMargin: 0.02,
-	assemblyRays: 128,
-	assemblyResidualTolerance: 0.08,
 	tolerance: 1e-5,
 	...extra,
 });
@@ -22,6 +20,36 @@ export async function install(spec: BayWorldOptions) {
 	const world = d4World(spec);
 	const result = await world.install();
 	return { world, installWork: result.work };
+}
+
+export async function installCavity(spec: CavityWorldOptions) {
+	const world = cavityWorld(spec);
+	const result = await world.install();
+	return { world, installWork: result.work };
+}
+
+type RunWorld = Pick<
+	ReturnType<typeof d4World>,
+	'install' | 'reflectance' | 'sources' | 'take' | 'scene'
+>;
+
+export async function runInstalled(
+	world: RunWorld,
+	options: Partial<DiffuseOptions>,
+	request: {
+		receivers?: Receiver[];
+		gatherRays?: number;
+		changes?: DiffuseRequest['changes'];
+		reflectanceOverride?: DiffuseRequest['reflectance'];
+	} = {},
+): Promise<DiffuseResult> {
+	return (await new DiffuseEngine(options).update(world.scene, {
+		reflectance: request.reflectanceOverride ?? world.reflectance(),
+		sources: world.sources,
+		receivers: request.receivers ?? [],
+		changes: request.changes ?? world.take(),
+		gatherRays: request.gatherRays ?? 0,
+	})) as DiffuseResult;
 }
 
 export async function run(
@@ -35,32 +63,23 @@ export async function run(
 	} = {},
 ): Promise<{ result: DiffuseResult; world: ReturnType<typeof d4World> }> {
 	const { world } = await install(spec);
-	const result = (await new DiffuseEngine(options).update(world.scene, {
-		reflectance: request.reflectanceOverride ?? world.reflectance(),
-		sources: world.sources,
-		receivers: request.receivers ?? [],
-		changes: request.changes ?? world.take(),
-		gatherRays: request.gatherRays ?? 0,
-	})) as DiffuseResult;
+	const result = await runInstalled(world, options, request);
 	return { result, world };
 }
 
-export async function runInstalled(
-	world: ReturnType<typeof d4World>,
+export async function runCavity(
+	spec: CavityWorldOptions,
 	options: Partial<DiffuseOptions>,
 	request: {
 		receivers?: Receiver[];
 		gatherRays?: number;
 		changes?: DiffuseRequest['changes'];
+		reflectanceOverride?: DiffuseRequest['reflectance'];
 	} = {},
-): Promise<DiffuseResult> {
-	return (await new DiffuseEngine(options).update(world.scene, {
-		reflectance: world.reflectance(),
-		sources: world.sources,
-		receivers: request.receivers ?? [],
-		changes: request.changes ?? world.take(),
-		gatherRays: request.gatherRays ?? 0,
-	})) as DiffuseResult;
+): Promise<{ result: DiffuseResult; world: ReturnType<typeof cavityWorld> }> {
+	const { world } = await installCavity(spec);
+	const result = await runInstalled(world, options, request);
+	return { result, world };
 }
 
 /** Relative L2 difference of RGB patch exitance aligned by stable patch key. */
@@ -81,49 +100,126 @@ export function relativePatchDifference(a: DiffuseResult, b: DiffuseResult): num
 	return Math.sqrt(diff / Math.max(base, 1e-30));
 }
 
-export function receiverTotal(result: DiffuseResult, receiver: number, channel: number): number {
-	const i = receiver * 3 + channel;
-	return (
-		result.receivers.direct[i]! +
-		result.receivers.sky[i]! +
-		result.receivers.bounceOne[i]! +
-		result.receivers.remaining[i]!
-	);
-}
-
+/** Relative L2 difference of RGB receivers across all channels. */
 export function relativeReceiverDifference(a: DiffuseResult, b: DiffuseResult, receivers: number): number {
 	let diff = 0;
 	let base = 0;
 	for (let i = 0; i < receivers * 3; i++) {
-		const av = a.receivers.direct[i]! + a.receivers.sky[i]! + a.receivers.bounceOne[i]! + a.receivers.remaining[i]!;
-		const bv = b.receivers.direct[i]! + b.receivers.sky[i]! + b.receivers.bounceOne[i]! + b.receivers.remaining[i]!;
+		const av =
+			a.receivers.direct[i]! +
+			a.receivers.sky[i]! +
+			a.receivers.bounceOne[i]! +
+			a.receivers.remaining[i]!;
+		const bv =
+			b.receivers.direct[i]! +
+			b.receivers.sky[i]! +
+			b.receivers.bounceOne[i]! +
+			b.receivers.remaining[i]!;
 		diff += (av - bv) ** 2;
 		base += bv ** 2;
 	}
 	return Math.sqrt(diff / Math.max(base, 1e-30));
 }
 
-export function patchKeyForComponent(result: DiffuseResult, index: number): string {
-	return result.patches.keys[index]!;
+export function patchesOf(result: DiffuseResult, path: string): number[] {
+	const out: number[] = [];
+	for (let i = 0; i < result.patches.keys.length; i++)
+		if (result.patches.keys[i]!.startsWith(`${path}|`)) out.push(i);
+	return out;
 }
 
-/** Mean RGB exitance of patches whose occurrence path contains the given bay index. */
+/** Area-weighted mean RGB exitance of all patches of an occurrence. */
+export function occurrenceMean(result: DiffuseResult, path: string): [number, number, number] {
+	const sum = [0, 0, 0];
+	let area = 0;
+	for (let i = 0; i < result.patches.keys.length; i++) {
+		if (!result.patches.keys[i]!.startsWith(`${path}|`)) continue;
+		const a = result.patches.area[i]!;
+		for (let c = 0; c < 3; c++) sum[c]! += result.patches.b[i * 3 + c]! * a;
+		area += a;
+	}
+	return [
+		sum[0]! / Math.max(area, 1e-30),
+		sum[1]! / Math.max(area, 1e-30),
+		sum[2]! / Math.max(area, 1e-30),
+	];
+}
+
+/** Relative difference of per-occurrence area-weighted mean exitance. */
+export function relativeOccurrenceMeanDifference(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	paths: readonly string[],
+): number {
+	let diff = 0;
+	let base = 0;
+	for (const path of paths) {
+		const av = occurrenceMean(a, path);
+		const bv = occurrenceMean(b, path);
+		for (let c = 0; c < 3; c++) {
+			diff += (av[c]! - bv[c]!) ** 2;
+			base += bv[c]! ** 2;
+		}
+	}
+	return Math.sqrt(diff / Math.max(base, 1e-30));
+}
+
+/** Mean RGB exitance of patches whose occurrence path matches a bay mesh. */
+export function bayMean(result: DiffuseResult, path: string): [number, number, number] {
+	return occurrenceMean(result, path);
+}
+
 export function bayPaths(world: ReturnType<typeof d4World>): string[] {
 	return world.bays.map(({ mesh }) => occurrencePath(mesh).path);
 }
 
-export function bayMean(
-	result: DiffuseResult,
-	path: string,
-): [number, number, number] {
-	const sum = [0, 0, 0];
-	let count = 0;
-	for (let i = 0; i < result.patches.keys.length; i++) {
-		if (!result.patches.keys[i]!.startsWith(`${path}|`)) continue;
-		for (let c = 0; c < 3; c++) sum[c]! += result.patches.b[i * 3 + c]!;
-		count += 1;
+export function bayMeanDifference(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	world: ReturnType<typeof d4World>,
+): number {
+	return relativeOccurrenceMeanDifference(a, b, bayPaths(world));
+}
+
+/** Member occurrence paths per cavity assembly (five inward panels). */
+export function cavityMemberPaths(world: ReturnType<typeof cavityWorld>): string[][] {
+	return world.assemblies.map((assembly) =>
+		assembly.panels.map(({ mesh }) => occurrencePath(mesh).path),
+	);
+}
+
+export function cavityPaths(world: ReturnType<typeof cavityWorld>): string[] {
+	return cavityMemberPaths(world).flat();
+}
+
+/** Relative difference of per-assembly area-weighted mean exitance across all panels. */
+export function relativeCavityMeanDifference(
+	a: DiffuseResult,
+	b: DiffuseResult,
+	world: ReturnType<typeof cavityWorld>,
+): number {
+	let diff = 0;
+	let base = 0;
+	for (const paths of cavityMemberPaths(world)) {
+		const sumA = [0, 0, 0];
+		const sumB = [0, 0, 0];
+		let area = 0;
+		for (const path of paths) {
+			const av = occurrenceMean(a, path);
+			const bv = occurrenceMean(b, path);
+			const patchArea = patchesOf(a, path).reduce((s, i) => s + a.patches.area[i]!, 0);
+			for (let c = 0; c < 3; c++) {
+				sumA[c]! += av[c]! * patchArea;
+				sumB[c]! += bv[c]! * patchArea;
+			}
+			area += patchArea;
+		}
+		for (let c = 0; c < 3; c++) {
+			diff += (sumA[c]! / area - sumB[c]! / area) ** 2;
+			base += (sumB[c]! / area) ** 2;
+		}
 	}
-	return [sum[0]! / Math.max(1, count), sum[1]! / Math.max(1, count), sum[2]! / Math.max(1, count)];
+	return Math.sqrt(diff / Math.max(base, 1e-30));
 }
 
 export const positions4: [number, number, number][] = [
@@ -135,14 +231,19 @@ export const positions4: [number, number, number][] = [
 
 /** Build and bind a D4 plan using a fresh patch set (does not run exchange). */
 export function boundPlan(
-	world: ReturnType<typeof d4World>,
+	world: { scene: ReturnType<typeof d4World>['scene']; take: ReturnType<typeof d4World>['take'] },
 	options: Partial<DiffuseOptions>,
-	extra: { hasInternalSource?: (box: { min: [number, number, number]; max: [number, number, number] }, occurrence: unknown) => boolean } = {},
+	extra: {
+		hasInternalSource?: (
+			box: { min: [number, number, number]; max: [number, number, number] },
+			occurrence: unknown,
+		) => boolean;
+	} = {},
 ) {
-	const mode = options.assemblies === 'off' ? 'boundary' : (options.assemblies ?? 'boundary');
+	const mode = options.assemblies === 'off' ? 'off' : (options.assemblies ?? 'shared');
 	const plan = planAssemblies(world.scene, {
 		mode,
-		minInstances: options.assemblyMinInstances ?? 4,
+		minInstances: options.assemblyMinInstances ?? 16,
 		cageMargin: options.assemblyCageMargin ?? 0.04,
 		...(extra.hasInternalSource ? { hasInternalSource: extra.hasInternalSource as never } : {}),
 	});
@@ -152,10 +253,16 @@ export function boundPlan(
 
 export function planStats(plan: ReturnType<typeof bindAssemblyPlan>) {
 	const groups = plan.groups.filter((group) => group.eligible.length > 0);
+	const instances = groups.reduce((sum, group) => sum + group.eligibleInstances.length, 0);
 	return {
 		groups: groups.length,
+		instances,
+		/** Promoted member occurrences (instances × members). */
 		promoted: groups.reduce((sum, group) => sum + group.eligible.length, 0),
-		localPatches: groups.reduce((sum, group) => sum + group.eligible.length * group.localPatches, 0),
+		localPatches: groups.reduce(
+			(sum, group) => sum + group.eligibleInstances.length * group.localPatches,
+			0,
+		),
 		localPatchesUnique: groups.reduce((sum, group) => sum + group.localPatches, 0),
 		excluded: plan.groups.flatMap((group) => [...group.excluded.entries()]),
 	};

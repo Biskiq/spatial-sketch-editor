@@ -30,6 +30,7 @@ import {
 	worldFaces,
 } from './faces';
 import { OCCLUDED } from './types';
+import { worldFrame, worldGeometry, type Frame } from './patch-frames';
 
 const PLANAR_COS = Math.cos((0.5 * Math.PI) / 180);
 const CLUSTER_COS = Math.cos((30 * Math.PI) / 180);
@@ -72,15 +73,6 @@ export type PatchGeometry = {
 	covered: boolean;
 };
 
-type Frame = {
-	origin: Vec3;
-	u: Vec3;
-	v: Vec3;
-	du: number;
-	dv: number;
-	nu: number;
-	nv: number;
-};
 type FaceCells = { frame: Frame; cells: Int32Array };
 
 export type OccurrencePatches = {
@@ -355,9 +347,7 @@ export function occurrencePatches(
 			const faceCells = new Map<number, number[]>();
 			provisional.forEach((patch, p) => {
 				const localGeometry = patchGeometry(faces, patch, frames, sign);
-				const geometry = localFrame
-					? worldGeometry(occurrence, localGeometry)
-					: localGeometry;
+				const geometry = localFrame ? worldGeometry(occurrence, localGeometry) : localGeometry;
 				const cellKeys = [
 					...new Set(
 						(patch.pieces as ClusterPiece[]).map(
@@ -371,8 +361,8 @@ export function occurrencePatches(
 					key,
 					...(localFrame && repeat
 						? {
-							samplingKey: `${repeat.definitionKey}|${repeat.repeatId ?? 'literal'}|${repeat.memberId}|${key.slice(path.length + 1)}`,
-						}
+								samplingKey: `${repeat.definitionKey}|${repeat.repeatId ?? 'literal'}|${repeat.memberId}|${key.slice(path.length + 1)}`,
+							}
 						: {}),
 					domain: '',
 					path,
@@ -408,7 +398,7 @@ export function occurrencePatches(
 	});
 	return {
 		path,
-		signature: occurrenceSignature(occurrence, h),
+		signature: occurrenceSignature(occurrence, h, localFrame),
 		patches,
 		ranges,
 		lookup,
@@ -493,92 +483,6 @@ function clusterSmallCharts(
 		out.push(merged);
 	}
 	return out;
-}
-
-/** Transform local patch geometry to the occurrence's world frame (rigid placements). */
-function worldGeometry(
-	occurrence: BuiltOccurrence,
-	geometry: ReturnType<typeof patchGeometry>,
-): ReturnType<typeof patchGeometry> {
-	const m = occurrence.world.elements;
-	const nm = occurrence.normal.elements;
-	const point = (triangles: Float64Array, at: number): Vec3 => {
-		const x = triangles[at]!;
-		const y = triangles[at + 1]!;
-		const z = triangles[at + 2]!;
-		return [
-			m[0]! * x + m[4]! * y + m[8]! * z + m[12]!,
-			m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
-			m[2]! * x + m[6]! * y + m[10]! * z + m[14]!,
-		];
-	};
-	const triangles = new Float64Array(geometry.triangles.length);
-	for (let i = 0; i < geometry.triangles.length; i += 3) {
-		const p = point(geometry.triangles, i);
-		triangles[i] = p[0];
-		triangles[i + 1] = p[1];
-		triangles[i + 2] = p[2];
-	}
-	const normals = new Float64Array(geometry.normals.length);
-	for (let i = 0; i < geometry.normals.length; i += 3) {
-		const x = geometry.normals[i]!;
-		const y = geometry.normals[i + 1]!;
-		const z = geometry.normals[i + 2]!;
-		const n = unitOf([
-			nm[0]! * x + nm[3]! * y + nm[6]! * z,
-			nm[1]! * x + nm[4]! * y + nm[7]! * z,
-			nm[2]! * x + nm[5]! * y + nm[8]! * z,
-		]) ?? [0, 1, 0];
-		normals[i] = n[0];
-		normals[i + 1] = n[1];
-		normals[i + 2] = n[2];
-	}
-	const transformVec = (v: Vec3): Vec3 => [
-		m[0]! * v[0] + m[4]! * v[1] + m[8]! * v[2],
-		m[1]! * v[0] + m[5]! * v[1] + m[9]! * v[2],
-		m[2]! * v[0] + m[6]! * v[1] + m[10]! * v[2],
-	];
-	const origin = point(
-		new Float64Array([...geometry.centroid, 0, 0, 0, 0, 0, 0]),
-		0,
-	);
-	const normal = unitOf(transformVec(geometry.normal)) ?? [0, 1, 0];
-	return {
-		area: geometry.area * Math.abs(occurrence.world.determinant()),
-		centroid: origin,
-		normal,
-		triangles,
-		normals,
-		faces: geometry.faces,
-		cdf: geometry.cdf,
-	};
-}
-
-function worldFrame(occurrence: BuiltOccurrence, frame: Frame): Frame {
-	const m = occurrence.world.elements;
-	const point = (v: Vec3): Vec3 => [
-		m[0]! * v[0] + m[4]! * v[1] + m[8]! * v[2] + m[12]!,
-		m[1]! * v[0] + m[5]! * v[1] + m[9]! * v[2] + m[13]!,
-		m[2]! * v[0] + m[6]! * v[1] + m[10]! * v[2] + m[14]!,
-	];
-	const linear = (v: Vec3): Vec3 => [
-		m[0]! * v[0] + m[4]! * v[1] + m[8]! * v[2],
-		m[1]! * v[0] + m[5]! * v[1] + m[9]! * v[2],
-		m[2]! * v[0] + m[6]! * v[1] + m[10]! * v[2],
-	];
-	const u = linear(frame.u);
-	const v = linear(frame.v);
-	const su = Math.hypot(...u);
-	const sv = Math.hypot(...v);
-	return {
-		origin: point(frame.origin),
-		u: unitOf(u) ?? frame.u,
-		v: unitOf(v) ?? frame.v,
-		du: frame.du * su,
-		dv: frame.dv * sv,
-		nu: frame.nu,
-		nv: frame.nv,
-	};
 }
 
 function patchGeometry(

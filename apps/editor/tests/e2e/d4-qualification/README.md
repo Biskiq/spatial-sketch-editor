@@ -1,47 +1,49 @@
-# D4 · Shared Assembly Response with Global Closure
+# D4 · Shared Assembly Prototype Rows
 
-D4 reuses internal diffuse transport across rigid occurrences of a native
-definition/repeat assembly while keeping distinct incident illumination,
-per-occurrence exitance, exterior coupling and global closure. It is an
-**explicit-only** capability today: production keeps `assemblies: 'off'` and
-`PRODUCTION_DIFFUSE_OPTIONS` is unchanged. The measured wall-time crossover is
-negative at 1, 4, 16 and 48 bays (see below), so automatic promotion is not
-claimed or enabled. Exact and boundary arms remain available and qualified;
-the negative crossover is the Lab result.
+D4 reuses internal diffuse exchange rows across rigid occurrences of repeated
+multi-member assemblies while preserving per-occurrence incident illumination,
+material reflectance, exterior coupling and global closure. The reusable unit
+is a whole native placement (`placementId` from assembly draw roots) with all
+of its members, not one isolated repeated mesh.
+
+Production remains on `assemblies: 'off'` and `PRODUCTION_DIFFUSE_OPTIONS` is
+unchanged. Explicit `assemblies: 'shared'` and `assemblies: 'auto'` (default
+threshold 16 placements) are qualified opt-in arms. On coupled five-member
+cavities, wall-time and ray-cast savings are consistent at 16 and 48
+placements; 1 placement pays prototype overhead, and 4 placements are near the
+noise floor (timing flipped between runs). Enabling any automatic production
+default is a separate adoption decision and was not made.
 
 ## Files
 
-- `fixtures.ts` — native repeat-tagged bays, sealed rooms, coloured wall, shelf,
-  shaft, extra point/rectangle lights and geometry/finish overrides.
-- `harness.ts` — installed-world runner, stable patch-key alignment and
-  receiver/patch comparison helpers.
-- `plan.test.ts` — plan eligibility: rigid/congruent grouping, varied rotation,
-  shelf and shaft cage exclusion of only the affected occurrence, internal
-  source exclusion, non-rigid scale exclusion, modified-content split and
-  auto/minInstances thresholds.
-- `basis.test.ts` — 96-bin basis geometry, nonnegative boundary columns,
-  positive-bin conservation, D2 boundary-column cut table and FP16 value
-  parity.
-- `engine.test.ts` — engine integration on eight witnesses (basic, colours,
-  rotation, shelf, shaft, source, modified, coloured wall), distinct
-  illumination, exterior-receiver mutual bounce, self-only negative control,
-  excluded-occurrence fields, held-out fallback and repair, override/Undo
-  identical result and cache reuse, FP16 parity accept/reject, flat vs cut
-  option reporting, auto threshold and production defaults, rectangle-emitter
-  cage slicing, rigid movement beside a coloured wall and shelf intersection.
-- `native.test.ts` — native S2 end-to-end path: evaluated `ObjectDefinition`
-  repeat members → `sceneDrawSubjects` → assembly draw roots → capture →
-  `OpticalScene` → D4 plan and engine. It checks propagated definition/repeat/
-  member identity, grouping, distinct occurrence illumination and boundary vs
-  exact agreement.
-- `geometry.test.ts` — independent geometry baseline: compute-packer shared vs
-  distinct BLAS blocks and scene install/upload counts with one vs 48 finish
-  overrides and a rigid move.
+- `fixtures.ts` — repeat-tagged bay fixtures plus five-member open-cavity
+  assemblies (`cavityWorld`) with baked panel orientation, per-placement
+  finishes and shared native placement metadata.
+- `harness.ts` — installed-world runners, stable patch-key alignment,
+  per-occurrence and per-assembly field metrics, plan binding and stats.
+- `plan.test.ts` — native placement grouping, rigid/congruent layout and patch
+  binding, shelf/shaft cage exclusion, internal-source exclusion, non-rigid
+  scale exclusion, modified member-content split, layout mismatch exclusion,
+  auto threshold counted in placements, and the negative single-member case.
+- `memory.test.ts` — byte accounting: typed-array bytes plus stated overhead,
+  all-or-nothing reserve admission, LRU eviction, and pinned-but-evicted live
+  entries counted until release.
+- `engine.test.ts` — eight single-member witnesses, distinct per-occurrence
+  illumination, exterior receiver closure, override/Undo/plateau reuse,
+  byte-budget fallback and repair, two-group admission, rigid move without
+  geometry upload, high-reflectance refinement, production defaults and
+  portal-mode fallback.
+- `native.test.ts` — evaluated `ObjectDefinition` repeat members through
+  `sceneDrawSubjects` → assembly draw roots (`placementId`) → capture →
+  `OpticalScene` → one multi-member group → engine, with physical certificate
+  and distinct member illumination.
+- `geometry.test.ts` — independent BV1 compute-packer/capture geometry baseline
+  (not attributed to D4).
 - `evidence/d4-qualification.json`, `evidence/d4-production.json` — generated
   by the heavy test below.
-- `../../lib/render/diffuse/d4-qualification.heavy.test.ts` — the 1/4/16/48 bay
-  series, witnesses, controls, 36-distinct-finish cache-eviction case,
-  production traces and adoption record.
+- `../../lib/render/diffuse/d4-qualification.heavy.test.ts` — the 1/4/16/48
+  five-member cavity series, warm/fallback/movement traces, high-reflectance
+  refinement, single-member negative control and adoption record.
 
 Run:
 
@@ -53,176 +55,211 @@ npx vitest run --config vitest.heavy.config.ts tests/lib/render/diffuse/d4-quali
 
 ## Implementation
 
-- **Plan (`assemblies.ts`)** groups occurrences by native repeat identity,
-  captured mesh content key and exact optical surface/coverage identity
-  (reflectance is excluded here and enters the factor key), checks a rigid
-  transform, rejects internal sources (including rectangle emitters that slice
-  a cage without sampled points inside) and foreign-mesh cage intersection,
-  builds per-face/cell/quadrant boundary bins and local-frame patch maps. A
-  tight cage intersected by another mesh excludes only that occurrence; a
-  changed member splits into another group; non-rigid scaling is ineligible.
-  Coverage identity uses capture's exact source/revision `resourceKey`, or an
-  exact byte encoding when a constructed plane has no key; it is not a reduced
-  hash.
-- **Promotion** shares local patch keys/areas and the local response/FII
-  self-visibility discretization across rigid copies. Direct source
-  evaluation, incident fields, received light, exitance and exterior coupling
-  stay per occurrence.
-- **Exact arm (`assembly-elimination.ts`)** factors the cached local block once
-  per exact material key, eliminates it into the exterior Schur system, and
-  refines with preconditioned BiCGSTAB against the full D4 operator. A held-out
-  residual on the untouched D1 operator is mandatory. The dense exterior path is
-  capped at 768 exterior patches; larger systems fall back with
-  `exterior-too-large`, as do lossless/singular/non-convergent cases.
-- **Boundary arm (`assembly-boundary.ts`)** uses 24 face cells × 4 nonnegative
-  projected-solid-angle quadrants (`Ω_b = π/4`, 96 bins):
-  `Q_in[p,b] = π f_pb`, `Q_out[b,p] = A_p f_pb / (A_b Ω_b)`, explicit through
-  paths `T`, local `F_II`, `S = (I − diag(ρ)F_II)⁻¹ diag(ρ)`, `W = Q_out S`,
-  `R = T + W Q_in`. Exterior/cage entry and cage-to-cage links are measured
-  with reciprocal raw rays; the exterior+boundary system is solved per channel
-  with preconditioned BiCGSTAB. A held-out residual above
-  `assemblyResidualTolerance` (default 0.08) fails closed to the conventional
-  solve with label `assembly-fallback`. Accepted boundary results carry label
-  `assembly-boundary` and quality `provisional` so hosts cannot confuse them
-  with an exact D1 solve. `assemblySelfOnly` is the negative control: it uses
-  the local response with each occurrence's own direct field, omits global
-  closure, reports `accepted: false` and carries label `assembly-self-only`.
-- **Cache and recovery** key responses by group geometry/optics/height and
-  factors by exact `ρ` bits. A rigid move and a repaint reuse the response;
-  Undo reuses the original exact-`ρ` factor and reproduces the cold result bit
-  for bit; repeated warm runs hold a fixed byte plateau. FP16 coefficients are
-  used only for `assemblyFp16: 'auto'` and only when the measured FP32 parity is
-  within `assemblyFp16Tolerance`; otherwise the FP16 path is marked `rejected`
-  and FP32 is solved.
-- **D2 cut (`assembly-cut.ts`)** builds outgoing/incoming projected-flux
-  measures from `A_b Ω_b` and the outgoing exit measure, keeps through paths
-  explicit and checks both forward boundary rows and adjoint boundary columns.
-  It is a diagnostic: the solve always uses flat columns, and a rejected cut
-  never replaces them. At budgets 4–32 the D2 bound exceeds 0.08; budget 48 is
-  accepted only because its bound falls to 0.0526 and budget 64 is exact flat.
-- **Production integration** keeps the D1 patch/operator construction and uses
-  D4 only for the solve arm and held-out certificate. Options are passed
-  through the existing diffuse request; no worker/host protocol changed and no
-  G4/X1 ownership boundary was moved.
+- **Native grouping and binding.** `placementId` travels from
+  `createAssemblyDrawRoots` through capture into `OpticalRepeatIdentity`.
+  `planAssemblies` groups all members of each placed definition into one
+  placement, groups placements by native definition, member content and exact
+  optical keys, picks the most common rigid member-relative layout as
+  canonical prototype, and rejects non-rigid transforms, internal emitters,
+  foreign geometry intersecting the tight cage, and contact-split/discretization
+  or local-geometry mismatches. Reflectance is excluded from group identity, so
+  finish overrides share rows. A shelf/shaft excludes only the intersected
+  placement; a modified member splits into another group.
+- **Canonical prototype rows.** `assembly-shared.ts` builds one byte-measured
+  table per group: canonical patch geometry in the prototype first member's
+  local frame, plus lazy per-local-patch ray slots measured once under the
+  canonical sampling keys. Each ray stores target local patch (or REJECTED/
+  internal negative outcome), distance, canonical origin/direction and PDF.
+  Every promoted placement rigidly transforms the prototype ray into its own
+  world, maps a local hit through that instance's member-local patch map, and
+  casts a full-scene ray only when the prototype ray escapes/does not prove an
+  internal outcome. No exposure, reflectance or incident field is copied.
+- **Single D1 physical system.** Rows feed the ordinary D1 `buildOperator`,
+  `solve` and receiver/gather paths. There is no second operator, dense Schur
+  system, boundary response or compressed solve. `work.assembly.certificate`
+  copies `{kind:'d1-physical', residual, bound, contraction, status}` from the
+  one D1 solve; compressed residuals never populate physical certificate
+  fields. Fallback keeps the conventional D1 rows and solve.
+- **Byte-bounded memory.** `assemblyMemoryBytes` (default 8 MiB) caps cache
+  residency plus active work. `AssemblyRowCache` measures actual typed-array
+  bytes plus stated JS overhead (table/patch/slot overhead), reserves
+  worst-case `maxRays` arrays for all new tables plus a stated descriptor
+  working set before allocating, evicts unpinned LRU entries, and keeps
+  pinned-but-evicted entries counted in live bytes until release. Refusal
+  happens before table allocation and falls back with
+  `assembly-memory-budget`. Dense matrices and factorization scratch do not
+  exist in this arm; D1 keeps its own memory ledger.
+- **Recovery and invalidation.** A cache key includes group/layout identity,
+  patch size, seed, offset, `maxRays`, local patch count and index. Repaint
+  changes neither rows nor operator: table hit, zero casts, zero rebuilds.
+  Undo restores the warm field within solve tolerance. A rigid move hits the
+  prototype table (prototype rays 0), rebuilds only moved patches, recasts
+  only invalidated rows, uploads no geometry and rebuilds no BLAS.
+- **Fallback.** Memory-budget refusal, active portal mode or a non-finite
+  certificate sets `accepted: false`, records `fallbackReason`, adds
+  `assembly-fallback` and uses ordinary D1 exchange. The physical result
+  remains finite and published as provisional.
+
+## Corrected findings from the reviewed head
+
+- **Physical certificate.** The removed boundary/exact arms filled D1-shaped
+  fields from compressed solves. The retained arm has only one D1 operator and
+  solve; its certificate is copied directly from that solve. Fast and heavy
+  tests compare `certificate.residual/bound/contraction` with `solve` fields.
+- **Memory admission.** Entry counts and retained response bytes were
+  insufficient. Tables are admitted by worst-case byte reserve plus active
+  working bytes before allocation. Example measured table: 85,216 actual bytes
+  vs 85,472 reserved bytes plus 3,600–22,400 working bytes. Two-group admission:
+  170,432 retained / 178,432 peak / 170,944 reserved / 8,000 working fits a
+  240,000 B budget; the same update is refused before allocation at 100,000 B
+  with zero retained bytes. Evicted-but-pinned tables remain live and counted
+  until release.
+- **Conservation investigation.** The old boundary 96-bin response measured a
+  projected-flux mismatch with mean 0.3449 at 32 rays, 0.2039 at 64, 0.1404 at
+  128, 0.1022 at 256, 0.0729 at 512 and 0.0434 at 1024. It falls as 1/sqrt(N)
+  with no constant floor (mean·sqrt(N) ≈ 1.6 except the coarse 32-ray point):
+  Monte Carlo sampling noise, not a systematic conservation error. Treating it
+  as a compression error led to unwarranted refinement/refusal logic; the
+  response, factor, cut and self-only machinery was retired. On the retained
+  arm there is no compressed projected-flux equation. In the highly reflective
+  mutual-coupling test (0.92 cavity / 0.85 room), both shared and off D1 solves
+  converge with finite bounded certificates and refinement removes the
+  shared–off discrepancy (below).
+- **Half precision.** The old FP16 arm quantized and stored coefficients in
+  Float64 arrays (`Float64Array`-backed half-precision quantization); it never
+  used FP16 storage and delivered no memory saving. It was removed with the
+  boundary/exact arms. There is no `assemblyFp16` option in the retained API.
+- **CI.** Formatting, lint, architecture line budgets and diagnostics were
+  repaired: removed obsolete experimental modules, moved local binding/cache/
+  frame/type helpers under locality limits, and rewrote tests/docs around the
+  retained API.
 
 ## Measured results
 
-Heavy run (patch 0.5 m, 64 patch rays, 128 assembly rays, tolerance 1e-5,
-residual tolerance 0.08; raw times load-sensitive, medians of repeated cold
-runs, exact single cold run):
+Heavy run configuration: patch 0.5 m, 64 patch rays, `maxRays` 64, shadow rays
+32, tolerance 1e-5, `projection: 'balance'`, seed 1 (off noise floor uses
+seed 2), default 8 MiB cache budget, `assemblyMinInstances` 16. Wall times are
+the minimum of two cold runs on one machine and are load-sensitive; these are
+bounded discriminating comparisons, not a restored benchmark programme.
 
-| bays | off ms | exact ms | boundary ms | self-only ms | boundary/off | boundary vs exact L2 | boundary held-out | exact held-out |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 84.6 | 117.9 | 131.6 | 129.4 | 1.56 | 0.0227 | 0.0325 | 3.13e-12 |
-| 4 | 180.7 | 287.4 | 237.2 | 220.4 | 1.31 | 0.0413 | 0.0719 | 4.63e-10 |
-| 16 | 248.7 | 707.8 | 406.0 | 289.8 | 1.63 | 0.0385 | 0.0406 | 2.13e-10 |
-| 48 | 409.5 | 2790.3 | 671.8 | 449.7 | 1.64 | 0.0532 | 0.0590 | 4.75e-10 |
+### 1/4/16/48 five-member cavity series
 
-Every layout differs in room, lighting or surroundings (1 bay centred in a
-3 m cube; 4 bays beside a red wall; 16-bay taller lit hall; 48-bay 8×6 field).
-The boundary arm responses are reused (`responseMisses: 1` per group), factors
-reuse across identical materials (`factorHits: 3/15/47`, one miss), and the
-response/factor cache stays at 333,504 B for a uniform group (bytes per
-occurrence 333,504 → 83,376 → 20,844 → 6,948). This byte amortization does not
-recover wall time: boundary is slower than `off` at every count; exact is
-slower still at 16/48. Boundary becomes faster than exact at 4+ bays, but that
-comparator is not production's default.
-Mixed finishes beyond the bounded factor cache (36 bays, 36 distinct finishes)
-share one geometric response (`responseMisses: 1`), factor all 36 finishes
-(`factorMisses: 36`), accept at held-out residual 0.0684 and agree with exact
-within L2 0.0349; exact builds and uses all 36 factors in the same solve
-(`factorsFactored: 36`, held-out 1.22e-9) despite its 32-entry cache bound.
+Each placement is an open cavity of five one-sided inward panels (20 local
+patches per assembly) with real mutual internal transport. Grid spacing 1.35 m,
+side/depth 0.9 m; sealing rooms 5×3×5 m (1/4), 7.4×3×7.4 m (16) and
+11.45×3×11.45 m (48); floor-centre receiver with 64 gather rays.
 
-Witnesses (`boundary` vs `exact` L2 difference; held-out residual; promotion):
+| placements | off ms | shared ms | shared/off | L2 shared–off | L2 off noise floor | reuse fraction | exchange rays off → shared | cache bytes | peak bytes |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 178.3 | 213.4 | 1.196 | 0.0017 | 0.0371 | 0.399 | 29,440 → 29,698 | 85,216 | 88,816 |
+| 4 | 214.7 | 206.9 | 0.963 | 0.0050 | 0.0411 | 0.639 | 33,280 → 30,472 | 85,216 | 90,016 |
+| 16 | 516.0 | 463.2 | 0.898 | 0.0212 | 0.0405 | 0.751 | 72,320 → 57,248 | 85,216 | 94,816 |
+| 48 | 1309.3 | 991.6 | 0.757 | 0.0221 | 0.0537 | 0.782 | 164,480 → 116,704 | 85,216 | 107,616 |
 
-| witness | promoted | groups | response/factor misses | L2 | held-out |
-|---|---:|---:|---:|---:|---:|
-| basic | 4 | 1 | 1 / 1 | 0.0388 | 0.0530 |
-| colours | 4 | 1 | 1 / 4 | 0.0320 | 0.0435 |
-| rotation | 4 | 1 | 1 / 1 | 0.0423 | 0.0547 |
-| shelf | 3 | 1 | 1 / 1 | 0.0295 | 0.0423 |
-| shaft | 3 | 1 | 1 / 1 | 0.0290 | 0.0410 |
-| source | 3 | 1 | 1 / 1 | 0.0317 | 0.0439 |
-| modified | 4 | 2 | 2 / 2 | 0.0361 | 0.0500 |
-| coloured wall | 4 | 1 | 1 / 1 | 0.0413 | 0.0719 |
+Prototype rays per cold group are 1,280 (20 canonical patches × 64 rays);
+external queries are 258 / 1,032 / 4,128 / 12,384. The shared–off field
+difference is smaller than the independent-seed off noise floor at every
+count (relative cavity-mean difference 0.0036/0.0677/0.0219/0.0357 vs noise
+floor 0.0062/0.0528/0.0285/0.0491). Receiver difference shared–off is
+0.0002/0.0004/0.0009/0.0003. Exchange ray casts fall 8 % at 4, 21 % at 16 and
+29 % at 48; cached table bytes stay 85,216 B while bytes per placement fall
+85,216 → 21,304 → 5,326 → 1,775. Wall times are load-sensitive: an earlier
+heavy run measured 4 placements 1.37× slower, whereas the committed run above
+measures it 3.7 % faster; 1 placement was slower in both runs (1.18–1.20×),
+and 16/48 were faster in both (0.90–0.91× and 0.66–0.76×). Timing at 4 is too
+close to the noise floor to claim a benefit, so `auto` uses the conservative
+threshold 16 where both wall-time and cast-count savings are clear.
 
-- **Exterior receiver / self-only negative control.** On the coloured-wall
-  witness with two exterior receivers, boundary total receiver values agree
-  with exact within 2.3 % and with off within 2.3 %; direct and one-bounce
-  components match. Boundary remaining red is 11.888 vs exact 11.511 and
-  8.481 for the grey-wall control (red-return delta +3.407). Self-only has
-  remaining = 0 in every component, remaining red = 0, and total receiver
-  divergence from exact is 57.1 %: it misses the neighbouring colour return.
-- **Conservation.** All response coefficients are nonnegative and finite;
-  reciprocal projected-flux mismatch across positive bins has mean 0.176,
-  RMS 0.216 and max 0.686 (Monte Carlo noise at 128 boundary rays).
-- **FP16 parity.** Accepted at parity 3.05e-4 with L2 difference 1.72e-4 from
-  FP32; with tolerance 0 it is marked `rejected`, solves FP32, and matches FP32
-  exactly.
-- **D2 cut.** Budgets 4/8/16/32/48/64 produce cut entries
-  384/768/1536/2434/2644/2648 (flat 2648), through-share 0.227, bounds
-  0.496/0.451/0.364/0.241/0.053/0; only budget ≥48 passes the 0.08 check and
-  the solve remains flat.
-- **Override / Undo / plateau.** At 4 bays cold boundary is 208.5 ms; red
-  override 46.4 ms with response hit and one new factor; Undo 46.3 ms with
-  response hit, 4 factor hits, 0 misses and zero difference from cold; plateau
-  runs 45.4/45.1 ms with a fixed 570,032 B assembly cache. The matched off
-  trace is 130.7 ms cold, 12.1/11.6 ms override/Undo and 10.2/19.6 ms plateau
-  (load-sensitive): even warm boundary does not recover setup cost at this
-  count.
-- **Fallback and repair.** Forcing residual tolerance 0 yields
-  `assembly-fallback` / `held-out-residual` and a valid conventional result;
-  the next valid run has no fallback and matches the cold result exactly.
-- **Change recovery.** Moving bay 0 rigidly beside the coloured wall keeps the
-  response (`responseHits: 1`), changes only placement, reports 0 mesh
-  installs/uploads and 0 BLAS rebuilds, and agrees with exact within 4.1 %.
-  Intersecting one cage with a shelf promotes 3, keeps all four bays on
-  independent incident light, and agrees with exact within 3.0 %.
-- **Geometry baseline (no optical reuse).** The compute packer packs four
-  distinct-finish placements with shared geometry into 1 index block and 1
-  attribute block (`geometryBytes` 528, `nodesBytes` 1152, 18 nodes, 4 object
-  records, 576 object bytes) versus 4/4 blocks for distinct geometry
-  (`geometryBytes` 2112, `nodesBytes` 3264, 51 nodes, same 4 objects/576 bytes).
-  Capture installs one bay and 48 distinct-finish bays with the same 2 mesh
-  installs, 2400 geometry bytes and 1824 upload bytes; occurrence records grow
-  2 → 49. A rigid move uploads 0 bytes and rebuilds 0 BLAS. None of these
-  savings are attributed to D4.
+### Warm recovery, movement and fallback (16 assemblies)
+
+| stage | shared ms | off ms | shared work |
+|---|---:|---:|---|
+| cold | 497.5 | 558.5 | table miss 1, prototype 1,280 rays, 57,248 exchange rays |
+| override | 47.8 | 43.1 | table hit 1, 0 prototype/external/internal casts, rows/operator retained, L2 vs cold 0.140 |
+| Undo | 43.1 | 43.1 | table hit 1, 0 casts, retained rows/operator, L2 vs cold 4.8e-6 |
+| plateau ×2 | 40.1 / 29.9 | 41.5 / 28.2 | table hit 1, 0 casts, fixed 85,216 B assembly memory |
+| rigid move | 123.5 | 119.4 | table hit 1, prototype 0, 258 external queries, 1,132 recast records, 5 transform records, 0 mesh installs/geometry uploads/BLAS builds, L2 vs fresh off 0.023 |
+
+Memory refusal at budget 0 produced `assembly-memory-budget` and
+`assembly-fallback` in 535 ms with a finite D1 result; a normal new run
+accepted in 445 ms with an 85,216 B cache and matched the fallback field
+(L2 0). `portal: 'area'` fails closed with `portal-mode-active` and
+`assembly-fallback`. Two-cache admission and refusal match the byte numbers
+in the memory section above.
+
+### High reflectance and mutual coupling (16 cavities, 0.92/0.85)
+
+| rays | shared / off ms | shared q | shared residual | shared bound | L2 shared–off | cavity-mean diff | projection edit shared / off |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 64 | 487.9 / 560.4 | 0.8592 | 2.04e-4 | 1.47e-3 | 0.0287 | 0.0386 | 0.5673 / 0.5677 |
+| 128 | 819.0 / 977.2 | 0.8582 | 1.82e-4 | 1.34e-3 | 0.0162 | 0.0269 | 0.4702 / 0.4682 |
+| 256 | 1454.0 / 1740.5 | 0.8578 | 1.86e-4 | 1.36e-3 | 0.0101 | 0.0116 | 0.3785 / 0.3766 |
+
+Both arms stay converged (`q < 1`, finite residual and bound) and the shared
+certificate equals the physical solve. The shared–off field difference and
+the balance-projection edit both shrink with ray refinement as Monte Carlo
+noise; refusal is not triggered because no compressed conservation system
+exists. Global closure remains per occurrence: shared receiver difference
+from off is ≤ 3e-4 across the refinement.
+
+### Single-member negative control and native path
+
+Four convex single-member bays have zero internal exchange to reuse:
+`reusedFraction = 0`, `skippedInternal = 0`, prototype 384 casts and 1,536
+external queries; total exchange rays are 22,400 vs 22,016 off (+1.7 %),
+wall time 136.9 vs 135.7 ms, and L2 shared–off 0.0122. Multi-member grouping
+is required for a benefit.
+
+`native.test.ts` drives two repeated members per placement through
+`sceneDrawSubjects` and `createAssemblyDrawRoots`; capture carries four
+placement ids, plan stats are one group / four instances / eight promoted
+member occurrences, the shared certificate matches the D1 solve and member
+fields differ.
 
 ## Conditions and limitations
 
-- The engine still builds the full D1 patch set, exchange rows and operator
-  for the held-out residual certificate. D4 shares the response/factor and
-  local solve block; it does not yet avoid building operator rows. That
-  retained row construction is the main reason boundary remains slower than
-  `off`, and why no wall-time or row-byte crossover was measured.
-- Boundary response is an approximate 96-bin, 128-ray Monte Carlo response.
-  The held-out residual gate rejects coarse disagreements: a move closer to
-  the wall reached 0.0804 at 128 rays and correctly fell back until the
-  placement was adjusted; production should expect fallbacks on fine-scale
-  mismatches rather than relaxed accuracy.
-- Exact elimination's dense exterior Schur path is limited to 768 exterior
-  patches; above that it reports `exterior-too-large`. The cut path is
-  diagnostic only and never changes solver output. Default FP16 remains off.
-- These tests run one deterministic seed at a time with fixed scene fixtures;
-  raw timing is load-sensitive and was not converted into a general production
-  crossover. No comprehensive performance benchmark programme was revived.
+- Benefits require coupled internal transport and enough placements to recover
+  the one-time prototype table round. Single-member convex meshes have no
+  internal reuse and pay prototype overhead; 1 cavity placement was slower
+  than `off` in both heavy runs (1.18–1.20×), and 4 placements were close to
+  the noise floor (0.96–1.37× across runs), so no benefit is claimed there.
+- Prototype rows cast every canonical patch ray once per table; rays that
+  escape are then cast per occurrence. The arm accelerates internal transport
+  reuse and warm recovery, not external transport, D1 operator construction or
+  the solve. Full D1 exchange rows and the single D1 operator are still built
+  for physical verification.
+- Eligibility requires rigid transforms, congruent member-local patches,
+  matching optical coverage/sides, no internal emitter, no foreign triangle in
+  the tight cage and no contact split. Modified member content or layout splits
+  or excludes placements; non-rigid scaling and mirrored/deforming cases are
+  ineligible.
+- Cache admission needs the whole update's worst-case reserves plus working
+  bytes to fit `assemblyMemoryBytes`; otherwise D1 fallback runs. Portal mode
+  and non-finite certificates also fall back.
+- Measurements are deterministic-seed fixtures with load-sensitive
+  wall-times; they qualify the explicit arm on this regime and do not establish
+  a general production default.
 
-## Research dispositions
+## Research dispositions and maintenance
 
-- **BVH subtree deduplication / compute-packer baseline:** already supplied by
-  BV1/capture independently of D4; verified by the geometry tests and counted
-  before any D4 saving. D4 does not modify the adapter or claim geometry reuse.
-- **Cluster representation:** not adopted. The qualified representation is the
-  explicit local-frame patch map plus 96-bin boundary response; no donor
-  cluster code was imported.
-- **Local geometry sharing / worker replication:** local patch keys, areas and
-  FII self-visibility sampling are shared across rigid copies; per-occurrence
-  direct fields, outgoing boundary flux and exterior coupling stay separate.
-  No worker protocol change was made (G4/X1 preserve ownership).
-- **Self-visibility-only bake:** rejected as a standalone substitute; it is
-  retained only as the `assemblySelfOnly` negative control (zero remaining
-  return, misses coloured wall return).
-- **D2 tree cut on boundary columns:** implemented as a diagnostic with
-  incoming/outgoing projected-flux measures and explicit through paths; accepted
-  only under the D2 bound. Compression at practical budgets fails the error
-  check, so flat columns remain in force; this is not a qualified gather arm.
+- **Rejected/removed:** old boundary 96-bin response, dense exact elimination
+  and exterior Schur system, D2 boundary-column cut, Float64-backed
+  half-precision quantization (`assemblyFp16`), self-only negative arm, old
+  `assemblyRays`/`assemblyResidualTolerance`/`assemblyCutBudget` options. They
+  either filled physical fields from compressed residuals, failed to beat
+  production despite not avoiding D1 rows, or had no storage/memory benefit.
+- **Retained:** native identity propagation (`placementId` through draw roots
+  and capture), multi-member placement grouping, rigid cage/congruence
+  binding, canonical prototype-row tables, byte-bounded cache admission with
+  pinned-live accounting, physical D1 certificate pass-through, fallback labels
+  and repair, independent fast/heavy tests and evidence.
+- **Adoption disposition:** explicit `assemblies: 'shared'`/`'auto'` is
+  qualified for repeated coupled multi-member assemblies; production keeps
+  `assemblies: 'off'` and `PRODUCTION_DIFFUSE_OPTIONS` unchanged. A separate
+  adoption decision is needed to enable automatic acceleration in production.
+- **Ownership:** G4 owns the diffuse operator/solver and its physical ledger;
+  D4 only supplies exchange rows and copies the resulting certificate. X1
+  worker/host protocol transfers are unchanged; the prototype cache is charged
+  in the engine memory ledger. G3 receiver/global closure paths are unchanged
+  and keep distinct per-occurrence illumination. Geometry/BVH deduplication
+  remains outside D4.

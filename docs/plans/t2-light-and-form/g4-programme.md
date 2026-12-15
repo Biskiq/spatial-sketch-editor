@@ -222,9 +222,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | G4 | Reciprocal construction across adaptive resolution | 5b | W6 | Build · observed losses, detailed balance and refinement |
 | G5 | Operator reconstruction and selective invalidation | 5b | W6, W8 | Build · recast dependencies versus full rebuild |
 | G6 | Conditioning and convergence | 5b | W6 | Verify · contraction, lossless components and measured residual |
-| G7 | Interaction with D2/D4 | 5b | W6 | Verify · fixed fine operator, guarded corrections and exterior coupling |
+| G7 | Interaction with D2/D4 | 5b | W6 | Verify · fixed fine operator, guarded corrections and shared prototype-row transport |
 | G8 | Flux versus spatial origin of secondary illumination | 5b | W6 | Verify · near-wall centroid, widths and hidden receivers |
 | G9 | Physical adaptive field, ownership and scoped ordinary regression | 3a, 5b | W6 | Verify · fixed ordinary bytes and changed representation errors separately |
+
+**D4 handoff (PR #590).** D4 now reuses canonical prototype internal exchange rows inside the single fine D1 operator; there is no second compressed operator, dense exterior elimination or boundary response. G7 verification must use that same frozen fine operator and its physical certificate, including distinct per-occurrence incident fields and global closure. Production keeps `assemblies: 'off'`; explicit `shared`/`auto` is qualified by D4 evidence and automatic activation requires a separate adoption decision. G4 retains ownership of the operator/solver, caustic transport and its memory ledger.
 
 ### H · Statistics and evidence
 

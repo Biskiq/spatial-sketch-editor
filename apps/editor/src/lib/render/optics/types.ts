@@ -129,6 +129,8 @@ export type OpticalRepeatIdentity = {
 	readonly memberId: string;
 	readonly repeatId: string | null;
 	readonly ordinal: number | null;
+	/** Stable id of the placed native definition that owns this member. */
+	readonly placementId?: string;
 };
 
 export type Occurrence = {

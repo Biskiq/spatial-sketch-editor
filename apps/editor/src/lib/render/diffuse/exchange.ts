@@ -150,8 +150,10 @@ export function globalPatch(entry: OccurrenceEntry, local: number, position: Vec
 	return c < 0 ? REMOVED : cut.first + c;
 }
 
+export type SampleGeometry = Pick<PatchGeometry, 'triangles' | 'normals' | 'faces' | 'cdf'>;
+
 /** One sample point on a patch: position, oriented normal and owned face. */
-export function samplePatch(patch: PatchGeometry, u0: number, u1: number, u2: number) {
+export function samplePatch(patch: SampleGeometry, u0: number, u1: number, u2: number) {
 	let lo = 0;
 	let hi = patch.cdf.length - 1;
 	while (lo < hi) {
@@ -324,6 +326,20 @@ export function castRay(scene: OpticalScene, origin: Vec3, direction: Vec3, work
 	return result;
 }
 
+export type CastArgs = {
+	scene: OpticalScene;
+	set: PatchSet;
+	patch: PatchGeometry;
+	occurrence: BuiltOccurrence;
+	sample: (index: number, dimension: number) => number;
+	row: RayRow;
+	k: number;
+	offset: number;
+	work: CastWork;
+	guide: PortalGuide | null;
+};
+export type RowCast = (args: CastArgs) => void;
+
 /** Set the active prefix of `row` (patch `i`) to `count` rays, casting only records not stored. */
 export function extendRow(
 	scene: OpticalScene,
@@ -335,6 +351,7 @@ export function extendRow(
 	offset: number,
 	work: CastWork,
 	guide: PortalGuide | null = null,
+	cast: RowCast | null = null,
 ) {
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
@@ -348,8 +365,10 @@ export function extendRow(
 		row.weight = grow(row.weight, count);
 		row.pdf = grow(row.pdf, count);
 		row.portal = grow(row.portal, count);
-		for (let k = row.stored; k < count; k++)
-			castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
+		for (let k = row.stored; k < count; k++) {
+			if (cast) cast({ scene, set, patch, occurrence, sample, row, k, offset, work, guide });
+			else castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
+		}
 		row.stored = count;
 		row.proposal = guide?.key ?? '';
 	}

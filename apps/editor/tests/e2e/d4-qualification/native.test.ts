@@ -5,11 +5,15 @@ import type { RuntimeScene, SceneFormEntity } from '@portfolio/project-model/sce
 import { sceneDrawSubjects } from '$lib/render/scene-draw-subjects';
 import { createAssemblyDrawRoots } from '$lib/render/scene-assembly-draw-roots';
 import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
-import { planAssemblies, bindAssemblyPlan } from '$lib/render/diffuse/assemblies';
-import { buildPatchSet } from '$lib/render/diffuse/exchange';
 import { DEFAULT_OPTIONS, type Rgb } from '$lib/render/diffuse/types';
 import { opticalWorld } from '../d1-qualification/world';
-import { baseOptions, bayMean, planStats, relativePatchDifference } from './harness';
+import {
+	baseOptions,
+	bayMean,
+	boundPlan,
+	planStats,
+	relativePatchDifference,
+} from './harness';
 
 function boxForm(width: number, height: number, depth: number): SceneFormEntity['form'] {
 	const hw = width / 2;
@@ -45,7 +49,7 @@ const definition: ObjectDefinition = {
 				leaf: {
 					kind: 'form',
 					form: boxForm(0.4, 0.8, 0.4),
-					materialId: 'wood',
+					materialId: 'wood-oak-veneer',
 					castShadow: true,
 					receiveShadow: true,
 				},
@@ -69,7 +73,7 @@ const positions: [number, number, number][] = [
 ];
 
 describe('D4 native S2 definition and repeat path', () => {
-	it('carries evaluated definition/repeat identity through draw roots and capture into D4 grouping', async () => {
+	it('groups all placed members by native placement identity and keeps D1 physical results', async () => {
 		const scene: RuntimeScene = {
 			textures: [],
 			materials: [],
@@ -98,11 +102,13 @@ describe('D4 native S2 definition and repeat path', () => {
 			const entity = subject.entity as SceneFormEntity;
 			const part = new Group();
 			const mesh = new Mesh(new BoxGeometry(0.4, 0.8, 0.4), material);
+			// componentForm already applies the template origin and member offset.
 			mesh.position.set(entity.position[0], entity.position[1], entity.position[2]);
 			part.add(mesh);
 			drawRoots.attach(component, part, mesh);
 			expect(mesh.userData.sceneRepeatIdentity.definitionKey.length).toBeGreaterThan(0);
 			expect(mesh.userData.sceneRepeatIdentity.repeatId).toBe('rep-0');
+			expect(mesh.userData.sceneRepeatIdentity.placementId).toBe(component.rootId);
 		}
 		const world = opticalWorld([room, container]);
 		await world.install();
@@ -123,21 +129,25 @@ describe('D4 native S2 definition and repeat path', () => {
 			.filter((repeat) => repeat !== undefined);
 		expect(repeatIdentities).toHaveLength(8);
 		expect(new Set(repeatIdentities.map((repeat) => repeat.repeatId))).toEqual(new Set(['rep-0']));
-		expect(new Set(repeatIdentities.map((repeat) => repeat.memberId))).toEqual(new Set(['slat-0', 'slat-1']));
+		expect(new Set(repeatIdentities.map((repeat) => repeat.memberId))).toEqual(
+			new Set(['slat-0', 'slat-1']),
+		);
 		expect(new Set(repeatIdentities.map((repeat) => repeat.definitionKey)).size).toBe(1);
+		const placementIds = new Set(repeatIdentities.map((repeat) => repeat.placementId));
+		expect(placementIds.size).toBe(4);
+		expect([...placementIds].every((id) => typeof id === 'string' && id.length > 0)).toBe(true);
 
-		const options = { ...DEFAULT_OPTIONS, ...baseOptions({ assemblies: 'boundary', assemblyRays: 128 }) };
-		const plan = planAssemblies(world.scene, {
-			mode: 'boundary',
-			minInstances: 4,
-			cageMargin: options.assemblyCageMargin,
-		});
-		const { set } = buildPatchSet(world.scene, options.patch, null, world.take(), plan.localFrames);
-		const bound = bindAssemblyPlan(plan, set, world.scene);
-		const stats = planStats(bound);
-		expect(stats.groups).toBe(2);
+		const plan = boundPlan(world, baseOptions({ assemblies: 'shared' }));
+		const stats = planStats(plan);
+		expect(stats.groups).toBe(1);
+		expect(stats.instances).toBe(4);
 		expect(stats.promoted).toBe(8);
-		expect(stats.localPatchesUnique).toBeGreaterThan(0);
+		expect(stats.excluded).toHaveLength(0);
+		const group = plan.groups[0]!;
+		expect(group.members).toHaveLength(2);
+		expect(group.membersByInstance.size).toBe(4);
+		for (const members of group.membersByInstance.values()) expect(members.size).toBe(2);
+		expect(stats.localPatchesUnique).toBe(group.localPatches);
 
 		const request = (changes: ReturnType<typeof world.take>) => ({
 			reflectance: world.reflectance(),
@@ -146,33 +156,38 @@ describe('D4 native S2 definition and repeat path', () => {
 			changes,
 			gatherRays: 0,
 		});
-		const boundary = (await new DiffuseEngine(options).update(
+		const options = { ...DEFAULT_OPTIONS, ...baseOptions({ assemblies: 'shared' }) };
+		const shared = (await new DiffuseEngine(options).update(
 			world.scene,
 			request(world.take()),
 		)) as DiffuseResult;
-		const exact = (await new DiffuseEngine({ ...DEFAULT_OPTIONS, ...baseOptions({ assemblies: 'exact' }) }).update(
-			world.scene,
-			request([]),
-		)) as DiffuseResult;
-		const b = boundary.work.assembly!;
-		const e = exact.work.assembly!;
-		expect(b.arm).toBe('boundary');
-		expect('accepted' in b && b.accepted).toBe(true);
-		expect('promoted' in b && b.promoted).toBe(8);
-		expect('groups' in b && b.groups).toBe(2);
-		expect('responseMisses' in b && b.responseMisses).toBe(2);
-		expect('factorMisses' in b && b.factorMisses).toBe(2);
-		expect(e.arm).toBe('exact');
-		expect('accepted' in e && e.accepted).toBe(true);
-		expect(boundary.labels).toContain('assembly-boundary');
-		expect(boundary.quality).toBe('provisional');
-		expect(relativePatchDifference(boundary, exact)).toBeLessThan(0.1);
-		const bayLikePaths = [...new Set(boundary.patches.keys.map((key) => key.split('|')[0]!))].filter((path) =>
-			path.includes('slat-'),
+		const off = (await new DiffuseEngine(
+			{ ...DEFAULT_OPTIONS, ...baseOptions({ assemblies: 'off' }) },
+		).update(world.scene, request([]))) as DiffuseResult;
+		const b = shared.work.assembly!;
+		expect(b.arm).toBe('shared');
+		expect(b.accepted).toBe(true);
+		expect(b.fallbackReason).toBeNull();
+		expect(b.promoted).toBe(8);
+		expect(b.instances).toBe(4);
+		expect(b.groups).toBe(1);
+		expect(b.members).toBe(2);
+		expect(b.tableMisses).toBe(1);
+		expect(b.prototypeRays).toBeGreaterThan(0);
+		expect(b.certificate?.kind).toBe('d1-physical');
+		expect(b.certificate?.residual).toBe(shared.solve.residual);
+		expect(b.certificate?.bound).toBe(shared.solve.bound);
+		expect(shared.status).toBe('converged');
+		expect(shared.labels).not.toContain('assembly-fallback');
+		expect(shared.labels).not.toContain('assembly-boundary');
+		expect(off.work.assembly).toBeNull();
+		expect(relativePatchDifference(shared, off)).toBeLessThan(0.15);
+		const memberPaths = [...group.eligible];
+		expect(memberPaths.length).toBe(8);
+		const means = memberPaths.map((path) => bayMean(shared, path));
+		expect(means.every((mean) => mean.every(Number.isFinite) && mean.some((v) => v > 0))).toBe(
+			true,
 		);
-		expect(bayLikePaths.length).toBeGreaterThanOrEqual(4);
-		const means = bayLikePaths.map((path) => bayMean(boundary, path));
-		expect(means.every((mean) => mean.some((v) => v > 0))).toBe(true);
 		expect(new Set(means.map((m) => m[0].toFixed(4))).size).toBeGreaterThan(1);
 	}, 120000);
 });

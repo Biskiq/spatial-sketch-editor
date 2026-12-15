@@ -6,6 +6,7 @@ import {
 	Group,
 	Mesh,
 	MeshLambertMaterial,
+	PlaneGeometry,
 	type Material,
 	type Object3D,
 	type Side,
@@ -99,6 +100,103 @@ export function bayMeshes(options: BayWorldOptions) {
 		created.push({ mesh, material, id });
 	}
 	return created;
+}
+
+export type CavityWorldOptions = {
+	/** Number of placed five-member open-cavity assemblies. */
+	count: number;
+	spacing?: number;
+	side?: number;
+	depth?: number;
+	roomColor?: Rgb | number;
+	/** Per-placement finish override; reflectance is excluded from group identity. */
+	colors?: (Rgb | number | undefined)[];
+	lightPosition?: [number, number, number];
+	lightIntensity?: Rgb;
+	definitionKey?: string;
+};
+
+export function cavityRoomSize(count: number, spacing = 1.35): [number, number, number] {
+	const cols = Math.ceil(Math.sqrt(Math.max(1, count)));
+	const span = Math.max(5, cols * spacing + 2);
+	return [span, 3, span];
+}
+
+/**
+ * Placed multi-member assemblies: each placement has five one-sided inward
+ * panels (one back, four depth walls) forming an open cavity with genuinely
+ * coupled internal transport. Panel rotations are baked into geometry so the
+ * member local frame shares the world axes; the production off baseline and
+ * the local-frame shared arm then discretize identical patch shapes.
+ */
+export function cavityWorld(options: CavityWorldOptions) {
+	const count = Math.max(1, options.count);
+	const cols = Math.ceil(Math.sqrt(count));
+	const spacing = options.spacing ?? 1.35;
+	const side = options.side ?? 0.9;
+	const depth = options.depth ?? 0.9;
+	const roomSize = cavityRoomSize(count, spacing);
+	const rootObjects: Object3D[] = [sealedRoom(roomSize, lambert(options.roomColor ?? 0.45, BackSide))];
+	const base = new PlaneGeometry(side, side);
+	const baseDepth = new PlaneGeometry(side, depth);
+	const definitionKey = options.definitionKey ?? 'd4-cavity';
+	const panels = [
+		{ id: 'back', pos: [0, 0, -depth / 2], rot: [0, 0, 0], deep: false },
+		{ id: 'left', pos: [-side / 2, 0, 0], rot: [0, Math.PI / 2, 0], deep: true },
+		{ id: 'right', pos: [side / 2, 0, 0], rot: [0, -Math.PI / 2, 0], deep: true },
+		{ id: 'bottom', pos: [0, -side / 2, 0], rot: [-Math.PI / 2, 0, 0], deep: true },
+		{ id: 'top', pos: [0, side / 2, 0], rot: [Math.PI / 2, 0, 0], deep: true },
+	] as const;
+	const assemblies: {
+		id: string;
+		group: Group;
+		panels: { id: string; mesh: Mesh; material: MeshLambertMaterial }[];
+		material: MeshLambertMaterial;
+	}[] = [];
+	for (let i = 0; i < count; i++) {
+		const cx = roomSize[0] / 2 - ((cols - 1) * spacing) / 2 + (i % cols) * spacing;
+		const cy = 1.55;
+		const cz = roomSize[2] / 2 - ((cols - 1) * spacing) / 2 + Math.floor(i / cols) * spacing;
+		const group = new Group();
+		group.position.set(cx, cy, cz);
+		const material = colorMaterial(options.colors?.[i] ?? 0.72, FrontSide);
+		const members: { id: string; mesh: Mesh; material: MeshLambertMaterial }[] = [];
+		for (const panel of panels) {
+			const geometry = (panel.deep ? baseDepth : base).clone();
+			geometry.rotateX(panel.rot[0]);
+			geometry.rotateY(panel.rot[1]);
+			geometry.rotateZ(panel.rot[2]);
+			const mesh = new Mesh(geometry, material);
+			mesh.position.set(panel.pos[0], panel.pos[1], panel.pos[2]);
+			mesh.name = `cavity-${i}-${panel.id}`;
+			mesh.userData.sceneComponentId = `cavity-${i}-${panel.id}`;
+			mesh.userData.sceneRepeatIdentity = {
+				definitionKey,
+				memberId: panel.id,
+				repeatId: null,
+				ordinal: null,
+				placementId: `cavity-${i}`,
+			};
+			group.add(mesh);
+			members.push({ id: panel.id, mesh, material });
+		}
+		rootObjects.push(group);
+		assemblies.push({ id: `cavity-${i}`, group, panels: members, material });
+	}
+	const world = opticalWorld(rootObjects);
+	const sources = {
+		sky: null,
+		lights: [
+			{
+				kind: 'point' as const,
+				key: 'd4-cavity-point',
+				position: options.lightPosition ?? ([roomSize[0] * 0.4, 2.4, roomSize[2] * 0.4] as [number, number, number]),
+				intensity: options.lightIntensity ?? ([100, 95, 88] as Rgb),
+			},
+		],
+		key: 'd4-cavity-point',
+	};
+	return { ...world, assemblies, roomSize, sources, definitionKey };
 }
 
 export function d4World(options: BayWorldOptions) {

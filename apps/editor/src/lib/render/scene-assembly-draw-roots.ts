@@ -13,6 +13,7 @@ export function createAssemblyDrawRoots(container: Group, register?: SceneRootRe
 					memberId: component.memberId ?? component.id,
 					repeatId: component.repeatId ?? null,
 					ordinal: component.ordinal ?? null,
+					placementId: component.rootId,
 				};
 			let root = roots.get(component.rootId);
 			if (root === undefined) {
