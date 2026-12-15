@@ -12,6 +12,18 @@
  * is already the radiance, so the standard lighting graph must not add a second
  * diffuse or specular lobe. Tone mapping, exposure and output colour space stay
  * with the renderer.
+ *
+ * Lookup contract (mirrored by `sampleSolidExitTable` on the CPU):
+ * - lookup: R32F `patchRes × (6 * patchRes)`, texel `(ix, face*patchRes+iy)`,
+ *   value = patch id (0..383) or −1 for an uncovered cell.
+ * - support: R8 `patchCount × (6 * intervals²)`, texel
+ *   `(patch, face*intervals² + iy*intervals + ix)`, nonzero = supported.
+ * - records: RGBA32F `(patchCount*5) × (directionCount+1)`, five texels per
+ *   (patch, direction node) at x = patch*5+0..4, y = direction row:
+ *   t0 offset+distance; t1 normal oct + internal-exit oct; t2 offset d/dA +
+ *   dB.x; t3 dB.y,z + normal tangent d/dA,d/dB; t4 normal tangent d/dA,d/dB +
+ *   flags (1 + 2*tir) + branch tag. The last row holds patch representative
+ *   entry positions. Outgoing direction and exit Fresnel are analytic.
  */
 import {
 	CubeReflectionMapping,
@@ -34,6 +46,7 @@ import {
 	cameraPosition,
 	cameraProjectionMatrix,
 	cameraViewMatrix,
+	cameraWorldMatrix,
 	dot,
 	exp,
 	float,
@@ -47,7 +60,6 @@ import {
 	mix,
 	modelWorldMatrix,
 	modelWorldMatrixInverse,
-	mod,
 	normalGeometry,
 	normalWorld,
 	normalWorldGeometry,
@@ -87,27 +99,53 @@ function placeholderPmrem(): Texture {
 	return texture;
 }
 
-function cubeDirectionNode(d: TslNode, faceRes: number): TslNode {
-	const absD = d.abs();
-	const useX = absD.x.greaterThanEqual(absD.y).and(absD.x.greaterThanEqual(absD.z));
-	const useY = absD.y.greaterThanEqual(absD.z);
-	const faceX = select(d.x.greaterThanEqual(0), 0, 1);
-	const faceY = select(d.y.greaterThanEqual(0), 2, 3);
-	const faceZ = select(d.z.greaterThanEqual(0), 4, 5);
-	const face: TslNode = select(useX, int(faceX), select(useY, int(faceY), int(faceZ)));
-	const sx = select(d.x.greaterThanEqual(0), 1, -1);
-	const sy = select(d.y.greaterThanEqual(0), 1, -1);
-	const sz = select(d.z.greaterThanEqual(0), 1, -1);
-	const u: TslNode = select(
+/**
+ * Cube-face direction index with dominant-axis normalization. Must match the
+ * CPU `cubeDirection()` exactly, including tie-breaking (x before y before z,
+ * positive before negative) and clamping.
+ */
+function cubeDirectionNode(direction: TslNode, faceRes: number): TslNode {
+	const absD = direction.abs();
+	const ax = absD.x;
+	const ay = absD.y;
+	const az = absD.z;
+	const safeAx = max(ax, 1e-9);
+	const safeAy = max(ay, 1e-9);
+	const safeAz = max(az, 1e-9);
+	const useX = ax.greaterThanEqual(ay).and(ax.greaterThanEqual(az));
+	const useY = ay.greaterThanEqual(az);
+	const faceX = select(direction.x.greaterThanEqual(0), int(0), int(1));
+	const faceY = select(direction.y.greaterThanEqual(0), int(2), int(3));
+	const faceZ = select(direction.z.greaterThanEqual(0), int(4), int(5));
+	const face: TslNode = select(useX, faceX, select(useY, faceY, faceZ));
+	const sx = select(direction.x.greaterThanEqual(0), 1, -1);
+	const sy = select(direction.y.greaterThanEqual(0), 1, -1);
+	const sz = select(direction.z.greaterThanEqual(0), 1, -1);
+	const x: TslNode = select(
 		useX,
-		d.z.mul(sx),
-		select(useY, d.x, d.x.mul(sz).negate()),
+		direction.z.mul(sx).div(safeAx),
+		select(useY, direction.x.div(safeAy), direction.x.mul(sz).negate().div(safeAz)),
 	);
-	const v: TslNode = select(useX, d.y, select(useY, d.z.mul(sy).negate(), d.y));
-	const uv: TslNode = vec2(u, v).mul(0.5).add(0.5).clamp(0, 1);
-	const ix = int((uv.x as TslNode).mul(faceRes).floor().clamp(0, faceRes - 1));
-	const iy = int((uv.y as TslNode).mul(faceRes).floor().clamp(0, faceRes - 1));
-	return face.mul(faceRes ** 2).add(iy.mul(faceRes)).add(ix);
+	const y: TslNode = select(
+		useX,
+		direction.y.div(safeAx),
+		select(useY, direction.z.mul(sy).negate().div(safeAy), direction.y.div(safeAz)),
+	);
+	const uv: TslNode = vec2(x, y).mul(0.5).add(0.5).clamp(0, 1);
+	const intervals = faceRes - 1;
+	const gx = uv.x.mul(intervals);
+	const gy = uv.y.mul(intervals);
+	const ixf = floor(gx).clamp(0, intervals - 1);
+	const iyf = floor(gy).clamp(0, intervals - 1);
+	const ix = int(ixf);
+	const iy = int(iyf);
+	return {
+		face,
+		ix,
+		iy,
+		fx: gx.sub(ixf),
+		fy: gy.sub(iyf),
+	};
 }
 
 function octDecodeNode(u: TslNode, v: TslNode): TslNode {
@@ -117,6 +155,14 @@ function octDecodeNode(u: TslNode, v: TslNode): TslNode {
 	const nx = f.x.add(select(f.x.greaterThanEqual(0), t.negate(), t));
 	const ny = f.y.add(select(f.y.greaterThanEqual(0), t.negate(), t));
 	return vec3(nx, ny, nz).normalize();
+}
+
+function crossNode(a: TslNode, b: TslNode): TslNode {
+	return vec3(
+		a.y.mul(b.z).sub(a.z.mul(b.y)),
+		a.z.mul(b.x).sub(a.x.mul(b.z)),
+		a.x.mul(b.y).sub(a.y.mul(b.x)),
+	);
 }
 
 function fresnelNode(cosI: TslNode, n1: TslNode, n2: TslNode): TslNode {
@@ -134,31 +180,66 @@ function fresnelNode(cosI: TslNode, n1: TslNode, n2: TslNode): TslNode {
 
 export type SolidNavigationTableTextures = {
 	readonly lookup: DataTexture;
+	readonly support: DataTexture;
 	readonly table: DataTexture;
 	dispose(): void;
 };
 
 /**
- * One pair of GPU textures per table, shared by every compatible occurrence.
- * The stage owns them; a material never disposes a table it does not own.
+ * GPU textures per table, shared by every compatible occurrence. The stage
+ * owns them; a material never disposes a table it does not own.
  */
 export function createSolidNavigationTableTextures(
 	table: SolidExitTable,
 ): SolidNavigationTableTextures {
+	if (table.analytic) {
+		// Analytic tables allocate no lookup/support/record arrays. Keep tiny
+		// 1×1 placeholders so material setup and disposal have one contract.
+		const lookup = new DataTexture(new Float32Array([-1]), 1, 1, RedFormat, FloatType);
+		const support = new DataTexture(new Uint8Array([0]), 1, 1, RedFormat, UnsignedByteType);
+		const values = new DataTexture(new Float32Array([0, 0, 0, 1]), 1, 1, RGBAFormat, FloatType);
+		for (const texture of [lookup, support, values]) {
+			texture.minFilter = texture.magFilter = NearestFilter;
+			texture.colorSpace = NoColorSpace;
+			texture.needsUpdate = true;
+		}
+		support.unpackAlignment = 1;
+		return {
+			lookup,
+			support,
+			table: values,
+			dispose() {
+				lookup.dispose();
+				support.dispose();
+				values.dispose();
+			},
+		};
+	}
 	const lookup = new DataTexture(
 		table.lookup,
-		6 * table.patchRes,
 		table.patchRes,
+		6 * table.patchRes,
 		RedFormat,
-		UnsignedByteType,
+		FloatType,
 	);
 	lookup.minFilter = lookup.magFilter = NearestFilter;
 	lookup.colorSpace = NoColorSpace;
 	lookup.needsUpdate = true;
+	const support = new DataTexture(
+		table.support,
+		table.patchCount,
+		6 * (table.directionFaceRes - 1) ** 2,
+		RedFormat,
+		UnsignedByteType,
+	);
+	support.minFilter = support.magFilter = NearestFilter;
+	support.colorSpace = NoColorSpace;
+	support.unpackAlignment = 1;
+	support.needsUpdate = true;
 	const values = new DataTexture(
 		table.table,
-		table.patchCount * 3,
-		table.directionCount,
+		table.patchCount * 5,
+		table.directionCount + 1,
 		RGBAFormat,
 		FloatType,
 	);
@@ -167,9 +248,11 @@ export function createSolidNavigationTableTextures(
 	values.needsUpdate = true;
 	return {
 		lookup,
+		support,
 		table: values,
 		dispose() {
 			lookup.dispose();
+			support.dispose();
 			values.dispose();
 		},
 	};
@@ -186,6 +269,12 @@ export type SolidNavigationMaterialOptions = {
 export type SolidNavigationMaterial = {
 	readonly material: MeshBasicNodeMaterial;
 	readonly labels: readonly string[];
+	/** Exact TSL table sampler used by this material; exported for GPU decode verification. */
+	readonly sampleTable: (
+		entryLocal: TslNode,
+		normalLocal: TslNode,
+		directionLocal: TslNode,
+	) => TslNode;
 	setReflection(binding: ReflectionBinding | null): void;
 	dispose(): void;
 };
@@ -200,9 +289,12 @@ export function createSolidNavigationMaterial(
 ): SolidNavigationMaterial {
 	const { table, textures, medium, original } = options;
 	const lookupNode = texture(textures.lookup);
+	const supportNode = texture(textures.support);
 	const tableNode = texture(textures.table);
 	const center = uniform(new Vector3(...table.center));
 	const half = uniform(new Vector3(...table.half));
+	const sphereCenter = uniform(new Vector3(...(table.analytic?.center ?? table.center)));
+	const sphereRadius = uniform(table.analytic?.radius ?? 1);
 	const ior = uniform(mediumIndex(medium));
 	const sigma = uniform(
 		new Vector3(
@@ -308,14 +400,61 @@ export function createSolidNavigationMaterial(
 		);
 	};
 
-	const tableSample = (entryLocal: TslNode, normalLocal: TslNode, directionLocal: TslNode) => {
+	/**
+	 * Mirror of `sampleSolidExitTable`. All texture reads are clamped to a
+	 * safe patch and gated by explicit validity: an uncovered lookup cell, an
+	 * unsupported interval, an invalid node or a branch/TIR disagreement
+	 * returns `valid = false`. No neighbouring patch or node is borrowed.
+	 */
+	const sampleTable = (
+		entryLocal: TslNode,
+		normalLocal: TslNode,
+		directionLocal: TslNode,
+	): TslNode => {
+		if (table.analytic) {
+			// Exact analytic sphere exit. A trapped TIR ray in an ideal sphere
+			// never exits, so it returns valid = false explicitly.
+			const o = entryLocal.sub(sphereCenter);
+			const d = directionLocal.normalize();
+			const a = dot(d, d);
+			const b = dot(o, d).mul(2);
+			const r2 = sphereRadius.mul(sphereRadius);
+			const c = dot(o, o).sub(r2);
+			const disc = b.mul(b).sub(a.mul(4).mul(c));
+			const t = b.negate().add(sqrt(disc.max(0))).div(a.mul(2));
+			const exit = entryLocal.add(d.mul(t));
+			const normalOut = exit.sub(sphereCenter).normalize();
+			const cosI = dot(d, normalOut).max(0).min(1);
+			const sinT2 = ior.mul(ior).mul(float(1).sub(cosI.mul(cosI)));
+			const radialOk = o.length().sub(sphereRadius).abs().lessThan(sphereRadius.mul(0.05));
+			const valid = radialOk
+				.and(dot(o, d).lessThan(0))
+				.and(disc.greaterThanEqual(0))
+				.and(c.lessThanEqual(r2.mul(0.02)))
+				.and(t.greaterThan(0))
+				.and(cosI.greaterThan(0))
+				.and(sinT2.lessThan(1));
+			const cosT = sqrt(float(1).sub(sinT2).max(0));
+			const tangential = d.sub(normalOut.mul(cosI));
+			const direction = tangential.mul(ior).add(normalOut.mul(cosT)).normalize();
+			const transmission = float(1).sub(fresnelNode(cosI, ior, float(1)));
+			return {
+				offset: exit.sub(entryLocal),
+				distance: t,
+				normal: normalOut,
+				direction,
+				transmission,
+				tir: float(0),
+				valid,
+			};
+		}
 		const absN = normalLocal.abs();
 		const useX = absN.x.greaterThanEqual(absN.y).and(absN.x.greaterThanEqual(absN.z));
 		const useY = absN.y.greaterThanEqual(absN.z);
-		const faceX = select(normalLocal.x.greaterThanEqual(0), 0, 1);
-		const faceY = select(normalLocal.y.greaterThanEqual(0), 2, 3);
-		const faceZ = select(normalLocal.z.greaterThanEqual(0), 4, 5);
-		const face = select(useX, faceX, select(useY, faceY, faceZ));
+		const faceX = select(normalLocal.x.greaterThanEqual(0), int(0), int(1));
+		const faceY = select(normalLocal.y.greaterThanEqual(0), int(2), int(3));
+		const faceZ = select(normalLocal.z.greaterThanEqual(0), int(4), int(5));
+		const face: TslNode = select(useX, faceX, select(useY, faceY, faceZ));
 		const rel = entryLocal.sub(center);
 		const sx = select(normalLocal.x.greaterThanEqual(0), 1, -1);
 		const sy = select(normalLocal.y.greaterThanEqual(0), 1, -1);
@@ -331,39 +470,193 @@ export function createSolidNavigationMaterial(
 			select(useY, rel.z.div(half.z).mul(sy).negate(), rel.y.div(half.y)),
 		);
 		const uv = vec2(u, v).mul(0.5).add(0.5).clamp(0, 1);
-		const ix = int(uv.x.mul(table.patchRes).floor().clamp(0, table.patchRes - 1));
-		const iy = int(uv.y.mul(table.patchRes).floor().clamp(0, table.patchRes - 1));
-		const patch = int(
-			textureLoad(
-				lookupNode,
-				ivec2(int(face.mul(table.patchRes).add(ix)), iy),
-				int(0),
-			)
-				.r.mul(255)
-				.round(),
+		const patchRes = table.patchRes;
+		const cellX = int(floor(uv.x.mul(patchRes)).clamp(0, patchRes - 1));
+		const cellY = int(floor(uv.y.mul(patchRes)).clamp(0, patchRes - 1));
+		const lookupValue = textureLoad(
+			lookupNode,
+			ivec2(cellX, int(face.mul(patchRes)).add(cellY)),
+			int(0),
+		).x;
+		const patchFloat = floor(lookupValue.add(0.5));
+		const lookupValid = patchFloat
+			.greaterThanEqual(0)
+			.and(patchFloat.lessThan(table.patchCount));
+		const patch = int(patchFloat.clamp(0, table.patchCount - 1));
+
+		const res = table.directionFaceRes;
+		const intervals = res - 1;
+		const dir = cubeDirectionNode(directionLocal, res);
+		const r00 = dir.face.mul(res * res).add(dir.iy.mul(res)).add(dir.ix);
+		const r10 = r00.add(1);
+		const r01 = r00.add(res);
+		const r11 = r01.add(1);
+		const nodeBase = patch.mul(5);
+		const loadNode = (row: TslNode) => ({
+			t0: textureLoad(tableNode, ivec2(nodeBase, row), int(0)),
+			t1: textureLoad(tableNode, ivec2(nodeBase.add(1), row), int(0)),
+			t2: textureLoad(tableNode, ivec2(nodeBase.add(2), row), int(0)),
+			t3: textureLoad(tableNode, ivec2(nodeBase.add(3), row), int(0)),
+			t4: textureLoad(tableNode, ivec2(nodeBase.add(4), row), int(0)),
+		});
+		const k00 = loadNode(r00);
+		const k10 = loadNode(r10);
+		const k01 = loadNode(r01);
+		const k11 = loadNode(r11);
+
+		const supportRow = dir.face
+			.mul(intervals * intervals)
+			.add(dir.iy.mul(intervals))
+			.add(dir.ix);
+		const supportValue = textureLoad(
+			supportNode,
+			ivec2(patch, supportRow),
+			int(0),
+		).x;
+		const supportValid = supportValue.greaterThan(0.0);
+
+		const f00 = k00.t4.z;
+		const f10 = k10.t4.z;
+		const f01 = k01.t4.z;
+		const f11 = k11.t4.z;
+		const nodesValid = f00
+			.greaterThan(0.5)
+			.and(f10.greaterThan(0.5))
+			.and(f01.greaterThan(0.5))
+			.and(f11.greaterThan(0.5));
+		const branchesEqual = k00.t4.w
+			.sub(k10.t4.w)
+			.abs()
+			.lessThan(0.5)
+			.and(k00.t4.w.sub(k01.t4.w).abs().lessThan(0.5))
+			.and(k00.t4.w.sub(k11.t4.w).abs().lessThan(0.5));
+		const tirsEqual = f00
+			.sub(f10)
+			.abs()
+			.lessThan(0.5)
+			.and(f00.sub(f01).abs().lessThan(0.5))
+			.and(f00.sub(f11).abs().lessThan(0.5));
+		const baseValid = lookupValid
+			.and(supportValid)
+			.and(nodesValid)
+			.and(branchesEqual)
+			.and(tirsEqual);
+
+		// Affine entry-position model: metadata row stores each patch representative.
+		const meta = textureLoad(
+			tableNode,
+			ivec2(nodeBase, int(table.directionCount)),
+			int(0),
 		);
-		const row = cubeDirectionNode(directionLocal, table.directionFaceRes);
-		const a = textureLoad(tableNode, ivec2(patch.mul(3), row), int(0));
-		const b = textureLoad(tableNode, ivec2(patch.mul(3).add(1), row), int(0));
-		const c = textureLoad(tableNode, ivec2(patch.mul(3).add(2), row), int(0));
-		const meta = c.w;
+		// The affine entry model is expressed in the ENTRY patch face plane,
+		// not the direction cube face used for directional interpolation.
+		const faceF = float(face);
+		const useXFace = faceF.lessThan(1.5);
+		const useYFace = faceF.greaterThan(1.5).and(faceF.lessThan(3.5));
+		const pA = select(useXFace, entryLocal.z, entryLocal.x);
+		const pB = select(useXFace, entryLocal.y, select(useYFace, entryLocal.z, entryLocal.y));
+		const rA = select(useXFace, meta.z, meta.x);
+		const rB = select(useXFace, meta.y, select(useYFace, meta.z, meta.y));
+		const da = pA.sub(rA);
+		const db = pB.sub(rB);
+
+		const evalNode = (node: ReturnType<typeof loadNode>) => {
+			const offset = node.t0.xyz
+				.add(node.t2.xyz.mul(da))
+				.add(vec3(node.t2.w, node.t3.x, node.t3.y).mul(db));
+			const baseNormal = octDecodeNode(node.t1.x, node.t1.y);
+			const up = select(baseNormal.z.abs().lessThan(0.9), vec3(0, 0, 1), vec3(1, 0, 0));
+			const tangent = crossNode(up, baseNormal).normalize();
+			const bitangent = crossNode(baseNormal, tangent);
+			const alpha = node.t3.z.mul(da).add(node.t3.w.mul(db));
+			const beta = node.t4.x.mul(da).add(node.t4.y.mul(db));
+			const normal = baseNormal
+				.add(tangent.mul(alpha))
+				.add(bitangent.mul(beta))
+				.normalize();
+			return {
+				offset,
+				normal,
+				internal: octDecodeNode(node.t1.z, node.t1.w),
+			};
+		};
+		const e00 = evalNode(k00);
+		const e10 = evalNode(k10);
+		const e01 = evalNode(k01);
+		const e11 = evalNode(k11);
+
+		const w00 = float(1).sub(dir.fx).mul(float(1).sub(dir.fy));
+		const w10 = dir.fx.mul(float(1).sub(dir.fy));
+		const w01 = float(1).sub(dir.fx).mul(dir.fy);
+		const w11 = dir.fx.mul(dir.fy);
+		const offset = e00.offset
+			.mul(w00)
+			.add(e10.offset.mul(w10))
+			.add(e01.offset.mul(w01))
+			.add(e11.offset.mul(w11));
+		const normal = e00.normal
+			.mul(w00)
+			.add(e10.normal.mul(w10))
+			.add(e01.normal.mul(w01))
+			.add(e11.normal.mul(w11))
+			.normalize();
+		const blendedInternal = e00.internal
+			.mul(w00)
+			.add(e10.internal.mul(w10))
+			.add(e01.internal.mul(w01))
+			.add(e11.internal.mul(w11));
+		const tir = floor(f00.mul(0.5));
+		const blendedDistance = k00.t0.w
+			.mul(w00)
+			.add(k10.t0.w.mul(w10))
+			.add(k01.t0.w.mul(w01))
+			.add(k11.t0.w.mul(w11));
+		const distance = select(tir.lessThan(0.5), offset.length(), blendedDistance);
+		// Straight paths keep the exact query direction inside the solid;
+		// only TIR chains blend the final internal exit direction.
+		const queryInternal: TslNode = directionLocal.normalize();
+		const internal: TslNode = select(
+			tir.lessThan(0.5),
+			queryInternal,
+			blendedInternal.normalize(),
+		) as TslNode;
+		const cosI = dot(internal, normal).max(0).min(1);
+		const sinT2 = ior.mul(ior).mul(float(1).sub(cosI.mul(cosI)));
+		const exitValid = sinT2.lessThan(1);
+		const valid = baseValid.and(exitValid);
+		const cosT = sqrt(float(1).sub(sinT2).max(0));
+		const tangential = internal.sub(normal.mul(cosI));
+		const direction = tangential.mul(ior).add(normal.mul(cosT)).normalize();
+		const transmission = float(1).sub(fresnelNode(cosI, ior, float(1)));
 		return {
-			offset: a.xyz,
-			distance: a.w,
-			normal: octDecodeNode(b.x, b.y),
-			direction: octDecodeNode(b.z, b.w),
-			transmission: c.xyz,
-			valid: mod(meta, 2).greaterThan(0.5),
-			tir: floor(meta.div(2)).mod(8),
+			offset,
+			distance,
+			normal,
+			direction,
+			transmission,
+			tir,
+			valid,
 		};
 	};
+
+	// Orthographic cameras have no finite eye point: use the camera forward
+	// direction for every ray and the along-forward depth for path length.
+	const ortho = (cameraProjectionMatrix as TslNode).element(3).element(3).equal(1.0);
+	const cameraForward = (mat3(cameraWorldMatrix).mul(vec3(0, 0, -1)) as TslNode).normalize();
+	const perspectiveWi = positionWorld.sub(cameraPosition).normalize();
+	const wi: TslNode = select(ortho, cameraForward, perspectiveWi);
+	const insideDistance: TslNode = select(
+		ortho,
+		dot(positionWorld.sub(cameraPosition), cameraForward).max(0),
+		cameraPosition.sub(positionWorld).length(),
+	);
 
 	const pLocal = modelWorldMatrixInverse.mul(vec4(positionWorld, 1)).xyz;
 	const nLocal = normalGeometry.normalize();
 	const nGeomWorld = normalWorldGeometry.normalize();
 	const nEntry = normalWorld.normalize();
-	const wi = positionWorld.sub(cameraPosition).normalize();
-	const cosI = dot(wi.negate(), nEntry).max(0);
+	const cosI = dot(wi.negate(), nEntry).max(0).min(1);
+	const entryFresnel = fresnelNode(cosI, float(1), ior);
 	const etaIn = float(1).div(ior);
 	const sinT2In = etaIn.mul(etaIn).mul(float(1).sub(cosI.mul(cosI)));
 	const cosTIn = sqrt(float(1).sub(sinT2In).max(0));
@@ -371,26 +664,31 @@ export function createSolidNavigationMaterial(
 		.mul(etaIn)
 		.add(nEntry.mul(etaIn.mul(cosI).sub(cosTIn)))
 		.normalize();
-	const dInLocal = mat3(modelWorldMatrixInverse).mul(dInWorld).normalize();
-	const frontTable = tableSample(pLocal, nLocal, dInLocal);
+	const dInLocal = (mat3(modelWorldMatrixInverse).mul(dInWorld) as TslNode).normalize();
+	const frontTable = sampleTable(pLocal, nLocal, dInLocal);
 	const exitLocalFront = pLocal.add(frontTable.offset);
 	const exitWorldFront = modelWorldMatrix.mul(vec4(exitLocalFront, 1)).xyz;
-	const exitDirWorldFront = (mat3(modelWorldMatrix).mul(frontTable.direction) as TslNode).normalize();
-	const distanceScaleFront = (mat3(modelWorldMatrix).mul(dInLocal) as TslNode).length();
-	const attenuationFront = exp(sigma.negate().mul(frontTable.distance.mul(distanceScaleFront)));
-	const entryFresnel = fresnelNode(cosI, float(1), ior);
+	const exitDirWorldFront = (
+		mat3(modelWorldMatrix).mul(frontTable.direction) as TslNode
+	).normalize();
+	const distanceScaleFront = (
+		mat3(modelWorldMatrix).mul(dInLocal) as TslNode
+	).length();
+	const attenuationFront = exp(
+		sigma.negate().mul(frontTable.distance.mul(distanceScaleFront)),
+	);
 	const transmittedFront = radiance(exitWorldFront, exitDirWorldFront, false)
 		.mul(frontTable.transmission)
 		.mul(attenuationFront)
 		.mul(float(1).sub(entryFresnel));
 	const reflectedFront = radiance(
 		positionWorld,
-		wi.negate().reflect(nEntry),
+		wi.reflect(nEntry),
 		true,
 	).mul(entryFresnel);
 	const frontColor = reflectedFront.add(transmittedFront);
 
-	const cosIOut = dot(wi, nGeomWorld).max(0);
+	const cosIOut = dot(wi, nGeomWorld).max(0).min(1);
 	const etaOut = ior;
 	const sinT2Out = etaOut.mul(etaOut).mul(float(1).sub(cosIOut.mul(cosIOut)));
 	const tir = sinT2Out.greaterThanEqual(1);
@@ -400,34 +698,46 @@ export function createSolidNavigationMaterial(
 		.add(nGeomWorld.negate().mul(etaOut.mul(cosIOut).sub(cosTOut)))
 		.normalize();
 	const exitFresnel = fresnelNode(cosIOut, ior, float(1));
-	const insideDistance = cameraPosition.sub(positionWorld).length();
 	const attenuationInside = exp(sigma.negate().mul(insideDistance));
 	const transmittedBack = radiance(positionWorld, dOutWorld, false)
 		.mul(attenuationInside)
 		.mul(float(1).sub(exitFresnel));
-	const reflectedBack = radiance(
-		positionWorld,
-		wi.reflect(nGeomWorld.negate()),
-		true,
-	).mul(exitFresnel);
-	const dReflectWorld = wi.reflect(nGeomWorld.negate()).normalize();
-	const dReflectLocal = mat3(modelWorldMatrixInverse).mul(dReflectWorld).normalize();
-	const tirTable = tableSample(pLocal, nLocal, dReflectLocal);
-	const exitWorldTir = modelWorldMatrix.mul(vec4(pLocal.add(tirTable.offset), 1)).xyz;
-	const exitDirWorldTir = (mat3(modelWorldMatrix).mul(tirTable.direction) as TslNode).normalize();
-	const distanceScaleTir = (mat3(modelWorldMatrix).mul(dReflectLocal) as TslNode).length();
-	const attenuationTir = exp(sigma.negate().mul(tirTable.distance.mul(distanceScaleTir)));
+	const dReflectWorld = wi.reflect(nGeomWorld).normalize();
+	const reflectedBack = radiance(positionWorld, dReflectWorld, true)
+		.mul(attenuationInside)
+		.mul(exitFresnel);
+	const dReflectLocal = (
+		mat3(modelWorldMatrixInverse).mul(dReflectWorld) as TslNode
+	).normalize();
+	const tirTable = sampleTable(pLocal, nLocal, dReflectLocal);
+	const exitWorldTir = modelWorldMatrix.mul(
+		vec4(pLocal.add(tirTable.offset), 1),
+	).xyz;
+	const exitDirWorldTir = (
+		mat3(modelWorldMatrix).mul(tirTable.direction) as TslNode
+	).normalize();
+	const distanceScaleTir = (
+		mat3(modelWorldMatrix).mul(dReflectLocal) as TslNode
+	).length();
+	const attenuationTir = exp(
+		sigma.negate().mul(tirTable.distance.mul(distanceScaleTir)),
+	);
 	const transmittedTir = radiance(exitWorldTir, exitDirWorldTir, false)
 		.mul(tirTable.transmission)
-		.mul(attenuationTir);
-	const backColor = select(
-		tir,
-		transmittedTir,
-		transmittedBack.add(reflectedBack),
-	);
+		.mul(attenuationTir)
+		.mul(attenuationInside);
+	const tirFallback = radiance(
+		positionWorld.add(dReflectWorld.mul(nominalThickness)),
+		dReflectWorld,
+		false,
+	).mul(attenuationInside);
+	const tirResolved = select(tirTable.valid, transmittedTir, tirFallback);
+	const backColor = select(tir, tirResolved, transmittedBack.add(reflectedBack));
 
 	const fallbackPoint = positionWorld.add(dInWorld.mul(nominalThickness));
-	const fallback = radiance(fallbackPoint, dInWorld, false);
+	const fallback = radiance(fallbackPoint, dInWorld, false)
+		.mul(exp(sigma.negate().mul(nominalThickness)))
+		.mul(float(1).sub(entryFresnel));
 	const frontResolved = select(frontTable.valid, frontColor, fallback);
 	const color = select(frontFacing, frontResolved, backColor);
 
@@ -451,15 +761,28 @@ export function createSolidNavigationMaterial(
 	material.userData.biskiqOpticalSolid = medium;
 	material.userData.biskiqCaptureQuiet = { kind: 'hide' };
 	const labels = [...table.labels, 'solid-navigation-raster', 'solid-navigation-transparent-pass'];
+	if (table.stats.refusedNodes > 0 || table.stats.refusedIntervals > 0)
+		labels.push('solid-navigation-cell-fallback');
 	material.userData.biskiqSolidNavigation = {
 		table: table.key,
 		labels,
 		patchCount: table.patchCount,
+		patchRes: table.patchRes,
 		directionFaceRes: table.directionFaceRes,
 		directionCount: table.directionCount,
+		analytic: table.analytic?.kind ?? null,
+		lookupWidth: table.patchRes,
+		lookupHeight: 6 * table.patchRes,
+		supportWidth: table.patchCount,
+		supportHeight: 6 * (table.directionFaceRes - 1) ** 2,
+		tableWidth: table.patchCount * 5,
+		tableHeight: table.directionCount + 1,
 		bytes: table.bytes,
+		cpuBytes: table.cpuBytes,
+		gpuBytes: table.gpuBytes,
+		scratchBytes: table.scratchBytes,
+		transferBytes: table.transferBytes,
 	};
-
 
 	let unsubscribe: (() => void) | null = null;
 	let disposed = false;
@@ -487,6 +810,7 @@ export function createSolidNavigationMaterial(
 	return {
 		material,
 		labels,
+		sampleTable,
 		setReflection(binding) {
 			unsubscribe?.();
 			unsubscribe = null;

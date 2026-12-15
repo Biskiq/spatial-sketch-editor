@@ -12,15 +12,15 @@
         "shadingLeakBelowHalfPercent": true,
         "ownedPixels": true
       },
-      "firstPassMs": 129,
-      "totalMs": 3380,
+      "firstPassMs": 145,
+      "totalMs": 3701,
       "passes": [
         {
           "spp": 1,
           "owned": 790,
           "bias": 0.01737195084336503,
           "rmse": 1.465252903051553,
-          "milliseconds": 63,
+          "milliseconds": 61,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -38,7 +38,7 @@
           "owned": 790,
           "bias": -0.006270005404634828,
           "rmse": 0.3022611930085319,
-          "milliseconds": 100,
+          "milliseconds": 101,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -57,7 +57,7 @@
           "owned": 790,
           "bias": -0.004224653317790845,
           "rmse": 0.09924137292154799,
-          "milliseconds": 262,
+          "milliseconds": 272,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -76,7 +76,7 @@
           "owned": 790,
           "bias": -0.0014873929164580645,
           "rmse": 0.05119839323957177,
-          "milliseconds": 869,
+          "milliseconds": 946,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -95,7 +95,7 @@
           "owned": 790,
           "bias": -0.0019256194097247987,
           "rmse": 0.027801140077372343,
-          "milliseconds": 3313,
+          "milliseconds": 3616,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -128,7 +128,7 @@
         "navigationTableReady": true,
         "navigationTableShared": true,
         "navigationLabels": true,
-        "navigationRasterMeaningful": true,
+        "navigationRasterProduced": true,
         "motionHidesTile": true,
         "restartsAtRest": true,
         "undoHidesTile": true,
@@ -148,7 +148,7 @@
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 4047,
+        "milliseconds": 6281,
         "workerBytes": 1228800
       },
       "readbackFlipped": false,
@@ -156,7 +156,7 @@
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009615702964575769,
+      "ownedRelativeError": 0.0009577659178459931,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
       "desktopMixedRes": {
@@ -175,8 +175,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.65,
-        "withOverlay": 0.55
+        "withoutOverlay": 0.71,
+        "withOverlay": 0.67
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -185,51 +185,85 @@
       "navigation": {
         "stats": {
           "tables": 2,
-          "bytes": 1872768,
-          "patches": 260,
+          "bytes": 17936384,
+          "cpuBytes": 8968192,
+          "gpuBytes": 8968192,
+          "tableCpuBytes": 8968192,
+          "tableGpuBytes": 8968192,
+          "lastScratchBytes": 1036544,
+          "peakScratchBytes": 1499712,
+          "lastTransferBytes": 2242816,
+          "transferredBytes": 8968192,
+          "peakResidentBytes": 17936384,
+          "peakAccountedBytes": 18972928,
+          "patches": 512,
           "bindings": 2,
           "pending": 0,
           "refusals": 0,
+          "tableRefusals": 0,
           "nestedRefusals": 0,
           "deformingRefusals": 0,
           "budgetRefusals": 0,
+          "componentRefusals": 0,
+          "scaledRefusals": 0,
           "labels": [
             "solid-navigation-adaptive",
+            "solid-navigation-cell-fallback",
             "solid-navigation-cube-directions",
             "solid-navigation-dispersion-approximate",
             "solid-navigation-raster",
+            "solid-navigation-refused-cells",
             "solid-navigation-subdivided",
             "solid-navigation-table",
             "solid-navigation-tir-chain",
-            "solid-navigation-transparent-pass"
+            "solid-navigation-transparent-pass",
+            "solid-navigation-validated"
           ],
-          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
-          "lastReason": null
+          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+          "lastReason": null,
+          "install": "world:2|1|0|1"
         },
         "pmremProbe": [
           1.125,
           1.125,
           1.125
         ],
-        "meanRelativeError": 0.2369,
+        "meanRelativeError": 0.5692,
         "comparedPixels": 3042,
         "materials": [
           {
             "name": "biskiq.optical-solid.navigation",
             "table": {
-              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
               "labels": [
                 "solid-navigation-table",
                 "solid-navigation-adaptive",
                 "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
                 "solid-navigation-tir-chain",
                 "solid-navigation-raster",
-                "solid-navigation-transparent-pass"
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
               ],
-              "patchCount": 12,
-              "directionFaceRes": 5,
-              "directionCount": 150,
-              "bytes": 86784
+              "patchCount": 384,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 384,
+              "supportHeight": 150,
+              "tableWidth": 1920,
+              "tableHeight": 217,
+              "bytes": 13450752,
+              "cpuBytes": 6725376,
+              "gpuBytes": 6725376,
+              "scratchBytes": 1499712,
+              "transferBytes": 6725376
             },
             "reflection": "local",
             "transparent": true
@@ -237,21 +271,37 @@
           {
             "name": "biskiq.optical-solid.navigation",
             "table": {
-              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
               "labels": [
                 "solid-navigation-table",
                 "solid-navigation-adaptive",
                 "solid-navigation-cube-directions",
+                "solid-navigation-validated",
                 "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
                 "solid-navigation-tir-chain",
                 "solid-navigation-dispersion-approximate",
                 "solid-navigation-raster",
-                "solid-navigation-transparent-pass"
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
               ],
-              "patchCount": 248,
-              "directionFaceRes": 5,
-              "directionCount": 150,
-              "bytes": 1785984
+              "patchCount": 128,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 128,
+              "supportHeight": 150,
+              "tableWidth": 640,
+              "tableHeight": 217,
+              "bytes": 4485632,
+              "cpuBytes": 2242816,
+              "gpuBytes": 2242816,
+              "scratchBytes": 1036544,
+              "transferBytes": 2242816
             },
             "reflection": "local",
             "transparent": true
@@ -265,11 +315,11 @@
         ]
       },
       "stage": {
-        "requested": 4,
+        "requested": 5,
         "published": 12,
         "finals": 3,
         "cancelled": 1,
-        "superseded": 0,
+        "superseded": 1,
         "refused": 0,
         "shown": false,
         "lastReason": "cancelled",
@@ -311,10 +361,268 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 4050.0999999046326,
+          "milliseconds": 7835.100000023842,
           "bytes": 1228800
         },
         "textureBytes": 196608
+      }
+    },
+    "navigationWitness": {
+      "backend": "webgpu",
+      "pass": true,
+      "gates": {
+        "allSolidsPass": true
+      },
+      "solids": [
+        {
+          "label": "slab",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 384,
+          "directionCount": 216,
+          "bytes": 13450752,
+          "stats": {
+            "triangles": 12,
+            "samples": 2148,
+            "branches": 6,
+            "patches": 384,
+            "subdivisions": 96,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 5190,
+            "refusedIntervals": 54964,
+            "invalidCells": 69730,
+            "validationCasts": 207294,
+            "casts": 541702,
+            "scratchBytes": 1499712,
+            "milliseconds": 1334.5
+          },
+          "diagonal": 1.92873,
+          "queries": 144,
+          "referenceValid": 96,
+          "bothValid": 32,
+          "falseRefusals": 64,
+          "unexpectedValid": 0,
+          "coverage": 0.33333,
+          "refusalRate": 0.66667,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "maxNormalDot": 1,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0,
+          "maxAttenuationError": 0,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 1335.1
+        },
+        {
+          "label": "stepped",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 352,
+          "directionCount": 216,
+          "bytes": 12330112,
+          "stats": {
+            "triangles": 20,
+            "samples": 2156,
+            "branches": 8,
+            "patches": 352,
+            "subdivisions": 88,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 6039,
+            "refusedIntervals": 50342,
+            "invalidCells": 65179,
+            "validationCasts": 186187,
+            "casts": 489099,
+            "scratchBytes": 1390272,
+            "milliseconds": 1329
+          },
+          "diagonal": 1.68819,
+          "queries": 240,
+          "referenceValid": 160,
+          "bothValid": 43,
+          "falseRefusals": 117,
+          "unexpectedValid": 0,
+          "coverage": 0.26875,
+          "refusalRate": 0.73125,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0.016157,
+          "maxNormalDot": 1,
+          "minDirectionDot": 0.999838,
+          "maxTransmissionError": 0.000246,
+          "maxAttenuationError": 0.008956,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 1329
+        },
+        {
+          "label": "concave",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 112,
+          "directionCount": 216,
+          "bytes": 3925312,
+          "stats": {
+            "triangles": 768,
+            "samples": 3893,
+            "branches": 1,
+            "patches": 112,
+            "subdivisions": 96,
+            "discardedPatches": 128,
+            "maxDepth": 3,
+            "refusedNodes": 8717,
+            "refusedIntervals": 35457,
+            "invalidCells": 22217,
+            "validationCasts": 45958,
+            "casts": 344795,
+            "scratchBytes": 747664,
+            "milliseconds": 8548.200000047684
+          },
+          "diagonal": 2.22189,
+          "queries": 288,
+          "referenceValid": 252,
+          "bothValid": 8,
+          "falseRefusals": 244,
+          "unexpectedValid": 0,
+          "coverage": 0.03175,
+          "refusalRate": 0.96825,
+          "maxOffsetError": 0.012722,
+          "maxDistanceError": 0.012675,
+          "maxNormalDot": 0.998509,
+          "minDirectionDot": 0.99954,
+          "maxTransmissionError": 0.000552,
+          "maxAttenuationError": 0.011639,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 8548.2
+        }
+      ],
+      "sphere": {
+        "label": "sphere",
+        "analytic": "sphere",
+        "labels": [
+          "solid-navigation-table",
+          "solid-navigation-analytic-sphere",
+          "solid-navigation-validated"
+        ],
+        "patchCount": 0,
+        "bytes": 0,
+        "queries": 576,
+        "expectedValid": 528,
+        "expectedTrapped": 48,
+        "diagonal": 2.59808,
+        "cpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0
+        },
+        "gpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "cpuMismatches": 0,
+          "maxOffsetError": 0.001198,
+          "maxDistanceError": 0.000376,
+          "minNormalDot": 0.998574,
+          "minDirectionDot": 0.998574,
+          "maxTransmissionError": 0.000288
+        },
+        "tolerance": {
+          "offset": 0.03,
+          "distance": 0.03,
+          "normalDot": 0.995,
+          "directionDot": 0.995,
+          "transmission": 0.015
+        },
+        "gates": {
+          "analyticSphereTable": true,
+          "cpuCoverageFull": true,
+          "cpuTrappedRefused": true,
+          "cpuBounded": true,
+          "gpuCoverageFull": true,
+          "gpuTrappedRefused": true,
+          "gpuMatchesCpu": true,
+          "gpuBounded": true
+        },
+        "pass": true
+      },
+      "tolerance": {
+        "offset": 0.03,
+        "distance": 0.03,
+        "normalDot": 0.995,
+        "directionDot": 0.995,
+        "transmission": 0.015
       }
     },
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
@@ -345,7 +653,7 @@
         "navigationTableReady": true,
         "navigationTableShared": true,
         "navigationLabels": true,
-        "navigationRasterMeaningful": true,
+        "navigationRasterProduced": true,
         "motionHidesTile": true,
         "restartsAtRest": true,
         "undoHidesTile": true,
@@ -365,7 +673,7 @@
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 4054,
+        "milliseconds": 9976,
         "workerBytes": 1228800
       },
       "readbackFlipped": true,
@@ -392,8 +700,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.41,
-        "withOverlay": 0.51
+        "withoutOverlay": 0.8,
+        "withOverlay": 0.5
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -402,51 +710,85 @@
       "navigation": {
         "stats": {
           "tables": 2,
-          "bytes": 1872768,
-          "patches": 260,
+          "bytes": 17936384,
+          "cpuBytes": 8968192,
+          "gpuBytes": 8968192,
+          "tableCpuBytes": 8968192,
+          "tableGpuBytes": 8968192,
+          "lastScratchBytes": 1036544,
+          "peakScratchBytes": 1499712,
+          "lastTransferBytes": 2242816,
+          "transferredBytes": 8968192,
+          "peakResidentBytes": 17936384,
+          "peakAccountedBytes": 18972928,
+          "patches": 512,
           "bindings": 2,
           "pending": 0,
           "refusals": 0,
+          "tableRefusals": 0,
           "nestedRefusals": 0,
           "deformingRefusals": 0,
           "budgetRefusals": 0,
+          "componentRefusals": 0,
+          "scaledRefusals": 0,
           "labels": [
             "solid-navigation-adaptive",
+            "solid-navigation-cell-fallback",
             "solid-navigation-cube-directions",
             "solid-navigation-dispersion-approximate",
             "solid-navigation-raster",
+            "solid-navigation-refused-cells",
             "solid-navigation-subdivided",
             "solid-navigation-table",
             "solid-navigation-tir-chain",
-            "solid-navigation-transparent-pass"
+            "solid-navigation-transparent-pass",
+            "solid-navigation-validated"
           ],
-          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
-          "lastReason": null
+          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+          "lastReason": null,
+          "install": "world:1|1|0|1"
         },
         "pmremProbe": [
           1.125,
           1.125,
           1.125
         ],
-        "meanRelativeError": 0.4065,
+        "meanRelativeError": 0.6477,
         "comparedPixels": 3042,
         "materials": [
           {
             "name": "biskiq.optical-solid.navigation",
             "table": {
-              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|0|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
               "labels": [
                 "solid-navigation-table",
                 "solid-navigation-adaptive",
                 "solid-navigation-cube-directions",
+                "solid-navigation-validated",
+                "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
                 "solid-navigation-tir-chain",
                 "solid-navigation-raster",
-                "solid-navigation-transparent-pass"
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
               ],
-              "patchCount": 12,
-              "directionFaceRes": 5,
-              "directionCount": 150,
-              "bytes": 86784
+              "patchCount": 384,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 384,
+              "supportHeight": 150,
+              "tableWidth": 1920,
+              "tableHeight": 217,
+              "bytes": 13450752,
+              "cpuBytes": 6725376,
+              "gpuBytes": 6725376,
+              "scratchBytes": 1499712,
+              "transferBytes": 6725376
             },
             "reflection": "local",
             "transparent": true
@@ -454,21 +796,37 @@
           {
             "name": "biskiq.optical-solid.navigation",
             "table": {
-              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|0|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
               "labels": [
                 "solid-navigation-table",
                 "solid-navigation-adaptive",
                 "solid-navigation-cube-directions",
+                "solid-navigation-validated",
                 "solid-navigation-subdivided",
+                "solid-navigation-refused-cells",
+                "solid-navigation-cell-fallback",
                 "solid-navigation-tir-chain",
                 "solid-navigation-dispersion-approximate",
                 "solid-navigation-raster",
-                "solid-navigation-transparent-pass"
+                "solid-navigation-transparent-pass",
+                "solid-navigation-cell-fallback"
               ],
-              "patchCount": 248,
-              "directionFaceRes": 5,
-              "directionCount": 150,
-              "bytes": 1785984
+              "patchCount": 128,
+              "patchRes": 8,
+              "directionFaceRes": 6,
+              "directionCount": 216,
+              "analytic": null,
+              "lookupWidth": 8,
+              "lookupHeight": 48,
+              "supportWidth": 128,
+              "supportHeight": 150,
+              "tableWidth": 640,
+              "tableHeight": 217,
+              "bytes": 4485632,
+              "cpuBytes": 2242816,
+              "gpuBytes": 2242816,
+              "scratchBytes": 1036544,
+              "transferBytes": 2242816
             },
             "reflection": "local",
             "transparent": true
@@ -482,11 +840,11 @@
         ]
       },
       "stage": {
-        "requested": 4,
+        "requested": 5,
         "published": 12,
         "finals": 3,
         "cancelled": 1,
-        "superseded": 0,
+        "superseded": 1,
         "refused": 0,
         "shown": false,
         "lastReason": "cancelled",
@@ -527,10 +885,268 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 4088.2000000476837,
+          "milliseconds": 7559.299999952316,
           "bytes": 1228800
         },
         "textureBytes": 196608
+      }
+    },
+    "navigationWitness": {
+      "backend": "webgl2",
+      "pass": true,
+      "gates": {
+        "allSolidsPass": true
+      },
+      "solids": [
+        {
+          "label": "slab",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 384,
+          "directionCount": 216,
+          "bytes": 13450752,
+          "stats": {
+            "triangles": 12,
+            "samples": 2148,
+            "branches": 6,
+            "patches": 384,
+            "subdivisions": 96,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 5190,
+            "refusedIntervals": 54964,
+            "invalidCells": 69730,
+            "validationCasts": 207294,
+            "casts": 541702,
+            "scratchBytes": 1499712,
+            "milliseconds": 1516.0999999046326
+          },
+          "diagonal": 1.92873,
+          "queries": 144,
+          "referenceValid": 96,
+          "bothValid": 32,
+          "falseRefusals": 64,
+          "unexpectedValid": 0,
+          "coverage": 0.33333,
+          "refusalRate": 0.66667,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "maxNormalDot": 1,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0,
+          "maxAttenuationError": 0,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 1516.9
+        },
+        {
+          "label": "stepped",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 352,
+          "directionCount": 216,
+          "bytes": 12330112,
+          "stats": {
+            "triangles": 20,
+            "samples": 2156,
+            "branches": 8,
+            "patches": 352,
+            "subdivisions": 88,
+            "discardedPatches": 0,
+            "maxDepth": 3,
+            "refusedNodes": 6039,
+            "refusedIntervals": 50342,
+            "invalidCells": 65179,
+            "validationCasts": 186187,
+            "casts": 489099,
+            "scratchBytes": 1390272,
+            "milliseconds": 1367.6000000238419
+          },
+          "diagonal": 1.68819,
+          "queries": 240,
+          "referenceValid": 160,
+          "bothValid": 43,
+          "falseRefusals": 117,
+          "unexpectedValid": 0,
+          "coverage": 0.26875,
+          "refusalRate": 0.73125,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0.016157,
+          "maxNormalDot": 1,
+          "minDirectionDot": 0.999838,
+          "maxTransmissionError": 0.000246,
+          "maxAttenuationError": 0.008956,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 1367.6
+        },
+        {
+          "label": "concave",
+          "analytic": null,
+          "labels": [
+            "solid-navigation-table",
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-validated",
+            "solid-navigation-subdivided",
+            "solid-navigation-refused-cells",
+            "solid-navigation-cell-fallback",
+            "solid-navigation-tir-chain"
+          ],
+          "patchCount": 112,
+          "directionCount": 216,
+          "bytes": 3925312,
+          "stats": {
+            "triangles": 768,
+            "samples": 3893,
+            "branches": 1,
+            "patches": 112,
+            "subdivisions": 96,
+            "discardedPatches": 128,
+            "maxDepth": 3,
+            "refusedNodes": 8717,
+            "refusedIntervals": 35457,
+            "invalidCells": 22217,
+            "validationCasts": 45958,
+            "casts": 344795,
+            "scratchBytes": 747664,
+            "milliseconds": 10766.899999976158
+          },
+          "diagonal": 2.22189,
+          "queries": 288,
+          "referenceValid": 252,
+          "bothValid": 8,
+          "falseRefusals": 244,
+          "unexpectedValid": 0,
+          "coverage": 0.03175,
+          "refusalRate": 0.96825,
+          "maxOffsetError": 0.012722,
+          "maxDistanceError": 0.012675,
+          "maxNormalDot": 0.998509,
+          "minDirectionDot": 0.99954,
+          "maxTransmissionError": 0.000552,
+          "maxAttenuationError": 0.011639,
+          "branchMismatches": 0,
+          "tolerance": {
+            "offset": 0.03,
+            "distance": 0.03,
+            "normalDot": 0.995,
+            "directionDot": 0.995,
+            "transmission": 0.015
+          },
+          "gates": {
+            "validSamplesBounded": true,
+            "noUnexpectedValid": true,
+            "branchCorrect": true,
+            "coveragePresent": true
+          },
+          "pass": true,
+          "buildMs": 10766.9
+        }
+      ],
+      "sphere": {
+        "label": "sphere",
+        "analytic": "sphere",
+        "labels": [
+          "solid-navigation-table",
+          "solid-navigation-analytic-sphere",
+          "solid-navigation-validated"
+        ],
+        "patchCount": 0,
+        "bytes": 0,
+        "queries": 576,
+        "expectedValid": 528,
+        "expectedTrapped": 48,
+        "diagonal": 2.59808,
+        "cpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "maxOffsetError": 0,
+          "maxDistanceError": 0,
+          "minDirectionDot": 1,
+          "maxTransmissionError": 0
+        },
+        "gpu": {
+          "valid": 528,
+          "trappedRefused": 48,
+          "coverage": 1,
+          "cpuMismatches": 0,
+          "maxOffsetError": 0.001198,
+          "maxDistanceError": 0.000376,
+          "minNormalDot": 0.998574,
+          "minDirectionDot": 0.998574,
+          "maxTransmissionError": 0.000288
+        },
+        "tolerance": {
+          "offset": 0.03,
+          "distance": 0.03,
+          "normalDot": 0.995,
+          "directionDot": 0.995,
+          "transmission": 0.015
+        },
+        "gates": {
+          "analyticSphereTable": true,
+          "cpuCoverageFull": true,
+          "cpuTrappedRefused": true,
+          "cpuBounded": true,
+          "gpuCoverageFull": true,
+          "gpuTrappedRefused": true,
+          "gpuMatchesCpu": true,
+          "gpuBounded": true
+        },
+        "pass": true
+      },
+      "tolerance": {
+        "offset": 0.03,
+        "distance": 0.03,
+        "normalDot": 0.995,
+        "directionDot": 0.995,
+        "transmission": 0.015
       }
     },
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",

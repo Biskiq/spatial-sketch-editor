@@ -7,6 +7,7 @@ import { uncertainty, type QueryResult } from './types';
 
 const scene = new OpticalScene();
 const queries = new Map<number, object>();
+const solidTables = new Map<number, { cancelled: boolean }>();
 const diffuse = createDiffuseHost(scene);
 const trace = createTraceHost(scene, (epoch, sources) => diffuse.closure(epoch, sources));
 const traceTransfers = (outcome: TraceOutcome) =>
@@ -17,20 +18,46 @@ const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 async function runSolidTable(request: Extract<Request, { kind: 'solid-table' }>) {
 	const { id, epoch } = request;
+	const token = { cancelled: false };
+	solidTables.set(id, token);
 	await yieldTask();
+	if (token.cancelled) {
+		solidTables.delete(id);
+		return;
+	}
 	if (!scene.current(epoch)) {
+		solidTables.delete(id);
 		send({ kind: 'solid-table', id, table: null, reason: 'superseded' });
 		return;
 	}
 	try {
-		const table = scene.solidExitTable(request.mesh, request.medium, request.materialIndices);
+		const table = await scene.solidExitTableCooperative(
+			request.mesh,
+			request.medium,
+			request.materialIndices,
+			{
+				cancelled: () => token.cancelled || !scene.current(epoch),
+				sliceMs: 6,
+			},
+		);
+		if (token.cancelled) {
+			solidTables.delete(id);
+			return;
+		}
 		if (!scene.current(epoch)) {
+			solidTables.delete(id);
 			send({ kind: 'solid-table', id, table: null, reason: 'superseded' });
 			return;
 		}
 		send(
 			{ kind: 'solid-table', id, table },
-			table === null ? [] : [table.lookup.buffer as ArrayBuffer, table.table.buffer as ArrayBuffer],
+			table === null
+				? []
+				: [
+						table.lookup.buffer as ArrayBuffer,
+						table.support.buffer as ArrayBuffer,
+						table.table.buffer as ArrayBuffer,
+					],
 		);
 	} catch (error) {
 		send({
@@ -39,6 +66,8 @@ async function runSolidTable(request: Extract<Request, { kind: 'solid-table' }>)
 			table: null,
 			reason: error instanceof Error ? error.message : 'solid-table-error',
 		});
+	} finally {
+		solidTables.delete(id);
 	}
 }
 
@@ -73,6 +102,8 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
 		queries.delete(data.id);
 		diffuse.cancel(data.id);
 		trace.cancel(data.id);
+		const table = solidTables.get(data.id);
+		if (table) table.cancelled = true;
 	} else if (data.kind === 'solid-table') void runSolidTable(data);
 	else if (data.kind === 'trace')
 		void trace

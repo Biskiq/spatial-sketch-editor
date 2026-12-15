@@ -9,9 +9,11 @@ import {
 import { boxEntry, finiteBounds } from './bounds';
 import {
 	buildSolidExitTable,
+	buildSolidExitTableCooperative,
+	type SolidExitBuildOptions,
 	type SolidExitCastHit,
-	type SolidExitSample,
 	type SolidExitTable,
+	type SolidExitTriangle,
 } from './solid-exit-table';
 import {
 	coverageByteLength,
@@ -302,15 +304,19 @@ export class OpticalScene {
 	apertures: readonly OpticalAperture[] = [];
 
 	/**
-	 * G3 navigation: prepare the object-local exit table for one captured mesh
-	 * and one admitted medium. The table is geometry-only and shared by every
-	 * occurrence of that mesh/medium pair.
+	 * G3 navigation: extract captured triangles and a local BVH cast for one
+	 * mesh/material selection. The table is geometry-only and shared by every
+	 * occurrence of that mesh/material/medium identity.
 	 */
-	solidExitTable(
+	#solidInput(
 		meshKey: string,
 		medium: SolidMedium,
 		materialIndices: readonly number[],
-	): SolidExitTable | null {
+	): {
+		triangles: SolidExitTriangle[];
+		cast: (origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number) => SolidExitCastHit | null;
+		bounds: { min: [number, number, number]; max: [number, number, number] };
+	} | null {
 		const mesh = this.#meshes.get(meshKey);
 		if (!mesh) return null;
 		const ranges = mesh.ranges.filter(({ range }) =>
@@ -319,54 +325,45 @@ export class OpticalScene {
 		if (ranges.length === 0) return null;
 		const position = mesh.data.position;
 		const normalAttribute = mesh.data.attributes.normal;
-		const samples: SolidExitSample[] = [];
-		const a = new Vector3();
-		const b = new Vector3();
-		const c = new Vector3();
-		const ab = new Vector3();
-		const ac = new Vector3();
-		const geometric = new Vector3();
-		const shading = new Vector3();
+		const triangles: SolidExitTriangle[] = [];
+		const readVec = (values: Float32Array | undefined, id: number, fallback: [number, number, number]): [number, number, number] => {
+			if (!values) return fallback;
+			return [values[id * 3]!, values[id * 3 + 1]!, values[id * 3 + 2]!];
+		};
+		const v = (id: number): [number, number, number] => [
+			position[id * 3]!,
+			position[id * 3 + 1]!,
+			position[id * 3 + 2]!,
+		];
 		for (const { primitive } of ranges) {
 			const indices = primitive.indices;
 			for (let face = 0; face < indices.length; face += 3) {
 				const ia = indices[face]!;
 				const ib = indices[face + 1]!;
 				const ic = indices[face + 2]!;
-				a.fromArray(position, ia * 3);
-				b.fromArray(position, ib * 3);
-				c.fromArray(position, ic * 3);
-				ab.subVectors(b, a);
-				ac.subVectors(c, a);
-				geometric.crossVectors(ab, ac);
-				const area = geometric.length() * 0.5;
-				if (!(area > 0) || !Number.isFinite(area)) continue;
-				geometric.normalize();
-				shading.copy(geometric);
-				if (normalAttribute) {
-					shading.set(0, 0, 0);
-					for (const id of [ia, ib, ic]) {
-						shading.x += normalAttribute.values[id * 3]!;
-						shading.y += normalAttribute.values[id * 3 + 1]!;
-						shading.z += normalAttribute.values[id * 3 + 2]!;
-					}
-					if (shading.lengthSq() > 0) {
-						shading.normalize();
-						if (shading.dot(geometric) < 0) shading.negate();
-					} else shading.copy(geometric);
-				}
-				samples.push({
-					point: [
-						(a.x + b.x + c.x) / 3,
-						(a.y + b.y + c.y) / 3,
-						(a.z + b.z + c.z) / 3,
-					],
-					normal: shading.toArray(),
-					area,
+				const a = v(ia);
+				const b = v(ib);
+				const c = v(ic);
+				const ab: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+				const ac: [number, number, number] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+				const cross: [number, number, number] = [
+					ab[1] * ac[2] - ab[2] * ac[1],
+					ab[2] * ac[0] - ab[0] * ac[2],
+					ab[0] * ac[1] - ab[1] * ac[0],
+				];
+				const l = Math.hypot(cross[0], cross[1], cross[2]);
+				const geom: [number, number, number] = l > 0 ? [cross[0] / l, cross[1] / l, cross[2] / l] : [0, 0, 1];
+				triangles.push({
+					a,
+					b,
+					c,
+					na: readVec(normalAttribute?.values, ia, geom),
+					nb: readVec(normalAttribute?.values, ib, geom),
+					nc: readVec(normalAttribute?.values, ic, geom),
 				});
 			}
 		}
-		if (samples.length === 0) return null;
+		if (triangles.length === 0) return null;
 		const cast = (
 			origin: readonly [number, number, number],
 			direction: readonly [number, number, number],
@@ -430,13 +427,38 @@ export class OpticalScene {
 			}
 			return best;
 		};
-		return buildSolidExitTable({
-			mesh: meshKey,
-			medium,
-			bounds: { min: mesh.bounds.min.toArray(), max: mesh.bounds.max.toArray() },
-			samples,
+		return {
+			triangles,
 			cast,
-		});
+			bounds: { min: mesh.bounds.min.toArray() as [number, number, number], max: mesh.bounds.max.toArray() as [number, number, number] },
+		};
+	}
+
+	/** Prepare an object-local exit table synchronously (tests / probes). */
+	solidExitTable(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+	): SolidExitTable | null {
+		const input = this.#solidInput(meshKey, medium, materialIndices);
+		if (input === null) return null;
+		return buildSolidExitTable({ mesh: meshKey, medium, materialIndices, ...input });
+	}
+
+	/** Cooperative worker path: checks cancellation and yields between slices. */
+	async solidExitTableCooperative(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+		options: SolidExitBuildOptions = {},
+	): Promise<SolidExitTable | null> {
+		const input = this.#solidInput(meshKey, medium, materialIndices);
+		if (input === null) return null;
+		if (options.signal?.aborted || options.cancelled?.()) return null;
+		return buildSolidExitTableCooperative(
+			{ mesh: meshKey, medium, materialIndices, ...input },
+			options,
+		);
 	}
 
 	current(epoch: Epoch) {

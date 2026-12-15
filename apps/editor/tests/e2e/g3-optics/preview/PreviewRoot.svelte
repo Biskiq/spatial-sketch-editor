@@ -53,7 +53,9 @@
 		name: 'Glass Block',
 		position: [1.8, 0.5, 1.8],
 		rotation: [0, 0.35, 0],
-		dimensions: { width: 0.9, height: 1.0, depth: 0.9 },
+		// A cube keeps the production primitive's unit-box scale uniform; the
+		// navigation stage refuses non-uniform scale explicitly.
+		dimensions: { width: 0.9, height: 0.9, depth: 0.9 },
 		materialId: 'plaster-warm',
 		materialInstanceId: glassInstanceId,
 		castShadow: true,
@@ -69,7 +71,7 @@
 		name: 'Navigation Glass',
 		position: [2.6, 1.0, 2.2],
 		rotation: [0, 0.25, 0],
-		dimensions: { width: 1.6, height: 1.2, depth: 0.4 },
+		dimensions: { width: 1.0, height: 1.0, depth: 1.0 },
 	};
 	const navigationGlass2: SceneEntity = {
 		...navigationGlass,

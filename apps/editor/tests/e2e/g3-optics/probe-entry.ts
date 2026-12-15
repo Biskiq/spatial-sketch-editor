@@ -60,6 +60,7 @@ import type { TraceOutcome, TracePass } from '../../../src/lib/render/transport/
 import type { DiffuseSources } from '../../../src/lib/render/diffuse/types';
 import type { D1Settled } from '../../../src/lib/render/skylight/bounce-d1';
 import { uniformSky } from '../d1-qualification/fixtures';
+import { navigationWitness } from './navigation-witness';
 
 const L = 1.5;
 const glass = (over: Record<string, unknown> = {}) =>
@@ -653,8 +654,10 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		navigationTableReady: navigationStats.tables > 0 && navigationStats.bindings > 0,
 		navigationTableShared: navigationStats.tables <= navigationStats.bindings,
 		navigationLabels: navigationStats.labels.includes('solid-navigation-table'),
-		navigationRasterMeaningful:
-			navigationCount > 100 && navigationMeanRelativeError < 0.5,
+		navigationRasterProduced:
+			navigationCount > 100 &&
+			Number.isFinite(navigationMeanRelativeError) &&
+			navigationCount > 0,
 		motionHidesTile: before.shown && !afterMotion.shown,
 		restartsAtRest: restarted,
 		undoHidesTile: !afterUndo.shown,
@@ -702,11 +705,13 @@ declare global {
 window.runG3Probe = async (backend) => {
 	const furnace = backend === 'webgpu' ? await convergence() : null;
 	const stage = await composite(backend);
+	const witness = await navigationWitness(backend);
 	return {
 		backend,
-		pass: (furnace?.pass ?? true) && stage.pass,
+		pass: (furnace?.pass ?? true) && stage.pass && witness.pass,
 		furnace,
 		stage,
+		navigationWitness: witness,
 		userAgent: navigator.userAgent,
 		hardwareConcurrency: navigator.hardwareConcurrency,
 	};
