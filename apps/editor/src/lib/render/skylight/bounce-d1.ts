@@ -17,6 +17,7 @@ import { participantReflectance, punctualSources } from '../diffuse/binding';
 import type { DisplayLevel, DisplayProduct } from '../diffuse/display';
 import type { MemoryLedger } from '../diffuse/memory';
 import type { DiffuseJob, DiffuseOutcome } from '../diffuse/host';
+import type { DiffuseOptions } from '../diffuse/types';
 import type { GeographicOpticalProduct } from '../geographic-environment';
 import type { Site } from './atlas';
 import type { SurfaceVisibility } from './surface-field';
@@ -100,6 +101,17 @@ export function bankMean(display: DisplayProduct): number {
 	return display.irradiance.length ? (sum * 2 ** -display.exponent) / display.irradiance.length : 0;
 }
 
+/**
+ * D3 production mixture. The Hall exchange-only qualification uses the same
+ * shares, so the evidence describes the job production actually runs. Sky is
+ * still sampled by the cosine baseline when the sky proposal share is zero.
+ */
+export const PRODUCTION_DIFFUSE_OPTIONS = {
+	portals: 'auto',
+	portalShare: 0.5,
+	skyShare: 0,
+} as const satisfies Partial<DiffuseOptions>;
+
 export async function solveLevel(
 	client: DiffuseClient,
 	inputs: ReturnType<typeof d1Inputs>,
@@ -108,7 +120,11 @@ export async function solveLevel(
 ): Promise<D1Level> {
 	const outcome = await client.diffuse(
 		{
-			options: {},
+			// D3: aperture-guided exchange sampling is the qualified production
+			// proposal (`auto` = aperture-shape area; the measured histogram is opt-in). The optical
+			// scene supplies the evaluated openings; a scene without openings is
+			// exactly the conventional cosine producer.
+			options: PRODUCTION_DIFFUSE_OPTIONS,
 			reflectance: inputs.reflectance,
 			sources: inputs.sources,
 			receivers: [],

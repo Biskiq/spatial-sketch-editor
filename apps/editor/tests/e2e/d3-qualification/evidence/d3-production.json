@@ -1,0 +1,276 @@
+{
+ "seeds": 4,
+ "receivers": 3,
+ "productionMixture": {
+  "portals": "auto",
+  "portalShare": 0.5,
+  "skyShare": 0
+ },
+ "productionJob": {
+  "options": {
+   "portals": "auto",
+   "portalShare": 0.5,
+   "skyShare": 0
+  },
+  "gatherRays": 0,
+  "receivers": 0,
+  "portalExchange": true,
+  "portalGather": true,
+  "exchangeRowsOnly": true
+ },
+ "qualifiedArm": "exchange",
+ "arms": {
+  "off": {
+   "mean": [
+    {
+     "mean": 0.012495548616096797,
+     "variance": 1.9985474451251736e-7,
+     "error": 0.00022352558271510967
+    },
+    {
+     "mean": 0.010902557505035815,
+     "variance": 2.749793196749133e-7,
+     "error": 0.0002621923528990278
+    },
+    {
+     "mean": 0.0048379666313239054,
+     "variance": 9.268878959971645e-8,
+     "error": 0.0001522241682517238
+    }
+   ],
+   "elapsedMsMedian": 421.38666699999976,
+   "firstRun": {
+    "portal": {
+     "mode": "area",
+     "resolution": 4,
+     "portals": 0,
+     "cells": 0,
+     "crossings": 0,
+     "zeroCells": 0,
+     "portalRays": 0,
+     "portalHits": 0,
+     "skyRays": 0,
+     "cosineRays": 0,
+     "densityEvaluations": 0,
+     "densityMisses": 0,
+     "portalShare": 0,
+     "skyShare": 0,
+     "cosineShare": 1,
+     "streamDomain": "",
+     "tableMilliseconds": 0,
+     "guideMilliseconds": 0,
+     "bytes": 0,
+     "typedBytes": 0,
+     "canonicalCharacters": 0
+    },
+    "milliseconds": {
+     "patches": 15.537582999999813,
+     "exchange": 451.3757920000003,
+     "refine": 0.009082999999918684,
+     "operator": 0.011457999999947788,
+     "hierarchy": 95.29579199999989,
+     "shadows": 3.419332999999824,
+     "solve": 30.269459000000097,
+     "gather": 53.044916000000285,
+     "display": 0.09220899999991161
+    },
+    "retainedBytes": 5794816,
+    "operator": 69978,
+    "labels": []
+   }
+  },
+  "exchange": {
+   "mean": [
+    {
+     "mean": 0.012620746397542746,
+     "variance": 1.555687362137413e-8,
+     "error": 0.00006236359839957547
+    },
+    {
+     "mean": 0.010943008341739701,
+     "variance": 6.364902722850018e-8,
+     "error": 0.00012614379416810422
+    },
+    {
+     "mean": 0.004707476173986319,
+     "variance": 3.736526915927703e-9,
+     "error": 0.00003056356865586749
+    }
+   ],
+   "elapsedMsMedian": 547.4960419999998,
+   "firstRun": {
+    "portal": {
+     "mode": "area",
+     "resolution": 4,
+     "portals": 4,
+     "cells": 64,
+     "crossings": 0,
+     "zeroCells": 128,
+     "portalRays": 37844,
+     "portalHits": 33234,
+     "skyRays": 0,
+     "cosineRays": 37932,
+     "densityEvaluations": 75776,
+     "densityMisses": 98,
+     "portalShare": 0.5,
+     "skyShare": 0,
+     "cosineShare": 0.5,
+     "streamDomain": "",
+     "tableMilliseconds": 0,
+     "guideMilliseconds": 0.9172499999999673,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
+    },
+    "milliseconds": {
+     "patches": 5.096290999999837,
+     "exchange": 424.23479199999974,
+     "refine": 0.0020000000004074536,
+     "operator": 0.0057500000002619345,
+     "hierarchy": 72.58829199999946,
+     "shadows": 5.485916000000543,
+     "solve": 14.697166999999354,
+     "gather": 128.6137920000001,
+     "display": 0.013708000000406173
+    },
+    "retainedBytes": 5516344,
+    "operator": 46772,
+    "labels": []
+   }
+  },
+  "gather": {
+   "mean": [
+    {
+     "mean": 0.012560847675683719,
+     "variance": 2.323269536097765e-7,
+     "error": 0.00024100153195040925
+    },
+    {
+     "mean": 0.011036329724584914,
+     "variance": 1.088353397578966e-7,
+     "error": 0.0001649510076946308
+    },
+    {
+     "mean": 0.004806929205083571,
+     "variance": 1.4474978611885764e-7,
+     "error": 0.00019022998325635842
+    }
+   ],
+   "elapsedMsMedian": 434.18066699999963,
+   "firstRun": {
+    "portal": {
+     "mode": "area",
+     "resolution": 4,
+     "portals": 4,
+     "cells": 64,
+     "crossings": 0,
+     "zeroCells": 128,
+     "portalRays": 6147,
+     "portalHits": 6147,
+     "skyRays": 0,
+     "cosineRays": 6141,
+     "densityEvaluations": 12288,
+     "densityMisses": 0,
+     "portalShare": 0.5,
+     "skyShare": 0,
+     "cosineShare": 0.5,
+     "streamDomain": "",
+     "tableMilliseconds": 0,
+     "guideMilliseconds": 0.20554200000060519,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
+    },
+    "milliseconds": {
+     "patches": 5.095916999999645,
+     "exchange": 248.2952919999998,
+     "refine": 0.002666000000317581,
+     "operator": 0.0029999999997016857,
+     "hierarchy": 51.465541999999914,
+     "shadows": 1.4405420000002778,
+     "solve": 20.228833000000122,
+     "gather": 49.54258300000038,
+     "display": 0.014583999999558728
+    },
+    "retainedBytes": 5794240,
+    "operator": 69978,
+    "labels": []
+   }
+  },
+  "both": {
+   "mean": [
+    {
+     "mean": 0.012641500932471596,
+     "variance": 3.945206434392776e-8,
+     "error": 0.00009931271865165075
+    },
+    {
+     "mean": 0.011005843588482578,
+     "variance": 7.358770585059023e-8,
+     "error": 0.0001356352699803689
+    },
+    {
+     "mean": 0.004677788274079481,
+     "variance": 1.2734372861160398e-8,
+     "error": 0.00005642333927808686
+    }
+   ],
+   "elapsedMsMedian": 579.2909589999999,
+   "firstRun": {
+    "portal": {
+     "mode": "area",
+     "resolution": 4,
+     "portals": 4,
+     "cells": 64,
+     "crossings": 0,
+     "zeroCells": 128,
+     "portalRays": 43991,
+     "portalHits": 39381,
+     "skyRays": 0,
+     "cosineRays": 44073,
+     "densityEvaluations": 88064,
+     "densityMisses": 98,
+     "portalShare": 0.5,
+     "skyShare": 0,
+     "cosineShare": 0.5,
+     "streamDomain": "",
+     "tableMilliseconds": 0,
+     "guideMilliseconds": 0.12862499999937427,
+     "bytes": 31040,
+     "typedBytes": 26944,
+     "canonicalCharacters": 7425
+    },
+    "milliseconds": {
+     "patches": 3.608291999999892,
+     "exchange": 465.414667,
+     "refine": 0.0025829999995039543,
+     "operator": 0.008124999998472049,
+     "hierarchy": 46.78779200000099,
+     "shadows": 10.048750000001746,
+     "solve": 19.028207999999722,
+     "gather": 50.17262499999924,
+     "display": 0.006375000000844011
+    },
+    "retainedBytes": 5515768,
+    "operator": 46772,
+    "labels": []
+   }
+  }
+ },
+ "agreement": {
+  "worstSigma": 0.9866561069930548,
+  "worstExchangeSigma": 0.8404525699929396,
+  "varianceRatio": 0.20080132137445253,
+  "extrapolatedEqualErrorCost": 0.2760466790646555,
+  "offMs": 421.38666699999976,
+  "bothMs": 579.2909589999999
+ },
+ "productionPath": {
+  "exchangeWorstSigma": 0.8404525699929396,
+  "exchangeWithin3Sigma": true,
+  "exchangeVarianceRatio": 0.11654064193563385,
+  "extrapolatedEqualErrorCost": 0.15141803286314884,
+  "exchangeMs": 547.4960419999998,
+  "directMatchedErrorSpeedup": null
+ }
+}

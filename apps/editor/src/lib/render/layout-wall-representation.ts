@@ -1,10 +1,8 @@
 import type { SurfaceReflection } from './reflection-bindings';
 /**
  * Retained Layout wall representation.
- *
  * This module owns every compiled Wall's mesh across compiles, including each
  * drag preview:
- *
  * - **Retained.** One `Mesh` per compiled Wall, keyed by a retention key that
  *  names every input the mesh builder reads: the Wall's own `cacheKey` (its
  *  authored geometry, Openings, thickness, height and floor datum) plus the
@@ -20,11 +18,9 @@ import type { SurfaceReflection } from './reflection-bindings';
  *  the failure surface from the same store — so a compile constructs no
  *  material at all. The representation gives its leases back once, on dispose;
  *  a tint another representation also draws survives that release.
- *
  * It is imperative on purpose: one Svelte component pair per Wall would cost the
  * framework thousands of ownership operations per compile at large grids. A
  * `THREE.Group` with `Mesh` children has none.
- *
  * What it deliberately does not own: Room floors and ceilings
  * (`layout-room-representation.ts`), door portals and Scene entities.
  */
@@ -41,6 +37,7 @@ import {
 import { countWork } from '@portfolio/layout-core/kernel';
 
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
+import { wallApertures } from '$lib/render/layout-apertures';
 import {
 	toWallBufferGeometry,
 	type WallMeshMaterialFactory,
@@ -336,6 +333,8 @@ export function createWallRepresentation(
 			return resolved;
 		};
 		const adapted = toWallBufferGeometry(result.mesh, resolveMaterial);
+		// D3 openings travel as plain sampling proposals; V1 still owns visibility.
+		adapted.geometry.userData.opticalApertures = wallApertures(wall, elevation);
 		const mesh = new Mesh(adapted.geometry, adapted.materials);
 		mesh.name = `VisitorPhysicalWall:${wall.wallId}`;
 		tagRenderIdentity(mesh, 'wall', wall.wallId);

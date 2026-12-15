@@ -47,7 +47,7 @@ export function skyRadiance(
 	};
 }
 
-/** π · mean over accepted rays of T · L(ω) for escaping rays. */
+/** π · mean over accepted rays of T · L(ω) · weight for escaping rays (weight 1 for cosine). */
 export function skyIrradiance(
 	row: RayRow,
 	radiance: (d: Vec3, o?: Vec3) => Rgb,
@@ -65,9 +65,10 @@ export function skyIrradiance(
 			vec3((i) => row.origin[k * 3 + i]!),
 		);
 		const t = row.transmission;
-		r += t[k * 3]! * l[0];
-		g += t[k * 3 + 1]! * l[1];
-		b += t[k * 3 + 2]! * l[2];
+		const w = row.weight[k]!;
+		r += w * t[k * 3]! * l[0];
+		g += w * t[k * 3 + 1]! * l[1];
+		b += w * t[k * 3 + 2]! * l[2];
 	}
 	const scale = row.accepted ? Math.PI / row.accepted : 0;
 	out[at] = r * scale;

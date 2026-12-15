@@ -10,7 +10,7 @@ import { castReceiverRay, gatherRays, receiverKey } from './gather';
 import type { Operator } from './operator';
 import type { Hierarchy } from './hierarchy';
 import type { MultigridStats } from './multigrid';
-import { stream, vec3 } from './random';
+import { stream, streamForKey, vec3 } from './random';
 import {
 	type Box,
 	cloneRow,
@@ -37,6 +37,8 @@ import {
 	gatherDisplay,
 } from './display';
 import type { MemoryLedger } from './memory';
+import type { PortalGuide, PortalStats } from './portal';
+import { newPairedWork, type PairedWork } from './paired';
 import {
 	BURIED,
 	type DiffuseLight,
@@ -100,6 +102,10 @@ export type DiffuseWork = {
 	/** Uncertain and contact-lost records in the complete current product (retainedDiagnostics). */
 	retainedUncertain: number;
 	retainedLost: number;
+	/** D3 portal proposal: pinned table, mixture shares and measured crossings. */
+	portal: PortalStats;
+	/** D3 correlated differences: admission, pilot and the chosen estimator. */
+	paired: PairedWork;
 	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
 	memory: MemoryLedger | null;
 	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
@@ -124,6 +130,12 @@ export type State = {
 	/** Retained D2 partition; the factorization cache lives on the engine. */
 	hierarchy: Hierarchy | null;
 	hierarchyKey: string;
+	/** Pinned D3 proposal built by this update (sampled by the next one). */
+	portal: import('./portal').PortalTable | null;
+	/** One preceding bounded research baseline snapshot, or null. */
+	paired: import('./paired').PairedStore | null;
+	/** Committed adaptive-histogram epoch for independent stream domains. */
+	portalEpoch: number;
 };
 
 /** What a phase needs of the update in progress. */
@@ -136,6 +148,8 @@ export type Pass = {
 	boxes: readonly Box[];
 	options: DiffuseOptions;
 	work: DiffuseWork;
+	/** The pinned proposal for this batch, or null when portals are off. */
+	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
 };
 
@@ -179,6 +193,30 @@ export function newWork(): DiffuseWork {
 		retainedBytes: 0,
 		retainedUncertain: 0,
 		retainedLost: 0,
+		portal: {
+			mode: 'area',
+			resolution: 4,
+			portals: 0,
+			cells: 0,
+			crossings: 0,
+			zeroCells: 0,
+			portalRays: 0,
+			portalHits: 0,
+			skyRays: 0,
+			cosineRays: 0,
+			densityEvaluations: 0,
+			densityMisses: 0,
+			portalShare: 0,
+			skyShare: 0,
+			cosineShare: 1,
+			streamDomain: '',
+			tableMilliseconds: 0,
+			guideMilliseconds: 0,
+			bytes: 0,
+			typedBytes: 0,
+			canonicalCharacters: 0,
+		},
+		paired: newPairedWork(),
 		memory: null,
 		retention: 'retained',
 	};
@@ -259,6 +297,7 @@ export async function gatherPhase(
 	gatherCount: number,
 ) {
 	const { scene, set, previous, reused, boxes, options: o, work, checkpoint } = pass;
+	const guide = o.portalGather ? pass.guide : null;
 	const receiverStates = new Map<string, ReceiverState>();
 	const gathered: ReceiverState[] = [];
 	for (const receiver of receivers) {
@@ -268,14 +307,40 @@ export async function gatherPhase(
 		let row: RayRow;
 		if (old) {
 			row = cloneRow(old.row);
-			const stale = staleRecords(row, previous!.set, set, reused, boxes);
-			const sample = stream(o.seed, key);
+			const stale =
+				row.proposal !== (guide?.key ?? '')
+					? Array.from({ length: row.stored }, (_, k) => k)
+					: staleRecords(row, previous!.set, set, reused, boxes);
+			if (row.proposal !== (guide?.key ?? '')) row.streamDomain = guide?.streamDomain ?? '';
+			row.proposal = guide?.key ?? '';
+			const sample = streamForKey(o.seed, key, row.streamDomain);
 			for (const k of stale)
-				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather);
+				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, guide);
 			work.gather.recast += stale.length;
 			work.gather.retained += row.stored - stale.length;
-			row = gatherRays(scene, set, receiver, row, gatherCount, o.seed, o.offset, work.gather);
-		} else row = gatherRays(scene, set, receiver, null, gatherCount, o.seed, o.offset, work.gather);
+			row = gatherRays(
+				scene,
+				set,
+				receiver,
+				row,
+				gatherCount,
+				o.seed,
+				o.offset,
+				work.gather,
+				guide,
+			);
+		} else
+			row = gatherRays(
+				scene,
+				set,
+				receiver,
+				null,
+				gatherCount,
+				o.seed,
+				o.offset,
+				work.gather,
+				guide,
+			);
 		const state: ReceiverState = { row, shadows: new Map() };
 		const origin = vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset);
 		for (const light of lights) {
