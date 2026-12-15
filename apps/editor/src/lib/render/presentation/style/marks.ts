@@ -121,6 +121,8 @@ export type ChartMarkOptions = {
   readonly maxSegments?: number;
   /** Deterministic cap on enumerated cells; a larger chart coarsens first. */
   readonly maxCells?: number;
+  /** Optical illumination field for presentation; read-only and recipe-independent. */
+  readonly illumination?: import('$lib/render/illumination/field').IlluminationField | null;
   /** Scene-relative linear illumination at a point, after artistic gains. */
   readonly lightAt?: (
     position: StyleVec3,

@@ -13,6 +13,7 @@ export {
 	validateCameraFreeScenePayload,
 	validateSceneExposureHold,
 	validateSceneGeographicSky,
+	validateScenePresentation,
 	validateSceneReproduction,
 	validateSceneSky,
 	validateSceneSkySource,

@@ -158,6 +158,7 @@ export function createSceneGeographicSkySetPlanner(): DomainPlanner<ProjectEnvel
 				previous?.treatment,
 				previous?.reproduction,
 				previous?.exposureHold,
+				previous?.presentation,
 			);
 			return prepared(
 				request,
@@ -307,6 +308,7 @@ export function createSceneGeographicSkyUpdatePlanner(): DomainPlanner<ProjectEn
 				environment?.treatment,
 				environment?.reproduction,
 				environment?.exposureHold,
+				environment?.presentation,
 			);
 			return prepared(
 				request,
@@ -361,6 +363,7 @@ export function createSceneExposureHoldSetPlanner(): DomainPlanner<ProjectEnvelo
 				previous?.treatment,
 				previous?.reproduction,
 				next,
+				previous?.presentation,
 			);
 			return prepared(
 				request,

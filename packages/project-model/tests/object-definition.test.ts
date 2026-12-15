@@ -392,7 +392,7 @@ describe('local object definitions', () => {
 			runtimeScene: { objectDefinitions: new Map([[initial.id, definition(edited).definition]]) },
 		});
 		for (const [domain, previous] of [
-			['scene', SCENE_UNIT_FORMAT_VERSION - 1],
+			['scene', SCENE_UNIT_FORMAT_VERSION - 2],
 			['resources', RESOURCE_UNIT_FORMAT_VERSION - 1],
 		] as const) {
 			const older = structuredClone(reopened);

@@ -456,6 +456,8 @@ export function createSpatialSkylight(
 			!animating &&
 			failed === null &&
 			(!settledFor(illuminationKey(input)) || bounce.pending()),
+		/** The read-only illumination of the display on screen (D1 only). */
+		illumination: () => ('illumination' in bounce ? bounce.illumination() : null),
 		stats: () =>
 			producerStats(
 				stats,

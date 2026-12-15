@@ -23,6 +23,7 @@
 	import { Canvas } from '@threlte/core';
 	import { onDestroy, type Snippet } from 'svelte';
 	import CanvasCameraProbe from './CanvasCameraProbe.svelte';
+	import CanvasCapture from './CanvasCapture.svelte';
 	import { PCFShadowMap } from 'three';
 	import type { WebGPURenderer } from 'three/webgpu';
 	import { CANVAS_TONE_MAPPING, type RendererBackend, type RendererSurface } from './renderer-backend';
@@ -217,6 +218,9 @@
 					{@render children()}
 					<PresentationBinding {response} {inkLayer} />
 					<CanvasCameraProbe {surface} />
+					{#if import.meta.env.DEV}
+						<CanvasCapture {surface} />
+					{/if}
 				{/if}
 			</Canvas>
 		{/key}

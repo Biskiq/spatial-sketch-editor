@@ -379,7 +379,7 @@
 	>
 		<CanvasHost surface="preview" renderMode={active ? 'always' : 'on-demand'} placeholder="#e9ebe6" response={displayResponse}>
 			{#snippet children()}
-			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold}>
+			<WorldReflectionScope layout={geometry} {sky} exposureHold={scene.environment?.exposureHold} previewing={!active}>
 			{#if sky === null || (!isGeographicSky(sky) && sky.preset === 'studio')}
 				<!-- Paper: the Stage's own tone and neutral light, without the grid. Never a black void. -->
 				<T.Color attach="background" args={['#e9ebe6']} />
@@ -422,7 +422,7 @@
 				{modelUrls}
 				includeLights={sky !== null && (isGeographicSky(sky) || sky.preset !== 'studio')}
 			/>
-			<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer />
+			<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} enableStyleLayer surface="preview" />
 			<VisitorFirstFrame {runEpoch} {active} />
 			</WorldReflectionScope>
 			{/snippet}

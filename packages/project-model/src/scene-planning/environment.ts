@@ -2,6 +2,7 @@ import { type DomainPlanner, type PlannerRequest } from '../f4/types';
 import {
 	type SceneEnvironment,
 	type SceneExposureHold,
+	type ScenePresentation,
 	type SceneReproduction,
 	type SceneSky,
 	type SceneSkySource,
@@ -123,6 +124,7 @@ export function createSkyPlanner(
 				environment?.treatment,
 				environment?.reproduction,
 				environment?.exposureHold,
+				environment?.presentation,
 			);
 			const candidate: ProjectEnvelope = {
 				...envelope,
@@ -156,12 +158,14 @@ export function buildEnvironment(
 	treatment: SceneTreatment | undefined,
 	reproduction?: SceneReproduction,
 	exposureHold?: SceneExposureHold,
+	presentation?: ScenePresentation,
 ): SceneEnvironment | undefined {
 	if (
 		sky === null &&
 		treatment === undefined &&
 		reproduction === undefined &&
-		exposureHold === undefined
+		exposureHold === undefined &&
+		presentation === undefined
 	)
 		return undefined;
 	return {
@@ -169,6 +173,7 @@ export function buildEnvironment(
 		...(treatment === undefined ? {} : { treatment }),
 		...(reproduction === undefined ? {} : { reproduction }),
 		...(exposureHold === undefined ? {} : { exposureHold }),
+		...(presentation === undefined ? {} : { presentation }),
 	};
 }
 
@@ -178,10 +183,11 @@ export function sceneWithEnvironment(
 	treatment: SceneTreatment | undefined,
 	reproduction?: SceneReproduction,
 	exposureHold?: SceneExposureHold,
+	presentation?: ScenePresentation,
 ): SceneData {
 	const data: SceneData = { ...scene };
 	delete (data as { environment?: unknown }).environment;
-	const environment = buildEnvironment(sky, treatment, reproduction, exposureHold);
+	const environment = buildEnvironment(sky, treatment, reproduction, exposureHold, presentation);
 	return environment === undefined ? data : { ...data, environment };
 }
 
@@ -193,8 +199,32 @@ export function sameEnvironment(
 	if (a.treatment !== b.treatment) return false;
 	if (!sameReproduction(a.reproduction, b.reproduction)) return false;
 	if (!sameExposureHold(a.exposureHold, b.exposureHold)) return false;
+	if (!sameScenePresentation(a.presentation, b.presentation)) return false;
 	if (a.sky === undefined || b.sky === undefined) return a.sky === b.sky;
 	return sameSkySource(a.sky, b.sky);
+}
+
+/** Structural equality of the persisted presentation; absence is Physical. */
+export function sameScenePresentation(
+	a: ScenePresentation | undefined,
+	b: ScenePresentation | undefined,
+): boolean {
+	if (a === undefined || b === undefined) return a === b;
+	if (
+		a.kind !== b.kind ||
+		a.seed !== b.seed ||
+		a.markMeters !== b.markMeters ||
+		a.edge !== b.edge ||
+		a.tone !== b.tone ||
+		a.palette !== b.palette
+	)
+		return false;
+	if (a.bounce === undefined || b.bounce === undefined) return a.bounce === b.bounce;
+	return (
+		a.bounce.kind === b.bounce.kind &&
+		a.bounce.firstDiffuse === b.bounce.firstDiffuse &&
+		a.bounce.higherDiffuse === b.bounce.higherDiffuse
+	);
 }
 
 export function sameExposureHold(

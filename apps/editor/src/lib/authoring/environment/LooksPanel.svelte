@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { LookAuthoring } from '../look/look-authoring.svelte';
-	import { styleSession } from '$lib/render/presentation/style/session.svelte';
 
 	let { look }: { look: LookAuthoring } = $props();
 
@@ -37,7 +36,7 @@
 		void look.setTreatment(next);
 	}
 
-	const presentation = $derived(styleSession.choice);
+	const presentation = $derived(look.presentation);
 	const presentationReading = $derived(
 		presentation === null
 			? 'Physical: the World shows its own shading. Every Finish, light and optical product is untouched.'
@@ -80,12 +79,12 @@
 	<div class="row">
 		<span>Presentation</span>
 		<div class="segmented" role="group" aria-label="Presentation">
-			<button type="button" aria-pressed={presentation === null}
-				onclick={() => styleSession.select(null)}>Physical</button>
-			<button type="button" aria-pressed={presentation?.kind === 'illustrated'}
-				onclick={() => styleSession.select('illustrated')}>Illustrated</button>
-				<button type="button" aria-pressed={presentation?.kind === 'painterly'}
-					onclick={() => styleSession.select('painterly')}>Painterly</button>
+			<button type="button" aria-pressed={presentation === null} disabled={busied}
+				onclick={() => void look.setPresentation('physical')}>Physical</button>
+			<button type="button" aria-pressed={presentation?.kind === 'illustrated'} disabled={busied}
+				onclick={() => void look.setPresentation('illustrated')}>Illustrated</button>
+			<button type="button" aria-pressed={presentation?.kind === 'painterly'} disabled={busied}
+				onclick={() => void look.setPresentation('painterly')}>Painterly</button>
 		</div>
 	</div>
 	<p class="reading" data-style-reading>{presentationReading}</p>

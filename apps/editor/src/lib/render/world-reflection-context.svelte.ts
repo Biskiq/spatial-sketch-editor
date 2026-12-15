@@ -10,7 +10,9 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import type { Object3D, Scene } from 'three';
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { LayoutSurfaceRef } from '@portfolio/layout-core/plan';
-import type { SceneSkySource } from '@portfolio/project-model/units';
+import { isGeographicSky, type SceneSkySource } from '@portfolio/project-model/units';
+import { presentationProbeKey, solvePresentationProbe } from './illumination/probe';
+import type { IlluminationField } from './illumination/field';
 import { worldReflectionRequest } from './materials/world-reflection-pmrem';
 import { createReflectionStore, type InstalledReflection } from './resources/reflection-store';
 import {
@@ -152,7 +154,17 @@ export function provideWorldReflections(
 			registrations.map(({ incompleteGeometry }) => incompleteGeometry?.()).find(Boolean) ??
 			(registrations.length === 0 ? 'roots-not-registered' : null),
 	);
-	const releaseOpticalAssets = casters?.subscribe(() => opticalQueries.invalidate('assets'));
+	let skylightIllumination = $state.raw<IlluminationField | null>(null);
+	let probeIllumination = $state.raw<IlluminationField | null>(null);
+	let illuminationWanted = $state(0);
+	let illuminationProductions = 0;
+	let illuminationProbes = 0;
+	let illuminationInvalidations = 0;
+	const releaseOpticalAssets = casters?.subscribe(() => {
+		opticalQueries.invalidate('assets');
+		illuminationInvalidations += 1;
+		scheduleProbe();
+	});
 
 	const skylight = provideSpatialSkylight(
 		() => (void geographicProductRevision, acceptedSky),
@@ -165,7 +177,141 @@ export function provideWorldReflections(
 		},
 		options.publication,
 		opticalQueries,
+		(field) => {
+			if (skylightIllumination?.key !== field?.key) illuminationProductions += 1;
+			skylightIllumination = field;
+		},
 	);
+
+	let probeTimer: ReturnType<typeof setTimeout> | null = null;
+	let probeController: AbortController | null = null;
+	let probeKey: string | null = null;
+	let probeEpoch: ReturnType<typeof opticalQueries.epoch> | null = null;
+	let probeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+	function cancelProbe(): void {
+		if (probeTimer !== null) clearTimeout(probeTimer);
+		probeTimer = null;
+		if (probeRetryTimer !== null) clearTimeout(probeRetryTimer);
+		probeRetryTimer = null;
+		probeController?.abort();
+		probeController = null;
+		probeKey = null;
+		probeEpoch = null;
+	}
+	function retryProbeLater(): void {
+		if (probeRetryTimer !== null || disposed) return;
+		probeRetryTimer = setTimeout(() => {
+			probeRetryTimer = null;
+				if (disposed || untrack(() => illuminationWanted) === 0 || probeIllumination !== null) return;
+			if (untrack(() => captureSuspended)) return;
+			const sky = untrack(() => acceptedSky);
+			if (sky !== null && isGeographicSky(sky)) return;
+			const nextKey = presentationProbeKey({ scene, roots: roots(), sky });
+			if (nextKey === null) {
+				retryProbeLater();
+				return;
+			}
+			cancelProbe();
+			startProbe(nextKey, sky);
+		}, 250);
+	}
+	function startProbe(nextKey: string, sky: SceneSkySource | null): void {
+		probeKey = nextKey;
+		const controller = new AbortController();
+		probeController = controller;
+		probeTimer = setTimeout(() => {
+			probeTimer = null;
+			if (controller.signal.aborted || disposed) return;
+			probeEpoch = opticalQueries.epoch();
+				void solvePresentationProbe({
+				client: opticalQueries,
+				scene,
+				roots: roots(),
+				sky,
+				signal: controller.signal,
+			})
+				.then((field) => {
+								if (controller.signal.aborted || disposed) return;
+					if (probeKey === nextKey) {
+						probeKey = null;
+						probeController = null;
+						probeEpoch = null;
+					}
+					if (field !== null) {
+						illuminationProbes += 1;
+						probeIllumination = field;
+						invalidate();
+						return;
+					}
+					// An acceptance, incomplete asset or cancellation can reject a fit
+					// probe; try again while the World still wants presentation light.
+					retryProbeLater();
+				})
+				.catch((e) => {
+					if (controller.signal.aborted || disposed) return;
+					if (probeKey === nextKey) {
+						probeKey = null;
+						probeController = null;
+						probeEpoch = null;
+					}
+					retryProbeLater();
+				});
+		}, 20);
+	}
+	function scheduleProbe(
+		sky: SceneSkySource | null = untrack(() => acceptedSky),
+		currentGeometry: CompiledLayoutGeometry = untrack(() => geometry),
+	): void {
+		if (disposed) return;
+		if (untrack(() => illuminationWanted) === 0) return;
+		// A hidden or previewing surface does no optical work; its resume effect
+		// schedules the probe again when the surface becomes active.
+		if (untrack(() => captureSuspended)) return;
+		void currentGeometry;
+		if (sky !== null && isGeographicSky(sky)) {
+			cancelProbe();
+			if (probeIllumination !== null) {
+				queueMicrotask(() => {
+					if (!disposed) probeIllumination = null;
+				});
+			}
+			return;
+		}
+		const nextKey = presentationProbeKey({ scene, roots: roots(), sky });
+		if (nextKey === null) return;
+		// A presentation edit changes no optical input: keep the solved field.
+		if (probeKey === nextKey) {
+			// Pending work uses the epoch it was fired in; restart it after a new acceptance.
+			if (probeController === null || probeEpoch === null) return;
+			if (probeEpoch === opticalQueries.epoch()) return;
+		} else if (probeIllumination?.key === nextKey) {
+			return;
+		}
+		cancelProbe();
+		startProbe(nextKey, sky);
+	}
+	$effect(() => {
+		const wanted = illuminationWanted;
+		const sky = acceptedSky;
+		const currentGeometry = geometry;
+		void currentGeometry;
+		if (wanted === 0) return;
+		scheduleProbe(sky, currentGeometry);
+		return () => {
+			if (probeTimer !== null) {
+				clearTimeout(probeTimer);
+				probeTimer = null;
+			}
+			if (probeRetryTimer !== null) {
+				clearTimeout(probeRetryTimer);
+				probeRetryTimer = null;
+			}
+				probeController?.abort();
+			probeController = null;
+			probeKey = null;
+			probeEpoch = null;
+		};
+	});
 
 	const capture = createLocalReflectionCapture({
 		renderer: () => rendererState?.renderer ?? null,
@@ -314,10 +460,15 @@ export function provideWorldReflections(
 			far,
 			originChoice: origin.choice,
 		};
+		const previousRoom = selection?.room ?? null;
+		const roomChanged =
+			previousRoom === null ||
+			previousRoom.roomId !== room.roomId ||
+			boxKey(previousRoom.box) !== boxKey(room.box);
 		selection = { room, plan };
 		// Surfaces and scene models that already hold an analytic binding must
 		// re-evaluate their owner when the local Room is first selected or moves.
-		selectionRevision += 1;
+		if (roomChanged) selectionRevision += 1;
 		pendingPlan = plan;
 		captureRequestedKey = null;
 		localPhase = 'fallback';
@@ -341,6 +492,7 @@ export function provideWorldReflections(
 		wasSuspended = suspended;
 		opticalQueries.invalidate();
 		if (suspended) {
+			cancelProbe();
 			clearFallbackTimer();
 			if (installedLocal?.local === undefined) {
 				epoch += 1;
@@ -348,8 +500,9 @@ export function provideWorldReflections(
 				captureRequestedKey = null;
 				if (sources !== null && rendererState?.renderer !== null) requestFallback();
 			}
-		} else if (installedLocal?.local === undefined) {
-			scheduleRefresh();
+		} else {
+			scheduleProbe();
+			if (installedLocal?.local === undefined) scheduleRefresh();
 		}
 	});
 
@@ -359,6 +512,7 @@ export function provideWorldReflections(
 		layoutIdentity = next;
 		opticalQueries.invalidate();
 		skylight?.geometryChanged();
+		scheduleProbe();
 		untrack(receiversMoved);
 		epoch += 1;
 		scheduleRefresh();
@@ -368,6 +522,7 @@ export function provideWorldReflections(
 		if (skyIdentity === next) return;
 		skyIdentity = next;
 		opticalQueries.invalidate();
+		scheduleProbe();
 		epoch += 1;
 		scheduleRefresh();
 	});
@@ -430,12 +585,14 @@ export function provideWorldReflections(
 			registrations.push(registration);
 			opticalQueries.invalidate();
 			skylight?.geometryChanged();
+			scheduleProbe();
 			scheduleRefresh();
 			return () => {
 				const index = registrations.indexOf(registration);
 				if (index >= 0) registrations.splice(index, 1);
 				opticalQueries.invalidate();
 				skylight?.geometryChanged();
+				scheduleProbe();
 				scheduleRefresh();
 			};
 		},
@@ -443,8 +600,17 @@ export function provideWorldReflections(
 			if (kind === 'source') receiversMoved();
 			opticalQueries.invalidate(kind);
 			skylight?.geometryChanged();
+			scheduleProbe();
 			epoch += 1;
 			scheduleRefresh();
+		},
+		/** Presentation asks for its read-only illumination field lazily. */
+		requestIllumination() {
+			illuminationWanted = untrack(() => illuminationWanted) + 1;
+			scheduleProbe();
+		},
+		get illumination() {
+			return skylightIllumination ?? probeIllumination;
 		},
 		refresh: refreshLocal,
 		get spatialSkylight() {
@@ -538,6 +704,36 @@ export function provideWorldReflections(
 		});
 	}
 
+	if (import.meta.env.DEV) {
+		Object.assign(window, {
+			__biskiqIlluminationControl: {
+				state: () => ({
+					revision,
+					wanted: illuminationWanted,
+					productions: illuminationProductions,
+					probes: illuminationProbes,
+					invalidations: illuminationInvalidations,
+					skylight:
+						skylightIllumination === null
+							? null
+							: {
+								key: skylightIllumination.key,
+								source: skylightIllumination.source,
+								qualified: skylightIllumination.qualified,
+							},
+					probe:
+						probeIllumination === null
+							? null
+							: {
+								key: probeIllumination.key,
+								source: probeIllumination.source,
+								qualified: probeIllumination.qualified,
+							},
+				}),
+			},
+		});
+	}
+
 	if (options.transfer?.() === true) {
 		const owner = Symbol('local-reflection-transfer');
 		const transfer: LocalReflectionTransfer = {
@@ -583,6 +779,14 @@ export function provideWorldReflections(
 
 	onDestroy(() => {
 		disposed = true;
+		if (probeTimer !== null) clearTimeout(probeTimer);
+		probeTimer = null;
+		if (probeRetryTimer !== null) clearTimeout(probeRetryTimer);
+		probeRetryTimer = null;
+		probeController?.abort();
+		probeController = null;
+		probeKey = null;
+		probeEpoch = null;
 		stageLifetime.abort();
 		releaseOpticalAssets?.();
 		opticalQueries.dispose();

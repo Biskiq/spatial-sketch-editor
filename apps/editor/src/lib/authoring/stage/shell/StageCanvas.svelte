@@ -518,7 +518,7 @@ import StageMatGround from './StageMatGround.svelte';
 			onIdentity={scenePick.registerLayoutIdentity} />
 	</T.Group>
 	{/if}
-	<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} />
+	<StyleOverlay {geometry} {scene} {modelUrls} {modelPins} surface="stage" />
 	<!-- The unfolded Wall's body: a Canvas child, never a pick root. -->
 	<StageWallDevelopment {geometry} {datumMeters} {layoutRevision}
 		selected={selection?.reference.domain === 'layout' && selection.reference.subject.kind === 'wall' &&

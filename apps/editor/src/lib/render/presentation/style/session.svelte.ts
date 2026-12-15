@@ -1,12 +1,12 @@
 /**
- * X1 · the session's presentation choice, scoped to one World.
+ * X1 · session-scoped comparison, distinct from accepted authored presentation.
  *
- * A style is a **comparison of the same accepted World**, so it is held per
- * World signature and never written to the document. Two projects open in one
- * session cannot inherit each other's transient style: a different signature
- * has its own (absent) choice. Stage and Preview compute the same signature from
- * the same accepted Scene and geometry, so both surfaces show one treatment
- * without a second authority. Selecting `null` is the physical presentation.
+ * Accepted presentation lives in Scene 26 under `environment.presentation` and
+ * is shared by Stage, Preview, Save and Undo/Redo. This module retains only the
+ * transient, session-scoped A/B overlay used to compare a recipe without
+ * writing the document: it is keyed by World signature, never saved, and a
+ * different World has its own absent comparison. `comparison` is null when the
+ * surface should show the accepted presentation.
  */
 import type { CompiledLayoutGeometry } from '@portfolio/layout-core/geometry';
 import type { RuntimeScene } from '@portfolio/project-model/scene';
@@ -40,10 +40,27 @@ class StyleSession {
 	/** Session-only choices, keyed by World signature. */
 	choices = $state<Record<string, StyleChoice>>({});
 
-	/** The active World's choice; another World never reads this one's. */
-	get choice(): StyleChoice {
+	/** The active World's transient comparison; null means use accepted presentation. */
+	get comparison(): StyleChoice {
 		const key = this.world;
 		return key === null ? null : (this.choices[key] ?? null);
+	}
+
+	/** @deprecated comparison alias retained for session-only callers. */
+	get choice(): StyleChoice {
+		return this.comparison;
+	}
+
+	setComparison(choice: StyleChoice): void {
+		this.apply(choice === null ? null : normalizeStyleRecipe(choice));
+	}
+
+	clearComparison(): void {
+		const key = this.world;
+		if (key === null) return;
+		const next = { ...this.choices };
+		delete next[key];
+		this.choices = next;
 	}
 
 	/** Called by a mounted surface: the accepted World now owns the session. */

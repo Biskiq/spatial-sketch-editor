@@ -47,7 +47,7 @@ type CameraLayers = { readonly layers: { mask: number }; readonly mask: number }
  */
 export function beginSnapshotScene(scene: Scene): () => void {
 	const swapped: { mesh: Mesh; previous: Material; authored: Material }[] = [];
-	const hidden: Mesh[] = [];
+	const hidden: { mesh: Mesh; visible: boolean }[] = [];
 	scene.traverse((object) => {
 		const mesh = object as Object3D & { material?: unknown };
 		if (Array.isArray(mesh.material) || mesh.material === null || mesh.material === undefined)
@@ -57,7 +57,7 @@ export function beginSnapshotScene(scene: Scene): () => void {
 		if (quiet === null) return;
 		const authored = quiet.kind === 'hide' ? quiet.authored : quiet.material;
 		if (authored === undefined) {
-			hidden.push(mesh as Mesh);
+			hidden.push({ mesh: mesh as Mesh, visible: (mesh as Mesh).visible });
 			(mesh as Mesh).visible = false;
 			return;
 		}
@@ -66,7 +66,7 @@ export function beginSnapshotScene(scene: Scene): () => void {
 		(mesh as Mesh).material = authored;
 	});
 	return () => {
-		for (const mesh of hidden) mesh.visible = true;
+		for (const record of hidden) record.mesh.visible = record.visible;
 		// Restore only what this unit still owns: an owner that replaced the
 		// material during the draw keeps its newer material.
 		for (const record of swapped)
@@ -86,14 +86,14 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 	// capture sees the world it transmits) and the mirror draws its authored metal
 	// for the whole synchronous unit.
 	const swapped: { mesh: Mesh; previous: Material }[] = [];
-	const hidden: Mesh[] = [];
+	const hidden: { mesh: Mesh; visible: boolean }[] = [];
 	scene.traverse((object) => {
 		const mesh = object as Object3D & { material?: unknown };
 		if (!Array.isArray(mesh.material)) {
 			const quiet = captureQuietOf(mesh.material);
 			const current = mesh.material as Material | null | undefined;
 			if (quiet?.kind === 'hide') {
-				hidden.push(mesh as unknown as Mesh);
+				hidden.push({ mesh: mesh as unknown as Mesh, visible: (mesh as unknown as Mesh).visible });
 				(mesh as unknown as Mesh).visible = false;
 			} else if (
 				quiet?.kind === 'material' &&
@@ -167,7 +167,7 @@ export function beginCaptureScene(scene: Scene, roots: readonly Object3D[]): () 
 	}
 
 	return () => {
-		for (const mesh of hidden) mesh.visible = true;
+		for (const record of hidden) record.mesh.visible = record.visible;
 		for (const record of swapped) record.mesh.material = record.previous;
 		for (const record of materials) {
 			if (record.envMapIntensity !== undefined)

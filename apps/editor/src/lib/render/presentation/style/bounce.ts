@@ -15,12 +15,14 @@ import type { LinearRgb } from '../reproduction';
 import { STYLE_BOUNCE_GAIN_MAX, type StyleBounceEmphasis } from './recipe';
 
 /** The reserved contribution names. A named term may never repeat one. */
-export const PHYSICAL_TERM_NAMES = ['direct', 'first-diffuse', 'higher-diffuse'] as const;
+export const PHYSICAL_TERM_NAMES = ['sky', 'direct', 'first-diffuse', 'higher-diffuse'] as const;
 
 type Vec3 = readonly [number, number, number];
 
 export type QualifiedContributions = {
-	/** The accepted direct term. */
+	/** Unreflected environment radiance, when the producer separates it. */
+	readonly sky?: LinearRgb;
+	/** The accepted direct term from every emitter family. */
 	readonly direct: LinearRgb;
 	/** The first diffuse bounce, separately retained. */
 	readonly firstDiffuse: LinearRgb;
@@ -51,12 +53,14 @@ function add(target: Vec3, source: Vec3, scale = 1): [number, number, number] {
 /** The exact physical grouping: every contribution once, gains of 1. */
 export function physicalContributions(sample: QualifiedContributions): [number, number, number] | null {
 	if (
+		(sample.sky !== undefined && !finiteNonNegative(sample.sky)) ||
 		!finiteNonNegative(sample.direct) ||
 		!finiteNonNegative(sample.firstDiffuse) ||
 		!finiteNonNegative(sample.higherDiffuse)
 	)
 		return null;
 	let sum: [number, number, number] = [0, 0, 0];
+	if (sample.sky !== undefined) sum = add(sum, sample.sky);
 	sum = add(sum, sample.direct);
 	sum = add(sum, sample.firstDiffuse);
 	sum = add(sum, sample.higherDiffuse);
@@ -84,13 +88,20 @@ export function artisticEmphasis(
 	const higher = finiteGain(bounce.higherDiffuse);
 	if (first === null || higher === null) return null;
 	if (
+		(sample.sky !== undefined && !finiteNonNegative(sample.sky)) ||
 		!finiteNonNegative(sample.direct) ||
 		!finiteNonNegative(sample.firstDiffuse) ||
 		!finiteNonNegative(sample.higherDiffuse)
 	)
 		return null;
-	const terms: string[] = ['direct'];
-	let sum: [number, number, number] = add([0, 0, 0], sample.direct);
+	const terms: string[] = [];
+	let sum: [number, number, number] = [0, 0, 0];
+	if (sample.sky !== undefined) {
+		terms.push('sky');
+		sum = add(sum, sample.sky);
+	}
+	terms.push('direct');
+	sum = add(sum, sample.direct);
 	if (first > 0) terms.push(`first-diffuse×${first.toFixed(3)}`);
 	sum = add(sum, sample.firstDiffuse, first);
 	if (higher > 0) terms.push(`higher-diffuse×${higher.toFixed(3)}`);

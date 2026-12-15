@@ -47,6 +47,19 @@ function visible(object: Object3D): boolean {
 
 const round = (v: number) => Number(v.toPrecision(9));
 
+function roundedKeyValue(value: unknown): unknown {
+	// Absolute 1e-6 quantization: relative precision would preserve noise on
+	// near-zero components (a direction z of -2.87e-17 vs -2.94e-17).
+	if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value;
+	if (Array.isArray(value)) return value.map(roundedKeyValue);
+	if (value !== null && typeof value === 'object') {
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, roundedKeyValue(item)])
+		);
+	}
+	return value;
+}
+
 /**
  * V1 (and so D1's patches and rays) reads an alpha map's red channel, as three
  * r187's node opacity path does; LF5's surface coverage keeps its legacy green
@@ -98,7 +111,9 @@ export function participantReflectance(entries: Entries): {
 			table.set(material.uuid, entry);
 			return `${JSON.stringify('wet' in entry ? [entry.wet, entry.wetRho?.map(round)] : null)}:${entry.rho.map(round).join(',')}:${entry.labels.join('+')}`;
 		});
-		parts.push(`${(mesh as Mesh).uuid}=${slots.join('|')}`);
+		// Reflectance identity is the ordered slot values, not a runtime mesh UUID:
+		// the same World must key identically on the Stage, in Preview and after reopen.
+		parts.push(slots.join('|'));
 	}
 	return { table: [...table], key: parts.join(';') };
 }
@@ -137,13 +152,19 @@ export function punctualSources(scene: Scene): {
 			light.color.b * light.intensity,
 		];
 		light.getWorldPosition(position);
+		// Authored lights carry their Scene entity id; a generated sun falls back
+		// to its stable name/type. A runtime object UUID would make the optical key
+		// differ between the Stage, Preview and a cold reopen of the same World.
+		const sourceKey =
+			(light.userData as { sourceId?: unknown }).sourceId ??
+			(light.name.length > 0 ? light.name : light.type);
 		if (light.isRectAreaLight) {
 			const [x, y] = axesOf(light);
 			const shadow = light.userData.castShadowRequest !== false;
 			if (!shadow) labels.add('artistic-shadow-off');
 			lights.push({
 				kind: 'rect',
-				key: light.uuid,
+				key: String(sourceKey),
 				emitter: rectFromFrame(
 					[position.x, position.y, position.z],
 					x,
@@ -161,7 +182,7 @@ export function punctualSources(scene: Scene): {
 			const d = position.clone().sub(target).normalize();
 			lights.push({
 				kind: 'distant',
-				key: light.uuid,
+				key: String(sourceKey),
 				direction: [d.x, d.y, d.z],
 				irradiance: radiant,
 			});
@@ -172,7 +193,7 @@ export function punctualSources(scene: Scene): {
 			| undefined;
 		const point: Extract<DiffuseLight, { kind: 'point' }> = {
 			kind: 'point',
-			key: light.uuid,
+			key: String(sourceKey),
 			position: [position.x, position.y, position.z],
 			intensity: photometric
 				? [
@@ -214,6 +235,11 @@ export function punctualSources(scene: Scene): {
 	return {
 		lights,
 		labels: [...labels],
-		key: JSON.stringify([lights, [...labels]]),
+		// A shared World must key identically on the Stage, in Preview and after
+		// reopen. World matrices can differ in the last bits between renderers
+		// (for example a sun direction of 0.4694715627858908 vs ...86), so the
+		// optical identity carries quantized inputs while the solver keeps the
+		// full-precision values above.
+		key: JSON.stringify([roundedKeyValue(lights), [...labels]]),
 	};
 }

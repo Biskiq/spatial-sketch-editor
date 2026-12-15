@@ -27,7 +27,8 @@ import { layoutWallChart } from '$lib/render/correspondence/layout-correspondenc
 import { triangleLocalDomain } from '$lib/render/correspondence/triangle-local-chart';
 import { importStyleDomains, type ImportStyleOccurrence } from './import-domains';
 import { chartStyleLayout, type ChartMarkOptions, type StyleLayout } from './marks';
-import { createStyleLighting } from './illumination';
+import { sampleStyleIllumination } from './illumination';
+import type { IlluminationField } from '$lib/render/illumination/field';
 import { styleIdentity, type StyleRecipe } from './recipe';
 
 type Vec3 = readonly [number, number, number];
@@ -206,6 +207,7 @@ export function createStyleSurfaceSource(input: {
 	readonly scene: RuntimeScene | null;
 	readonly imports?: readonly ImportStyleOccurrence[];
 }): StyleSurfaceSource {
+	// The optional `illumination` option is supplied per layout call, never stored.
 	const walls = wallDomains(input.geometry);
 	const roomDomains = roomStyleDomains(input.geometry);
 	const primitives = primitiveStyleDomains(input.scene);
@@ -228,17 +230,28 @@ export function createStyleSurfaceSource(input: {
 	return {
 		layout(recipe, options = {}) {
 			if (disposed) throw new Error('the style surface source has been disposed');
-			// The light field is scene state, not recipe state: the cache key names
-			// both, so a relight cannot reuse a layout built under other lights.
-			const lighting = options.lightAt === undefined
-				? createStyleLighting(input.scene, recipe.bounce)
-				: null;
-			const key = `${styleIdentity(recipe)}|${lighting?.key ?? 'caller-light'}`;
+			// The illumination field is optical state, not recipe state: the cache key
+			// names both, so a relight cannot reuse a layout built under other light.
+			const { illumination = null, ...markOptions } = options as ChartMarkOptions & {
+				readonly illumination?: IlluminationField | null;
+			};
+			const lightAt =
+				options.lightAt ??
+					(illumination === null
+						? undefined
+						: (position: Vec3, normal: Vec3) =>
+								sampleStyleIllumination(
+									illumination,
+									position,
+									normal,
+									recipe.bounce,
+								));
+			const key = `${styleIdentity(recipe)}|${illumination?.key ?? 'no-field'}${options.lightAt ? '|caller-light' : ''}`;
 			const hit = cache.get(key);
 			if (hit !== undefined) return hit;
 			const layout = chartStyleLayout(domains, recipe, {
-				...options,
-				...(lighting === null ? {} : { lightAt: lighting.sample }),
+				...markOptions,
+				...(lightAt === undefined ? {} : { lightAt }),
 			});
 			cache.set(key, layout);
 			return layout;

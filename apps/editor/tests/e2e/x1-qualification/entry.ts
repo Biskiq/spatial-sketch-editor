@@ -23,7 +23,6 @@ import {
   RGBAFormat,
   RenderTarget,
   UnsignedByteType,
-  Vector3,
 } from "three";
 import { MeshStandardNodeMaterial, WebGPURenderer } from "three/webgpu";
 import { createStyleOverlay } from "$lib/render/presentation/style/overlay";
@@ -37,6 +36,9 @@ import {
   type StyleRecipe,
 } from "$lib/render/presentation/style/recipe";
 import { STYLE_RENDER_LAYER } from "$lib/render/render-layers";
+import { createWorldOpticalQueries } from "$lib/render/optics/client";
+import { solvePresentationProbe } from "$lib/render/illumination/probe";
+import type { IlluminationField } from "$lib/render/illumination/field";
 import {
   IMPORTED_PIN,
   ROOM,
@@ -176,27 +178,30 @@ scene.add(overlay.object3d);
 
 const layouts = new Map<string, StyleLayout>();
 
-/** Scene-relative linear light from the same three lights that shade the room. */
-const WARM: [number, number, number] = [1, 0.9, 0.74];
-const COOL: [number, number, number] = [0.72, 0.84, 1];
-function lightAt(
-  position: readonly [number, number, number],
-  normal: readonly [number, number, number],
-): { luminance: number; tint: [number, number, number] } {
-  const p = new Vector3(position[0], position[1], position[2]);
-  const n = new Vector3(normal[0], normal[1], normal[2]);
-  const sunDirection = sun.position.clone().sub(p).normalize();
-  const fillDirection = fill.position.clone().sub(p).normalize();
-  const key = Math.max(0, n.dot(sunDirection)) * sun.intensity;
-  const bounce = Math.max(0, n.dot(fillDirection)) * fill.intensity;
-  const ambient = 1.1 * 0.28;
-  const luminance = key + bounce * 0.85 + ambient;
-  const tint: [number, number, number] = [
-    key * WARM[0] + bounce * COOL[0] + ambient,
-    key * WARM[1] + bounce * COOL[1] + ambient,
-    key * WARM[2] + bounce * COOL[2] + ambient,
-  ];
-  return { luminance, tint };
+// The production optical client and the shared D1 presentation field. The
+// harness owns no lighting approximation: marks consume the same solved
+// scene-linear transport (direct, sky, first and higher diffuse) the product
+// publishes to presentation.
+const optical = createWorldOpticalQueries(() => [surfaceGroup]);
+let illumination: IlluminationField | null = null;
+let fieldGeneration = 0;
+const fieldControllers: AbortController[] = [];
+
+async function solveField(): Promise<void> {
+  scene.updateMatrixWorld(true);
+  for (const controller of fieldControllers.splice(0)) controller.abort();
+  const controller = new AbortController();
+  fieldControllers.push(controller);
+  const generation = ++fieldGeneration;
+  optical.invalidate('source');
+  const next = await solvePresentationProbe({
+    client: optical,
+    scene,
+    		roots: [surfaceGroup],
+    sky: null,
+    signal: controller.signal,
+  });
+  if (generation === fieldGeneration) illumination = next;
 }
 
 function layoutFor(recipe: StyleRecipe): StyleLayout {
@@ -205,7 +210,7 @@ function layoutFor(recipe: StyleRecipe): StyleLayout {
   if (layout === undefined) {
     layout = chartStyleLayout(domains, normalizeStyleRecipe(recipe), {
       levels: 4,
-      lightAt,
+      illumination,
     });
     layouts.set(key, layout);
   }
@@ -305,6 +310,7 @@ function measureFrames(count: number): Promise<number> {
   });
 }
 
+await solveField();
 apply("physical");
 layoutFor(STYLE_PRESETS.illustrated);
 layoutFor(STYLE_PRESETS.painterly);
@@ -332,6 +338,7 @@ window.x1 = {
     openingShift = shift;
     domains = buildDomains();
     rebuildSurfaces();
+    await solveField();
     layouts.clear();
     apply(style);
     await measureFrames(6);
@@ -340,6 +347,7 @@ window.x1 = {
     imported = { ...imported, x };
     domains = buildDomains();
     rebuildSurfaces();
+    await solveField();
     layouts.clear();
     apply(style);
     await measureFrames(6);
@@ -348,6 +356,7 @@ window.x1 = {
     imported = { ...imported, pin };
     domains = buildDomains();
     rebuildSurfaces();
+    await solveField();
     layouts.clear();
     apply(style);
     await measureFrames(6);
@@ -383,6 +392,7 @@ window.x1 = {
   relight: async () => {
     sun.position.set(-4, 6.5, 5.5);
     fill.position.set(6, 2.3, 4);
+    await solveField();
     layouts.clear();
     apply(style);
     await measureFrames(6);
@@ -401,6 +411,14 @@ window.x1 = {
   opening: () => openingReport(),
   artworkRegion: () => artworkRegion(),
   stats: () => ({
+    illumination:
+      illumination === null
+        ? null
+        : {
+            key: illumination.key,
+            source: illumination.source,
+            qualified: illumination.qualified,
+          },
     ...(plate ?? {
       name: style,
       marks: 0,

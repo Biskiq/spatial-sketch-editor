@@ -17,9 +17,11 @@
 	import { isSceneModelEntity, type RuntimeScene } from '@portfolio/project-model/scene';
 	import { T } from '@threlte/core';
 	import { styleSession, worldSignature } from '$lib/render/presentation/style/session.svelte';
+	import { styleRecipeOfPresentation } from '$lib/render/presentation/style/recipe';
 	import type { ImportStyleOccurrence } from '$lib/render/presentation/style/import-domains';
 	import { createStyleOverlay } from '$lib/render/presentation/style/overlay';
 	import { createStyleSurfaceSource } from '$lib/render/presentation/style/surface-source';
+	import { useWorldReflections } from '$lib/render/world-reflection-context.svelte';
 	import { STYLE_RENDER_LAYER } from '$lib/render/render-layers';
 
 	let {
@@ -27,7 +29,8 @@
 		scene = null,
 		modelUrls = null,
 		modelPins = null,
-		enableStyleLayer = false
+		enableStyleLayer = false,
+		surface = 'stage'
 	}: {
 		geometry: CompiledLayoutGeometry;
 		scene?: RuntimeScene | null;
@@ -37,10 +40,34 @@
 		modelPins?: ReadonlyMap<string, string> | null;
 		/** The Preview camera has no Stage mask: it enables the style layer here. */
 		enableStyleLayer?: boolean;
+		/** DEV inspection identity, so a hidden Preview never masks the Stage's stats. */
+		surface?: 'stage' | 'preview';
 	} = $props();
+	function publishStats(value: unknown): void {
+		if (!import.meta.env.DEV) return;
+		const global = globalThis as { __biskiqStyleStatsBySurface?: Record<string, unknown> };
+		const bySurface = (global.__biskiqStyleStatsBySurface ??= {});
+		bySurface[surface] = value;
+	}
 
 	const { invalidate, camera } = useThrelte();
+	const worldReflections = useWorldReflections();
+	// Accepted Scene 26 presentation is the authority; session comparison is a
+	// transient A/B overlay only and never writes the document.
+	const acceptedRecipe = $derived.by(() => styleRecipeOfPresentation(scene?.environment?.presentation));
+	const comparison = $derived(styleSession.comparison);
+	const effectiveRecipe = $derived(
+		scene?.environment?.treatment !== undefined ? null : (comparison ?? acceptedRecipe),
+	);
 	const overlay = createStyleOverlay();
+
+	// Ask the World scope for its read-only illumination only while a style is
+	// shown and no optical field is available yet. A presentation edit never
+	// re-solves optical transport.
+	$effect(() => {
+		if (effectiveRecipe === null) return;
+		if ((worldReflections?.illumination ?? null) === null) worldReflections?.requestIllumination();
+	});
 	const NO_IMPORTS: readonly ImportStyleOccurrence[] = [];
 	let source: ReturnType<typeof createStyleSurfaceSource> | null = null;
 	let sourceGeometry: CompiledLayoutGeometry | null = null;
@@ -52,9 +79,17 @@
 
 	$effect(() => {
 		if (!enableStyleLayer) return;
-		const current = camera.current;
+		// `camera.current` is untracked; subscribe so the layer follows makeDefault cameras.
+		let current = camera.current;
 		current?.layers.enable(STYLE_RENDER_LAYER);
+		const unsubscribe = camera.subscribe((next) => {
+			if (next === current) return;
+			current?.layers.disable(STYLE_RENDER_LAYER);
+			current = next;
+			current?.layers.enable(STYLE_RENDER_LAYER);
+		});
 		return () => {
+			unsubscribe();
 			current?.layers.disable(STYLE_RENDER_LAYER);
 		};
 	});
@@ -74,7 +109,7 @@
 		const pins = modelPins;
 		const models = currentScene === null ? [] : currentScene.entities.filter(isSceneModelEntity);
 		if (
-			styleSession.choice === null ||
+			effectiveRecipe === null ||
 			currentScene === null ||
 			urls === null ||
 			pins === null ||
@@ -122,8 +157,8 @@
 		// Flat and Clay are inspection treatments of the same World. The
 		// expressive presentation is a reading of the physical World, so an
 		// inspection treatment wins and the style is absent, not composited.
-		const inspection = scene?.environment?.treatment !== undefined;
-		const recipe = inspection ? null : styleSession.choice;
+		const recipe = effectiveRecipe;
+		const illumination = worldReflections?.illumination ?? null;
 		if (recipe === null) {
 			if (overlay.stats().visible) {
 				overlay.clear();
@@ -134,9 +169,7 @@
 			sourceGeometry = null;
 			sourceScene = undefined;
 			sourceImports = null;
-			if (import.meta.env.DEV) {
-				(globalThis as { __biskiqStyleStats?: unknown }).__biskiqStyleStats = null;
-			}
+			publishStats(null);
 			return;
 		}
 		const importList = imports;
@@ -151,25 +184,43 @@
 			sourceGeometry = geometry;
 			sourceScene = scene;
 			sourceImports = importList;
-			if (import.meta.env.DEV) {
-				(globalThis as { __biskiqStyleStats?: unknown }).__biskiqStyleStats = source.stats();
-			}
+			publishStats(source.stats());
 		}
-		overlay.update(source.layout(recipe), recipe);
-		invalidate();
-	});
+					const layout = source.layout(recipe, { illumination });
+			overlay.update(layout, recipe);
+			if (import.meta.env.DEV) {
+				publishStats({
+					...source.stats(),
+					presentation: recipe.kind,
+					accepted: acceptedRecipe?.kind ?? 'physical',
+					comparison: comparison?.kind ?? null,
+					hasAcceptedRecord: scene?.environment?.presentation !== undefined,
+					marks: layout.marks.length,
+					segments: layout.segments.length,
+					layoutIdentity: layout.identity,
+					illumination:
+						illumination === null
+							? null
+							: {
+									key: illumination.key,
+									source: illumination.source,
+									qualified: illumination.qualified,
+								},
+					overlay: overlay.stats(),
+				});
+			}
+			invalidate();
+		});
 
 	$effect(() => () => {
 		importGeneration += 1;
 		overlay.dispose();
 		source?.dispose();
 		source = null;
-		if (import.meta.env.DEV) {
-			(globalThis as { __biskiqStyleStats?: unknown }).__biskiqStyleStats = null;
-		}
+		publishStats(null);
 	});
 </script>
 
-{#if styleSession.choice !== null}
+{#if effectiveRecipe !== null}
 	<T is={overlay.object3d} />
 {/if}

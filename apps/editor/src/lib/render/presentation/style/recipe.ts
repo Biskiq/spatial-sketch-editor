@@ -189,3 +189,44 @@ export function styleIdentity(recipe: StyleRecipe | null): string {
 export type StyleChoice = StyleRecipe | null;
 
 export const PHYSICAL_STYLE: StyleChoice = null;
+
+/** Convert the persisted Scene presentation record into the runtime recipe. */
+export function styleRecipeOfPresentation(
+	presentation: import('@portfolio/project-model/units').ScenePresentation | null | undefined,
+): StyleChoice {
+	if (presentation === null || presentation === undefined) return null;
+	return normalizeStyleRecipe({
+		kind: presentation.kind,
+		seed: presentation.seed,
+		markMeters: presentation.markMeters,
+		edge: presentation.edge,
+		tone: presentation.tone,
+		palette: presentation.palette,
+		...(presentation.bounce === undefined ? {} : { bounce: presentation.bounce }),
+	});
+}
+
+/** Convert a recipe into the exact Scene 26 presentation record; physical is null. */
+export function stylePresentationOfRecipe(
+	recipe: StyleChoice,
+): import('@portfolio/project-model/units').ScenePresentation | null {
+	if (recipe === null) return null;
+	const normalized = normalizeStyleRecipe(recipe);
+	return {
+		kind: normalized.kind,
+		seed: normalized.seed,
+		markMeters: normalized.markMeters,
+		edge: normalized.edge,
+		tone: normalized.tone,
+		palette: normalized.palette,
+		...(normalized.bounce === undefined
+			? {}
+			: {
+					bounce: {
+						kind: 'artistic' as const,
+						firstDiffuse: normalized.bounce.firstDiffuse,
+						higherDiffuse: normalized.bounce.higherDiffuse,
+					},
+				}),
+	};
+}
