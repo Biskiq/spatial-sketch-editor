@@ -139,6 +139,9 @@ export function cloneRow(row: RayRow): RayRow {
 		origin: row.origin.slice(),
 		direction: row.direction.slice(),
 		transmission: row.transmission.slice(),
+		weight: row.weight.slice(),
+		pdf: row.pdf.slice(),
+		portal: row.portal.slice(),
 	};
 }
 
@@ -213,6 +216,9 @@ export const rowBytes = (row: RayRow) =>
 	row.distance.byteLength +
 	row.origin.byteLength +
 	row.direction.byteLength +
-	row.transmission.byteLength;
+	row.transmission.byteLength +
+	row.weight.byteLength +
+	row.pdf.byteLength +
+	row.portal.byteLength;
 export const shadowBytes = (row: ShadowRow) =>
 	row.start.byteLength + row.end.byteLength + row.value.byteLength + row.uncertain.byteLength;

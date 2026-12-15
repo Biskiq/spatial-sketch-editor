@@ -9,7 +9,8 @@ import type { Vec3 } from '../atmosphere/types';
 /** A Vec3 from a per-component function. */
 export const vec3 = (f: (k: number) => number): Vec3 => [f(0), f(1), f(2)];
 
-const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19];
+/** Dimensions 0–7 are the D1 contract; 8–15 are D3 proposals and later streams. */
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
 
 export function hashString(text: string): number {
 	let h = 0x811c9dc5;
@@ -47,6 +48,15 @@ export function stream(seed: number, key: string) {
 		const value = radicalInverse(index + 1, PRIMES[dimension]!) + shifts[dimension]!;
 		return value - Math.floor(value);
 	};
+}
+
+/**
+ * A stream under a named sampling domain. Area/proposal rows keep `domain = ''`
+ * (the original D1 key). Adaptive histogram batches use an epoch domain so
+ * training rays and the proposal's measurement rays use distinct CP shifts.
+ */
+export function streamForKey(seed: number, key: string, domain: string) {
+	return stream(seed, domain ? `${key}|${domain}` : key);
 }
 
 /** Orthonormal tangent frame (t, b) about unit `n`. */

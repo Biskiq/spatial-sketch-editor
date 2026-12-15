@@ -22,6 +22,8 @@ import {
 	type PaneRefusal,
 } from '../optical/pane-admission';
 import { worldTriangles } from '../optical/pane-geometry';
+import { transformAperture } from '../layout-apertures';
+import type { OpticalAperture } from './types';
 
 const ATTRIBUTES = ['normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color'];
 const ALL_ATTRIBUTES = ['position', ...ATTRIBUTES];
@@ -378,6 +380,7 @@ export function createOpticalCapture() {
 		const payload = new Map<string, MeshBytes>();
 		const resolved = new Map<string, OpticalMaterial>();
 		const unqualified: string[] = [];
+		const apertures = new Map<string, OpticalAperture>();
 		const coverage = captureCoverage(previous?.coveragePlanes);
 		let bytes = 0;
 
@@ -450,6 +453,7 @@ export function createOpticalCapture() {
 				meshes.add(entry.key);
 			}
 			const localRoles = roleTable(geometry);
+			const declared = geometry.userData.opticalApertures as readonly OpticalAperture[] | undefined;
 			const local = new Matrix4();
 			for (let index = 0; index < instances; index++) {
 				const world = mesh.matrixWorld.clone();
@@ -464,6 +468,18 @@ export function createOpticalCapture() {
 				}
 				const id = instanced.isInstancedMesh ? path + '/instance/' + index : path;
 				if (occurrences.has(id)) throw new Error('duplicate-occurrence');
+				if (declared && declared.length > 0) {
+					for (const aperture of declared) {
+						const placed = instanced.isInstancedMesh
+							? transformAperture(
+									aperture,
+									world.elements.slice(12, 15) as [number, number, number],
+									world.elements,
+								)
+							: aperture;
+						apertures.set(placed.id, placed);
+					}
+				}
 				// A pane's admission is occurrence-specific, so its material variant is
 				// resolved here, after the instance's world matrix is known.
 				let materialIds = baseIds;
@@ -514,6 +530,7 @@ export function createOpticalCapture() {
 				? [...previous.occurrences.keys()].filter((id) => !occurrences.has(id))
 				: [],
 			unqualified,
+			apertures: [...apertures.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 		};
 		return {
 			update,

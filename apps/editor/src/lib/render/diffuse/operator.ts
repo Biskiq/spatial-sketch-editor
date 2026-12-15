@@ -43,7 +43,7 @@ export function countRows(rows: readonly RayRow[], fog?: Fog) {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
 			const t = row.target[k]!;
-			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + rayBeer(fog, row, k));
+			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + row.weight[k]! * rayBeer(fog, row, k));
 		}
 		return counts;
 	});

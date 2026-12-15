@@ -14,19 +14,11 @@
 import type { OpticalScene } from '../optics/scene';
 import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { DisplayProduct, DisplayRequest } from './display';
-import {
-	buildPatchSet,
-	castInto,
-	emptyRow,
-	extendRow,
-	globalPatch,
-	recount,
-	type RayRow,
-} from './exchange';
+import { buildPatchSet, globalPatch } from './exchange';
 import { patchOfHit } from './patches';
 import type { Vec3 } from '../atmosphere/types';
 import { applyGather, compressGather } from './gather';
-import { buildOperator, disagreement } from './operator';
+import { buildOperator } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -44,13 +36,18 @@ import {
 	type State,
 	shadowPhase,
 } from './passes';
-import { stream, vec3 } from './random';
-import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
+import { vec3 } from './random';
+import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, type Solution, solve } from './solve';
-import { precipitation } from '../weather/bake';
-import { saturation } from '@portfolio/project-model/materials';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
+import { newPortalStats } from './portal';
+import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
+import { exchangePhase } from './exchange-phase';
+import { prepareReflectance } from './reflectance-phase';
+import type { PortalTable } from './portal';
+import { stageBaselines } from './paired';
+import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import {
 	type Components,
 	DEFAULT_OPTIONS,
@@ -155,6 +152,9 @@ export class DiffuseEngine {
 	#generation = 0;
 	/** Exact-identity factorization reuse across updates of this engine. */
 	#factors = new FactorCache(4);
+	/** G3 sky proposal cache, keyed by the accepted source identity. */
+	#samplerKey = '';
+	#sampler: SkySampler | null = null;
 	readonly options: DiffuseOptions;
 
 	constructor(options: Partial<DiffuseOptions> = {}) {
@@ -175,8 +175,27 @@ export class DiffuseEngine {
 			s.operator.observed.buffer,
 		]);
 		for (const row of s.rows)
-			for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+			for (const a of [
+				row.target,
+				row.distance,
+				row.origin,
+				row.direction,
+				row.transmission,
+				row.weight,
+				row.pdf,
+				row.portal,
+			])
 				out.add(a.buffer);
+		for (const portal of s.portal?.portals ?? [])
+			for (const a of [...portal.measured, ...portal.probability, ...portal.cdf, portal.lookup])
+				out.add(a.buffer);
+		for (const baseline of s.paired?.baselines.values() ?? []) {
+			out.add(baseline.directions.buffer);
+			out.add(baseline.weight.buffer);
+			out.add(baseline.sky.buffer);
+			out.add(baseline.first.buffer);
+			out.add(baseline.rest.buffer);
+		}
 		return out;
 	}
 
@@ -204,10 +223,17 @@ export class DiffuseEngine {
 		};
 	}
 
+	/** The pinned D3 proposal this engine would sample next, or null. */
+	portalTable(): PortalTable | null {
+		return this.#state?.portal ?? null;
+	}
+
 	/** Drop every retained dependency (next update is cold). */
 	reset() {
 		this.#withheld = null;
 		this.#state = null;
+		this.#sampler = null;
+		this.#samplerKey = '';
 	}
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
@@ -250,8 +276,33 @@ export class DiffuseEngine {
 			o.seed,
 			o.offset,
 			o.projection,
+			o.portals,
+			o.portalResolution,
+			o.portalShare,
+			o.skyShare,
+			o.portalExchange,
+			o.portalGather,
+			o.paired,
+			o.pairedBudgetBytes,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
+		const fog = request.sources.fog;
+		const radiance = skyRadiance(request.sources.sky, fog);
+		if (request.sources.sky && o.skyShare > 0 && this.#samplerKey !== request.sources.key) {
+			this.#samplerKey = request.sources.key;
+			this.#sampler = createSkySampler((d) => radiance(d));
+		}
+		const portalStats = newPortalStats();
+		const portalEpoch = previous?.portalEpoch ?? 0;
+		const { guide, exchangeGuide, gatherGuide } = preparePortalGuides({
+			scene,
+			options: o,
+			previousPortal: previous?.portal ?? null,
+			sampler: this.#sampler,
+			sourceKey: request.sources.key,
+			stats: portalStats,
+			epoch: portalEpoch,
+		});
 
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
@@ -280,71 +331,22 @@ export class DiffuseEngine {
 		}));
 		await lap('patches');
 
-		// Exchange records: carry, invalidate, recast, birth.
-		let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
-		const rows: RayRow[] = [];
-		for (const [i, patch] of set.patches.entries()) {
-			await checkpoint();
-			const old = previous ? samePatch(previous.set, patch, reused) : undefined;
-			if (old === undefined) {
-				exchangeChanged = true;
-				const row = emptyRow(patch.key);
-				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
-				rows.push(row);
-				continue;
-			}
-			const row = cloneRow(previous!.rows[old]!);
-			if (old !== i) exchangeChanged = true;
-			const stale = staleRecords(row, previous!.set, set, reused, boxes);
-			if (stale.length) {
-				exchangeChanged = true;
-				const sample = stream(o.seed, patch.key);
-				const occurrence = scene.occurrences.get(patch.path)!;
-				for (const k of stale)
-					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange);
-				work.exchange.recast += stale.length;
-				recount(row);
-			}
-			work.exchange.retained += row.stored - stale.length;
-			rows.push(row);
-		}
-		await lap('exchange');
-
-		// Deterministic refinement replayed on retained prefixes.
-		const before = rows.map((row) => row.cast);
-		for (const [i, row] of rows.entries()) {
-			await checkpoint();
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
-		}
-		for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
-			const z = disagreement(set, rows);
-			let refined = 0;
-			for (const [i, row] of rows.entries())
-				if (z[i]! > 2 && row.cast < o.maxRays) {
-					await checkpoint();
-					extendRow(
-						scene,
-						set,
-						i,
-						row,
-						Math.min(o.maxRays, row.cast * 2),
-						o.seed,
-						o.offset,
-						work.exchange,
-					);
-					refined++;
-				}
-			if (!refined) break;
-		}
-		rows.forEach((row, i) => {
-			if (row.cast !== before[i]) {
-				exchangeChanged = true;
-				if (row.cast > o.rays) work.refinedRows++;
-			}
+		// Exchange records: carry, invalidate, recast, birth, then deterministic
+		// refinement replayed on retained prefixes.
+		const { rows, exchangeChanged } = await exchangePhase({
+			scene,
+			set,
+			previous,
+			reused,
+			boxes,
+			options: o,
+			work,
+			guide: exchangeGuide,
+			checkpoint,
 		});
+		await lap('exchange');
 		await lap('refine');
 
-		const fog = request.sources.fog;
 		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
 			!exchangeChanged && previous && previous.mediumKey === mediumKey
@@ -380,12 +382,11 @@ export class DiffuseEngine {
 		await lap('hierarchy');
 		await lap('operator');
 
-		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, checkpoint };
+		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint };
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
 		const h0 = new Float64Array(3 * n);
-		const radiance = skyRadiance(request.sources.sky, fog);
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
@@ -394,41 +395,7 @@ export class DiffuseEngine {
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
-		if (fog?.length) {
-			labels.add('fog-spatial-quadrature');
-			labels.add('fog-extinction-only-surface-transport');
-		}
-		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
-		const rho = new Float64Array(3 * n);
-		const sheltering = { uncertain: 0 };
-		set.patches.forEach((patch, i) => {
-			const entry = request.reflectance.get(patch.material);
-			if (!entry) labels.add('missing-reflectance');
-			for (const label of entry?.labels ?? []) labels.add(label);
-			if (entry?.wet) {
-				const amount = request.sources.sky?.field.weather?.layer.precipitation ?? 0;
-				const exposure =
-					amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid, sheltering) : 0;
-				const s = saturation(entry.wet, amount, exposure);
-				// A wet entry without its own integrated ρ is reported, never guessed.
-				if (!entry.wetRho) labels.add('missing-wet-reflectance');
-				const wet = entry.wetRho ?? entry.rho;
-				rho.set(
-					entry.rho.map((a, c) => a * (1 - s) + s * wet[c]!),
-					i * 3,
-				);
-				labels.add('wet-flux-approximation');
-			} else rho.set(entry?.rho ?? [0, 0, 0], i * 3);
-		});
-		if (sheltering.uncertain) labels.add('uncertain-rays');
-		let x0: Float64Array | null = null;
-		if (previous) {
-			x0 = new Float64Array(3 * n);
-			set.patches.forEach((patch, i) => {
-				const old = previous.set.index.get(patch.key);
-				if (old !== undefined) x0!.set(previous.x.subarray(old * 3, old * 3 + 3), i * 3);
-			});
-		}
+		const { rho, x0 } = prepareReflectance(scene, set, request, previous, labels);
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
@@ -442,12 +409,14 @@ export class DiffuseEngine {
 
 		const { lights } = request.sources;
 		const gatherCount = request.gatherRays ?? 256;
+		const gatherStart = now();
 		const { receiverStates, gathered } = await gatherPhase(
 			pass,
 			request.receivers,
 			lights,
 			gatherCount,
 		);
+		const gatherMilliseconds = now() - gatherStart;
 		const m = request.receivers.length;
 		const W = compressGather(
 			gathered.map((g) => g.row),
@@ -477,6 +446,25 @@ export class DiffuseEngine {
 					request.sources,
 				);
 		});
+
+		// D3: the table this batch measured guides the next one. It is built from
+		// verified first crossings only, after the solve that gives every hit its
+		// retained exitance; this batch itself sampled the pinned table.
+		const measuredPortal = measurePortalTable({
+			guide,
+			options: o,
+			apertures: scene.apertures,
+			rows,
+			gathered,
+			set,
+			x: solution.x,
+			radiance,
+			fog,
+			stats: portalStats,
+		});
+		const portal = measuredPortal?.portal ?? null;
+		if (measuredPortal) work.portal = measuredPortal.stats;
+		else if (guide) work.portal = { ...portalStats };
 		await lap('gather');
 
 		const { display, product } = await displayPhase(
@@ -486,6 +474,36 @@ export class DiffuseEngine {
 			lights,
 		);
 		await lap('display');
+
+		// Stage one fresh research baseline snapshot from this update's receiver
+		// rows. The preceding snapshot is untouched until the final state commit;
+		// the checkpoint below qualifies cancellation after preparation.
+		let stagedPaired: import('./paired').PairedStore | null = null;
+		if (o.paired === 'research') {
+			const baselineStart = now();
+			stagedPaired = stageBaselines(
+				receiverStates.values(),
+				first,
+				rest,
+				radiance,
+				fog,
+				operator.generation,
+				mediumKey,
+				gatherGuide?.key ?? '',
+				gatherMilliseconds,
+				o.pairedBudgetBytes,
+			);
+			work.paired.mode = o.paired;
+			work.paired.baselines = stagedPaired.baselines.size;
+			work.paired.baselineRays = [...stagedPaired.baselines.values()].reduce(
+				(sum, baseline) => sum + baseline.count,
+				0,
+			);
+			work.paired.baselineBytes = stagedPaired.bytes;
+			work.paired.evicted = stagedPaired.evicted;
+			work.paired.milliseconds = now() - baselineStart;
+		}
+		await checkpoint();
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
@@ -518,8 +536,12 @@ export class DiffuseEngine {
 			display,
 			hierarchy,
 			hierarchyKey,
+			portal,
+			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
+			paired: stagedPaired,
 		};
 		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
+		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
 		work.memory = memoryLedger(
 			{ ...this.#state, receivers: receiverStates.values() },
 			W.bytes,
@@ -527,7 +549,9 @@ export class DiffuseEngine {
 			product,
 			multigridBytes,
 		);
-		work.retainedBytes += multigridBytes;
+		work.memory.retained += d3Bytes;
+		work.memory.peak += d3Bytes;
+		work.retainedBytes += multigridBytes + d3Bytes;
 		this.#retained = work.memory.retained;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.
