@@ -1,69 +1,76 @@
 /**
- * G4 · allocation plan validation and shared-frame preconditions.
+ * G4 · allocation plan and simultaneous-frame validation.
  */
 import {
+	encodeCanonicalTuple,
 	issue,
 	isNonEmptyString,
 	isNonNegativeInteger,
+	isPlainObject,
 	resultOf,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
-import {
-	CPU_MEMORY_CEILING_BYTES,
-	GPU_MEMORY_CEILING_BYTES,
-	sharedAllocationIdentity,
-	type AllocationCategory,
-	type AllocationEntry,
-	type AllocationKind,
-	type AllocationPlan,
-	type GenerationState,
-} from './allocation-types';
+import type {
+	AllocationCategory,
+	AllocationDomain,
+	AllocationEntry,
+	AllocationKind,
+	AllocationPhase,
+	AllocationPlan,
+	GenerationState,
+} from './allocation';
 
 const CATEGORIES: readonly AllocationCategory[] = [
-	'source-strata',
-	'field-blocks',
-	'retained-scores',
-	'response',
-	'u-store',
-	'operator-factors',
-	'operator-solutions',
-	'reconstruction',
-	'publication',
-	'replay',
-	'ordinary',
+	'incumbent',
+	'domain-support',
+	'sampling-plan',
+	'staged-roots',
+	'committed-measure',
+	'retained-generation',
+	'scratch',
+	'transfer',
 ];
 
 const KINDS: readonly AllocationKind[] = ['shared', 'independent', 'transfer'];
 const GENERATION_STATES: readonly GenerationState[] = ['current', 'incoming', 'retained'];
 
+export function sharedAllocationIdentity(
+	domain: AllocationDomain,
+	sharedKey: string | undefined,
+	generationKey: string,
+): string {
+	return encodeCanonicalTuple(['g4-shared-alloc/v1', domain, sharedKey, generationKey]);
+}
+
 function validateEntries(
-	plan: Record<string, unknown>,
+	entries: unknown[],
 	path: string,
 	issues: ValidationIssue[],
 ): Map<string, AllocationEntry> {
 	const byId = new Map<string, AllocationEntry>();
 	const sharedSeen = new Set<string>();
-	(plan.entries as unknown[]).forEach((raw, index) => {
+	entries.forEach((raw, index) => {
 		const base = `${path}.entries[${index}]`;
-		const e = raw as Record<string, unknown>;
-		if (typeof e !== 'object' || e === null) {
-			issues.push(issue(base, 'invalid-allocation-entry', 'Allocation entry must be an object.'));
+		if (!isPlainObject(raw)) {
+			issues.push(
+				issue(base, 'invalid-allocation-entry', 'Allocation entry must be a plain object.'),
+			);
 			return;
 		}
-		if (!isNonEmptyString(e.id))
+		if (!isNonEmptyString(raw.id))
 			issues.push(issue(`${base}.id`, 'invalid-entry-id', 'Entry id is required.'));
-		else if (byId.has(e.id))
+		else if (byId.has(raw.id))
 			issues.push(issue(`${base}.id`, 'duplicate-entry-id', 'Entry ids must be unique.'));
-		if (e.domain !== 'cpu' && e.domain !== 'gpu')
+		if (raw.domain !== 'cpu' && raw.domain !== 'gpu')
 			issues.push(
 				issue(`${base}.domain`, 'invalid-allocation-domain', 'Domain must be cpu or gpu.'),
 			);
-		if (!CATEGORIES.includes(e.category as AllocationCategory))
+		if (!CATEGORIES.includes(raw.category as AllocationCategory))
 			issues.push(
 				issue(`${base}.category`, 'unknown-allocation-category', 'Unknown allocation category.'),
 			);
-		if (!KINDS.includes(e.kind as AllocationKind))
+		if (!KINDS.includes(raw.kind as AllocationKind))
 			issues.push(
 				issue(
 					`${base}.kind`,
@@ -71,34 +78,34 @@ function validateEntries(
 					'Kind must be shared, independent or transfer.',
 				),
 			);
-		if (!isNonNegativeInteger(e.bytes))
+		if (!isNonNegativeInteger(raw.bytes))
 			issues.push(
 				issue(
 					`${base}.bytes`,
 					'invalid-allocation-bytes',
-					'Entry bytes must be a nonnegative integer.',
+					'Entry bytes must be a nonnegative safe integer.',
 				),
 			);
-		if (!isNonEmptyString(e.provenance))
+		if (!isNonEmptyString(raw.provenance))
 			issues.push(
 				issue(`${base}.provenance`, 'missing-provenance', 'Allocation provenance is required.'),
 			);
-		if (!isNonEmptyString(e.generationKey))
+		if (!isNonEmptyString(raw.generationKey))
 			issues.push(
 				issue(`${base}.generationKey`, 'missing-generation-key', 'Generation key is required.'),
 			);
-		if (!GENERATION_STATES.includes(e.generationState as GenerationState))
+		if (!GENERATION_STATES.includes(raw.generationState as GenerationState))
 			issues.push(
 				issue(`${base}.generationState`, 'invalid-generation-state', 'Unknown generation state.'),
 			);
-		if (typeof e.live !== 'boolean')
+		if (typeof raw.live !== 'boolean')
 			issues.push(issue(`${base}.live`, 'invalid-live-flag', 'live must be boolean.'));
-		if (e.kind === 'shared') {
-			if (!isNonEmptyString(e.sharedKey))
+		if (raw.kind === 'shared') {
+			if (!isNonEmptyString(raw.sharedKey))
 				issues.push(
-					issue(`${base}.sharedKey`, 'missing-shared-key', 'Shared allocation needs a sharedKey.'),
+					issue(`${base}.sharedKey`, 'missing-shared-key', 'Shared allocation needs sharedKey.'),
 				);
-			if (e.transferOf !== undefined)
+			if (raw.transferOf !== undefined)
 				issues.push(
 					issue(
 						`${base}.transferOf`,
@@ -107,11 +114,11 @@ function validateEntries(
 					),
 				);
 			if (
-				isNonEmptyString(e.sharedKey) &&
-				isNonEmptyString(e.generationKey) &&
-				(e.domain === 'cpu' || e.domain === 'gpu')
+				isNonEmptyString(raw.sharedKey) &&
+				isNonEmptyString(raw.generationKey) &&
+				(raw.domain === 'cpu' || raw.domain === 'gpu')
 			) {
-				const key = sharedAllocationIdentity(e.domain, e.sharedKey, e.generationKey);
+				const key = sharedAllocationIdentity(raw.domain, raw.sharedKey, raw.generationKey);
 				if (sharedSeen.has(key))
 					issues.push(
 						issue(
@@ -122,14 +129,14 @@ function validateEntries(
 					);
 				sharedSeen.add(key);
 			}
-		} else if (e.kind === 'transfer') {
-			if (!isNonEmptyString(e.transferOf))
+		} else if (raw.kind === 'transfer') {
+			if (!isNonEmptyString(raw.transferOf))
 				issues.push(
 					issue(`${base}.transferOf`, 'missing-transfer-source', 'Transfer needs transferOf.'),
 				);
-			if (e.transferOf === e.id)
+			if (raw.transferOf === raw.id)
 				issues.push(issue(`${base}.transferOf`, 'self-transfer', 'Transfer cannot name itself.'));
-			if (e.sharedKey !== undefined)
+			if (raw.sharedKey !== undefined)
 				issues.push(
 					issue(
 						`${base}.sharedKey`,
@@ -138,7 +145,7 @@ function validateEntries(
 					),
 				);
 		} else {
-			if (e.sharedKey !== undefined)
+			if (raw.sharedKey !== undefined)
 				issues.push(
 					issue(
 						`${base}.sharedKey`,
@@ -146,7 +153,7 @@ function validateEntries(
 						'Only shared allocations carry sharedKey.',
 					),
 				);
-			if (e.transferOf !== undefined)
+			if (raw.transferOf !== undefined)
 				issues.push(
 					issue(
 						`${base}.transferOf`,
@@ -155,45 +162,39 @@ function validateEntries(
 					),
 				);
 		}
-		if (isNonEmptyString(e.id) && !byId.has(e.id)) byId.set(e.id, e as unknown as AllocationEntry);
+		if (isNonEmptyString(raw.id) && !byId.has(raw.id))
+			byId.set(raw.id, raw as unknown as AllocationEntry);
 	});
-	return byId;
-}
-
-function validateEntryReferences(
-	entries: readonly AllocationEntry[],
-	issues: ValidationIssue[],
-	path: string,
-): void {
-	entries.forEach((entry, index) => {
-		if (entry.kind !== 'transfer' || !isNonEmptyString(entry.transferOf)) return;
-		const source = entries.find((candidate) => candidate.id === entry.transferOf);
+	for (const entry of byId.values()) {
+		if (entry.kind !== 'transfer' || !isNonEmptyString(entry.transferOf)) continue;
+		const source = byId.get(entry.transferOf);
 		if (!source)
 			issues.push(
 				issue(
-					`${path}.entries[${index}].transferOf`,
+					`${path}.entries`,
 					'unknown-transfer-source',
-					'Transfer source entry is missing.',
+					`Transfer source ${entry.transferOf} is missing.`,
 				),
 			);
 		else if (source.domain !== entry.domain)
 			issues.push(
 				issue(
-					`${path}.entries[${index}].transferOf`,
+					`${path}.entries`,
 					'transfer-domain-mismatch',
-					'Transfer must stay in one domain.',
+					'Transfer must stay in one memory domain.',
 				),
 			);
-	});
+	}
+	return byId;
 }
 
 function validatePhases(
-	plan: Record<string, unknown>,
+	rawPhases: unknown,
 	path: string,
 	byId: ReadonlyMap<string, AllocationEntry>,
 	issues: ValidationIssue[],
 ): void {
-	if (!Array.isArray(plan.phases) || plan.phases.length === 0) {
+	if (!Array.isArray(rawPhases) || rawPhases.length === 0) {
 		issues.push(
 			issue(`${path}.phases`, 'missing-phases', 'At least one allocation phase is required.'),
 		);
@@ -202,29 +203,34 @@ function validatePhases(
 	const seenNames = new Set<string>();
 	const referencedLive = new Set<string>();
 	let hasActive = false;
-	(plan.phases as unknown[]).forEach((raw, index) => {
+	rawPhases.forEach((raw, index) => {
 		const base = `${path}.phases[${index}]`;
-		const p = raw as Record<string, unknown>;
-		if (typeof p !== 'object' || p === null) {
-			issues.push(issue(base, 'invalid-allocation-phase', 'Allocation phase must be an object.'));
+		if (!isPlainObject(raw)) {
+			issues.push(
+				issue(base, 'invalid-allocation-phase', 'Allocation phase must be a plain object.'),
+			);
 			return;
 		}
-		if (!isNonEmptyString(p.name))
+		if (!isNonEmptyString(raw.name))
 			issues.push(issue(`${base}.name`, 'invalid-phase-name', 'Phase name is required.'));
-		else if (seenNames.has(p.name))
+		else if (seenNames.has(raw.name))
 			issues.push(issue(`${base}.name`, 'duplicate-phase-name', 'Phase names must be unique.'));
-		else seenNames.add(p.name);
-		if (typeof p.active !== 'boolean')
+		else seenNames.add(raw.name);
+		if (typeof raw.active !== 'boolean')
 			issues.push(issue(`${base}.active`, 'invalid-phase-active', 'Phase active must be boolean.'));
-		else if (p.active) hasActive = true;
-		if (!Array.isArray(p.entryIds) || !p.entryIds.every(isNonEmptyString)) {
+		else if (raw.active) hasActive = true;
+		if (!Array.isArray(raw.entryIds) || !raw.entryIds.every(isNonEmptyString)) {
 			issues.push(
-				issue(`${base}.entryIds`, 'invalid-phase-entries', 'Phase entry ids must be a list.'),
+				issue(
+					`${base}.entryIds`,
+					'invalid-phase-entries',
+					'Phase entryIds must be a list of strings.',
+				),
 			);
 			return;
 		}
 		const ids = new Set<string>();
-		p.entryIds.forEach((id, entryIndex) => {
+		raw.entryIds.forEach((id, entryIndex) => {
 			const idPath = `${base}.entryIds[${entryIndex}]`;
 			if (ids.has(id))
 				issues.push(
@@ -240,8 +246,6 @@ function validatePhases(
 				issues.push(
 					issue(idPath, 'phase-references-dead-entry', 'A phase lists only live entries.'),
 				);
-			// Inactive phases describe execution activity, never residency exemption:
-			// every listed live entry is charged regardless of the phase.active flag.
 			referencedLive.add(id);
 		});
 		for (const id of ids) {
@@ -271,18 +275,35 @@ function validatePhases(
 			);
 }
 
-function validateBudgetsAndSettings(
-	plan: Record<string, unknown>,
-	path: string,
-	issues: ValidationIssue[],
-): void {
-	const ceilings = plan.ceilings as Record<string, unknown> | undefined;
-	if (typeof ceilings !== 'object' || ceilings === null) {
+export function validateAllocationPlan(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!isPlainObject(value)) {
+		issues.push(issue(path, 'missing-allocation-plan', 'An allocation plan is required.'));
+		return issues;
+	}
+	if (value.planVersion !== 2)
+		issues.push(
+			issue(
+				`${path}.planVersion`,
+				'unsupported-plan-version',
+				'Unsupported allocation plan version.',
+			),
+		);
+	if (!isNonEmptyString(value.planId))
+		issues.push(issue(`${path}.planId`, 'invalid-plan-id', 'Plan id is required.'));
+	if (!Array.isArray(value.entries)) {
+		issues.push(issue(`${path}.entries`, 'missing-entries', 'Allocation entries are required.'));
+		return issues;
+	}
+	const byId = validateEntries(value.entries, path, issues);
+	validatePhases(value.phases, path, byId, issues);
+	const ceilings = value.ceilings;
+	if (!isPlainObject(ceilings)) {
 		issues.push(
 			issue(
 				`${path}.ceilings`,
 				'missing-allocation-budget',
-				'ceilings must have cpu and gpu domains.',
+				'ceilings must declare cpu and gpu limits.',
 			),
 		);
 	} else {
@@ -292,82 +313,40 @@ function validateBudgetsAndSettings(
 					issue(
 						`${path}.ceilings.${domain}`,
 						'invalid-budget-bytes',
-						'Budget must be a nonnegative integer.',
+						'Ceiling must be a nonnegative safe integer.',
 					),
 				);
-		if (isNonNegativeInteger(ceilings.cpu) && ceilings.cpu > CPU_MEMORY_CEILING_BYTES)
-			issues.push(
-				issue(
-					`${path}.ceilings.cpu`,
-					'ceiling-above-policy',
-					'CPU ceiling cannot exceed the 128 MiB policy ceiling.',
-				),
-			);
-		if (isNonNegativeInteger(ceilings.gpu) && ceilings.gpu > GPU_MEMORY_CEILING_BYTES)
-			issues.push(
-				issue(
-					`${path}.ceilings.gpu`,
-					'ceiling-above-policy',
-					'GPU ceiling cannot exceed the 64 MiB policy ceiling.',
-				),
-			);
 	}
-	if (!isNonNegativeInteger(plan.headroomBytes))
+	if (!isNonNegativeInteger(value.headroomBytes))
 		issues.push(
 			issue(
 				`${path}.headroomBytes`,
 				'invalid-headroom',
-				'Headroom bytes must be a nonnegative integer.',
+				'headroomBytes must be a nonnegative safe integer.',
 			),
 		);
 	else if (
-		plan.headroomBytes > CPU_MEMORY_CEILING_BYTES ||
-		plan.headroomBytes > GPU_MEMORY_CEILING_BYTES
+		isPlainObject(ceilings) &&
+		((isNonNegativeInteger(ceilings.cpu) && value.headroomBytes > ceilings.cpu) ||
+			(isNonNegativeInteger(ceilings.gpu) && value.headroomBytes > ceilings.gpu))
 	)
 		issues.push(
 			issue(
 				`${path}.headroomBytes`,
 				'headroom-above-ceiling',
-				'Shared headroom exceeds a policy ceiling.',
+				'Shared headroom exceeds plan ceiling.',
 			),
 		);
-	if (!isNonEmptyString(plan.sharedHeadroomOwner))
+	if (!isNonEmptyString(value.sharedHeadroomOwner))
 		issues.push(
 			issue(
 				`${path}.sharedHeadroomOwner`,
 				'missing-headroom-owner',
-				'A shared headroom owner is required.',
+				'sharedHeadroomOwner is required.',
 			),
 		);
-	if (typeof plan.streaming !== 'boolean')
+	if (typeof value.streaming !== 'boolean')
 		issues.push(issue(`${path}.streaming`, 'invalid-streaming-flag', 'streaming must be boolean.'));
-}
-
-export function validateAllocationPlan(value: unknown, path = '$'): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
-		issues.push(issue(path, 'missing-allocation-plan', 'An allocation plan is required.'));
-		return issues;
-	}
-	const plan = value as Record<string, unknown>;
-	if (plan.planVersion !== 2)
-		issues.push(
-			issue(
-				`${path}.planVersion`,
-				'unsupported-plan-version',
-				'Unsupported allocation plan version.',
-			),
-		);
-	if (!isNonEmptyString(plan.planId))
-		issues.push(issue(`${path}.planId`, 'invalid-plan-id', 'Plan id is required.'));
-	if (!Array.isArray(plan.entries)) {
-		issues.push(issue(`${path}.entries`, 'missing-entries', 'Allocation entries are required.'));
-		return issues;
-	}
-	const byId = validateEntries(plan, path, issues);
-	validateEntryReferences([...byId.values()], issues, path);
-	validatePhases(plan, path, byId, issues);
-	validateBudgetsAndSettings(plan, path, issues);
 	return issues;
 }
 
@@ -375,29 +354,27 @@ export function readAllocationPlan(value: unknown, path = '$'): ValidationResult
 	return resultOf<AllocationPlan>(validateAllocationPlan(value, path), value);
 }
 
-export function validateSharedHeadroom(plans: readonly AllocationPlan[]): ValidationIssue[] {
+export function validateSharedFramePlans(
+	plans: readonly AllocationPlan[],
+	allowIncomparable: boolean,
+): { readonly issues: ValidationIssue[]; readonly timelinesMatch: boolean } {
 	const issues: ValidationIssue[] = [];
-	if (plans.length === 0) {
+	if (!Array.isArray(plans) || plans.length === 0) {
 		issues.push(issue('$', 'missing-plans', 'At least one allocation plan is required.'));
-		return issues;
+		return { issues, timelinesMatch: false };
 	}
-	const owner = plans[0]!.sharedHeadroomOwner;
-	const headroom = plans[0]!.headroomBytes;
-	const orderedPhases = (plan: AllocationPlan) =>
-		JSON.stringify(plan.phases.map((phase) => phase.name));
-	const phaseSignature = plans[0]!.phases.map((phase) => phase.name);
+	const first = plans[0]!;
+	const owner = first.sharedHeadroomOwner;
+	const headroom = first.headroomBytes;
+	const expectedTimeline = encodeCanonicalTuple(
+		(first.phases ?? []).map((p: AllocationPhase) => p.name),
+	);
 	const planIds = new Set<string>();
-	const shared = new Map<
-		string,
-		{
-			readonly bytes: number;
-			readonly category: string;
-			readonly generationState: string;
-			readonly live: boolean;
-		}
-	>();
+	const sharedDecls = new Map<string, string>();
+	let timelinesMatch = true;
+
 	plans.forEach((plan, index) => {
-		for (const problem of validateAllocationPlan(plan)) issues.push(problem);
+		for (const problem of validateAllocationPlan(plan, `$[${index}]`)) issues.push(problem);
 		if (!isNonEmptyString(plan.planId) || planIds.has(plan.planId))
 			issues.push(
 				issue(`$[${index}].planId`, 'duplicate-plan-id', 'Plan ids must be unique in a frame.'),
@@ -408,7 +385,7 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 				issue(
 					`$[${index}].sharedHeadroomOwner`,
 					'headroom-owner-mismatch',
-					'All plans in a frame share one headroom owner.',
+					'All plans share one headroom owner.',
 				),
 			);
 		if (plan.headroomBytes !== headroom)
@@ -416,42 +393,41 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 				issue(
 					`$[${index}].headroomBytes`,
 					'headroom-mismatch',
-					'All plans in a frame share the same headroom reservation.',
+					'All plans share one headroom reservation.',
 				),
 			);
-		if (orderedPhases(plan) !== JSON.stringify(phaseSignature))
-			issues.push(
-				issue(
-					`$[${index}].phases`,
-					'phase-timeline-mismatch',
-					'Overlapping plans need identical ordered phase timelines (including length).',
-				),
-			);
+		const sig = encodeCanonicalTuple((plan.phases ?? []).map((p: AllocationPhase) => p.name));
+		if (sig !== expectedTimeline) {
+			timelinesMatch = false;
+			if (!allowIncomparable)
+				issues.push(
+					issue(
+						`$[${index}].phases`,
+						'phase-timeline-mismatch',
+						'Overlapping plans need identical ordered phase timelines (including length).',
+					),
+				);
+		}
 		for (const entry of plan.entries ?? []) {
 			if (entry.kind !== 'shared') continue;
 			const key = sharedAllocationIdentity(entry.domain, entry.sharedKey, entry.generationKey);
-			const prior = shared.get(key);
-			if (!prior)
-				shared.set(key, {
-					bytes: entry.bytes,
-					category: entry.category,
-					generationState: entry.generationState,
-					live: entry.live,
-				});
-			else if (
-				prior.bytes !== entry.bytes ||
-				prior.category !== entry.category ||
-				prior.generationState !== entry.generationState ||
-				prior.live !== entry.live
-			)
+			const decl = encodeCanonicalTuple([
+				entry.bytes,
+				entry.category,
+				entry.generationState,
+				entry.live,
+			]);
+			const prior = sharedDecls.get(key);
+			if (!prior) sharedDecls.set(key, decl);
+			else if (prior !== decl)
 				issues.push(
 					issue(
 						`$[${index}]`,
 						'shared-allocation-mismatch',
-						`Shared allocation ${entry.sharedKey} generation ${entry.generationKey} has inconsistent bytes/category/generationState/live.`,
+						`Shared allocation ${entry.sharedKey} generation ${entry.generationKey} has inconsistent declarations.`,
 					),
 				);
 		}
 	});
-	return issues;
+	return { issues, timelinesMatch };
 }

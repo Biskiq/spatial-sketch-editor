@@ -13,7 +13,7 @@ controls are added.
 | Read in order | Authority |
 | --- | --- |
 | [Decision record and contracts](./g4-architecture.md) | Shared measure, transport, reconstruction, ownership, statistics, lifecycle and admission |
-| [Stage 1a frozen foundations](./g4-foundations.md) | Implemented contracts, review clarifications, post-review corrections, verification and fresh-agent 1b handoff |
+| [Stage 1a reconciled foundations](./g4-foundations.md) | Reduced five-authority contract, observation manifest, retirement proof, dated evidence register and independent qualification handoff |
 | [Evidence and code audit](./g4-adjudications.md) · [executable fixture](./fixtures/g4-contract-fixtures.mjs) | What can be reproduced now, what changed and what remains to prove |
 | [Sequence](#implementation-sequence) · [qualification](#qualification-contract) · [register](#research-coverage-register) · [handoff](#deepseek-handoff) | Future work, independent gates, decision rights and evidence |
 | [Commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) · [original brief](./g4-caustics.md) · [advisor questions](./g4-advisor-packets.md) | Outcome and historical inputs. The new decision record supersedes their conflicting prescriptions. |
@@ -25,7 +25,7 @@ diff, falsifiers and evidence. They need not be separate PRs. Only planning is i
 
 | Stage | Entry and independent work | Checkpoints and exit evidence | Former parts |
 | --- | --- | --- | --- |
-| **1 · Foundations** | After explicit authorization. Recheck current LF heads before defining seams. | **1a** Freeze the typed interfaces, replay manifest, response-span and lifetime matrix, units, coverage masks and simultaneous allocation model. **1b** Promote the small-model checks, build independent tagged oracles, mutation tests and reproducible scenes. No consumer starts on an undefined payload. | P1, P2 sink, interface work from P3–P10 |
+| **1 · Foundations** | After explicit authorization. Recheck current LF heads before defining seams. | **1a** Propose and reconcile the minimal forward measurement contract against independent finite witnesses. Retire unsafe premature consumers. **1b** Independently qualify the candidate with tagged references, mutation controls and reproducible inputs. Freeze only the passing shared obligations at the Stage 1 exit review. | P1, P2 sink, interface work from P3–P10 |
 | **2 · Forward field** | After 1. Develop physical transport and the receiver graph independently against the same sink. Use frozen inputs without a live diffuse solve. | **2a** All source families and importance paths on V1, raw transaction replay, gain and energy ledgers. **2b** Coverage, pilots, rebin, irregular conservation and matched operator comparison. **2c** Join them in the worker, demonstrate progressive publication, statistics, first-pass validity and bounded cancellation. | P2, P3, estimator portion of P4 |
 | **3 · Hybrid GI** | After 2c. A test operator and path walker can be prepared from 1b. | **3a** Qualified Q-only caustic RHS, unchanged ordinary control, world and Lab read. **3b** Distinct eye estimator with gated suffixes and full explicit fallback, tagged contributions and primary tests. **3c** First vertical Stage/Preview slice showing primary, pane, indirect view, remote bounce, edit and real pixel replacement on both backends. | P4 composition, P5 and first P10 bindings |
 | **4 · Directional and spectral fidelity** | Response quadrature and independent spectral controls can begin after 1. Integrate after 3. | **4a** Qualify Q and U terms, separable and general joint response, exact-event reference versus bounded representations. **4b** Qualify spectral sampling, projections and first response, coupled bundles, dispersive suffix join and bounded multi-bounce feasibility. **4c** Cross angular × spectral × suffix × gain, measure cost and attribution and present U1/U3/U4 evidence. | P6 and P7 with shared payload and view work |
@@ -124,7 +124,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | A6 | Rare-path discovery and portal targeting | 5a | W5 | Compare · aperture shapes, learned tables and unseen support |
 | A7 | Emissive-mesh boundary: exclusive normalised recovery or withheld | 1b, 2a | W1 | Compare · require normalization and proxy exclusion, else withhold |
 | A8 | Unit or positive stored gain, frozen compensation and relighting | 2c, 6a | W8 | Build · test hidden, absent and reactivated channels |
-| A9 | Score before label selection and continue S separately, including mixed receivers | 2a | W1, W3 | Build · inspect pre-response power, use correct thinning and mass. 1a frozen contract: after a prior S score incident power once, terminate only the scored diffuse branch, allow selected-S specular continuation with bounce+1, and reject duplicate event scoring; mixed-receiver focused-illumination/specular-redirect witness and negative controls in `corrections.test.ts` |
+| A9 | Score before label selection and continue S separately, including mixed receivers | 1, 2a | W1, W3 | Build · structural prefix/continuation/incident-before-selection rules in Stage 1 (`path.ts`, `incident-history.ts`); physical BSDF/adjoint/roulette evidence in 2a. No closure from record-layout checks alone. |
 | A10 | Importance-mode power, shading-normal adjoint and intermediate η control | 2a | W1 | Verify · directional furnace, side tests and reciprocity |
 
 ### B · Receiver topology and pilots
@@ -199,17 +199,17 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| F1 | Directional records and gathers | 4a | W3, W4 | Build · bounded event reference and U gather independent of Q gate. 1a frozen contract: discriminated incident payloads, U query containment in simple validated support polygons, barycentric original-triangle binding with S1 chart continuity and implicit group `-1`, matching leaf/snapshot/field/response/material/frame generations, evidence-consistent sampled-zero versus missing-evidence/unsupported fallback, source-filter checks, per-source kernels with deep-copied frozen outputs and separately attributable contributions for gain recombination |
+| F1 | Directional records and gathers | 1, 3b, 4 | W3, W4 | Build · split across stages: exact incident direction/side/spectral provenance retention in Stage 1 (`incident-history.ts`), actual directional U query at 3b, and advanced response span/compression at 4. Standalone U evaluator withdrawn from Stage 1a. |
 | F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · incident/exit factorization including layer attenuation |
 | F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · U4, each target requires independent evidence |
-| F4 | State-gated suffixes and terminal control | 3b, 4c | W3 | Build · U3, qualify full walk before considering fallback. 1a frozen contract: forward terminal/continuation outcomes, mixed-receiver S continuation, explicit fallback reasons and reverse walk state; full state-gated walk and fallback qualification remain pending |
+| F4 | State-gated suffixes and terminal control | 1, 3b, 4c | W3 | Build · structural forward/reverse cut specification in Stage 1 (`path.ts`, `reverse-cut.ts`); actual eye walk and U3 fallback qualification at 3b/4c. |
 | F5 | Exclusive ownership across retained and explicit transport | 3a, 3b | W3 | Build · maximal Q run and unique first U, mixed terms |
 | F6 | Demonstrate each scattering sequence independently | 1b, 3b | W3 | Verify · structural enumeration then tagged physical comparisons |
 | F7 | No blanket coverage claims | 3c, 6a | W7 | Build · report omissions, unsupported terms and approximation |
 | F8 | Error-bounded angular compression for directional receivers | 4a | W4 | Compare · directional bins, joint low rank and exact held-out views |
 | F9 | Separate ordinary and caustic closure scoring, accumulation and continuation eligibility | 3a, 3b | W3 | Build · exclude `B₀` and ordinary sources from extra walk |
 | F10 | NEE, emitter, throughput and ordinary-termination audit against G3 | 3b | W3 | Verify · closure remaining sheen, traversal and MIS provenance |
-| F11 | Connector state versus retained segment eligibility | 3b | W3 | Build · attenuating T breaks incumbent exchange, never creates S. 1a frozen contract: identity C preserves reverse eye-walk `allowQ`/`gap` state rather than being rejected; T gap and Q/S/U transitions are executable
+| F11 | Connector state versus retained segment eligibility | 1, 3b | W3 | Build · structural per-link `T` qualification and `C` identity preservation in Stage 1 (`reverse-cut.ts`); traversal predicate switching at 3b. |
 | F12 | Primary hits and real pixel mask, filtering, fog and response banks | 3c, 6a | W7 | Build · replace whole tile, cover diffuse raster suffixes without overlap |
 | F13 | Joint directional-spectral support for Charlie and coupled receivers | 4a, 4c | W4 | Verify · swapped wavelength/direction, azimuth and max attenuation |
 
@@ -234,12 +234,12 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | H1 | Effective sample size and zero-hit variance | 2c | W2 | Build · occupancy and root-level sum and mean variance |
-| H2 | Independent replicates, covariance | 1a, 4c | W4, W5 | Build · Welford, channel, cell and gain covariance. 1a frozen contract: seed identities bind purpose, design epoch, resolved randomization id, replicate, source and sequence independently |
+| H2 | Independent replicates, covariance | 1, 4c | W4, W5 | Build · structural typed coordinate codec, replicate randomization identity and second-moment upper-triangle/IID covariance laws in Stage 1 (`sampling-plan.ts`, `moments.ts`); statistical independence and full covariance inference at 4c/5a. |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · matched accuracy and paired total costs |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · bundles, split histories, shared scrambles and paired edits |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 6b | W1, W8 | Verify · both energy ledgers and simultaneous peak. 1a frozen contract: simultaneous multi-plan CPU/GPU admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources, retained live generations, every listed live entry charged even in inactive phases, structurally compared ordered phase lists, common phase timelines and refusal details; thresholds remain pending 6b |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 1, 2c, 6 | W1, W8 | Verify · split across stages: pre-Stage 2 simultaneous CPU/GPU reservation laws and sensor/exclusive ledger equations in Stage 1 (`allocation.ts`, `ownership.ts`, `incident-ledgers.ts`), operational delivery at 2c, and measured hardware/threshold recovery at 6. |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
 
 ### I · Integration and lifecycle
@@ -248,11 +248,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
 | I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · actual backend and detached Preview evidence |
-| I3 | Invalidation, editing, resource lifetime, fallback | 2c, 6a | W8 | Build · input priority, edit classes, loss and current-key retry. 1a frozen contract: per-artifact `reuse-unconditional`/`reuse-conditional`/`invalidate`/`delegate` decisions, edit-scoped verified dependency proofs, conservative withholding for unknown dependencies and ordinary-owner delegation; camera changes invalidate directional U; roughness, IOR, absorption and lobe changes invalidate or withhold remote receivers and earlier misses unless proved; refined/storage-pressure changes invalidate pending publications whose inputs change |
+| I3 | Invalidation, editing, resource lifetime, fallback | 1, 2c, 6 | W8 | Build · split across stages: pre-Stage 2 snapshot ABA currency and edit-scoped reuse rules for retained state in Stage 1 (`snapshot.ts`, `reuse.ts`, `ownership.ts`), operational worker delivery at 2c, and measured recovery/fallback at 6. Speculative downstream lifetime matrix withdrawn from executable runtime. |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W6 | Verify · unchanged-system and new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
-| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1a, 6a | W8 | Build · reserve before dispatch, test rollback and replay. 1a frozen contract: required medium stacks, launch-event consistency, specular-prefix eligibility for positive incident deposits, expected-child and contiguous split-index closure, malformed-entry refusal, executable branch ancestry, terminal/cancelled closure, unique sink event IDs, per-source/replicate complete-root normalization counts, generation-safe simultaneous allocation phase admission charging idle retained entries, and typed-array payload ownership via private copies
+| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1, 2c, 6 | W8 | Build · split across stages: pre-Stage 2 range reservation, atomic commit over one committed draw set, executable branch closure and private byte ownership in Stage 1 (`incident-history.ts`, `ownership.ts`, `measure-store.ts`, `payload.ts`), operational streaming/delivery at 2c, and measured coexistence/recovery at 6. |
 | I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity |
 
 ## Remaining decisions
@@ -277,39 +277,35 @@ research result may retire a method. It cannot silently retire a capability or w
 
 ## DeepSeek handoff
 
-1. **Wait for authorization.** Then record the exact approved planning head, current base and
-   in-flight LF heads. Diff the interfaces in the [audit](./g4-adjudications.md), including
-   D3 engine extractions, V1 capture, C2 admission, G3 sample ownership and X1 ordering.
-   Preserve concurrent changes. Resolve a changed physical contract before consuming it.
-2. Start 1a with the schemas and invariants in [ADR §1](./g4-architecture.md#1-interfaces-frozen-before-producer-work).
-   Provide representative Q, U, spectral, mixed, sparse and replay-only layouts plus worst-case
-   reservation failures. Specify the request/response state transitions, deterministic dimension
-   and branch map, overlap and operator lease signatures, isolation of ordinary sums and pixel
-   coverage tests. No fixed record layout is a prerequisite for the interface. The frozen 1a
-   contracts, review clarifications, post-review corrections and handoff are recorded in
-   [Stage 1a foundations](./g4-foundations.md). Consume the corrected basis layout, root prefix
-   and normalization, replay seed identity, query evidence/binding, directed restriction,
-   operator factor entries, publication binding and lifecycle token rules directly; do not
-   reconstruct their relationships from caller labels.
-3. For 1b run the [fixture command](./g4-adjudications.md#reproduction), port the assertions to
-   the owning test families and build W1–W8 input manifests through L0. Start with W1–W3,
-   W4's metamer and W7's primary-loss control. Add a tagged reference independent of production
-   predicates, V1 exhaustive geometry control, direct spectral quadrature and a converged fine
-   solve. Require deliberately wrong alternatives (wrong basis or stale identity, missing
-   specular prefix, unchanged randomization seed, withdrawn evidence admitted, conflicting
-   suffix owner, stale install/completion, reused kernel scratch, idle retained bytes omitted)
-   to fail before measuring a production arm.
-4. After 1a/1b, work on 2a and 2b against the frozen sink. Use the existing emitters, optics,
-   transport, diffuse and skylight ownership boundaries. Start the first integration with one
-   analytically checkable Q receiver and one S path. Demonstrate same-root chunk invariance and
-   complete rollback before opening the broader sampling comparisons. Follow the entry and exit
-   conditions in the sequence. Re-run affected incumbent tests at each seam.
-5. At every checkpoint publish the source revision, commands, fixtures, raw measurements,
-   rejected controls, uncertainty and bias budget, memory high-water, coverage and fallback
-   labels, decisions by register ID and next eligible work. Keep implementation-specific reports
-   on their PR. On completion preserve enduring evidence and promote only accepted contracts
-   under the [blueprint retirement rule](../README.md). No production completion claim until
-   every row has evidence and all retained modes run in the real product.
+1. **Dated evidence register and independent custody.** Track every Stage 1 obligation in the
+   [dated evidence register](./g4-foundations.md#dated-evidence-register) with owner, exact
+   input/observable, stage, independent standard, falsifier, status (`proposed`, `witnessed`,
+   `accepted`, `withdrawn` or `deferred`), revision, evidence link and unavailable fallback.
+   "Witnessed" records an observation and never grants acceptance or stage authority. The
+   independent acceptance package (comparison code, test inputs, mutation set and raw evidence)
+   remains outside the implementation branch under qualification-owner custody; material changes
+   to it require a separate decision with mathematical justification.
+2. **Stage 1a candidate checkpoint (before asking for 1b).** Narrow executable runtime code to the
+   five pre-Stage 2 authorities in [ADR §1](./g4-architecture.md#1-interfaces-frozen-before-producer-work)
+   (accepted domain, sampling plan, incident history/quantity, range/raw measurement and
+   ownership/reservation), delete withdrawn downstream authorities, prove retirement with an
+   architectural boundary test, and publish the exact observation interfaces, reproducible commands
+   and raw diagnostics in [Stage 1a foundations](./g4-foundations.md) and on PR #588. No closure of
+   a research obligation from a record-layout test.
+3. **Separately authorized Stage 1b.** Only after candidate qualification passes (all 40 retained
+   comparisons, retirement audit, 12 mutation classes) and Stage 1b is explicitly authorized, build
+   reproducible W1–W8 input manifests through L0 and independent reference families (V1 exhaustive
+   geometry, tagged word enumeration, direct spectral quadrature, converged two-patch solve,
+   bounded cancellation/retention traces). Freeze only the passing shared obligations at one human
+   Stage 1 exit review before opening Stage 2.
+4. **Stage 2+ consumer ownership.** Each downstream authority (page codecs/I1 delivery at 2c,
+   reconstruction/restriction at 2b, fine D1 operator/RHS at 3a, explicit eye/U at 3b, presentation
+   at 3c, proven response spans at 4a–4c, adaptive transport at 5a–5c, measured residency/recovery
+   at 6a–6b) enters production only with its first qualified consumer and matched evidence.
+5. **Checkpoint reporting.** At every checkpoint publish the exact head, commands, fixtures, raw
+   measurements, rejected controls, uncertainty/bias budget, memory high-water, coverage/fallback
+   labels, decisions by register ID and next eligible work. Keep single-PR reports on the PR and
+   never auto-accept from CI alone.
 
-**Stop here for planning acceptance.** The numerical fixture is a planning check. It does not
-authorize 1a or count as a production milestone.
+**Stop at the candidate checkpoint for independent qualification.** Do not merge, enqueue, begin
+Stage 1b or authorize downstream implementation without explicit review disposition.

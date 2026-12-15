@@ -1,0 +1,336 @@
+/**
+ * G4 · Authority 1: Accepted domain and half-open support resolution.
+ */
+import {
+	assertValid,
+	encodeCanonicalTuple,
+	freezeContract,
+	isNonEmptyString,
+	resultOf,
+	type ValidationIssue,
+} from './contract';
+import { chartKeyOfLeaf, validateDomainPartition } from './domain-validation';
+import {
+	acceptedSnapshotKey,
+	readAcceptedSnapshot,
+	type AcceptedSnapshot,
+	type ParticipantTransform,
+} from './snapshot';
+import {
+	IMPLICIT_MATERIAL_GROUP,
+	readSurfaceAddress,
+	resolveHalfOpenScoreTie,
+	surfaceAddressKey,
+	validateScoreTieIntervals,
+	validateSurfaceAddress,
+	validateSurfaceFrame,
+	type ScoreTieInterval,
+	type SurfaceAddress,
+	type SurfaceChart,
+	type SurfaceFrame,
+	type SurfaceSide,
+} from './surface-address';
+
+export {
+	IMPLICIT_MATERIAL_GROUP,
+	readSurfaceAddress,
+	resolveHalfOpenScoreTie,
+	surfaceAddressKey,
+	validateDomainPartition,
+	validateScoreTieIntervals,
+	validateSurfaceAddress,
+	validateSurfaceFrame,
+	type ScoreTieInterval,
+	type SurfaceAddress,
+	type SurfaceChart,
+	type SurfaceFrame,
+	type SurfaceSide,
+};
+
+export type SupportCoverageStatus = 'supported' | 'unavailable' | 'excluded' | 'uncertain';
+
+export type SupportRectBounds = {
+	readonly uMin: number;
+	readonly uMax: number;
+	readonly vMin: number;
+	readonly vMax: number;
+};
+
+export type LeafChartDomain =
+	| { readonly kind: 's1-chart'; readonly chartId: string }
+	| {
+			readonly kind: 'triangle-barycentric';
+			readonly activeRange: number;
+			readonly group: number;
+			readonly triangle: number;
+	  };
+
+export type DomainLeaf = {
+	readonly leafId: string;
+	readonly domainKey: string;
+	readonly occurrencePath: string;
+	readonly meshRevision: string;
+	readonly side: SurfaceSide;
+	readonly component: string;
+	readonly chart: LeafChartDomain;
+	readonly bounds: SupportRectBounds;
+	readonly geometricAreaM2: number;
+	readonly coveredAreaM2: number;
+	readonly supportErrorM2: number;
+	readonly coverageStatus: SupportCoverageStatus;
+};
+
+export type DomainPartition = {
+	readonly identityVersion: 1;
+	readonly partitionGeneration: string;
+	readonly snapshotKey: string;
+	readonly coverageRevision: string;
+	readonly contactRevision: string;
+	readonly leaves: readonly DomainLeaf[];
+};
+
+export type ResolvedSupport = {
+	readonly partitionGeneration: string;
+	readonly snapshotKey: string;
+	readonly domainKey: string;
+	readonly leafId: string;
+	readonly coveredAreaM2: number;
+	readonly geometricAreaM2: number;
+	readonly supportErrorM2: number;
+	readonly coverageStatus: 'supported';
+	readonly coverageRevision: string;
+	readonly contactRevision: string;
+};
+
+export type SupportResolutionResult =
+	| { readonly ok: true; readonly support: ResolvedSupport }
+	| {
+			readonly ok: false;
+			readonly reason:
+				| 'invalid-address'
+				| 'unknown-participant'
+				| 'mesh-revision-mismatch'
+				| 'parity-mismatch'
+				| 'coverage-revision-mismatch'
+				| 'ambiguous-domain'
+				| 'outside-domain-support'
+				| 'unknown-leaf'
+				| 'ineligible-support';
+			readonly message: string;
+			readonly leafId?: string;
+			readonly coverageStatus?: SupportCoverageStatus;
+			readonly issues?: readonly ValidationIssue[];
+	  };
+
+export type AcceptedDomain = {
+	readonly contract: 'g4-accepted-domain/v1';
+	readonly snapshotKey: string;
+	readonly partitionGeneration: string;
+	getSnapshot(): AcceptedSnapshot;
+	listLeafIds(): readonly string[];
+	listDomainKeys(): readonly string[];
+	resolvePoint(address: unknown, domainKey?: string): SupportResolutionResult;
+	resolveLeaf(leafId: string): SupportResolutionResult;
+};
+
+type DomainRecord = {
+	readonly snapshot: AcceptedSnapshot;
+	readonly snapshotKey: string;
+	readonly partition: DomainPartition;
+	readonly participantsByPath: ReadonlyMap<string, ParticipantTransform>;
+	readonly leavesById: ReadonlyMap<string, DomainLeaf>;
+	readonly domainKeys: readonly string[];
+};
+
+const REGISTERED_DOMAINS = new WeakMap<AcceptedDomain, DomainRecord>();
+
+export function isRegisteredAcceptedDomain(value: unknown): value is AcceptedDomain {
+	return (
+		typeof value === 'object' && value !== null && REGISTERED_DOMAINS.has(value as AcceptedDomain)
+	);
+}
+
+export function getRegisteredDomainSnapshot(domain: AcceptedDomain): AcceptedSnapshot | null {
+	return REGISTERED_DOMAINS.get(domain)?.snapshot ?? null;
+}
+
+function chartKeyOfAddress(address: SurfaceAddress, domainKey: string): string {
+	if (address.chart.kind === 's1-chart')
+		return encodeCanonicalTuple([
+			domainKey,
+			address.occurrencePath,
+			address.side,
+			address.component,
+			's1-chart',
+			address.chart.chartId,
+		]);
+	return encodeCanonicalTuple([
+		domainKey,
+		address.occurrencePath,
+		address.side,
+		address.component,
+		'triangle-barycentric',
+		address.activeRange,
+		address.group,
+		address.triangle,
+	]);
+}
+
+function buildResolvedLeafResult(leaf: DomainLeaf, record: DomainRecord): SupportResolutionResult {
+	if (leaf.coverageStatus !== 'supported' || !(leaf.coveredAreaM2 > 0)) {
+		return freezeContract({
+			ok: false,
+			reason: 'ineligible-support',
+			leafId: leaf.leafId,
+			coverageStatus: leaf.coverageStatus,
+			message: `Leaf ${leaf.leafId} is ${leaf.coverageStatus} (area=${leaf.coveredAreaM2}) and cannot form a density.`,
+		});
+	}
+	return freezeContract({
+		ok: true,
+		support: {
+			partitionGeneration: record.partition.partitionGeneration,
+			snapshotKey: record.snapshotKey,
+			domainKey: leaf.domainKey,
+			leafId: leaf.leafId,
+			coveredAreaM2: leaf.coveredAreaM2,
+			geometricAreaM2: leaf.geometricAreaM2,
+			supportErrorM2: leaf.supportErrorM2,
+			coverageStatus: 'supported',
+			coverageRevision: record.partition.coverageRevision,
+			contactRevision: record.partition.contactRevision,
+		},
+	});
+}
+
+export function createAcceptedDomain(
+	snapshotInput: AcceptedSnapshot,
+	partitionInput: DomainPartition,
+): AcceptedDomain {
+	const snapshot = freezeContract(
+		assertValid('AcceptedSnapshot', readAcceptedSnapshot(snapshotInput)),
+	);
+	const partitionIssues = validateDomainPartition(partitionInput, snapshot);
+	const partition = freezeContract(
+		assertValid('DomainPartition', resultOf<DomainPartition>(partitionIssues, partitionInput)),
+	);
+	const snapshotKey = acceptedSnapshotKey(snapshot);
+	const participantsByPath = new Map(snapshot.participants.map((p) => [p.path, p]));
+	const leavesById = new Map(partition.leaves.map((leaf) => [leaf.leafId, leaf]));
+	const leavesByChart = new Map<string, DomainLeaf[]>();
+	const domainKeySet = new Set<string>();
+	for (const leaf of partition.leaves) {
+		domainKeySet.add(leaf.domainKey);
+		const key = chartKeyOfLeaf(leaf);
+		const list = leavesByChart.get(key) ?? [];
+		list.push(leaf);
+		leavesByChart.set(key, list);
+	}
+	const domainKeys = Object.freeze([...domainKeySet].sort());
+	const leafIds = Object.freeze(partition.leaves.map((leaf) => leaf.leafId));
+	const record: DomainRecord = {
+		snapshot,
+		snapshotKey,
+		partition,
+		participantsByPath,
+		leavesById,
+		domainKeys,
+	};
+
+	const handle: AcceptedDomain = Object.freeze({
+		contract: 'g4-accepted-domain/v1',
+		snapshotKey,
+		partitionGeneration: partition.partitionGeneration,
+		getSnapshot: () => freezeContract(record.snapshot),
+		listLeafIds: () => freezeContract([...leafIds]),
+		listDomainKeys: () => freezeContract([...domainKeys]),
+		resolveLeaf(leafId: string): SupportResolutionResult {
+			if (!isNonEmptyString(leafId))
+				return freezeContract({
+					ok: false,
+					reason: 'unknown-leaf',
+					message: 'Leaf id must be nonempty.',
+				});
+			const leaf = record.leavesById.get(leafId);
+			if (!leaf)
+				return freezeContract({
+					ok: false,
+					reason: 'unknown-leaf',
+					leafId,
+					message: `Leaf ${leafId} is not present in partition ${record.partition.partitionGeneration}.`,
+				});
+			return buildResolvedLeafResult(leaf, record);
+		},
+		resolvePoint(rawAddress: unknown, domainKey?: string): SupportResolutionResult {
+			const addrResult = readSurfaceAddress(rawAddress);
+			if (!addrResult.ok)
+				return freezeContract({
+					ok: false,
+					reason: 'invalid-address',
+					message: 'Surface address failed validation.',
+					issues: addrResult.issues,
+				});
+			const address = addrResult.value;
+			const participant = record.participantsByPath.get(address.occurrencePath);
+			if (!participant)
+				return freezeContract({
+					ok: false,
+					reason: 'unknown-participant',
+					message: `Occurrence ${address.occurrencePath} is not in the accepted snapshot.`,
+				});
+			if (address.meshRevision !== participant.meshRevision)
+				return freezeContract({
+					ok: false,
+					reason: 'mesh-revision-mismatch',
+					message: `Mesh revision ${address.meshRevision} disagrees with accepted ${participant.meshRevision}.`,
+				});
+			if (address.parity !== participant.parity)
+				return freezeContract({
+					ok: false,
+					reason: 'parity-mismatch',
+					message: 'Surface address parity disagrees with accepted participant transform parity.',
+				});
+			if (address.coverageRevision !== record.partition.coverageRevision)
+				return freezeContract({
+					ok: false,
+					reason: 'coverage-revision-mismatch',
+					message: `Coverage revision ${address.coverageRevision} disagrees with partition ${record.partition.coverageRevision}.`,
+				});
+			let resolvedDomain = domainKey;
+			if (resolvedDomain === undefined) {
+				if (record.domainKeys.length !== 1)
+					return freezeContract({
+						ok: false,
+						reason: 'ambiguous-domain',
+						message: 'Domain key is required when partition spans multiple domains.',
+					});
+				resolvedDomain = record.domainKeys[0]!;
+			} else if (!record.domainKeys.includes(resolvedDomain)) {
+				return freezeContract({
+					ok: false,
+					reason: 'outside-domain-support',
+					message: `Domain ${resolvedDomain} does not exist in partition.`,
+				});
+			}
+			const candidates = leavesByChart.get(chartKeyOfAddress(address, resolvedDomain)) ?? [];
+			const u = address.chart.kind === 's1-chart' ? address.chart.u : address.chart.barycentric[0];
+			const v = address.chart.kind === 's1-chart' ? address.chart.v : address.chart.barycentric[1];
+			const matched = candidates.find(
+				(leaf) =>
+					u >= leaf.bounds.uMin &&
+					u < leaf.bounds.uMax &&
+					v >= leaf.bounds.vMin &&
+					v < leaf.bounds.vMax,
+			);
+			if (!matched)
+				return freezeContract({
+					ok: false,
+					reason: 'outside-domain-support',
+					message: 'Surface point falls outside every half-open leaf in the target domain.',
+				});
+			return buildResolvedLeafResult(matched, record);
+		},
+	});
+	REGISTERED_DOMAINS.set(handle, record);
+	return handle;
+}

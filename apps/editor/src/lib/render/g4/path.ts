@@ -1,42 +1,65 @@
 /**
- * G4 · forward-caustic state machine and reverse eye-walk eligibility.
+ * G4 · shared light-side prefix classification, mixed specular continuation
+ * and pure reverse-cut specification.
  *
- * One decided forward photon produces the Q and U caustic estimator; the
- * reverse eye walk evaluates the same partition without multiplying two
- * estimators or resampling until a specular label. This module encodes only
- * the path-partition state rules frozen in the architecture (§5); optical
- * factors (f_S, f_Q, Fresnel, PDFs) are inputs from the resolved response /
- * proposal authority, not reimplemented here.
- *
- * Mixed-receiver rules:
- *  - Before any S event, a mixed receiver never scores. Its S lobe may continue
- *    independently with `f_S |n·d_out| / q_S` (S-only proposal), with
- *    `f_S |n·d_out| / q` (full mixture, evaluating S every draw), or with
- *    `f_S |n·d_out| / (q p_S(d))` only when the label is sampled after the
- *    direction with `p_S` and non-S selections stop. Resample-until-S is not a
- *    supported proposal. A non-specular selection ends ordinary without deposit.
- *  - After at least one S event, arrival at a mixed receiver scores incident
- *    power once for the scored diffuse branch. A selected non-S lobe ends that
- *    branch. A selected S lobe is independently admitted and continues the
- *    specular branch; it does not re-score the same arrival event. Each scored
- *    event carries a unique event id, so multiple incident observations along
- *    one specular history stay distinct while duplicate scoring is rejected.
+ * Removes identity connector `C` and straight sheet `T` ONLY for path
+ * classification while preserving attenuation, provenance and per-link `T`
+ * exchange qualification. No lossy projection drops per-link `T` status.
  */
 import {
+	freezeContract,
 	issue,
 	isFiniteNumber,
 	isNonEmptyString,
 	isNonNegativeFinite,
+	isPlainObject,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
-import { advancePrefixFlags, prefixAllowsIncidentDeposit } from './prefix';
+
+import {
+	EMPTY_PREFIX_FLAGS,
+	G4_PATH_LETTERS,
+	PATH_LETTER_BITS,
+	SPECULAR_PREFIX_EVENTS,
+	advancePrefixFlags,
+	isSpecularPrefixEvent,
+	pathMask,
+	pathMaskHas,
+	prefixAllowsIncidentDeposit,
+	validatePathMask,
+	validatePrefixFlags,
+	type PathLetter,
+	type PathMask,
+	type PrefixEvent,
+	type PrefixFlags,
+} from './prefix';
+
+export {
+	EMPTY_PREFIX_FLAGS,
+	G4_PATH_LETTERS,
+	PATH_LETTER_BITS,
+	SPECULAR_PREFIX_EVENTS,
+	advancePrefixFlags,
+	isSpecularPrefixEvent,
+	pathMask,
+	pathMaskHas,
+	prefixAllowsIncidentDeposit,
+	validatePathMask,
+	validatePrefixFlags,
+	type PathLetter,
+	type PathMask,
+	type PrefixEvent,
+	type PrefixFlags,
+};
 
 export type ForwardEndReason =
 	| 'miss'
 	| 'escaped'
 	| 'absorbed'
+	| 'intercepted'
 	| 'truncated'
+	| 'unresolved'
 	| 'ordinary-without-deposit'
 	| 'scored-arrival';
 
@@ -44,12 +67,10 @@ export type ForwardPathState = {
 	readonly historyId: string;
 	readonly hasSpecular: boolean;
 	readonly hasDiffuse: boolean;
-	/** Operator-dependent straight-sheet exchange break marker (for inter-patch Q-Q links, not first arrivals). */
 	readonly exchangeGap: boolean;
 	readonly bounce: number;
 	readonly alive: boolean;
 	readonly endReason: ForwardEndReason | null;
-	/** Arrival event ids already scored on this history; re-scoring one is duplicate. */
 	readonly scoredEventIds: readonly string[];
 };
 
@@ -57,7 +78,6 @@ export type ForwardDeposit = {
 	readonly historyId: string;
 	readonly eventId: string;
 	readonly kind: 'incident-power';
-	/** Incident projected flux already computed by the estimator; no extra arrival cosine. */
 	readonly incidentScore: number;
 	readonly measure: 'mass' | 'density';
 };
@@ -66,23 +86,24 @@ export type ForwardSurfaceEvent =
 	| { readonly kind: 'miss' }
 	| { readonly kind: 'escape' }
 	| { readonly kind: 'absorb' }
+	| { readonly kind: 'intercept' }
 	| { readonly kind: 'truncate' }
+	| { readonly kind: 'unresolved' }
+	| { readonly kind: 'identity-connector' }
 	| { readonly kind: 'pure-specular' }
 	| { readonly kind: 'sheet-reflection' }
-	| { readonly kind: 'sheet-transmission' }
+	| { readonly kind: 'sheet-transmission'; readonly breaksExchange?: boolean }
 	| { readonly kind: 'diffuse' }
 	| {
 			readonly kind: 'mixed-arrival';
 			readonly eventId: string;
 			readonly selected: 'S' | 'Q' | 'U' | 'diffuse';
-			/** Precomputed incident score used only when this arrival scores after a prior S. */
 			readonly incidentScore?: number;
 			readonly measure?: 'mass' | 'density';
 	  }
 	| {
 			readonly kind: 'receiver-arrival';
 			readonly eventId: string;
-			/** An eligible diffuse/Lambert receiver; pure specular is handled by pure-specular. */
 			readonly incidentScore?: number;
 			readonly measure?: 'mass' | 'density';
 	  };
@@ -96,48 +117,40 @@ const END_REASONS: readonly ForwardEndReason[] = [
 	'miss',
 	'escaped',
 	'absorbed',
+	'intercepted',
 	'truncated',
+	'unresolved',
 	'ordinary-without-deposit',
 	'scored-arrival',
 ];
 
 export function validateForwardPathState(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
+	if (!isPlainObject(value)) {
 		issues.push(issue(path, 'missing-forward-state', 'A forward path state is required.'));
 		return issues;
 	}
-	const s = value as Record<string, unknown>;
-	if (!isNonEmptyString(s.historyId))
+	if (!isNonEmptyString(value.historyId))
 		issues.push(issue(`${path}.historyId`, 'invalid-history-id', 'History id is required.'));
-	if (typeof s.hasSpecular !== 'boolean')
+	validatePrefixFlags(value, path, issues);
+	if (!Number.isSafeInteger(value.bounce) || (value.bounce as number) < 0)
 		issues.push(
-			issue(`${path}.hasSpecular`, 'invalid-specular-flag', 'hasSpecular must be boolean.'),
+			issue(`${path}.bounce`, 'invalid-bounce', 'Bounce index must be nonnegative integer.'),
 		);
-	if (typeof s.hasDiffuse !== 'boolean')
-		issues.push(issue(`${path}.hasDiffuse`, 'invalid-diffuse-flag', 'hasDiffuse must be boolean.'));
-	if (typeof s.exchangeGap !== 'boolean')
-		issues.push(
-			issue(`${path}.exchangeGap`, 'invalid-exchange-gap', 'exchangeGap must be boolean.'),
-		);
-	if (!Number.isInteger(s.bounce) || (s.bounce as number) < 0)
-		issues.push(
-			issue(`${path}.bounce`, 'invalid-bounce', 'Bounce index must be a nonnegative integer.'),
-		);
-	if (typeof s.alive !== 'boolean')
+	if (typeof value.alive !== 'boolean')
 		issues.push(issue(`${path}.alive`, 'invalid-alive-flag', 'alive must be boolean.'));
-	if (s.alive && s.endReason !== null)
+	if (value.alive && value.endReason !== null)
 		issues.push(
 			issue(`${path}.endReason`, 'ended-live-path', 'A live path cannot have an end reason.'),
 		);
-	if (!s.alive && !END_REASONS.includes(s.endReason as ForwardEndReason))
+	if (!value.alive && !END_REASONS.includes(value.endReason as ForwardEndReason))
 		issues.push(
 			issue(`${path}.endReason`, 'missing-end-reason', 'An ended path needs a valid end reason.'),
 		);
 	if (
-		!Array.isArray(s.scoredEventIds) ||
-		!s.scoredEventIds.every(isNonEmptyString) ||
-		new Set(s.scoredEventIds).size !== s.scoredEventIds.length
+		!Array.isArray(value.scoredEventIds) ||
+		!value.scoredEventIds.every(isNonEmptyString) ||
+		new Set(value.scoredEventIds).size !== value.scoredEventIds.length
 	)
 		issues.push(
 			issue(
@@ -151,7 +164,7 @@ export function validateForwardPathState(value: unknown, path = '$'): Validation
 
 export function initialForwardState(historyId: string): ForwardPathState {
 	if (!isNonEmptyString(historyId)) throw new Error('History id is required.');
-	return {
+	return freezeContract({
 		historyId,
 		hasSpecular: false,
 		hasDiffuse: false,
@@ -160,54 +173,30 @@ export function initialForwardState(historyId: string): ForwardPathState {
 		alive: true,
 		endReason: null,
 		scoredEventIds: [],
-	};
+	});
 }
 
-function validateScore(
-	event: { incidentScore?: unknown; measure?: unknown },
-	path: string,
+function buildDeposit(
+	state: ForwardPathState,
+	event: { eventId?: unknown; incidentScore?: unknown; measure?: unknown },
 	issues: ValidationIssue[],
-) {
+): ForwardDeposit | null {
+	if (!isNonEmptyString(event.eventId))
+		issues.push(issue('$.event.eventId', 'invalid-event-id', 'Arrival event id is required.'));
+	else if (state.scoredEventIds.includes(event.eventId))
+		issues.push(
+			issue('$.event.eventId', 'duplicate-event-scoring', 'Arrival event cannot score twice.'),
+		);
 	if (!isNonNegativeFinite(event.incidentScore))
 		issues.push(
 			issue(
-				`${path}.incidentScore`,
+				'$.event.incidentScore',
 				'invalid-incident-score',
 				'Incident score must be finite and nonnegative.',
 			),
 		);
 	if (event.measure !== 'mass' && event.measure !== 'density')
-		issues.push(issue(`${path}.measure`, 'invalid-measure', 'Measure must be mass or density.'));
-}
-
-function validateArrivalEventId(
-	event: { eventId?: unknown },
-	subject: string,
-	issues: ValidationIssue[],
-) {
-	if (!isNonEmptyString(event.eventId))
-		issues.push(
-			issue(`${subject}.eventId`, 'invalid-event-id', 'An arrival event needs a nonempty id.'),
-		);
-}
-
-function scoreDeposit(
-	state: ForwardPathState,
-	event: { eventId?: unknown; incidentScore?: unknown; measure?: unknown },
-	subject: string,
-	issues: ValidationIssue[],
-	subjectPath: string,
-): ForwardDeposit | null {
-	validateArrivalEventId(event, subjectPath, issues);
-	validateScore(event, subjectPath, issues);
-	if (isNonEmptyString(event.eventId) && state.scoredEventIds.includes(event.eventId))
-		issues.push(
-			issue(
-				`${subjectPath}.eventId`,
-				'duplicate-event-scoring',
-				'The same arrival event cannot score twice ' + `(${subject}).`,
-			),
-		);
+		issues.push(issue('$.event.measure', 'invalid-measure', 'Measure must be mass or density.'));
 	if (issues.length) return null;
 	return {
 		historyId: state.historyId,
@@ -229,7 +218,9 @@ function endedState(
 		alive: false,
 		endReason,
 		bounce,
-		scoredEventIds: scoredEventId ? [...state.scoredEventIds, scoredEventId] : state.scoredEventIds,
+		scoredEventIds: scoredEventId
+			? [...state.scoredEventIds, scoredEventId]
+			: [...state.scoredEventIds],
 	};
 }
 
@@ -239,32 +230,49 @@ export function advanceForwardPhoton(
 ): ValidationResult<ForwardStep> {
 	const stateIssues = validateForwardPathState(state);
 	if (stateIssues.length) return { ok: false, issues: stateIssues };
-	if (!state.alive) {
+	if (!state.alive)
 		return {
 			ok: false,
 			issues: [issue('$.state', 'step-after-end', 'A completed forward history cannot continue.')],
 		};
-	}
 	if (
 		event.kind === 'miss' ||
 		event.kind === 'escape' ||
 		event.kind === 'absorb' ||
-		event.kind === 'truncate'
+		event.kind === 'intercept' ||
+		event.kind === 'truncate' ||
+		event.kind === 'unresolved'
 	) {
-		const endReason: ForwardEndReason =
-			event.kind === 'miss'
-				? 'miss'
-				: event.kind === 'escape'
-					? 'escaped'
-					: event.kind === 'absorb'
-						? 'absorbed'
-						: 'truncated';
-		return { ok: true, value: { state: endedState(state, endReason), deposits: [] } };
+		const map: Record<typeof event.kind, ForwardEndReason> = {
+			miss: 'miss',
+			escape: 'escaped',
+			absorb: 'absorbed',
+			intercept: 'intercepted',
+			truncate: 'truncated',
+			unresolved: 'unresolved',
+		};
+		return {
+			ok: true,
+			value: freezeContract({ state: endedState(state, map[event.kind]), deposits: [] }),
+		};
+	}
+	if (event.kind === 'identity-connector') {
+		return {
+			ok: true,
+			value: freezeContract({
+				state: {
+					...state,
+					...advancePrefixFlags(state, 'identity-connector'),
+					bounce: state.bounce + 1,
+				},
+				deposits: [],
+			}),
+		};
 	}
 	if (event.kind === 'pure-specular' || event.kind === 'sheet-reflection') {
 		return {
 			ok: true,
-			value: {
+			value: freezeContract({
 				state: {
 					...state,
 					...advancePrefixFlags(
@@ -274,37 +282,40 @@ export function advanceForwardPhoton(
 					bounce: state.bounce + 1,
 				},
 				deposits: [],
-			},
+			}),
 		};
 	}
 	if (event.kind === 'sheet-transmission') {
 		return {
 			ok: true,
-			value: {
+			value: freezeContract({
 				state: {
 					...state,
-					...advancePrefixFlags(state, 'sheet-transmission'),
+					...advancePrefixFlags(state, 'sheet-transmission', {
+						sheetBreaksExchange: event.breaksExchange,
+					}),
 					bounce: state.bounce + 1,
 				},
 				deposits: [],
-			},
+			}),
 		};
 	}
 	if (event.kind === 'diffuse') {
 		return {
 			ok: true,
-			value: {
+			value: freezeContract({
 				state: {
 					...endedState(state, 'ordinary-without-deposit'),
 					...advancePrefixFlags(state, 'diffuse'),
 				},
 				deposits: [],
-			},
+			}),
 		};
 	}
 	if (event.kind === 'mixed-arrival') {
 		const issues: ValidationIssue[] = [];
-		validateArrivalEventId(event, '$.event', issues);
+		if (!isNonEmptyString(event.eventId))
+			issues.push(issue('$.event.eventId', 'invalid-event-id', 'Arrival event id is required.'));
 		if (!['S', 'Q', 'U', 'diffuse'].includes(event.selected))
 			issues.push(issue('$.event.selected', 'unknown-mixed-selection', 'Unknown mixed selection.'));
 		if (!prefixAllowsIncidentDeposit(state)) {
@@ -312,71 +323,72 @@ export function advanceForwardPhoton(
 			if (event.selected === 'S')
 				return {
 					ok: true,
-					value: {
-						state: {
-							...state,
-							...advancePrefixFlags(state, 'specular'),
-							bounce: state.bounce + 1,
-						},
+					value: freezeContract({
+						state: { ...state, ...advancePrefixFlags(state, 'specular'), bounce: state.bounce + 1 },
 						deposits: [],
-					},
+					}),
 				};
 			return {
 				ok: true,
-				value: { state: endedState(state, 'ordinary-without-deposit'), deposits: [] },
+				value: freezeContract({
+					state: {
+						...endedState(state, 'ordinary-without-deposit'),
+						...advancePrefixFlags(state, 'diffuse'),
+					},
+					deposits: [],
+				}),
 			};
 		}
-		// Score incident power once before outgoing lobe selection so changing
-		// the outgoing proposal never changes an already-arrived measurement.
-		const deposit = scoreDeposit(state, event, 'mixed arrival', issues, '$.event');
+		const deposit = buildDeposit(state, event, issues);
 		if (!deposit) return { ok: false, issues };
-		// The incident measurement terminates the scored diffuse branch. Only a
-		// selected S lobe continues independently as specular transport.
 		if (event.selected === 'S') {
-			// The scored diffuse observation terminates its own history; the surviving
-			// specular transport continues under a new unique history identity so
-			// the one-incident-per-history root contract agrees with this witness.
-			const continuationHistoryId = `${state.historyId}#after:${deposit.eventId}`;
 			return {
 				ok: true,
-				value: {
+				value: freezeContract({
 					state: {
 						...state,
 						...advancePrefixFlags(state, 'specular'),
-						historyId: continuationHistoryId,
+						historyId: `${state.historyId}#after:${deposit.eventId}`,
 						bounce: state.bounce + 1,
 						scoredEventIds: [...state.scoredEventIds, deposit.eventId],
 					},
 					deposits: [deposit],
-				},
+				}),
 			};
 		}
 		return {
 			ok: true,
-			value: {
+			value: freezeContract({
 				state: endedState(state, 'scored-arrival', state.bounce + 1, deposit.eventId),
 				deposits: [deposit],
-			},
+			}),
 		};
 	}
 	if (event.kind === 'receiver-arrival') {
 		const issues: ValidationIssue[] = [];
-		validateArrivalEventId(event, '$.event', issues);
+		if (!isNonEmptyString(event.eventId))
+			issues.push(issue('$.event.eventId', 'invalid-event-id', 'Arrival event id is required.'));
 		if (!prefixAllowsIncidentDeposit(state)) {
 			if (issues.length) return { ok: false, issues };
 			return {
 				ok: true,
-				value: { state: endedState(state, 'ordinary-without-deposit'), deposits: [] },
+				value: freezeContract({
+					state: {
+						...endedState(state, 'ordinary-without-deposit'),
+						...advancePrefixFlags(state, 'diffuse'),
+					},
+					deposits: [],
+				}),
 			};
 		}
-		const deposit = scoreDeposit(state, event, 'receiver arrival', issues, '$.event');
+		const deposit = buildDeposit(state, event, issues);
 		if (!deposit) return { ok: false, issues };
 		return {
 			ok: true,
-			value: {
+			value: freezeContract({
 				state: endedState(state, 'scored-arrival', state.bounce + 1, deposit.eventId),
 				deposits: [deposit],
-			},
+			}),
 		};
 	}
 	return {
@@ -385,92 +397,112 @@ export function advanceForwardPhoton(
 	};
 }
 
+/**
+ * Separate direction-density and discrete-mass continuation measures.
+ *
+ * - `s-only-proposal`: `f_S |cos θ_o| / q_S`
+ * - `full-mixture`: `f_S |cos θ_o| / q` (joint or every-draw S evaluation; never divides twice)
+ * - `label-after-direction`: `f_S |cos θ_o| / (q · p_S)`
+ * - `discrete-mass`: `weight / probability` (delta branch probability mass)
+ */
 export type SpecularContinuationProposal =
-	| { readonly kind: 's-only-proposal'; readonly qS: number }
-	| { readonly kind: 'full-mixture'; readonly q: number }
-	| { readonly kind: 'label-after-direction'; readonly q: number; readonly pS: number };
+	| { readonly measure: 'direction-density'; readonly kind: 's-only-proposal'; readonly qS: number }
+	| { readonly measure: 'direction-density'; readonly kind: 'full-mixture'; readonly q: number }
+	| {
+			readonly measure: 'direction-density';
+			readonly kind: 'label-after-direction';
+			readonly q: number;
+			readonly pS: number;
+	  }
+	| {
+			readonly measure: 'discrete-mass';
+			readonly kind: 'discrete-delta';
+			readonly probability: number;
+	  };
 
 export const MIXED_RESAMPLE_UNTIL_S_SUPPORTED = false as const;
 
-/**
- * The continuation weight for a mixed receiver's S lobe. It is not used before
- * the first S to score a Q/U term; it only transports the surviving S photon.
- */
 export function mixedSpecularContinuationFactor(
-	fS: number,
-	absCosOut: number,
+	numerator: number,
 	proposal: SpecularContinuationProposal,
 ): ValidationResult<number> {
 	const issues: ValidationIssue[] = [];
-	if (!isNonNegativeFinite(fS))
+	if (!isNonNegativeFinite(numerator))
 		issues.push(
-			issue('$.fS', 'invalid-s-lobe-factor', 'S-lobe factor must be finite and nonnegative.'),
+			issue(
+				'$.numerator',
+				'invalid-numerator',
+				'Continuation numerator must be finite and nonnegative.',
+			),
 		);
-	if (!isNonNegativeFinite(absCosOut))
-		issues.push(
-			issue('$.absCosOut', 'invalid-cosine', 'Absolute cosine must be finite and nonnegative.'),
-		);
-	if (proposal.kind === 's-only-proposal') {
-		if (!isFiniteNumber(proposal.qS) || proposal.qS <= 0)
+	if (!isPlainObject(proposal))
+		return {
+			ok: false,
+			issues: [issue('$.proposal', 'missing-proposal', 'Proposal specification is required.')],
+		};
+	let denominator = Number.NaN;
+	if (proposal.measure === 'direction-density') {
+		if (proposal.kind === 's-only-proposal') {
+			if (!isFiniteNumber(proposal.qS) || proposal.qS <= 0)
+				issues.push(
+					issue('$.proposal.qS', 'invalid-proposal-density', 'qS must be positive and finite.'),
+				);
+			else denominator = proposal.qS;
+		} else if (proposal.kind === 'full-mixture') {
+			if (!isFiniteNumber(proposal.q) || proposal.q <= 0)
+				issues.push(
+					issue('$.proposal.q', 'invalid-proposal-density', 'q must be positive and finite.'),
+				);
+			else denominator = proposal.q;
+		} else if (proposal.kind === 'label-after-direction') {
+			if (!isFiniteNumber(proposal.q) || proposal.q <= 0)
+				issues.push(
+					issue('$.proposal.q', 'invalid-proposal-density', 'q must be positive and finite.'),
+				);
+			if (!isFiniteNumber(proposal.pS) || proposal.pS <= 0 || proposal.pS > 1)
+				issues.push(issue('$.proposal.pS', 'invalid-s-probability', 'pS must lie in (0, 1].'));
+			if (!issues.length) denominator = proposal.q * proposal.pS;
+		} else {
 			issues.push(
 				issue(
-					'$.proposal.qS',
-					'invalid-proposal-density',
-					'S-only proposal density must be positive and finite.',
+					'$.proposal.kind',
+					'unsupported-proposal-strategy',
+					'Unsupported direction-density strategy.',
 				),
 			);
-	} else if (proposal.kind === 'full-mixture') {
-		if (!isFiniteNumber(proposal.q) || proposal.q <= 0)
+		}
+	} else if (proposal.measure === 'discrete-mass') {
+		if (proposal.kind !== 'discrete-delta')
 			issues.push(
 				issue(
-					'$.proposal.q',
-					'invalid-proposal-density',
-					'Mixture proposal density must be positive and finite.',
+					'$.proposal.kind',
+					'unsupported-proposal-strategy',
+					'Unsupported discrete-mass strategy.',
 				),
 			);
-	} else if (proposal.kind === 'label-after-direction') {
-		if (!isFiniteNumber(proposal.q) || proposal.q <= 0)
+		if (
+			!isFiniteNumber(proposal.probability) ||
+			proposal.probability <= 0 ||
+			proposal.probability > 1
+		)
 			issues.push(
 				issue(
-					'$.proposal.q',
-					'invalid-proposal-density',
-					'Proposal density must be positive and finite.',
+					'$.proposal.probability',
+					'invalid-discrete-probability',
+					'Discrete probability must lie in (0, 1].',
 				),
 			);
-		if (!isFiniteNumber(proposal.pS) || proposal.pS <= 0 || proposal.pS > 1)
-			issues.push(
-				issue(
-					'$.proposal.pS',
-					'invalid-s-probability',
-					'Conditional S label probability must be in (0, 1].',
-				),
-			);
+		else denominator = proposal.probability;
 	} else {
 		issues.push(
 			issue(
-				'$.proposal.kind',
-				'unsupported-proposal-strategy',
-				'Only S-only, full-mixture or label-after-direction strategies are supported.',
+				'$.proposal.measure',
+				'unknown-proposal-measure',
+				'Measure must be direction-density or discrete-mass.',
 			),
 		);
 	}
 	if (issues.length) return { ok: false, issues };
-	const numerator = fS * absCosOut;
-	let denominator: number;
-	if (proposal.kind === 's-only-proposal') denominator = proposal.qS;
-	else if (proposal.kind === 'full-mixture') denominator = proposal.q;
-	else denominator = proposal.q * proposal.pS;
-	if (!isFiniteNumber(denominator) || denominator <= 0)
-		return {
-			ok: false,
-			issues: [
-				issue(
-					'$.proposal',
-					'invalid-proposal-density',
-					'Continuation denominator must be positive and finite.',
-				),
-			],
-		};
 	const factor = numerator / denominator;
 	if (!isFiniteNumber(factor))
 		return {
@@ -482,15 +514,14 @@ export function mixedSpecularContinuationFactor(
 
 export {
 	INITIAL_EYE_WALK_STATE,
-	eyeWalkScores,
+	evaluatePathWordCut,
+	parseUniformPathWord,
 	readEyeWalkState,
-	reverseMixedReceiverEligibility,
-	stepEyeWalk,
+	stepReverseCut,
 	validateEyeWalkState,
-	walkEyeLetters,
-	walkStoredPathWord,
-	type EyeVertexLetter,
+	walkReverseCut,
 	type EyeWalkResult,
 	type EyeWalkState,
 	type EyeWalkStep,
-} from './eye-walk';
+	type ReverseLinkToken,
+} from './reverse-cut';

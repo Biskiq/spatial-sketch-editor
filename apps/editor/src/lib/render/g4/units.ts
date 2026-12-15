@@ -1,24 +1,25 @@
 /**
- * G4 · units, spectral modes and gain scaling.
+ * G4 · units, spectral models, gain recombination and linear channel basis.
  *
- * A relative World keeps its declared source unit. A calibrated spectral run
- * records the conversion between the primary spectrum scale and physical
- * power. Watts are never inferred from working RGB, a lumen label or a sum of
- * coefficients; a photometric source declares its observer and efficacy or
- * remains relative.
- *
- * The wavelength interval is G3's pinned model
- * (`transport/spectrum.ts`), not a second spectral authority.
+ * A relative World retains its declared unit throughout. A calibrated run
+ * declares explicit conversion to watts or lumens. Watts are never inferred
+ * by summing RGB channels. The wavelength interval is pinned to G3's
+ * `transport/spectrum.ts` so there is one spectral domain authority.
  */
 import { LAMBDA_MAX_NM, LAMBDA_MIN_NM } from '../transport/spectrum';
 import {
 	G4_SPECTRAL_VERSION,
 	G4_UNITS_VERSION,
+	assertValid,
+	encodeCanonicalTuple,
+	freezeContract,
 	issue,
 	isFiniteNumber,
 	isNonEmptyString,
 	isNonNegativeFinite,
+	isPlainObject,
 	isPositiveFinite,
+	isPositiveInteger,
 	resultOf,
 	type G4SpectralVersion,
 	type G4UnitsVersion,
@@ -55,9 +56,7 @@ export type SourceUnits =
 	| {
 			readonly kind: 'radiometric';
 			readonly powerUnit: 'W';
-			/** Multiplier from the primary spectral shape to physical W/nm. */
 			readonly spectrumScale: number;
-			/** Explicit conversion between the primary power score and watts. */
 			readonly powerConversion: number;
 			readonly spectral: SpectralModel;
 	  }
@@ -65,7 +64,6 @@ export type SourceUnits =
 			readonly kind: 'photometric';
 			readonly powerUnit: 'lm';
 			readonly observer: 'cie-1931-2deg';
-			/** Luminous efficacy used for the explicit conversion, lm/W. */
 			readonly efficacyLmPerW: number;
 			readonly spectrumScale: number;
 			readonly powerConversion: number;
@@ -74,12 +72,12 @@ export type SourceUnits =
 	| {
 			readonly kind: 'relative';
 			readonly powerUnit: 'relative';
-			/** Declared scale exponent; the World stays relative throughout. */
 			readonly exponent: number;
 			readonly spectral: SpectralModel;
 	  };
 
 export type FieldMeasure = 'power' | 'incident-density' | 'radiance' | 'exitance';
+
 export type FieldUnitSymbol =
 	| 'W'
 	| 'W/m2'
@@ -98,13 +96,43 @@ export type FieldUnits = {
 	readonly source: SourceUnits;
 };
 
-function checkSpectralModel(model: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof model !== 'object' || model === null) {
+export const BASIS_CHANNEL_KINDS = [
+	'linear-rgb',
+	'power',
+	'signed-dual',
+	'spectral-coefficient',
+] as const;
+
+export type BasisChannelKind = (typeof BASIS_CHANNEL_KINDS)[number];
+
+export type BasisChannel = {
+	readonly id: string;
+	readonly kind: BasisChannelKind;
+	readonly signed: boolean;
+	readonly unit: string;
+	/** Optional wavelength or linear-functional label for spectral/dual coordinates. */
+	readonly label?: string;
+};
+
+/**
+ * Versioned linear observation basis.
+ *
+ * RGB plus independent power is 4 scalar channels (`3 linear-rgb + 1 power`);
+ * signed dual channels allow negative coordinates via known linear maps; a
+ * missing power channel cannot answer a power query.
+ */
+export type BasisLayout = {
+	readonly layoutVersion: 1;
+	readonly dimension: number;
+	readonly channels: readonly BasisChannel[];
+};
+
+function checkSpectralModel(model: unknown, path: string, issues: ValidationIssue[]): void {
+	if (!isPlainObject(model)) {
 		issues.push(issue(path, 'missing-spectral-model', 'A spectral model is required.'));
 		return;
 	}
-	const m = model as Record<string, unknown>;
-	if (m.modelVersion !== G4_SPECTRAL_VERSION)
+	if (model.modelVersion !== G4_SPECTRAL_VERSION)
 		issues.push(
 			issue(
 				`${path}.modelVersion`,
@@ -112,18 +140,18 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 				'Unsupported spectral model version.',
 			),
 		);
-	if (m.kind === 'rgb') {
-		if (m.space !== 'linear-rec709')
+	if (model.kind === 'rgb') {
+		if (model.space !== 'linear-rec709')
 			issues.push(
 				issue(`${path}.space`, 'unsupported-rgb-space', 'RGB transport is linear Rec.709.'),
 			);
 		return;
 	}
-	if (m.kind === 'monochromatic') {
+	if (model.kind === 'monochromatic') {
 		if (
-			!isFiniteNumber(m.wavelengthNm) ||
-			m.wavelengthNm < LAMBDA_MIN_NM ||
-			m.wavelengthNm > LAMBDA_MAX_NM
+			!isFiniteNumber(model.wavelengthNm) ||
+			model.wavelengthNm < LAMBDA_MIN_NM ||
+			model.wavelengthNm > LAMBDA_MAX_NM
 		)
 			issues.push(
 				issue(
@@ -134,8 +162,8 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 			);
 		return;
 	}
-	if (m.kind === 'coupled-spectral') {
-		if (m.observer !== 'cie-1931-2deg')
+	if (model.kind === 'coupled-spectral') {
+		if (model.observer !== 'cie-1931-2deg')
 			issues.push(
 				issue(
 					`${path}.observer`,
@@ -143,7 +171,7 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 					'Coupled spectral transport uses the pinned CIE 1931 2° observer.',
 				),
 			);
-		if (m.basisVersion !== 1)
+		if (model.basisVersion !== 1)
 			issues.push(
 				issue(
 					`${path}.basisVersion`,
@@ -151,7 +179,7 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 					'Unsupported spectral basis version.',
 				),
 			);
-		if (m.minNm !== LAMBDA_MIN_NM || m.maxNm !== LAMBDA_MAX_NM)
+		if (model.minNm !== LAMBDA_MIN_NM || model.maxNm !== LAMBDA_MAX_NM)
 			issues.push(
 				issue(
 					`${path}.minNm`,
@@ -159,7 +187,7 @@ function checkSpectralModel(model: unknown, path: string, issues: ValidationIssu
 					'Coupled spectral transport uses 380–780 nm.',
 				),
 			);
-		if (m.quadrature !== 'coupled-lanes' && m.quadrature !== 'shared-nodes')
+		if (model.quadrature !== 'coupled-lanes' && model.quadrature !== 'shared-nodes')
 			issues.push(
 				issue(
 					`${path}.quadrature`,
@@ -180,14 +208,13 @@ export function validateSpectralModel(model: unknown, path = '$'): ValidationIss
 
 export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
+	if (!isPlainObject(value)) {
 		issues.push(issue(path, 'missing-source-units', 'Source units are required.'));
 		return issues;
 	}
-	const units = value as Record<string, unknown>;
-	checkSpectralModel(units.spectral, `${path}.spectral`, issues);
-	if (units.kind === 'relative') {
-		if (units.powerUnit !== 'relative')
+	checkSpectralModel(value.spectral, `${path}.spectral`, issues);
+	if (value.kind === 'relative') {
+		if (value.powerUnit !== 'relative')
 			issues.push(
 				issue(
 					`${path}.powerUnit`,
@@ -195,14 +222,14 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'A relative source declares relative power.',
 				),
 			);
-		if (!isFiniteNumber(units.exponent))
+		if (!isFiniteNumber(value.exponent))
 			issues.push(
 				issue(`${path}.exponent`, 'invalid-exponent', 'Relative exponent must be finite.'),
 			);
 		return issues;
 	}
-	if (units.kind === 'radiometric') {
-		if (units.powerUnit !== 'W')
+	if (value.kind === 'radiometric') {
+		if (value.powerUnit !== 'W')
 			issues.push(
 				issue(
 					`${path}.powerUnit`,
@@ -210,7 +237,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'A radiometric source declares watts.',
 				),
 			);
-		if (!isPositiveFinite(units.spectrumScale))
+		if (!isPositiveFinite(value.spectrumScale))
 			issues.push(
 				issue(
 					`${path}.spectrumScale`,
@@ -218,7 +245,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'Spectrum scale must be positive and finite.',
 				),
 			);
-		if (!isPositiveFinite(units.powerConversion))
+		if (!isPositiveFinite(value.powerConversion))
 			issues.push(
 				issue(
 					`${path}.powerConversion`,
@@ -228,8 +255,8 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 			);
 		return issues;
 	}
-	if (units.kind === 'photometric') {
-		if (units.powerUnit !== 'lm')
+	if (value.kind === 'photometric') {
+		if (value.powerUnit !== 'lm')
 			issues.push(
 				issue(
 					`${path}.powerUnit`,
@@ -237,7 +264,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'A photometric source declares lumens.',
 				),
 			);
-		if (units.observer !== 'cie-1931-2deg')
+		if (value.observer !== 'cie-1931-2deg')
 			issues.push(
 				issue(
 					`${path}.observer`,
@@ -245,7 +272,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'A photometric source needs an explicit observer.',
 				),
 			);
-		if (!isPositiveFinite(units.efficacyLmPerW))
+		if (!isPositiveFinite(value.efficacyLmPerW))
 			issues.push(
 				issue(
 					`${path}.efficacyLmPerW`,
@@ -253,7 +280,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'Efficacy must be positive and finite.',
 				),
 			);
-		if (!isPositiveFinite(units.spectrumScale))
+		if (!isPositiveFinite(value.spectrumScale))
 			issues.push(
 				issue(
 					`${path}.spectrumScale`,
@@ -261,7 +288,7 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 					'Spectrum scale must be positive and finite.',
 				),
 			);
-		if (!isPositiveFinite(units.powerConversion))
+		if (!isPositiveFinite(value.powerConversion))
 			issues.push(
 				issue(
 					`${path}.powerConversion`,
@@ -272,47 +299,6 @@ export function validateSourceUnits(value: unknown, path = '$'): ValidationIssue
 		return issues;
 	}
 	issues.push(issue(`${path}.kind`, 'unknown-source-unit-kind', 'Unknown source unit kind.'));
-	return issues;
-}
-
-export function sameSpectralModel(a: SpectralModel, b: SpectralModel): boolean {
-	return JSON.stringify(a) === JSON.stringify(b);
-}
-
-export function validateFieldUnits(value: unknown, path = '$'): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
-		issues.push(issue(path, 'missing-field-units', 'Field units are required.'));
-		return issues;
-	}
-	const units = value as Record<string, unknown>;
-	if (units.unitsVersion !== G4_UNITS_VERSION)
-		issues.push(
-			issue(
-				`${path}.unitsVersion`,
-				'unsupported-units-version',
-				'Unsupported units contract version.',
-			),
-		);
-	if (!['power', 'incident-density', 'radiance', 'exitance'].includes(String(units.measure)))
-		issues.push(issue(`${path}.measure`, 'unknown-field-measure', 'Unknown field measure.'));
-	for (const problem of validateSourceUnits(units.source, `${path}.source`)) issues.push(problem);
-	if (!isNonEmptyString(units.unit)) {
-		issues.push(issue(`${path}.unit`, 'missing-unit-symbol', 'Field unit symbol is required.'));
-	} else {
-		const expected = expectedUnitSymbol(
-			units.measure as FieldMeasure,
-			(units.source as Record<string, unknown> | undefined)?.powerUnit,
-		);
-		if (expected !== null && units.unit !== expected)
-			issues.push(
-				issue(
-					`${path}.unit`,
-					'unit-symbol-mismatch',
-					`Expected ${expected} for this measure and source scale.`,
-				),
-			);
-	}
 	return issues;
 }
 
@@ -327,12 +313,47 @@ export function expectedUnitSymbol(
 		return null;
 	}
 	if (powerUnit === 'W' || powerUnit === 'lm') {
-		const base = powerUnit;
-		if (measure === 'power') return base;
-		if (measure === 'incident-density' || measure === 'exitance') return `${base}/m2`;
-		if (measure === 'radiance') return `${base}/(m2*sr)`;
+		if (measure === 'power') return powerUnit;
+		if (measure === 'incident-density' || measure === 'exitance') return `${powerUnit}/m2`;
+		if (measure === 'radiance') return `${powerUnit}/(m2*sr)`;
 	}
 	return null;
+}
+
+export function validateFieldUnits(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!isPlainObject(value)) {
+		issues.push(issue(path, 'missing-field-units', 'Field units are required.'));
+		return issues;
+	}
+	if (value.unitsVersion !== G4_UNITS_VERSION)
+		issues.push(
+			issue(
+				`${path}.unitsVersion`,
+				'unsupported-units-version',
+				'Unsupported units contract version.',
+			),
+		);
+	if (!['power', 'incident-density', 'radiance', 'exitance'].includes(String(value.measure)))
+		issues.push(issue(`${path}.measure`, 'unknown-field-measure', 'Unknown field measure.'));
+	for (const problem of validateSourceUnits(value.source, `${path}.source`)) issues.push(problem);
+	if (!isNonEmptyString(value.unit)) {
+		issues.push(issue(`${path}.unit`, 'missing-unit-symbol', 'Field unit symbol is required.'));
+	} else {
+		const expected = expectedUnitSymbol(
+			value.measure as FieldMeasure,
+			isPlainObject(value.source) ? value.source.powerUnit : undefined,
+		);
+		if (expected !== null && value.unit !== expected)
+			issues.push(
+				issue(
+					`${path}.unit`,
+					'unit-symbol-mismatch',
+					`Expected ${expected} for this measure and source scale.`,
+				),
+			);
+	}
+	return issues;
 }
 
 export function readSpectralModel(value: unknown, path = '$'): ValidationResult<SpectralModel> {
@@ -347,7 +368,19 @@ export function readFieldUnits(value: unknown, path = '$'): ValidationResult<Fie
 	return resultOf<FieldUnits>(validateFieldUnits(value, path), value);
 }
 
-/** Whether two source scales can share one linear field without conversion. */
+export function spectralModelKey(model: SpectralModel): string {
+	return encodeCanonicalTuple(['g4-spectral', model]);
+}
+
+export function sameSpectralModel(a: SpectralModel, b: SpectralModel): boolean {
+	return spectralModelKey(a) === spectralModelKey(b);
+}
+
+export function sourceUnitsKey(units: SourceUnits): string {
+	return encodeCanonicalTuple(['g4-source-units', units]);
+}
+
+/** Whether two source scales share one linear basis without explicit conversion. */
 export function samePowerBasis(a: SourceUnits, b: SourceUnits): boolean {
 	if (a.kind !== b.kind) return false;
 	if (!sameSpectralModel(a.spectral, b.spectral)) return false;
@@ -367,11 +400,6 @@ export type GainResolution =
 	| { readonly state: 'active'; readonly factor: number }
 	| { readonly state: 'hidden'; readonly factor: 0 };
 
-/**
- * Resolve a source gain edit against its frozen base gain. A hidden positive
- * channel re-enables without tracing; a never-positive channel has no retained
- * kernel and must emit a fresh stratum (`0 * ratio` is not a usable channel).
- */
 export function resolveGain(gain: number, baseGain: number): ValidationResult<GainResolution> {
 	const issues: ValidationIssue[] = [];
 	if (!isFiniteNumber(gain) || gain < 0)
@@ -386,20 +414,25 @@ export function resolveGain(gain: number, baseGain: number): ValidationResult<Ga
 	};
 }
 
-/**
- * Recombine a frozen base flux with an edited gain. Apply the factor to the
- * frozen base contribution, never to a previously composed current-gain
- * result (which would duplicate the gain edit).
- */
 export function applyGain(
 	baseValue: number,
 	gain: number,
 	baseGain: number,
+	options: { readonly allowSigned?: boolean } = {},
 ): ValidationResult<number> {
 	const issues: ValidationIssue[] = [];
-	if (!isNonNegativeFinite(baseValue))
+	const validBase = options.allowSigned
+		? isFiniteNumber(baseValue)
+		: isNonNegativeFinite(baseValue);
+	if (!validBase)
 		issues.push(
-			issue('$.baseValue', 'invalid-base-value', 'Base value must be finite and nonnegative.'),
+			issue(
+				'$.baseValue',
+				'invalid-base-value',
+				options.allowSigned
+					? 'Base value must be finite.'
+					: 'Base value must be finite and nonnegative.',
+			),
 		);
 	const resolved = resolveGain(gain, baseGain);
 	if (!resolved.ok) return { ok: false, issues: [...issues, ...resolved.issues] };
@@ -411,4 +444,130 @@ export function applyGain(
 			issues: [issue('$', 'non-finite-gain-result', 'Gain recombination must stay finite.')],
 		};
 	return { ok: true, value };
+}
+
+export function validateBasisLayout(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!isPlainObject(value)) {
+		issues.push(issue(path, 'missing-basis-layout', 'A versioned basis layout is required.'));
+		return issues;
+	}
+	if (value.layoutVersion !== 1)
+		issues.push(
+			issue(
+				`${path}.layoutVersion`,
+				'unsupported-layout-version',
+				'Unsupported basis layout version.',
+			),
+		);
+	if (!isPositiveInteger(value.dimension))
+		issues.push(
+			issue(
+				`${path}.dimension`,
+				'invalid-basis-dimension',
+				'Basis dimension must be a positive safe integer.',
+			),
+		);
+	const channels = value.channels;
+	if (!Array.isArray(channels) || channels.length === 0) {
+		issues.push(
+			issue(`${path}.channels`, 'missing-basis-channels', 'Basis layout needs scalar channels.'),
+		);
+		return issues;
+	}
+	if (isPositiveInteger(value.dimension) && channels.length !== value.dimension)
+		issues.push(
+			issue(
+				`${path}.dimension`,
+				'basis-dimension-mismatch',
+				'Basis dimension must equal the number of scalar channels.',
+			),
+		);
+	const ids = new Set<string>();
+	let rgbCount = 0;
+	let powerCount = 0;
+	channels.forEach((raw, index) => {
+		const base = `${path}.channels[${index}]`;
+		if (!isPlainObject(raw)) {
+			issues.push(issue(base, 'invalid-basis-channel', 'A basis channel must be a plain object.'));
+			return;
+		}
+		if (!isNonEmptyString(raw.id))
+			issues.push(issue(`${base}.id`, 'invalid-basis-channel-id', 'Basis channel id is required.'));
+		else if (ids.has(raw.id))
+			issues.push(
+				issue(`${base}.id`, 'duplicate-basis-channel', 'Basis channel ids must be unique.'),
+			);
+		else ids.add(raw.id);
+		if (!BASIS_CHANNEL_KINDS.includes(raw.kind as BasisChannelKind)) {
+			issues.push(issue(`${base}.kind`, 'unknown-channel-kind', 'Unknown basis channel kind.'));
+		} else {
+			if (raw.kind === 'linear-rgb') rgbCount += 1;
+			if (raw.kind === 'power') powerCount += 1;
+		}
+		if (typeof raw.signed !== 'boolean') {
+			issues.push(
+				issue(
+					`${base}.signed`,
+					'invalid-channel-signedness',
+					'Channel signedness must be boolean.',
+				),
+			);
+		} else if (raw.kind === 'signed-dual' && raw.signed !== true) {
+			issues.push(
+				issue(`${base}.signed`, 'dual-channel-not-signed', 'Signed-dual channels must allow sign.'),
+			);
+		} else if (raw.kind !== 'signed-dual' && raw.signed === true) {
+			issues.push(
+				issue(
+					`${base}.signed`,
+					'nondual-channel-signed',
+					'Only signed-dual channels may allow sign; linear RGB, power and spectral coordinates are nonnegative.',
+				),
+			);
+		}
+		if (!isNonEmptyString(raw.unit))
+			issues.push(issue(`${base}.unit`, 'missing-channel-unit', 'Basis channel unit is required.'));
+		if (raw.label !== undefined && !isNonEmptyString(raw.label))
+			issues.push(
+				issue(
+					`${base}.label`,
+					'invalid-channel-label',
+					'Optional label must be a nonempty string.',
+				),
+			);
+	});
+	if (rgbCount > 0 && rgbCount !== 3)
+		issues.push(
+			issue(
+				`${path}.channels`,
+				'incomplete-rgb-triple',
+				'Linear RGB channels must appear as a complete three-channel triple.',
+			),
+		);
+	if (powerCount > 1)
+		issues.push(
+			issue(
+				`${path}.channels`,
+				'duplicate-power-channel',
+				'At most one scalar power channel may be declared in a basis layout.',
+			),
+		);
+	return issues;
+}
+
+export function readBasisLayout(value: unknown, path = '$'): ValidationResult<BasisLayout> {
+	return resultOf<BasisLayout>(validateBasisLayout(value, path), value);
+}
+
+export function createBasisLayout(value: BasisLayout): BasisLayout {
+	return freezeContract(assertValid('BasisLayout', readBasisLayout(value)));
+}
+
+export function basisLayoutKey(layout: BasisLayout): string {
+	return encodeCanonicalTuple(['g4-basis-layout/v1', layout]);
+}
+
+export function basisHasPowerChannel(layout: BasisLayout): boolean {
+	return layout.channels.some((channel) => channel.kind === 'power');
 }

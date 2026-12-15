@@ -1,24 +1,39 @@
 /**
- * G4 · shared light-side prefix state.
- *
- * A prefix records whether a specular event has occurred, whether a diffuse
- * event has occurred, and whether an operator-dependent exchange-breaking
- * straight-sheet transmission was traversed since the last S. The forward
- * photon walk and root transaction validation use this one transition so a
- * history cannot claim a caustic prefix that the walk would not produce.
- *
- * A straight sheet transmission is transparent to path classification (not an S
- * event, not a diffuse event) while retaining its throughput attenuation; it
- * never disqualifies a first-arrival caustic deposit (STQ / STU). Its
- * `exchangeGap` marker applies only to inter-patch Q-Q exchange links. A sheet
- * reflection is an S event.
+ * G4 · light-side prefix flags and path letter masks.
  */
-import { issue, type ValidationIssue } from './contract';
+import { issue, isPlainObject, type ValidationIssue } from './contract';
+
+export const G4_PATH_LETTERS = ['S', 'Q', 'U'] as const;
+export type PathLetter = (typeof G4_PATH_LETTERS)[number];
+
+export const PATH_LETTER_BITS = Object.freeze({
+	S: 1 << 0,
+	Q: 1 << 1,
+	U: 1 << 2,
+});
+
+export type PathMask = number;
+
+export function pathMask(letters: Iterable<PathLetter>): PathMask {
+	let mask = 0;
+	for (const letter of letters) mask |= PATH_LETTER_BITS[letter];
+	return mask;
+}
+
+export function pathMaskHas(mask: PathMask, letter: PathLetter): boolean {
+	return (mask & PATH_LETTER_BITS[letter]) !== 0;
+}
+
+export function validatePathMask(mask: unknown, path = '$'): ValidationIssue[] {
+	if (!Number.isInteger(mask) || (mask as number) < 0 || ((mask as number) & ~0b111) !== 0)
+		return [issue(path, 'invalid-path-mask', 'Path mask must contain only S, Q and U bits.')];
+	return [];
+}
 
 export type PrefixFlags = {
 	readonly hasSpecular: boolean;
 	readonly hasDiffuse: boolean;
-	/** Light crossed an exchange-breaking straight sheet since the last S. */
+	/** Light traversed an exchange-breaking straight sheet since the last S. */
 	readonly exchangeGap: boolean;
 };
 
@@ -29,48 +44,51 @@ export type PrefixEvent =
 	| 'transmission'
 	| 'sheet-reflection'
 	| 'sheet-transmission'
+	| 'identity-connector'
 	| 'escape'
 	| 'terminated';
 
-export const SPECULAR_PREFIX_EVENTS: readonly PrefixEvent[] = [
+export const SPECULAR_PREFIX_EVENTS: readonly PrefixEvent[] = Object.freeze([
 	'specular',
 	'transmission',
 	'sheet-reflection',
-];
+]);
 
-export const EMPTY_PREFIX_FLAGS: PrefixFlags = {
+export const EMPTY_PREFIX_FLAGS: PrefixFlags = Object.freeze({
 	hasSpecular: false,
 	hasDiffuse: false,
 	exchangeGap: false,
-};
+});
 
 export function isSpecularPrefixEvent(event: PrefixEvent): boolean {
 	return SPECULAR_PREFIX_EVENTS.includes(event);
 }
 
 /**
- * Advance the prefix by one event. The result describes the state at the
- * endpoint of that event, immediately before any receiver scoring decision.
+ * Advance the light-side prefix by one physical event.
+ *
+ * Identity connectors (`C`) and straight sheet transmissions (`T`) do not set
+ * `hasSpecular` or `hasDiffuse`.
  */
-export function advancePrefixFlags(previous: PrefixFlags, event: PrefixEvent): PrefixFlags {
+export function advancePrefixFlags(
+	previous: PrefixFlags,
+	event: PrefixEvent,
+	options: { readonly sheetBreaksExchange?: boolean } = {},
+): PrefixFlags {
 	if (event === 'launch') return EMPTY_PREFIX_FLAGS;
-	const specular = previous.hasSpecular || isSpecularPrefixEvent(event);
-	const diffuse = previous.hasDiffuse || event === 'diffuse';
-	const exchangeGap =
-		event === 'sheet-transmission'
-			? true
-			: isSpecularPrefixEvent(event)
-				? false
-				: previous.exchangeGap;
-	return { hasSpecular: specular, hasDiffuse: diffuse, exchangeGap };
+	if (event === 'identity-connector') return { ...previous };
+	const hasSpecular = previous.hasSpecular || isSpecularPrefixEvent(event);
+	const hasDiffuse = previous.hasDiffuse || event === 'diffuse';
+	let exchangeGap = previous.exchangeGap;
+	if (event === 'sheet-transmission') {
+		if (options.sheetBreaksExchange ?? true) exchangeGap = true;
+	} else if (isSpecularPrefixEvent(event)) {
+		exchangeGap = false;
+	}
+	return { hasSpecular, hasDiffuse, exchangeGap };
 }
 
-/**
- * First-arrival incident deposit eligibility requires at least one S event and
- * no prior diffuse event. Straight-sheet transmission (`T`) is transparent to
- * first-arrival eligibility; `exchangeGap` governs only inter-patch Q-Q
- * exchange links.
- */
+/** First-arrival caustic eligibility: at least one `S` and no prior diffuse. */
 export function prefixAllowsIncidentDeposit(flags: PrefixFlags): boolean {
 	return flags.hasSpecular && !flags.hasDiffuse;
 }
@@ -80,14 +98,13 @@ export function validatePrefixFlags(
 	path: string,
 	issues: ValidationIssue[],
 ): value is PrefixFlags {
-	if (typeof value !== 'object' || value === null) {
+	if (!isPlainObject(value)) {
 		issues.push(issue(path, 'missing-prefix-flags', 'Prefix flags are required.'));
 		return false;
 	}
-	const flags = value as Record<string, unknown>;
 	let valid = true;
 	for (const key of ['hasSpecular', 'hasDiffuse', 'exchangeGap'] as const)
-		if (typeof flags[key] !== 'boolean') {
+		if (typeof value[key] !== 'boolean') {
 			issues.push(issue(`${path}.${key}`, 'invalid-prefix-flag', 'Prefix flags must be boolean.'));
 			valid = false;
 		}

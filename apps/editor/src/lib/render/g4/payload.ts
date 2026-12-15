@@ -1,12 +1,10 @@
 /**
  * G4 · owned byte payload contract for typed-array data.
  *
- * Freezing a plain object that surrounds a typed array does not freeze the
- * array's contents. `OwnedBytePayload` therefore owns a private copy of the
- * bytes in a WeakMap; the wrapper is frozen, exposes only immutable metadata,
- * and `copyBytes` returns a fresh caller-owned copy. Borrowed ArrayBuffers,
- * typed-array views and plain mutable payload shapes are rejected on read and
- * when encountered by `freezeContract`.
+ * Freezing a plain object around a typed array never freezes the underlying
+ * bytes. `OwnedBytePayload` therefore keeps a private byte copy in a module
+ * WeakMap, freezes only the metadata wrapper, rejects forged wrappers and
+ * borrowed views, and always returns fresh caller-owned copies on read.
  */
 import {
 	assertValid,
@@ -70,7 +68,7 @@ type OwnedPayloadRecord = {
 	readonly elementCount: number;
 };
 
-/** Private ownership ledger: only wrappers made by createBytePayload exist here. */
+/** Private ownership ledger: only wrappers minted by `createBytePayload` live here. */
 const OWNED_PAYLOADS = new WeakMap<OwnedBytePayload, OwnedPayloadRecord>();
 
 function isBufferLike(value: unknown): boolean {
@@ -117,8 +115,6 @@ export function createBytePayload(format: BytePayloadFormat, source: unknown): O
 		byteLength: bytes.byteLength,
 		elementCount,
 	});
-	// Store the private copy after freezing the wrapper; the WeakMap keeps the
-	// bytes unreachable except through copyBytes/validateBytePayload.
 	OWNED_PAYLOADS.set(wrapper, { format, bytes, elementCount });
 	return wrapper;
 }
@@ -145,7 +141,7 @@ export function validateBytePayload(value: unknown, path = '$'): ValidationIssue
 			issue(
 				path,
 				'unregistered-byte-payload',
-				'Payload is not registered in the ownership ledger; plain mutable payloads are rejected.',
+				'Payload is not registered in the ownership ledger; plain or forged payloads are rejected.',
 			),
 		);
 		return issues;
@@ -188,7 +184,7 @@ export function readBytePayload(value: unknown, path = '$'): ValidationResult<Ow
 	return resultOf<OwnedBytePayload>(validateBytePayload(value, path), value);
 }
 
-/** Return a fresh caller-owned copy; mutating it never changes the payload. */
+/** Return a fresh caller-owned copy; mutating it never alters the owned payload. */
 export function copyBytes(payloadInput: unknown): Uint8Array {
 	const payload = assertValid('OwnedBytePayload', readBytePayload(payloadInput));
 	const record = OWNED_PAYLOADS.get(payload);
@@ -198,16 +194,13 @@ export function copyBytes(payloadInput: unknown): Uint8Array {
 	return copy;
 }
 
-/** Reconstitute a fresh wrapper from bytes at a realm/worker boundary. */
+/** Reconstitute a fresh owned payload with newly copied bytes across a boundary. */
 export function transferBytePayload(payloadInput: unknown): OwnedBytePayload {
-	const bytes = copyBytes(payloadInput);
-	return createBytePayload(
-		(assertValid('OwnedBytePayload', readBytePayload(payloadInput)) as OwnedBytePayload).format,
-		bytes,
-	);
+	const payload = assertValid('OwnedBytePayload', readBytePayload(payloadInput));
+	return createBytePayload(payload.format, copyBytes(payload));
 }
 
-/** True only when both frozen wrappers share the same owned payload record. */
+/** True only when both frozen wrappers resolve to the same owned payload record. */
 export function sameBytePayload(a: unknown, b: unknown): boolean {
 	if (a === b) return validateBytePayload(a).length === 0;
 	if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
