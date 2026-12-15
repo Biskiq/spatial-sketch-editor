@@ -12,15 +12,15 @@
         "shadingLeakBelowHalfPercent": true,
         "ownedPixels": true
       },
-      "firstPassMs": 145,
-      "totalMs": 3701,
+      "firstPassMs": 152,
+      "totalMs": 3411,
       "passes": [
         {
           "spp": 1,
           "owned": 790,
           "bias": 0.01737195084336503,
           "rmse": 1.465252903051553,
-          "milliseconds": 61,
+          "milliseconds": 67,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -38,7 +38,7 @@
           "owned": 790,
           "bias": -0.006270005404634828,
           "rmse": 0.3022611930085319,
-          "milliseconds": 101,
+          "milliseconds": 106,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -57,7 +57,7 @@
           "owned": 790,
           "bias": -0.004224653317790845,
           "rmse": 0.09924137292154799,
-          "milliseconds": 272,
+          "milliseconds": 268,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -76,7 +76,7 @@
           "owned": 790,
           "bias": -0.0014873929164580645,
           "rmse": 0.05119839323957177,
-          "milliseconds": 946,
+          "milliseconds": 875,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -95,7 +95,7 @@
           "owned": 790,
           "bias": -0.0019256194097247987,
           "rmse": 0.027801140077372343,
-          "milliseconds": 3616,
+          "milliseconds": 3324,
           "workerBytes": 344064,
           "labels": [
             "closure-unavailable",
@@ -148,7 +148,7 @@
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 6281,
+        "milliseconds": 5185,
         "workerBytes": 1228800
       },
       "readbackFlipped": false,
@@ -156,7 +156,7 @@
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009577659178459931,
+      "ownedRelativeError": 0.0009646092480061644,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
       "desktopMixedRes": {
@@ -175,8 +175,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.71,
-        "withOverlay": 0.67
+        "withoutOverlay": 0.67,
+        "withOverlay": 0.59
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -228,7 +228,7 @@
           1.125,
           1.125
         ],
-        "meanRelativeError": 0.5692,
+        "meanRelativeError": 0.268,
         "comparedPixels": 3042,
         "materials": [
           {
@@ -361,7 +361,7 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 7835.100000023842,
+          "milliseconds": 4447,
           "bytes": 1228800
         },
         "textureBytes": 196608
@@ -404,7 +404,7 @@
             "validationCasts": 207294,
             "casts": 541702,
             "scratchBytes": 1499712,
-            "milliseconds": 1334.5
+            "milliseconds": 737.1000000238419
           },
           "diagonal": 1.92873,
           "queries": 144,
@@ -435,7 +435,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 1335.1
+          "buildMs": 737.4
         },
         {
           "label": "stepped",
@@ -467,7 +467,7 @@
             "validationCasts": 186187,
             "casts": 489099,
             "scratchBytes": 1390272,
-            "milliseconds": 1329
+            "milliseconds": 675.3999999761581
           },
           "diagonal": 1.68819,
           "queries": 240,
@@ -498,7 +498,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 1329
+          "buildMs": 675.4
         },
         {
           "label": "concave",
@@ -530,7 +530,7 @@
             "validationCasts": 45958,
             "casts": 344795,
             "scratchBytes": 747664,
-            "milliseconds": 8548.200000047684
+            "milliseconds": 5394.099999904633
           },
           "diagonal": 2.22189,
           "queries": 288,
@@ -561,7 +561,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 8548.2
+          "buildMs": 5394.1
         }
       ],
       "sphere": {
@@ -673,7 +673,7 @@
           "closure-directional-coupling",
           "shading-normal-leak"
         ],
-        "milliseconds": 9976,
+        "milliseconds": 7054,
         "workerBytes": 1228800
       },
       "readbackFlipped": true,
@@ -681,7 +681,7 @@
         "pixels": 100,
         "ofOwned": 3042
       },
-      "ownedRelativeError": 0.0009552056820748234,
+      "ownedRelativeError": 0.0009625687189980253,
       "rasterAbsoluteError": 0,
       "secondaryCameraError": 0,
       "desktopMixedRes": {
@@ -700,8 +700,8 @@
         "target": 1.5
       },
       "frameMs": {
-        "withoutOverlay": 0.8,
-        "withOverlay": 0.5
+        "withoutOverlay": 0.36,
+        "withOverlay": 0.54
       },
       "residency": {
         "overlayTextureBytes": 196608,
@@ -753,7 +753,7 @@
           1.125,
           1.125
         ],
-        "meanRelativeError": 0.6477,
+        "meanRelativeError": 0.4022,
         "comparedPixels": 3042,
         "materials": [
           {
@@ -885,7 +885,7 @@
             "uncertain": {},
             "labels": []
           },
-          "milliseconds": 7559.299999952316,
+          "milliseconds": 4205,
           "bytes": 1228800
         },
         "textureBytes": 196608
@@ -928,7 +928,7 @@
             "validationCasts": 207294,
             "casts": 541702,
             "scratchBytes": 1499712,
-            "milliseconds": 1516.0999999046326
+            "milliseconds": 698.6000000238419
           },
           "diagonal": 1.92873,
           "queries": 144,
@@ -959,7 +959,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 1516.9
+          "buildMs": 698.8
         },
         {
           "label": "stepped",
@@ -991,7 +991,7 @@
             "validationCasts": 186187,
             "casts": 489099,
             "scratchBytes": 1390272,
-            "milliseconds": 1367.6000000238419
+            "milliseconds": 687.8999999761581
           },
           "diagonal": 1.68819,
           "queries": 240,
@@ -1022,7 +1022,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 1367.6
+          "buildMs": 687.9
         },
         {
           "label": "concave",
@@ -1054,7 +1054,7 @@
             "validationCasts": 45958,
             "casts": 344795,
             "scratchBytes": 747664,
-            "milliseconds": 10766.899999976158
+            "milliseconds": 5194
           },
           "diagonal": 2.22189,
           "queries": 288,
@@ -1085,7 +1085,7 @@
             "coveragePresent": true
           },
           "pass": true,
-          "buildMs": 10766.9
+          "buildMs": 5194
         }
       ],
       "sphere": {

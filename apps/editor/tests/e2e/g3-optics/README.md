@@ -331,8 +331,9 @@ reflection capture or screen-space distortion.
   `solid-navigation-adaptive`, `solid-navigation-cube-directions`,
   `solid-navigation-raster`, `solid-navigation-tir-chain`,
   `solid-navigation-transparent-pass`, `solid-navigation-validated`.
+  The probe waits for both expected bindings before it reads the raster.
   Mean relative error against the settled G3 tile in the synthetic local-PMREM
-  probe: **0.5692 WebGPU / 0.6477 WebGL2**; the probe's PMREM probe reads
+  probe: **0.268 WebGPU / 0.4022 WebGL2**; the probe's PMREM probe reads
   1.125 on both backends. This comparison is approximate and is not the
   bounded accuracy claim.
 - **Independent navigation witness (same `navigation.json`, both backends):**

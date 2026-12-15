@@ -417,11 +417,16 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		return { pass: false, backend: active, reason: 'no-final-tile', stats: stage.stats() };
 	}
 
-	// Navigation: wait for the object-local table and the raster binding, then
-	// read the raster with the settled tile hidden. The navigation material is
-	// the only producer of the glass pixels in this readback.
+	// Navigation: wait for both object-local tables (furnaceWorld: box and torus)
+	// and their raster bindings, then read the raster with the settled tile
+	// hidden. The navigation material is the only producer of the glass pixels
+	// in this readback.
+	const expectedNavigationBindings = 2;
 	const navUntil = performance.now() + 60_000;
-	while (performance.now() < navUntil && navigation.stats().bindings === 0) {
+	while (
+		performance.now() < navUntil &&
+		navigation.stats().bindings < expectedNavigationBindings
+	) {
 		navigation.frame();
 		renderer.render(scene, camera);
 		await frame();
@@ -651,7 +656,9 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		desktopThinForegroundPreserved: fgBarSamples > 20 && fgBarMaxErr < 1e-3,
 		desktopInteriorGlassFurnace: Math.abs(interiorGlassMean - L) < 0.06 * L,
 		desktopSilhouetteNoDarkHalo: maxHaloDip < 0.05 * L,
-		navigationTableReady: navigationStats.tables > 0 && navigationStats.bindings > 0,
+		navigationTableReady:
+			navigationStats.tables > 0 &&
+			navigationStats.bindings === expectedNavigationBindings,
 		navigationTableShared: navigationStats.tables <= navigationStats.bindings,
 		navigationLabels: navigationStats.labels.includes('solid-navigation-table'),
 		navigationRasterProduced:
