@@ -21,22 +21,39 @@
 import {
 	BoxGeometry,
 	Color,
+	CubeRenderTarget,
+	OrthographicCamera,
+	PlaneGeometry,
+	DataTexture,
+	EquirectangularReflectionMapping,
+	FloatType,
 	Group,
 	HalfFloatType,
+	LinearFilter,
+	LinearMipmapLinearFilter,
 	LinearSRGBColorSpace,
 	Mesh,
 	MeshBasicNodeMaterial,
 	MeshStandardNodeMaterial,
 	NoToneMapping,
 	PerspectiveCamera,
+	PMREMGenerator,
+	RGBAFormat,
 	RenderTarget,
+	RendererUtils,
 	Scene,
 	TorusGeometry,
 	WebGPURenderer,
+	type Camera,
+	type Texture,
 } from 'three/webgpu';
+import { float, pmremTexture, vec3 } from 'three/tsl';
+import type { ReflectionBinding, ReflectionPlacement } from '../../../src/lib/render/resources/reflection-store';
+import type { SolidReflectionScope } from '../../../src/lib/render/optical/solid-navigation-stage';
 import { createWorldOpticalQueries } from '../../../src/lib/render/optics/client';
 import { createOpticalSolidMaterial } from '../../../src/lib/render/resources/optical-solid-material';
 import { createG3Stage } from '../../../src/lib/render/transport/stage';
+import { createSolidNavigationStage } from '../../../src/lib/render/optical/solid-navigation-stage';
 import { participants } from '../../../src/lib/render/skylight/participants';
 import { transportShading } from '../../../src/lib/render/transport/shading';
 import type { TraceOutcome, TracePass } from '../../../src/lib/render/transport/host';
@@ -168,7 +185,7 @@ async function convergence() {
 const W = 192;
 const H = 128;
 
-async function readAt(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, w: number, h: number) {
+async function readAt(renderer: WebGPURenderer, scene: Scene, camera: Camera, w: number, h: number) {
 	const target = new RenderTarget(w, h, { type: HalfFloatType, colorSpace: LinearSRGBColorSpace });
 	renderer.setRenderTarget(target);
 	renderer.render(scene, camera);
@@ -181,8 +198,31 @@ async function readAt(renderer: WebGPURenderer, scene: Scene, camera: Perspectiv
 	return out;
 }
 
-const read = (renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera) =>
+const read = (renderer: WebGPURenderer, scene: Scene, camera: Camera) =>
 	readAt(renderer, scene, camera, W, H);
+
+/** Read the presented main canvas (screen-space transmission needs its opaque pass). */
+async function readCanvas(
+	renderer: WebGPURenderer,
+	scene: Scene,
+	camera: PerspectiveCamera,
+	w: number,
+	h: number,
+): Promise<Float32Array> {
+	renderer.setRenderTarget(null);
+	renderer.render(scene, camera);
+	await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+	const canvas = renderer.domElement;
+	const copy = document.createElement('canvas');
+	copy.width = w;
+	copy.height = h;
+	const context = copy.getContext('2d', { willReadFrequently: true })!;
+	context.drawImage(canvas, 0, 0, w, h);
+	const data = context.getImageData(0, 0, w, h).data;
+	const out = new Float32Array(w * h * 4);
+	for (let i = 0; i < out.length; i += 1) out[i] = data[i]! / 255;
+	return out;
+}
 
 function halfToFloat(h: number) {
 	const s = h & 0x8000 ? -1 : 1;
@@ -194,6 +234,105 @@ function halfToFloat(h: number) {
 }
 
 const frame = () => new Promise((resolve) => setTimeout(resolve, 16));
+
+/** A real PMREM for the probe's local environment: wall behind, sky elsewhere. */
+function probeReflections(
+	renderer: WebGPURenderer,
+	wall: number,
+	sky: number,
+): {
+	readonly scope: SolidReflectionScope;
+	readonly texture: Texture;
+	dispose(): void;
+} {
+	// Equirectangular: the -Z wall occupies u < 0.25; the rest is sky.
+	const width = 1024;
+	const height = 512;
+	const data = new Float32Array(width * height * 4);
+	for (let y = 0; y < height; y += 1)
+		for (let x = 0; x < width; x += 1) {
+			const value = x < width / 4 ? wall : sky;
+			const i = (y * width + x) * 4;
+			data[i] = value;
+			data[i + 1] = value;
+			data[i + 2] = value;
+			data[i + 3] = 1;
+		}
+	const equirectangular = new DataTexture(data, width, height, RGBAFormat, FloatType);
+	equirectangular.mapping = EquirectangularReflectionMapping;
+	equirectangular.colorSpace = LinearSRGBColorSpace;
+	equirectangular.minFilter = LinearFilter;
+	equirectangular.magFilter = LinearFilter;
+	equirectangular.generateMipmaps = false;
+	equirectangular.needsUpdate = true;
+	const state = RendererUtils.saveRendererState(renderer);
+	const generator = new PMREMGenerator(renderer);
+	const target = new CubeRenderTarget(256, {
+		minFilter: LinearMipmapLinearFilter,
+		generateMipmaps: false,
+		type: HalfFloatType,
+		colorSpace: LinearSRGBColorSpace,
+		depthBuffer: false,
+	});
+	for (let size = 256; size >= 16; size /= 2) {
+		(target.texture.mipmaps as { width: number; height: number }[]).push({
+			width: size,
+			height: size,
+		});
+	}
+	target.texture.isPMREMTexture = true;
+	try {
+		generator.fromEquirectangular(equirectangular, target);
+	} finally {
+		RendererUtils.restoreRendererState(renderer, state);
+		generator.dispose();
+		equirectangular.dispose();
+	}
+	const texture = target.texture;
+	const placement: ReflectionPlacement = {
+		kind: 'local',
+		box: {
+			roomId: 'probe',
+			center: [0, 0, 0],
+			axisX: [1, 0],
+			axisZ: [0, 1],
+			halfExtents: [3, 3, 3],
+			floorElevation: -3,
+			ceilingElevation: 3,
+			planArea: 36,
+		},
+		origin: [0, 0, 0],
+		contentKey: 'probe-local',
+	};
+	const binding: ReflectionBinding = {
+		id: 1,
+		kind: 'local',
+		subscribe(update) {
+			update({ texture, local: placement });
+			return () => {};
+		},
+	};
+	return {
+		scope: { at: () => binding, localPhase: 'local' },
+		texture,
+		dispose() {
+			target.dispose();
+		},
+	};
+}
+
+async function probePmremValue(renderer: WebGPURenderer, texture: Texture): Promise<number[]> {
+	const scene = new Scene();
+	const material = new MeshBasicNodeMaterial();
+	material.colorNode = pmremTexture(texture, vec3(0, 0, -1), float(0));
+	const mesh = new Mesh(new PlaneGeometry(2, 2), material);
+	scene.add(mesh);
+	const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+	const out = await readAt(renderer, scene, camera, 8, 8);
+	material.dispose();
+	mesh.geometry.dispose();
+	return [out[0]!, out[1]!, out[2]!];
+}
 
 async function composite(backend: 'webgpu' | 'webgl2') {
 	const canvas = document.createElement('canvas');
@@ -234,10 +373,22 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 			last = pass;
 		},
 	});
+	const probeReflection = probeReflections(renderer, 0.75, L);
+	const pmremProbe = await probePmremValue(renderer, probeReflection.texture);
+	const navigation = createSolidNavigationStage({
+		client: queries,
+		scene: () => scene,
+		camera: () => camera,
+		roots: () => [group],
+		reflections: () => probeReflection.scope,
+		layout: () => ({}) as never,
+		invalidate: () => {},
+	});
 	const settle = async (budgetMs: number) => {
 		const until = performance.now() + budgetMs;
 		const finals = stage.stats().finals;
 		while (performance.now() < until && stage.stats().finals === finals) {
+			navigation.frame();
 			stage.frame();
 			renderer.render(scene, camera);
 			await frame();
@@ -258,10 +409,26 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	const settledOnce = await settle(120_000);
 	const tile = last as TracePass | null;
 	if (!settledOnce || !tile) {
+		navigation.dispose();
+		probeReflection.dispose();
 		stage.dispose();
 		queries.dispose();
 		return { pass: false, backend: active, reason: 'no-final-tile', stats: stage.stats() };
 	}
+
+	// Navigation: wait for the object-local table and the raster binding, then
+	// read the raster with the settled tile hidden. The navigation material is
+	// the only producer of the glass pixels in this readback.
+	const navUntil = performance.now() + 60_000;
+	while (performance.now() < navUntil && navigation.stats().bindings === 0) {
+		navigation.frame();
+		renderer.render(scene, camera);
+		await frame();
+	}
+	const navigationStats = navigation.stats();
+	stage.overlay.visible = false;
+	const navigationRaster = await readCanvas(renderer, scene, camera, W, H);
+	stage.overlay.visible = true;
 
 	// Capture isolation: a secondary camera (such as G2 mirror / LF3 capture)
 	// must see zero overlay contribution.
@@ -399,6 +566,8 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	let ownedErr = 0;
 	let rasterErr = 0;
 	let ownedCount = 0;
+	let navigationErr = 0;
+	let navigationCount = 0;
 	for (let y = 0; y < H; y++)
 		for (let x = 0; x < W; x++) {
 			const i = (y * W + x) * 4;
@@ -409,7 +578,14 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 					ownedErr = Math.max(ownedErr, Math.abs(withTile[i + c]! - ref) / Math.max(ref, 0.05));
 				} else rasterErr = Math.max(rasterErr, Math.abs(withTile[i + c]! - rasterOnly[i + c]!));
 			}
-			if (owned(x, y, flip)) ownedCount++;
+			if (owned(x, y, flip)) {
+				ownedCount++;
+				const ref = tile.radiance[t]!;
+				if (ref > 0.05) {
+					navigationErr += Math.abs(navigationRaster[i]! - ref) / ref;
+					navigationCount++;
+				}
+			}
 		}
 
 	// Frame cost with and without the overlay (CPU submit + one completing readback).
@@ -437,6 +613,22 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	stage.frame();
 	const afterD1Gone = stage.stats();
 	const textureBytes = stage.stats().textureBytes;
+	const navigationMeanRelativeError = navigationErr / Math.max(1, navigationCount);
+	const navigationFinal = navigation.stats();
+	const navigationMaterials: unknown[] = [];
+	group.traverse((object) => {
+		const mesh = object as Mesh;
+		if (!mesh.isMesh) return;
+		const material = mesh.material as { name?: string; userData?: Record<string, unknown> };
+		navigationMaterials.push({
+			name: material.name ?? null,
+			table: material.userData?.biskiqSolidNavigation ?? null,
+			reflection: material.userData?.biskiqSolidNavigationReflection ?? null,
+			transparent: (material as { transparent?: boolean }).transparent ?? null,
+		});
+	});
+	navigation.dispose();
+	probeReflection.dispose();
 	stage.dispose();
 	queries.dispose();
 	renderer.dispose();
@@ -458,6 +650,11 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		desktopThinForegroundPreserved: fgBarSamples > 20 && fgBarMaxErr < 1e-3,
 		desktopInteriorGlassFurnace: Math.abs(interiorGlassMean - L) < 0.06 * L,
 		desktopSilhouetteNoDarkHalo: maxHaloDip < 0.05 * L,
+		navigationTableReady: navigationStats.tables > 0 && navigationStats.bindings > 0,
+		navigationTableShared: navigationStats.tables <= navigationStats.bindings,
+		navigationLabels: navigationStats.labels.includes('solid-navigation-table'),
+		navigationRasterMeaningful:
+			navigationCount > 100 && navigationMeanRelativeError < 0.5,
 		motionHidesTile: before.shown && !afterMotion.shown,
 		restartsAtRest: restarted,
 		undoHidesTile: !afterUndo.shown,
@@ -485,6 +682,13 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		},
 		frameMs: { withoutOverlay: +frameWithout.toFixed(2), withOverlay: +frameWith.toFixed(2) },
 		residency: { overlayTextureBytes: textureBytes, workerTileBytes: tile.bytes },
+		navigation: {
+			stats: navigationFinal,
+			pmremProbe,
+			meanRelativeError: +navigationMeanRelativeError.toFixed(4),
+			comparedPixels: navigationCount,
+			materials: navigationMaterials,
+		},
 		stage: afterD1Gone,
 	};
 }

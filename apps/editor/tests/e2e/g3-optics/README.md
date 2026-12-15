@@ -14,7 +14,10 @@ Two layers are involved:
 
 ```bash
 node tests/e2e/g3-optics/run.mjs tests/e2e/g3-optics/evidence/qualification.json
+node tests/e2e/g3-optics/run.mjs tests/e2e/g3-optics/evidence/navigation.json
 node tests/e2e/g3-optics/preview.mjs tests/e2e/g3-optics/evidence/live-preview.json
+node tests/e2e/g3-optics/preview.mjs tests/e2e/g3-optics/evidence/navigation-preview.json
+node tests/e2e/g3-optics/navigation-preview.mjs tests/e2e/g3-optics/evidence/navigation-gallery.json
 ```
 
 ## Ownership: one producer per pixel
@@ -27,7 +30,7 @@ node tests/e2e/g3-optics/preview.mjs tests/e2e/g3-optics/evidence/live-preview.j
 | Diffuse continuation inside a G3 path | D1's settled radiance `B/π` scaled by directional coupling `κ(wo) = (1 − F_coat(wo)) · (1 − F_spec(wo)) · (1 − E_sheen(wo))` when D1's reflectance matches the tile's shading, while remaining specular/coat/sheen lobes continue independently (labelled `closure-directional-coupling` when layered/dielectric coupling is active); otherwise traced and labelled `closure-unavailable` / `closure-reflectance-mismatch` |
 | Caustic paths (`L S+ D ... E`: light reaching a diffuse lobe via one or more physical specular lobes — dielectric R/T, thin-sheet reflection `R_sheet`, GGX dielectric/conductor specular, or C2 clearcoat) | G4. Classified by physical scattering lobe (`evaluateCraftBsdfSplit` / `evaluateSurfaceSplit` + stochastic lobe split, never by sampling proposal or material identity) and excluded from both per-lobe NEE and all emitter-hit terminations (`rectHit`, sky/sun `escape`, and emissive meshes `shading.emission`), counting omissions as `caustic-omitted`. Ordinary non-caustic paths (`L S+ E`, `L D ... E`, `L T_sheet D ... E`, `L D S+ D ... E`) are preserved |
 | Thin pane on a straight segment | G2's `T_sheet`. G3 traverses a sheet as a sheet, not as a solid |
-| Navigation (camera moving) | G2 mirror / LF3 / r187 physical transmission (`solid-navigation-approximate`). The tile is hidden and its job aborted |
+| Navigation (camera moving) | **G3 navigation follow-up** (`solid-navigation-*`): object-local exit table per captured mesh + medium, shared across occurrences; entry/exit Fresnel, TIR chain, Beer attenuation and local PMREM / screen-space / analytic reflection. The settled tile is hidden and its job aborted during motion; the tile returns as authority at rest |
 
 The overlay is drawn last in the World pass, before tone mapping, and is gated
 per draw to the main camera only, so G2's secondary views, LF3 capture and
@@ -123,10 +126,158 @@ pre-existing G2 WebGPU timing sensitivity.
 The WebGL readback is bottom-up and the WebGPU readback is top-down. The probe
 derives the row order from the raster's own coverage and does not assume it.
 
+## G3 navigation follow-up
+
+Recorded during G3 acceptance in PR #584: a settled G3 tile is the reference
+authority, but it takes seconds to converge and is hidden while the camera
+moves. The deferred capability is a responsive, physically grounded solid
+transmission presentation during continuous navigation, not a generic
+reflection capture or screen-space distortion.
+
+### Adopted mechanism
+
+- **Object-local exit geometry.** `OpticalScene.solidExitTable()` (worker
+  protocol `solid-table`) builds a CPU table from the captured qualified V1
+  admission mesh. A table is keyed by the **captured local mesh + medium
+  key** and cached once; every compatible occurrence reuses it. The key is
+  independent of world placement, so the geometry-dependent preparation is
+  separated from changing illumination and camera pose.
+- **Direction set.** Six cube faces, each with a 5×5 cell grid (150 bins). The
+  cube-face cells, rather than an octahedral grid, make axis-aligned
+  straight-through entry an exact bin centre; octahedral encoding is used only
+  for stored directions/normals.
+- **Exit paths.** Each entry ray is cast into the object from the camera side
+  against the admission BVH. The nearest exit face gives the outgoing
+  direction by G3's own `sampleDielectric` exit refraction (inside-to-outside,
+  `eta = ior`), TIR chaining when the exit is above critical, the exit normal,
+  lateral offset and internal path length. The path length includes the entry
+  epsilon so Beer attenuation matches the G3 slab convention.
+- **Adaptive table.** Base cells are 4×4 per face; a cell splits to 8×8 when
+  its corners disagree in branch/exit face, exit orientation, exit offset or
+  path length beyond tolerance. The runtime lookup is an 8×8 grid per face with nearest
+  same-face patch fill in empty cells and a face refusal if no patch exists on
+  that face. Labels: `solid-navigation-table`, `solid-navigation-adaptive`,
+  `solid-navigation-cube-directions`, `solid-navigation-subdivided` when
+  subdivided, `solid-navigation-tir-chain` when TIR cells exist,
+  `solid-navigation-rough-approximate` and
+  `solid-navigation-dispersion-approximate` when applicable (the latter two are
+  approximations, not qualified G3 roughness/dispersion).
+- **Production material.** `createSolidNavigationMaterial` replaces the
+  admitted mesh material only while the table is ready. It is a
+  `MeshBasicNodeMaterial` in the transparent pass, `DoubleSide`, with table
+  lookup, entry/exit Fresnel, the stored TIR chain, Beer attenuation, a local
+  PMREM box projection bound per occurrence, and screen-space / analytic
+  fallbacks when no local reflection is bound. It is tagged
+  `biskiqCaptureQuiet` so capture/skylight passes never see it, labelled
+  `solid-navigation-raster` and `solid-navigation-transparent-pass`.
+- **Stage ownership.** `createSolidNavigationStage` is created by the shared
+  `provideWorldReflections` context, so **both** the Stage and the detached
+  Preview use the same production path. It admits only qualified
+  `optical-solid/v1` solids, shares table textures per table key, keeps a
+  per-Canvas residency cap of 8 MiB with LRU eviction of unreferenced tables,
+  restores the original material on refusal/disposal, and aborts pending
+  table work on disposal. Tables are owned and disposed by the stage.
+- **Recovery.** Nested solids (AABB containment), deforming/capture-uncertain
+  meshes, unqualified/refused solids, table refusals/errors and over-budget
+  tables keep the original r187 physical-transmission material
+  (`solid-navigation-approximate`) and record a specific refusal label
+  (`solid-navigation-nested-refused`, `solid-navigation-deforming-refused`,
+  `solid-navigation-budget`, `solid-navigation-table-refused`,
+  `solid-navigation-table-error`). Before a table is ready the original
+  material is also retained. The settled G3 tile remains the reference
+  authority and replaces the raster when it arrives at rest.
+
+### Rejected alternatives
+
+- **Generic reflection capture / screen-space distortion:** does not preserve
+  internal travel, interface orientation or branch validity; explicitly
+  excluded by the brief.
+- **Analytic slab/ellipsoid only:** cheap but cannot represent arbitrary
+  captured meshes, concave exits or per-face orientation; the tabulated
+  object-local exit map covers the admitted mesh family and reuses the G3
+  `sampleDielectric` exit authority.
+- **Finer direction grid or per-occurrence tables:** a larger grid raises
+  build time, memory and GPU texture cost for diminishing visible benefit;
+  per-occurrence tables duplicate geometry preparation for identical
+  occurrences. The 150-bin cube set is exact on axis-aligned paths and is
+  shared by mesh + medium key.
+- **Per-pixel path tracing in the navigation shader:** not compatible with the
+  ordinary-device frame budget and duplicates the settled G3 integrator;
+  navigation uses the precomputed exit map and keeps G3 for rest.
+- **Showing the G3 tile while moving:** the tile is not converged and is
+  aborted on motion; the accepted ownership rule hides it, so navigation is
+  the only non-fallback transmission producer during motion.
+
+### Approximation boundaries and limitations
+
+- The table is prepared for a captured local mesh in its local frame. It is
+  reused across rigid occurrences of that mesh and medium, but **not** for
+  deforming meshes, nested solids, or admissions that were not qualified /
+  capture-stable; those fall back to `solid-navigation-approximate`.
+- Direction resolution is 150 bins over the cube faces with an 8×8 lookup grid
+  per face; adaptive subdivision stops at 8×8. Cells with no patch use the
+  nearest same-face patch. High-frequency exit geometry, thin features and
+  grazing angles can therefore differ from the settled G3 path.
+- The table stores one exit-refraction direction, a single TIR chain and the
+  exit path length. Rough dielectrics use the approximate label; dispersion is
+  metadata/Cauchy approximate and is not a per-wavelength transport in
+  navigation. Multi-bounce internal reflection beyond the stored TIR chain is
+  not simulated in the navigation material.
+- Reflection during navigation is a local PMREM box projection when the
+  reflection scope provides one, with screen-space and analytic fallbacks
+  otherwise. It is not a G3/ G4 path; off-screen or missing reflection and
+  caustic light are not recovered. The navigation material does not absorb I1
+  temporal reconstruction or I2 glossy directional-cache work.
+- Table preparation is asynchronous on the optical worker; first frames after
+  admission use the original material until the table arrives. Table memory
+  is capped at 8 MiB per Canvas; LRU eviction can cause a rebuild if many
+  distinct meshes are visited.
+- At rest the settled G3 tile still owns qualified pixels. The probe compares
+  the navigation raster against the settled tile in a **controlled synthetic
+  local-PMREM environment** (wall 0.75, sky 1.5), so the comparison isolates
+  the exit-map/geometry approximation; it is not a claim of exact G3 equality
+  under the Preview's real reflection environment. Mean relative error in
+  that probe is recorded below. The Preview/gallery evidence checks the actual
+  consumer lifecycle, shared-table reuse, tile hiding and captured frames.
+
+### Measured navigation evidence
+
+- **Unit witnesses:** `solid-exit-table.test.ts` (6 pass), `solid-navigation-stage.test.ts`
+  (4 pass), `g3-media.test.ts` (14 pass, including the scene table witness).
+  `npm run check`: 0 errors, 12 existing warnings.
+- **Stage probe (`evidence/navigation.json`, both backends):** navigation
+  stage bound with 2 tables / 2 bindings (the probe's two control media),
+  1 872 768 B, 260 patches, 0 refusals, 0 pending; labels include
+  `solid-navigation-table`, `solid-navigation-adaptive`,
+  `solid-navigation-cube-directions`, `solid-navigation-raster`,
+  `solid-navigation-tir-chain`, `solid-navigation-transparent-pass`;
+  `navigationRasterMeaningful` passes. Mean relative error against the
+  settled G3 tile in the synthetic local-PMREM probe: **0.237 WebGPU /
+  0.407 WebGL2**. The probe's PMREM probe reads 1.125 on both backends.
+- **Preview (`evidence/navigation-preview.json`, both backends):** production
+  `VisitorPreviewSurface` with a closed `optical-solid/v1` glass box; one
+  table / one binding, 86 784 B, 12 patches, 0 refusals; `navigationBound`,
+  `navigationTable`, `navigationLabels`, `navigationMovingBound`,
+  `navigationTileHiddenOnMotion` and `zeroPageErrors` all pass. The settled
+  G3 final tile is still published at rest (`8277` owned, `0` unresolved).
+- **Preview gallery (`evidence/navigation-gallery.json`, both backends):**
+  `?nav=1` mounts two identical glass blocks sharing one captured mesh and
+  medium. One table / two bindings confirms reuse; the tile hides on the
+  continuous drag while both bindings stay active; zero page errors. Captured
+  frames: `navigation-gallery-{webgpu,webgl2}-{rest,moving}.png`, showing the
+  court through both glass blocks at rest and during the drag.
+- **Screenshots from the single-block Preview run:**
+  `navigation-preview-{webgpu,webgl2}-{rest,moving}.png`.
+
 ## Labelled, not qualified
 
-- `solid-navigation-approximate`: r187 transmission while navigating. The
-  object-local exit-geometry table is deferred to the G3 navigation follow-up.
+- `solid-navigation-approximate`: original r187 physical transmission is kept
+  for nested, deforming, unqualified/refused, table-error/refused, over-budget
+  and not-yet-ready solids. It is the explicit recovery path, not the
+  qualified navigation approximation.
+- `solid-navigation-rough-approximate` and
+  `solid-navigation-dispersion-approximate`: navigation table/material
+  limitations described above.
 - `caustic-omitted`: G4's `L S+ D ... E` class (excluded by physical scattering
   lobe from both NEE and all emitter hits).
 - `closure-directional-coupling`: D1's isotropic `B/π` scaled by directional

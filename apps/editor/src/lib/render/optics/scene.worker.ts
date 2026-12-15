@@ -15,6 +15,33 @@ const send = (response: Response, transfer: Transferable[] = []) =>
 	self.postMessage(response, { transfer });
 const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+async function runSolidTable(request: Extract<Request, { kind: 'solid-table' }>) {
+	const { id, epoch } = request;
+	await yieldTask();
+	if (!scene.current(epoch)) {
+		send({ kind: 'solid-table', id, table: null, reason: 'superseded' });
+		return;
+	}
+	try {
+		const table = scene.solidExitTable(request.mesh, request.medium, request.materialIndices);
+		if (!scene.current(epoch)) {
+			send({ kind: 'solid-table', id, table: null, reason: 'superseded' });
+			return;
+		}
+		send(
+			{ kind: 'solid-table', id, table },
+			table === null ? [] : [table.lookup.buffer as ArrayBuffer, table.table.buffer as ArrayBuffer],
+		);
+	} catch (error) {
+		send({
+			kind: 'solid-table',
+			id,
+			table: null,
+			reason: error instanceof Error ? error.message : 'solid-table-error',
+		});
+	}
+}
+
 async function run(request: Extract<Request, { kind: 'query' }>) {
 	const { id, epoch } = request;
 	const token = {};
@@ -46,7 +73,8 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
 		queries.delete(data.id);
 		diffuse.cancel(data.id);
 		trace.cancel(data.id);
-	} else if (data.kind === 'trace')
+	} else if (data.kind === 'solid-table') void runSolidTable(data);
+	else if (data.kind === 'trace')
 		void trace
 			.run(data.id, data.epoch, data.job, (outcome) =>
 				send({ kind: 'trace', id: data.id, outcome, final: false }, traceTransfers(outcome)),

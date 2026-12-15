@@ -92,6 +92,12 @@ export type SolidAdmission =
 			/** The occurrence's world bounds. */
 			min: Vec3;
 			max: Vec3;
+			/** The captured local mesh key the navigation table is prepared from. */
+			mesh: string;
+			/** The admitted medium; its key and index select the table. */
+			medium: SolidMedium;
+			/** The dielectric ranges on that mesh, for the table builder. */
+			materialIndices: readonly number[];
 	  }
 	| { status: 'refused'; reason: string };
 

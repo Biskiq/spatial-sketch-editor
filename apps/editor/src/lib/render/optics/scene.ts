@@ -1,12 +1,18 @@
-import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Vector3 } from 'three';
-import { opticalTreeBytes } from '../bvh-adapter';
+import { Box3, BufferAttribute, BufferGeometry, Matrix3, Matrix4, Ray, Vector3 } from 'three';
+import { opticalTriangleCast, opticalTreeBytes } from '../bvh-adapter';
 import { ownedTracePrimitive, validTransform } from '../correspondence/trace-primitive';
 import {
 	accelerationClaimOf,
 	opticalAccelerationOf,
 	opticalAccelerationStore,
 } from './acceleration';
-import { finiteBounds } from './bounds';
+import { boxEntry, finiteBounds } from './bounds';
+import {
+	buildSolidExitTable,
+	type SolidExitCastHit,
+	type SolidExitSample,
+	type SolidExitTable,
+} from './solid-exit-table';
 import {
 	coverageByteLength,
 	internCoverage,
@@ -25,6 +31,7 @@ import {
 	type OpticalAperture,
 	type OpticalMaterial,
 	type SolidAdmission,
+	type SolidMedium,
 	type Update,
 } from './types';
 
@@ -77,12 +84,26 @@ function admitSolids(occurrences: Map<string, BuiltOccurrence>): [string, SolidA
 		if (local.status === 'refused') {
 			occurrence.solid = { status: 'refused', reason: `solid-${local.reason}` };
 		} else {
+			const dielectric = occurrence.mesh.ranges.filter(
+				({ range }) => occurrence.materials[range.materialIndex]?.surface.kind === 'dielectric',
+			);
+			const medium = dielectric
+				.map(({ range }) => occurrence.materials[range.materialIndex]!.surface)
+				.find((surface) => surface.kind === 'dielectric');
+			if (medium?.kind !== 'dielectric') {
+				occurrence.solid = { status: 'refused', reason: 'solid-unadmitted' };
+				result.push([path, occurrence.solid]);
+				continue;
+			}
 			occurrence.solid = {
 				status: 'qualified',
 				volume: local.volume * Math.abs(occurrence.world.determinant()),
 				components: local.components,
 				min: occurrence.bounds.min.toArray(),
 				max: occurrence.bounds.max.toArray(),
+				mesh: occurrence.mesh.data.key,
+				medium: medium.medium,
+				materialIndices: [...new Set(dielectric.map(({ range }) => range.materialIndex))],
 			};
 			qualified.push(occurrence);
 		}
@@ -279,6 +300,144 @@ export class OpticalScene {
 	unqualified: readonly string[] = [];
 	/** D3: evaluated openings for sampling proposals; never a visibility input. */
 	apertures: readonly OpticalAperture[] = [];
+
+	/**
+	 * G3 navigation: prepare the object-local exit table for one captured mesh
+	 * and one admitted medium. The table is geometry-only and shared by every
+	 * occurrence of that mesh/medium pair.
+	 */
+	solidExitTable(
+		meshKey: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+	): SolidExitTable | null {
+		const mesh = this.#meshes.get(meshKey);
+		if (!mesh) return null;
+		const ranges = mesh.ranges.filter(({ range }) =>
+			materialIndices.includes(range.materialIndex),
+		);
+		if (ranges.length === 0) return null;
+		const position = mesh.data.position;
+		const normalAttribute = mesh.data.attributes.normal;
+		const samples: SolidExitSample[] = [];
+		const a = new Vector3();
+		const b = new Vector3();
+		const c = new Vector3();
+		const ab = new Vector3();
+		const ac = new Vector3();
+		const geometric = new Vector3();
+		const shading = new Vector3();
+		for (const { primitive } of ranges) {
+			const indices = primitive.indices;
+			for (let face = 0; face < indices.length; face += 3) {
+				const ia = indices[face]!;
+				const ib = indices[face + 1]!;
+				const ic = indices[face + 2]!;
+				a.fromArray(position, ia * 3);
+				b.fromArray(position, ib * 3);
+				c.fromArray(position, ic * 3);
+				ab.subVectors(b, a);
+				ac.subVectors(c, a);
+				geometric.crossVectors(ab, ac);
+				const area = geometric.length() * 0.5;
+				if (!(area > 0) || !Number.isFinite(area)) continue;
+				geometric.normalize();
+				shading.copy(geometric);
+				if (normalAttribute) {
+					shading.set(0, 0, 0);
+					for (const id of [ia, ib, ic]) {
+						shading.x += normalAttribute.values[id * 3]!;
+						shading.y += normalAttribute.values[id * 3 + 1]!;
+						shading.z += normalAttribute.values[id * 3 + 2]!;
+					}
+					if (shading.lengthSq() > 0) {
+						shading.normalize();
+						if (shading.dot(geometric) < 0) shading.negate();
+					} else shading.copy(geometric);
+				}
+				samples.push({
+					point: [
+						(a.x + b.x + c.x) / 3,
+						(a.y + b.y + c.y) / 3,
+						(a.z + b.z + c.z) / 3,
+					],
+					normal: shading.toArray(),
+					area,
+				});
+			}
+		}
+		if (samples.length === 0) return null;
+		const cast = (
+			origin: readonly [number, number, number],
+			direction: readonly [number, number, number],
+			maxDistance: number,
+		): SolidExitCastHit | null => {
+			const ray = new Ray(
+				new Vector3().fromArray(origin),
+				new Vector3().fromArray(direction).normalize(),
+			);
+			let best: SolidExitCastHit | null = null;
+			let bestDistance = maxDistance;
+			let branchBase = 0;
+			for (const { primitive, tree } of ranges) {
+				const entry = (box: Box3) => boxEntry(box, ray, 0, bestDistance);
+				opticalTriangleCast(
+					tree,
+					entry,
+					(box) => entry(box) !== Infinity,
+					(triangle, face) => {
+						const point = new Vector3();
+						if (!ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, point))
+							return false;
+						const distance = point.distanceTo(ray.origin);
+						if (!(distance > 1e-9) || distance >= bestDistance) return false;
+						const hitNormal = triangle.getNormal(new Vector3()).normalize();
+						const hitShading = hitNormal.clone();
+						if (normalAttribute) {
+							const weights = triangle.getBarycoord(point, new Vector3());
+							if (weights) {
+								const ids = [
+									primitive.indices[face * 3]!,
+									primitive.indices[face * 3 + 1]!,
+									primitive.indices[face * 3 + 2]!,
+								];
+								hitShading.set(0, 0, 0);
+								for (let k = 0; k < 3; k += 1) {
+									const id = ids[k]!;
+									const w = weights.getComponent(k);
+									hitShading.x += normalAttribute.values[id * 3]! * w;
+									hitShading.y += normalAttribute.values[id * 3 + 1]! * w;
+									hitShading.z += normalAttribute.values[id * 3 + 2]! * w;
+								}
+								if (hitShading.lengthSq() > 0) {
+									hitShading.normalize();
+									if (hitShading.dot(hitNormal) < 0) hitShading.negate();
+								} else hitShading.copy(hitNormal);
+							}
+						}
+						best = {
+							distance,
+							point: point.toArray(),
+							geometricNormal: hitNormal.toArray(),
+							shadingNormal: hitShading.toArray(),
+							triangle: branchBase + face,
+						};
+						bestDistance = distance;
+						return false;
+					},
+				);
+				branchBase += primitive.triangleCount;
+			}
+			return best;
+		};
+		return buildSolidExitTable({
+			mesh: meshKey,
+			medium,
+			bounds: { min: mesh.bounds.min.toArray(), max: mesh.bounds.max.toArray() },
+			samples,
+			cast,
+		});
+	}
 
 	current(epoch: Epoch) {
 		return sameEpoch(this.#epoch, epoch);

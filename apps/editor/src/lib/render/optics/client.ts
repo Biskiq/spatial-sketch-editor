@@ -10,7 +10,9 @@ import {
 	type Install,
 	type Query,
 	type QueryResult,
+	type SolidMedium,
 } from './types';
+import type { SolidExitTable } from './solid-exit-table';
 
 type WorkRequest = Exclude<Request, { kind: 'cancel' }>;
 type Pending = {
@@ -252,6 +254,39 @@ export function createWorldOpticalQueries(
 		return job;
 	}
 
+	async function solidTable(
+		mesh: string,
+		medium: SolidMedium,
+		materialIndices: readonly number[],
+		signal?: AbortSignal,
+	): Promise<SolidExitTable | null> {
+		const expected = epoch;
+		const lifetime = controller.signal;
+		const combined = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		if (combined.aborted) return null;
+		const install = await accept();
+		if (stale(expected, combined) || install.status !== 'installed') return null;
+		try {
+			const response = await request(
+				{
+					kind: 'solid-table',
+					id: ++serial,
+					epoch: expected,
+					mesh,
+					medium,
+					materialIndices,
+				},
+				combined,
+			);
+			if (stale(expected, combined)) return null;
+			if (incompleteGeometry() !== null) return null;
+			return response.kind === 'solid-table' ? response.table : null;
+		} catch {
+			rejectedJobs++;
+			return null;
+		}
+	}
+
 	async function query(queries: readonly Query[], signal?: AbortSignal): Promise<QueryResult[]> {
 		const expected = epoch;
 		const lifetime = controller.signal;
@@ -293,6 +328,7 @@ export function createWorldOpticalQueries(
 	return {
 		accept,
 		query,
+		solidTable,
 		...jobApi(jobs),
 		/** The current accepted epoch (G3 hides a tile of any other). */
 		epoch: () => epoch,

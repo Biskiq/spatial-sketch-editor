@@ -157,6 +157,43 @@ describe('G3 white furnace through closed glass', () => {
 	});
 });
 
+describe('G3 navigation exit table from the admitted scene', () => {
+	it('prepares a reusable object-local table from the captured mesh', async () => {
+		const { scene, installed } = await world([
+			{
+				geometry: new BoxGeometry(2, 1, 1.5),
+				material: createOpticalSolidMaterial(glass()),
+				at: [0, 0, 0],
+			},
+		]);
+		const admission =
+			installed.status === 'installed'
+				? installed.solids.find(([, entry]) => entry.status === 'qualified')?.[1]
+				: undefined;
+		expect(admission?.status).toBe('qualified');
+		if (admission?.status !== 'qualified') return;
+		const table = scene.solidExitTable(admission.mesh, admission.medium, admission.materialIndices);
+		expect(table).not.toBeNull();
+		expect(table!.key).toBe(`${admission.mesh}|${admission.medium.key}`);
+		expect(table!.patchCount).toBe(12);
+		// Outward-facing direction bins are not internal rays; the inward
+		// hemisphere is the one the raster material queries.
+		expect(table!.stats.invalid).toBeLessThan(table!.patchCount * table!.directionCount);
+		const patch = table!.lookup[4 * table!.patchRes ** 2 + 4 * table!.patchRes + 4]!;
+		const row = 5 * table!.directionFaceRes ** 2 + 2 * table!.directionFaceRes + 2;
+		const meta =
+			table!.table[
+				(row * table!.patchCount * 3 + patch * 3 + 2) * 4 + 3
+			]!;
+		expect(meta % 2).toBe(1);
+		expect(table!.lookup.length).toBe(6 * table!.patchRes ** 2);
+		expect(table!.table.length).toBe(
+			table!.patchCount * 3 * table!.directionCount * 4,
+		);
+		expect(table!.labels).toContain('solid-navigation-table');
+	});
+});
+
 describe('G3 absorption against measured path length', () => {
 	it('equal front depth, different thickness: Beer follows the traversed chord', async () => {
 		const T = 0.3;

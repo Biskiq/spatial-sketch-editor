@@ -1,0 +1,184 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "gates": {
+      "d1FinePublished": true,
+      "g3FinalPublished": true,
+      "backendMatches": true,
+      "g3OwnedPixels": true,
+      "realD1Closure": true,
+      "cappedConservative": true,
+      "navigationBound": true,
+      "navigationTable": true,
+      "navigationLabels": true,
+      "navigationMovingBound": true,
+      "navigationTileHiddenOnMotion": true,
+      "zeroPageErrors": true
+    },
+    "d1Fine": {
+      "backend": "webgpu",
+      "level": "fine",
+      "quality": "provisional",
+      "irradiance": 12765.049479166666
+    },
+    "g3Final": {
+      "backend": "webgpu",
+      "width": 480,
+      "height": 315,
+      "spp": 64,
+      "owned": 8277,
+      "unresolved": 0,
+      "final": true,
+      "closure": "d1",
+      "closures": 314586,
+      "labels": [
+        "caustic-omitted",
+        "closure-diffuse-only",
+        "closure-directional-coupling",
+        "mixed-resolution-conservative-ownership",
+        "tile-resolution-capped"
+      ]
+    },
+    "navigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 1,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "movingNavigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 1,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "screenshots": [
+      "navigation-preview-webgpu-rest.png",
+      "navigation-preview-webgpu-moving.png"
+    ],
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "gates": {
+      "d1FinePublished": true,
+      "g3FinalPublished": true,
+      "backendMatches": true,
+      "g3OwnedPixels": true,
+      "realD1Closure": true,
+      "cappedConservative": true,
+      "navigationBound": true,
+      "navigationTable": true,
+      "navigationLabels": true,
+      "navigationMovingBound": true,
+      "navigationTileHiddenOnMotion": true,
+      "zeroPageErrors": true
+    },
+    "d1Fine": {
+      "backend": "webgl2",
+      "level": "fine",
+      "quality": "provisional",
+      "irradiance": 12765.049479166666
+    },
+    "g3Final": {
+      "backend": "webgl2",
+      "width": 480,
+      "height": 315,
+      "spp": 64,
+      "owned": 8277,
+      "unresolved": 0,
+      "final": true,
+      "closure": "d1",
+      "closures": 313683,
+      "labels": [
+        "caustic-omitted",
+        "closure-diffuse-only",
+        "closure-directional-coupling",
+        "mixed-resolution-conservative-ownership",
+        "tile-resolution-capped"
+      ]
+    },
+    "navigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 1,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "movingNavigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 1,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "screenshots": [
+      "navigation-preview-webgl2-rest.png",
+      "navigation-preview-webgl2-moving.png"
+    ],
+    "errors": []
+  }
+]

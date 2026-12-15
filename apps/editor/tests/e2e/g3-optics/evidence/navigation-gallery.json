@@ -1,0 +1,164 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "gates": {
+      "g3FinalPublished": true,
+      "backendMatches": true,
+      "navigationSharedTable": true,
+      "navigationBytes": true,
+      "navigationLabels": true,
+      "navigationMovingBound": true,
+      "navigationTileHiddenOnMotion": true,
+      "zeroPageErrors": true
+    },
+    "g3Final": {
+      "backend": "webgpu",
+      "width": 480,
+      "height": 315,
+      "spp": 64,
+      "owned": 30667,
+      "unresolved": 292,
+      "final": true,
+      "closure": "d1",
+      "closures": 1550496,
+      "labels": [
+        "caustic-omitted",
+        "closure-diffuse-only",
+        "closure-directional-coupling",
+        "mixed-resolution-conservative-ownership",
+        "tile-resolution-capped"
+      ]
+    },
+    "navigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 2,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "movingNavigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 2,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "screenshots": [
+      "navigation-gallery-webgpu-rest.png",
+      "navigation-gallery-webgpu-moving.png"
+    ],
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "gates": {
+      "g3FinalPublished": true,
+      "backendMatches": true,
+      "navigationSharedTable": true,
+      "navigationBytes": true,
+      "navigationLabels": true,
+      "navigationMovingBound": true,
+      "navigationTileHiddenOnMotion": true,
+      "zeroPageErrors": true
+    },
+    "g3Final": {
+      "backend": "webgl2",
+      "width": 480,
+      "height": 315,
+      "spp": 64,
+      "owned": 30667,
+      "unresolved": 292,
+      "final": true,
+      "closure": "d1",
+      "closures": 1550138,
+      "labels": [
+        "caustic-omitted",
+        "closure-diffuse-only",
+        "closure-directional-coupling",
+        "mixed-resolution-conservative-ownership",
+        "tile-resolution-capped"
+      ]
+    },
+    "navigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 2,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "movingNavigation": {
+      "tables": 1,
+      "bytes": 86784,
+      "patches": 12,
+      "bindings": 2,
+      "pending": 0,
+      "refusals": 0,
+      "nestedRefusals": 0,
+      "deformingRefusals": 0,
+      "budgetRefusals": 0,
+      "labels": [
+        "solid-navigation-adaptive",
+        "solid-navigation-cube-directions",
+        "solid-navigation-raster",
+        "solid-navigation-rough-approximate",
+        "solid-navigation-table",
+        "solid-navigation-tir-chain",
+        "solid-navigation-transparent-pass"
+      ],
+      "lastTable": "d1c9cda1215cdc84a07f8968bde1d8d5d31090804c26d384af5d586c276460eb|[[0.95,0.98,0.99],1,{\"kind\":\"constant\",\"ior\":1.5},0.02]",
+      "lastReason": null
+    },
+    "screenshots": [
+      "navigation-gallery-webgl2-rest.png",
+      "navigation-gallery-webgl2-moving.png"
+    ],
+    "errors": []
+  }
+]

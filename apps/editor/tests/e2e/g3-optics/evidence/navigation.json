@@ -1,0 +1,544 @@
+[
+  {
+    "backend": "webgpu",
+    "pass": true,
+    "furnace": {
+      "pass": true,
+      "gates": {
+        "finalBiasWithin1Percent": true,
+        "rmseFallsAsInverseRoot": true,
+        "noStackMismatch": true,
+        "noUncertainPaths": true,
+        "shadingLeakBelowHalfPercent": true,
+        "ownedPixels": true
+      },
+      "firstPassMs": 129,
+      "totalMs": 3380,
+      "passes": [
+        {
+          "spp": 1,
+          "owned": 790,
+          "bias": 0.01737195084336503,
+          "rmse": 1.465252903051553,
+          "milliseconds": 63,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "traced-indirect"
+          ],
+          "paths": 790,
+          "vertices": 1818,
+          "roulette": 21,
+          "spectral": 310,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 4,
+          "owned": 790,
+          "bias": -0.006270005404634828,
+          "rmse": 0.3022611930085319,
+          "milliseconds": 100,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 3160,
+          "vertices": 7341,
+          "roulette": 91,
+          "spectral": 1233,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 16,
+          "owned": 790,
+          "bias": -0.004224653317790845,
+          "rmse": 0.09924137292154799,
+          "milliseconds": 262,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 12640,
+          "vertices": 29473,
+          "roulette": 369,
+          "spectral": 4945,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 64,
+          "owned": 790,
+          "bias": -0.0014873929164580645,
+          "rmse": 0.05119839323957177,
+          "milliseconds": 869,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 50560,
+          "vertices": 118557,
+          "roulette": 1435,
+          "spectral": 19836,
+          "coincident": 0,
+          "stackMismatch": 0
+        },
+        {
+          "spp": 256,
+          "owned": 790,
+          "bias": -0.0019256194097247987,
+          "rmse": 0.027801140077372343,
+          "milliseconds": 3313,
+          "workerBytes": 344064,
+          "labels": [
+            "closure-unavailable",
+            "path-truncated",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "paths": 202240,
+          "vertices": 474889,
+          "roulette": 5773,
+          "spectral": 79384,
+          "coincident": 0,
+          "stackMismatch": 0
+        }
+      ]
+    },
+    "stage": {
+      "pass": true,
+      "backend": "webgpu",
+      "gates": {
+        "alignedToRasterSilhouette": true,
+        "ownedPixelsAreTheTile": true,
+        "unownedPixelsAreTheRaster": true,
+        "realD1ClosureUsed": true,
+        "secondaryCameraIsolated": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
+        "navigationTableReady": true,
+        "navigationTableShared": true,
+        "navigationLabels": true,
+        "navigationRasterMeaningful": true,
+        "motionHidesTile": true,
+        "restartsAtRest": true,
+        "undoHidesTile": true,
+        "recoversAfterUndo": true,
+        "noD1NoTile": true
+      },
+      "tile": {
+        "width": 192,
+        "height": 128,
+        "spp": 64,
+        "owned": 3042,
+        "closure": "d1",
+        "closures": 129914,
+        "labels": [
+          "caustic-omitted",
+          "closure-diffuse-only",
+          "closure-directional-coupling",
+          "shading-normal-leak"
+        ],
+        "milliseconds": 4047,
+        "workerBytes": 1228800
+      },
+      "readbackFlipped": false,
+      "silhouetteMismatch": {
+        "pixels": 100,
+        "ofOwned": 3042
+      },
+      "ownedRelativeError": 0.0009615702964575769,
+      "rasterAbsoluteError": 0,
+      "secondaryCameraError": 0,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4996,
+        "maxHaloDip": 0.0113,
+        "target": 1.5
+      },
+      "frameMs": {
+        "withoutOverlay": 0.65,
+        "withOverlay": 0.55
+      },
+      "residency": {
+        "overlayTextureBytes": 196608,
+        "workerTileBytes": 1228800
+      },
+      "navigation": {
+        "stats": {
+          "tables": 2,
+          "bytes": 1872768,
+          "patches": 260,
+          "bindings": 2,
+          "pending": 0,
+          "refusals": 0,
+          "nestedRefusals": 0,
+          "deformingRefusals": 0,
+          "budgetRefusals": 0,
+          "labels": [
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-dispersion-approximate",
+            "solid-navigation-raster",
+            "solid-navigation-subdivided",
+            "solid-navigation-table",
+            "solid-navigation-tir-chain",
+            "solid-navigation-transparent-pass"
+          ],
+          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+          "lastReason": null
+        },
+        "pmremProbe": [
+          1.125,
+          1.125,
+          1.125
+        ],
+        "meanRelativeError": 0.2369,
+        "comparedPixels": 3042,
+        "materials": [
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-tir-chain",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass"
+              ],
+              "patchCount": 12,
+              "directionFaceRes": 5,
+              "directionCount": 150,
+              "bytes": 86784
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-subdivided",
+                "solid-navigation-tir-chain",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass"
+              ],
+              "patchCount": 248,
+              "directionFaceRes": 5,
+              "directionCount": 150,
+              "bytes": 1785984
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "",
+            "table": null,
+            "reflection": null,
+            "transparent": false
+          }
+        ]
+      },
+      "stage": {
+        "requested": 4,
+        "published": 12,
+        "finals": 3,
+        "cancelled": 1,
+        "superseded": 0,
+        "refused": 0,
+        "shown": false,
+        "lastReason": "cancelled",
+        "withheldReason": null,
+        "refusedSolids": [],
+        "last": {
+          "view": "192x128|1.000000,0.000000,0.000000,0.000000,0.000000,0.9990138,-0.04440061,0.000000,0.000000,0.04440061,0.9990138,0.000000,0.05000000,0.3000000,4.500000,1.000000|1.831652,0.000000,0.000000,0.000000,0.000000,2.747477,0.000000,0.000000,0.000000,0.000000,-1.002004,-1.000000,0.000000,0.000000,-0.1002004,0.000000",
+          "width": 192,
+          "height": 128,
+          "spp": 64,
+          "owned": 3043,
+          "unresolved": 0,
+          "final": true,
+          "labels": [
+            "caustic-omitted",
+            "closure-unavailable",
+            "path-truncated",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "closure": "traced",
+          "stats": {
+            "paths": 194752,
+            "vertices": 621485,
+            "queries": 820890,
+            "triangles": 9409523,
+            "truncatedDepth": 2,
+            "truncatedWork": 0,
+            "roulette": 58978,
+            "spectral": 80151,
+            "closures": 0,
+            "closureMisses": 0,
+            "tracedIndirect": 131358,
+            "causticOmitted": 4778,
+            "stackOverflow": 0,
+            "stackMismatch": 0,
+            "coincident": 0,
+            "shadingLeak": 435,
+            "uncertain": {},
+            "labels": []
+          },
+          "milliseconds": 4050.0999999046326,
+          "bytes": 1228800
+        },
+        "textureBytes": 196608
+      }
+    },
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  },
+  {
+    "backend": "webgl2",
+    "pass": true,
+    "furnace": null,
+    "stage": {
+      "pass": true,
+      "backend": "webgl2",
+      "gates": {
+        "alignedToRasterSilhouette": true,
+        "ownedPixelsAreTheTile": true,
+        "unownedPixelsAreTheRaster": true,
+        "realD1ClosureUsed": true,
+        "secondaryCameraIsolated": true,
+        "desktopTileCappedConservative": true,
+        "desktopThinForegroundPreserved": true,
+        "desktopInteriorGlassFurnace": true,
+        "desktopSilhouetteNoDarkHalo": true,
+        "navigationTableReady": true,
+        "navigationTableShared": true,
+        "navigationLabels": true,
+        "navigationRasterMeaningful": true,
+        "motionHidesTile": true,
+        "restartsAtRest": true,
+        "undoHidesTile": true,
+        "recoversAfterUndo": true,
+        "noD1NoTile": true
+      },
+      "tile": {
+        "width": 192,
+        "height": 128,
+        "spp": 64,
+        "owned": 3042,
+        "closure": "d1",
+        "closures": 130144,
+        "labels": [
+          "caustic-omitted",
+          "closure-diffuse-only",
+          "closure-directional-coupling",
+          "shading-normal-leak"
+        ],
+        "milliseconds": 4054,
+        "workerBytes": 1228800
+      },
+      "readbackFlipped": true,
+      "silhouetteMismatch": {
+        "pixels": 100,
+        "ofOwned": 3042
+      },
+      "ownedRelativeError": 0.0009552056820748234,
+      "rasterAbsoluteError": 0,
+      "secondaryCameraError": 0,
+      "desktopMixedRes": {
+        "viewport": [
+          640,
+          420
+        ],
+        "tile": [
+          480,
+          315
+        ],
+        "fgBarSamples": 84,
+        "fgBarMaxErr": 0,
+        "interiorGlassMean": 1.4998,
+        "maxHaloDip": 0.0105,
+        "target": 1.5
+      },
+      "frameMs": {
+        "withoutOverlay": 0.41,
+        "withOverlay": 0.51
+      },
+      "residency": {
+        "overlayTextureBytes": 196608,
+        "workerTileBytes": 1228800
+      },
+      "navigation": {
+        "stats": {
+          "tables": 2,
+          "bytes": 1872768,
+          "patches": 260,
+          "bindings": 2,
+          "pending": 0,
+          "refusals": 0,
+          "nestedRefusals": 0,
+          "deformingRefusals": 0,
+          "budgetRefusals": 0,
+          "labels": [
+            "solid-navigation-adaptive",
+            "solid-navigation-cube-directions",
+            "solid-navigation-dispersion-approximate",
+            "solid-navigation-raster",
+            "solid-navigation-subdivided",
+            "solid-navigation-table",
+            "solid-navigation-tir-chain",
+            "solid-navigation-transparent-pass"
+          ],
+          "lastTable": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+          "lastReason": null
+        },
+        "pmremProbe": [
+          1.125,
+          1.125,
+          1.125
+        ],
+        "meanRelativeError": 0.4065,
+        "comparedPixels": 3042,
+        "materials": [
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "f83dba8b46cf6f7f3a336c1d89f468a3765df945ce35d068e3976012282f3323|[[1,1,1],1,{\"kind\":\"constant\",\"ior\":1.5},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-tir-chain",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass"
+              ],
+              "patchCount": 12,
+              "directionFaceRes": 5,
+              "directionCount": 150,
+              "bytes": 86784
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "biskiq.optical-solid.navigation",
+            "table": {
+              "table": "8693a9746e7109aabfe1adfa806b2850731b7d01026d7ae785000bfa450fb88f|[[1,1,1],1,{\"kind\":\"cauchy\",\"a\":1.5,\"b\":0.008,\"unit\":\"micrometre\"},0]",
+              "labels": [
+                "solid-navigation-table",
+                "solid-navigation-adaptive",
+                "solid-navigation-cube-directions",
+                "solid-navigation-subdivided",
+                "solid-navigation-tir-chain",
+                "solid-navigation-dispersion-approximate",
+                "solid-navigation-raster",
+                "solid-navigation-transparent-pass"
+              ],
+              "patchCount": 248,
+              "directionFaceRes": 5,
+              "directionCount": 150,
+              "bytes": 1785984
+            },
+            "reflection": "local",
+            "transparent": true
+          },
+          {
+            "name": "",
+            "table": null,
+            "reflection": null,
+            "transparent": false
+          }
+        ]
+      },
+      "stage": {
+        "requested": 4,
+        "published": 12,
+        "finals": 3,
+        "cancelled": 1,
+        "superseded": 0,
+        "refused": 0,
+        "shown": false,
+        "lastReason": "cancelled",
+        "withheldReason": null,
+        "refusedSolids": [],
+        "last": {
+          "view": "192x128|1.000000,0.000000,0.000000,0.000000,0.000000,0.9990138,-0.04440061,0.000000,0.000000,0.04440061,0.9990138,0.000000,0.05000000,0.3000000,4.500000,1.000000|1.831652,0.000000,0.000000,0.000000,0.000000,2.747477,0.000000,0.000000,0.000000,0.000000,-1.004008,-1.000000,0.000000,0.000000,-0.2004008,0.000000",
+          "width": 192,
+          "height": 128,
+          "spp": 64,
+          "owned": 3043,
+          "unresolved": 0,
+          "final": true,
+          "labels": [
+            "caustic-omitted",
+            "closure-unavailable",
+            "shading-normal-leak",
+            "traced-indirect"
+          ],
+          "closure": "traced",
+          "stats": {
+            "paths": 194752,
+            "vertices": 621447,
+            "queries": 821282,
+            "triangles": 9415063,
+            "truncatedDepth": 0,
+            "truncatedWork": 0,
+            "roulette": 58934,
+            "spectral": 80274,
+            "closures": 0,
+            "closureMisses": 0,
+            "tracedIndirect": 131438,
+            "causticOmitted": 4848,
+            "stackOverflow": 0,
+            "stackMismatch": 0,
+            "coincident": 0,
+            "shadingLeak": 419,
+            "uncertain": {},
+            "labels": []
+          },
+          "milliseconds": 4088.2000000476837,
+          "bytes": 1228800
+        },
+        "textureBytes": 196608
+      }
+    },
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/153.0.8010.12 Safari/537.36",
+    "hardwareConcurrency": 8,
+    "support": {
+      "webgpu": true,
+      "webgl2": true
+    },
+    "errors": []
+  }
+]
