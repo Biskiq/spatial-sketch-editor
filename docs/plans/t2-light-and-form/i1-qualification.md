@@ -193,20 +193,25 @@ sliced and monolithic r187 filtering over all six faces and mips 256² through
   replacement, 195 GPU completions and `rendererChanged: true`. Both backends
   keep the same parallax and shadow measurements as before (parallax separation
   0.364417, shadow delta 0.00266).
-- **LF5 detached Preview, fresh rerun after the P1 corrections.** Both WebGPU
-  and WebGL2 pass with zero failures and zero browser/GPU errors, with every
-  scenario installed settled and all existing accuracy thresholds unchanged.
-  The fresh run was recorded while another local qualification browser was
-  active, so its wall times are load-sensitive: Preview markers record
-  skylight coarse/settled at about 12.2 / 14.8 s (WebGPU) and 26.1 / 33.6 s
-  (WebGL2), with sealed D1 settled at 63.2 s (WebGPU) and 40.7 s (WebGL2).
-  The raw JSON files under `evidence/preview/` are the authoritative record for
-  this run.
+- **LF5 detached Preview, fresh rerun after the follow-up fixes.** Both
+  WebGPU and WebGL2 pass with zero failures and zero browser/GPU errors, with
+  every scenario installed settled and all existing accuracy thresholds
+  unchanged. WebGPU ran while another local qualification browser was active;
+  WebGL2 ran after it finished. Wall times are therefore load-sensitive:
+  Preview markers record skylight coarse/settled at about 12.8 / 17.7 s
+  (WebGPU) and 5.5 / 11.8 s (WebGL2), with sealed D1 settled at 109.7 s
+  (WebGPU) and 32.0 s (WebGL2); bounce scenarios record 21.1 / 21.2 / 13.2 /
+  14.9 s (WebGPU) and 10.5 / 10.6 / 5.7 / 10.9 s (WebGL2), and fenced draw
+  cost medians are 6.0 ms and 0.5 ms. The raw JSON files under
+  `evidence/preview/` are the authoritative record for this run.
 - **Cold LF5 timeout investigation.** Earlier fresh-Vite runs established that
   cold Vite transforms, worker startup, shader compilation and the D1 fine
   solve can extend launch-to-settle well beyond warm timings; it was not a
-  product hang or stale install. The LF5 runner keeps a 120 s settle timeout
-  with unchanged pass conditions. Fresh timings above remain inside that gate.
+  product hang or stale install. The LF5 runner keeps a 120 s default settle
+  timeout with unchanged pass conditions; a loaded host can raise only the
+  wait through `LF5_SETTLE_TIMEOUT_MS`. This loaded rerun used 300 s for that
+  wait, and the per-scenario accuracy and settled-state assertions were
+  unchanged.
 
 ## Research dispositions
 

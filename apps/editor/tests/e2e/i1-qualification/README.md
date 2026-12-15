@@ -106,9 +106,13 @@ the P1 corrections. Only the reference Apple M2 was available.
   local/fallback. Both keep parallax 0.364417 and shadow 0.00266.
 - `evidence/preview/`: fresh LF5 detached Preview on WebGPU and WebGL2, zero
   failures and zero browser/GPU errors, existing accuracy thresholds unchanged.
-  Recorded while another local qualification browser was active, so wall times
-  are load-sensitive: Preview markers record coarse/settled at about 12.2 /
-  14.8 s (WebGPU) and 26.1 / 33.6 s (WebGL2), sealed D1 settled at 63.2 / 40.7 s.
+  WebGPU ran while another local qualification browser was active; WebGL2 ran
+  after it finished, so wall times are load-sensitive: Preview markers record
+  coarse/settled at about 12.8 / 17.7 s (WebGPU) and 5.5 / 11.8 s (WebGL2),
+  sealed D1 settled at 109.7 / 32.0 s, bounce scenarios at 21.1 / 21.2 / 13.2 /
+  14.9 s and 10.5 / 10.6 / 5.7 / 10.9 s, and fenced draw cost medians 6.0 / 0.5
+  ms. This loaded rerun used `LF5_SETTLE_TIMEOUT_MS=300000`; the runner default
+  stays 120 s and its pass conditions are unchanged.
 
 Raw output is written to `<evidence-directory>/webgpu.json`; the runner also
 launches a second fresh browser to run `?mode=cold-sliced` and writes the
