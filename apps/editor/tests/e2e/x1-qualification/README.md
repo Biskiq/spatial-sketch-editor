@@ -32,8 +32,8 @@ lives in `qualification.test.ts` and runs in the normal test lane.
 - the same triangles are the rendered geometry and the S1 chart domains, so the
   plates show exactly the surfaces the marks attach to;
 - one warm sun, one cool fill and a neutral ambient; the treatment multiplies the
-  already-shaded scene-linear colour, so it inherits both material colour and
-  illumination without a second lighting solve;
+  already shaded, tone-mapped frame colour, so it inherits both material colour
+  and illumination without a second lighting solve;
 - five poses: an interior arc at normal viewing distance, including a close
   grazing view of the panel.
 

@@ -5,10 +5,12 @@
  *
  * - every mark is a quad in world metres, attached to the chart point S1
  *   evaluated, so the depth buffer occludes it exactly as it occludes the wall;
- * - the blend multiplies the **already shaded scene-linear colour** by the
- *   pigment, so the mark inherits the surface's material colour and its current
- *   illumination. A relight changes the mark continuously and needs no second
- *   lighting solve, no per-frame sampling and no temporal history;
+ * - the blend multiplies the **already shaded, tone-mapped frame colour** by the
+ *   pigment. The renderer writes an sRGB-encoded target, so the multiply is a
+ *   display-space pigment law, not a scene-linear one. The mark still inherits
+ *   the surface's material colour and its current illumination, and a relight
+ *   changes it continuously with no second lighting solve, no per-frame
+ *   sampling and no temporal history;
  * - the ink lines are the chart's keyed physical boundaries and creases;
  * - the overlay lives on `STYLE_RENDER_LAYER`, casts and receives no shadow, is
  *   not pickable and is never registered for a reflection, a bounce or an

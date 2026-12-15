@@ -13,9 +13,10 @@ code in this worktree. The session vocabulary is described in
 - An instanced **pigment overlay** on render layer 4: one instanced quad mesh
   (five vec4/vec3 instance streams) and one ink-ribbon mesh. The blend is
   `destination × source` with `source = 1 − coverage·strength·(1 − pigment)`, so a
-  mark **multiplies the already shaded scene-linear colour**: material colour and
-  illumination are inherited exactly, with no second light solve, no per-frame
-  sampling and no temporal history.
+  mark **multiplies the already shaded, tone-mapped frame colour**. The renderer
+  writes an sRGB-encoded target, so this is a display-space pigment law, not a
+  scene-linear one. Material colour and illumination are still inherited, with
+  no second light solve, no per-frame sampling and no temporal history.
 - Ink is a world-metre ribbon on the chart's real boundary/crease edges, with
   polygon offset against its own surface. No depth writes, no picking, no shadow
   casting or receiving, never registered for capture, reflection or bounce.
@@ -54,8 +55,8 @@ Survival through S1's own transition:
   (mean 1.4 × 10⁻¹³ px), with **0 unmapped** marks — far inside the 1 px
   criterion, and the criterion holds away from visibility/LOD boundaries because
   the surviving marks are a subset of the same layout;
-- a second cold build is byte-identical, and generating either style leaves the
-  serialized project bytes identical;
+- a second build from the same inputs in the same process is byte-identical,
+  and generating either style leaves the serialized project bytes identical;
 - a qualified imported island keeps its mark ids through a rigid move and
   regenerates on a replaced source.
 
@@ -67,7 +68,7 @@ floor, two side walls and an occluding panel (113.92 m² of surface).
 
 | Backend | Illustrated | Painterly | Plates | Errors |
 | --- | --- | --- | --- | --- |
-| WebGPU | 8,905 marks · 28 segments · 819,932 B | 3,686 marks · 28 segments · 339,784 B | 3 styles + 5 orbit frames each | 0 |
+| WebGPU | 8,905 marks · 28 segments · 820,604 B | 3,686 marks · 28 segments · 340,456 B | 3 styles + 5 orbit frames each | 0 |
 | WebGL2 | same layouts | same layouts | same | 0 |
 
 - Both styles differ from the physical frame; removing the style restores it.
@@ -136,3 +137,12 @@ untouched, and the reset is pixel-identical to the physical frame. Plates:
    the painterly wash reads as a mottled surface rather than individual strokes.
    The close harness plates are the art-direction reference for normal viewing
    distance.
+8. **Curved native parts are untested.** Every qualified surface is planar, so a
+   mark quad never spans a strong curvature. On a small cylinder or sphere the
+   quad corners could sink below the surface and clip; a curvature-aware mark
+   size or a per-vertex conform is not in this slice.
+9. **AOV hashes were not compared.** The determinism check covers the layout,
+   the serialized project bytes and the Stage readings; it does not hash the
+   physical AOV set before and after a style change. The overlay is layer 4 with
+   no shadow, capture or optical registration, but that is an argument, not a
+   measured hash.
