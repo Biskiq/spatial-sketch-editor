@@ -37,6 +37,8 @@ import {
 	gatherDisplay,
 } from './display';
 import type { MemoryLedger } from './memory';
+import type { PortalGuide, PortalStats } from './portal';
+import { newPairedWork, type PairedWork } from './paired';
 import {
 	BURIED,
 	type DiffuseLight,
@@ -100,6 +102,10 @@ export type DiffuseWork = {
 	/** Uncertain and contact-lost records in the complete current product (retainedDiagnostics). */
 	retainedUncertain: number;
 	retainedLost: number;
+	/** D3 portal proposal: pinned table, mixture shares and measured crossings. */
+	portal: PortalStats;
+	/** D3 correlated differences: admission, pilot and the chosen estimator. */
+	paired: PairedWork;
 	/** Worker byte ledger (memory.ts): retained, coexistence peak, scratch and transfer. */
 	memory: MemoryLedger | null;
 	/** `outside-domain`: the World exceeds RETENTION_EXTENT; nothing was retained. */
@@ -124,6 +130,10 @@ export type State = {
 	/** Retained D2 partition; the factorization cache lives on the engine. */
 	hierarchy: Hierarchy | null;
 	hierarchyKey: string;
+	/** Pinned D3 proposal built by this update (sampled by the next one). */
+	portal: import('./portal').PortalTable | null;
+	/** Bounded D3 paired baselines, one per stable receiver key. */
+	paired: import('./paired').PairedStore | null;
 };
 
 /** What a phase needs of the update in progress. */
@@ -136,6 +146,8 @@ export type Pass = {
 	boxes: readonly Box[];
 	options: DiffuseOptions;
 	work: DiffuseWork;
+	/** The pinned proposal for this batch, or null when portals are off. */
+	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
 };
 
@@ -179,6 +191,23 @@ export function newWork(): DiffuseWork {
 		retainedBytes: 0,
 		retainedUncertain: 0,
 		retainedLost: 0,
+		portal: {
+			mode: 'area',
+			resolution: 4,
+			portals: 0,
+			cells: 0,
+			crossings: 0,
+			zeroCells: 0,
+			portalRays: 0,
+			portalHits: 0,
+			skyRays: 0,
+			cosineRays: 0,
+			densityEvaluations: 0,
+			densityMisses: 0,
+			tableMilliseconds: 0,
+			bytes: 0,
+		},
+		paired: newPairedWork(),
 		memory: null,
 		retention: 'retained',
 	};
@@ -268,14 +297,39 @@ export async function gatherPhase(
 		let row: RayRow;
 		if (old) {
 			row = cloneRow(old.row);
-			const stale = staleRecords(row, previous!.set, set, reused, boxes);
+			const stale =
+				row.proposal !== (pass.guide?.key ?? '')
+					? Array.from({ length: row.stored }, (_, k) => k)
+					: staleRecords(row, previous!.set, set, reused, boxes);
+			row.proposal = pass.guide?.key ?? '';
 			const sample = stream(o.seed, key);
 			for (const k of stale)
-				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather);
+				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, pass.guide);
 			work.gather.recast += stale.length;
 			work.gather.retained += row.stored - stale.length;
-			row = gatherRays(scene, set, receiver, row, gatherCount, o.seed, o.offset, work.gather);
-		} else row = gatherRays(scene, set, receiver, null, gatherCount, o.seed, o.offset, work.gather);
+			row = gatherRays(
+				scene,
+				set,
+				receiver,
+				row,
+				gatherCount,
+				o.seed,
+				o.offset,
+				work.gather,
+				pass.guide,
+			);
+		} else
+			row = gatherRays(
+				scene,
+				set,
+				receiver,
+				null,
+				gatherCount,
+				o.seed,
+				o.offset,
+				work.gather,
+				pass.guide,
+			);
 		const state: ReceiverState = { row, shadows: new Map() };
 		const origin = vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset);
 		for (const light of lights) {

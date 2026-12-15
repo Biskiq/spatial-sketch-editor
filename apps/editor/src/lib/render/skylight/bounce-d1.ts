@@ -108,7 +108,11 @@ export async function solveLevel(
 ): Promise<D1Level> {
 	const outcome = await client.diffuse(
 		{
-			options: {},
+			// D3: aperture-guided exchange sampling is the qualified production
+			// proposal (`auto` = measured area, the histogram is opt-in). The optical
+			// scene supplies the evaluated openings; a scene without openings is
+			// exactly the conventional cosine producer.
+			options: { portals: 'auto' },
 			reflectance: inputs.reflectance,
 			sources: inputs.sources,
 			receivers: [],

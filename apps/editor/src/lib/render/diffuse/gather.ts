@@ -22,6 +22,7 @@ import {
 } from './exchange';
 import { basis, cosineDirection, stream, vec3 } from './random';
 import type { Receiver } from './types';
+import type { PortalGuide } from './portal';
 
 export const receiverKey = ({ position, normal }: Receiver) =>
 	`receiver|${position.map((v) => v.toPrecision(9)).join(',')}|${normal.map((v) => v.toPrecision(9)).join(',')}`;
@@ -36,6 +37,7 @@ export function gatherRays(
 	seed: number,
 	offset: number,
 	work: CastWork,
+	guide: PortalGuide | null = null,
 ): RayRow {
 	const out = row ?? emptyRow(receiverKey(receiver));
 	if (out.stored < count) {
@@ -44,10 +46,14 @@ export function gatherRays(
 		out.origin = grow(out.origin, count * 3);
 		out.direction = grow(out.direction, count * 3);
 		out.transmission = grow(out.transmission, count * 3);
+		out.weight = grow(out.weight, count);
+		out.pdf = grow(out.pdf, count);
+		out.portal = grow(out.portal, count);
 		const sample = stream(seed, out.key);
 		for (let k = out.stored; k < count; k++)
-			castReceiverRay(scene, set, receiver, out, sample, k, offset, work);
+			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide);
 		out.stored = count;
+		out.proposal = guide?.key ?? '';
 	}
 	out.cast = count;
 	out.accepted = count;
@@ -63,9 +69,13 @@ export function castReceiverRay(
 	k: number,
 	offset: number,
 	work: CastWork,
+	guide: PortalGuide | null = null,
 ) {
-	const d = cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
 	const origin = vec3((j) => position[j]! + normal[j]! * offset);
+	const proposal = guide ? guide.propose(origin, normal, sample, k) : null;
+	const d =
+		proposal?.direction ?? cosineDirection(normal, basis(normal), sample(k, 3), sample(k, 4));
+	const cosine = d[0]! * normal[0] + d[1]! * normal[1] + d[2]! * normal[2];
 	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
 	row.target[k] = hit.target;
@@ -73,6 +83,9 @@ export function castReceiverRay(
 	row.origin.set(origin, k * 3);
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
+	row.weight[k] = proposal?.weight ?? 1;
+	row.pdf[k] = proposal?.pdf ?? (cosine > 0 ? cosine / Math.PI : 0);
+	row.portal[k] = proposal?.portal ?? -1;
 }
 
 /** Sparse gather rows: E_r = Σ_j W_rj x_j. */
@@ -90,7 +103,7 @@ export function compressGather(rows: readonly RayRow[], fog?: Fog): GatherRows {
 		const counts = new Map<number, number>();
 		for (let k = 0; k < row.cast; k++) {
 			const t = row.target[k]!;
-			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + rayBeer(fog, row, k));
+			if (t >= 0) counts.set(t, (counts.get(t) ?? 0) + row.weight[k]! * rayBeer(fog, row, k));
 		}
 		return counts;
 	});

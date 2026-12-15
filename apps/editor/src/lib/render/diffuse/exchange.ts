@@ -31,6 +31,7 @@ import {
 	type PatchGeometry,
 } from './patches';
 import { basis, cosineDirection, stream, vec3 } from './random';
+import type { PortalGuide } from './portal';
 import { changedBoxes, type Box } from './retention';
 import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED, REMOVED, UNCERTAIN } from './types';
 
@@ -217,6 +218,14 @@ export type RayRow = {
 	origin: Float32Array;
 	direction: Float32Array;
 	transmission: Float32Array;
+	/** cosθ/(π·pdf): 1 for an unmixed cosine sample. */
+	weight: Float32Array;
+	/** Solid-angle proposal density of the retained direction (diagnostics/replay). */
+	pdf: Float32Array;
+	/** Sampled opening index, −1 cosine, −2 sky. */
+	portal: Int32Array;
+	/** Proposal key the stored rays were cast under (`''` for pure cosine). */
+	proposal: string;
 };
 
 export function emptyRow(key: string): RayRow {
@@ -230,6 +239,10 @@ export function emptyRow(key: string): RayRow {
 		origin: new Float32Array(0),
 		direction: new Float32Array(0),
 		transmission: new Float32Array(0),
+		weight: new Float32Array(0),
+		pdf: new Float32Array(0),
+		portal: new Int32Array(0),
+		proposal: '',
 	};
 }
 
@@ -316,6 +329,7 @@ export function extendRow(
 	seed: number,
 	offset: number,
 	work: CastWork,
+	guide: PortalGuide | null = null,
 ) {
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
@@ -326,9 +340,13 @@ export function extendRow(
 		row.origin = grow(row.origin, count * 3);
 		row.direction = grow(row.direction, count * 3);
 		row.transmission = grow(row.transmission, count * 3);
+		row.weight = grow(row.weight, count);
+		row.pdf = grow(row.pdf, count);
+		row.portal = grow(row.portal, count);
 		for (let k = row.stored; k < count; k++)
-			castInto(scene, set, patch, occurrence, sample, row, k, offset, work);
+			castInto(scene, set, patch, occurrence, sample, row, k, offset, work, guide);
 		row.stored = count;
+		row.proposal = guide?.key ?? '';
 	}
 	row.cast = count;
 	recount(row);
@@ -351,15 +369,23 @@ export function castInto(
 	k: number,
 	offset: number,
 	work: CastWork,
+	guide: PortalGuide | null = null,
 ) {
 	const point = samplePatch(patch, sample(k, 0), sample(k, 1), sample(k, 2));
 	if (patch.covered && !coveredAt(occurrence, patch, point.face, point.position)) {
 		row.target[k] = REJECTED;
 		row.distance[k] = 0;
+		row.weight[k] = 0;
+		row.pdf[k] = 0;
+		row.portal[k] = -1;
 		return;
 	}
-	const d = cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
 	const origin = vec3((j) => point.position[j]! + point.normal[j]! * offset);
+	const proposal = guide ? guide.propose(origin, point.normal, sample, k) : null;
+	const d =
+		proposal?.direction ??
+		cosineDirection(point.normal, basis(point.normal), sample(k, 3), sample(k, 4));
+	const cosine = d[0]! * point.normal[0] + d[1]! * point.normal[1] + d[2]! * point.normal[2];
 	const hit = classify(set, castRay(scene, origin, d, work));
 	countHit(work, hit.target);
 	row.target[k] = hit.target;
@@ -367,4 +393,7 @@ export function castInto(
 	row.origin.set(origin, k * 3);
 	row.direction.set(d, k * 3);
 	row.transmission.set(hit.transmission, k * 3);
+	row.weight[k] = proposal?.weight ?? 1;
+	row.pdf[k] = proposal?.pdf ?? (cosine > 0 ? cosine / Math.PI : 0);
+	row.portal[k] = proposal?.portal ?? -1;
 }

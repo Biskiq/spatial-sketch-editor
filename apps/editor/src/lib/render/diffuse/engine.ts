@@ -25,7 +25,7 @@ import {
 } from './exchange';
 import { patchOfHit } from './patches';
 import type { Vec3 } from '../atmosphere/types';
-import { applyGather, compressGather } from './gather';
+import { applyGather, compressGather, receiverKey } from './gather';
 import { buildOperator, disagreement } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
@@ -51,6 +51,24 @@ import { precipitation } from '../weather/bake';
 import { saturation } from '@portfolio/project-model/materials';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
+import {
+	apertureKey,
+	buildPortalTable,
+	collectCrossings,
+	emptyTable,
+	newPortalStats,
+	PortalGuide,
+	type PortalTable,
+} from './portal';
+import {
+	decidePaired,
+	emptyPairedStore,
+	pairedComponent,
+	recordBaselines,
+	tracePilot,
+	type PairedStore,
+} from './paired';
+import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import {
 	type Components,
 	DEFAULT_OPTIONS,
@@ -155,6 +173,9 @@ export class DiffuseEngine {
 	#generation = 0;
 	/** Exact-identity factorization reuse across updates of this engine. */
 	#factors = new FactorCache(4);
+	/** G3 sky proposal cache, keyed by the accepted source identity. */
+	#samplerKey = '';
+	#sampler: SkySampler | null = null;
 	readonly options: DiffuseOptions;
 
 	constructor(options: Partial<DiffuseOptions> = {}) {
@@ -175,8 +196,27 @@ export class DiffuseEngine {
 			s.operator.observed.buffer,
 		]);
 		for (const row of s.rows)
-			for (const a of [row.target, row.distance, row.origin, row.direction, row.transmission])
+			for (const a of [
+				row.target,
+				row.distance,
+				row.origin,
+				row.direction,
+				row.transmission,
+				row.weight,
+				row.pdf,
+				row.portal,
+			])
 				out.add(a.buffer);
+		for (const portal of s.portal?.portals ?? [])
+			for (const a of [...portal.measured, ...portal.probability, ...portal.cdf, portal.lookup])
+				out.add(a.buffer);
+		for (const baseline of s.paired?.baselines.values() ?? []) {
+			out.add(baseline.directions.buffer);
+			out.add(baseline.weight.buffer);
+			out.add(baseline.sky.buffer);
+			out.add(baseline.first.buffer);
+			out.add(baseline.rest.buffer);
+		}
 		return out;
 	}
 
@@ -204,10 +244,17 @@ export class DiffuseEngine {
 		};
 	}
 
+	/** The pinned D3 proposal this engine would sample next, or null. */
+	portalTable(): PortalTable | null {
+		return this.#state?.portal ?? null;
+	}
+
 	/** Drop every retained dependency (next update is cold). */
 	reset() {
 		this.#withheld = null;
 		this.#state = null;
+		this.#sampler = null;
+		this.#samplerKey = '';
 	}
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
@@ -250,8 +297,45 @@ export class DiffuseEngine {
 			o.seed,
 			o.offset,
 			o.projection,
+			o.portals,
+			o.portalResolution,
+			o.portalShare,
+			o.skyShare,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
+		const fog = request.sources.fog;
+		const radiance = skyRadiance(request.sources.sky, fog);
+		if (request.sources.sky && o.skyShare > 0 && this.#samplerKey !== request.sources.key) {
+			this.#samplerKey = request.sources.key;
+			this.#sampler = createSkySampler((d) => radiance(d));
+		}
+		const portalStats = newPortalStats();
+		let guide: PortalGuide | null = null;
+		if (o.portals !== 'off' && scene.apertures.length > 0) {
+			const resolution = o.portalResolution === 'auto' ? 4 : o.portalResolution;
+			const geometry = apertureKey(scene.apertures);
+			const retained = previous?.portal;
+			const reusable =
+				o.portals === 'histogram' &&
+				retained !== undefined &&
+				retained !== null &&
+				retained.mode === 'histogram' &&
+				retained.geometry === geometry &&
+				(o.portalResolution === 'auto' || retained.resolution === resolution);
+			// `area` and `auto` are pure shape proposals: they never read a measured
+			// table, so a stale histogram can never leak into them. The matched D3
+			// evidence finds histogram guidance unprofitable (and sometimes worse)
+			// for a single uniform-sky opening, so `auto` keeps the qualified area
+			// proposal; the measured table is an explicit opt-in experiment.
+			const table =
+				o.portals === 'histogram' && reusable ? retained : emptyTable(scene.apertures, resolution);
+			guide = new PortalGuide(
+				table,
+				{ portal: o.portalShare, sky: o.skyShare },
+				o.skyShare > 0 ? this.#sampler : null,
+				portalStats,
+			);
+		}
 
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
@@ -289,19 +373,27 @@ export class DiffuseEngine {
 			if (old === undefined) {
 				exchangeChanged = true;
 				const row = emptyRow(patch.key);
-				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
+				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
 				rows.push(row);
 				continue;
 			}
 			const row = cloneRow(previous!.rows[old]!);
 			if (old !== i) exchangeChanged = true;
-			const stale = staleRecords(row, previous!.set, set, reused, boxes);
+			// A retained ray's weight belongs to the proposal that cast it. When the
+			// pinned proposal changes (area → histogram, or a new aperture frame),
+			// every retained record is recast: a direction-selected subset must not be
+			// mixed with fresh samples under another density.
+			const stale =
+				row.proposal !== (guide?.key ?? '')
+					? Array.from({ length: row.stored }, (_, k) => k)
+					: staleRecords(row, previous!.set, set, reused, boxes);
+			if (row.proposal !== (guide?.key ?? '')) row.proposal = guide?.key ?? '';
 			if (stale.length) {
 				exchangeChanged = true;
 				const sample = stream(o.seed, patch.key);
 				const occurrence = scene.occurrences.get(patch.path)!;
 				for (const k of stale)
-					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange);
+					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
 				work.exchange.recast += stale.length;
 				recount(row);
 			}
@@ -314,7 +406,7 @@ export class DiffuseEngine {
 		const before = rows.map((row) => row.cast);
 		for (const [i, row] of rows.entries()) {
 			await checkpoint();
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange);
+			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
 		}
 		for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
 			const z = disagreement(set, rows);
@@ -331,6 +423,7 @@ export class DiffuseEngine {
 						o.seed,
 						o.offset,
 						work.exchange,
+						guide,
 					);
 					refined++;
 				}
@@ -344,7 +437,6 @@ export class DiffuseEngine {
 		});
 		await lap('refine');
 
-		const fog = request.sources.fog;
 		const mediumKey = JSON.stringify(fog ?? []);
 		const operator =
 			!exchangeChanged && previous && previous.mediumKey === mediumKey
@@ -380,12 +472,11 @@ export class DiffuseEngine {
 		await lap('hierarchy');
 		await lap('operator');
 
-		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, checkpoint };
+		const pass: Pass = { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint };
 
 		// H0: sky from exchange escapes, direct from shadow rows.
 		const n = set.patches.length;
 		const h0 = new Float64Array(3 * n);
-		const radiance = skyRadiance(request.sources.sky, fog);
 		rows.forEach((row, i) => {
 			skyIrradiance(row, radiance, h0, i * 3);
 		});
@@ -477,6 +568,105 @@ export class DiffuseEngine {
 					request.sources,
 				);
 		});
+
+		// D3: paired differences are a decision, not a default. The retained row
+		// already evaluated all N directions on the current scene, so the pilot has
+		// to beat that estimator after its own preparation cost.
+		const paired =
+			o.paired === 'off' ? null : (previous?.paired ?? emptyPairedStore(o.pairedBudgetBytes));
+		work.paired.mode = o.paired;
+		if (paired && previous && request.changes.length > 0) {
+			const start = now();
+			const ratios: number[] = [];
+			for (const [r, receiver] of request.receivers.entries()) {
+				const baseline = paired.baselines.get(receiverKey(receiver));
+				if (!baseline || baseline.mediumKey !== mediumKey) continue;
+				work.paired.eligible++;
+				const pilotStart = now();
+				const pilot = tracePilot(
+					scene,
+					set,
+					receiver,
+					baseline,
+					o.pairedRays,
+					o.offset,
+					first,
+					rest,
+					radiance,
+					work.gather,
+				);
+				work.paired.pilotRays += pilot.indices.length;
+				const decision = decidePaired(baseline, pilot, now() - pilotStart, o.pairedTarget);
+				work.paired.evaluated++;
+				if (decision.retainedVariance > 0)
+					ratios.push(decision.pairedVariance / decision.retainedVariance);
+				const estimate = {
+					sky: new Float64Array(3),
+					first: new Float64Array(3),
+					rest: new Float64Array(3),
+				};
+				pairedComponent(baseline, pilot, 'sky', estimate.sky, 0);
+				pairedComponent(baseline, pilot, 'first', estimate.first, 0);
+				pairedComponent(baseline, pilot, 'rest', estimate.rest, 0);
+				const valid = [...estimate.sky, ...estimate.first, ...estimate.rest].every(
+					(value) => Number.isFinite(value) && value >= 0,
+				);
+				if ((decision.profitable || o.paired === 'force') && valid) {
+					receivers.sky.set(estimate.sky, r * 3);
+					receivers.bounceOne.set(estimate.first, r * 3);
+					receivers.remaining.set(estimate.rest, r * 3);
+					work.paired.paired++;
+					labels.add('paired-estimate');
+				} else {
+					work.paired.declined++;
+					work.paired.fresh++;
+					const reason = valid ? decision.reason : 'invalid-component';
+					if (work.paired.reasons.length < 4 && !work.paired.reasons.includes(reason))
+						work.paired.reasons.push(reason);
+					labels.add('paired-declined');
+				}
+			}
+			work.paired.milliseconds = now() - start;
+			if (ratios.length)
+				work.paired.varianceRatio = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
+		}
+		if (paired) {
+			recordBaselines(
+				paired,
+				receiverStates.values(),
+				first,
+				rest,
+				radiance,
+				operator.generation,
+				mediumKey,
+			);
+			work.paired.baselineBytes = paired.bytes;
+			work.paired.evicted = paired.evicted;
+		}
+
+		// D3: the table this batch measured guides the next one. It is built from
+		// verified first crossings only, after the solve that gives every hit its
+		// retained exitance; this batch itself sampled the pinned table.
+		let portal: PortalTable | null = null;
+		if (guide && o.portals === 'histogram') {
+			const crossings = collectCrossings(
+				guide.table,
+				rows,
+				gathered.map((entry) => entry.row),
+				{ set, x: solution.x, radiance, fog },
+			);
+			portal = buildPortalTable(scene.apertures, o.portalResolution, crossings);
+			work.portal = {
+				...portalStats,
+				mode: guide.table.mode,
+				cells: portal.portals.reduce((sum, entry) => sum + entry.cells.length, 0),
+				portals: portal.portals.length,
+				crossings: portal.crossings,
+				zeroCells: portal.zeroCells,
+				tableMilliseconds: portal.milliseconds,
+				bytes: portal.bytes,
+			};
+		}
 		await lap('gather');
 
 		const { display, product } = await displayPhase(
@@ -518,8 +708,11 @@ export class DiffuseEngine {
 			display,
 			hierarchy,
 			hierarchyKey,
+			portal,
+			paired,
 		};
 		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
+		const d3Bytes = (portal?.bytes ?? 0) + (paired?.bytes ?? 0);
 		work.memory = memoryLedger(
 			{ ...this.#state, receivers: receiverStates.values() },
 			W.bytes,
@@ -527,7 +720,9 @@ export class DiffuseEngine {
 			product,
 			multigridBytes,
 		);
-		work.retainedBytes += multigridBytes;
+		work.memory.retained += d3Bytes;
+		work.memory.peak += d3Bytes;
+		work.retainedBytes += multigridBytes + d3Bytes;
 		this.#retained = work.memory.retained;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.

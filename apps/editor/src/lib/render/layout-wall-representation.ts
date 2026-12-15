@@ -41,6 +41,7 @@ import {
 import { countWork } from '@portfolio/layout-core/kernel';
 
 import { buildStandaloneWallMesh } from '$lib/layout/wall-mesh-standalone';
+import { wallApertures } from '$lib/render/layout-apertures';
 import {
 	toWallBufferGeometry,
 	type WallMeshMaterialFactory,
@@ -336,6 +337,10 @@ export function createWallRepresentation(
 			return resolved;
 		};
 		const adapted = toWallBufferGeometry(result.mesh, resolveMaterial);
+		// D3: the evaluated openings travel with the geometry as plain sampling
+		// proposals. Optical capture reads them; V1 never traces through them and
+		// the wall's own solid surfaces stay the only visibility authority.
+		adapted.geometry.userData.opticalApertures = wallApertures(wall, elevation);
 		const mesh = new Mesh(adapted.geometry, adapted.materials);
 		mesh.name = `VisitorPhysicalWall:${wall.wallId}`;
 		tagRenderIdentity(mesh, 'wall', wall.wallId);

@@ -115,6 +115,26 @@ export type DiffuseOptions = {
 	mgTarget: number;
 	/** Packed entries per receiver row for the compression diagnostic; 0 is off. */
 	mgBudget: number;
+	/**
+	 * D3 portal-guided sampling. `off` is the conventional cosine producer;
+	 * `area` samples opening area; `histogram` weights measured first-crossing
+	 * flux per cell; `auto` starts at area and uses a histogram once a batch has
+	 * measured enough crossings. The guide is only a proposal.
+	 */
+	portals: 'off' | 'area' | 'histogram' | 'auto';
+	portalResolution: 4 | 8 | 'auto';
+	/** Mixture share of the portal component (cosine keeps ≥ 1/4). */
+	portalShare: number;
+	/** Mixture share of the G3 sky proposal when a qualified sampler exists. */
+	skyShare: number;
+	/** D3 correlated differences: `auto` uses a paired estimate only when the pilot predicts lower variance. */
+	paired: 'off' | 'auto' | 'force';
+	/** Pilot directions per receiver. */
+	pairedRays: number;
+	/** Required fractional variance reduction before pairing is used. */
+	pairedTarget: number;
+	/** Cap on retained paired baselines. */
+	pairedBudgetBytes: number;
 };
 
 export const DEFAULT_OPTIONS: DiffuseOptions = {
@@ -131,6 +151,14 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	multigrid: 'off',
 	mgTarget: 64,
 	mgBudget: 0,
+	portals: 'off',
+	portalResolution: 'auto',
+	portalShare: 0.5,
+	skyShare: 0.1,
+	paired: 'off',
+	pairedRays: 32,
+	pairedTarget: 0.05,
+	pairedBudgetBytes: 2 * 1024 * 1024,
 };
 
 /** Classes an exchange or gather ray can end in, besides a patch index ≥ 0. */

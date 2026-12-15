@@ -9,7 +9,8 @@ import type { Vec3 } from '../atmosphere/types';
 /** A Vec3 from a per-component function. */
 export const vec3 = (f: (k: number) => number): Vec3 => [f(0), f(1), f(2)];
 
-const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19];
+/** Dimensions 0–7 are the D1 contract; 8–15 are D3 proposals and later streams. */
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53];
 
 export function hashString(text: string): number {
 	let h = 0x811c9dc5;

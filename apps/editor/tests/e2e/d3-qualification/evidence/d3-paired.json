@@ -1,0 +1,50 @@
+{
+ "sourceEdit": {
+  "recast": 0,
+  "exchangeRecast": 0,
+  "pairedEvaluated": 0,
+  "skyRatio": 2,
+  "milliseconds": 14.642624999999953
+ },
+ "movingEdge": {
+  "recast": 864,
+  "baselineBytes": 106496,
+  "evaluated": 1,
+  "paired": 0,
+  "declined": 1,
+  "varianceRatio": 37367.470116117125,
+  "reasons": [
+   "invalid-component"
+  ],
+  "pilotRays": 32,
+  "pairedMilliseconds": 2.125250000000051,
+  "updateMilliseconds": 37.570334
+ },
+ "forced": {
+  "paired": 0,
+  "declined": 1,
+  "reasons": [
+   "invalid-component"
+  ],
+  "varianceRatio": 37367.470116117125,
+  "sky": [
+   0,
+   0,
+   0
+  ],
+  "bounceOne": [
+   0.018060226932372362,
+   0.018060226932372362,
+   0.018060226932372362
+  ],
+  "remaining": [
+   0.022403104582959393,
+   0.022403104582959393,
+   0.022403104582959393
+  ],
+  "labels": [
+   "paired-declined"
+  ],
+  "baselineBytes": 106496
+ }
+}

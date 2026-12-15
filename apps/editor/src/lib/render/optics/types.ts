@@ -95,6 +95,34 @@ export type SolidAdmission =
 	  }
 	| { status: 'refused'; reason: string };
 
+/**
+ * One evaluated architectural opening (T2 D3). It is the void of a real Opening in
+ * an evaluated Wall: a planar rectangle, optionally clipped by its arch profile,
+ * at the Wall's mid-plane. V1 never blocks or transmits through it; D1 uses it
+ * only as a sampling proposal. The record is plain data so it crosses the
+ * worker boundary unchanged.
+ */
+export type OpticalAperture = {
+	/** Stable identity: Wall id and Opening id. */
+	id: string;
+	/** Rectangle centre on the opening's mid-plane, world metres. */
+	center: Vec3;
+	/** Unit width axis in the opening plane. */
+	tangent: Vec3;
+	/** Unit plane normal (either side). */
+	normal: Vec3;
+	/** Clear width along `tangent`, metres. */
+	width: number;
+	/** Full clear height, metres. */
+	height: number;
+	/**
+	 * Arch top boundary in centred elevation metres: `x` from -width/2 to
+	 * +width/2, `y` from -height/2 up, relative to `center`. `null` is a
+	 * rectangular opening. Points must be ordered by x.
+	 */
+	profile: readonly (readonly [number, number])[] | null;
+};
+
 export type Occurrence = {
 	path: string;
 	identity: OpticalIdentity | null;
@@ -114,6 +142,8 @@ export type Update = {
 	removed: readonly string[];
 	/** No qualified conservative bounds exist for these participants. */
 	unqualified: readonly string[];
+	/** Evaluated architectural openings, for D3's sampling proposal only. */
+	apertures?: readonly OpticalAperture[];
 };
 
 export type RayInput = {

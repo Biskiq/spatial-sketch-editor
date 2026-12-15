@@ -22,6 +22,7 @@ import {
 	type MeshBytes,
 	type Occurrence,
 	type OccurrenceBoundsChange,
+	type OpticalAperture,
 	type OpticalMaterial,
 	type SolidAdmission,
 	type Update,
@@ -236,6 +237,28 @@ function buildOccurrence(
 
 export type BuiltOccurrence = ReturnType<typeof buildOccurrence>;
 
+function validAperture(aperture: OpticalAperture) {
+	const { center, tangent, normal, width, height, profile } = aperture;
+	const finite = (values: readonly number[]) =>
+		values.length === 3 && values.every(Number.isFinite);
+	if (!finite(center) || !finite(tangent) || !finite(normal)) return false;
+	if (!(width > 0) || !(height > 0)) return false;
+	if (Math.abs(Math.hypot(...tangent) - 1) > 1e-6) return false;
+	if (Math.abs(Math.hypot(...normal) - 1) > 1e-6) return false;
+	if (Math.abs(tangent[0] * normal[0] + tangent[1] * normal[1] + tangent[2] * normal[2]) > 1e-6)
+		return false;
+	if (profile === null) return true;
+	if (profile.length < 2) return false;
+	let previous = -Infinity;
+	for (const [x, y] of profile) {
+		if (!Number.isFinite(x) || !Number.isFinite(y) || x < previous) return false;
+		if (x < -width / 2 - 1e-9 || x > width / 2 + 1e-9) return false;
+		if (y < -height / 2 - 1e-9 || y > height / 2 + 1e-9) return false;
+		previous = x;
+	}
+	return true;
+}
+
 export class OpticalScene {
 	#epoch: Epoch | null = null;
 	#latestAcceptance = -1;
@@ -244,6 +267,8 @@ export class OpticalScene {
 	occurrences = new Map<string, BuiltOccurrence>();
 	index = buildOccurrenceTree([]);
 	unqualified: readonly string[] = [];
+	/** D3: evaluated openings for sampling proposals; never a visibility input. */
+	apertures: readonly OpticalAperture[] = [];
 
 	current(epoch: Epoch) {
 		return sameEpoch(this.#epoch, epoch);
@@ -340,6 +365,9 @@ export class OpticalScene {
 				return buildOccurrenceTree([...next].map(([path, { bounds }]) => ({ path, bounds })));
 			};
 			const solids = admitSolids(next);
+			const apertures = update.apertures ?? [];
+			for (const aperture of apertures)
+				if (!validAperture(aperture)) throw new Error('invalid-aperture');
 			let index = this.index;
 			if (topology) index = rebuild();
 			else if (boundsChanged.length) {
@@ -356,6 +384,7 @@ export class OpticalScene {
 			this.occurrences = next;
 			this.index = index;
 			this.unqualified = update.unqualified;
+			this.apertures = apertures;
 			this.#epoch = epoch;
 			return {
 				status: 'installed',
