@@ -1,0 +1,614 @@
+import { describe, expect, it } from 'vitest';
+
+import { worldTermMask } from '$lib/render/g4/coverage';
+import {
+	ALPHA_NEVER_IMPLIES_COMPLETENESS,
+	compositePixel,
+	isG4WorldTermEnabled,
+	premultipliedComposite,
+	publishedPixelIsComplete,
+	readCompositionPolicy,
+	readFieldDescriptor,
+	readPixelOwnership,
+	validateCompositionFieldValues,
+	validateCompositionPolicy,
+	validateFieldDescriptor,
+	validateFieldValues,
+	validatePixelOwnership,
+	type CompositionPolicy,
+	type FieldDescriptor,
+	type PixelOwnership,
+} from '$lib/render/g4/publication';
+import {
+	G4_LIFECYCLE_TRANSITIONS,
+	G4_MESSAGE_FAMILIES,
+	G4_WORKER_RETRY_RULE,
+	advanceTokenLedger,
+	checkProductToken,
+	decideWorkerRetry,
+	readProductMessage,
+	transitionLifecycleRecord,
+	validateInstallBarrier,
+	validateLifecycleRecord,
+	validateLifecycleTransition,
+	validateProductMessage,
+	validateProductToken,
+	type G4InstallBarrier,
+	type G4ProductToken,
+	type LifecycleRecord,
+	type TokenLedger,
+	type WorkerFailureKind,
+} from '$lib/render/g4/protocol';
+import {
+	CHANGE_CLASSES,
+	G4_LIFETIME_MATRIX,
+	lifetimeRow,
+	planInvalidation,
+	preservesOrdinaryCaches,
+	validateLifetimeMatrix,
+	validateLifetimeRow,
+} from '$lib/render/g4/lifetime';
+import {
+	STAGE_2C_EXPERIMENTS,
+	STAGE_3C_EXPERIMENTS,
+	createFeasibilityManifest,
+	experimentsForStage,
+	readFeasibilityManifest,
+	validateFeasibilityManifest,
+} from '$lib/render/g4/experiments';
+import { fullCoverage } from './g4-test-fixtures';
+
+function fieldDescriptor(overrides: Partial<FieldDescriptor> = {}): FieldDescriptor {
+	return {
+		descriptorVersion: 1,
+		name: 'world-total',
+		valueKind: 'publishable-total',
+		space: 'world-radiance',
+		channels: 3,
+		encoding: 'linear-f16',
+		width: 2,
+		height: 2,
+		nonnegative: true,
+		generation: 'gen-1',
+		...overrides,
+	};
+}
+
+function compositionPolicy(overrides: Partial<CompositionPolicy> = {}): CompositionPolicy {
+	return {
+		identityVersion: 1,
+		policyVersion: 1,
+		purpose: 'stage',
+		worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q', 'g4-local-u']),
+		pathCoverage: fullCoverage(),
+		gains: { s1: 2, s2: 0 },
+		quality: 'physical',
+		operatorLeaseKey: 'lease-1',
+		requestToken: 'req-1',
+		spectralConversionKey: 'spec-rgb',
+		...overrides,
+	};
+}
+
+function ownershipFixture(overrides: Partial<PixelOwnership> = {}): PixelOwnership {
+	return {
+		ownershipVersion: 1,
+		width: 2,
+		height: 2,
+		claims: [
+			{
+				x: 0,
+				y: 0,
+				ownerId: 'owner-1',
+				layerId: 'layer-1',
+				passId: 'pass-1',
+				requestToken: 'req-1',
+				valid: true,
+			},
+			{
+				x: 1,
+				y: 0,
+				ownerId: 'owner-1',
+				layerId: 'layer-0',
+				passId: 'pass-0',
+				requestToken: 'req-1',
+				valid: false,
+				reason: 'deferred-progressive',
+			},
+		],
+		...overrides,
+	};
+}
+
+function token(overrides: Partial<G4ProductToken> = {}): G4ProductToken {
+	return {
+		requestId: 'req-1',
+		sessionEpoch: 1,
+		generation: 0,
+		leaseId: 'lease-1',
+		token: 'tok-1',
+		...overrides,
+	};
+}
+
+function ledger(overrides: Partial<TokenLedger> = {}): TokenLedger {
+	return {
+		sessionEpoch: 1,
+		generation: 0,
+		leaseId: 'lease-1',
+		requestId: 'req-1',
+		token: 'tok-1',
+		retiredLeaseIds: [],
+		...overrides,
+	};
+}
+
+function barrier(overrides: Partial<G4InstallBarrier> = {}): G4InstallBarrier {
+	return {
+		barrierId: 'barrier-1',
+		baseGeneration: 0,
+		targetGeneration: 1,
+		assetKeys: ['mesh-1', 'mat-1'],
+		snapshotKey: 'snap-1',
+		ready: true,
+		...overrides,
+	};
+}
+
+describe('G4 publication value kinds, composition and pixel ownership', () => {
+	it('requires nonnegative published totals and explicit signed intermediates', () => {
+		const descriptor = fieldDescriptor();
+		expect(validateFieldDescriptor(descriptor)).toEqual([]);
+		expect(readFieldDescriptor(descriptor).ok).toBe(true);
+		expect(validateFieldValues(descriptor, new Array(12).fill(0.5))).toEqual([]);
+		expect(
+			validateFieldValues(descriptor, [0.5, -0.1, ...new Array(10).fill(0)]).map((e) => e.code),
+		).toContain('negative-physical-value');
+		const signed = fieldDescriptor({ valueKind: 'signed-intermediate', nonnegative: false });
+		expect(validateFieldDescriptor(signed)).toEqual([]);
+		expect(validateFieldValues(signed, [0.5, -0.1, ...new Array(10).fill(0)])).toEqual([]);
+		expect(
+			validateFieldDescriptor({ ...signed, nonnegative: true }).map((e) => e.code),
+		).toContain('signed-kind-marked-nonnegative');
+		expect(
+			validateFieldDescriptor({ ...descriptor, nonnegative: false }).map((e) => e.code),
+		).toContain('signed-publishable-total');
+		expect(
+			validateFieldDescriptor({ ...descriptor, valueKind: 'physical-measurement', nonnegative: false }).map(
+				(e) => e.code,
+			),
+		).toContain('negative-physical-measurement');
+		expect(
+			validateFieldDescriptor({ ...descriptor, space: 'gpu-binding' }).map((e) => e.code),
+		).toContain('gpu-binding-published');
+		expect(validateFieldValues(descriptor, [1, 2]).map((e) => e.code)).toContain(
+			'field-length-mismatch',
+		);
+		expect(
+			validateFieldValues(descriptor, [Number.NaN, ...new Array(11).fill(0)]).map((e) => e.code),
+		).toContain('non-finite-field-value');
+	});
+
+	it('composes purpose masks, path coverage, gains, quality, lease and request token', () => {
+		const policy = compositionPolicy();
+		expect(validateCompositionPolicy(policy)).toEqual([]);
+		expect(readCompositionPolicy(policy).ok).toBe(true);
+		expect(isG4WorldTermEnabled(policy, 'g4-local-q')).toBe(true);
+		expect(isG4WorldTermEnabled(policy, 'g4-reflection-playback')).toBe(false);
+		expect(
+			validateCompositionPolicy({ ...policy, gains: { s1: -1 } }).map((e) => e.code),
+		).toContain('invalid-gain');
+		expect(
+			validateCompositionPolicy({ ...policy, requestToken: '' }).map((e) => e.code),
+		).toContain('invalid-request-token');
+		const capturePolicy = compositionPolicy({
+			purpose: 'capture',
+			worldTermMask: worldTermMask(['ordinary-direct']),
+		});
+		expect(validateCompositionPolicy(capturePolicy)).toEqual([]);
+		expect(
+			validateCompositionPolicy({
+				...capturePolicy,
+				worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q']),
+			}).map((e) => e.code),
+		).toContain('forbidden-purpose-term');
+		const descriptor = fieldDescriptor();
+		const values = new Array(12).fill(0.25);
+		expect(validateCompositionFieldValues(policy, descriptor, values)).toEqual([]);
+		expect(
+			validateCompositionFieldValues(policy, descriptor, [0.25, -0.5, ...new Array(10).fill(0)]).map(
+				(e) => e.code,
+			),
+		).toContain('negative-physical-value');
+	});
+
+	it('keeps one owner and validity record per pixel, never inferring completeness from alpha', () => {
+		const ownership = ownershipFixture();
+		expect(validatePixelOwnership(ownership)).toEqual([]);
+		expect(readPixelOwnership(ownership).ok).toBe(true);
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [
+					ownership.claims[0]!,
+					{ ...ownership.claims[0]!, ownerId: 'owner-2' },
+				],
+			}).map((e) => e.code),
+		).toContain('duplicate-pixel-owner');
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [{ ...ownership.claims[0]!, x: 9 }],
+			}).map((e) => e.code),
+		).toContain('invalid-pixel-x');
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [{ ...ownership.claims[1]!, reason: undefined }],
+			}).map((e) => e.code),
+		).toContain('invalid-pixel-needs-reason');
+		expect(ALPHA_NEVER_IMPLIES_COMPLETENESS).toBe(true);
+		expect(
+			publishedPixelIsComplete({ valid: true, coverageComplete: false, alpha: 1 }),
+		).toBe(false);
+		expect(
+			publishedPixelIsComplete({ valid: false, coverageComplete: true, alpha: 0.5 }),
+		).toBe(false);
+		expect(
+			publishedPixelIsComplete({ valid: true, coverageComplete: true, alpha: 0 }),
+		).toBe(true);
+	});
+
+	it('matches the fixture composite algebra at alpha 0, 0.25 and 1', () => {
+		const signal = 0.37;
+		for (const alpha of [0, 0.25, 1]) {
+			const result = premultipliedComposite({
+				rasterTotal: [signal, signal, signal],
+				tileOrdered: [signal, signal, signal],
+				tileCaustic: [0, 0, 0],
+				alpha,
+			});
+			expect(result[0]).toBeCloseTo(signal, 12);
+			expect(result[1]).toBeCloseTo(signal, 12);
+			expect(result[2]).toBeCloseTo(signal, 12);
+		}
+		// A primary present only in raster loses fraction a.
+		const rasterOnly = premultipliedComposite({
+			rasterTotal: [signal, signal, signal],
+			tileOrdered: [0, 0, 0],
+			tileCaustic: [0, 0, 0],
+			alpha: 0.25,
+		});
+		expect(rasterOnly[0]).toBeLessThan(signal);
+		expect(rasterOnly[0]).toBeCloseTo(0.75 * signal, 12);
+		// Tile ordered and caustic terms sum before the single premultiply.
+		const combined = compositePixel([0, 0, 0], {
+			ordered: [0.2, 0.2, 0.2],
+			caustic: [0.3, 0.3, 0.3],
+			alpha: 0.5,
+		});
+		expect(combined[0]).toBeCloseTo(0.25, 12);
+		// Adding a resolved primary again on top would inflate it.
+		expect(signal + 0.25 * signal).toBeGreaterThan(signal);
+		expect(() =>
+			premultipliedComposite({
+				rasterTotal: [0, 0, 0],
+				tileOrdered: [0, 0, 0],
+				tileCaustic: [0, 0, 0],
+				alpha: 1.5,
+			}),
+		).toThrow();
+	});
+});
+
+describe('G4 product protocol lifecycle, barriers and retries', () => {
+	it('enforces the bounded lifecycle, one worker retry and explicit failure/refusal reasons', () => {
+		expect(G4_MESSAGE_FAMILIES).toEqual(['install', 'request', 'cancel', 'release', 'response']);
+		expect(G4_WORKER_RETRY_RULE.maxRetries).toBe(1);
+		expect(validateProductToken(token())).toEqual([]);
+		let record: LifecycleRecord = {
+			token: token(),
+			product: 'field-query',
+			status: 'queued',
+			retryCount: 0,
+			productGeneration: null,
+		};
+		expect(validateLifecycleRecord(record)).toEqual([]);
+		for (const status of ['running', 'partial', 'complete', 'released'] as const) {
+			const next = transitionLifecycleRecord(record, { status });
+			expect(next.ok).toBe(true);
+			if (next.ok) record = next.value;
+		}
+		expect(validateLifecycleTransition('released', 'running').ok).toBe(false);
+		expect(transitionLifecycleRecord(record, { status: 'running' }).ok).toBe(false);
+		expect(
+			transitionLifecycleRecord(
+				{ token: token(), product: 'field-query', status: 'queued', retryCount: 0, productGeneration: null },
+				{ status: 'cancelled' },
+			).ok,
+		).toBe(true);
+		const cancelled = {
+			token: token(),
+			product: 'field-query' as const,
+			status: 'cancelled' as const,
+			retryCount: 0,
+			productGeneration: null,
+		};
+		expect(transitionLifecycleRecord(cancelled, { status: 'complete' }).ok).toBe(false);
+		expect(
+			validateLifecycleRecord({ ...record, status: 'failed' }).map((e) => e.code),
+		).toContain('missing-failure-reason');
+		expect(
+			validateLifecycleRecord({ ...record, status: 'failed', reason: 'worker-crash' }).map(
+				(e) => e.code,
+			),
+		).toEqual([]);
+		expect(
+			validateLifecycleRecord({ ...record, retryCount: 2 }).map((e) => e.code),
+		).toContain('invalid-retry-count');
+
+		expect(decideWorkerRetry(0, 'worker-crash')).toEqual({
+			retry: true,
+			nextRetryCount: 1,
+			reason: 'worker-crash',
+		});
+		expect(decideWorkerRetry(1, 'worker-crash')).toMatchObject({
+			retry: false,
+			reason: 'retry-exhausted',
+		});
+		for (const failure of ['cancelled', 'superseded', 'refused', 'deterministic-failure'] as WorkerFailureKind[]) {
+			expect(decideWorkerRetry(0, failure)).toMatchObject({ retry: false, reason: failure });
+		}
+		expect(G4_LIFECYCLE_TRANSITIONS.queued).toContain('cancelled');
+	});
+
+	it('rejects stale, future and ABA tokens and enforces the ready install barrier', () => {
+		const current = ledger();
+		expect(checkProductToken(current, token())).toEqual({ accepted: true, token: token() });
+		expect(checkProductToken(current, token({ sessionEpoch: 2 }))).toMatchObject({
+			accepted: false,
+			code: 'stale-epoch',
+		});
+		expect(checkProductToken(current, token({ generation: -1 }))).toMatchObject({
+			accepted: false,
+			code: 'token-mismatch',
+		});
+		const nextLedger = ledger({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' });
+		expect(checkProductToken(nextLedger, token())).toMatchObject({
+			accepted: false,
+			code: 'stale-generation',
+		});
+		expect(checkProductToken(current, token({ generation: 1 }))).toMatchObject({
+			accepted: false,
+			code: 'future-generation',
+		});
+		expect(checkProductToken(current, token({ leaseId: 'lease-9' }))).toMatchObject({
+			accepted: false,
+			code: 'lease-mismatch',
+		});
+		expect(checkProductToken(current, token({ requestId: 'req-9' }))).toMatchObject({
+			accepted: false,
+			code: 'request-mismatch',
+		});
+		expect(checkProductToken(current, token({ token: 'tok-9' }))).toMatchObject({
+			accepted: false,
+			code: 'token-mismatch',
+		});
+		expect(
+			checkProductToken(ledger({ retiredLeaseIds: ['lease-1'] }), token()),
+		).toMatchObject({ accepted: false, code: 'aba-lease-reuse' });
+
+		expect(validateInstallBarrier(barrier())).toEqual([]);
+		const advanced = advanceTokenLedger(
+			current,
+			token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+			barrier(),
+		);
+		expect(advanced.ok).toBe(true);
+		if (advanced.ok) {
+			expect(advanced.value.generation).toBe(1);
+			expect(advanced.value.retiredLeaseIds).toEqual(['lease-1']);
+			expect(checkProductToken(advanced.value, token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' })).accepted).toBe(true);
+		}
+		expect(
+			advanceTokenLedger(
+				current,
+				token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+				barrier({ ready: false }),
+			).ok,
+		).toBe(false);
+		expect(
+			advanceTokenLedger(
+				current,
+				token({ generation: 2, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+				barrier({ targetGeneration: 2 }),
+			).ok,
+		).toBe(false);
+		expect(
+			advanceTokenLedger(
+				current,
+				token({ generation: 1, leaseId: 'lease-1', requestId: 'req-2', token: 'tok-2' }),
+				barrier(),
+			).ok,
+		).toBe(false);
+	});
+
+	it('validates the bounded message families and token/request agreement', () => {
+		const request = {
+			family: 'request' as const,
+			requestId: 'req-1',
+			token: token(),
+			product: 'field-query' as const,
+			payloadKey: 'payload-1',
+		};
+		expect(validateProductMessage(request)).toEqual([]);
+		expect(readProductMessage(request).ok).toBe(true);
+		expect(
+			validateProductMessage({
+				...request,
+				requestId: 'req-2',
+			}).map((e) => e.code),
+		).toContain('request-token-mismatch');
+		expect(
+			validateProductMessage({ family: 'install', requestId: 'req-1', token: token(), barrier: barrier() }),
+		).toEqual([]);
+		expect(
+			validateProductMessage({
+				family: 'cancel',
+				requestId: 'req-1',
+				token: token(),
+				targetRequestId: 'req-0',
+				reason: 'gesture',
+			}),
+		).toEqual([]);
+		expect(
+			validateProductMessage({
+				family: 'release',
+				requestId: 'req-1',
+				token: token(),
+				leaseId: 'lease-1',
+			}),
+		).toEqual([]);
+		expect(
+			validateProductMessage({
+				family: 'response',
+				requestId: 'req-1',
+				token: token(),
+				status: 'complete',
+				productGeneration: 2,
+				result: 'value',
+				retryCount: 0,
+			}),
+		).toEqual([]);
+		expect(
+			validateProductMessage({
+				family: 'response',
+				requestId: 'req-1',
+				token: token(),
+				status: 'failed',
+				productGeneration: null,
+				result: 'none',
+				retryCount: 0,
+			}).map((e) => e.code),
+		).toContain('missing-failure-reason');
+		expect(validateProductMessage({ family: 'unknown' }).map((e) => e.code)).toContain(
+			'unknown-message-family',
+		);
+	});
+});
+
+describe('G4 lifetime/invalidation matrix', () => {
+	it('covers every architecture change class without invalidating ordinary caches except reset', () => {
+		expect(validateLifetimeMatrix()).toEqual([]);
+		expect(G4_LIFETIME_MATRIX).toHaveLength(CHANGE_CLASSES.length);
+		for (const row of G4_LIFETIME_MATRIX) {
+			expect(validateLifetimeRow(row)).toEqual([]);
+			expect(lifetimeRow(row.change)).toBe(row);
+		}
+		const camera = planInvalidation('camera-or-exposure');
+		expect(camera.invalidated).toEqual(['g4-publication']);
+		expect(camera.preserved).toEqual(
+			expect.arrayContaining(['g4-field', 'g4-response', 'g4-operator', 'ordinary-render', 'ordinary-shadow']),
+		);
+		expect(camera.retrace).toBe('none');
+		const gain = planInvalidation('gain-only');
+		expect(gain.retrace).toBe('none');
+		expect(gain.preserved).toContain('g4-field');
+		expect(preservesOrdinaryCaches('gain-only')).toBe(true);
+		const geometry = planInvalidation('geometry');
+		expect(geometry.retrace).toBe('full');
+		expect(geometry.preserved).toContain('ordinary-render');
+		const save = planInvalidation('save');
+		expect(save.invalidated).toEqual([]);
+		expect(save.preserved).toEqual(
+			expect.arrayContaining([...geometry.invalidated, 'ordinary-render', 'ordinary-cache']),
+		);
+		const reset = planInvalidation('new-project');
+		expect(reset.preserved).toEqual([]);
+		expect(reset.retrace).toBe('full');
+		expect(reset.wholeWorldRestart).toBe(true);
+		expect(preservesOrdinaryCaches('new-project')).toBe(false);
+		for (const row of G4_LIFETIME_MATRIX) {
+			expect(row.invalidates.filter((kind) => row.preserves.includes(kind))).toEqual([]);
+		}
+		expect(lifetimeRow('gesture').retrace).toBe('none');
+		expect(lifetimeRow('escape').preserves).toContain('g4-response');
+		expect(lifetimeRow('undo').invalidates).toEqual(
+			expect.arrayContaining(['g4-field', 'g4-operator', 'g4-publication']),
+		);
+	});
+});
+
+describe('G4 bounded interactive feasibility experiments', () => {
+	it('defines finite 2c/3c experiments with behavioural assertions and no benchmark/CI gate', () => {
+		const manifest = createFeasibilityManifest();
+		expect(validateFeasibilityManifest(manifest)).toEqual([]);
+		expect(readFeasibilityManifest(manifest).ok).toBe(true);
+		expect(manifest.policy.scheduledCiGate).toBe(false);
+		expect(manifest.policy.wallClockThresholdIsCorrectnessGate).toBe(false);
+		expect(manifest.policy.suspendedComprehensiveBenchmark).toBe(true);
+		expect(STAGE_2C_EXPERIMENTS.length).toBeGreaterThanOrEqual(4);
+		expect(STAGE_3C_EXPERIMENTS.length).toBeGreaterThanOrEqual(4);
+		const stage2StopPoints = new Set(experimentsForStage('2c').map((e) => e.stopPoint));
+		for (const stop of [
+			'after-pilot-chunk',
+			'after-split',
+			'after-rebin',
+			'after-solve',
+			'after-transfer',
+			'before-install',
+		]) {
+			expect(stage2StopPoints.has(stop as never)).toBe(true);
+		}
+		const slice = experimentsForStage('3c').find((e) => e.id === '3c-vertical-slice-webgpu')!;
+		expect(slice.assertions).toEqual(
+			expect.arrayContaining([
+				'pixel-replacement-visible',
+				'captures-shadows-artwork-marks-protected',
+				'exclusive-vs-duplicate-negative-control',
+			]),
+		);
+		expect(manifest.experiments.some((e) => e.domains.includes('webgl2'))).toBe(true);
+		expect(manifest.experiments.some((e) => e.domains.includes('webgpu'))).toBe(true);
+		for (const experiment of manifest.experiments) {
+			expect(experiment.viewport.width).toBeLessThanOrEqual(320);
+			expect(experiment.viewport.height).toBeLessThanOrEqual(320);
+			expect(experiment.caps.maxRoots).toBeLessThanOrEqual(2048);
+			expect(experiment.caps.maxMemoryMiB).toBeLessThanOrEqual(64);
+			expect(experiment.notAComprehensiveBenchmark).toBe(true);
+		}
+		expect(
+			validateFeasibilityManifest({
+				...manifest,
+				policy: { ...manifest.policy, scheduledCiGate: true },
+			}).map((e) => e.code),
+		).toContain('scheduled-perf-gate');
+		expect(
+			validateFeasibilityManifest({
+				...manifest,
+				experiments: manifest.experiments.filter((e) => e.stage !== '3c'),
+			}).map((e) => e.code),
+		).toContain('missing-stage');
+		expect(
+			validateFeasibilityManifest({
+				...manifest,
+				experiments: [
+					{ ...manifest.experiments[0]!, viewport: { width: 400, height: 90 } },
+					...manifest.experiments.slice(1),
+				],
+			}).map((e) => e.code),
+		).toContain('viewport-out-of-bound');
+		expect(
+			validateFeasibilityManifest({
+				...manifest,
+				experiments: [
+					{
+						...manifest.experiments[0]!,
+						caps: { ...manifest.experiments[0]!.caps, maxRoots: 99999 },
+					},
+					...manifest.experiments.slice(1),
+				],
+			}).map((e) => e.code),
+		).toContain('cap-out-of-bound');
+	});
+});

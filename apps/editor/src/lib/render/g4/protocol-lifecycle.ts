@@ -1,0 +1,199 @@
+/**
+ * G4 · product lifecycle states, worker retry rule and lifecycle records.
+ *
+ * Defines the bounded lifecycle state machine, the single post-crash worker
+ * retry and the records validated/transitioned by the main thread. Token and
+ * product-kind primitives live in protocol-tokens.ts to keep this module free
+ * of runtime cycles with protocol.ts.
+ */
+import {
+	issue,
+	isNonEmptyString,
+	isNonNegativeInteger,
+	type ValidationIssue,
+	type ValidationResult,
+} from './contract';
+import {
+	G4_PRODUCT_KINDS,
+	validateProductToken,
+	type G4ProductKind,
+	type G4ProductToken,
+} from './protocol-tokens';
+
+export type G4LifecycleStatus =
+	| 'queued'
+	| 'running'
+	| 'partial'
+	| 'complete'
+	| 'cancelled'
+	| 'superseded'
+	| 'released'
+	| 'failed'
+	| 'refused'
+	| 'restarting';
+
+export const G4_LIFECYCLE_STATUSES: readonly G4LifecycleStatus[] = [
+	'queued',
+	'running',
+	'partial',
+	'complete',
+	'cancelled',
+	'superseded',
+	'released',
+	'failed',
+	'refused',
+	'restarting',
+];
+
+export const G4_LIFECYCLE_TRANSITIONS: Readonly<
+	Record<G4LifecycleStatus, readonly G4LifecycleStatus[]>
+> = {
+	queued: ['running', 'cancelled', 'superseded', 'failed', 'refused'],
+	running: ['partial', 'complete', 'cancelled', 'superseded', 'failed', 'restarting'],
+	partial: ['running', 'complete', 'cancelled', 'superseded', 'failed', 'released', 'restarting'],
+	complete: ['superseded', 'released'],
+	cancelled: ['released'],
+	superseded: ['released'],
+	failed: ['released'],
+	refused: ['released'],
+	restarting: ['queued', 'running', 'cancelled', 'superseded', 'failed'],
+	released: [],
+};
+
+export function validateLifecycleTransition(from: unknown, to: unknown): ValidationResult<true> {
+	if (
+		!G4_LIFECYCLE_STATUSES.includes(from as G4LifecycleStatus) ||
+		!G4_LIFECYCLE_STATUSES.includes(to as G4LifecycleStatus)
+	)
+		return {
+			ok: false,
+			issues: [issue('$.status', 'unknown-lifecycle-status', 'Unknown G4 lifecycle status.')],
+		};
+	const allowed = G4_LIFECYCLE_TRANSITIONS[from as G4LifecycleStatus];
+	if (!allowed.includes(to as G4LifecycleStatus))
+		return {
+			ok: false,
+			issues: [
+				issue(
+					'$.status',
+					'illegal-lifecycle-transition',
+					`Lifecycle transition ${String(from)} → ${String(to)} is not allowed.`,
+				),
+			],
+		};
+	return { ok: true, value: true };
+}
+
+/** Exactly at most one worker retry, and only after a worker crash. */
+export const G4_WORKER_RETRY_RULE = {
+	maxRetries: 1,
+	eligibleFailure: 'worker-crash',
+	noRetryFailures: ['cancelled', 'superseded', 'refused', 'deterministic-failure'],
+} as const;
+
+export type WorkerFailureKind =
+	| 'worker-crash'
+	| 'cancelled'
+	| 'superseded'
+	| 'refused'
+	| 'deterministic-failure';
+
+export type WorkerRetryDecision =
+	| { readonly retry: true; readonly nextRetryCount: 1; readonly reason: 'worker-crash' }
+	| {
+			readonly retry: false;
+			readonly nextRetryCount: number;
+			readonly reason: WorkerFailureKind | 'retry-exhausted';
+	  };
+
+export function decideWorkerRetry(
+	retryCount: number,
+	failure: WorkerFailureKind,
+): WorkerRetryDecision {
+	if (
+		!Number.isInteger(retryCount) ||
+		retryCount < 0 ||
+		retryCount > G4_WORKER_RETRY_RULE.maxRetries
+	)
+		return { retry: false, nextRetryCount: retryCount, reason: 'retry-exhausted' };
+	if (failure === 'worker-crash' && retryCount === 0)
+		return { retry: true, nextRetryCount: 1, reason: 'worker-crash' };
+	if (failure === 'worker-crash')
+		return { retry: false, nextRetryCount: retryCount, reason: 'retry-exhausted' };
+	return { retry: false, nextRetryCount: retryCount, reason: failure };
+}
+
+export type LifecycleRecord = {
+	readonly token: G4ProductToken;
+	readonly product: G4ProductKind;
+	readonly status: G4LifecycleStatus;
+	readonly retryCount: number;
+	readonly productGeneration: number | null;
+	readonly reason?: string;
+};
+
+export function validateLifecycleRecord(value: unknown, path = '$'): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (typeof value !== 'object' || value === null) {
+		issues.push(issue(path, 'missing-lifecycle-record', 'A lifecycle record is required.'));
+		return issues;
+	}
+	const r = value as Record<string, unknown>;
+	for (const problem of validateProductToken(r.token, `${path}.token`)) issues.push(problem);
+	if (!G4_PRODUCT_KINDS.includes(r.product as G4ProductKind))
+		issues.push(issue(`${path}.product`, 'unknown-product-kind', 'Unknown G4 product kind.'));
+	if (!G4_LIFECYCLE_STATUSES.includes(r.status as G4LifecycleStatus))
+		issues.push(issue(`${path}.status`, 'unknown-lifecycle-status', 'Unknown lifecycle status.'));
+	if (
+		!isNonNegativeInteger(r.retryCount) ||
+		(r.retryCount as number) > G4_WORKER_RETRY_RULE.maxRetries
+	)
+		issues.push(issue(`${path}.retryCount`, 'invalid-retry-count', 'Retry count must be 0 or 1.'));
+	if (r.productGeneration !== null && !isNonNegativeInteger(r.productGeneration))
+		issues.push(
+			issue(
+				`${path}.productGeneration`,
+				'invalid-product-generation',
+				'Product generation must be null or nonnegative.',
+			),
+		);
+	if (r.status === 'failed' || r.status === 'refused') {
+		if (!isNonEmptyString(r.reason))
+			issues.push(
+				issue(
+					`${path}.reason`,
+					'missing-failure-reason',
+					'Failed/refused lifecycle records need a reason.',
+				),
+			);
+	}
+	return issues;
+}
+
+export function transitionLifecycleRecord(
+	record: LifecycleRecord,
+	next: {
+		readonly status: G4LifecycleStatus;
+		readonly retryCount?: number;
+		readonly productGeneration?: number | null;
+		readonly reason?: string;
+	},
+): ValidationResult<LifecycleRecord> {
+	const baseIssues = validateLifecycleRecord(record);
+	if (baseIssues.length) return { ok: false, issues: baseIssues };
+	const transition = validateLifecycleTransition(record.status, next.status);
+	if (!transition.ok) return transition;
+	const retryCount = next.retryCount ?? record.retryCount;
+	const candidate: LifecycleRecord = {
+		token: record.token,
+		product: record.product,
+		status: next.status,
+		retryCount,
+		productGeneration:
+			next.productGeneration === undefined ? record.productGeneration : next.productGeneration,
+		...(next.reason !== undefined ? { reason: next.reason } : {}),
+	};
+	const nextIssues = validateLifecycleRecord(candidate);
+	if (nextIssues.length) return { ok: false, issues: nextIssues };
+	return { ok: true, value: candidate };
+}

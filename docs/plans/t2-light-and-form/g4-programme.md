@@ -13,6 +13,7 @@ controls are added.
 | Read in order | Authority |
 | --- | --- |
 | [Decision record and contracts](./g4-architecture.md) | Shared measure, transport, reconstruction, ownership, statistics, lifecycle and admission |
+| [Stage 1a frozen foundations](./g4-foundations.md) | Implemented contracts, review clarifications, verification and fresh-agent 1b handoff |
 | [Evidence and code audit](./g4-adjudications.md) · [executable fixture](./fixtures/g4-contract-fixtures.mjs) | What can be reproduced now, what changed and what remains to prove |
 | [Sequence](#implementation-sequence) · [qualification](#qualification-contract) · [register](#research-coverage-register) · [handoff](#deepseek-handoff) | Future work, independent gates, decision rights and evidence |
 | [Commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) · [original brief](./g4-caustics.md) · [advisor questions](./g4-advisor-packets.md) | Outcome and historical inputs. The new decision record supersedes their conflicting prescriptions. |
@@ -282,7 +283,8 @@ research result may retire a method. It cannot silently retire a capability or w
    Provide representative Q, U, spectral, mixed, sparse and replay-only layouts plus worst-case
    reservation failures. Specify the request/response state transitions, deterministic dimension
    and branch map, overlap and operator lease signatures, isolation of ordinary sums and pixel
-   coverage tests. No fixed record layout is a prerequisite for the interface.
+   coverage tests. No fixed record layout is a prerequisite for the interface. The frozen 1a
+   contracts, review clarifications and handoff are recorded in [Stage 1a foundations](./g4-foundations.md).
 3. For 1b run the [fixture command](./g4-adjudications.md#reproduction), port the assertions to
    the owning test families and build W1–W8 input manifests through L0. Start with W1–W3,
    W4's metamer and W7's primary-loss control. Add a tagged reference independent of production
