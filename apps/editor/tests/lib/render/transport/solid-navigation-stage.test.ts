@@ -128,6 +128,45 @@ describe('G3 navigation stage lifecycle', () => {
 		stage.dispose();
 	});
 
+	it('refuses sheared ancestor scale and accepts a uniformly scaled rotated child', async () => {
+		const a = solidMesh() as unknown as Mesh;
+		const parent = new Group();
+		parent.scale.set(1, 2, 1);
+		parent.add(a);
+		a.rotation.z = Math.PI / 4;
+		const root = new Group();
+		root.add(parent);
+		root.updateMatrixWorld(true);
+		const e = a.matrixWorld.elements;
+		const sx = Math.hypot(e[0]!, e[1]!, e[2]!);
+		const sy = Math.hypot(e[4]!, e[5]!, e[6]!);
+		expect(sx).toBeCloseTo(sy, 6);
+		const install = installWith([[occurrencePath(a).path, admissionFor('mesh-a')]]);
+		let requests = 0;
+		const { stage } = makeStage({
+			roots: [root],
+			install: () => install,
+			table: async () => {
+				requests += 1;
+				return { status: 'ready', table };
+			},
+		});
+		stage.frame();
+		await settle();
+		expect(requests).toBe(0);
+		expect(stage.stats().bindings).toBe(0);
+		expect(stage.stats().scaledRefusals).toBe(1);
+		expect(stage.stats().labels).toContain('solid-navigation-scaled-refused');
+		parent.scale.set(2, 2, 2);
+		root.updateMatrixWorld(true);
+		stage.frame();
+		await settle();
+		stage.frame();
+		expect(requests).toBe(1);
+		expect(stage.stats().bindings).toBe(1);
+		stage.dispose();
+	});
+
 	it('reuses the immutable table key for material-range selection', () => {
 		expect(solidTableKey('mesh-a', testMedium.key, [2, 0, 2])).toBe(
 			`mesh-a|0,2|${testMedium.key}`,

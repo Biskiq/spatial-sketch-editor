@@ -182,7 +182,7 @@ reflection capture or screen-space distortion.
 - **Exit paths.** Each entry ray is cast into the object from the camera side
   against the admission BVH. The nearest exit face gives the outgoing
   direction by G3's own `sampleDielectric` exit refraction (inside-to-outside,
-  `eta = ior`), TIR chaining when the exit is above critical, the exit normal,
+  `eta = 1 / ior`), TIR chaining when the exit is above critical, the exit normal,
   lateral offset and internal path length. The path length includes the entry
   epsilon so Beer attenuation matches the G3 slab convention. TIR chains are
   represented up to four internal bounces; a cell that needs more is refused.
@@ -220,9 +220,9 @@ reflection capture or screen-space distortion.
   `optical-solid/v1` solids, shares table textures per table key, restores the
   original material immediately on refusal/disposal, and aborts pending table
   work on disposal or install change. Tables are owned and disposed by the
-  stage. The stage accepts rigid, mirrored or uniformly scaled occurrences;
-  non-uniform scale is refused because the local isotropic table cannot
-  represent an anisotropic world metric.
+  stage. The stage accepts rigid, mirrored or uniformly scaled occurrences
+  (equal-length orthogonal axes); non-uniform scale or shear is refused because
+  the local isotropic table cannot represent an anisotropic world metric.
 - **Residency accounting.** Each cached table keeps its CPU arrays (used for
   WebGL upload and diagnostics) and its GPU textures. The stage counts both
   against a **32 MiB combined CPU + GPU budget per Canvas** and evicts only

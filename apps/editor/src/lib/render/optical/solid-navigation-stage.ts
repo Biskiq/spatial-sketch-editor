@@ -171,7 +171,13 @@ function uniformScale(mesh: Mesh): boolean {
 	if (!(sx > 1e-9 && sy > 1e-9 && sz > 1e-9)) return false;
 	const max = Math.max(sx, sy, sz);
 	const min = Math.min(sx, sy, sz);
-	return max / min <= 1.001;
+	if (!(max / min <= 1.001)) return false;
+	// Equal column lengths alone admit shear (for example a rotated child under
+	// a non-uniformly scaled ancestor); a similarity also needs orthogonal axes.
+	const dotXY = Math.abs(e[0]! * e[4]! + e[1]! * e[5]! + e[2]! * e[6]!);
+	const dotXZ = Math.abs(e[0]! * e[8]! + e[1]! * e[9]! + e[2]! * e[10]!);
+	const dotYZ = Math.abs(e[4]! * e[8]! + e[5]! * e[9]! + e[6]! * e[10]!);
+	return dotXY <= 1e-3 * sx * sy && dotXZ <= 1e-3 * sx * sz && dotYZ <= 1e-3 * sy * sz;
 }
 
 export function createSolidNavigationStage(options: SolidNavigationStageOptions) {
