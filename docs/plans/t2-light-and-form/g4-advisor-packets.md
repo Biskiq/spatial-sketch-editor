@@ -1,8 +1,11 @@
 # G4 · Technical advisor packets
 
-**Status:** retained as the packet record. Packet 1's spectral projection is now resolved by
-[`g4-adjudications.md`](./g4-adjudications.md#5-spectral-reconstruction-and-the-luminance-vector);
-its product policy is U1 in [`g4-programme.md`](./g4-programme.md#8-remaining-material-uncertainties).
+**Status:** retained as the packet record. Packet 1's normalized basis-consistent CIE Y vector is
+confirmed in [`g4-adjudications.md`](./g4-adjudications.md#5-spectral-reconstruction-and-photometric-vectors)
+as `(0.279445447, 0.664464840, 0.056089712)`; existing Rec.709 display/G3 luminance keeps
+`(0.2126, 0.7152, 0.0722)` and radiometric power is separate. Its product policy remains U1 in
+[`g4-programme.md`](./g4-programme.md#8-remaining-material-uncertainties): qualify both bounded
+spectral projection and spectral first-bounce material response, including joint-field composition.
 Packet 2's budget question is resolved architecturally by the adaptive receiver field and the
 allocation part; the measured comparison remains open as U5.
 

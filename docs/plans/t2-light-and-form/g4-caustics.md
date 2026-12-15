@@ -3,7 +3,10 @@
 **Status:** planning input, superseded in part by [`g4-programme.md`](./g4-programme.md) and
 [`g4-adjudications.md`](./g4-adjudications.md). No production code is started, merged or enqueued by
 this document. The measured experiments and contract inventory remain valid; the decisions marked
-superseded in the programme replace the corresponding rows here.
+superseded in the programme replace the corresponding rows here. The gate correction supersedes
+§5.2–5.4, §5.6–5.8, §6.1–6.4 and the affected §8.1 rows; in particular `H_c` excludes `B₀`, the
+physical photometric vector is `(0.279445447, 0.664464840, 0.056089712)`, production uses deferred
+conservative reconstruction and source strata, and incident deposits are not a power partition.
 
 **Inputs inspected.**
 
@@ -274,6 +277,10 @@ world space so the lattice can be rebuilt without re-emitting photons.
 
 ### 5.2 Kernel and support area
 
+> **Superseded by D6** and adjudications §7: production uses deferred conservative reconstruction
+> from raw cell flux; the pointwise clipped full-disk normalisation below is not the production
+> estimator. Its measurements remain comparison evidence.
+
 The kernel is a disk of radius `R` **in the receiver's surface measure**, not a ball in 3D. The
 support area is the area of `disk(x, R)` intersected with the cell's chart, cut at chart and
 coverage boundaries. The estimate is
@@ -290,6 +297,10 @@ the prohibition. A deposit is admitted to a cell only if it shares the cell's **
 light leaking through a partition wall or around a crease.
 
 ### 5.3 Radius schedule and the pairing that is easy to get wrong
+
+> **Superseded by D6** in the programme and adjudications §7: production uses deferred conservative
+> reconstruction from raw cell flux. The progressive density pairing below is retained as a
+> comparison only and is not the production estimator.
 
 The specification gives `N′ = N + αm`, `R′² = R²(N′/(N+m))`, `α = 2/3`, and "rescale accumulated
 flux with the same area ratio, divide by total photons emitted and support area". That is sound
@@ -313,6 +324,10 @@ implementation. It matches the specification's wording, has one power normalisat
 product, and needs no per-batch renormalisation when batches have different sizes.
 
 ### 5.4 Measured behaviour of the recursion
+
+> **Superseded by D6** and adjudications §7–8: the recursion measurements below are retained as
+> comparison history only. Production uses deferred conservative reconstruction; historical-bandwidth
+> accumulation must not enter the production path.
 
 Disposable 1-D experiment: a Gaussian caustic of `σ = 4 cm`, photons landing with density
 proportional to the irradiance, truth peak 1.0. Six independent seeds per cell.
@@ -346,9 +361,12 @@ per-cell table is small and may stay in the worker.
 
 ### 5.6 Per-source channels and the exact form of a gain edit
 
-> **Superseded by D8** and adjudications §10: photons keep their original sampling compensation, and
-> a gain edit scales the retained source channel by `g'/g`. The normaliser derivation below is the
-> rejected alternative.
+> **Superseded by D7/D8** and adjudications §10: production uses separately allocated source strata
+> with conditional weights and per-source root denominators `N_i`; global mixture is a complete
+> alternative only. Channels carry unit-gain/gain-weighted metadata and `baseGain`; a gain edit
+> scales by `g'/g`. Zero-to-positive emits a new stratum only when no retained channel exists;
+> a previously positive hidden channel re-enables without retracing. The normaliser derivation
+> below is the rejected alternative.
 
 Each deposit records its source index and a **gain-free weight** `Φ_i / w_i`, where `w_i` is the same
 selection weight `transport/lights.ts` uses. The query applies the current normaliser `Σw / N` and
@@ -368,9 +386,12 @@ Sun-angle edit is not.
 
 ### 5.7 Spectral storage and the RGB estimate
 
-> **Superseded by D9/D10**: accumulate the signed continuous dual weights plus a radiometric channel
-> and project once after summation. The per-deposit wavelength storage below is not the production
-> design.
+> **Superseded by D9/D10 and adjudications §5–6, §15**: accumulate the signed continuous dual weights
+> plus a radiometric channel and project once after source summation. Physical CIE Y uses
+> `(0.279445447, 0.664464840, 0.056089712)`; existing Rec.709 display/G3 luminance keeps
+> `(0.2126, 0.7152, 0.0722)`; radiometric power is separate. U1 qualifies bounded spectral projection
+> and spectral first-bounce material response. The per-deposit wavelength storage below is not the
+> production design.
 
 Deposits store `(position, normal, cell, source, λ, flux)`. The RGB estimate is produced at gather
 time. Two candidate reconstructions and their problems are the subject of Packet 1; the brief's
@@ -378,6 +399,11 @@ default is the **non-negative bin accumulation** described there, because a sign
 value cannot enter D1's solve (D1 refuses non-finite or negative published totals).
 
 ### 5.8 What is stored, and what is retained
+
+> **Memory accounting clarification:** the field list below is illustrative and sums to 24 B/root.
+> Production uses a compact P2/P3 raw-deposit encoding budgeted at 20 B/root within the 80 MiB raw
+> category (`4 Mi` roots cap, `1 Mi` default); if encoding exceeds 20 B/root, the root cap is lowered
+> to keep the category `≤ 80 MiB`. Full category ledger: adjudications §17.3 and programme §12.
 
 Two layers:
 
@@ -398,6 +424,13 @@ them without work. This is the property that makes them worth retaining at all.
 
 ### 6.1 The caustic channel of D1's incident term
 
+> **Superseded by D5 and adjudications §4, §15–16**: `H_c` excludes `B₀`; ordinary and caustic
+> closure scoring are separate, and the separate-channel baseline is independently attributable.
+> Joint-field nonlinear projection and spectral first-bounce material response are U1
+> investigations. `B₀` remains untouched and byte-identical only under unchanged ordinary inputs,
+> operator generation, partition and representation (adjudications §16). The linear split below is
+> the brief's original derivation.
+
 D1 solves `(I − diag(ρ)F) B = diag(ρ) H₀`. The specification already says the focused transmitted
 flux is "G4's own named component in `H0` and never part of the diffuse closure"
 ([`transport.md`](./transport.md#d1--a-retained-diffuse-solve-on-actual-receivers)). G4 therefore
@@ -415,6 +448,11 @@ frozen operator costs one vector and one sweep sequence; the factorization cache
 for a shared operator.
 
 ### 6.2 One function for every consumer
+
+> **Superseded by D5, D10, D16 and adjudications §4, §15**: define `H_ord = B₀/π` and
+> `H_c = (L_c + B_c − b_c)/π` separately; never score `H_c` containing `B₀` on the state-gated
+> continuation. The combined `H_c = E_c + F B_c` and `L_c` definitions below are the brief's
+> original form and include the local/propagated incident field, not final closure scoring.
 
 Define, at a receiver point `x` on patch `j`:
 
@@ -456,6 +494,11 @@ choice, and both are already in `p_photon` and in `f/pdf`. Adding a cross-techni
 break the partition.
 
 ### 6.4 Accounting identity (the acceptance test that proves exclusivity)
+
+> **Superseded by D16 and adjudications §4.4**: the identity below treats incident deposits as a
+> power partition. They are measurements and can exceed launched power across sequential receivers.
+> Keep separate incident-measurement and mutually exclusive reflected-power ledgers; the analytic
+> fixture is `40+10+10+40 = 100 W` with incident deposits summing to `150 W`.
 
 For one source `i` in one epoch:
 
@@ -553,6 +596,10 @@ re-derive it.
 | Screen-space, projected-texture or camera-space caustics | Outside the commissioned outcome; they cannot light an off-camera receiver or a mirror view |
 
 ### 8.1 Settled
+
+> **Superseded rows:** S4/S6/S7/S11/S13 and their derivatives are replaced by D2, D5, D6, D7, D8,
+> D9, D10, D12, D16 and D17 in the programme and adjudications §4–§10, §15–§17. The rows remain as
+> the brief's historical record; the programme decisions are authoritative.
 
 | # | Decision | Basis | Consequence if wrong |
 | --- | --- | --- | --- |
@@ -720,6 +767,11 @@ them.
 ---
 
 ## 12. Proposed corrections to the approved G4 text
+
+> **Superseded in part:** C1's `H_c = E_c + F B_c` checkout is replaced by D5's separate
+> `H_ord`/`H_c` scoring (no `B₀` in `H_c`); C2's normalization pair is superseded by D6/D7 and
+> adjudications §7, §10; C8's normaliser formula is superseded by source strata and unit-gain metadata.
+> The table remains the brief's historical proposal record.
 
 These are amendments for owner adjudication, not unilateral changes.
 
