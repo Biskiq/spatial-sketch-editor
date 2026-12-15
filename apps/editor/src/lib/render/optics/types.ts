@@ -123,6 +123,16 @@ export type OpticalAperture = {
 	profile: readonly (readonly [number, number])[] | null;
 };
 
+/** D4: native definition + repeat identity of one draw occurrence. */
+export type OpticalRepeatIdentity = {
+	readonly definitionKey: string;
+	readonly memberId: string;
+	readonly repeatId: string | null;
+	readonly ordinal: number | null;
+	/** Stable id of the placed native definition that owns this member. */
+	readonly placementId?: string;
+};
+
 export type Occurrence = {
 	path: string;
 	identity: OpticalIdentity | null;
@@ -131,6 +141,8 @@ export type Occurrence = {
 	materials: readonly (string | null)[];
 	/** Evaluator hints indexed by original face, scoped to this mesh revision. */
 	localRoles?: readonly (string | number | null)[];
+	/** Present on the parts of a native repeated assembly. */
+	repeat?: OpticalRepeatIdentity;
 };
 
 export type Update = {

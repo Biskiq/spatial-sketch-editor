@@ -184,7 +184,16 @@ export type SceneTextureSpec = {
 };
 
 export type SceneRenderItem = {
-	readonly component?: { readonly rootId: string; readonly id: string };
+	readonly component?: {
+		readonly rootId: string;
+		readonly id: string;
+		/** Exact canonical content of the native definition that owns this draw subject. */
+		readonly definitionKey?: string;
+		/** Native repeat/member identity for D4 shared-assembly occurrence grouping. */
+		readonly memberId?: string;
+		readonly repeatId?: string;
+		readonly ordinal?: number;
+	};
 	/** The authored entity id: the retained representation's patch key. */
 	readonly id: string;
 	/** Content identity: an unchanged key means nothing to do. */

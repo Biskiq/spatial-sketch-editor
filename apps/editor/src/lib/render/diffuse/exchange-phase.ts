@@ -1,5 +1,15 @@
 import type { OpticalScene } from '../optics/scene';
-import { castInto, emptyRow, extendRow, recount, type PatchSet, type RayRow } from './exchange';
+import type { SharedExchange } from './assembly-shared';
+import {
+	castInto,
+	emptyRow,
+	extendRow,
+	recount,
+	type CastWork,
+	type PatchSet,
+	type RayRow,
+	type RowCast,
+} from './exchange';
 import { disagreement } from './operator';
 import type { PortalGuide } from './portal';
 import { streamForKey } from './random';
@@ -15,7 +25,9 @@ export type ExchangePhaseResult = {
 /**
  * Carry, invalidate, recast and refine exchange rows for one update. Proposal
  * changes recast the full row under the guide's fresh stream domain; retained
- * rows under the same proposal keep their prefix and domain.
+ * rows under the same proposal keep their prefix and domain. A prepared shared
+ * assembly caster substitutes only its promoted patch rows; every other row
+ * uses the conventional cast unchanged.
  */
 export async function exchangePhase(args: {
 	scene: OpticalScene;
@@ -27,10 +39,12 @@ export async function exchangePhase(args: {
 	work: DiffuseWork;
 	guide: PortalGuide | null;
 	checkpoint: () => Promise<void>;
+	shared?: SharedExchange | null;
 }): Promise<ExchangePhaseResult> {
-	const { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint } = args;
+	const { scene, set, previous, reused, boxes, options: o, work, guide, checkpoint, shared } = args;
 	let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
 	const rows: RayRow[] = [];
+	const casterFor = (index: number): RowCast | null => shared?.castFor(index) ?? null;
 	for (const [i, patch] of set.patches.entries()) {
 		await checkpoint();
 		const old = previous ? samePatch(previous.set, patch, reused) : undefined;
@@ -40,17 +54,12 @@ export async function exchangePhase(args: {
 			const row = emptyRow(patch.key);
 			row.proposal = proposal;
 			row.streamDomain = guide?.streamDomain ?? '';
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
+			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
 			rows.push(row);
 			continue;
 		}
 		const row = cloneRow(previous!.rows[old]!);
 		if (old !== i) exchangeChanged = true;
-		// A retained ray's weight belongs to the proposal that cast it. When the
-		// pinned proposal changes (area → histogram, or a new aperture frame),
-		// every retained record is recast with a fresh sampling domain: a
-		// direction-selected subset must not be mixed with fresh samples under
-		// another density or reuse the histogram's training randomization.
 		const proposalChanged = row.proposal !== proposal;
 		const stale = proposalChanged
 			? Array.from({ length: row.stored }, (_, k) => k)
@@ -61,10 +70,27 @@ export async function exchangePhase(args: {
 		}
 		if (stale.length) {
 			exchangeChanged = true;
-			const sample = streamForKey(o.seed, patch.key, row.streamDomain);
+			const sample = streamForKey(o.seed, patch.samplingKey ?? patch.key, row.streamDomain);
 			const occurrence = scene.occurrences.get(patch.path)!;
-			for (const k of stale)
-				castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
+			const cast = casterFor(i);
+			if (cast) {
+				for (const k of stale)
+					cast({
+						scene,
+						set,
+						patch,
+						occurrence,
+						sample,
+						row,
+						k,
+						offset: o.offset,
+						work: work.exchange,
+						guide,
+					});
+			} else {
+				for (const k of stale)
+					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
+			}
 			work.exchange.recast += stale.length;
 			recount(row);
 		}
@@ -76,7 +102,7 @@ export async function exchangePhase(args: {
 	const before = rows.map((row) => row.cast);
 	for (const [i, row] of rows.entries()) {
 		await checkpoint();
-		extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
+		extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide, casterFor(i));
 	}
 	for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
 		const z = disagreement(set, rows);
@@ -94,6 +120,7 @@ export async function exchangePhase(args: {
 					o.offset,
 					work.exchange,
 					guide,
+					casterFor(i),
 				);
 				refined++;
 			}

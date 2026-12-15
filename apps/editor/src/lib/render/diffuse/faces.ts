@@ -32,15 +32,19 @@ export type Face = {
 	ids: [number, number, number];
 };
 
+const IDENTITY4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const;
+const IDENTITY3 = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+
 export function worldFaces(
 	occurrence: BuiltOccurrence,
 	rangeIndex: number,
 	welded = new Map<string, number>(),
+	localFrame = false,
 ) {
 	const { primitive } = occurrence.mesh.ranges[rangeIndex]!;
 	const position = occurrence.mesh.data.position;
-	const m = occurrence.world.elements;
-	const nm = occurrence.normal.elements;
+	const m = localFrame ? IDENTITY4 : occurrence.world.elements;
+	const nm = localFrame ? IDENTITY3 : occurrence.normal.elements;
 	const point = (vertex: number): [Vec3, number] => {
 		const x = position[vertex * 3]!;
 		const y = position[vertex * 3 + 1]!;

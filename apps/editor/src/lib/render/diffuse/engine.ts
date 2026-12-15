@@ -48,6 +48,9 @@ import { prepareReflectance } from './reflectance-phase';
 import type { PortalTable } from './portal';
 import { stageBaselines } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
+import { bindAssemblyPlan, planAssemblies } from './assemblies';
+import { hasInternalSource } from './assembly-cage';
+import { AssemblyRowCache, prepareSharedExchange, type SharedExchange } from './assembly-shared';
 import {
 	type Components,
 	DEFAULT_OPTIONS,
@@ -56,71 +59,12 @@ import {
 	type DiffuseSources,
 	type Receiver,
 } from './types';
-
-export type DiffuseRequest = {
-	reflectance: ReflectanceTable;
-	sources: DiffuseSources;
-	receivers: readonly Receiver[];
-	/** Every occurrence bounds change accepted since the last committed update. */
-	changes: readonly OccurrenceBoundsChange[];
-	gatherRays?: number;
-	/** LF display receivers to fill with this solution (coarse, then fine in a later update). */
-	display?: DisplayRequest;
-	/** Polled at every checkpoint; true abandons the update without committing. */
-	shouldStop?: () => boolean;
-	/** Awaited at checkpoints once a time slice has elapsed (a worker yields its task here). */
-	pause?: () => Promise<void>;
-	/** Milliseconds of work between pauses (default 12). */
-	slice?: number;
-};
-
-export type { DiffuseWork, Phase } from './passes';
-
-/**
- * `qualified`: converged with no unsupported, missing or uncertain participant;
- * `provisional`: a finite result that is converged with a label a consumer must
- * surface, or a bounded (finite certificate) unconverged approximation;
- * `unsupported`: a lossless component withheld its solution; `invalid`: unbounded
- * or numerically invalid (any non-finite coefficient, solution, receiver or packed
- * display value). An invalid result is never displayed.
- */
-export type DiffuseQuality = 'qualified' | 'provisional' | 'unsupported' | 'invalid';
-
-const quality = (status: Solution['status'], labels: ReadonlySet<string>): DiffuseQuality =>
-	status === 'invalid' || status === 'unbounded'
-		? 'invalid'
-		: status === 'unsupported-lossless'
-			? 'unsupported'
-			: status === 'converged' && labels.size === 0
-				? 'qualified'
-				: 'provisional';
-
-export type DiffuseResult = {
-	status: Solution['status'];
-	quality: DiffuseQuality;
-	generation: number;
-	patches: {
-		keys: string[];
-		area: Float64Array;
-		rho: Float64Array;
-		h0: Float64Array;
-		b: Float64Array;
-		withheld: Uint8Array;
-	};
-	receivers: Components;
-	solve: Omit<Solution, 'x' | 'withheld'>;
-	operator: {
-		nonzeros: number;
-		projectionMass: number;
-		rawMass: number;
-		bytes: number;
-		q: number;
-	};
-	labels: string[];
-	work: DiffuseWork;
-	/** LF-packed display bank for `request.display`; fresh arrays. */
-	display: DisplayProduct | null;
-};
+import {
+	type DiffuseClosure,
+	type DiffuseRequest,
+	type DiffuseResult,
+	quality,
+} from './engine-types';
 
 class Cancelled extends Error {
 	constructor() {
@@ -132,16 +76,7 @@ function now() {
 	return performance.now();
 }
 
-/**
- * G3's read of the retained solve: the outgoing diffuse radiance B/π of the
- * patch a V1 hit lands on. `null` from `radiance` means the hit has no
- * retained patch (non-receiving, removed or withheld), and the caller must
- * not read a value for it.
- */
-export type DiffuseClosure = {
-	radiance(hit: OpticalHit): Vec3 | null;
-	readonly patches: number;
-};
+export type { DiffuseRequest, DiffuseResult, DiffuseQuality, DiffuseClosure } from './engine-types';
 
 export class DiffuseEngine {
 	#state: State | null = null;
@@ -152,6 +87,8 @@ export class DiffuseEngine {
 	#generation = 0;
 	/** Exact-identity factorization reuse across updates of this engine. */
 	#factors = new FactorCache(4);
+	/** D4 prototype internal-row table cache and byte ledger. */
+	#assemblyCache: AssemblyRowCache;
 	/** G3 sky proposal cache, keyed by the accepted source identity. */
 	#samplerKey = '';
 	#sampler: SkySampler | null = null;
@@ -159,6 +96,7 @@ export class DiffuseEngine {
 
 	constructor(options: Partial<DiffuseOptions> = {}) {
 		this.options = { ...DEFAULT_OPTIONS, ...options };
+		this.#assemblyCache = new AssemblyRowCache(this.options.assemblyMemoryBytes);
 	}
 
 	/** Buffers of retained state that must never leave this thread. */
@@ -234,19 +172,23 @@ export class DiffuseEngine {
 		this.#state = null;
 		this.#sampler = null;
 		this.#samplerKey = '';
+		this.#assemblyCache.clear();
 	}
 
 	async update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult | 'cancelled'> {
 		try {
-			return await this.#update(scene, request);
+			return await this.#update(scene, request, false);
 		} catch (error) {
 			if (error instanceof Cancelled) return 'cancelled';
 			throw error;
 		}
 	}
-
-	async #update(scene: OpticalScene, request: DiffuseRequest): Promise<DiffuseResult> {
-		const o = this.options;
+	async #update(
+		scene: OpticalScene,
+		request: DiffuseRequest,
+		off: boolean,
+	): Promise<DiffuseResult> {
+		const o = off ? { ...this.options, assemblies: 'off' as const } : this.options;
 		const prior = this.#state;
 		const work = newWork();
 		let mark = now();
@@ -284,6 +226,10 @@ export class DiffuseEngine {
 			o.portalGather,
 			o.paired,
 			o.pairedBudgetBytes,
+			o.assemblies,
+			o.assemblyMinInstances,
+			o.assemblyCageMargin,
+			o.assemblyMemoryBytes,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
 		const fog = request.sources.fog;
@@ -304,13 +250,26 @@ export class DiffuseEngine {
 			epoch: portalEpoch,
 		});
 
+		// D4: plan eligible repeated assemblies before patch discretization so
+		// promoted occurrences use a shared local-frame grid. The plan is only a
+		// geometry/eligibility predicate; response and material factors are built
+		// after patch and operator work and cached separately.
+		const assemblyPlan = planAssemblies(scene, {
+			mode: o.assemblies,
+			minInstances: o.assemblyMinInstances,
+			cageMargin: o.assemblyCageMargin,
+			hasInternalSource: (box) => hasInternalSource(box, request.sources),
+		});
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
 			scene,
 			o.patch,
 			previous?.set ?? null,
 			request.changes,
+			assemblyPlan.localFrames,
 		);
+		const boundAssemblyPlan =
+			o.assemblies === 'off' ? assemblyPlan : bindAssemblyPlan(assemblyPlan, set, scene);
 		work.patches = set.patches.length;
 		work.patchesRebuilt = rebuilt;
 		work.contact = contact;
@@ -333,17 +292,47 @@ export class DiffuseEngine {
 
 		// Exchange records: carry, invalidate, recast, birth, then deterministic
 		// refinement replayed on retained prefixes.
-		const { rows, exchangeChanged } = await exchangePhase({
-			scene,
-			set,
-			previous,
-			reused,
-			boxes,
-			options: o,
-			work,
-			guide: exchangeGuide,
-			checkpoint,
-		});
+		let sharedExchange: SharedExchange | null = null;
+		let assemblyFallback: string | null = null;
+		const assemblyActive = boundAssemblyPlan.groups.some((group) => group.eligible.length > 0);
+		if (assemblyActive) {
+			const prepared = prepareSharedExchange({
+				scene,
+				set,
+				plan: boundAssemblyPlan,
+				options: o,
+				cache: this.#assemblyCache,
+				guideActive: exchangeGuide !== null,
+			});
+			if (prepared.ok) {
+				sharedExchange = prepared.exchange;
+				work.assembly = prepared.exchange.work;
+			} else {
+				assemblyFallback = prepared.reason;
+				work.assembly = prepared.stats;
+				work.assembly.fallbackReason = prepared.reason;
+			}
+		}
+		let rows: import('./exchange').RayRow[];
+		let exchangeChanged: boolean;
+		try {
+			const phase = await exchangePhase({
+				scene,
+				set,
+				previous,
+				reused,
+				boxes,
+				options: o,
+				work,
+				guide: exchangeGuide,
+				checkpoint,
+				shared: sharedExchange,
+			});
+			rows = phase.rows;
+			exchangeChanged = phase.exchangeChanged;
+		} finally {
+			sharedExchange?.release();
+		}
 		await lap('exchange');
 		await lap('refine');
 
@@ -399,7 +388,21 @@ export class DiffuseEngine {
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
-		const solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+		const solution: Solution = solve(operator, rho, h0, x0, o, accelerator ?? undefined);
+		if (sharedExchange && !sharedExchange.setCertificate(solution)) {
+			// Safe withholding: discard this attempt's shared rows/cache and deliver a
+			// conventional D1 update. The rejected attempt keeps its diagnostic stats
+			// on the returned work so the fallback is visible and reproducible.
+			const rejected = sharedExchange.work;
+			this.#assemblyCache.clear();
+			const fallback = await this.#update(scene, request, true);
+			fallback.work.assembly = rejected;
+			const labels = new Set([...fallback.labels, 'assembly-fallback']);
+			fallback.labels = [...labels].sort();
+			fallback.quality = quality(fallback.status, labels);
+			return fallback;
+		}
+		if (assemblyFallback !== null) labels.add('assembly-fallback');
 		work.multigrid = solution.multigrid;
 		// The retained hierarchy is never mutated; the solve refines a clone. Report
 		// the split count the cycle actually used, not the retained partition's zero.
@@ -549,9 +552,13 @@ export class DiffuseEngine {
 			product,
 			multigridBytes,
 		);
-		work.memory.retained += d3Bytes;
-		work.memory.peak += d3Bytes;
-		work.retainedBytes += multigridBytes + d3Bytes;
+		const cacheStats = this.#assemblyCache.stats();
+		const assemblyBytes = cacheStats.retainedBytes;
+		const assemblyPeakExtra = Math.max(0, cacheStats.peakBytes - assemblyBytes);
+		work.memory.assembly = assemblyBytes;
+		work.memory.retained += d3Bytes + assemblyBytes;
+		work.memory.peak += d3Bytes + assemblyBytes + assemblyPeakExtra;
+		work.retainedBytes += multigridBytes + d3Bytes + assemblyBytes;
 		this.#retained = work.memory.retained;
 		// An invalid or unbounded solution, operator or record set never seeds a later
 		// warm solve: the engine forgets everything and the next update starts cold.
