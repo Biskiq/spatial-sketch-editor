@@ -25,6 +25,7 @@ import {
 	OrthographicCamera,
 	PlaneGeometry,
 	DataTexture,
+	DoubleSide,
 	EquirectangularReflectionMapping,
 	FloatType,
 	Group,
@@ -185,6 +186,8 @@ async function convergence() {
 
 const W = 192;
 const H = 128;
+const PROBE_WALL = { width: 12, height: 8, depth: 0.2, z: -2.5 } as const;
+const PROBE_WALL_FRONT_Z = PROBE_WALL.z + PROBE_WALL.depth / 2;
 
 async function readAt(renderer: WebGPURenderer, scene: Scene, camera: Camera, w: number, h: number) {
 	const target = new RenderTarget(w, h, { type: HalfFloatType, colorSpace: LinearSRGBColorSpace });
@@ -206,13 +209,12 @@ const read = (renderer: WebGPURenderer, scene: Scene, camera: Camera) =>
 async function readCanvas(
 	renderer: WebGPURenderer,
 	scene: Scene,
-	camera: PerspectiveCamera,
+	camera: Camera,
 	w: number,
 	h: number,
 ): Promise<Float32Array> {
 	renderer.setRenderTarget(null);
-	renderer.render(scene, camera);
-	await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+	await renderer.render(scene, camera);
 	const canvas = renderer.domElement;
 	const copy = document.createElement('canvas');
 	copy.width = w;
@@ -236,9 +238,13 @@ function halfToFloat(h: number) {
 
 const frame = () => new Promise((resolve) => setTimeout(resolve, 16));
 
-/** A real PMREM for the probe's local environment: wall behind, sky elsewhere. */
+type PmremCase = 'synthetic-local' | 'scene-matched-wall' | 'uniform-sky';
+
+/** A real PMREM for one of the probe's three distinct environment cases. */
 function probeReflections(
 	renderer: WebGPURenderer,
+	id: number,
+	mode: PmremCase,
 	wall: number,
 	sky: number,
 ): {
@@ -246,13 +252,35 @@ function probeReflections(
 	readonly texture: Texture;
 	dispose(): void;
 } {
-	// Equirectangular: the -Z wall occupies u < 0.25; the rest is sky.
 	const width = 1024;
 	const height = 512;
 	const data = new Float32Array(width * height * 4);
 	for (let y = 0; y < height; y += 1)
 		for (let x = 0; x < width; x += 1) {
-			const value = x < width / 4 ? wall : sky;
+			let value = sky;
+			if (mode === 'synthetic-local') {
+				// Synthetic control: a 90-degree azimuth wall quadrant at u < 0.25.
+				value = x < width / 4 ? wall : sky;
+			} else if (mode === 'scene-matched-wall') {
+				// Scene-matched control: inverse of Three r187's equirect mapping
+				// (`u = atan2(z, x) / 2pi + 1/2`, `v = asin(y) / pi + 1/2`) crossed
+				// with the probe's actual wall plane at z = PROBE_WALL_FRONT_Z.
+				const longitude = (((x + 0.5) / width) - 0.5) * Math.PI * 2;
+				const latitude = (((y + 0.5) / height) - 0.5) * Math.PI;
+				const cosLatitude = Math.cos(latitude);
+				const dx = cosLatitude * Math.cos(longitude);
+				const dy = Math.sin(latitude);
+				const dz = cosLatitude * Math.sin(longitude);
+				if (dz < -1e-6) {
+					const t = PROBE_WALL_FRONT_Z / dz;
+					if (
+						Math.abs(t * dx) <= PROBE_WALL.width / 2 &&
+						Math.abs(t * dy) <= PROBE_WALL.height / 2
+					)
+						value = wall;
+				}
+			}
+			// uniform-sky control leaves every direction at `sky`.
 			const i = (y * width + x) * 4;
 			data[i] = value;
 			data[i + 1] = value;
@@ -293,7 +321,7 @@ function probeReflections(
 	const placement: ReflectionPlacement = {
 		kind: 'local',
 		box: {
-			roomId: 'probe',
+			roomId: `probe-${mode}`,
 			center: [0, 0, 0],
 			axisX: [1, 0],
 			axisZ: [0, 1],
@@ -303,10 +331,10 @@ function probeReflections(
 			planArea: 36,
 		},
 		origin: [0, 0, 0],
-		contentKey: 'probe-local',
+		contentKey: `probe-local-${mode}-${id}`,
 	};
 	const binding: ReflectionBinding = {
-		id: 1,
+		id,
 		kind: 'local',
 		subscribe(update) {
 			update({ texture, local: placement });
@@ -335,6 +363,342 @@ async function probePmremValue(renderer: WebGPURenderer, texture: Texture): Prom
 	return [out[0]!, out[1]!, out[2]!];
 }
 
+type ReadbackOrientation = {
+	readonly targetFlipped: boolean;
+	readonly canvasFlipped: boolean;
+	readonly witness: {
+		readonly pattern: 'top-left-bright-asymmetric-quadrant';
+		readonly targetTopDown: number[];
+		readonly targetBottomUp: number[];
+		readonly canvasTopDown: number[];
+		readonly canvasBottomUp: number[];
+		readonly targetOrientation: 'top-down' | 'bottom-up';
+		readonly canvasOrientation: 'top-down' | 'bottom-up';
+		readonly detectsVerticalInversion: boolean;
+		readonly pass: boolean;
+	};
+};
+
+/**
+ * Asymmetric regression witness: a white top-left-only quadrant rendered once
+ * to a scene-linear half-float target and once to the 2D canvas. Exactly one
+ * row order must recover the top-left pattern for each readback independently;
+ * the opposite order must produce the vertically inverted bottom-left pattern.
+ */
+async function probeReadbackOrientation(renderer: WebGPURenderer): Promise<ReadbackOrientation> {
+	const scene = new Scene();
+	scene.background = new Color(0, 0, 0);
+	const material = new MeshBasicNodeMaterial({ color: new Color(1, 1, 1) });
+	const quad = new Mesh(new PlaneGeometry(0.9, 0.9), material);
+	quad.position.set(-0.45, 0.45, 0);
+	scene.add(quad);
+	const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 2);
+	camera.position.set(0, 0, 1);
+	camera.updateMatrixWorld();
+	camera.updateProjectionMatrix();
+	// Read the target first, then the presented canvas: the witness checks that
+	// each convention is recovered independently, including after a target read.
+	const targetRaw = await readAt(renderer, scene, camera, W, H);
+	const canvasRaw = await readCanvas(renderer, scene, camera, W, H);
+	material.dispose();
+	quad.geometry.dispose();
+	const pattern = (raw: Float32Array, flipped: boolean) => {
+		const xs = [0.25, 0.75, 0.25, 0.75];
+		const ys = [0.25, 0.25, 0.75, 0.75];
+		return xs.map((fx, i) => {
+			const x = Math.floor(W * fx);
+			const y = Math.floor(H * ys[i]!);
+			return +raw[((flipped ? H - 1 - y : y) * W + x) * 4]!.toFixed(3);
+		});
+	};
+	const targetTopDown = pattern(targetRaw, false);
+	const targetBottomUp = pattern(targetRaw, true);
+	const canvasTopDown = pattern(canvasRaw, false);
+	const canvasBottomUp = pattern(canvasRaw, true);
+	const isTopLeftOnly = (q: number[]) =>
+		q[0]! > 0.5 && q[1]! < 0.5 && q[2]! < 0.5 && q[3]! < 0.5;
+	const isVerticalInversion = (q: number[]) =>
+		q[0]! < 0.5 && q[1]! < 0.5 && q[2]! > 0.5 && q[3]! < 0.5;
+	const targetTD = isTopLeftOnly(targetTopDown);
+	const targetBU = isTopLeftOnly(targetBottomUp);
+	const canvasTD = isTopLeftOnly(canvasTopDown);
+	const canvasBU = isTopLeftOnly(canvasBottomUp);
+	const targetFlipped = targetBU && !targetTD;
+	const canvasFlipped = canvasBU && !canvasTD;
+	const targetDetects =
+		targetTD !== targetBU && isVerticalInversion(targetTD ? targetBottomUp : targetTopDown);
+	const canvasDetects =
+		canvasTD !== canvasBU && isVerticalInversion(canvasTD ? canvasBottomUp : canvasTopDown);
+	const pass =
+		(targetTD || targetBU) &&
+		(canvasTD || canvasBU) &&
+		targetDetects &&
+		canvasDetects;
+	return {
+		targetFlipped,
+		canvasFlipped,
+		witness: {
+			pattern: 'top-left-bright-asymmetric-quadrant',
+			targetTopDown,
+			targetBottomUp,
+			canvasTopDown,
+			canvasBottomUp,
+			targetOrientation: targetFlipped ? 'bottom-up' : 'top-down',
+			canvasOrientation: canvasFlipped ? 'bottom-up' : 'top-down',
+			detectsVerticalInversion: targetDetects && canvasDetects,
+			pass,
+		},
+	};
+}
+
+type RadiometryStats = {
+	readonly comparedPixels: number;
+	readonly meanRelativeError: number;
+	readonly meanSignedRelativeError: number;
+	readonly meanReference: number;
+	readonly meanNavigation: number;
+	readonly maxRelativeError: number;
+};
+
+type RadiometryAccumulator = {
+	count: number;
+	rel: number;
+	signed: number;
+	ref: number;
+	nav: number;
+	max: number;
+};
+
+const newRadiometry = (): RadiometryAccumulator => ({
+	count: 0,
+	rel: 0,
+	signed: 0,
+	ref: 0,
+	nav: 0,
+	max: 0,
+});
+
+const addRadiometry = (acc: RadiometryAccumulator, nav: number, ref: number): void => {
+	const rel = Math.abs(nav - ref) / ref;
+	acc.count += 1;
+	acc.rel += rel;
+	acc.signed += (nav - ref) / ref;
+	acc.ref += ref;
+	acc.nav += nav;
+	if (rel > acc.max) acc.max = rel;
+};
+
+const finishRadiometry = (acc: RadiometryAccumulator): RadiometryStats => {
+	const n = Math.max(1, acc.count);
+	return {
+		comparedPixels: acc.count,
+		meanRelativeError: +(acc.rel / n).toFixed(4),
+		meanSignedRelativeError: +(acc.signed / n).toFixed(4),
+		meanReference: +(acc.ref / n).toFixed(4),
+		meanNavigation: +(acc.nav / n).toFixed(4),
+		maxRelativeError: +acc.max.toFixed(4),
+	};
+};
+
+type NavigationReadbackMetrics = {
+	readonly authoritative: {
+		readonly source: 'scene-linear-half-float-target';
+		readonly interior: RadiometryStats;
+		readonly tileOwnedIncludingSilhouetteDisagreement: RadiometryStats;
+		readonly silhouetteDisagreement: RadiometryStats;
+	};
+	readonly presentation: {
+		readonly source: 'clipped-8-bit-canvas';
+		readonly authoritative: false;
+		readonly interior: RadiometryStats;
+		readonly tileOwnedIncludingSilhouetteDisagreement: RadiometryStats;
+		readonly silhouetteDisagreement: RadiometryStats;
+	};
+	readonly silhouette: {
+		readonly tileOwnedPixels: number;
+		readonly rasterCoveredPixels: number;
+		readonly matchedInteriorPixels: number;
+		readonly tileOnlyPixels: number;
+		readonly rasterOnlyPixels: number;
+		readonly mismatchedPixels: number;
+		readonly mismatchOfTileOwned: number;
+	};
+};
+
+/** Compare both readback conventions in canonical top-down tile coordinates. */
+function evaluateNavigationMetrics(
+	tile: TracePass,
+	targetRaw: Float32Array,
+	canvasRaw: Float32Array,
+	coverageRaw: Float32Array,
+	orientation: ReadbackOrientation,
+): NavigationReadbackMetrics {
+	const targetInterior = newRadiometry();
+	const targetAll = newRadiometry();
+	const targetBoundary = newRadiometry();
+	const canvasInterior = newRadiometry();
+	const canvasAll = newRadiometry();
+	const canvasBoundary = newRadiometry();
+	let tileOwnedPixels = 0;
+	let rasterCoveredPixels = 0;
+	let matchedInteriorPixels = 0;
+	let tileOnlyPixels = 0;
+	let rasterOnlyPixels = 0;
+	for (let y = 0; y < H; y += 1)
+		for (let x = 0; x < W; x += 1) {
+			const tileIndex = (y * W + x) * 4;
+			const targetIndex = ((orientation.targetFlipped ? H - 1 - y : y) * W + x) * 4;
+			const canvasIndex = ((orientation.canvasFlipped ? H - 1 - y : y) * W + x) * 4;
+			const owned = tile.radiance[tileIndex + 3] === 1;
+			const covered = coverageRaw[targetIndex]! > 0.5;
+			if (owned) tileOwnedPixels += 1;
+			if (covered) rasterCoveredPixels += 1;
+			if (owned && covered) matchedInteriorPixels += 1;
+			else if (owned) tileOnlyPixels += 1;
+			else if (covered) rasterOnlyPixels += 1;
+			const ref = tile.radiance[tileIndex]!;
+			if (!(ref > 0.05)) continue;
+			const targetValue = targetRaw[targetIndex]!;
+			const canvasValue = canvasRaw[canvasIndex]!;
+			if (owned && covered) {
+				addRadiometry(targetInterior, targetValue, ref);
+				addRadiometry(canvasInterior, canvasValue, ref);
+			}
+			if (owned) {
+				addRadiometry(targetAll, targetValue, ref);
+				addRadiometry(canvasAll, canvasValue, ref);
+			}
+			if (owned && !covered) {
+				addRadiometry(targetBoundary, targetValue, ref);
+				addRadiometry(canvasBoundary, canvasValue, ref);
+			}
+		}
+	const mismatchedPixels = tileOnlyPixels + rasterOnlyPixels;
+	return {
+		authoritative: {
+			source: 'scene-linear-half-float-target',
+			interior: finishRadiometry(targetInterior),
+			tileOwnedIncludingSilhouetteDisagreement: finishRadiometry(targetAll),
+			silhouetteDisagreement: finishRadiometry(targetBoundary),
+		},
+		presentation: {
+			source: 'clipped-8-bit-canvas',
+			authoritative: false,
+			interior: finishRadiometry(canvasInterior),
+			tileOwnedIncludingSilhouetteDisagreement: finishRadiometry(canvasAll),
+			silhouetteDisagreement: finishRadiometry(canvasBoundary),
+		},
+		silhouette: {
+			tileOwnedPixels,
+			rasterCoveredPixels,
+			matchedInteriorPixels,
+			tileOnlyPixels,
+			rasterOnlyPixels,
+			mismatchedPixels,
+			mismatchOfTileOwned: +(mismatchedPixels / Math.max(1, tileOwnedPixels)).toFixed(4),
+		},
+	};
+}
+
+/** Uniform-sky control: no wall in the scene and a uniform PMREM and sky. */
+async function uniformSkyControl(renderer: WebGPURenderer, orientation: ReadbackOrientation) {
+	const scene = new Scene();
+	scene.background = new Color(L, L, L);
+	const group = furnaceWorld();
+	group.updateMatrixWorld(true);
+	scene.add(group);
+	const camera = new PerspectiveCamera(40, W / H, 0.1, 50);
+	camera.position.set(0, 0.3, 4.5);
+	camera.lookAt(0, 0.1, 0);
+	camera.updateMatrixWorld();
+	camera.updateProjectionMatrix();
+	const queries = createWorldOpticalQueries(() => [group]);
+	const settled = settledFor(group, []);
+	let last: TracePass | null = null;
+	const stage = createG3Stage({
+		client: queries,
+		scene: () => scene,
+		camera: () => camera,
+		roots: () => [group],
+		settled: () => settled,
+		size: () => [W, H],
+		invalidate: () => {},
+		onPass: (pass) => {
+			last = pass;
+		},
+	});
+	const reflection = probeReflections(renderer, 3, 'uniform-sky', 0.75, L);
+	const pmremProbe = await probePmremValue(renderer, reflection.texture);
+	const navigation = createSolidNavigationStage({
+		client: queries,
+		scene: () => scene,
+		camera: () => camera,
+		roots: () => [group],
+		reflections: () => reflection.scope,
+		layout: () => ({}) as never,
+		invalidate: () => {},
+	});
+	const settleUntil = performance.now() + 120_000;
+	while (performance.now() < settleUntil && stage.stats().finals === 0) {
+		navigation.frame();
+		stage.frame();
+		renderer.render(scene, camera);
+		await frame();
+	}
+	const tile = last as TracePass | null;
+	if (!tile) {
+		navigation.dispose();
+		reflection.dispose();
+		stage.dispose();
+		queries.dispose();
+		return { label: 'uniform-sky', pass: false, reason: 'no-final-tile', pmremProbe };
+	}
+	const navUntil = performance.now() + 60_000;
+	while (performance.now() < navUntil && navigation.stats().bindings < 2) {
+		navigation.frame();
+		renderer.render(scene, camera);
+		await frame();
+	}
+	const stats = navigation.stats();
+	stage.overlay.visible = false;
+	const canvasRead = await readCanvas(renderer, scene, camera, W, H);
+	const targetRead = await read(renderer, scene, camera);
+	const background = scene.background;
+	const flat = new MeshBasicNodeMaterial({ color: new Color(1, 1, 1) });
+	flat.side = DoubleSide;
+	scene.background = new Color(0, 0, 0);
+	scene.overrideMaterial = flat;
+	const coverage = await read(renderer, scene, camera);
+	scene.overrideMaterial = null;
+	scene.background = background;
+	stage.overlay.visible = true;
+	flat.dispose();
+	const metrics = evaluateNavigationMetrics(tile, targetRead, canvasRead, coverage, orientation);
+	const gates = {
+		navigationBindingsReady: stats.tables > 0 && stats.bindings === 2,
+		interiorRadiometryProduced:
+			metrics.authoritative.interior.comparedPixels > 100 &&
+			Number.isFinite(metrics.authoritative.interior.meanRelativeError),
+		presentationMetricProduced:
+			metrics.presentation.interior.comparedPixels > 100 &&
+			Number.isFinite(metrics.presentation.interior.meanRelativeError) &&
+			metrics.presentation.interior.meanNavigation > 0.1,
+	};
+	navigation.dispose();
+	reflection.dispose();
+	stage.dispose();
+	queries.dispose();
+	return {
+		label: 'uniform-sky',
+		description: 'Uniform sky 1.5 in both the G3 scene and local PMREM; no wall.',
+		pmremProbe,
+		stats,
+		...metrics,
+		gates,
+		pass: Object.values(gates).every(Boolean),
+	};
+}
+
 async function composite(backend: 'webgpu' | 'webgl2') {
 	const canvas = document.createElement('canvas');
 	document.body.append(canvas);
@@ -345,13 +709,17 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	renderer.toneMapping = NoToneMapping;
 	renderer.outputColorSpace = LinearSRGBColorSpace;
 	const active = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2';
+	const orientation = await probeReadbackOrientation(renderer);
 
 	const scene = new Scene();
 	scene.background = new Color(0.2, 0.2, 0.2);
 	const group = furnaceWorld();
 	const wallMaterial = new MeshStandardNodeMaterial({ color: new Color(0.5, 0.5, 0.5), roughness: 1, metalness: 0 });
-	const wall = new Mesh(new BoxGeometry(12, 8, 0.2), wallMaterial);
-	wall.position.set(0, 0, -2.5);
+	const wall = new Mesh(
+		new BoxGeometry(PROBE_WALL.width, PROBE_WALL.height, PROBE_WALL.depth),
+		wallMaterial,
+	);
+	wall.position.set(0, 0, PROBE_WALL.z);
 	group.add(wall);
 	group.updateMatrixWorld(true);
 	scene.add(group);
@@ -374,14 +742,17 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 			last = pass;
 		},
 	});
-	const probeReflection = probeReflections(renderer, 0.75, L);
-	const pmremProbe = await probePmremValue(renderer, probeReflection.texture);
+	const syntheticReflection = probeReflections(renderer, 1, 'synthetic-local', 0.75, L);
+	const wallReflection = probeReflections(renderer, 2, 'scene-matched-wall', 0.75, L);
+	const syntheticPmremProbe = await probePmremValue(renderer, syntheticReflection.texture);
+	const wallPmremProbe = await probePmremValue(renderer, wallReflection.texture);
+	let activeReflection = syntheticReflection;
 	const navigation = createSolidNavigationStage({
 		client: queries,
 		scene: () => scene,
 		camera: () => camera,
 		roots: () => [group],
-		reflections: () => probeReflection.scope,
+		reflections: () => activeReflection.scope,
 		layout: () => ({}) as never,
 		invalidate: () => {},
 	});
@@ -411,7 +782,8 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	const tile = last as TracePass | null;
 	if (!settledOnce || !tile) {
 		navigation.dispose();
-		probeReflection.dispose();
+		syntheticReflection.dispose();
+		wallReflection.dispose();
 		stage.dispose();
 		queries.dispose();
 		return { pass: false, backend: active, reason: 'no-final-tile', stats: stage.stats() };
@@ -432,9 +804,26 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		await frame();
 	}
 	const navigationStats = navigation.stats();
-	stage.overlay.visible = false;
-	const navigationRaster = await readCanvas(renderer, scene, camera, W, H);
-	stage.overlay.visible = true;
+	const captureNavigationReadback = async () => {
+		for (let i = 0; i < 2; i += 1) {
+			navigation.frame();
+			renderer.render(scene, camera);
+			await frame();
+		}
+		stage.overlay.visible = false;
+		const canvas = await readCanvas(renderer, scene, camera, W, H);
+		const target = await read(renderer, scene, camera);
+		stage.overlay.visible = true;
+		return { canvas, target };
+	};
+	activeReflection = syntheticReflection;
+	const syntheticReadback = await captureNavigationReadback();
+	activeReflection = wallReflection;
+	const wallReadback = await captureNavigationReadback();
+	activeReflection = syntheticReflection;
+	navigation.frame();
+	renderer.render(scene, camera);
+	await frame();
 
 	// Capture isolation: a secondary camera (such as G2 mirror / LF3 capture)
 	// must see zero overlay contribution.
@@ -496,13 +885,15 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	desktopStage.overlay.visible = false;
 	const desktopRasterOnly = await readAt(renderer, desktopScene, desktopCam, DW, DH);
 	desktopStage.overlay.visible = true;
+	const desktopIndex = (x: number, y: number) =>
+		((orientation.targetFlipped ? DH - 1 - y : y) * DW + x) * 4;
 
 	// Sample the centre column of the thin red foreground bar (x = DW/2, y in middle 20%):
 	// conservative mixed-resolution ownership must keep it 100% crisp native raster.
 	let fgBarMaxErr = 0;
 	let fgBarSamples = 0;
 	for (let y = Math.floor(DH * 0.4); y < Math.floor(DH * 0.6); y++) {
-		const idx = (y * DW + Math.floor(DW / 2)) * 4;
+		const idx = desktopIndex(Math.floor(DW / 2), y);
 		if (desktopRasterOnly[idx]! > 0.7 && desktopRasterOnly[idx + 1]! < 0.2) {
 			for (let c = 0; c < 3; c++)
 				fgBarMaxErr = Math.max(
@@ -518,7 +909,7 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	let interiorGlassCount = 0;
 	for (let y = Math.floor(DH * 0.45); y < Math.floor(DH * 0.55); y++)
 		for (let x = Math.floor(DW * 0.38); x < Math.floor(DW * 0.44); x++) {
-			interiorGlassMean += desktopWithTile[(y * DW + x) * 4]!;
+			interiorGlassMean += desktopWithTile[desktopIndex(x, y)]!;
 			interiorGlassCount++;
 		}
 	interiorGlassMean /= Math.max(1, interiorGlassCount);
@@ -527,7 +918,7 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	let maxHaloDip = 0;
 	for (let y = Math.floor(DH * 0.2); y < Math.floor(DH * 0.8); y++)
 		for (let x = Math.floor(DW * 0.15); x < Math.floor(DW * 0.45); x++) {
-			const idx = (y * DW + x) * 4;
+			const idx = desktopIndex(x, y);
 			const expectedFloor = Math.min(desktopRasterOnly[idx]!, interiorGlassMean);
 			maxHaloDip = Math.max(maxHaloDip, expectedFloor - desktopWithTile[idx]!);
 		}
@@ -543,6 +934,7 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	// The raster's own coverage of the solids: white on black, wall hidden.
 	const background = scene.background;
 	const flat = new MeshBasicNodeMaterial({ color: new Color(1, 1, 1) });
+	flat.side = DoubleSide;
 	wall.visible = false;
 	scene.background = new Color(0, 0, 0);
 	scene.overrideMaterial = flat;
@@ -553,43 +945,42 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	flat.dispose();
 	stage.overlay.visible = true;
 
-	// The readback's row order, from the raster's own glass silhouette.
-	const silhouette = (i: number) => coverage[i]! > 0.5;
-	const owned = (x: number, y: number, flip: boolean) =>
-		tile.radiance[((flip ? H - 1 - y : y) * W + x) * 4 + 3] === 1;
-	// Pixels where the tile's ownership and the raster's silhouette disagree,
-	// for each readback row order (WebGL reads bottom-up, WebGPU top-down).
-	let mismatchTop = 0;
-	let mismatchFlip = 0;
-	for (let y = 0; y < H; y++)
-		for (let x = 0; x < W; x++) {
-			const s = silhouette((y * W + x) * 4);
-			if (owned(x, y, false) !== s) mismatchTop++;
-			if (owned(x, y, true) !== s) mismatchFlip++;
-		}
-	const flip = mismatchFlip < mismatchTop;
-	const mismatch = Math.min(mismatchTop, mismatchFlip);
+	const syntheticMetrics = evaluateNavigationMetrics(
+		tile,
+		syntheticReadback.target,
+		syntheticReadback.canvas,
+		coverage,
+		orientation,
+	);
+	const wallMetrics = evaluateNavigationMetrics(
+		tile,
+		wallReadback.target,
+		wallReadback.canvas,
+		coverage,
+		orientation,
+	);
+	const silhouetteMismatch = syntheticMetrics.silhouette;
+	const mismatch = silhouetteMismatch.mismatchedPixels;
+	const ownedCount = silhouetteMismatch.tileOwnedPixels;
 	let ownedErr = 0;
 	let rasterErr = 0;
-	let ownedCount = 0;
-	let navigationErr = 0;
-	let navigationCount = 0;
 	for (let y = 0; y < H; y++)
 		for (let x = 0; x < W; x++) {
-			const i = (y * W + x) * 4;
-			const t = ((flip ? H - 1 - y : y) * W + x) * 4;
+			const tileIndex = (y * W + x) * 4;
+			const readIndex = ((orientation.targetFlipped ? H - 1 - y : y) * W + x) * 4;
+			const owns = tile.radiance[tileIndex + 3] === 1;
 			for (let c = 0; c < 3; c++) {
-				if (owned(x, y, flip)) {
-					const ref = tile.radiance[t + c]!;
-					ownedErr = Math.max(ownedErr, Math.abs(withTile[i + c]! - ref) / Math.max(ref, 0.05));
-				} else rasterErr = Math.max(rasterErr, Math.abs(withTile[i + c]! - rasterOnly[i + c]!));
-			}
-			if (owned(x, y, flip)) {
-				ownedCount++;
-				const ref = tile.radiance[t]!;
-				if (ref > 0.05) {
-					navigationErr += Math.abs(navigationRaster[i]! - ref) / ref;
-					navigationCount++;
+				if (owns) {
+					const ref = tile.radiance[tileIndex + c]!;
+					ownedErr = Math.max(
+						ownedErr,
+						Math.abs(withTile[readIndex + c]! - ref) / Math.max(ref, 0.05),
+					);
+				} else {
+					rasterErr = Math.max(
+						rasterErr,
+						Math.abs(withTile[readIndex + c]! - rasterOnly[readIndex + c]!),
+					);
 				}
 			}
 		}
@@ -619,7 +1010,6 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 	stage.frame();
 	const afterD1Gone = stage.stats();
 	const textureBytes = stage.stats().textureBytes;
-	const navigationMeanRelativeError = navigationErr / Math.max(1, navigationCount);
 	const navigationFinal = navigation.stats();
 	const navigationMaterials: unknown[] = [];
 	group.traverse((object) => {
@@ -633,8 +1023,10 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 			transparent: (material as { transparent?: boolean }).transparent ?? null,
 		});
 	});
+	const uniformSky = await uniformSkyControl(renderer, orientation);
 	navigation.dispose();
-	probeReflection.dispose();
+	syntheticReflection.dispose();
+	wallReflection.dispose();
 	stage.dispose();
 	queries.dispose();
 	renderer.dispose();
@@ -661,10 +1053,14 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 			navigationStats.bindings === expectedNavigationBindings,
 		navigationTableShared: navigationStats.tables <= navigationStats.bindings,
 		navigationLabels: navigationStats.labels.includes('solid-navigation-table'),
+		asymmetricReadbackWitness: orientation.witness.pass,
 		navigationRasterProduced:
-			navigationCount > 100 &&
-			Number.isFinite(navigationMeanRelativeError) &&
-			navigationCount > 0,
+			syntheticMetrics.authoritative.interior.comparedPixels > 100 &&
+			Number.isFinite(syntheticMetrics.authoritative.interior.meanRelativeError),
+		navigationCasesProduced:
+			wallMetrics.authoritative.interior.comparedPixels > 100 &&
+			Number.isFinite(wallMetrics.authoritative.interior.meanRelativeError) &&
+			uniformSky.pass === true,
 		motionHidesTile: before.shown && !afterMotion.shown,
 		restartsAtRest: restarted,
 		undoHidesTile: !afterUndo.shown,
@@ -676,8 +1072,19 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		backend: active,
 		gates,
 		tile: { width: tile.width, height: tile.height, spp: tile.spp, owned: tile.owned, closure: tile.closure, closures: tile.stats.closures, labels: tile.labels, milliseconds: Math.round(tile.milliseconds), workerBytes: tile.bytes },
-		readbackFlipped: flip,
-		silhouetteMismatch: { pixels: mismatch, ofOwned: ownedCount },
+		readback: {
+			targetFlipped: orientation.targetFlipped,
+			canvasFlipped: orientation.canvasFlipped,
+			witness: orientation.witness,
+		},
+		silhouetteMismatch: {
+			pixels: silhouetteMismatch.mismatchedPixels,
+			ofOwned: silhouetteMismatch.tileOwnedPixels,
+			tileOnly: silhouetteMismatch.tileOnlyPixels,
+			rasterOnly: silhouetteMismatch.rasterOnlyPixels,
+			matchedInterior: silhouetteMismatch.matchedInteriorPixels,
+			mismatchOfTileOwned: silhouetteMismatch.mismatchOfTileOwned,
+		},
 		ownedRelativeError: ownedErr,
 		rasterAbsoluteError: rasterErr,
 		secondaryCameraError: altCamErr,
@@ -694,10 +1101,23 @@ async function composite(backend: 'webgpu' | 'webgl2') {
 		residency: { overlayTextureBytes: textureBytes, workerTileBytes: tile.bytes },
 		navigation: {
 			stats: navigationFinal,
-			pmremProbe,
-			meanRelativeError: +navigationMeanRelativeError.toFixed(4),
-			comparedPixels: navigationCount,
 			materials: navigationMaterials,
+			cases: {
+				syntheticLocalPmrem: {
+					label: 'synthetic-local-pmrem',
+					description: 'Synthetic 90-degree wall quadrant (wall 0.75, sky 1.5).',
+					pmremProbe: syntheticPmremProbe,
+					...syntheticMetrics,
+				},
+				sceneMatchedWallPmrem: {
+					label: 'scene-matched-wall-pmrem',
+					description:
+						'Wall plane at z=-2.4 (x +/-6, y +/-4), wall 0.75, sky 1.5.',
+					pmremProbe: wallPmremProbe,
+					...wallMetrics,
+				},
+				uniformSky,
+			},
 		},
 		stage: afterD1Gone,
 	};

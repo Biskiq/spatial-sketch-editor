@@ -127,8 +127,12 @@ round 8, 1 failure on G3 round 9) and **10/10 WebGL2**, with
 independence from G3; the intermittent WebGPU failure is tracked separately as a
 pre-existing G2 WebGPU timing sensitivity.
 
-The WebGL readback is bottom-up and the WebGPU readback is top-down. The probe
-derives the row order from the raster's own coverage and does not assume it.
+The probe determines the row order of the scene-linear half-float target and
+the 8-bit canvas independently, using an asymmetric top-left-quadrant witness.
+At the installed configuration the half-float target is top-down on WebGPU and
+bottom-up on WebGL2, while the presented canvas is top-down on both. The
+witness also verifies that applying the opposite row order vertically inverts
+the quadrant, so an accidental shared or inverted mapping fails the gate.
 
 ## G3 navigation follow-up
 
@@ -294,14 +298,46 @@ reflection capture or screen-space distortion.
   CPU + GPU cache is capped at 32 MiB per Canvas; LRU eviction can cause a
   rebuild if many distinct meshes are visited. A worst-case 384-patch table
   uses 13 450 752 B, so two such tables nearly fill the budget.
-- At rest the settled G3 tile still owns qualified pixels. The probe compares
-  the navigation raster against the settled tile in a **controlled synthetic
-  local-PMREM environment** (wall 0.75, sky 1.5), so the comparison isolates
-  the exit-map/geometry approximation; it is not a claim of exact G3 equality
-  under the Preview's real reflection environment. The mean relative error in
-  that probe is recorded below; it is an approximate raster comparison, not
-  the bounded accuracy metric. The independent witness below measures the
-  bounded metrics.
+- At rest the settled G3 tile still owns qualified pixels. The navigation probe
+  compares the navigation raster against the settled tile in **three distinct
+  diagnostic cases**: synthetic local PMREM (90° azimuth wall quadrant: wall
+  0.75, sky 1.5), scene-matched wall PMREM (equirectangular PMREM mapped to the
+  actual wall plane at z = −2.4, wall 0.75, sky 1.5), and uniform sky (1.5 in
+  both the scene and the local PMREM, no wall). These are approximate raster
+  comparisons, not claims of exact G3 equality under the Preview's real
+  reflection environment and not bounded accuracy metrics; the independent
+  witness below measures the bounded metrics.
+- **Authoritative radiometry vs presentation.** The authoritative comparison is
+  the scene-linear half-float target readback, with each readback's row order
+  determined independently by the asymmetric witness. The clipped 8-bit canvas
+  comparison is retained only as a separately labelled presentation metric:
+  clipping compresses values above 1.0, so it hides overbright differences and
+  can understate or distort the scene-linear error (for example, uniform-sky
+  scene error is about 10% half-float but 34% on the clipped canvas).
+- **Silhouette disagreement is reported separately.** The tile owns 3042
+  pixels; 2942 match the raster silhouette and form the interior radiometric
+  comparison. The remaining 100 tile-only edge pixels (3.29% of tile-owned; 0
+  raster-only) are reported as a distinct silhouette-disagreement set with
+  their own radiometry rather than hidden inside the interior mean or removed
+  from the evidence. The tile-owned-all comparison is also retained.
+- **What the controls isolate, and what they do not.** Moving from the synthetic
+  local PMREM to the scene-matched wall PMREM reduces the authoritative interior
+  error from 34–37% to 24–26% on both backends, experimentally showing that
+  environment representation contributes materially to the synthetic-case
+  discrepancy. The uniform-sky control removes wall/environment directional
+  variation and leaves about 10% interior error; this isolates a residual
+  discrepancy that is not explained by environment geometry mismatch alone,
+  but it does **not** decompose that residual into omitted internal Fresnel
+  reflections, PMREM sampling, table interpolation, or other approximations.
+  Known model limitations (single exit-refraction direction with a TIR chain
+  up to four bounces, PMREM box projection, 8×8 adaptive-table resolution) are
+  recorded separately from these isolated experimental causes.
+- **Potential future improvement opportunities (not obligations):** additional
+  internal Fresnel contributions beyond the stored chain, a more faithful
+  environment representation for navigation reflection, and higher or more
+  flexible adaptive-table coverage. These are recorded as opportunities, not
+  required changes to the settled G3 authority, exit-table architecture,
+  analytic sphere specialization or conservative refusals.
 - The analytic sphere path applies only to a qualified closed sphere. A
   tessellated sphere that fails the vertex, normal or probe-cast checks stays
   on the adaptive table. Trapped TIR on the analytic path is refused, not
@@ -332,10 +368,31 @@ reflection capture or screen-space distortion.
   `solid-navigation-raster`, `solid-navigation-tir-chain`,
   `solid-navigation-transparent-pass`, `solid-navigation-validated`.
   The probe waits for both expected bindings before it reads the raster.
-  Mean relative error against the settled G3 tile in the synthetic local-PMREM
-  probe: **0.268 WebGPU / 0.4022 WebGL2**; the probe's PMREM probe reads
-  1.125 on both backends. This comparison is approximate and is not the
-  bounded accuracy claim.
+  Readback witness: the scene-linear half-float target is top-down on WebGPU
+  and bottom-up on WebGL2, the 8-bit canvas is top-down on both, and each
+  convention is detected independently; the asymmetric inversion witness
+  passes. All stage gates pass.
+  Authoritative scene-linear half-float interior comparison (2942 matched
+  interior pixels; the 100 tile-owned / 0 raster-only silhouette-disagreement
+  edge pixels, 3.29% of tile-owned, are reported separately with their own
+  error):
+  - **Synthetic local PMREM:** 34.15% WebGPU / 36.31% WebGL2 mean relative
+    error (signed +5.33% / +5.06%; clipped-canvas presentation 22.86% /
+    24.65%).
+  - **Scene-matched wall PMREM:** 24.88% / 25.50% (signed −24.36% / −25.24%;
+    presentation 24.97% / 25.56%).
+  - **Uniform sky:** 10.15% / 10.04% (signed −9.72% / −9.49%; presentation
+    33.77% / 33.60%).
+  - PMREM sanity probes read 1.125 (synthetic), 0.75 (scene-matched wall) and
+    1.5 (uniform sky) on both backends. Tile-owned including silhouette
+    disagreement: 36.32% / 38.40% synthetic, 27.35% / 27.95% wall, 10.07% /
+    9.99% uniform. Silhouette-disagreement boundary error: 100% (navigation
+    raster 0 on the 100 tile-only edge pixels) for synthetic and wall;
+    7.70% / 8.72% for uniform sky.
+  These comparisons are approximate and are not the bounded accuracy claim.
+  The committed evidence is one capture; fresh runs vary slightly because the
+  settled tile is a Monte Carlo solve, while the control ordering and all gates
+  remain stable.
 - **Independent navigation witness (same `navigation.json`, both backends):**
   production `buildSolidExitTable` plus an independent ray trace for slab,
   stepped and concave solids; production worker table plus an independent
