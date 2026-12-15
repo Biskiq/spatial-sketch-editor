@@ -67,7 +67,6 @@ function collectPhaseCharges(
 	const sharedSeen = new Set<string>();
 	for (const plan of plans) {
 		const phase = plan.phases[index]!;
-		if (!phase.active) continue;
 		const byId = new Map(plan.entries.map((entry) => [entry.id, entry]));
 		for (const entryId of phase.entryIds) {
 			const entry = byId.get(entryId)!;
@@ -186,7 +185,6 @@ function findOffender(
 	let last: ChargeOffender | null = null;
 	for (const plan of plans) {
 		const phase = plan.phases[phaseIndex]!;
-		if (!phase.active) continue;
 		const byId = new Map(plan.entries.map((entry) => [entry.id, entry]));
 		for (const entryId of phase.entryIds) {
 			const entry = byId.get(entryId)!;

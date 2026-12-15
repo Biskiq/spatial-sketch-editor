@@ -283,11 +283,16 @@ export function advanceForwardPhoton(
 		// The incident measurement terminates the scored diffuse branch. Only a
 		// selected S lobe continues independently as specular transport.
 		if (event.selected === 'S') {
+			// The scored diffuse observation terminates its own history; the surviving
+			// specular transport continues under a new unique history identity so
+			// the one-incident-per-history root contract agrees with this witness.
+			const continuationHistoryId = `${state.historyId}#after:${deposit.eventId}`;
 			return {
 				ok: true,
 				value: {
 					state: {
 						...state,
+						historyId: continuationHistoryId,
 						hasSpecular: true,
 						bounce: state.bounce + 1,
 						scoredEventIds: [...state.scoredEventIds, deposit.eventId],

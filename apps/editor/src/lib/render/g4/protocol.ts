@@ -23,6 +23,7 @@ import {
 	G4_LIFECYCLE_STATUSES,
 	G4_LIFECYCLE_TRANSITIONS,
 	G4_WORKER_RETRY_RULE,
+	acceptLifecycleCompletion,
 	decideWorkerRetry,
 	transitionLifecycleRecord,
 	validateLifecycleRecord,
@@ -44,6 +45,7 @@ export {
 	G4_LIFECYCLE_STATUSES,
 	G4_LIFECYCLE_TRANSITIONS,
 	G4_WORKER_RETRY_RULE,
+	acceptLifecycleCompletion,
 	decideWorkerRetry,
 	transitionLifecycleRecord,
 	validateLifecycleRecord,
@@ -283,7 +285,19 @@ export type TokenRejectionCode =
 	| 'aba-lease-reuse'
 	| 'lease-mismatch'
 	| 'request-mismatch'
-	| 'token-mismatch';
+	| 'token-mismatch'
+	| 'revoked'
+	| 'install-request-mismatch';
+
+export const MAX_RETIRED_LEASE_IDS = 16 as const;
+
+export type ExpectedInstall = {
+	readonly requestId: string;
+	readonly barrierId: string;
+	readonly snapshotKey: string;
+	readonly assetKeys: readonly string[];
+	readonly targetGeneration: number;
+};
 
 export type TokenLedger = {
 	readonly sessionEpoch: number;
@@ -292,7 +306,22 @@ export type TokenLedger = {
 	readonly requestId: string;
 	readonly token: string;
 	readonly retiredLeaseIds: readonly string[];
+	/** Existing worker's expected install; a mismatched acknowledgement cannot advance. */
+	readonly expectedInstall: ExpectedInstall | null;
+	readonly revoked: boolean;
 };
+
+/** Revoke token authority after cancellation; late responses can no longer pass. */
+export function revokeTokenAuthority(ledger: TokenLedger): TokenLedger {
+	return { ...ledger, revoked: true };
+}
+
+export function revokeTokenForCancel(
+	ledger: TokenLedger,
+	cancel: { readonly targetRequestId: string },
+): TokenLedger {
+	return cancel.targetRequestId === ledger.requestId ? revokeTokenAuthority(ledger) : ledger;
+}
 
 export type TokenCheck =
 	| { readonly accepted: true; readonly token: G4ProductToken }
@@ -302,6 +331,12 @@ export type TokenCheck =
 export function checkProductToken(ledger: TokenLedger, incoming: G4ProductToken): TokenCheck {
 	const issues = validateProductToken(incoming);
 	if (issues.length) return { accepted: false, code: 'token-mismatch', reason: issues[0]!.message };
+	if (ledger.revoked)
+		return {
+			accepted: false,
+			code: 'revoked',
+			reason: 'Token authority was revoked by cancellation or supersession.',
+		};
 	if (incoming.sessionEpoch !== ledger.sessionEpoch)
 		return {
 			accepted: false,
@@ -320,12 +355,24 @@ export function checkProductToken(ledger: TokenLedger, incoming: G4ProductToken)
 			code: 'stale-generation',
 			reason: 'Token belongs to an older generation.',
 		};
-	if (incoming.generation > ledger.generation)
+	if (incoming.generation > ledger.generation) {
+		if (
+			incoming.generation === ledger.generation + 1 &&
+			ledger.expectedInstall !== null &&
+			ledger.expectedInstall !== undefined &&
+			incoming.requestId !== ledger.expectedInstall.requestId
+		)
+			return {
+				accepted: false,
+				code: 'install-request-mismatch',
+				reason: 'Token request does not match the expected installation.',
+			};
 		return {
 			accepted: false,
 			code: 'future-generation',
 			reason: 'Token generation has not passed the install barrier.',
 		};
+	}
 	if (incoming.leaseId !== ledger.leaseId)
 		return {
 			accepted: false,
@@ -368,6 +415,57 @@ export function advanceTokenLedger(
 				'Install barrier must start from the current generation.',
 			),
 		);
+	const expected = ledger.expectedInstall;
+	if (!expected) {
+		issues.push(
+			issue(
+				'$.expectedInstall',
+				'missing-expected-install',
+				'No expected installation is bound to this worker; an unrelated acknowledgement cannot advance the ledger.',
+			),
+		);
+	} else {
+		if (barrier.barrierId !== expected.barrierId)
+			issues.push(
+				issue(
+					'$.barrier.barrierId',
+					'unexpected-install-barrier',
+					'Barrier id does not match the expected installation.',
+				),
+			);
+		if (barrier.snapshotKey !== expected.snapshotKey)
+			issues.push(
+				issue(
+					'$.barrier.snapshotKey',
+					'unexpected-install-snapshot',
+					'Snapshot key does not match the expected installation.',
+				),
+			);
+		if (JSON.stringify(barrier.assetKeys) !== JSON.stringify(expected.assetKeys))
+			issues.push(
+				issue(
+					'$.barrier.assetKeys',
+					'unexpected-install-assets',
+					'Asset keys do not match the expected installation.',
+				),
+			);
+		if (barrier.targetGeneration !== expected.targetGeneration)
+			issues.push(
+				issue(
+					'$.barrier.targetGeneration',
+					'unexpected-install-target',
+					'Target generation does not match the expected installation.',
+				),
+			);
+		if (next.requestId !== expected.requestId)
+			issues.push(
+				issue(
+					'$.requestId',
+					'unexpected-install-request',
+					'New token request identity does not match the expected installation.',
+				),
+			);
+	}
 	if (barrier.targetGeneration !== next.generation)
 		issues.push(
 			issue(
@@ -413,7 +511,9 @@ export function advanceTokenLedger(
 			leaseId: next.leaseId,
 			requestId: next.requestId,
 			token: next.token,
-			retiredLeaseIds: [...ledger.retiredLeaseIds, ledger.leaseId],
+			retiredLeaseIds: [...ledger.retiredLeaseIds, ledger.leaseId].slice(-MAX_RETIRED_LEASE_IDS),
+			expectedInstall: null,
+			revoked: false,
 		},
 	};
 }

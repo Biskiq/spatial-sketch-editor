@@ -6,7 +6,13 @@
  * reconstruction settings, error metadata, coverage, replay key and whether it
  * is replay-only. It carries no alias to mutable field pages.
  */
-import { validateMomentRequirements } from './moment-validation';
+import {
+	momentChannelDimension,
+	validateBasisLayout,
+	validateMomentRequirements,
+	valueMatchesDimension,
+	type BasisLayout,
+} from './moment-validation';
 import type { MomentRequirement } from './response';
 import {
 	validateFieldUnits,
@@ -22,9 +28,9 @@ import {
 	assertValid,
 	freezeContract,
 	issue,
-	isFiniteNumber,
 	isNonEmptyString,
 	isNonNegativeFinite,
+	isNonNegativeInteger,
 	isPositiveFinite,
 	resultOf,
 	type G4IdentityVersion,
@@ -45,7 +51,20 @@ export type ReconstructedMoment = {
 	/** null means aggregated over all replicates with complete root counts. */
 	readonly replicateId: string | null;
 	readonly moment: MomentRequirement;
-	readonly values: readonly { readonly leafId: string; readonly value: number }[];
+	/** Scalar for one-dimensional moments; channel vector in basis-layout order otherwise. */
+	readonly values: readonly {
+		readonly leafId: string;
+		readonly value: number | readonly number[];
+	}[];
+};
+
+export type SamplingEvidence = {
+	readonly sourceId: string;
+	/** null aggregates all replicates with complete root counts. */
+	readonly replicateId: string | null;
+	readonly roots: number;
+	readonly misses: number;
+	readonly state: 'sampled' | 'unobserved' | 'withheld';
 };
 
 export type ReconstructedField = {
@@ -58,8 +77,16 @@ export type ReconstructedField = {
 	readonly spectral: SpectralModel;
 	readonly units: FieldUnits;
 	readonly moments: readonly MomentRequirement[];
+	readonly basisLayout: BasisLayout;
+	readonly binding: {
+		readonly materialGeneration: string;
+		readonly responseGeneration: string;
+		readonly frameGeneration: string;
+		readonly side: 'front' | 'back';
+	};
 	readonly sources: readonly string[];
 	readonly sourceMoments: readonly ReconstructedMoment[];
+	readonly sampling: readonly SamplingEvidence[];
 	readonly validDomain: {
 		readonly leafIds: readonly string[];
 		readonly areas: readonly ReconstructedArea[];
@@ -67,6 +94,7 @@ export type ReconstructedField = {
 	readonly reconstruction: {
 		readonly settingsKey: string;
 		readonly operatorKey: string | null;
+		readonly solutionGeneration: string | null;
 		readonly bandwidthKey: string;
 		readonly errorFlags: readonly string[];
 	};
@@ -175,7 +203,9 @@ function validateMomentValues(
 	m: Record<string, unknown>,
 	base: string,
 	leafIds: ReadonlySet<string>,
+	layout: BasisLayout | null,
 	issues: ValidationIssue[],
+	checkValues: boolean,
 ) {
 	if (!Array.isArray(m.values)) {
 		issues.push(issue(`${base}.values`, 'missing-moment-values', 'Moment values must be a list.'));
@@ -202,10 +232,17 @@ function validateMomentValues(
 				issue(`${valuePath}.leafId`, 'duplicate-value-leaf', 'A moment has one value per leaf.'),
 			);
 		else valueKeys.add(v.leafId);
-		if (!isFiniteNumber(v.value))
-			issues.push(
-				issue(`${valuePath}.value`, 'invalid-moment-value', 'Moment value must be finite.'),
-			);
+		if (checkValues) {
+			const dimension = momentChannelDimension(layout, [m.moment as MomentRequirement]);
+			if (!valueMatchesDimension(v.value, Math.max(1, dimension)))
+				issues.push(
+					issue(
+						`${valuePath}.value`,
+						'invalid-moment-value',
+						`Moment value must match its scalar basis dimension ${Math.max(1, dimension)}.`,
+					),
+				);
+		}
 	});
 }
 
@@ -214,8 +251,10 @@ function validateSourceMoments(
 	leafIds: ReadonlySet<string>,
 	sources: ReadonlySet<string>,
 	fieldMoments: readonly MomentRequirement[],
+	layout: BasisLayout | null,
 	path: string,
 	issues: ValidationIssue[],
+	checkValues = true,
 ) {
 	if (!Array.isArray(value)) {
 		issues.push(
@@ -255,7 +294,74 @@ function validateSourceMoments(
 		if (momentKeys.has(key))
 			issues.push(issue(base, 'duplicate-source-moment', 'Source moments must be unique.'));
 		momentKeys.add(key);
-		validateMomentValues(m, base, leafIds, issues);
+		validateMomentValues(m, base, leafIds, layout, issues, checkValues);
+	});
+}
+
+function validateSampling(
+	value: unknown,
+	sources: ReadonlySet<string>,
+	path: string,
+	issues: ValidationIssue[],
+) {
+	if (!Array.isArray(value)) {
+		issues.push(issue(path, 'missing-sampling-evidence', 'Sampling evidence is required.'));
+		return;
+	}
+	const keys = new Set<string>();
+	value.forEach((raw, index) => {
+		const base = `${path}[${index}]`;
+		if (typeof raw !== 'object' || raw === null) {
+			issues.push(issue(base, 'invalid-sampling-evidence', 'Sampling evidence must be an object.'));
+			return;
+		}
+		const s = raw as Record<string, unknown>;
+		if (!isNonEmptyString(s.sourceId) || !sources.has(s.sourceId))
+			issues.push(
+				issue(`${base}.sourceId`, 'unknown-sampling-source', 'Sampling source is not declared.'),
+			);
+		if (s.replicateId !== null && !isNonEmptyString(s.replicateId))
+			issues.push(
+				issue(
+					`${base}.replicateId`,
+					'invalid-sampling-replicate',
+					'Replicate id must be null or a nonempty string.',
+				),
+			);
+		if (!isNonNegativeInteger(s.roots))
+			issues.push(
+				issue(
+					`${base}.roots`,
+					'invalid-sampling-roots',
+					'Sampling roots must be a nonnegative safe integer.',
+				),
+			);
+		if (!isNonNegativeInteger(s.misses))
+			issues.push(
+				issue(
+					`${base}.misses`,
+					'invalid-sampling-misses',
+					'Sampling misses must be a nonnegative safe integer.',
+				),
+			);
+		else if (isNonNegativeInteger(s.roots) && s.misses > s.roots)
+			issues.push(
+				issue(`${base}.misses`, 'sampling-misses-exceed-roots', 'Misses cannot exceed roots.'),
+			);
+		if (!['sampled', 'unobserved', 'withheld'].includes(String(s.state)))
+			issues.push(
+				issue(`${base}.state`, 'invalid-sampling-state', 'Unknown sampling evidence state.'),
+			);
+		const key = JSON.stringify([s.sourceId, s.replicateId]);
+		if (keys.has(key))
+			issues.push(
+				issue(
+					base,
+					'duplicate-sampling-evidence',
+					'Sampling evidence must be unique per source and replicate.',
+				),
+			);
+		keys.add(key);
 	});
 }
 
@@ -279,6 +385,17 @@ function validateReconstructionMetadata(value: unknown, path: string, issues: Va
 				`${path}.operatorKey`,
 				'invalid-operator-key',
 				'Operator key must be null or a nonempty string.',
+			),
+		);
+	if (
+		reconstruction.solutionGeneration !== null &&
+		!isNonEmptyString(reconstruction.solutionGeneration)
+	)
+		issues.push(
+			issue(
+				`${path}.solutionGeneration`,
+				'invalid-solution-generation',
+				'Solution generation must be null or a nonempty string.',
 			),
 		);
 	if (!isNonEmptyString(reconstruction.bandwidthKey))
@@ -322,7 +439,19 @@ function validateErrorMetadata(value: unknown, path: string, issues: ValidationI
 		);
 }
 
+export function validateReconstructedFieldMetadata(value: unknown, path = '$'): ValidationIssue[] {
+	return validateReconstructedFieldInternal(value, path, false);
+}
+
 export function validateReconstructedField(value: unknown, path = '$'): ValidationIssue[] {
+	return validateReconstructedFieldInternal(value, path, true);
+}
+
+function validateReconstructedFieldInternal(
+	value: unknown,
+	path: string,
+	checkValues: boolean,
+): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (typeof value !== 'object' || value === null) {
 		issues.push(issue(path, 'missing-reconstructed-field', 'A reconstructed field is required.'));
@@ -355,6 +484,23 @@ export function validateReconstructedField(value: unknown, path = '$'): Validati
 	for (const problem of validateFieldUnits(f.units, `${path}.units`)) issues.push(problem);
 	validateMomentRequirements(f.moments, `${path}.moments`, issues);
 	const fieldMoments = Array.isArray(f.moments) ? (f.moments as MomentRequirement[]) : [];
+	const layout = validateBasisLayout(f.basisLayout, fieldMoments, `${path}.basisLayout`, issues);
+	const binding = f.binding as Record<string, unknown> | undefined;
+	if (typeof binding !== 'object' || binding === null) {
+		issues.push(
+			issue(`${path}.binding`, 'missing-field-binding', 'Field binding metadata is required.'),
+		);
+	} else {
+		for (const key of ['materialGeneration', 'responseGeneration', 'frameGeneration'] as const)
+			if (!isNonEmptyString(binding[key]))
+				issues.push(
+					issue(`${path}.binding.${key}`, 'invalid-field-binding', `${key} is required.`),
+				);
+		if (binding.side !== 'front' && binding.side !== 'back')
+			issues.push(
+				issue(`${path}.binding.side`, 'invalid-field-side', 'Side must be front or back.'),
+			);
+	}
 	const sources = new Set<string>();
 	if (!Array.isArray(f.sources) || f.sources.length === 0 || !f.sources.every(isNonEmptyString))
 		issues.push(issue(`${path}.sources`, 'invalid-sources', 'At least one source id is required.'));
@@ -368,9 +514,12 @@ export function validateReconstructedField(value: unknown, path = '$'): Validati
 		leafIds,
 		sources,
 		fieldMoments,
+		layout,
 		`${path}.sourceMoments`,
 		issues,
+		checkValues,
 	);
+	validateSampling(f.sampling, sources, `${path}.sampling`, issues);
 	validateReconstructionMetadata(f.reconstruction, `${path}.reconstruction`, issues);
 	validateErrorMetadata(f.error, `${path}.error`, issues);
 	for (const problem of validateCoverageMask(f.coverage, `${path}.coverage`)) issues.push(problem);

@@ -27,6 +27,7 @@ import {
 	type ValidationResult,
 } from './contract';
 import { validateDescendant, validateSinkEvent, type RootTransaction } from './source-root-schema';
+import { validateCompleteness, validateSinkBindings } from './source-root-validation';
 
 export type {
 	DescendantEvent,
@@ -194,6 +195,35 @@ function validateAncestry(
 				'A root needs exactly one launch descendant.',
 			),
 		);
+	descendants.forEach((d, index) => {
+		const base = `${path}.descendants[${index}]`;
+		const flags = d.prefixFlags as Record<string, unknown> | undefined;
+		if (d.parentHistoryId === null) {
+			if (flags && (flags.hasSpecular !== false || flags.hasDiffuse !== false))
+				issues.push(
+					issue(
+						`${base}.prefixFlags`,
+						'launch-prefix-not-empty',
+						'Launch has an empty light-side prefix.',
+					),
+				);
+			return;
+		}
+		const parent = byId.get(String(d.parentHistoryId));
+		const parentFlags = parent?.prefixFlags as Record<string, unknown> | undefined;
+		if (!flags || !parentFlags) return;
+		const sEvent = d.event === 'specular' || d.event === 'transmission' || d.event === 'sheet';
+		const expectedSpecular = Boolean(parentFlags.hasSpecular) || sEvent;
+		const expectedDiffuse = Boolean(parentFlags.hasDiffuse) || d.event === 'diffuse';
+		if (flags.hasSpecular !== expectedSpecular || flags.hasDiffuse !== expectedDiffuse)
+			issues.push(
+				issue(
+					`${base}.prefixFlags`,
+					'prefix-transition-mismatch',
+					'Prefix flags must accumulate S and diffuse events along the history.',
+				),
+			);
+	});
 	const seenKeys = new Set<string>();
 	descendants.forEach((d, index) => {
 		if (
@@ -217,130 +247,6 @@ function validateAncestry(
 	return { byId, children };
 }
 
-function validateSinkBindings(
-	descendants: readonly Record<string, unknown>[],
-	sinks: readonly Record<string, unknown>[],
-	path: string,
-	issues: ValidationIssue[],
-) {
-	const byHistory = new Map<string, Record<string, unknown>[]>();
-	for (const sink of sinks) {
-		if (typeof sink.historyId !== 'string') continue;
-		const list = byHistory.get(sink.historyId) ?? [];
-		list.push(sink);
-		byHistory.set(sink.historyId, list);
-	}
-	descendants.forEach((d, index) => {
-		if (!isNonEmptyString(d.historyId)) return;
-		const id = d.historyId;
-		const base = `${path}.descendants[${index}]`;
-		const attached = byHistory.get(id) ?? [];
-		const incidents = attached.filter((sink) => sink.kind === 'incident');
-		if (incidents.length > 1)
-			issues.push(
-				issue(
-					base,
-					'multiple-incident-sinks',
-					'At most one incident observation is allowed per history.',
-				),
-			);
-		if (d.status === 'continuing') {
-			if (attached.some((sink) => sink.kind !== 'incident'))
-				issues.push(
-					issue(
-						base,
-						'continuing-terminal-sink',
-						'A continuing history can only carry an incident sink.',
-					),
-				);
-			return;
-		}
-		if (d.status !== 'terminal' && d.status !== 'cancelled') return;
-		const expected = String(d.outcome);
-		if (attached.length !== 1)
-			issues.push(
-				issue(
-					base,
-					'missing-terminal-sink',
-					'A terminal or cancelled history needs exactly one matching sink.',
-				),
-			);
-		else if (attached[0]!.kind !== expected)
-			issues.push(
-				issue(
-					base,
-					'outcome-sink-mismatch',
-					`History outcome ${expected} does not match sink kind ${String(attached[0]!.kind)}.`,
-				),
-			);
-	});
-}
-
-function validateCompleteness(
-	status: unknown,
-	descendants: readonly Record<string, unknown>[],
-	sinks: readonly Record<string, unknown>[],
-	children: ReadonlyMap<string, string[]>,
-	path: string,
-	issues: ValidationIssue[],
-) {
-	const openLeaves = descendants.filter(
-		(d) => d.status === 'continuing' && (children.get(String(d.historyId))?.length ?? 0) === 0,
-	);
-	if (status === 'complete') {
-		if (descendants.some((d) => d.status === 'cancelled'))
-			issues.push(
-				issue(
-					`${path}.descendants`,
-					'complete-with-cancelled-branch',
-					'Complete root cannot contain a cancelled branch.',
-				),
-			);
-		if (sinks.some((sink) => sink.kind === 'cancelled'))
-			issues.push(
-				issue(
-					`${path}.sink`,
-					'complete-with-cancellation',
-					'Complete root cannot contain a cancellation sink.',
-				),
-			);
-		if (openLeaves.length > 0)
-			issues.push(
-				issue(
-					`${path}.descendants`,
-					'complete-with-open-branch',
-					'Complete root cannot contain an open continuing leaf.',
-				),
-			);
-		if (!descendants.some((d) => d.status === 'terminal'))
-			issues.push(
-				issue(
-					`${path}.descendants`,
-					'complete-without-terminal',
-					'Complete root needs at least one terminal leaf.',
-				),
-			);
-	} else if (status === 'cancelled') {
-		if (!sinks.some((sink) => sink.kind === 'cancelled'))
-			issues.push(
-				issue(
-					`${path}.sink`,
-					'cancelled-without-marker',
-					'Cancelled root needs an explicit cancelled sink.',
-				),
-			);
-	} else if (status === 'incomplete') {
-		if (openLeaves.length === 0)
-			issues.push(
-				issue(
-					`${path}.descendants`,
-					'incomplete-without-open-branch',
-					'Incomplete root needs an open continuing leaf.',
-				),
-			);
-	}
-}
-
 export function validateRootTransaction(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (!isRecord(value)) {
@@ -356,7 +262,15 @@ export function validateRootTransaction(value: unknown, path = '$'): ValidationI
 				'Unsupported identity version.',
 			),
 		);
-	for (const key of ['sourceId', 'replicateId', 'proposalId', 'snapshotKey', 'sequenceId'] as const)
+	for (const key of [
+		'sourceId',
+		'replicateId',
+		'designEpoch',
+		'randomizationId',
+		'proposalId',
+		'snapshotKey',
+		'sequenceId',
+	] as const)
 		if (!isNonEmptyString(t[key]))
 			issues.push(
 				issue(`${path}.${key}`, 'invalid-root-identity', `${key} must be a nonempty string.`),
@@ -445,14 +359,17 @@ export function createRootTransaction(value: RootTransaction): RootTransaction {
 }
 
 export function rootTransactionKey(root: RootTransaction): string {
-	return [
+	// Proposal choice is an attribute of one draw, not a second draw identity: the
+	// same ordinal under a changed proposal ID must not be counted twice.
+	return JSON.stringify([
 		root.sourceId,
 		root.replicateId,
-		root.proposalId,
+		root.designEpoch,
+		root.randomizationId,
 		root.snapshotKey,
 		root.sequenceId,
-		String(root.ordinal),
-	].join('|');
+		root.ordinal,
+	]);
 }
 
 export type RootAdmissionResult =
@@ -517,11 +434,18 @@ export type RootExclusion = {
 	readonly issues: readonly ValidationIssue[];
 };
 
+export type RootNormalizationCount = {
+	readonly sourceId: string;
+	readonly replicateId: string;
+	readonly roots: number;
+	readonly misses: number;
+};
+
 export type RootAdmissionBatch = {
 	readonly admitted: readonly RootTransaction[];
 	readonly excluded: readonly RootExclusion[];
-	/** Exactly-once complete-root count; incomplete, cancelled and duplicate roots never add. */
-	readonly normalizationDenominator: number;
+	/** Exactly-once complete-root counts per source and replicate; never one pooled denominator. */
+	readonly normalizationCounts: readonly RootNormalizationCount[];
 };
 
 /** Admit complete roots at most once each; excluded roots never enter the denominator. */
@@ -529,6 +453,10 @@ export function admitRootTransactions(roots: readonly RootTransaction[]): RootAd
 	const admitted: RootTransaction[] = [];
 	const excluded: RootExclusion[] = [];
 	const seenKeys = new Set<string>();
+	const counts = new Map<
+		string,
+		{ sourceId: string; replicateId: string; roots: number; misses: number }
+	>();
 	for (const root of roots) {
 		const key =
 			typeof root === 'object' && root !== null ? rootTransactionKey(root) : '<invalid-root>';
@@ -549,6 +477,80 @@ export function admitRootTransactions(roots: readonly RootTransaction[]): RootAd
 		}
 		seenKeys.add(key);
 		admitted.push(result.root);
+		const countKey = JSON.stringify([result.root.sourceId, result.root.replicateId]);
+		const entry = counts.get(countKey) ?? {
+			sourceId: result.root.sourceId,
+			replicateId: result.root.replicateId,
+			roots: 0,
+			misses: 0,
+		};
+		entry.roots += 1;
+		if (result.root.sink.every((sink) => sink.kind === 'miss')) entry.misses += 1;
+		counts.set(countKey, entry);
 	}
-	return { admitted, excluded, normalizationDenominator: admitted.length };
+	return { admitted, excluded, normalizationCounts: [...counts.values()] };
+}
+
+/** Validate that a root draw identity joins an accepted source stratum and committed range. */
+export function validateRootAgainstSourceStratum(
+	root: RootTransaction,
+	stratum: {
+		readonly sourceId: string;
+		readonly designEpoch: string;
+		readonly replicates: readonly {
+			readonly replicateId: string;
+			readonly randomizationId: string;
+		}[];
+		readonly ranges: readonly {
+			readonly replicateId: string;
+			readonly firstOrdinal: number;
+			readonly count: number;
+		}[];
+	},
+): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (root.sourceId !== stratum.sourceId)
+		issues.push(
+			issue('$.sourceId', 'root-source-mismatch', 'Root source must match the source stratum.'),
+		);
+	if (root.designEpoch !== stratum.designEpoch)
+		issues.push(
+			issue(
+				'$.designEpoch',
+				'root-design-mismatch',
+				'Root design epoch must match the source stratum.',
+			),
+		);
+	const replicate = stratum.replicates.find((entry) => entry.replicateId === root.replicateId);
+	if (!replicate)
+		issues.push(
+			issue(
+				'$.replicateId',
+				'root-replicate-mismatch',
+				'Root replicate is absent from the source stratum.',
+			),
+		);
+	else if (replicate.randomizationId !== root.randomizationId)
+		issues.push(
+			issue(
+				'$.randomizationId',
+				'root-randomization-mismatch',
+				'Root randomization must match the declared replicate randomization.',
+			),
+		);
+	const inRange = stratum.ranges.some(
+		(range) =>
+			range.replicateId === root.replicateId &&
+			root.ordinal >= range.firstOrdinal &&
+			root.ordinal < range.firstOrdinal + range.count,
+	);
+	if (!inRange)
+		issues.push(
+			issue(
+				'$.ordinal',
+				'root-outside-committed-range',
+				'Root ordinal must lie inside a committed complete range.',
+			),
+		);
+	return issues;
 }

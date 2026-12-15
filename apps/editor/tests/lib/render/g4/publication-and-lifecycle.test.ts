@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { worldTermMask } from '$lib/render/g4/coverage';
 import {
 	ALPHA_NEVER_IMPLIES_COMPLETENESS,
+	publicationBindingKey,
 	compositePixel,
 	isG4WorldTermEnabled,
 	premultipliedComposite,
@@ -18,15 +19,18 @@ import {
 	type CompositionPolicy,
 	type FieldDescriptor,
 	type PixelOwnership,
+	type PublicationBinding,
 } from '$lib/render/g4/publication';
 import {
 	G4_LIFECYCLE_TRANSITIONS,
 	G4_MESSAGE_FAMILIES,
 	G4_WORKER_RETRY_RULE,
+	acceptLifecycleCompletion,
 	advanceTokenLedger,
 	checkProductToken,
 	decideWorkerRetry,
 	readProductMessage,
+	revokeTokenForCancel,
 	transitionLifecycleRecord,
 	validateInstallBarrier,
 	validateLifecycleRecord,
@@ -74,47 +78,76 @@ function fieldDescriptor(overrides: Partial<FieldDescriptor> = {}): FieldDescrip
 	};
 }
 
+function publicationBinding(overrides: Partial<PublicationBinding> = {}): PublicationBinding {
+	return {
+		product: 'world',
+		snapshotKey: 'snap-1',
+		fieldGeneration: 'field-1',
+		responseGeneration: 'resp-1',
+		applicableSolutionKey: null,
+		gainKey: 'gain-1',
+		quality: 'physical',
+		coverageKey: 'cov-1',
+		passId: 'pass-1',
+		purpose: 'stage',
+		operatorLeaseKey: 'lease-1',
+		requestToken: 'req-1',
+		...overrides,
+	} as PublicationBinding;
+}
+
 function compositionPolicy(overrides: Partial<CompositionPolicy> = {}): CompositionPolicy {
+	const purpose = overrides.purpose ?? 'stage';
+	const quality = overrides.quality ?? 'physical';
+	const operatorLeaseKey =
+		overrides.operatorLeaseKey === undefined ? 'lease-1' : overrides.operatorLeaseKey;
+	const requestToken = overrides.requestToken ?? 'req-1';
 	return {
 		identityVersion: 1,
 		policyVersion: 1,
-		purpose: 'stage',
+		purpose,
+		suffixOwner: 'explicit-estimator',
+		compositionMode: 'complete-replacement',
 		worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q', 'g4-local-u']),
 		pathCoverage: fullCoverage(),
 		gains: { s1: 2, s2: 0 },
-		quality: 'physical',
-		operatorLeaseKey: 'lease-1',
-		requestToken: 'req-1',
+		quality,
+		operatorLeaseKey,
+		requestToken,
+		binding: publicationBinding({ purpose, quality, operatorLeaseKey, requestToken }),
 		spectralConversionKey: 'spec-rgb',
 		...overrides,
 	};
 }
 
 function ownershipFixture(overrides: Partial<PixelOwnership> = {}): PixelOwnership {
+	const claim = (x: number, y: number, extra: Partial<PixelOwnership['claims'][number]> = {}) => ({
+		x,
+		y,
+		ownerId: 'owner-1',
+		layerId: 'layer-1',
+		passId: 'pass-1',
+		requestToken: 'req-1',
+		bindingKey: 'binding-1',
+		valid: true,
+		...extra,
+	});
 	return {
 		ownershipVersion: 1,
 		width: 2,
 		height: 2,
+		bindingKey: 'binding-1',
+		domain: 'full-frame',
 		claims: [
-			{
-				x: 0,
-				y: 0,
-				ownerId: 'owner-1',
-				layerId: 'layer-1',
-				passId: 'pass-1',
-				requestToken: 'req-1',
-				valid: true,
-			},
-			{
-				x: 1,
-				y: 0,
-				ownerId: 'owner-1',
+			claim(0, 0),
+			claim(1, 0, {
 				layerId: 'layer-0',
 				passId: 'pass-0',
-				requestToken: 'req-1',
 				valid: false,
 				reason: 'deferred-progressive',
-			},
+			}),
+			claim(0, 1),
+			claim(1, 1),
 		],
 		...overrides,
 	};
@@ -139,6 +172,14 @@ function ledger(overrides: Partial<TokenLedger> = {}): TokenLedger {
 		requestId: 'req-1',
 		token: 'tok-1',
 		retiredLeaseIds: [],
+		expectedInstall: {
+			requestId: 'req-2',
+			barrierId: 'barrier-1',
+			snapshotKey: 'snap-1',
+			assetKeys: ['mesh-1', 'mat-1'],
+			targetGeneration: 1,
+		},
+		revoked: false,
 		...overrides,
 	};
 }
@@ -220,6 +261,52 @@ describe('G4 publication value kinds, composition and pixel ownership', () => {
 				(e) => e.code,
 			),
 		).toContain('negative-physical-value');
+		// Conflicting suffix ownership and double-additive composition are refused.
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({
+					suffixOwner: 'playback',
+					worldTermMask: worldTermMask(['ordinary-direct', 'g4-local-q']),
+				}),
+			).map((e) => e.code),
+		).toContain('double-g4-suffix');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({
+					compositionMode: 'residual-addition',
+					worldTermMask: worldTermMask(['ordinary-direct', 'g4-reflection-playback']),
+				}),
+			).map((e) => e.code),
+		).toContain('playback-residual-addition');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({
+					worldTermMask: worldTermMask(['ordinary-direct', 'g4-propagated-q']),
+					operatorLeaseKey: null,
+				}),
+			).map((e) => e.code),
+		).toContain('missing-operator-lease');
+		const provisionalCoverage = fullCoverage();
+		const provisionalPolicy = compositionPolicy({
+			quality: 'physical',
+			pathCoverage: {
+				...provisionalCoverage,
+				terms: {
+					...provisionalCoverage.terms,
+					'local-q': { term: 'local-q', status: 'provisional', pathMask: 2, reason: 'provisional-test' },
+				},
+			},
+		});
+		expect(validateCompositionPolicy(provisionalPolicy).map((e) => e.code)).toContain('provisional-term-promoted');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({ binding: publicationBinding({ purpose: 'capture' }) }),
+			).map((e) => e.code),
+		).toContain('binding-purpose-mismatch');
+		// A world binding key differs from a view binding key for the same field.
+		expect(publicationBindingKey(publicationBinding({ product: 'view', projectionKey: 'proj-1', viewportKey: 'vp-1' } as Partial<PublicationBinding>))).not.toBe(
+			publicationBindingKey(publicationBinding()),
+		);
 	});
 
 	it('keeps one owner and validity record per pixel, never inferring completeness from alpha', () => {
@@ -247,6 +334,27 @@ describe('G4 publication value kinds, composition and pixel ownership', () => {
 				claims: [{ ...ownership.claims[1]!, reason: undefined }],
 			}).map((e) => e.code),
 		).toContain('invalid-pixel-needs-reason');
+		expect(validatePixelOwnership({ ...ownership, claims: [] }).map((e) => e.code)).toContain(
+			'empty-pixel-claims',
+		);
+		expect(
+			validatePixelOwnership({ ...ownership, claims: [ownership.claims[0]!] }).map((e) => e.code),
+		).toContain('incomplete-full-frame-claims');
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [{ ...ownership.claims[0]!, bindingKey: 'binding-2' }, ...ownership.claims.slice(1)],
+			}).map((e) => e.code),
+		).toContain('pixel-binding-mismatch');
+		const sparse = ownershipFixture({
+			domain: 'sparse',
+			claims: [ownership.claims[0]!],
+			fallback: { kind: 'ordinary-raster', reason: 'uncovered-pixels' },
+		});
+		expect(validatePixelOwnership(sparse)).toEqual([]);
+		expect(validatePixelOwnership({ ...sparse, fallback: undefined }).map((e) => e.code)).toContain(
+			'missing-sparse-fallback',
+		);
 		expect(ALPHA_NEVER_IMPLIES_COMPLETENESS).toBe(true);
 		expect(
 			publishedPixelIsComplete({ valid: true, coverageComplete: false, alpha: 1 }),
@@ -312,6 +420,7 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			status: 'queued',
 			retryCount: 0,
 			productGeneration: null,
+			revoked: false,
 		};
 		expect(validateLifecycleRecord(record)).toEqual([]);
 		for (const status of ['running', 'partial', 'complete', 'released'] as const) {
@@ -323,7 +432,7 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 		expect(transitionLifecycleRecord(record, { status: 'running' }).ok).toBe(false);
 		expect(
 			transitionLifecycleRecord(
-				{ token: token(), product: 'field-query', status: 'queued', retryCount: 0, productGeneration: null },
+				{ token: token(), product: 'field-query', status: 'queued', retryCount: 0, productGeneration: null, revoked: false },
 				{ status: 'cancelled' },
 			).ok,
 		).toBe(true);
@@ -333,6 +442,7 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			status: 'cancelled' as const,
 			retryCount: 0,
 			productGeneration: null,
+			revoked: true,
 		};
 		expect(transitionLifecycleRecord(cancelled, { status: 'complete' }).ok).toBe(false);
 		expect(
@@ -346,6 +456,56 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 		expect(
 			validateLifecycleRecord({ ...record, retryCount: 2 }).map((e) => e.code),
 		).toContain('invalid-retry-count');
+		expect(
+			validateLifecycleRecord({ ...cancelled, revoked: false }).map((e) => e.code),
+		).toContain('cancelled-token-not-revoked');
+		// A cancelled/superseded attempt cannot present a stale completion as current.
+		expect(
+			acceptLifecycleCompletion(cancelled, { token: token(), status: 'complete', retryCount: 0 }).ok,
+		).toBe(false);
+		const live: LifecycleRecord = {
+			token: token(),
+			product: 'field-query',
+			status: 'running',
+			retryCount: 0,
+			productGeneration: null,
+			revoked: false,
+		};
+		expect(acceptLifecycleCompletion(live, { token: token(), status: 'complete', retryCount: 0 }).ok).toBe(true);
+		const staleCompletion = acceptLifecycleCompletion(live, {
+			token: token({ token: 'tok-other' }),
+			status: 'complete',
+			retryCount: 0,
+		});
+		expect(staleCompletion.ok).toBe(false);
+		if (!staleCompletion.ok) expect(staleCompletion.issues.map((e) => e.code)).toContain('obsolete-attempt-token');
+		// Restart consumes the single retry atomically and rotates the attempt token.
+		const restarted = transitionLifecycleRecord(live, { status: 'restarting' });
+		expect(restarted.ok).toBe(true);
+		if (restarted.ok) {
+			expect(restarted.value.retryCount).toBe(1);
+			expect(restarted.value.token.token).toBe('tok-1#retry:1');
+			expect(
+				acceptLifecycleCompletion(restarted.value, { token: token(), status: 'complete', retryCount: 0 }).ok,
+			).toBe(false);
+			expect(
+				acceptLifecycleCompletion(restarted.value, {
+					token: restarted.value.token,
+					status: 'complete',
+					retryCount: 1,
+				}).ok,
+			).toBe(true);
+			const runningAgain = transitionLifecycleRecord(restarted.value, { status: 'running' });
+			expect(runningAgain.ok).toBe(true);
+			if (runningAgain.ok) {
+				const secondRestart = transitionLifecycleRecord(runningAgain.value, { status: 'restarting' });
+				expect(secondRestart.ok).toBe(false);
+				if (!secondRestart.ok) expect(secondRestart.issues.map((e) => e.code)).toContain('retry-exhausted');
+			}
+		}
+		expect(
+			transitionLifecycleRecord(live, { status: 'restarting', retryCount: 0 }).ok,
+		).toBe(false);
 
 		expect(decideWorkerRetry(0, 'worker-crash')).toEqual({
 			retry: true,
@@ -378,9 +538,13 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			accepted: false,
 			code: 'stale-generation',
 		});
-		expect(checkProductToken(current, token({ generation: 1 }))).toMatchObject({
+		expect(checkProductToken(current, token({ generation: 1, requestId: 'req-2' }))).toMatchObject({
 			accepted: false,
 			code: 'future-generation',
+		});
+		expect(checkProductToken(current, token({ generation: 1, requestId: 'req-other' }))).toMatchObject({
+			accepted: false,
+			code: 'install-request-mismatch',
 		});
 		expect(checkProductToken(current, token({ leaseId: 'lease-9' }))).toMatchObject({
 			accepted: false,
@@ -397,6 +561,11 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 		expect(
 			checkProductToken(ledger({ retiredLeaseIds: ['lease-1'] }), token()),
 		).toMatchObject({ accepted: false, code: 'aba-lease-reuse' });
+		expect(checkProductToken(revokeTokenForCancel(current, { targetRequestId: 'req-1' }), token())).toMatchObject({
+			accepted: false,
+			code: 'revoked',
+		});
+		expect(checkProductToken(revokeTokenForCancel(current, { targetRequestId: 'req-other' }), token()).accepted).toBe(true);
 
 		expect(validateInstallBarrier(barrier())).toEqual([]);
 		const advanced = advanceTokenLedger(
@@ -428,6 +597,28 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			advanceTokenLedger(
 				current,
 				token({ generation: 1, leaseId: 'lease-1', requestId: 'req-2', token: 'tok-2' }),
+				barrier(),
+			).ok,
+		).toBe(false);
+		// An unrelated or stale installation acknowledgement cannot advance the ledger.
+		const staleAck = advanceTokenLedger(
+			current,
+			token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+			barrier({ snapshotKey: 'snap-other' }),
+		);
+		expect(staleAck.ok).toBe(false);
+		if (!staleAck.ok) expect(staleAck.issues.map((e) => e.code)).toContain('unexpected-install-snapshot');
+		const missingExpected = advanceTokenLedger(
+			ledger({ expectedInstall: null }),
+			token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+			barrier(),
+		);
+		expect(missingExpected.ok).toBe(false);
+		if (!missingExpected.ok) expect(missingExpected.issues.map((e) => e.code)).toContain('missing-expected-install');
+		expect(
+			advanceTokenLedger(
+				current,
+				token({ generation: 1, leaseId: 'lease-2', requestId: 'req-other', token: 'tok-2' }),
 				barrier(),
 			).ok,
 		).toBe(false);
@@ -506,7 +697,7 @@ describe('G4 lifetime/invalidation matrix', () => {
 			expect(lifetimeRow(row.change)).toBe(row);
 		}
 		const camera = planInvalidation('camera-or-exposure');
-		expect(camera.invalidated).toEqual(['g4-publication']);
+		expect(camera.invalidated).toEqual(expect.arrayContaining(['g4-u', 'g4-publication']));
 		expect(camera.reusable).toEqual(
 			expect.arrayContaining(['g4-field', 'g4-response', 'g4-operator', 'g4-replay']),
 		);
@@ -517,7 +708,10 @@ describe('G4 lifetime/invalidation matrix', () => {
 		expect(camera.retrace).toBe('none');
 		const gain = planInvalidation('gain-only');
 		expect(gain.retrace).toBe('none');
-		expect(gain.reusable).toContain('g4-field');
+		expect(gain.reusable).not.toContain('g4-field');
+		expect(gain.reusable).not.toContain('g4-u');
+		expect(gain.withheld).toEqual(expect.arrayContaining(['g4-field', 'g4-u', 'g4-operator']));
+		expect(gain.invalidated).toEqual(expect.arrayContaining(['g4-publication', 'pending-publication']));
 		// Material changes never claim unconditional field/U reuse.
 		for (const change of ['roughness', 'ior', 'beer-absorption', 'lobe-composition'] as const) {
 			const plan = planInvalidation(change);
@@ -536,6 +730,7 @@ describe('G4 lifetime/invalidation matrix', () => {
 			change: 'roughness' as const,
 			artifact: 'g4-field' as const,
 			dependency: 'roughness-invariant-field-history',
+			editId: 'edit-1',
 			artifactKey: 'field-gen-1',
 			currentArtifactKey: 'field-gen-1',
 			verified: true as const,
@@ -546,13 +741,22 @@ describe('G4 lifetime/invalidation matrix', () => {
 			validateDependencyProof({ ...proof, currentArtifactKey: 'field-gen-2' }).map((e) => e.code),
 		).toContain('stale-proof');
 		const proven = planInvalidation('roughness', {
+			editId: 'edit-1',
 			artifactKeys: { 'g4-field': 'field-gen-1' },
 			proofs: [proof],
 		});
 		expect(proven.reusable).toContain('g4-field');
 		expect(proven.withheld).not.toContain('g4-field');
+		// A proof from another edit cannot be reused for the same stored artifact key.
+		expect(
+			planInvalidation('roughness', {
+				editId: 'edit-2',
+				artifactKeys: { 'g4-field': 'field-gen-1' },
+				proofs: [proof],
+			}).withheld,
+		).toContain('g4-field');
 		// Missing, stale, unverified or unknown-key proofs default to withholding.
-		expect(planInvalidation('roughness', { proofs: [proof] }).withheld).toContain('g4-field');
+		expect(planInvalidation('roughness', { editId: 'edit-1', proofs: [proof] }).withheld).toContain('g4-field');
 		expect(
 			planInvalidation('roughness', {
 				artifactKeys: { 'g4-field': 'field-gen-2' },

@@ -13,25 +13,28 @@
  * `premul(tileOrd + tileC, a) + (1 - a) * rasterTotal`.
  */
 import type { Rgb } from '../atmosphere/types';
+import { worldTermMaskHas } from './coverage';
 import {
-	validateCoverageMask,
-	validatePurposeWorldMask,
-	worldTermMaskHas,
-	PURPOSE_WORLD_TERM_MASKS,
-	type CoverageMask,
-	type RenderPurpose,
-} from './coverage';
-import {
-	G4_IDENTITY_VERSION,
 	issue,
 	isFiniteNumber,
 	isNonEmptyString,
-	isNonNegativeFinite,
 	isNonNegativeInteger,
 	resultOf,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+import { validateCompositionPolicy, type CompositionPolicy } from './composition-policy';
+
+export {
+	publicationBindingKey,
+	readCompositionPolicy,
+	validateCompositionPolicy,
+	validatePublicationBinding,
+	type CompositionMode,
+	type CompositionPolicy,
+	type PublicationBinding,
+	type PublicationBindingCommon,
+} from './composition-policy';
 
 export type G4ValueKind =
 	| 'physical-measurement'
@@ -192,134 +195,6 @@ export function validateFieldValues(
 	return issues;
 }
 
-export type CompositionPolicy = {
-	readonly identityVersion: 1;
-	readonly policyVersion: 1;
-	readonly purpose: RenderPurpose;
-	readonly worldTermMask: number;
-	readonly pathCoverage: CoverageMask;
-	/** Source id → current gain g. Zero hides an existing channel; baseGain stays frozen on the source. */
-	readonly gains: Readonly<Record<string, number>>;
-	readonly quality: 'physical' | 'provisional';
-	readonly operatorLeaseKey: string | null;
-	readonly requestToken: string;
-	readonly spectralConversionKey: string;
-};
-
-export function validateCompositionPolicy(value: unknown, path = '$'): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (typeof value !== 'object' || value === null) {
-		issues.push(issue(path, 'missing-composition-policy', 'A composition policy is required.'));
-		return issues;
-	}
-	const p = value as Record<string, unknown>;
-	if (p.identityVersion !== G4_IDENTITY_VERSION)
-		issues.push(
-			issue(
-				`${path}.identityVersion`,
-				'unsupported-identity-version',
-				'Unsupported identity version.',
-			),
-		);
-	if (p.policyVersion !== 1)
-		issues.push(
-			issue(
-				`${path}.policyVersion`,
-				'unsupported-policy-version',
-				'Unsupported composition policy version.',
-			),
-		);
-	if (
-		![
-			'stage',
-			'preview',
-			'inspection',
-			'capture',
-			'shadow',
-			'measurement',
-			'editor-marks',
-		].includes(String(p.purpose))
-	)
-		issues.push(issue(`${path}.purpose`, 'unknown-purpose', 'Unknown render purpose.'));
-	else {
-		for (const problem of validatePurposeWorldMask(
-			p.purpose as RenderPurpose,
-			p.worldTermMask as number,
-			`${path}.worldTermMask`,
-		))
-			issues.push(problem);
-	}
-	for (const problem of validateCoverageMask(p.pathCoverage, `${path}.pathCoverage`))
-		issues.push(problem);
-	if (typeof p.gains !== 'object' || p.gains === null || Array.isArray(p.gains)) {
-		issues.push(issue(`${path}.gains`, 'missing-gains', 'Gain vector is required.'));
-	} else {
-		const gains = p.gains as Record<string, unknown>;
-		for (const [sourceId, gain] of Object.entries(gains)) {
-			if (!isNonEmptyString(sourceId))
-				issues.push(issue(`${path}.gains`, 'invalid-source-id', 'Gain source id is required.'));
-			if (!isNonNegativeFinite(gain))
-				issues.push(
-					issue(
-						`${path}.gains.${sourceId}`,
-						'invalid-gain',
-						'Gain must be finite and nonnegative.',
-					),
-				);
-		}
-	}
-	if (p.quality !== 'physical' && p.quality !== 'provisional')
-		issues.push(
-			issue(`${path}.quality`, 'unknown-quality', 'Quality must be physical or provisional.'),
-		);
-	if (p.operatorLeaseKey !== null && !isNonEmptyString(p.operatorLeaseKey))
-		issues.push(
-			issue(
-				`${path}.operatorLeaseKey`,
-				'invalid-operator-lease-key',
-				'Operator lease key must be null or a nonempty string.',
-			),
-		);
-	if (!isNonEmptyString(p.requestToken))
-		issues.push(
-			issue(
-				`${path}.requestToken`,
-				'invalid-request-token',
-				'Composition request token is required.',
-			),
-		);
-	if (!isNonEmptyString(p.spectralConversionKey))
-		issues.push(
-			issue(
-				`${path}.spectralConversionKey`,
-				'invalid-spectral-conversion',
-				'Spectral conversion basis key is required.',
-			),
-		);
-	const mask = p.worldTermMask as number;
-	if (typeof p.purpose === 'string' && p.purpose !== 'stage' && p.purpose !== 'preview') {
-		if (
-			Number.isInteger(mask) &&
-			(mask & ~PURPOSE_WORLD_TERM_MASKS[p.purpose as RenderPurpose] || 0) !== 0
-		)
-			issues.push(
-				issue(
-					`${path}.worldTermMask`,
-					'forbidden-purpose-term',
-					'This purpose cannot compose G4 world terms.',
-				),
-			);
-	}
-	return issues;
-}
-
-export function readCompositionPolicy(
-	value: unknown,
-	path = '$',
-): ValidationResult<CompositionPolicy> {
-	return resultOf<CompositionPolicy>(validateCompositionPolicy(value, path), value);
-}
-
 export type PixelClaim = {
 	readonly x: number;
 	readonly y: number;
@@ -327,6 +202,7 @@ export type PixelClaim = {
 	readonly layerId: string;
 	readonly passId: string;
 	readonly requestToken: string;
+	readonly bindingKey: string;
 	readonly valid: boolean;
 	readonly reason?: string;
 };
@@ -335,6 +211,9 @@ export type PixelOwnership = {
 	readonly ownershipVersion: 1;
 	readonly width: number;
 	readonly height: number;
+	readonly bindingKey: string;
+	readonly domain: 'full-frame' | 'sparse';
+	readonly fallback?: { readonly kind: 'ordinary-raster' | 'uncovered'; readonly reason: string };
 	readonly claims: readonly PixelClaim[];
 };
 
@@ -361,10 +240,63 @@ export function validatePixelOwnership(value: unknown, path = '$'): ValidationIs
 		issues.push(
 			issue(`${path}.height`, 'invalid-height', 'Ownership height must be a positive integer.'),
 		);
+	if (!isNonEmptyString(o.bindingKey))
+		issues.push(
+			issue(
+				`${path}.bindingKey`,
+				'missing-ownership-binding',
+				'Pixel ownership needs a publication binding key.',
+			),
+		);
+	if (o.domain !== 'full-frame' && o.domain !== 'sparse')
+		issues.push(
+			issue(
+				`${path}.domain`,
+				'invalid-ownership-domain',
+				'Ownership domain must be full-frame or sparse.',
+			),
+		);
+	if (o.domain === 'sparse') {
+		const fallback = o.fallback as Record<string, unknown> | undefined;
+		if (
+			typeof fallback !== 'object' ||
+			fallback === null ||
+			!['ordinary-raster', 'uncovered'].includes(String(fallback.kind)) ||
+			!isNonEmptyString(fallback.reason)
+		)
+			issues.push(
+				issue(
+					`${path}.fallback`,
+					'missing-sparse-fallback',
+					'Sparse pixel ownership needs an explicit fallback and reason.',
+				),
+			);
+	}
 	if (!Array.isArray(o.claims)) {
 		issues.push(issue(`${path}.claims`, 'missing-claims', 'Pixel claims must be a list.'));
 		return issues;
 	}
+	if (o.claims.length === 0)
+		issues.push(
+			issue(
+				`${path}.claims`,
+				'empty-pixel-claims',
+				'Pixel ownership needs at least one pixel claim.',
+			),
+		);
+	if (
+		o.domain === 'full-frame' &&
+		isNonNegativeInteger(o.width) &&
+		isNonNegativeInteger(o.height) &&
+		o.claims.length !== o.width * o.height
+	)
+		issues.push(
+			issue(
+				`${path}.claims`,
+				'incomplete-full-frame-claims',
+				'A full-frame ownership record must claim every pixel exactly once.',
+			),
+		);
 	const seen = new Set<string>();
 	o.claims.forEach((raw, index) => {
 		const base = `${path}.claims[${index}]`;
@@ -383,11 +315,23 @@ export function validatePixelOwnership(value: unknown, path = '$'): ValidationIs
 				issues.push(issue(base, 'duplicate-pixel-owner', 'Each pixel has exactly one owner.'));
 			seen.add(key);
 		}
-		for (const key of ['ownerId', 'layerId', 'passId', 'requestToken'] as const)
+		for (const key of ['ownerId', 'layerId', 'passId', 'requestToken', 'bindingKey'] as const)
 			if (!isNonEmptyString(c[key]))
 				issues.push(
 					issue(`${base}.${key}`, 'invalid-pixel-owner-field', `${key} must be a nonempty string.`),
 				);
+		if (
+			isNonEmptyString(c.bindingKey) &&
+			isNonEmptyString(o.bindingKey) &&
+			c.bindingKey !== o.bindingKey
+		)
+			issues.push(
+				issue(
+					`${base}.bindingKey`,
+					'pixel-binding-mismatch',
+					'Pixel claim must match the ownership publication binding.',
+				),
+			);
 		if (typeof c.valid !== 'boolean')
 			issues.push(
 				issue(`${base}.valid`, 'invalid-pixel-validity', 'Pixel validity must be boolean.'),

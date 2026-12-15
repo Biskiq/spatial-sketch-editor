@@ -108,7 +108,7 @@ describe('G4 correction: mixed receiver continuation and identity connector C', 
 		if (!second.ok) return;
 		expect(second.value.deposits).toEqual([
 			{
-				historyId: 'history-focus',
+				historyId: 'history-focus#after:ev-focused',
 				eventId: 'ev-redirected',
 				kind: 'incident-power',
 				incidentScore: 1.25,
@@ -196,13 +196,18 @@ describe('G4 correction: lifetime withholding and owner delegation', () => {
 			change: 'roughness',
 			artifact: 'g4-field',
 			dependency: 'roughness-invariant-field-history',
+			editId: 'edit-1',
 			artifactKey: 'field-a',
 			currentArtifactKey: 'field-a',
 			verified: true,
 		};
 		expect(validateDependencyProof(base)).toEqual([]);
-		const context = { artifactKeys: { 'g4-field': 'field-a' as const }, proofs: [base] };
+		const context = { editId: 'edit-1', artifactKeys: { 'g4-field': 'field-a' as const }, proofs: [base] };
 		expect(planInvalidation('roughness', context).reusable).toContain('g4-field');
+		// Same stored key but a different roughness edit cannot reuse the proof.
+		expect(
+			planInvalidation('roughness', { ...context, editId: 'edit-2' }).withheld,
+		).toContain('g4-field');
 		expect(
 			planInvalidation('roughness', { artifactKeys: { 'g4-field': 'field-b' }, proofs: [base] }).withheld,
 		).toContain('g4-field');
@@ -226,7 +231,12 @@ describe('G4 correction: lifetime withholding and owner delegation', () => {
 		).toContain('g4-field');
 		// Unconditional reuse still exists only where independent of the material state.
 		expect(planInvalidation('camera-or-exposure').reusable).toContain('g4-field');
-		expect(planInvalidation('gain-only').reusable).toContain('g4-u');
+		expect(planInvalidation('camera-or-exposure').invalidated).toContain('g4-u');
+		expect(planInvalidation('gain-only').reusable).not.toContain('g4-u');
+		expect(planInvalidation('gain-only').withheld).toContain('g4-u');
+		expect(
+			planInvalidation('gain-only', { ...context, artifactKeys: { 'g4-u': 'u-a' }, proofs: [{ ...base, 			artifact: 'g4-u', change: 'gain-only', dependency: 'existing-positive-u-channel', artifactKey: 'u-a', currentArtifactKey: 'u-a' }] }).reusable,
+		).toContain('g4-u');
 		// Ordinary owners receive geometry invalidation instead of G4 preserving them.
 		const geometry = planInvalidation('geometry');
 		expect(geometry.reusable).not.toContain('ordinary-render');
@@ -237,26 +247,36 @@ describe('G4 correction: lifetime withholding and owner delegation', () => {
 });
 
 describe('G4 correction: root ancestry and closure negative controls', () => {
-	const descendant = (overrides: Partial<RootDescendant> = {}): RootDescendant => ({
-		historyId: 'h-launch',
-		parentHistoryId: null,
-		lane: 0,
-		splitAncestry: [],
-		expectedChildCount: 0,
-		bounce: 0,
-		event: 'launch',
-		measure: 'mass',
-		mediumStack: [],
-		throughput: [1, 1, 1],
-		prefixFlags: { hasSpecular: false, hasDiffuse: false, exchangeGap: false },
-		status: 'continuing',
-		outcome: null,
-		...overrides,
-	});
+	const descendant = (overrides: Partial<RootDescendant> = {}): RootDescendant => {
+		const event = overrides.event ?? 'launch';
+		const specularEvent = event === 'specular' || event === 'transmission' || event === 'sheet';
+		return {
+			historyId: 'h-launch',
+			parentHistoryId: null,
+			lane: 0,
+			splitAncestry: [],
+			expectedChildCount: 0,
+			bounce: 0,
+			event: 'launch',
+			measure: 'mass',
+			mediumStack: [],
+			throughput: [1, 1, 1],
+			prefixFlags: {
+				hasSpecular: specularEvent,
+				hasDiffuse: event === 'diffuse',
+				exchangeGap: false,
+			},
+			status: 'continuing',
+			outcome: null,
+			...overrides,
+		};
+	};
 	const root = (overrides: Partial<RootTransaction> = {}): RootTransaction => ({
 		identityVersion: 1,
 		sourceId: 's1',
 		replicateId: 'r1',
+		designEpoch: 'design-1',
+		randomizationId: 'rand-r1',
 		ordinal: 0,
 		proposalId: 'prop-1',
 		snapshotKey: 'snap-1',
@@ -404,7 +424,12 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		});
 		expect(validateRootTransaction(cancelled)).toEqual([]);
 		const incomplete = root({ ordinal: 1, status: 'incomplete', complete: false, descendants: [descendant()], sink: [] });
-		expect(admitRootTransactions([root(), root(), cancelled, incomplete]).normalizationDenominator).toBe(1);
+		const admitted = admitRootTransactions([root(), root(), cancelled, incomplete]);
+		expect(admitted.admitted).toHaveLength(1);
+		expect(admitted.normalizationCounts).toEqual([
+			{ sourceId: 's1', replicateId: 'r1', roots: 1, misses: 1 },
+		]);
+		expect('normalizationDenominator' in admitted).toBe(false);
 	});
 
 	it('requires medium stacks, launch events, malformed refusal and expected split closure', () => {
@@ -603,17 +628,26 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		},
 		...overrides,
 	});
-	const event = (overrides: Partial<UExactEvent> = {}): UExactEvent => ({
-		incomingDirection: [0, 0, 1],
-		measure: 'mass',
-		incidentScore: 2,
-		wavelengthNm: null,
-		spectralWeight: 1,
-		sourceId: 's1',
-		historyId: 'h1',
-		eventFamily: 'lambert-explicit',
-		...overrides,
-	});
+	const event = (
+		overrides: Partial<UExactEvent> & { incidentScore?: number; wavelengthNm?: number | null } = {},
+	): UExactEvent => {
+				const { incidentScore, wavelengthNm: _legacyWavelength, ...rest } = overrides;
+		const score = incidentScore ?? 2;
+		const historyId = rest.historyId ?? 'h1';
+		return {
+			incomingDirection: [0, 0, 1],
+			measure: 'mass',
+			incident: { kind: 'linear-rgb', value: [score, 0, 0] },
+			spectralWeight: 1,
+			normalizationStage: 'per-root-mass',
+			sourceId: 's1',
+			historyId,
+			eventId: `${historyId}:e`,
+			rootKey: 'root-1',
+			eventFamily: 'lambert-explicit',
+			...rest,
+		};
+	};
 	const store = (overrides: Partial<UReceiverStore> = {}): UReceiverStore => ({
 		contract: 'g4-explicit-u-receiver/v1',
 		version: 1,
@@ -1002,7 +1036,12 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		];
 		const calls: { sourceId: string; scores: number[] }[] = [];
 		const result = evaluateUReceiver(store({ events }), query(), (sourceId, sourceEvents) => {
-			calls.push({ sourceId, scores: sourceEvents.map((entry) => entry.incidentScore) });
+			calls.push({
+				sourceId,
+				scores: sourceEvents.map((entry) =>
+					entry.incident.kind === 'linear-rgb' ? entry.incident.value[0]! : -1,
+				),
+			});
 			expect(sourceEvents.every((entry) => entry.sourceId === sourceId)).toBe(true);
 			return { kind: 'rgb', value: sourceId === 's1' ? [6, 0, 0] : [3, 0, 0] };
 		});

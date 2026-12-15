@@ -14,9 +14,24 @@ import {
 	isPositiveInteger,
 	type ValidationIssue,
 } from './contract';
-import { validateMomentRequirements } from './moment-validation';
+import {
+	blockChannels,
+	validateBasisLayout,
+	validateMomentRequirements,
+	type BasisLayout,
+} from './moment-validation';
 import type { MomentRequirement } from './response';
 import { validateSpectralModel } from './units';
+
+export type PartitionCellInfo = {
+	readonly coverage: string;
+	readonly coveredAreaM2: number | undefined;
+};
+
+export type RootCountInfo = {
+	readonly roots: number | undefined;
+	readonly misses: number | undefined;
+};
 
 function validateCell(cell: unknown, path: string, issues: ValidationIssue[]) {
 	if (typeof cell !== 'object' || cell === null) {
@@ -104,9 +119,12 @@ function validateBlock(
 	block: unknown,
 	path: string,
 	cellIds: ReadonlySet<string>,
+	cells: ReadonlyMap<string, PartitionCellInfo>,
 	sources: ReadonlySet<string>,
 	replicates: ReadonlySet<string>,
 	basisMoments: readonly MomentRequirement[],
+	basisLayout: BasisLayout | null,
+	rootCounts: ReadonlyMap<string, RootCountInfo>,
 	issues: ValidationIssue[],
 ) {
 	if (typeof block !== 'object' || block === null) {
@@ -134,6 +152,45 @@ function validateBlock(
 		issues.push(
 			issue(`${path}.leafId`, 'unknown-block-leaf', 'Block leaf is not declared on the page.'),
 		);
+	else {
+		const cell = cells.get(b.leafId);
+		if (
+			cell &&
+			(cell.coverage === 'missing-coverage' ||
+				!(cell.coveredAreaM2 !== undefined && cell.coveredAreaM2 > 0))
+		)
+			issues.push(
+				issue(
+					`${path}.leafId`,
+					'block-on-missing-coverage',
+					'An occupied block needs a leaf with positive covered support, not a missing or zero-area cell.',
+				),
+			);
+	}
+	if (isNonEmptyString(b.sourceId) && isNonEmptyString(b.replicateId)) {
+		const countKey = JSON.stringify([b.sourceId, b.replicateId]);
+		const rootCount = rootCounts.get(countKey);
+		if (!rootCount || !isPositiveInteger(rootCount.roots))
+			issues.push(
+				issue(
+					`${path}`,
+					'block-without-sampled-support',
+					'An occupied block requires positive root sampling support for its source and replicate.',
+				),
+			);
+		else if (
+			isNonNegativeFinite(rootCount.misses) &&
+			typeof rootCount.misses === 'number' &&
+			rootCount.misses >= rootCount.roots!
+		)
+			issues.push(
+				issue(
+					`${path}`,
+					'block-without-hit-support',
+					'An occupied block needs at least one sampled non-miss root; all-miss work has no block.',
+				),
+			);
+	}
 	if (!isPositiveInteger(b.scoreCount))
 		issues.push(
 			issue(
@@ -160,11 +217,39 @@ function validateBlock(
 				);
 		});
 	}
-	const n = Array.isArray(moments) ? moments.length : 0;
+	const channels = blockChannels(
+		basisLayout,
+		Array.isArray(moments) ? (moments as MomentRequirement[]) : [],
+	);
+	const n = channels.length;
+	if (n === 0 && Array.isArray(moments) && moments.length > 0)
+		issues.push(
+			issue(
+				`${path}.moments`,
+				'block-moment-without-channel',
+				'Block moments do not resolve to scalar basis channels.',
+			),
+		);
 	if (!Array.isArray(b.sum) || b.sum.length !== n || !b.sum.every(isFiniteNumber))
 		issues.push(
-			issue(`${path}.sum`, 'invalid-block-sum', 'Block sum must have one finite value per moment.'),
+			issue(
+				`${path}.sum`,
+				'invalid-block-sum',
+				`Block sum must have ${n} finite scalar channel values derived from the basis layout.`,
+			),
 		);
+	else {
+		channels.forEach((channel, index) => {
+			if (!channel.signed && (b.sum as number[])[index]! < 0)
+				issues.push(
+					issue(
+						`${path}.sum[${index}]`,
+						'negative-nondual-channel',
+						`Channel ${channel.id} (${channel.kind}) is nonnegative.`,
+					),
+				);
+		});
+	}
 	if (b.crossProducts !== undefined) {
 		const expected = (n * (n + 1)) / 2;
 		if (
@@ -176,10 +261,40 @@ function validateBlock(
 				issue(
 					`${path}.crossProducts`,
 					'invalid-cross-products',
-					`Cross-products must have ${expected} finite upper-triangle entries.`,
+					`Cross-products must have ${expected} finite upper-triangle entries for ${n} scalar channels.`,
 				),
 			);
+		else {
+			for (let i = 0; i < n; i += 1) {
+				const diagonal = (i * (i + 1)) / 2 + i;
+				if (!channels[i]!.signed && (b.crossProducts as number[])[diagonal]! < 0)
+					issues.push(
+						issue(
+							`${path}.crossProducts[${diagonal}]`,
+							'negative-nondual-variance',
+							`Diagonal second moment of channel ${channels[i]!.id} is nonnegative.`,
+						),
+					);
+			}
+		}
 	}
+}
+
+export function validatePartitionCells(value: unknown): Map<string, PartitionCellInfo> {
+	const cells = new Map<string, PartitionCellInfo>();
+	if (typeof value !== 'object' || value === null) return cells;
+	const partition = value as Record<string, unknown>;
+	if (!Array.isArray(partition.cells)) return cells;
+	for (const raw of partition.cells) {
+		if (typeof raw !== 'object' || raw === null) continue;
+		const c = raw as Record<string, unknown>;
+		if (typeof c.leafId !== 'string' || c.leafId.length === 0) continue;
+		cells.set(c.leafId, {
+			coverage: typeof c.coverage === 'string' ? c.coverage : 'unknown',
+			coveredAreaM2: isNonNegativeFinite(c.coveredAreaM2) ? c.coveredAreaM2 : undefined,
+		});
+	}
+	return cells;
 }
 
 export function validateBoundaryLink(
@@ -203,12 +318,12 @@ export function validateBoundaryLink(
 		);
 	if (l.from === l.to)
 		issues.push(issue(`${path}.to`, 'self-boundary-link', 'Boundary link must connect two cells.'));
-	if (!isPositiveFinite(l.edgeLengthM2))
+	if (!isPositiveFinite(l.edgeLengthM))
 		issues.push(
 			issue(
-				`${path}.edgeLengthM2`,
+				`${path}.edgeLengthM`,
 				'invalid-boundary-length',
-				'Boundary edge length must be positive and finite.',
+				'Boundary edge length in metres must be positive and finite.',
 			),
 		);
 	if (typeof l.barrier !== 'boolean')
@@ -261,10 +376,10 @@ export function validateBasis(
 	value: unknown,
 	path: string,
 	issues: ValidationIssue[],
-): MomentRequirement[] {
+): { moments: MomentRequirement[]; layout: BasisLayout | null } {
 	if (typeof value !== 'object' || value === null) {
 		issues.push(issue(path, 'missing-basis', 'A basis generation is required.'));
-		return [];
+		return { moments: [], layout: null };
 	}
 	const basis = value as Record<string, unknown>;
 	if (!isNonEmptyString(basis.generation))
@@ -274,7 +389,9 @@ export function validateBasis(
 	for (const problem of validateSpectralModel(basis.spectral, `${path}.spectral`))
 		issues.push(problem);
 	validateMomentRequirements(basis.moments, `${path}.moments`, issues);
-	return Array.isArray(basis.moments) ? (basis.moments as MomentRequirement[]) : [];
+	const moments = Array.isArray(basis.moments) ? (basis.moments as MomentRequirement[]) : [];
+	const layout = validateBasisLayout(basis.layout, moments, `${path}.layout`, issues);
+	return { moments, layout };
 }
 
 export function validateNameList(
@@ -301,9 +418,12 @@ export function validateBlocks(
 	value: unknown,
 	path: string,
 	cellIds: ReadonlySet<string>,
+	cells: ReadonlyMap<string, PartitionCellInfo>,
 	sources: ReadonlySet<string>,
 	replicates: ReadonlySet<string>,
 	basisMoments: readonly MomentRequirement[],
+	basisLayout: BasisLayout | null,
+	rootCounts: ReadonlyMap<string, RootCountInfo>,
 	issues: ValidationIssue[],
 ) {
 	if (!Array.isArray(value)) {
@@ -313,9 +433,21 @@ export function validateBlocks(
 	const blockKeys = new Set<string>();
 	value.forEach((block, index) => {
 		const base = `${path}[${index}]`;
-		validateBlock(block, base, cellIds, sources, replicates, basisMoments, issues);
+		validateBlock(
+			block,
+			base,
+			cellIds,
+			cells,
+			sources,
+			replicates,
+			basisMoments,
+			basisLayout,
+			rootCounts,
+			issues,
+		);
+		if (typeof block !== 'object' || block === null) return;
 		const b = block as Record<string, unknown>;
-		const key = `${String(b.sourceId)}|${String(b.replicateId)}|${String(b.leafId)}`;
+		const key = JSON.stringify([b.sourceId, b.replicateId, b.leafId]);
 		if (blockKeys.has(key))
 			issues.push(issue(base, 'duplicate-block', 'A source/replicate/leaf block must be unique.'));
 		blockKeys.add(key);

@@ -102,6 +102,9 @@ export type RootTransaction = {
 	readonly identityVersion: G4IdentityVersion;
 	readonly sourceId: string;
 	readonly replicateId: string;
+	/** Declared randomization/design identity joined to the source stratum and replay manifest. */
+	readonly designEpoch: string;
+	readonly randomizationId: string;
 	readonly ordinal: number;
 	readonly proposalId: string;
 	readonly snapshotKey: string;

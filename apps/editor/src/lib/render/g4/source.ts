@@ -29,6 +29,7 @@ export {
 	createRootTransaction,
 	readRootTransaction,
 	rootTransactionKey,
+	validateRootAgainstSourceStratum,
 	validateRootTransaction,
 	type DescendantEvent,
 	type DescendantOutcome,
@@ -39,6 +40,7 @@ export {
 	type RootAdmissionResult,
 	type RootDescendant,
 	type RootExclusion,
+	type RootNormalizationCount,
 	type RootTransaction,
 	type RootTransactionStatus,
 	type SinkEvent,
@@ -46,6 +48,8 @@ export {
 } from './source-root';
 
 export type CompleteRootRange = {
+	/** Replicate stream this committed range belongs to. */
+	readonly replicateId: string;
 	/** First root ordinal, inclusive. Ordinals are stable stream positions. */
 	readonly firstOrdinal: number;
 	/** Number of roots in this range; misses are included in the count. */
@@ -93,12 +97,20 @@ export function validateCompleteRootRange(value: unknown, path = '$'): Validatio
 		return issues;
 	}
 	const range = value as Record<string, unknown>;
+	if (!isNonEmptyString(range.replicateId))
+		issues.push(
+			issue(
+				`${path}.replicateId`,
+				'missing-range-replicate',
+				'A committed range must identify its replicate stream.',
+			),
+		);
 	if (!isNonNegativeInteger(range.firstOrdinal))
 		issues.push(
 			issue(
 				`${path}.firstOrdinal`,
 				'invalid-first-ordinal',
-				'First ordinal must be a nonnegative integer.',
+				'First ordinal must be a nonnegative safe integer.',
 			),
 		);
 	if (!isPositiveInteger(range.count))
@@ -107,6 +119,18 @@ export function validateCompleteRootRange(value: unknown, path = '$'): Validatio
 				`${path}.count`,
 				'invalid-root-count',
 				'A complete range must contain at least one root.',
+			),
+		);
+	if (
+		isNonNegativeInteger(range.firstOrdinal) &&
+		isPositiveInteger(range.count) &&
+		!Number.isSafeInteger(range.firstOrdinal + range.count)
+	)
+		issues.push(
+			issue(
+				`${path}.count`,
+				'range-endpoint-overflow',
+				'Range endpoint exceeds the safe integer range.',
 			),
 		);
 	if (range.complete !== true)
@@ -118,6 +142,60 @@ export function validateCompleteRootRange(value: unknown, path = '$'): Validatio
 			),
 		);
 	return issues;
+}
+
+function validateStratumRanges(
+	ranges: unknown,
+	replicateIds: ReadonlySet<string>,
+	path: string,
+	issues: ValidationIssue[],
+): number {
+	let rangeTotal = 0;
+	if (!Array.isArray(ranges)) {
+		issues.push(issue(`${path}.ranges`, 'missing-ranges', 'Complete root ranges are required.'));
+		return rangeTotal;
+	}
+	const intervals = new Map<string, { start: number; end: number; index: number }[]>();
+	ranges.forEach((entry, index) => {
+		const base = `${path}.ranges[${index}]`;
+		if (typeof entry !== 'object' || entry === null) {
+			issues.push(issue(base, 'invalid-root-range', 'A complete root range must be an object.'));
+			return;
+		}
+		for (const problem of validateCompleteRootRange(entry, base)) issues.push(problem);
+		const range = entry as Record<string, unknown>;
+		if (isNonEmptyString(range.replicateId) && !replicateIds.has(range.replicateId))
+			issues.push(
+				issue(
+					`${base}.replicateId`,
+					'unknown-range-replicate',
+					'Range replicate is not declared on the stratum.',
+				),
+			);
+		if (isNonNegativeInteger(range.firstOrdinal) && isPositiveInteger(range.count)) {
+			const end = range.firstOrdinal + range.count;
+			if (!Number.isSafeInteger(end)) return;
+			rangeTotal += range.count;
+			const key = String(range.replicateId);
+			const list = intervals.get(key) ?? [];
+			list.push({ start: range.firstOrdinal, end, index });
+			intervals.set(key, list);
+		}
+	});
+	for (const list of intervals.values()) {
+		list.sort((a, b) => a.start - b.start || a.end - b.end);
+		for (let i = 1; i < list.length; i += 1) {
+			if (list[i]!.start < list[i - 1]!.end)
+				issues.push(
+					issue(
+						`${path}.ranges[${list[i]!.index}]`,
+						'overlapping-root-range',
+						'Root ranges must not overlap within a replicate stream.',
+					),
+				);
+		}
+	}
+	return rangeTotal;
 }
 
 export function validateSourceStratum(value: unknown, path = '$'): ValidationIssue[] {
@@ -183,6 +261,7 @@ export function validateSourceStratum(value: unknown, path = '$'): ValidationIss
 			);
 	}
 	const replicates = s.replicates;
+	const replicateIds = new Set<string>();
 	if (!Array.isArray(replicates) || replicates.length === 0) {
 		issues.push(
 			issue(
@@ -192,7 +271,6 @@ export function validateSourceStratum(value: unknown, path = '$'): ValidationIss
 			),
 		);
 	} else {
-		const replicateIds = new Set<string>();
 		const randomizationIds = new Set<string>();
 		replicates.forEach((entry, index) => {
 			const r = entry as Record<string, unknown>;
@@ -229,29 +307,7 @@ export function validateSourceStratum(value: unknown, path = '$'): ValidationIss
 			else randomizationIds.add(r.randomizationId);
 		});
 	}
-	let rangeTotal = 0;
-	const ordinals = new Set<number>();
-	if (!Array.isArray(s.ranges)) {
-		issues.push(issue(`${path}.ranges`, 'missing-ranges', 'Complete root ranges are required.'));
-	} else {
-		s.ranges.forEach((entry, index) => {
-			const base = `${path}.ranges[${index}]`;
-			for (const problem of validateCompleteRootRange(entry, base)) issues.push(problem);
-			const range = entry as Record<string, unknown>;
-			if (isNonNegativeInteger(range.firstOrdinal) && isPositiveInteger(range.count)) {
-				rangeTotal += range.count;
-				for (
-					let ordinal = range.firstOrdinal;
-					ordinal < range.firstOrdinal + range.count;
-					ordinal += 1
-				) {
-					if (ordinals.has(ordinal))
-						issues.push(issue(base, 'overlapping-root-range', 'Root ranges must not overlap.'));
-					ordinals.add(ordinal);
-				}
-			}
-		});
-	}
+	const rangeTotal = validateStratumRanges(s.ranges, replicateIds, path, issues);
 	const counts = s.counts as Record<string, unknown> | undefined;
 	if (typeof counts !== 'object' || counts === null) {
 		issues.push(issue(`${path}.counts`, 'missing-counts', 'Root counts are required.'));

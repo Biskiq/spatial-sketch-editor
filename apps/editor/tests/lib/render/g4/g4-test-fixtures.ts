@@ -4,8 +4,10 @@ import {
 	pathMask,
 	type CoverageMask,
 } from '$lib/render/g4/coverage';
+import type { BasisChannel, BasisLayout } from '$lib/render/g4/moment-validation';
 import {
 	createResponseDescriptor,
+	type MomentRequirement,
 	type ResponseDescriptor,
 } from '$lib/render/g4/response';
 import type { FieldUnits, SourceUnits, SpectralModel } from '$lib/render/g4/units';
@@ -40,6 +42,80 @@ export const radianceUnits: FieldUnits = {
 	unit: 'W/(m2*sr)',
 	source: radiometricUnits,
 };
+
+export const incidentDensityUnits: FieldUnits = {
+	unitsVersion: 1,
+	measure: 'incident-density',
+	unit: 'W/m2',
+	source: radiometricUnits,
+};
+
+export const exitanceUnits: FieldUnits = {
+	unitsVersion: 1,
+	measure: 'exitance',
+	unit: 'W/m2',
+	source: radiometricUnits,
+};
+
+const MOMENT_CHANNEL_SHAPES: Readonly<Record<MomentRequirement, readonly BasisChannel[]>> = {
+	'incident-rgb': [
+		{ id: 'rgb-r', moment: 'incident-rgb', kind: 'linear-rgb', signed: false, unit: 'W' },
+		{ id: 'rgb-g', moment: 'incident-rgb', kind: 'linear-rgb', signed: false, unit: 'W' },
+		{ id: 'rgb-b', moment: 'incident-rgb', kind: 'linear-rgb', signed: false, unit: 'W' },
+	],
+	'incident-power': [
+		{ id: 'power', moment: 'incident-power', kind: 'power', signed: false, unit: 'W' },
+	],
+	'incident-signed-dual': [
+		{ id: 'signed-dual', moment: 'incident-signed-dual', kind: 'signed-dual', signed: true, unit: 'W' },
+	],
+	'spectral-incident-basis': [
+		{ id: 'inc-b1', moment: 'spectral-incident-basis', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'inc-b2', moment: 'spectral-incident-basis', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'inc-b3', moment: 'spectral-incident-basis', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	'spectral-material-response': [
+		{ id: 'mat-r1', moment: 'spectral-material-response', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	'coupled-dielectric-incident-factor': [
+		{ id: 'coupled-inc', moment: 'coupled-dielectric-incident-factor', kind: 'power', signed: false, unit: 'W' },
+	],
+	'coupled-dielectric-exit-factor': [
+		{ id: 'coupled-exit', moment: 'coupled-dielectric-exit-factor', kind: 'power', signed: false, unit: 'W' },
+	],
+	'charlie-joint-events': [
+		{ id: 'sheen-1', moment: 'charlie-joint-events', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'sheen-2', moment: 'charlie-joint-events', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'sheen-3', moment: 'charlie-joint-events', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	'directional-samples': [
+		{ id: 'dir-1', moment: 'directional-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'dir-2', moment: 'directional-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'dir-3', moment: 'directional-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	'angular-bins': [
+		{ id: 'bin-1', moment: 'angular-bins', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'bin-2', moment: 'angular-bins', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'bin-3', moment: 'angular-bins', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	'dispersive-wavelength-samples': [
+		{ id: 'disp-1', moment: 'dispersive-wavelength-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'disp-2', moment: 'dispersive-wavelength-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+		{ id: 'disp-3', moment: 'dispersive-wavelength-samples', kind: 'spectral-coefficient', signed: false, unit: 'W' },
+	],
+	replay: [{ id: 'replay', moment: 'replay', kind: 'power', signed: false, unit: 'W' }],
+};
+
+export function basisLayoutFor(moments: readonly MomentRequirement[]): BasisLayout {
+	const channels = moments.flatMap((moment) => MOMENT_CHANNEL_SHAPES[moment] ?? []);
+	return { layoutVersion: 1, dimension: channels.length, channels };
+}
+
+export function zeroVectorForMoment(moment: MomentRequirement): number | number[] {
+	const shape = MOMENT_CHANNEL_SHAPES[moment] ?? [];
+	if (shape.length === 1) return 1;
+	return shape.map(() => 1);
+}
 
 export function fullCoverage(): CoverageMask {
 	return createCoverageMask({

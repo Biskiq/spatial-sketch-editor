@@ -40,6 +40,13 @@ export type G4ProductToken = {
 	readonly token: string;
 };
 
+/** Rotate the per-attempt token while preserving immutable request identity. */
+export function rotateProductTokenAttempt(token: G4ProductToken, attempt: number): G4ProductToken {
+	if (!isNonNegativeInteger(attempt)) throw new Error('Attempt must be a nonnegative integer.');
+	const base = token.token.replace(/#retry:\d+$/, '');
+	return { ...token, token: attempt === 0 ? base : `${base}#retry:${attempt}` };
+}
+
 export function validateProductToken(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
 	if (typeof value !== 'object' || value === null) {

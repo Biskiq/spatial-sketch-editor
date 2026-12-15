@@ -31,9 +31,11 @@ import {
 	type ValidationResult,
 } from './contract';
 import {
+	SAMPLING_PURPOSES,
 	seedIdentityKey,
 	validateSeedIdentity,
 	type RandomRole,
+	type SamplingPurpose,
 	type SeedIdentity,
 	type SeedStream,
 } from './randomization';
@@ -67,6 +69,7 @@ export type ReplayManifest = {
 	readonly proposals: readonly ReplayProposal[];
 	readonly random: {
 		readonly designEpoch: string;
+		readonly purpose: SamplingPurpose;
 		readonly replicates: readonly {
 			readonly replicateId: string;
 			readonly randomizationId: string;
@@ -274,6 +277,14 @@ function validateManifestRandom(
 		if (!isNonEmptyString(random.designEpoch))
 			issues.push(
 				issue(`${path}.random.designEpoch`, 'invalid-design-epoch', 'Design epoch is required.'),
+			);
+		if (!SAMPLING_PURPOSES.includes(random.purpose as SamplingPurpose))
+			issues.push(
+				issue(
+					`${path}.random.purpose`,
+					'invalid-sampling-purpose',
+					'Replay manifest needs a declared sampling purpose.',
+				),
 			);
 		if (random.rejectionStreams !== 'separate-named')
 			issues.push(
@@ -499,17 +510,6 @@ export function replaySeedIdentity(
 	replicateId: string,
 	stream: SeedStream,
 ): ValidationResult<SeedIdentity> {
-	const identity: SeedIdentity = {
-		identityVersion: G4_IDENTITY_VERSION,
-		recipeKey: manifest.recipeKey,
-		role,
-		designEpoch: manifest.random.designEpoch,
-		replicateId,
-		sourceId,
-		stream,
-	};
-	const issues = validateSeedIdentity(identity);
-	if (issues.length) return { ok: false, issues };
 	if (!manifest.sourceIds.includes(sourceId))
 		return {
 			ok: false,
@@ -521,7 +521,8 @@ export function replaySeedIdentity(
 				),
 			],
 		};
-	if (!manifest.random.replicates.some((entry) => entry.replicateId === replicateId))
+	const replicate = manifest.random.replicates.find((entry) => entry.replicateId === replicateId);
+	if (!replicate)
 		return {
 			ok: false,
 			issues: [
@@ -532,6 +533,34 @@ export function replaySeedIdentity(
 				),
 			],
 		};
+	const range = manifest.ranges.find(
+		(entry) => entry.sourceId === sourceId && entry.replicateId === replicateId,
+	);
+	if (!range)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					'$.ranges',
+					'unknown-replay-range',
+					'Replay source and replicate need a declared committed range.',
+				),
+			],
+		};
+	const identity: SeedIdentity = {
+		identityVersion: G4_IDENTITY_VERSION,
+		recipeKey: manifest.recipeKey,
+		role,
+		purpose: manifest.random.purpose,
+		designEpoch: manifest.random.designEpoch,
+		randomizationId: replicate.randomizationId,
+		replicateId,
+		sourceId,
+		sequenceId: range.sequenceId,
+		stream,
+	};
+	const issues = validateSeedIdentity(identity);
+	if (issues.length) return { ok: false, issues };
 	return { ok: true, value: identity };
 }
 

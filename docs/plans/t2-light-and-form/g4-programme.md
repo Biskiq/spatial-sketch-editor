@@ -13,7 +13,7 @@ controls are added.
 | Read in order | Authority |
 | --- | --- |
 | [Decision record and contracts](./g4-architecture.md) | Shared measure, transport, reconstruction, ownership, statistics, lifecycle and admission |
-| [Stage 1a frozen foundations](./g4-foundations.md) | Implemented contracts, review clarifications, verification and fresh-agent 1b handoff |
+| [Stage 1a frozen foundations](./g4-foundations.md) | Implemented contracts, review clarifications, post-review corrections, verification and fresh-agent 1b handoff |
 | [Evidence and code audit](./g4-adjudications.md) · [executable fixture](./fixtures/g4-contract-fixtures.mjs) | What can be reproduced now, what changed and what remains to prove |
 | [Sequence](#implementation-sequence) · [qualification](#qualification-contract) · [register](#research-coverage-register) · [handoff](#deepseek-handoff) | Future work, independent gates, decision rights and evidence |
 | [Commission](./directional-optics.md#g4--caustic-flux-on-actual-receivers) · [original brief](./g4-caustics.md) · [advisor questions](./g4-advisor-packets.md) | Outcome and historical inputs. The new decision record supersedes their conflicting prescriptions. |
@@ -199,7 +199,7 @@ across all three. Record evidence and any revised disposition by ID at each chec
 
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
-| F1 | Directional records and gathers | 4a | W3, W4 | Build · bounded event reference and U gather independent of Q gate. 1a frozen contract: U query containment in simple validated support polygons, barycentric original-triangle binding with S1 chart continuity, matching leaf/snapshot/field/response/material generations, evidence-consistent sampled-zero versus missing-evidence/unsupported fallback, source-filter checks, per-source kernels and separately attributable contributions for gain recombination |
+| F1 | Directional records and gathers | 4a | W3, W4 | Build · bounded event reference and U gather independent of Q gate. 1a frozen contract: discriminated incident payloads, U query containment in simple validated support polygons, barycentric original-triangle binding with S1 chart continuity and implicit group `-1`, matching leaf/snapshot/field/response/material/frame generations, evidence-consistent sampled-zero versus missing-evidence/unsupported fallback, source-filter checks, per-source kernels with deep-copied frozen outputs and separately attributable contributions for gain recombination |
 | F2 | Sufficient moments for separable receivers | 4a | W4 | Compare · incident/exit factorization including layer attenuation |
 | F3 | Lambertian, coupled dielectric diffuse and Charlie sheen qualified independently | 4a, 4c | W4 | Build · U4, each target requires independent evidence |
 | F4 | State-gated suffixes and terminal control | 3b, 4c | W3 | Build · U3, qualify full walk before considering fallback. 1a frozen contract: forward terminal/continuation outcomes, mixed-receiver S continuation, explicit fallback reasons and reverse walk state; full state-gated walk and fallback qualification remain pending |
@@ -232,12 +232,12 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | ID | Obligation | Checkpoint | Witness | Disposition |
 | --- | --- | --- | --- | --- |
 | H1 | Effective sample size and zero-hit variance | 2c | W2 | Build · occupancy and root-level sum and mean variance |
-| H2 | Independent replicates, covariance | 1a, 4c | W4, W5 | Build · Welford, channel, cell and gain covariance |
+| H2 | Independent replicates, covariance | 1a, 4c | W4, W5 | Build · Welford, channel, cell and gain covariance. 1a frozen contract: seed identities bind purpose, design epoch, resolved randomization id, replicate, source and sequence independently |
 | H3 | Deterministic bias versus statistical confidence separated | 2c, 6b | W2, W6 | Verify · separate systematic and confidence budgets |
 | H4 | Convergence diagnostics and uncertainty reporting | 2c, 6a | W2, W4 | Build · radii, ESS, z-scores, CIs and floors |
 | H5 | Matched performance comparisons | 5c, 6b | W5, W8 | Verify · matched accuracy and paired total costs |
 | H6 | Do not treat correlated samples as independent | 1a, 5a | W4, W5 | Verify · bundles, split histories, shared scrambles and paired edits |
-| H7 | Energy/uncertainty thresholds and memory accounting complete | 6b | W1, W8 | Verify · both energy ledgers and simultaneous peak. 1a frozen contract: simultaneous multi-plan CPU/GPU admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources, retained live generations, common phase timelines and refusal details; thresholds remain pending 6b |
+| H7 | Energy/uncertainty thresholds and memory accounting complete | 6b | W1, W8 | Verify · both energy ledgers and simultaneous peak. 1a frozen contract: simultaneous multi-plan CPU/GPU admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources, retained live generations, every listed live entry charged even in inactive phases, structurally compared ordered phase lists, common phase timelines and refusal details; thresholds remain pending 6b |
 | H8 | Independence of design, selection, estimation and external audit | 1a, 6b | W5 | Verify · repeated end-to-end qualification versus conditional intervals |
 
 ### I · Integration and lifecycle
@@ -246,11 +246,11 @@ across all three. Record evidence and any revised disposition by ID at each chec
 | --- | --- | --- | --- | --- |
 | I1 | Retained world-space products through the existing worker | 2a, 2c | W8 | Build · one installed scene, resumable deterministic root transactions |
 | I2 | Stage and Live Preview on both backends | 3c, 6a | W7 | Build · actual backend and detached Preview evidence |
-| I3 | Invalidation, editing, resource lifetime, fallback | 2c, 6a | W8 | Build · input priority, edit classes, loss and current-key retry. 1a frozen contract: per-artifact `reuse-unconditional`/`reuse-conditional`/`invalidate`/`delegate` decisions, verified dependency proofs, conservative withholding for unknown dependencies and ordinary-owner delegation; roughness, IOR, absorption and lobe changes invalidate or withhold remote receivers and earlier misses unless proved |
+| I3 | Invalidation, editing, resource lifetime, fallback | 2c, 6a | W8 | Build · input priority, edit classes, loss and current-key retry. 1a frozen contract: per-artifact `reuse-unconditional`/`reuse-conditional`/`invalidate`/`delegate` decisions, edit-scoped verified dependency proofs, conservative withholding for unknown dependencies and ordinary-owner delegation; camera changes invalidate directional U; roughness, IOR, absorption and lobe changes invalidate or withhold remote receivers and earlier misses unless proved; refined/storage-pressure changes invalidate pending publications whose inputs change |
 | I4 | No isolated laboratory renderer | 6b | W7, W8 | Verify · same authored source and production bindings |
 | I5 | `B₀` byte-identity scoped to unchanged ordinary operators and representations | 3a, 5b | W6 | Verify · unchanged-system and new-generation controls |
 | I6 | Retained reproducible fixtures promoted to witnesses | 1b, 6b | W1–W8 | Verify · executable evidence with negative controls |
-| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1a, 6a | W8 | Build · reserve before dispatch, test rollback and replay. 1a frozen contract: required medium stacks, launch-event consistency, expected-child and contiguous split-index closure, malformed-entry refusal, executable branch ancestry, terminal/cancelled closure, unique sink event IDs, complete-root-only denominator admission, generation-safe simultaneous allocation phase admission and typed-array payload ownership via private copies
+| I7 | Source × replicate × moments, branches, score multiplicity and coexistence | 1a, 6a | W8 | Build · reserve before dispatch, test rollback and replay. 1a frozen contract: required medium stacks, launch-event consistency, specular-prefix eligibility for positive incident deposits, expected-child and contiguous split-index closure, malformed-entry refusal, executable branch ancestry, terminal/cancelled closure, unique sink event IDs, per-source/replicate complete-root normalization counts, generation-safe simultaneous allocation phase admission charging idle retained entries, and typed-array payload ownership via private copies
 | I8 | I1 scheduling and I2 logical page, validity and eviction interfaces | 3c, 6a | W7, W8 | Build · worker fairness, generation pinning, parent pages and live/prepared parity |
 
 ## Remaining decisions
@@ -284,12 +284,19 @@ research result may retire a method. It cannot silently retire a capability or w
    reservation failures. Specify the request/response state transitions, deterministic dimension
    and branch map, overlap and operator lease signatures, isolation of ordinary sums and pixel
    coverage tests. No fixed record layout is a prerequisite for the interface. The frozen 1a
-   contracts, review clarifications and handoff are recorded in [Stage 1a foundations](./g4-foundations.md).
+   contracts, review clarifications, post-review corrections and handoff are recorded in
+   [Stage 1a foundations](./g4-foundations.md). Consume the corrected basis layout, root prefix
+   and normalization, replay seed identity, query evidence/binding, directed restriction,
+   operator factor entries, publication binding and lifecycle token rules directly; do not
+   reconstruct their relationships from caller labels.
 3. For 1b run the [fixture command](./g4-adjudications.md#reproduction), port the assertions to
    the owning test families and build W1–W8 input manifests through L0. Start with W1–W3,
    W4's metamer and W7's primary-loss control. Add a tagged reference independent of production
    predicates, V1 exhaustive geometry control, direct spectral quadrature and a converged fine
-   solve. Require deliberately wrong alternatives to fail before measuring a production arm.
+   solve. Require deliberately wrong alternatives (wrong basis or stale identity, missing
+   specular prefix, unchanged randomization seed, withdrawn evidence admitted, conflicting
+   suffix owner, stale install/completion, reused kernel scratch, idle retained bytes omitted)
+   to fail before measuring a production arm.
 4. After 1a/1b, work on 2a and 2b against the frozen sink. Use the existing emitters, optics,
    transport, diffuse and skylight ownership boundaries. Start the first integration with one
    analytically checkable Q receiver and one S path. Demonstrate same-root chunk invariance and

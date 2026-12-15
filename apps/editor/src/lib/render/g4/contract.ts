@@ -126,11 +126,11 @@ export function isPositiveFinite(value: unknown): value is number {
 }
 
 export function isNonNegativeInteger(value: unknown): value is number {
-	return Number.isInteger(value) && (value as number) >= 0;
+	return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 export function isPositiveInteger(value: unknown): value is number {
-	return Number.isInteger(value) && (value as number) > 0;
+	return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
 export function isRgb(value: unknown): value is Rgb {

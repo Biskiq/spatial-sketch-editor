@@ -15,6 +15,7 @@ import {
 } from './contract';
 import {
 	G4_PRODUCT_KINDS,
+	rotateProductTokenAttempt,
 	validateProductToken,
 	type G4ProductKind,
 	type G4ProductToken,
@@ -129,6 +130,8 @@ export type LifecycleRecord = {
 	readonly status: G4LifecycleStatus;
 	readonly retryCount: number;
 	readonly productGeneration: number | null;
+	/** Cancellation or supersession revokes the token so late completions fail. */
+	readonly revoked: boolean;
 	readonly reason?: string;
 };
 
@@ -157,6 +160,16 @@ export function validateLifecycleRecord(value: unknown, path = '$'): ValidationI
 				'Product generation must be null or nonnegative.',
 			),
 		);
+	if (typeof r.revoked !== 'boolean')
+		issues.push(issue(`${path}.revoked`, 'invalid-revocation-flag', 'revoked must be boolean.'));
+	if ((r.status === 'cancelled' || r.status === 'superseded') && r.revoked !== true)
+		issues.push(
+			issue(
+				`${path}.revoked`,
+				'cancelled-token-not-revoked',
+				'Cancelled/superseded records must revoke token authority.',
+			),
+		);
 	if (r.status === 'failed' || r.status === 'refused') {
 		if (!isNonEmptyString(r.reason))
 			issues.push(
@@ -183,17 +196,104 @@ export function transitionLifecycleRecord(
 	if (baseIssues.length) return { ok: false, issues: baseIssues };
 	const transition = validateLifecycleTransition(record.status, next.status);
 	if (!transition.ok) return transition;
-	const retryCount = next.retryCount ?? record.retryCount;
+	let retryCount = next.retryCount ?? record.retryCount;
+	let token = record.token;
+	if (next.status === 'restarting') {
+		if (record.retryCount >= G4_WORKER_RETRY_RULE.maxRetries)
+			return {
+				ok: false,
+				issues: [
+					issue(
+						'$.status',
+						'retry-exhausted',
+						'Only one worker crash retry is permitted; restarting again is refused.',
+					),
+				],
+			};
+		retryCount = record.retryCount + 1;
+		if (next.retryCount !== undefined && next.retryCount !== retryCount)
+			return {
+				ok: false,
+				issues: [
+					issue(
+						'$.retryCount',
+						'retry-count-not-consumed',
+						'Restart must consume the retry budget atomically.',
+					),
+				],
+			};
+		token = rotateProductTokenAttempt(record.token, retryCount);
+	} else if (
+		record.status === 'restarting' &&
+		next.retryCount !== undefined &&
+		next.retryCount !== record.retryCount
+	) {
+		return {
+			ok: false,
+			issues: [
+				issue(
+					'$.retryCount',
+					'retry-count-mismatch',
+					'A restarted attempt keeps its consumed retry count.',
+				),
+			],
+		};
+	}
+	const revoked = record.revoked || next.status === 'cancelled' || next.status === 'superseded';
 	const candidate: LifecycleRecord = {
-		token: record.token,
+		token,
 		product: record.product,
 		status: next.status,
 		retryCount,
 		productGeneration:
 			next.productGeneration === undefined ? record.productGeneration : next.productGeneration,
+		revoked,
 		...(next.reason !== undefined ? { reason: next.reason } : {}),
 	};
 	const nextIssues = validateLifecycleRecord(candidate);
 	if (nextIssues.length) return { ok: false, issues: nextIssues };
 	return { ok: true, value: candidate };
+}
+
+/** Accept a worker completion only for the current live attempt identity. */
+export function acceptLifecycleCompletion(
+	record: LifecycleRecord,
+	completion: {
+		readonly token: G4ProductToken;
+		readonly status: G4LifecycleStatus;
+		readonly retryCount: number;
+	},
+): ValidationResult<true> {
+	const issues = validateLifecycleRecord(record);
+	if (record.revoked)
+		issues.push(
+			issue('$.revoked', 'token-revoked', 'Cancelled or superseded request token is revoked.'),
+		);
+	if (
+		completion.token.requestId !== record.token.requestId ||
+		completion.token.sessionEpoch !== record.token.sessionEpoch ||
+		completion.token.generation !== record.token.generation ||
+		completion.token.leaseId !== record.token.leaseId ||
+		completion.token.token !== record.token.token
+	)
+		issues.push(
+			issue(
+				'$.token',
+				'obsolete-attempt-token',
+				'Completion token does not match the current attempt.',
+			),
+		);
+	if (completion.retryCount !== record.retryCount)
+		issues.push(
+			issue(
+				'$.retryCount',
+				'obsolete-attempt-retry',
+				'Completion retry count does not match the current attempt.',
+			),
+		);
+	if (record.status === 'released')
+		issues.push(
+			issue('$.status', 'already-released', 'A released request accepts no further completions.'),
+		);
+	return issues.length ? { ok: false, issues } : { ok: true, value: true };
 }

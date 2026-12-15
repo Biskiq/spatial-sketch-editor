@@ -137,6 +137,8 @@ export type InvalidationCause =
 export type ResponseSpanRow = {
 	readonly query: ResponseSpanQuery;
 	readonly requiredMoments: readonly MomentRequirement[];
+	/** Sufficient alternative moment sets (for example replay instead of samples). */
+	readonly alternativeRequiredMoments?: readonly (readonly MomentRequirement[])[];
 	readonly canChange: readonly ReuseInput[];
 	readonly invalidates: readonly InvalidationCause[];
 	readonly limit: string;

@@ -1,10 +1,10 @@
 /**
  * G4 · stable half-open tie rule for score domains.
  *
- * Score ownership uses half-open intervals `[start, end)`: a boundary coordinate
- * belongs to the interval that starts at it and never to the interval that ends
- * at it. Intervals must not overlap, and the result is independent of input
- * order because matching is deterministic and validated.
+ * Score ownership uses half-open intervals `[start, end)` per coordinate domain.
+ * Exact boundary equality belongs to the interval that starts there and never to
+ * the interval that ends there. Intervals must not overlap in any domain, with
+ * no epsilon tolerance, and the result is independent of input order.
  */
 import {
 	issue,
@@ -16,7 +16,7 @@ import {
 
 export type ScoreTieInterval = {
 	readonly leafId: string;
-	/** Optional second coordinate domain (chart/axis) preserving stable tie identity. */
+	/** Second coordinate domain (chart/axis) preserving stable tie identity. */
 	readonly domainKey: string;
 	readonly start: number;
 	readonly end: number;
@@ -28,15 +28,15 @@ export function validateScoreTieIntervals(intervals: unknown, path = '$'): Valid
 		issues.push(issue(path, 'missing-tie-intervals', 'Tie intervals must be a list.'));
 		return issues;
 	}
-	const intervalsTyped: { start: number; end: number; index: number }[] = [];
+	const byDomain = new Map<string, { start: number; end: number; index: number }[]>();
 	const keys = new Set<string>();
 	intervals.forEach((raw, index) => {
 		const base = `${path}[${index}]`;
-		const entry = raw as Record<string, unknown>;
-		if (typeof entry !== 'object' || entry === null) {
+		if (typeof raw !== 'object' || raw === null) {
 			issues.push(issue(base, 'invalid-tie-interval', 'Tie interval must be an object.'));
 			return;
 		}
+		const entry = raw as Record<string, unknown>;
 		if (!isNonEmptyString(entry.leafId))
 			issues.push(issue(`${base}.leafId`, 'invalid-leaf-id', 'Tie interval leaf id is required.'));
 		if (!isNonEmptyString(entry.domainKey))
@@ -52,25 +52,32 @@ export function validateScoreTieIntervals(intervals: unknown, path = '$'): Valid
 				issues.push(
 					issue(`${base}`, 'empty-tie-interval', 'Tie interval must have positive length.'),
 				);
-			intervalsTyped.push({ start: entry.start, end: entry.end, index });
+			if (isNonEmptyString(entry.domainKey)) {
+				const list = byDomain.get(entry.domainKey) ?? [];
+				list.push({ start: entry.start, end: entry.end, index });
+				byDomain.set(entry.domainKey, list);
+			}
 		}
-		const key = `${String(entry.leafId)}|${String(entry.domainKey)}|${String(entry.start)}|${String(entry.end)}`;
+		const key = JSON.stringify([entry.leafId, entry.domainKey, entry.start, entry.end]);
 		if (keys.has(key))
 			issues.push(issue(base, 'duplicate-tie-interval', 'Tie intervals must be unique.'));
 		keys.add(key);
 	});
-	intervalsTyped.sort((a, b) => a.start - b.start || a.end - b.end || a.index - b.index);
-	for (let i = 1; i < intervalsTyped.length; i += 1) {
-		const previous = intervalsTyped[i - 1]!;
-		const current = intervalsTyped[i]!;
-		if (current.start < previous.end - 1e-12)
-			issues.push(
-				issue(
-					`${path}[${current.index}]`,
-					'overlapping-tie-interval',
-					'Half-open score intervals must not overlap; refine the partition instead of relying on overlap order.',
-				),
-			);
+	for (const [domainKey, list] of byDomain) {
+		list.sort((a, b) => a.start - b.start || a.end - b.end || a.index - b.index);
+		for (let i = 1; i < list.length; i += 1) {
+			const previous = list[i - 1]!;
+			const current = list[i]!;
+			// Half-open overlap is exact: [a,b) and [c,d) intersect iff c < b.
+			if (current.start < previous.end)
+				issues.push(
+					issue(
+						`${path}[${current.index}]`,
+						'overlapping-tie-interval',
+						`Half-open intervals overlap in domain ${domainKey}; refine the partition instead of relying on input order.`,
+					),
+				);
+		}
 	}
 	return issues;
 }

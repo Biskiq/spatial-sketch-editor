@@ -198,6 +198,15 @@ export function copyBytes(payloadInput: unknown): Uint8Array {
 	return copy;
 }
 
+/** Reconstitute a fresh wrapper from bytes at a realm/worker boundary. */
+export function transferBytePayload(payloadInput: unknown): OwnedBytePayload {
+	const bytes = copyBytes(payloadInput);
+	return createBytePayload(
+		(assertValid('OwnedBytePayload', readBytePayload(payloadInput)) as OwnedBytePayload).format,
+		bytes,
+	);
+}
+
 /** True only when both frozen wrappers share the same owned payload record. */
 export function sameBytePayload(a: unknown, b: unknown): boolean {
 	if (a === b) return validateBytePayload(a).length === 0;

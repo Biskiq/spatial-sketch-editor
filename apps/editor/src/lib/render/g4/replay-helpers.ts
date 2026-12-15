@@ -2,7 +2,8 @@
  * G4 · replay range validation helper.
  *
  * Shared range checks stay in one place so the replay manifest and field page
- * reject the same incomplete, overlapping or undeclared ranges.
+ * reject the same incomplete, overlapping or undeclared ranges. Intervals are
+ * sorted half-open ranges; work scales with ranges, not emitted roots.
  */
 import {
 	issue,
@@ -28,14 +29,14 @@ export function validateReadRanges(
 	path = '$.ranges',
 ): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
-	const occupied = new Map<string, Set<number>>();
+	const intervals = new Map<string, { start: number; end: number; index: number }[]>();
 	ranges.forEach((raw, index) => {
 		const base = `${path}[${index}]`;
-		const range = raw as Record<string, unknown>;
-		if (typeof range !== 'object' || range === null) {
+		if (typeof raw !== 'object' || raw === null) {
 			issues.push(issue(base, 'invalid-replay-range', 'A replay range must be an object.'));
 			return;
 		}
+		const range = raw as Record<string, unknown>;
 		if (!isNonEmptyString(range.sourceId) || !sources.has(range.sourceId))
 			issues.push(
 				issue(`${base}.sourceId`, 'unknown-range-source', 'Replay range source is not declared.'),
@@ -57,7 +58,7 @@ export function validateReadRanges(
 				issue(
 					`${base}.firstOrdinal`,
 					'invalid-first-ordinal',
-					'First ordinal must be a nonnegative integer.',
+					'First ordinal must be a nonnegative safe integer.',
 				),
 			);
 		if (!isPositiveInteger(range.count))
@@ -73,25 +74,35 @@ export function validateReadRanges(
 				),
 			);
 		if (isNonNegativeInteger(range.firstOrdinal) && isPositiveInteger(range.count)) {
-			const sequenceKey = `${String(range.sourceId)}|${String(range.replicateId)}|${String(range.sequenceId)}`;
-			const ordinals = occupied.get(sequenceKey) ?? new Set<number>();
-			for (
-				let ordinal = range.firstOrdinal;
-				ordinal < range.firstOrdinal + range.count;
-				ordinal += 1
-			) {
-				if (ordinals.has(ordinal))
-					issues.push(
-						issue(
-							base,
-							'overlapping-replay-range',
-							'Replay ranges must not overlap within a source/replicate/sequence.',
-						),
-					);
-				ordinals.add(ordinal);
+			const end = range.firstOrdinal + range.count;
+			if (!Number.isSafeInteger(end)) {
+				issues.push(
+					issue(
+						`${base}.count`,
+						'range-endpoint-overflow',
+						'Range endpoint exceeds safe integer range.',
+					),
+				);
+				return;
 			}
-			occupied.set(sequenceKey, ordinals);
+			const sequenceKey = JSON.stringify([range.sourceId, range.replicateId, range.sequenceId]);
+			const list = intervals.get(sequenceKey) ?? [];
+			list.push({ start: range.firstOrdinal, end, index });
+			intervals.set(sequenceKey, list);
 		}
 	});
+	for (const list of intervals.values()) {
+		list.sort((a, b) => a.start - b.start || a.end - b.end);
+		for (let i = 1; i < list.length; i += 1) {
+			if (list[i]!.start < list[i - 1]!.end)
+				issues.push(
+					issue(
+						`${path}[${list[i]!.index}]`,
+						'overlapping-replay-range',
+						'Replay ranges must not overlap within a source/replicate/sequence.',
+					),
+				);
+		}
+	}
 	return issues;
 }

@@ -240,6 +240,8 @@ function validatePhases(
 				issues.push(
 					issue(idPath, 'phase-references-dead-entry', 'A phase lists only live entries.'),
 				);
+			// Inactive phases describe execution activity, never residency exemption:
+			// every listed live entry is charged regardless of the phase.active flag.
 			referencedLive.add(id);
 		});
 		for (const id of ids) {
@@ -381,7 +383,9 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 	}
 	const owner = plans[0]!.sharedHeadroomOwner;
 	const headroom = plans[0]!.headroomBytes;
-	const phaseSignature = plans[0]!.phases.map((phase) => phase.name).join('|');
+	const orderedPhases = (plan: AllocationPlan) =>
+		JSON.stringify(plan.phases.map((phase) => phase.name));
+	const phaseSignature = plans[0]!.phases.map((phase) => phase.name);
 	const planIds = new Set<string>();
 	const shared = new Map<
 		string,
@@ -415,12 +419,12 @@ export function validateSharedHeadroom(plans: readonly AllocationPlan[]): Valida
 					'All plans in a frame share the same headroom reservation.',
 				),
 			);
-		if (plan.phases.map((phase) => phase.name).join('|') !== phaseSignature)
+		if (orderedPhases(plan) !== JSON.stringify(phaseSignature))
 			issues.push(
 				issue(
 					`$[${index}].phases`,
 					'phase-timeline-mismatch',
-					'Overlapping plans need identical ordered phase timelines.',
+					'Overlapping plans need identical ordered phase timelines (including length).',
 				),
 			);
 		for (const entry of plan.entries ?? []) {

@@ -1,8 +1,10 @@
 /**
  * G4 · field page range, root-count, retention and boundary validation.
  *
- * Complete sample ranges, root counts, retention metadata and boundary links
- * are checked with the same issue vocabulary as the field page validator.
+ * Complete sample ranges are compared as sorted half-open intervals per
+ * source/replicate/sequence domain. Validation cost scales with the number of
+ * ranges, not the number of emitted ordinals, and safe-integer endpoints are
+ * required. Root counts and ranges are reconciled in both directions.
  */
 import {
 	issue,
@@ -12,7 +14,7 @@ import {
 	isPositiveInteger,
 	type ValidationIssue,
 } from './contract';
-import { validateBoundaryLink } from './field-page-validation';
+import { validateBoundaryLink, type RootCountInfo } from './field-page-validation';
 
 export function validateRanges(
 	value: unknown,
@@ -26,14 +28,14 @@ export function validateRanges(
 		issues.push(issue(path, 'missing-sample-ranges', 'Complete sample ranges are required.'));
 		return rangeTotals;
 	}
-	const occupied = new Map<string, Set<number>>();
+	const intervals = new Map<string, { start: number; end: number; index: number }[]>();
 	value.forEach((entry, index) => {
 		const base = `${path}[${index}]`;
-		const r = entry as Record<string, unknown>;
-		if (typeof r !== 'object' || r === null) {
+		if (typeof entry !== 'object' || entry === null) {
 			issues.push(issue(base, 'invalid-sample-range', 'A sample range must be an object.'));
 			return;
 		}
+		const r = entry as Record<string, unknown>;
 		if (!isNonEmptyString(r.sourceId) || !sources.has(r.sourceId))
 			issues.push(
 				issue(`${base}.sourceId`, 'unknown-range-source', 'Sample range source is not declared.'),
@@ -55,7 +57,7 @@ export function validateRanges(
 				issue(
 					`${base}.firstOrdinal`,
 					'invalid-first-ordinal',
-					'First ordinal must be a nonnegative integer.',
+					'First ordinal must be a nonnegative safe integer.',
 				),
 			);
 		if (!isPositiveInteger(r.count))
@@ -66,25 +68,39 @@ export function validateRanges(
 			issues.push(
 				issue(`${base}.complete`, 'incomplete-sample-range', 'Sample ranges must be complete.'),
 			);
-		const key = `${String(r.sourceId)}|${String(r.replicateId)}`;
 		if (isNonNegativeInteger(r.firstOrdinal) && isPositiveInteger(r.count)) {
-			rangeTotals.set(key, (rangeTotals.get(key) ?? 0) + r.count);
-			const sequenceKey = `${key}|${String(r.sequenceId)}`;
-			const ordinals = occupied.get(sequenceKey) ?? new Set<number>();
-			for (let ordinal = r.firstOrdinal; ordinal < r.firstOrdinal + r.count; ordinal += 1) {
-				if (ordinals.has(ordinal))
-					issues.push(
-						issue(
-							base,
-							'overlapping-sample-range',
-							'Sample ranges must not overlap within a source/replicate/sequence.',
-						),
-					);
-				ordinals.add(ordinal);
+			const key = JSON.stringify([r.sourceId, r.replicateId]);
+			const end = r.firstOrdinal + r.count;
+			if (!Number.isSafeInteger(end)) {
+				issues.push(
+					issue(
+						`${base}.count`,
+						'range-endpoint-overflow',
+						'Range endpoint exceeds safe integer range.',
+					),
+				);
+			} else {
+				rangeTotals.set(key, (rangeTotals.get(key) ?? 0) + r.count);
+				const sequenceKey = JSON.stringify([r.sourceId, r.replicateId, r.sequenceId]);
+				const list = intervals.get(sequenceKey) ?? [];
+				list.push({ start: r.firstOrdinal, end, index });
+				intervals.set(sequenceKey, list);
 			}
-			occupied.set(sequenceKey, ordinals);
 		}
 	});
+	for (const list of intervals.values()) {
+		list.sort((a, b) => a.start - b.start || a.end - b.end);
+		for (let i = 1; i < list.length; i += 1) {
+			if (list[i]!.start < list[i - 1]!.end)
+				issues.push(
+					issue(
+						`${path}[${list[i]!.index}]`,
+						'overlapping-sample-range',
+						'Sample ranges must not overlap within a source/replicate/sequence.',
+					),
+				);
+		}
+	}
 	return rangeTotals;
 }
 
@@ -95,21 +111,22 @@ export function validateRootCounts(
 	replicates: ReadonlySet<string>,
 	path: string,
 	issues: ValidationIssue[],
-) {
+): Map<string, RootCountInfo> {
+	const rootCounts = new Map<string, RootCountInfo>();
 	if (!Array.isArray(value)) {
 		issues.push(
 			issue(path, 'missing-root-counts', 'Per-source/replicate root counts are required.'),
 		);
-		return;
+		return rootCounts;
 	}
-	const rootCounts = new Map<string, Record<string, unknown>>();
+	const rawByKey = new Map<string, Record<string, unknown>>();
 	value.forEach((entry, index) => {
 		const base = `${path}[${index}]`;
-		const c = entry as Record<string, unknown>;
-		if (typeof c !== 'object' || c === null) {
+		if (typeof entry !== 'object' || entry === null) {
 			issues.push(issue(base, 'invalid-root-count', 'A root count must be an object.'));
 			return;
 		}
+		const c = entry as Record<string, unknown>;
 		if (!isNonEmptyString(c.sourceId) || !sources.has(c.sourceId))
 			issues.push(
 				issue(`${base}.sourceId`, 'unknown-count-source', 'Root count source is not declared.'),
@@ -124,11 +141,11 @@ export function validateRootCounts(
 			);
 		if (!isNonNegativeInteger(c.roots))
 			issues.push(
-				issue(`${base}.roots`, 'invalid-root-count', 'Roots must be a nonnegative integer.'),
+				issue(`${base}.roots`, 'invalid-root-count', 'Roots must be a nonnegative safe integer.'),
 			);
 		if (!isNonNegativeInteger(c.misses))
 			issues.push(
-				issue(`${base}.misses`, 'invalid-miss-count', 'Misses must be a nonnegative integer.'),
+				issue(`${base}.misses`, 'invalid-miss-count', 'Misses must be a nonnegative safe integer.'),
 			);
 		else if (isNonNegativeInteger(c.roots) && c.misses > c.roots)
 			issues.push(
@@ -138,17 +155,21 @@ export function validateRootCounts(
 					'Misses are included in the root count and cannot exceed it.',
 				),
 			);
-		const key = `${String(c.sourceId)}|${String(c.replicateId)}`;
-		if (rootCounts.has(key))
+		const key = JSON.stringify([c.sourceId, c.replicateId]);
+		if (rawByKey.has(key))
 			issues.push(
 				issue(base, 'duplicate-root-count', 'Root counts must be unique per source/replicate.'),
 			);
-		rootCounts.set(key, c);
+		rawByKey.set(key, c);
+		rootCounts.set(key, {
+			roots: isNonNegativeInteger(c.roots) ? c.roots : undefined,
+			misses: isNonNegativeInteger(c.misses) ? c.misses : undefined,
+		});
 	});
 	for (const [key, total] of rangeTotals) {
-		const entry = rootCounts.get(key);
+		const entry = rawByKey.get(key);
 		if (!entry) {
-			const [sourceId, replicateId] = key.split('|');
+			const [sourceId, replicateId] = JSON.parse(key) as [string, string];
 			issues.push(
 				issue(
 					path,
@@ -165,6 +186,17 @@ export function validateRootCounts(
 				),
 			);
 	}
+	for (const [key, entry] of rawByKey) {
+		if (isNonNegativeInteger(entry.roots) && entry.roots > 0 && !rangeTotals.has(key))
+			issues.push(
+				issue(
+					path,
+					'root-count-without-range',
+					'Positive root counts need complete sample ranges for the same source and replicate.',
+				),
+			);
+	}
+	return rootCounts;
 }
 
 export function validateRetentionAndBoundary(
@@ -175,10 +207,10 @@ export function validateRetentionAndBoundary(
 	path: string,
 	issues: ValidationIssue[],
 ) {
-	const retention = retentionValue as Record<string, unknown> | undefined;
-	if (typeof retention !== 'object' || retention === null) {
+	if (typeof retentionValue !== 'object' || retentionValue === null) {
 		issues.push(issue(`${path}.retention`, 'missing-retention', 'Retention metadata is required.'));
 	} else {
+		const retention = retentionValue as Record<string, unknown>;
 		if (!['streamed', 'retained-scores', 'replay-only'].includes(String(retention.kind)))
 			issues.push(
 				issue(`${path}.retention.kind`, 'unknown-retention-kind', 'Unknown field retention class.'),
@@ -218,13 +250,13 @@ export function validateRetentionAndBoundary(
 				);
 		}
 	}
-	const boundary = boundaryValue as Record<string, unknown> | undefined;
-	if (typeof boundary !== 'object' || boundary === null) {
+	if (typeof boundaryValue !== 'object' || boundaryValue === null) {
 		issues.push(
 			issue(`${path}.boundary`, 'missing-boundary', 'Boundary links and error flags are required.'),
 		);
 		return;
 	}
+	const boundary = boundaryValue as Record<string, unknown>;
 	if (!Array.isArray(boundary.links))
 		issues.push(
 			issue(`${path}.boundary.links`, 'invalid-boundary-links', 'Boundary links must be a list.'),
@@ -234,6 +266,7 @@ export function validateRetentionAndBoundary(
 		boundary.links.forEach((link, index) => {
 			const base = `${path}.boundary.links[${index}]`;
 			validateBoundaryLink(link, base, cellIds, issues);
+			if (typeof link !== 'object' || link === null) return;
 			const l = link as Record<string, unknown>;
 			if (typeof l.from === 'string' && typeof l.to === 'string') {
 				const pair = l.from < l.to ? `${l.from}|${l.to}` : `${l.to}|${l.from}`;

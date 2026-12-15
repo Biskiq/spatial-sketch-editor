@@ -34,12 +34,32 @@ import {
 	validateBlocks,
 	validateNameList,
 	validatePartition,
+	validatePartitionCells,
 } from './field-page-validation';
 import {
 	validateRanges,
 	validateRetentionAndBoundary,
 	validateRootCounts,
 } from './field-range-validation';
+
+export type BasisChannelKind = 'linear-rgb' | 'power' | 'signed-dual' | 'spectral-coefficient';
+
+export type BasisChannel = {
+	readonly id: string;
+	/** Requested functional this scalar coordinate carries. */
+	readonly moment: MomentRequirement;
+	readonly kind: BasisChannelKind;
+	/** Signed coordinates are allowed (signed duals); power/RGB/spectral coordinates are nonnegative. */
+	readonly signed: boolean;
+	readonly unit: string;
+};
+
+/** Versioned scalar basis layout. Sum and covariance dimensions derive from `channels.length`. */
+export type BasisLayout = {
+	readonly layoutVersion: 1;
+	readonly dimension: number;
+	readonly channels: readonly BasisChannel[];
+};
 
 export type FieldCell = {
 	readonly leafId: string;
@@ -65,7 +85,7 @@ export type FieldBlock = {
 export type BoundaryLink = {
 	readonly from: string;
 	readonly to: string;
-	readonly edgeLengthM2: number;
+	readonly edgeLengthM: number;
 	readonly barrier: boolean;
 };
 
@@ -105,6 +125,7 @@ export type FieldPage = {
 		readonly generation: string;
 		readonly spectral: SpectralModel;
 		readonly moments: readonly MomentRequirement[];
+		readonly layout: BasisLayout;
 	};
 	readonly sources: readonly string[];
 	readonly replicates: readonly string[];
@@ -156,10 +177,12 @@ export function validateFieldPage(value: unknown, path = '$'): ValidationIssue[]
 			issue(`${path}.snapshotKey`, 'invalid-snapshot-key', 'Field page snapshot key is required.'),
 		);
 	const cellIds = validatePartition(p.partition, `${path}.partition`, issues);
-	const basisMoments = validateBasis(p.basis, `${path}.basis`, issues);
+	const cells = validatePartitionCells(p.partition);
+	const basis = validateBasis(p.basis, `${path}.basis`, issues);
+	const basisMoments = basis.moments;
+	const basisLayout = basis.layout;
 	const sources = validateNameList(p.sources, `${path}.sources`, 'source', issues);
 	const replicates = validateNameList(p.replicates, `${path}.replicates`, 'replicate', issues);
-	validateBlocks(p.blocks, `${path}.blocks`, cellIds, sources, replicates, basisMoments, issues);
 	const bandwidth = p.bandwidth as Record<string, unknown> | undefined;
 	if (typeof bandwidth !== 'object' || bandwidth === null) {
 		issues.push(issue(`${path}.bandwidth`, 'missing-bandwidth', 'Bandwidth metadata is required.'));
@@ -192,7 +215,26 @@ export function validateFieldPage(value: unknown, path = '$'): ValidationIssue[]
 		`${path}.sampleRanges`,
 		issues,
 	);
-	validateRootCounts(p.rootCounts, rangeTotals, sources, replicates, `${path}.rootCounts`, issues);
+	const rootCounts = validateRootCounts(
+		p.rootCounts,
+		rangeTotals,
+		sources,
+		replicates,
+		`${path}.rootCounts`,
+		issues,
+	);
+	validateBlocks(
+		p.blocks,
+		`${path}.blocks`,
+		cellIds,
+		cells,
+		sources,
+		replicates,
+		basisMoments,
+		basisLayout,
+		rootCounts,
+		issues,
+	);
 	validateRetentionAndBoundary(
 		p.retention,
 		Array.isArray(p.blocks) ? p.blocks.length : 0,
@@ -236,6 +278,18 @@ export function validateCompleteSampleRange(value: unknown, path = '$'): Validat
 		);
 	if (!isPositiveInteger(r.count))
 		issues.push(issue(`${path}.count`, 'invalid-range-count', 'Range count must be positive.'));
+	if (
+		isNonNegativeInteger(r.firstOrdinal) &&
+		isPositiveInteger(r.count) &&
+		r.firstOrdinal > Number.MAX_SAFE_INTEGER - r.count
+	)
+		issues.push(
+			issue(
+				`${path}.count`,
+				'range-endpoint-overflow',
+				'Range endpoint exceeds safe integer range.',
+			),
+		);
 	if (r.complete !== true)
 		issues.push(
 			issue(`${path}.complete`, 'incomplete-sample-range', 'Sample range must be complete.'),
@@ -249,3 +303,5 @@ export function readCompleteSampleRange(
 ): ValidationResult<CompleteSampleRange> {
 	return resultOf<CompleteSampleRange>(validateCompleteSampleRange(value, path), value);
 }
+
+export { validateBasisLayout } from './moment-validation';

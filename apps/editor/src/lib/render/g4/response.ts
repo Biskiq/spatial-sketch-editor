@@ -230,6 +230,22 @@ function validateResponseTerm(term: unknown, path: string, issues: ValidationIss
 				'Specular terms do not belong to retained Q exchange.',
 			),
 		);
+	if (t.class === 'U' && t.propagation === 'q-exchange')
+		issues.push(
+			issue(
+				`${path}.propagation`,
+				'u-term-in-q-exchange',
+				'Explicit U terms must use explicit-caustic or withheld, never q-exchange.',
+			),
+		);
+	if (t.class === 'U' && t.propagation !== 'explicit-caustic' && t.propagation !== 'withheld')
+		issues.push(
+			issue(
+				`${path}.propagation`,
+				'u-propagated-as-q-exchange',
+				'Explicit U terms have a disjoint route from retained Q exchange.',
+			),
+		);
 }
 
 function validateResponseFrame(frame: unknown, path: string, issues: ValidationIssue[]) {
@@ -303,6 +319,7 @@ export function validateResponseDescriptor(value: unknown, path = '$'): Validati
 		);
 		if (hasSheen) {
 			d.terms.forEach((term, index) => {
+				if (typeof term !== 'object' || term === null) return;
 				const t = term as Record<string, unknown>;
 				if (t.class === 'Q')
 					issues.push(
@@ -343,7 +360,11 @@ export function validateResponseDescriptor(value: unknown, path = '$'): Validati
 		missingCode: 'missing-moments',
 	});
 	validateAngularBasis(d.angularBasis, `${path}.angularBasis`, issues);
-	const terms = Array.isArray(d.terms) ? (d.terms as Record<string, unknown>[]) : [];
+	const terms = Array.isArray(d.terms)
+		? d.terms.filter(
+				(term): term is Record<string, unknown> => typeof term === 'object' && term !== null,
+			)
+		: [];
 	const moments = Array.isArray(d.requiredMoments)
 		? (d.requiredMoments as MomentRequirement[])
 		: [];
@@ -450,4 +471,114 @@ export function createResponseDescriptor(value: ResponseDescriptor): ResponseDes
 
 export function termHasClass(descriptor: ResponseDescriptor, cls: G4Class): boolean {
 	return descriptor.terms.some((term) => term.class === cls);
+}
+
+export type ActiveTermRoute = 'specular' | 'retained-q' | 'explicit-u' | 'withheld';
+
+export type ActiveTermAssignment = {
+	readonly termId: string;
+	/** Opaque participation identity (for example patch and side selection). */
+	readonly participantKey: string;
+	readonly route: ActiveTermRoute;
+};
+
+/** Single resolved term assignment; no term can be both retained Q and explicit U. */
+export function validateActiveSystemAssignment(
+	descriptor: ResponseDescriptor,
+	assignments: unknown,
+	path = '$.activeSystem',
+): { issues: ValidationIssue[]; activeSystemKey: string | null } {
+	const issues: ValidationIssue[] = [];
+	if (!Array.isArray(assignments)) {
+		issues.push(issue(path, 'missing-active-system', 'Active term assignments are required.'));
+		return { issues, activeSystemKey: null };
+	}
+	const terms = new Map(descriptor.terms.map((term) => [term.id, term] as const));
+	const seen = new Set<string>();
+	const encoded: [string, string, unknown][] = [];
+	assignments.forEach((raw, index) => {
+		const base = `${path}[${index}]`;
+		if (typeof raw !== 'object' || raw === null) {
+			issues.push(issue(base, 'invalid-active-assignment', 'Active assignment must be an object.'));
+			return;
+		}
+		const a = raw as Record<string, unknown>;
+		if (!isNonEmptyString(a.termId) || !terms.has(a.termId)) {
+			issues.push(
+				issue(`${base}.termId`, 'unknown-active-term', 'Active assignment names an unknown term.'),
+			);
+			return;
+		}
+		if (seen.has(a.termId))
+			issues.push(
+				issue(
+					`${base}.termId`,
+					'duplicate-active-term',
+					'Each term has exactly one resolved route.',
+				),
+			);
+		seen.add(a.termId);
+		if (!isNonEmptyString(a.participantKey))
+			issues.push(
+				issue(
+					`${base}.participantKey`,
+					'missing-participant-key',
+					'Participant identity is required.',
+				),
+			);
+		const term = terms.get(a.termId)!;
+		if (a.route === 'retained-q') {
+			if (term.class !== 'Q' || term.propagation !== 'q-exchange')
+				issues.push(
+					issue(
+						`${base}.route`,
+						'route-class-mismatch',
+						'Only Q-exchange terms may take retained-q.',
+					),
+				);
+		} else if (a.route === 'explicit-u') {
+			if (term.class !== 'U' || term.propagation === 'q-exchange')
+				issues.push(
+					issue(
+						`${base}.route`,
+						'route-class-mismatch',
+						'Only explicit U terms may take explicit-u.',
+					),
+				);
+		} else if (a.route === 'specular') {
+			if (term.class !== 'S')
+				issues.push(
+					issue(`${base}.route`, 'route-class-mismatch', 'Only S terms may take specular.'),
+				);
+		} else if (a.route === 'withheld') {
+			if (term.propagation !== 'withheld')
+				issues.push(
+					issue(`${base}.route`, 'route-class-mismatch', 'Only withheld terms may take withheld.'),
+				);
+		} else {
+			issues.push(issue(`${base}.route`, 'unknown-active-route', 'Unknown active term route.'));
+		}
+		encoded.push([String(a.termId), String(a.participantKey), a.route]);
+	});
+	for (const id of terms.keys())
+		if (!seen.has(id))
+			issues.push(
+				issue(path, 'unassigned-active-term', `Term ${id} has no resolved active route.`),
+			);
+	encoded.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+	return {
+		issues,
+		activeSystemKey: issues.length === 0 ? JSON.stringify(['g4-active-system/v1', encoded]) : null,
+	};
+}
+
+/** Derive a key from the resolved route assignment; empty Q is an explicit valid state. */
+export function responseActiveSystemKey(
+	descriptor: ResponseDescriptor,
+	assignments: readonly ActiveTermAssignment[],
+): string {
+	const result = validateActiveSystemAssignment(descriptor, assignments);
+	if (result.issues.length || result.activeSystemKey === null)
+		throw new Error('Invalid active-system assignment.');
+	return result.activeSystemKey;
 }

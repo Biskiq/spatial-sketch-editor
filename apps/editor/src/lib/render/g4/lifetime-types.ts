@@ -69,12 +69,16 @@ export type DependencyProof = {
 	readonly change: ChangeClass;
 	readonly artifact: ArtifactKind;
 	readonly dependency: string;
+	/** Edit identity that produced this proof; a proof cannot span two edits. */
+	readonly editId: string;
 	readonly artifactKey: string;
 	readonly currentArtifactKey: string;
 	readonly verified: true;
 };
 
 export type InvalidationContext = {
+	/** Current edit identity; required whenever a conditional proof is evaluated. */
+	readonly editId?: string;
 	/** Current key of each artifact generation known to the planner. */
 	readonly artifactKeys?: Partial<Record<ArtifactKind, string>>;
 	readonly proofs?: readonly DependencyProof[];

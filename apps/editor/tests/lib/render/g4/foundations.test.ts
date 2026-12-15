@@ -228,8 +228,11 @@ describe('G4 coverage, purpose masks and response span', () => {
 		expect(requiredMomentsForQuery('charlie-sheen-layered')).toContain('charlie-joint-events');
 		expect(requiredMomentsForQuery('dispersive-eye-suffix')).toEqual([
 			'dispersive-wavelength-samples',
-			'replay',
 		]);
+		expect(responseSpanRow('dispersive-eye-suffix').alternativeRequiredMoments).toEqual([
+			['replay'],
+		]);
+		expect(responseSpanRow('spectral-lambert').canChange).not.toContain('same-basis-coefficients');
 		expect(responseSpanRow('spectral-lambert').limit).toContain('nine b_j w_k');
 		const lambert = lambertDescriptor();
 		expect(validateResponseDescriptor(lambert)).toEqual([]);
@@ -426,11 +429,13 @@ describe('G4 minimum explicit U receiver contract', () => {
 	const event = (overrides: Partial<UExactEvent> = {}): UExactEvent => ({
 		incomingDirection: [0, 0, 1],
 		measure: 'mass',
-		incidentScore: 7,
-		wavelengthNm: null,
+		incident: { kind: 'linear-rgb', value: [7, 0, 0] },
 		spectralWeight: 1,
+		normalizationStage: 'per-root-mass',
 		sourceId: 's1',
 		historyId: 'h1',
+		eventId: 'e1',
+		rootKey: 'root-1',
 		eventFamily: 'lambert-explicit',
 		...overrides,
 	});
@@ -509,12 +514,18 @@ describe('G4 minimum explicit U receiver contract', () => {
 		expect(readUReceiverStore(store()).ok).toBe(true);
 		expect(createUReceiverQuery(query()).requiredMoments).toEqual(['incident-rgb']);
 		let seenScore = -1;
+		let seenNormalization = '';
 		const result = evaluateUReceiver(store(), query(), (sourceId, events) => {
 			expect(sourceId).toBe('s1');
-			seenScore = events[0]!.incidentScore;
+			const incident = events[0]!.incident;
+			seenScore = incident.kind === 'linear-rgb' ? incident.value[0]! : -1;
+			seenNormalization = events[0]!.normalizationStage;
+			expect(events[0]!.eventId).toBe('e1');
+			expect(events[0]!.rootKey).toBe('root-1');
 			return { kind: 'rgb', value: [0.1, 0.2, 0.3] };
 		});
 		expect(seenScore).toBe(7); // no extra arrival cosine is applied by the contract
+		expect(seenNormalization).toBe('per-root-mass');
 		expect(result.status).toBe('radiance');
 		if (result.status === 'radiance') {
 			expect(result.valueKind).toBe('physical-measurement');
@@ -607,7 +618,16 @@ describe('G4 minimum explicit U receiver contract', () => {
 		expect(
 			validateUReceiverQuery({ ...coupledQuery, requiredMoments: ['incident-rgb'] }).map((e) => e.code),
 		).toContain('missing-coupled-moment');
-		expect(readUReceiverStore({ ...store(), events: [event({ incidentScore: -1 })] }).ok).toBe(false);
+		expect(
+			readUReceiverStore({
+				...store(),
+				events: [event({ incident: { kind: 'linear-rgb', value: [-1, 0, 0] } })],
+			}).ok,
+		).toBe(false);
+		// A front receiver with +Z normals cannot admit an incoming -Z event.
+		expect(
+			readUReceiverStore({ ...store(), events: [event({ incomingDirection: [0, 0, -1] })] }).ok,
+		).toBe(false);
 	});
 });
 

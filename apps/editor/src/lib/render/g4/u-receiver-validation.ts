@@ -8,218 +8,35 @@
 import { validateSurfaceAddress } from './address';
 import {
 	assertValid,
+	dot3,
 	freezeContract,
 	issue,
-	isFiniteNumber,
 	isNonEmptyString,
-	isNonNegativeFinite,
-	isNonNegativeInteger,
 	isRecord,
 	isUnitVec3,
+	isVec3,
 	resultOf,
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
 import { validateCoverageMask } from './coverage';
 import { validateMomentRequirements } from './moment-validation';
-import { validateSupportPolygon } from './u-receiver-geometry';
+import {
+	validateEventPayloadMatchesSpectral,
+	validateExactEvent,
+	validateSupport,
+} from './u-receiver-event-validation';
 import {
 	U_RECEIVER_CONTRACT_NAME,
 	U_RECEIVER_CONTRACT_VERSION,
 	U_RESPONSE_FAMILIES,
+	uIncidentIsPositive,
+	type UIncidentPayload,
 	type UReceiverQuery,
 	type UReceiverStore,
 	type UResponseFamily,
 } from './u-receiver-types';
 import { validateFieldUnits, validateSpectralModel } from './units';
-
-const SUPPORT_REGION_KINDS = ['s1-chart-polygon', 'triangle-barycentric-polygon'] as const;
-const COVERAGE_STATES = ['supported', 'sampled-zero', 'missing-coverage', 'uncertain', 'withheld'];
-
-function validateRegion(region: unknown, path: string, issues: ValidationIssue[]) {
-	if (!isRecord(region)) {
-		issues.push(issue(path, 'missing-u-support-region', 'Support region is required.'));
-		return;
-	}
-	if (!SUPPORT_REGION_KINDS.includes(region.kind as (typeof SUPPORT_REGION_KINDS)[number]))
-		issues.push(
-			issue(`${path}.kind`, 'invalid-support-region-kind', 'Unknown support region kind.'),
-		);
-	if (region.kind === 's1-chart-polygon' && !isNonEmptyString(region.chartId))
-		issues.push(issue(`${path}.chartId`, 'invalid-chart-id', 'S1 support needs a chart id.'));
-	if (region.kind === 'triangle-barycentric-polygon') {
-		if (region.chartId !== undefined)
-			issues.push(
-				issue(`${path}.chartId`, 'unexpected-chart-id', 'Barycentric support has no chart id.'),
-			);
-		for (const key of ['activeRange', 'group', 'triangle'] as const)
-			if (!isNonNegativeInteger(region[key]))
-				issues.push(
-					issue(
-						`${path}.${key}`,
-						'invalid-support-triangle-identity',
-						`Barycentric support needs an original ${key} index.`,
-					),
-				);
-	}
-	validateSupportPolygon(
-		region.vertices,
-		`${path}.vertices`,
-		issues,
-		region.kind === 'triangle-barycentric-polygon',
-	);
-}
-
-function validateSupport(value: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof value !== 'object' || value === null) {
-		issues.push(issue(path, 'missing-u-support', 'Store support is required.'));
-		return;
-	}
-	const s = value as Record<string, unknown>;
-	for (const key of [
-		'leafId',
-		'snapshotKey',
-		'fieldGeneration',
-		'responseGeneration',
-		'materialGeneration',
-		'frameGeneration',
-	] as const)
-		if (!isNonEmptyString(s[key]))
-			issues.push(
-				issue(`${path}.${key}`, 'invalid-support-identity', `${key} is required on support.`),
-			);
-	if (!COVERAGE_STATES.includes(String(s.coverage)))
-		issues.push(
-			issue(`${path}.coverage`, 'unknown-coverage-state', 'Unknown support coverage state.'),
-		);
-	if (!isNonNegativeFinite(s.areaM2))
-		issues.push(
-			issue(
-				`${path}.areaM2`,
-				'invalid-support-area',
-				'Support area must be finite and nonnegative.',
-			),
-		);
-	if (!isNonNegativeFinite(s.supportErrorM2))
-		issues.push(
-			issue(
-				`${path}.supportErrorM2`,
-				'invalid-support-error',
-				'Support error must be finite and nonnegative.',
-			),
-		);
-	else if (isNonNegativeFinite(s.areaM2) && s.supportErrorM2 > s.areaM2 + 1e-9)
-		issues.push(
-			issue(
-				`${path}.supportErrorM2`,
-				'support-error-exceeds-area',
-				'Support error cannot exceed support area.',
-			),
-		);
-	if (
-		(s.coverage === 'supported' || s.coverage === 'sampled-zero') &&
-		isNonNegativeFinite(s.areaM2) &&
-		!(s.areaM2 > 0)
-	)
-		issues.push(
-			issue(`${path}.areaM2`, 'positive-support-zero-area', 'Covered support needs positive area.'),
-		);
-	if (s.coverage === 'missing-coverage' && isNonNegativeFinite(s.areaM2) && s.areaM2 !== 0)
-		issues.push(
-			issue(
-				`${path}.areaM2`,
-				'missing-coverage-with-area',
-				'Missing coverage is not a measured support.',
-			),
-		);
-	validateRegion(s.region, `${path}.region`, issues);
-}
-
-function validateExactEvent(event: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof event !== 'object' || event === null) {
-		issues.push(issue(path, 'invalid-u-event', 'A U event must be an object.'));
-		return;
-	}
-	const e = event as Record<string, unknown>;
-	if (!isUnitVec3(e.incomingDirection))
-		issues.push(
-			issue(
-				`${path}.incomingDirection`,
-				'invalid-incoming-direction',
-				'Incoming direction must be a unit vector.',
-			),
-		);
-	if (e.measure !== 'mass' && e.measure !== 'density')
-		issues.push(issue(`${path}.measure`, 'invalid-u-measure', 'measure must be mass or density.'));
-	if (!isNonNegativeFinite(e.incidentScore))
-		issues.push(
-			issue(
-				`${path}.incidentScore`,
-				'invalid-incident-score',
-				'Incident score must be finite and nonnegative.',
-			),
-		);
-	if (
-		e.wavelengthNm !== null &&
-		(!isFiniteNumber(e.wavelengthNm) || e.wavelengthNm < 380 || e.wavelengthNm > 780)
-	)
-		issues.push(
-			issue(
-				`${path}.wavelengthNm`,
-				'invalid-wavelength',
-				'Wavelength must be null or inside 380–780 nm.',
-			),
-		);
-	if (!isNonNegativeFinite(e.spectralWeight))
-		issues.push(
-			issue(
-				`${path}.spectralWeight`,
-				'invalid-spectral-weight',
-				'Spectral weight must be finite and nonnegative.',
-			),
-		);
-	if (!isNonEmptyString(e.sourceId))
-		issues.push(issue(`${path}.sourceId`, 'invalid-source-id', 'Source id is required.'));
-	if (!isNonEmptyString(e.historyId))
-		issues.push(issue(`${path}.historyId`, 'invalid-history-id', 'History id is required.'));
-	if (!U_RESPONSE_FAMILIES.includes(e.eventFamily as UResponseFamily))
-		issues.push(issue(`${path}.eventFamily`, 'invalid-u-family', 'Unknown U response family.'));
-}
-
-function validateEventWavelength(
-	events: readonly unknown[],
-	spectral: unknown,
-	path: string,
-	issues: ValidationIssue[],
-) {
-	const model = spectral as Record<string, unknown> | undefined;
-	if (!model) return;
-	events.forEach((raw, index) => {
-		const event = raw as Record<string, unknown> | undefined;
-		const base = `${path}[${index}].wavelengthNm`;
-		if (!event) return;
-		if (model.kind === 'rgb' && event.wavelengthNm !== null)
-			issues.push(
-				issue(base, 'rgb-event-has-wavelength', 'An RGB store uses wavelength-neutral events.'),
-			);
-		if (model.kind === 'monochromatic' && event.wavelengthNm !== model.wavelengthNm)
-			issues.push(
-				issue(
-					base,
-					'monochromatic-event-mismatch',
-					'Event wavelength must match the monochromatic model.',
-				),
-			);
-		if (model.kind === 'coupled-spectral' && event.wavelengthNm === null)
-			issues.push(
-				issue(
-					base,
-					'spectral-event-missing-wavelength',
-					'A coupled spectral store needs conditioned event wavelengths.',
-				),
-			);
-	});
-}
 
 function validateQueryIdentity(
 	q: Record<string, unknown>,
@@ -467,7 +284,10 @@ function validateCoverageEvidence(
 ) {
 	if (!Array.isArray(s.events) || !isRecord(s.support)) return;
 	const positive = s.events.some(
-		(event) => isRecord(event) && isFiniteNumber(event.incidentScore) && event.incidentScore > 0,
+		(event) =>
+			isRecord(event) &&
+			isRecord(event.incident) &&
+			uIncidentIsPositive(event.incident as unknown as UIncidentPayload),
 	);
 	const coverage = s.support.coverage;
 	if (coverage === 'sampled-zero' && positive)
@@ -532,10 +352,17 @@ function validateStoreEvents(s: Record<string, unknown>, path: string, issues: V
 	s.events.forEach((event, index) => {
 		validateExactEvent(event, `${path}.events[${index}]`, issues);
 	});
-	validateEventWavelength(s.events, s.spectral, `${path}.events`, issues);
+	validateEventPayloadMatchesSpectral(s.events, s.spectral, `${path}.events`, issues);
 	const declared = new Set(Array.isArray(s.families) ? s.families.map(String) : []);
+	const provenance = new Set<string>();
+	const address = isRecord(s.address) ? s.address : null;
+	const geometricNormal =
+		address && isVec3(address.geometricNormal) ? address.geometricNormal : null;
+	const side =
+		address && (address.side === 'front' || address.side === 'back') ? address.side : null;
 	s.events.forEach((event, index) => {
-		const family = (event as Record<string, unknown> | undefined)?.eventFamily;
+		const record = event as Record<string, unknown> | undefined;
+		const family = record?.eventFamily;
 		if (typeof family === 'string' && !declared.has(family))
 			issues.push(
 				issue(
@@ -544,6 +371,32 @@ function validateStoreEvents(s: Record<string, unknown>, path: string, issues: V
 					'Event family is not declared by the store.',
 				),
 			);
+		if (record && isNonEmptyString(record.sourceId) && isNonEmptyString(record.eventId)) {
+			const key = JSON.stringify([record.sourceId, record.eventFamily, record.eventId]);
+			if (provenance.has(key))
+				issues.push(
+					issue(
+						`${path}.events[${index}].eventId`,
+						'duplicate-u-event-provenance',
+						'Events must have unique provenance within each source and term.',
+					),
+				);
+			provenance.add(key);
+		}
+		if (record && geometricNormal && side && isUnitVec3(record.incomingDirection)) {
+			const oriented =
+				side === 'front'
+					? geometricNormal
+					: ([-geometricNormal[0], -geometricNormal[1], -geometricNormal[2]] as const);
+			if (dot3(record.incomingDirection, oriented) <= 0)
+				issues.push(
+					issue(
+						`${path}.events[${index}].incomingDirection`,
+						'event-side-mismatch',
+						'Incoming event must lie on the oriented geometric side of the store surface.',
+					),
+				);
+		}
 	});
 	validateCoverageEvidence(s, path, issues);
 }

@@ -35,23 +35,57 @@ export const U_RESPONSE_FAMILIES: readonly UResponseFamily[] = [
 
 export type UMeasure = 'mass' | 'density';
 
+export type UNormalizationStage = 'per-root-mass' | 'per-root-density' | 'per-area-density';
+
+/** Discriminated incident payload. RGB events are linear triples, never one scalar. */
+export type UIncidentPayload =
+	| {
+			readonly kind: 'linear-rgb';
+			readonly value: readonly [number, number, number];
+	  }
+	| {
+			readonly kind: 'monochromatic';
+			readonly wavelengthNm: number;
+			readonly value: number;
+	  }
+	| {
+			readonly kind: 'coupled-spectral';
+			readonly nodes: readonly { readonly wavelengthNm: number; readonly value: number }[];
+	  };
+
 /** One exact incoming directional first-arrival event. */
 export type UExactEvent = {
 	/** Unit direction from the receiver toward the preceding light-side vertex. */
 	readonly incomingDirection: Vec3;
-	/** Whether `incidentScore` is integrated over area (mass) or sampled density. */
+	/** Whether the incident payload is integrated over area (mass) or sampled density. */
 	readonly measure: UMeasure;
 	/**
-	 * Incident score already carrying the projected flux of the arriving
+	 * Incident payload already carrying the projected flux of the arriving
 	 * particle. Do not multiply by another cosine at the receiver.
 	 */
-	readonly incidentScore: number;
-	readonly wavelengthNm: number | null;
+	readonly incident: UIncidentPayload;
 	readonly spectralWeight: number;
+	readonly normalizationStage: UNormalizationStage;
 	readonly sourceId: string;
 	readonly historyId: string;
+	/** Unique observation identity within one source and response term. */
+	readonly eventId: string;
+	/** Root/draw identity joinable to the source plan, root and replay manifest. */
+	readonly rootKey: string;
 	readonly eventFamily: UResponseFamily;
 };
+
+export function uIncidentIsZero(payload: UIncidentPayload): boolean {
+	if (payload.kind === 'linear-rgb') return payload.value.every((entry) => entry === 0);
+	if (payload.kind === 'monochromatic') return payload.value === 0;
+	return payload.nodes.every((node) => node.value === 0);
+}
+
+export function uIncidentIsPositive(payload: UIncidentPayload): boolean {
+	if (payload.kind === 'linear-rgb') return payload.value.some((entry) => entry > 0);
+	if (payload.kind === 'monochromatic') return payload.value > 0;
+	return payload.nodes.some((node) => node.value > 0);
+}
 
 /** A point in a support chart: (u,v) for s1-chart or (b0,b1) for barycentric. */
 export type UChartPoint = {
@@ -69,6 +103,7 @@ export type UReceiverSupportRegion =
 			readonly kind: 'triangle-barycentric-polygon';
 			/** Original triangle identity; barycentric coordinates are not cross-triangle safe. */
 			readonly activeRange: number;
+			/** Implicit single-material group uses the lossless sentinel -1. */
 			readonly group: number;
 			readonly triangle: number;
 			readonly vertices: readonly UChartPoint[];

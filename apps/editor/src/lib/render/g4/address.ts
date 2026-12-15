@@ -42,6 +42,9 @@ export {
 
 export type SurfaceSide = 'front' | 'back';
 
+/** Lossless sentinel for the single implicit material group produced by V1 meshes. */
+export const IMPLICIT_MATERIAL_GROUP = -1;
+
 export type SurfaceFrame = {
 	readonly normal: Vec3;
 	readonly tangent: Vec3;
@@ -66,6 +69,7 @@ export type SurfaceAddress = {
 	readonly meshRevision: string;
 	/** Original active range/group and triangle before any derived subdivision. */
 	readonly activeRange: number;
+	/** Original material group; -1 is the implicit single-material group sentinel. */
 	readonly group: number;
 	readonly triangle: number;
 	readonly side: SurfaceSide;
@@ -191,11 +195,19 @@ export function validateSurfaceAddress(value: unknown, path = '$'): ValidationIs
 		issues.push(
 			issue(`${path}.meshRevision`, 'invalid-mesh-revision', 'Mesh revision is required.'),
 		);
-	for (const key of ['activeRange', 'group', 'triangle'] as const)
+	for (const key of ['activeRange', 'triangle'] as const)
 		if (!isNonNegativeInteger(a[key]))
 			issues.push(
 				issue(`${path}.${key}`, 'invalid-index', `${key} must be a nonnegative integer.`),
 			);
+	if (!(isNonNegativeInteger(a.group) || a.group === IMPLICIT_MATERIAL_GROUP))
+		issues.push(
+			issue(
+				`${path}.group`,
+				'invalid-material-group',
+				'group must be a nonnegative integer or the -1 implicit material group sentinel.',
+			),
+		);
 	if (a.side !== 'front' && a.side !== 'back')
 		issues.push(issue(`${path}.side`, 'invalid-side', 'Side must be front or back.'));
 	if (!isNonEmptyString(a.component))

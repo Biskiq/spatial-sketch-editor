@@ -10,13 +10,15 @@
  * Incident scores already include projected flux; no extra cosine applies.
  */
 import { surfaceAddressKey } from './address';
-import { dot3, issue, type ValidationIssue } from './contract';
+import { dot3, freezeContract, issue, type ValidationIssue } from './contract';
 import type { MomentRequirement } from './response';
 import { validateNonnegativeResponseScalars, validateResponseOutputPolicy } from './response';
 import { polygonContainsPoint } from './u-receiver-geometry';
 import { validateUReceiverQuery, validateUReceiverStore } from './u-receiver-validation';
 import {
+	uIncidentIsZero,
 	type UChartPoint,
+	type UExactEvent,
 	type UReceiverContribution,
 	type UReceiverDecision,
 	type UReceiverQuery,
@@ -36,6 +38,7 @@ export {
 	validateUReceiverQuery,
 	validateUReceiverStore,
 } from './u-receiver-validation';
+export { uIncidentIsPositive, uIncidentIsZero } from './u-receiver-types';
 
 function fallback(
 	reason: UReceiverUnsupportedReason,
@@ -130,7 +133,15 @@ export function uReceiverSupport(
 		return fallback('support-mismatch', query.requiredMoments);
 	if (!store.families.includes(query.family))
 		return fallback('family-not-provided', query.requiredMoments);
-	if (dot3(query.outgoingDirection, query.address.shadingNormal) <= 0)
+	const geometric = query.address.geometricNormal;
+	const orientedGeometric =
+		query.address.side === 'front'
+			? geometric
+			: ([-geometric[0], -geometric[1], -geometric[2]] as const);
+	if (
+		dot3(query.outgoingDirection, query.address.shadingNormal) <= 0 ||
+		dot3(query.outgoingDirection, orientedGeometric) <= 0
+	)
 		return fallback('hemisphere-mismatch', query.requiredMoments);
 	const localU = store.coverage.terms['local-u'];
 	if (localU.status === 'unsupported' || localU.status === 'withheld' || localU.status === 'capped')
@@ -171,7 +182,7 @@ export function uReceiverSupport(
 			? familyEvents
 			: familyEvents.filter((event) => query.sourceFilter!.includes(event.sourceId));
 	if (filtered.length === 0) return fallback('evidence-unavailable', []);
-	if (filtered.every((event) => event.incidentScore === 0))
+	if (filtered.every((event) => uIncidentIsZero(event.incident)))
 		return { status: 'sampled-zero', zeroKind: 'sampled-zero', valueKind };
 	return { status: 'evaluate', events: filtered, valueKind };
 }
@@ -243,6 +254,16 @@ function fallbackKernel(query: UReceiverQuery): UReceiverResult {
 	};
 }
 
+function clonePlain<T>(value: T): T {
+	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Copy one kernel output before the next invocation so reused scratch storage cannot corrupt it. */
+function ownOutput(output: UResponseOutput): UResponseOutput {
+	const copy = clonePlain(output);
+	return freezeContract(copy);
+}
+
 export function evaluateUReceiver(
 	storeInput: UReceiverStore,
 	queryInput: UReceiverQuery,
@@ -252,6 +273,7 @@ export function evaluateUReceiver(
 	if (support.status === 'withheld')
 		return { status: 'withheld', reason: support.reason, issues: support.issues };
 	if (support.status === 'explicit-fallback') return { ...support };
+	const frozenQuery = freezeContract(clonePlain(queryInput));
 	const addressKey = surfaceAddressKey(queryInput.address);
 	const envelope = {
 		addressKey,
@@ -270,19 +292,22 @@ export function evaluateUReceiver(
 	const sourceIds = [...new Set(support.events.map((event) => event.sourceId))];
 	const contributions: UReceiverContribution[] = [];
 	for (const sourceId of sourceIds) {
-		const events = support.events.filter((event) => event.sourceId === sourceId);
+		const events: readonly UExactEvent[] = support.events
+			.filter((event) => event.sourceId === sourceId)
+			.map((event) => freezeContract(clonePlain(event)));
 		let output: UResponseOutput | null;
 		try {
-			output = kernel(sourceId, events, queryInput);
+			output = kernel(sourceId, events, frozenQuery);
 		} catch {
 			return fallbackKernel(queryInput);
 		}
 		if (output === null) return fallbackKernel(queryInput);
-		const issues = validateUOutput(output, queryInput);
+		const ownedOutput = ownOutput(output);
+		const issues = validateUOutput(ownedOutput, queryInput);
 		if (issues.length) return { status: 'withheld', reason: 'invalid-u-output', issues };
 		contributions.push({
 			sourceId,
-			output,
+			output: ownedOutput,
 			tag: { owner: 'g4-u', family: queryInput.family, sourceId, valueKind: support.valueKind },
 		});
 	}

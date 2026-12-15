@@ -56,7 +56,7 @@ export function validateDependencyProof(value: unknown, path = '$'): ValidationI
 		issues.push(issue(`${path}.change`, 'unknown-change-class', 'Unknown proof change class.'));
 	if (!ARTIFACT_KINDS.includes(p.artifact as ArtifactKind))
 		issues.push(issue(`${path}.artifact`, 'unknown-artifact-kind', 'Unknown proof artifact kind.'));
-	for (const key of ['dependency', 'artifactKey', 'currentArtifactKey'] as const)
+	for (const key of ['dependency', 'editId', 'artifactKey', 'currentArtifactKey'] as const)
 		if (!isNonEmptyString(p[key]))
 			issues.push(issue(`${path}.${key}`, 'invalid-proof-field', `${key} is required.`));
 	if (p.verified !== true)
@@ -206,6 +206,12 @@ function resolveConditional(
 			...base,
 			outcome: 'withheld',
 			reason: `Withheld: no dependency proof "${dependency}" for ${decision.artifact}.`,
+		};
+	if (!isNonEmptyString(context.editId) || proof.editId !== context.editId)
+		return {
+			...base,
+			outcome: 'withheld',
+			reason: `Withheld: dependency proof "${dependency}" is not scoped to the current edit identity.`,
 		};
 	if (
 		!proof.verified ||

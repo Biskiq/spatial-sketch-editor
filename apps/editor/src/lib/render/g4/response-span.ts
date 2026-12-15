@@ -29,7 +29,7 @@ export const RESPONSE_SPAN_MATRIX: readonly ResponseSpanRow[] = [
 	{
 		query: 'spectral-lambert',
 		requiredMoments: ['spectral-incident-basis', 'spectral-material-response', 'incident-power'],
-		canChange: ['gain', 'fixed-support-bandwidth-replay', 'same-basis-coefficients'],
+		canChange: ['gain', 'fixed-support-bandwidth-replay'],
 		invalidates: [
 			'geometry',
 			'coverage',
@@ -84,7 +84,8 @@ export const RESPONSE_SPAN_MATRIX: readonly ResponseSpanRow[] = [
 	},
 	{
 		query: 'dispersive-eye-suffix',
-		requiredMoments: ['dispersive-wavelength-samples', 'replay'],
+		requiredMoments: ['dispersive-wavelength-samples'],
+		alternativeRequiredMoments: [['replay']],
 		canChange: ['gain', 'qualified-direction-in-span'],
 		invalidates: [
 			'geometry',
@@ -109,6 +110,23 @@ export function responseSpanRow(query: ResponseSpanQuery): ResponseSpanRow {
 /** Required moments for a descriptor query, derived from the frozen span matrix. */
 export function requiredMomentsForQuery(query: ResponseSpanQuery): readonly MomentRequirement[] {
 	return responseSpanRow(query).requiredMoments;
+}
+
+/** Sufficient alternative retained sets; at least one set must be satisfied. */
+export function requiredMomentAlternativesForQuery(
+	query: ResponseSpanQuery,
+): readonly (readonly MomentRequirement[])[] {
+	const row = responseSpanRow(query);
+	return [row.requiredMoments, ...(row.alternativeRequiredMoments ?? [])];
+}
+
+export function requiredMomentsSatisfied(
+	query: ResponseSpanQuery,
+	available: ReadonlySet<MomentRequirement>,
+): boolean {
+	return requiredMomentAlternativesForQuery(query).some((set) =>
+		set.every((moment) => available.has(moment)),
+	);
 }
 
 /** A compiled RGB/Lambert query uses the RGB baseline; spectral-first uses the spectral span. */

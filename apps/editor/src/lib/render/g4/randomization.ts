@@ -1,12 +1,11 @@
 /**
  * G4 · deterministic seed naming, dimension maps and branch map.
  *
- * Seed names bind recipe, role, design epoch, replicate, source and stream.
- * Root, rejection and child streams are explicitly distinct; seed names are
- * never reused across them. The launch slots occupy dimensions 0–7. Each
- * bounce occupies one eight-slot stride starting at 8 + 8·b. Rejection loops
- * and split descendants use separate named streams and never wrap or borrow a
- * nearby dimension.
+ * Seed names bind recipe, role, sampling purpose, design epoch, resolved
+ * randomization, replicate, source, sequence and stream. Root, rejection and
+ * child streams are collision-free tuples; rejection streams compose branch
+ * lane/ancestry. Seed names establish reproducibility, never statistical
+ * independence by themselves.
  */
 import {
 	G4_BRANCH_MAP_VERSION,
@@ -40,6 +39,17 @@ export const RANDOM_ROLES: readonly RandomRole[] = [
 	'replay',
 ];
 
+export const SAMPLING_PURPOSES = [
+	'discovery',
+	'split-a',
+	'split-b',
+	'training',
+	'estimation',
+	'external-audit',
+] as const;
+
+export type SamplingPurpose = (typeof SAMPLING_PURPOSES)[number];
+
 export type SeedStream =
 	| { readonly kind: 'root'; readonly ordinal: number }
 	| {
@@ -47,6 +57,8 @@ export type SeedStream =
 			readonly ordinal: number;
 			readonly eventIndex: number;
 			readonly attempt: number;
+			readonly lane: number;
+			readonly splitAncestry: readonly number[];
 	  }
 	| {
 			readonly kind: 'child';
@@ -59,21 +71,32 @@ export type SeedIdentity = {
 	readonly identityVersion: typeof G4_IDENTITY_VERSION;
 	readonly recipeKey: string;
 	readonly role: RandomRole;
+	readonly purpose: SamplingPurpose;
 	readonly designEpoch: string;
+	readonly randomizationId: string;
 	readonly replicateId: string;
 	readonly sourceId: string;
+	readonly sequenceId: string;
 	readonly stream: SeedStream;
 };
 
-function lengthPrefix(value: string): string {
-	return `${value.length}:${value}`;
-}
+export type ExplicitSharing = {
+	readonly sharedWith: string;
+	readonly reason: string;
+};
 
-function encodeStream(stream: SeedStream): string {
-	if (stream.kind === 'root') return `root:${stream.ordinal}`;
+function encodeStream(stream: SeedStream): unknown[] {
+	if (stream.kind === 'root') return ['root', stream.ordinal];
 	if (stream.kind === 'rejection')
-		return `rejection:${stream.ordinal}:${stream.eventIndex}:${stream.attempt}`;
-	return `child:${stream.ordinal}:${stream.lane}:${stream.splitAncestry.join('.') || '-'}`;
+		return [
+			'rejection',
+			stream.ordinal,
+			stream.eventIndex,
+			stream.attempt,
+			stream.lane,
+			stream.splitAncestry,
+		];
+	return ['child', stream.ordinal, stream.lane, stream.splitAncestry];
 }
 
 export function validateSeedStream(stream: unknown, path = '$'): ValidationIssue[] {
@@ -89,7 +112,11 @@ export function validateSeedStream(stream: unknown, path = '$'): ValidationIssue
 	}
 	if (!isNonNegativeInteger(s.ordinal))
 		issues.push(
-			issue(`${path}.ordinal`, 'invalid-ordinal', 'Stream ordinal must be a nonnegative integer.'),
+			issue(
+				`${path}.ordinal`,
+				'invalid-ordinal',
+				'Stream ordinal must be a nonnegative safe integer.',
+			),
 		);
 	if (s.kind === 'rejection') {
 		if (!isNonNegativeInteger(s.eventIndex))
@@ -105,7 +132,19 @@ export function validateSeedStream(stream: unknown, path = '$'): ValidationIssue
 				issue(
 					`${path}.attempt`,
 					'invalid-attempt',
-					'Rejection attempt must be a nonnegative integer.',
+					'Rejection attempt must be a nonnegative safe integer.',
+				),
+			);
+		if (!isNonNegativeInteger(s.lane))
+			issues.push(
+				issue(`${path}.lane`, 'invalid-lane', 'Rejection stream needs a nonnegative branch lane.'),
+			);
+		if (!Array.isArray(s.splitAncestry) || !s.splitAncestry.every(isNonNegativeInteger))
+			issues.push(
+				issue(
+					`${path}.splitAncestry`,
+					'invalid-split-ancestry',
+					'Rejection stream needs nonnegative split ancestry indices.',
 				),
 			);
 	}
@@ -139,13 +178,22 @@ export function validateSeedIdentity(value: unknown, path = '$'): ValidationIssu
 				'Unsupported identity version.',
 			),
 		);
-	for (const key of ['recipeKey', 'designEpoch', 'replicateId', 'sourceId'] as const)
+	for (const key of [
+		'recipeKey',
+		'designEpoch',
+		'randomizationId',
+		'replicateId',
+		'sourceId',
+		'sequenceId',
+	] as const)
 		if (!isNonEmptyString(s[key]))
 			issues.push(
 				issue(`${path}.${key}`, 'invalid-seed-name-part', `${key} must be a nonempty string.`),
 			);
 	if (!RANDOM_ROLES.includes(s.role as RandomRole))
 		issues.push(issue(`${path}.role`, 'unknown-random-role', 'Unknown random role.'));
+	if (!SAMPLING_PURPOSES.includes(s.purpose as SamplingPurpose))
+		issues.push(issue(`${path}.purpose`, 'unknown-sampling-purpose', 'Unknown sampling purpose.'));
 	for (const problem of validateSeedStream(s.stream, `${path}.stream`)) issues.push(problem);
 	return issues;
 }
@@ -155,24 +203,60 @@ export function readSeedIdentity(value: unknown, path = '$'): ValidationResult<S
 }
 
 /**
- * Stable, collision-resistant seed name. A producer hashes this name with the
- * existing shared PRNG conventions; the name itself never depends on process
- * iteration order or mutable sampling state.
+ * Stable collision-free seed name. Binds the resolved randomization as well
+ * as the sampling purpose, sequence and design; the ordinal lives inside the
+ * named stream so root identity stays stable across chunks.
  */
 export function seedIdentityKey(identity: SeedIdentity): string {
-	return [
+	return JSON.stringify([
 		`g4seed/v${G4_IDENTITY_VERSION}`,
-		lengthPrefix(identity.recipeKey),
-		lengthPrefix(identity.role),
-		lengthPrefix(identity.designEpoch),
-		lengthPrefix(identity.replicateId),
-		lengthPrefix(identity.sourceId),
+		identity.recipeKey,
+		identity.role,
+		identity.purpose,
+		identity.designEpoch,
+		identity.randomizationId,
+		identity.replicateId,
+		identity.sourceId,
+		identity.sequenceId,
 		encodeStream(identity.stream),
-	].join('|');
+	]);
 }
 
-export function rejectionStream(ordinal: number, eventIndex: number, attempt: number): SeedStream {
-	return { kind: 'rejection', ordinal, eventIndex, attempt };
+/** Intentional seed sharing must be declared with its reason; otherwise states reproduce. */
+export function validateExplicitSharing(
+	a: SeedIdentity,
+	b: SeedIdentity,
+	sharing: readonly ExplicitSharing[] | undefined,
+): ValidationIssue[] {
+	if (seedIdentityKey(a) !== seedIdentityKey(b)) return [];
+	const issues: ValidationIssue[] = [];
+	const declared = Array.isArray(sharing) && sharing.some((entry) => entry.reason.length > 0);
+	if (!declared)
+		issues.push(
+			issue(
+				'$.sharing',
+				'undeclared-seed-sharing',
+				'Distinct sampling purposes must not share a seed unless sharing is declared explicitly.',
+			),
+		);
+	return issues;
+}
+
+export function rejectionStream(
+	ordinal: number,
+	eventIndex: number,
+	attempt: number,
+	lane = 0,
+	splitAncestry: readonly number[] = [],
+): SeedStream {
+	return {
+		kind: 'rejection',
+		ordinal,
+		eventIndex,
+		attempt,
+		lane,
+		splitAncestry: [...splitAncestry],
+	};
 }
 
 export function childStream(
@@ -181,6 +265,16 @@ export function childStream(
 	splitAncestry: readonly number[],
 ): SeedStream {
 	return { kind: 'child', ordinal, lane, splitAncestry: [...splitAncestry] };
+}
+
+/** Rejection attempt composed with branch coordinates never aliases a sibling branch. */
+export function composedRejectionStream(
+	ordinal: number,
+	eventIndex: number,
+	attempt: number,
+	coordinate: { readonly lane: number; readonly splitAncestry: readonly number[] },
+): SeedStream {
+	return rejectionStream(ordinal, eventIndex, attempt, coordinate.lane, coordinate.splitAncestry);
 }
 
 export const LAUNCH_DIMENSION_SLOTS = [
@@ -293,11 +387,11 @@ export function validateBranchCoordinate(value: unknown, path = '$'): Validation
 			issue(
 				`${path}.rootOrdinal`,
 				'invalid-root-ordinal',
-				'Root ordinal must be a nonnegative integer.',
+				'Root ordinal must be a nonnegative safe integer.',
 			),
 		);
 	if (!isNonNegativeInteger(c.lane))
-		issues.push(issue(`${path}.lane`, 'invalid-lane', 'Lane must be a nonnegative integer.'));
+		issues.push(issue(`${path}.lane`, 'invalid-lane', 'Lane must be a nonnegative safe integer.'));
 	if (!Array.isArray(c.splitAncestry) || !c.splitAncestry.every(isNonNegativeInteger))
 		issues.push(
 			issue(
@@ -317,15 +411,15 @@ export function readBranchCoordinate(
 }
 
 export function branchCoordinateKey(coordinate: BranchCoordinate): string {
-	return [
+	return JSON.stringify([
 		`g4branch/v${G4_BRANCH_MAP_VERSION}`,
-		`r${coordinate.rootOrdinal}`,
-		`l${coordinate.lane}`,
-		`s${coordinate.splitAncestry.length ? coordinate.splitAncestry.join('.') : '-'}`,
-		lengthPrefix(coordinate.recipeKey),
-		lengthPrefix(coordinate.replicateId),
-		lengthPrefix(coordinate.sourceId),
-	].join('|');
+		coordinate.rootOrdinal,
+		coordinate.lane,
+		coordinate.splitAncestry,
+		coordinate.recipeKey,
+		coordinate.replicateId,
+		coordinate.sourceId,
+	]);
 }
 
 /** Child branch indexing: split child k of parent p appends k to p's ancestry. */
@@ -353,7 +447,7 @@ export function recipeKey(parts: {
 	identityVersion: number;
 	content: string;
 }): string {
-	return `g4recipe/${G4_RECIPE_VERSION}.${G4_IDENTITY_VERSION}/${lengthPrefix(parts.content)}`;
+	return `g4recipe/${G4_RECIPE_VERSION}.${G4_IDENTITY_VERSION}/${JSON.stringify(parts.content)}`;
 }
 
 export function branchMapKey(): string {

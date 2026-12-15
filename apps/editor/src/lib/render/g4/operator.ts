@@ -47,6 +47,10 @@ export type OperatorSignature = {
 	readonly operatorGeneration: string;
 	readonly reciprocalOperatorGeneration: string;
 	readonly qMask: PathMask;
+	/** Explicit route for the mask; empty Q mask must declare explicit-no-q. */
+	readonly qMaskRoute: 'q-exchange' | 'explicit-no-q';
+	/** Derive from the single resolved term route assignment. */
+	readonly activeSystemKey: string;
 	readonly reflectanceKey: string;
 	readonly solverOptionsKey: string;
 };
@@ -63,6 +67,7 @@ export type OperatorFactorEntry = {
 
 export type OperatorFactorSet = {
 	readonly complete: true;
+	/** Empty entries are a valid unaccelerated solve. */
 	readonly entries: readonly OperatorFactorEntry[];
 };
 
@@ -84,7 +89,8 @@ export type OperatorLease = {
 	readonly identityVersion: 1;
 	readonly leaseId: string;
 	readonly signature: OperatorSignature;
-	readonly factors: OperatorFactorSet;
+	/** null or empty entries means the optional D1 acceleration cache is absent. */
+	readonly factors: OperatorFactorSet | null;
 	readonly solutions: readonly OperatorRhsSolution[];
 };
 
@@ -104,6 +110,7 @@ function validateOperatorSignature(signature: unknown, path: string, issues: Val
 		'overlapKey',
 		'operatorGeneration',
 		'reciprocalOperatorGeneration',
+		'activeSystemKey',
 		'reflectanceKey',
 		'solverOptionsKey',
 	] as const)
@@ -111,17 +118,40 @@ function validateOperatorSignature(signature: unknown, path: string, issues: Val
 			issues.push(
 				issue(`${path}.${key}`, 'invalid-operator-signature', `${key} must be a nonempty string.`),
 			);
+	if (s.qMaskRoute !== 'q-exchange' && s.qMaskRoute !== 'explicit-no-q')
+		issues.push(
+			issue(
+				`${path}.qMaskRoute`,
+				'invalid-q-mask-route',
+				'Q mask route must be q-exchange or explicit-no-q.',
+			),
+		);
 	for (const problem of validatePathMask(s.qMask, `${path}.qMask`)) issues.push(problem);
 	if (Number.isInteger(s.qMask)) {
 		const mask = s.qMask as number;
-		if ((mask & PATH_LETTER_BITS.Q) === 0)
-			issues.push(issue(`${path}.qMask`, 'missing-q-class', 'Q mask must include class Q.'));
+		const hasQ = (mask & PATH_LETTER_BITS.Q) !== 0;
 		if ((mask & (PATH_LETTER_BITS.S | PATH_LETTER_BITS.U)) !== 0)
 			issues.push(
 				issue(
 					`${path}.qMask`,
 					'non-q-in-q-mask',
 					'Q exchange mask must not include S or U classes.',
+				),
+			);
+		if (!hasQ && s.qMaskRoute !== 'explicit-no-q')
+			issues.push(
+				issue(
+					`${path}.qMaskRoute`,
+					'missing-empty-mask-route',
+					'An empty Q mask requires the explicit-no-q route and no fictitious solve.',
+				),
+			);
+		if (hasQ && s.qMaskRoute === 'explicit-no-q')
+			issues.push(
+				issue(
+					`${path}.qMaskRoute`,
+					'q-mask-route-disagrees',
+					'A mask with class Q selected cannot declare explicit-no-q.',
 				),
 			);
 	}
@@ -233,49 +263,57 @@ export function validateOperatorLease(value: unknown, path = '$'): ValidationIss
 	if (!isNonEmptyString(lease.leaseId))
 		issues.push(issue(`${path}.leaseId`, 'invalid-lease-id', 'Lease id is required.'));
 	validateOperatorSignature(lease.signature, `${path}.signature`, issues);
-	const factors = lease.factors as Record<string, unknown> | undefined;
-	if (typeof factors !== 'object' || factors === null) {
-		issues.push(issue(`${path}.factors`, 'missing-factors', 'Factor set is required.'));
-	} else {
-		if (factors.complete !== true)
+	const factors = lease.factors as Record<string, unknown> | null | undefined;
+	if (factors !== null && factors !== undefined) {
+		if (typeof factors !== 'object') {
 			issues.push(
-				issue(
-					`${path}.factors.complete`,
-					'incomplete-factorization',
-					'An operator lease cannot reuse an incomplete factorization.',
-				),
-			);
-		if (!Array.isArray(factors.entries) || factors.entries.length === 0) {
-			issues.push(
-				issue(
-					`${path}.factors.entries`,
-					'missing-factor-entries',
-					'At least one factored operator/basis entry is required.',
-				),
+				issue(`${path}.factors`, 'invalid-factors', 'Factor set must be an object or null.'),
 			);
 		} else {
-			const keys = new Set<string>();
-			factors.entries.forEach((raw, index) => {
-				const base = `${path}.factors.entries[${index}]`;
-				const entry = raw as Record<string, unknown>;
-				if (typeof entry !== 'object' || entry === null) {
-					issues.push(issue(base, 'invalid-factor-entry', 'Factor entry must be an object.'));
-					return;
-				}
-				for (const key of ['matrixKey', 'basisKey', 'reciprocalKey', 'key'] as const)
-					if (!isNonEmptyString(entry[key]))
-						issues.push(
-							issue(`${base}.${key}`, 'invalid-factor-key', `${key} must be a nonempty string.`),
-						);
-				if (isNonEmptyString(entry.matrixKey) && isNonEmptyString(entry.basisKey)) {
-					const pair = `${entry.matrixKey}|${entry.basisKey}`;
-					if (keys.has(pair))
-						issues.push(
-							issue(base, 'duplicate-factor-entry', 'Factors must be unique per matrix and basis.'),
-						);
-					keys.add(pair);
-				}
-			});
+			if (factors.complete !== true)
+				issues.push(
+					issue(
+						`${path}.factors.complete`,
+						'incomplete-factorization',
+						'A present factorization must be complete; absent acceleration is expressed by null or empty entries.',
+					),
+				);
+			if (!Array.isArray(factors.entries)) {
+				issues.push(
+					issue(
+						`${path}.factors.entries`,
+						'invalid-factor-entries',
+						'Factor entries must be a list (empty for an unaccelerated lease).',
+					),
+				);
+			} else {
+				const keys = new Set<string>();
+				factors.entries.forEach((raw, index) => {
+					const base = `${path}.factors.entries[${index}]`;
+					const entry = raw as Record<string, unknown>;
+					if (typeof entry !== 'object' || entry === null) {
+						issues.push(issue(base, 'invalid-factor-entry', 'Factor entry must be an object.'));
+						return;
+					}
+					for (const key of ['matrixKey', 'basisKey', 'reciprocalKey', 'key'] as const)
+						if (!isNonEmptyString(entry[key]))
+							issues.push(
+								issue(`${base}.${key}`, 'invalid-factor-key', `${key} must be a nonempty string.`),
+							);
+					if (isNonEmptyString(entry.matrixKey) && isNonEmptyString(entry.basisKey)) {
+						const pair = JSON.stringify([entry.matrixKey, entry.basisKey]);
+						if (keys.has(pair))
+							issues.push(
+								issue(
+									base,
+									'duplicate-factor-entry',
+									'Factors must be unique per matrix and basis.',
+								),
+							);
+						keys.add(pair);
+					}
+				});
+			}
 		}
 	}
 	if (!Array.isArray(lease.solutions)) {
@@ -312,15 +350,17 @@ export function createOperatorLease(value: OperatorLease): OperatorLease {
 export function operatorFactorGuardKey(lease: OperatorLease): string {
 	const s = lease.signature;
 	return JSON.stringify([
-		'g4-operator-factors/v1',
+		'g4-operator-factors/v2',
 		s.patches,
 		s.overlapKey,
 		s.operatorGeneration,
 		s.reciprocalOperatorGeneration,
 		s.qMask,
+		s.qMaskRoute,
+		s.activeSystemKey,
 		s.reflectanceKey,
 		s.solverOptionsKey,
-		lease.factors.entries.map((entry) => [
+		(lease.factors?.entries ?? []).map((entry) => [
 			entry.matrixKey,
 			entry.basisKey,
 			entry.reciprocalKey,
@@ -329,7 +369,17 @@ export function operatorFactorGuardKey(lease: OperatorLease): string {
 	]);
 }
 
-export type FactorReuseContext = OperatorSignature;
+export type FactorEntryExpectation = {
+	readonly matrixKey: string;
+	readonly basisKey: string;
+	readonly reciprocalKey: string;
+	readonly key: string;
+};
+
+export type FactorReuseContext = OperatorSignature & {
+	/** Complete expected entries for the actual requested matrix/basis/reciprocal set. */
+	readonly expectedFactors: readonly FactorEntryExpectation[];
+};
 
 export type FactorReuseDecision = {
 	readonly reusable: boolean;
@@ -346,8 +396,9 @@ export function canReuseOperatorFactors(
 	current: FactorReuseContext,
 ): FactorReuseDecision {
 	const reasons: string[] = [];
-	if (!lease.factors.complete) reasons.push('incomplete-factorization');
-	if (lease.factors.entries.length === 0) reasons.push('missing-factor-entries');
+	const actual = lease.factors?.entries ?? [];
+	if (lease.factors !== null && lease.factors.complete !== true)
+		reasons.push('incomplete-factorization');
 	const s = lease.signature;
 	if (s.overlapKey !== current.overlapKey) reasons.push('overlap-key-changed');
 	if (s.operatorGeneration !== current.operatorGeneration)
@@ -355,13 +406,32 @@ export function canReuseOperatorFactors(
 	if (s.reciprocalOperatorGeneration !== current.reciprocalOperatorGeneration)
 		reasons.push('reciprocal-operator-generation-changed');
 	if (s.qMask !== current.qMask) reasons.push('q-mask-changed');
+	if (s.qMaskRoute !== current.qMaskRoute) reasons.push('q-mask-route-changed');
+	if (s.activeSystemKey !== current.activeSystemKey) reasons.push('active-system-changed');
 	if (s.reflectanceKey !== current.reflectanceKey) reasons.push('reflectance-key-changed');
 	if (s.solverOptionsKey !== current.solverOptionsKey) reasons.push('solver-options-changed');
 	if (JSON.stringify(s.patches) !== JSON.stringify(current.patches))
 		reasons.push('patches-changed');
-	for (const entry of lease.factors.entries) {
+	for (const entry of actual) {
 		if (!isNonEmptyString(entry.reciprocalKey)) reasons.push('missing-reciprocal-factor');
 		if (!isNonEmptyString(entry.key)) reasons.push('missing-factor-key');
+	}
+	if (!Array.isArray(current.expectedFactors)) {
+		reasons.push('missing-expected-factors');
+	} else {
+		const normalize = (entries: readonly FactorEntryExpectation[]) =>
+			JSON.stringify(
+				[...entries]
+					.map((entry) => [entry.matrixKey, entry.basisKey, entry.reciprocalKey, entry.key])
+					.sort(
+						(a, b) =>
+							String(a[0]).localeCompare(String(b[0])) || String(a[1]).localeCompare(String(b[1])),
+					),
+			);
+		if (actual.length !== current.expectedFactors.length)
+			reasons.push('factor-entry-count-changed');
+		else if (normalize(actual) !== normalize(current.expectedFactors))
+			reasons.push('factor-entry-identity-changed');
 	}
 	return { reusable: reasons.length === 0, reasons };
 }
@@ -411,7 +481,9 @@ export type CausticRhsUpdate = {
 export type OrdinaryIsolationResult = {
 	readonly ordinary: OrdinaryPathSums;
 	readonly update: CausticRhsUpdate;
-	readonly ordinaryBytesUnchanged: true;
+	/** These declarations are an isolation precondition, not a byte-equality proof. */
+	readonly ordinaryIsolationPrecondition: true;
+	readonly actualOrdinaryBytesVerified: false;
 };
 
 export function applyCausticRhsUpdate(
@@ -465,6 +537,11 @@ export function applyCausticRhsUpdate(
 	if (issues.length) return { ok: false, issues };
 	return {
 		ok: true,
-		value: { ordinary, update, ordinaryBytesUnchanged: true },
+		value: {
+			ordinary,
+			update,
+			ordinaryIsolationPrecondition: true,
+			actualOrdinaryBytesVerified: false,
+		},
 	};
 }

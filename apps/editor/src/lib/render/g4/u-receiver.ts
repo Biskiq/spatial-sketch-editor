@@ -16,7 +16,9 @@ export type {
 	UChartPoint,
 	UContributionTag,
 	UExactEvent,
+	UIncidentPayload,
 	UMeasure,
+	UNormalizationStage,
 	UReceiverContribution,
 	UReceiverDecision,
 	UReceiverQuery,
@@ -31,6 +33,8 @@ export type {
 } from './u-receiver-types';
 export {
 	createUReceiverQuery,
+	uIncidentIsPositive,
+	uIncidentIsZero,
 	describeUOutput,
 	evaluateUReceiver,
 	readUReceiverQuery,
