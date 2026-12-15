@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	apertureKey,
 	buildPortalTable,
 	emptyTable,
 	newPortalStats,
@@ -7,7 +8,8 @@ import {
 	portalCrossing,
 	portalTop,
 } from '$lib/render/diffuse/portal';
-import { stream } from '$lib/render/diffuse/random';
+import { stream, streamForKey } from '$lib/render/diffuse/random';
+import { committedPortalEpoch } from '$lib/render/diffuse/portal-phase';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 import { gableRecord } from './fixtures';
 
@@ -120,6 +122,64 @@ describe('D3 exact opening profile support', () => {
 			{ portal: 0, side: 0, u: 0.3, v: 0.1, direction: [0, 0, -1], weight: 1 },
 		]);
 		expect(left.key).not.toBe(right.key);
+	});
+
+
+	it('keeps the committed histogram epoch when the exact table key is unchanged', () => {
+		const base = buildPortalTable([GABLE], 4, [
+			{ portal: 0, side: 0, u: 0, v: 0, direction: [0, 0, -1], weight: 1 },
+		]);
+		const changed = buildPortalTable([GABLE], 4, [
+			{ portal: 0, side: 0, u: 0, v: 0, direction: [0, 0, -1], weight: 1 + 1e-10 },
+		]);
+		expect(committedPortalEpoch(base, 4, base)).toBe(4);
+		expect(committedPortalEpoch(base, 4, changed)).toBe(5);
+		expect(committedPortalEpoch(null, 0, base)).toBe(1);
+		expect(committedPortalEpoch(base, 4, null)).toBe(0);
+	});
+
+	it('uses exact canonical proposal keys, not rounded digests', () => {
+		const table = buildPortalTable([GABLE], 4, [
+			{ portal: 0, side: 0, u: 0, v: 0, direction: [0, 0, -1], weight: 1 },
+		]);
+		const same = buildPortalTable([GABLE], 4, [
+			{ portal: 0, side: 0, u: 0, v: 0, direction: [0, 0, -1], weight: 1 },
+		]);
+		expect(same.key).toBe(table.key);
+		expect(same.content).toBe(table.content);
+		const tinyWeight = buildPortalTable([GABLE], 4, [
+			{ portal: 0, side: 0, u: 0, v: 0, direction: [0, 0, -1], weight: 1 + 1e-10 },
+		]);
+		expect(tinyWeight.key).not.toBe(table.key);
+		expect(tinyWeight.content).not.toBe(table.content);
+		const shifted = { ...GABLE, center: [GABLE.center[0] + 1e-9, GABLE.center[1], GABLE.center[2]] as Vec3 };
+		expect(apertureKey([shifted])).not.toBe(apertureKey([GABLE]));
+		const guideA = new PortalGuide(table, { portal: 0.5, sky: 0 }, null, newPortalStats(), 'sky');
+		const guideB = new PortalGuide(table, { portal: 0.5 + 1e-12, sky: 0 }, null, newPortalStats(), 'sky');
+		expect(guideA.key).not.toBe(guideB.key);
+		// With zero sky share the source key is not part of the sampling law.
+		expect(guideA.key).toBe(
+			new PortalGuide(table, { portal: 0.5, sky: 0 }, null, newPortalStats(), 'other-sky').key,
+		);
+		const activeSky = new PortalGuide(
+			table,
+			{ portal: 0.5, sky: 0.2 },
+			{} as never,
+			newPortalStats(),
+			'sky',
+		).key;
+		const otherSky = new PortalGuide(
+			table,
+			{ portal: 0.5, sky: 0.2 },
+			{} as never,
+			newPortalStats(),
+			'other-sky',
+		).key;
+		expect(activeSky).not.toBe(otherSky);
+		expect(streamForKey(7, 'receiver', '')(0, 0)).toBe(streamForKey(7, 'receiver', '')(0, 0));
+		expect(streamForKey(7, 'receiver', 'h1')(0, 0)).not.toBe(
+			streamForKey(7, 'receiver', 'h2')(0, 0),
+		);
 	});
 
 	it('stores a measured area × direction histogram', () => {

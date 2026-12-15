@@ -1,5 +1,6 @@
 import type { Vec3 } from '../atmosphere/types';
 import type { OpticalAperture } from '../optics/types';
+import type { PortalEntry } from './portal-types';
 
 /** Share of cell selection that is uniform over the side (never zero). */
 export const PORTAL_FLOOR = 0.02;
@@ -28,34 +29,97 @@ export function portalDirectionBin(
 	return j * PORTAL_BINS + i;
 }
 
-/** Small stable digest for proposal identity; not a cryptographic hash. */
-export function digest(text: string) {
-	let h = 0x811c9dc5;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 0x01000193);
-	}
-	return (h >>> 0).toString(36);
+/**
+ * Exact canonical geometry identity. `JSON.stringify` of finite JS numbers is
+ * the shortest decimal string that round-trips to the same double, so two equal
+ * strings mean equal inputs, not merely equal six-decimal rounding. The aperture
+ * id and list order still matter as authored geometry inputs.
+ */
+export function apertureKey(apertures: readonly OpticalAperture[]) {
+	return JSON.stringify(
+		apertures.map((a) => [
+			a.id,
+			a.center,
+			a.tangent,
+			a.normal,
+			a.width,
+			a.height,
+			a.profile ? a.profile.map(([x, y]) => [x, y]) : null,
+		]),
+	);
 }
 
-const rounded = (values: readonly number[]) =>
-	values.map((v) => Math.round(v * 1e6) / 1e6).join(',');
-
-/** Geometry-only aperture identity, without measured table content. */
-export function apertureKey(apertures: readonly OpticalAperture[]) {
-	return digest(
-		apertures
-			.map((a) =>
-				[
-					a.id,
-					rounded(a.center),
-					rounded(a.tangent),
-					rounded(a.normal),
-					a.width,
-					a.height,
-					a.profile ? rounded(a.profile.flat()) : 'rect',
-				].join(':'),
-			)
-			.join('|'),
+/** Exact canonical content of the measured histogram bins. */
+export function contentKey(portals: readonly PortalEntry[]) {
+	return JSON.stringify(
+		portals.map((entry) => [
+			Array.from(entry.measured[0]),
+			Array.from(entry.measured[1]),
+			Array.from(entry.samples[0]),
+			Array.from(entry.samples[1]),
+		]),
 	);
+}
+
+/**
+ * Exact canonical proposal-table identity. It includes every value the guide
+ * reads to score, sample or evaluate density: cell support and area, geometry
+ * used for crossing lookup, and the measured bins and counts for a histogram.
+ * Derived CDFs and lookup tables are omitted because they are deterministic
+ * functions of these values. No rounded digest is used to establish equality.
+ */
+export function tableKey(
+	geometry: string,
+	mode: 'area' | 'histogram',
+	resolution: number,
+	portals: readonly PortalEntry[],
+) {
+	return JSON.stringify([
+		geometry,
+		mode,
+		resolution,
+		portals.map((entry) => [
+			entry.center,
+			entry.tangent,
+			entry.normal,
+			entry.width,
+			entry.height,
+			entry.profile ? entry.profile.map(([x, y]) => [x, y]) : null,
+			entry.columns,
+			entry.rows,
+			entry.cells.map((cell) => [
+				cell.x0,
+				cell.x1,
+				cell.y0,
+				cell.y1,
+				cell.area,
+				cell.segments.map((segment) => [
+					segment.x0,
+					segment.x1,
+					segment.y0,
+					segment.top0,
+					segment.top1,
+					segment.area,
+				]),
+			]),
+			entry.area,
+			mode === 'histogram'
+				? [
+						Array.from(entry.measured[0]),
+						Array.from(entry.measured[1]),
+						Array.from(entry.samples[0]),
+						Array.from(entry.samples[1]),
+					]
+				: null,
+		]),
+	]);
+}
+
+/** Exact canonical mixture identity after normalization and sky-source gating. */
+export function guideKey(
+	table: string,
+	shares: { portal: number; sky: number; cosine: number },
+	sourceKey: string | null,
+) {
+	return JSON.stringify([table, shares.portal, shares.sky, shares.cosine, sourceKey]);
 }

@@ -10,7 +10,7 @@ import { castReceiverRay, gatherRays, receiverKey } from './gather';
 import type { Operator } from './operator';
 import type { Hierarchy } from './hierarchy';
 import type { MultigridStats } from './multigrid';
-import { stream, vec3 } from './random';
+import { stream, streamForKey, vec3 } from './random';
 import {
 	type Box,
 	cloneRow,
@@ -132,8 +132,10 @@ export type State = {
 	hierarchyKey: string;
 	/** Pinned D3 proposal built by this update (sampled by the next one). */
 	portal: import('./portal').PortalTable | null;
-	/** Bounded D3 paired baselines, one per stable receiver key. */
+	/** One preceding bounded research baseline snapshot, or null. */
 	paired: import('./paired').PairedStore | null;
+	/** Committed adaptive-histogram epoch for independent stream domains. */
+	portalEpoch: number;
 };
 
 /** What a phase needs of the update in progress. */
@@ -207,6 +209,7 @@ export function newWork(): DiffuseWork {
 			portalShare: 0,
 			skyShare: 0,
 			cosineShare: 1,
+			streamDomain: '',
 			tableMilliseconds: 0,
 			guideMilliseconds: 0,
 			bytes: 0,
@@ -306,8 +309,9 @@ export async function gatherPhase(
 				row.proposal !== (guide?.key ?? '')
 					? Array.from({ length: row.stored }, (_, k) => k)
 					: staleRecords(row, previous!.set, set, reused, boxes);
+			if (row.proposal !== (guide?.key ?? '')) row.streamDomain = guide?.streamDomain ?? '';
 			row.proposal = guide?.key ?? '';
-			const sample = stream(o.seed, key);
+			const sample = streamForKey(o.seed, key, row.streamDomain);
 			for (const k of stale)
 				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, guide);
 			work.gather.recast += stale.length;

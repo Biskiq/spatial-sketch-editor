@@ -1,7 +1,7 @@
 {
 	"generatedFrom": "Budget ratchet baseline; shrink-only from here",
 	"counts": {
-		"filesOver600": 123,
+		"filesOver600": 119,
 		"filesOver1000": 12,
 		"filesOver1500": 0,
 		"functionsOver200": 91,
@@ -604,26 +604,6 @@
 			"path": "packages/layout-core/src/geometry/rooms.ts",
 			"lines": 617,
 			"reason": "Baseline exception: the owning split removes this entry. V2a: a Room-bound limit carries the boundary Wall's top and direction."
-		},
-		{
-			"path": "apps/editor/src/lib/render/diffuse/engine.ts",
-			"lines": 936,
-			"reason": "D3 phase orchestration: exchange and gather proposal scopes, paired pilot/production/audit phases and baseline recording share one update state machine and one cancellation boundary."
-		},
-		{
-			"path": "apps/editor/src/lib/render/diffuse/portal.ts",
-			"lines": 1000,
-			"reason": "D3 sampling contract: exact clipped profile cells, directional table, receiver scoring, proposal identity and guide construction share one density and support invariant."
-		},
-		{
-			"path": "apps/editor/src/lib/render/diffuse/paired.ts",
-			"lines": 688,
-			"reason": "D3 independent estimator: disjoint baseline/pilot/production groups, audit, fog-aware reconstruction, variance cost and baseline byte cap share one matched estimator contract."
-		},
-		{
-			"path": "apps/editor/src/lib/render/layout-wall-representation.ts",
-			"lines": 605,
-			"reason": "Baseline exception: the existing Wall representation carries plain opening records for capture; the opening read and Wall build share one representation pass."
 		}
 	],
 	"functions": [

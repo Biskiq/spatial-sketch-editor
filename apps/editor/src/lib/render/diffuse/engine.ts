@@ -14,19 +14,11 @@
 import type { OpticalScene } from '../optics/scene';
 import type { OccurrenceBoundsChange, OpticalHit } from '../optics/types';
 import type { DisplayProduct, DisplayRequest } from './display';
-import {
-	buildPatchSet,
-	castInto,
-	emptyRow,
-	extendRow,
-	globalPatch,
-	recount,
-	type RayRow,
-} from './exchange';
+import { buildPatchSet, globalPatch } from './exchange';
 import { patchOfHit } from './patches';
 import type { Vec3 } from '../atmosphere/types';
-import { applyGather, compressGather, receiverKey } from './gather';
-import { buildOperator, disagreement } from './operator';
+import { applyGather, compressGather } from './gather';
+import { buildOperator } from './operator';
 import { buildHierarchy, type Hierarchy } from './hierarchy';
 import { buildFineGraph } from './graph';
 import { FactorCache } from './coarse';
@@ -44,34 +36,17 @@ import {
 	type State,
 	shadowPhase,
 } from './passes';
-import { stream, vec3 } from './random';
-import { changedBoxes, cloneRow, retentionDomain, samePatch, staleRecords } from './retention';
+import { vec3 } from './random';
+import { changedBoxes, retentionDomain } from './retention';
 import { allFinite, type Solution, solve } from './solve';
-import { precipitation } from '../weather/bake';
-import { saturation } from '@portfolio/project-model/materials';
 import { addDirect, shadowKey, skyIrradiance, skyRadiance } from './sources';
 import { memoryLedger } from './memory';
-import {
-	apertureKey,
-	buildPortalTable,
-	collectCrossings,
-	emptyTable,
-	newPortalStats,
-	PortalGuide,
-	type PortalTable,
-} from './portal';
-import {
-	auditPaired,
-	auditZ,
-	contributionVariance,
-	decidePaired,
-	emptyPairedStore,
-	pairedComponent,
-	productionVariance,
-	recordBaselines,
-	tracePilot,
-	traceProduction,
-} from './paired';
+import { newPortalStats } from './portal';
+import { committedPortalEpoch, measurePortalTable, preparePortalGuides } from './portal-phase';
+import { exchangePhase } from './exchange-phase';
+import { prepareReflectance } from './reflectance-phase';
+import type { PortalTable } from './portal';
+import { stageBaselines } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import {
 	type Components,
@@ -307,9 +282,8 @@ export class DiffuseEngine {
 			o.skyShare,
 			o.portalExchange,
 			o.portalGather,
-			o.pairedRays,
-			o.pairedProductionRays,
-			o.pairedAuditRays,
+			o.paired,
+			o.pairedBudgetBytes,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
 		const fog = request.sources.fog;
@@ -319,37 +293,16 @@ export class DiffuseEngine {
 			this.#sampler = createSkySampler((d) => radiance(d));
 		}
 		const portalStats = newPortalStats();
-		const guideStart = now();
-		let guide: PortalGuide | null = null;
-		if (o.portals !== 'off' && scene.apertures.length > 0) {
-			const resolution = o.portalResolution === 'auto' ? 4 : o.portalResolution;
-			const geometry = apertureKey(scene.apertures);
-			const retained = previous?.portal;
-			const reusable =
-				o.portals === 'histogram' &&
-				retained !== undefined &&
-				retained !== null &&
-				retained.mode === 'histogram' &&
-				retained.geometry === geometry &&
-				(o.portalResolution === 'auto' || retained.resolution === resolution);
-			// `area` and `auto` are pure shape proposals: they never read a measured
-			// table, so a stale histogram can never leak into them. The matched D3
-			// evidence finds histogram guidance unprofitable (and sometimes worse)
-			// for a single uniform-sky opening, so `auto` keeps the qualified area
-			// proposal; the measured table is an explicit opt-in experiment.
-			const table =
-				o.portals === 'histogram' && reusable ? retained : emptyTable(scene.apertures, resolution);
-			guide = new PortalGuide(
-				table,
-				{ portal: o.portalShare, sky: o.skyShare },
-				o.skyShare > 0 ? this.#sampler : null,
-				portalStats,
-				request.sources.key,
-			);
-		}
-		portalStats.guideMilliseconds = now() - guideStart;
-		const exchangeGuide = o.portalExchange ? guide : null;
-		const gatherGuide = o.portalGather ? guide : null;
+		const portalEpoch = previous?.portalEpoch ?? 0;
+		const { guide, exchangeGuide, gatherGuide } = preparePortalGuides({
+			scene,
+			options: o,
+			previousPortal: previous?.portal ?? null,
+			sampler: this.#sampler,
+			sourceKey: request.sources.key,
+			stats: portalStats,
+			epoch: portalEpoch,
+		});
 
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
@@ -378,88 +331,20 @@ export class DiffuseEngine {
 		}));
 		await lap('patches');
 
-		// Exchange records: carry, invalidate, recast, birth.
-		let exchangeChanged = !previous || previous.set.patches.length !== set.patches.length;
-		const rows: RayRow[] = [];
-		for (const [i, patch] of set.patches.entries()) {
-			await checkpoint();
-			const old = previous ? samePatch(previous.set, patch, reused) : undefined;
-			if (old === undefined) {
-				exchangeChanged = true;
-				const row = emptyRow(patch.key);
-				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, exchangeGuide);
-				rows.push(row);
-				continue;
-			}
-			const row = cloneRow(previous!.rows[old]!);
-			if (old !== i) exchangeChanged = true;
-			// A retained ray's weight belongs to the proposal that cast it. When the
-			// pinned proposal changes (area → histogram, or a new aperture frame),
-			// every retained record is recast: a direction-selected subset must not be
-			// mixed with fresh samples under another density.
-			const stale =
-				row.proposal !== (exchangeGuide?.key ?? '')
-					? Array.from({ length: row.stored }, (_, k) => k)
-					: staleRecords(row, previous!.set, set, reused, boxes);
-			if (row.proposal !== (exchangeGuide?.key ?? '')) row.proposal = exchangeGuide?.key ?? '';
-			if (stale.length) {
-				exchangeChanged = true;
-				const sample = stream(o.seed, patch.key);
-				const occurrence = scene.occurrences.get(patch.path)!;
-				for (const k of stale)
-					castInto(
-						scene,
-						set,
-						patch,
-						occurrence,
-						sample,
-						row,
-						k,
-						o.offset,
-						work.exchange,
-						exchangeGuide,
-					);
-				work.exchange.recast += stale.length;
-				recount(row);
-			}
-			work.exchange.retained += row.stored - stale.length;
-			rows.push(row);
-		}
-		await lap('exchange');
-
-		// Deterministic refinement replayed on retained prefixes.
-		const before = rows.map((row) => row.cast);
-		for (const [i, row] of rows.entries()) {
-			await checkpoint();
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, exchangeGuide);
-		}
-		for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
-			const z = disagreement(set, rows);
-			let refined = 0;
-			for (const [i, row] of rows.entries())
-				if (z[i]! > 2 && row.cast < o.maxRays) {
-					await checkpoint();
-					extendRow(
-						scene,
-						set,
-						i,
-						row,
-						Math.min(o.maxRays, row.cast * 2),
-						o.seed,
-						o.offset,
-						work.exchange,
-						exchangeGuide,
-					);
-					refined++;
-				}
-			if (!refined) break;
-		}
-		rows.forEach((row, i) => {
-			if (row.cast !== before[i]) {
-				exchangeChanged = true;
-				if (row.cast > o.rays) work.refinedRows++;
-			}
+		// Exchange records: carry, invalidate, recast, birth, then deterministic
+		// refinement replayed on retained prefixes.
+		const { rows, exchangeChanged } = await exchangePhase({
+			scene,
+			set,
+			previous,
+			reused,
+			boxes,
+			options: o,
+			work,
+			guide: exchangeGuide,
+			checkpoint,
 		});
+		await lap('exchange');
 		await lap('refine');
 
 		const mediumKey = JSON.stringify(fog ?? []);
@@ -510,41 +395,7 @@ export class DiffuseEngine {
 
 		// Reflectance and warm start.
 		const labels = new Set<string>();
-		if (fog?.length) {
-			labels.add('fog-spatial-quadrature');
-			labels.add('fog-extinction-only-surface-transport');
-		}
-		if (request.sources.sky?.field.weather) labels.add('cloud-column-closure');
-		const rho = new Float64Array(3 * n);
-		const sheltering = { uncertain: 0 };
-		set.patches.forEach((patch, i) => {
-			const entry = request.reflectance.get(patch.material);
-			if (!entry) labels.add('missing-reflectance');
-			for (const label of entry?.labels ?? []) labels.add(label);
-			if (entry?.wet) {
-				const amount = request.sources.sky?.field.weather?.layer.precipitation ?? 0;
-				const exposure =
-					amount && patch.normal[1] > 0 ? precipitation(scene, patch.centroid, sheltering) : 0;
-				const s = saturation(entry.wet, amount, exposure);
-				// A wet entry without its own integrated ρ is reported, never guessed.
-				if (!entry.wetRho) labels.add('missing-wet-reflectance');
-				const wet = entry.wetRho ?? entry.rho;
-				rho.set(
-					entry.rho.map((a, c) => a * (1 - s) + s * wet[c]!),
-					i * 3,
-				);
-				labels.add('wet-flux-approximation');
-			} else rho.set(entry?.rho ?? [0, 0, 0], i * 3);
-		});
-		if (sheltering.uncertain) labels.add('uncertain-rays');
-		let x0: Float64Array | null = null;
-		if (previous) {
-			x0 = new Float64Array(3 * n);
-			set.patches.forEach((patch, i) => {
-				const old = previous.set.index.get(patch.key);
-				if (old !== undefined) x0!.set(previous.x.subarray(old * 3, old * 3 + 3), i * 3);
-			});
-		}
+		const { rho, x0 } = prepareReflectance(scene, set, request, previous, labels);
 		// The cycle appends the final refined basis and the albedo to this key, so a
 		// residual dipole split or a repaint can never reuse another system's factors.
 		if (accelerator) accelerator.cacheKey = hierarchyKey;
@@ -565,6 +416,7 @@ export class DiffuseEngine {
 			lights,
 			gatherCount,
 		);
+		const gatherMilliseconds = now() - gatherStart;
 		const m = request.receivers.length;
 		const W = compressGather(
 			gathered.map((g) => g.row),
@@ -595,250 +447,24 @@ export class DiffuseEngine {
 				);
 		});
 
-		// D3: paired differences are a decision, not a default. The baseline mean
-		// uses only B directions; the pilot P and production K are disjoint from B
-		// and from each other. The current fresh row is the competitor at equal
-		// work, and an independent audit sample can reject a bad paired value.
-		const gatherMilliseconds = now() - gatherStart;
-		const paired =
-			o.paired === 'off' ? null : (previous?.paired ?? emptyPairedStore(o.pairedBudgetBytes));
-		work.paired.mode = o.paired;
-		if (paired && previous && request.changes.length > 0) {
-			const start = now();
-			const ratios: number[] = [];
-			const costs: number[] = [];
-			const times: number[] = [];
-			const freshMs = gatherMilliseconds / Math.max(1, request.receivers.length);
-			const reason = (value: string) => {
-				if (work.paired.reasons.length < 6 && !work.paired.reasons.includes(value))
-					work.paired.reasons.push(value);
-			};
-			for (const [r, receiver] of request.receivers.entries()) {
-				const key = receiverKey(receiver);
-				const baseline = paired.baselines.get(key);
-				const state = receiverStates.get(key);
-				const proposal = gatherGuide?.key ?? '';
-				if (
-					!state ||
-					!baseline ||
-					baseline.mediumKey !== mediumKey ||
-					baseline.proposal !== proposal
-				)
-					continue;
-				work.paired.eligible++;
-				work.paired.baselineRays += baseline.count;
-				work.paired.baselineBytes = paired.bytes;
-				const freshVariance = contributionVariance(state.row, first, rest, radiance, fog);
-				const pilotStart = now();
-				const pilot = tracePilot(
-					scene,
-					set,
-					receiver,
-					baseline,
-					o.pairedRays,
-					o.pairedProductionRays,
-					o.offset,
-					first,
-					rest,
-					radiance,
-					fog,
-					work.gather,
-				);
-				if (!pilot) {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('pilot-too-small');
-					continue;
-				}
-				const pilotMs = now() - pilotStart;
-				work.paired.pilotMilliseconds += pilotMs;
-				work.paired.pilotRays += pilot.pilot.indices.length;
-				const decision = decidePaired(
-					baseline,
-					pilot,
-					freshVariance,
-					state.row.cast,
-					o.pairedAuditRays,
-					pilotMs,
-					freshMs,
-					o.pairedTarget,
-				);
-				work.paired.evaluated++;
-				if (decision.retainedVariance > 0)
-					ratios.push(decision.pairedVariance / decision.retainedVariance);
-				if (Number.isFinite(decision.varianceCostRatio)) costs.push(decision.varianceCostRatio);
-				if (Number.isFinite(decision.timeCostRatio)) times.push(decision.timeCostRatio);
-				if (!decision.profitable && o.paired !== 'force') {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason(decision.reason);
-					continue;
-				}
-				const productionStart = now();
-				const production = traceProduction(
-					scene,
-					set,
-					receiver,
-					baseline,
-					pilot,
-					o.offset,
-					first,
-					rest,
-					radiance,
-					fog,
-					work.gather,
-				);
-				const productionMs = now() - productionStart;
-				work.paired.productionMilliseconds += productionMs;
-				if (!production) {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('production-too-small');
-					continue;
-				}
-				work.paired.productionRays += production.indices.length;
-				const actualVariance = productionVariance(baseline, pilot, production);
-				const estimate = {
-					sky: new Float64Array(3),
-					first: new Float64Array(3),
-					rest: new Float64Array(3),
-				};
-				pairedComponent(baseline, pilot, production, 'sky', estimate.sky, 0);
-				pairedComponent(baseline, pilot, production, 'first', estimate.first, 0);
-				pairedComponent(baseline, pilot, production, 'rest', estimate.rest, 0);
-				const valid = [...estimate.sky, ...estimate.first, ...estimate.rest].every(
-					(value) => Number.isFinite(value) && value >= 0,
-				);
-				if (!valid) {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('invalid-component');
-					continue;
-				}
-				if (actualVariance > decision.retainedVariance && o.paired !== 'force') {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('production-variance');
-					continue;
-				}
-				const auditStart = now();
-				const audit = auditPaired(
-					scene,
-					set,
-					receiver,
-					gatherGuide,
-					o.pairedAuditRays,
-					o.seed,
-					o.offset,
-					first,
-					rest,
-					radiance,
-					fog,
-					work.gather,
-				);
-				const auditMs = now() - auditStart;
-				work.paired.auditMilliseconds += auditMs;
-				if (!audit) {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('audit-unavailable');
-					continue;
-				}
-				work.paired.auditRays += audit.count;
-				const actualMs = baseline.milliseconds + pilotMs + productionMs + auditMs;
-				const actualTimeRatio =
-					decision.retainedVariance > 0
-						? (actualVariance * actualMs) / (decision.retainedVariance * Math.max(1e-9, freshMs))
-						: Infinity;
-				if (o.paired !== 'force' && !(actualTimeRatio <= 1 - o.pairedTarget)) {
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('production-time');
-					continue;
-				}
-				const total: [number, number, number] = [
-					estimate.sky[0]! + estimate.first[0]! + estimate.rest[0]!,
-					estimate.sky[1]! + estimate.first[1]! + estimate.rest[1]!,
-					estimate.sky[2]! + estimate.first[2]! + estimate.rest[2]!,
-				];
-				const z = auditZ(total, actualVariance, audit);
-				work.paired.auditZ = z;
-				if (z > 4) {
-					work.paired.auditRejected++;
-					work.paired.declined++;
-					work.paired.fresh++;
-					reason('audit-rejected');
-					continue;
-				}
-				receivers.sky.set(estimate.sky, r * 3);
-				receivers.bounceOne.set(estimate.first, r * 3);
-				receivers.remaining.set(estimate.rest, r * 3);
-				work.paired.paired++;
-				labels.add('paired-estimate');
-			}
-			work.paired.milliseconds = now() - start;
-			if (ratios.length)
-				work.paired.varianceRatio = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
-			if (costs.length)
-				work.paired.varianceCostRatio = costs.reduce((sum, value) => sum + value, 0) / costs.length;
-			if (times.length)
-				work.paired.timeCostRatio = times.reduce((sum, value) => sum + value, 0) / times.length;
-			if (work.paired.declined && !work.paired.paired) labels.add('paired-declined');
-		}
-		if (paired) {
-			recordBaselines(
-				paired,
-				receiverStates.values(),
-				first,
-				rest,
-				radiance,
-				fog,
-				operator.generation,
-				mediumKey,
-				gatherGuide?.key ?? '',
-				gatherMilliseconds,
-			);
-			work.paired.baselineBytes = paired.bytes;
-			work.paired.evicted = paired.evicted;
-		}
-
 		// D3: the table this batch measured guides the next one. It is built from
 		// verified first crossings only, after the solve that gives every hit its
 		// retained exitance; this batch itself sampled the pinned table.
-		let portal: PortalTable | null = null;
-		if (guide && o.portals === 'histogram') {
-			const crossings = collectCrossings(
-				guide.table,
-				rows,
-				gathered.map((entry) => entry.row),
-				{ set, x: solution.x, radiance, fog },
-			);
-			portal = buildPortalTable(scene.apertures, o.portalResolution, crossings);
-			work.portal = {
-				...portalStats,
-				mode: guide.table.mode,
-				cells: portal.portals.reduce((sum, entry) => sum + entry.cells.length, 0),
-				portals: portal.portals.length,
-				crossings: portal.crossings,
-				zeroCells: portal.zeroCells,
-				tableMilliseconds: portal.milliseconds,
-				bytes: portal.bytes,
-			};
-		}
-		if (guide) {
-			work.portal = portal
-				? {
-						...portalStats,
-						mode: guide.table.mode,
-						cells: portal.portals.reduce((sum, entry) => sum + entry.cells.length, 0),
-						portals: portal.portals.length,
-						crossings: portal.crossings,
-						zeroCells: portal.zeroCells,
-						tableMilliseconds: portal.milliseconds,
-						bytes: portal.bytes,
-					}
-				: { ...portalStats };
-		}
+		const measuredPortal = measurePortalTable({
+			guide,
+			options: o,
+			apertures: scene.apertures,
+			rows,
+			gathered,
+			set,
+			x: solution.x,
+			radiance,
+			fog,
+			stats: portalStats,
+		});
+		const portal = measuredPortal?.portal ?? null;
+		if (measuredPortal) work.portal = measuredPortal.stats;
+		else if (guide) work.portal = { ...portalStats };
 		await lap('gather');
 
 		const { display, product } = await displayPhase(
@@ -848,6 +474,36 @@ export class DiffuseEngine {
 			lights,
 		);
 		await lap('display');
+
+		// Stage one fresh research baseline snapshot from this update's receiver
+		// rows. The preceding snapshot is untouched until the final state commit;
+		// the checkpoint below qualifies cancellation after preparation.
+		let stagedPaired: import('./paired').PairedStore | null = null;
+		if (o.paired === 'research') {
+			const baselineStart = now();
+			stagedPaired = stageBaselines(
+				receiverStates.values(),
+				first,
+				rest,
+				radiance,
+				fog,
+				operator.generation,
+				mediumKey,
+				gatherGuide?.key ?? '',
+				gatherMilliseconds,
+				o.pairedBudgetBytes,
+			);
+			work.paired.mode = o.paired;
+			work.paired.baselines = stagedPaired.baselines.size;
+			work.paired.baselineRays = [...stagedPaired.baselines.values()].reduce(
+				(sum, baseline) => sum + baseline.count,
+				0,
+			);
+			work.paired.baselineBytes = stagedPaired.bytes;
+			work.paired.evicted = stagedPaired.evicted;
+			work.paired.milliseconds = now() - baselineStart;
+		}
+		await checkpoint();
 
 		work.retainedBytes = retainedTotal(operator, W.bytes, rows, shadows, gathered, product);
 		const retained = retainedDiagnostics(rows, shadows, gathered);
@@ -881,10 +537,11 @@ export class DiffuseEngine {
 			hierarchy,
 			hierarchyKey,
 			portal,
-			paired,
+			portalEpoch: committedPortalEpoch(previous?.portal ?? null, portalEpoch, portal),
+			paired: stagedPaired,
 		};
 		const multigridBytes = (hierarchy?.bytes ?? 0) + this.#factors.bytes;
-		const d3Bytes = (portal?.bytes ?? 0) + (paired?.bytes ?? 0);
+		const d3Bytes = (portal?.bytes ?? 0) + (stagedPaired?.bytes ?? 0);
 		work.memory = memoryLedger(
 			{ ...this.#state, receivers: receiverStates.values() },
 			W.bytes,

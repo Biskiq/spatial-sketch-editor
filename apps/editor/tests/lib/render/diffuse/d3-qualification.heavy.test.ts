@@ -3,8 +3,8 @@
  *
  * Every regime is a real optical scene: an interior whose only sky path is one
  * or more genuine gaps between wall panels. Each arm is the same scene, source,
- * seed set, patch size and ray budget; only the proposal (and, for the paired
- * arm, the estimator) differs. Means and standard errors are across independent
+ * seed set, patch size and ray budget; only the proposal differs. Means and
+ * standard errors are across independent
  * seeds, and the agreement test is the difference of the two means against
  * three standard errors of that difference. Preparation time, retained bytes
  * and the measured crossing table are recorded for every arm.
@@ -244,7 +244,9 @@ describe('D3 qualification', () => {
 					3 * Math.sqrt(arm.sky.error ** 2 + means.off.error ** 2) + 1e-9;
 				arm.varianceRatio = means.off.variance > 0 ? arm.sky.variance / means.off.variance : null;
 				const offArm = arms.off as { updateMsMedian: number };
-				(arms[mode] as { equalErrorCost: number | null }).equalErrorCost =
+				// Variance-ratio × time-ratio extrapolation, not a directly measured
+				// matched-error sweep.
+				(arms[mode] as { extrapolatedEqualErrorCost: number | null }).extrapolatedEqualErrorCost =
 					arm.varianceRatio === null
 						? null
 						: arm.varianceRatio * (arm.updateMsMedian / offArm.updateMsMedian);
@@ -253,7 +255,7 @@ describe('D3 qualification', () => {
 					limit,
 					within: difference < limit,
 				};
-						expect(difference).toBeLessThan(limit);
+				expect(difference).toBeLessThan(limit);
 		}
 		// Re-write after the ratios and agreement fields are filled; the write
 		// above keeps a partial record if a later arm throws.

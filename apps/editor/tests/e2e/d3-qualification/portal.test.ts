@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { Box3, Mesh } from 'three';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import { createDiffuseHost, type DiffuseJob } from '$lib/render/diffuse/host';
 import {
 	buildPortalTable,
 	emptyTable,
@@ -10,6 +12,7 @@ import {
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { opticalWorld } from '../d1-qualification/world';
+import { registerOpticalEntity } from '$lib/render/optics/identity';
 import { gableRoom, matte, openingRecord, panel, roomWithOpenings } from './fixtures';
 
 const ROOM: [number, number, number] = [4, 3, 5];
@@ -29,6 +32,7 @@ async function gatherSky(
 	receivers: readonly Receiver[] = [RECEIVER],
 	gatherRays = 4096,
 	root = room(),
+	chunked = false,
 ) {
 	const world = opticalWorld([root]);
 	await world.install();
@@ -47,10 +51,72 @@ async function gatherSky(
 			changes: world.take(),
 			gatherRays,
 			pause: async () => {},
-			slice: 0,
+			slice: chunked ? -1 : 0,
 		});
 	if (result === 'cancelled') throw new Error('cancelled');
 	return result;
+}
+
+
+function jobRoom(reverse: boolean) {
+	const root = room();
+	const group = root.children[0]!;
+	const meshes: Mesh[] = [];
+	group.traverse((object) => {
+		if ((object as Mesh).isMesh) meshes.push(object as Mesh);
+	});
+	for (const mesh of meshes) {
+		mesh.updateMatrixWorld(true);
+		const box = new Box3().setFromObject(mesh);
+		const bounds = [
+			...box.min.toArray().map((value) => value.toFixed(5)),
+			...box.max.toArray().map((value) => value.toFixed(5)),
+			mesh.geometry.type,
+		].join(',');
+		registerOpticalEntity(mesh, `job:${bounds}`);
+	}
+	if (reverse) group.children.reverse();
+	return root;
+}
+
+function jobReflectance(root: Mesh | import('three').Group): DiffuseJob['reflectance'] {
+	const materials = new Map<string, { rho: [number, number, number] }>();
+	root.traverse((object) => {
+		if (!(object instanceof Mesh)) return;
+		const material = object.material as {
+			uuid: string;
+			color: { r: number; g: number; b: number };
+		};
+		materials.set(material.uuid, {
+			rho: [material.color.r, material.color.g, material.color.b],
+		});
+	});
+	return [...materials];
+}
+
+async function hostJobRun(reverse: boolean, receivers: readonly Receiver[]) {
+	const root = jobRoom(reverse);
+	const world = opticalWorld([root]);
+	const epoch = (await world.install()).epoch;
+	const host = createDiffuseHost(world.scene);
+	host.installed(world.take());
+	const outcome = await host.run(1, epoch, {
+		options: {
+			patch: 0.75,
+			rays: 64,
+			maxRays: 64,
+			seed: 23,
+			portals: 'area',
+			portalShare: 0.5,
+		},
+		reflectance: jobReflectance(root),
+		sources: SOURCES,
+		receivers: [...receivers],
+		gatherRays: 512,
+		patches: true,
+	});
+	if (outcome.status !== 'published') throw new Error(outcome.status);
+	return outcome.result;
 }
 
 function meanAndError(values: readonly number[]) {
@@ -147,6 +213,53 @@ describe('D3 portal-guided sampling', () => {
 		expect(swapped.receivers.sky[3]).toBeCloseTo(first.receivers.sky[0]!, 12);
 		expect(swapped.receivers.sky[0]).toBeCloseTo(first.receivers.sky[3]!, 12);
 		expect(swapped.receivers.bounceOne[3]).toBeCloseTo(first.receivers.bounceOne[0]!, 12);
+	});
+
+
+	it('replays reordered worker jobs with identical per-key ray tuples', async () => {
+		const other: Receiver = { position: [1, 1.2, 3], normal: [0, 0, -1] };
+		const forward = await gatherSky('area', 23, [RECEIVER, other], 512, jobRoom(false));
+		// The reversed run yields at every checkpoint and swaps both receiver job
+		// order and scene-occurrence order.
+		const reversed = await gatherSky(
+			'area',
+			23,
+			[other, RECEIVER],
+			512,
+			jobRoom(true),
+			true,
+		);
+		expect(reversed.patches.keys).toEqual(forward.patches.keys);
+		for (const field of ['sky', 'bounceOne', 'remaining'] as const) {
+			expect([...reversed.receivers[field].slice(0, 3)]).toEqual([
+				...forward.receivers[field].slice(3, 6),
+			]);
+			expect([...reversed.receivers[field].slice(3, 6)]).toEqual([
+				...forward.receivers[field].slice(0, 3),
+			]);
+		}
+		expect(reversed.work.exchange.rays).toBe(forward.work.exchange.rays);
+		expect(reversed.work.gather.rays).toBe(forward.work.gather.rays);
+		expect(reversed.work.portal.cells).toBe(forward.work.portal.cells);
+		expect(reversed.work.portal.crossings).toBe(forward.work.portal.crossings);
+		expect(reversed.work.portal.portalShare).toBe(forward.work.portal.portalShare);
+	});
+
+	it('replays reordered worker host jobs with identical per-key ray tuples', async () => {
+		const other: Receiver = { position: [1, 1.2, 3], normal: [0, 0, -1] };
+		const forward = await hostJobRun(false, [RECEIVER, other]);
+		const reversed = await hostJobRun(true, [other, RECEIVER]);
+		expect(forward.patches).not.toBeNull();
+		expect(reversed.patches).not.toBeNull();
+		expect(reversed.patches!.keys).toEqual(forward.patches!.keys);
+		for (const field of ['sky', 'bounceOne', 'remaining'] as const) {
+			expect([...reversed.receivers[field].slice(0, 3)]).toEqual([
+				...forward.receivers[field].slice(3, 6),
+			]);
+			expect([...reversed.receivers[field].slice(3, 6)]).toEqual([
+				...forward.receivers[field].slice(0, 3),
+			]);
+		}
 	});
 
 	it('estimates an occluded opening region without bias under a skewed histogram', () => {
@@ -347,6 +460,23 @@ describe('D3 portal-guided sampling', () => {
 		// recast rather than mixed across proposal densities.
 		expect(second.work.gather.recast).toBe(512);
 		expect(second.work.exchange.recast).toBeGreaterThan(0);
+		// The first batch (area table) used the base domain; the next batch samples
+		// the learned histogram under a fresh committed epoch domain, separate from
+		// the training rows that built that table.
+		expect(first.work.portal.streamDomain).toBe('');
+		expect(second.work.portal.streamDomain).toBe('h1');
+		const third = await engine.update(world.scene, {
+			reflectance: world.reflectance(),
+			sources: SOURCES,
+			receivers: [RECEIVER],
+			changes: world.take(),
+			gatherRays: 512,
+		});
+		if (third === 'cancelled') throw new Error('cancelled');
+		expect(third.work.portal.streamDomain).toBe('h2');
+		// The adaptive histogram rebuilds a new table each batch, so a source edit
+		// recasts when that measurement changed the pinned proposal; the exact key
+		// unit test covers retention when the active proposal is unchanged.
 	});
 
 	it('qualifies a real gable opening and its wall hits against fresh integration', async () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DiffuseEngine } from '$lib/render/diffuse/engine';
-import { auditZ, decidePaired, partitionDirections } from '$lib/render/diffuse/paired';
+import { DiffuseEngine, type DiffuseResult } from '$lib/render/diffuse/engine';
+import {
+	baselineBytes,
+	emptyPairedStore,
+	stageBaselines,
+	type PairedRow,
+} from '$lib/render/diffuse/paired';
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { opticalWorld } from '../d1-qualification/world';
@@ -20,11 +25,7 @@ function room() {
 	);
 }
 
-async function prepare(
-	paired: 'auto' | 'force',
-	receivers: readonly Receiver[] = [RECEIVER],
-	budget = receivers.length > 1 ? 1 : 2 * 1024 * 1024,
-) {
+async function setup() {
 	const root = room();
 	const world = opticalWorld([root]);
 	await world.install();
@@ -33,129 +34,248 @@ async function prepare(
 		rays: 64,
 		maxRays: 64,
 		seed: 2,
-		paired,
-		pairedRays: 16,
-		pairedBudgetBytes: budget,
+		paired: 'research',
+		pairedBudgetBytes: 2 * 1024 * 1024,
 	});
-	const run = () =>
-		engine.update(world.scene, {
-			reflectance: world.reflectance(),
-			sources: SOURCES,
-			receivers,
-			changes: world.take(),
-			gatherRays: 256,
-		});
-	const first = await run();
-	if (first === 'cancelled') throw new Error('cancelled');
-	// A real geometric edit: move the room one centimetre. Every occurrence's
-	// bounds change, the receiver key does not.
-	root.position.x += 0.01;
-	root.updateMatrixWorld(true);
-	if (paired === 'force') root.position.x -= 0.02;
-	await world.install();
-	const second = await run();
-	if (second === 'cancelled') throw new Error('cancelled');
-	return { first, second };
+	const request = (
+		changes: ReturnType<typeof world.take>,
+		receivers: readonly Receiver[] = [RECEIVER],
+		extra: Partial<Parameters<DiffuseEngine['update']>[1]> = {},
+	) => ({
+		reflectance: world.reflectance(),
+		sources: SOURCES,
+		receivers,
+		changes,
+		gatherRays: 256,
+		...extra,
+	});
+	return { root, world, engine, request };
 }
 
-describe('D3 correlated differences', () => {
-	it('declines pairing when the retained row is the better estimator', async () => {
-		const { first, second } = await prepare('auto');
-		expect(first.work.paired.baselineBytes).toBeGreaterThan(0);
-		expect(second.work.paired.mode).toBe('auto');
-		expect(second.work.paired.evaluated).toBe(1);
-		expect(second.work.paired.paired + second.work.paired.declined).toBe(1);
-		expect(second.work.paired.pilotRays).toBeGreaterThan(0);
-		expect(second.labels.includes('paired-estimate')).toBe(
-			second.work.paired.paired === 1,
-		);
-		// The estimate is either the retained one (declined) or a finite paired
-		// one; it is never a silent NaN.
-		expect([...second.receivers.sky].every(Number.isFinite)).toBe(true);
-		expect([...second.receivers.bounceOne].every(Number.isFinite)).toBe(true);
-	});
+function tuple(result: DiffuseResult) {
+	return [
+		...result.receivers.sky,
+		...result.receivers.bounceOne,
+		...result.receivers.remaining,
+	];
+}
 
-	it('applies the paired estimate when forced, with honest variance accounting', async () => {
-		const { second } = await prepare('force');
-		expect(second.work.paired.paired).toBe(1);
-		expect(second.labels).toContain('paired-estimate');
-		expect([...second.receivers.sky].every(Number.isFinite)).toBe(true);
-		expect([...second.receivers.remaining].every(Number.isFinite)).toBe(true);
-		expect(second.work.paired.varianceRatio).toBeGreaterThan(0);
-		expect(second.work.paired.varianceCostRatio).toBeGreaterThan(0);
-		expect(second.work.paired.timeCostRatio).toBeGreaterThan(0);
-		expect(Number.isFinite(second.work.paired.timeCostRatio)).toBe(true);
-		expect(second.work.paired.productionRays).toBeGreaterThan(0);
-		expect(second.work.paired.auditRays).toBeGreaterThan(0);
-		expect(second.work.paired.baselineRays).toBeGreaterThan(0);
-	});
-
-	it('evicts old baselines at the byte budget', async () => {
-		const { first } = await prepare('auto', [RECEIVER, OTHER]);
-		// A 1-byte cap cannot hold even one baseline: every baseline is evicted,
-		// including the last, and the retained bytes are zero.
-		expect(first.work.paired.evicted).toBe(2);
-		expect(first.work.paired.baselineBytes).toBe(0);
-	});
-
-	it('evicts a single baseline larger than the whole budget', async () => {
-		const { first } = await prepare('auto', [RECEIVER], 1);
-		// The one baseline is larger than the cap; keeping it for liveness would
-		// violate the contract, so it is removed too.
-		expect(first.work.paired.evicted).toBe(1);
-		expect(first.work.paired.baselineBytes).toBe(0);
-	});
-
-	it('keeps baseline, pilot and production directions disjoint', () => {
-		const split = partitionDirections(256, 16, 32)!;
-		const all = new Set<number>();
-		for (const group of [split.baselineIndices, split.pilotIndices, split.productionIndices])
-			for (const index of group) {
-				expect(all.has(index)).toBe(false);
-				all.add(index);
-			}
-		expect(split.pilotIndices.length).toBe(16);
-		expect(split.productionIndices.length).toBe(32);
-		expect(split.baselineIndices.length).toBeGreaterThan(100);
-	});
-
-	it('uses the measured preparation time in the admission decision', () => {
-		const split = partitionDirections(32, 4, 8)!;
-		const n = 32;
-		const zeros = () => new Float32Array(n * 3);
-		const first = zeros();
-		for (let i = 0; i < n; i++) first[i * 3] = i % 2 ? 0.002 : 0;
-		const baseline = {
-			key: 'receiver',
-			proposal: '',
-			directions: new Float32Array(n * 3),
+function syntheticRow(key: string, n: number): { row: PairedRow } {
+	return {
+		row: {
+			key,
+			cast: n,
+			target: new Int32Array(n).fill(-1),
+			distance: new Float32Array(n).fill(Infinity),
+			origin: new Float32Array(n * 3),
+			direction: new Float32Array(n * 3).fill(1),
+			transmission: new Float32Array(n * 3).fill(1),
 			weight: new Float32Array(n).fill(1),
-			sky: zeros(),
-			first,
-			rest: zeros(),
-			count: n,
-			generation: 1,
-			mediumKey: '',
-			published: 1,
-			milliseconds: 0,
-			bytes: 0,
-		};
-		const group = (indices: Int32Array) => ({
-			indices,
-			old: { sky: new Float64Array(indices.length * 3), first: new Float64Array(indices.length * 3), rest: new Float64Array(indices.length * 3) },
-			next: { sky: new Float64Array(indices.length * 3), first: new Float64Array(indices.length * 3), rest: new Float64Array(indices.length * 3) },
+		},
+	};
+}
+
+describe('D3 paired-estimator retirement and baseline lifecycle', () => {
+	it('never changes receiver values in research mode', async () => {
+		const a = await setup();
+		const coldA = await a.engine.update(a.world.scene, a.request(a.world.take()));
+		if (coldA === 'cancelled') throw new Error('cancelled');
+		a.root.position.x += 0.01;
+		a.root.updateMatrixWorld(true);
+		await a.world.install();
+		const editedA = await a.engine.update(a.world.scene, a.request(a.world.take()));
+		if (editedA === 'cancelled') throw new Error('cancelled');
+
+		const bRoot = room();
+		const bWorld = opticalWorld([bRoot]);
+		await bWorld.install();
+		const bEngine = new DiffuseEngine({
+			patch: 0.75,
+			rays: 64,
+			maxRays: 64,
+			seed: 2,
+			paired: 'off',
 		});
-		const pilot = { key: 'receiver', ...split, pilot: group(split.pilotIndices) };
-		const cheap = decidePaired(baseline, pilot, 0.01, n, 4, 0, 1, 0.05);
-		const expensive = decidePaired({ ...baseline, milliseconds: 1e6 }, pilot, 0.01, n, 4, 0, 1, 0.05);
-		expect(cheap.timeCostRatio).toBeLessThanOrEqual(1);
-		expect(cheap.profitable).toBe(true);
-		expect(expensive.profitable).toBe(false);
-		expect(expensive.reason).toBe('time-cost');
+		const bRequest = (changes: ReturnType<typeof bWorld.take>) => ({
+			reflectance: bWorld.reflectance(),
+			sources: SOURCES,
+			receivers: [RECEIVER],
+			changes,
+			gatherRays: 256,
+		});
+		const coldB = await bEngine.update(bWorld.scene, bRequest(bWorld.take()));
+		if (coldB === 'cancelled') throw new Error('cancelled');
+		bRoot.position.x += 0.01;
+		bRoot.updateMatrixWorld(true);
+		await bWorld.install();
+		const editedB = await bEngine.update(bWorld.scene, bRequest(bWorld.take()));
+		if (editedB === 'cancelled') throw new Error('cancelled');
+
+		expect(tuple(editedA)).toEqual(tuple(editedB));
+		expect(editedA.labels).not.toContain('paired-estimate');
+		expect(editedA.work.paired.mode).toBe('research');
+		expect(editedA.work.paired.baselines).toBe(1);
+		expect(editedB.work.paired.mode).toBe('off');
+		expect(editedB.work.paired.baselines).toBe(0);
 	});
 
-	it('rejects a four-sigma audit disagreement on total luminance', () => {
-		expect(auditZ([1, 1, 1], 0.01, { mean: [10, 10, 10], variance: 0.01, count: 16 })).toBeGreaterThan(4);
-		expect(auditZ([1, 1, 1], 0.01, { mean: [1, 1, 1], variance: 0.01, count: 16 })).toBe(0);
+	it('stages a new snapshot without mutating the previous one and respects the byte cap', () => {
+		const first = new Float64Array(12);
+		const rest = new Float64Array(12);
+		const radiance = () => [1, 1, 1] as [number, number, number];
+		const rowA = syntheticRow('receiver|a', 4);
+		const rowB = syntheticRow('receiver|b', 4);
+		const one = baselineBytes(4);
+		expect(one).toBeGreaterThan(0);
+
+		const old = stageBaselines(
+			[rowA],
+			first,
+			rest,
+			radiance,
+			undefined,
+			1,
+			'',
+			'',
+			0,
+			one,
+		);
+		const oldMap = old.baselines;
+		const oldBytes = old.bytes;
+		const next = stageBaselines(
+			[rowB],
+			first,
+			rest,
+			radiance,
+			undefined,
+			2,
+			'',
+			'',
+			0,
+			one,
+		);
+		expect(old.bytes).toBe(oldBytes);
+		expect(old.baselines).toBe(oldMap);
+		expect(old.baselines.has('receiver|a')).toBe(true);
+		expect(next.baselines.has('receiver|b')).toBe(true);
+		expect(next.baselines.has('receiver|a')).toBe(false);
+		expect(old.baselines.has('receiver|b')).toBe(false);
+
+		const capped = stageBaselines(
+			[rowA, rowB],
+			first,
+			rest,
+			radiance,
+			undefined,
+			3,
+			'',
+			'',
+			0,
+			one * 2 - 1,
+		);
+		expect(capped.bytes).toBeLessThanOrEqual(one * 2 - 1);
+		expect(capped.baselines.size).toBe(1);
+		expect(capped.evicted).toBe(1);
+
+		const oversized = stageBaselines(
+			[rowA],
+			first,
+			rest,
+			radiance,
+			undefined,
+			3,
+			'',
+			'',
+			0,
+			1,
+		);
+		expect(oversized.bytes).toBe(0);
+		expect(oversized.baselines.size).toBe(0);
+		expect(oversized.evicted).toBe(1);
+		expect(emptyPairedStore(1).bytes).toBe(0);
+	});
+
+	it('removes baselines for receivers that left the job and keeps one snapshot only', async () => {
+		const { world, engine, request } = await setup();
+		const both = await engine.update(world.scene, request(world.take(), [RECEIVER, OTHER]));
+		if (both === 'cancelled') throw new Error('cancelled');
+		expect(both.work.paired.baselines).toBe(2);
+		const bothBytes = both.work.paired.baselineBytes;
+		expect(bothBytes).toBeGreaterThan(0);
+
+		const one = await engine.update(world.scene, request(world.take(), [RECEIVER]));
+		if (one === 'cancelled') throw new Error('cancelled');
+		expect(one.work.paired.baselines).toBe(1);
+		expect(one.work.paired.baselineBytes).toBeLessThan(bothBytes);
+		expect(one.work.paired.baselineRays).toBe(256);
+
+		const again = await engine.update(world.scene, request(world.take(), [RECEIVER]));
+		if (again === 'cancelled') throw new Error('cancelled');
+		expect(again.work.paired.baselines).toBe(1);
+		expect(again.work.paired.baselineBytes).toBe(one.work.paired.baselineBytes);
+		expect(again.work.paired.baselineRays).toBe(256);
+	});
+
+	it('commits baselines atomically and resumes equally after cancellation past preparation', async () => {
+		const reference = await setup();
+		const target = await setup();
+		const coldRef = await reference.engine.update(reference.world.scene, reference.request(reference.world.take()));
+		const coldTarget = await target.engine.update(target.world.scene, target.request(target.world.take()));
+		if (coldRef === 'cancelled' || coldTarget === 'cancelled') throw new Error('cold cancelled');
+		expect(coldRef.work.paired.baselines).toBe(1);
+		expect(coldTarget.work.paired.baselines).toBe(1);
+
+		reference.root.position.x += 0.01;
+		reference.root.updateMatrixWorld(true);
+		await reference.world.install();
+		target.root.position.x += 0.01;
+		target.root.updateMatrixWorld(true);
+		await target.world.install();
+		const refChanges = reference.world.take();
+		const targetChanges = target.world.take();
+		const beforeCancel = new Set(target.engine.retainedBuffers());
+		expect(beforeCancel.size).toBeGreaterThan(0);
+
+		let pauses = 0;
+		const referenceEdit = await reference.engine.update(
+			reference.world.scene,
+			reference.request(refChanges, [RECEIVER], {
+				slice: -1,
+				pause: async () => {
+					pauses++;
+				},
+			}),
+		);
+		if (referenceEdit === 'cancelled') throw new Error('reference cancelled');
+		expect(pauses).toBeGreaterThan(0);
+
+		let targetPauses = 0;
+		const stopped = await target.engine.update(
+			target.world.scene,
+			target.request(targetChanges, [RECEIVER], {
+				slice: -1,
+				pause: async () => {
+					targetPauses++;
+				},
+				shouldStop: () => targetPauses >= pauses,
+			}),
+		);
+		expect(stopped).toBe('cancelled');
+		expect(targetPauses).toBe(pauses);
+		// Cancelling after baseline preparation must leave the previously published
+		// snapshot (and every other retained buffer) untouched.
+		const afterCancel = target.engine.retainedBuffers();
+		expect(afterCancel.size).toBe(beforeCancel.size);
+		for (const buffer of beforeCancel) expect(afterCancel.has(buffer)).toBe(true);
+
+		const resumed = await target.engine.update(
+			target.world.scene,
+			target.request(targetChanges, [RECEIVER]),
+		);
+		if (resumed === 'cancelled') throw new Error('resume cancelled');
+		expect(tuple(resumed)).toEqual(tuple(referenceEdit));
+		expect(resumed.work.paired.baselines).toBe(referenceEdit.work.paired.baselines);
+		expect(resumed.work.paired.baselineBytes).toBe(referenceEdit.work.paired.baselineBytes);
+		expect(resumed.work.paired.baselineRays).toBe(referenceEdit.work.paired.baselineRays);
 	});
 });

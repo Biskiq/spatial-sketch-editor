@@ -20,7 +20,7 @@ import {
 	type PatchSet,
 	type RayRow,
 } from './exchange';
-import { basis, cosineDirection, stream, vec3 } from './random';
+import { basis, cosineDirection, streamForKey, vec3 } from './random';
 import type { Receiver } from './types';
 import type { PortalGuide } from './portal';
 
@@ -40,6 +40,7 @@ export function gatherRays(
 	guide: PortalGuide | null = null,
 ): RayRow {
 	const out = row ?? emptyRow(receiverKey(receiver));
+	if (!row) out.streamDomain = guide?.streamDomain ?? '';
 	if (out.stored < count) {
 		out.target = grow(out.target, count);
 		out.distance = grow(out.distance, count);
@@ -49,7 +50,7 @@ export function gatherRays(
 		out.weight = grow(out.weight, count);
 		out.pdf = grow(out.pdf, count);
 		out.portal = grow(out.portal, count);
-		const sample = stream(seed, out.key);
+		const sample = streamForKey(seed, out.key, out.streamDomain);
 		for (let k = out.stored; k < count; k++)
 			castReceiverRay(scene, set, receiver, out, sample, k, offset, work, guide);
 		out.stored = count;

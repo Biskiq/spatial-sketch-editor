@@ -7,7 +7,7 @@
  "moving": {
   "exchangeRecast": 9467,
   "gatherRecast": 2206,
-  "milliseconds": 217.08370800000012,
+  "milliseconds": 313.69379200000003,
   "portal": {
    "mode": "area",
    "resolution": 4,
@@ -24,8 +24,9 @@
    "portalShare": 0.5,
    "skyShare": 0,
    "cosineShare": 0.5,
+   "streamDomain": "",
    "tableMilliseconds": 0,
-   "guideMilliseconds": 0.07716699999946286,
+   "guideMilliseconds": 0.10358300000007148,
    "bytes": 31040
   },
   "retainedBytes": 5309300

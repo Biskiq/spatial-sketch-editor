@@ -50,6 +50,15 @@ export function stream(seed: number, key: string) {
 	};
 }
 
+/**
+ * A stream under a named sampling domain. Area/proposal rows keep `domain = ''`
+ * (the original D1 key). Adaptive histogram batches use an epoch domain so
+ * training rays and the proposal's measurement rays use distinct CP shifts.
+ */
+export function streamForKey(seed: number, key: string, domain: string) {
+	return stream(seed, domain ? `${key}|${domain}` : key);
+}
+
 /** Orthonormal tangent frame (t, b) about unit `n`. */
 export function basis(n: Vec3): [Vec3, Vec3] {
 	const a: Vec3 = Math.abs(n[0]) > 0.5 ? [0, 1, 0] : [1, 0, 0];

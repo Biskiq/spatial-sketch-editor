@@ -131,17 +131,13 @@ export type DiffuseOptions = {
 	portalExchange: boolean;
 	/** Use the proposal on receiver gather rows. */
 	portalGather: boolean;
-	/** D3 correlated differences: `auto` uses a paired estimate only when the pilot predicts lower variance. */
-	paired: 'off' | 'auto' | 'force';
-	/** Pilot directions per receiver. */
-	pairedRays: number;
-	/** Production paired directions per receiver (disjoint from pilot and baseline mean). */
-	pairedProductionRays: number;
-	/** Independent fresh audit directions per receiver, used only to reject a bad paired estimate. */
-	pairedAuditRays: number;
-	/** Required fractional variance reduction before pairing is used. */
-	pairedTarget: number;
-	/** Cap on retained paired baselines. */
+	/**
+	 * D3 paired-estimator retirement. Production pairing is removed. `research`
+	 * only retains bounded baseline snapshots for the lifecycle diagnostic; it
+	 * never changes a receiver value.
+	 */
+	paired: 'off' | 'research';
+	/** Cap on retained research baselines. */
 	pairedBudgetBytes: number;
 };
 
@@ -166,10 +162,6 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	portalExchange: true,
 	portalGather: true,
 	paired: 'off',
-	pairedRays: 32,
-	pairedProductionRays: 64,
-	pairedAuditRays: 32,
-	pairedTarget: 0.05,
 	pairedBudgetBytes: 2 * 1024 * 1024,
 };
 

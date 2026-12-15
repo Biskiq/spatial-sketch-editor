@@ -20,7 +20,7 @@
      "error": 0.0001522241682517238
     }
    ],
-   "elapsedMsMedian": 536.0371249999998,
+   "elapsedMsMedian": 505.876166,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -38,20 +38,21 @@
      "portalShare": 0,
      "skyShare": 0,
      "cosineShare": 1,
+     "streamDomain": "",
      "tableMilliseconds": 0,
      "guideMilliseconds": 0,
      "bytes": 0
     },
     "milliseconds": {
-     "patches": 45.21920799999998,
-     "exchange": 556.8445839999999,
-     "refine": 0.987583000000086,
-     "operator": 0.013249999999970896,
-     "hierarchy": 123.65579200000002,
-     "shadows": 4.028957999999875,
-     "solve": 37.740749999999935,
-     "gather": 67.4139580000001,
-     "display": 0.1089999999999236
+     "patches": 14.54145799999992,
+     "exchange": 333.0747079999999,
+     "refine": 0.01079200000003766,
+     "operator": 0.009958000000096945,
+     "hierarchy": 71.9647500000001,
+     "shadows": 5.242874999999913,
+     "solve": 27.05579200000011,
+     "gather": 49.91791699999976,
+     "display": 0.09258300000010422
     },
     "retainedBytes": 5794816,
     "operator": 69978,
@@ -76,7 +77,7 @@
      "error": 0.00003056356865586749
     }
    ],
-   "elapsedMsMedian": 720.0792920000004,
+   "elapsedMsMedian": 852.7975000000006,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -94,20 +95,21 @@
      "portalShare": 0.5,
      "skyShare": 0,
      "cosineShare": 0.5,
+     "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 0.7808329999998023,
+     "guideMilliseconds": 1.3687079999999696,
      "bytes": 31040
     },
     "milliseconds": {
-     "patches": 5.846291999999266,
-     "exchange": 524.9955830000008,
-     "refine": 0.5882079999992129,
-     "operator": 0.005167000000255939,
-     "hierarchy": 35.73225000000002,
-     "shadows": 5.99225000000024,
-     "solve": 16.95129199999974,
-     "gather": 56.478000000000065,
-     "display": 0.01375000000007276
+     "patches": 7.721625000000131,
+     "exchange": 699.242542,
+     "refine": 0.0027079999999841675,
+     "operator": 0.00558299999920564,
+     "hierarchy": 44.85091700000066,
+     "shadows": 7.555750000000444,
+     "solve": 17.79925000000003,
+     "gather": 70.94641700000011,
+     "display": 0.013500000000021828
     },
     "retainedBytes": 5516344,
     "operator": 46772,
@@ -132,7 +134,7 @@
      "error": 0.00019022998325635842
     }
    ],
-   "elapsedMsMedian": 426.96408299999894,
+   "elapsedMsMedian": 495.93174999999974,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -150,20 +152,21 @@
      "portalShare": 0.5,
      "skyShare": 0,
      "cosineShare": 0.5,
+     "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 0.22341700000015408,
+     "guideMilliseconds": 0.19237500000053842,
      "bytes": 31040
     },
     "milliseconds": {
-     "patches": 6.158083000000261,
-     "exchange": 283.2615420000002,
-     "refine": 0.5014159999991534,
-     "operator": 0.004999999999199645,
-     "hierarchy": 48.369667000000845,
-     "shadows": 1.39154199999939,
-     "solve": 21.278250000001208,
-     "gather": 62.304291000000376,
-     "display": 0.019416999999521067
+     "patches": 9.533665999999357,
+     "exchange": 340.67462500000056,
+     "refine": 0.0030419999993682723,
+     "operator": 0.007166999999753898,
+     "hierarchy": 59.423250000000735,
+     "shadows": 1.254374999999527,
+     "solve": 23.46941600000082,
+     "gather": 58.0997499999994,
+     "display": 0.02750000000014552
     },
     "retainedBytes": 5794240,
     "operator": 69978,
@@ -188,7 +191,7 @@
      "error": 0.00005642333927808686
     }
    ],
-   "elapsedMsMedian": 628.117291999999,
+   "elapsedMsMedian": 982.8153750000001,
    "firstRun": {
     "portal": {
      "mode": "area",
@@ -206,20 +209,21 @@
      "portalShare": 0.5,
      "skyShare": 0,
      "cosineShare": 0.5,
+     "streamDomain": "",
      "tableMilliseconds": 0,
-     "guideMilliseconds": 0.09824999999909778,
+     "guideMilliseconds": 0.21804100000008475,
      "bytes": 31040
     },
     "milliseconds": {
-     "patches": 4.842624999999316,
-     "exchange": 453.9496670000008,
-     "refine": 0.49620800000047893,
-     "operator": 0.006250000000363798,
-     "hierarchy": 92.52962499999921,
-     "shadows": 4.994416999999885,
-     "solve": 14.632707999999184,
-     "gather": 49.21333400000003,
-     "display": 0.011041000001569046
+     "patches": 3.9107919999987644,
+     "exchange": 698.6619160000009,
+     "refine": 0.005166999999346444,
+     "operator": 0.009416999999302789,
+     "hierarchy": 75.37420800000109,
+     "shadows": 8.3765829999993,
+     "solve": 27.25604200000089,
+     "gather": 161.22849999999926,
+     "display": 0.05762500000128057
     },
     "retainedBytes": 5515768,
     "operator": 46772,
@@ -229,14 +233,18 @@
  },
  "agreement": {
   "worstSigma": 0.9866561069930548,
+  "worstExchangeSigma": 0.8404525699929396,
   "varianceRatio": 0.20080132137445253,
-  "equalErrorCost": 0.23529486360061846,
-  "offMs": 536.0371249999998,
-  "bothMs": 628.117291999999
+  "extrapolatedEqualErrorCost": 0.3901164736176325,
+  "offMs": 505.876166,
+  "bothMs": 982.8153750000001
  },
  "productionPath": {
+  "exchangeWorstSigma": 0.8404525699929396,
+  "exchangeWithin3Sigma": true,
   "exchangeVarianceRatio": 0.11654064193563385,
-  "exchangeCost": 0.15655352776962378,
-  "exchangeMs": 720.0792920000004
+  "extrapolatedEqualErrorCost": 0.1964622466342954,
+  "exchangeMs": 852.7975000000006,
+  "directMatchedErrorSpeedup": null
  }
 }

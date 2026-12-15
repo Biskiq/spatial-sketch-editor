@@ -4,7 +4,8 @@
  * Four matched arms isolate exchange guidance, gather guidance, and both on the
  * same scene, seed, ray budget and solver. The scene has four real openings, a
  * screen and two partitions. The test records numerical agreement, variance,
- * phase cost, equal-error cost, retained memory and an edit-recovery trace.
+ * phase cost, the variance-times-cost extrapolation (not a directly measured
+ * matched-error speedup), retained memory and an edit-recovery trace.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -129,28 +130,49 @@ describe('D3 production-scale qualification', () => {
 		const offMs = [...offTime].sort((a, b) => a - b)[Math.floor(offTime.length / 2)]!;
 		const bothMs = [...bothTime].sort((a, b) => a - b)[Math.floor(bothTime.length / 2)]!;
 		// At equal error, guided needs `varianceRatio` times the samples. The
-		// equal-error cost ratio includes the measured per-run time.
+		// extrapolated equal-error cost ratio includes the measured per-run time.
 		const equalErrorCost = varianceRatio * (bothMs / offMs);
 		// The production solveLevel job uses exchange guidance only (gatherRays
 		// 0). Its matched arm is the exchange-only one, not `both`.
 		let exchangeRatioSum = 0;
+		let worstExchange = 0;
 		for (let r = 0; r < RECEIVERS.length; r++) {
 			const a = mean(off[r]!);
 			const b = mean(exchange[r]!);
+			const sigma = Math.sqrt(a.error ** 2 + b.error ** 2) + 1e-12;
+			worstExchange = Math.max(worstExchange, Math.abs(a.mean - b.mean) / sigma);
+			expect(Math.abs(a.mean - b.mean)).toBeLessThan(3 * sigma);
 			exchangeRatioSum += a.variance > 0 ? b.variance / a.variance : 0;
 		}
 		const exchangeVarianceRatio = exchangeRatioSum / RECEIVERS.length;
 		const exchangeMs = [...exchangeTime].sort((a, b) => a - b)[Math.floor(exchangeTime.length / 2)]!;
-		const exchangeCost = exchangeVarianceRatio * (exchangeMs / offMs);
-		evidence.agreement = { worstSigma: worst, varianceRatio, equalErrorCost, offMs, bothMs };
-		evidence.productionPath = { exchangeVarianceRatio, exchangeCost, exchangeMs };
+		// This is an extrapolation from the measured variance ratio and run-time
+		// ratio at equal error; it is not a directly measured matched-error sweep.
+		const extrapolatedExchangeCost = exchangeVarianceRatio * (exchangeMs / offMs);
+		evidence.agreement = {
+			worstSigma: worst,
+			worstExchangeSigma: worstExchange,
+			varianceRatio,
+			extrapolatedEqualErrorCost: equalErrorCost,
+			offMs,
+			bothMs,
+		};
+		evidence.productionPath = {
+			exchangeWorstSigma: worstExchange,
+			exchangeWithin3Sigma: worstExchange < 3,
+			exchangeVarianceRatio,
+			extrapolatedEqualErrorCost: extrapolatedExchangeCost,
+			exchangeMs,
+			directMatchedErrorSpeedup: null,
+		};
 		mkdirSync(dirname(EVIDENCE), { recursive: true });
 		writeFileSync(EVIDENCE, JSON.stringify(evidence, null, 1));
 		expect(worst).toBeLessThan(3);
+		expect(worstExchange).toBeLessThan(3);
 		expect(varianceRatio).toBeGreaterThan(0);
 		expect(Number.isFinite(equalErrorCost)).toBe(true);
 		expect(exchangeVarianceRatio).toBeGreaterThan(0);
-		expect(exchangeCost).toBeLessThan(1);
+		expect(extrapolatedExchangeCost).toBeLessThan(1);
 	});
 
 	it('recovers a moving partition and a source-only edit', { timeout: 300_000 }, async () => {

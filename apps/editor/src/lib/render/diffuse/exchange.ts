@@ -30,7 +30,7 @@ import {
 	type OccurrencePatches,
 	type PatchGeometry,
 } from './patches';
-import { basis, cosineDirection, stream, vec3 } from './random';
+import { basis, cosineDirection, streamForKey, vec3 } from './random';
 import type { PortalGuide } from './portal';
 import { changedBoxes, type Box } from './retention';
 import { BURIED, ESCAPE, NON_RECEIVING, OCCLUDED, REMOVED, UNCERTAIN } from './types';
@@ -224,8 +224,10 @@ export type RayRow = {
 	pdf: Float32Array;
 	/** Sampled opening index, −1 cosine, −2 sky. */
 	portal: Int32Array;
-	/** Proposal key the stored rays were cast under (`''` for pure cosine). */
+	/** Exact proposal key the stored rays were cast under (`''` for pure cosine). */
 	proposal: string;
+	/** Named stream domain of the retained randomization (`''` for area rows). */
+	streamDomain: string;
 };
 
 export function emptyRow(key: string): RayRow {
@@ -243,6 +245,7 @@ export function emptyRow(key: string): RayRow {
 		pdf: new Float32Array(0),
 		portal: new Int32Array(0),
 		proposal: '',
+		streamDomain: '',
 	};
 }
 
@@ -334,7 +337,7 @@ export function extendRow(
 	if (count > row.stored) {
 		const patch = set.patches[i]!;
 		const occurrence = scene.occurrences.get(patch.path)!;
-		const sample = stream(seed, patch.key);
+		const sample = streamForKey(seed, patch.key, row.streamDomain);
 		row.target = grow(row.target, count);
 		row.distance = grow(row.distance, count);
 		row.origin = grow(row.origin, count * 3);

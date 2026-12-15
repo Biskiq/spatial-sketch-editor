@@ -15,17 +15,21 @@ scenes and records where they lose.
   carry a real contribution. `hallRoom` is the four-opening production scene.
 - `profile.test.ts` (fast) — exact clipped cell support and area for an arched
   profile, support-only sampling, corner exclusion, the cosine floor after
-  normalization, proposal-key changes and directional bins.
+  normalization, exact canonical proposal keys (no rounded digest), source
+  omission when the sky share is zero, and directional bins.
 - `portal.test.ts` (fast) — density normalization over the sphere, overlapping
   proposal densities, a skewed-histogram estimator against an exact occluded
   solid angle, agreement with fresh cosine integration and variance reduction,
   a real gable opening plus its sampled wall hits against fresh integration,
-  receiver-order independence, a measured table that lights a previously
-  zero-weight bin, a normalized table from a screened batch, and a cancelled
-  guided batch that resumes with the committed proposal.
-- `paired.test.ts` (fast) — auto decline, forced estimate, disjoint baseline /
-  pilot / production groups, an independent audit, fog-aware reconstruction and
-  bounded eviction including a single oversized baseline.
+  receiver-order independence, reordered worker-job replay with identical
+  per-key ray tuples, fresh adaptive stream domains, a measured table that
+  lights a previously zero-weight bin, a normalized table from a screened
+  batch, and a cancelled guided batch that resumes with the committed proposal.
+- `paired.test.ts` (fast) — retirement of the production paired estimator,
+  research-only snapshots that never alter receiver values, immutable staged
+  snapshots with a byte cap that also bounds temporary preparation allocation,
+  removed-receiver cleanup, the one-preceding-snapshot contract, and atomic
+  commit with cancellation after baseline preparation and resume equality.
 - `aperture.test.ts` (fast) — Layout opening → `OpticalAperture` conversion
   (centre, tangent, normal, centred arch profile), degenerate refusal and an
   occurrence transform.
@@ -34,8 +38,9 @@ scenes and records where they lose.
 - `../../lib/render/diffuse/d3-production.heavy.test.ts` — four-arm production
   hall and edit recovery; writes `evidence/d3-production.json` and
   `evidence/d3-production-edit.json`.
-- `../../lib/render/diffuse/d3-paired.heavy.test.ts` — source edit, moving edge
-  and forced-paired evidence; writes `evidence/d3-paired.json`.
+- `../../lib/render/diffuse/d3-paired.heavy.test.ts` — retirement evidence for
+  the research-only snapshot path; writes `evidence/d3-paired.json`. The old
+  negative paired result is preserved as `evidence/d3-paired-retired.json`.
 
 Run:
 
@@ -66,20 +71,39 @@ then traced through the full V1 scene; occluders, sheets, misses and untagged
 paths contribute zero without changing the density. V1 visibility remains the
 only authority: an aperture never emits, blocks or substitutes a hit.
 
-Rows retain `weight`, `pdf` and the proposal key. The key includes the aperture
-profile, the measured histogram content digest, the effective mixture shares and
-the sky proposal identity when the sky term is active. A retained row is recast
-completely when the key changes: the leaf subset selected by an edit is
-direction-dependent, and mixing its old-proposal weights with fresh proposal
-rays was measured to bias the sky component upward. A cancelled batch commits
-nothing; the resumed batch equals an uninterrupted engine. Receiver order and
-paused chunking are regressed; worker job sorting is not exercised by this
-fixture.
+Rows retain `weight`, `pdf` and the proposal key. The key is exact canonical
+JSON over the aperture profile, clipped cells, measured histogram content,
+effective mixture shares and the sky proposal identity when the sky term is
+active. There is no rounded 32-bit digest: a 1e-9 profile shift, a 1e-10 sample
+weight change or a 1e-12 share change produces a different key, while an
+identical input produces the identical key. An inactive sky term omits the sky
+source identity, so a source-only edit with an unchanged active proposal keeps
+its retained rows. A retained row is recast completely when the exact key
+changes: the leaf subset selected by an edit is direction-dependent, and mixing
+its old-proposal weights with fresh proposal rays was measured to bias the sky
+component upward. A cancelled batch commits nothing; the resumed batch equals
+an uninterrupted engine. Receiver order, paused chunking and reordered worker
+jobs (swapped scene-occurrence order plus swapped receiver jobs) reproduce
+identical per-key ray tuples.
 
 `auto` uses the aperture-shape proposal (area cells, no measured table). The
 measured histogram is `portals: 'histogram'`. The production `solveLevel` job
 opts into `auto`; a scene without evaluated openings is the conventional cosine
 producer.
+
+When adaptive histogram training changes the exact proposal table, training
+and measurement use separate random stream domains. Each changed committed
+histogram table advances `portalEpoch`, and rows sampled under that pinned
+table use the stream domain `h<epoch>` through their stable receiver/area key.
+A changed exact proposal key recasts every retained row into the new domain; it
+is never evaluated on the primary streams that trained its table. When the
+exact table key is unchanged, the committed epoch, reported stream domain and
+retained rows/domain are all kept, so source-only retention still applies and
+the diagnostic domain describes the retained rows. This epoch contract
+provides fresh streams per changed committed proposal rather than proving
+finite-sample independence between adaptive batches; the histogram therefore
+stays an explicit experiment, receives no automatic activation, and its mean
+and variance remain subject to the adaptive-proposal limitation stated below.
 
 ## Matched regimes
 
@@ -88,37 +112,39 @@ producer.
 two batches: the first measures a table (when the mode does), a 1 cm move then
 invalidates every segment, and the second batch samples the pinned table. Means
 and standard errors are across seeds; agreement is `|mean − off| < 3·se` of the
-difference. Equal-error cost is `(var_arm/var_off) × (time_arm/time_off)`; below
-one is cheaper for the same receiver error.
+difference. Extrapolated equal-error cost is
+`(var_arm/var_off) × (time_arm/time_off)`; below one is cheaper for the same
+receiver error by extrapolation, not by a directly measured matched-error
+sweep.
 
-| Regime | off | area | histogram | area var / off | histogram var / off | area cost | histogram cost |
+| Regime | off | area | histogram | area var / off | histogram var / off | area extrapolated cost | histogram extrapolated cost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| wide 1 × 1.2 | 0.1278 ± 7.5e-4 | 0.1281 ± 2.9e-4 | 0.1281 ± 2.6e-4 | 0.123 | 0.118 | 0.09 | 0.25 |
-| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00905 ± 2.3e-4 | 0.392 | 0.397 | 0.38 | 1.10 |
-| screened (half opening) | 0.06462 ± 4.2e-4 | 0.06495 ± 1.0e-4 | 0.06480 ± 8.2e-5 | 0.061 | 0.039 | 0.06 | 0.09 |
-| successive (two openings) | 0.01182 ± 3.4e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 1.8e-5 | 0.044 | 0.0029 | 0.05 | 0.012 |
+| wide 1 × 1.2 | 0.12783 ± 7.5e-4 | 0.12810 ± 2.6e-4 | 0.12758 ± 4.5e-4 | 0.123 | 0.359 | 0.137 | 1.049 |
+| narrow 0.2 × 0.4 | 0.00882 ± 3.7e-4 | 0.00905 ± 2.3e-4 | 0.00892 ± 2.6e-4 | 0.392 | 0.478 | 0.394 | 0.814 |
+| screened (half opening) | 0.06462 ± 4.2e-4 | 0.06495 ± 1.0e-4 | 0.06510 ± 1.6e-4 | 0.061 | 0.142 | 0.068 | 0.378 |
+| successive (two openings) | 0.01182 ± 3.3e-4 | 0.01178 ± 7.0e-5 | 0.01176 ± 3.0e-5 | 0.044 | 0.0083 | 0.057 | 0.039 |
 
 All arms agree within 3σ. Aperture-shape guidance lowers receiver variance
-2.5–23× and stays below an equal-error cost of 0.4 in both measured runs. The
-directional histogram is now implemented with receiver-dependent scoring: it
-lowers variance by 15× on the successive two-opening fixture and is 2–6×
-cheaper at equal error there, because directional weighting separates the near
-and far opening. On the three single-opening regimes it is not a practical win:
-its equal-error cost is 1.2–2.9× area in the two runs, and it updates 2–5×
-slower. The production default therefore remains `auto`/area; `histogram` stays
-an explicit experiment. Wall-clock medians and the costs derived from them are
-load-sensitive; the two runs in this review differed by up to 2×. Variance
-ratios are seed-deterministic.
+2.5–23× and stays below an extrapolated cost of 0.4 in the measured run. The
+directional histogram uses receiver-dependent scoring: it lowers variance by
+about 5× relative to area on the successive two-opening fixture (variance ratio
+0.0083) and is about 1.5× cheaper by extrapolation there, because directional
+weighting separates the near and far opening. On the three single-opening
+regimes it is not a practical win: its extrapolated cost is 2–8× area in this
+run, and it updates 2–5× slower. The production default therefore remains
+`auto`/area; `histogram` stays an explicit experiment. Wall-clock medians and
+the costs derived from them are load-sensitive; repeated runs can differ by
+roughly 2×. Variance ratios are seed-deterministic.
 
 The first patch of this rewrite sampled a scalar cell table and did not use
 receiver-dependent directional weights. That negative result was not evidence
 against this design and is superseded by the numbers above.
 
-Preparation and memory (second batch): histogram table construction 3–14 ms
+Preparation and memory (second batch): histogram table construction 5–9 ms
 depending on host load, table bytes 31–62 KB, guide construction < 0.2 ms,
 retained engine state 1.8–2.6 MB. Warm-update medians vary with host load
-(roughly 0.1–0.8 s across arms); these fixtures are small and the medians are
-not a controlled speed comparison, so no speedup is claimed.
+(roughly 0.1–0.7 s across arms); these fixtures are small and the medians are
+not a controlled speed comparison, so no speedup is claimed by wall time alone.
 
 ## Production hall
 
@@ -127,70 +153,83 @@ Three receivers, four seeds, patch 0.6 m, 128 exchange rays (`maxRays 128`),
 4,096 gather rays, `portalShare 0.5`, `skyShare 0`. Four matched arms: off,
 exchange-guided, gather-guided, both. `evidence/d3-production.json`.
 
-- Worst agreement: 0.99σ of the difference between off and both.
-- `both` receiver variance / off: 0.201; equal-error cost 0.16–0.28 across two
-  runs. Raw update medians are load-sensitive and are not a speed claim.
+- Worst agreement: 0.987σ of the difference between off and both.
+- `both` receiver variance / off: 0.201; extrapolated equal-error cost 0.390 in
+  this run (0.286–0.390 across the two closeout runs). Raw update medians are
+  load-sensitive and are not a speed claim. This is variance-times-cost
+  extrapolation, not a directly measured matched-error speedup.
 - The actual production job uses exchange guidance only (`gatherRays: 0`). Its
-  matched exchange-only arm has variance ratio 0.117 and equal-error cost about 0.16,
-  so the `auto` production choice is justified on the path it really runs.
+  matched exchange-only arm has a separate numerical agreement assertion against
+  off (worst 0.840σ using each arm's standard error); its variance ratio is
+  0.117 and its extrapolated equal-error cost is 0.196, so the `auto` production
+  choice is justified on the path it really runs.
 - Aperture table: 4 openings, 64 cells, 31,040 bytes; retained engine state
   5.31 MB. Table construction is 0 ms for area cells; guide construction is
   < 0.3 ms.
-- Edit recovery: a source-only edit changes the total by 2.00016× with zero
+- Edit recovery: a source-only edit changes the total by 2.000159× with zero
   exchange and gather recasts. A 0.4 m partition move recasts 9,467 exchange and
   2,206 gather rays, updates the aperture table, retains 5.31 MB and completes in
-  roughly 0.2 s.
+  roughly 0.31 s.
 
 This establishes a practical benefit for automatic area activation on the
 larger multi-opening scene, so `auto` stays on. It does not establish a benefit
 for automatic histogram activation.
 
-## Correlated differences
+## Correlated differences (retired)
 
-The estimator uses four disjoint groups from the retained gather row:
+The production-capable paired estimator is retired. The reason is both
+mathematical and empirical:
 
-- `B`, the baseline directions that never receive a new trace. Their old-scene
-  mean is an unbiased `C₀` for the same receiver, medium and options generation.
-- `P`, the pilot. It is traced on the current scene only to decide whether the
-  paired estimator is admissible. Its variance and time are charged.
-- `K`, production. It is traced only after the pilot admits the proposal.
-- `A`, an independent audit sample. It can reject the production estimate at
-  4σ.
+- Disjoint subsets of one Cranley–Patterson randomized Halton sequence are not
+  independent randomizations. The previous baseline, pilot, production and audit
+  groups shared one randomized sequence and one deterministic row; their
+  independence claims were invalid.
+- Ordinary IID sample variance divided by count is not generally a valid
+  randomized-QMC integration variance estimate. The previous variance and
+  admission formulas therefore did not certify the estimate.
+- Admission could not be frozen independently of the measurement samples, and
+  the old pilot/audit rejection and fallback selection could induce bias.
+- No tested regime benefited from pairing. The retained full-sample row already
+  is a matched estimator; pairing added baseline and pilot cost without reducing
+  variance.
 
-For per-direction differences `Δ = f₁ − f₀`,
+`paired` is now `'off' | 'research'`. Research mode only stages bounded baseline
+snapshots and never changes receiver values or labels. The archived
+`evidence/d3-paired-retired.json` preserves the negative result: on a moving edge
+crossing the visible opening the variance ratio was 626, ray-work cost ratio 636,
+measured-time cost ratio 320.288 for auto and 173.685 for the forced arm, auto
+declined with `variance-not-reduced`, and the forced arm produced a negative
+sky component refused with `invalid-component`.
+No tested regime beat the full-sample row. The new `evidence/d3-paired.json`
+records the retirement check and confirms research mode matches pairing off.
 
-```
-Ê = mean_B(f₀) + mean_K(Δ)
-Var(Ê) = Var_B(f₀)/|B| + Var_K(Δ)/|K|
-```
-
-`B` and `K` are disjoint, so the baseline mean is independent of the difference
-mean. Fog is applied once to each reconstructed contribution; sky uses the
-source's depth attenuation. A D1 discretized solution is never used as a
-path-integral baseline. The baseline store retains at most one snapshot under a
-byte cap, and a single oversized baseline is evicted rather than bypassing the
-cap. Pilot, production and audit times are reported separately. The pilot
-decision uses matched ray work plus measured baseline and pilot milliseconds;
-production and audit time is forecast from the measured pilot rate. The final
-admission repeats the cost test with the actual production and audit times, so
-a slow preparation declines even when its variance is lower.
-
-- Source-only edit: zero exchange and gather recasts, sky component 2× for 2×
-  radiance, roughly 10–20 ms update.
-- Moving edge across the visible opening: 864 gather rays recast, variance ratio
-  626, ray-work cost ratio 636, measured-time cost ratio 248, auto declines with
-  `variance-not-reduced`; the forced arm produces a negative sky component and
-  refuses to publish it with `invalid-component`.
-- The retained full-sample row is already a matched estimator. No tested regime
-  beats it: the pilot and baseline work add cost without reducing variance.
-  Paired estimation is therefore a guarded evaluator, not a production default.
+Baseline lifecycle: `stageBaselines` builds a new snapshot, sorted by receiver
+key, without mutating the preceding snapshot. Oversized candidates are dropped
+before typed allocation, space is evicted before allocation, and the byte cap
+bounds both the published snapshot and temporary typed preparation arrays. A
+snapshot contains at most one baseline per receiver, so removed receivers are
+cleaned up and no older-generation baseline survives. The engine stages the
+snapshot after display and publishes it only in the final atomic state commit
+after an explicit cancellation checkpoint. A cancellation after preparation
+leaves the preceding snapshot untouched and resumes equal to an uninterrupted
+engine; the fast test suite qualifies that equality, removed-receiver cleanup
+and the one-preceding-snapshot contract.
 
 ## Limitations
 
 - The production hall has four seeds and a single ray budget. The agreement and
-  equal-error numbers are evidence for that scene, not a universal crossover.
-- The production Stage/display bank uses exchange rows only (no receiver
-  gather), so paired estimation is dormant there; `portals: 'auto'` is active.
+  extrapolated-cost numbers are evidence for that scene, not a universal
+  crossover or a directly measured matched-error speedup.
+- The adaptive histogram's fresh epoch domain separates committed training and
+  measurement streams when the proposal changes, but it does not prove
+  finite-sample independence between adaptive batches. Histogram variance and
+  mean remain diagnostic; `auto`/area is the only qualified production proposal.
+- Worker job-order replay is regressed through both the engine and the
+  `createDiffuseHost`/`DiffuseJob` boundary for reordered receiver jobs,
+  reordered scene occurrences and paused chunks on the fast fixtures; it is not
+  a distributed worker-scheduling test. The Hall exchange-only agreement
+  assertion compares matched arms using each arm's standard error rather than
+  an independent-seed replication.
 - Heavy rectangular regimes use screen clipping. The authored arch path is
   covered by the profile unit test and the real-gable integration test, not by a
   Layout-authored arch rebuilt through the wall builder.
@@ -201,6 +240,7 @@ a slow preparation declines even when its variance is lower.
 - Aperture records in fixtures are attached in world space and do not follow an
   independent host-wall move; real Layout walls rebuild the record on cache-key
   changes.
-- Histogram content changes between batches are safe only because the content
-  digest is part of the proposal key and forces a full recast. A table whose
-  content changes without a new key is not a supported state.
+- Histogram content changes between batches are safe only because exact
+  canonical table content is part of the proposal key and forces a full recast.
+  A table whose content changes without a new exact key is not a supported
+  state.
