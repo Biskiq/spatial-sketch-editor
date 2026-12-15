@@ -66,6 +66,8 @@ export type ReplicateRandomization = {
 export type SourceStratum = {
 	readonly identityVersion: G4IdentityVersion;
 	readonly sourceId: string;
+	/** Accepted scene snapshot this stratum belongs to. */
+	readonly snapshotKey: string;
 	readonly units: SourceUnits;
 	readonly baseGain: number;
 	readonly shapeKey: string;
@@ -215,6 +217,10 @@ export function validateSourceStratum(value: unknown, path = '$'): ValidationIss
 		);
 	if (!isNonEmptyString(s.sourceId))
 		issues.push(issue(`${path}.sourceId`, 'invalid-source-id', 'Source id is required.'));
+	if (!isNonEmptyString(s.snapshotKey))
+		issues.push(
+			issue(`${path}.snapshotKey`, 'invalid-snapshot-key', 'Source stratum snapshot is required.'),
+		);
 	for (const problem of validateSourceUnits(s.units, `${path}.units`)) issues.push(problem);
 	if (!isPositiveFinite(s.baseGain))
 		issues.push(
@@ -385,6 +391,7 @@ export function sourceStratumKey(stratum: SourceStratum): string {
 	return JSON.stringify([
 		stratum.identityVersion,
 		stratum.sourceId,
+		stratum.snapshotKey,
 		stratum.units,
 		stratum.baseGain,
 		stratum.shapeKey,

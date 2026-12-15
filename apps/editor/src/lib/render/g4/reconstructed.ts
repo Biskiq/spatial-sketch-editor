@@ -7,13 +7,19 @@
  * is replay-only. It carries no alias to mutable field pages.
  */
 import {
-	momentChannelDimension,
 	validateBasisLayout,
 	validateMomentRequirements,
-	valueMatchesDimension,
 	type BasisLayout,
 } from './moment-validation';
+import { validateSourceMoments } from './reconstructed-moment-validation';
 import type { MomentRequirement } from './response';
+import {
+	admitOperatorSolution,
+	validateOperatorLease,
+	validateOperatorSolutionReference,
+	type OperatorLease,
+	type OperatorSolutionReference,
+} from './operator';
 import {
 	validateFieldUnits,
 	validateSpectralModel,
@@ -95,6 +101,11 @@ export type ReconstructedField = {
 		readonly settingsKey: string;
 		readonly operatorKey: string | null;
 		readonly solutionGeneration: string | null;
+		/** Admitted immutable solution authority; required for propagated Q. */
+		readonly solution: {
+			readonly lease: OperatorLease;
+			readonly reference: OperatorSolutionReference;
+		} | null;
 		readonly bandwidthKey: string;
 		readonly errorFlags: readonly string[];
 	};
@@ -199,105 +210,6 @@ function validateDomain(value: unknown, path: string, issues: ValidationIssue[])
 	return leafIds;
 }
 
-function validateMomentValues(
-	m: Record<string, unknown>,
-	base: string,
-	leafIds: ReadonlySet<string>,
-	layout: BasisLayout | null,
-	issues: ValidationIssue[],
-	checkValues: boolean,
-) {
-	if (!Array.isArray(m.values)) {
-		issues.push(issue(`${base}.values`, 'missing-moment-values', 'Moment values must be a list.'));
-		return;
-	}
-	const valueKeys = new Set<string>();
-	m.values.forEach((value, valueIndex) => {
-		const v = value as Record<string, unknown>;
-		const valuePath = `${base}.values[${valueIndex}]`;
-		if (typeof v !== 'object' || v === null) {
-			issues.push(issue(valuePath, 'invalid-moment-value', 'Moment value must be an object.'));
-			return;
-		}
-		if (!isNonEmptyString(v.leafId) || !leafIds.has(v.leafId))
-			issues.push(
-				issue(
-					`${valuePath}.leafId`,
-					'unknown-value-leaf',
-					'Moment value leaf is outside the valid domain.',
-				),
-			);
-		else if (valueKeys.has(v.leafId))
-			issues.push(
-				issue(`${valuePath}.leafId`, 'duplicate-value-leaf', 'A moment has one value per leaf.'),
-			);
-		else valueKeys.add(v.leafId);
-		if (checkValues) {
-			const dimension = momentChannelDimension(layout, [m.moment as MomentRequirement]);
-			if (!valueMatchesDimension(v.value, Math.max(1, dimension)))
-				issues.push(
-					issue(
-						`${valuePath}.value`,
-						'invalid-moment-value',
-						`Moment value must match its scalar basis dimension ${Math.max(1, dimension)}.`,
-					),
-				);
-		}
-	});
-}
-
-function validateSourceMoments(
-	value: unknown,
-	leafIds: ReadonlySet<string>,
-	sources: ReadonlySet<string>,
-	fieldMoments: readonly MomentRequirement[],
-	layout: BasisLayout | null,
-	path: string,
-	issues: ValidationIssue[],
-	checkValues = true,
-) {
-	if (!Array.isArray(value)) {
-		issues.push(
-			issue(path, 'missing-source-moments', 'Reconstructed source moments are required.'),
-		);
-		return;
-	}
-	const momentKeys = new Set<string>();
-	value.forEach((entry, index) => {
-		const base = `${path}[${index}]`;
-		const m = entry as Record<string, unknown>;
-		if (typeof m !== 'object' || m === null) {
-			issues.push(issue(base, 'invalid-source-moment', 'Source moment must be an object.'));
-			return;
-		}
-		if (!isNonEmptyString(m.sourceId) || !sources.has(m.sourceId))
-			issues.push(
-				issue(`${base}.sourceId`, 'unknown-source-moment', 'Source moment source is not declared.'),
-			);
-		if (m.replicateId !== null && !isNonEmptyString(m.replicateId))
-			issues.push(
-				issue(
-					`${base}.replicateId`,
-					'invalid-replicate-id',
-					'Replicate id must be null or a nonempty string.',
-				),
-			);
-		if (!fieldMoments.includes(m.moment as MomentRequirement))
-			issues.push(
-				issue(
-					`${base}.moment`,
-					'unknown-field-moment',
-					'Source moment is not declared in the field basis.',
-				),
-			);
-		const key = `${String(m.sourceId)}|${String(m.replicateId)}|${String(m.moment)}`;
-		if (momentKeys.has(key))
-			issues.push(issue(base, 'duplicate-source-moment', 'Source moments must be unique.'));
-		momentKeys.add(key);
-		validateMomentValues(m, base, leafIds, layout, issues, checkValues);
-	});
-}
-
 function validateSampling(
 	value: unknown,
 	sources: ReadonlySet<string>,
@@ -398,6 +310,53 @@ function validateReconstructionMetadata(value: unknown, path: string, issues: Va
 				'Solution generation must be null or a nonempty string.',
 			),
 		);
+	if (reconstruction.solution !== null) {
+		const solution = reconstruction.solution as Record<string, unknown> | undefined;
+		if (typeof solution !== 'object' || solution === null) {
+			issues.push(
+				issue(
+					`${path}.solution`,
+					'invalid-solution-authority',
+					'Solution authority must be an object or null.',
+				),
+			);
+		} else {
+			const lease = solution.lease as OperatorLease;
+			const reference = solution.reference as OperatorSolutionReference;
+			for (const problem of validateOperatorLease(lease, `${path}.solution.lease`))
+				issues.push(problem);
+			for (const problem of validateOperatorSolutionReference(
+				reference,
+				`${path}.solution.reference`,
+			))
+				issues.push(problem);
+			const admission = admitOperatorSolution(lease, reference);
+			if (admission.status !== 'admitted')
+				issues.push(
+					issue(
+						`${path}.solution`,
+						'withheld-solution',
+						`Reconstructed field cannot embed a withheld solution (${admission.reason}).`,
+					),
+				);
+			if (reconstruction.operatorKey !== reference.leaseId)
+				issues.push(
+					issue(
+						`${path}.operatorKey`,
+						'solution-lease-mismatch',
+						'Operator key must match the admitted solution lease.',
+					),
+				);
+			if (reconstruction.solutionGeneration !== reference.solutionGeneration)
+				issues.push(
+					issue(
+						`${path}.solutionGeneration`,
+						'solution-generation-mismatch',
+						'Solution generation must match the admitted solution reference.',
+					),
+				);
+		}
+	}
 	if (!isNonEmptyString(reconstruction.bandwidthKey))
 		issues.push(
 			issue(`${path}.bandwidthKey`, 'invalid-bandwidth-key', 'Bandwidth key is required.'),
@@ -509,12 +468,23 @@ function validateReconstructedFieldInternal(
 			sources.add(source);
 		}
 	const leafIds = validateDomain(f.validDomain, `${path}.validDomain`, issues);
+	const areaCoverage = new Map<string, CoverageState>();
+	const domain = f.validDomain as Record<string, unknown> | undefined;
+	if (domain && Array.isArray(domain.areas))
+		for (const raw of domain.areas) {
+			if (typeof raw !== 'object' || raw === null) continue;
+			const area = raw as Record<string, unknown>;
+			if (typeof area.leafId === 'string' && typeof area.coverage === 'string')
+				areaCoverage.set(area.leafId, area.coverage as CoverageState);
+		}
 	validateSourceMoments(
 		f.sourceMoments,
 		leafIds,
 		sources,
 		fieldMoments,
 		layout,
+		areaCoverage,
+		f.sampling,
 		`${path}.sourceMoments`,
 		issues,
 		checkValues,
@@ -543,6 +513,15 @@ export function readReconstructedField(
 	return resultOf<ReconstructedField>(validateReconstructedField(value, path), value);
 }
 
+const ownedReconstructedFields = new WeakSet<object>();
+
+/** True only for fields created by this module and therefore deeply frozen. */
+export function isOwnedReconstructedField(field: ReconstructedField): boolean {
+	return ownedReconstructedFields.has(field as unknown as object);
+}
+
 export function createReconstructedField(value: ReconstructedField): ReconstructedField {
-	return freezeContract(assertValid('ReconstructedField', readReconstructedField(value)));
+	const field = freezeContract(assertValid('ReconstructedField', readReconstructedField(value)));
+	ownedReconstructedFields.add(field as unknown as object);
+	return field;
 }

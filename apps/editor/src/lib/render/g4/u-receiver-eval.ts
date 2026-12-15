@@ -172,15 +172,15 @@ export function uReceiverSupport(
 	const familyEvents = store.events.filter((event) => event.eventFamily === query.family);
 	if (
 		query.sourceFilter !== null &&
-		query.sourceFilter.some(
-			(sourceId) => !familyEvents.some((event) => event.sourceId === sourceId),
-		)
+		query.sourceFilter.some((sourceId) => !store.activeSourceIds.includes(sourceId))
 	)
 		return fallback('evidence-unavailable', []);
-	const filtered =
-		query.sourceFilter === null
-			? familyEvents
-			: familyEvents.filter((event) => query.sourceFilter!.includes(event.sourceId));
+	const selectedSources = query.sourceFilter ?? store.activeSourceIds;
+	if (
+		selectedSources.some((sourceId) => !familyEvents.some((event) => event.sourceId === sourceId))
+	)
+		return fallback('evidence-unavailable', []);
+	const filtered = familyEvents.filter((event) => selectedSources.includes(event.sourceId));
 	if (filtered.length === 0) return fallback('evidence-unavailable', []);
 	if (filtered.every((event) => uIncidentIsZero(event.incident)))
 		return { status: 'sampled-zero', zeroKind: 'sampled-zero', valueKind };

@@ -2,9 +2,10 @@
  * G4 · field page range, root-count, retention and boundary validation.
  *
  * Complete sample ranges are compared as sorted half-open intervals per
- * source/replicate/sequence domain. Validation cost scales with the number of
- * ranges, not the number of emitted ordinals, and safe-integer endpoints are
- * required. Root counts and ranges are reconciled in both directions.
+ * source/replicate domain, including across sequences, so one ordinal cannot
+ * select two sequences. Validation cost scales with the number of ranges, not
+ * the number of emitted ordinals, and safe-integer endpoints are required.
+ * Root counts and ranges are reconciled in both directions.
  */
 import {
 	issue,
@@ -81,7 +82,7 @@ export function validateRanges(
 				);
 			} else {
 				rangeTotals.set(key, (rangeTotals.get(key) ?? 0) + r.count);
-				const sequenceKey = JSON.stringify([r.sourceId, r.replicateId, r.sequenceId]);
+				const sequenceKey = JSON.stringify([r.sourceId, r.replicateId]);
 				const list = intervals.get(sequenceKey) ?? [];
 				list.push({ start: r.firstOrdinal, end, index });
 				intervals.set(sequenceKey, list);
@@ -96,7 +97,7 @@ export function validateRanges(
 					issue(
 						`${path}[${list[i]!.index}]`,
 						'overlapping-sample-range',
-						'Sample ranges must not overlap within a source/replicate/sequence.',
+						'Sample ranges must not overlap within a source/replicate, including across sequences.',
 					),
 				);
 		}

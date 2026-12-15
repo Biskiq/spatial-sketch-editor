@@ -74,7 +74,10 @@ export const G4_LIFETIME_MATRIX: readonly LifetimeRow[] = [
 			reuse('g4-operator', 'Exchange operator is camera/exposure independent.'),
 			reuse('g4-replay', 'Replay log is camera/exposure independent.'),
 			invalidate('g4-publication', 'Projection, exposure or grading changed the publication.'),
-			reuse('pending-publication', 'Pending publication is not an accepted generation.'),
+			invalidate(
+				'pending-publication',
+				'Pending view results are incompatible with the new camera; independent world work may be retained.',
+			),
 			...delegateOrdinary('Ordinary render/shadow/transport owner decides camera invalidation.'),
 		],
 	),

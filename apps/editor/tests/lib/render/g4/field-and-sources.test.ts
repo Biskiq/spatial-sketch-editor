@@ -49,6 +49,7 @@ import {
 	type FieldQuery,
 } from '$lib/render/g4/field-query';
 import {
+	admitOperatorSolution,
 	applyCausticRhsUpdate,
 	canReuseOperatorFactors,
 	checkRhsReflection,
@@ -80,6 +81,7 @@ import {
 	type AllocationEntry,
 	type AllocationPlan,
 } from '$lib/render/g4/allocation';
+import { resolveHalfOpenScoreTie } from '$lib/render/g4/tie';
 import {
 	createReplayManifest,
 	readReplayManifest,
@@ -114,6 +116,7 @@ function sourceStratum(overrides: Partial<SourceStratum> = {}): SourceStratum {
 	return {
 		identityVersion: 1,
 		sourceId: 's1',
+		snapshotKey: 'snap-1',
 		units: radiometricUnits,
 		baseGain: 1,
 		shapeKey: 'shape-1',
@@ -209,7 +212,7 @@ function rootTransaction(overrides: Partial<RootTransaction> = {}): RootTransact
 				historyId: 'h-terminal',
 				address: surfaceAddress(),
 				incomingDirection: [0, 0, 1],
-				spectral: { kind: 'monochromatic', wavelengthNm: 550 },
+				spectral: { kind: 'rgb' },
 				scoreWeight: 0.5,
 			},
 		],
@@ -397,6 +400,7 @@ function reconstructedField(overrides: Partial<ReconstructedField> = {}): Recons
 			settingsKey: 'recon-1',
 			operatorKey: 'lease-1',
 			solutionGeneration: 'sol-1',
+			solution: null,
 			bandwidthKey: 'bw-1',
 			errorFlags: [],
 		},
@@ -406,6 +410,10 @@ function reconstructedField(overrides: Partial<ReconstructedField> = {}): Recons
 		replayOnly: false,
 		...overrides,
 	};
+}
+
+function ownedField(overrides: Partial<ReconstructedField> = {}): ReconstructedField {
+	return createReconstructedField(reconstructedField(overrides));
 }
 
 function uQuery(overrides: Partial<UReceiverQuery> = {}): UReceiverQuery {
@@ -435,11 +443,36 @@ function overlapMap(overrides: Partial<ReturnType<typeof createOverlapMap>> = {}
 		generation: 'ov-1',
 		sourcePartitionGeneration: 'part-1',
 		targetPartitionGeneration: 'part-2',
-		leaves: [
-			{ leafId: 'leaf-a', geometricAreaM2: 1, coveredAreaM2: 0.75 },
-			{ leafId: 'leaf-b', geometricAreaM2: 0.5, coveredAreaM2: 0.5 },
-			{ leafId: 'leaf-c', geometricAreaM2: 0.25, coveredAreaM2: 0.25 },
+		sourceLeaves: [
+			{
+				leafId: 'leaf-a',
+				geometricAreaM2: 1,
+				coveredAreaM2: 0.75,
+				excludedAreaM2: 0.45,
+				unresolvedAreaM2: 0,
+				supportErrorM2: 0,
+			},
 		],
+		targetLeaves: [
+			{
+				leafId: 'leaf-b',
+				geometricAreaM2: 0.5,
+				coveredAreaM2: 0.5,
+				excludedAreaM2: 0.3,
+				unresolvedAreaM2: 0,
+				supportErrorM2: 0,
+			},
+			{
+				leafId: 'leaf-c',
+				geometricAreaM2: 0.25,
+				coveredAreaM2: 0.25,
+				excludedAreaM2: 0.15,
+				unresolvedAreaM2: 0,
+				supportErrorM2: 0,
+			},
+		],
+		coverage: 'complete',
+		conservativeUse: false,
 		entries: [
 			{
 				fromLeafId: 'leaf-a',
@@ -508,6 +541,10 @@ function rhsSolution(overrides: Partial<OperatorRhsSolution> = {}): OperatorRhsS
 		bound: 0.01,
 		q: { kind: 'rgb', value: [0.4, 0.5, 0.6] },
 		withheld: null,
+		patchValidity: [
+			{ patchId: 'p1', state: 'valid' },
+			{ patchId: 'p2', state: 'valid' },
+		],
 		...overrides,
 	};
 }
@@ -834,7 +871,16 @@ describe('G4 source strata and root transactions', () => {
 		expect(batch.admitted.map((root) => root.ordinal)).toEqual([0, 1, 2]);
 		expect(batch.excluded.map((entry) => entry.reason)).toEqual(['duplicate', 'incomplete', 'cancelled']);
 		expect(batch.normalizationCounts).toEqual([
-			{ sourceId: 's1', replicateId: 'r1', roots: 3, misses: 0 },
+			{
+				sourceId: 's1',
+				replicateId: 'r1',
+				snapshotKey: 'snap-1',
+				designEpoch: 'design-1',
+				randomizationId: 'rand-r1',
+				sequenceId: 'seq-1',
+				roots: 3,
+				misses: 0,
+			},
 		]);
 	});
 });
@@ -965,10 +1011,115 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 		).toEqual(expect.arrayContaining(['invalid-error-bound', 'invalid-error-labels']));
 	});
 
+	it('rejects negative, unsampled and sampled-zero physical evidence', () => {
+		const negativePower = reconstructedField({
+			sourceMoments: defaultSourceMomentsFor(DEFAULT_FIELD_MOMENTS).map((entry) =>
+				entry.sourceId === 's1' && entry.moment === 'incident-power'
+					? { ...entry, values: [{ leafId: 'leaf-a', value: -1 }] }
+					: entry,
+			),
+		});
+		expect(validateReconstructedField(negativePower).map((e) => e.code)).toContain(
+			'negative-nondual-moment',
+		);
+		const base = reconstructedField();
+		const wrongKind = {
+			...base,
+			basisLayout: {
+				...base.basisLayout,
+				channels: base.basisLayout.channels.map((channel) =>
+					channel.moment === 'incident-power'
+						? { ...channel, kind: 'signed-dual' as const, signed: true }
+						: channel,
+				),
+			},
+		};
+		expect(validateReconstructedField(wrongKind).map((e) => e.code)).toContain(
+			'channel-kind-mismatch',
+		);
+		const allMissPositive = reconstructedField({
+			sampling: [
+				{ sourceId: 's1', replicateId: null, roots: 5, misses: 5, state: 'sampled' },
+				{ sourceId: 's2', replicateId: null, roots: 2, misses: 0, state: 'sampled' },
+			],
+			sourceMoments: defaultSourceMomentsFor(DEFAULT_FIELD_MOMENTS).map((entry) =>
+				entry.sourceId === 's1' && entry.moment === 'incident-power'
+					? { ...entry, values: [{ leafId: 'leaf-a', value: 1 }] }
+					: entry,
+			),
+		});
+		expect(validateReconstructedField(allMissPositive).map((e) => e.code)).toContain(
+			'all-miss-positive-evidence',
+		);
+		const sampledZeroPositive = reconstructedField({
+			sourceMoments: defaultSourceMomentsFor(DEFAULT_FIELD_MOMENTS).map((entry) =>
+				entry.sourceId === 's1' && entry.moment === 'incident-power'
+					? { ...entry, values: [{ leafId: 'leaf-b', value: 1 }] }
+					: entry,
+			),
+		});
+		expect(validateReconstructedField(sampledZeroPositive).map((e) => e.code)).toContain(
+			'sampled-zero-positive-evidence',
+		);
+		const blockOnZero = fieldPage({
+			blocks: [
+				{
+					sourceId: 's1',
+					replicateId: 'r1',
+					leafId: 'leaf-b',
+					moments: ['incident-rgb', 'incident-power'],
+					sum: [1, 2, 3, 4],
+					crossProducts: [1, 0, 0, 0, 4, 0, 0, 9, 0, 16],
+					scoreCount: 4,
+				},
+			],
+		});
+		expect(validateFieldPage(blockOnZero).map((e) => e.code)).toContain('block-on-sampled-zero');
+		const unsampledReplicate = reconstructedField({
+			sampling: [
+				{ sourceId: 's1', replicateId: 'r1', roots: 5, misses: 0, state: 'sampled' },
+				{ sourceId: 's1', replicateId: 'r2', roots: 0, misses: 0, state: 'unobserved' },
+				{ sourceId: 's2', replicateId: null, roots: 2, misses: 0, state: 'sampled' },
+			],
+			sourceMoments: defaultSourceMomentsFor(DEFAULT_FIELD_MOMENTS).map((entry) =>
+				entry.sourceId === 's1' && entry.moment === 'incident-power'
+					? { ...entry, replicateId: 'r2', values: [{ leafId: 'leaf-a', value: 1 }] }
+					: entry,
+			),
+		});
+		expect(validateReconstructedField(unsampledReplicate).map((e) => e.code)).toContain(
+			'unsampled-moment-evidence',
+		);
+		const incident: FieldQuery = {
+			kind: 'incident',
+			measure: surfaceMeasure(),
+			spectral: rgbSpectral,
+			representation: 'rgb',
+			sourceFilter: ['s1'],
+		};
+		expect(admitFieldQuery(unsampledReplicate, incident)).toMatchObject({
+			status: 'rejected',
+			code: 'missing-sampling-evidence',
+		});
+		const backSideQ = admitFieldQuery(ownedField({ units: exitanceUnits }), {
+			kind: 'local-q-exitance',
+			measure: surfaceMeasure({ address: surfaceAddress({ side: 'back' }) }),
+			descriptor: lambertDescriptor(),
+		});
+		expect(backSideQ).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
+		const mutable = reconstructedField();
+		expect(admitFieldQuery(mutable, incident).status).toBe('admitted');
+		Object.assign(mutable.validDomain.areas[0]!, { coverage: 'withheld' });
+		expect(admitFieldQuery(mutable, incident)).toMatchObject({
+			status: 'rejected',
+			code: 'missing-coverage',
+		});
+	});
+
 	it('admits supported incident, local-Q, propagated-Q and U queries from metadata only', () => {
-		const field = reconstructedField();
-		const qField = reconstructedField({ units: exitanceUnits });
-		const uField = reconstructedField({ units: radianceUnits });
+		const field = ownedField();
+		const qField = ownedField({ units: exitanceUnits });
+		const uField = ownedField({ units: radianceUnits });
 		const measure = surfaceMeasure();
 		const incident: FieldQuery = {
 			kind: 'incident',
@@ -999,14 +1150,26 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 			status: 'admitted',
 			requiredMoments: ['incident-rgb', 'incident-power'],
 		});
+		const solutionReference = {
+			leaseId: 'lease-1',
+			rhsId: 'rhs-h0',
+			solutionGeneration: 'sol-1',
+			patchId: 'p1',
+		};
+		const solutionField = ownedField({
+			units: exitanceUnits,
+			reconstruction: {
+				...reconstructedField().reconstruction,
+				solution: { lease: operatorLease(), reference: solutionReference },
+			},
+		});
 		const propagatedQ: FieldQuery = {
 			kind: 'propagated-q',
 			measure,
 			descriptor,
-			operatorLeaseId: 'lease-1',
-			solutionGeneration: 'sol-1',
+			solution: solutionReference,
 		};
-		expect(admitFieldQuery(qField, propagatedQ).status).toBe('admitted');
+		expect(admitFieldQuery(solutionField, propagatedQ).status).toBe('admitted');
 		const u: FieldQuery = { kind: 'u-radiance', measure, query: uQuery() };
 		expect(admitFieldQuery(uField, u)).toMatchObject({
 			status: 'admitted',
@@ -1094,8 +1257,12 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 				kind: 'propagated-q',
 				measure,
 				descriptor: lambertDescriptor(),
-				operatorLeaseId: '',
-				solutionGeneration: 'sol-1',
+				solution: {
+					leaseId: '',
+					rhsId: 'rhs-h0',
+					solutionGeneration: 'sol-1',
+					patchId: 'p1',
+				},
 			}),
 		).toMatchObject({ status: 'rejected', code: 'invalid-query' });
 		expect(
@@ -1174,7 +1341,7 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 			admitFieldQuery(missingSourceMoment, { ...incident, sourceFilter: ['s2'] }).status,
 		).toBe('admitted');
 		// An all-miss sampled source may carry no leaf values and is admitted as sampled zero.
-		const allMissSource = reconstructedField({
+		const allMissSource = ownedField({
 			sampling: [
 				{ sourceId: 's1', replicateId: null, roots: 5, misses: 5, state: 'sampled' },
 				{ sourceId: 's2', replicateId: null, roots: 2, misses: 0, state: 'sampled' },
@@ -1192,8 +1359,12 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 				kind: 'propagated-q',
 				measure,
 				descriptor: lambertDescriptor(),
-				operatorLeaseId: 'lease-other',
-				solutionGeneration: 'sol-1',
+				solution: {
+					leaseId: 'lease-other',
+					rhsId: 'rhs-h0',
+					solutionGeneration: 'sol-1',
+					patchId: 'p1',
+				},
 			}),
 		).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
 		expect(
@@ -1201,8 +1372,12 @@ describe('G4 field pages, reconstructed fields and query admission', () => {
 				kind: 'propagated-q',
 				measure,
 				descriptor: lambertDescriptor(),
-				operatorLeaseId: 'lease-1',
-				solutionGeneration: 'sol-other',
+				solution: {
+					leaseId: 'lease-1',
+					rhsId: 'rhs-h0',
+					solutionGeneration: 'sol-other',
+					patchId: 'p1',
+				},
 			}),
 		).toMatchObject({ status: 'rejected', code: 'identity-mismatch' });
 		expect(
@@ -1282,10 +1457,28 @@ describe('G4 operator, overlap and ordinary isolation contracts', () => {
 			generation: 'ov-over',
 			sourcePartitionGeneration: 'part-1',
 			targetPartitionGeneration: 'part-2',
-			leaves: [
-				{ leafId: 'leaf-a', geometricAreaM2: 0.1, coveredAreaM2: 0.1 },
-				{ leafId: 'leaf-b', geometricAreaM2: 0.1, coveredAreaM2: 0.1 },
+			sourceLeaves: [
+				{
+					leafId: 'leaf-a',
+					geometricAreaM2: 0.1,
+					coveredAreaM2: 0.1,
+					excludedAreaM2: 0,
+					unresolvedAreaM2: 0,
+					supportErrorM2: 0,
+				},
 			],
+			targetLeaves: [
+				{
+					leafId: 'leaf-b',
+					geometricAreaM2: 0.1,
+					coveredAreaM2: 0.1,
+					excludedAreaM2: 0,
+					unresolvedAreaM2: 0,
+					supportErrorM2: 0,
+				},
+			],
+			coverage: 'complete',
+			conservativeUse: true,
 			entries: [
 				{
 					fromLeafId: 'leaf-a',
@@ -1311,6 +1504,69 @@ describe('G4 operator, overlap and ordinary isolation contracts', () => {
 				totalOverlapM2: 0.15,
 			}).map((e) => e.code),
 		).toContain('overlap-source-aggregate-exceeds-area');
+		// A map accounting for only a quarter of coincident unit support is not complete.
+		const quarter = {
+			...map,
+			sourceLeaves: [
+				{
+					leafId: 'leaf-a',
+					geometricAreaM2: 1,
+					coveredAreaM2: 1,
+					excludedAreaM2: 0,
+					unresolvedAreaM2: 0,
+					supportErrorM2: 0,
+				},
+			],
+			targetLeaves: [
+				{
+					leafId: 'leaf-b',
+					geometricAreaM2: 1,
+					coveredAreaM2: 1,
+					excludedAreaM2: 0,
+					unresolvedAreaM2: 0,
+					supportErrorM2: 0,
+				},
+			],
+			entries: [
+				{
+					fromLeafId: 'leaf-a',
+					toLeafId: 'leaf-b',
+					overlapAreaM2: 0.25,
+					geometricBoundM2: 0.25,
+					sourceMarginM2: 0,
+					targetMarginM2: 0,
+					matchedRemainderM2: 0,
+					mismatch: false,
+				},
+			],
+			coverage: 'complete' as const,
+			conservativeUse: true,
+			totalOverlapM2: 0.25,
+			mismatchCount: 0,
+		};
+		expect(validateOverlapMap(quarter).map((e) => e.code)).toEqual(
+			expect.arrayContaining([
+				'overlap-source-conservation-mismatch',
+				'overlap-target-conservation-mismatch',
+			]),
+		);
+		expect(
+			validateOverlapMap({ ...map, coverage: 'partial-diagnostic', conservativeUse: true }).map(
+				(e) => e.code,
+			),
+		).toContain('partial-overlap-conservative-use');
+	});
+
+	it('resolves ties in the named domain independent of interval order', () => {
+		const intervals = [
+			{ leafId: 'leaf-a', domainKey: 'u', start: 0, end: 1 },
+			{ leafId: 'leaf-b', domainKey: 'v', start: 0, end: 1 },
+		];
+		expect(resolveHalfOpenScoreTie(intervals, 0.5).ok).toBe(false);
+		const reversed = [...intervals].reverse();
+		const resolved = resolveHalfOpenScoreTie(reversed, 0.5, 'v');
+		expect(resolved.ok).toBe(true);
+		if (resolved.ok) expect(resolved.value?.leafId).toBe('leaf-b');
 	});
 
 	it('freezes lease factors, rejects incomplete reuse and prevents double reflection', () => {
@@ -1410,6 +1666,22 @@ describe('G4 operator, overlap and ordinary isolation contracts', () => {
 				],
 			}).map((e) => e.code),
 		).toContain('solution-q-xor-withheld');
+		expect(
+			admitOperatorSolution(operatorLease(), {
+				leaseId: 'lease-1',
+				rhsId: 'rhs-withheld',
+				solutionGeneration: 'sol-3',
+				patchId: 'p1',
+			}),
+		).toMatchObject({ status: 'withheld', reason: 'withheld-solution' });
+		expect(
+			admitOperatorSolution(operatorLease(), {
+				leaseId: 'lease-1',
+				rhsId: 'rhs-h0',
+				solutionGeneration: 'sol-1',
+				patchId: 'p1',
+			}),
+		).toMatchObject({ status: 'admitted' });
 		expect(checkRhsReflection('incident-h0', true).ok).toBe(true);
 		expect(checkRhsReflection('already-reflected', false).ok).toBe(true);
 		expect(checkRhsReflection('incident-h0', false).ok).toBe(false);
@@ -1624,6 +1896,43 @@ describe('G4 replay manifest contract', () => {
 				}),
 			).map((e) => e.code),
 		).toContain('spectral-unit-mismatch');
+	});
+
+	it('resolves a root ordinal to its unique containing range independent of range order', () => {
+		const ranges = [
+			{ sourceId: 's1', replicateId: 'r1', sequenceId: 'seq-1', firstOrdinal: 0, count: 5, complete: true as const },
+			{ sourceId: 's1', replicateId: 'r1', sequenceId: 'seq-2', firstOrdinal: 5, count: 5, complete: true as const },
+		];
+		const manifest = replayManifest({ ranges });
+		expect(validateReplayManifest(manifest)).toEqual([]);
+		const forward = replaySeedIdentity(manifest, 'source-sample', 's1', 'r1', {
+			kind: 'root',
+			ordinal: 6,
+		});
+		expect(forward.ok).toBe(true);
+		if (forward.ok) expect(forward.value.sequenceId).toBe('seq-2');
+		const reversed = replayManifest({ ranges: [...ranges].reverse() });
+		const reverse = replaySeedIdentity(reversed, 'source-sample', 's1', 'r1', {
+			kind: 'root',
+			ordinal: 6,
+		});
+		expect(reverse.ok).toBe(true);
+		if (reverse.ok) expect(reverse.value.sequenceId).toBe('seq-2');
+		const outside = replaySeedIdentity(manifest, 'source-sample', 's1', 'r1', {
+			kind: 'root',
+			ordinal: 25,
+		});
+		expect(outside.ok).toBe(false);
+		if (!outside.ok) expect(outside.issues.map((e) => e.code)).toContain('unknown-replay-range');
+		const crossSequenceOverlap = replayManifest({
+			ranges: [
+				...ranges,
+				{ sourceId: 's1', replicateId: 'r1', sequenceId: 'seq-3', firstOrdinal: 4, count: 2, complete: true },
+			],
+		});
+		expect(validateReplayManifest(crossSequenceOverlap).map((e) => e.code)).toContain(
+			'overlapping-replay-range',
+		);
 	});
 
 	it('replays the same deterministic seed names and source/replicate identities', () => {

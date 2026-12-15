@@ -475,6 +475,7 @@ describe('G4 minimum explicit U receiver contract', () => {
 		spectral: rgbSpectral,
 		units: radianceUnits,
 		families: ['lambert-explicit', 'coupled-dielectric-diffuse', 'charlie-sheen-layered'],
+		activeSourceIds: ['s1'],
 		events: [event()],
 		replayManifestKey: 'replay-1',
 		jointSheenQualified: false,

@@ -145,10 +145,12 @@ export function validateBasisLayout(
 		);
 	const ids = new Set<string>();
 	const counts = new Map<MomentRequirement, number>();
+	let channelsValid = true;
 	channels.forEach((raw, index) => {
 		const base = `${path}.channels[${index}]`;
 		if (typeof raw !== 'object' || raw === null) {
 			issues.push(issue(base, 'invalid-basis-channel', 'A basis channel must be an object.'));
+			channelsValid = false;
 			return;
 		}
 		const c = raw as Record<string, unknown>;
@@ -159,18 +161,33 @@ export function validateBasisLayout(
 				issue(`${base}.id`, 'duplicate-basis-channel', 'Basis channel ids must be unique.'),
 			);
 		else ids.add(c.id);
-		if (!MOMENT_REQUIREMENTS.includes(c.moment as MomentRequirement))
+		if (!MOMENT_REQUIREMENTS.includes(c.moment as MomentRequirement)) {
 			issues.push(
 				issue(`${base}.moment`, 'unknown-channel-moment', 'Basis channel moment is unknown.'),
 			);
-		else
+			channelsValid = false;
+		} else {
 			counts.set(
 				c.moment as MomentRequirement,
 				(counts.get(c.moment as MomentRequirement) ?? 0) + 1,
 			);
-		if (!BASIS_CHANNEL_KINDS.includes(c.kind as BasisChannelKind))
+			const expectedKind = MOMENT_CHANNEL_KIND[c.moment as MomentRequirement];
+			if (expectedKind && c.kind !== expectedKind) {
+				issues.push(
+					issue(
+						`${base}.kind`,
+						'channel-kind-mismatch',
+						`Moment ${String(c.moment)} requires a ${expectedKind} channel, got ${String(c.kind)}.`,
+					),
+				);
+				channelsValid = false;
+			}
+		}
+		if (!BASIS_CHANNEL_KINDS.includes(c.kind as BasisChannelKind)) {
 			issues.push(issue(`${base}.kind`, 'unknown-channel-kind', 'Unknown basis channel kind.'));
-		if (typeof c.signed !== 'boolean')
+			channelsValid = false;
+		}
+		if (typeof c.signed !== 'boolean') {
 			issues.push(
 				issue(
 					`${base}.signed`,
@@ -178,7 +195,8 @@ export function validateBasisLayout(
 					'Channel signedness must be boolean.',
 				),
 			);
-		else if (c.kind === 'signed-dual' && c.signed !== true)
+			channelsValid = false;
+		} else if (c.kind === 'signed-dual' && c.signed !== true)
 			issues.push(
 				issue(`${base}.signed`, 'dual-channel-not-signed', 'Signed-dual channels must allow sign.'),
 			);
@@ -193,6 +211,7 @@ export function validateBasisLayout(
 		if (!isNonEmptyString(c.unit))
 			issues.push(issue(`${base}.unit`, 'missing-channel-unit', 'Basis channel unit is required.'));
 	});
+	if (!channelsValid) return null;
 	for (const moment of moments) {
 		const count = counts.get(moment) ?? 0;
 		const expectedKind = MOMENT_CHANNEL_KIND[moment];
@@ -223,7 +242,7 @@ export function momentChannelDimension(
 	moments: readonly MomentRequirement[],
 ): number {
 	if (!layout) return 0;
-	return layout.channels.filter((channel) => moments.includes(channel.moment)).length;
+	return layout.channels.filter((channel) => channel && moments.includes(channel.moment)).length;
 }
 
 export function blockChannels(
@@ -231,7 +250,7 @@ export function blockChannels(
 	moments: readonly MomentRequirement[],
 ): readonly BasisChannel[] {
 	if (!layout) return [];
-	return layout.channels.filter((channel) => moments.includes(channel.moment));
+	return layout.channels.filter((channel) => channel && moments.includes(channel.moment));
 }
 
 export function valueMatchesDimension(value: unknown, dimension: number): boolean {

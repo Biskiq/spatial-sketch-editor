@@ -76,15 +76,25 @@ export type UExactEvent = {
 };
 
 export function uIncidentIsZero(payload: UIncidentPayload): boolean {
-	if (payload.kind === 'linear-rgb') return payload.value.every((entry) => entry === 0);
+	if (!payload || typeof payload !== 'object') return false;
+	if (payload.kind === 'linear-rgb')
+		return Array.isArray(payload.value) && payload.value.every((entry) => entry === 0);
 	if (payload.kind === 'monochromatic') return payload.value === 0;
-	return payload.nodes.every((node) => node.value === 0);
+	return (
+		Array.isArray(payload.nodes) &&
+		payload.nodes.every((node) => node !== null && typeof node === 'object' && node.value === 0)
+	);
 }
 
 export function uIncidentIsPositive(payload: UIncidentPayload): boolean {
-	if (payload.kind === 'linear-rgb') return payload.value.some((entry) => entry > 0);
+	if (!payload || typeof payload !== 'object') return false;
+	if (payload.kind === 'linear-rgb')
+		return Array.isArray(payload.value) && payload.value.some((entry) => entry > 0);
 	if (payload.kind === 'monochromatic') return payload.value > 0;
-	return payload.nodes.some((node) => node.value > 0);
+	return (
+		Array.isArray(payload.nodes) &&
+		payload.nodes.some((node) => node !== null && typeof node === 'object' && node.value > 0)
+	);
 }
 
 /** A point in a support chart: (u,v) for s1-chart or (b0,b1) for barycentric. */
@@ -155,6 +165,8 @@ export type UReceiverStore = {
 	readonly spectral: SpectralModel;
 	readonly units: FieldUnits;
 	readonly families: readonly UResponseFamily[];
+	/** Sources the store is responsible for; a null query filter means all of them. */
+	readonly activeSourceIds: readonly string[];
 	readonly events: readonly UExactEvent[] | null;
 	readonly replayManifestKey: string;
 	readonly jointSheenQualified: boolean;

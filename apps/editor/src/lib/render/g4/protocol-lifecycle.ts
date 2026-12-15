@@ -223,18 +223,14 @@ export function transitionLifecycleRecord(
 				],
 			};
 		token = rotateProductTokenAttempt(record.token, retryCount);
-	} else if (
-		record.status === 'restarting' &&
-		next.retryCount !== undefined &&
-		next.retryCount !== record.retryCount
-	) {
+	} else if (next.retryCount !== undefined && next.retryCount !== record.retryCount) {
 		return {
 			ok: false,
 			issues: [
 				issue(
 					'$.retryCount',
 					'retry-count-mismatch',
-					'A restarted attempt keeps its consumed retry count.',
+					'Only a restart may consume the retry budget; other transitions cannot reset or advance it.',
 				),
 			],
 		};
@@ -255,6 +251,14 @@ export function transitionLifecycleRecord(
 	return { ok: true, value: candidate };
 }
 
+const COMPLETION_STATUSES: readonly G4LifecycleStatus[] = [
+	'partial',
+	'complete',
+	'failed',
+	'refused',
+	'cancelled',
+];
+
 /** Accept a worker completion only for the current live attempt identity. */
 export function acceptLifecycleCompletion(
 	record: LifecycleRecord,
@@ -263,7 +267,7 @@ export function acceptLifecycleCompletion(
 		readonly status: G4LifecycleStatus;
 		readonly retryCount: number;
 	},
-): ValidationResult<true> {
+): ValidationResult<LifecycleRecord> {
 	const issues = validateLifecycleRecord(record);
 	if (record.revoked)
 		issues.push(
@@ -291,9 +295,23 @@ export function acceptLifecycleCompletion(
 				'Completion retry count does not match the current attempt.',
 			),
 		);
+	if (!COMPLETION_STATUSES.includes(completion.status))
+		issues.push(
+			issue(
+				'$.status',
+				'invalid-completion-status',
+				'A completion must be partial, complete, failed, refused or cancelled.',
+			),
+		);
 	if (record.status === 'released')
 		issues.push(
 			issue('$.status', 'already-released', 'A released request accepts no further completions.'),
 		);
-	return issues.length ? { ok: false, issues } : { ok: true, value: true };
+	if (issues.length) return { ok: false, issues };
+	// Consume the legal transition once; a late completion cannot be applied to
+	// a failed, refused, queued, restarting or already-complete record.
+	return transitionLifecycleRecord(record, {
+		status: completion.status,
+		retryCount: completion.retryCount,
+	});
 }

@@ -27,7 +27,9 @@ import {
 	type ValidationResult,
 } from './contract';
 import { validateDescendant, validateSinkEvent, type RootTransaction } from './source-root-schema';
+import { validateAncestry } from './source-root-ancestry';
 import { validateCompleteness, validateSinkBindings } from './source-root-validation';
+import type { SourceUnits, SpectralModel } from './units';
 
 export type {
 	DescendantEvent,
@@ -41,211 +43,6 @@ export type {
 	SinkEvent,
 	SinkEventKind,
 } from './source-root-schema';
-
-function validateExpectedChildren(
-	descendants: readonly Record<string, unknown>[],
-	children: ReadonlyMap<string, string[]>,
-	childIndices: ReadonlyMap<string, number[]>,
-	path: string,
-	issues: ValidationIssue[],
-) {
-	descendants.forEach((d, index) => {
-		if (!isNonEmptyString(d.historyId) || !isNonNegativeInteger(d.expectedChildCount)) return;
-		const base = `${path}.descendants[${index}]`;
-		const id = d.historyId;
-		const expected = d.expectedChildCount;
-		const actual = children.get(id)?.length ?? 0;
-		if (actual !== expected)
-			issues.push(
-				issue(
-					`${base}.expectedChildCount`,
-					'expected-child-count-mismatch',
-					`History expects ${expected} direct children but records ${actual}.`,
-				),
-			);
-		const indices = childIndices.get(id) ?? [];
-		const unique = new Set(indices);
-		const inRange = indices.every((entry) => entry >= 0 && entry < expected);
-		if (indices.length !== expected || unique.size !== expected || !inRange)
-			issues.push(
-				issue(
-					`${base}.splitAncestry`,
-					'split-child-index-mismatch',
-					'Direct children must cover contiguous unique split indices 0..expectedChildCount-1.',
-				),
-			);
-	});
-}
-
-function validateAncestry(
-	descendants: readonly Record<string, unknown>[],
-	path: string,
-	issues: ValidationIssue[],
-) {
-	const byId = new Map<string, Record<string, unknown>>();
-	descendants.forEach((d, index) => {
-		const id = d.historyId;
-		if (typeof id !== 'string') return;
-		if (byId.has(id))
-			issues.push(
-				issue(
-					`${path}.descendants[${index}].historyId`,
-					'duplicate-history-id',
-					'History ids must be unique in a root.',
-				),
-			);
-		else byId.set(id, d);
-	});
-	const launches: Record<string, unknown>[] = [];
-	const children = new Map<string, string[]>();
-	const childIndices = new Map<string, number[]>();
-	for (const d of descendants) {
-		if (!isNonEmptyString(d.historyId)) continue;
-		children.set(d.historyId, []);
-		childIndices.set(d.historyId, []);
-	}
-	descendants.forEach((d, index) => {
-		const base = `${path}.descendants[${index}]`;
-		if (d.parentHistoryId === null) {
-			launches.push(d);
-			if (d.event !== 'launch')
-				issues.push(
-					issue(
-						`${base}.event`,
-						'launch-event-mismatch',
-						'The launch descendant must carry the launch event.',
-					),
-				);
-			if (d.bounce !== 0 || !Array.isArray(d.splitAncestry) || d.splitAncestry.length !== 0)
-				issues.push(
-					issue(
-						base,
-						'invalid-launch-lineage',
-						'Launch must have bounce 0 and empty split ancestry.',
-					),
-				);
-			return;
-		}
-		if (!isNonEmptyString(d.parentHistoryId)) return;
-		if (d.event === 'launch')
-			issues.push(
-				issue(
-					`${base}.event`,
-					'unexpected-launch-event',
-					'Only the launch descendant may carry the launch event.',
-				),
-			);
-		const parent = byId.get(d.parentHistoryId);
-		if (!parent) {
-			issues.push(
-				issue(
-					`${base}.parentHistoryId`,
-					'unknown-parent-history',
-					'Parent history is not in this root.',
-				),
-			);
-			return;
-		}
-		if (parent.status !== 'continuing')
-			issues.push(
-				issue(
-					`${base}.parentHistoryId`,
-					'parent-not-continuing',
-					'A closed history cannot have children.',
-				),
-			);
-		if (d.bounce !== (parent.bounce as number) + 1)
-			issues.push(
-				issue(
-					`${base}.bounce`,
-					'bounce-mismatch',
-					'Child bounce must equal parent bounce plus one.',
-				),
-			);
-		const parentAncestry = Array.isArray(parent.splitAncestry)
-			? (parent.splitAncestry as number[])
-			: [];
-		const ancestry = Array.isArray(d.splitAncestry) ? (d.splitAncestry as number[]) : [];
-		if (
-			ancestry.length !== parentAncestry.length + 1 ||
-			!parentAncestry.every((entry, i) => ancestry[i] === entry)
-		)
-			issues.push(
-				issue(
-					`${base}.splitAncestry`,
-					'ancestry-prefix-mismatch',
-					'Child split ancestry must extend its parent by one child index.',
-				),
-			);
-		if (isNonEmptyString(d.historyId)) {
-			const list = children.get(d.parentHistoryId);
-			if (list) list.push(d.historyId);
-			const last = ancestry[ancestry.length - 1];
-			if (isNonNegativeInteger(last)) {
-				const indices = childIndices.get(d.parentHistoryId);
-				if (indices) indices.push(last);
-			}
-		}
-	});
-	if (launches.length !== 1)
-		issues.push(
-			issue(
-				`${path}.descendants`,
-				'invalid-launch-count',
-				'A root needs exactly one launch descendant.',
-			),
-		);
-	descendants.forEach((d, index) => {
-		const base = `${path}.descendants[${index}]`;
-		const flags = d.prefixFlags as Record<string, unknown> | undefined;
-		if (d.parentHistoryId === null) {
-			if (flags && (flags.hasSpecular !== false || flags.hasDiffuse !== false))
-				issues.push(
-					issue(
-						`${base}.prefixFlags`,
-						'launch-prefix-not-empty',
-						'Launch has an empty light-side prefix.',
-					),
-				);
-			return;
-		}
-		const parent = byId.get(String(d.parentHistoryId));
-		const parentFlags = parent?.prefixFlags as Record<string, unknown> | undefined;
-		if (!flags || !parentFlags) return;
-		const sEvent = d.event === 'specular' || d.event === 'transmission' || d.event === 'sheet';
-		const expectedSpecular = Boolean(parentFlags.hasSpecular) || sEvent;
-		const expectedDiffuse = Boolean(parentFlags.hasDiffuse) || d.event === 'diffuse';
-		if (flags.hasSpecular !== expectedSpecular || flags.hasDiffuse !== expectedDiffuse)
-			issues.push(
-				issue(
-					`${base}.prefixFlags`,
-					'prefix-transition-mismatch',
-					'Prefix flags must accumulate S and diffuse events along the history.',
-				),
-			);
-	});
-	const seenKeys = new Set<string>();
-	descendants.forEach((d, index) => {
-		if (
-			isNonNegativeInteger(d.lane) &&
-			Array.isArray(d.splitAncestry) &&
-			Array.from(d.splitAncestry).every(isNonNegativeInteger)
-		) {
-			const key = `${d.lane}:${d.splitAncestry.join('.')}`;
-			if (seenKeys.has(key))
-				issues.push(
-					issue(
-						`${path}.descendants[${index}]`,
-						'duplicate-branch',
-						'Lane and split ancestry must be unique within a root.',
-					),
-				);
-			seenKeys.add(key);
-		}
-	});
-	validateExpectedChildren(descendants, children, childIndices, path, issues);
-	return { byId, children };
-}
 
 export function validateRootTransaction(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
@@ -437,6 +234,11 @@ export type RootExclusion = {
 export type RootNormalizationCount = {
 	readonly sourceId: string;
 	readonly replicateId: string;
+	/** Snapshot identity prevents two accepted scenes from sharing one denominator. */
+	readonly snapshotKey: string;
+	readonly designEpoch: string;
+	readonly randomizationId: string;
+	readonly sequenceId: string;
 	readonly roots: number;
 	readonly misses: number;
 };
@@ -449,14 +251,24 @@ export type RootAdmissionBatch = {
 };
 
 /** Admit complete roots at most once each; excluded roots never enter the denominator. */
-export function admitRootTransactions(roots: readonly RootTransaction[]): RootAdmissionBatch {
+export function admitRootTransactions(
+	roots: readonly RootTransaction[],
+	stratum?: RootSourceStratum,
+): RootAdmissionBatch {
 	const admitted: RootTransaction[] = [];
 	const excluded: RootExclusion[] = [];
 	const seenKeys = new Set<string>();
-	const counts = new Map<
-		string,
-		{ sourceId: string; replicateId: string; roots: number; misses: number }
-	>();
+	type MutableNormalizationCount = {
+		sourceId: string;
+		replicateId: string;
+		snapshotKey: string;
+		designEpoch: string;
+		randomizationId: string;
+		sequenceId: string;
+		roots: number;
+		misses: number;
+	};
+	const counts = new Map<string, MutableNormalizationCount>();
 	for (const root of roots) {
 		const key =
 			typeof root === 'object' && root !== null ? rootTransactionKey(root) : '<invalid-root>';
@@ -464,6 +276,13 @@ export function admitRootTransactions(roots: readonly RootTransaction[]): RootAd
 		if (!result.admitted) {
 			excluded.push({ key, reason: result.reason, issues: result.issues });
 			continue;
+		}
+		if (stratum) {
+			const joinIssues = validateRootAgainstSourceStratum(result.root, stratum);
+			if (joinIssues.length) {
+				excluded.push({ key, reason: 'invalid', issues: joinIssues });
+				continue;
+			}
 		}
 		if (seenKeys.has(key)) {
 			excluded.push({
@@ -477,10 +296,21 @@ export function admitRootTransactions(roots: readonly RootTransaction[]): RootAd
 		}
 		seenKeys.add(key);
 		admitted.push(result.root);
-		const countKey = JSON.stringify([result.root.sourceId, result.root.replicateId]);
+		const countKey = JSON.stringify([
+			result.root.sourceId,
+			result.root.replicateId,
+			result.root.snapshotKey,
+			result.root.designEpoch,
+			result.root.randomizationId,
+			result.root.sequenceId,
+		]);
 		const entry = counts.get(countKey) ?? {
 			sourceId: result.root.sourceId,
 			replicateId: result.root.replicateId,
+			snapshotKey: result.root.snapshotKey,
+			designEpoch: result.root.designEpoch,
+			randomizationId: result.root.randomizationId,
+			sequenceId: result.root.sequenceId,
 			roots: 0,
 			misses: 0,
 		};
@@ -491,34 +321,108 @@ export function admitRootTransactions(roots: readonly RootTransaction[]): RootAd
 	return { admitted, excluded, normalizationCounts: [...counts.values()] };
 }
 
+/** Structural source-stratum join accepted by root admission. */
+export type RootSourceStratum = {
+	readonly sourceId: string;
+	readonly snapshotKey: string;
+	readonly units: SourceUnits;
+	readonly proposalEpoch: string;
+	readonly proposalKeys: readonly string[];
+	readonly sequence: {
+		readonly sequenceId: string;
+		readonly designEpoch: string;
+	};
+	readonly replicates: readonly {
+		readonly replicateId: string;
+		readonly randomizationId: string;
+	}[];
+	readonly ranges: readonly {
+		readonly replicateId: string;
+		readonly firstOrdinal: number;
+		readonly count: number;
+	}[];
+};
+
+function sinkMatchesSourceSpectral(
+	sink: RootTransaction['sink'][number],
+	spectral: SpectralModel,
+): boolean {
+	if (spectral.kind === 'rgb') return sink.spectral.kind === 'rgb';
+	if (spectral.kind === 'monochromatic')
+		return (
+			sink.spectral.kind === 'monochromatic' && sink.spectral.wavelengthNm === spectral.wavelengthNm
+		);
+	// Coupled spectral roots carry the projected RGB sink; the spectral basis
+	// remains bound by the source stratum and replay manifest.
+	return sink.spectral.kind === 'rgb';
+}
+
 /** Validate that a root draw identity joins an accepted source stratum and committed range. */
 export function validateRootAgainstSourceStratum(
 	root: RootTransaction,
-	stratum: {
-		readonly sourceId: string;
-		readonly designEpoch: string;
-		readonly replicates: readonly {
-			readonly replicateId: string;
-			readonly randomizationId: string;
-		}[];
-		readonly ranges: readonly {
-			readonly replicateId: string;
-			readonly firstOrdinal: number;
-			readonly count: number;
-		}[];
-	},
+	stratum: RootSourceStratum,
 ): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
+	if (!isNonEmptyString(stratum.sourceId))
+		issues.push(issue('$.stratum.sourceId', 'invalid-source-id', 'Source stratum id is required.'));
+	if (!isNonEmptyString(stratum.snapshotKey))
+		issues.push(
+			issue(
+				'$.stratum.snapshotKey',
+				'invalid-snapshot-key',
+				'Source stratum snapshot is required.',
+			),
+		);
+	if (!isNonEmptyString(stratum.sequence?.sequenceId))
+		issues.push(
+			issue(
+				'$.stratum.sequence.sequenceId',
+				'invalid-sequence-id',
+				'Source sequence id is required.',
+			),
+		);
+	if (!isNonEmptyString(stratum.sequence?.designEpoch))
+		issues.push(
+			issue(
+				'$.stratum.sequence.designEpoch',
+				'invalid-design-epoch',
+				'Source design epoch is required.',
+			),
+		);
+	if (!Array.isArray(stratum.proposalKeys) || !stratum.proposalKeys.includes(root.proposalId))
+		issues.push(
+			issue(
+				'$.proposalId',
+				'root-proposal-mismatch',
+				'Root proposal must be one of the stratum proposal keys.',
+			),
+		);
 	if (root.sourceId !== stratum.sourceId)
 		issues.push(
 			issue('$.sourceId', 'root-source-mismatch', 'Root source must match the source stratum.'),
 		);
-	if (root.designEpoch !== stratum.designEpoch)
+	if (root.snapshotKey !== stratum.snapshotKey)
+		issues.push(
+			issue(
+				'$.snapshotKey',
+				'root-snapshot-mismatch',
+				'Root snapshot must match the source stratum snapshot.',
+			),
+		);
+	if (root.designEpoch !== stratum.sequence.designEpoch)
 		issues.push(
 			issue(
 				'$.designEpoch',
 				'root-design-mismatch',
-				'Root design epoch must match the source stratum.',
+				'Root design epoch must match the source stratum sequence design epoch.',
+			),
+		);
+	if (root.sequenceId !== stratum.sequence.sequenceId)
+		issues.push(
+			issue(
+				'$.sequenceId',
+				'root-sequence-mismatch',
+				'Root sequence must match the source stratum sequence.',
 			),
 		);
 	const replicate = stratum.replicates.find((entry) => entry.replicateId === root.replicateId);
@@ -538,13 +442,13 @@ export function validateRootAgainstSourceStratum(
 				'Root randomization must match the declared replicate randomization.',
 			),
 		);
-	const inRange = stratum.ranges.some(
+	const containingRanges = stratum.ranges.filter(
 		(range) =>
 			range.replicateId === root.replicateId &&
 			root.ordinal >= range.firstOrdinal &&
 			root.ordinal < range.firstOrdinal + range.count,
 	);
-	if (!inRange)
+	if (containingRanges.length === 0)
 		issues.push(
 			issue(
 				'$.ordinal',
@@ -552,5 +456,24 @@ export function validateRootAgainstSourceStratum(
 				'Root ordinal must lie inside a committed complete range.',
 			),
 		);
+	else if (containingRanges.length > 1)
+		issues.push(
+			issue(
+				'$.ordinal',
+				'root-ambiguous-committed-range',
+				'Root ordinal lies inside more than one committed range.',
+			),
+		);
+	for (const sink of root.sink) {
+		if (sink.kind !== 'incident') continue;
+		if (!sinkMatchesSourceSpectral(sink, stratum.units.spectral))
+			issues.push(
+				issue(
+					'$.sink',
+					'root-sink-spectral-mismatch',
+					'Incident sink spectral mode must match the source stratum spectral mode.',
+				),
+			);
+	}
 	return issues;
 }

@@ -26,6 +26,8 @@ import {
 import { validateCompositionPolicy, type CompositionPolicy } from './composition-policy';
 
 export {
+	coverageMaskKey,
+	gainVectorKey,
 	publicationBindingKey,
 	readCompositionPolicy,
 	validateCompositionPolicy,
@@ -212,6 +214,9 @@ export type PixelOwnership = {
 	readonly width: number;
 	readonly height: number;
 	readonly bindingKey: string;
+	/** Pass and request authority every claim must match. */
+	readonly passId: string;
+	readonly requestToken: string;
 	readonly domain: 'full-frame' | 'sparse';
 	readonly fallback?: { readonly kind: 'ordinary-raster' | 'uncovered'; readonly reason: string };
 	readonly claims: readonly PixelClaim[];
@@ -248,6 +253,11 @@ export function validatePixelOwnership(value: unknown, path = '$'): ValidationIs
 				'Pixel ownership needs a publication binding key.',
 			),
 		);
+	for (const key of ['passId', 'requestToken'] as const)
+		if (!isNonEmptyString(o[key]))
+			issues.push(
+				issue(`${path}.${key}`, 'missing-ownership-authority', `Pixel ownership needs a ${key}.`),
+			);
 	if (o.domain !== 'full-frame' && o.domain !== 'sparse')
 		issues.push(
 			issue(
@@ -330,6 +340,26 @@ export function validatePixelOwnership(value: unknown, path = '$'): ValidationIs
 					`${base}.bindingKey`,
 					'pixel-binding-mismatch',
 					'Pixel claim must match the ownership publication binding.',
+				),
+			);
+		if (isNonEmptyString(c.passId) && isNonEmptyString(o.passId) && c.passId !== o.passId)
+			issues.push(
+				issue(
+					`${base}.passId`,
+					'pixel-pass-mismatch',
+					'Pixel claim pass must match the ownership pass authority.',
+				),
+			);
+		if (
+			isNonEmptyString(c.requestToken) &&
+			isNonEmptyString(o.requestToken) &&
+			c.requestToken !== o.requestToken
+		)
+			issues.push(
+				issue(
+					`${base}.requestToken`,
+					'pixel-token-mismatch',
+					'Pixel claim request token must match the ownership request authority.',
 				),
 			);
 		if (typeof c.valid !== 'boolean')

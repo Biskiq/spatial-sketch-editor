@@ -320,7 +320,10 @@ export function revokeTokenForCancel(
 	ledger: TokenLedger,
 	cancel: { readonly targetRequestId: string },
 ): TokenLedger {
-	return cancel.targetRequestId === ledger.requestId ? revokeTokenAuthority(ledger) : ledger;
+	if (cancel.targetRequestId === ledger.requestId) return revokeTokenAuthority(ledger);
+	if (ledger.expectedInstall?.requestId === cancel.targetRequestId)
+		return { ...ledger, expectedInstall: null };
+	return ledger;
 }
 
 export type TokenCheck =

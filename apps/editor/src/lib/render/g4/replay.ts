@@ -533,20 +533,36 @@ export function replaySeedIdentity(
 				),
 			],
 		};
-	const range = manifest.ranges.find(
-		(entry) => entry.sourceId === sourceId && entry.replicateId === replicateId,
+	const containing = manifest.ranges.filter(
+		(entry) =>
+			entry.sourceId === sourceId &&
+			entry.replicateId === replicateId &&
+			stream.ordinal >= entry.firstOrdinal &&
+			stream.ordinal < entry.firstOrdinal + entry.count,
 	);
-	if (!range)
+	if (containing.length === 0)
 		return {
 			ok: false,
 			issues: [
 				issue(
 					'$.ranges',
 					'unknown-replay-range',
-					'Replay source and replicate need a declared committed range.',
+					'Replay source, replicate and ordinal need a declared committed range.',
 				),
 			],
 		};
+	if (containing.length > 1)
+		return {
+			ok: false,
+			issues: [
+				issue(
+					'$.ranges',
+					'ambiguous-replay-range',
+					'Replay ordinal lies inside more than one committed range.',
+				),
+			],
+		};
+	const range = containing[0]!;
 	const identity: SeedIdentity = {
 		identityVersion: G4_IDENTITY_VERSION,
 		recipeKey: manifest.recipeKey,
@@ -563,7 +579,6 @@ export function replaySeedIdentity(
 	if (issues.length) return { ok: false, issues };
 	return { ok: true, value: identity };
 }
-
 export function replaySeedKey(
 	manifest: ReplayManifest,
 	role: RandomRole,
@@ -575,7 +590,6 @@ export function replaySeedKey(
 	if (!identity.ok) return { ok: false, issues: identity.issues };
 	return { ok: true, value: seedIdentityKey(identity.value) };
 }
-
 export function replayCoverageRanges(manifest: ReplayManifest): Map<string, number> {
 	const totals = new Map<string, number>();
 	for (const range of manifest.ranges) {

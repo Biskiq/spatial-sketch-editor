@@ -85,7 +85,9 @@ export function validateReadRanges(
 				);
 				return;
 			}
-			const sequenceKey = JSON.stringify([range.sourceId, range.replicateId, range.sequenceId]);
+			// A root ordinal belongs to one sequence. Overlap across sequences is
+			// ambiguous even when each sequence is internally disjoint.
+			const sequenceKey = JSON.stringify([range.sourceId, range.replicateId]);
 			const list = intervals.get(sequenceKey) ?? [];
 			list.push({ start: range.firstOrdinal, end, index });
 			intervals.set(sequenceKey, list);
@@ -99,7 +101,7 @@ export function validateReadRanges(
 					issue(
 						`${path}[${list[i]!.index}]`,
 						'overlapping-replay-range',
-						'Replay ranges must not overlap within a source/replicate/sequence.',
+						'Replay ranges must not overlap within a source/replicate, including across sequences.',
 					),
 				);
 		}

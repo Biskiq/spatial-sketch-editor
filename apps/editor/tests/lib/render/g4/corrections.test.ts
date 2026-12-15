@@ -249,7 +249,8 @@ describe('G4 correction: lifetime withholding and owner delegation', () => {
 describe('G4 correction: root ancestry and closure negative controls', () => {
 	const descendant = (overrides: Partial<RootDescendant> = {}): RootDescendant => {
 		const event = overrides.event ?? 'launch';
-		const specularEvent = event === 'specular' || event === 'transmission' || event === 'sheet';
+		const specularEvent =
+			event === 'specular' || event === 'transmission' || event === 'sheet-reflection';
 		return {
 			historyId: 'h-launch',
 			parentHistoryId: null,
@@ -427,9 +428,125 @@ describe('G4 correction: root ancestry and closure negative controls', () => {
 		const admitted = admitRootTransactions([root(), root(), cancelled, incomplete]);
 		expect(admitted.admitted).toHaveLength(1);
 		expect(admitted.normalizationCounts).toEqual([
-			{ sourceId: 's1', replicateId: 'r1', roots: 1, misses: 1 },
+			{
+				sourceId: 's1',
+				replicateId: 'r1',
+				snapshotKey: 'snap-1',
+				designEpoch: 'design-1',
+				randomizationId: 'rand-r1',
+				sequenceId: 'seq-1',
+				roots: 1,
+				misses: 1,
+			},
 		]);
 		expect('normalizationDenominator' in admitted).toBe(false);
+	});
+
+	it('rejects ordinary diffuse and straight-sheet prefixes while admitting sheet reflection', () => {
+		const incidentSink = (historyId: string) => ({
+			eventId: `ev-${historyId}`,
+			kind: 'incident' as const,
+			historyId,
+			address: surfaceAddress(),
+			incomingDirection: [0, 0, 1] as const,
+			spectral: { kind: 'rgb' as const },
+			scoreWeight: 1,
+		});
+		const ordinaryDiffuse = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-diffuse',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					expectedChildCount: 1,
+					bounce: 1,
+					event: 'diffuse',
+					prefixFlags: { hasSpecular: false, hasDiffuse: true, exchangeGap: false },
+					status: 'continuing',
+				}),
+				descendant({
+					historyId: 'h-specular',
+					parentHistoryId: 'h-diffuse',
+					lane: 2,
+					splitAncestry: [0, 0],
+					expectedChildCount: 1,
+					bounce: 2,
+					event: 'specular',
+					prefixFlags: { hasSpecular: true, hasDiffuse: true, exchangeGap: false },
+					status: 'continuing',
+				}),
+				descendant({
+					historyId: 'h-end',
+					parentHistoryId: 'h-specular',
+					lane: 3,
+					splitAncestry: [0, 0, 0],
+					bounce: 3,
+					event: 'diffuse',
+					prefixFlags: { hasSpecular: true, hasDiffuse: true, exchangeGap: false },
+					status: 'terminal',
+					outcome: 'incident',
+				}),
+			],
+			sink: [incidentSink('h-end')],
+		});
+		expect(validateRootTransaction(ordinaryDiffuse).map((e) => e.code)).toContain(
+			'incident-after-diffuse-prefix',
+		);
+		expect(admitRootTransaction(ordinaryDiffuse)).toMatchObject({ admitted: false });
+
+		const straightSheet = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-specular',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					expectedChildCount: 1,
+					bounce: 1,
+					event: 'specular',
+					prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: false },
+					status: 'continuing',
+				}),
+				descendant({
+					historyId: 'h-sheet',
+					parentHistoryId: 'h-specular',
+					lane: 2,
+					splitAncestry: [0, 0],
+					bounce: 2,
+					event: 'sheet-transmission',
+					prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: true },
+					status: 'terminal',
+					outcome: 'incident',
+				}),
+			],
+			sink: [incidentSink('h-sheet')],
+		});
+		expect(validateRootTransaction(straightSheet).map((e) => e.code)).toContain(
+			'incident-after-exchange-break',
+		);
+
+		const sheetReflection = root({
+			descendants: [
+				descendant({ expectedChildCount: 1 }),
+				descendant({
+					historyId: 'h-sheet',
+					parentHistoryId: 'h-launch',
+					lane: 1,
+					splitAncestry: [0],
+					bounce: 1,
+					event: 'sheet-reflection',
+					prefixFlags: { hasSpecular: true, hasDiffuse: false, exchangeGap: false },
+					status: 'terminal',
+					outcome: 'incident',
+				}),
+			],
+			sink: [incidentSink('h-sheet')],
+		});
+		expect(validateRootTransaction(sheetReflection)).toEqual([]);
+		expect(admitRootTransaction(sheetReflection)).toMatchObject({ admitted: true });
 	});
 
 	it('requires medium stacks, launch events, malformed refusal and expected split closure', () => {
@@ -662,6 +779,7 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		spectral: rgbSpectral,
 		units: radianceUnits,
 		families: ['lambert-explicit'],
+		activeSourceIds: ['s1'],
 		events: [event()],
 		replayManifestKey: 'replay-1',
 		jointSheenQualified: false,
@@ -929,6 +1047,17 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 			status: 'sampled-zero',
 			zeroKind: 'sampled-zero',
 		});
+		const missingActiveEvidence = store({
+			activeSourceIds: ['s1', 's2'],
+			events: [event({ sourceId: 's1', historyId: 'h-one', incidentScore: 1 })],
+		});
+		expect(uReceiverSupport(missingActiveEvidence, query())).toMatchObject({
+			status: 'explicit-fallback',
+			reason: 'evidence-unavailable',
+		});
+		expect(
+			uReceiverSupport(missingActiveEvidence, query({ sourceFilter: ['s1'] })),
+		).toMatchObject({ status: 'evaluate' });
 		let zeroKernelCalls = 0;
 		const zeroResult = evaluateUReceiver(sampledZero, query(), () => {
 			zeroKernelCalls += 1;
@@ -967,6 +1096,7 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 		});
 
 		const mixedEvidence = store({
+			activeSourceIds: ['s1', 's2'],
 			events: [
 				event({ sourceId: 's1', historyId: 'h-positive', incidentScore: 2 }),
 				event({ sourceId: 's2', historyId: 'h-zero', incidentScore: 0 }),
@@ -1035,7 +1165,10 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 			event({ sourceId: 's1', historyId: 'h3', incidentScore: 4 }),
 		];
 		const calls: { sourceId: string; scores: number[] }[] = [];
-		const result = evaluateUReceiver(store({ events }), query(), (sourceId, sourceEvents) => {
+		const result = evaluateUReceiver(
+			store({ activeSourceIds: ['s1', 's2'], events }),
+			query(),
+			(sourceId, sourceEvents) => {
 			calls.push({
 				sourceId,
 				scores: sourceEvents.map((entry) =>
@@ -1043,8 +1176,9 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 				),
 			});
 			expect(sourceEvents.every((entry) => entry.sourceId === sourceId)).toBe(true);
-			return { kind: 'rgb', value: sourceId === 's1' ? [6, 0, 0] : [3, 0, 0] };
-		});
+				return { kind: 'rgb', value: sourceId === 's1' ? [6, 0, 0] : [3, 0, 0] };
+			},
+		);
 		expect(calls).toEqual([
 			{ sourceId: 's1', scores: [2, 4] },
 			{ sourceId: 's2', scores: [3] },
@@ -1064,8 +1198,10 @@ describe('G4 correction: U receiver containment, sampled zero and per-source att
 				output: { kind: 'rgb', value: [3, 0, 0] },
 			});
 		}
-		const partialFailure = evaluateUReceiver(store({ events }), query(), (sourceId) =>
-			sourceId === 's1' ? { kind: 'rgb', value: [6, 0, 0] } : null,
+		const partialFailure = evaluateUReceiver(
+			store({ activeSourceIds: ['s1', 's2'], events }),
+			query(),
+			(sourceId) => (sourceId === 's1' ? { kind: 'rgb', value: [6, 0, 0] } : null),
 		);
 		expect(partialFailure).toMatchObject({ status: 'explicit-fallback', reason: 'kernel-unavailable' });
 		expect(partialFailure).not.toHaveProperty('contributions');

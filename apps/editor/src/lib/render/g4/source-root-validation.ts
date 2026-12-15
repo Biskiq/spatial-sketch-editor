@@ -11,6 +11,7 @@ import {
 	isRecord,
 	type ValidationIssue,
 } from './contract';
+import { prefixAllowsIncidentDeposit, type PrefixFlags } from './prefix';
 
 export function validateSinkBindings(
 	descendants: readonly Record<string, unknown>[],
@@ -32,15 +33,22 @@ export function validateSinkBindings(
 		const attached = byHistory.get(id) ?? [];
 		const incidents = attached.filter((sink) => sink.kind === 'incident');
 		if (incidents.some((sink) => isNonNegativeFinite(sink.scoreWeight) && sink.scoreWeight > 0)) {
-			const flags = d.prefixFlags as Record<string, unknown> | undefined;
-			if (!isRecord(flags) || flags.hasSpecular !== true)
+			const flags = isRecord(d.prefixFlags) ? (d.prefixFlags as PrefixFlags) : null;
+			if (!flags || !prefixAllowsIncidentDeposit(flags)) {
+				const code =
+					!flags || flags.hasSpecular !== true
+						? 'incident-without-specular-prefix'
+						: flags.hasDiffuse === true
+							? 'incident-after-diffuse-prefix'
+							: 'incident-after-exchange-break';
 				issues.push(
 					issue(
 						base,
-						'incident-without-specular-prefix',
-						'Positive incident deposits require a nonempty specular prefix; ordinary diffuse energy is not caustic.',
+						code,
+						'Positive incident deposits require S before the first diffuse and no open exchange break; ordinary diffuse energy is not caustic.',
 					),
 				);
+			}
 		}
 		if (incidents.length > 1)
 			issues.push(

@@ -18,27 +18,16 @@ import {
 	type G4IdentityVersion,
 	type ValidationIssue,
 } from './contract';
+import { validatePrefixFlags, type PrefixEvent, type PrefixFlags } from './prefix';
 
-export type PrefixFlags = {
-	readonly hasSpecular: boolean;
-	readonly hasDiffuse: boolean;
-	/** Light is inside a thin-sheet gap; a Q vertex cannot use the bottom side as an ordinary continuation. */
-	readonly exchangeGap: boolean;
-};
+export type { PrefixFlags } from './prefix';
 
 export type MediumStackEntry = {
 	readonly occurrencePath: string;
 	readonly mediumKey: string;
 };
 
-export type DescendantEvent =
-	| 'launch'
-	| 'specular'
-	| 'diffuse'
-	| 'transmission'
-	| 'sheet'
-	| 'escape'
-	| 'terminated';
+export type DescendantEvent = PrefixEvent;
 
 export type DescendantStatus = 'continuing' | 'terminal' | 'cancelled';
 
@@ -121,7 +110,8 @@ const DESCENDANT_EVENTS: readonly DescendantEvent[] = [
 	'specular',
 	'diffuse',
 	'transmission',
-	'sheet',
+	'sheet-reflection',
+	'sheet-transmission',
 	'escape',
 	'terminated',
 ];
@@ -144,17 +134,6 @@ const TERMINAL_OUTCOMES: readonly DescendantOutcome[] = [
 	'truncated',
 	'uncertain',
 ];
-
-function validateFlags(flags: unknown, path: string, issues: ValidationIssue[]) {
-	if (typeof flags !== 'object' || flags === null) {
-		issues.push(issue(path, 'missing-prefix-flags', 'Prefix flags are required.'));
-		return;
-	}
-	const f = flags as Record<string, unknown>;
-	for (const key of ['hasSpecular', 'hasDiffuse', 'exchangeGap'] as const)
-		if (typeof f[key] !== 'boolean')
-			issues.push(issue(`${path}.${key}`, 'invalid-prefix-flag', 'Prefix flags must be boolean.'));
-}
 
 function validateMediumStack(stack: unknown, path: string, issues: ValidationIssue[]) {
 	if (stack === undefined) {
@@ -249,7 +228,7 @@ export function validateDescendant(value: unknown, path: string, issues: Validat
 				'Pre-response throughput must be finite and nonnegative.',
 			),
 		);
-	validateFlags(d.prefixFlags, `${path}.prefixFlags`, issues);
+	validatePrefixFlags(d.prefixFlags, `${path}.prefixFlags`, issues);
 	validateMediumStack(d.mediumStack, `${path}.mediumStack`, issues);
 	const status = d.status;
 	if (status !== 'continuing' && status !== 'terminal' && status !== 'cancelled')

@@ -320,6 +320,31 @@ function validateStoreEvents(s: Record<string, unknown>, path: string, issues: V
 	for (const problem of validateSpectralModel(s.spectral, `${path}.spectral`)) issues.push(problem);
 	for (const problem of validateFieldUnits(s.units, `${path}.units`)) issues.push(problem);
 	validateStoreFamilies(s, path, issues);
+	const activeSourceIds = new Set<string>();
+	if (
+		!Array.isArray(s.activeSourceIds) ||
+		s.activeSourceIds.length === 0 ||
+		!s.activeSourceIds.every(isNonEmptyString)
+	)
+		issues.push(
+			issue(
+				`${path}.activeSourceIds`,
+				'invalid-active-sources',
+				'A U store must declare at least one active source id.',
+			),
+		);
+	else
+		s.activeSourceIds.forEach((sourceId, index) => {
+			if (activeSourceIds.has(sourceId))
+				issues.push(
+					issue(
+						`${path}.activeSourceIds[${index}]`,
+						'duplicate-active-source',
+						'Active source ids must be unique.',
+					),
+				);
+			activeSourceIds.add(sourceId);
+		});
 	if (!isNonEmptyString(s.replayManifestKey))
 		issues.push(
 			issue(
@@ -369,6 +394,14 @@ function validateStoreEvents(s: Record<string, unknown>, path: string, issues: V
 					`${path}.events[${index}].eventFamily`,
 					'undeclared-u-family',
 					'Event family is not declared by the store.',
+				),
+			);
+		if (record && isNonEmptyString(record.sourceId) && !activeSourceIds.has(record.sourceId))
+			issues.push(
+				issue(
+					`${path}.events[${index}].sourceId`,
+					'undeclared-active-source',
+					'Event source is not declared in the store active source set.',
 				),
 			);
 		if (record && isNonEmptyString(record.sourceId) && isNonEmptyString(record.eventId)) {

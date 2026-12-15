@@ -54,46 +54,58 @@ re-exports of moved names so importers and tests keep one path.
 | Coverage and purpose | `coverage.ts` | Path letters S/Q/U, masks, five coverage statuses, complete term coverage and world-term purpose masks, forbidden G4 terms for protected purposes, playback isolation helpers. |
 | Snapshot, address, measure | `snapshot.ts`, `address.ts`, `tie.ts` | Accepted revision/session/V1 epoch, pins and content digests; surface frame/address/parity; world and covered area, coverage/contact revisions, support error, leaf binding and exchange/display overlaps; stable half-open tie intervals. |
 | Response and U receiver | `response-types.ts`, `response.ts`, `response-span.ts`, `response-output.ts`, `moment-validation.ts`, `u-receiver-types.ts`, `u-receiver-geometry.ts`, `u-receiver-event-validation.ts`, `u-receiver-validation.ts`, `u-receiver-eval.ts` | Additive nonnegative response terms and families, separable/joint sheen and coupled dielectric descriptors, versioned basis layout, shared moment-requirement validation, angular bases, six-row `RESPONSE_SPAN_MATRIX` with sufficient-moment alternatives, nonnegative output policy; minimum explicit U contract, discriminated incident payloads with normalization stage and unique event provenance, simple nondegenerate support-polygon validation/containment, barycentric original-triangle binding with S1 chart continuity, snapshot/field/response/material/frame generations, evidence-consistent sampled-zero versus missing evidence/unsupported fallback, source-filter validation, per-source kernels with deep-copied frozen outputs and separately attributable contributions, support/fallback decisions and tagged radiance output. |
-| Sources and randomization | `source.ts`, `source-root.ts`, `source-root-validation.ts`, `randomization.ts` | Complete source strata including misses and zero-root strata, replicate-bound complete root ranges reconciled both ways with root counts; root transactions with draw-identity design epoch/randomization, required medium stacks, launch-event consistency, expected-child and contiguous split-index closure, prefix-flag transition and specular-prefix incident eligibility, malformed descendant/sink refusal, executable branch ancestry, terminal/cancelled outcomes, matching sink event IDs, complete/status admission and per-source/replicate normalization counts; deterministic collision-free seed tuples binding recipe, role, purpose, design epoch, randomization, replicate, source, sequence and stream; composed rejection lane/ancestry streams, launch slots 0–7 and bounce stride 8. |
-| Field and reconstruction | `field.ts`, `field-page-validation.ts`, `field-range-validation.ts`, `reconstructed.ts`, `field-query.ts` | Sparse field pages/cells/blocks with versioned basis layout and dimension-derived sums/cross-products, complete sample ranges with safe endpoints and sorted-interval overlap checks, reconciled root counts, occupied-block sampled support, retention and boundary lengths in metres; immutable reconstructed field with basis layout, material/response/frame/side binding, sampling evidence, moment vector shapes and error/coverage/replay metadata; cached metadata-only query admission directory enforcing field-area coverage, unit compatibility, selected-source evidence, generation/binding identity and operator/solution currency. |
-| Operator and publication | `overlap.ts`, `operator.ts`, `composition-policy.ts`, `publication.ts` | Directed restriction overlap map bound to source/target partition generations and per-leaf measures with source/target margins, matched remainder and aggregate bounds; operator lease with q-mask route and active-system key, optional factor cache with complete expected-entry reuse checks, explicit incident-H0/already-reflected RHS tags, ordinary-isolation precondition; discriminated publication binding, suffix owner and composition mode, enabled-term coverage/quality checks, pixel ownership binding/domain/fallback and premultiplied composite formula. |
-| Replay, protocol, lifetime | `replay-helpers.ts`, `replay.ts`, `protocol-tokens.ts`, `protocol-lifecycle.ts`, `protocol.ts`, `lifetime.ts` | Canonical replay manifest/identity and deterministic seed names resolving randomization, purpose, sequence and design; bounded message families, token ledger with expected-install barrier, revocation and bounded retired leases, lifecycle transitions with atomic crash retry, rotated attempt token, obsolete-completion rejection and one-release state; per-artifact `reuse-unconditional` / `reuse-conditional` (verified dependency proof scoped to edit identity) / `invalidate` / `delegate` decisions with conservative withholding. |
+| Sources and randomization | `source.ts`, `source-root.ts`, `source-root-ancestry.ts`, `source-root-validation.ts`, `prefix.ts`, `randomization.ts` | Complete source strata including misses and zero-root strata, replicate-bound complete root ranges reconciled both ways with root counts; root transactions with draw-identity design epoch/randomization, required medium stacks, launch-event consistency, expected-child and contiguous split-index closure, one shared prefix transition for forward walks and root validation, sheet reflection distinct from straight sheet transmission, exchange breaks carried separately, positive incident deposits requiring a specular prefix with no diffuse or open exchange break, malformed descendant/sink refusal, executable branch ancestry, terminal/cancelled outcomes, matching sink event IDs, complete/status admission and per-source/replicate normalization counts; deterministic collision-free seed tuples binding recipe, role, purpose, design epoch, randomization, replicate, source, sequence and stream; composed rejection lane/ancestry streams, launch slots 0–7 and bounce stride 8. |
+| Field and reconstruction | `field.ts`, `field-page-validation.ts`, `field-range-validation.ts`, `reconstructed.ts`, `reconstructed-moment-validation.ts`, `field-query.ts`, `field-query-validation.ts` | Sparse field pages/cells/blocks with versioned basis layout and dimension-derived sums/cross-products, complete sample ranges with safe endpoints and sorted-interval overlap checks, reconciled root counts, occupied-block sampled support, retention and boundary lengths in metres; immutable reconstructed field with basis layout, material/response/frame/side binding, sampling evidence, moment vector shapes and error/coverage/replay metadata; moment channel kind/signedness and nonnegative physical values enforced at storage and reconstruction; sampled-zero and all-miss evidence cannot carry positive values; cached metadata-only query admission directory enforcing field-area coverage, unit compatibility, replicate-specific selected-source evidence, generation/binding identity and operator/solution currency; physical admission requires an owned immutable field, while unowned mutable metadata is provisional and never cached. |
+| Operator and publication | `overlap.ts`, `operator.ts`, `operator-validation.ts`, `composition-policy.ts`, `publication.ts` | Directed restriction overlap map bound to source/target partition generations and separate source/target leaf measures with source/target margins, matched remainder, aggregate bounds and conservation-complete row/column accounting including explicit excluded and unresolved area; partial diagnostic maps cannot authorize conservative physical use. Operator lease with q-mask route and active-system key, optional factor cache with complete expected-entry reuse checks, explicit incident-H0/already-reflected RHS tags, per-patch validity and an admitted applicable non-withheld solution reference; ordinary-isolation precondition. Discriminated publication binding, suffix owner and composition mode, enabled-term coverage/quality checks, binding agreement on gains/mode/coverage/solution, pixel ownership binding/domain/fallback plus pass and request-token authority, and premultiplied composite formula. |
+| Replay, protocol, lifetime | `replay-helpers.ts`, `replay.ts`, `protocol-tokens.ts`, `protocol-lifecycle.ts`, `protocol.ts`, `lifetime.ts` | Canonical replay manifest/identity and deterministic seed names resolving randomization, purpose, sequence and design; a root ordinal resolves to its unique containing committed range independent of range order, and outside or cross-sequence-overlapping ranges are rejected. Bounded message families, token ledger with expected-install barrier, revocation and bounded retired leases; cancelling the targeted pending install clears its expectation. Lifecycle transitions keep the retry count internal and monotone, consume legal completion transitions once, reject late completions in failed/refused/queued/complete/restarting states, rotate the attempt token and preserve one-release state. Per-artifact `reuse-unconditional` / `reuse-conditional` (verified dependency proof scoped to edit identity) / `invalidate` / `delegate` decisions with conservative withholding. |
 | Allocation, paths, experiments | `allocation.ts`, `path.ts`, `experiments.ts` | Checked safe-integer allocation plans with CPU/GPU ceilings, headroom and refusal details; simultaneous multi-plan admission with generation-safe shared dedupe, consistent shared declarations, independent sums, live transfer sources and retained live generations; forward photon and reverse eye-walk state rules including `C` preservation; bounded Stage 2c/3c feasibility manifest with explicit measurement declarations. |
 
 ## Post-review correction pass
 
 The independent frontier review of PR #588 found nine contract gaps at the prior head. Each was
-repaired at its owning contract authority with a discriminating negative witness; the tests still
-encode 53 checks over four files. No high-level architectural decision changed.
+repaired at its owning contract authority with a discriminating negative witness. A second
+independent re-review at `037960240cbc863d1616073395164aaf0e1ed88b` found six remaining blockers:
+path classification, replay identity, measurement validity, surface conservation, solution and
+publication authority, and lifecycle cancellation/retry. Those repairs are also at their owning
+contract authorities; the focused suite now encodes 57 checks over four files. No high-level
+architectural decision changed.
 
 - **Moment representation:** `field-page-validation` derives sums, cross-products and channel
   dimensions from a versioned `basisLayout`; RGB plus independent power has four channels, not a
   scalar pair.
 - **Root accounting:** complete root ranges bind replicate ids and reconcile root counts both
-  ways; positive incident deposits require a nonempty specular prefix; normalization returns
-  per-source/replicate counts; draw identity includes design epoch and randomization.
+  ways; one shared prefix transition serves forward walks and root validation; sheet reflection is
+  distinct from straight sheet transmission; positive incident deposits require a specular prefix
+  with no diffuse or open exchange break; normalization returns per-source/replicate counts; draw
+  identity includes design epoch and randomization.
 - **Statistical independence:** replay seeds bind recipe, role, purpose, design epoch, resolved
   randomization id, replicate, source, sequence and stream through collision-free JSON tuples;
   changing only `randomizationId` changes the seed; rejection streams compose lane and ancestry.
 - **Query admission:** metadata-only admission uses a cached directory, checks field-area
-  coverage, compatible units, selected-source evidence, generation/material/frame/side binding
-  and matching operator/solution identities before bytes; withheld evidence cannot become a
-  physical measurement.
+  coverage, compatible units, replicate-specific selected-source evidence, generation/material/
+  frame/side binding and matching operator/solution identities before bytes; withheld evidence
+  cannot become a physical measurement. Physical admission requires an owned immutable field;
+  unowned mutable metadata is provisional and is never cached.
 - **Surface addressing:** the implicit V1 material group sentinel `-1` is accepted distinctly
   from group zero; overlap validation is a directed restriction map with partition generations,
-  per-leaf source and target margins, matched remainders and aggregate bounds, so input order
-  cannot change ownership.
+  separate source and target leaf measures, source/target margins, matched remainders and
+  aggregate bounds, so input order cannot change ownership. A complete map must reconcile every
+  row and column with explicit excluded or unresolved area; a map accounting for only part of
+  coincident support is rejected, and a partial diagnostic map cannot authorize conservative use.
 - **Operator compatibility:** factors are optional; reuse requires matching active-system key,
   Q-mask route and complete expected matrix/basis/reciprocal/key entries; ordinary isolation is
-  an explicit precondition, not verified byte equality.
+  an explicit precondition, not verified byte equality. Propagated Q requires an admitted,
+  applicable, non-withheld solution reference, and publication bindings must agree on gains,
+  composition mode, coverage and solution.
 - **Publication and invalidation:** publication binding, composition suffix owner/mode and
   enabled-term evidence are validated together; pixel ownership carries binding/domain/fallback;
   camera changes invalidate directional U; edit-scoped dependency proofs and pending publication
   invalidation close the reuse gaps.
 - **Lifecycle and ownership:** install barriers bind expected assets/target/request/snapshot;
-  revocation and bounded retired leases reject stale installs; crash retry is consumed atomically
-  with rotated attempt identity and stale-completion rejection; U kernel outputs are deep-copied
-  and frozen before scratch reuse.
+  revocation and bounded retired leases reject stale installs; cancelling the targeted pending
+  install clears its expectation; crash retry is internal, monotone and consumed atomically with
+  rotated attempt identity; late completions are rejected in failed, refused, queued, complete and
+  restarting states; U kernel outputs are deep-copied and frozen before scratch reuse.
 - **Resource admission:** all listed live entries are charged even in inactive phases; ordered
   phase lists are compared structurally including length; idle retained bytes cannot disappear
   from the reported peak.

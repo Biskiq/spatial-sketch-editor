@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { worldTermMask } from '$lib/render/g4/coverage';
 import {
 	ALPHA_NEVER_IMPLIES_COMPLETENESS,
+	coverageMaskKey,
+	gainVectorKey,
 	publicationBindingKey,
 	compositePixel,
 	isG4WorldTermEnabled,
@@ -79,15 +81,19 @@ function fieldDescriptor(overrides: Partial<FieldDescriptor> = {}): FieldDescrip
 }
 
 function publicationBinding(overrides: Partial<PublicationBinding> = {}): PublicationBinding {
+	const gains = overrides.gains ?? { s1: 2, s2: 0 };
 	return {
 		product: 'world',
 		snapshotKey: 'snap-1',
 		fieldGeneration: 'field-1',
 		responseGeneration: 'resp-1',
 		applicableSolutionKey: null,
-		gainKey: 'gain-1',
+		solution: null,
+		compositionMode: 'complete-replacement',
+		gains,
+		gainKey: gainVectorKey(gains),
 		quality: 'physical',
-		coverageKey: 'cov-1',
+		coverageKey: coverageMaskKey(fullCoverage()),
 		passId: 'pass-1',
 		purpose: 'stage',
 		operatorLeaseKey: 'lease-1',
@@ -113,6 +119,7 @@ function compositionPolicy(overrides: Partial<CompositionPolicy> = {}): Composit
 		gains: { s1: 2, s2: 0 },
 		quality,
 		operatorLeaseKey,
+		solution: null,
 		requestToken,
 		binding: publicationBinding({ purpose, quality, operatorLeaseKey, requestToken }),
 		spectralConversionKey: 'spec-rgb',
@@ -137,12 +144,13 @@ function ownershipFixture(overrides: Partial<PixelOwnership> = {}): PixelOwnersh
 		width: 2,
 		height: 2,
 		bindingKey: 'binding-1',
+		passId: 'pass-1',
+		requestToken: 'req-1',
 		domain: 'full-frame',
 		claims: [
 			claim(0, 0),
 			claim(1, 0, {
 				layerId: 'layer-0',
-				passId: 'pass-0',
 				valid: false,
 				reason: 'deferred-progressive',
 			}),
@@ -303,6 +311,30 @@ describe('G4 publication value kinds, composition and pixel ownership', () => {
 				compositionPolicy({ binding: publicationBinding({ purpose: 'capture' }) }),
 			).map((e) => e.code),
 		).toContain('binding-purpose-mismatch');
+		// Binding authority must match the actual gains, mode, coverage and solution.
+		const changedGains = { s1: 1, s2: 0 };
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({
+					binding: publicationBinding({ gains: changedGains, gainKey: gainVectorKey(changedGains) }),
+				}),
+			).map((e) => e.code),
+		).toContain('binding-gain-mismatch');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({ binding: publicationBinding({ compositionMode: 'residual-addition' }) }),
+			).map((e) => e.code),
+		).toContain('binding-composition-mode-mismatch');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({ binding: publicationBinding({ coverageKey: 'coverage-other' }) }),
+			).map((e) => e.code),
+		).toContain('binding-coverage-mismatch');
+		expect(
+			validateCompositionPolicy(
+				compositionPolicy({ worldTermMask: worldTermMask(['ordinary-direct', 'g4-propagated-q']) }),
+			).map((e) => e.code),
+		).toContain('missing-propagated-solution');
 		// A world binding key differs from a view binding key for the same field.
 		expect(publicationBindingKey(publicationBinding({ product: 'view', projectionKey: 'proj-1', viewportKey: 'vp-1' } as Partial<PublicationBinding>))).not.toBe(
 			publicationBindingKey(publicationBinding()),
@@ -346,6 +378,18 @@ describe('G4 publication value kinds, composition and pixel ownership', () => {
 				claims: [{ ...ownership.claims[0]!, bindingKey: 'binding-2' }, ...ownership.claims.slice(1)],
 			}).map((e) => e.code),
 		).toContain('pixel-binding-mismatch');
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [{ ...ownership.claims[0]!, passId: 'pass-2' }, ...ownership.claims.slice(1)],
+			}).map((e) => e.code),
+		).toContain('pixel-pass-mismatch');
+		expect(
+			validatePixelOwnership({
+				...ownership,
+				claims: [{ ...ownership.claims[0]!, requestToken: 'req-2' }, ...ownership.claims.slice(1)],
+			}).map((e) => e.code),
+		).toContain('pixel-token-mismatch');
 		const sparse = ownershipFixture({
 			domain: 'sparse',
 			claims: [ownership.claims[0]!],
@@ -472,6 +516,16 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			revoked: false,
 		};
 		expect(acceptLifecycleCompletion(live, { token: token(), status: 'complete', retryCount: 0 }).ok).toBe(true);
+		for (const status of ['queued', 'complete', 'failed', 'refused'] as const) {
+			const late = {
+				...live,
+				status,
+				...(status === 'failed' || status === 'refused' ? { reason: 'worker-crash' } : {}),
+			};
+			expect(
+				acceptLifecycleCompletion(late, { token: token(), status: 'complete', retryCount: 0 }).ok,
+			).toBe(false);
+		}
 		const staleCompletion = acceptLifecycleCompletion(live, {
 			token: token({ token: 'tok-other' }),
 			status: 'complete',
@@ -488,13 +542,15 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			expect(
 				acceptLifecycleCompletion(restarted.value, { token: token(), status: 'complete', retryCount: 0 }).ok,
 			).toBe(false);
+			// A completion cannot land while the worker is restarting; the attempt
+			// must first return to a running state.
 			expect(
 				acceptLifecycleCompletion(restarted.value, {
 					token: restarted.value.token,
 					status: 'complete',
 					retryCount: 1,
 				}).ok,
-			).toBe(true);
+			).toBe(false);
 			const runningAgain = transitionLifecycleRecord(restarted.value, { status: 'running' });
 			expect(runningAgain.ok).toBe(true);
 			if (runningAgain.ok) {
@@ -566,6 +622,16 @@ describe('G4 product protocol lifecycle, barriers and retries', () => {
 			code: 'revoked',
 		});
 		expect(checkProductToken(revokeTokenForCancel(current, { targetRequestId: 'req-other' }), token()).accepted).toBe(true);
+		// Cancelling the targeted pending install removes its expectation.
+		const cancelledInstall = revokeTokenForCancel(current, { targetRequestId: 'req-2' });
+		expect(cancelledInstall.expectedInstall).toBeNull();
+		expect(
+			advanceTokenLedger(
+				cancelledInstall,
+				token({ generation: 1, leaseId: 'lease-2', requestId: 'req-2', token: 'tok-2' }),
+				barrier(),
+			).ok,
+		).toBe(false);
 
 		expect(validateInstallBarrier(barrier())).toEqual([]);
 		const advanced = advanceTokenLedger(
@@ -697,7 +763,9 @@ describe('G4 lifetime/invalidation matrix', () => {
 			expect(lifetimeRow(row.change)).toBe(row);
 		}
 		const camera = planInvalidation('camera-or-exposure');
-		expect(camera.invalidated).toEqual(expect.arrayContaining(['g4-u', 'g4-publication']));
+		expect(camera.invalidated).toEqual(
+			expect.arrayContaining(['g4-u', 'g4-publication', 'pending-publication']),
+		);
 		expect(camera.reusable).toEqual(
 			expect.arrayContaining(['g4-field', 'g4-response', 'g4-operator', 'g4-replay']),
 		);

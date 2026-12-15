@@ -154,16 +154,22 @@ function validateBlock(
 		);
 	else {
 		const cell = cells.get(b.leafId);
-		if (
-			cell &&
-			(cell.coverage === 'missing-coverage' ||
-				!(cell.coveredAreaM2 !== undefined && cell.coveredAreaM2 > 0))
-		)
+		if (cell && cell.coverage !== 'supported')
+			issues.push(
+				issue(
+					`${path}.leafId`,
+					cell.coverage === 'sampled-zero'
+						? 'block-on-sampled-zero'
+						: 'block-on-unsupported-coverage',
+					'An occupied block needs a supported leaf; sampled-zero, missing, uncertain and withheld cells cannot carry stored scores.',
+				),
+			);
+		else if (cell && !(cell.coveredAreaM2 !== undefined && cell.coveredAreaM2 > 0))
 			issues.push(
 				issue(
 					`${path}.leafId`,
 					'block-on-missing-coverage',
-					'An occupied block needs a leaf with positive covered support, not a missing or zero-area cell.',
+					'An occupied block needs a leaf with positive covered support, not a zero-area cell.',
 				),
 			);
 	}

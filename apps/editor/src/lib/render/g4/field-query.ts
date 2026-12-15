@@ -9,6 +9,7 @@
  */
 import { validateSurfaceAddress, type CoverageState, type SurfaceMeasure } from './address';
 import {
+	isOwnedReconstructedField,
 	validateReconstructedFieldMetadata,
 	type ReconstructedField,
 	type ReconstructedMoment,
@@ -20,9 +21,23 @@ import {
 	type MomentRequirement,
 	type ResponseDescriptor,
 } from './response';
+import {
+	admitOperatorSolution,
+	operatorSolutionKey,
+	validateOperatorSolutionReference,
+	type OperatorSolutionReference,
+} from './operator';
 import { validateUReceiverQuery, type UReceiverQuery } from './u-receiver';
 import { validateSpectralModel, type SpectralModel } from './units';
-import { issue, isNonEmptyString, type ValidationIssue } from './contract';
+import { isNonEmptyString, type ValidationIssue } from './contract';
+import {
+	checkRequired,
+	dedupeMoments,
+	rejected,
+	validateMeasuredSurface,
+	validateQueryMeasure,
+	valueIsNonzero,
+} from './field-query-validation';
 
 export type FieldQuery =
 	| {
@@ -46,8 +61,7 @@ export type FieldQuery =
 			readonly kind: 'propagated-q';
 			readonly measure: SurfaceMeasure;
 			readonly descriptor: ResponseDescriptor;
-			readonly operatorLeaseId: string;
-			readonly solutionGeneration: string;
+			readonly solution: OperatorSolutionReference;
 	  };
 
 export type QueryRejectionCode =
@@ -61,6 +75,8 @@ export type QueryRejectionCode =
 	| 'spectral-mismatch'
 	| 'identity-mismatch'
 	| 'unit-mismatch'
+	| 'solution-withheld'
+	| 'sampled-zero-evidence-mismatch'
 	| 'replay-only-requires-events';
 
 export type FieldQueryQuality = 'physical-measurement' | 'provisional' | 'sampled-zero';
@@ -94,6 +110,14 @@ export type FieldSamplingRecord = {
 	readonly state: 'sampled' | 'unobserved' | 'withheld';
 };
 
+export type FieldMomentEvidence = {
+	readonly record: ReconstructedMoment;
+	readonly leaves: ReadonlySet<string>;
+	readonly nonzeroLeaves: ReadonlySet<string>;
+	readonly sampled: boolean;
+	readonly allMiss: boolean;
+};
+
 export type FieldQueryDirectory = {
 	readonly snapshotKey: string;
 	readonly fieldGeneration: string;
@@ -106,10 +130,17 @@ export type FieldQueryDirectory = {
 	readonly sources: readonly string[];
 	readonly areas: ReadonlyMap<string, FieldAreaRecord>;
 	readonly sampling: ReadonlyMap<string, readonly FieldSamplingRecord[]>;
+	readonly samplingByKey: ReadonlyMap<string, FieldSamplingRecord>;
 	readonly sourceMoments: ReadonlyMap<string, readonly ReconstructedMoment[]>;
+	readonly momentEvidence: ReadonlyMap<
+		string,
+		ReadonlyMap<MomentRequirement, readonly FieldMomentEvidence[]>
+	>;
 	readonly terms: ReconstructedField['coverage']['terms'];
 	readonly operatorKey: string | null;
 	readonly solutionGeneration: string | null;
+	readonly solution: ReconstructedField['reconstruction']['solution'];
+	readonly storageValidated: boolean;
 	readonly replayOnly: boolean;
 };
 
@@ -119,14 +150,17 @@ type DirectoryResult =
 
 const directoryCache = new WeakMap<object, DirectoryResult>();
 
-/** Metadata-only preflight directory. Validated storage metadata is cached by immutable field identity. */
+/** Metadata-only preflight directory. Only owned immutable fields are cached. */
 export function fieldQueryDirectory(field: ReconstructedField): DirectoryResult {
-	const cached = directoryCache.get(field as unknown as object);
+	const owned = isOwnedReconstructedField(field);
+	const cached = owned ? directoryCache.get(field as unknown as object) : undefined;
 	if (cached) return cached;
+	// A mutable reader result is inspected as metadata only and never cached;
+	// physical admission requires an owned immutable generation.
 	const metadataIssues = validateReconstructedFieldMetadata(field);
 	if (metadataIssues.length) {
 		const result: DirectoryResult = { ok: false, issues: metadataIssues };
-		directoryCache.set(field as unknown as object, result);
+		if (owned) directoryCache.set(field as unknown as object, result);
 		return result;
 	}
 	const areas = new Map<string, FieldAreaRecord>();
@@ -137,16 +171,31 @@ export function fieldQueryDirectory(field: ReconstructedField): DirectoryResult 
 			coverage: area.coverage,
 		});
 	const sampling = new Map<string, FieldSamplingRecord[]>();
+	const samplingByKey = new Map<string, FieldSamplingRecord>();
 	for (const entry of field.sampling) {
 		const list = sampling.get(entry.sourceId) ?? [];
 		list.push(entry);
 		sampling.set(entry.sourceId, list);
+		samplingByKey.set(`${entry.sourceId}|${String(entry.replicateId)}`, entry);
 	}
 	const sourceMoments = new Map<string, ReconstructedMoment[]>();
+	const momentEvidence = new Map<string, Map<MomentRequirement, FieldMomentEvidence[]>>();
 	for (const moment of field.sourceMoments) {
 		const list = sourceMoments.get(moment.sourceId) ?? [];
 		list.push(moment);
 		sourceMoments.set(moment.sourceId, list);
+		const evidence = samplingByKey.get(`${moment.sourceId}|${String(moment.replicateId)}`);
+		const leaves = new Set(moment.values.map((value) => value.leafId));
+		const nonzeroLeaves = new Set(
+			moment.values.filter((value) => valueIsNonzero(value.value)).map((value) => value.leafId),
+		);
+		const sampled = Boolean(evidence && evidence.state === 'sampled' && evidence.roots > 0);
+		const allMiss = Boolean(sampled && evidence && evidence.misses === evidence.roots);
+		const byMoment = momentEvidence.get(moment.sourceId) ?? new Map();
+		const records = byMoment.get(moment.moment) ?? [];
+		records.push({ record: moment, leaves, nonzeroLeaves, sampled, allMiss });
+		byMoment.set(moment.moment, records);
+		momentEvidence.set(moment.sourceId, byMoment);
 	}
 	const directory: FieldQueryDirectory = {
 		snapshotKey: field.snapshotKey,
@@ -160,88 +209,22 @@ export function fieldQueryDirectory(field: ReconstructedField): DirectoryResult 
 		sources: [...field.sources],
 		areas,
 		sampling,
+		samplingByKey,
 		sourceMoments,
+		momentEvidence,
 		terms: field.coverage.terms,
 		operatorKey: field.reconstruction.operatorKey,
 		solutionGeneration: field.reconstruction.solutionGeneration,
+		solution: field.reconstruction.solution,
+		storageValidated: owned,
 		replayOnly: field.replayOnly,
 	};
 	const result: DirectoryResult = { ok: true, directory };
-	directoryCache.set(field as unknown as object, result);
+	if (owned) directoryCache.set(field as unknown as object, result);
 	return result;
 }
 
-function rejected(
-	code: QueryRejectionCode,
-	reason: string,
-	missingFunctional: readonly MomentRequirement[] = [],
-): FieldQueryDecision {
-	return { status: 'rejected', code, missingFunctional: [...missingFunctional], reason };
-}
-
-function dedupeMoments(moments: readonly MomentRequirement[]): MomentRequirement[] {
-	return [...new Set(moments)];
-}
-
-function validateQueryMeasure(query: unknown): ValidationIssue[] {
-	const issues: ValidationIssue[] = [];
-	if (typeof query !== 'object' || query === null) {
-		issues.push(issue('$', 'missing-field-query', 'A field query is required.'));
-		return issues;
-	}
-	const q = query as Record<string, unknown>;
-	if (!['incident', 'local-q-exitance', 'u-radiance', 'propagated-q'].includes(String(q.kind))) {
-		issues.push(issue('$.kind', 'unknown-field-query', 'Unknown field query kind.'));
-		return issues;
-	}
-	if (typeof q.measure !== 'object' || q.measure === null)
-		issues.push(
-			issue('$.measure', 'missing-surface-measure', 'Every field query carries a surface measure.'),
-		);
-	return issues;
-}
-
-function validateMeasuredSurface(measure: SurfaceMeasure): ValidationIssue[] {
-	if (!measure || typeof measure !== 'object')
-		return [issue('$.measure', 'missing-surface-measure', 'A surface measure is required.')];
-	const issues: ValidationIssue[] = [];
-	if (!measure.leaf || (measure.leaf.kind !== 'eligible' && measure.leaf.kind !== 'none'))
-		issues.push(
-			issue('$.measure.leaf', 'missing-leaf-binding', 'A surface measure needs a leaf binding.'),
-		);
-	if (typeof measure.address !== 'object' || measure.address === null)
-		issues.push(
-			issue('$.measure.address', 'missing-address', 'A surface measure needs a surface address.'),
-		);
-	if (measure.leaf?.kind === 'eligible' && !isNonEmptyString(measure.leaf.leafId))
-		issues.push(issue('$.measure.leaf.leafId', 'invalid-leaf-id', 'Eligible leaf needs an id.'));
-	return issues;
-}
-
-type CoverageTerm = 'incident-field' | 'local-q' | 'local-u' | 'propagated-q';
-
-function sourceSampled(directory: FieldQueryDirectory, sourceId: string): boolean {
-	const entries = directory.sampling.get(sourceId);
-	if (!entries || entries.length === 0) return false;
-	if (entries.some((entry) => entry.state === 'withheld' || entry.state === 'unobserved'))
-		return entries.some(
-			(entry) => entry.state === 'sampled' && entry.roots > 0 && entry.misses <= entry.roots,
-		);
-	return entries.some(
-		(entry) => entry.state === 'sampled' && entry.roots > 0 && entry.misses <= entry.roots,
-	);
-}
-
-function sourceAllMiss(directory: FieldQueryDirectory, sourceId: string): boolean {
-	const entries = directory.sampling.get(sourceId);
-	return Boolean(
-		entries &&
-			entries.length > 0 &&
-			entries.every(
-				(entry) => entry.state === 'sampled' && entry.roots > 0 && entry.misses === entry.roots,
-			),
-	);
-}
+export type CoverageTerm = 'incident-field' | 'local-q' | 'local-u' | 'propagated-q';
 
 function validateSelectedSources(
 	directory: FieldQueryDirectory,
@@ -249,58 +232,49 @@ function validateSelectedSources(
 	required: readonly MomentRequirement[],
 	leafId: string,
 ): FieldQueryDecision | null {
+	const area = directory.areas.get(leafId);
 	for (const sourceId of sources) {
-		if (!sourceSampled(directory, sourceId))
-			return rejected(
-				'missing-sampling-evidence',
-				`Source ${sourceId} has no positive sampled root support.`,
-				required,
-			);
-		const moments = directory.sourceMoments.get(sourceId) ?? [];
-		const allMiss = sourceAllMiss(directory, sourceId);
+		const byMoment = directory.momentEvidence.get(sourceId);
 		for (const moment of required) {
-			const records = moments.filter((entry) => entry.moment === moment);
+			const records = byMoment?.get(moment) ?? [];
 			if (records.length === 0)
 				return rejected(
 					'missing-functional',
 					`Source ${sourceId} has no stored ${moment} evidence.`,
 					[moment],
 				);
-			const hasLeafValue = records.some((entry) =>
-				entry.values.some((value) => value.leafId === leafId),
-			);
-			if (!allMiss && !hasLeafValue)
-				return rejected(
-					'missing-functional',
-					`Source ${sourceId} has no ${moment} value for leaf ${leafId}.`,
-					[moment],
-				);
+			for (const record of records) {
+				if (!record.sampled)
+					return rejected(
+						'missing-sampling-evidence',
+						`Source ${sourceId} replicate ${String(record.record.replicateId)} has no positive sampled root support.`,
+						required,
+					);
+				if (!directory.storageValidated) continue;
+				if (record.allMiss) {
+					if (record.nonzeroLeaves.has(leafId))
+						return rejected(
+							'sampled-zero-evidence-mismatch',
+							`Source ${sourceId} is all-miss but carries nonzero ${moment} evidence for leaf ${leafId}.`,
+							[moment],
+						);
+					continue;
+				}
+				if (!record.leaves.has(leafId))
+					return rejected(
+						'missing-functional',
+						`Source ${sourceId} has no ${moment} value for leaf ${leafId}.`,
+						[moment],
+					);
+				if (area?.coverage === 'sampled-zero' && record.nonzeroLeaves.has(leafId))
+					return rejected(
+						'sampled-zero-evidence-mismatch',
+						`Leaf ${leafId} is sampled-zero but carries nonzero ${moment} evidence.`,
+						[moment],
+					);
+			}
 		}
 	}
-	return null;
-}
-
-function checkRequired(
-	directory: FieldQueryDirectory,
-	coverageTerm: CoverageTerm,
-	required: readonly MomentRequirement[],
-): FieldQueryDecision | null {
-	const entry = directory.terms[coverageTerm];
-	if (entry.status !== 'covered' && entry.status !== 'provisional')
-		return rejected('missing-coverage', `Coverage for ${coverageTerm} is ${entry.status}.`);
-	if (directory.replayOnly)
-		return rejected(
-			'replay-only-requires-events',
-			'Field is replay-only; no stored moments are available.',
-			required,
-		);
-	const missing = required.filter((moment) => !directory.moments.has(moment));
-	if (missing.length)
-		return rejected(
-			'missing-functional',
-			`Missing required moments: ${missing.join(', ')}.`,
-			missing,
-		);
 	return null;
 }
 
@@ -313,14 +287,26 @@ function admitted(
 ): FieldQueryDecision {
 	const termStatus = directory.terms[term].status === 'provisional';
 	const area = directory.areas.get(leafId);
-	const sampledZero =
-		area?.coverage === 'sampled-zero' ||
-		selectedSources.every((sourceId) => sourceAllMiss(directory, sourceId));
+	const allSelectedAllMiss = selectedSources.every((sourceId) =>
+		required.every((moment) => {
+			const records = directory.momentEvidence.get(sourceId)?.get(moment) ?? [];
+			return (
+				records.length > 0 &&
+				records.every((record) => record.allMiss && !record.nonzeroLeaves.has(leafId))
+			);
+		}),
+	);
+	const sampledZero = area?.coverage === 'sampled-zero' || allSelectedAllMiss;
 	return {
 		status: 'admitted',
 		requiredMoments: required,
 		source: 'field',
-		quality: termStatus ? 'provisional' : sampledZero ? 'sampled-zero' : 'physical-measurement',
+		quality:
+			termStatus || !directory.storageValidated
+				? 'provisional'
+				: sampledZero
+					? 'sampled-zero'
+					: 'physical-measurement',
 		selectedSources,
 	};
 }
@@ -429,25 +415,27 @@ function admitQQuery(
 	const required = dedupeMoments([...spanRequired, ...query.descriptor.requiredMoments]);
 	const term: CoverageTerm = query.kind === 'local-q-exitance' ? 'local-q' : 'propagated-q';
 	if (query.kind === 'propagated-q') {
-		if (!isNonEmptyString(query.operatorLeaseId) || !isNonEmptyString(query.solutionGeneration))
+		const referenceIssues = validateOperatorSolutionReference(query.solution);
+		if (referenceIssues.length)
 			return rejected(
 				'invalid-query',
-				'Propagated Q query requires an operator lease and solution generation.',
+				'Propagated Q query requires a complete solution reference.',
 			);
-		if (directory.operatorKey === null || directory.solutionGeneration === null)
+		if (directory.solution === null)
 			return rejected(
 				'identity-mismatch',
-				'Propagated Q query requires a stored operator and solution on the field.',
+				'Propagated Q query requires an admitted solution on the field.',
 			);
-		if (query.operatorLeaseId !== directory.operatorKey)
+		if (operatorSolutionKey(query.solution) !== operatorSolutionKey(directory.solution.reference))
 			return rejected(
 				'identity-mismatch',
-				'Propagated Q operator lease differs from the current field operator.',
+				'Propagated Q solution reference differs from the current field solution.',
 			);
-		if (query.solutionGeneration !== directory.solutionGeneration)
+		const admission = admitOperatorSolution(directory.solution.lease, query.solution);
+		if (admission.status !== 'admitted')
 			return rejected(
-				'identity-mismatch',
-				'Propagated Q solution generation differs from the current field solution.',
+				'solution-withheld',
+				`Propagated Q solution is not admitted: ${admission.reason}.`,
 			);
 	}
 	const rejection = checkRequired(directory, term, required);
@@ -538,6 +526,14 @@ export function admitFieldQuery(field: ReconstructedField, query: FieldQuery): F
 	const measureIssues = validateMeasuredSurface(query.measure);
 	if (measureIssues.length)
 		return rejected('invalid-query', measureIssues.map((entry) => entry.code).join(', '));
+	const addressIssues = validateSurfaceAddress(query.measure.address);
+	if (addressIssues.length)
+		return rejected('invalid-query', 'Invalid surface address on the measured surface.');
+	if (query.measure.address.side !== directory.binding.side)
+		return rejected(
+			'identity-mismatch',
+			'Measured surface side differs from the reconstructed field binding.',
+		);
 	if (query.measure.leaf.kind !== 'eligible')
 		return rejected(
 			'missing-coverage',

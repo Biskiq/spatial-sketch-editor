@@ -26,12 +26,20 @@ import {
 	type ValidationIssue,
 	type ValidationResult,
 } from './contract';
+import {
+	operatorSolutionKey,
+	validateOperatorSolutionReference,
+	type OperatorSolutionReference,
+} from './operator';
 
 export type PublicationBindingCommon = {
 	readonly snapshotKey: string;
 	readonly fieldGeneration: string;
 	readonly responseGeneration: string;
 	readonly applicableSolutionKey: string | null;
+	readonly solution: OperatorSolutionReference | null;
+	readonly compositionMode: CompositionMode;
+	readonly gains: Readonly<Record<string, number>>;
 	readonly gainKey: string;
 	readonly quality: 'physical' | 'provisional';
 	readonly coverageKey: string;
@@ -68,10 +76,19 @@ export type CompositionPolicy = {
 	readonly gains: Readonly<Record<string, number>>;
 	readonly quality: 'physical' | 'provisional';
 	readonly operatorLeaseKey: string | null;
+	readonly solution: OperatorSolutionReference | null;
 	readonly requestToken: string;
 	readonly spectralConversionKey: string;
 	readonly binding: PublicationBinding;
 };
+
+export function gainVectorKey(gains: Readonly<Record<string, number>>): string {
+	return JSON.stringify(Object.entries(gains).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function coverageMaskKey(mask: CoverageMask): string {
+	return JSON.stringify(mask);
+}
 
 export function validatePublicationBinding(value: unknown, path = '$'): ValidationIssue[] {
 	const issues: ValidationIssue[] = [];
@@ -99,6 +116,70 @@ export function validatePublicationBinding(value: unknown, path = '$'): Validati
 				'applicableSolutionKey must be null or a nonempty string.',
 			),
 		);
+	if (b.compositionMode !== 'complete-replacement' && b.compositionMode !== 'residual-addition')
+		issues.push(
+			issue(
+				`${path}.compositionMode`,
+				'invalid-composition-mode',
+				'Binding composition mode must be complete-replacement or residual-addition.',
+			),
+		);
+	if (typeof b.gains !== 'object' || b.gains === null || Array.isArray(b.gains)) {
+		issues.push(issue(`${path}.gains`, 'missing-gains', 'Binding gain vector is required.'));
+	} else {
+		for (const [sourceId, gain] of Object.entries(b.gains as Record<string, unknown>)) {
+			if (!isNonEmptyString(sourceId))
+				issues.push(issue(`${path}.gains`, 'invalid-source-id', 'Gain source id is required.'));
+			if (!isNonNegativeFinite(gain))
+				issues.push(
+					issue(
+						`${path}.gains.${sourceId}`,
+						'invalid-gain',
+						'Binding gain must be finite and nonnegative.',
+					),
+				);
+		}
+		if (
+			isNonEmptyString(b.gainKey) &&
+			b.gainKey !== gainVectorKey(b.gains as Record<string, number>)
+		)
+			issues.push(
+				issue(
+					`${path}.gainKey`,
+					'gain-key-mismatch',
+					'Gain key must be derived from the binding gain vector.',
+				),
+			);
+	}
+	if (b.solution !== null) {
+		for (const problem of validateOperatorSolutionReference(b.solution, `${path}.solution`))
+			issues.push(problem);
+		const solution = b.solution as OperatorSolutionReference;
+		if (isNonEmptyString(solution.leaseId) && b.operatorLeaseKey !== solution.leaseId)
+			issues.push(
+				issue(
+					`${path}.operatorLeaseKey`,
+					'binding-solution-lease-mismatch',
+					'Binding operator lease must match the solution lease.',
+				),
+			);
+		if (b.applicableSolutionKey !== operatorSolutionKey(solution))
+			issues.push(
+				issue(
+					`${path}.applicableSolutionKey`,
+					'solution-key-mismatch',
+					'Applicable solution key must be derived from the solution reference.',
+				),
+			);
+	} else if (b.applicableSolutionKey !== null) {
+		issues.push(
+			issue(
+				`${path}.applicableSolutionKey`,
+				'solution-key-without-solution',
+				'A solution key cannot exist without a solution reference.',
+			),
+		);
+	}
 	if (b.operatorLeaseKey !== null && !isNonEmptyString(b.operatorLeaseKey))
 		issues.push(
 			issue(
@@ -175,6 +256,9 @@ export function publicationBindingKey(binding: PublicationBinding): string {
 		binding.fieldGeneration,
 		binding.responseGeneration,
 		binding.applicableSolutionKey,
+		binding.solution === null ? null : operatorSolutionKey(binding.solution),
+		binding.compositionMode,
+		gainVectorKey(binding.gains),
 		binding.gainKey,
 		binding.quality,
 		binding.coverageKey,
@@ -237,6 +321,104 @@ function validateCoverageTermEvidence(
 				`${path}.operatorLeaseKey`,
 				'missing-operator-lease',
 				'Enabled propagated-Q term requires an operator lease.',
+			),
+		);
+	if (worldTermMaskHas(p.worldTermMask as number, 'g4-propagated-q')) {
+		if (p.solution === null || p.solution === undefined)
+			issues.push(
+				issue(
+					`${path}.solution`,
+					'missing-propagated-solution',
+					'Enabled propagated-Q term requires an admitted solution reference.',
+				),
+			);
+		const binding = p.binding as PublicationBinding | undefined;
+		if (!binding || binding.solution === null)
+			issues.push(
+				issue(
+					`${path}.binding.solution`,
+					'missing-binding-solution',
+					'Enabled propagated-Q term requires the binding to carry the same solution.',
+				),
+			);
+	}
+}
+
+function validateBindingAgreement(
+	p: Record<string, unknown>,
+	path: string,
+	issues: ValidationIssue[],
+) {
+	for (const problem of validatePublicationBinding(p.binding, `${path}.binding`))
+		issues.push(problem);
+	const binding = p.binding as PublicationBinding | undefined;
+	if (!binding || typeof binding !== 'object') return;
+	if (binding.purpose !== p.purpose)
+		issues.push(
+			issue(
+				`${path}.binding.purpose`,
+				'binding-purpose-mismatch',
+				'Binding purpose must match composition purpose.',
+			),
+		);
+	if (binding.requestToken !== p.requestToken)
+		issues.push(
+			issue(
+				`${path}.binding.requestToken`,
+				'binding-token-mismatch',
+				'Binding token must match composition request token.',
+			),
+		);
+	if (binding.operatorLeaseKey !== p.operatorLeaseKey)
+		issues.push(
+			issue(
+				`${path}.binding.operatorLeaseKey`,
+				'binding-lease-mismatch',
+				'Binding operator lease must match composition lease.',
+			),
+		);
+	if (binding.quality !== p.quality)
+		issues.push(
+			issue(
+				`${path}.binding.quality`,
+				'binding-quality-mismatch',
+				'Binding quality must match composition quality.',
+			),
+		);
+	if (binding.compositionMode !== p.compositionMode)
+		issues.push(
+			issue(
+				`${path}.binding.compositionMode`,
+				'binding-composition-mode-mismatch',
+				'Binding composition mode must match the policy.',
+			),
+		);
+	if (gainVectorKey(binding.gains) !== gainVectorKey(p.gains as Record<string, number>))
+		issues.push(
+			issue(
+				`${path}.binding.gains`,
+				'binding-gain-mismatch',
+				'Binding gain vector must match the policy gain vector.',
+			),
+		);
+	if (binding.coverageKey !== coverageMaskKey(p.pathCoverage as CoverageMask))
+		issues.push(
+			issue(
+				`${path}.binding.coverageKey`,
+				'binding-coverage-mismatch',
+				'Binding coverage key must be derived from the policy path coverage.',
+			),
+		);
+	const policySolutionKey =
+		p.solution === null ? null : operatorSolutionKey(p.solution as OperatorSolutionReference);
+	const bindingSolutionKey =
+		binding.solution === null ? null : operatorSolutionKey(binding.solution);
+	if (policySolutionKey !== bindingSolutionKey)
+		issues.push(
+			issue(
+				`${path}.binding.solution`,
+				'binding-solution-mismatch',
+				'Binding solution must match the policy solution.',
 			),
 		);
 }
@@ -349,43 +531,20 @@ export function validateCompositionPolicy(value: unknown, path = '$'): Validatio
 		issues.push(
 			issue(`${path}.quality`, 'unknown-quality', 'Quality must be physical or provisional.'),
 		);
-	for (const problem of validatePublicationBinding(p.binding, `${path}.binding`))
-		issues.push(problem);
-	const binding = p.binding as PublicationBinding | undefined;
-	if (binding && typeof binding === 'object') {
-		if (binding.purpose !== p.purpose)
+	if (p.solution !== null) {
+		for (const problem of validateOperatorSolutionReference(p.solution, `${path}.solution`))
+			issues.push(problem);
+		const solution = p.solution as OperatorSolutionReference;
+		if (isNonEmptyString(solution.leaseId) && p.operatorLeaseKey !== solution.leaseId)
 			issues.push(
 				issue(
-					`${path}.binding.purpose`,
-					'binding-purpose-mismatch',
-					'Binding purpose must match composition purpose.',
-				),
-			);
-		if (binding.requestToken !== p.requestToken)
-			issues.push(
-				issue(
-					`${path}.binding.requestToken`,
-					'binding-token-mismatch',
-					'Binding token must match composition request token.',
-				),
-			);
-		if (binding.operatorLeaseKey !== p.operatorLeaseKey)
-			issues.push(
-				issue(
-					`${path}.binding.operatorLeaseKey`,
-					'binding-lease-mismatch',
-					'Binding operator lease must match composition lease.',
-				),
-			);
-		if (binding.quality !== p.quality)
-			issues.push(
-				issue(
-					`${path}.binding.quality`,
-					'binding-quality-mismatch',
-					'Binding quality must match composition quality.',
+					`${path}.operatorLeaseKey`,
+					'policy-solution-lease-mismatch',
+					'Policy operator lease must match the solution lease.',
 				),
 			);
 	}
+	validateBindingAgreement(p, path, issues);
 	if (p.operatorLeaseKey !== null && !isNonEmptyString(p.operatorLeaseKey))
 		issues.push(
 			issue(
