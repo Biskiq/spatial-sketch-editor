@@ -44,9 +44,11 @@ lives in `qualification.test.ts` and runs in the normal test lane.
   its pixels must survive every style change;
 - the same triangles are the rendered geometry and the S1 chart domains, so the
   plates show exactly the surfaces the marks attach to;
-- one warm sun, one cool fill and a neutral ambient; the treatment multiplies the
-  already shaded, tone-mapped frame colour, so it inherits both material colour
-  and illumination without a second lighting solve;
+- one warm sun, one cool fill and a neutral ambient; the page solves the
+  production D1 presentation probe (`solvePresentationProbe`) from those lights
+  and passes the shared read-only illumination field to the mark layout, so mark
+  choice and pigment temperature read real solved transport; pigment still
+  multiplies the tone-mapped frame colour in display space;
 - orbit, perspective zoom, orthographic zoom, grazing-angle views and a
   six-pose normal-speed orbit-and-zoom path; keyed opening, import rigid move,
   pin replacement, relight and recolour paths mirror the authoring edits.
