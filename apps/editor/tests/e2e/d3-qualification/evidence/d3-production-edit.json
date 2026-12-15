@@ -1,0 +1,33 @@
+{
+ "source": {
+  "totalRatio": 2.000159003529627,
+  "exchangeRecast": 0,
+  "gatherRecast": 0
+ },
+ "moving": {
+  "exchangeRecast": 9467,
+  "gatherRecast": 2206,
+  "milliseconds": 161.1677499999987,
+  "portal": {
+   "mode": "area",
+   "resolution": 4,
+   "portals": 4,
+   "cells": 64,
+   "crossings": 0,
+   "zeroCells": 128,
+   "portalRays": 7900,
+   "portalHits": 5340,
+   "skyRays": 0,
+   "cosineRays": 6333,
+   "densityEvaluations": 14233,
+   "densityMisses": 0,
+   "portalShare": 0.5,
+   "skyShare": 0,
+   "cosineShare": 0.5,
+   "tableMilliseconds": 0,
+   "guideMilliseconds": 0.06670800000028976,
+   "bytes": 31040
+  },
+  "retainedBytes": 5309300
+ }
+}

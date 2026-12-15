@@ -123,14 +123,22 @@ export type DiffuseOptions = {
 	 */
 	portals: 'off' | 'area' | 'histogram' | 'auto';
 	portalResolution: 4 | 8 | 'auto';
-	/** Mixture share of the portal component (cosine keeps ≥ 1/4). */
+	/** Mixture share of the portal component (cosine keeps ≥ 1/4 after normalisation). */
 	portalShare: number;
 	/** Mixture share of the G3 sky proposal when a qualified sampler exists. */
 	skyShare: number;
+	/** Use the proposal on D1 exchange rows (isolating gather is a qualification arm). */
+	portalExchange: boolean;
+	/** Use the proposal on receiver gather rows. */
+	portalGather: boolean;
 	/** D3 correlated differences: `auto` uses a paired estimate only when the pilot predicts lower variance. */
 	paired: 'off' | 'auto' | 'force';
 	/** Pilot directions per receiver. */
 	pairedRays: number;
+	/** Production paired directions per receiver (disjoint from pilot and baseline mean). */
+	pairedProductionRays: number;
+	/** Independent fresh audit directions per receiver, used only to reject a bad paired estimate. */
+	pairedAuditRays: number;
 	/** Required fractional variance reduction before pairing is used. */
 	pairedTarget: number;
 	/** Cap on retained paired baselines. */
@@ -155,8 +163,12 @@ export const DEFAULT_OPTIONS: DiffuseOptions = {
 	portalResolution: 'auto',
 	portalShare: 0.5,
 	skyShare: 0.1,
+	portalExchange: true,
+	portalGather: true,
 	paired: 'off',
 	pairedRays: 32,
+	pairedProductionRays: 64,
+	pairedAuditRays: 32,
 	pairedTarget: 0.05,
 	pairedBudgetBytes: 2 * 1024 * 1024,
 };

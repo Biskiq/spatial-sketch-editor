@@ -4,29 +4,40 @@
   "exchangeRecast": 0,
   "pairedEvaluated": 0,
   "skyRatio": 2,
-  "milliseconds": 14.642624999999953
+  "milliseconds": 10.612541999999848
  },
  "movingEdge": {
   "recast": 864,
   "baselineBytes": 106496,
+  "baselineRays": 2048,
   "evaluated": 1,
   "paired": 0,
   "declined": 1,
-  "varianceRatio": 37367.470116117125,
-  "reasons": [
-   "invalid-component"
-  ],
+  "varianceRatio": 626.3168013965145,
+  "varianceCostRatio": 636.1030014183351,
   "pilotRays": 32,
-  "pairedMilliseconds": 2.125250000000051,
-  "updateMilliseconds": 37.570334
+  "productionRays": 0,
+  "auditRays": 0,
+  "auditZ": 0,
+  "reasons": [
+   "variance-not-reduced"
+  ],
+  "pilotMilliseconds": 0.44666700000016135,
+  "productionMilliseconds": 0,
+  "auditMilliseconds": 0,
+  "pairedMilliseconds": 1.651958999999806,
+  "updateMilliseconds": 39.25587499999983
  },
  "forced": {
   "paired": 0,
   "declined": 1,
+  "productionRays": 64,
+  "auditRays": 0,
+  "varianceCostRatio": 636.1030014183351,
   "reasons": [
    "invalid-component"
   ],
-  "varianceRatio": 37367.470116117125,
+  "varianceRatio": 626.3168013965145,
   "sky": [
    0,
    0,

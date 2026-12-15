@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DiffuseEngine } from '$lib/render/diffuse/engine';
+import { auditZ, partitionDirections } from '$lib/render/diffuse/paired';
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { opticalWorld } from '../d1-qualification/world';
@@ -19,7 +20,11 @@ function room() {
 	);
 }
 
-async function prepare(paired: 'auto' | 'force', receivers: readonly Receiver[] = [RECEIVER]) {
+async function prepare(
+	paired: 'auto' | 'force',
+	receivers: readonly Receiver[] = [RECEIVER],
+	budget = receivers.length > 1 ? 1 : 2 * 1024 * 1024,
+) {
 	const root = room();
 	const world = opticalWorld([root]);
 	await world.install();
@@ -30,7 +35,7 @@ async function prepare(paired: 'auto' | 'force', receivers: readonly Receiver[] 
 		seed: 2,
 		paired,
 		pairedRays: 16,
-		pairedBudgetBytes: receivers.length > 1 ? 1 : 2 * 1024 * 1024,
+		pairedBudgetBytes: budget,
 	});
 	const run = () =>
 		engine.update(world.scene, {
@@ -77,11 +82,43 @@ describe('D3 correlated differences', () => {
 		expect([...second.receivers.sky].every(Number.isFinite)).toBe(true);
 		expect([...second.receivers.remaining].every(Number.isFinite)).toBe(true);
 		expect(second.work.paired.varianceRatio).toBeGreaterThan(0);
+		expect(second.work.paired.varianceCostRatio).toBeGreaterThan(0);
+		expect(second.work.paired.productionRays).toBeGreaterThan(0);
+		expect(second.work.paired.auditRays).toBeGreaterThan(0);
+		expect(second.work.paired.baselineRays).toBeGreaterThan(0);
 	});
 
 	it('evicts old baselines at the byte budget', async () => {
 		const { first } = await prepare('auto', [RECEIVER, OTHER]);
+		// A 1-byte cap cannot hold even one baseline: every baseline is evicted,
+		// including the last, and the retained bytes are zero.
+		expect(first.work.paired.evicted).toBe(2);
+		expect(first.work.paired.baselineBytes).toBe(0);
+	});
+
+	it('evicts a single baseline larger than the whole budget', async () => {
+		const { first } = await prepare('auto', [RECEIVER], 1);
+		// The one baseline is larger than the cap; keeping it for liveness would
+		// violate the contract, so it is removed too.
 		expect(first.work.paired.evicted).toBe(1);
-		expect(first.work.paired.baselineBytes).toBeGreaterThan(0);
+		expect(first.work.paired.baselineBytes).toBe(0);
+	});
+
+	it('keeps baseline, pilot and production directions disjoint', () => {
+		const split = partitionDirections(256, 16, 32)!;
+		const all = new Set<number>();
+		for (const group of [split.baselineIndices, split.pilotIndices, split.productionIndices])
+			for (const index of group) {
+				expect(all.has(index)).toBe(false);
+				all.add(index);
+			}
+		expect(split.pilotIndices.length).toBe(16);
+		expect(split.productionIndices.length).toBe(32);
+		expect(split.baselineIndices.length).toBeGreaterThan(100);
+	});
+
+	it('rejects a four-sigma audit disagreement on total luminance', () => {
+		expect(auditZ([1, 1, 1], 0.01, { mean: [10, 10, 10], variance: 0.01, count: 16 })).toBeGreaterThan(4);
+		expect(auditZ([1, 1, 1], 0.01, { mean: [1, 1, 1], variance: 0.01, count: 16 })).toBe(0);
 	});
 });

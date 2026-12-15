@@ -10,7 +10,7 @@ import {
 import type { DiffuseSources, Receiver } from '$lib/render/diffuse/types';
 import { uniformSky } from '../d1-qualification/fixtures';
 import { opticalWorld } from '../d1-qualification/world';
-import { matte, openingRecord, panel, roomWithOpenings } from './fixtures';
+import { gableRoom, matte, openingRecord, panel, roomWithOpenings } from './fixtures';
 
 const ROOM: [number, number, number] = [4, 3, 5];
 const WINDOW = openingRecord('room/window', 2, 1, 1, 1.2);
@@ -28,8 +28,9 @@ async function gatherSky(
 	seed: number,
 	receivers: readonly Receiver[] = [RECEIVER],
 	gatherRays = 4096,
+	root = room(),
 ) {
-	const world = opticalWorld([room()]);
+	const world = opticalWorld([root]);
 	await world.install();
 	const engine = new DiffuseEngine({
 		patch: 0.75,
@@ -153,7 +154,7 @@ describe('D3 portal-guided sampling', () => {
 		// integrand is the left half: this is the screened-opening failure mode in
 		// miniature. Importance weights must recover the left half's solid angle.
 		const table = buildPortalTable([WINDOW], 4, [
-			{ portal: 0, side: 0, u: 0.4, v: 0.4, weight: 10 },
+			{ portal: 0, side: 0, u: 0.4, v: 0.4, direction: [0, 0, -1], weight: 10 },
 		]);
 		const guide = new PortalGuide(table, { portal: 0.75, sky: 0 }, null, newPortalStats());
 		const origin = [2, 1.5, 3] as [number, number, number];
@@ -192,8 +193,8 @@ describe('D3 portal-guided sampling', () => {
 
 	it('normalizes a measured histogram table to one over the sphere', () => {
 		const table = buildPortalTable([WINDOW], 4, [
-			{ portal: 0, side: 0, u: -0.4, v: -0.4, weight: 2 },
-			{ portal: 0, side: 0, u: -0.1, v: 0.2, weight: 1 },
+			{ portal: 0, side: 0, u: -0.4, v: -0.4, direction: [0, 0, -1], weight: 2 },
+			{ portal: 0, side: 0, u: -0.1, v: 0.2, direction: [0, 0, -1], weight: 1 },
 		]);
 		const guide = new PortalGuide(table, { portal: 0.75, sky: 0 }, null, newPortalStats());
 		const origin = [2, 1.5, 3] as [number, number, number];
@@ -225,16 +226,17 @@ describe('D3 portal-guided sampling', () => {
 
 	it('lights a previously zero-weight bin when a crossing moves into it', () => {
 		const dark = buildPortalTable([WINDOW], 4, [
-			{ portal: 0, side: 0, u: -0.4, v: -0.4, weight: 1 },
+			{ portal: 0, side: 0, u: -0.4, v: -0.4, direction: [0, 0, -1], weight: 1 },
 		]);
 		const entry = dark.portals[0]!;
-		expect(entry.measured[0]![0]).toBeGreaterThan(0);
-		const cold = entry.measured[0]!.findIndex((value) => value === 0);
+		expect(entry.measured[0]!.some((value) => value > 0)).toBe(true);
+		const cold = entry.measured[0]!.findIndex((value, index) => index > 0 && value === 0);
 		expect(cold).toBeGreaterThan(0);
 		// The floor keeps every cell samplable even while its measured flux is 0.
 		expect(entry.probability[0]![cold]).toBeGreaterThan(0);
 		const lit = buildPortalTable([WINDOW], 4, [
-			{ portal: 0, side: 0, u: 0.4, v: 0.4, weight: 1 },
+			{ portal: 0, side: 0, u: 0.4, v: 0.4, direction: [0.4, 0.5, -3], weight: 10 },
+			{ portal: 0, side: 0, u: -0.4, v: -0.4, direction: [0, 0, -1], weight: 1 },
 		]);
 		const origin = [2, 1.5, 3] as [number, number, number];
 		const normal = [0, 0, -1] as [number, number, number];
@@ -340,5 +342,84 @@ describe('D3 portal-guided sampling', () => {
 		});
 		if (second === 'cancelled') throw new Error('cancelled');
 		expect(second.work.portal.mode).toBe('histogram');
+		// The first batch sampled the area proposal. The next batch samples the
+		// measured histogram, whose content key differs, so every retained ray is
+		// recast rather than mixed across proposal densities.
+		expect(second.work.gather.recast).toBe(512);
+		expect(second.work.exchange.recast).toBeGreaterThan(0);
+	});
+
+	it('qualifies a real gable opening and its wall hits against fresh integration', async () => {
+		const root = gableRoom(
+			[4, 3, 5],
+			{ x: 2, sill: 1, width: 1, height: 1.2 },
+			matte([0.5, 0.5, 0.5]),
+			'gable/qualification',
+		);
+		// A screen covers half of the gable: sampled rays can hit a real wall and
+		// must contribute its exitance, never an aperture substitute.
+		root.add(panel([1.75, 1.5, 1.2], [0, 0, 1], 0.6, 1.5, matte([0.5, 0.5, 0.5])));
+		const off: number[] = [];
+		const area: number[] = [];
+		const offBounce: number[] = [];
+		const areaBounce: number[] = [];
+		for (let seed = 1; seed <= 4; seed++) {
+			const base = await gatherSky('off', seed, [RECEIVER], 2048, root);
+			const guided = await gatherSky('area', seed, [RECEIVER], 2048, root);
+			off.push(base.receivers.sky[0]!);
+			area.push(guided.receivers.sky[0]!);
+			offBounce.push(base.receivers.bounceOne[0]!);
+			areaBounce.push(guided.receivers.bounceOne[0]!);
+			expect(guided.work.portal.cells).toBeGreaterThan(0);
+			expect(guided.work.portal.portalHits).toBeGreaterThan(0);
+			expect(guided.work.exchange.rays).toBeGreaterThan(0);
+		}
+		const baseline = meanAndError(off);
+		const guided = meanAndError(area);
+		const baselineBounce = meanAndError(offBounce);
+		const guidedBounce = meanAndError(areaBounce);
+		expect(Math.abs(guided.mean - baseline.mean)).toBeLessThan(
+			3 * Math.sqrt(baseline.error ** 2 + guided.error ** 2) + 1e-9,
+		);
+		expect(Math.abs(guidedBounce.mean - baselineBounce.mean)).toBeLessThan(
+			3 * Math.sqrt(baselineBounce.error ** 2 + guidedBounce.error ** 2) + 1e-9,
+		);
+	});
+
+	it('resumes a cancelled guided batch with the committed proposal identity', async () => {
+		const root = room();
+		const world = opticalWorld([root]);
+		await world.install();
+		const options = { patch: 0.75, rays: 64, maxRays: 64, seed: 13, portals: 'area' as const, portalShare: 0.5 };
+		const engine = new DiffuseEngine(options);
+		const reference = new DiffuseEngine(options);
+		const firstChanges = world.take();
+		const request = (changes: ReturnType<typeof world.take>) => ({
+			reflectance: world.reflectance(),
+			sources: SOURCES,
+			receivers: [RECEIVER],
+			changes,
+			gatherRays: 512,
+		});
+		const cold = await engine.update(world.scene, request(firstChanges));
+		if (cold === 'cancelled') throw new Error('cold cancelled');
+		const referenceCold = await reference.update(world.scene, request(firstChanges));
+		if (referenceCold === 'cancelled') throw new Error('reference cold cancelled');
+		root.position.x += 0.01;
+		root.updateMatrixWorld(true);
+		await world.install();
+		const edit = world.take();
+		let checks = 0;
+		const cancelled = await engine.update(world.scene, {
+			...request(edit),
+			shouldStop: () => checks++ >= 3,
+		});
+		expect(cancelled).toBe('cancelled');
+		const resumed = await engine.update(world.scene, request(edit));
+		const referenceNext = await reference.update(world.scene, request(edit));
+		if (resumed === 'cancelled' || referenceNext === 'cancelled') throw new Error('cancelled');
+		expect([...resumed.receivers.sky]).toEqual([...referenceNext.receivers.sky]);
+		expect([...resumed.receivers.bounceOne]).toEqual([...referenceNext.receivers.bounceOne]);
+		expect(resumed.work.gather.recast).toBe(referenceNext.work.gather.recast);
 	});
 });

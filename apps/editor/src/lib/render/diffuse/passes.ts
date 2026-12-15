@@ -204,7 +204,11 @@ export function newWork(): DiffuseWork {
 			cosineRays: 0,
 			densityEvaluations: 0,
 			densityMisses: 0,
+			portalShare: 0,
+			skyShare: 0,
+			cosineShare: 1,
 			tableMilliseconds: 0,
+			guideMilliseconds: 0,
 			bytes: 0,
 		},
 		paired: newPairedWork(),
@@ -288,6 +292,7 @@ export async function gatherPhase(
 	gatherCount: number,
 ) {
 	const { scene, set, previous, reused, boxes, options: o, work, checkpoint } = pass;
+	const guide = o.portalGather ? pass.guide : null;
 	const receiverStates = new Map<string, ReceiverState>();
 	const gathered: ReceiverState[] = [];
 	for (const receiver of receivers) {
@@ -298,13 +303,13 @@ export async function gatherPhase(
 		if (old) {
 			row = cloneRow(old.row);
 			const stale =
-				row.proposal !== (pass.guide?.key ?? '')
+				row.proposal !== (guide?.key ?? '')
 					? Array.from({ length: row.stored }, (_, k) => k)
 					: staleRecords(row, previous!.set, set, reused, boxes);
-			row.proposal = pass.guide?.key ?? '';
+			row.proposal = guide?.key ?? '';
 			const sample = stream(o.seed, key);
 			for (const k of stale)
-				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, pass.guide);
+				castReceiverRay(scene, set, receiver, row, sample, k, o.offset, work.gather, guide);
 			work.gather.recast += stale.length;
 			work.gather.retained += row.stored - stale.length;
 			row = gatherRays(
@@ -316,7 +321,7 @@ export async function gatherPhase(
 				o.seed,
 				o.offset,
 				work.gather,
-				pass.guide,
+				guide,
 			);
 		} else
 			row = gatherRays(
@@ -328,7 +333,7 @@ export async function gatherPhase(
 				o.seed,
 				o.offset,
 				work.gather,
-				pass.guide,
+				guide,
 			);
 		const state: ReceiverState = { row, shadows: new Map() };
 		const origin = vec3((j) => receiver.position[j]! + receiver.normal[j]! * o.offset);

@@ -234,19 +234,31 @@ describe('D3 qualification', () => {
 			mkdirSync(dirname(EVIDENCE), { recursive: true });
 			writeFileSync(EVIDENCE, JSON.stringify(evidence, null, 1));
 			for (const mode of ['area', 'histogram'] as const) {
-				const arm = arms[mode] as { varianceRatio: number | null; sky: ReturnType<typeof stats> };
+				const arm = arms[mode] as {
+					varianceRatio: number | null;
+					sky: ReturnType<typeof stats>;
+					updateMsMedian: number;
+				};
 				const difference = Math.abs(arm.sky.mean - means.off.mean);
 				const limit =
 					3 * Math.sqrt(arm.sky.error ** 2 + means.off.error ** 2) + 1e-9;
 				arm.varianceRatio = means.off.variance > 0 ? arm.sky.variance / means.off.variance : null;
+				const offArm = arms.off as { updateMsMedian: number };
+				(arms[mode] as { equalErrorCost: number | null }).equalErrorCost =
+					arm.varianceRatio === null
+						? null
+						: arm.varianceRatio * (arm.updateMsMedian / offArm.updateMsMedian);
 				(arms[mode] as { agreement: unknown }).agreement = {
 					difference,
 					limit,
 					within: difference < limit,
 				};
-			expect(difference).toBeLessThan(limit);
-			}
+						expect(difference).toBeLessThan(limit);
 		}
-		expect(evidence).toBeTruthy();
+		// Re-write after the ratios and agreement fields are filled; the write
+		// above keeps a partial record if a later arm throws.
+		writeFileSync(EVIDENCE, JSON.stringify(evidence, null, 1));
+	}
+	expect(evidence).toBeTruthy();
 	});
 });

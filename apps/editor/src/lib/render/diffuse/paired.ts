@@ -1,33 +1,51 @@
 /**
  * D3 · Correlated differences on the primary receiver domain.
  *
- * The primary domain is the cosine hemisphere at a stable receiver key. A
- * retained gather row already stores the directions and the old scene's
- * contribution for every sample, so after an edit the engine evaluates the new
- * field on the *same* directions (common random numbers) and pairs the
- * differences. The baseline must be admitted explicitly: same receiver key,
- * same medium, same options generation, at least one accepted geometry event,
- * and a finite retained contribution for every sample. A discretized D1
- * solution is never used as a path-integral baseline: the baseline is the
- * retained sample mean on the retained directions, and the paired delta is
- * measured from fresh V1 traces, never from a re-solved patch system.
+ * The primary domain is the cosine (or guided) hemisphere at a stable receiver
+ * key. A retained *independent baseline* stores the old scene's contribution and
+ * the proposal weight for every retained direction. After an edit, three
+ * disjoint direction groups are selected from that baseline:
  *
- * The estimator is
- *   E_new = mean_N(c_old) + mean_K(c_new − c_old)
- * with K ≤ N pilot directions. Its variance is
- *   Var = Var_old/N + Var_diff/K
- * (baseline mean and delta are independent because the pilot is a fixed
- * deterministic subset). The competitor is the retained row itself, whose
- * variance is Var_new/N and whose preparation is already paid. Pairing is used
- * only when the pilot predicts a strictly lower variance after both
- * preparation and pilot cost; otherwise the fresh/retained estimate stands.
- * The estimator is deliberately allowed to lose: D1's retained full-sample row
- * is itself a matched estimator, and the qualification records that regime.
+ *   B — the baseline mean: old contributions only, no new trace;
+ *   P — the pilot: new traces, used only to decide;
+ *   K — production: new traces, disjoint from B and P, used only if admitted.
+ *
+ *   E_new = mean_B(c_old) + mean_K(c_new − c_old)
+ *
+ * B, P and K are disjoint, so the baseline mean is independent of every new
+ * trace and the delta mean. (A fixed subset of the baseline mean is not
+ * independent of that mean; this implementation does not do that.) The exact
+ * variance under independent groups is
+ *
+ *   Var = Var_old(B)/|B| + Var_delta(K)/|K|
+ *
+ * with the baseline uncertainty included. The competitor is the current fresh
+ * gather row, `Var_new/N`. The pilot estimates `Var_delta` on P; production
+ * re-estimates it on K and refuses if the realised variance is worse. The audit
+ * group is a separate fresh sample on the current scene with its own random
+ * seed; it never enters the estimate and rejects a paired value outside a 4σ
+ * interval.
+ *
+ * Cost is measured in **ray work** and in milliseconds. The paired estimator's
+ * work includes the retained baseline rays, the pilot, production and the audit;
+ * the fresh comparator is its full row. A paired estimator is used only when both
+ * its variance and its variance × work are lower than the fresh row. The result
+ * is allowed to lose: D1's retained full-sample row is itself a matched
+ * estimator. A discretized D1 solution is never a path-integral baseline.
+ *
+ * Fog is reconstructed on every ray. A hit contribution is multiplied by the
+ * Beer transmittance along that segment; escape radiance is evaluated with the
+ * origin, so the sky field's own fog factor is applied exactly once. Stored
+ * baselines already include both factors.
  */
 import type { OpticalScene } from '../optics/scene';
 import { classify, castRay, type CastWork, type PatchSet } from './exchange';
+import { gatherRays } from './gather';
 import type { Vec3 } from '../atmosphere/types';
 import { ESCAPE, type Rgb } from './types';
+import { fogDepth, type Fog } from '../weather/bounds';
+
+const luminance = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 const CHANNELS = 3;
 
@@ -35,6 +53,7 @@ export type PairedRow = {
 	key: string;
 	cast: number;
 	target: Int32Array;
+	distance: Float32Array;
 	origin: Float32Array;
 	direction: Float32Array;
 	transmission: Float32Array;
@@ -43,10 +62,12 @@ export type PairedRow = {
 
 export type PairedBaseline = {
 	key: string;
+	/** Proposal key of the retained gather row. A changed proposal invalidates it. */
+	proposal: string;
 	directions: Float32Array;
 	/** Estimator weight of every retained direction (the CRN weight). */
 	weight: Float32Array;
-	/** Retained contribution per direction and component (each N × 3). */
+	/** Retained contribution per direction and component (each N × 3, fog included). */
 	sky: Float32Array;
 	first: Float32Array;
 	rest: Float32Array;
@@ -54,6 +75,8 @@ export type PairedBaseline = {
 	generation: number;
 	mediumKey: string;
 	published: number;
+	/** Share of the preparation cost that produced this baseline, ms. */
+	milliseconds: number;
 	bytes: number;
 };
 
@@ -65,7 +88,7 @@ export type PairedStore = {
 };
 
 export function emptyPairedStore(limitBytes: number): PairedStore {
-	return { baselines: new Map(), bytes: 0, limitBytes, evicted: 0 };
+	return { baselines: new Map(), bytes: 0, limitBytes: Math.max(0, limitBytes), evicted: 0 };
 }
 
 export type PairedWork = {
@@ -76,11 +99,22 @@ export type PairedWork = {
 	fresh: number;
 	declined: number;
 	pilotRays: number;
+	productionRays: number;
+	auditRays: number;
+	baselineRays: number;
 	baselineBytes: number;
 	evicted: number;
+	pilotMilliseconds: number;
+	productionMilliseconds: number;
+	auditMilliseconds: number;
 	milliseconds: number;
-	/** Median measured variance ratio paired/retained over evaluated receivers. */
+	/** Measured paired/fresh variance ratio over evaluated receivers. */
 	varianceRatio: number;
+	/** Paired/fresh variance × work ratio over evaluated receivers. */
+	varianceCostRatio: number;
+	/** Last audit z score (total luminance) and whether it rejected the estimate. */
+	auditZ: number;
+	auditRejected: number;
 	reasons: string[];
 };
 
@@ -93,19 +127,78 @@ export function newPairedWork(): PairedWork {
 		fresh: 0,
 		declined: 0,
 		pilotRays: 0,
+		productionRays: 0,
+		auditRays: 0,
+		baselineRays: 0,
 		baselineBytes: 0,
 		evicted: 0,
+		pilotMilliseconds: 0,
+		productionMilliseconds: 0,
+		auditMilliseconds: 0,
 		milliseconds: 0,
 		varianceRatio: 1,
+		varianceCostRatio: 1,
+		auditZ: 0,
+		auditRejected: 0,
 		reasons: [],
 	};
 }
 
+const fogFactor = (fog: Fog, origin: Vec3, direction: Vec3, distance: number) =>
+	fog?.length ? Math.exp(-fogDepth(fog, origin, direction, distance)) : 1;
+
+function contribution(
+	row: PairedRow,
+	k: number,
+	first: Float64Array,
+	rest: Float64Array,
+	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
+): { sky: Rgb; first: Rgb; rest: Rgb } {
+	const target = row.target[k]!;
+	const origin: Vec3 = [row.origin[k * 3]!, row.origin[k * 3 + 1]!, row.origin[k * 3 + 2]!];
+	const direction: Vec3 = [
+		row.direction[k * 3]!,
+		row.direction[k * 3 + 1]!,
+		row.direction[k * 3 + 2]!,
+	];
+	const w = row.weight[k]!;
+	if (target === ESCAPE) {
+		const L = radiance(direction, origin);
+		return {
+			sky: [
+				Math.PI * row.transmission[k * 3]! * L[0] * w,
+				Math.PI * row.transmission[k * 3 + 1]! * L[1] * w,
+				Math.PI * row.transmission[k * 3 + 2]! * L[2] * w,
+			],
+			first: [0, 0, 0],
+			rest: [0, 0, 0],
+		};
+	}
+	if (target >= 0) {
+		const t = fogFactor(fog, origin, direction, row.distance[k]!);
+		return {
+			sky: [0, 0, 0],
+			first: [
+				first[target * 3]! * w * t,
+				first[target * 3 + 1]! * w * t,
+				first[target * 3 + 2]! * w * t,
+			],
+			rest: [
+				rest[target * 3]! * w * t,
+				rest[target * 3 + 1]! * w * t,
+				rest[target * 3 + 2]! * w * t,
+			],
+		};
+	}
+	return { sky: [0, 0, 0], first: [0, 0, 0], rest: [0, 0, 0] };
+}
+
 /**
- * Build baselines from the committed gather rows and the new solution. A value
- * is admitted only when it is finite. Existing baselines for the same key are
- * replaced; the oldest publication is evicted first when the byte budget is
- * exceeded.
+ * Build baselines from the committed gather rows and the frozen solution. A
+ * value is admitted only when it is finite. Existing baselines for the same key
+ * are replaced; the oldest publication is evicted until the byte cap holds,
+ * including a single oversized baseline.
  */
 export function recordBaselines(
 	store: PairedStore,
@@ -113,11 +206,16 @@ export function recordBaselines(
 	first: Float64Array,
 	rest: Float64Array,
 	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
 	generation: number,
 	mediumKey: string,
+	proposal: string,
+	preparationMilliseconds: number,
 ): void {
-	for (const { row } of rows) {
-		if (row.cast <= 0) continue;
+	const entries = [...rows];
+	const share = entries.length > 0 ? preparationMilliseconds / entries.length : 0;
+	for (const { row } of entries) {
+		if (row.cast < 2) continue;
 		const n = row.cast;
 		const directions = new Float32Array(n * 3);
 		const weight = new Float32Array(n);
@@ -126,37 +224,30 @@ export function recordBaselines(
 		const remaining = new Float32Array(n * CHANNELS);
 		let valid = true;
 		for (let k = 0; k < n && valid; k++) {
-			const t = row.target[k]!;
-			const w = row.weight[k]!;
-			const origin: Vec3 = [row.origin[k * 3]!, row.origin[k * 3 + 1]!, row.origin[k * 3 + 2]!];
-			const d: Vec3 = [row.direction[k * 3]!, row.direction[k * 3 + 1]!, row.direction[k * 3 + 2]!];
-			weight[k] = w;
-			for (let c = 0; c < 3; c++) directions[k * 3 + c] = d[c]!;
-			if (t === ESCAPE) {
-				const L = radiance(d, origin);
-				for (let c = 0; c < 3; c++)
-					sky[k * CHANNELS + c] = Math.PI * row.transmission[k * 3 + c]! * L[c]! * w;
-			} else if (t >= 0) {
-				for (let c = 0; c < 3; c++) {
-					one[k * CHANNELS + c] = first[t * 3 + c]! * w;
-					remaining[k * CHANNELS + c] = rest[t * 3 + c]! * w;
-				}
+			const value = contribution(row, k, first, rest, radiance, fog);
+			weight[k] = row.weight[k]!;
+			for (let c = 0; c < 3; c++) {
+				directions[k * 3 + c] = row.direction[k * 3 + c]!;
+				sky[k * 3 + c] = value.sky[c]!;
+				one[k * 3 + c] = value.first[c]!;
+				remaining[k * 3 + c] = value.rest[c]!;
 			}
-			const value =
-				sky[k * 3]! +
-				sky[k * 3 + 1]! +
-				sky[k * 3 + 2]! +
-				one[k * 3]! +
-				one[k * 3 + 1]! +
-				one[k * 3 + 2]! +
-				remaining[k * 3]! +
-				remaining[k * 3 + 1]! +
-				remaining[k * 3 + 2]!;
-			if (!Number.isFinite(value)) valid = false;
+			const total =
+				value.sky[0] +
+				value.sky[1] +
+				value.sky[2] +
+				value.first[0] +
+				value.first[1] +
+				value.first[2] +
+				value.rest[0] +
+				value.rest[1] +
+				value.rest[2];
+			if (!Number.isFinite(total)) valid = false;
 		}
 		if (!valid) continue;
 		const baseline: PairedBaseline = {
 			key: row.key,
+			proposal,
 			directions,
 			weight,
 			sky,
@@ -166,6 +257,7 @@ export function recordBaselines(
 			generation,
 			mediumKey,
 			published: generation,
+			milliseconds: share,
 			bytes:
 				directions.byteLength +
 				weight.byteLength +
@@ -178,7 +270,7 @@ export function recordBaselines(
 		store.baselines.set(row.key, baseline);
 		store.bytes += baseline.bytes;
 	}
-	while (store.bytes > store.limitBytes && store.baselines.size > 1) {
+	while (store.bytes > store.limitBytes && store.baselines.size > 0) {
 		let oldest: PairedBaseline | null = null;
 		for (const baseline of store.baselines.values())
 			if (!oldest || baseline.published < oldest.published) oldest = baseline;
@@ -189,35 +281,54 @@ export function recordBaselines(
 	}
 }
 
-export type PairedPilot = {
-	key: string;
+export type PairedGroup = {
 	indices: Int32Array;
 	old: { sky: Float64Array; first: Float64Array; rest: Float64Array };
 	next: { sky: Float64Array; first: Float64Array; rest: Float64Array };
 };
 
-function stride(n: number, k: number): Int32Array {
-	const count = Math.min(k, n);
-	const out = new Int32Array(count);
-	const step = Math.max(1, Math.floor(n / count));
-	for (let i = 0; i < count; i++) out[i] = Math.min(n - 1, i * step);
-	return out;
+export type PairedPilot = {
+	key: string;
+	baselineIndices: Int32Array;
+	pilotIndices: Int32Array;
+	productionIndices: Int32Array;
+	pilot: PairedGroup;
+};
+
+export function partitionDirections(n: number, pilot: number, production: number) {
+	return groups(n, pilot, production);
 }
 
-/** Trace the pilot subset on the current scene, keeping the baseline's directions. */
-export function tracePilot(
+function groups(n: number, pilot: number, production: number) {
+	if (n < 8) return null;
+	const p: number[] = [];
+	const k: number[] = [];
+	for (let i = 0; i < n && p.length < Math.min(pilot, n); i += 4) p.push(i);
+	for (let i = 1; i < n && k.length < Math.min(production, n); i += 4) k.push(i);
+	const used = new Set([...p, ...k]);
+	const b: number[] = [];
+	for (let i = 0; i < n; i++) if (!used.has(i)) b.push(i);
+	if (p.length < 2 || k.length < 2 || b.length < 2) return null;
+	return {
+		baselineIndices: Int32Array.from(b),
+		pilotIndices: Int32Array.from(p),
+		productionIndices: Int32Array.from(k),
+	};
+}
+
+function trace(
 	scene: OpticalScene,
 	set: PatchSet,
 	receiver: { position: Vec3; normal: Vec3 },
 	baseline: PairedBaseline,
-	rays: number,
+	indices: Int32Array,
 	offset: number,
 	first: Float64Array,
 	rest: Float64Array,
 	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
 	work: CastWork,
-): PairedPilot {
-	const indices = stride(baseline.count, rays);
+): PairedGroup | null {
 	const n = indices.length;
 	const old = {
 		sky: new Float64Array(n * CHANNELS),
@@ -252,112 +363,314 @@ export function tracePilot(
 			const L = radiance(d, origin);
 			for (let c = 0; c < 3; c++) next.sky[i * 3 + c] = Math.PI * hit.transmission[c]! * L[c]! * w;
 		} else if (hit.target >= 0) {
+			const t = fogFactor(fog, origin, d, hit.distance);
 			for (let c = 0; c < 3; c++) {
-				next.first[i * 3 + c] = first[hit.target * 3 + c]! * w;
-				next.rest[i * 3 + c] = rest[hit.target * 3 + c]! * w;
+				next.first[i * 3 + c] = first[hit.target * 3 + c]! * w * t;
+				next.rest[i * 3 + c] = rest[hit.target * 3 + c]! * w * t;
 			}
 		}
 	}
-	return { key: baseline.key, indices, old, next };
+	return { indices, old, next };
 }
 
+/** Trace the pilot only. Production directions are not touched until admitted. */
+export function tracePilot(
+	scene: OpticalScene,
+	set: PatchSet,
+	receiver: { position: Vec3; normal: Vec3 },
+	baseline: PairedBaseline,
+	pilotRays: number,
+	productionRays: number,
+	offset: number,
+	first: Float64Array,
+	rest: Float64Array,
+	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
+	work: CastWork,
+): PairedPilot | null {
+	const split = groups(baseline.count, pilotRays, productionRays);
+	if (!split) return null;
+	const pilot = trace(
+		scene,
+		set,
+		receiver,
+		baseline,
+		split.pilotIndices,
+		offset,
+		first,
+		rest,
+		radiance,
+		fog,
+		work,
+	);
+	if (!pilot) return null;
+	return { key: baseline.key, ...split, pilot };
+}
+
+/** Trace the production directions chosen by the frozen pilot decision. */
+export function traceProduction(
+	scene: OpticalScene,
+	set: PatchSet,
+	receiver: { position: Vec3; normal: Vec3 },
+	baseline: PairedBaseline,
+	pilot: PairedPilot,
+	offset: number,
+	first: Float64Array,
+	rest: Float64Array,
+	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
+	work: CastWork,
+) {
+	return trace(
+		scene,
+		set,
+		receiver,
+		baseline,
+		pilot.productionIndices,
+		offset,
+		first,
+		rest,
+		radiance,
+		fog,
+		work,
+	);
+}
+
+/** Sample variance of scalar luminance samples. */
 function pooled(values: Float64Array) {
-	const n = values.length / CHANNELS;
+	const n = values.length;
 	if (n < 2) return 0;
 	let mean = 0;
-	for (let i = 0; i < values.length; i++) mean += values[i]!;
-	mean /= values.length;
+	for (let i = 0; i < n; i++) mean += values[i]!;
+	mean /= n;
 	let sum = 0;
-	for (let i = 0; i < values.length; i++) sum += (values[i]! - mean) ** 2;
+	for (let i = 0; i < n; i++) sum += (values[i]! - mean) ** 2;
 	return sum / (n - 1);
+}
+
+function luma(
+	component: {
+		sky: Float32Array | Float64Array;
+		first: Float32Array | Float64Array;
+		rest: Float32Array | Float64Array;
+	},
+	k: number,
+) {
+	return luminance([
+		component.sky[k * 3]! + component.first[k * 3]! + component.rest[k * 3]!,
+		component.sky[k * 3 + 1]! + component.first[k * 3 + 1]! + component.rest[k * 3 + 1]!,
+		component.sky[k * 3 + 2]! + component.first[k * 3 + 2]! + component.rest[k * 3 + 2]!,
+	] as Rgb);
+}
+
+function totals(
+	component: {
+		sky: Float32Array | Float64Array;
+		first: Float32Array | Float64Array;
+		rest: Float32Array | Float64Array;
+	},
+	indices: Int32Array,
+) {
+	const out = new Float64Array(indices.length);
+	for (let i = 0; i < indices.length; i++) out[i] = luma(component, indices[i]!);
+	return out;
+}
+
+function deltaTotals(pilot: PairedGroup) {
+	const out = new Float64Array(pilot.indices.length);
+	for (let i = 0; i < pilot.indices.length; i++) out[i] = luma(pilot.next, i) - luma(pilot.old, i);
+	return out;
+}
+
+/** Single-sample variance of one fresh row's complete contribution. */
+export function contributionVariance(
+	row: PairedRow,
+	first: Float64Array,
+	rest: Float64Array,
+	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
+) {
+	const values = new Float64Array(row.cast);
+	for (let k = 0; k < row.cast; k++) {
+		const value = contribution(row, k, first, rest, radiance, fog);
+		values[k] = luminance([
+			value.sky[0] + value.first[0] + value.rest[0],
+			value.sky[1] + value.first[1] + value.rest[1],
+			value.sky[2] + value.first[2] + value.rest[2],
+		] as Rgb);
+	}
+	return pooled(values);
 }
 
 export type PairedDecision = {
 	profitable: boolean;
 	reason: string;
 	pairedVariance: number;
+	/** Fresh mean variance Var_new/N. */
 	retainedVariance: number;
+	pairedWork: number;
+	freshWork: number;
+	varianceCostRatio: number;
 };
 
-function total(
-	component: { sky: Float64Array; first: Float64Array; rest: Float64Array },
-	index: number,
-) {
-	return component.sky[index]! + component.first[index]! + component.rest[index]!;
-}
-
 /**
- * Compare the paired estimator with the retained row on the same receiver.
- * `paired` uses the baseline mean plus K pilot differences; `retained` already
- * owns all N new samples. Preparation and pilot work are part of the ledger,
- * and the decision is independent of whether the estimate is applied.
+ * Compare the paired estimator with the current fresh row at equal work. The
+ * pilot supplies the delta variance; production supplies its own estimate later.
  */
 export function decidePaired(
 	baseline: PairedBaseline,
 	pilot: PairedPilot,
-	pilotCostMilliseconds: number,
+	freshVariance: number,
+	freshCount: number,
+	auditRays: number,
+	pilotMilliseconds: number,
 	target: number,
 ): PairedDecision {
-	const n = baseline.count;
-	const k = pilot.indices.length;
-	if (k < 2 || n < 2)
-		return { profitable: false, reason: 'pilot-too-small', pairedVariance: 0, retainedVariance: 0 };
-	const old = new Float64Array(n * CHANNELS);
-	for (let i = 0; i < n; i++) {
-		old[i * 3] = baseline.sky[i * 3]! + baseline.first[i * 3]! + baseline.rest[i * 3]!;
-		old[i * 3 + 1] =
-			baseline.sky[i * 3 + 1]! + baseline.first[i * 3 + 1]! + baseline.rest[i * 3 + 1]!;
-		old[i * 3 + 2] =
-			baseline.sky[i * 3 + 2]! + baseline.first[i * 3 + 2]! + baseline.rest[i * 3 + 2]!;
-	}
-	const next = new Float64Array(k * CHANNELS);
-	for (let i = 0; i < k; i++)
-		for (let c = 0; c < 3; c++) next[i * 3 + c] = total(pilot.next, i * 3 + c);
-	const varianceOld = pooled(old);
-	const varianceNew = pooled(next);
-	const diff = new Float64Array(k * CHANNELS);
-	for (let i = 0; i < diff.length; i++) diff[i] = next[i]! - total(pilot.old, i);
-	const varianceDiff = pooled(diff);
-	const pairedVariance = varianceOld / n + varianceDiff / k;
-	const retainedVariance = varianceNew / n;
-	if (!(varianceNew > 0))
-		return { profitable: false, reason: 'no-variance', pairedVariance, retainedVariance };
-	if (!(pairedVariance >= 0))
-		return { profitable: false, reason: 'invalid-variance', pairedVariance, retainedVariance };
-	// A 2 % safety margin covers the pilot's own Monte Carlo error; extra
-	// preparation time must be paid by the variance reduction.
-	if (pairedVariance > retainedVariance * (1 - target))
+	const b = pilot.baselineIndices.length;
+	const p = pilot.pilotIndices.length;
+	const k = pilot.productionIndices.length;
+	const n = Math.max(1, freshCount);
+	const empty: PairedDecision = {
+		profitable: false,
+		reason: 'pilot-too-small',
+		pairedVariance: 0,
+		retainedVariance: 0,
+		pairedWork: 0,
+		freshWork: n,
+		varianceCostRatio: Infinity,
+	};
+	if (b < 2 || p < 2 || k < 2 || baseline.count < 8) return empty;
+	const oldB = totals(baseline, pilot.baselineIndices);
+	const varianceOld = pooled(oldB);
+	const varianceDiff = pooled(deltaTotals(pilot.pilot));
+	const pairedVariance = varianceOld / b + varianceDiff / k;
+	const freshMean = freshVariance / n;
+	const pairedWork = b + p + k + Math.max(0, auditRays);
+	const varianceCostRatio =
+		freshMean > 0 ? (pairedVariance * pairedWork) / (freshMean * n) : Infinity;
+	const decision: PairedDecision = {
+		profitable: false,
+		reason: 'variance-not-reduced',
+		pairedVariance,
+		retainedVariance: freshMean,
+		pairedWork,
+		freshWork: n,
+		varianceCostRatio,
+	};
+	if (!(varianceDiff >= 0) || !Number.isFinite(pairedVariance))
+		return { ...decision, reason: 'invalid-variance' };
+	if (!(freshMean > 0)) return { ...decision, reason: 'no-fresh-variance' };
+	if (pairedVariance > freshMean * (1 - target))
 		return {
-			profitable: false,
-			reason: pairedVariance < retainedVariance ? 'within-margin' : 'variance-not-reduced',
-			pairedVariance,
-			retainedVariance,
+			...decision,
+			reason: pairedVariance < freshMean ? 'within-margin' : 'variance-not-reduced',
 		};
-	if (pilotCostMilliseconds > 0 && pairedVariance * (1 + pilotCostMilliseconds) > retainedVariance)
-		return { profitable: false, reason: 'preparation-cost', pairedVariance, retainedVariance };
-	return { profitable: true, reason: 'variance-reduced', pairedVariance, retainedVariance };
+	if (varianceCostRatio > 1 - target) return { ...decision, reason: 'work-cost' };
+	// Pilot time is measured and reported; the work unit above is the matched
+	// cost. A separate millisecond term would mix units, so it is not multiplied
+	// into a variance.
+	void pilotMilliseconds;
+	return { ...decision, profitable: true, reason: 'variance-reduced' };
 }
 
-/** Apply one component's paired estimate: baseline mean + pilot mean difference. */
+/** Apply the independent estimator: mean over B old + mean over K delta. */
 export function pairedComponent(
 	baseline: PairedBaseline,
 	pilot: PairedPilot,
+	production: PairedGroup,
 	which: 'sky' | 'first' | 'rest',
 	out: Float64Array,
 	at: number,
 ): void {
 	const source = baseline[which];
-	const fresh = pilot.next[which];
+	const fresh = production.next[which];
 	for (let c = 0; c < 3; c++) {
 		let meanOld = 0;
-		for (let i = 0; i < baseline.count; i++) meanOld += source[i * 3 + c]!;
-		meanOld /= Math.max(1, baseline.count);
+		for (const i of pilot.baselineIndices) meanOld += source[i * 3 + c]!;
+		meanOld /= Math.max(1, pilot.baselineIndices.length);
 		let delta = 0;
-		for (let i = 0; i < pilot.indices.length; i++) {
-			const k = pilot.indices[i]!;
+		for (let i = 0; i < production.indices.length; i++) {
+			const k = production.indices[i]!;
 			delta += fresh[i * 3 + c]! - source[k * 3 + c]!;
 		}
-		delta /= Math.max(1, pilot.indices.length);
+		delta /= Math.max(1, production.indices.length);
 		out[at + c] = meanOld + delta;
 	}
+}
+
+export type PairedAudit = {
+	mean: Rgb;
+	variance: number;
+	count: number;
+};
+
+/** Independent fresh audit sample on the current scene, with a separate seed. */
+export function auditPaired(
+	scene: OpticalScene,
+	set: PatchSet,
+	receiver: { position: Vec3; normal: Vec3 },
+	guide: import('./portal').PortalGuide | null,
+	rays: number,
+	seed: number,
+	offset: number,
+	first: Float64Array,
+	rest: Float64Array,
+	radiance: (d: Vec3, o: Vec3) => Rgb,
+	fog: Fog,
+	work: CastWork,
+): PairedAudit | null {
+	if (rays < 2) return null;
+	const row = gatherRays(
+		scene,
+		set,
+		receiver,
+		null,
+		rays,
+		(seed ^ 0x5f3759df) >>> 0,
+		offset,
+		work,
+		guide,
+	);
+	const values = new Float64Array(row.cast);
+	const mean: Rgb = [0, 0, 0];
+	for (let k = 0; k < row.cast; k++) {
+		const value = contribution(row, k, first, rest, radiance, fog);
+		const total = value.sky[0] + value.first[0] + value.rest[0];
+		values[k] = luminance([
+			value.sky[0] + value.first[0] + value.rest[0],
+			value.sky[1] + value.first[1] + value.rest[1],
+			value.sky[2] + value.first[2] + value.rest[2],
+		] as Rgb);
+		mean[0] += value.sky[0] + value.first[0] + value.rest[0];
+		mean[1] += value.sky[1] + value.first[1] + value.rest[1];
+		mean[2] += value.sky[2] + value.first[2] + value.rest[2];
+		if (!Number.isFinite(total)) return null;
+	}
+	if (row.cast < 2) return null;
+	mean[0] /= row.cast;
+	mean[1] /= row.cast;
+	mean[2] /= row.cast;
+	return { mean, variance: pooled(values), count: row.cast };
+}
+
+/** 4σ disagreement on total luminance; the audit never enters the estimate. */
+export function auditZ(paired: Rgb, pairedVariance: number, audit: PairedAudit): number {
+	const variance = pairedVariance + audit.variance / audit.count;
+	if (!(variance > 0)) return 0;
+	return Math.abs(luminance(paired) - luminance(audit.mean)) / Math.sqrt(variance);
+}
+
+/** Realised production variance after K traces, for the final admission guard. */
+export function productionVariance(
+	baseline: PairedBaseline,
+	pilot: PairedPilot,
+	production: PairedGroup,
+) {
+	const oldB = totals(baseline, pilot.baselineIndices);
+	const varianceOld = pooled(oldB);
+	const varianceDiff = pooled(deltaTotals(production));
+	return (
+		varianceOld / Math.max(1, pilot.baselineIndices.length) +
+		varianceDiff / Math.max(1, production.indices.length)
+	);
 }

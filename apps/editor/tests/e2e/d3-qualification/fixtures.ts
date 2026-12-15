@@ -7,7 +7,16 @@
  * attached to one panel's geometry as plain data, exactly as the Layout wall
  * representation attaches it, so capture carries it without any test-only path.
  */
-import { FrontSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry, Vector3 } from 'three';
+import {
+	FrontSide,
+	Group,
+	Mesh,
+	MeshLambertMaterial,
+	PlaneGeometry,
+	Shape,
+	ShapeGeometry,
+	Vector3,
+} from 'three';
 import type { OpticalAperture } from '$lib/render/optics/types';
 import type { Vec3 } from '$lib/render/atmosphere/types';
 
@@ -122,4 +131,88 @@ export function openingRecord(
 		height,
 		profile: null,
 	};
+}
+
+/**
+ * A gable opening: the bottom half is the clear rectangle, the top half a
+ * triangle from both jambs to the apex. The profile is the authored top boundary
+ * in centred metres, exactly what `wallApertures` emits.
+ */
+export function gableRecord(
+	id: string,
+	x: number,
+	sill: number,
+	width: number,
+	height: number,
+): OpticalAperture {
+	return {
+		id,
+		center: [x, sill + height / 2, 0],
+		tangent: [1, 0, 0],
+		normal: [0, 0, 1],
+		width,
+		height,
+		profile: [
+			[-width / 2, 0],
+			[0, height / 2],
+			[width / 2, 0],
+		],
+	};
+}
+
+/**
+ * A real gable opening: the rectangular hole is reduced by two physical wall
+ * triangles on the interior face. Rays that pass through the gable see sky;
+ * rays that hit a triangle hit a real wall patch and contribute its exitance.
+ * The aperture record is only a proposal and never blocks or transmits.
+ */
+export function gableRoom(
+	size: Vec3,
+	opening: RoomOpening,
+	material: MeshLambertMaterial,
+	id = 'gable/opening',
+) {
+	const root = roomWithOpenings(size, [opening], material, [
+		gableRecord(id, opening.x, opening.sill, opening.width, opening.height),
+	]);
+	const top = opening.sill + opening.height;
+	const spring = opening.sill + opening.height / 2;
+	const left = opening.x - opening.width / 2;
+	const right = opening.x + opening.width / 2;
+	const triangle = (a: [number, number], b: [number, number], c: [number, number]) => {
+		const shape = new Shape();
+		shape.moveTo(...a);
+		shape.lineTo(...b);
+		shape.lineTo(...c);
+		shape.closePath();
+		const mesh = new Mesh(new ShapeGeometry(shape), material);
+		// A tiny interior offset keeps the cover in front of the wall plane and
+		// makes it the first physical hit for an interior ray.
+		mesh.position.z = 1e-4;
+		return mesh;
+	};
+	root.add(triangle([left, top], [opening.x, top], [left, spring]));
+	root.add(triangle([opening.x, top], [right, top], [right, spring]));
+	return root;
+}
+
+/** A larger interior with four openings, a screen and two partitions. */
+export function hallRoom(material: MeshLambertMaterial) {
+	const size: Vec3 = [6, 3.2, 9];
+	const openings: RoomOpening[] = [
+		{ x: 1.1, sill: 1, width: 0.8, height: 1.1 },
+		{ x: 2.7, sill: 1, width: 0.7, height: 1.3 },
+		{ x: 4.1, sill: 1, width: 0.9, height: 1.1 },
+		{ x: 5.0, sill: 1, width: 0.5, height: 0.9 },
+	];
+	const apertures = openings.map((opening, index) =>
+		openingRecord(`hall/window-${index}`, opening.x, opening.sill, opening.width, opening.height),
+	);
+	const root = roomWithOpenings(size, openings, material, apertures);
+	// A screen in front of the third opening and two free-standing partitions
+	// make the first crossings and the wall hits genuinely architectural.
+	root.add(panel([4.1, 1.55, 1.4], [0, 0, 1], 1.5, 2.2, material));
+	root.add(panel([1.8, 1.5, 5.2], [0, 0, -1], 2.4, 3, material));
+	root.add(panel([4.4, 1.5, 6.6], [0, 0, 1], 2.2, 3, material));
+	return { root, size, openings };
 }

@@ -256,6 +256,10 @@ function validAperture(aperture: OpticalAperture) {
 		if (y < -height / 2 - 1e-9 || y > height / 2 + 1e-9) return false;
 		previous = x;
 	}
+	// A profile is the entire top boundary: it must reach both jambs. The
+	// sampler's support and the physical opening are then the same region.
+	if (profile[0]![0] > -width / 2 + 1e-6 || profile[profile.length - 1]![0] < width / 2 - 1e-6)
+		return false;
 	return true;
 }
 

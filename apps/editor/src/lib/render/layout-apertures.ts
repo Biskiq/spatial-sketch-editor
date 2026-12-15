@@ -59,6 +59,11 @@ function apertureOf(
 			centred.push([x - width / 2, y - height / 2]);
 		}
 		if (!valid) return null;
+		// The proposal support is exactly the physical profile. A top boundary
+		// that does not span the full width would leave un-modelled solid corners,
+		// so the opening is dropped rather than guessed as a rectangle.
+		if (centred[0]![0] > -width / 2 + 1e-6 || centred[centred.length - 1]![0] < width / 2 - 1e-6)
+			return null;
 		profile = centred;
 	}
 	return {

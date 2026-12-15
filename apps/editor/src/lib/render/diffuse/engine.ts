@@ -61,12 +61,16 @@ import {
 	type PortalTable,
 } from './portal';
 import {
+	auditPaired,
+	auditZ,
+	contributionVariance,
 	decidePaired,
 	emptyPairedStore,
 	pairedComponent,
+	productionVariance,
 	recordBaselines,
 	tracePilot,
-	type PairedStore,
+	traceProduction,
 } from './paired';
 import { createSkySampler, type SkySampler } from '../transport/sky-sampler';
 import {
@@ -301,6 +305,11 @@ export class DiffuseEngine {
 			o.portalResolution,
 			o.portalShare,
 			o.skyShare,
+			o.portalExchange,
+			o.portalGather,
+			o.pairedRays,
+			o.pairedProductionRays,
+			o.pairedAuditRays,
 		]);
 		let previous = prior && prior.optionsKey === optionsKey ? prior : null;
 		const fog = request.sources.fog;
@@ -310,6 +319,7 @@ export class DiffuseEngine {
 			this.#sampler = createSkySampler((d) => radiance(d));
 		}
 		const portalStats = newPortalStats();
+		const guideStart = now();
 		let guide: PortalGuide | null = null;
 		if (o.portals !== 'off' && scene.apertures.length > 0) {
 			const resolution = o.portalResolution === 'auto' ? 4 : o.portalResolution;
@@ -334,8 +344,12 @@ export class DiffuseEngine {
 				{ portal: o.portalShare, sky: o.skyShare },
 				o.skyShare > 0 ? this.#sampler : null,
 				portalStats,
+				request.sources.key,
 			);
 		}
+		portalStats.guideMilliseconds = now() - guideStart;
+		const exchangeGuide = o.portalExchange ? guide : null;
+		const gatherGuide = o.portalGather ? guide : null;
 
 		// Patches.
 		const { set, rebuilt, contact } = buildPatchSet(
@@ -373,7 +387,7 @@ export class DiffuseEngine {
 			if (old === undefined) {
 				exchangeChanged = true;
 				const row = emptyRow(patch.key);
-				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
+				extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, exchangeGuide);
 				rows.push(row);
 				continue;
 			}
@@ -384,16 +398,27 @@ export class DiffuseEngine {
 			// every retained record is recast: a direction-selected subset must not be
 			// mixed with fresh samples under another density.
 			const stale =
-				row.proposal !== (guide?.key ?? '')
+				row.proposal !== (exchangeGuide?.key ?? '')
 					? Array.from({ length: row.stored }, (_, k) => k)
 					: staleRecords(row, previous!.set, set, reused, boxes);
-			if (row.proposal !== (guide?.key ?? '')) row.proposal = guide?.key ?? '';
+			if (row.proposal !== (exchangeGuide?.key ?? '')) row.proposal = exchangeGuide?.key ?? '';
 			if (stale.length) {
 				exchangeChanged = true;
 				const sample = stream(o.seed, patch.key);
 				const occurrence = scene.occurrences.get(patch.path)!;
 				for (const k of stale)
-					castInto(scene, set, patch, occurrence, sample, row, k, o.offset, work.exchange, guide);
+					castInto(
+						scene,
+						set,
+						patch,
+						occurrence,
+						sample,
+						row,
+						k,
+						o.offset,
+						work.exchange,
+						exchangeGuide,
+					);
 				work.exchange.recast += stale.length;
 				recount(row);
 			}
@@ -406,7 +431,7 @@ export class DiffuseEngine {
 		const before = rows.map((row) => row.cast);
 		for (const [i, row] of rows.entries()) {
 			await checkpoint();
-			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, guide);
+			extendRow(scene, set, i, row, o.rays, o.seed, o.offset, work.exchange, exchangeGuide);
 		}
 		for (let pass = 0; o.rays * 2 ** pass < o.maxRays; pass++) {
 			const z = disagreement(set, rows);
@@ -423,7 +448,7 @@ export class DiffuseEngine {
 						o.seed,
 						o.offset,
 						work.exchange,
-						guide,
+						exchangeGuide,
 					);
 					refined++;
 				}
@@ -533,6 +558,7 @@ export class DiffuseEngine {
 
 		const { lights } = request.sources;
 		const gatherCount = request.gatherRays ?? 256;
+		const gatherStart = now();
 		const { receiverStates, gathered } = await gatherPhase(
 			pass,
 			request.receivers,
@@ -569,19 +595,38 @@ export class DiffuseEngine {
 				);
 		});
 
-		// D3: paired differences are a decision, not a default. The retained row
-		// already evaluated all N directions on the current scene, so the pilot has
-		// to beat that estimator after its own preparation cost.
+		// D3: paired differences are a decision, not a default. The baseline mean
+		// uses only B directions; the pilot P and production K are disjoint from B
+		// and from each other. The current fresh row is the competitor at equal
+		// work, and an independent audit sample can reject a bad paired value.
+		const gatherMilliseconds = now() - gatherStart;
 		const paired =
 			o.paired === 'off' ? null : (previous?.paired ?? emptyPairedStore(o.pairedBudgetBytes));
 		work.paired.mode = o.paired;
 		if (paired && previous && request.changes.length > 0) {
 			const start = now();
 			const ratios: number[] = [];
+			const costs: number[] = [];
+			const reason = (value: string) => {
+				if (work.paired.reasons.length < 6 && !work.paired.reasons.includes(value))
+					work.paired.reasons.push(value);
+			};
 			for (const [r, receiver] of request.receivers.entries()) {
-				const baseline = paired.baselines.get(receiverKey(receiver));
-				if (!baseline || baseline.mediumKey !== mediumKey) continue;
+				const key = receiverKey(receiver);
+				const baseline = paired.baselines.get(key);
+				const state = receiverStates.get(key);
+				const proposal = gatherGuide?.key ?? '';
+				if (
+					!state ||
+					!baseline ||
+					baseline.mediumKey !== mediumKey ||
+					baseline.proposal !== proposal
+				)
+					continue;
 				work.paired.eligible++;
+				work.paired.baselineRays += baseline.count;
+				work.paired.baselineBytes = paired.bytes;
+				const freshVariance = contributionVariance(state.row, first, rest, radiance, fog);
 				const pilotStart = now();
 				const pilot = tracePilot(
 					scene,
@@ -589,46 +634,138 @@ export class DiffuseEngine {
 					receiver,
 					baseline,
 					o.pairedRays,
+					o.pairedProductionRays,
 					o.offset,
 					first,
 					rest,
 					radiance,
+					fog,
 					work.gather,
 				);
-				work.paired.pilotRays += pilot.indices.length;
-				const decision = decidePaired(baseline, pilot, now() - pilotStart, o.pairedTarget);
+				if (!pilot) {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('pilot-too-small');
+					continue;
+				}
+				const pilotMs = now() - pilotStart;
+				work.paired.pilotMilliseconds += pilotMs;
+				work.paired.pilotRays += pilot.pilot.indices.length;
+				const decision = decidePaired(
+					baseline,
+					pilot,
+					freshVariance,
+					state.row.cast,
+					o.pairedAuditRays,
+					pilotMs,
+					o.pairedTarget,
+				);
 				work.paired.evaluated++;
 				if (decision.retainedVariance > 0)
 					ratios.push(decision.pairedVariance / decision.retainedVariance);
+				if (Number.isFinite(decision.varianceCostRatio)) costs.push(decision.varianceCostRatio);
+				if (!decision.profitable && o.paired !== 'force') {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason(decision.reason);
+					continue;
+				}
+				const productionStart = now();
+				const production = traceProduction(
+					scene,
+					set,
+					receiver,
+					baseline,
+					pilot,
+					o.offset,
+					first,
+					rest,
+					radiance,
+					fog,
+					work.gather,
+				);
+				const productionMs = now() - productionStart;
+				work.paired.productionMilliseconds += productionMs;
+				if (!production) {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('production-too-small');
+					continue;
+				}
+				work.paired.productionRays += production.indices.length;
+				const actualVariance = productionVariance(baseline, pilot, production);
 				const estimate = {
 					sky: new Float64Array(3),
 					first: new Float64Array(3),
 					rest: new Float64Array(3),
 				};
-				pairedComponent(baseline, pilot, 'sky', estimate.sky, 0);
-				pairedComponent(baseline, pilot, 'first', estimate.first, 0);
-				pairedComponent(baseline, pilot, 'rest', estimate.rest, 0);
+				pairedComponent(baseline, pilot, production, 'sky', estimate.sky, 0);
+				pairedComponent(baseline, pilot, production, 'first', estimate.first, 0);
+				pairedComponent(baseline, pilot, production, 'rest', estimate.rest, 0);
 				const valid = [...estimate.sky, ...estimate.first, ...estimate.rest].every(
 					(value) => Number.isFinite(value) && value >= 0,
 				);
-				if ((decision.profitable || o.paired === 'force') && valid) {
-					receivers.sky.set(estimate.sky, r * 3);
-					receivers.bounceOne.set(estimate.first, r * 3);
-					receivers.remaining.set(estimate.rest, r * 3);
-					work.paired.paired++;
-					labels.add('paired-estimate');
-				} else {
+				if (!valid) {
 					work.paired.declined++;
 					work.paired.fresh++;
-					const reason = valid ? decision.reason : 'invalid-component';
-					if (work.paired.reasons.length < 4 && !work.paired.reasons.includes(reason))
-						work.paired.reasons.push(reason);
-					labels.add('paired-declined');
+					reason('invalid-component');
+					continue;
 				}
+				if (actualVariance > decision.retainedVariance && o.paired !== 'force') {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('production-variance');
+					continue;
+				}
+				const auditStart = now();
+				const audit = auditPaired(
+					scene,
+					set,
+					receiver,
+					gatherGuide,
+					o.pairedAuditRays,
+					o.seed,
+					o.offset,
+					first,
+					rest,
+					radiance,
+					fog,
+					work.gather,
+				);
+				work.paired.auditMilliseconds += now() - auditStart;
+				if (!audit) {
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('audit-unavailable');
+					continue;
+				}
+				work.paired.auditRays += audit.count;
+				const total: [number, number, number] = [
+					estimate.sky[0]! + estimate.first[0]! + estimate.rest[0]!,
+					estimate.sky[1]! + estimate.first[1]! + estimate.rest[1]!,
+					estimate.sky[2]! + estimate.first[2]! + estimate.rest[2]!,
+				];
+				const z = auditZ(total, actualVariance, audit);
+				work.paired.auditZ = z;
+				if (z > 4) {
+					work.paired.auditRejected++;
+					work.paired.declined++;
+					work.paired.fresh++;
+					reason('audit-rejected');
+					continue;
+				}
+				receivers.sky.set(estimate.sky, r * 3);
+				receivers.bounceOne.set(estimate.first, r * 3);
+				receivers.remaining.set(estimate.rest, r * 3);
+				work.paired.paired++;
+				labels.add('paired-estimate');
 			}
 			work.paired.milliseconds = now() - start;
 			if (ratios.length)
 				work.paired.varianceRatio = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
+			if (costs.length)
+				work.paired.varianceCostRatio = costs.reduce((sum, value) => sum + value, 0) / costs.length;
+			if (work.paired.declined && !work.paired.paired) labels.add('paired-declined');
 		}
 		if (paired) {
 			recordBaselines(
@@ -637,8 +774,11 @@ export class DiffuseEngine {
 				first,
 				rest,
 				radiance,
+				fog,
 				operator.generation,
 				mediumKey,
+				gatherGuide?.key ?? '',
+				gatherMilliseconds,
 			);
 			work.paired.baselineBytes = paired.bytes;
 			work.paired.evicted = paired.evicted;
@@ -666,6 +806,20 @@ export class DiffuseEngine {
 				tableMilliseconds: portal.milliseconds,
 				bytes: portal.bytes,
 			};
+		}
+		if (guide) {
+			work.portal = portal
+				? {
+						...portalStats,
+						mode: guide.table.mode,
+						cells: portal.portals.reduce((sum, entry) => sum + entry.cells.length, 0),
+						portals: portal.portals.length,
+						crossings: portal.crossings,
+						zeroCells: portal.zeroCells,
+						tableMilliseconds: portal.milliseconds,
+						bytes: portal.bytes,
+					}
+				: { ...portalStats };
 		}
 		await lap('gather');
 
